@@ -6,6 +6,7 @@ interface EntityState {
   loading: boolean;
   loaded: boolean;
   loadEntities: (force?: boolean) => Promise<void>;
+  updateEntity: (entity: EntityDef) => void;
   getEntityByName: (name: string) => EntityDef | undefined;
 }
 
@@ -25,6 +26,16 @@ export const useEntityStore = create<EntityState>((set, get) => ({
     } catch {
       set({ loading: false });
     }
+  },
+
+  updateEntity: (entity) => {
+    set((state) => {
+      const index = state.entities.findIndex((item) => item.id === entity.id);
+      if (index < 0) return { entities: [...state.entities, entity] };
+      const entities = [...state.entities];
+      entities[index] = { ...entities[index], ...entity };
+      return { entities };
+    });
   },
 
   getEntityByName: (name: string) => {

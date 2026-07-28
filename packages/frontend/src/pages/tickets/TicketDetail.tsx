@@ -43,6 +43,11 @@ import {
 } from '../../api';
 import { FieldValue } from '../../components/DynamicField';
 import AttachmentPanel from '../../components/AttachmentPanel';
+import {
+  getDefaultLayout,
+  getLayoutPanels,
+  LayoutDetailRenderer,
+} from '../../components/LayoutFormRenderer';
 import { isFieldVisible } from '../../utils/fieldVisibility';
 import {
   PRIORITY_COLORS,
@@ -270,6 +275,31 @@ export default function TicketDetail() {
       f.name !== 'priority' &&
       isFieldVisible(f, data),
   );
+  const layoutFields: FieldDef[] = (entity?.fields ?? []).filter(
+    (f) => f.name !== 'name' && f.name !== 'status' && f.name !== 'priority',
+  );
+  const detailLayout = getDefaultLayout(entity?.layouts, 'detail');
+  const detailPanels = getLayoutPanels(detailLayout);
+  const systemFieldLabels = {
+    name: '工单标题',
+    status: '状态',
+    priority: '优先级',
+    assignedTeam: '负责团队',
+    assignedTo: '指派人员',
+    createdBy: '创建人',
+    createdAt: '创建时间',
+    updatedAt: '更新时间',
+  };
+  const systemValues = {
+    name: ticket.name,
+    status: STATUS_LABELS[status] ?? status,
+    priority: PRIORITY_LABELS[priority] ?? priority,
+    assignedTeam: ticket.assignedTeam?.name,
+    assignedTo: ticket.assignedTo ? fullName(ticket.assignedTo) : undefined,
+    createdBy: ticket.createdBy ? fullName(ticket.createdBy) : undefined,
+    createdAt: formatDateTime(ticket.createdAt),
+    updatedAt: formatDateTime(ticket.updatedAt),
+  };
 
   return (
     <div>
@@ -336,19 +366,29 @@ export default function TicketDetail() {
       <Row gutter={[16, 16]}>
         {/* 左侧: 工单字段 */}
         <Col xs={24} md={16}>
-          <Card title="工单详情" size="small" style={{ marginBottom: 16 }}>
-            {fields.length === 0 ? (
-              <Empty description="无字段" />
-            ) : (
-              <Descriptions column={1} bordered size="small">
-                {fields.map((field) => (
-                  <Descriptions.Item key={field.id} label={field.label}>
-                    <FieldValue field={field} value={data[field.name]} />
-                  </Descriptions.Item>
-                ))}
-              </Descriptions>
-            )}
-          </Card>
+          {detailPanels.length > 0 ? (
+            <LayoutDetailRenderer
+              panels={detailPanels}
+              fields={layoutFields}
+              data={data}
+              systemValues={systemValues}
+              systemFieldLabels={systemFieldLabels}
+            />
+          ) : (
+            <Card title="工单详情" size="small" style={{ marginBottom: 16 }}>
+              {fields.length === 0 ? (
+                <Empty description="无字段" />
+              ) : (
+                <Descriptions column={1} bordered size="small">
+                  {fields.map((field) => (
+                    <Descriptions.Item key={field.id} label={field.label}>
+                      <FieldValue field={field} value={data[field.name]} />
+                    </Descriptions.Item>
+                  ))}
+                </Descriptions>
+              )}
+            </Card>
+          )}
           <Card size="small">
             <AttachmentPanel entityType="Ticket" entityId={ticket.id} />
           </Card>

@@ -32,6 +32,7 @@ import {
   ArrowDownOutlined,
   ArrowUpOutlined,
   DeleteOutlined,
+  DragOutlined,
   EditOutlined,
   PlusOutlined,
   ReloadOutlined,
@@ -46,6 +47,7 @@ import {
   type ListColumn,
 } from '../../api';
 import { FIELD_TYPE_LABELS, formatDateTime } from '../../utils';
+import { useEntityStore } from '../../stores/entity';
 
 const { Title, Text, Paragraph } = Typography;
 
@@ -55,7 +57,6 @@ const LAYOUT_TYPE_OPTIONS: Array<{ label: string; value: LayoutType }> = [
   { label: '详情布局', value: 'detail' },
   { label: '编辑布局', value: 'edit' },
   { label: '列表布局', value: 'list' },
-  { label: '批量更新布局', value: 'massUpdate' },
 ];
 
 const FIELD_TYPE_OPTIONS = Object.entries(FIELD_TYPE_LABELS).map(
@@ -146,9 +147,12 @@ export default function EntityBuilder() {
     useState<LayoutDef | null>(null);
   const [listColumns, setListColumns] = useState<ListColumn[]>([]);
   const [listFieldToAdd, setListFieldToAdd] = useState<string>();
+  const [draggedListIndex, setDraggedListIndex] = useState<number | null>(null);
 
   // 实体基本信息表单
   const [entityForm] = Form.useForm();
+  const updateEntityStore = useEntityStore((state) => state.updateEntity);
+  const reloadEntityStore = useEntityStore((state) => state.loadEntities);
 
   // Watched form values for conditional rendering (avoids deeply nested shouldUpdate)
   const watchedFormType = Form.useWatch('type', fieldForm) as string | undefined;
@@ -184,6 +188,12 @@ export default function EntityBuilder() {
     }>
   >([]);
   const [detailFieldToAdd, setDetailFieldToAdd] = useState<string>();
+  const [draggedDetailField, setDraggedDetailField] = useState<{
+    panelIndex: number;
+    rowIndex: number;
+    cellIndex: number;
+  } | null>(null);
+  const [draggedPanelIndex, setDraggedPanelIndex] = useState<number | null>(null);
 
   const loadEntity = useCallback(async () => {
     if (!id) {
@@ -285,6 +295,7 @@ export default function EntityBuilder() {
       if (isEdit && id) {
         const updated = await entitiesApi.update(id, payload);
         setEntity(updated);
+        updateEntityStore(updated);
         message.success('实体已保存');
       } else {
         const created = await entitiesApi.create({
@@ -296,6 +307,7 @@ export default function EntityBuilder() {
           icon: payload.icon,
           color: payload.color,
         });
+        await reloadEntityStore(true);
         message.success('实体已创建');
         navigate(`/entities/${created.id}`);
       }
@@ -700,6 +712,7 @@ export default function EntityBuilder() {
     setEditingListLayout(layout);
     setListColumns(getListColumns(layout));
     setListFieldToAdd(undefined);
+    setDraggedListIndex(null);
     setListLayoutModalOpen(true);
   };
 
@@ -742,6 +755,17 @@ export default function EntityBuilder() {
     });
   };
 
+  const dropListColumn = (targetIndex: number) => {
+    if (draggedListIndex == null || draggedListIndex === targetIndex) return;
+    setListColumns((current) => {
+      const next = [...current];
+      const [moved] = next.splice(draggedListIndex, 1);
+      next.splice(draggedListIndex < targetIndex ? targetIndex - 1 : targetIndex, 0, moved);
+      return next;
+    });
+    setDraggedListIndex(null);
+  };
+
   const handleSaveListLayout = async () => {
     if (!id || !editingListLayout) return;
     if (listColumns.length === 0) {
@@ -781,13 +805,12 @@ export default function EntityBuilder() {
   // ============ 详情/编辑布局编辑器 ============
   const getDetailPanels = (layout: LayoutDef) => {
     const rawPanels = Array.isArray(layout.panels) ? layout.panels : [];
-    // 将多单元格行扁平化为单单元格行，使编辑器能正确处理
     return rawPanels.map((panel: any) => ({
       label: panel.label ?? '',
       columns: panel.columns ?? 1,
-      rows: panel.rows.flatMap((row: any) =>
-        (row.cells ?? []).map((cell: any) => ({ cells: [cell] })),
-      ),
+      rows: (panel.rows ?? []).map((row: any) => ({
+        cells: row.cells ?? [],
+      })),
     })) as Array<{
       label: string;
       columns: number;
@@ -807,6 +830,8 @@ export default function EntityBuilder() {
     setEditingDetailLayout(layout);
     setDetailPanels(getDetailPanels(layout));
     setDetailFieldToAdd(undefined);
+    setDraggedDetailField(null);
+    setDraggedPanelIndex(null);
     setDetailLayoutModalOpen(true);
   };
 
@@ -842,10 +867,22 @@ export default function EntityBuilder() {
     setDetailFieldToAdd(undefined);
   };
 
-  const removeDetailField = (panelIndex: number, rowIndex: number) => {
+  const removeDetailField = (panelIndex: number, rowIndex: number, cellIndex = 0) => {
     setDetailPanels((current) =>
       current.map((panel, pi) => {
         if (pi !== panelIndex) return panel;
+        const targetRow = panel.rows[rowIndex];
+        if (!targetRow) return panel;
+        if (targetRow.cells.length > 1) {
+          return {
+            ...panel,
+            rows: panel.rows.map((row, ri) =>
+              ri === rowIndex
+                ? { ...row, cells: row.cells.filter((_cell, ci) => ci !== cellIndex) }
+                : row,
+            ),
+          };
+        }
         return {
           ...panel,
           rows: panel.rows.filter((_, ri) => ri !== rowIndex),
@@ -872,9 +909,44 @@ export default function EntityBuilder() {
     );
   };
 
+  const dropDetailField = (targetPanelIndex: number, targetRowIndex?: number) => {
+    if (!draggedDetailField) return;
+    const source = draggedDetailField;
+    setDetailPanels((current) => {
+      if (source.panelIndex < 0 || source.panelIndex >= current.length) return current;
+      const panels = current.map((panel) => ({ ...panel, rows: [...panel.rows] }));
+      const sourceRow = panels[source.panelIndex].rows[source.rowIndex];
+      const [moved] = sourceRow?.cells.splice(source.cellIndex, 1) ?? [];
+      if (!moved) return current;
+      if (sourceRow?.cells.length === 0) {
+        panels[source.panelIndex].rows.splice(source.rowIndex, 1);
+      }
+      const targetRows = panels[targetPanelIndex].rows;
+      let insertIndex = targetRowIndex == null ? targetRows.length : targetRowIndex;
+      if (source.panelIndex === targetPanelIndex && source.rowIndex < insertIndex) {
+        insertIndex -= 1;
+      }
+      targetRows.splice(Math.max(0, insertIndex), 0, { cells: [moved] });
+      return panels;
+    });
+    setDraggedDetailField(null);
+  };
+
+  const dropDetailPanel = (targetIndex: number) => {
+    if (draggedPanelIndex == null || draggedPanelIndex === targetIndex) return;
+    setDetailPanels((current) => {
+      const next = [...current];
+      const [moved] = next.splice(draggedPanelIndex, 1);
+      next.splice(draggedPanelIndex < targetIndex ? targetIndex - 1 : targetIndex, 0, moved);
+      return next;
+    });
+    setDraggedPanelIndex(null);
+  };
+
   const updateDetailField = (
     panelIndex: number,
     rowIndex: number,
+    cellIndex = 0,
     patch: Partial<{
       labelOverride: string;
       colspan: number;
@@ -889,7 +961,12 @@ export default function EntityBuilder() {
           ...panel,
           rows: panel.rows.map((row, ri) =>
             ri === rowIndex
-              ? { ...row, cells: [{ ...row.cells[0], ...patch }] }
+              ? {
+                  ...row,
+                  cells: row.cells.map((cell, ci) =>
+                    ci === cellIndex ? { ...cell, ...patch } : cell,
+                  ),
+                }
               : row,
           ),
         };
@@ -2068,143 +2145,70 @@ export default function EntityBuilder() {
           />
           <Text type="secondary">列顺序即列表中的显示顺序</Text>
         </div>
-        <Table<ListColumn>
-          rowKey="field"
-          size="small"
-          pagination={false}
-          dataSource={listColumns}
-          columns={[
-            {
-              title: '顺序',
-              key: 'order',
-              width: 80,
-              render: (_value, _column, index) => (
-                <Space size={0}>
-                  <Button
-                    type="text"
-                    size="small"
-                    icon={<ArrowUpOutlined />}
-                    disabled={index === 0}
-                    onClick={() => moveListColumn(index, 'up')}
-                  />
-                  <Button
-                    type="text"
-                    size="small"
-                    icon={<ArrowDownOutlined />}
-                    disabled={index === listColumns.length - 1}
-                    onClick={() => moveListColumn(index, 'down')}
-                  />
-                </Space>
-              ),
-            },
-            {
-              title: '字段',
-              dataIndex: 'field',
-              width: 140,
-              render: (fieldName: string) => (
-                <Text>{getListFieldLabel(fieldName)}</Text>
-              ),
-            },
-            {
-              title: '列标题',
-              dataIndex: 'label',
-              render: (value: string, _column, index) => (
+        <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
+          {listColumns.length === 0 && (
+            <Empty description="暂无列，请从上方添加" image={Empty.PRESENTED_IMAGE_SIMPLE} />
+          )}
+          {listColumns.map((column, index) => {
+            const canSort = ['name', 'createdAt', 'updatedAt'].includes(column.field);
+            return (
+              <div
+                key={column.field}
+                draggable
+                onDragStart={() => setDraggedListIndex(index)}
+                onDragOver={(event) => event.preventDefault()}
+                onDrop={() => dropListColumn(index)}
+                onDragEnd={() => setDraggedListIndex(null)}
+                style={{
+                  display: 'grid',
+                  gridTemplateColumns: '28px minmax(130px, 1fr) minmax(160px, 1.4fr) 100px 70px 80px 40px',
+                  gap: 8,
+                  alignItems: 'center',
+                  padding: '8px 10px',
+                  border: '1px solid #f0f0f0',
+                  borderRadius: 6,
+                  background: draggedListIndex === index ? '#e6f4ff' : '#fff',
+                }}
+              >
+                <Tooltip title="拖动调整顺序">
+                  <DragOutlined style={{ color: '#8c8c8c', cursor: 'grab' }} />
+                </Tooltip>
+                <Text>{getListFieldLabel(column.field)}</Text>
                 <Input
-                  value={value}
-                  placeholder={getListFieldLabel(
-                    listColumns[index].field,
-                  )}
-                  onChange={(event) =>
-                    updateListColumn(index, {
-                      label: event.target.value,
-                    })
-                  }
+                  value={column.label}
+                  placeholder={getListFieldLabel(column.field)}
+                  onChange={(event) => updateListColumn(index, { label: event.target.value })}
                 />
-              ),
-            },
-            {
-              title: '宽度',
-              dataIndex: 'width',
-              width: 110,
-              render: (value: number, _column, index) => (
                 <InputNumber
-                  value={value}
+                  value={column.width}
                   min={80}
                   max={480}
-                  onChange={(nextValue) =>
-                    updateListColumn(index, {
-                      width: nextValue ?? 140,
-                    })
-                  }
+                  onChange={(nextValue) => updateListColumn(index, { width: nextValue ?? 140 })}
                   style={{ width: '100%' }}
                 />
-              ),
-            },
-            {
-              title: '排序',
-              dataIndex: 'isSortable',
-              width: 70,
-              align: 'center',
-              render: (value: boolean, column, index) => {
-                const canSort = ['name', 'createdAt', 'updatedAt'].includes(
-                  column.field,
-                );
-                return (
-                  <Tooltip
-                    title={
-                      canSort ? undefined : '当前仅系统字段支持数据库排序'
-                    }
-                  >
-                    <Checkbox
-                      checked={canSort && value}
-                      disabled={!canSort}
-                      onChange={(event) =>
-                        updateListColumn(index, {
-                          isSortable: event.target.checked,
-                        })
-                      }
-                    />
-                  </Tooltip>
-                );
-              },
-            },
-            {
-              title: '详情链接',
-              dataIndex: 'isLink',
-              width: 90,
-              align: 'center',
-              render: (value: boolean, _column, index) => (
+                <Tooltip title={canSort ? undefined : '当前仅系统字段支持数据库排序'}>
+                  <Checkbox
+                    checked={canSort && !!column.isSortable}
+                    disabled={!canSort}
+                    onChange={(event) => updateListColumn(index, { isSortable: event.target.checked })}
+                  />
+                </Tooltip>
                 <Checkbox
-                  checked={value}
-                  onChange={(event) =>
-                    updateListColumn(index, {
-                      isLink: event.target.checked,
-                    })
-                  }
-                />
-              ),
-            },
-            {
-              title: '',
-              key: 'delete',
-              width: 48,
-              render: (_value, _column, index) => (
+                  checked={!!column.isLink}
+                  onChange={(event) => updateListColumn(index, { isLink: event.target.checked })}
+                >
+                  链接
+                </Checkbox>
                 <Button
                   type="text"
                   danger
                   icon={<DeleteOutlined />}
-                  onClick={() =>
-                    setListColumns((current) =>
-                      current.filter(
-                        (_item, itemIndex) => itemIndex !== index,
-                      ),
-                    )
-                  }
+                  onClick={() => setListColumns((current) => current.filter((_item, itemIndex) => itemIndex !== index))}
                 />
-              ),
-            },
-          ]}
-        />
+              </div>
+            );
+          })}
+        </div>
       </Modal>
 
       {/* 详情/编辑布局编辑器 Modal */}
@@ -2229,12 +2233,43 @@ export default function EntityBuilder() {
         )}
 
         {detailPanels.map((panel, panelIndex) => (
-          <Card
+          <div
             key={panelIndex}
+            onDragOver={(event) => event.preventDefault()}
+            onDrop={(event) => {
+              if (draggedDetailField) {
+                event.stopPropagation();
+                dropDetailField(panelIndex);
+              } else {
+                dropDetailPanel(panelIndex);
+              }
+            }}
+            onDragEnd={() => setDraggedPanelIndex(null)}
+            style={{
+              marginBottom: 16,
+              borderRadius: 6,
+              outline: draggedPanelIndex === panelIndex ? '2px solid #91caff' : undefined,
+            }}
+          >
+          <Card
             size="small"
-            style={{ marginBottom: 16 }}
             title={
               <Row gutter={8} align="middle" style={{ flexWrap: 'nowrap' }}>
+                <Col flex="none">
+                  <Tooltip title="拖动调整面板顺序">
+                    <span
+                      draggable
+                      onDragStart={(event) => {
+                        event.stopPropagation();
+                        setDraggedPanelIndex(panelIndex);
+                      }}
+                      onDragEnd={() => setDraggedPanelIndex(null)}
+                      style={{ cursor: 'grab', color: '#8c8c8c', display: 'inline-flex' }}
+                    >
+                      <DragOutlined />
+                    </span>
+                  </Tooltip>
+                </Col>
                 <Col flex="auto">
                   <Input
                     value={panel.label}
@@ -2296,163 +2331,103 @@ export default function EntityBuilder() {
                 ].filter(
                   (option) =>
                     !panel.rows.some(
-                      (row) => row.cells[0]?.field === option.value,
+                      (row) => row.cells.some((cell) => cell.field === option.value),
                     ),
                 )}
               />
             </div>
             {panel.rows.length === 0 ? (
-              <Empty description="暂无字段" image={Empty.PRESENTED_IMAGE_SIMPLE} />
+              <Empty description="暂无字段，可从上方添加或从其他面板拖入" image={Empty.PRESENTED_IMAGE_SIMPLE} />
             ) : (
-              <Table
-                rowKey={(record: any) => `${panelIndex}-${record._index}`}
-                size="small"
-                pagination={false}
-                dataSource={panel.rows.map((row, index) => ({
-                  ...row.cells[0],
-                  _index: index,
-                }))}
-                columns={[
-                  {
-                    title: '顺序',
-                    key: 'order',
-                    width: 60,
-                    render: (_v: any, record: any) => (
-                      <Space size={0}>
-                        <Button
-                          type="text"
-                          size="small"
-                          icon={<ArrowUpOutlined />}
-                          disabled={record._index === 0}
-                          onClick={() =>
-                            moveDetailField(panelIndex, record._index, 'up')
-                          }
-                        />
-                        <Button
-                          type="text"
-                          size="small"
-                          icon={<ArrowDownOutlined />}
-                          disabled={record._index === panel.rows.length - 1}
-                          onClick={() =>
-                            moveDetailField(panelIndex, record._index, 'down')
-                          }
-                        />
-                      </Space>
-                    ),
-                  },
-                  {
-                    title: '字段',
-                    dataIndex: 'field',
-                    width: 120,
-                    render: (fieldName: string) => {
-                      const sysLabels: Record<string, string> = {
+              <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
+                {panel.rows.flatMap((row, rowIndex) =>
+                  row.cells.map((cell, cellIndex) => {
+                    const fieldLabel =
+                      ({
                         name: '名称',
                         assignedTeam: '负责团队',
                         assignedTo: '指派人员',
                         createdAt: '创建时间',
                         updatedAt: '更新时间',
-                      };
-                      return (
-                        <Text>
-                          {sysLabels[fieldName] ||
-                            fields.find((f) => f.name === fieldName)?.label ||
-                            fieldName}
-                        </Text>
-                      );
-                    },
-                  },
-                  {
-                    title: '列标题覆盖',
-                    dataIndex: 'labelOverride',
-                    render: (val: string, record: any) => (
+                      } as Record<string, string>)[cell.field] ||
+                      fields.find((f) => f.name === cell.field)?.label ||
+                      cell.field;
+                    return (
+                      <div
+                      key={`${panelIndex}-${rowIndex}-${cellIndex}-${cell.field}`}
+                      draggable
+                      onDragStart={(event) => {
+                        event.stopPropagation();
+                        setDraggedDetailField({ panelIndex, rowIndex, cellIndex });
+                      }}
+                      onDragOver={(event) => event.preventDefault()}
+                      onDrop={(event) => {
+                        event.stopPropagation();
+                        dropDetailField(panelIndex, rowIndex);
+                      }}
+                      onDragEnd={() => setDraggedDetailField(null)}
+                      style={{
+                        display: 'grid',
+                        gridTemplateColumns: '28px minmax(120px, 1fr) minmax(140px, 1.3fr) 70px 50px 50px 40px',
+                        gap: 8,
+                        alignItems: 'center',
+                        padding: '8px 10px',
+                        border: '1px solid #f0f0f0',
+                        borderRadius: 6,
+                        background:
+                          draggedDetailField?.panelIndex === panelIndex &&
+                          draggedDetailField.rowIndex === rowIndex &&
+                          draggedDetailField.cellIndex === cellIndex
+                            ? '#e6f4ff'
+                            : '#fff',
+                      }}
+                    >
+                      <Tooltip title="拖动调整顺序或移到其他面板">
+                        <DragOutlined style={{ color: '#8c8c8c', cursor: 'grab' }} />
+                      </Tooltip>
+                      <Text>{fieldLabel}</Text>
                       <Input
-                        value={val}
-                        placeholder={
-                          fields.find((f) => f.name === record.field)?.label ??
-                          record.field
-                        }
-                        onChange={(e) =>
-                          updateDetailField(panelIndex, record._index, {
-                            labelOverride: e.target.value,
+                        value={cell.labelOverride}
+                        placeholder={fieldLabel}
+                        onChange={(event) =>
+                          updateDetailField(panelIndex, rowIndex, cellIndex, {
+                            labelOverride: event.target.value,
                           })
                         }
                       />
-                    ),
-                  },
-                  {
-                    title: '跨列',
-                    dataIndex: 'colspan',
-                    width: 70,
-                    render: (val: number, record: any) => (
                       <Select
-                        value={val ?? 1}
+                        value={cell.colspan ?? 1}
                         size="small"
-                        style={{ width: 60 }}
-                        options={[
-                          { value: 1, label: '1' },
-                          { value: 2, label: '2' },
-                          { value: 3, label: '3' },
-                        ]}
-                        onChange={(v) =>
-                          updateDetailField(panelIndex, record._index, {
-                            colspan: v,
-                          })
-                        }
+                        options={[1, 2, 3].map((value) => ({ value, label: `${value}列` }))}
+                        onChange={(value) => updateDetailField(panelIndex, rowIndex, cellIndex, { colspan: value })}
                       />
-                    ),
-                  },
-                  {
-                    title: '只读',
-                    dataIndex: 'isReadOnly',
-                    width: 50,
-                    align: 'center',
-                    render: (val: boolean, record: any) => (
                       <Checkbox
-                        checked={!!val}
-                        onChange={(e) =>
-                          updateDetailField(panelIndex, record._index, {
-                            isReadOnly: e.target.checked,
-                          })
+                        checked={!!cell.isReadOnly}
+                        onChange={(event) =>
+                          updateDetailField(panelIndex, rowIndex, cellIndex, { isReadOnly: event.target.checked })
                         }
                       />
-                    ),
-                  },
-                  {
-                    title: '隐藏',
-                    dataIndex: 'isHidden',
-                    width: 50,
-                    align: 'center',
-                    render: (val: boolean, record: any) => (
                       <Checkbox
-                        checked={!!val}
-                        onChange={(e) =>
-                          updateDetailField(panelIndex, record._index, {
-                            isHidden: e.target.checked,
-                          })
+                        checked={!!cell.isHidden}
+                        onChange={(event) =>
+                          updateDetailField(panelIndex, rowIndex, cellIndex, { isHidden: event.target.checked })
                         }
                       />
-                    ),
-                  },
-                  {
-                    title: '',
-                    key: 'delete',
-                    width: 40,
-                    render: (_v: any, record: any) => (
                       <Button
                         type="text"
                         danger
                         size="small"
                         icon={<DeleteOutlined />}
-                        onClick={() =>
-                          removeDetailField(panelIndex, record._index)
-                        }
+                        onClick={() => removeDetailField(panelIndex, rowIndex, cellIndex)}
                       />
-                    ),
-                  },
-                ]}
-              />
+                    </div>
+                    );
+                  }),
+                )}
+              </div>
             )}
           </Card>
+          </div>
         ))}
 
         {detailPanels.length > 0 && (

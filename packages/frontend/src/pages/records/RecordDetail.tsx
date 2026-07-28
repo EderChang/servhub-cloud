@@ -40,6 +40,11 @@ import {
 } from '../../api';
 import { FieldValue } from '../../components/DynamicField';
 import AttachmentPanel from '../../components/AttachmentPanel';
+import {
+  getDefaultLayout,
+  getLayoutPanels,
+  LayoutDetailRenderer,
+} from '../../components/LayoutFormRenderer';
 import { isFieldVisible } from '../../utils/fieldVisibility';
 import {
   formatDateTime,
@@ -234,7 +239,28 @@ export default function RecordDetail() {
   const fields: FieldDef[] = (entity?.fields ?? []).filter(
     (f) => f.name !== 'name' && isFieldVisible(f, data),
   );
+  const layoutFields: FieldDef[] = (entity?.fields ?? []).filter(
+    (f) => f.name !== 'name',
+  );
   const entityLabel = entity?.labelSingular || entity?.label || '记录';
+  const detailLayout = getDefaultLayout(entity?.layouts, 'detail');
+  const detailPanels = getLayoutPanels(detailLayout);
+  const systemFieldLabels = {
+    name: '名称',
+    assignedTeam: '负责团队',
+    assignedTo: '指派人员',
+    createdBy: '创建人',
+    createdAt: '创建时间',
+    updatedAt: '更新时间',
+  };
+  const systemValues = {
+    name: record.name,
+    assignedTeam: record.assignedTeam?.name,
+    assignedTo: record.assignedTo ? fullName(record.assignedTo) : undefined,
+    createdBy: record.createdBy ? fullName(record.createdBy) : undefined,
+    createdAt: formatDateTime(record.createdAt),
+    updatedAt: formatDateTime(record.updatedAt),
+  };
 
   return (
     <div>
@@ -295,19 +321,29 @@ export default function RecordDetail() {
       <Row gutter={[16, 16]}>
         {/* 左侧: 字段详情 */}
         <Col xs={24} md={16}>
-          <Card title={`${entityLabel}详情`} size="small">
-            {fields.length === 0 ? (
-              <Empty description="无字段" />
-            ) : (
-              <Descriptions column={1} bordered size="small">
-                {fields.map((field) => (
-                  <Descriptions.Item key={field.id} label={field.label}>
-                    <FieldValue field={field} value={data[field.name]} />
-                  </Descriptions.Item>
-                ))}
-              </Descriptions>
-            )}
-          </Card>
+          {detailPanels.length > 0 ? (
+            <LayoutDetailRenderer
+              panels={detailPanels}
+              fields={layoutFields}
+              data={data}
+              systemValues={systemValues}
+              systemFieldLabels={systemFieldLabels}
+            />
+          ) : (
+            <Card title={`${entityLabel}详情`} size="small">
+              {fields.length === 0 ? (
+                <Empty description="无字段" />
+              ) : (
+                <Descriptions column={1} bordered size="small">
+                  {fields.map((field) => (
+                    <Descriptions.Item key={field.id} label={field.label}>
+                      <FieldValue field={field} value={data[field.name]} />
+                    </Descriptions.Item>
+                  ))}
+                </Descriptions>
+              )}
+            </Card>
+          )}
           <Card title="附件" size="small" style={{ marginTop: 16 }}>
             <AttachmentPanel entityType={entityName ?? ''} entityId={record.id} />
           </Card>

@@ -81,6 +81,26 @@ function getIframeIcon(icon: IframePageSetting['icon']) {
   }
 }
 
+function getEntityIcon(icon?: string | null, color?: string | null) {
+  const style = color ? { color } : undefined;
+  switch (icon) {
+    case 'customer':
+    case 'user':
+      return <UserOutlined style={style} />;
+    case 'team':
+      return <TeamOutlined style={style} />;
+    case 'ticket':
+    case 'file':
+      return <FileTextOutlined style={style} />;
+    case 'dashboard':
+      return <DashboardOutlined style={style} />;
+    case 'settings':
+      return <SettingOutlined style={style} />;
+    default:
+      return <UnorderedListOutlined style={style} />;
+  }
+}
+
 export default function MainLayout() {
   const [isNarrow, setIsNarrow] = useState(() => window.innerWidth < 768);
   const [collapsed, setCollapsed] = useState(() => window.innerWidth < 768);
@@ -310,7 +330,7 @@ export default function MainLayout() {
           order: entitySetting.order,
           item: {
             key: recordPath,
-            icon: <UnorderedListOutlined />,
+            icon: getEntityIcon(entity.icon, entity.color),
             label: <Link to={recordPath}>{entitySetting.label}</Link>,
           },
         });

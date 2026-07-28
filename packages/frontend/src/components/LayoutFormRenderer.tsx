@@ -1,7 +1,7 @@
 import { Card, Col, Empty, Form, Row, Typography } from 'antd';
 import type { FormInstance } from 'antd';
-import type { FieldDef, LayoutDef, LayoutPanel } from '@shared/types';
-import { DynamicField } from './DynamicField';
+import type { FieldDef, LayoutCell, LayoutDef, LayoutPanel } from '@shared/types';
+import { DynamicField, FieldValue } from './DynamicField';
 import { isFieldVisible } from '../utils/fieldVisibility';
 
 const { Text } = Typography;
@@ -47,7 +47,14 @@ export function LayoutFormRenderer({
   const unusedFields = fields.filter((f) => !usedFieldNames.has(f.name));
 
   const renderCell = (
-    cell: { field: string; colspan?: number; labelOverride?: string; isReadOnly?: boolean; isHidden?: boolean },
+    cell: {
+      field: string;
+      colspan?: number;
+      labelOverride?: string;
+      isReadOnly?: boolean;
+      isHidden?: boolean;
+      isRequiredOverride?: boolean;
+    },
     panelColumns: number,
   ) => {
     const fieldDef = fieldMap.get(cell.field);
@@ -87,7 +94,8 @@ export function LayoutFormRenderer({
                 label={cell.labelOverride || fieldDef.label}
                 preserve={false}
                 rules={
-                  fieldDef.isRequired && fieldDef.type !== 'bool'
+                  (cell.isRequiredOverride ?? fieldDef.isRequired) &&
+                  fieldDef.type !== 'bool'
                     ? [{ required: true, message: `请填写${fieldDef.label}` }]
                     : []
                 }
@@ -176,6 +184,85 @@ export function LayoutFormRenderer({
           </Row>
         </Card>
       )}
+    </>
+  );
+}
+
+interface LayoutDetailRendererProps {
+  panels: LayoutPanel[];
+  fields: FieldDef[];
+  data: Record<string, unknown>;
+  systemValues?: Record<string, unknown>;
+  systemFieldLabels?: Record<string, string>;
+}
+
+/**
+ * Renders a read-only detail page using the same layout definition as the
+ * editor. Keeping this separate from Descriptions ensures detail settings are
+ * actually consumed and preserves panel/column/colspan configuration.
+ */
+export function LayoutDetailRenderer({
+  panels,
+  fields,
+  data,
+  systemValues = {},
+  systemFieldLabels = {},
+}: LayoutDetailRendererProps) {
+  const fieldMap = new Map(fields.map((field) => [field.name, field]));
+
+  const renderCell = (cell: LayoutCell, columns: number) => {
+    if (cell.isHidden) return null;
+    const field = fieldMap.get(cell.field);
+    const value = field ? data[field.name] : systemValues[cell.field];
+    if (field && !isFieldVisible(field, data)) return null;
+    const span = Math.min(columns, Math.max(1, cell.colspan ?? 1));
+    const label = cell.labelOverride || field?.label || systemFieldLabels[cell.field] || cell.field;
+
+    return (
+      <div
+        key={cell.field}
+        style={{
+          gridColumn: `span ${span}`,
+          minWidth: 0,
+          padding: '10px 12px',
+          border: '1px solid #f0f0f0',
+          borderRadius: 4,
+          background: '#fafafa',
+          opacity: cell.isReadOnly ? 0.8 : 1,
+        }}
+      >
+        <div style={{ color: '#8c8c8c', fontSize: 12, marginBottom: 4 }}>{label}</div>
+        <div style={{ wordBreak: 'break-word' }}>
+          {field ? <FieldValue field={field} value={value} /> : String(value ?? '-')}
+        </div>
+      </div>
+    );
+  };
+
+  return (
+    <>
+      {panels.map((panel, panelIndex) => (
+        <Card
+          key={`${panel.label ?? 'panel'}-${panelIndex}`}
+          size="small"
+          title={panel.label || `面板 ${panelIndex + 1}`}
+          style={{ marginBottom: 16 }}
+        >
+          {panel.rows.length === 0 ? (
+            <Empty description="暂无字段" image={Empty.PRESENTED_IMAGE_SIMPLE} />
+          ) : (
+            <div
+              style={{
+                display: 'grid',
+                gridTemplateColumns: `repeat(${Math.max(1, panel.columns || 1)}, minmax(0, 1fr))`,
+                gap: 12,
+              }}
+            >
+              {panel.rows.flatMap((row) => row.cells.map((cell) => renderCell(cell, panel.columns || 1)))}
+            </div>
+          )}
+        </Card>
+      ))}
     </>
   );
 }
