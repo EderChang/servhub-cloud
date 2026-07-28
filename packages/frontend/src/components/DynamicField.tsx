@@ -10,6 +10,7 @@ import {
 } from 'antd';
 import type { FieldDef } from '@shared/types';
 import dayjs from 'dayjs';
+import { useEffect } from 'react';
 import { getFilteredEnumOptions } from '../utils/fieldVisibility';
 
 const { TextArea } = Input;
@@ -50,13 +51,56 @@ export function DynamicField({
     ? `请选择${field.label}`
     : `请输入${field.label}`;
 
+  // 计算筛选后的枚举选项（在顶层计算，避免在 switch 中调 hook）
+  const isEnumType = field.type === 'enum' || field.type === 'multiEnum';
+  const filteredOptions = isEnumType
+    ? getFilteredEnumOptions(field, formValues ?? {})
+    : [];
+  const allowedValueSet = new Set(filteredOptions.map((o) => o.value));
+  // 用于 useEffect 依赖比较的稳定字符串
+  const allowedKey = [...allowedValueSet].sort().join(',');
+
+  // 当选项筛选变化时，自动清理不在允许范围内的已选值
+  useEffect(() => {
+    if (!isEnumType || !onChange) return;
+
+    if (field.type === 'enum') {
+      const currentValue = value as string | undefined;
+      if (currentValue && !allowedValueSet.has(currentValue)) {
+        onChange(undefined);
+      }
+    } else if (field.type === 'multiEnum') {
+      const currentValues = Array.isArray(value) ? (value as string[]) : [];
+      const validValues = currentValues.filter((v) => allowedValueSet.has(v));
+      if (validValues.length !== currentValues.length) {
+        onChange(validValues);
+      }
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [allowedKey, value]);
+
+  // 计算用于显示的值（过滤掉不在允许选项中的值，避免残留标签）
+  let displayValue = value;
+  if (isEnumType) {
+    if (field.type === 'enum') {
+      const currentValue = value as string | undefined;
+      displayValue =
+        currentValue && allowedValueSet.has(currentValue)
+          ? currentValue
+          : undefined;
+    } else {
+      const currentValues = Array.isArray(value) ? (value as string[]) : [];
+      displayValue = currentValues.filter((v) => allowedValueSet.has(v));
+    }
+  }
+
   // Form.Item 注入的公共 props, 直接透传给内部控件
   // 这样可以确保 Ant Design Form 的 value/onChange/id/onBlur 等机制正常工作
   const formProps = {
     id,
     disabled,
     placeholder,
-    value: value as never,
+    value: displayValue as never,
     onChange: onChange as never,
     onBlur,
   };
@@ -131,11 +175,10 @@ export function DynamicField({
         />
       );
     case 'enum': {
-      const options = getFilteredEnumOptions(field, formValues ?? {});
       return (
         <Select
           {...formProps}
-          options={options.map((o) => ({
+          options={filteredOptions.map((o) => ({
             label: o.label,
             value: o.value,
           }))}
@@ -144,12 +187,11 @@ export function DynamicField({
       );
     }
     case 'multiEnum': {
-      const options = getFilteredEnumOptions(field, formValues ?? {});
       return (
         <Select
           {...formProps}
           mode="multiple"
-          options={options.map((o) => ({
+          options={filteredOptions.map((o) => ({
             label: o.label,
             value: o.value,
           }))}
