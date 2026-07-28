@@ -13,11 +13,19 @@ services:
       POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-ticket_pass_2026}
     volumes:
       - db_data:/var/lib/postgresql/data
+      - ./postgresql.conf:/etc/postgresql/postgresql.conf:ro
+    command: postgres -c config_file=/etc/postgresql/postgresql.conf
     healthcheck:
       test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_USER:-ticket} -d ${POSTGRES_DB:-ticket_system}"]
       interval: 10s
       timeout: 5s
       retries: 5
+    deploy:
+      resources:
+        limits:
+          memory: 512M
+        reservations:
+          memory: 256M
     networks:
       - ticket_network
 
@@ -48,8 +56,16 @@ services:
       LICENSE_BASE_URL: ${LICENSE_BASE_URL:-https://cdkf.work}
       UPLOAD_DIR: /app/uploads
       MAX_FILE_SIZE: 10485760
+      # 限制 Node.js V8 堆内存上限 (MB)
+      NODE_OPTIONS: "--max-old-space-size=256"
     volumes:
       - uploads:/app/uploads
+    deploy:
+      resources:
+        limits:
+          memory: 384M
+        reservations:
+          memory: 256M
     networks:
       - ticket_network
 
@@ -64,6 +80,12 @@ services:
       - backend
     ports:
       - "8090:80"
+    deploy:
+      resources:
+        limits:
+          memory: 64M
+        reservations:
+          memory: 32M
     networks:
       - ticket_network
 

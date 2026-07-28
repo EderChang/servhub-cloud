@@ -65,10 +65,13 @@ RUN mkdir -p /app/uploads
 ENV NODE_ENV=production
 ENV BACKEND_HOST=0.0.0.0
 ENV BACKEND_PORT=4000
+# 限制 Node.js V8 堆内存上限 (docker-compose 也会注入, 此处作为兜底)
+ENV NODE_OPTIONS="--max-old-space-size=256"
 
 EXPOSE 4000
 
-# 启动命令: 先推送 schema 到数据库, 再启动服务
-# 使用 db push 而非 migrate deploy, 因为迁移文件基于 SQLite 生成 (含 DATETIME 类型)
-# db push 直接从 schema.prisma 生成 PostgreSQL 兼容的 DDL
-CMD ["dumb-init", "sh", "-c", "npx prisma db push --schema=packages/backend/prisma/schema.prisma --accept-data-loss && node packages/backend/dist/main.js"]
+# 启动命令: 仅首次运行 db push (用标记文件判断), 之后直接启动
+# 这样可避免每次重启都消耗内存跑 prisma
+CMD ["dumb-init", "sh", "-c", \
+  "if [ ! -f /app/.schema_pushed ]; then npx prisma db push --schema=packages/backend/prisma/schema.prisma --accept-data-loss && touch /app/.schema_pushed; fi && \
+   node packages/backend/dist/main.js"]
