@@ -150,6 +150,41 @@ export default function EntityBuilder() {
   // 实体基本信息表单
   const [entityForm] = Form.useForm();
 
+  // Watched form values for conditional rendering (avoids deeply nested shouldUpdate)
+  const watchedFormType = Form.useWatch('type', fieldForm) as string | undefined;
+  const watchedEnumOptions = Form.useWatch('enumOptions', fieldForm) as
+    | EnumOption[]
+    | undefined;
+  const watchedEnableOptionFilter = Form.useWatch(
+    'enableOptionFilter',
+    fieldForm,
+  ) as boolean | undefined;
+  const watchedOptionFilterField = Form.useWatch(
+    'optionFilterField',
+    fieldForm,
+  ) as string | undefined;
+
+  // 详情/编辑布局编辑器
+  const [detailLayoutModalOpen, setDetailLayoutModalOpen] = useState(false);
+  const [editingDetailLayout, setEditingDetailLayout] =
+    useState<LayoutDef | null>(null);
+  const [detailPanels, setDetailPanels] = useState<
+    Array<{
+      label: string;
+      columns: number;
+      rows: Array<{
+        cells: Array<{
+          field: string;
+          labelOverride?: string;
+          colspan?: number;
+          isReadOnly?: boolean;
+          isHidden?: boolean;
+        }>;
+      }>;
+    }>
+  >([]);
+  const [detailFieldToAdd, setDetailFieldToAdd] = useState<string>();
+
   const loadEntity = useCallback(async () => {
     if (!id) {
       setLoading(false);
@@ -216,6 +251,18 @@ export default function EntityBuilder() {
       loadLayouts();
     }
   }, [isEdit, id, loadFields, loadLayouts]);
+
+  // 枚举选项变化时重新校验 value 唯一性
+  useEffect(() => {
+    if (fieldDrawerOpen && watchedEnumOptions) {
+      // 延迟一帧避免与表单更新冲突
+      requestAnimationFrame(() => {
+        fieldForm
+          .validateFields(['enumOptions'])
+          .catch(() => {});
+      });
+    }
+  }, [watchedEnumOptions, fieldDrawerOpen, fieldForm]);
 
   const handleSaveEntity = async () => {
     let values: EntityFormValues;
@@ -343,6 +390,21 @@ export default function EntityBuilder() {
     setFieldSaving(true);
     try {
       const isEnumType = values.type === 'enum' || values.type === 'multiEnum';
+      // 枚举选项 value 唯一性校验
+      if (isEnumType && values.enumOptions) {
+        const enumValues = values.enumOptions
+          .map((o) => o.value)
+          .filter(Boolean);
+        const uniqueValues = new Set(enumValues);
+        if (enumValues.length !== uniqueValues.size) {
+          const duplicates = enumValues.filter(
+            (v, i) => enumValues.indexOf(v) !== i,
+          );
+          message.error(`枚举选项 value 不能重复，重复值: ${duplicates.join(', ')}`);
+          setFieldSaving(false);
+          return;
+        }
+      }
       const payload: Partial<FieldDef> = {
         name: values.name,
         label: values.label,
@@ -714,6 +776,142 @@ export default function EntityBuilder() {
     }
   };
 
+  // ============ 详情/编辑布局编辑器 ============
+  const getDetailPanels = (layout: LayoutDef) => {
+    const panels = Array.isArray(layout.panels) ? layout.panels : [];
+    return panels as Array<{
+      label: string;
+      columns: number;
+      rows: Array<{
+        cells: Array<{
+          field: string;
+          labelOverride?: string;
+          colspan?: number;
+          isReadOnly?: boolean;
+          isHidden?: boolean;
+        }>;
+      }>;
+    }>;
+  };
+
+  const openDetailLayoutEditor = (layout: LayoutDef) => {
+    setEditingDetailLayout(layout);
+    setDetailPanels(getDetailPanels(layout));
+    setDetailFieldToAdd(undefined);
+    setDetailLayoutModalOpen(true);
+  };
+
+  const addDetailField = (fieldName: string, panelIndex: number) => {
+    setDetailPanels((current) =>
+      current.map((panel, pi) => {
+        if (pi !== panelIndex) return panel;
+        // 检查字段是否已在面板中
+        const exists = panel.rows.some((row) =>
+          row.cells.some((cell) => cell.field === fieldName),
+        );
+        if (exists) return panel;
+        const field = fields.find((f) => f.name === fieldName);
+        return {
+          ...panel,
+          rows: [
+            ...panel.rows,
+            {
+              cells: [
+                {
+                  field: fieldName,
+                  labelOverride: '',
+                  colspan: 1,
+                  isReadOnly: false,
+                  isHidden: false,
+                },
+              ],
+            },
+          ],
+        };
+      }),
+    );
+    setDetailFieldToAdd(undefined);
+  };
+
+  const removeDetailField = (panelIndex: number, rowIndex: number) => {
+    setDetailPanels((current) =>
+      current.map((panel, pi) => {
+        if (pi !== panelIndex) return panel;
+        return {
+          ...panel,
+          rows: panel.rows.filter((_, ri) => ri !== rowIndex),
+        };
+      }),
+    );
+  };
+
+  const moveDetailField = (
+    panelIndex: number,
+    rowIndex: number,
+    direction: 'up' | 'down',
+  ) => {
+    setDetailPanels((current) =>
+      current.map((panel, pi) => {
+        if (pi !== panelIndex) return panel;
+        const nextIndex =
+          direction === 'up' ? rowIndex - 1 : rowIndex + 1;
+        if (nextIndex < 0 || nextIndex >= panel.rows.length) return panel;
+        const next = [...panel.rows];
+        [next[rowIndex], next[nextIndex]] = [next[nextIndex], next[rowIndex]];
+        return { ...panel, rows: next };
+      }),
+    );
+  };
+
+  const updateDetailField = (
+    panelIndex: number,
+    rowIndex: number,
+    patch: Partial<{
+      labelOverride: string;
+      colspan: number;
+      isReadOnly: boolean;
+      isHidden: boolean;
+    }>,
+  ) => {
+    setDetailPanels((current) =>
+      current.map((panel, pi) => {
+        if (pi !== panelIndex) return panel;
+        return {
+          ...panel,
+          rows: panel.rows.map((row, ri) =>
+            ri === rowIndex
+              ? { ...row, cells: [{ ...row.cells[0], ...patch }] }
+              : row,
+          ),
+        };
+      }),
+    );
+  };
+
+  const handleSaveDetailLayout = async () => {
+    if (!id || !editingDetailLayout) return;
+    setLayoutSaving(true);
+    try {
+      const updated = await entitiesApi.updateLayout(
+        id,
+        editingDetailLayout.id,
+        { panels: detailPanels } as Partial<LayoutDef>,
+      );
+      setLayouts((current) =>
+        current.map((layout) =>
+          layout.id === updated.id ? updated : layout,
+        ),
+      );
+      message.success('布局配置已保存');
+      setDetailLayoutModalOpen(false);
+    } catch (e) {
+      const err = e as { message?: string };
+      message.error(err?.message ?? '保存布局配置失败');
+    } finally {
+      setLayoutSaving(false);
+    }
+  };
+
   const renderLayoutPreview = (layout: LayoutDef) => {
     if (layout.type === 'list') {
       const columns = getListColumns(layout);
@@ -1063,6 +1261,18 @@ export default function EntityBuilder() {
                                     />
                                   </Tooltip>
                                 )}
+                                {layout.type !== 'list' && (
+                                  <Tooltip title="配置布局字段">
+                                    <Button
+                                      type="text"
+                                      size="small"
+                                      icon={<EditOutlined />}
+                                      onClick={() =>
+                                        openDetailLayoutEditor(layout)
+                                      }
+                                    />
+                                  </Tooltip>
+                                )}
                                 {!layout.isDefault && (
                                   <Tooltip title="设为默认">
                                     <Button
@@ -1288,6 +1498,24 @@ export default function EntityBuilder() {
                             name={[subField.name, 'value']}
                             rules={[
                               { required: true, message: '请输入 value' },
+                              {
+                                validator: (_, val) => {
+                                  if (!val) return Promise.resolve();
+                                  const allOptions =
+                                    fieldForm.getFieldValue('enumOptions') as
+                                      | EnumOption[]
+                                      | undefined;
+                                  const dupCount =
+                                    allOptions?.filter(
+                                      (o) => o.value === val,
+                                    ).length ?? 0;
+                                  return dupCount > 1
+                                    ? Promise.reject(
+                                        new Error('value 不能重复'),
+                                      )
+                                    : Promise.resolve();
+                                },
+                              },
                             ]}
                           >
                             <Input placeholder="value" />
@@ -1541,238 +1769,182 @@ export default function EntityBuilder() {
           </Form.Item>
 
           {/* 按条件筛选选项 — 仅 enum/multiEnum 类型显示 */}
-          <Form.Item
-            noStyle
-            shouldUpdate={(prev, cur) => prev.type !== cur.type}
-          >
-            {({ getFieldValue: readType }) => {
-              const isEnumType =
-                readType('type') === 'enum' ||
-                readType('type') === 'multiEnum';
-              if (!isEnumType) return null;
+          {(watchedFormType === 'enum' || watchedFormType === 'multiEnum') && (
+            <>
+              <Divider />
+              <Form.Item
+                name="enableOptionFilter"
+                valuePropName="checked"
+              >
+                <Checkbox>按条件筛选选项</Checkbox>
+              </Form.Item>
 
-              const controlFieldCandidates = fields.filter(
-                (f) =>
-                  f.id !== editingField?.id &&
-                  (f.type === 'enum' || f.type === 'multiEnum'),
-              );
-
-              return (
+              {watchedEnableOptionFilter && (
                 <>
-                  <Divider />
+                  <Alert
+                    type="info"
+                    showIcon
+                    message="当控制字段的值等于某个值时，只显示指定的选项"
+                    style={{ marginBottom: 12 }}
+                  />
                   <Form.Item
-                    name="enableOptionFilter"
-                    valuePropName="checked"
+                    name="optionFilterField"
+                    label="控制字段"
+                    rules={[
+                      {
+                        required: true,
+                        message: '请选择控制字段',
+                      },
+                    ]}
                   >
-                    <Checkbox>按条件筛选选项</Checkbox>
+                    <Select
+                      placeholder="选择控制字段"
+                      options={fields
+                        .filter(
+                          (f) =>
+                            f.id !== editingField?.id &&
+                            (f.type === 'enum' || f.type === 'multiEnum'),
+                        )
+                        .map((f) => ({
+                          value: f.name,
+                          label: f.label,
+                        }))}
+                    />
                   </Form.Item>
-                  <Form.Item
-                    noStyle
-                    shouldUpdate={(prev, cur) =>
-                      prev.enableOptionFilter !==
-                      cur.enableOptionFilter
-                    }
-                  >
-                    {({ getFieldValue: readEnable }) =>
-                      readEnable('enableOptionFilter') ? (
-                        <>
-                          <Alert
-                            type="info"
-                            showIcon
-                            message="当控制字段的值等于某个值时，只显示指定的选项"
-                            style={{ marginBottom: 12 }}
-                          />
-                          <Form.Item
-                            name="optionFilterField"
-                            label="控制字段"
-                            rules={[
+
+                  {(() => {
+                    const controlField = fields.find(
+                      (f) => f.name === watchedOptionFilterField,
+                    );
+                    const controlOptions =
+                      controlField?.options?.enumOptions ?? [];
+                    const myOptions =
+                      (watchedEnumOptions ?? []).filter(
+                        (o) => o.value && o.label,
+                      ) ?? [];
+
+                    return (
+                      <>
+                        <Form.List name="optionFilterMappings">
+                          {(
+                            mapFields,
+                            { add, remove },
+                          ) => (
+                            <div>
+                              <div
+                                style={{
+                                  display: 'flex',
+                                  justifyContent: 'space-between',
+                                  alignItems: 'center',
+                                  marginBottom: 12,
+                                }}
+                              >
+                                <Text strong>选项映射</Text>
+                                <Button
+                                  type="link"
+                                  size="small"
+                                  icon={<PlusOutlined />}
+                                  onClick={() =>
+                                    add({
+                                      whenValue: '',
+                                      showOptions: [],
+                                    })
+                                  }
+                                >
+                                  添加映射
+                                </Button>
+                              </div>
+                              {mapFields.map((mapField) => (
+                                <Card
+                                  key={mapField.key}
+                                  size="small"
+                                  style={{ marginBottom: 8 }}
+                                  extra={
+                                    <Button
+                                      type="text"
+                                      danger
+                                      icon={<DeleteOutlined />}
+                                      onClick={() => remove(mapField.name)}
+                                    />
+                                  }
+                                >
+                                  <Row gutter={8}>
+                                    <Col span={10}>
+                                      <Form.Item
+                                        name={[mapField.name, 'whenValue']}
+                                        label="当控制字段值为"
+                                        rules={[
+                                          {
+                                            required: true,
+                                            message: '请选择值',
+                                          },
+                                        ]}
+                                      >
+                                        <Select
+                                          placeholder="选择值"
+                                          allowClear
+                                          options={controlOptions.map(
+                                            (o) => ({
+                                              value: o.value,
+                                              label: o.label,
+                                            }),
+                                          )}
+                                        />
+                                      </Form.Item>
+                                    </Col>
+                                    <Col span={14}>
+                                      <Form.Item
+                                        name={[mapField.name, 'showOptions']}
+                                        label="显示选项"
+                                        rules={[
+                                          {
+                                            required: true,
+                                            message: '请选择要显示的选项',
+                                          },
+                                        ]}
+                                      >
+                                        <Select
+                                          mode="multiple"
+                                          placeholder="选择要显示的选项"
+                                          allowClear
+                                          options={myOptions.map((o) => ({
+                                            value: o.value,
+                                            label: o.label,
+                                          }))}
+                                        />
+                                      </Form.Item>
+                                    </Col>
+                                  </Row>
+                                </Card>
+                              ))}
+                            </div>
+                          )}
+                        </Form.List>
+                        <Form.Item
+                          name="optionFilterFallback"
+                          label="无匹配时"
+                          style={{ marginTop: 8 }}
+                        >
+                          <Segmented
+                            options={[
                               {
-                                required: true,
-                                message: '请选择控制字段',
+                                label: '显示全部',
+                                value: 'showAll',
+                              },
+                              {
+                                label: '不显示任何选项',
+                                value: 'showNone',
                               },
                             ]}
-                          >
-                            <Select
-                              placeholder="选择控制字段"
-                              options={controlFieldCandidates.map(
-                                (f) => ({
-                                  value: f.name,
-                                  label: f.label,
-                                }),
-                              )}
-                            />
-                          </Form.Item>
-
-                          <Form.Item
-                            noStyle
-                            shouldUpdate={(prev, cur) =>
-                              prev.optionFilterField !==
-                                cur.optionFilterField ||
-                              prev.enumOptions !== cur.enumOptions
-                            }
-                          >
-                            {({ getFieldValue: readFilterField }) => {
-                              const controlFieldName =
-                                readFilterField('optionFilterField');
-                              const controlField =
-                                controlFieldCandidates.find(
-                                  (f) => f.name === controlFieldName,
-                                );
-                              const controlOptions =
-                                controlField?.options?.enumOptions ??
-                                [];
-                              const currentEnumOptions =
-                                readType('enumOptions') as
-                                  | EnumOption[]
-                                  | undefined;
-                              const myOptions =
-                                currentEnumOptions?.filter(
-                                  (o) => o.value && o.label,
-                                ) ?? [];
-
-                              return (
-                                <>
-                                  <Form.List name="optionFilterMappings">
-                                    {(
-                                      mapFields,
-                                      { add, remove },
-                                    ) => (
-                                      <div>
-                                        <div
-                                          style={{
-                                            display: 'flex',
-                                            justifyContent:
-                                              'space-between',
-                                            alignItems: 'center',
-                                            marginBottom: 12,
-                                          }}
-                                        >
-                                          <Text strong>选项映射</Text>
-                                          <Button
-                                            type="link"
-                                            size="small"
-                                            icon={<PlusOutlined />}
-                                            onClick={() =>
-                                              add({
-                                                whenValue: '',
-                                                showOptions: [],
-                                              })
-                                            }
-                                          >
-                                            添加映射
-                                          </Button>
-                                        </div>
-                                        {mapFields.map((mapField) => (
-                                          <Card
-                                            key={mapField.key}
-                                            size="small"
-                                            style={{
-                                              marginBottom: 8,
-                                            }}
-                                            extra={
-                                              <Button
-                                                type="text"
-                                                danger
-                                                icon={<DeleteOutlined />}
-                                                onClick={() =>
-                                                  remove(mapField.name)
-                                                }
-                                              />
-                                            }
-                                          >
-                                            <Row gutter={8}>
-                                              <Col span={10}>
-                                                <Form.Item
-                                                  {...mapField}
-                                                  name={[
-                                                    mapField.name,
-                                                    'whenValue',
-                                                  ]}
-                                                  label="当控制字段值为"
-                                                  rules={[
-                                                    {
-                                                      required: true,
-                                                      message: '请选择值',
-                                                    },
-                                                  ]}
-                                                >
-                                                  <Select
-                                                    placeholder="选择值"
-                                                    allowClear
-                                                    options={controlOptions.map(
-                                                      (o) => ({
-                                                        value: o.value,
-                                                        label: o.label,
-                                                      }),
-                                                    )}
-                                                  />
-                                                </Form.Item>
-                                              </Col>
-                                              <Col span={14}>
-                                                <Form.Item
-                                                  {...mapField}
-                                                  name={[
-                                                    mapField.name,
-                                                    'showOptions',
-                                                  ]}
-                                                  label="显示选项"
-                                                  rules={[
-                                                    {
-                                                      required: true,
-                                                      message:
-                                                        '请选择要显示的选项',
-                                                    },
-                                                  ]}
-                                                >
-                                                  <Select
-                                                    mode="multiple"
-                                                    placeholder="选择要显示的选项"
-                                                    allowClear
-                                                    options={myOptions.map(
-                                                      (o) => ({
-                                                        value: o.value,
-                                                        label: o.label,
-                                                      }),
-                                                    )}
-                                                  />
-                                                </Form.Item>
-                                              </Col>
-                                            </Row>
-                                          </Card>
-                                        ))}
-                                      </div>
-                                    )}
-                                  </Form.List>
-                                  <Form.Item
-                                    name="optionFilterFallback"
-                                    label="无匹配时"
-                                    style={{ marginTop: 8 }}
-                                  >
-                                    <Segmented
-                                      options={[
-                                        {
-                                          label: '显示全部',
-                                          value: 'showAll',
-                                        },
-                                        {
-                                          label: '不显示任何选项',
-                                          value: 'showNone',
-                                        },
-                                      ]}
-                                    />
-                                  </Form.Item>
-                                </>
-                              );
-                            }}
-                          </Form.Item>
-                        </>
-                      ) : null
-                    }
-                  </Form.Item>
+                          />
+                        </Form.Item>
+                      </>
+                    );
+                  })()}
                 </>
-              );
-            }}
-          </Form.Item>
+              )}
+            </>
+          )}
         </Form>
       </Drawer>
 
@@ -1992,6 +2164,213 @@ export default function EntityBuilder() {
             },
           ]}
         />
+      </Modal>
+
+      {/* 详情/编辑布局编辑器 Modal */}
+      <Modal
+        title={`配置布局字段${
+          editingDetailLayout ? ` · ${editingDetailLayout.name}` : ''
+        }`}
+        width={760}
+        open={detailLayoutModalOpen}
+        onCancel={() => setDetailLayoutModalOpen(false)}
+        onOk={handleSaveDetailLayout}
+        confirmLoading={layoutSaving}
+        okText="保存配置"
+        cancelText="取消"
+      >
+        {detailPanels.map((panel, panelIndex) => (
+          <Card
+            key={panelIndex}
+            size="small"
+            title={panel.label || `面板 ${panelIndex + 1}`}
+            style={{ marginBottom: 16 }}
+            extra={
+              <Select
+                value={detailFieldToAdd}
+                onChange={(fieldName) => {
+                  if (fieldName) addDetailField(fieldName, panelIndex);
+                }}
+                placeholder="添加字段到面板"
+                style={{ width: 200 }}
+                allowClear
+                options={[
+                  { value: 'name', label: '名称' },
+                  { value: 'assignedTeam', label: '负责团队' },
+                  { value: 'assignedTo', label: '指派人员' },
+                  { value: 'createdAt', label: '创建时间' },
+                  { value: 'updatedAt', label: '更新时间' },
+                  ...fields.map((field) => ({
+                    value: field.name,
+                    label: field.label,
+                  })),
+                ].filter(
+                  (option) =>
+                    !panel.rows.some(
+                      (row) => row.cells[0]?.field === option.value,
+                    ),
+                )}
+              />
+            }
+          >
+            {panel.rows.length === 0 ? (
+              <Empty description="暂无字段" />
+            ) : (
+              <Table
+                rowKey={(row, index) => `${panelIndex}-${index}`}
+                size="small"
+                pagination={false}
+                dataSource={panel.rows.map((row, index) => ({
+                  ...row.cells[0],
+                  _index: index,
+                }))}
+                columns={[
+                  {
+                    title: '顺序',
+                    key: 'order',
+                    width: 70,
+                    render: (_v, record) => {
+                      const index = record._index;
+                      return (
+                        <Space size={0}>
+                          <Button
+                            type="text"
+                            size="small"
+                            icon={<ArrowUpOutlined />}
+                            disabled={index === 0}
+                            onClick={() =>
+                              moveDetailField(panelIndex, index, 'up')
+                            }
+                          />
+                          <Button
+                            type="text"
+                            size="small"
+                            icon={<ArrowDownOutlined />}
+                            disabled={index === panel.rows.length - 1}
+                            onClick={() =>
+                              moveDetailField(panelIndex, index, 'down')
+                            }
+                          />
+                        </Space>
+                      );
+                    },
+                  },
+                  {
+                    title: '字段',
+                    dataIndex: 'field',
+                    width: 120,
+                    render: (fieldName: string) => {
+                      const sysLabels: Record<string, string> = {
+                        name: '名称',
+                        assignedTeam: '负责团队',
+                        assignedTo: '指派人员',
+                        createdAt: '创建时间',
+                        updatedAt: '更新时间',
+                      };
+                      return (
+                        <Text>
+                          {sysLabels[fieldName] ||
+                            fields.find((f) => f.name === fieldName)?.label ||
+                            fieldName}
+                        </Text>
+                      );
+                    },
+                  },
+                  {
+                    title: '列标题',
+                    dataIndex: 'labelOverride',
+                    render: (val: string, record) => (
+                      <Input
+                        value={val}
+                        placeholder={
+                          fields.find(
+                            (f) => f.name === record.field,
+                          )?.label ?? record.field
+                        }
+                        onChange={(e) =>
+                          updateDetailField(
+                            panelIndex,
+                            record._index,
+                            { labelOverride: e.target.value },
+                          )
+                        }
+                      />
+                    ),
+                  },
+                  {
+                    title: '跨列',
+                    dataIndex: 'colspan',
+                    width: 80,
+                    render: (val: number, record) => (
+                      <Select
+                        value={val ?? 1}
+                        size="small"
+                        style={{ width: 70 }}
+                        options={[
+                          { value: 1, label: '1列' },
+                          { value: 2, label: '2列' },
+                          { value: 3, label: '3列' },
+                        ]}
+                        onChange={(v) =>
+                          updateDetailField(panelIndex, record._index, {
+                            colspan: v,
+                          })
+                        }
+                      />
+                    ),
+                  },
+                  {
+                    title: '只读',
+                    dataIndex: 'isReadOnly',
+                    width: 60,
+                    align: 'center',
+                    render: (val: boolean, record) => (
+                      <Checkbox
+                        checked={!!val}
+                        onChange={(e) =>
+                          updateDetailField(panelIndex, record._index, {
+                            isReadOnly: e.target.checked,
+                          })
+                        }
+                      />
+                    ),
+                  },
+                  {
+                    title: '隐藏',
+                    dataIndex: 'isHidden',
+                    width: 60,
+                    align: 'center',
+                    render: (val: boolean, record) => (
+                      <Checkbox
+                        checked={!!val}
+                        onChange={(e) =>
+                          updateDetailField(panelIndex, record._index, {
+                            isHidden: e.target.checked,
+                          })
+                        }
+                      />
+                    ),
+                  },
+                  {
+                    title: '',
+                    key: 'delete',
+                    width: 48,
+                    render: (_v, record) => (
+                      <Button
+                        type="text"
+                        danger
+                        icon={<DeleteOutlined />}
+                        onClick={() =>
+                          removeDetailField(panelIndex, record._index)
+                        }
+                      />
+                    ),
+                  },
+                ]}
+              />
+            )}
+          </Card>
+        ))}
       </Modal>
     </div>
   );
