@@ -40,25 +40,28 @@ async function bootstrap() {
   // 全局拦截器
   app.useGlobalInterceptors(new RequestLoggerInterceptor(), new TransformInterceptor());
 
-  // 请求体大小限制
-  app.use(json({ limit: '50mb' }));
-  app.use(urlencoded({ extended: true, limit: '50mb' }));
+  // 请求体大小限制 (生产环境降低以节省内存)
+  const maxBodySize = process.env.NODE_ENV === 'production' ? '10mb' : '50mb';
+  app.use(json({ limit: maxBodySize }));
+  app.use(urlencoded({ extended: true, limit: maxBodySize }));
 
-  // Swagger 文档
-  const config = new DocumentBuilder()
-    .setTitle('EasyGanGan API')
-    .setDescription('EasyGanGan 客服管理工作台系统 - 集成工单、知识库、数据分析的一站式客服平台')
-    .setVersion('0.1.0')
-    .addBearerAuth(
-      { type: 'http', scheme: 'bearer', bearerFormat: 'JWT' },
-      'access-token',
-    )
-    .addApiKey({ type: 'apiKey', name: 'X-API-Token', in: 'header' }, 'api-token')
-    .build();
-  const document = SwaggerModule.createDocument(app, config);
-  SwaggerModule.setup('api/docs', app, document, {
-    swaggerOptions: { persistAuthorization: true },
-  });
+  // Swagger 文档 (仅在非生产环境启用，节省内存和启动时间)
+  if (process.env.NODE_ENV !== 'production') {
+    const config = new DocumentBuilder()
+      .setTitle('EasyGanGan API')
+      .setDescription('EasyGanGan 客服管理工作台系统 - 集成工单、知识库、数据分析的一站式客服平台')
+      .setVersion('0.1.0')
+      .addBearerAuth(
+        { type: 'http', scheme: 'bearer', bearerFormat: 'JWT' },
+        'access-token',
+      )
+      .addApiKey({ type: 'apiKey', name: 'X-API-Token', in: 'header' }, 'api-token')
+      .build();
+    const document = SwaggerModule.createDocument(app, config);
+    SwaggerModule.setup('api/docs', app, document, {
+      swaggerOptions: { persistAuthorization: true },
+    });
+  }
 
   const port = parseInt(process.env.BACKEND_PORT ?? '4000', 10);
   const host = process.env.BACKEND_HOST ?? '0.0.0.0';
