@@ -1607,7 +1607,8 @@ export default function EntityBuilder() {
                             noStyle
                             shouldUpdate={(prev, cur) =>
                               prev.optionFilterField !==
-                              cur.optionFilterField
+                                cur.optionFilterField ||
+                              prev.enumOptions !== cur.enumOptions
                             }
                           >
                             {({ getFieldValue: readFilterField }) => {
@@ -1630,40 +1631,38 @@ export default function EntityBuilder() {
                                 ) ?? [];
 
                               return (
-                                <Form.List name="optionFilterMappings">
-                                  {(
-                                    mapFields,
-                                    { add, remove },
-                                  ) => (
-                                    <div>
-                                      <div
-                                        style={{
-                                          display: 'flex',
-                                          justifyContent:
-                                            'space-between',
-                                          alignItems: 'center',
-                                          marginBottom: 12,
-                                        }}
-                                      >
-                                        <Text strong>
-                                          选项映射
-                                        </Text>
-                                        <Button
-                                          type="link"
-                                          size="small"
-                                          icon={<PlusOutlined />}
-                                          onClick={() =>
-                                            add({
-                                              whenValue: '',
-                                              showOptions: [],
-                                            })
-                                          }
+                                <>
+                                  <Form.List name="optionFilterMappings">
+                                    {(
+                                      mapFields,
+                                      { add, remove },
+                                    ) => (
+                                      <div>
+                                        <div
+                                          style={{
+                                            display: 'flex',
+                                            justifyContent:
+                                              'space-between',
+                                            alignItems: 'center',
+                                            marginBottom: 12,
+                                          }}
                                         >
-                                          添加映射
-                                        </Button>
-                                      </div>
-                                      {mapFields.map(
-                                        (mapField) => (
+                                          <Text strong>选项映射</Text>
+                                          <Button
+                                            type="link"
+                                            size="small"
+                                            icon={<PlusOutlined />}
+                                            onClick={() =>
+                                              add({
+                                                whenValue: '',
+                                                showOptions: [],
+                                              })
+                                            }
+                                          >
+                                            添加映射
+                                          </Button>
+                                        </div>
+                                        {mapFields.map((mapField) => (
                                           <Card
                                             key={mapField.key}
                                             size="small"
@@ -1674,13 +1673,9 @@ export default function EntityBuilder() {
                                               <Button
                                                 type="text"
                                                 danger
-                                                icon={
-                                                  <DeleteOutlined />
-                                                }
+                                                icon={<DeleteOutlined />}
                                                 onClick={() =>
-                                                  remove(
-                                                    mapField.name,
-                                                  )
+                                                  remove(mapField.name)
                                                 }
                                               />
                                             }
@@ -1688,6 +1683,7 @@ export default function EntityBuilder() {
                                             <Row gutter={8}>
                                               <Col span={10}>
                                                 <Form.Item
+                                                  {...mapField}
                                                   name={[
                                                     mapField.name,
                                                     'whenValue',
@@ -1696,13 +1692,13 @@ export default function EntityBuilder() {
                                                   rules={[
                                                     {
                                                       required: true,
-                                                      message:
-                                                        '请选择值',
+                                                      message: '请选择值',
                                                     },
                                                   ]}
                                                 >
                                                   <Select
                                                     placeholder="选择值"
+                                                    allowClear
                                                     options={controlOptions.map(
                                                       (o) => ({
                                                         value: o.value,
@@ -1714,6 +1710,7 @@ export default function EntityBuilder() {
                                               </Col>
                                               <Col span={14}>
                                                 <Form.Item
+                                                  {...mapField}
                                                   name={[
                                                     mapField.name,
                                                     'showOptions',
@@ -1730,6 +1727,7 @@ export default function EntityBuilder() {
                                                   <Select
                                                     mode="multiple"
                                                     placeholder="选择要显示的选项"
+                                                    allowClear
                                                     options={myOptions.map(
                                                       (o) => ({
                                                         value: o.value,
@@ -1741,29 +1739,29 @@ export default function EntityBuilder() {
                                               </Col>
                                             </Row>
                                           </Card>
-                                        ),
-                                      )}
-                                      <Form.Item
-                                        name="optionFilterFallback"
-                                        label="无匹配时"
-                                        style={{ marginTop: 8 }}
-                                      >
-                                        <Segmented
-                                          options={[
-                                            {
-                                              label: '显示全部',
-                                              value: 'showAll',
-                                            },
-                                            {
-                                              label: '不显示任何选项',
-                                              value: 'showNone',
-                                            },
-                                          ]}
-                                        />
-                                      </Form.Item>
-                                    </div>
-                                  )}
-                                </Form.List>
+                                        ))}
+                                      </div>
+                                    )}
+                                  </Form.List>
+                                  <Form.Item
+                                    name="optionFilterFallback"
+                                    label="无匹配时"
+                                    style={{ marginTop: 8 }}
+                                  >
+                                    <Segmented
+                                      options={[
+                                        {
+                                          label: '显示全部',
+                                          value: 'showAll',
+                                        },
+                                        {
+                                          label: '不显示任何选项',
+                                          value: 'showNone',
+                                        },
+                                      ]}
+                                    />
+                                  </Form.Item>
+                                </>
                               );
                             }}
                           </Form.Item>
