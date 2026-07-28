@@ -292,9 +292,10 @@ export class LicenseService implements OnModuleInit {
         });
         return { valid: false, remainingSeconds: 0, needReactivate: true };
       }
-      // 7 天内可离线使用
-      const sevenDaysMs = 7 * 24 * 60 * 60 * 1000;
-      if (now - license.activatedAt.getTime() < sevenDaysMs) {
+      // 基于上次成功心跳的离线宽限期：72 小时内仍信任本地状态
+      const threeDaysMs = 3 * 24 * 60 * 60 * 1000;
+      const lastHb = license.lastHeartbeatAt ? license.lastHeartbeatAt.getTime() : 0;
+      if (now - lastHb < threeDaysMs) {
         return {
           valid: true,
           remainingSeconds: Math.floor((expiry - now) / 1000),
@@ -394,7 +395,12 @@ export class LicenseService implements OnModuleInit {
 
   // ========== 状态查询 ==========
 
-  /** 检查授权是否有效（守卫每次请求都会调） */
+  /**
+   * 检查授权是否有效（守卫每次请求都会调）
+   * 仅检查本地 DB 状态，不做在线验证。
+   * 在线验证由 heartbeat 定时任务和 getStatus() 负责，
+   * 避免外部服务器网络波动导致所有 API 请求 403。
+   */
   async isActive(): Promise<boolean> {
     const license = await this.prisma.systemLicense.findUnique({ where: { id: 'default' } });
     if (!license || license.status !== 'active') return false;
@@ -405,15 +411,6 @@ export class LicenseService implements OnModuleInit {
       });
       return false;
     }
-
-    // 每 2 分钟做一次在线验证，防止服务器端撤销后本地无感知
-    const twoMinutesAgo = Date.now() - 2 * 60 * 1000;
-    const lastCheck = license.lastHeartbeatAt ? license.lastHeartbeatAt.getTime() : 0;
-    if (lastCheck < twoMinutesAgo) {
-      const result = await this.verify();
-      if (!result.valid) return false;
-    }
-
     return true;
   }
 
@@ -431,7 +428,16 @@ export class LicenseService implements OnModuleInit {
       try {
         const result = await this.verify();
         if (!result.valid) {
-          return { activated: false, status: 'revoked' as const };
+          // 重新读取 DB：如果是 403/401 或过期，DB 状态已被 verify 更新；
+          // 如果只是网络错误且宽限期失效，DB 状态仍为 active，此时信任本地状态
+          const afterVerify = await this.prisma.systemLicense.findUnique({ where: { id: 'default' } });
+          if (afterVerify && afterVerify.status === 'active' && afterVerify.expiresAt > new Date()) {
+            // 网络波动导致的验证失败，本地状态仍有效
+            this.logger.warn('在线验证失败但本地状态有效，使用离线模式继续运行');
+          } else {
+            const s = afterVerify?.status || 'revoked';
+            return { activated: false, status: s as string };
+          }
         }
       } catch {
         // verify 内部已有容错，这里忽略额外异常
