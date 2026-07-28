@@ -16,6 +16,7 @@ import {
   message,
 } from 'antd';
 import {
+  CloudSyncOutlined,
   DeleteOutlined,
   MenuOutlined,
   PlusOutlined,
@@ -30,6 +31,7 @@ import { settingsApi } from '../../api';
 import NavigationSettingsPanel from './NavigationSettingsPanel';
 import TicketReminderSettings from './TicketReminderSettings';
 import AttachmentSettingsPanel from './AttachmentSettingsPanel';
+import LicenseSettingsPanel from './LicenseSettingsPanel';
 
 const { Title, Text } = Typography;
 
@@ -338,6 +340,16 @@ export default function Settings() {
               </Space>
             ),
             children: <AttachmentSettingsPanel />,
+          },
+          {
+            key: 'license',
+            label: (
+              <Space size={6}>
+                <CloudSyncOutlined />
+                授权管理
+              </Space>
+            ),
+            children: <LicenseSettingsPanel />,
           },
           {
             key: 'advanced',

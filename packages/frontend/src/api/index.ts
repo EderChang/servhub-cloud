@@ -1733,6 +1733,12 @@ export interface LicenseStatus {
   expiresInDays?: number;
 }
 
+export interface LicenseSyncResult {
+  valid: boolean;
+  remainingSeconds: number;
+  needReactivate: boolean;
+}
+
 export const licenseApi = {
   getStatus: () =>
     request<LicenseStatus>({ method: 'GET', url: '/license/status' }),
@@ -1742,6 +1748,8 @@ export const licenseApi = {
       url: '/license/activate',
       data: { code, deviceInfo },
     }),
+  sync: () =>
+    request<LicenseSyncResult>({ method: 'POST', url: '/license/verify' }),
 };
 
 // Re-export common types
