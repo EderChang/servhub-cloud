@@ -14,6 +14,7 @@ import {
 } from 'antd';
 import { CloseOutlined, SaveOutlined } from '@ant-design/icons';
 import { DynamicField } from '../../components/DynamicField';
+import { LayoutFormRenderer, getDefaultLayout, getLayoutPanels } from '../../components/LayoutFormRenderer';
 import AttachmentPanel from '../../components/AttachmentPanel';
 import {
   attachmentsApi,
@@ -173,44 +174,58 @@ export default function RecordEdit() {
   const fields: FieldDef[] = entity?.fields ?? [];
   const entityLabel = entity?.labelSingular || entity?.label || '记录';
 
+  // Check for default edit layout
+  const editLayout = entity ? getDefaultLayout(entity.layouts, 'edit') : undefined;
+  const editPanels = getLayoutPanels(editLayout);
+  const hasLayout = editPanels.length > 0;
+
   return (
     <div>
       <Card title={isEdit ? `编辑${entityLabel}` : `新建${entityLabel}`}>
         <Form form={form} layout="vertical">
+          {hasLayout ? (
+            <LayoutFormRenderer
+              panels={editPanels}
+              fields={fields}
+            />
+          ) : (
+            <Row gutter={16}>
+              {fields.map((field) => (
+                <Form.Item noStyle shouldUpdate key={field.id}>
+                  {({ getFieldsValue }) => {
+                    const currentValues = getFieldsValue(true) as Record<string, unknown>;
+                    if (!isFieldVisible(field, currentValues)) {
+                      return null;
+                    }
+                    const fullWidth =
+                      field.type === 'text' || field.type === 'json';
+                    return (
+                      <Col xs={24} md={fullWidth ? 24 : 12}>
+                        <Form.Item
+                          name={field.name}
+                          label={field.label}
+                          rules={
+                            field.isRequired && field.type !== 'bool'
+                              ? [
+                                  {
+                                    required: true,
+                                    message: `请填写${field.label}`,
+                                  },
+                                ]
+                              : []
+                          }
+                          tooltip={field.description ?? undefined}
+                        >
+                          <DynamicField field={field} formValues={currentValues} />
+                        </Form.Item>
+                      </Col>
+                    );
+                  }}
+                </Form.Item>
+              ))}
+            </Row>
+          )}
           <Row gutter={16}>
-            {fields.map((field) => (
-              <Form.Item noStyle shouldUpdate key={field.id}>
-                {({ getFieldsValue }) => {
-                  const currentValues = getFieldsValue(true) as Record<string, unknown>;
-                  if (!isFieldVisible(field, currentValues)) {
-                    return null;
-                  }
-                  const fullWidth =
-                    field.type === 'text' || field.type === 'json';
-                  return (
-                    <Col xs={24} md={fullWidth ? 24 : 12}>
-                      <Form.Item
-                        name={field.name}
-                        label={field.label}
-                        rules={
-                          field.isRequired && field.type !== 'bool'
-                            ? [
-                                {
-                                  required: true,
-                                  message: `请填写${field.label}`,
-                                },
-                              ]
-                            : []
-                        }
-                        tooltip={field.description ?? undefined}
-                      >
-                        <DynamicField field={field} formValues={currentValues} />
-                      </Form.Item>
-                    </Col>
-                  );
-                }}
-              </Form.Item>
-            ))}
             <Col xs={24} md={12}>
               <Form.Item name="assignedToId" label="分配给">
                 <Select

@@ -609,9 +609,11 @@ export default function EntityBuilder() {
 
   const handleSaveLayout = async () => {
     if (!id) return;
-    let values: { name: string; columns: number };
+    let values: { name: string; columns?: number };
     try {
-      values = await layoutForm.validateFields();
+      values = await layoutForm.validateFields(
+        layoutType === 'list' ? ['name'] : ['name', 'columns'],
+      );
     } catch {
       return;
     }
@@ -623,7 +625,7 @@ export default function EntityBuilder() {
         panels:
           layoutType === 'list'
             ? ({ columns: [] } as LayoutDef['panels'])
-            : [{ columns: values.columns, rows: [] }],
+            : [{ label: '基本信息', columns: values.columns ?? 2, rows: [] }],
         isDefault: currentLayouts.length === 0,
       });
       setLayouts((prev) => [...prev, created]);
@@ -778,8 +780,15 @@ export default function EntityBuilder() {
 
   // ============ 详情/编辑布局编辑器 ============
   const getDetailPanels = (layout: LayoutDef) => {
-    const panels = Array.isArray(layout.panels) ? layout.panels : [];
-    return panels as Array<{
+    const rawPanels = Array.isArray(layout.panels) ? layout.panels : [];
+    // 将多单元格行扁平化为单单元格行，使编辑器能正确处理
+    return rawPanels.map((panel: any) => ({
+      label: panel.label ?? '',
+      columns: panel.columns ?? 1,
+      rows: panel.rows.flatMap((row: any) =>
+        (row.cells ?? []).map((cell: any) => ({ cells: [cell] })),
+      ),
+    })) as Array<{
       label: string;
       columns: number;
       rows: Array<{
@@ -886,6 +895,28 @@ export default function EntityBuilder() {
         };
       }),
     );
+  };
+
+  const addDetailPanel = () => {
+    setDetailPanels((current) => [
+      ...current,
+      { label: `面板 ${current.length + 1}`, columns: 2, rows: [] },
+    ]);
+  };
+
+  const updateDetailPanel = (
+    panelIndex: number,
+    patch: Partial<{ label: string; columns: number }>,
+  ) => {
+    setDetailPanels((current) =>
+      current.map((panel, pi) =>
+        pi === panelIndex ? { ...panel, ...patch } : panel,
+      ),
+    );
+  };
+
+  const removeDetailPanel = (panelIndex: number) => {
+    setDetailPanels((current) => current.filter((_, pi) => pi !== panelIndex));
   };
 
   const handleSaveDetailLayout = async () => {
@@ -1950,7 +1981,7 @@ export default function EntityBuilder() {
 
       {/* 新建布局 Modal */}
       <Modal
-        title="新建布局"
+        title={`新建${LAYOUT_TYPE_OPTIONS.find((o) => o.value === layoutType)?.label ?? '布局'}`}
         open={layoutModalOpen}
         onCancel={() => setLayoutModalOpen(false)}
         confirmLoading={layoutSaving}
@@ -1966,19 +1997,29 @@ export default function EntityBuilder() {
           >
             <Input placeholder="如 默认详情布局" />
           </Form.Item>
-          <Form.Item
-            name="columns"
-            label="列数"
-            rules={[{ required: true, message: '请选择列数' }]}
-          >
-            <Select
-              options={[
-                { value: 1, label: '1 列' },
-                { value: 2, label: '2 列' },
-                { value: 3, label: '3 列' },
-              ]}
+          {layoutType !== 'list' && (
+            <Form.Item
+              name="columns"
+              label="面板列数"
+              rules={[{ required: true, message: '请选择列数' }]}
+            >
+              <Select
+                options={[
+                  { value: 1, label: '1 列' },
+                  { value: 2, label: '2 列' },
+                  { value: 3, label: '3 列' },
+                ]}
+              />
+            </Form.Item>
+          )}
+          {layoutType === 'list' && (
+            <Alert
+              type="info"
+              showIcon
+              message="列表布局创建后，可通过编辑按钮配置列表字段"
+              style={{ marginTop: 8 }}
             />
-          </Form.Item>
+          )}
         </Form>
       </Modal>
 
@@ -2171,7 +2212,7 @@ export default function EntityBuilder() {
         title={`配置布局字段${
           editingDetailLayout ? ` · ${editingDetailLayout.name}` : ''
         }`}
-        width={760}
+        width={860}
         open={detailLayoutModalOpen}
         onCancel={() => setDetailLayoutModalOpen(false)}
         onOk={handleSaveDetailLayout}
@@ -2179,20 +2220,68 @@ export default function EntityBuilder() {
         okText="保存配置"
         cancelText="取消"
       >
+        {detailPanels.length === 0 && (
+          <Empty description="暂无面板，请先添加面板" style={{ marginBottom: 16 }}>
+            <Button type="primary" icon={<PlusOutlined />} onClick={addDetailPanel}>
+              添加面板
+            </Button>
+          </Empty>
+        )}
+
         {detailPanels.map((panel, panelIndex) => (
           <Card
             key={panelIndex}
             size="small"
-            title={panel.label || `面板 ${panelIndex + 1}`}
             style={{ marginBottom: 16 }}
+            title={
+              <Row gutter={8} align="middle" style={{ flexWrap: 'nowrap' }}>
+                <Col flex="auto">
+                  <Input
+                    value={panel.label}
+                    placeholder={`面板 ${panelIndex + 1}`}
+                    onChange={(e) =>
+                      updateDetailPanel(panelIndex, { label: e.target.value })
+                    }
+                    style={{ width: 200 }}
+                  />
+                </Col>
+                <Col>
+                  <Text type="secondary" style={{ fontSize: 12 }}>列数:</Text>
+                  <Select
+                    value={panel.columns}
+                    size="small"
+                    style={{ width: 70, marginLeft: 4 }}
+                    options={[
+                      { value: 1, label: '1列' },
+                      { value: 2, label: '2列' },
+                      { value: 3, label: '3列' },
+                    ]}
+                    onChange={(v) => updateDetailPanel(panelIndex, { columns: v })}
+                  />
+                </Col>
+              </Row>
+            }
             extra={
+              <Popconfirm
+                title="删除面板"
+                description="确定要删除此面板吗？面板内的字段配置将丢失。"
+                onConfirm={() => removeDetailPanel(panelIndex)}
+                okText="删除"
+                okType="danger"
+                cancelText="取消"
+              >
+                <Button type="text" size="small" danger icon={<DeleteOutlined />} />
+              </Popconfirm>
+            }
+          >
+            <div style={{ marginBottom: 8 }}>
               <Select
                 value={detailFieldToAdd}
                 onChange={(fieldName) => {
                   if (fieldName) addDetailField(fieldName, panelIndex);
                 }}
-                placeholder="添加字段到面板"
-                style={{ width: 200 }}
+                placeholder="选择字段添加到面板"
+                style={{ width: 240 }}
                 allowClear
                 options={[
                   { value: 'name', label: '名称' },
@@ -2211,13 +2300,12 @@ export default function EntityBuilder() {
                     ),
                 )}
               />
-            }
-          >
+            </div>
             {panel.rows.length === 0 ? (
-              <Empty description="暂无字段" />
+              <Empty description="暂无字段" image={Empty.PRESENTED_IMAGE_SIMPLE} />
             ) : (
               <Table
-                rowKey={(row, index) => `${panelIndex}-${index}`}
+                rowKey={(record: any) => `${panelIndex}-${record._index}`}
                 size="small"
                 pagination={false}
                 dataSource={panel.rows.map((row, index) => ({
@@ -2228,32 +2316,29 @@ export default function EntityBuilder() {
                   {
                     title: '顺序',
                     key: 'order',
-                    width: 70,
-                    render: (_v, record) => {
-                      const index = record._index;
-                      return (
-                        <Space size={0}>
-                          <Button
-                            type="text"
-                            size="small"
-                            icon={<ArrowUpOutlined />}
-                            disabled={index === 0}
-                            onClick={() =>
-                              moveDetailField(panelIndex, index, 'up')
-                            }
-                          />
-                          <Button
-                            type="text"
-                            size="small"
-                            icon={<ArrowDownOutlined />}
-                            disabled={index === panel.rows.length - 1}
-                            onClick={() =>
-                              moveDetailField(panelIndex, index, 'down')
-                            }
-                          />
-                        </Space>
-                      );
-                    },
+                    width: 60,
+                    render: (_v: any, record: any) => (
+                      <Space size={0}>
+                        <Button
+                          type="text"
+                          size="small"
+                          icon={<ArrowUpOutlined />}
+                          disabled={record._index === 0}
+                          onClick={() =>
+                            moveDetailField(panelIndex, record._index, 'up')
+                          }
+                        />
+                        <Button
+                          type="text"
+                          size="small"
+                          icon={<ArrowDownOutlined />}
+                          disabled={record._index === panel.rows.length - 1}
+                          onClick={() =>
+                            moveDetailField(panelIndex, record._index, 'down')
+                          }
+                        />
+                      </Space>
+                    ),
                   },
                   {
                     title: '字段',
@@ -2277,22 +2362,19 @@ export default function EntityBuilder() {
                     },
                   },
                   {
-                    title: '列标题',
+                    title: '列标题覆盖',
                     dataIndex: 'labelOverride',
-                    render: (val: string, record) => (
+                    render: (val: string, record: any) => (
                       <Input
                         value={val}
                         placeholder={
-                          fields.find(
-                            (f) => f.name === record.field,
-                          )?.label ?? record.field
+                          fields.find((f) => f.name === record.field)?.label ??
+                          record.field
                         }
                         onChange={(e) =>
-                          updateDetailField(
-                            panelIndex,
-                            record._index,
-                            { labelOverride: e.target.value },
-                          )
+                          updateDetailField(panelIndex, record._index, {
+                            labelOverride: e.target.value,
+                          })
                         }
                       />
                     ),
@@ -2300,16 +2382,16 @@ export default function EntityBuilder() {
                   {
                     title: '跨列',
                     dataIndex: 'colspan',
-                    width: 80,
-                    render: (val: number, record) => (
+                    width: 70,
+                    render: (val: number, record: any) => (
                       <Select
                         value={val ?? 1}
                         size="small"
-                        style={{ width: 70 }}
+                        style={{ width: 60 }}
                         options={[
-                          { value: 1, label: '1列' },
-                          { value: 2, label: '2列' },
-                          { value: 3, label: '3列' },
+                          { value: 1, label: '1' },
+                          { value: 2, label: '2' },
+                          { value: 3, label: '3' },
                         ]}
                         onChange={(v) =>
                           updateDetailField(panelIndex, record._index, {
@@ -2322,9 +2404,9 @@ export default function EntityBuilder() {
                   {
                     title: '只读',
                     dataIndex: 'isReadOnly',
-                    width: 60,
+                    width: 50,
                     align: 'center',
-                    render: (val: boolean, record) => (
+                    render: (val: boolean, record: any) => (
                       <Checkbox
                         checked={!!val}
                         onChange={(e) =>
@@ -2338,9 +2420,9 @@ export default function EntityBuilder() {
                   {
                     title: '隐藏',
                     dataIndex: 'isHidden',
-                    width: 60,
+                    width: 50,
                     align: 'center',
-                    render: (val: boolean, record) => (
+                    render: (val: boolean, record: any) => (
                       <Checkbox
                         checked={!!val}
                         onChange={(e) =>
@@ -2354,11 +2436,12 @@ export default function EntityBuilder() {
                   {
                     title: '',
                     key: 'delete',
-                    width: 48,
-                    render: (_v, record) => (
+                    width: 40,
+                    render: (_v: any, record: any) => (
                       <Button
                         type="text"
                         danger
+                        size="small"
                         icon={<DeleteOutlined />}
                         onClick={() =>
                           removeDetailField(panelIndex, record._index)
@@ -2371,6 +2454,17 @@ export default function EntityBuilder() {
             )}
           </Card>
         ))}
+
+        {detailPanels.length > 0 && (
+          <Button
+            type="dashed"
+            block
+            icon={<PlusOutlined />}
+            onClick={addDetailPanel}
+          >
+            添加面板
+          </Button>
+        )}
       </Modal>
     </div>
   );

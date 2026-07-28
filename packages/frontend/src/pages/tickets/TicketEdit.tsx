@@ -26,6 +26,7 @@ import {
   SyncOutlined,
 } from '@ant-design/icons';
 import { DynamicField } from '../../components/DynamicField';
+import { LayoutFormRenderer, getDefaultLayout, getLayoutPanels } from '../../components/LayoutFormRenderer';
 import AttachmentPanel from '../../components/AttachmentPanel';
 import {
   attachmentsApi,
@@ -351,12 +352,14 @@ export default function TicketEdit() {
   const fields: FieldDef[] = [...(entity?.fields ?? [])]
     .filter((f) => f.name !== 'name')
     .sort((a, b) => a.order - b.order);
-  const basicFieldNames = new Set([
-    'subject',
-    'status',
-    'priority',
-    'type',
-  ]);
+
+  // Check for default edit layout
+  const editLayout = entity ? getDefaultLayout(entity.layouts, 'edit') : undefined;
+  const editPanels = getLayoutPanels(editLayout);
+  const hasLayout = editPanels.length > 0;
+
+  // Fallback: split fields into sections (when no layout)
+  const basicFieldNames = new Set(['subject', 'status', 'priority', 'type']);
   const contentFieldNames = new Set(['description', 'resolution']);
   const basicFields = fields.filter((field) => basicFieldNames.has(field.name));
   const contentFields = fields.filter((field) =>
@@ -445,44 +448,52 @@ export default function TicketEdit() {
       <Form form={form} layout="vertical" onFinish={handleSave}>
         <Row gutter={[16, 16]} align="top">
           <Col xs={24} md={16}>
-            <Card styles={{ body: { padding: '22px 24px 6px' } }}>
-              {basicFields.length > 0 && (
-                <>
-                  <div style={{ marginBottom: 16 }}>
-                    <Text strong style={{ fontSize: 16 }}>
-                      基本信息
-                    </Text>
-                    <br />
-                    <Text type="secondary">
-                      工单主题、状态与处理优先级
-                    </Text>
-                  </div>
-                  <Row gutter={[24, 0]}>
-                    {basicFields.map((field) => renderField(field))}
-                  </Row>
-                </>
-              )}
+            {hasLayout ? (
+              <LayoutFormRenderer
+                panels={editPanels}
+                fields={fields}
+                linkOptionsByEntity={linkOptionsByEntity}
+              />
+            ) : (
+              <Card styles={{ body: { padding: '22px 24px 6px' } }}>
+                {basicFields.length > 0 && (
+                  <>
+                    <div style={{ marginBottom: 16 }}>
+                      <Text strong style={{ fontSize: 16 }}>
+                        基本信息
+                      </Text>
+                      <br />
+                      <Text type="secondary">
+                        工单主题、状态与处理优先级
+                      </Text>
+                    </div>
+                    <Row gutter={[24, 0]}>
+                      {basicFields.map((field) => renderField(field))}
+                    </Row>
+                  </>
+                )}
 
-              {contentFields.length > 0 && (
-                <>
-                  <Divider style={{ margin: '4px 0 20px' }} />
-                  <div style={{ marginBottom: 16 }}>
-                    <Text strong style={{ fontSize: 16 }}>
-                      问题与处理
-                    </Text>
-                    <br />
-                    <Text type="secondary">
-                      问题描述及对应解决方案
-                    </Text>
-                  </div>
-                  <Row gutter={[24, 0]}>
-                    {contentFields.map((field) =>
-                      renderField(field, true),
-                    )}
-                  </Row>
-                </>
-              )}
-            </Card>
+                {contentFields.length > 0 && (
+                  <>
+                    <Divider style={{ margin: '4px 0 20px' }} />
+                    <div style={{ marginBottom: 16 }}>
+                      <Text strong style={{ fontSize: 16 }}>
+                        问题与处理
+                      </Text>
+                      <br />
+                      <Text type="secondary">
+                        问题描述及对应解决方案
+                      </Text>
+                    </div>
+                    <Row gutter={[24, 0]}>
+                      {contentFields.map((field) =>
+                        renderField(field, true),
+                      )}
+                    </Row>
+                  </>
+                )}
+              </Card>
+            )}
             <Card size="small" style={{ marginTop: 16 }}>
               <AttachmentPanel
                 entityType="Ticket"
