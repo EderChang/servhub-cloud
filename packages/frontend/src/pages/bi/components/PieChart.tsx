@@ -10,7 +10,7 @@ interface PieChartProps {
   }>;
   radius?: [string, string];
   roseType?: boolean;
-  height?: number;
+  height?: number | string;
   loading?: boolean;
   color?: string[];
 }
@@ -31,7 +31,7 @@ export default function PieChart({
   data,
   radius = ['40%', '70%'],
   roseType = false,
-  height = 340,
+  height = '100%',
   loading = false,
   color,
 }: PieChartProps) {
@@ -83,11 +83,41 @@ export default function PieChart({
   const hasData = data.length > 0 && data.some((item) => item.value > 0);
 
   return (
-    <Card title={title} size="small" loading={loading}>
+    <Card
+      title={title}
+      size="small"
+      loading={loading}
+      style={{ height: '100%', minHeight: 0, overflow: 'hidden' }}
+      styles={{
+        body: {
+          height: title ? 'calc(100% - 40px)' : '100%',
+          minHeight: 0,
+          padding: '8px 12px 12px',
+          boxSizing: 'border-box',
+          display: 'flex',
+          flexDirection: 'column',
+          overflow: 'hidden',
+        },
+      }}
+    >
       {hasData ? (
-        <ReactECharts option={option} style={{ height }} />
+        <ReactECharts
+          option={option}
+          style={{ width: '100%', height, minHeight: 0, flex: 1 }}
+        />
       ) : (
-        <Empty description="暂无数据" style={{ padding: 40 }} />
+        <Empty
+          description="暂无数据"
+          style={{
+            minHeight: 0,
+            flex: 1,
+            margin: 0,
+            padding: 16,
+            display: 'flex',
+            flexDirection: 'column',
+            justifyContent: 'center',
+          }}
+        />
       )}
     </Card>
   );

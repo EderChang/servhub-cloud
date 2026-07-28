@@ -321,11 +321,11 @@ function buildDefaultWidgets(
   });
 
   // 趋势图占左半边，饼图和柱状图占右半边
-  widgets.push({ id: 'line1', type: 'line', title: '趋势分析', x: 0, y: 6, w: 24, h: 10 });
-  widgets.push({ id: 'pie1', type: 'pie', title: '主体分布', x: 24, y: 6, w: 12, h: 10 });
-  widgets.push({ id: 'bar1', type: 'bar', title: '主体排行', x: 36, y: 6, w: 12, h: 10 });
+  widgets.push({ id: 'line1', type: 'line', title: '趋势分析', x: 0, y: 5, w: 24, h: 10 });
+  widgets.push({ id: 'pie1', type: 'pie', title: '主体分布', x: 24, y: 5, w: 12, h: 10 });
+  widgets.push({ id: 'bar1', type: 'bar', title: '主体排行', x: 36, y: 5, w: 12, h: 10 });
   // 数据表格占满整行
-  widgets.push({ id: 'table1', type: 'table', title: '明细数据', x: 0, y: 17, w: 48, h: 14 });
+  widgets.push({ id: 'table1', type: 'table', title: '明细数据', x: 0, y: 15, w: 48, h: 14 });
 
   return widgets;
 }

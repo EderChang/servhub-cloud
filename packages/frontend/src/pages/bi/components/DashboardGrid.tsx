@@ -75,9 +75,9 @@ const snapToGrid = (value: number): number => {
 
 const WIDGET_MIN_SIZE: Record<WidgetType, { w: number; h: number }> = {
   kpi: { w: 8, h: 5 },
-  line: { w: 12, h: 8 },
-  bar: { w: 12, h: 8 },
-  pie: { w: 10, h: 8 },
+  line: { w: 12, h: 6 },
+  bar: { w: 12, h: 6 },
+  pie: { w: 10, h: 6 },
   table: { w: 16, h: 8 },
 };
 
@@ -115,15 +115,23 @@ function normalizeWidgetLayout(widgets: DashboardWidgetConfig[]): DashboardWidge
     .sort((a, b) => a.y - b.y || a.x - b.x);
 
   for (const source of ordered) {
-    let widget = source;
-    let collisions = placed.filter((other) => widgetsOverlap(widget, other));
-    while (collisions.length > 0) {
-      widget = {
-        ...widget,
-        y: snapToGrid(Math.max(...collisions.map((other) => other.y + other.h))),
-      };
-      collisions = placed.filter((other) => widgetsOverlap(widget, other));
+    const horizontalBlockers = placed.filter((other) => (
+      source.x < other.x + other.w && source.x + source.w > other.x
+    ));
+    const candidateRows = Array.from(new Set([
+      0,
+      ...horizontalBlockers.map((other) => snapToGrid(other.y + other.h)),
+    ])).sort((a, b) => a - b);
+
+    let widget = { ...source, y: 0 };
+    for (const candidateY of candidateRows) {
+      const candidate = { ...source, y: candidateY };
+      if (!placed.some((other) => widgetsOverlap(candidate, other))) {
+        widget = candidate;
+        break;
+      }
     }
+
     placed.push(widget);
     byId.set(widget.id, widget);
   }
@@ -639,12 +647,12 @@ export default function DashboardGrid({
                 onMouseDown={(e) => startResize(e, widget.id)}
                 style={{
                   position: 'absolute',
-                  right: 3,
-                  bottom: 3,
-                  width: 30,
-                  height: 30,
+                  right: 0,
+                  bottom: 0,
+                  width: 26,
+                  height: 26,
                   cursor: 'nwse-resize',
-                  zIndex: 15,
+                  zIndex: 25,
                   opacity: resizingId === widget.id ? 1 : 0,
                   transition: 'opacity 0.2s',
                   display: 'flex',
@@ -658,16 +666,16 @@ export default function DashboardGrid({
                     size="small"
                     icon={<ArrowsAltOutlined />}
                     style={{
-                      width: 28,
-                      height: 28,
-                      minWidth: 28,
+                      width: 26,
+                      height: 26,
+                      minWidth: 26,
                       padding: 0,
                       color: '#1677ff',
                       cursor: 'nwse-resize',
-                      borderColor: '#91caff',
-                      borderRadius: 4,
-                      background: 'rgba(255,255,255,0.96)',
-                      boxShadow: '0 1px 5px rgba(0,0,0,0.16)',
+                      borderColor: '#69b1ff',
+                      borderRadius: '6px 0 7px 0',
+                      background: '#e6f4ff',
+                      boxShadow: '-1px -1px 5px rgba(22,119,255,0.16)',
                     }}
                   />
                 </Tooltip>
