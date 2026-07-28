@@ -476,12 +476,12 @@ export class HrmsService {
   }
 
   async getSettings() {
-    const existing = await this.prisma.hrmsPredictionSetting.findUnique({
+    // Use an atomic upsert so concurrent page requests cannot both observe a
+    // missing default row and race to create it (which previously returned 409).
+    return this.prisma.hrmsPredictionSetting.upsert({
       where: { id: 'default' },
-    });
-    if (existing) return existing;
-    return this.prisma.hrmsPredictionSetting.create({
-      data: { id: 'default' },
+      update: {},
+      create: { id: 'default' },
     });
   }
 
