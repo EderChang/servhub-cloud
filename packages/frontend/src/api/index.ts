@@ -607,6 +607,8 @@ export interface NavigationSettings {
   loginBackgroundUrl?: string;
   loginShowDefaultHint?: boolean;
   loginButtonText?: string;
+  /** 页脚版权信息，留空则不显示。 */
+  copyright?: string;
 }
 
 export const settingsApi = {

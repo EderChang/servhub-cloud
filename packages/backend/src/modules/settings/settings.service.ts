@@ -24,6 +24,7 @@ const DEFAULT_NAVIGATION_SETTINGS: NavigationSettingsDto = {
   loginBackgroundUrl: '',
   loginShowDefaultHint: true,
   loginButtonText: '登录',
+  copyright: '',
 };
 
 function isPublicKey(key: string): boolean {
@@ -192,7 +193,7 @@ export class SettingsService {
       ...(saved && typeof saved === 'object' ? saved : {}),
       logoUrl: typeof saved?.logoUrl === 'string' ? saved.logoUrl : '',
       logoSize: Number.isFinite(Number(saved?.logoSize))
-        ? Math.min(56, Math.max(20, Number(saved?.logoSize)))
+        ? Math.min(80, Math.max(20, Number(saved?.logoSize)))
         : DEFAULT_NAVIGATION_SETTINGS.logoSize,
       browserTitle: typeof saved?.browserTitle === 'string' ? saved.browserTitle : DEFAULT_NAVIGATION_SETTINGS.browserTitle,
       faviconUrl: typeof saved?.faviconUrl === 'string' ? saved.faviconUrl : '',
@@ -203,6 +204,7 @@ export class SettingsService {
       loginBackgroundUrl: typeof saved?.loginBackgroundUrl === 'string' ? saved.loginBackgroundUrl : '',
       loginShowDefaultHint: saved?.loginShowDefaultHint ?? true,
       loginButtonText: typeof saved?.loginButtonText === 'string' ? saved.loginButtonText : DEFAULT_NAVIGATION_SETTINGS.loginButtonText,
+      copyright: typeof saved?.copyright === 'string' ? saved.copyright : '',
     };
   }
 
@@ -222,6 +224,7 @@ export class SettingsService {
       loginBackgroundUrl: settings.loginBackgroundUrl ?? '',
       loginShowDefaultHint: settings.loginShowDefaultHint ?? true,
       loginButtonText: settings.loginButtonText ?? DEFAULT_NAVIGATION_SETTINGS.loginButtonText,
+      copyright: settings.copyright ?? '',
     };
     await this.set(NAVIGATION_SETTING_KEY, normalized, 'json');
     return normalized;

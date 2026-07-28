@@ -56,6 +56,7 @@ export const DEFAULT_NAVIGATION_SETTINGS: NavigationSettings = {
   loginBackgroundUrl: '',
   loginShowDefaultHint: true,
   loginButtonText: '登录',
+  copyright: '',
 };
 
 export function normalizeNavigationSettings(
@@ -82,7 +83,7 @@ export function normalizeNavigationSettings(
     logoUrl: typeof value?.logoUrl === 'string' ? value.logoUrl : '',
     logoSize:
       Number.isFinite(Number(value?.logoSize))
-        ? Math.min(56, Math.max(20, Number(value?.logoSize)))
+        ? Math.min(80, Math.max(20, Number(value?.logoSize)))
         : DEFAULT_NAVIGATION_SETTINGS.logoSize,
     browserTitle:
       typeof value?.browserTitle === 'string' && value.browserTitle.trim()
@@ -124,5 +125,6 @@ export function normalizeNavigationSettings(
     loginButtonText: typeof value?.loginButtonText === 'string'
       ? value.loginButtonText
       : DEFAULT_NAVIGATION_SETTINGS.loginButtonText,
+    copyright: typeof value?.copyright === 'string' ? value.copyright : '',
   };
 }

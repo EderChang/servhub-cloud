@@ -161,10 +161,6 @@ export class EntitiesService {
   async deleteEntity(id: string) {
     const entity = await this.getEntityOrThrow(id);
 
-    if (entity.isSystem) {
-      throw new ForbiddenException('系统预置实体不可删除');
-    }
-
     // 删除实体 (级联删除 fields / layouts / records / workflows)
     await this.prisma.entityDef.delete({ where: { id } });
     return { success: true, message: `实体 '${entity.name}' 已删除` };

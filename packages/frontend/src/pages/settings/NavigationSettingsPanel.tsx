@@ -689,12 +689,12 @@ export default function NavigationSettingsPanel() {
               <Text type="secondary">Logo 大小（px）</Text>
               <InputNumber
                 min={20}
-                max={56}
+                max={80}
                 value={config.logoSize}
                 onChange={(value) =>
                   setConfig((current) => ({
                     ...current,
-                    logoSize: Math.min(56, Math.max(20, Number(value) || 38)),
+                    logoSize: Math.min(80, Math.max(20, Number(value) || 38)),
                   }))
                 }
                 style={{ width: '100%' }}
@@ -825,6 +825,30 @@ export default function NavigationSettingsPanel() {
               <div style={{ color: '#8c8c8c', fontSize: 12, marginTop: 4 }}>
                 支持 JPG、PNG、WebP。建议 1920×1080 或相近比例，不传则使用系统默认蓝色渐变。
               </div>
+            </Col>
+          </Row>
+
+          {/* ===== 页脚版权 ===== */}
+          <div style={{ marginTop: 24, marginBottom: 8 }}>
+            <Title level={5} style={{ margin: 0 }}>
+              页脚版权
+            </Title>
+            <Text type="secondary">自定义系统页脚版权信息，留空则不显示。</Text>
+          </div>
+          <Row gutter={16}>
+            <Col xs={24} md={16}>
+              <Text type="secondary">版权文字</Text>
+              <Input
+                value={config.copyright}
+                maxLength={200}
+                placeholder="例如：© 2026 EasyGanGan. All rights reserved."
+                onChange={(event) =>
+                  setConfig((current) => ({
+                    ...current,
+                    copyright: event.target.value,
+                  }))
+                }
+              />
             </Col>
           </Row>
 

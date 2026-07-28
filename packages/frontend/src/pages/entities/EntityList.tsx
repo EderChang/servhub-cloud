@@ -57,10 +57,6 @@ export default function EntityList() {
   };
 
   const handleDelete = async (record: EntityDef) => {
-    if (record.isSystem) {
-      message.warning('系统预置实体不可删除');
-      return;
-    }
     try {
       await entitiesApi.remove(record.id);
       message.success('实体已删除');
@@ -134,23 +130,9 @@ export default function EntityList() {
               <Button type="text" size="small" icon={<EditOutlined />} />
             </Link>
           </Tooltip>
-          {record.isSystem ? (
-            <Tooltip title="系统实体不可删除">
-              <Button
-                type="text"
-                size="small"
-                disabled
-                icon={<DeleteOutlined />}
-              />
-            </Tooltip>
-          ) : (
-            <Popconfirm
+          <Popconfirm
               title="删除实体"
-              description={
-                record.isSystem
-                  ? '系统预置实体不可删除'
-                  : '确定要删除此实体吗？关联的字段和布局也会一并删除，此操作不可恢复。'
-              }
+              description="确定要删除此实体吗？关联的字段和布局也会一并删除，此操作不可恢复。"
               okText="删除"
               okType="danger"
               cancelText="取消"
@@ -160,7 +142,6 @@ export default function EntityList() {
                 <Button type="text" size="small" danger icon={<DeleteOutlined />} />
               </Tooltip>
             </Popconfirm>
-          )}
         </Space>
       ),
     },

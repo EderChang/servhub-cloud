@@ -97,7 +97,7 @@ export default function MainLayout() {
   const isAdmin = hasRole('admin');
   const logoSize = Math.min(
     navigationSettings.logoSize || 38,
-    isNarrow ? 30 : 52,
+    isNarrow ? 30 : 80,
   );
 
   useEffect(() => {
@@ -541,7 +541,7 @@ export default function MainLayout() {
     <Layout style={{ minHeight: '100vh', background: token.colorBgLayout }}>
       <Header
         style={{
-          height: 64,
+          height: 48,
           lineHeight: 'normal',
           padding: '0 18px',
           display: 'grid',
@@ -645,7 +645,7 @@ export default function MainLayout() {
           collapsedWidth={isNarrow ? 64 : navigationSettings.collapsedWidth}
           theme="dark"
           width={navigationSettings.sidebarWidth}
-          style={{ overflow: 'auto', height: 'calc(100vh - 64px)', position: 'sticky', top: 64, left: 0 }}
+          style={{ overflow: 'auto', height: 'calc(100vh - 48px)', position: 'sticky', top: 48, left: 0 }}
         >
           <Menu
             theme="dark"
@@ -668,6 +668,20 @@ export default function MainLayout() {
         >
           <Outlet />
         </Content>
+        {navigationSettings.copyright && (
+          <footer
+            style={{
+              padding: '8px 16px',
+              textAlign: 'center',
+              fontSize: 12,
+              color: token.colorTextQuaternary,
+              borderTop: `1px solid ${token.colorBorderSecondary}`,
+              background: token.colorBgContainer,
+            }}
+          >
+            {navigationSettings.copyright}
+          </footer>
+        )}
         </Layout>
       </Layout>
       <OnlineHelp />

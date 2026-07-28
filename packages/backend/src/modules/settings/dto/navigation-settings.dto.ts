@@ -131,7 +131,7 @@ export class NavigationSettingsDto {
   @IsOptional()
   @IsInt()
   @Min(20)
-  @Max(56)
+  @Max(80)
   logoSize?: number;
 
   @IsOptional()
@@ -198,4 +198,11 @@ export class NavigationSettingsDto {
   @ValidateNested({ each: true })
   @Type(() => IframePageSettingDto)
   iframePages?: IframePageSettingDto[];
+
+  // ===== 页脚版权 =====
+
+  @IsOptional()
+  @IsString()
+  @MaxLength(200)
+  copyright?: string;
 }
