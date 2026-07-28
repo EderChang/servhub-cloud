@@ -10,6 +10,7 @@ import {
 } from 'antd';
 import type { FieldDef } from '@shared/types';
 import dayjs from 'dayjs';
+import { getFilteredEnumOptions } from '../utils/fieldVisibility';
 
 const { TextArea } = Input;
 
@@ -26,6 +27,8 @@ interface DynamicFieldProps {
   onBlur?: () => void;
   // 关联实体的选项加载 (link 字段)
   linkOptions?: Array<{ label: string; value: string }>;
+  // 当前表单所有值 (用于条件筛选枚举选项)
+  formValues?: Record<string, unknown>;
 }
 
 // 根据 FieldDef 渲染对应的输入控件
@@ -37,6 +40,7 @@ export function DynamicField({
   disabled,
   onBlur,
   linkOptions,
+  formValues,
 }: DynamicFieldProps) {
   const opts = field.options;
 
@@ -127,7 +131,7 @@ export function DynamicField({
         />
       );
     case 'enum': {
-      const options = opts?.enumOptions ?? [];
+      const options = getFilteredEnumOptions(field, formValues ?? {});
       return (
         <Select
           {...formProps}
@@ -140,7 +144,7 @@ export function DynamicField({
       );
     }
     case 'multiEnum': {
-      const options = opts?.enumOptions ?? [];
+      const options = getFilteredEnumOptions(field, formValues ?? {});
       return (
         <Select
           {...formProps}

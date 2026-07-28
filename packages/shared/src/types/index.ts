@@ -149,6 +149,22 @@ export interface FieldOptions {
   dependsOn?: string[];
   // 条件显示
   visibilityRule?: FieldVisibilityRule;
+  // 条件筛选选项 (enum/multiEnum 专用)
+  optionFilterRule?: OptionFilterRule;
+}
+
+export interface OptionFilterMapping {
+  whenValue: string;
+  showOptions: string[];
+}
+
+export interface OptionFilterRule {
+  // 控制字段 name
+  field: string;
+  // 映射: 控制字段值 → 允许显示的选项 value 列表
+  mappings: OptionFilterMapping[];
+  // 无匹配时: 'showAll' = 显示全部选项, 'showNone' = 不显示任何选项
+  fallback?: 'showAll' | 'showNone';
 }
 
 export type FieldVisibilityOperator =

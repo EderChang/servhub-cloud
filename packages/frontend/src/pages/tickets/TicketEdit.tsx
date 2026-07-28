@@ -375,11 +375,9 @@ export default function TicketEdit() {
       field.type === 'json';
     return (
       <Form.Item noStyle shouldUpdate key={field.id}>
-        {({ getFieldsValue }) =>
-          isFieldVisible(
-            field,
-            getFieldsValue(true) as Record<string, unknown>,
-          ) ? (
+        {({ getFieldsValue }) => {
+          const currentValues = getFieldsValue(true) as Record<string, unknown>;
+          return isFieldVisible(field, currentValues) ? (
             <Col
               xs={24}
               md={singleColumn || fullWidth ? 24 : 12}
@@ -402,6 +400,7 @@ export default function TicketEdit() {
               >
                 <DynamicField
                   field={field}
+                  formValues={currentValues}
                   linkOptions={
                     field.options?.linkEntity
                       ? linkOptionsByEntity[field.options.linkEntity]
@@ -410,8 +409,8 @@ export default function TicketEdit() {
                 />
               </Form.Item>
             </Col>
-          ) : null
-        }
+          ) : null;
+        }}
       </Form.Item>
     );
   };

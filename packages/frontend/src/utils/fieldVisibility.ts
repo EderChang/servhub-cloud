@@ -2,6 +2,7 @@ import type {
   FieldDef,
   FieldVisibilityCondition,
   FieldVisibilityRule,
+  OptionFilterRule,
 } from '@shared/types';
 
 function isEmpty(value: unknown): boolean {
@@ -68,4 +69,42 @@ export function isFieldVisible(
   values: Record<string, unknown>,
 ): boolean {
   return isVisibilityRuleMatched(field.options?.visibilityRule, values);
+}
+
+/**
+ * 根据条件筛选规则过滤枚举选项
+ * 当 optionFilterRule 指定的控制字段值匹配某个映射时，只返回映射中列出的选项
+ * 无匹配时根据 fallback 决定: 'showAll'(默认) 返回全部, 'showNone' 返回空数组
+ */
+export function getFilteredEnumOptions(
+  field: FieldDef,
+  values: Record<string, unknown>,
+): Array<{ value: string; label: string; color?: string }> {
+  const allOptions = field.options?.enumOptions ?? [];
+  const rule: OptionFilterRule | undefined = field.options?.optionFilterRule;
+
+  if (!rule || !rule.field || !rule.mappings || rule.mappings.length === 0) {
+    return allOptions;
+  }
+
+  const controlValue = values[rule.field];
+  const controlStr = controlValue == null ? '' : String(controlValue);
+
+  // 找到所有匹配的映射, 合并它们的选项 (去重)
+  const matched = rule.mappings.filter(
+    (m) => m.whenValue === controlStr,
+  );
+
+  if (matched.length === 0) {
+    return rule.fallback === 'showNone' ? [] : allOptions;
+  }
+
+  const allowedValues = new Set<string>();
+  for (const m of matched) {
+    for (const v of m.showOptions) {
+      allowedValues.add(v);
+    }
+  }
+
+  return allOptions.filter((o) => allowedValues.has(o.value));
 }

@@ -181,12 +181,8 @@ export default function RecordEdit() {
             {fields.map((field) => (
               <Form.Item noStyle shouldUpdate key={field.id}>
                 {({ getFieldsValue }) => {
-                  if (
-                    !isFieldVisible(
-                      field,
-                      getFieldsValue(true) as Record<string, unknown>,
-                    )
-                  ) {
+                  const currentValues = getFieldsValue(true) as Record<string, unknown>;
+                  if (!isFieldVisible(field, currentValues)) {
                     return null;
                   }
                   const fullWidth =
@@ -208,7 +204,7 @@ export default function RecordEdit() {
                         }
                         tooltip={field.description ?? undefined}
                       >
-                        <DynamicField field={field} />
+                        <DynamicField field={field} formValues={currentValues} />
                       </Form.Item>
                     </Col>
                   );

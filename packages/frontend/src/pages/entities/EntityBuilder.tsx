@@ -96,6 +96,13 @@ interface FieldFormValues {
       | 'isNotEmpty';
     value?: string | number | boolean | string[];
   }>;
+  enableOptionFilter?: boolean;
+  optionFilterField?: string;
+  optionFilterMappings?: Array<{
+    whenValue: string;
+    showOptions: string[];
+  }>;
+  optionFilterFallback?: 'showAll' | 'showNone';
 }
 
 interface EntityFormValues {
@@ -270,6 +277,10 @@ export default function EntityBuilder() {
       visibilityConditions: [
         { field: '', operator: 'equals', value: undefined },
       ],
+      enableOptionFilter: false,
+      optionFilterField: '',
+      optionFilterMappings: [],
+      optionFilterFallback: 'showAll',
     });
     setFieldDrawerOpen(true);
   };
@@ -310,6 +321,10 @@ export default function EntityBuilder() {
           | string[]
           | undefined,
       })),
+      enableOptionFilter: !!field.options?.optionFilterRule,
+      optionFilterField: field.options?.optionFilterRule?.field ?? '',
+      optionFilterMappings: field.options?.optionFilterRule?.mappings ?? [],
+      optionFilterFallback: field.options?.optionFilterRule?.fallback ?? 'showAll',
     });
     setFieldDrawerOpen(true);
   };
@@ -355,6 +370,16 @@ export default function EntityBuilder() {
                 ),
               }
             : undefined,
+          optionFilterRule:
+            isEnumType && values.enableOptionFilter && values.optionFilterField
+              ? {
+                  field: values.optionFilterField,
+                  mappings: (values.optionFilterMappings ?? []).filter(
+                    (m) => m.whenValue && m.showOptions.length > 0,
+                  ),
+                  fallback: values.optionFilterFallback ?? 'showAll',
+                }
+              : undefined,
         },
       };
       if (editingField) {
@@ -1513,6 +1538,242 @@ export default function EntityBuilder() {
                 </>
               ) : null
             }
+          </Form.Item>
+
+          {/* 按条件筛选选项 — 仅 enum/multiEnum 类型显示 */}
+          <Form.Item
+            noStyle
+            shouldUpdate={(prev, cur) => prev.type !== cur.type}
+          >
+            {({ getFieldValue: readType }) => {
+              const isEnumType =
+                readType('type') === 'enum' ||
+                readType('type') === 'multiEnum';
+              if (!isEnumType) return null;
+
+              const controlFieldCandidates = fields.filter(
+                (f) =>
+                  f.id !== editingField?.id &&
+                  (f.type === 'enum' || f.type === 'multiEnum'),
+              );
+
+              return (
+                <>
+                  <Divider />
+                  <Form.Item
+                    name="enableOptionFilter"
+                    valuePropName="checked"
+                  >
+                    <Checkbox>按条件筛选选项</Checkbox>
+                  </Form.Item>
+                  <Form.Item
+                    noStyle
+                    shouldUpdate={(prev, cur) =>
+                      prev.enableOptionFilter !==
+                      cur.enableOptionFilter
+                    }
+                  >
+                    {({ getFieldValue: readEnable }) =>
+                      readEnable('enableOptionFilter') ? (
+                        <>
+                          <Alert
+                            type="info"
+                            showIcon
+                            message="当控制字段的值等于某个值时，只显示指定的选项"
+                            style={{ marginBottom: 12 }}
+                          />
+                          <Form.Item
+                            name="optionFilterField"
+                            label="控制字段"
+                            rules={[
+                              {
+                                required: true,
+                                message: '请选择控制字段',
+                              },
+                            ]}
+                          >
+                            <Select
+                              placeholder="选择控制字段"
+                              options={controlFieldCandidates.map(
+                                (f) => ({
+                                  value: f.name,
+                                  label: f.label,
+                                }),
+                              )}
+                            />
+                          </Form.Item>
+
+                          <Form.Item
+                            noStyle
+                            shouldUpdate={(prev, cur) =>
+                              prev.optionFilterField !==
+                              cur.optionFilterField
+                            }
+                          >
+                            {({ getFieldValue: readFilterField }) => {
+                              const controlFieldName =
+                                readFilterField('optionFilterField');
+                              const controlField =
+                                controlFieldCandidates.find(
+                                  (f) => f.name === controlFieldName,
+                                );
+                              const controlOptions =
+                                controlField?.options?.enumOptions ??
+                                [];
+                              const currentEnumOptions =
+                                readType('enumOptions') as
+                                  | EnumOption[]
+                                  | undefined;
+                              const myOptions =
+                                currentEnumOptions?.filter(
+                                  (o) => o.value && o.label,
+                                ) ?? [];
+
+                              return (
+                                <Form.List name="optionFilterMappings">
+                                  {(
+                                    mapFields,
+                                    { add, remove },
+                                  ) => (
+                                    <div>
+                                      <div
+                                        style={{
+                                          display: 'flex',
+                                          justifyContent:
+                                            'space-between',
+                                          alignItems: 'center',
+                                          marginBottom: 12,
+                                        }}
+                                      >
+                                        <Text strong>
+                                          选项映射
+                                        </Text>
+                                        <Button
+                                          type="link"
+                                          size="small"
+                                          icon={<PlusOutlined />}
+                                          onClick={() =>
+                                            add({
+                                              whenValue: '',
+                                              showOptions: [],
+                                            })
+                                          }
+                                        >
+                                          添加映射
+                                        </Button>
+                                      </div>
+                                      {mapFields.map(
+                                        (mapField) => (
+                                          <Card
+                                            key={mapField.key}
+                                            size="small"
+                                            style={{
+                                              marginBottom: 8,
+                                            }}
+                                            extra={
+                                              <Button
+                                                type="text"
+                                                danger
+                                                icon={
+                                                  <DeleteOutlined />
+                                                }
+                                                onClick={() =>
+                                                  remove(
+                                                    mapField.name,
+                                                  )
+                                                }
+                                              />
+                                            }
+                                          >
+                                            <Row gutter={8}>
+                                              <Col span={10}>
+                                                <Form.Item
+                                                  name={[
+                                                    mapField.name,
+                                                    'whenValue',
+                                                  ]}
+                                                  label="当控制字段值为"
+                                                  rules={[
+                                                    {
+                                                      required: true,
+                                                      message:
+                                                        '请选择值',
+                                                    },
+                                                  ]}
+                                                >
+                                                  <Select
+                                                    placeholder="选择值"
+                                                    options={controlOptions.map(
+                                                      (o) => ({
+                                                        value: o.value,
+                                                        label: o.label,
+                                                      }),
+                                                    )}
+                                                  />
+                                                </Form.Item>
+                                              </Col>
+                                              <Col span={14}>
+                                                <Form.Item
+                                                  name={[
+                                                    mapField.name,
+                                                    'showOptions',
+                                                  ]}
+                                                  label="显示选项"
+                                                  rules={[
+                                                    {
+                                                      required: true,
+                                                      message:
+                                                        '请选择要显示的选项',
+                                                    },
+                                                  ]}
+                                                >
+                                                  <Select
+                                                    mode="multiple"
+                                                    placeholder="选择要显示的选项"
+                                                    options={myOptions.map(
+                                                      (o) => ({
+                                                        value: o.value,
+                                                        label: o.label,
+                                                      }),
+                                                    )}
+                                                  />
+                                                </Form.Item>
+                                              </Col>
+                                            </Row>
+                                          </Card>
+                                        ),
+                                      )}
+                                      <Form.Item
+                                        name="optionFilterFallback"
+                                        label="无匹配时"
+                                        style={{ marginTop: 8 }}
+                                      >
+                                        <Segmented
+                                          options={[
+                                            {
+                                              label: '显示全部',
+                                              value: 'showAll',
+                                            },
+                                            {
+                                              label: '不显示任何选项',
+                                              value: 'showNone',
+                                            },
+                                          ]}
+                                        />
+                                      </Form.Item>
+                                    </div>
+                                  )}
+                                </Form.List>
+                              );
+                            }}
+                          </Form.Item>
+                        </>
+                      ) : null
+                    }
+                  </Form.Item>
+                </>
+              );
+            }}
           </Form.Item>
         </Form>
       </Drawer>

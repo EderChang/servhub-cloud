@@ -72,6 +72,14 @@ interface FieldOptions {
       value?: unknown;
     }>;
   };
+  optionFilterRule?: {
+    field: string;
+    mappings: Array<{
+      whenValue: string;
+      showOptions: string[];
+    }>;
+    fallback?: 'showAll' | 'showNone';
+  };
   [key: string]: unknown;
 }
 
@@ -1188,6 +1196,27 @@ export class RecordsService {
         continue;
       }
 
+      // 对 enum/multiEnum 字段，如果配置了 optionFilterRule，需检查值是否在允许范围内
+      if (
+        (field.type === 'enum' || field.type === 'multiEnum') &&
+        options?.optionFilterRule &&
+        options?.enumOptions
+      ) {
+        const allowedValues = this.getFilteredEnumValues(
+          options.optionFilterRule,
+          data,
+          options.enumOptions,
+        );
+        const error = validateFieldValue(field.type, value, {
+          isRequired: field.isRequired,
+          enumOptions: allowedValues.map((v) => ({ value: v, label: v })),
+        });
+        if (error) {
+          errors.push({ field: field.name, message: error });
+        }
+        continue;
+      }
+
       const error = validateFieldValue(field.type, value, {
         isRequired: field.isRequired,
         maxLength: field.maxLength,
@@ -1259,6 +1288,44 @@ export class RecordsService {
     return rule.mode === 'any'
       ? matches.some(Boolean)
       : matches.every(Boolean);
+  }
+
+  /**
+   * 根据条件筛选规则过滤枚举选项值
+   * 返回允许的 option value 列表
+   */
+  private getFilteredEnumValues(
+    rule: NonNullable<FieldOptions['optionFilterRule']>,
+    data: Record<string, unknown>,
+    allOptions: Array<{ value: string; label: string; color?: string }>,
+  ): string[] {
+    if (!rule.field || !rule.mappings || rule.mappings.length === 0) {
+      return allOptions.map((o) => o.value);
+    }
+
+    const controlValue = data[rule.field];
+    const controlStr = controlValue == null ? '' : String(controlValue);
+
+    const matched = rule.mappings.filter(
+      (m) => m.whenValue === controlStr,
+    );
+
+    if (matched.length === 0) {
+      return rule.fallback === 'showNone'
+        ? []
+        : allOptions.map((o) => o.value);
+    }
+
+    const allowed = new Set<string>();
+    for (const m of matched) {
+      for (const v of m.showOptions) {
+        allowed.add(v);
+      }
+    }
+
+    return allOptions
+      .filter((o) => allowed.has(o.value))
+      .map((o) => o.value);
   }
 
   // ============ 内部: 默认值 ============
