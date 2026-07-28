@@ -1,0 +1,384 @@
+import { useCallback, useEffect, useState } from 'react';
+import {
+  Alert,
+  Button,
+  Collapse,
+  Empty,
+  Form,
+  Input,
+  Modal,
+  Popconfirm,
+  Select,
+  Space,
+  Spin,
+  Tabs,
+  Typography,
+  message,
+} from 'antd';
+import {
+  DeleteOutlined,
+  MenuOutlined,
+  PlusOutlined,
+  ReloadOutlined,
+  SaveOutlined,
+  SettingOutlined,
+  BellOutlined,
+  PaperClipOutlined,
+} from '@ant-design/icons';
+
+import { settingsApi } from '../../api';
+import NavigationSettingsPanel from './NavigationSettingsPanel';
+import TicketReminderSettings from './TicketReminderSettings';
+import AttachmentSettingsPanel from './AttachmentSettingsPanel';
+
+const { Title, Text } = Typography;
+
+interface SettingItem {
+  key: string;
+  value: unknown;
+  type: string;
+}
+
+const TYPE_OPTIONS = [
+  { value: 'string', label: '文字' },
+  { value: 'number', label: '数字' },
+  { value: 'boolean', label: '开关值' },
+  { value: 'json', label: '结构化数据' },
+];
+
+const TYPE_LABELS: Record<string, string> = Object.fromEntries(
+  TYPE_OPTIONS.map((item) => [item.value, item.label]),
+);
+
+function formatValue(value: unknown, type: string): string {
+  if (type === 'json' && value != null) return JSON.stringify(value, null, 2);
+  return value == null ? '' : String(value);
+}
+
+export default function Settings() {
+  const [loading, setLoading] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const [settings, setSettings] = useState<SettingItem[]>([]);
+  const [values, setValues] = useState<Record<string, string>>({});
+  const [savingKey, setSavingKey] = useState<string | null>(null);
+  const [removingKey, setRemovingKey] = useState<string | null>(null);
+  const [addOpen, setAddOpen] = useState(false);
+  const [adding, setAdding] = useState(false);
+  const [addForm] = Form.useForm();
+
+  const load = useCallback(async () => {
+    setLoading(true);
+    setError(null);
+    try {
+      const list = await settingsApi.list();
+      const items = (list as SettingItem[]).filter(
+        (item) =>
+          item.key !== 'navigation.layout' &&
+          item.key !== 'attachment.maxSizeMb',
+      );
+      setSettings(items);
+      setValues(
+        Object.fromEntries(
+          items.map((item) => [item.key, formatValue(item.value, item.type)]),
+        ),
+      );
+    } catch (loadError) {
+      const err = loadError as { message?: string };
+      setError(err.message ?? '加载设置失败');
+    } finally {
+      setLoading(false);
+    }
+  }, []);
+
+  useEffect(() => {
+    void load();
+  }, [load]);
+
+  const handleSave = async (key: string) => {
+    const setting = settings.find((item) => item.key === key);
+    setSavingKey(key);
+    try {
+      await settingsApi.set(key, values[key] ?? '', setting?.type);
+      message.success('设置已保存');
+      await load();
+    } catch (saveError) {
+      const err = saveError as { message?: string };
+      message.error(err.message ?? '保存失败');
+    } finally {
+      setSavingKey(null);
+    }
+  };
+
+  const handleDelete = async (key: string) => {
+    setRemovingKey(key);
+    try {
+      await settingsApi.remove(key);
+      message.success('设置已删除');
+      await load();
+    } catch (deleteError) {
+      const err = deleteError as { message?: string };
+      message.error(err.message ?? '删除失败');
+    } finally {
+      setRemovingKey(null);
+    }
+  };
+
+  const handleAdd = async () => {
+    let formValue: { key: string; type: string; value?: string };
+    try {
+      formValue = await addForm.validateFields();
+    } catch {
+      return;
+    }
+
+    setAdding(true);
+    try {
+      await settingsApi.set(
+        formValue.key,
+        formValue.value ?? '',
+        formValue.type,
+      );
+      message.success('高级参数已添加');
+      setAddOpen(false);
+      addForm.resetFields();
+      await load();
+    } catch (addError) {
+      const err = addError as { message?: string };
+      message.error(err.message ?? '添加失败');
+    } finally {
+      setAdding(false);
+    }
+  };
+
+  const advancedSettings = (
+    <div>
+      <div
+        style={{
+          display: 'flex',
+          alignItems: 'center',
+          justifyContent: 'space-between',
+          gap: 12,
+          flexWrap: 'wrap',
+          marginBottom: 12,
+        }}
+      >
+        <div>
+          <Title level={5} style={{ margin: 0 }}>高级参数</Title>
+          <Text type="secondary">仅在明确知道参数用途时修改。</Text>
+        </div>
+        <Space>
+          <Button icon={<ReloadOutlined />} onClick={load} loading={loading}>
+            刷新
+          </Button>
+          <Button
+            type="primary"
+            icon={<PlusOutlined />}
+            onClick={() => {
+              addForm.resetFields();
+              setAddOpen(true);
+            }}
+          >
+            新增参数
+          </Button>
+        </Space>
+      </div>
+
+      <Alert
+        type="info"
+        showIcon
+        message="公开设置说明"
+        description="以 public.、site. 或 app. 开头的参数可在用户登录前读取，通常用于系统名称、Logo 等基础展示；它不是另一套设置。"
+        style={{ marginBottom: 12 }}
+      />
+
+      {error ? (
+        <Alert
+          type="error"
+          showIcon
+          message="高级参数加载失败"
+          description={error}
+          action={<Button size="small" onClick={load}>重试</Button>}
+        />
+      ) : (
+        <Spin spinning={loading}>
+          <Collapse
+            bordered
+            items={[
+              {
+                key: 'parameters',
+                label: `其他系统参数 (${settings.length})`,
+                children: settings.length === 0 ? (
+                  <Empty
+                    description="暂无其他系统参数"
+                    image={Empty.PRESENTED_IMAGE_SIMPLE}
+                  />
+                ) : (
+                  <div>
+                    {settings.map((setting, index) => (
+                      <div
+                        key={setting.key}
+                        style={{
+                          display: 'flex',
+                          flexWrap: 'wrap',
+                          gap: 12,
+                          alignItems: 'start',
+                          padding: '12px 0',
+                          borderBottom:
+                            index === settings.length - 1
+                              ? undefined
+                              : '1px solid #f0f0f0',
+                        }}
+                      >
+                        <div style={{ width: 220, maxWidth: '100%' }}>
+                          <Text strong>{setting.key}</Text>
+                          <div>
+                            <Text type="secondary" style={{ fontSize: 12 }}>
+                              {TYPE_LABELS[setting.type] ?? setting.type}
+                            </Text>
+                          </div>
+                        </div>
+                        <div style={{ flex: '1 1 280px', minWidth: 0 }}>
+                          {setting.type === 'json' ? (
+                            <Input.TextArea
+                              value={values[setting.key] ?? ''}
+                              rows={3}
+                              onChange={(event) =>
+                                setValues((current) => ({
+                                  ...current,
+                                  [setting.key]: event.target.value,
+                                }))
+                              }
+                            />
+                          ) : (
+                            <Input
+                              value={values[setting.key] ?? ''}
+                              onChange={(event) =>
+                                setValues((current) => ({
+                                  ...current,
+                                  [setting.key]: event.target.value,
+                                }))
+                              }
+                            />
+                          )}
+                        </div>
+                        <Space>
+                          <Button
+                            type="primary"
+                            icon={<SaveOutlined />}
+                            loading={savingKey === setting.key}
+                            onClick={() => handleSave(setting.key)}
+                          >
+                            保存
+                          </Button>
+                          <Popconfirm
+                            title="删除参数"
+                            description={`确定删除“${setting.key}”吗？`}
+                            okText="删除"
+                            okType="danger"
+                            cancelText="取消"
+                            onConfirm={() => handleDelete(setting.key)}
+                            getPopupContainer={() => document.body}
+                          >
+                            <Button
+                              danger
+                              icon={<DeleteOutlined />}
+                              loading={removingKey === setting.key}
+                              aria-label={`删除${setting.key}`}
+                            />
+                          </Popconfirm>
+                        </Space>
+                      </div>
+                    ))}
+                  </div>
+                ),
+              },
+            ]}
+          />
+        </Spin>
+      )}
+    </div>
+  );
+
+  return (
+    <div>
+      <div style={{ marginBottom: 16 }}>
+        <Title level={4} style={{ margin: 0 }}>系统设置</Title>
+        <Text type="secondary">管理导航、外部页面和少量系统参数</Text>
+      </div>
+
+      <Tabs
+        defaultActiveKey="navigation"
+        items={[
+          {
+            key: 'navigation',
+            label: (
+              <Space size={6}>
+                <MenuOutlined />
+                导航与页面
+              </Space>
+            ),
+            children: <NavigationSettingsPanel />,
+          },
+          {
+            key: 'ticket-reminders',
+            label: (
+              <Space size={6}>
+                <BellOutlined />
+                工单提醒
+              </Space>
+            ),
+            children: <TicketReminderSettings />,
+          },
+          {
+            key: 'attachments',
+            label: (
+              <Space size={6}>
+                <PaperClipOutlined />
+                附件设置
+              </Space>
+            ),
+            children: <AttachmentSettingsPanel />,
+          },
+          {
+            key: 'advanced',
+            label: (
+              <Space size={6}>
+                <SettingOutlined />
+                高级参数
+              </Space>
+            ),
+            children: advancedSettings,
+          },
+        ]}
+      />
+
+      <Modal
+        title="新增高级参数"
+        open={addOpen}
+        onCancel={() => setAddOpen(false)}
+        onOk={handleAdd}
+        confirmLoading={adding}
+        okText="添加"
+        cancelText="取消"
+        destroyOnHidden
+        forceRender
+      >
+        <Form form={addForm} layout="vertical" initialValues={{ type: 'string' }}>
+          <Form.Item
+            name="key"
+            label="参数名称"
+            rules={[{ required: true, message: '请输入参数名称' }]}
+          >
+            <Input placeholder="如 site.title" />
+          </Form.Item>
+          <Form.Item name="type" label="参数类型" rules={[{ required: true }]}>
+            <Select options={TYPE_OPTIONS} />
+          </Form.Item>
+          <Form.Item name="value" label="参数值">
+            <Input.TextArea rows={3} placeholder="输入参数值" />
+          </Form.Item>
+        </Form>
+      </Modal>
+    </div>
+  );
+}

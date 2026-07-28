@@ -1,0 +1,153 @@
+import {
+  Controller,
+  Get,
+  Post,
+  Delete,
+  Body,
+  Param,
+  Query,
+  Res,
+  UseInterceptors,
+  UploadedFile,
+  UploadedFiles,
+  BadRequestException,
+  Patch,
+} from '@nestjs/common';
+import { ApiTags, ApiBearerAuth, ApiOperation, ApiConsumes, ApiBody } from '@nestjs/swagger';
+import { FileInterceptor, FilesInterceptor } from '@nestjs/platform-express';
+import { Response } from 'express';
+import { AttachmentsService, multerUploadOptions } from './attachments.service';
+import { QueryAttachmentDto, UpdateAttachmentConfigDto, UploadAttachmentDto } from './dto';
+import { CurrentUser, AuthenticatedUser } from '../../common/decorators/current-user.decorator';
+import { RequirePermissions } from '../../common/decorators/permissions.decorator';
+
+@ApiTags('附件')
+@ApiBearerAuth('access-token')
+@Controller('attachments')
+export class AttachmentsController {
+  constructor(private readonly attachmentsService: AttachmentsService) {}
+
+  @Get('config')
+  @ApiOperation({ summary: '获取附件上传设置' })
+  config() {
+    return this.attachmentsService.getConfig();
+  }
+
+  @Patch('config')
+  @ApiOperation({ summary: '更新附件上传设置' })
+  @RequirePermissions({ entity: 'Setting', action: 'update' })
+  updateConfig(@Body() dto: UpdateAttachmentConfigDto) {
+    return this.attachmentsService.updateConfig(dto.maxSizeMb);
+  }
+
+  @Post('upload')
+  @ApiOperation({ summary: '上传单个文件' })
+  @ApiConsumes('multipart/form-data')
+  @ApiBody({
+    schema: {
+      type: 'object',
+      properties: {
+        file: { type: 'string', format: 'binary' },
+        relatedEntityType: { type: 'string' },
+        relatedEntityId: { type: 'string' },
+      },
+      required: ['file', 'relatedEntityType', 'relatedEntityId'],
+    },
+  })
+  @UseInterceptors(FileInterceptor('file', multerUploadOptions))
+  async upload(
+    @UploadedFile() file: Express.Multer.File,
+    @Body() dto: UploadAttachmentDto,
+    @CurrentUser() user: AuthenticatedUser,
+  ) {
+    if (!file) {
+      throw new BadRequestException('未提供文件');
+    }
+    return this.attachmentsService.create(
+      file,
+      dto.relatedEntityType ?? '',
+      dto.relatedEntityId ?? '',
+      user,
+    );
+  }
+
+  @Post('upload-multiple')
+  @ApiOperation({ summary: '上传多个文件' })
+  @ApiConsumes('multipart/form-data')
+  @ApiBody({
+    schema: {
+      type: 'object',
+      properties: {
+        files: {
+          type: 'array',
+          items: { type: 'string', format: 'binary' },
+        },
+        relatedEntityType: { type: 'string' },
+        relatedEntityId: { type: 'string' },
+      },
+      required: ['files', 'relatedEntityType', 'relatedEntityId'],
+    },
+  })
+  @UseInterceptors(FilesInterceptor('files', 10, multerUploadOptions))
+  async uploadMultiple(
+    @UploadedFiles() files: Express.Multer.File[],
+    @Body() dto: UploadAttachmentDto,
+    @CurrentUser() user: AuthenticatedUser,
+  ) {
+    return this.attachmentsService.createMany(
+      files,
+      dto.relatedEntityType ?? '',
+      dto.relatedEntityId ?? '',
+      user,
+    );
+  }
+
+  @Get()
+  @ApiOperation({ summary: '附件列表 (支持按关联实体过滤)' })
+  findAll(@Query() query: QueryAttachmentDto) {
+    return this.attachmentsService.findAll(query);
+  }
+
+  @Get(':id/download')
+  @ApiOperation({ summary: '下载文件' })
+  async download(@Param('id') id: string, @Res() res: Response) {
+    const { absolutePath } = await this.attachmentsService.getFilePath(id);
+    res.download(absolutePath, (err) => {
+      if (err) {
+        // 文件不存在或读取失败
+        if (!res.headersSent) {
+          res.status(404).json({ statusCode: 404, message: '文件不存在或已被删除' });
+        }
+      }
+    });
+  }
+
+  @Get(':id/preview')
+  @ApiOperation({ summary: '预览文件 (图片/PDF 直接返回, 其他触发下载)' })
+  async preview(@Param('id') id: string, @Res() res: Response) {
+    const { absolutePath, attachment } = await this.attachmentsService.getFilePath(id);
+    const inlineTypes = ['image/', 'application/pdf'];
+    const isInline = inlineTypes.some((t) => attachment.mimeType.startsWith(t));
+    if (isInline) {
+      // 直接返回内容 (浏览器内联预览)
+      res.sendFile(absolutePath, (err) => {
+        if (err && !res.headersSent) {
+          res.status(404).json({ statusCode: 404, message: '文件不存在或已被删除' });
+        }
+      });
+    } else {
+      // 其他类型触发下载
+      res.download(absolutePath, (err) => {
+        if (err && !res.headersSent) {
+          res.status(404).json({ statusCode: 404, message: '文件不存在或已被删除' });
+        }
+      });
+    }
+  }
+
+  @Delete(':id')
+  @ApiOperation({ summary: '删除附件 (同时删除物理文件)' })
+  remove(@Param('id') id: string, @CurrentUser() user: AuthenticatedUser) {
+    return this.attachmentsService.remove(id, user);
+  }
+}

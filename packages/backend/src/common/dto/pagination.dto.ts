@@ -1,0 +1,58 @@
+import { ApiProperty, ApiPropertyOptional } from '@nestjs/swagger';
+import { Type } from 'class-transformer';
+import { IsInt, IsOptional, IsString, Max, Min, IsIn, IsArray, ValidateNested } from 'class-validator';
+
+export class FilterRuleDto {
+  @ApiProperty({ description: '字段名' })
+  @IsString()
+  field!: string;
+
+  @ApiProperty({
+    description: '操作符',
+    enum: ['equals', 'notEqual', 'contains', 'notContains', 'startsWith', 'endsWith', 'greaterThan', 'lessThan', 'greaterThanOrEqual', 'lessThanOrEqual', 'isEmpty', 'isNotEmpty', 'in', 'notIn', 'between'],
+  })
+  @IsString()
+  operator!: string;
+
+  @ApiProperty({ description: '值', required: false })
+  value?: unknown;
+}
+
+export class PaginationDto {
+  @ApiPropertyOptional({ description: '页码', default: 1 })
+  @IsOptional()
+  @Type(() => Number)
+  @IsInt()
+  @Min(1)
+  page?: number = 1;
+
+  @ApiPropertyOptional({ description: '每页数量', default: 20, maximum: 200 })
+  @IsOptional()
+  @Type(() => Number)
+  @IsInt()
+  @Min(1)
+  @Max(200)
+  pageSize?: number = 20;
+
+  @ApiPropertyOptional({ description: '搜索关键词' })
+  @IsOptional()
+  @IsString()
+  search?: string;
+
+  @ApiPropertyOptional({ description: '排序字段' })
+  @IsOptional()
+  @IsString()
+  orderBy?: string;
+
+  @ApiPropertyOptional({ description: '排序方向', enum: ['asc', 'desc'], default: 'desc' })
+  @IsOptional()
+  @IsIn(['asc', 'desc'])
+  orderDir?: 'asc' | 'desc' = 'desc';
+
+  @ApiPropertyOptional({ description: '过滤器', type: [FilterRuleDto] })
+  @IsOptional()
+  @IsArray()
+  @ValidateNested({ each: true })
+  @Type(() => FilterRuleDto)
+  filters?: FilterRuleDto[];
+}

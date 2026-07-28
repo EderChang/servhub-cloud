@@ -1,0 +1,2093 @@
+import { useState, useEffect, useCallback, useMemo } from 'react';
+import {
+  Tabs,
+  Card,
+  Table,
+  Button,
+  Space,
+  Modal,
+  Form,
+  Input,
+  Select,
+  Switch,
+  Popconfirm,
+  message,
+  Tag,
+  Row,
+  Col,
+  InputNumber,
+  Typography,
+  Alert,
+  Spin,
+  Tooltip,
+  Divider,
+} from 'antd';
+import {
+  PlusOutlined,
+  EditOutlined,
+  DeleteOutlined,
+  ShopOutlined,
+  SwapOutlined,
+  AlertOutlined,
+  LayoutOutlined,
+  LinkOutlined,
+  StarOutlined,
+  StarFilled,
+  DatabaseOutlined,
+  ExperimentOutlined,
+  SyncOutlined,
+} from '@ant-design/icons';
+import {
+  biApi,
+  type BiDashboardDefinition,
+  type BiFieldMapping,
+  type BiDataset,
+} from '../../api';
+import UploadModal from './components/UploadModal';
+
+const { Title, Text } = Typography;
+
+interface Shop {
+  id: string;
+  name: string;
+  shopKey?: string;
+  platform: string;
+  status: string;
+  config?: Record<string, unknown>;
+  createdAt: string;
+  updatedAt: string;
+}
+
+interface AnomalyRule {
+  id: string;
+  shopId: string;
+  dashboardType: string;
+  fieldKey: string;
+  ruleName: string;
+  conditionType: string;
+  threshold: number;
+  direction: string;
+  minValue: number;
+  isEnabled: boolean;
+  sortOrder: number;
+}
+
+interface DashboardLayout {
+  id: string;
+  shopId: string;
+  dashboardType: string;
+  name: string;
+  isDefault: boolean;
+  widgets?: any[];
+  layout?: Record<string, unknown>;
+  createdAt: string;
+  updatedAt: string;
+}
+
+interface DataSource {
+  id: string;
+  shopId: string;
+  dashboardType: string;
+  sourceType: string;
+  name: string;
+  config: Record<string, unknown>;
+  syncStatus: string;
+  lastSyncAt?: string;
+  lastSyncCount: number;
+  lastError?: string;
+  isEnabled: boolean;
+}
+
+const BUILTIN_DASHBOARD_TYPE_OPTIONS = [
+  { value: 'operation', label: '运营看板' },
+  { value: 'service', label: '客服看板' },
+  { value: 'ad', label: '投放看板' },
+];
+
+const PLATFORM_OPTIONS = [
+  { value: '天猫', label: '天猫' },
+  { value: '京东', label: '京东' },
+  { value: '拼多多', label: '拼多多' },
+  { value: '抖音', label: '抖音' },
+  { value: '快手', label: '快手' },
+];
+
+const AGGREGATION_OPTIONS = [
+  { value: 'sum', label: '求和' },
+  { value: 'avg', label: '平均值' },
+  { value: 'count', label: '计数' },
+  { value: 'max', label: '最大值' },
+  { value: 'min', label: '最小值' },
+];
+
+const AGGREGATION_LABELS = Object.fromEntries(
+  AGGREGATION_OPTIONS.map((item) => [item.value, item.label]),
+) as Record<string, string>;
+
+export default function BiConfig() {
+  const [activeTab, setActiveTab] = useState('shops');
+  const [loading, setLoading] = useState(false);
+
+  const [shops, setShops] = useState<Shop[]>([]);
+  const [fieldMappings, setFieldMappings] = useState<BiFieldMapping[]>([]);
+  const [anomalyRules, setAnomalyRules] = useState<AnomalyRule[]>([]);
+  const [layouts, setLayouts] = useState<DashboardLayout[]>([]);
+  const [dataSources, setDataSources] = useState<DataSource[]>([]);
+  const [dashboardDefinitions, setDashboardDefinitions] = useState<BiDashboardDefinition[]>([]);
+  const [datasets, setDatasets] = useState<BiDataset[]>([]);
+  const [datasetsLoading, setDatasetsLoading] = useState(false);
+  const [datasetUploadOpen, setDatasetUploadOpen] = useState(false);
+
+  const [shopModalOpen, setShopModalOpen] = useState(false);
+  const [editingShop, setEditingShop] = useState<Shop | null>(null);
+  const [shopForm] = Form.useForm();
+
+  const [mappingModalOpen, setMappingModalOpen] = useState(false);
+  const [editingMapping, setEditingMapping] = useState<BiFieldMapping | null>(null);
+  const [mappingForm] = Form.useForm();
+  const [mappingShopId, setMappingShopId] = useState('');
+  const [mappingDashboardType, setMappingDashboardType] = useState('operation');
+
+  const [anomalyModalOpen, setAnomalyModalOpen] = useState(false);
+  const [editingAnomaly, setEditingAnomaly] = useState<AnomalyRule | null>(null);
+  const [anomalyForm] = Form.useForm();
+
+  const [dataSourceModalOpen, setDataSourceModalOpen] = useState(false);
+  const [editingDataSource, setEditingDataSource] = useState<DataSource | null>(null);
+  const [dataSourceForm] = Form.useForm();
+  const selectedSourceType = Form.useWatch('sourceType', dataSourceForm);
+  const [syncingSourceId, setSyncingSourceId] = useState('');
+  const [testingSourceId, setTestingSourceId] = useState('');
+
+  const [dashboardModalOpen, setDashboardModalOpen] = useState(false);
+  const [editingDashboard, setEditingDashboard] = useState<BiDashboardDefinition | null>(null);
+  const [dashboardForm] = Form.useForm();
+
+  const dashboardTypeOptions = useMemo(
+    () => dashboardDefinitions.length
+      ? dashboardDefinitions
+        .filter((item) => item.key !== 'overview')
+        .map((item) => ({
+          value: item.key,
+          label: item.name,
+          disabled: !item.isActive,
+        }))
+      : BUILTIN_DASHBOARD_TYPE_OPTIONS,
+    [dashboardDefinitions],
+  );
+
+  const loadShops = useCallback(async () => {
+    try {
+      const res = await biApi.getShops({ limit: 100, offset: 0 });
+      setShops(res.items || []);
+    } catch {}
+  }, []);
+
+  const loadFieldMappings = useCallback(async () => {
+    if (!mappingShopId) {
+      setFieldMappings([]);
+      return;
+    }
+    try {
+      const data = await biApi.getFieldMappings({
+        shopId: mappingShopId,
+        dashboardType: mappingDashboardType,
+      });
+      setFieldMappings(Array.isArray(data) ? data : []);
+    } catch {
+      setFieldMappings([]);
+    }
+  }, [mappingShopId, mappingDashboardType]);
+
+  const loadAnomalyRules = useCallback(async () => {
+    if (!mappingShopId) {
+      setAnomalyRules([]);
+      return;
+    }
+    try {
+      const data = await biApi.getAnomalyRules({
+        shopId: mappingShopId,
+        dashboardType: mappingDashboardType,
+      });
+      setAnomalyRules(Array.isArray(data) ? data : []);
+    } catch {
+      setAnomalyRules([]);
+    }
+  }, [mappingShopId, mappingDashboardType]);
+
+  const loadLayouts = useCallback(async () => {
+    if (!mappingShopId) {
+      setLayouts([]);
+      return;
+    }
+    try {
+      const res = await biApi.getLayouts({
+        shopId: mappingShopId,
+        dashboardType: mappingDashboardType,
+      });
+      setLayouts(Array.isArray(res) ? res : res.items || []);
+    } catch {
+      setLayouts([]);
+    }
+  }, [mappingShopId, mappingDashboardType]);
+
+  const loadDataSources = useCallback(async () => {
+    if (!mappingShopId) {
+      setDataSources([]);
+      return;
+    }
+    try {
+      const res = await biApi.getApiSources({
+        shopId: mappingShopId,
+        dashboardType: mappingDashboardType,
+        limit: 100,
+        offset: 0,
+      });
+      setDataSources(res.items || []);
+    } catch {
+      setDataSources([]);
+    }
+  }, [mappingShopId, mappingDashboardType]);
+
+  const loadDatasets = useCallback(async () => {
+    if (!mappingShopId) {
+      setDatasets([]);
+      return;
+    }
+    setDatasetsLoading(true);
+    try {
+      const res = await biApi.getDatasets({
+        shopId: mappingShopId,
+        dashboardType: mappingDashboardType,
+        page: 1,
+        pageSize: 100,
+      });
+      setDatasets(res.items || []);
+    } catch {
+      setDatasets([]);
+    } finally {
+      setDatasetsLoading(false);
+    }
+  }, [mappingShopId, mappingDashboardType]);
+
+  const loadDashboardDefinitions = useCallback(async () => {
+    try {
+      const items = await biApi.getDashboardDefinitions({ includeInactive: true });
+      setDashboardDefinitions(items);
+    } catch {
+      setDashboardDefinitions([]);
+    }
+  }, []);
+
+  useEffect(() => {
+    setLoading(true);
+    Promise.all([loadShops(), loadLayouts(), loadDashboardDefinitions()])
+      .finally(() => setLoading(false));
+  }, [loadShops, loadLayouts, loadDashboardDefinitions]);
+
+  useEffect(() => {
+    loadFieldMappings();
+  }, [loadFieldMappings]);
+
+  useEffect(() => {
+    loadAnomalyRules();
+  }, [loadAnomalyRules]);
+
+  useEffect(() => {
+    loadDataSources();
+  }, [loadDataSources]);
+
+  useEffect(() => {
+    loadDatasets();
+  }, [loadDatasets]);
+
+  useEffect(() => {
+    if (shops.length > 0 && !mappingShopId) {
+      setMappingShopId(shops[0].id);
+    }
+  }, [shops, mappingShopId]);
+
+  const openShopModal = (shop?: Shop) => {
+    setEditingShop(shop || null);
+    shopForm.setFieldsValue({
+      ...(shop || {}),
+      platform: shop?.platform || '天猫',
+      status: shop?.status || 'active',
+      allowCustomDashboardLayout: shop?.config?.allowCustomDashboardLayout ?? true,
+    });
+    setShopModalOpen(true);
+  };
+
+  const handleShopSave = async () => {
+    try {
+      const values = await shopForm.validateFields();
+      const { allowCustomDashboardLayout, ...rest } = values;
+      const shopData = {
+        ...rest,
+        config: {
+          ...(editingShop?.config || {}),
+          allowCustomDashboardLayout,
+        },
+      };
+      if (editingShop) {
+        await biApi.updateShop(editingShop.id, shopData);
+        message.success('店铺已更新');
+      } else {
+        await biApi.createShop(shopData);
+        message.success('店铺已添加');
+      }
+      setShopModalOpen(false);
+      loadShops();
+    } catch {
+      // 校验失败
+    }
+  };
+
+  const handleShopDelete = async (id: string) => {
+    try {
+      await biApi.deleteShop(id);
+      message.success('店铺已删除');
+      loadShops();
+    } catch {
+      message.error('删除店铺失败');
+    }
+  };
+
+  const openMappingModal = (mapping?: BiFieldMapping) => {
+    setEditingMapping(mapping || null);
+    mappingForm.setFieldsValue(
+      mapping || { fieldType: 'number', isRequired: false, sortOrder: 0 },
+    );
+    setMappingModalOpen(true);
+  };
+
+  const handleMappingSave = async () => {
+    try {
+      const values = await mappingForm.validateFields();
+      if (!mappingShopId) {
+        message.error('请先选择店铺');
+        return;
+      }
+      if (editingMapping) {
+        await biApi.updateFieldMapping(editingMapping.id, values);
+        message.success('映射已更新');
+      } else {
+        await biApi.createFieldMapping({
+          shopId: mappingShopId,
+          dashboardType: mappingDashboardType,
+          ...values,
+        });
+        message.success('映射已添加');
+      }
+      setMappingModalOpen(false);
+      loadFieldMappings();
+    } catch (err: any) {
+      if (err?.message?.includes('源字段已存在')) {
+        message.error('该源字段的映射已存在，请编辑已有映射或更换源字段名');
+      }
+    }
+  };
+
+  const handleMappingDelete = async (id: string) => {
+    try {
+      await biApi.deleteFieldMapping(id);
+      message.success('映射已删除');
+      loadFieldMappings();
+    } catch {
+      message.error('删除映射失败');
+    }
+  };
+
+  const handleClearAllMappings = async () => {
+    if (!mappingShopId) {
+      message.error('请先选择店铺');
+      return;
+    }
+    Modal.confirm({
+      title: '确认清空',
+      content: `确定要清空「${mappingDashboardType}」看板的所有字段映射吗？此操作不可恢复。`,
+      okText: '确认清空',
+      okType: 'danger',
+      cancelText: '取消',
+      onOk: async () => {
+        try {
+          const deletePromises = fieldMappings
+            .filter(
+              (m) =>
+                m.shopId === mappingShopId && m.dashboardType === mappingDashboardType,
+            )
+            .map((m) => biApi.deleteFieldMapping(m.id));
+          await Promise.all(deletePromises);
+          message.success('已清空所有映射');
+          loadFieldMappings();
+        } catch {
+          message.error('清空失败');
+        }
+      },
+    });
+  };
+
+  const openAnomalyModal = (rule?: AnomalyRule) => {
+    setEditingAnomaly(rule || null);
+    anomalyForm.setFieldsValue(
+      rule || {
+        ruleName: '',
+        fieldKey: '',
+        conditionType: 'change_percent',
+        threshold: 25,
+        direction: 'both',
+        minValue: 0,
+        isEnabled: true,
+      },
+    );
+    setAnomalyModalOpen(true);
+  };
+
+  const handleAnomalySave = async () => {
+    try {
+      const values = await anomalyForm.validateFields();
+      if (!mappingShopId) {
+        message.error('请先选择店铺');
+        return;
+      }
+      if (editingAnomaly) {
+        await biApi.updateAnomalyRule(editingAnomaly.id, values);
+        message.success('规则已更新');
+      } else {
+        await biApi.createAnomalyRule({
+          shopId: mappingShopId,
+          dashboardType: mappingDashboardType,
+          ...values,
+        });
+        message.success('规则已添加');
+      }
+      setAnomalyModalOpen(false);
+      loadAnomalyRules();
+    } catch {
+      // 校验失败
+    }
+  };
+
+  const handleAnomalyDelete = async (id: string) => {
+    try {
+      await biApi.deleteAnomalyRule(id);
+      message.success('规则已删除');
+      loadAnomalyRules();
+    } catch {
+      message.error('删除规则失败');
+    }
+  };
+
+  const handleAnomalyToggle = async (id: string, checked: boolean) => {
+    try {
+      await biApi.updateAnomalyRule(id, { isEnabled: checked });
+      setAnomalyRules(anomalyRules.map((r) => (r.id === id ? { ...r, isEnabled: checked } : r)));
+    } catch {
+      message.error('更新状态失败');
+    }
+  };
+
+  const handleSetDefaultLayout = async (id: string) => {
+    try {
+      await biApi.setDefaultLayout(id);
+      message.success('已设为默认');
+      loadLayouts();
+    } catch {
+      message.error('设置失败');
+    }
+  };
+
+  const handleLayoutDelete = async (id: string) => {
+    try {
+      await biApi.deleteLayout(id);
+      message.success('布局已删除');
+      loadLayouts();
+    } catch {
+      message.error('删除布局失败');
+    }
+  };
+
+  const openDashboardModal = (dashboard?: BiDashboardDefinition) => {
+    setEditingDashboard(dashboard || null);
+    dashboardForm.setFieldsValue(
+      dashboard
+        ? {
+            ...dashboard,
+            metrics: dashboard.metrics.map((metric, index) => ({
+              ...metric,
+              aggregation: metric.aggregation ?? 'sum',
+              showInOverview: metric.showInOverview !== false,
+              color: metric.color ?? ['#1677ff', '#52c41a', '#722ed1', '#fa8c16'][index % 4],
+            })),
+          }
+        : {
+            key: '',
+            name: '',
+            color: '#1677ff',
+            icon: 'bar-chart',
+            primaryMetric: '',
+            metrics: [],
+            isActive: true,
+          },
+    );
+    setDashboardModalOpen(true);
+  };
+
+  const handleDashboardSave = async () => {
+    try {
+      const values = await dashboardForm.validateFields();
+      const metrics = (values.metrics ?? [])
+        .map((metric: any, index: number) => {
+          const field = String(metric.field || '').trim();
+          const existingMetric = editingDashboard?.metrics.find((item) => item.field === field);
+          return {
+            field,
+            title: String(metric.title || field).trim(),
+            color: metric.color || ['#1677ff', '#52c41a', '#722ed1', '#fa8c16'][index % 4],
+            aliases: metric.aliases ?? existingMetric?.aliases ?? [],
+            aggregation: metric.aggregation || 'sum',
+            showInOverview: metric.showInOverview !== false,
+          };
+        })
+        .filter((metric: any) => metric.field);
+      const { key, ...rest } = values;
+      if (editingDashboard) {
+        await biApi.updateDashboardDefinition(editingDashboard.id, {
+          ...rest,
+          metrics,
+        });
+        message.success('看板实体已更新');
+      } else {
+        await biApi.createDashboardDefinition({
+          key,
+          ...rest,
+          metrics,
+        });
+        message.success('看板实体已创建');
+      }
+      setDashboardModalOpen(false);
+      await loadDashboardDefinitions();
+      window.dispatchEvent(new Event('bi-dashboard-definitions-changed'));
+    } catch (error: any) {
+      if (error?.message?.includes('看板标识已存在')) {
+        message.error('看板标识已存在');
+      }
+    }
+  };
+
+  const handleDashboardDelete = async (id: string) => {
+    try {
+      await biApi.deleteDashboardDefinition(id);
+      message.success('看板实体已删除');
+      await loadDashboardDefinitions();
+      window.dispatchEvent(new Event('bi-dashboard-definitions-changed'));
+    } catch (error: any) {
+      message.error(error?.message || '删除失败，请先清理关联数据');
+    }
+  };
+
+  const openDataSourceModal = (ds?: DataSource) => {
+    setEditingDataSource(ds || null);
+    const config = ds?.config || {};
+    const secretValue = (value: unknown) => value === '••••••••' ? '' : value;
+    dataSourceForm.setFieldsValue(
+      ds
+        ? {
+            ...ds,
+            config: {
+              ...config,
+              appSecret: secretValue(config.appSecret),
+              accessToken: secretValue(config.accessToken),
+              headersJson: JSON.stringify(config.headers || {}, null, 2),
+              paramsJson: JSON.stringify(config.params || {}, null, 2),
+            },
+          }
+        : {
+            sourceType: 'feishu_cn',
+            isEnabled: true,
+            config: {
+              method: 'GET',
+              pageSize: 200,
+              dataPath: 'data.rows',
+              headersJson: '{}',
+              paramsJson: '{}',
+            },
+          },
+    );
+    setDataSourceModalOpen(true);
+  };
+
+  const handleDataSourceSave = async () => {
+    try {
+      const values = await dataSourceForm.validateFields();
+      if (!mappingShopId) {
+        message.error('请先选择店铺');
+        return;
+      }
+      const config = { ...(values.config || {}) };
+      try {
+        config.headers = config.headersJson ? JSON.parse(config.headersJson) : {};
+        config.params = config.paramsJson ? JSON.parse(config.paramsJson) : {};
+      } catch {
+        message.error('请求头或查询参数必须是有效 JSON');
+        return;
+      }
+      delete config.headersJson;
+      delete config.paramsJson;
+      Object.keys(config).forEach((key) => {
+        if (config[key] === '' || config[key] === undefined) delete config[key];
+      });
+      const payload = { ...values, config };
+      if (editingDataSource) {
+        await biApi.updateApiSource(editingDataSource.id, payload);
+        message.success('数据源已更新');
+      } else {
+        await biApi.createApiSource({
+          shopId: mappingShopId,
+          dashboardType: mappingDashboardType,
+          ...payload,
+        });
+        message.success('数据源已添加');
+      }
+      setDataSourceModalOpen(false);
+      loadDataSources();
+    } catch {
+      // 校验失败
+    }
+  };
+
+  const handleDataSourceTest = async (record: DataSource) => {
+    setTestingSourceId(record.id);
+    try {
+      const result = await biApi.testApiSource(record.id);
+      Modal.info({
+        title: '连接测试成功',
+        width: 560,
+        content: (
+          <div>
+            <p>平台：{result.provider}</p>
+            <p>读取记录：{result.recordCount} 条</p>
+            <p style={{ marginBottom: 0 }}>识别字段：{result.fields.join('、') || '无'}</p>
+          </div>
+        ),
+      });
+    } catch (error: any) {
+      message.error(error?.message || '连接测试失败');
+    } finally {
+      setTestingSourceId('');
+    }
+  };
+
+  const handleDataSourceSync = async (record: DataSource) => {
+    setSyncingSourceId(record.id);
+    try {
+      const result = await biApi.syncApiSource(record.id);
+      message.success(result.message || `同步完成，共 ${result.recordCount} 条`);
+      await Promise.all([loadDataSources(), loadFieldMappings()]);
+    } catch (error: any) {
+      message.error(error?.message || '同步失败');
+      await loadDataSources();
+    } finally {
+      setSyncingSourceId('');
+    }
+  };
+
+  const handleDataSourceDelete = async (id: string) => {
+    try {
+      await biApi.deleteApiSource(id);
+      message.success('数据源已删除');
+      loadDataSources();
+    } catch {
+      message.error('删除数据源失败');
+    }
+  };
+
+  const handleDatasetDelete = async (id: string) => {
+    try {
+      await biApi.deleteDataset(id);
+      message.success('数据集已删除');
+      await loadDatasets();
+    } catch (error: any) {
+      message.error(error?.message || '删除数据集失败');
+    }
+  };
+
+  const shopColumns = [
+    { title: '店铺名称', dataIndex: 'name', key: 'name' },
+    { title: '平台', dataIndex: 'platform', key: 'platform', width: 120 },
+    {
+      title: '状态',
+      dataIndex: 'status',
+      key: 'status',
+      width: 100,
+      render: (status: string) =>
+        status === 'active' ? <Tag color="green">启用</Tag> : <Tag color="default">停用</Tag>,
+    },
+    { title: '创建时间', dataIndex: 'createdAt', key: 'createdAt', width: 180 },
+    {
+      title: '操作',
+      key: 'action',
+      width: 160,
+      render: (_: unknown, record: Shop) => (
+        <Space size="small">
+          <Button size="small" icon={<EditOutlined />} onClick={() => openShopModal(record)}>
+            编辑
+          </Button>
+          <Popconfirm
+            title="删除店铺"
+            description="确定要删除这个店铺吗？删除后关联的数据也会被清除。"
+            onConfirm={() => handleShopDelete(record.id)}
+            okText="删除"
+            okType="danger"
+            cancelText="取消"
+          >
+            <Button size="small" danger icon={<DeleteOutlined />}>
+              删除
+            </Button>
+          </Popconfirm>
+        </Space>
+      ),
+    },
+  ];
+
+  const mappingColumns = [
+    { title: '源字段', dataIndex: 'sourceField', key: 'sourceField' },
+    { title: '目标字段', dataIndex: 'targetField', key: 'targetField' },
+    {
+      title: '字段类型',
+      dataIndex: 'fieldType',
+      key: 'fieldType',
+      width: 100,
+      render: (type: string) => <Tag>{type}</Tag>,
+    },
+    {
+      title: '必填',
+      dataIndex: 'isRequired',
+      key: 'isRequired',
+      width: 80,
+      render: (v: boolean) => (v ? <Tag color="red">是</Tag> : <Tag>否</Tag>),
+    },
+    {
+      title: '排序',
+      dataIndex: 'sortOrder',
+      key: 'sortOrder',
+      width: 80,
+    },
+    {
+      title: '操作',
+      key: 'action',
+      width: 160,
+      render: (_: unknown, record: BiFieldMapping) => (
+        <Space size="small">
+          <Button size="small" icon={<EditOutlined />} onClick={() => openMappingModal(record)}>
+            编辑
+          </Button>
+          <Popconfirm
+            title="删除映射"
+            description="确定要删除这个字段映射吗？"
+            onConfirm={() => handleMappingDelete(record.id)}
+            okText="删除"
+            okType="danger"
+            cancelText="取消"
+          >
+            <Button size="small" danger icon={<DeleteOutlined />}>
+              删除
+            </Button>
+          </Popconfirm>
+        </Space>
+      ),
+    },
+  ];
+
+  const anomalyColumns = [
+    { title: '规则名称', dataIndex: 'ruleName', key: 'ruleName' },
+    { title: '检测字段', dataIndex: 'fieldKey', key: 'fieldKey', width: 150 },
+    {
+      title: '类型',
+      dataIndex: 'conditionType',
+      key: 'conditionType',
+      width: 120,
+      render: (t: string) => {
+        const map: Record<string, string> = {
+          change_percent: '环比变化',
+          absolute: '绝对值',
+          threshold: '阈值',
+        };
+        return <Tag>{map[t] || t}</Tag>;
+      },
+    },
+    {
+      title: '阈值',
+      dataIndex: 'threshold',
+      key: 'threshold',
+      width: 100,
+      render: (v: number, record: AnomalyRule) =>
+        record.conditionType === 'change_percent' ? `${v}%` : v,
+    },
+    {
+      title: '方向',
+      dataIndex: 'direction',
+      key: 'direction',
+      width: 100,
+      render: (d: string) =>
+        d === 'up' ? (
+          <Tag color="red">上升</Tag>
+        ) : d === 'down' ? (
+          <Tag color="green">下降</Tag>
+        ) : (
+          <Tag>双向</Tag>
+        ),
+    },
+    {
+      title: '状态',
+      dataIndex: 'isEnabled',
+      key: 'isEnabled',
+      width: 80,
+      render: (enabled: boolean, record: AnomalyRule) => (
+        <Switch
+          checked={enabled}
+          onChange={(checked) => handleAnomalyToggle(record.id, checked)}
+        />
+      ),
+    },
+    {
+      title: '操作',
+      key: 'action',
+      width: 160,
+      render: (_: unknown, record: AnomalyRule) => (
+        <Space size="small">
+          <Button size="small" icon={<EditOutlined />} onClick={() => openAnomalyModal(record)}>
+            编辑
+          </Button>
+          <Popconfirm
+            title="删除规则"
+            description="确定要删除这个异常规则吗？"
+            onConfirm={() => handleAnomalyDelete(record.id)}
+            okText="删除"
+            okType="danger"
+            cancelText="取消"
+          >
+            <Button size="small" danger icon={<DeleteOutlined />}>
+              删除
+            </Button>
+          </Popconfirm>
+        </Space>
+      ),
+    },
+  ];
+
+  const layoutColumns = [
+    { title: '布局名称', dataIndex: 'name', key: 'name' },
+    {
+      title: '看板类型',
+      dataIndex: 'dashboardType',
+      key: 'dashboardType',
+      width: 120,
+      render: (type: string) => {
+        const opt = dashboardTypeOptions.find((o) => o.value === type);
+        return <Tag>{opt?.label || type}</Tag>;
+      },
+    },
+    {
+      title: '组件数量',
+      key: 'widgetCount',
+      width: 100,
+      render: (_: unknown, record: DashboardLayout) =>
+        record.widgets?.length || 0,
+    },
+    { title: '更新时间', dataIndex: 'updatedAt', key: 'updatedAt', width: 180 },
+    {
+      title: '默认',
+      dataIndex: 'isDefault',
+      key: 'isDefault',
+      width: 80,
+      render: (isDefault: boolean) =>
+        isDefault ? (
+          <StarFilled style={{ color: '#faad14' }} />
+        ) : (
+          <StarOutlined style={{ color: '#d9d9d9' }} />
+        ),
+    },
+    {
+      title: '操作',
+      key: 'action',
+      width: 200,
+      render: (_: unknown, record: DashboardLayout) => (
+        <Space size="small">
+          {!record.isDefault && (
+            <Button
+              size="small"
+              icon={<StarOutlined />}
+              onClick={() => handleSetDefaultLayout(record.id)}
+            >
+              设为默认
+            </Button>
+          )}
+          <Popconfirm
+            title="删除布局"
+            description="确定要删除这个布局吗？"
+            onConfirm={() => handleLayoutDelete(record.id)}
+            okText="删除"
+            okType="danger"
+            cancelText="取消"
+            disabled={record.isDefault}
+          >
+            <Button size="small" danger icon={<DeleteOutlined />} disabled={record.isDefault}>
+              删除
+            </Button>
+          </Popconfirm>
+        </Space>
+      ),
+    },
+  ];
+
+  const dashboardColumns = [
+    {
+      title: '看板名称',
+      dataIndex: 'name',
+      key: 'name',
+      render: (name: string, record: BiDashboardDefinition) => (
+        <Space>
+          <span
+            style={{
+              width: 10,
+              height: 10,
+              borderRadius: 2,
+              background: record.color,
+              display: 'inline-block',
+            }}
+          />
+          <Text strong>{name}</Text>
+        </Space>
+      ),
+    },
+    { title: '标识', dataIndex: 'key', key: 'key', width: 150 },
+    {
+      title: '默认指标',
+      key: 'metrics',
+      render: (_: unknown, record: BiDashboardDefinition) =>
+        record.metrics
+          ?.filter((metric) => metric.showInOverview !== false)
+          .map((metric) => `${metric.title}（${AGGREGATION_LABELS[metric.aggregation ?? 'sum']}）`)
+          .join('、') || '-',
+    },
+    {
+      title: '类型',
+      dataIndex: 'isSystem',
+      key: 'isSystem',
+      width: 90,
+      render: (value: boolean) =>
+        value ? <Tag color="blue">系统</Tag> : <Tag color="cyan">自定义</Tag>,
+    },
+    {
+      title: '状态',
+      dataIndex: 'isActive',
+      key: 'isActive',
+      width: 90,
+      render: (value: boolean) =>
+        value ? <Tag color="green">启用</Tag> : <Tag>停用</Tag>,
+    },
+    {
+      title: '操作',
+      key: 'action',
+      width: 180,
+      render: (_: unknown, record: BiDashboardDefinition) => (
+        <Space size="small">
+          <Button size="small" icon={<EditOutlined />} onClick={() => openDashboardModal(record)}>
+            编辑
+          </Button>
+          {!record.isSystem && (
+            <Popconfirm
+              title="删除看板实体"
+              description="仅无关联数据的看板可以删除。"
+              onConfirm={() => handleDashboardDelete(record.id)}
+              okText="删除"
+              okType="danger"
+              cancelText="取消"
+            >
+              <Button size="small" danger icon={<DeleteOutlined />}>
+                删除
+              </Button>
+            </Popconfirm>
+          )}
+        </Space>
+      ),
+    },
+  ];
+
+  const sourceTypeLabels: Record<string, { label: string; color: string }> = {
+    feishu_base: { label: '飞书中国版', color: 'blue' },
+    feishu_cn: { label: '飞书中国版', color: 'blue' },
+    lark_global: { label: 'Lark 国际版', color: 'cyan' },
+    tencent_docs: { label: '腾讯文档', color: 'green' },
+    dingtalk_docs: { label: '钉钉文档', color: 'geekblue' },
+    http_api: { label: 'HTTP API', color: 'purple' },
+  };
+
+  const dataSourceColumns = [
+    { title: '名称', dataIndex: 'name', key: 'name' },
+    {
+      title: '类型',
+      dataIndex: 'sourceType',
+      key: 'sourceType',
+      width: 120,
+      render: (type: string) => {
+        const item = sourceTypeLabels[type] || { label: type, color: 'default' };
+        return <Tag color={item.color}>{item.label}</Tag>;
+      },
+    },
+    {
+      title: '状态',
+      dataIndex: 'syncStatus',
+      key: 'syncStatus',
+      width: 100,
+      render: (status: string) => {
+        const map: Record<string, { color: string; text: string }> = {
+          idle: { color: 'default', text: '未同步' },
+          syncing: { color: 'blue', text: '同步中' },
+          success: { color: 'green', text: '已同步' },
+          failed: { color: 'red', text: '同步失败' },
+        };
+        const m = map[status] || { color: 'default', text: status };
+        return <Tag color={m.color}>{m.text}</Tag>;
+      },
+    },
+    {
+      title: '启用',
+      dataIndex: 'isEnabled',
+      key: 'isEnabled',
+      width: 80,
+      render: (v: boolean) => (v ? <Tag color="green">启用</Tag> : <Tag>停用</Tag>),
+    },
+    {
+      title: '最后同步',
+      dataIndex: 'lastSyncAt',
+      key: 'lastSyncAt',
+      width: 180,
+      render: (v: string, record: DataSource) => (
+        <Tooltip title={record.lastError || undefined}>
+          <span style={{ color: record.lastError ? '#cf1322' : undefined }}>
+            {v ? `${v} · ${record.lastSyncCount || 0} 条` : record.lastError ? '同步失败' : '-'}
+          </span>
+        </Tooltip>
+      ),
+    },
+    {
+      title: '操作',
+      key: 'action',
+      width: 330,
+      render: (_: unknown, record: DataSource) => (
+        <Space size="small">
+          <Button
+            size="small"
+            icon={<ExperimentOutlined />}
+            loading={testingSourceId === record.id}
+            onClick={() => handleDataSourceTest(record)}
+          >
+            测试
+          </Button>
+          <Button
+            size="small"
+            type="primary"
+            icon={<SyncOutlined />}
+            loading={syncingSourceId === record.id}
+            disabled={!record.isEnabled}
+            onClick={() => handleDataSourceSync(record)}
+          >
+            同步
+          </Button>
+          <Button size="small" icon={<EditOutlined />} onClick={() => openDataSourceModal(record)}>
+            编辑
+          </Button>
+          <Popconfirm
+            title="删除数据源"
+            description="确定要删除这个数据源吗？"
+            onConfirm={() => handleDataSourceDelete(record.id)}
+            okText="删除"
+            okType="danger"
+            cancelText="取消"
+          >
+            <Button size="small" danger icon={<DeleteOutlined />}>
+              删除
+            </Button>
+          </Popconfirm>
+        </Space>
+      ),
+    },
+  ];
+
+  const datasetColumns = [
+    { title: '数据集名称', dataIndex: 'name', key: 'name' },
+    {
+      title: '来源',
+      dataIndex: 'sourceName',
+      key: 'sourceName',
+      render: (value: string | undefined, record: BiDataset) => value || record.sourceType || '-',
+    },
+    {
+      title: '记录数',
+      dataIndex: 'rowCount',
+      key: 'rowCount',
+      width: 110,
+      align: 'right' as const,
+      render: (value: number) => value.toLocaleString('zh-CN'),
+    },
+    {
+      title: '状态',
+      dataIndex: 'status',
+      key: 'status',
+      width: 100,
+      render: (value: string) => (
+        <Tag color={value === 'completed' ? 'green' : value === 'failed' ? 'red' : 'blue'}>
+          {value === 'completed' ? '已完成' : value === 'failed' ? '失败' : '处理中'}
+        </Tag>
+      ),
+    },
+    {
+      title: '更新时间',
+      dataIndex: 'updatedAt',
+      key: 'updatedAt',
+      width: 180,
+    },
+    {
+      title: '操作',
+      key: 'action',
+      width: 100,
+      render: (_: unknown, record: BiDataset) => (
+        <Popconfirm
+          title="删除数据集"
+          description="删除后会同时删除该数据集的全部记录，且不可恢复。"
+          onConfirm={() => handleDatasetDelete(record.id)}
+          okText="删除"
+          okType="danger"
+          cancelText="取消"
+        >
+          <Button size="small" danger icon={<DeleteOutlined />}>
+            删除
+          </Button>
+        </Popconfirm>
+      ),
+    },
+  ];
+
+  const tabItems = [
+    {
+      key: 'shops',
+      label: (
+        <span>
+          <ShopOutlined /> 店铺管理
+        </span>
+      ),
+      children: (
+        <Card
+          title={`店铺列表 (${shops.length})`}
+          size="small"
+          extra={
+            <Button type="primary" icon={<PlusOutlined />} onClick={() => openShopModal()}>
+              新增店铺
+            </Button>
+          }
+        >
+          <Table
+            columns={shopColumns}
+            dataSource={shops}
+            rowKey="id"
+            pagination={{ pageSize: 10 }}
+            size="small"
+            loading={loading}
+          />
+        </Card>
+      ),
+    },
+    {
+      key: 'dashboards',
+      label: (
+        <span>
+          <DatabaseOutlined /> 看板实体
+        </span>
+      ),
+      children: (
+        <Card
+          title={`看板实体 (${dashboardDefinitions.length})`}
+          size="small"
+          extra={
+            <Button type="primary" icon={<PlusOutlined />} onClick={() => openDashboardModal()}>
+              新增看板
+            </Button>
+          }
+        >
+          <Alert
+            type="info"
+            showIcon
+            message="自定义看板创建后会自动加入左侧数据看板菜单，并可独立配置字段、布局和数据源。"
+            style={{ marginBottom: 16 }}
+          />
+          <Table
+            columns={dashboardColumns}
+            dataSource={dashboardDefinitions}
+            rowKey="id"
+            pagination={false}
+            size="small"
+          />
+        </Card>
+      ),
+    },
+    {
+      key: 'datasets',
+      label: (
+        <span>
+          <DatabaseOutlined /> 数据集管理
+        </span>
+      ),
+      children: (
+        <Card
+          title={`数据集列表 (${datasets.length})`}
+          size="small"
+          extra={
+            <Button
+              type="primary"
+              icon={<PlusOutlined />}
+              onClick={() => setDatasetUploadOpen(true)}
+              disabled={!mappingShopId}
+            >
+              新增数据集
+            </Button>
+          }
+        >
+          <Row gutter={[16, 12]} style={{ marginBottom: 16 }}>
+            <Col>
+              <Text strong>店铺：</Text>
+              <Select
+                value={mappingShopId}
+                onChange={setMappingShopId}
+                style={{ width: 180 }}
+                placeholder="选择店铺"
+                options={shops.map((shop) => ({ value: shop.id, label: shop.name }))}
+              />
+            </Col>
+            <Col>
+              <Text strong>看板：</Text>
+              <Select
+                value={mappingDashboardType}
+                onChange={setMappingDashboardType}
+                style={{ width: 180 }}
+                options={dashboardTypeOptions}
+              />
+            </Col>
+          </Row>
+          <Alert
+            type="info"
+            showIcon
+            message="数据集按店铺和看板分类独立管理"
+            description="新增数据集会进入当前选择的看板；删除数据集会同时删除其中的明细记录。"
+            style={{ marginBottom: 16 }}
+          />
+          <Table
+            columns={datasetColumns}
+            dataSource={datasets}
+            rowKey="id"
+            pagination={{ pageSize: 10 }}
+            size="small"
+            loading={datasetsLoading}
+            locale={{ emptyText: '当前店铺和看板暂无数据集' }}
+          />
+        </Card>
+      ),
+    },
+    {
+      key: 'field-mapping',
+      label: (
+        <span>
+          <SwapOutlined /> 字段映射
+        </span>
+      ),
+      children: (
+        <Card title="字段映射配置" size="small">
+          <Row gutter={[16, 12]} style={{ marginBottom: 16 }}>
+            <Col>
+              <Text strong>店铺：</Text>
+              <Select
+                value={mappingShopId}
+                onChange={setMappingShopId}
+                style={{ width: 180 }}
+                placeholder="选择店铺"
+                options={shops.map((s) => ({ value: s.id, label: s.name }))}
+              />
+            </Col>
+            <Col>
+              <Text strong>看板类型：</Text>
+              <Select
+                value={mappingDashboardType}
+                onChange={setMappingDashboardType}
+                style={{ width: 140 }}
+                options={dashboardTypeOptions}
+              />
+            </Col>
+            <Col flex="auto" />
+            <Col>
+              <Space>
+                <Button
+                  danger
+                  icon={<DeleteOutlined />}
+                  onClick={handleClearAllMappings}
+                  disabled={!mappingShopId || fieldMappings.length === 0}
+                >
+                  清空映射
+                </Button>
+                <Button
+                  type="primary"
+                  icon={<PlusOutlined />}
+                  onClick={() => openMappingModal()}
+                  disabled={!mappingShopId}
+                >
+                  新增映射
+                </Button>
+              </Space>
+            </Col>
+          </Row>
+          <Table
+            columns={mappingColumns}
+            dataSource={fieldMappings}
+            rowKey="id"
+            pagination={{ pageSize: 10 }}
+            size="small"
+            locale={{ emptyText: '暂无映射，点击右上角新增' }}
+          />
+        </Card>
+      ),
+    },
+    {
+      key: 'anomaly',
+      label: (
+        <span>
+          <AlertOutlined /> 异常阈值
+        </span>
+      ),
+      children: (
+        <Card
+          title={`异常检测规则 (${anomalyRules.length})`}
+          size="small"
+          extra={
+            <Button
+              type="primary"
+              icon={<PlusOutlined />}
+              onClick={() => openAnomalyModal()}
+              disabled={!mappingShopId}
+            >
+              新增规则
+            </Button>
+          }
+        >
+          <Table
+            columns={anomalyColumns}
+            dataSource={anomalyRules}
+            rowKey="id"
+            pagination={{ pageSize: 10 }}
+            size="small"
+            locale={{ emptyText: '暂无规则' }}
+          />
+        </Card>
+      ),
+    },
+    {
+      key: 'layouts',
+      label: (
+        <span>
+          <LayoutOutlined /> 看板布局
+        </span>
+      ),
+      children: (
+        <Card
+          title={`布局列表 (${layouts.length})`}
+          size="small"
+          extra={
+            <Text type="secondary">
+              业务看板会自动加载当前店铺和看板的默认布局
+            </Text>
+          }
+        >
+          <Row gutter={[16, 12]} style={{ marginBottom: 16 }}>
+            <Col>
+              <Text strong>店铺：</Text>
+              <Select
+                value={mappingShopId}
+                onChange={setMappingShopId}
+                style={{ width: 180 }}
+                placeholder="选择店铺"
+                options={shops.map((shop) => ({ value: shop.id, label: shop.name }))}
+              />
+            </Col>
+            <Col>
+              <Text strong>看板：</Text>
+              <Select
+                value={mappingDashboardType}
+                onChange={setMappingDashboardType}
+                style={{ width: 180 }}
+                options={dashboardTypeOptions}
+              />
+            </Col>
+          </Row>
+          <Alert
+            type="info"
+            showIcon
+            message="看板布局用于保存组件位置、大小和展示配置"
+            description="在业务看板中拖动或调整组件后会自动保存；设置为默认后，该店铺进入对应看板时会优先加载此布局。"
+            style={{ marginBottom: 16 }}
+          />
+          <Table
+            columns={layoutColumns}
+            dataSource={layouts}
+            rowKey="id"
+            pagination={{ pageSize: 10 }}
+            size="small"
+          />
+        </Card>
+      ),
+    },
+    {
+      key: 'data-source',
+      label: (
+        <span>
+          <LinkOutlined /> 外部数据源
+        </span>
+      ),
+      children: (
+        <Card
+          title={`外部数据源 (${dataSources.length})`}
+          size="small"
+          extra={
+            <Button
+              type="primary"
+              icon={<PlusOutlined />}
+              onClick={() => openDataSourceModal()}
+              disabled={!mappingShopId}
+            >
+              新增数据源
+            </Button>
+          }
+        >
+          <Row gutter={[16, 12]} style={{ marginBottom: 16 }}>
+            <Col>
+              <Text strong>店铺：</Text>
+              <Select
+                value={mappingShopId}
+                onChange={setMappingShopId}
+                style={{ width: 180 }}
+                placeholder="选择店铺"
+                options={shops.map((shop) => ({ value: shop.id, label: shop.name }))}
+              />
+            </Col>
+            <Col>
+              <Text strong>看板：</Text>
+              <Select
+                value={mappingDashboardType}
+                onChange={setMappingDashboardType}
+                style={{ width: 180 }}
+                options={dashboardTypeOptions}
+              />
+            </Col>
+          </Row>
+          <Table
+            columns={dataSourceColumns}
+            dataSource={dataSources}
+            rowKey="id"
+            pagination={{ pageSize: 10 }}
+            size="small"
+            locale={{ emptyText: '暂无数据源' }}
+          />
+        </Card>
+      ),
+    },
+  ];
+
+  return (
+    <div>
+      <div
+        style={{
+          display: 'flex',
+          alignItems: 'center',
+          justifyContent: 'space-between',
+          marginBottom: 16,
+        }}
+      >
+        <Title level={4} style={{ margin: 0 }}>
+          数据看板配置
+        </Title>
+      </div>
+
+      <Spin spinning={loading}>
+        <Tabs activeKey={activeTab} onChange={setActiveTab} items={tabItems} />
+      </Spin>
+
+      <UploadModal
+        open={datasetUploadOpen}
+        onCancel={() => setDatasetUploadOpen(false)}
+        onSuccess={loadDatasets}
+        shops={shops.map((shop) => ({ value: shop.id, label: shop.name }))}
+        defaultShopId={mappingShopId}
+        defaultDashboardType={mappingDashboardType}
+        dashboardOptions={dashboardTypeOptions}
+        lockContext
+      />
+
+      <Modal
+        title={editingShop ? '编辑店铺' : '新增店铺'}
+        open={shopModalOpen}
+        onCancel={() => setShopModalOpen(false)}
+        onOk={handleShopSave}
+        okText="保存"
+        cancelText="取消"
+        destroyOnHidden
+      >
+        <Form form={shopForm} layout="vertical">
+          <Form.Item name="name" label="店铺名称" rules={[{ required: true, message: '请输入店铺名称' }]}>
+            <Input placeholder="请输入店铺名称" />
+          </Form.Item>
+          <Form.Item name="platform" label="平台" rules={[{ required: true }]}>
+            <Select options={PLATFORM_OPTIONS} />
+          </Form.Item>
+          <Form.Item name="status" label="状态" rules={[{ required: true }]}>
+            <Select
+              options={[
+                { value: 'active', label: '启用' },
+                { value: 'inactive', label: '停用' },
+              ]}
+            />
+          </Form.Item>
+          <Form.Item
+            name="allowCustomDashboardLayout"
+            label="允许自定义看板布局"
+            valuePropName="checked"
+            tooltip="开启后，用户可以自由调整看板组件的位置和大小"
+          >
+            <Switch />
+          </Form.Item>
+        </Form>
+      </Modal>
+
+      <Modal
+        title={editingMapping ? '编辑字段映射' : '新增字段映射'}
+        open={mappingModalOpen}
+        onCancel={() => setMappingModalOpen(false)}
+        onOk={handleMappingSave}
+        okText="保存"
+        cancelText="取消"
+        destroyOnHidden
+      >
+        <Form form={mappingForm} layout="vertical">
+          <Form.Item
+            name="sourceField"
+            label="源字段名"
+            rules={[{ required: true, message: '请输入源字段名' }]}
+          >
+            <Input placeholder="如：order_amount" />
+          </Form.Item>
+          <Form.Item
+            name="targetField"
+            label="显示名称"
+            rules={[{ required: true, message: '请输入显示名称' }]}
+          >
+            <Input placeholder="如：成交金额" />
+          </Form.Item>
+          <Form.Item name="fieldType" label="字段类型" rules={[{ required: true }]}>
+            <Select
+              options={[
+                { value: 'number', label: '数值' },
+                { value: 'string', label: '字符串' },
+                { value: 'date', label: '日期' },
+                { value: 'boolean', label: '布尔' },
+              ]}
+            />
+          </Form.Item>
+          <Form.Item name="formatHint" label="格式提示">
+            <Input placeholder="如：YYYY-MM-DD" />
+          </Form.Item>
+          <Row gutter={16}>
+            <Col span={12}>
+              <Form.Item name="isRequired" label="是否必填" valuePropName="checked">
+                <Switch />
+              </Form.Item>
+            </Col>
+            <Col span={12}>
+              <Form.Item name="sortOrder" label="排序" rules={[{ required: true }]}>
+                <InputNumber min={0} style={{ width: '100%' }} />
+              </Form.Item>
+            </Col>
+          </Row>
+        </Form>
+      </Modal>
+
+      <Modal
+        title={editingAnomaly ? '编辑异常规则' : '新增异常规则'}
+        open={anomalyModalOpen}
+        onCancel={() => setAnomalyModalOpen(false)}
+        onOk={handleAnomalySave}
+        okText="保存"
+        cancelText="取消"
+        destroyOnHidden
+      >
+        <Form form={anomalyForm} layout="vertical">
+          <Form.Item name="ruleName" label="规则名称" rules={[{ required: true, message: '请输入规则名称' }]}>
+            <Input placeholder="如：成交金额异常" />
+          </Form.Item>
+          <Form.Item name="fieldKey" label="检测字段" rules={[{ required: true, message: '请输入检测字段' }]}>
+            <Input placeholder="如：gmv" />
+          </Form.Item>
+          <Form.Item name="conditionType" label="检测类型" rules={[{ required: true }]}>
+            <Select
+              options={[
+                { value: 'change_percent', label: '环比变化 (%)' },
+                { value: 'absolute', label: '绝对值' },
+                { value: 'threshold', label: '阈值' },
+              ]}
+            />
+          </Form.Item>
+          <Row gutter={16}>
+            <Col span={12}>
+              <Form.Item name="threshold" label="阈值" rules={[{ required: true }]}>
+                <InputNumber min={0} style={{ width: '100%' }} placeholder="如：25" />
+              </Form.Item>
+            </Col>
+            <Col span={12}>
+              <Form.Item name="direction" label="检测方向" rules={[{ required: true }]}>
+                <Select
+                  options={[
+                    { value: 'up', label: '上升异常' },
+                    { value: 'down', label: '下降异常' },
+                    { value: 'both', label: '双向检测' },
+                  ]}
+                />
+              </Form.Item>
+            </Col>
+          </Row>
+          <Row gutter={16}>
+            <Col span={12}>
+              <Form.Item name="minValue" label="最小值" rules={[{ required: true }]}>
+                <InputNumber min={0} style={{ width: '100%' }} />
+              </Form.Item>
+            </Col>
+            <Col span={12}>
+              <Form.Item name="isEnabled" label="启用状态" valuePropName="checked">
+                <Switch />
+              </Form.Item>
+            </Col>
+          </Row>
+        </Form>
+      </Modal>
+
+      <Modal
+        title={editingDashboard ? '编辑看板实体' : '新增看板实体'}
+        open={dashboardModalOpen}
+        onCancel={() => setDashboardModalOpen(false)}
+        onOk={handleDashboardSave}
+        okText="保存"
+        cancelText="取消"
+        width={920}
+        destroyOnHidden
+      >
+        <Form form={dashboardForm} layout="vertical">
+          <Row gutter={16}>
+            <Col span={12}>
+              <Form.Item
+                name="name"
+                label="看板名称"
+                rules={[{ required: true, message: '请输入看板名称' }]}
+              >
+                <Input placeholder="如：库存看板" />
+              </Form.Item>
+            </Col>
+            <Col span={12}>
+              <Form.Item
+                name="key"
+                label="看板标识"
+                tooltip="保存后不可修改，用于路由和数据隔离"
+                rules={[
+                  { required: true, message: '请输入看板标识' },
+                  {
+                    pattern: /^[a-z][a-z0-9_-]{1,39}$/,
+                    message: '以小写字母开头，仅使用小写字母、数字、下划线或短横线',
+                  },
+                ]}
+              >
+                <Input placeholder="inventory" disabled={Boolean(editingDashboard)} />
+              </Form.Item>
+            </Col>
+          </Row>
+          <Form.Item name="description" label="说明">
+            <Input.TextArea rows={2} placeholder="描述该看板的业务用途" />
+          </Form.Item>
+          <Row gutter={16}>
+            <Col span={8}>
+              <Form.Item name="color" label="主题色" rules={[{ required: true }]}>
+                <Input type="color" style={{ height: 32, padding: 3 }} />
+              </Form.Item>
+            </Col>
+            <Col span={8}>
+              <Form.Item name="primaryMetric" label="主指标字段">
+                <Input placeholder="如：stock_amount" />
+              </Form.Item>
+            </Col>
+            <Col span={8}>
+              <Form.Item name="isActive" label="启用状态" valuePropName="checked">
+                <Switch />
+              </Form.Item>
+            </Col>
+          </Row>
+          <Form.List name="metrics">
+            {(fields, { add, remove }) => (
+              <>
+                <Alert
+                  type="info"
+                  showIcon
+                  message="纵览卡片配置"
+                  description="选择要在数据纵览展示的指标，并为每张卡片设置计算方式。最多配置 12 张卡片。"
+                  style={{ marginBottom: 16 }}
+                />
+                {fields.map((formField, index) => (
+                  <div
+                    key={formField.key}
+                    style={{
+                      border: '1px solid #e5e7eb',
+                      borderRadius: 6,
+                      padding: '12px 12px 0',
+                      marginBottom: 12,
+                    }}
+                  >
+                    <Row gutter={12} align="middle">
+                      <Col span={5}>
+                        <Form.Item
+                          {...formField}
+                          name={[formField.name, 'field']}
+                          label="数据字段"
+                          rules={[{ required: true, message: '请输入字段' }]}
+                        >
+                          <Input placeholder="如：销售额" />
+                        </Form.Item>
+                      </Col>
+                      <Col span={5}>
+                        <Form.Item
+                          {...formField}
+                          name={[formField.name, 'title']}
+                          label="卡片名称"
+                          rules={[{ required: true, message: '请输入名称' }]}
+                        >
+                          <Input placeholder="如：总销售额" />
+                        </Form.Item>
+                      </Col>
+                      <Col span={4}>
+                        <Form.Item
+                          {...formField}
+                          name={[formField.name, 'aggregation']}
+                          label="计算方式"
+                        >
+                          <Select options={AGGREGATION_OPTIONS} />
+                        </Form.Item>
+                      </Col>
+                      <Col span={3}>
+                        <Form.Item
+                          {...formField}
+                          name={[formField.name, 'color']}
+                          label="颜色"
+                        >
+                          <Input type="color" style={{ height: 32, padding: 3 }} />
+                        </Form.Item>
+                      </Col>
+                      <Col span={4}>
+                        <Form.Item
+                          {...formField}
+                          name={[formField.name, 'showInOverview']}
+                          label="纵览显示"
+                          valuePropName="checked"
+                        >
+                          <Switch />
+                        </Form.Item>
+                      </Col>
+                      <Col span={3}>
+                        <Form.Item label="操作">
+                          <Tooltip title="删除卡片">
+                            <Button
+                              type="text"
+                              danger
+                              aria-label={`删除第 ${index + 1} 张卡片`}
+                              icon={<DeleteOutlined />}
+                              onClick={() => remove(formField.name)}
+                            />
+                          </Tooltip>
+                        </Form.Item>
+                      </Col>
+                    </Row>
+                  </div>
+                ))}
+                <Button
+                  block
+                  type="dashed"
+                  icon={<PlusOutlined />}
+                  disabled={fields.length >= 12}
+                  onClick={() => add({
+                    aggregation: 'sum',
+                    showInOverview: true,
+                    color: ['#1677ff', '#52c41a', '#722ed1', '#fa8c16'][fields.length % 4],
+                  })}
+                >
+                  新增卡片
+                </Button>
+              </>
+            )}
+          </Form.List>
+        </Form>
+      </Modal>
+
+      <Modal
+        title={editingDataSource ? '编辑数据源' : '新增数据源'}
+        open={dataSourceModalOpen}
+        onCancel={() => setDataSourceModalOpen(false)}
+        onOk={handleDataSourceSave}
+        okText="保存"
+        cancelText="取消"
+        width={760}
+        destroyOnHidden
+        styles={{
+          body: {
+            maxHeight: 'calc(100vh - 260px)',
+            overflowY: 'auto',
+            paddingRight: 8,
+          },
+        }}
+      >
+        <Form form={dataSourceForm} layout="vertical" autoComplete="off">
+          <Row gutter={16}>
+            <Col span={12}>
+              <Form.Item name="name" label="数据源名称" rules={[{ required: true, message: '请输入名称' }]}>
+                <Input placeholder="如：每日运营数据" />
+              </Form.Item>
+            </Col>
+            <Col span={12}>
+              <Form.Item name="sourceType" label="数据源类型" rules={[{ required: true }]}>
+                <Select
+                  options={[
+                    { value: 'feishu_cn', label: '飞书中国版 · 多维表格' },
+                    { value: 'lark_global', label: 'Lark 国际版 · Base' },
+                    { value: 'tencent_docs', label: '腾讯文档 API' },
+                    { value: 'dingtalk_docs', label: '钉钉文档 API' },
+                    { value: 'http_api', label: '通用 HTTP API' },
+                  ]}
+                />
+              </Form.Item>
+            </Col>
+          </Row>
+
+          {(selectedSourceType === 'feishu_cn'
+            || selectedSourceType === 'feishu_base'
+            || selectedSourceType === 'lark_global') && (
+            <>
+              <Alert
+                type="info"
+                showIcon
+                message={selectedSourceType === 'lark_global'
+                  ? '使用 Lark Developer Console 的自建应用凭证和 Base 标识。'
+                  : '使用飞书开放平台自建应用凭证和多维表格标识。'}
+                style={{ marginBottom: 16 }}
+              />
+              <Row gutter={16}>
+                <Col span={12}>
+                  <Form.Item name={['config', 'appId']} label="App ID" rules={[{ required: true }]}>
+                    <Input placeholder="cli_xxx" autoComplete="off" />
+                  </Form.Item>
+                </Col>
+                <Col span={12}>
+                  <Form.Item
+                    name={['config', 'appSecret']}
+                    label="App Secret"
+                    rules={editingDataSource ? [] : [{ required: true }]}
+                  >
+                    <Input.Password
+                      placeholder={editingDataSource ? '留空表示不修改' : '请输入 App Secret'}
+                      autoComplete="new-password"
+                    />
+                  </Form.Item>
+                </Col>
+              </Row>
+              <Row gutter={16}>
+                <Col span={12}>
+                  <Form.Item name={['config', 'appToken']} label="App Token" rules={[{ required: true }]}>
+                    <Input placeholder="bascn... / bas..." />
+                  </Form.Item>
+                </Col>
+                <Col span={12}>
+                  <Form.Item name={['config', 'tableId']} label="Table ID" rules={[{ required: true }]}>
+                    <Input placeholder="tbl..." />
+                  </Form.Item>
+                </Col>
+              </Row>
+              <Row gutter={16}>
+                <Col span={12}>
+                  <Form.Item name={['config', 'viewId']} label="View ID（可选）">
+                    <Input placeholder="vew..." />
+                  </Form.Item>
+                </Col>
+                <Col span={12}>
+                  <Form.Item name={['config', 'pageSize']} label="单页记录数">
+                    <InputNumber min={1} max={500} style={{ width: '100%' }} />
+                  </Form.Item>
+                </Col>
+              </Row>
+            </>
+          )}
+
+          {selectedSourceType === 'tencent_docs' && (
+            <>
+              <Alert
+                type="info"
+                showIcon
+                message="填写腾讯文档开放平台返回 JSON 数据的接口地址和 OAuth Access Token。"
+                style={{ marginBottom: 16 }}
+              />
+              <Row gutter={16}>
+                <Col span={12}>
+                  <Form.Item name={['config', 'clientId']} label="Client ID（可选）">
+                    <Input autoComplete="off" />
+                  </Form.Item>
+                </Col>
+                <Col span={12}>
+                  <Form.Item
+                    name={['config', 'accessToken']}
+                    label="Access Token"
+                    rules={editingDataSource ? [] : [{ required: true }]}
+                  >
+                    <Input.Password
+                      placeholder={editingDataSource ? '留空表示不修改' : 'OAuth Access Token'}
+                      autoComplete="new-password"
+                    />
+                  </Form.Item>
+                </Col>
+              </Row>
+              <Form.Item name={['config', 'apiUrl']} label="文档数据 API 地址" rules={[{ required: true }]}>
+                <Input placeholder="https://docs.qq.com/openapi/..." />
+              </Form.Item>
+              <Form.Item name={['config', 'dataPath']} label="记录数组路径" rules={[{ required: true }]}>
+                <Input placeholder="data.rows" />
+              </Form.Item>
+            </>
+          )}
+
+          {selectedSourceType === 'dingtalk_docs' && (
+            <>
+              <Alert
+                type="info"
+                showIcon
+                message="系统会使用 AppKey/AppSecret 获取钉钉 access_token，再请求文档数据 API。"
+                style={{ marginBottom: 16 }}
+              />
+              <Row gutter={16}>
+                <Col span={12}>
+                  <Form.Item name={['config', 'appKey']} label="AppKey" rules={[{ required: true }]}>
+                    <Input autoComplete="off" />
+                  </Form.Item>
+                </Col>
+                <Col span={12}>
+                  <Form.Item
+                    name={['config', 'appSecret']}
+                    label="AppSecret"
+                    rules={editingDataSource ? [] : [{ required: true }]}
+                  >
+                    <Input.Password
+                      placeholder={editingDataSource ? '留空表示不修改' : '请输入 AppSecret'}
+                      autoComplete="new-password"
+                    />
+                  </Form.Item>
+                </Col>
+              </Row>
+              <Form.Item name={['config', 'apiUrl']} label="文档数据 API 地址" rules={[{ required: true }]}>
+                <Input placeholder="https://api.dingtalk.com/..." />
+              </Form.Item>
+              <Form.Item name={['config', 'dataPath']} label="记录数组路径" rules={[{ required: true }]}>
+                <Input placeholder="data.rows" />
+              </Form.Item>
+            </>
+          )}
+
+          {selectedSourceType === 'http_api' && (
+            <>
+              <Alert
+                type="info"
+                showIcon
+                message="接口必须返回 JSON，系统按记录数组路径读取数据；生产地址必须使用 HTTPS。"
+                style={{ marginBottom: 16 }}
+              />
+              <Row gutter={16}>
+                <Col span={18}>
+                  <Form.Item name={['config', 'apiUrl']} label="API 地址" rules={[{ required: true }]}>
+                    <Input placeholder="https://api.example.com/data" />
+                  </Form.Item>
+                </Col>
+                <Col span={6}>
+                  <Form.Item name={['config', 'method']} label="请求方法">
+                    <Select options={[{ value: 'GET', label: 'GET' }]} />
+                  </Form.Item>
+                </Col>
+              </Row>
+              <Form.Item name={['config', 'dataPath']} label="记录数组路径" rules={[{ required: true }]}>
+                <Input placeholder="data.rows" />
+              </Form.Item>
+              <Row gutter={16}>
+                <Col span={12}>
+                  <Form.Item name={['config', 'headersJson']} label="请求头 JSON">
+                    <Input.TextArea rows={4} placeholder={'{"Authorization":"Bearer ..."}'} />
+                  </Form.Item>
+                </Col>
+                <Col span={12}>
+                  <Form.Item name={['config', 'paramsJson']} label="查询参数 JSON">
+                    <Input.TextArea rows={4} placeholder={'{"pageSize":100}'} />
+                  </Form.Item>
+                </Col>
+              </Row>
+            </>
+          )}
+
+          <Divider orientation="left" plain>入库字段</Divider>
+          <Alert
+            type="warning"
+            showIcon
+            message="日期字段必须能解析为真实日期；每次同步会替换该数据源上一次同步的数据集，避免重复统计。"
+            style={{ marginBottom: 16 }}
+          />
+          <Row gutter={16}>
+            <Col span={12}>
+              <Form.Item name={['config', 'dateField']} label="日期字段" rules={[{ required: true }]}>
+                <Input placeholder="如：日期 / record_date" />
+              </Form.Item>
+            </Col>
+            <Col span={12}>
+                <Form.Item
+                  name={['config', 'subjectNameField']}
+                  label="主体名称字段（可选）"
+                  tooltip="用于主体排行、主体分布、搜索和分组，例如商品名称、客服姓名"
+                >
+                  <Input placeholder="如：商品名称 / 客服姓名" />
+                </Form.Item>
+            </Col>
+          </Row>
+          <Row gutter={16}>
+            <Col span={12}>
+                <Form.Item
+                  name={['config', 'subjectKeyField']}
+                  label="主体标识字段（可选）"
+                  tooltip="主体的唯一 ID，用于区分同名主体；没有唯一 ID 时可以留空"
+                >
+                  <Input placeholder="如：商品ID / employee_id" />
+                </Form.Item>
+            </Col>
+            <Col span={12}>
+              <Form.Item name={['config', 'groupField']} label="分组字段">
+                <Input placeholder="如：渠道 / 产品线" />
+              </Form.Item>
+            </Col>
+          </Row>
+          <Form.Item name="isEnabled" label="启用状态" valuePropName="checked">
+            <Switch />
+          </Form.Item>
+        </Form>
+      </Modal>
+    </div>
+  );
+}

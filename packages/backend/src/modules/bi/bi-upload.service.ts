@@ -1,0 +1,1200 @@
+import {
+  Injectable,
+  Logger,
+  BadRequestException,
+  NotFoundException,
+  ForbiddenException,
+} from '@nestjs/common';
+import { PrismaService } from '../../prisma/prisma.service';
+import { fromJsonString, toJsonString, calculatePagination, buildWhereClause } from '../../common/utils';
+import { AuthenticatedUser } from '../../common/decorators/current-user.decorator';
+import { PaginationDto } from '../../common/dto/pagination.dto';
+import { Workbook } from 'exceljs';
+import dayjs from 'dayjs';
+import customParseFormat from 'dayjs/plugin/customParseFormat';
+
+dayjs.extend(customParseFormat);
+
+interface ParsedRecord {
+  recordDate: Date | null;
+  subjectKey: string | null;
+  subjectName: string | null;
+  groupKey: string | null;
+  data: Record<string, unknown>;
+}
+
+interface FieldInfo {
+  sourceField: string;
+  targetField: string;
+  fieldType: 'string' | 'number' | 'date' | 'boolean';
+  formatHint?: string;
+  isRequired?: boolean;
+  isDateField?: boolean;
+  isSubjectKey?: boolean;
+  isSubjectName?: boolean;
+  isGroupKey?: boolean;
+}
+
+export interface ExternalFieldMapping {
+  sourceField: string;
+  targetField: string;
+  fieldType?: 'string' | 'number' | 'date' | 'boolean';
+}
+
+export interface ExternalImportOptions {
+  apiSourceId: string;
+  shopId: string;
+  dashboardType: string;
+  datasetName: string;
+  sourceType: string;
+  sourceName: string;
+  rows: Array<Record<string, unknown>>;
+  fieldMappings?: ExternalFieldMapping[];
+  dateField?: string;
+  subjectKeyField?: string;
+  subjectNameField?: string;
+  groupField?: string;
+  userId?: string | null;
+}
+
+interface PreviewResult {
+  fileName: string;
+  totalRows: number;
+  previewRows: Array<Record<string, unknown>>;
+  fields: FieldInfo[];
+  skippedRows: number;
+}
+
+type ExcelCellPrimitive = string | number | boolean | Date | null;
+
+const SUMMARY_KEYWORDS = [
+  '合计', '总计', '小计', '平均', '平均值', '累计', '汇总', '总均值',
+  '当日合计', '当周合计', '当月合计', '数据汇总', '全部数据',
+  'sum', 'total', 'avg', 'average', 'subtotal', 'grand total', 'summary',
+  'mean', 'median', 'max', 'min', '最大', '最小',
+  '总平均', '总体平均', '平均花费', '平均成交', '平均点击',
+  '总花费', '总成交', '总点击', '总展现', '总订单', '总转化',
+  '合计花费', '合计成交', '合计点击', '合计展现',
+  '日合计', '周合计', '月合计', '日平均', '周平均', '月平均',
+  '合计：', '总计：', '平均：', '小计：',
+  '本页合计', '本页总计', '本页小计',
+  '整体合计', '整体总计', '整体平均',
+  '汇总：', '总计', '小计', '合计', '共',
+];
+
+const DATE_FORMATS = [
+  'YYYY-MM-DD',
+  'YYYY/MM/DD',
+  'YYYY.MM.DD',
+  'MM/DD/YYYY',
+  'DD/MM/YYYY',
+  'MM-DD-YYYY',
+  'DD-MM-YYYY',
+  'YYYY年MM月DD日',
+  'YYYY年MM月DD号',
+  'YYYY年M月D日',
+  'YYYY年M月DD日',
+  'YYYY年MM月D日',
+  'MM月DD日',
+  'M月D日',
+  'YYYY/MM/DD HH:mm:ss',
+  'YYYY-MM-DD HH:mm:ss',
+  'YYYY.MM.DD HH:mm:ss',
+  'YYYY年MM月DD日 HH:mm:ss',
+  'YYYY/MM/DD HH:mm',
+  'YYYY-MM-DD HH:mm',
+];
+
+// 中文数字转阿拉伯数字
+const CN_NUM_MAP: Record<string, number> = {
+  '零': 0, '〇': 0, '○': 0, '一': 1, '二': 2, '两': 2, '三': 3, '四': 4,
+  '五': 5, '六': 6, '七': 7, '八': 8, '九': 9, '十': 10, '百': 100, '千': 1000, '万': 10000,
+};
+
+function cnToNumber(cn: string): number {
+  if (!cn) return 0;
+  if (/^\d+$/.test(cn)) return parseInt(cn, 10);
+  let result = 0;
+  let temp = 0;
+  let section = 0;
+  for (let i = 0; i < cn.length; i++) {
+    const char = cn[i];
+    const num = CN_NUM_MAP[char];
+    if (num === undefined) continue;
+    if (num >= 10000) {
+      section = (section + temp) * num;
+      result += section;
+      section = 0;
+      temp = 0;
+    } else if (num >= 100) {
+      temp = temp === 0 ? num : temp * num;
+      section += temp;
+      temp = 0;
+    } else if (num >= 10) {
+      if (temp === 0) temp = 1;
+      temp *= num;
+      section += temp;
+      temp = 0;
+    } else {
+      temp = num;
+    }
+  }
+  return result + section + temp;
+}
+
+// 将中文日期字符串转换为阿拉伯数字日期字符串
+function normalizeChineseDate(str: string): string {
+  if (!str) return str;
+  let result = str;
+  // 处理 "二〇二四年七月二十六日" 格式
+  const cnDateMatch = result.match(/^([〇零一二三四五六七八九十百千万两]+)年([〇零一二三四五六七八九十百千万两]+)月([〇零一二三四五六七八九十百千万两]+)[日号]$/);
+  if (cnDateMatch) {
+    const year = cnToNumber(cnDateMatch[1]);
+    const month = cnToNumber(cnDateMatch[2]);
+    const day = cnToNumber(cnDateMatch[3]);
+    return `${year}年${month}月${day}日`;
+  }
+  // 处理 "七月二十六日" 格式（无年份）
+  const cnMonthDayMatch = result.match(/^([〇零一二三四五六七八九十百千万两]+)月([〇零一二三四五六七八九十百千万两]+)[日号]$/);
+  if (cnMonthDayMatch) {
+    const month = cnToNumber(cnMonthDayMatch[1]);
+    const day = cnToNumber(cnMonthDayMatch[2]);
+    return `${month}月${day}日`;
+  }
+  return result;
+}
+
+const ALLOWED_DATASET_ORDER_FIELDS = new Set([
+  'createdAt',
+  'updatedAt',
+  'name',
+  'rowCount',
+  'status',
+]);
+
+const DATASET_SEARCH_FIELDS = ['name', 'sourceName'];
+
+const ALLOWED_RECORD_ORDER_FIELDS = new Set([
+  'createdAt',
+  'recordDate',
+  'subjectKey',
+  'subjectName',
+  'groupKey',
+]);
+
+const RECORD_SEARCH_FIELDS = ['subjectKey', 'subjectName', 'groupKey'];
+
+@Injectable()
+export class BiUploadService {
+  private readonly logger = new Logger(BiUploadService.name);
+
+  constructor(private readonly prisma: PrismaService) {}
+
+  async previewExcel(
+    files: Express.Multer.File[],
+    shopId: string,
+    dashboardType: string,
+  ): Promise<{ files: PreviewResult[]; allFields: FieldInfo[] }> {
+    if (!files || files.length === 0) {
+      throw new BadRequestException('请上传 Excel 文件');
+    }
+    if (!shopId) {
+      throw new BadRequestException('缺少 shopId 参数');
+    }
+    if (!dashboardType) {
+      throw new BadRequestException('缺少 dashboardType 参数');
+    }
+    if (dashboardType === 'overview') {
+      throw new BadRequestException('数据纵览为只读看板，不能上传数据');
+    }
+
+    const shop = await this.prisma.biShop.findUnique({
+      where: { id: shopId },
+      select: { id: true },
+    });
+    if (!shop) {
+      throw new BadRequestException('店铺不存在');
+    }
+
+    const fieldMappings = await this.getFieldMappings(shopId, dashboardType);
+    const results: PreviewResult[] = [];
+    const allFieldsMap = new Map<string, FieldInfo>();
+
+    for (const file of files) {
+      const result = await this.parseExcelPreview(file, fieldMappings);
+      results.push(result);
+
+      for (const field of result.fields) {
+        if (!allFieldsMap.has(field.targetField)) {
+          allFieldsMap.set(field.targetField, field);
+        }
+      }
+    }
+
+    return {
+      files: results,
+      allFields: Array.from(allFieldsMap.values()),
+    };
+  }
+
+  async confirmUpload(
+    files: Express.Multer.File[],
+    shopId: string,
+    dashboardType: string,
+    datasetName: string,
+    fieldMappingsOverride?: FieldInfo[],
+    user?: AuthenticatedUser,
+  ) {
+    if (!files || files.length === 0) {
+      throw new BadRequestException('请上传 Excel 文件');
+    }
+    if (!shopId) {
+      throw new BadRequestException('缺少 shopId 参数');
+    }
+    if (!dashboardType) {
+      throw new BadRequestException('缺少 dashboardType 参数');
+    }
+    if (dashboardType === 'overview') {
+      throw new BadRequestException('数据纵览为只读看板，不能上传数据');
+    }
+    if (!datasetName) {
+      throw new BadRequestException('缺少数据集名称');
+    }
+
+    const shop = await this.prisma.biShop.findUnique({
+      where: { id: shopId },
+      select: { id: true },
+    });
+    if (!shop) {
+      throw new BadRequestException('店铺不存在');
+    }
+
+    const fieldMappings = fieldMappingsOverride?.length
+      ? fieldMappingsOverride
+      : await this.getFieldMappings(shopId, dashboardType);
+
+    const allRecords: ParsedRecord[] = [];
+    const sourceNames: string[] = [];
+    const allDiscoveredFields: Map<string, FieldInfo> = new Map();
+
+    for (const file of files) {
+      const { records, skippedRows, fields: discoveredFields } = await this.parseExcelFull(file, fieldMappings);
+      allRecords.push(...records);
+      sourceNames.push(file.originalname);
+      this.logger.log(`文件 ${file.originalname} 解析完成，有效记录 ${records.length} 条，跳过 ${skippedRows} 条`);
+      for (const f of discoveredFields) {
+        allDiscoveredFields.set(f.sourceField.toLowerCase(), f);
+      }
+    }
+
+    await this.autoCreateFieldMappings(shopId, dashboardType, fieldMappings, Array.from(allDiscoveredFields.values()));
+
+    const validRecords = allRecords.filter((record) => this.isValidDate(record.recordDate));
+    if (validRecords.length === 0) {
+      throw new BadRequestException('未解析到有效数据行');
+    }
+
+    return this.prisma.$transaction(async (tx) => {
+      const dataset = await tx.biDataset.create({
+        data: {
+          shopId,
+          dashboardType,
+          name: datasetName,
+          sourceType: 'excel',
+          sourceName: sourceNames.join(', '),
+          rowCount: validRecords.length,
+          status: 'completed',
+          uploadById: user?.id ?? null,
+        },
+      });
+
+      const batchSize = 100;
+      for (let i = 0; i < validRecords.length; i += batchSize) {
+        const batch = validRecords.slice(i, i + batchSize);
+        await tx.biDataRecord.createMany({
+          data: batch.map((record) => ({
+            shopId,
+            datasetId: dataset.id,
+            recordDate: record.recordDate!,
+            subjectKey: record.subjectKey,
+            subjectName: record.subjectName,
+            groupKey: record.groupKey,
+            data: toJsonString(record.data),
+          })),
+        });
+      }
+      return this.transformDataset(dataset);
+    });
+  }
+
+  async importExternalRows(options: ExternalImportOptions) {
+    if (!options.rows.length) {
+      throw new BadRequestException('外部数据源没有返回可同步的数据');
+    }
+
+    const shop = await this.prisma.biShop.findUnique({
+      where: { id: options.shopId },
+      select: { id: true },
+    });
+    if (!shop) {
+      throw new BadRequestException('店铺不存在');
+    }
+
+    const headerSet = new Set<string>();
+    for (const row of options.rows) {
+      Object.keys(row).forEach((key) => headerSet.add(key));
+    }
+    const headers = Array.from(headerSet);
+    if (!headers.length) {
+      throw new BadRequestException('外部数据源返回的数据不包含字段');
+    }
+
+    const dbMappings = await this.getFieldMappings(options.shopId, options.dashboardType);
+    const fields = this.buildFieldInfo(headers, dbMappings);
+    const externalMappings = new Map(
+      (options.fieldMappings ?? []).map((item) => [item.sourceField.toLowerCase(), item]),
+    );
+
+    const matchesField = (fieldName: string, configured?: string) =>
+      Boolean(configured && fieldName.toLowerCase() === configured.toLowerCase());
+
+    for (const field of fields) {
+      const override = externalMappings.get(field.sourceField.toLowerCase());
+      if (override) {
+        field.targetField = override.targetField || field.targetField;
+        if (override.fieldType) field.fieldType = override.fieldType;
+      }
+      if (matchesField(field.sourceField, options.dateField)) {
+        field.fieldType = 'date';
+        field.isDateField = true;
+      }
+      if (matchesField(field.sourceField, options.subjectKeyField)) {
+        field.isSubjectKey = true;
+      }
+      if (matchesField(field.sourceField, options.subjectNameField)) {
+        field.isSubjectName = true;
+      }
+      if (matchesField(field.sourceField, options.groupField)) {
+        field.isGroupKey = true;
+      }
+    }
+
+    const dateField = fields.find((field) => field.isDateField || field.fieldType === 'date');
+    if (!dateField) {
+      throw new BadRequestException('未识别到日期字段，请在数据源配置中指定日期字段');
+    }
+
+    const parsedRecords: ParsedRecord[] = [];
+    let skippedRows = 0;
+    for (const row of options.rows) {
+      if (this.isEmptyRow(row) || this.isSummaryRow(row, headers, dateField.sourceField)) {
+        skippedRows++;
+        continue;
+      }
+      const parsed = this.parseRowToRecord(row, fields);
+      if (parsed) {
+        parsedRecords.push(parsed);
+      } else {
+        skippedRows++;
+      }
+    }
+
+    if (!parsedRecords.length) {
+      throw new BadRequestException(
+        `外部数据未解析到有效日期记录，共跳过 ${skippedRows} 行`,
+      );
+    }
+
+    await this.autoCreateFieldMappings(
+      options.shopId,
+      options.dashboardType,
+      dbMappings,
+      fields,
+    );
+
+    return this.prisma.$transaction(async (tx) => {
+      await tx.biDataset.deleteMany({
+        where: { apiSourceId: options.apiSourceId },
+      });
+
+      const dataset = await tx.biDataset.create({
+        data: {
+          shopId: options.shopId,
+          apiSourceId: options.apiSourceId,
+          dashboardType: options.dashboardType,
+          name: options.datasetName,
+          sourceType: options.sourceType,
+          sourceName: options.sourceName,
+          rowCount: parsedRecords.length,
+          status: 'completed',
+          uploadById: options.userId ?? null,
+        },
+      });
+
+      const batchSize = 100;
+      for (let i = 0; i < parsedRecords.length; i += batchSize) {
+        const batch = parsedRecords.slice(i, i + batchSize);
+        await tx.biDataRecord.createMany({
+          data: batch.map((record) => ({
+            shopId: options.shopId,
+            datasetId: dataset.id,
+            recordDate: record.recordDate!,
+            subjectKey: record.subjectKey,
+            subjectName: record.subjectName,
+            groupKey: record.groupKey,
+            data: toJsonString(record.data),
+          })),
+        });
+      }
+
+      return {
+        dataset: this.transformDataset(dataset),
+        importedRows: parsedRecords.length,
+        skippedRows,
+      };
+    });
+  }
+
+  async listDatasets(
+    shopId: string,
+    dashboardType: string,
+    query: PaginationDto,
+  ) {
+    const page = query.page ?? 1;
+    const pageSize = query.pageSize ?? 20;
+    const orderByField = query.orderBy && ALLOWED_DATASET_ORDER_FIELDS.has(query.orderBy)
+      ? query.orderBy
+      : 'createdAt';
+    const orderDir = query.orderDir ?? 'desc';
+
+    const where = {
+      shopId,
+      dashboardType,
+      ...(buildWhereClause(query.filters, DATASET_SEARCH_FIELDS, query.search) as Record<
+        string,
+        unknown
+      >),
+    };
+
+    const [total, items] = await Promise.all([
+      this.prisma.biDataset.count({ where }),
+      this.prisma.biDataset.findMany({
+        where,
+        skip: (page - 1) * pageSize,
+        take: pageSize,
+        orderBy: { [orderByField]: orderDir },
+      }),
+    ]);
+
+    return {
+      items: items.map((d) => this.transformDataset(d)),
+      pagination: calculatePagination(total, page, pageSize),
+    };
+  }
+
+  async getDataset(id: string) {
+    const dataset = await this.prisma.biDataset.findUnique({
+      where: { id },
+    });
+    if (!dataset) {
+      throw new NotFoundException('数据集不存在');
+    }
+    return this.transformDataset(dataset);
+  }
+
+  async deleteDataset(id: string, user: AuthenticatedUser) {
+    const dataset = await this.prisma.biDataset.findUnique({
+      where: { id },
+      select: { id: true, uploadById: true },
+    });
+    if (!dataset) {
+      throw new NotFoundException('数据集不存在');
+    }
+
+    const isAdmin = user.roles?.includes('admin');
+    const isOwner = dataset.uploadById === user.id;
+    if (!isAdmin && !isOwner) {
+      throw new ForbiddenException('无权删除此数据集');
+    }
+
+    await this.prisma.biDataset.delete({ where: { id } });
+    return { success: true, message: '数据集已删除' };
+  }
+
+  async getDataRecords(
+    datasetId: string,
+    query: PaginationDto,
+  ) {
+    const dataset = await this.prisma.biDataset.findUnique({
+      where: { id: datasetId },
+      select: { id: true },
+    });
+    if (!dataset) {
+      throw new NotFoundException('数据集不存在');
+    }
+
+    const page = query.page ?? 1;
+    const pageSize = query.pageSize ?? 50;
+    const orderByField = query.orderBy && ALLOWED_RECORD_ORDER_FIELDS.has(query.orderBy)
+      ? query.orderBy
+      : 'recordDate';
+    const orderDir = query.orderDir ?? 'desc';
+
+    const where = {
+      datasetId,
+      ...(buildWhereClause(query.filters, RECORD_SEARCH_FIELDS, query.search) as Record<
+        string,
+        unknown
+      >),
+    };
+
+    const [total, items] = await Promise.all([
+      this.prisma.biDataRecord.count({ where }),
+      this.prisma.biDataRecord.findMany({
+        where,
+        skip: (page - 1) * pageSize,
+        take: pageSize,
+        orderBy: { [orderByField]: orderDir },
+      }),
+    ]);
+
+    return {
+      items: items.map((r) => this.transformRecord(r)),
+      pagination: calculatePagination(total, page, pageSize),
+    };
+  }
+
+  async updateDataRecord(id: string, data: {
+    recordDate?: Date;
+    subjectKey?: string;
+    subjectName?: string;
+    groupKey?: string;
+    data?: Record<string, unknown>;
+  }) {
+    const record = await this.prisma.biDataRecord.findUnique({
+      where: { id },
+      select: { id: true },
+    });
+    if (!record) {
+      throw new NotFoundException('数据记录不存在');
+    }
+
+    const updateData: any = {};
+    if (data.recordDate !== undefined) updateData.recordDate = data.recordDate;
+    if (data.subjectKey !== undefined) updateData.subjectKey = data.subjectKey;
+    if (data.subjectName !== undefined) updateData.subjectName = data.subjectName;
+    if (data.groupKey !== undefined) updateData.groupKey = data.groupKey;
+    if (data.data !== undefined) updateData.data = toJsonString(data.data);
+
+    const updated = await this.prisma.biDataRecord.update({
+      where: { id },
+      data: updateData,
+    });
+
+    return this.transformRecord(updated);
+  }
+
+  async deleteDataRecord(id: string) {
+    const record = await this.prisma.biDataRecord.findUnique({
+      where: { id },
+      select: { id: true },
+    });
+    if (!record) {
+      throw new NotFoundException('数据记录不存在');
+    }
+
+    await this.prisma.biDataRecord.delete({ where: { id } });
+    return { success: true, message: '数据记录已删除' };
+  }
+
+  private async getFieldMappings(shopId: string, dashboardType: string): Promise<FieldInfo[]> {
+    const mappings = await this.prisma.biFieldMapping.findMany({
+      where: { shopId, dashboardType },
+      orderBy: { sortOrder: 'asc' },
+    });
+
+    return mappings.map((m) => ({
+      sourceField: m.sourceField,
+      targetField: m.targetField,
+      fieldType: m.fieldType as 'string' | 'number' | 'date' | 'boolean',
+      formatHint: m.formatHint ?? undefined,
+    }));
+  }
+
+  private async parseExcelPreview(
+    file: Express.Multer.File,
+    fieldMappings: FieldInfo[],
+  ): Promise<PreviewResult> {
+    const workbook = new Workbook();
+    await workbook.xlsx.load(file.buffer as unknown as ArrayBuffer);
+
+    const worksheet = workbook.worksheets[0];
+    if (!worksheet) {
+      throw new BadRequestException(`文件 ${file.originalname} 中没有工作表`);
+    }
+
+    const headers = this.extractHeaders(worksheet);
+    const fieldInfoList = this.buildFieldInfo(headers, fieldMappings);
+    const dateField = fieldInfoList.find((f) => f.isDateField || f.fieldType === 'date')?.sourceField;
+
+    const allRows: Array<Record<string, unknown>> = [];
+    let skippedRows = 0;
+
+    const previewLimit = Math.min(worksheet.rowCount - 1, 100);
+    for (let i = 2; i <= 1 + previewLimit; i++) {
+      const row = worksheet.getRow(i);
+      const rowData = this.extractRowData(row, headers, fieldInfoList);
+
+      if (this.isEmptyRow(rowData)) continue;
+
+      if (this.isSummaryRow(rowData, headers, dateField)) {
+        skippedRows++;
+        continue;
+      }
+
+      allRows.push(rowData);
+      if (allRows.length >= 20) break;
+    }
+
+    return {
+      fileName: file.originalname,
+      totalRows: Math.max(0, worksheet.rowCount - 1 - skippedRows),
+      previewRows: allRows.slice(0, 20),
+      fields: fieldInfoList,
+      skippedRows,
+    };
+  }
+
+  private async parseExcelFull(
+    file: Express.Multer.File,
+    fieldMappings: FieldInfo[],
+  ): Promise<{ records: ParsedRecord[]; skippedRows: number; fields: FieldInfo[] }> {
+    const workbook = new Workbook();
+    await workbook.xlsx.load(file.buffer as unknown as ArrayBuffer);
+
+    const worksheet = workbook.worksheets[0];
+    if (!worksheet) {
+      throw new BadRequestException(`文件 ${file.originalname} 中没有工作表`);
+    }
+
+    const headers = this.extractHeaders(worksheet);
+    const fieldInfoList = this.buildFieldInfo(headers, fieldMappings);
+    const dateField = fieldInfoList.find((f) => f.isDateField || f.fieldType === 'date')?.sourceField;
+
+    const records: ParsedRecord[] = [];
+    let skippedRows = 0;
+
+    for (let i = 2; i <= worksheet.rowCount; i++) {
+      const row = worksheet.getRow(i);
+      const rowData = this.extractRowData(row, headers, fieldInfoList);
+
+      if (this.isEmptyRow(rowData)) continue;
+
+      if (this.isSummaryRow(rowData, headers, dateField)) {
+        skippedRows++;
+        continue;
+      }
+
+      const parsed = this.parseRowToRecord(rowData, fieldInfoList);
+      if (parsed) {
+        records.push(parsed);
+      } else {
+        skippedRows++;
+      }
+    }
+
+    return { records, skippedRows, fields: fieldInfoList };
+  }
+
+  private extractHeaders(worksheet: any): string[] {
+    const headerRow = worksheet.getRow(1);
+    const headers: string[] = [];
+    headerRow.eachCell((cell: any, colNumber: number) => {
+      const value = this.normalizeExcelCellValue(cell.value, cell.text);
+      headers[colNumber - 1] = value != null ? String(value).trim() : `col_${colNumber}`;
+    });
+    return headers;
+  }
+
+  private extractRowData(
+    row: any,
+    headers: string[],
+    fieldInfoList: FieldInfo[],
+  ): Record<string, unknown> {
+    const rowData: Record<string, unknown> = {};
+    row.eachCell((cell: any, colNumber: number) => {
+      const header = headers[colNumber - 1] ?? `col_${colNumber}`;
+      let val: ExcelCellPrimitive = this.normalizeExcelCellValue(cell.value, cell.text);
+
+      if (val instanceof Date) {
+        // 校验日期有效性，过滤掉 Excel 中异常的日期值
+        const year = val.getFullYear();
+        if (!isNaN(val.getTime()) && year >= 2000 && year <= 2100) {
+          // 保留为 Date 对象，由 parseValue 处理
+        } else {
+          val = null;
+        }
+      }
+
+      rowData[header] = val;
+    });
+    return rowData;
+  }
+
+  /**
+   * ExcelJS 会把公式、富文本、超链接和错误单元格表示为对象。对象如果原样
+   * 返回给前端，React 表格会因 “Objects are not valid as a React child” 整页崩溃；
+   * 对象如果进入数值字段，也会污染后续聚合。这里统一转换为可序列化的基础值。
+   */
+  private normalizeExcelCellValue(value: unknown, formattedText?: unknown): ExcelCellPrimitive {
+    if (value == null) return null;
+    if (value instanceof Date) return value;
+    if (typeof value === 'string' || typeof value === 'number' || typeof value === 'boolean') {
+      return value;
+    }
+
+    if (typeof value === 'object') {
+      const cellObject = value as Record<string, unknown>;
+
+      if ('result' in cellObject) {
+        return this.normalizeExcelCellValue(cellObject.result, formattedText);
+      }
+
+      if (Array.isArray(cellObject.richText)) {
+        return cellObject.richText
+          .map((part) => {
+            if (part && typeof part === 'object' && 'text' in part) {
+              return String((part as Record<string, unknown>).text ?? '');
+            }
+            return String(part ?? '');
+          })
+          .join('');
+      }
+
+      if (typeof cellObject.text === 'string') {
+        return cellObject.text;
+      }
+
+      if (typeof cellObject.error === 'string') {
+        return cellObject.error;
+      }
+
+      if (typeof formattedText === 'string' && formattedText.trim()) {
+        return formattedText.trim();
+      }
+
+      try {
+        return JSON.stringify(cellObject);
+      } catch {
+        return String(cellObject);
+      }
+    }
+
+    return String(value);
+  }
+
+  private buildFieldInfo(headers: string[], dbMappings: FieldInfo[]): FieldInfo[] {
+    const mappingMap = new Map<string, FieldInfo>();
+    for (const m of dbMappings) {
+      mappingMap.set(m.sourceField.toLowerCase(), m);
+    }
+
+    const fields: FieldInfo[] = [];
+
+    for (const header of headers) {
+      const lowerHeader = header.toLowerCase();
+      const dbMapping = mappingMap.get(lowerHeader);
+
+      if (dbMapping) {
+        fields.push({ ...dbMapping });
+      } else {
+        const fieldType = this.inferFieldType(header);
+        const fieldInfo: FieldInfo = {
+          sourceField: header,
+          targetField: header,
+          fieldType,
+        };
+
+        const lowerKey = header.toLowerCase();
+        if (['date', '日期', '时间', 'day', 'month', 'year', '记录日期', '统计日期',
+             '数据日期', '报表日期', '交易日期', '投放日期', '创建日期',
+             '成交日期', '下单日期', '付费日期', '点击日期', '展现日期',
+             '业务日期', '生效日期', '结束日期', '开始日期', '起止日期',
+             '报告日期', '数据日期段', '日期段', '时间范围',
+            ].some((k) => lowerKey.includes(k))) {
+          fieldInfo.isDateField = true;
+          fieldInfo.fieldType = 'date';
+        }
+        if (['id', '编码', '编号', 'key', 'subject_key', 'subjectkey', '主体标识'].some((k) => lowerKey.includes(k))) {
+          fieldInfo.isSubjectKey = true;
+        }
+        if (['name', '名称', '姓名', 'title', 'subject_name', 'subjectname', '主体名称'].some((k) => lowerKey.includes(k))) {
+          fieldInfo.isSubjectName = true;
+        }
+        if (['group', '分组', '类别', 'category', 'type', '渠道', '产品线'].some((k) => lowerKey.includes(k))) {
+          fieldInfo.isGroupKey = true;
+        }
+
+        fields.push(fieldInfo);
+      }
+    }
+
+    return fields;
+  }
+
+  private inferFieldType(header: string): 'string' | 'number' | 'date' | 'boolean' {
+    const lower = header.toLowerCase();
+    if (['date', '日期', '时间'].some((k) => lower.includes(k))) return 'date';
+    if (['金额', '价格', '数量', '销量', '销售额', 'amount', 'price', 'count', 'quantity', 'total', 'sum', 'avg'].some((k) => lower.includes(k))) return 'number';
+    if (['是否', 'is_', 'has_'].some((k) => lower.includes(k))) return 'boolean';
+    return 'string';
+  }
+
+  private isEmptyRow(rowData: Record<string, unknown>): boolean {
+    const values = Object.values(rowData);
+    return values.every((v) => v == null || v === '' || (typeof v === 'string' && v.trim() === ''));
+  }
+
+  private isSummaryRow(
+    rowData: Record<string, unknown>,
+    headers: string[],
+    dateField?: string,
+  ): boolean {
+    // 1. 如果有日期列，日期为空或无法解析的行视为汇总行（核心规则：只保留带日期的明细行）
+    if (dateField) {
+      const dateVal = rowData[dateField];
+      if (dateVal == null || dateVal === '') {
+        return true;
+      }
+      // 如果日期是字符串且无法解析为有效日期，也视为汇总行
+      if (typeof dateVal === 'string') {
+        const parsed = this.parseDate(dateVal);
+        if (!parsed || !this.isValidDate(parsed)) {
+          return true;
+        }
+      }
+      if (typeof dateVal === 'number') {
+        const parsed = this.parseNumericDate(dateVal);
+        if (!parsed || !this.isValidDate(parsed)) {
+          return true;
+        }
+      }
+      // 如果日期是 Date 对象但无效
+      if (dateVal instanceof Date && !this.isValidDate(dateVal)) {
+        return true;
+      }
+      if (
+        typeof dateVal !== 'string' &&
+        typeof dateVal !== 'number' &&
+        !(dateVal instanceof Date)
+      ) {
+        return true;
+      }
+    }
+
+    // 2. 检查第一列是否包含汇总关键词（Excel中汇总行通常在第一列标注）
+    const firstCol = headers[0];
+    const firstValue = rowData[firstCol];
+    if (firstValue != null && typeof firstValue === 'string') {
+      const lowerVal = firstValue.toLowerCase().trim();
+      if (SUMMARY_KEYWORDS.some((kw) => lowerVal.includes(kw.toLowerCase()))) {
+        return true;
+      }
+    }
+
+    // 3. 检查所有列值是否包含汇总关键词
+    for (const header of headers) {
+      const val = rowData[header];
+      if (val != null && typeof val === 'string') {
+        const lowerVal = val.toLowerCase().trim();
+        if (SUMMARY_KEYWORDS.some((kw) => lowerVal.includes(kw.toLowerCase()))) {
+          return true;
+        }
+      }
+    }
+
+    // 4. 第一列为空且其余列多数为数字，视为汇总行
+    const values = Object.values(rowData);
+    const numericCount = values.filter(
+      (v) => typeof v === 'number' || (typeof v === 'string' && !isNaN(Number(v)) && v !== ''),
+    ).length;
+    const totalCount = values.filter((v) => v != null && v !== '').length;
+
+    if (
+      (firstValue == null || firstValue === '') &&
+      totalCount > 0 &&
+      numericCount / totalCount > 0.6
+    ) {
+      return true;
+    }
+
+    return false;
+  }
+
+  private parseRowToRecord(
+    rowData: Record<string, unknown>,
+    fieldInfoList: FieldInfo[],
+  ): ParsedRecord | null {
+    const data: Record<string, unknown> = {};
+    let recordDate: Date | null = null;
+    let subjectKey: string | null = null;
+    let subjectName: string | null = null;
+    let groupKey: string | null = null;
+
+    for (const field of fieldInfoList) {
+      const rawValue = rowData[field.sourceField];
+      const parsedValue = this.parseValue(rawValue, field);
+
+      if (field.isDateField || field.fieldType === 'date') {
+        if (parsedValue && typeof parsedValue === 'string') {
+          const d = dayjs(parsedValue).toDate();
+          if (this.isValidDate(d)) recordDate = d;
+        }
+        data[field.targetField] = parsedValue;
+      } else if (field.isSubjectKey) {
+        subjectKey = parsedValue != null ? String(parsedValue) : null;
+        data[field.targetField] = parsedValue;
+      } else if (field.isSubjectName) {
+        subjectName = parsedValue != null ? String(parsedValue) : null;
+        data[field.targetField] = parsedValue;
+      } else if (field.isGroupKey) {
+        groupKey = parsedValue != null ? String(parsedValue) : null;
+        data[field.targetField] = parsedValue;
+      } else {
+        data[field.targetField] = parsedValue;
+      }
+    }
+
+    if (Object.keys(data).length === 0 || !this.isValidDate(recordDate)) {
+      return null;
+    }
+
+    return { recordDate, subjectKey, subjectName, groupKey, data };
+  }
+
+  private parseValue(
+    value: unknown,
+    field: FieldInfo,
+  ): unknown {
+    if (value == null || value === '') return null;
+
+    switch (field.fieldType) {
+      case 'number':
+        if (typeof value === 'number') return value;
+        if (typeof value === 'string') {
+          const cleaned = value.replace(/[,，\s]/g, '');
+          const num = Number(cleaned);
+          return isNaN(num) ? value : num;
+        }
+        return value;
+
+      case 'date': {
+        let parsed: Date | null = null;
+        if (value instanceof Date) {
+          parsed = this.isValidDate(value) ? value : null;
+        } else if (typeof value === 'number') {
+          parsed = this.parseNumericDate(value);
+        } else if (typeof value === 'string') {
+          parsed = this.parseDate(value, field.formatHint);
+        }
+        // 统一存储为 YYYY-MM-DD 格式字符串，确保展示一致
+        return parsed ? dayjs(parsed).format('YYYY-MM-DD') : null;
+      }
+
+      case 'boolean':
+        if (typeof value === 'boolean') return value;
+        if (typeof value === 'string') {
+          const lower = value.toLowerCase().trim();
+          if (['true', 'yes', '是', '1', '有'].includes(lower)) return true;
+          if (['false', 'no', '否', '0', '无'].includes(lower)) return false;
+        }
+        return value;
+
+      case 'string':
+      default:
+        return typeof value === 'string' ? value.trim() : String(value);
+    }
+  }
+
+  private isValidDate(date: unknown): date is Date {
+    if (!date || !(date instanceof Date)) return false;
+    if (isNaN(date.getTime())) return false;
+    const year = date.getFullYear();
+    return year >= 2000 && year <= 2100;
+  }
+
+  private parseDate(value: string, formatHint?: string): Date | null {
+    if (!value) return null;
+
+    const trimmed = value.trim();
+    // 先将中文数字日期转换为阿拉伯数字日期（如 "二〇二四年七月二十六日" -> "2024年7月26日"）
+    const normalized = normalizeChineseDate(trimmed);
+
+    if (formatHint) {
+      const d = dayjs(normalized, formatHint, true);
+      if (d.isValid() && this.isValidDate(d.toDate())) return d.toDate();
+    }
+
+    if (/^\d+(\.\d+)?$/.test(normalized)) {
+      const num = Number(normalized);
+      const parsedNumeric = this.parseNumericDate(num);
+      if (parsedNumeric) return parsedNumeric;
+    }
+
+    // 不含年份的日期格式，使用当前年份补全
+    const NO_YEAR_FORMATS = ['MM月DD日', 'M月D日', 'MM/DD', 'M/D', 'MM-DD', 'M-D'];
+    for (const format of NO_YEAR_FORMATS) {
+      const d = dayjs(normalized, format, true);
+      if (d.isValid()) {
+        const withYear = d.year(dayjs().year());
+        if (this.isValidDate(withYear.toDate())) {
+          return withYear.toDate();
+        }
+      }
+    }
+
+    for (const format of DATE_FORMATS) {
+      const d = dayjs(normalized, format, true);
+      if (d.isValid() && this.isValidDate(d.toDate())) {
+        return d.toDate();
+      }
+    }
+
+    const d = dayjs(normalized);
+    if (d.isValid() && this.isValidDate(d.toDate())) {
+      return d.toDate();
+    }
+
+    return null;
+  }
+
+  private parseNumericDate(value: number): Date | null {
+    if (!Number.isFinite(value)) return null;
+
+    const integer = Math.trunc(value);
+    const digits = String(integer);
+
+    // 电商平台导出常用 20260630 这样的 YYYYMMDD 整数。
+    if (/^\d{8}$/.test(digits)) {
+      const parsed = dayjs(digits, 'YYYYMMDD', true);
+      return parsed.isValid() && this.isValidDate(parsed.toDate()) ? parsed.toDate() : null;
+    }
+
+    // Excel 日期序列号通常落在这个范围。
+    if (value > 20000 && value < 80000) {
+      const parsed = this.excelSerialToDate(value);
+      return this.isValidDate(parsed) ? parsed : null;
+    }
+
+    return null;
+  }
+
+  private excelSerialToDate(serial: number): Date {
+    const utcDays = Math.floor(serial - 25569);
+    const utcValue = utcDays * 86400;
+    const dateInfo = new Date(utcValue * 1000);
+
+    const fractionalDay = serial - Math.floor(serial) + 0.0000001;
+    let totalSeconds = Math.floor(86400 * fractionalDay);
+
+    const seconds = totalSeconds % 60;
+    totalSeconds -= seconds;
+
+    const hours = Math.floor(totalSeconds / (60 * 60));
+    const minutes = Math.floor(totalSeconds / 60) % 60;
+
+    return new Date(
+      dateInfo.getFullYear(),
+      dateInfo.getMonth(),
+      dateInfo.getDate(),
+      hours,
+      minutes,
+      seconds,
+    );
+  }
+
+  private transformDataset(dataset: {
+    id: string;
+    shopId: string;
+    dashboardType: string;
+    name: string;
+    sourceType: string;
+    sourceName: string | null;
+    rowCount: number;
+    status: string;
+    errorMsg: string | null;
+    uploadById: string | null;
+    createdAt: Date;
+    updatedAt: Date;
+  }) {
+    return {
+      id: dataset.id,
+      shopId: dataset.shopId,
+      dashboardType: dataset.dashboardType,
+      name: dataset.name,
+      sourceType: dataset.sourceType,
+      sourceName: dataset.sourceName,
+      rowCount: dataset.rowCount,
+      status: dataset.status,
+      errorMsg: dataset.errorMsg,
+      uploadById: dataset.uploadById,
+      createdAt: dataset.createdAt,
+      updatedAt: dataset.updatedAt,
+    };
+  }
+
+  private transformRecord(record: {
+    id: string;
+    shopId: string;
+    datasetId: string;
+    recordDate: Date;
+    subjectKey: string | null;
+    subjectName: string | null;
+    groupKey: string | null;
+    data: string;
+    createdAt: Date;
+  }) {
+    return {
+      id: record.id,
+      shopId: record.shopId,
+      datasetId: record.datasetId,
+      recordDate: record.recordDate,
+      subjectKey: record.subjectKey,
+      subjectName: record.subjectName,
+      groupKey: record.groupKey,
+      data: fromJsonString<Record<string, unknown>>(record.data, {}),
+      createdAt: record.createdAt,
+    };
+  }
+
+  private async autoCreateFieldMappings(
+    shopId: string,
+    dashboardType: string,
+    existingMappings: FieldInfo[],
+    discoveredFields: FieldInfo[],
+  ): Promise<void> {
+    const existingSourceFields = new Set(existingMappings.map((m) => m.sourceField.toLowerCase()));
+
+    let sortOrder = existingMappings.length;
+    for (const field of discoveredFields) {
+      if (!existingSourceFields.has(field.sourceField.toLowerCase())) {
+        try {
+          await this.prisma.biFieldMapping.create({
+            data: {
+              shopId,
+              dashboardType,
+              sourceField: field.sourceField,
+              targetField: field.targetField || field.sourceField,
+              fieldType: field.fieldType,
+              formatHint: field.formatHint ?? null,
+              isRequired: field.isRequired ?? false,
+              sortOrder: sortOrder++,
+            },
+          });
+        } catch {
+          // Ignore if unique constraint violation
+        }
+      }
+    }
+  }
+}

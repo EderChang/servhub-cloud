@@ -1,0 +1,53 @@
+import { Card, Table } from 'antd';
+import type { TableProps } from 'antd';
+
+interface DataTableProps<RecordType extends Record<string, unknown> = Record<string, unknown>> {
+  title?: string;
+  columns: TableProps<RecordType>['columns'];
+  dataSource: RecordType[];
+  rowKey?: string | ((record: RecordType) => string);
+  pagination?: TableProps<RecordType>['pagination'];
+  loading?: boolean;
+  height?: number;
+  size?: 'small' | 'middle' | 'large';
+}
+
+export default function DataTable<
+  RecordType extends Record<string, unknown> = Record<string, unknown>,
+>({
+  title,
+  columns,
+  dataSource,
+  rowKey = 'id',
+  pagination = { pageSize: 10 },
+  loading = false,
+  height,
+  size = 'small',
+}: DataTableProps<RecordType>) {
+  return (
+    <Card
+      title={title}
+      size="small"
+      loading={loading}
+      style={{ height: '100%', overflow: 'hidden' }}
+      styles={{
+        body: {
+          height: title ? 'calc(100% - 40px)' : '100%',
+          padding: 12,
+          overflow: 'hidden',
+          boxSizing: 'border-box',
+        },
+      }}
+    >
+      <Table<RecordType>
+        columns={columns}
+        dataSource={dataSource}
+        rowKey={rowKey}
+        pagination={pagination}
+        size={size}
+        scroll={{ x: 'max-content', ...(height ? { y: height } : {}) }}
+        sticky={height ? { offsetHeader: 0, offsetScroll: 0 } : false}
+      />
+    </Card>
+  );
+}

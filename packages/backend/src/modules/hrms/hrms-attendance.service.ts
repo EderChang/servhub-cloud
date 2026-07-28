@@ -1,0 +1,1336 @@
+import {
+  BadRequestException,
+  ConflictException,
+  Injectable,
+  NotFoundException,
+  OnModuleDestroy,
+  OnModuleInit,
+} from '@nestjs/common';
+import { Workbook } from 'exceljs';
+import dayjs, { Dayjs } from 'dayjs';
+import { PrismaService } from '../../prisma/prisma.service';
+import {
+  AttendanceAuditQueryDto,
+  AttendanceRangeQueryDto,
+  CreateHrmsEmployeeDto,
+  CreateScheduleDto,
+  CreateShiftTemplateDto,
+  ReportAttendanceActivityDto,
+  UpdateAttendanceSettingDto,
+  UpdateHrmsEmployeeDto,
+  UpdateScheduleDto,
+  UpdateShiftTemplateDto,
+} from './dto';
+
+const AWAY_AFTER_SECONDS = 3 * 60;
+const CHECKOUT_AFTER_SECONDS = 5 * 60;
+const SWEEP_INTERVAL_MS = 30 * 1000;
+
+@Injectable()
+export class HrmsAttendanceService implements OnModuleInit, OnModuleDestroy {
+  private sweepTimer?: NodeJS.Timeout;
+
+  constructor(private readonly prisma: PrismaService) {}
+
+  async onModuleInit() {
+    await this.ensureDefaultShift();
+    await this.ensureAttendanceSetting();
+    await this.syncAccountEmployees();
+    this.sweepTimer = setInterval(() => {
+      void this.refreshTimedOutSessions();
+    }, SWEEP_INTERVAL_MS);
+    this.sweepTimer.unref();
+  }
+
+  onModuleDestroy() {
+    if (this.sweepTimer) clearInterval(this.sweepTimer);
+  }
+
+  async getCurrent(userId: string) {
+    await this.refreshTimedOutSessions();
+    const now = new Date();
+    const [session, latestSession, setting] = await Promise.all([
+      this.prisma.hrmsAttendanceSession.findFirst({
+        where: { userId, checkOutAt: null },
+        orderBy: { checkInAt: 'desc' },
+        include: { schedule: { include: { shiftTemplate: true } } },
+      }),
+      this.prisma.hrmsAttendanceSession.findFirst({
+        where: { userId },
+        orderBy: { checkInAt: 'desc' },
+        select: { checkoutReason: true, checkOutAt: true },
+      }),
+      this.getAttendanceSetting(),
+    ]);
+    const todaySeconds = await this.calculateUserSeconds(
+      userId,
+      dayjs().startOf('day'),
+      dayjs().add(1, 'day').startOf('day'),
+      now,
+    );
+    const nextSchedule = await this.prisma.hrmsSchedule.findFirst({
+      where: {
+        userId,
+        status: 'scheduled',
+        endAt: { gte: dayjs().startOf('day').toDate() },
+      },
+      orderBy: { startAt: 'asc' },
+      include: { shiftTemplate: true },
+    });
+    return {
+      status: session?.status ?? 'offline',
+      session: session
+        ? {
+            ...session,
+            liveSeconds: this.sessionSeconds(session, now),
+          }
+        : null,
+      todaySeconds,
+      nextSchedule,
+      awayAfterSeconds: AWAY_AFTER_SECONDS,
+      checkoutAfterSeconds: CHECKOUT_AFTER_SECONDS,
+      inactivityMinutes: setting.inactivityMinutes,
+      inactivityDeadline: session
+        ? dayjs(session.lastActivityAt)
+            .add(setting.inactivityMinutes, 'minute')
+            .toISOString()
+        : null,
+      requiresCheckIn:
+        !session &&
+        latestSession?.checkOutAt !== null &&
+        latestSession?.checkoutReason === 'inactivity_timeout',
+      lastCheckoutReason: session ? null : latestSession?.checkoutReason ?? null,
+      serverTime: now.toISOString(),
+    };
+  }
+
+  async checkIn(
+    userId: string,
+    context?: { ipAddress?: string; userAgent?: string },
+  ) {
+    await this.refreshTimedOutSessions();
+    const active = await this.prisma.hrmsAttendanceSession.findFirst({
+      where: { userId, checkOutAt: null },
+    });
+    if (active) throw new ConflictException('当前已经签到');
+
+    const now = new Date();
+    const schedule = await this.findRelevantSchedule(userId, now);
+    const latest = await this.prisma.hrmsAttendanceSession.findFirst({
+      where: { userId },
+      orderBy: { checkInAt: 'desc' },
+      select: { checkoutReason: true },
+    });
+    const session = await this.prisma.hrmsAttendanceSession.create({
+      data: {
+        userId,
+        scheduleId: schedule?.id ?? null,
+        checkInAt: now,
+        lastHeartbeatAt: now,
+        lastActivityAt: now,
+        status: 'online',
+      },
+    });
+    await this.writeAudit({
+      userId,
+      sessionId: session.id,
+      actionType:
+        latest?.checkoutReason === 'inactivity_timeout'
+          ? 'recheck_in'
+          : 'check_in',
+      ...context,
+    });
+    return this.getCurrent(userId);
+  }
+
+  async heartbeat(userId: string) {
+    await this.refreshTimedOutSessions();
+    const active = await this.prisma.hrmsAttendanceSession.findFirst({
+      where: { userId, checkOutAt: null },
+      orderBy: { checkInAt: 'desc' },
+    });
+    if (!active) return this.getCurrent(userId);
+    await this.prisma.hrmsAttendanceSession.update({
+      where: { id: active.id },
+      data: { lastHeartbeatAt: new Date(), status: 'online' },
+    });
+    return this.getCurrent(userId);
+  }
+
+  async checkOut(
+    userId: string,
+    reason = 'manual',
+    context?: { ipAddress?: string; userAgent?: string },
+  ) {
+    const active = await this.prisma.hrmsAttendanceSession.findFirst({
+      where: { userId, checkOutAt: null },
+      orderBy: { checkInAt: 'desc' },
+    });
+    if (!active) throw new BadRequestException('当前没有进行中的签到');
+    await this.closeSession(active, new Date(), reason, false);
+    await this.writeAudit({
+      userId,
+      sessionId: active.id,
+      actionType: 'check_out',
+      ...context,
+    });
+    return this.getCurrent(userId);
+  }
+
+  async reportActivity(
+    userId: string,
+    dto: ReportAttendanceActivityDto,
+    context?: { ipAddress?: string; userAgent?: string },
+  ) {
+    await this.refreshTimedOutSessions();
+    const active = await this.prisma.hrmsAttendanceSession.findFirst({
+      where: { userId, checkOutAt: null },
+      orderBy: { checkInAt: 'desc' },
+    });
+    if (!active) return this.getCurrent(userId);
+
+    const now = new Date();
+    await this.prisma.hrmsAttendanceSession.update({
+      where: { id: active.id },
+      data: { lastActivityAt: now },
+    });
+    await this.writeAudit({
+      userId,
+      sessionId: active.id,
+      actionType: dto.actionType,
+      route: dto.route,
+      target: dto.target,
+      metadata: dto.metadata,
+      ...context,
+    });
+    return this.getCurrent(userId);
+  }
+
+  async getAttendanceSetting() {
+    return this.prisma.hrmsAttendanceSetting.upsert({
+      where: { id: 'default' },
+      create: { id: 'default', inactivityMinutes: 15 },
+      update: {},
+    });
+  }
+
+  async updateAttendanceSetting(dto: UpdateAttendanceSettingDto) {
+    return this.prisma.hrmsAttendanceSetting.upsert({
+      where: { id: 'default' },
+      create: { id: 'default', inactivityMinutes: dto.inactivityMinutes },
+      update: { inactivityMinutes: dto.inactivityMinutes },
+    });
+  }
+
+  async listOperationAudits(query: AttendanceAuditQueryDto) {
+    const { start, end } = this.resolveRange(query, 'week');
+    const items = await this.prisma.hrmsOperationAudit.findMany({
+      where: {
+        createdAt: { gte: start.toDate(), lt: end.toDate() },
+        ...(query.userId ? { userId: query.userId } : {}),
+        ...(query.teamId
+          ? { user: { teams: { some: { teamId: query.teamId } } } }
+          : {}),
+        ...(query.actionType ? { actionType: query.actionType } : {}),
+      },
+      orderBy: { createdAt: 'desc' },
+      take: query.limit ?? 200,
+      include: {
+        user: {
+          select: {
+            id: true,
+            username: true,
+            firstName: true,
+            lastName: true,
+            teams: { select: { team: { select: { id: true, name: true } } } },
+          },
+        },
+      },
+    });
+    return {
+      range: { start: start.toISOString(), end: end.toISOString() },
+      items: items.map((item) => ({
+        ...item,
+        user: {
+          ...item.user,
+          name: this.userName(item.user),
+          teams: item.user.teams.map((entry) => entry.team),
+        },
+      })),
+    };
+  }
+
+  async getOnlineBoard(teamId?: string) {
+    await this.refreshTimedOutSessions();
+    const now = new Date();
+    const users = await this.prisma.user.findMany({
+      where: {
+        deletedAt: null,
+        status: 'active',
+        ...(teamId
+          ? { teams: { some: { teamId } } }
+          : {}),
+      },
+      orderBy: [{ lastName: 'asc' }, { firstName: 'asc' }],
+      select: {
+        id: true,
+        username: true,
+        firstName: true,
+        lastName: true,
+        avatar: true,
+        teams: {
+          select: { team: { select: { id: true, name: true } } },
+        },
+        hrmsAttendanceSessions: {
+          where: { checkOutAt: null },
+          orderBy: { checkInAt: 'desc' },
+          take: 1,
+        },
+      },
+    });
+    const dayStart = dayjs().startOf('day');
+    const dayEnd = dayStart.add(1, 'day');
+    const employees = await Promise.all(
+      users.map(async (user) => {
+        const active = user.hrmsAttendanceSessions[0] ?? null;
+        return {
+          id: user.id,
+          username: user.username,
+          name: this.userName(user),
+          avatar: user.avatar,
+          teams: user.teams.map((item) => item.team),
+          status: active?.status ?? 'offline',
+          checkInAt: active?.checkInAt ?? null,
+          lastHeartbeatAt: active?.lastHeartbeatAt ?? null,
+          liveSeconds: active ? this.sessionSeconds(active, now) : 0,
+          todaySeconds: await this.calculateUserSeconds(
+            user.id,
+            dayStart,
+            dayEnd,
+            now,
+          ),
+        };
+      }),
+    );
+    return {
+      serverTime: now.toISOString(),
+      summary: {
+        total: employees.length,
+        online: employees.filter((item) => item.status === 'online').length,
+        away: employees.filter((item) => item.status === 'away').length,
+        offline: employees.filter((item) => item.status === 'offline').length,
+      },
+      employees,
+    };
+  }
+
+  async listEmployees() {
+    await this.syncAccountEmployees();
+    const employees = await this.prisma.hrmsEmployee.findMany({
+      where: { isActive: true },
+      orderBy: [{ name: 'asc' }, { createdAt: 'asc' }],
+      include: {
+        user: {
+          select: {
+            username: true,
+            teams: { select: { team: { select: { id: true, name: true } } } },
+          },
+        },
+      },
+    });
+    return employees.map((employee) => this.formatEmployee(employee));
+  }
+
+  async createEmployee(dto: CreateHrmsEmployeeDto) {
+    const employeeNo = dto.employeeNo?.trim() || null;
+    if (employeeNo) {
+      const exists = await this.prisma.hrmsEmployee.findUnique({
+        where: { employeeNo },
+        select: { id: true },
+      });
+      if (exists) throw new ConflictException('员工编号已存在');
+    }
+    const employee = await this.prisma.hrmsEmployee.create({
+      data: {
+        name: dto.name.trim(),
+        employeeNo,
+        department: dto.department?.trim() || null,
+        employmentType: dto.employmentType ?? 'outsourced',
+      },
+      include: {
+        user: {
+          select: {
+            username: true,
+            teams: { select: { team: { select: { id: true, name: true } } } },
+          },
+        },
+      },
+    });
+    return this.formatEmployee(employee);
+  }
+
+  async updateEmployee(id: string, dto: UpdateHrmsEmployeeDto) {
+    const current = await this.prisma.hrmsEmployee.findUnique({ where: { id } });
+    if (!current) throw new NotFoundException('员工档案不存在');
+    const employeeNo =
+      dto.employeeNo === undefined ? undefined : dto.employeeNo?.trim() || null;
+    if (employeeNo && employeeNo !== current.employeeNo) {
+      const exists = await this.prisma.hrmsEmployee.findUnique({
+        where: { employeeNo },
+        select: { id: true },
+      });
+      if (exists) throw new ConflictException('员工编号已存在');
+    }
+    const employee = await this.prisma.hrmsEmployee.update({
+      where: { id },
+      data: {
+        name: dto.name?.trim(),
+        employeeNo,
+        department:
+          dto.department === undefined ? undefined : dto.department?.trim() || null,
+        employmentType: dto.employmentType,
+        isActive: dto.isActive,
+      },
+      include: {
+        user: {
+          select: {
+            username: true,
+            teams: { select: { team: { select: { id: true, name: true } } } },
+          },
+        },
+      },
+    });
+    return this.formatEmployee(employee);
+  }
+
+  async deleteEmployee(id: string) {
+    const current = await this.prisma.hrmsEmployee.findUnique({ where: { id } });
+    if (!current) throw new NotFoundException('员工档案不存在');
+    const scheduleCount = await this.prisma.hrmsSchedule.count({
+      where: { employeeId: id },
+    });
+    if (scheduleCount > 0 || current.userId) {
+      return this.prisma.hrmsEmployee.update({
+        where: { id },
+        data: { isActive: false },
+      });
+    }
+    await this.prisma.hrmsEmployee.delete({ where: { id } });
+    return { id };
+  }
+
+  async listShiftTemplates() {
+    return this.prisma.hrmsShiftTemplate.findMany({
+      orderBy: [{ isActive: 'desc' }, { startTime: 'asc' }],
+    });
+  }
+
+  createShiftTemplate(dto: CreateShiftTemplateDto) {
+    this.validateShiftTimes(dto.startTime, dto.endTime, dto.breakMinutes ?? 0);
+    return this.prisma.hrmsShiftTemplate.create({
+      data: {
+        ...dto,
+        breakMinutes: dto.breakMinutes ?? 0,
+        color: dto.color ?? '#1677ff',
+        isActive: dto.isActive ?? true,
+      },
+    });
+  }
+
+  async updateShiftTemplate(id: string, dto: UpdateShiftTemplateDto) {
+    const current = await this.prisma.hrmsShiftTemplate.findUnique({
+      where: { id },
+    });
+    if (!current) throw new NotFoundException('班次不存在');
+    this.validateShiftTimes(
+      dto.startTime ?? current.startTime,
+      dto.endTime ?? current.endTime,
+      dto.breakMinutes ?? current.breakMinutes,
+    );
+    return this.prisma.hrmsShiftTemplate.update({
+      where: { id },
+      data: dto,
+    });
+  }
+
+  async deleteShiftTemplate(id: string) {
+    const count = await this.prisma.hrmsSchedule.count({
+      where: { shiftTemplateId: id },
+    });
+    if (count > 0) {
+      return this.prisma.hrmsShiftTemplate.update({
+        where: { id },
+        data: { isActive: false },
+      });
+    }
+    await this.prisma.hrmsShiftTemplate.delete({ where: { id } });
+    return { id };
+  }
+
+  async listSchedules(query: AttendanceRangeQueryDto) {
+    const { start, end } = this.resolveRange(query, 'month');
+    return this.prisma.hrmsSchedule.findMany({
+      where: {
+        workDate: { gte: start.toDate(), lt: end.toDate() },
+        ...(query.userId ? { employeeId: query.userId } : {}),
+        ...(query.teamId
+          ? { employee: { user: { teams: { some: { teamId: query.teamId } } } } }
+          : {}),
+      },
+      orderBy: [{ workDate: 'asc' }, { startAt: 'asc' }],
+      include: {
+        employee: {
+          include: {
+            user: {
+              select: {
+                username: true,
+                teams: { select: { team: { select: { id: true, name: true } } } },
+              },
+            },
+          },
+        },
+        shiftTemplate: true,
+      },
+    }).then((items) =>
+      items.map((item) => ({
+        ...item,
+        employee: this.formatEmployee(item.employee),
+      })),
+    );
+  }
+
+  async createSchedule(dto: CreateScheduleDto) {
+    const employee = await this.assertEmployee(dto.employeeId ?? dto.userId);
+    const shift = await this.getShift(dto.shiftTemplateId);
+    const times = this.buildScheduleTimes(dto.workDate, shift);
+    const workDate = dayjs(dto.workDate).startOf('day').toDate();
+    const existing = await this.prisma.hrmsSchedule.findUnique({
+      where: {
+        employeeId_workDate: {
+          employeeId: employee.id,
+          workDate,
+        },
+      },
+      select: { id: true },
+    });
+    if (existing) throw new ConflictException('该员工当天已有排班，可直接编辑或使用导入更新');
+    return this.prisma.hrmsSchedule.create({
+      data: {
+        employeeId: employee.id,
+        userId: employee.userId,
+        shiftTemplateId: shift.id,
+        workDate,
+        startAt: times.startAt,
+        endAt: times.endAt,
+        scheduledMinutes: times.scheduledMinutes,
+        expectedMinutes: dto.expectedMinutes ?? times.scheduledMinutes,
+        note: dto.note || null,
+      },
+      include: { shiftTemplate: true },
+    });
+  }
+
+  async updateSchedule(id: string, dto: UpdateScheduleDto) {
+    const current = await this.prisma.hrmsSchedule.findUnique({ where: { id } });
+    if (!current) throw new NotFoundException('排班记录不存在');
+    const employee = await this.assertEmployee(
+      dto.employeeId ?? dto.userId ?? current.employeeId,
+    );
+    const shiftId = dto.shiftTemplateId ?? current.shiftTemplateId;
+    if (!shiftId) throw new BadRequestException('请选择班次');
+    const shift = await this.getShift(shiftId);
+    const workDate = dto.workDate ?? dayjs(current.workDate).format('YYYY-MM-DD');
+    const times = this.buildScheduleTimes(workDate, shift);
+    const normalizedWorkDate = dayjs(workDate).startOf('day').toDate();
+    const conflict = await this.prisma.hrmsSchedule.findUnique({
+      where: {
+        employeeId_workDate: {
+          employeeId: employee.id,
+          workDate: normalizedWorkDate,
+        },
+      },
+      select: { id: true },
+    });
+    if (conflict && conflict.id !== id) {
+      throw new ConflictException('该员工当天已有其他排班');
+    }
+    return this.prisma.hrmsSchedule.update({
+      where: { id },
+      data: {
+        employeeId: employee.id,
+        userId: employee.userId,
+        shiftTemplateId: shift.id,
+        workDate: normalizedWorkDate,
+        startAt: times.startAt,
+        endAt: times.endAt,
+        scheduledMinutes: times.scheduledMinutes,
+        expectedMinutes: dto.expectedMinutes ?? current.expectedMinutes,
+        status: dto.status,
+        note: dto.note === undefined ? undefined : dto.note || null,
+      },
+      include: { shiftTemplate: true },
+    });
+  }
+
+  async deleteSchedule(id: string) {
+    const current = await this.prisma.hrmsSchedule.findUnique({ where: { id } });
+    if (!current) throw new NotFoundException('排班记录不存在');
+    await this.prisma.hrmsSchedule.delete({ where: { id } });
+    return { id };
+  }
+
+  async importSchedules(file?: Express.Multer.File) {
+    if (!file?.buffer) throw new BadRequestException('请选择 Excel 文件');
+    const workbook = new Workbook();
+    try {
+      await workbook.xlsx.load(file.buffer as any);
+    } catch {
+      throw new BadRequestException('无法读取文件，请上传有效的 .xlsx 文件');
+    }
+    const worksheet = workbook.worksheets[0];
+    if (!worksheet || worksheet.rowCount < 2) {
+      throw new BadRequestException('导入文件没有可用的排班数据');
+    }
+
+    const headers = new Map<string, number>();
+    worksheet.getRow(1).eachCell((cell, column) => {
+      headers.set(this.normalizeImportHeader(cell.text), column);
+    });
+    const dateColumn = this.findImportColumn(headers, ['日期', '排班日期', 'date', 'workdate']);
+    const nameColumn = this.findImportColumn(headers, ['员工姓名', '员工', '姓名', 'employee', 'name']);
+    const shiftColumn = this.findImportColumn(headers, ['班次名称', '班次', 'shift']);
+    const expectedColumn = this.findImportColumn(headers, [
+      '应出勤小时',
+      '应时',
+      '应出勤',
+      'expectedhours',
+    ]);
+    const noteColumn = this.findImportColumn(headers, ['备注', 'note']);
+    if (!dateColumn || !nameColumn || !shiftColumn) {
+      throw new BadRequestException('表头必须包含“日期、员工姓名、班次”');
+    }
+
+    const [employees, shifts] = await Promise.all([
+      this.prisma.hrmsEmployee.findMany({ where: { isActive: true } }),
+      this.prisma.hrmsShiftTemplate.findMany({ where: { isActive: true } }),
+    ]);
+    const employeesByName = new Map<string, typeof employees>();
+    for (const employee of employees) {
+      const key = employee.name.trim();
+      employeesByName.set(key, [...(employeesByName.get(key) ?? []), employee]);
+    }
+    const shiftsByName = new Map(
+      shifts.map((shift) => [shift.name.trim(), shift]),
+    );
+
+    const errors: Array<{ row: number; message: string }> = [];
+    let created = 0;
+    let updated = 0;
+    let skipped = 0;
+    for (let rowNumber = 2; rowNumber <= worksheet.rowCount; rowNumber += 1) {
+      const row = worksheet.getRow(rowNumber);
+      const dateText = row.getCell(dateColumn).text.trim();
+      const employeeName = row.getCell(nameColumn).text.trim();
+      const shiftName = row.getCell(shiftColumn).text.trim();
+      if (!dateText && !employeeName && !shiftName) continue;
+
+      const date = this.parseImportDate(
+        row.getCell(dateColumn).value,
+        dateText,
+      );
+      if (!date) {
+        errors.push({ row: rowNumber, message: '日期格式无效' });
+        skipped += 1;
+        continue;
+      }
+      const matchedEmployees = employeesByName.get(employeeName) ?? [];
+      if (matchedEmployees.length === 0) {
+        errors.push({ row: rowNumber, message: `未找到员工“${employeeName}”` });
+        skipped += 1;
+        continue;
+      }
+      if (matchedEmployees.length > 1) {
+        errors.push({
+          row: rowNumber,
+          message: `员工姓名“${employeeName}”存在重复，请先修改为唯一姓名`,
+        });
+        skipped += 1;
+        continue;
+      }
+      const shift = shiftsByName.get(shiftName);
+      if (!shift) {
+        errors.push({ row: rowNumber, message: `未找到启用班次“${shiftName}”` });
+        skipped += 1;
+        continue;
+      }
+      const employee = matchedEmployees[0];
+      const workDate = date.startOf('day');
+      const times = this.buildScheduleTimes(workDate.format('YYYY-MM-DD'), shift);
+      const expectedText = expectedColumn
+        ? row.getCell(expectedColumn).text.trim()
+        : '';
+      const expectedHours = expectedText ? Number.parseFloat(expectedText) : undefined;
+      if (
+        expectedHours !== undefined &&
+        (!Number.isFinite(expectedHours) || expectedHours < 0 || expectedHours > 24)
+      ) {
+        errors.push({ row: rowNumber, message: '应出勤小时必须是 0–24 的数字' });
+        skipped += 1;
+        continue;
+      }
+      const note = noteColumn ? row.getCell(noteColumn).text.trim() : '';
+      const uniqueWhere = {
+        employeeId_workDate: {
+          employeeId: employee.id,
+          workDate: workDate.toDate(),
+        },
+      };
+      const exists = await this.prisma.hrmsSchedule.findUnique({
+        where: uniqueWhere,
+        select: { id: true },
+      });
+      await this.prisma.hrmsSchedule.upsert({
+        where: uniqueWhere,
+        create: {
+          employeeId: employee.id,
+          userId: employee.userId,
+          shiftTemplateId: shift.id,
+          workDate: workDate.toDate(),
+          startAt: times.startAt,
+          endAt: times.endAt,
+          scheduledMinutes: times.scheduledMinutes,
+          expectedMinutes:
+            expectedHours === undefined
+              ? times.scheduledMinutes
+              : Math.round(expectedHours * 60),
+          note: note || null,
+        },
+        update: {
+          userId: employee.userId,
+          shiftTemplateId: shift.id,
+          startAt: times.startAt,
+          endAt: times.endAt,
+          scheduledMinutes: times.scheduledMinutes,
+          expectedMinutes:
+            expectedHours === undefined
+              ? times.scheduledMinutes
+              : Math.round(expectedHours * 60),
+          status: 'scheduled',
+          note: note || null,
+        },
+      });
+      if (exists) updated += 1;
+      else created += 1;
+    }
+
+    if (created + updated === 0 && errors.length > 0) {
+      throw new BadRequestException({
+        message: '没有成功导入任何排班',
+        errors,
+      });
+    }
+    return {
+      totalRows: worksheet.rowCount - 1,
+      created,
+      updated,
+      skipped,
+      errors,
+    };
+  }
+
+  async createScheduleImportTemplate() {
+    const workbook = new Workbook();
+    const worksheet = workbook.addWorksheet('排班导入');
+    worksheet.columns = [
+      { header: '日期', key: 'date', width: 16 },
+      { header: '员工姓名', key: 'employeeName', width: 18 },
+      { header: '班次', key: 'shift', width: 16 },
+      { header: '应出勤小时', key: 'expectedHours', width: 16 },
+      { header: '备注', key: 'note', width: 30 },
+    ];
+    worksheet.getRow(1).font = { bold: true, color: { argb: 'FFFFFFFF' } };
+    worksheet.getRow(1).fill = {
+      type: 'pattern',
+      pattern: 'solid',
+      fgColor: { argb: 'FF2F5D8A' },
+    };
+    worksheet.views = [{ state: 'frozen', ySplit: 1 }];
+    worksheet.addRow({
+      date: dayjs().format('YYYY-MM-DD'),
+      employeeName: '请替换为系统中的员工姓名',
+      shift: '白班',
+      expectedHours: 8,
+      note: '示例行，导入前请替换或删除',
+    });
+    const instructions = workbook.addWorksheet('导入说明');
+    instructions.columns = [
+      { key: 'item', width: 20 },
+      { key: 'detail', width: 80 },
+    ];
+    instructions.addRows([
+      ['匹配规则', '系统按“日期 + 员工姓名”新增或更新当天排班。'],
+      ['员工姓名', '必须与排班管理中的员工档案完全一致；重名员工需先改为唯一姓名。'],
+      ['班次', '必须与“班次设置”中已启用的班次名称完全一致。'],
+      ['日期格式', '推荐 YYYY-MM-DD，例如 2026-07-27。'],
+      ['应出勤小时', '可留空，留空时按班次时长计算；填写范围为 0–24。'],
+    ]);
+    return {
+      fileName: `排班导入模板-${dayjs().format('YYYYMMDD')}.xlsx`,
+      buffer: await workbook.xlsx.writeBuffer(),
+    };
+  }
+
+  async getMonthlyStats(query: AttendanceRangeQueryDto) {
+    await this.refreshTimedOutSessions();
+    const { start, end } = this.resolveRange(query, 'month');
+    const now = new Date();
+    const employees = await this.prisma.hrmsEmployee.findMany({
+      where: {
+        isActive: true,
+        ...(query.userId ? { id: query.userId } : {}),
+        ...(query.teamId
+          ? { user: { teams: { some: { teamId: query.teamId } } } }
+          : {}),
+      },
+      orderBy: [{ name: 'asc' }],
+      include: {
+        user: {
+          select: {
+            username: true,
+            teams: { select: { team: { select: { id: true, name: true } } } },
+          },
+        },
+        schedules: {
+          where: {
+            workDate: { gte: start.toDate(), lt: end.toDate() },
+            status: { not: 'cancelled' },
+          },
+        },
+      },
+    });
+    const rows = await Promise.all(
+      employees.map(async (employee) => {
+        const actualSeconds = employee.userId
+          ? await this.calculateUserSeconds(employee.userId, start, end, now)
+          : 0;
+        const scheduledMinutes = employee.schedules.reduce(
+          (sum, item) => sum + item.scheduledMinutes,
+          0,
+        );
+        const expectedMinutes = employee.schedules.reduce(
+          (sum, item) => sum + item.expectedMinutes,
+          0,
+        );
+        const actualMinutes = Math.round(actualSeconds / 60);
+        return {
+          ...this.formatEmployee(employee),
+          employeeId: employee.id,
+          actualMinutes,
+          scheduledMinutes,
+          expectedMinutes,
+          scheduleDays: employee.schedules.length,
+          attendanceRate:
+            expectedMinutes > 0
+              ? this.round((actualMinutes / expectedMinutes) * 100)
+              : null,
+          varianceMinutes: actualMinutes - expectedMinutes,
+        };
+      }),
+    );
+    const totals = rows.reduce(
+      (result, item) => ({
+        actualMinutes: result.actualMinutes + item.actualMinutes,
+        scheduledMinutes: result.scheduledMinutes + item.scheduledMinutes,
+        expectedMinutes: result.expectedMinutes + item.expectedMinutes,
+      }),
+      { actualMinutes: 0, scheduledMinutes: 0, expectedMinutes: 0 },
+    );
+    return {
+      month: start.format('YYYY-MM'),
+      range: { start: start.toISOString(), end: end.toISOString() },
+      totals: {
+        ...totals,
+        attendanceRate:
+          totals.expectedMinutes > 0
+            ? this.round((totals.actualMinutes / totals.expectedMinutes) * 100)
+            : null,
+      },
+      rows,
+    };
+  }
+
+  async listAttendanceLogs(query: AttendanceRangeQueryDto) {
+    await this.refreshTimedOutSessions();
+    const { start, end } = this.resolveRange(query, 'week');
+    const items = await this.prisma.hrmsAttendanceSession.findMany({
+      where: {
+        checkInAt: { lt: end.toDate() },
+        OR: [{ checkOutAt: null }, { checkOutAt: { gt: start.toDate() } }],
+        ...(query.userId ? { userId: query.userId } : {}),
+        ...(query.teamId
+          ? { user: { teams: { some: { teamId: query.teamId } } } }
+          : {}),
+      },
+      orderBy: { checkInAt: 'desc' },
+      include: {
+        user: {
+          select: {
+            id: true,
+            username: true,
+            firstName: true,
+            lastName: true,
+            teams: { select: { team: { select: { id: true, name: true } } } },
+          },
+        },
+        schedule: { include: { shiftTemplate: true } },
+      },
+    });
+    const now = new Date();
+    return {
+      range: { start: start.toISOString(), end: end.toISOString() },
+      items: items.map((item) => ({
+        ...item,
+        durationSeconds:
+          item.checkOutAt === null ? this.sessionSeconds(item, now) : item.durationSeconds,
+        user: {
+          ...item.user,
+          name: this.userName(item.user),
+          teams: item.user.teams.map((entry) => entry.team),
+        },
+      })),
+    };
+  }
+
+  async exportAttendanceLogs(query: AttendanceRangeQueryDto) {
+    const result = await this.listAttendanceLogs(query);
+    const workbook = new Workbook();
+    workbook.creator = 'HRMS';
+    workbook.created = new Date();
+    const sheet = workbook.addWorksheet('上下线明细', {
+      views: [{ state: 'frozen', ySplit: 1 }],
+    });
+    sheet.columns = [
+      { header: '员工', key: 'name', width: 16 },
+      { header: '账号', key: 'username', width: 18 },
+      { header: '团队/部门', key: 'teams', width: 24 },
+      { header: '签到时间', key: 'checkInAt', width: 22 },
+      { header: '签退时间', key: 'checkOutAt', width: 22 },
+      { header: '状态', key: 'status', width: 12 },
+      { header: '在线时长（小时）', key: 'durationHours', width: 18 },
+      { header: '签退方式', key: 'checkoutReason', width: 18 },
+      { header: '关联班次', key: 'shift', width: 16 },
+    ];
+    sheet.getRow(1).font = { bold: true, color: { argb: 'FFFFFFFF' } };
+    sheet.getRow(1).fill = {
+      type: 'pattern',
+      pattern: 'solid',
+      fgColor: { argb: 'FF24506B' },
+    };
+    sheet.getRow(1).alignment = { horizontal: 'center', vertical: 'middle' };
+    for (const item of result.items) {
+      sheet.addRow({
+        name: item.user.name,
+        username: item.user.username,
+        teams: item.user.teams.map((team) => team.name).join('、'),
+        checkInAt: item.checkInAt,
+        checkOutAt: item.checkOutAt,
+        status: this.statusLabel(item.status),
+        durationHours: this.round(item.durationSeconds / 3600, 2),
+        checkoutReason: this.checkoutReasonLabel(item.checkoutReason),
+        shift: item.schedule?.shiftTemplate?.name ?? '',
+      });
+    }
+    sheet.getColumn('checkInAt').numFmt = 'yyyy-mm-dd hh:mm:ss';
+    sheet.getColumn('checkOutAt').numFmt = 'yyyy-mm-dd hh:mm:ss';
+    sheet.getColumn('durationHours').numFmt = '0.00';
+    sheet.eachRow((row, rowNumber) => {
+      row.alignment = {
+        horizontal: rowNumber === 1 ? 'center' : 'left',
+        vertical: 'middle',
+      };
+      row.height = rowNumber === 1 ? 24 : 20;
+    });
+    sheet.autoFilter = { from: 'A1', to: 'I1' };
+    const buffer = await workbook.xlsx.writeBuffer();
+    return {
+      buffer: Buffer.from(buffer),
+      fileName: `HRMS上下线明细_${dayjs(result.range.start).format('YYYYMMDD')}_${dayjs(result.range.end).subtract(1, 'day').format('YYYYMMDD')}.xlsx`,
+    };
+  }
+
+  async refreshTimedOutSessions(reference = new Date()) {
+    const setting = await this.getAttendanceSetting();
+    const active = await this.prisma.hrmsAttendanceSession.findMany({
+      where: { checkOutAt: null, status: { in: ['online', 'away'] } },
+    });
+    for (const session of active) {
+      const inactivitySeconds = Math.floor(
+        (reference.getTime() - session.lastActivityAt.getTime()) / 1000,
+      );
+      const idleSeconds = Math.floor(
+        (reference.getTime() - session.lastHeartbeatAt.getTime()) / 1000,
+      );
+      if (inactivitySeconds >= setting.inactivityMinutes * 60) {
+        const checkoutAt = dayjs(session.lastActivityAt)
+          .add(setting.inactivityMinutes, 'minute')
+          .toDate();
+        await this.closeSession(
+          session,
+          checkoutAt,
+          'inactivity_timeout',
+          true,
+        );
+        await this.writeAudit({
+          userId: session.userId,
+          sessionId: session.id,
+          actionType: 'inactivity_checkout',
+          metadata: JSON.stringify({
+            inactivityMinutes: setting.inactivityMinutes,
+          }),
+        });
+      } else if (idleSeconds >= CHECKOUT_AFTER_SECONDS) {
+        const checkoutAt = dayjs(session.lastHeartbeatAt)
+          .add(CHECKOUT_AFTER_SECONDS, 'second')
+          .toDate();
+        await this.closeSession(
+          session,
+          checkoutAt,
+          'heartbeat_timeout',
+          true,
+        );
+      } else if (idleSeconds >= AWAY_AFTER_SECONDS && session.status !== 'away') {
+        await this.prisma.hrmsAttendanceSession.update({
+          where: { id: session.id },
+          data: { status: 'away' },
+        });
+      }
+    }
+  }
+
+  private async closeSession(
+    session: { id: string; checkInAt: Date },
+    checkoutAt: Date,
+    reason: string,
+    autoCheckedOut: boolean,
+  ) {
+    const durationSeconds = Math.max(
+      0,
+      Math.floor((checkoutAt.getTime() - session.checkInAt.getTime()) / 1000),
+    );
+    await this.prisma.hrmsAttendanceSession.update({
+      where: { id: session.id },
+      data: {
+        checkOutAt: checkoutAt,
+        lastHeartbeatAt: checkoutAt,
+        status: 'offline',
+        durationSeconds,
+        autoCheckedOut,
+        checkoutReason: reason,
+      },
+    });
+  }
+
+  private async ensureAttendanceSetting() {
+    await this.getAttendanceSetting();
+  }
+
+  private async writeAudit(data: {
+    userId: string;
+    sessionId?: string | null;
+    actionType: string;
+    route?: string;
+    target?: string;
+    metadata?: string;
+    ipAddress?: string;
+    userAgent?: string;
+  }) {
+    await this.prisma.hrmsOperationAudit.create({
+      data: {
+        userId: data.userId,
+        sessionId: data.sessionId ?? null,
+        actionType: data.actionType,
+        route: data.route?.slice(0, 300) || null,
+        target: data.target?.slice(0, 200) || null,
+        metadata: data.metadata?.slice(0, 1000) || null,
+        ipAddress: data.ipAddress?.slice(0, 100) || null,
+        userAgent: data.userAgent?.slice(0, 500) || null,
+      },
+    });
+  }
+
+  private async calculateUserSeconds(
+    userId: string,
+    start: Dayjs,
+    end: Dayjs,
+    reference: Date,
+  ) {
+    const sessions = await this.prisma.hrmsAttendanceSession.findMany({
+      where: {
+        userId,
+        checkInAt: { lt: end.toDate() },
+        OR: [{ checkOutAt: null }, { checkOutAt: { gt: start.toDate() } }],
+      },
+      select: { checkInAt: true, checkOutAt: true },
+    });
+    return sessions.reduce((sum, session) => {
+      const overlapStart = Math.max(
+        session.checkInAt.getTime(),
+        start.valueOf(),
+      );
+      const overlapEnd = Math.min(
+        (session.checkOutAt ?? reference).getTime(),
+        end.valueOf(),
+      );
+      return sum + Math.max(0, Math.floor((overlapEnd - overlapStart) / 1000));
+    }, 0);
+  }
+
+  private sessionSeconds(
+    session: { checkInAt: Date; checkOutAt?: Date | null },
+    reference: Date,
+  ) {
+    return Math.max(
+      0,
+      Math.floor(
+        ((session.checkOutAt ?? reference).getTime() -
+          session.checkInAt.getTime()) /
+          1000,
+      ),
+    );
+  }
+
+  private async findRelevantSchedule(userId: string, reference: Date) {
+    const dayStart = dayjs(reference).startOf('day');
+    return this.prisma.hrmsSchedule.findFirst({
+      where: {
+        userId,
+        status: 'scheduled',
+        workDate: {
+          gte: dayStart.toDate(),
+          lt: dayStart.add(1, 'day').toDate(),
+        },
+      },
+      orderBy: { startAt: 'asc' },
+    });
+  }
+
+  private resolveRange(
+    query: AttendanceRangeQueryDto,
+    fallback: 'week' | 'month',
+  ) {
+    if (query.month) {
+      const start = dayjs(`${query.month}-01`).startOf('month');
+      return { start, end: start.add(1, 'month') };
+    }
+    if (query.startDate || query.endDate) {
+      const start = dayjs(query.startDate ?? query.endDate).startOf('day');
+      const end = dayjs(query.endDate ?? query.startDate)
+        .add(1, 'day')
+        .startOf('day');
+      if (!start.isValid() || !end.isValid() || !end.isAfter(start)) {
+        throw new BadRequestException('日期范围无效');
+      }
+      return { start, end };
+    }
+    const start =
+      fallback === 'month'
+        ? dayjs().startOf('month')
+        : dayjs().subtract(6, 'day').startOf('day');
+    return {
+      start,
+      end:
+        fallback === 'month'
+          ? start.add(1, 'month')
+          : dayjs().add(1, 'day').startOf('day'),
+    };
+  }
+
+  private buildScheduleTimes(
+    workDate: string,
+    shift: { startTime: string; endTime: string; breakMinutes: number },
+  ) {
+    const date = dayjs(workDate).startOf('day');
+    if (!date.isValid()) throw new BadRequestException('排班日期无效');
+    const [startHour, startMinute] = shift.startTime.split(':').map(Number);
+    const [endHour, endMinute] = shift.endTime.split(':').map(Number);
+    const start = date.hour(startHour).minute(startMinute).second(0);
+    let end = date.hour(endHour).minute(endMinute).second(0);
+    if (!end.isAfter(start)) end = end.add(1, 'day');
+    const totalMinutes = end.diff(start, 'minute');
+    const scheduledMinutes = totalMinutes - shift.breakMinutes;
+    if (scheduledMinutes <= 0) {
+      throw new BadRequestException('班次休息时长不能大于班次总时长');
+    }
+    return {
+      startAt: start.toDate(),
+      endAt: end.toDate(),
+      scheduledMinutes,
+    };
+  }
+
+  private validateShiftTimes(
+    startTime: string,
+    endTime: string,
+    breakMinutes: number,
+  ) {
+    this.buildScheduleTimes(dayjs().format('YYYY-MM-DD'), {
+      startTime,
+      endTime,
+      breakMinutes,
+    });
+  }
+
+  private async getShift(id: string) {
+    const shift = await this.prisma.hrmsShiftTemplate.findUnique({
+      where: { id },
+    });
+    if (!shift) throw new NotFoundException('班次不存在');
+    return shift;
+  }
+
+  private async assertEmployee(id?: string | null) {
+    if (!id) throw new BadRequestException('请选择员工');
+    const employee = await this.prisma.hrmsEmployee.findFirst({
+      where: { id, isActive: true },
+      select: { id: true, userId: true },
+    });
+    if (!employee) throw new NotFoundException('员工档案不存在或已停用');
+    return employee;
+  }
+
+  private async syncAccountEmployees() {
+    const users = await this.prisma.user.findMany({
+      where: { deletedAt: null, status: 'active' },
+      select: {
+        id: true,
+        username: true,
+        firstName: true,
+        lastName: true,
+      },
+    });
+    for (const user of users) {
+      const current = await this.prisma.hrmsEmployee.findUnique({
+        where: { userId: user.id },
+        select: { id: true },
+      });
+      if (current) {
+        await this.prisma.hrmsEmployee.update({
+          where: { id: current.id },
+          data: { name: this.userName(user), employmentType: 'internal' },
+        });
+      } else {
+        await this.prisma.hrmsEmployee.create({
+          data: {
+            id: user.id,
+            name: this.userName(user) || user.username,
+            employmentType: 'internal',
+            userId: user.id,
+          },
+        });
+      }
+    }
+  }
+
+  private formatEmployee(employee: {
+    id: string;
+    name: string;
+    employeeNo: string | null;
+    department: string | null;
+    employmentType: string;
+    userId: string | null;
+    isActive: boolean;
+    user?: {
+      username: string;
+      teams: Array<{ team: { id: string; name: string } }>;
+    } | null;
+  }) {
+    return {
+      id: employee.id,
+      name: employee.name,
+      employeeNo: employee.employeeNo,
+      department: employee.department,
+      employmentType: employee.employmentType,
+      userId: employee.userId,
+      username: employee.user?.username ?? null,
+      isActive: employee.isActive,
+      teams: employee.user?.teams.map((item) => item.team) ?? [],
+    };
+  }
+
+  private normalizeImportHeader(value: string) {
+    return value.trim().toLowerCase().replace(/[\s_-]+/g, '');
+  }
+
+  private findImportColumn(headers: Map<string, number>, aliases: string[]) {
+    for (const alias of aliases) {
+      const column = headers.get(this.normalizeImportHeader(alias));
+      if (column) return column;
+    }
+    return undefined;
+  }
+
+  private parseImportDate(value: unknown, text: string) {
+    if (value instanceof Date) {
+      const parsed = dayjs(value);
+      return parsed.isValid() ? parsed : null;
+    }
+    if (typeof value === 'number') {
+      const parsed = dayjs(new Date(Math.round((value - 25569) * 86400 * 1000)));
+      return parsed.isValid() ? parsed : null;
+    }
+    const normalized = text
+      .replace(/[年/.]/g, '-')
+      .replace(/月/g, '-')
+      .replace(/日/g, '')
+      .trim();
+    const parsed = dayjs(normalized);
+    return parsed.isValid() ? parsed : null;
+  }
+
+  private async ensureDefaultShift() {
+    const count = await this.prisma.hrmsShiftTemplate.count();
+    if (count > 0) return;
+    await this.prisma.hrmsShiftTemplate.createMany({
+      data: [
+        {
+          id: 'hrms-shift-day',
+          name: '白班',
+          startTime: '09:00',
+          endTime: '18:00',
+          breakMinutes: 60,
+          color: '#1677ff',
+        },
+        {
+          id: 'hrms-shift-evening',
+          name: '晚班',
+          startTime: '14:00',
+          endTime: '22:00',
+          breakMinutes: 30,
+          color: '#7c4d9b',
+        },
+      ],
+    });
+  }
+
+  private userName(user: { firstName: string; lastName: string }) {
+    return `${user.lastName}${user.firstName}`.trim();
+  }
+
+  private statusLabel(status: string) {
+    if (status === 'online') return '在线';
+    if (status === 'away') return '离开';
+    return '离线';
+  }
+
+  private checkoutReasonLabel(reason: string | null) {
+    if (reason === 'manual') return '员工签退';
+    if (reason === 'heartbeat_timeout') return '心跳超时自动签退';
+    if (reason === 'admin') return '管理员签退';
+    return '';
+  }
+
+  private round(value: number, digits = 1) {
+    const base = 10 ** digits;
+    return Math.round(value * base) / base;
+  }
+}

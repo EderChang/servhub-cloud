@@ -1,0 +1,76 @@
+# Docker Compose - EasyGanGan 客服管理工作台系统生产环境部署
+# 使用: docker compose --env-file .env.production up -d --build
+
+services:
+  # ============ PostgreSQL 数据库 ============
+  db:
+    image: postgres:16-alpine
+    container_name: ticket_db
+    restart: unless-stopped
+    environment:
+      POSTGRES_DB: ${POSTGRES_DB:-ticket_system}
+      POSTGRES_USER: ${POSTGRES_USER:-ticket}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-ticket_pass_2026}
+    volumes:
+      - db_data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_USER:-ticket} -d ${POSTGRES_DB:-ticket_system}"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+    networks:
+      - ticket_network
+
+  # ============ 后端 (NestJS) ============
+  backend:
+    build:
+      context: .
+      dockerfile: Dockerfile.backend
+    container_name: ticket_backend
+    restart: unless-stopped
+    depends_on:
+      db:
+        condition: service_healthy
+    environment:
+      NODE_ENV: production
+      DATABASE_URL: postgresql://${POSTGRES_USER:-ticket}:${POSTGRES_PASSWORD:-ticket_pass_2026}@db:5432/${POSTGRES_DB:-ticket_system}?schema=public
+      JWT_ACCESS_SECRET: ${JWT_ACCESS_SECRET}
+      JWT_REFRESH_SECRET: ${JWT_REFRESH_SECRET}
+      JWT_ACCESS_EXPIRES_IN: 15m
+      JWT_REFRESH_EXPIRES_IN: 7d
+      ADMIN_USERNAME: ${ADMIN_USERNAME:-admin}
+      ADMIN_PASSWORD: ${ADMIN_PASSWORD:-admin@123456}
+      ADMIN_EMAIL: ${ADMIN_EMAIL:-admin@cdkf.work}
+      ADMIN_NAME: 超级管理员
+      CORS_ORIGIN: http://ticket.cdkf.work,https://ticket.cdkf.work,http://cdkf.work,https://cdkf.work,http://8.210.199.238:8090,http://localhost,http://localhost:5173
+      LICENSE_KEY_ID: ${LICENSE_KEY_ID}
+      LICENSE_CLIENT_KEY: ${LICENSE_CLIENT_KEY}
+      LICENSE_BASE_URL: ${LICENSE_BASE_URL:-https://cdkf.work}
+      UPLOAD_DIR: /app/uploads
+      MAX_FILE_SIZE: 10485760
+    volumes:
+      - uploads:/app/uploads
+    networks:
+      - ticket_network
+
+  # ============ 前端 (Nginx + 静态文件) ============
+  frontend:
+    build:
+      context: .
+      dockerfile: Dockerfile.frontend
+    container_name: ticket_frontend
+    restart: unless-stopped
+    depends_on:
+      - backend
+    ports:
+      - "8090:80"
+    networks:
+      - ticket_network
+
+volumes:
+  db_data:
+  uploads:
+
+networks:
+  ticket_network:
+    driver: bridge

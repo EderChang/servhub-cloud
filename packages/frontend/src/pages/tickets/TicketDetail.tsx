@@ -1,0 +1,535 @@
+import { useCallback, useEffect, useState } from 'react';
+import { Link, useNavigate, useParams } from 'react-router-dom';
+import {
+  Avatar,
+  Button,
+  Card,
+  Col,
+  Descriptions,
+  Empty,
+  Input,
+  List,
+  Modal,
+  Popconfirm,
+  Result,
+  Row,
+  Select,
+  Space,
+  Spin,
+  Tag,
+  Timeline,
+  Tooltip,
+  message,
+} from 'antd';
+import {
+  CopyOutlined,
+  DeleteOutlined,
+  EditOutlined,
+  SendOutlined,
+  TeamOutlined,
+  UserOutlined,
+} from '@ant-design/icons';
+import {
+  commentsApi,
+  entitiesApi,
+  recordsApi,
+  teamsApi,
+  type Activity,
+  type CommentItem as ApiCommentItem,
+  type DynamicRecord,
+  type EntityDef,
+  type FieldDef,
+  type Team,
+} from '../../api';
+import { FieldValue } from '../../components/DynamicField';
+import AttachmentPanel from '../../components/AttachmentPanel';
+import { isFieldVisible } from '../../utils/fieldVisibility';
+import {
+  PRIORITY_COLORS,
+  PRIORITY_LABELS,
+  STATUS_COLORS,
+  STATUS_LABELS,
+  formatDateTime,
+  fromNow,
+  fullName,
+  getAvatarColor,
+  getAvatarText,
+} from '../../utils';
+
+interface Assignee {
+  id: string;
+  username: string;
+  firstName?: string | null;
+  lastName?: string | null;
+}
+
+function readData(record: DynamicRecord): Record<string, unknown> {
+  return record.data ?? {};
+}
+
+export default function TicketDetail() {
+  const { id } = useParams<{ id: string }>();
+  const navigate = useNavigate();
+
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState<string | null>(null);
+  const [ticket, setTicket] = useState<DynamicRecord | null>(null);
+  const [entity, setEntity] = useState<EntityDef | null>(null);
+  const [activities, setActivities] = useState<Activity[]>([]);
+  const [comments, setComments] = useState<ApiCommentItem[]>([]);
+  const [commentInput, setCommentInput] = useState('');
+  const [submittingComment, setSubmittingComment] = useState(false);
+  const [assignModalOpen, setAssignModalOpen] = useState(false);
+  const [assignTeamId, setAssignTeamId] = useState<string | undefined>();
+  const [assignUserId, setAssignUserId] = useState<string | undefined>();
+  const [teams, setTeams] = useState<Team[]>([]);
+  const [teamMembers, setTeamMembers] = useState<Assignee[]>([]);
+  const [assigning, setAssigning] = useState(false);
+  const [duplicating, setDuplicating] = useState(false);
+
+  const load = useCallback(async () => {
+    if (!id) return;
+    setLoading(true);
+    setError(null);
+    try {
+      const [rec, ent, acts, cmts] = await Promise.all([
+        recordsApi.get('Ticket', id),
+        entitiesApi.getByName('Ticket'),
+        recordsApi.activities('Ticket', id),
+        commentsApi.list('Ticket', id),
+      ]);
+      setTicket(rec);
+      setEntity(ent);
+      setActivities(acts);
+      setComments(cmts);
+      setAssignTeamId(rec.assignedTeamId ?? undefined);
+      setAssignUserId(rec.assignedToId ?? undefined);
+    } catch (e) {
+      const err = e as { message?: string };
+      setError(err?.message ?? '加载工单失败');
+    } finally {
+      setLoading(false);
+    }
+  }, [id]);
+
+  useEffect(() => {
+    load();
+  }, [load]);
+
+  const loadTeamMembers = useCallback(async (teamId?: string) => {
+    if (!teamId) {
+      setTeamMembers([]);
+      return;
+    }
+    try {
+      const team = await teamsApi.get(teamId);
+      setTeamMembers(
+        (team.members ?? [])
+          .map((membership) => membership.user)
+          .filter(Boolean) as Assignee[],
+      );
+    } catch {
+      setTeamMembers([]);
+    }
+  }, []);
+
+  const openAssignModal = () => {
+    if (teams.length === 0) {
+      teamsApi
+        .list({ pageSize: 100 })
+        .then((result) => setTeams(result.items))
+        .catch(() => setTeams([]));
+    }
+    setAssignTeamId(ticket?.assignedTeamId ?? undefined);
+    setAssignUserId(ticket?.assignedToId ?? undefined);
+    loadTeamMembers(ticket?.assignedTeamId ?? undefined);
+    setAssignModalOpen(true);
+  };
+
+  const handleAssign = async () => {
+    if (!id || !assignTeamId) {
+      message.warning('请选择负责团队');
+      return;
+    }
+    setAssigning(true);
+    try {
+      await recordsApi.assign(
+        'Ticket',
+        id,
+        assignUserId ?? null,
+        assignTeamId,
+      );
+      message.success('分配成功');
+      setAssignModalOpen(false);
+      load();
+    } catch (e) {
+      const err = e as { message?: string };
+      message.error(err?.message ?? '分配失败');
+    } finally {
+      setAssigning(false);
+    }
+  };
+
+  const handleDelete = async () => {
+    if (!id) return;
+    try {
+      await recordsApi.remove('Ticket', id);
+      message.success('工单已删除');
+      navigate('/tickets');
+    } catch (e) {
+      const err = e as { message?: string };
+      message.error(err?.message ?? '删除失败');
+    }
+  };
+
+  const handleDuplicate = async () => {
+    if (!id) return;
+    setDuplicating(true);
+    try {
+      const dup = await recordsApi.duplicate('Ticket', id);
+      message.success('工单已复制');
+      navigate(`/tickets/${dup.id}`);
+    } catch (e) {
+      const err = e as { message?: string };
+      message.error(err?.message ?? '复制失败');
+    } finally {
+      setDuplicating(false);
+    }
+  };
+
+  const handleAddComment = async () => {
+    if (!id) return;
+    const body = commentInput.trim();
+    if (!body) {
+      message.warning('请输入评论内容');
+      return;
+    }
+    setSubmittingComment(true);
+    try {
+      await commentsApi.create('Ticket', id, body);
+      setCommentInput('');
+      message.success('评论已发送');
+      const [cmts, acts] = await Promise.all([
+        commentsApi.list('Ticket', id),
+        recordsApi.activities('Ticket', id),
+      ]);
+      setComments(cmts);
+      setActivities(acts);
+    } catch (e) {
+      const err = e as { message?: string };
+      message.error(err?.message ?? '评论失败');
+    } finally {
+      setSubmittingComment(false);
+    }
+  };
+
+  if (loading) {
+    return (
+      <div style={{ textAlign: 'center', padding: '80px 0' }}>
+        <Spin size="large" tip="加载工单..." />
+      </div>
+    );
+  }
+
+  if (error) {
+    return (
+      <Result
+        status="error"
+        title="加载失败"
+        subTitle={error}
+        extra={
+          <Button type="primary" onClick={load}>
+            重试
+          </Button>
+        }
+      />
+    );
+  }
+
+  if (!ticket) {
+    return (
+      <Result
+        status="404"
+        title="工单不存在"
+        extra={
+          <Link to="/tickets">
+            <Button type="primary">返回列表</Button>
+          </Link>
+        }
+      />
+    );
+  }
+
+  const data = readData(ticket);
+  const status = String(data.status ?? 'new');
+  const priority = String(data.priority ?? 'normal');
+  const fields: FieldDef[] = (entity?.fields ?? []).filter(
+    (f) =>
+      f.name !== 'name' &&
+      f.name !== 'status' &&
+      f.name !== 'priority' &&
+      isFieldVisible(f, data),
+  );
+
+  return (
+    <div>
+      {/* 顶部信息 */}
+      <Card style={{ marginBottom: 16 }}>
+        <div
+          style={{
+            display: 'flex',
+            justifyContent: 'space-between',
+            alignItems: 'flex-start',
+            flexWrap: 'wrap',
+            gap: 12,
+          }}
+        >
+          <div
+            style={{
+              display: 'flex',
+              alignItems: 'center',
+              gap: 12,
+              flexWrap: 'wrap',
+            }}
+          >
+            <h2 style={{ margin: 0 }}>{ticket.name || '(未命名)'}</h2>
+            <Tag color={STATUS_COLORS[status] ?? 'default'}>
+              {STATUS_LABELS[status] ?? status}
+            </Tag>
+            <Tag color={PRIORITY_COLORS[priority] ?? 'default'}>
+              {PRIORITY_LABELS[priority] ?? priority}
+            </Tag>
+          </div>
+          <Space wrap>
+            <Button
+              icon={<EditOutlined />}
+              onClick={() => navigate(`/tickets/${ticket.id}/edit`)}
+            >
+              编辑
+            </Button>
+            <Button icon={<UserOutlined />} onClick={openAssignModal}>
+              分配
+            </Button>
+            <Button
+              icon={<CopyOutlined />}
+              loading={duplicating}
+              onClick={handleDuplicate}
+            >
+              复制
+            </Button>
+            <Popconfirm
+              title="删除工单"
+              description="确定要删除此工单吗？此操作不可恢复。"
+              okText="删除"
+              okType="danger"
+              cancelText="取消"
+              onConfirm={handleDelete}
+            >
+              <Button danger icon={<DeleteOutlined />}>
+                删除
+              </Button>
+            </Popconfirm>
+          </Space>
+        </div>
+      </Card>
+
+      <Row gutter={[16, 16]}>
+        {/* 左侧: 工单字段 */}
+        <Col xs={24} md={16}>
+          <Card title="工单详情" size="small" style={{ marginBottom: 16 }}>
+            {fields.length === 0 ? (
+              <Empty description="无字段" />
+            ) : (
+              <Descriptions column={1} bordered size="small">
+                {fields.map((field) => (
+                  <Descriptions.Item key={field.id} label={field.label}>
+                    <FieldValue field={field} value={data[field.name]} />
+                  </Descriptions.Item>
+                ))}
+              </Descriptions>
+            )}
+          </Card>
+          <Card size="small">
+            <AttachmentPanel entityType="Ticket" entityId={ticket.id} />
+          </Card>
+        </Col>
+
+        {/* 右侧: 分配信息 / 活动 / 评论 */}
+        <Col xs={24} md={8}>
+          {/* 分配信息 */}
+          <Card title="分配信息" size="small" style={{ marginBottom: 16 }}>
+            <Descriptions column={1} size="small">
+              <Descriptions.Item label="负责团队">
+                {ticket.assignedTeam ? (
+                  <Space size={6}>
+                    <TeamOutlined style={{ color: '#1677ff' }} />
+                    {ticket.assignedTeam.name}
+                  </Space>
+                ) : (
+                  <span style={{ color: '#999' }}>未分配</span>
+                )}
+              </Descriptions.Item>
+              <Descriptions.Item label="指派人员">
+                {ticket.assignedTo ? (
+                  <Space size={6}>
+                    <Avatar
+                      size="small"
+                      style={{
+                        backgroundColor: getAvatarColor(ticket.assignedTo.id),
+                      }}
+                    >
+                      {getAvatarText(fullName(ticket.assignedTo))}
+                    </Avatar>
+                    {fullName(ticket.assignedTo)}
+                  </Space>
+                ) : (
+                  <span style={{ color: '#999' }}>未分配</span>
+                )}
+              </Descriptions.Item>
+              <Descriptions.Item label="创建人">
+                {ticket.createdBy ? fullName(ticket.createdBy) : '-'}
+              </Descriptions.Item>
+              <Descriptions.Item label="创建时间">
+                {formatDateTime(ticket.createdAt)}
+              </Descriptions.Item>
+              <Descriptions.Item label="更新时间">
+                <Tooltip title={formatDateTime(ticket.updatedAt)}>
+                  {formatDateTime(ticket.updatedAt)} ({fromNow(ticket.updatedAt)})
+                </Tooltip>
+              </Descriptions.Item>
+            </Descriptions>
+          </Card>
+
+          {/* 活动时间线 */}
+          <Card title="活动记录" size="small" style={{ marginBottom: 16 }}>
+            {activities.length === 0 ? (
+              <Empty description="暂无活动" />
+            ) : (
+              <Timeline
+                items={activities.map((act) => ({
+                  color: 'blue',
+                  children: (
+                    <div>
+                      <div>{act.description}</div>
+                      <div style={{ fontSize: 12, color: '#999' }}>
+                        {fullName(act.user)} · {fromNow(act.createdAt)}
+                      </div>
+                    </div>
+                  ),
+                }))}
+              />
+            )}
+          </Card>
+
+          {/* 评论 */}
+          <Card title="评论" size="small">
+            {comments.length === 0 ? (
+              <Empty description="暂无评论" />
+            ) : (
+              <List
+                dataSource={comments}
+                renderItem={(c) => (
+                  <List.Item>
+                    <List.Item.Meta
+                      avatar={
+                        <Avatar
+                          size="small"
+                          style={{
+                            backgroundColor: getAvatarColor(c.createdBy?.id),
+                          }}
+                        >
+                          {getAvatarText(fullName(c.createdBy))}
+                        </Avatar>
+                      }
+                      title={fullName(c.createdBy)}
+                      description={
+                        <div>
+                          <div style={{ whiteSpace: 'pre-wrap' }}>
+                            {c.body}
+                          </div>
+                          <span style={{ fontSize: 12, color: '#999' }}>
+                            {fromNow(c.createdAt)}
+                          </span>
+                        </div>
+                      }
+                    />
+                  </List.Item>
+                )}
+              />
+            )}
+            <div style={{ marginTop: 12 }}>
+              <Input.TextArea
+                value={commentInput}
+                onChange={(e) => setCommentInput(e.target.value)}
+                placeholder="输入评论..."
+                autoSize={{ minRows: 2, maxRows: 5 }}
+              />
+              <div style={{ textAlign: 'right', marginTop: 8 }}>
+                <Button
+                  type="primary"
+                  icon={<SendOutlined />}
+                  loading={submittingComment}
+                  onClick={handleAddComment}
+                >
+                  发送
+                </Button>
+              </div>
+            </div>
+          </Card>
+        </Col>
+      </Row>
+
+      {/* 分配弹窗 */}
+      <Modal
+        title="分配工单"
+        open={assignModalOpen}
+        onOk={handleAssign}
+        onCancel={() => setAssignModalOpen(false)}
+        confirmLoading={assigning}
+        okText="分配"
+        cancelText="取消"
+      >
+        <Space direction="vertical" size={16} style={{ width: '100%' }}>
+          <div>
+            <div style={{ marginBottom: 8 }}>负责团队</div>
+            <Select
+              value={assignTeamId}
+              onChange={(teamId) => {
+                setAssignTeamId(teamId);
+                setAssignUserId(undefined);
+                loadTeamMembers(teamId);
+              }}
+              showSearch
+              optionFilterProp="label"
+              placeholder="选择负责团队"
+              style={{ width: '100%' }}
+              options={teams.map((team) => ({
+                value: team.id,
+                label: team.name,
+              }))}
+            />
+          </div>
+          <div>
+            <div style={{ marginBottom: 8 }}>指派人员（可选）</div>
+            <Select
+              value={assignUserId}
+              onChange={setAssignUserId}
+              showSearch
+              optionFilterProp="label"
+              placeholder={
+                assignTeamId ? '选择团队成员' : '请先选择负责团队'
+              }
+              style={{ width: '100%' }}
+              disabled={!assignTeamId}
+              allowClear
+              options={teamMembers.map((user) => ({
+                value: user.id,
+                label: fullName(user),
+              }))}
+            />
+          </div>
+        </Space>
+      </Modal>
+    </div>
+  );
+}

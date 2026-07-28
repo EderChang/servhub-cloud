@@ -1,0 +1,199 @@
+import {
+  Body,
+  Controller,
+  Delete,
+  Get,
+  Param,
+  Patch,
+  Post,
+  Query,
+  Res,
+  UploadedFile,
+  UseInterceptors,
+  BadRequestException,
+} from '@nestjs/common';
+import { FileInterceptor } from '@nestjs/platform-express';
+import { ApiTags, ApiOperation, ApiBearerAuth } from '@nestjs/swagger';
+import { Response } from 'express';
+import { RecordsService } from './records.service';
+import { CurrentUser, AuthenticatedUser } from '../../common/decorators/current-user.decorator';
+import { DynamicEntityPermission } from '../../common/decorators/permissions.decorator';
+import {
+  CreateRecordDto,
+  UpdateRecordDto,
+  QueryRecordsDto,
+  BatchCreateRecordsDto,
+  BatchDeleteRecordsDto,
+  AssignRecordDto,
+} from './dto';
+
+@ApiTags('动态记录')
+@ApiBearerAuth('access-token')
+@Controller('records')
+export class RecordsController {
+  constructor(private readonly recordsService: RecordsService) {}
+
+  // ============ 列表 & 创建 ============
+
+  @Get(':entityName')
+  @ApiOperation({ summary: '分页查询记录 (支持 filters/search/orderBy)' })
+  @DynamicEntityPermission('read')
+  findRecords(
+    @Param('entityName') entityName: string,
+    @Query() query: QueryRecordsDto,
+    @CurrentUser() user: AuthenticatedUser,
+  ) {
+    return this.recordsService.findRecords(entityName, query, user);
+  }
+
+  @Post(':entityName')
+  @ApiOperation({ summary: '创建记录 (校验字段定义)' })
+  @DynamicEntityPermission('create')
+  createRecord(
+    @Param('entityName') entityName: string,
+    @Body() dto: CreateRecordDto,
+    @CurrentUser() user: AuthenticatedUser,
+  ) {
+    return this.recordsService.createRecord(entityName, dto, user);
+  }
+
+  // 批量操作需在 :id 路由之前定义, 避免被动态参数匹配
+  @Post(':entityName/batch')
+  @ApiOperation({ summary: '批量创建记录' })
+  @DynamicEntityPermission('create')
+  batchCreateRecords(
+    @Param('entityName') entityName: string,
+    @Body() dto: BatchCreateRecordsDto,
+    @CurrentUser() user: AuthenticatedUser,
+  ) {
+    return this.recordsService.batchCreateRecords(entityName, dto, user);
+  }
+
+  @Delete(':entityName/batch')
+  @ApiOperation({ summary: '批量删除记录 (传入 ids)' })
+  @DynamicEntityPermission('delete')
+  batchDeleteRecords(
+    @Param('entityName') entityName: string,
+    @Body() dto: BatchDeleteRecordsDto,
+    @CurrentUser() user: AuthenticatedUser,
+  ) {
+    return this.recordsService.batchDeleteRecords(entityName, dto, user);
+  }
+
+  @Get(':entityName/export')
+  @ApiOperation({ summary: '导出实体记录 Excel' })
+  @DynamicEntityPermission('read')
+  async exportRecords(
+    @Param('entityName') entityName: string,
+    @Query() query: QueryRecordsDto,
+    @CurrentUser() user: AuthenticatedUser,
+    @Res() res: Response,
+  ) {
+    const result = await this.recordsService.exportRecords(entityName, query, user);
+    res.setHeader('Content-Type', result.mimeType);
+    res.setHeader(
+      'Content-Disposition',
+      `attachment; filename="${encodeURIComponent(result.filename)}"`,
+    );
+    res.setHeader('Access-Control-Expose-Headers', 'Content-Disposition');
+    res.send(result.content);
+  }
+
+  @Post(':entityName/import/preview')
+  @ApiOperation({ summary: '预览实体记录导入' })
+  @DynamicEntityPermission('read')
+  @UseInterceptors(FileInterceptor('file'))
+  previewImport(
+    @Param('entityName') entityName: string,
+    @UploadedFile() file: Express.Multer.File,
+    @CurrentUser() user: AuthenticatedUser,
+  ) {
+    if (!file) throw new BadRequestException('请选择 Excel 文件');
+    return this.recordsService.previewImport(entityName, file, user);
+  }
+
+  @Post(':entityName/import')
+  @ApiOperation({ summary: '导入实体记录 Excel' })
+  @DynamicEntityPermission('create')
+  @UseInterceptors(FileInterceptor('file'))
+  importRecords(
+    @Param('entityName') entityName: string,
+    @UploadedFile() file: Express.Multer.File,
+    @CurrentUser() user: AuthenticatedUser,
+  ) {
+    if (!file) throw new BadRequestException('请选择 Excel 文件');
+    return this.recordsService.importRecords(entityName, file, user);
+  }
+
+  // ============ 单条记录 ============
+
+  @Get(':entityName/:id')
+  @ApiOperation({ summary: '记录详情' })
+  @DynamicEntityPermission('read')
+  findRecord(
+    @Param('entityName') entityName: string,
+    @Param('id') id: string,
+    @CurrentUser() user: AuthenticatedUser,
+  ) {
+    return this.recordsService.findRecord(entityName, id, user);
+  }
+
+  @Patch(':entityName/:id')
+  @ApiOperation({ summary: '更新记录 (校验字段)' })
+  @DynamicEntityPermission('update')
+  updateRecord(
+    @Param('entityName') entityName: string,
+    @Param('id') id: string,
+    @Body() dto: UpdateRecordDto,
+    @CurrentUser() user: AuthenticatedUser,
+  ) {
+    return this.recordsService.updateRecord(entityName, id, dto, user);
+  }
+
+  @Delete(':entityName/:id')
+  @ApiOperation({ summary: '软删除记录' })
+  @DynamicEntityPermission('delete')
+  deleteRecord(
+    @Param('entityName') entityName: string,
+    @Param('id') id: string,
+    @CurrentUser() user: AuthenticatedUser,
+  ) {
+    return this.recordsService.deleteRecord(entityName, id, user);
+  }
+
+  // ============ 记录操作 ============
+
+  @Patch(':entityName/:id/assign')
+  @ApiOperation({ summary: '分配记录给用户' })
+  @DynamicEntityPermission('assign')
+  assignRecord(
+    @Param('entityName') entityName: string,
+    @Param('id') id: string,
+    @Body() dto: AssignRecordDto,
+    @CurrentUser() user: AuthenticatedUser,
+  ) {
+    return this.recordsService.assignRecord(entityName, id, dto, user);
+  }
+
+  @Get(':entityName/:id/activities')
+  @ApiOperation({ summary: '获取记录活动历史' })
+  @DynamicEntityPermission('read')
+  getRecordActivities(
+    @Param('entityName') entityName: string,
+    @Param('id') id: string,
+    @CurrentUser() user: AuthenticatedUser,
+  ) {
+    return this.recordsService.getRecordActivities(entityName, id, user);
+  }
+
+  @Post(':entityName/:id/duplicate')
+  @ApiOperation({ summary: '复制记录' })
+  @DynamicEntityPermission('create')
+  duplicateRecord(
+    @Param('entityName') entityName: string,
+    @Param('id') id: string,
+    @CurrentUser() user: AuthenticatedUser,
+  ) {
+    return this.recordsService.duplicateRecord(entityName, id, user);
+  }
+}

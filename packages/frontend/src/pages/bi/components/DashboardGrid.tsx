@@ -1,0 +1,967 @@
+import { useState, useCallback, useEffect, useMemo, useRef } from 'react';
+import { Button, Dropdown, Card, Space, Tooltip, Modal, Form, Select, Input, Divider, Row, Col, InputNumber } from 'antd';
+import {
+  PlusOutlined,
+  SettingOutlined,
+  DeleteOutlined,
+  DragOutlined,
+  AppstoreOutlined,
+  BarChartOutlined,
+  FundOutlined,
+  PieChartOutlined,
+  TableOutlined,
+  ArrowsAltOutlined,
+} from '@ant-design/icons';
+import type { MenuProps } from 'antd';
+import FieldFilter, { type FilterCondition } from './FieldFilter';
+
+export type WidgetType = 'kpi' | 'line' | 'bar' | 'pie' | 'table';
+
+export type MetricCalcType = 'sum' | 'count' | 'avg' | 'max' | 'min' | 'formula';
+
+export interface WidgetConfig {
+  metricField?: string;
+  groupField?: string;
+  filters?: FilterCondition[];
+  visibleFields?: string[];
+  metricCalcType?: MetricCalcType;
+  formula?: string;
+}
+
+export interface DashboardWidgetConfig {
+  id: string;
+  type: WidgetType;
+  title: string;
+  x: number;
+  y: number;
+  w: number;
+  h: number;
+  config?: WidgetConfig;
+}
+
+interface DashboardGridProps {
+  widgets: DashboardWidgetConfig[];
+  onChange?: (widgets: DashboardWidgetConfig[]) => void;
+  onEditWidget?: (widget: DashboardWidgetConfig) => void;
+  renderWidget: (widget: DashboardWidgetConfig) => React.ReactNode;
+  editable?: boolean;
+  /** 可用字段列表 */
+  availableFields?: Array<{ value: string; label: string; type?: 'number' | 'string' }>;
+}
+
+const WIDGET_TYPE_OPTIONS: Array<{
+  type: WidgetType;
+  label: string;
+  icon: React.ReactNode;
+  defaultSize: { w: number; h: number };
+}> = [
+  { type: 'kpi', label: 'KPI 卡片', icon: <AppstoreOutlined />, defaultSize: { w: 12, h: 5 } },
+  { type: 'line', label: '折线图', icon: <FundOutlined />, defaultSize: { w: 24, h: 10 } },
+  { type: 'bar', label: '柱状图', icon: <BarChartOutlined />, defaultSize: { w: 24, h: 10 } },
+  { type: 'pie', label: '饼图', icon: <PieChartOutlined />, defaultSize: { w: 16, h: 10 } },
+  { type: 'table', label: '数据表格', icon: <TableOutlined />, defaultSize: { w: 24, h: 14 } },
+];
+
+const GRID_COLS = 48;
+const WIDGET_HEIGHT = 40;
+const MIN_W = 6;
+const MIN_H = 3;
+const GAP = 4;
+const GRID_STEP = 0.5;
+
+const snapToGrid = (value: number): number => {
+  return Math.round(value / GRID_STEP) * GRID_STEP;
+};
+
+const WIDGET_MIN_SIZE: Record<WidgetType, { w: number; h: number }> = {
+  kpi: { w: 8, h: 5 },
+  line: { w: 12, h: 8 },
+  bar: { w: 12, h: 8 },
+  pie: { w: 10, h: 8 },
+  table: { w: 16, h: 8 },
+};
+
+function clampWidget(widget: DashboardWidgetConfig): DashboardWidgetConfig {
+  const minSize = WIDGET_MIN_SIZE[widget.type] ?? { w: MIN_W, h: MIN_H };
+  const rawWidth = Number.isFinite(widget.w) ? widget.w : minSize.w;
+  const rawHeight = Number.isFinite(widget.h) ? widget.h : minSize.h;
+  const rawX = Number.isFinite(widget.x) ? widget.x : 0;
+  const rawY = Number.isFinite(widget.y) ? widget.y : 0;
+  const width = Math.min(GRID_COLS, Math.max(minSize.w, snapToGrid(rawWidth)));
+  const height = Math.max(minSize.h, snapToGrid(rawHeight));
+  return {
+    ...widget,
+    x: Math.max(0, Math.min(GRID_COLS - width, snapToGrid(rawX))),
+    y: Math.max(0, snapToGrid(rawY)),
+    w: width,
+    h: height,
+  };
+}
+
+function widgetsOverlap(a: DashboardWidgetConfig, b: DashboardWidgetConfig): boolean {
+  return (
+    a.x < b.x + b.w &&
+    a.x + a.w > b.x &&
+    a.y < b.y + b.h &&
+    a.y + a.h > b.y
+  );
+}
+
+function normalizeWidgetLayout(widgets: DashboardWidgetConfig[]): DashboardWidgetConfig[] {
+  const byId = new Map<string, DashboardWidgetConfig>();
+  const placed: DashboardWidgetConfig[] = [];
+  const ordered = widgets
+    .map(clampWidget)
+    .sort((a, b) => a.y - b.y || a.x - b.x);
+
+  for (const source of ordered) {
+    let widget = source;
+    let collisions = placed.filter((other) => widgetsOverlap(widget, other));
+    while (collisions.length > 0) {
+      widget = {
+        ...widget,
+        y: snapToGrid(Math.max(...collisions.map((other) => other.y + other.h))),
+      };
+      collisions = placed.filter((other) => widgetsOverlap(widget, other));
+    }
+    placed.push(widget);
+    byId.set(widget.id, widget);
+  }
+
+  return widgets.map((widget) => byId.get(widget.id) ?? clampWidget(widget));
+}
+
+function resolveWidgetCollisions(
+  widgets: DashboardWidgetConfig[],
+  activeId: string,
+): DashboardWidgetConfig[] {
+  const result = widgets.map(clampWidget);
+  const queue = [activeId];
+  let iterations = 0;
+
+  while (queue.length > 0 && iterations < result.length * result.length + 1) {
+    iterations++;
+    const sourceId = queue.shift()!;
+    const source = result.find((widget) => widget.id === sourceId);
+    if (!source) continue;
+
+    for (let index = 0; index < result.length; index++) {
+      const target = result[index];
+      if (target.id === source.id || target.id === activeId) continue;
+      if (!widgetsOverlap(source, target)) continue;
+
+      result[index] = {
+        ...target,
+        y: snapToGrid(source.y + source.h),
+      };
+      queue.push(target.id);
+    }
+  }
+
+  return normalizeWidgetLayout(result);
+}
+
+export default function DashboardGrid({
+  widgets,
+  onChange,
+  onEditWidget,
+  renderWidget,
+  editable = true,
+  availableFields = [],
+}: DashboardGridProps) {
+  const [draggingId, setDraggingId] = useState<string | null>(null);
+  const [dragStart, setDragStart] = useState<{
+    startX: number;
+    startY: number;
+    startWidgetX: number;
+    startWidgetY: number;
+  } | null>(null);
+  const [resizingId, setResizingId] = useState<string | null>(null);
+  const [resizeStart, setResizeStart] = useState<{
+    startX: number;
+    startY: number;
+    startW: number;
+    startH: number;
+  } | null>(null);
+  const containerRef = useRef<HTMLDivElement>(null);
+  const [containerWidth, setContainerWidth] = useState(0);
+  const [editModalOpen, setEditModalOpen] = useState(false);
+  const [editingWidget, setEditingWidget] = useState<DashboardWidgetConfig | null>(null);
+  const [editForm] = Form.useForm();
+  const [widgetFilters, setWidgetFilters] = useState<FilterCondition[]>([]);
+
+  // 本地状态：拖拽/调整时实时更新 UI，结束时才提交 onChange
+  const [localWidgets, setLocalWidgets] = useState<DashboardWidgetConfig[]>(() =>
+    normalizeWidgetLayout(widgets),
+  );
+  const localWidgetsRef = useRef(normalizeWidgetLayout(widgets));
+
+  // 非拖拽时同步 props.widgets 到本地
+  useEffect(() => {
+    if (!draggingId && !resizingId) {
+      const normalized = normalizeWidgetLayout(widgets);
+      localWidgetsRef.current = normalized;
+      setLocalWidgets(normalized);
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [widgets]);
+
+  // 提交变更：更新本地 + 通知父组件
+  const commitChange = useCallback(
+    (newWidgets: DashboardWidgetConfig[]) => {
+      localWidgetsRef.current = newWidgets;
+      setLocalWidgets(newWidgets);
+      onChange?.(newWidgets);
+    },
+    [onChange],
+  );
+
+  const addWidget = useCallback(
+    (type: WidgetType) => {
+      const typeConfig = WIDGET_TYPE_OPTIONS.find((t) => t.type === type);
+      if (!typeConfig) return;
+
+      const maxY = localWidgetsRef.current.reduce((max, w) => Math.max(max, w.y + w.h), 0);
+      const newWidget: DashboardWidgetConfig = {
+        id: `widget-${Date.now()}`,
+        type,
+        title: typeConfig.label,
+        x: 0,
+        y: maxY,
+        w: typeConfig.defaultSize.w,
+        h: typeConfig.defaultSize.h,
+        config: {},
+      };
+
+      commitChange([...localWidgetsRef.current, newWidget]);
+    },
+    [commitChange],
+  );
+
+  const removeWidget = useCallback(
+    (id: string) => {
+      Modal.confirm({
+        title: '删除组件',
+        content: '确定要删除这个组件吗？',
+        okText: '删除',
+        okType: 'danger',
+        cancelText: '取消',
+        onOk: () => {
+          commitChange(localWidgetsRef.current.filter((w) => w.id !== id));
+        },
+      });
+    },
+    [commitChange],
+  );
+
+  const startResize = useCallback(
+    (e: React.MouseEvent, widgetId: string) => {
+      e.preventDefault();
+      e.stopPropagation();
+      const widget = localWidgetsRef.current.find((w) => w.id === widgetId);
+      if (!widget) return;
+      setResizingId(widgetId);
+      setResizeStart({
+        startX: e.clientX,
+        startY: e.clientY,
+        startW: widget.w,
+        startH: widget.h,
+      });
+    },
+    [],
+  );
+
+  const handleResize = useCallback(
+    (e: MouseEvent) => {
+      if (!resizingId || !resizeStart) return;
+      const widget = localWidgetsRef.current.find((w) => w.id === resizingId);
+      if (!widget) return;
+      if (!containerRef.current) return;
+
+      const containerRect = containerRef.current.getBoundingClientRect();
+      const colWidth = (containerRect.width - (GRID_COLS - 1) * GAP) / GRID_COLS;
+      const rowHeight = WIDGET_HEIGHT + GAP;
+
+      const deltaX = e.clientX - resizeStart.startX;
+      const deltaY = e.clientY - resizeStart.startY;
+
+      const deltaCols = deltaX / (colWidth + GAP);
+      const deltaRows = deltaY / rowHeight;
+      const minSize = WIDGET_MIN_SIZE[widget.type] ?? { w: MIN_W, h: MIN_H };
+
+      const newW = Math.max(
+        minSize.w,
+        Math.min(GRID_COLS - widget.x, snapToGrid(resizeStart.startW + deltaCols)),
+      );
+      const newH = Math.max(minSize.h, snapToGrid(resizeStart.startH + deltaRows));
+
+      if (newW !== widget.w || newH !== widget.h) {
+        const updated = localWidgetsRef.current.map((w) =>
+          w.id === resizingId ? { ...w, w: newW, h: newH } : w,
+        );
+        localWidgetsRef.current = updated;
+        setLocalWidgets(updated);
+      }
+    },
+    [resizingId, resizeStart],
+  );
+
+  const stopResize = useCallback(() => {
+    const activeId = resizingId;
+    setResizingId(null);
+    setResizeStart(null);
+    const latest = activeId
+      ? resolveWidgetCollisions(localWidgetsRef.current, activeId)
+      : normalizeWidgetLayout(localWidgetsRef.current);
+    localWidgetsRef.current = latest;
+    setLocalWidgets(latest);
+    onChange?.(latest);
+  }, [onChange, resizingId]);
+
+  const startDrag = useCallback(
+    (e: React.MouseEvent, widgetId: string) => {
+      e.preventDefault();
+      e.stopPropagation();
+      const widget = localWidgetsRef.current.find((w) => w.id === widgetId);
+      if (!widget) return;
+      setDraggingId(widgetId);
+      setDragStart({
+        startX: e.clientX,
+        startY: e.clientY,
+        startWidgetX: widget.x,
+        startWidgetY: widget.y,
+      });
+    },
+    [],
+  );
+
+  const handleDrag = useCallback(
+    (e: MouseEvent) => {
+      if (!draggingId || !dragStart) return;
+      const widget = localWidgetsRef.current.find((w) => w.id === draggingId);
+      if (!widget) return;
+      if (!containerRef.current) return;
+
+      const containerRect = containerRef.current.getBoundingClientRect();
+      const colWidth = (containerRect.width - (GRID_COLS - 1) * GAP) / GRID_COLS;
+      const rowHeight = WIDGET_HEIGHT + GAP;
+
+      const deltaX = e.clientX - dragStart.startX;
+      const deltaY = e.clientY - dragStart.startY;
+
+      const deltaCols = deltaX / (colWidth + GAP);
+      const deltaRows = deltaY / rowHeight;
+
+      const newX = Math.max(
+        0,
+        Math.min(GRID_COLS - widget.w, snapToGrid(dragStart.startWidgetX + deltaCols)),
+      );
+      const newY = Math.max(0, snapToGrid(dragStart.startWidgetY + deltaRows));
+
+      if (newX !== widget.x || newY !== widget.y) {
+        const updated = localWidgetsRef.current.map((w) =>
+          w.id === draggingId ? { ...w, x: newX, y: newY } : w,
+        );
+        localWidgetsRef.current = updated;
+        setLocalWidgets(updated);
+      }
+    },
+    [draggingId, dragStart],
+  );
+
+  const stopDrag = useCallback(() => {
+    const activeId = draggingId;
+    setDraggingId(null);
+    setDragStart(null);
+    const latest = activeId
+      ? resolveWidgetCollisions(localWidgetsRef.current, activeId)
+      : normalizeWidgetLayout(localWidgetsRef.current);
+    localWidgetsRef.current = latest;
+    setLocalWidgets(latest);
+    onChange?.(latest);
+  }, [draggingId, onChange]);
+
+  useEffect(() => {
+    if (resizingId) {
+      window.addEventListener('mousemove', handleResize);
+      window.addEventListener('mouseup', stopResize);
+      return () => {
+        window.removeEventListener('mousemove', handleResize);
+        window.removeEventListener('mouseup', stopResize);
+      };
+    }
+  }, [resizingId, handleResize, stopResize]);
+
+  useEffect(() => {
+    if (draggingId) {
+      window.addEventListener('mousemove', handleDrag);
+      window.addEventListener('mouseup', stopDrag);
+      return () => {
+        window.removeEventListener('mousemove', handleDrag);
+        window.removeEventListener('mouseup', stopDrag);
+      };
+    }
+  }, [draggingId, handleDrag, stopDrag]);
+
+  useEffect(() => {
+    if (!containerRef.current) return;
+    const updateWidth = () => {
+      if (containerRef.current) {
+        setContainerWidth(containerRef.current.clientWidth);
+      }
+    };
+    updateWidth();
+    const resizeObserver = new ResizeObserver(updateWidth);
+    resizeObserver.observe(containerRef.current);
+    return () => resizeObserver.disconnect();
+  }, []);
+
+  const openEditModal = useCallback((widget: DashboardWidgetConfig) => {
+    setEditingWidget(widget);
+    editForm.setFieldsValue({
+      title: widget.title,
+      metricField: widget.config?.metricField,
+      groupField: widget.config?.groupField,
+      visibleFields: widget.config?.visibleFields,
+      metricCalcType: widget.config?.metricCalcType || 'sum',
+      formula: widget.config?.formula,
+      widgetX: widget.x,
+      widgetY: widget.y,
+      widgetWidth: widget.w,
+      widgetHeight: widget.h,
+    });
+    setWidgetFilters(widget.config?.filters ?? []);
+    setEditModalOpen(true);
+  }, [editForm]);
+
+  const handleEditSave = useCallback(async () => {
+    try {
+      const values = await editForm.validateFields();
+      if (editingWidget) {
+        const candidate = clampWidget({
+          ...editingWidget,
+          x: Number(values.widgetX),
+          y: Number(values.widgetY),
+          w: Number(values.widgetWidth),
+          h: Number(values.widgetHeight),
+        });
+        const updated = localWidgetsRef.current.map((w) =>
+          w.id === editingWidget.id
+            ? {
+                ...w,
+                title: values.title,
+                x: candidate.x,
+                y: candidate.y,
+                w: candidate.w,
+                h: candidate.h,
+                config: {
+                  ...w.config,
+                  metricField: values.metricField,
+                  groupField: values.groupField,
+                  visibleFields: values.visibleFields,
+                  metricCalcType: values.metricCalcType,
+                  formula: values.formula,
+                  filters: widgetFilters,
+                },
+              }
+            : w,
+        );
+        const resolved = resolveWidgetCollisions(updated, editingWidget.id);
+        commitChange(resolved);
+        onEditWidget?.(resolved.find((w) => w.id === editingWidget.id)!);
+      }
+      setEditModalOpen(false);
+      setEditingWidget(null);
+    } catch {
+      // 校验失败
+    }
+  }, [editingWidget, commitChange, onEditWidget, editForm, widgetFilters]);
+
+  const addMenuItems: MenuProps['items'] = WIDGET_TYPE_OPTIONS.map((opt) => ({
+    key: opt.type,
+    icon: opt.icon,
+    label: opt.label,
+    onClick: () => addWidget(opt.type),
+  }));
+
+  const containerHeight = useMemo(() => {
+    if (localWidgets.length === 0) return 300;
+    const maxY = Math.max(...localWidgets.map((w) => w.y + w.h));
+    return maxY * (WIDGET_HEIGHT + GAP);
+  }, [localWidgets]);
+
+  const colWidth = useMemo(() => {
+    if (!containerWidth) return 100;
+    return (containerWidth - (GRID_COLS - 1) * GAP) / GRID_COLS;
+  }, [containerWidth]);
+
+  const getWidgetStyle = (widget: DashboardWidgetConfig): React.CSSProperties => {
+    const left = widget.x * (colWidth + GAP);
+    const top = widget.y * (WIDGET_HEIGHT + GAP);
+    const width = widget.w * colWidth + (widget.w - 1) * GAP;
+    const height = widget.h * WIDGET_HEIGHT + (widget.h - 1) * GAP;
+    return {
+      position: 'absolute',
+      left,
+      top,
+      width,
+      height,
+      cursor: draggingId === widget.id ? 'grabbing' : (editable ? 'grab' : 'default'),
+      zIndex: draggingId === widget.id || resizingId === widget.id ? 100 : 1,
+    };
+  };
+
+  return (
+    <div>
+      {editable && (
+        <div style={{ marginBottom: 12, textAlign: 'right' }}>
+          <Dropdown menu={{ items: addMenuItems }} placement="bottomRight">
+            <Button type="primary" icon={<PlusOutlined />}>
+              添加组件
+            </Button>
+          </Dropdown>
+        </div>
+      )}
+
+      <div
+        ref={containerRef}
+        className="dashboard-grid-container"
+        style={{
+          position: 'relative',
+          height: containerHeight,
+          minHeight: 300,
+          backgroundImage: editable
+            ? `linear-gradient(to right, #f0f0f0 1px, transparent 1px),
+               linear-gradient(to bottom, #f0f0f0 1px, transparent 1px)`
+            : 'none',
+          backgroundSize: `${100 / GRID_COLS}% ${WIDGET_HEIGHT + GAP}px`,
+          backgroundPosition: `${GAP / 2}px ${GAP / 2}px`,
+        }}
+      >
+        {localWidgets.map((widget) => (
+          <div
+            key={widget.id}
+            style={getWidgetStyle(widget)}
+            onMouseEnter={(e) => {
+              if (!editable) return;
+              const actions = e.currentTarget.querySelector('.widget-actions') as HTMLElement;
+              const resizeHandle = e.currentTarget.querySelector('.widget-resize-handle') as HTMLElement;
+              const dragHandle = e.currentTarget.querySelector('.widget-drag-handle') as HTMLElement;
+              if (actions) actions.style.opacity = '1';
+              if (resizeHandle) resizeHandle.style.opacity = '1';
+              if (dragHandle) dragHandle.style.opacity = '1';
+            }}
+            onMouseLeave={(e) => {
+              if (!editable) return;
+              const actions = e.currentTarget.querySelector('.widget-actions') as HTMLElement;
+              const resizeHandle = e.currentTarget.querySelector('.widget-resize-handle') as HTMLElement;
+              const dragHandle = e.currentTarget.querySelector('.widget-drag-handle') as HTMLElement;
+              if (actions) actions.style.opacity = '0';
+              if (resizeHandle && resizingId !== widget.id) resizeHandle.style.opacity = '0';
+              if (dragHandle && draggingId !== widget.id) dragHandle.style.opacity = '0';
+            }}
+          >
+            {editable && (
+              <div
+                className="widget-drag-handle"
+                onMouseDown={(e) => startDrag(e, widget.id)}
+                style={{
+                  position: 'absolute',
+                  top: 0,
+                  left: 0,
+                  right: 0,
+                  height: 12,
+                  cursor: 'grab',
+                  zIndex: 20,
+                  opacity: 0,
+                  transition: 'opacity 0.2s',
+                  background: 'linear-gradient(to bottom, rgba(22,119,255,0.15), transparent)',
+                  borderTopLeftRadius: 8,
+                  borderTopRightRadius: 8,
+                }}
+              />
+            )}
+            {editable && (
+              <div
+                style={{
+                  position: 'absolute',
+                  top: 8,
+                  right: 8,
+                  zIndex: 10,
+                  opacity: 0,
+                  transition: 'opacity 0.2s',
+                  background: 'rgba(255,255,255,0.9)',
+                  borderRadius: 4,
+                  padding: 2,
+                  boxShadow: '0 1px 4px rgba(0,0,0,0.1)',
+                }}
+                className="widget-actions"
+              >
+                <Space size={4}>
+                  <Tooltip title="拖动">
+                    <Button
+                      size="small"
+                      type="text"
+                      icon={<DragOutlined />}
+                      onMouseDown={(e) => {
+                        e.stopPropagation();
+                        startDrag(e, widget.id);
+                      }}
+                      style={{ cursor: 'grab' }}
+                    />
+                  </Tooltip>
+                  <Tooltip title="配置">
+                    <Button
+                      size="small"
+                      type="text"
+                      icon={<SettingOutlined />}
+                      onClick={() => openEditModal(widget)}
+                    />
+                  </Tooltip>
+                  <Tooltip title="删除">
+                    <Button
+                      size="small"
+                      type="text"
+                      danger
+                      icon={<DeleteOutlined />}
+                      onClick={() => removeWidget(widget.id)}
+                    />
+                  </Tooltip>
+                </Space>
+              </div>
+            )}
+            <div style={{ height: '100%' }}>
+              {renderWidget(widget)}
+            </div>
+            {editable && (
+              <div
+                className="widget-resize-handle"
+                onMouseDown={(e) => startResize(e, widget.id)}
+                style={{
+                  position: 'absolute',
+                  right: 3,
+                  bottom: 3,
+                  width: 30,
+                  height: 30,
+                  cursor: 'nwse-resize',
+                  zIndex: 15,
+                  opacity: resizingId === widget.id ? 1 : 0,
+                  transition: 'opacity 0.2s',
+                  display: 'flex',
+                  alignItems: 'center',
+                  justifyContent: 'center',
+                }}
+              >
+                <Tooltip title="调整组件大小" placement="topRight">
+                  <Button
+                    aria-label="调整组件大小"
+                    size="small"
+                    icon={<ArrowsAltOutlined />}
+                    style={{
+                      width: 28,
+                      height: 28,
+                      minWidth: 28,
+                      padding: 0,
+                      color: '#1677ff',
+                      cursor: 'nwse-resize',
+                      borderColor: '#91caff',
+                      borderRadius: 4,
+                      background: 'rgba(255,255,255,0.96)',
+                      boxShadow: '0 1px 5px rgba(0,0,0,0.16)',
+                    }}
+                  />
+                </Tooltip>
+              </div>
+            )}
+          </div>
+        ))}
+
+        {localWidgets.length === 0 && (
+          <Card
+            style={{
+              position: 'absolute',
+              left: 0,
+              right: 0,
+              top: 0,
+              display: 'flex',
+              alignItems: 'center',
+              justifyContent: 'center',
+              minHeight: 300,
+            }}
+            bodyStyle={{
+              display: 'flex',
+              flexDirection: 'column',
+              alignItems: 'center',
+              justifyContent: 'center',
+              width: '100%',
+            }}
+          >
+            <AppstoreOutlined style={{ fontSize: 48, color: '#d9d9d9', marginBottom: 16 }} />
+            <p style={{ color: '#999', marginBottom: 16 }}>暂无组件，点击右上角添加</p>
+            {editable && (
+              <Dropdown menu={{ items: addMenuItems }} placement="bottom">
+                <Button type="primary" icon={<PlusOutlined />}>
+                  添加组件
+                </Button>
+              </Dropdown>
+            )}
+          </Card>
+        )}
+      </div>
+
+      <Modal
+        title="组件配置"
+        open={editModalOpen}
+        onCancel={() => {
+          setEditModalOpen(false);
+          setEditingWidget(null);
+        }}
+        onOk={handleEditSave}
+        okText="保存"
+        cancelText="取消"
+        destroyOnClose
+        width={560}
+      >
+        <Form form={editForm} layout="vertical">
+          <Form.Item name="title" label="组件标题" rules={[{ required: true }]}>
+            <Input placeholder="请输入组件标题" />
+          </Form.Item>
+          <Form.Item label="组件类型">
+            <Select
+              disabled
+              value={editingWidget?.type}
+              options={WIDGET_TYPE_OPTIONS.map((o) => ({ value: o.type, label: o.label }))}
+            />
+          </Form.Item>
+
+          {editingWidget?.type === 'table' && (
+            <Form.Item
+              name="visibleFields"
+              label="显示字段"
+              tooltip="选择表格中要展示的字段，不选则显示全部"
+            >
+              <Select
+                mode="multiple"
+                allowClear
+                placeholder="选择要显示的字段（留空显示全部）"
+                showSearch
+                optionFilterProp="label"
+                options={availableFields}
+                maxTagCount={5}
+              />
+            </Form.Item>
+          )}
+
+          {editingWidget?.type !== 'table' && (
+            <>
+              <Form.Item
+                name="metricField"
+                label="指标字段"
+                tooltip="图表展示的数值字段，如花费、GMV、点击量等"
+              >
+                <Select
+                  allowClear
+                  placeholder="选择指标字段"
+                  showSearch
+                  optionFilterProp="label"
+                  options={availableFields}
+                />
+              </Form.Item>
+
+              {editingWidget?.type === 'kpi' && (
+                <>
+                  <Form.Item
+                    name="metricCalcType"
+                    label="计算方式"
+                    tooltip="选择指标的计算方式"
+                    rules={[{ required: true, message: '请选择计算方式' }]}
+                  >
+                    <Select
+                      placeholder="选择计算方式"
+                      options={[
+                        { label: '求和 (SUM)', value: 'sum' },
+                        { label: '计数 (COUNT)', value: 'count' },
+                        { label: '平均值 (AVG)', value: 'avg' },
+                        { label: '最大值 (MAX)', value: 'max' },
+                        { label: '最小值 (MIN)', value: 'min' },
+                        { label: '公式 (Formula)', value: 'formula' },
+                      ]}
+                    />
+                  </Form.Item>
+
+                  <Form.Item
+                    noStyle
+                    shouldUpdate={(prev, cur) => prev.metricCalcType !== cur.metricCalcType}
+                  >
+                    {({ getFieldValue }) =>
+                      getFieldValue('metricCalcType') === 'formula' ? (
+                        <Form.Item
+                          name="formula"
+                          label="计算公式"
+                          tooltip="支持 Excel 风格公式，可使用字段名，例如：=销售额*利润率/100"
+                          rules={[{ required: true, message: '请输入公式' }]}
+                        >
+                          <Input.TextArea
+                            placeholder="例如：=销售额 * 0.8 + 订单数 * 10"
+                            rows={3}
+                          />
+                        </Form.Item>
+                      ) : null
+                    }
+                  </Form.Item>
+                </>
+              )}
+
+              {(editingWidget?.type === 'line' ||
+                editingWidget?.type === 'bar' ||
+                editingWidget?.type === 'pie') && (
+                <Form.Item
+                  name="groupField"
+                  label="分组字段"
+                  tooltip="按此字段分组展示，如主体名称、渠道等"
+                >
+                  <Select
+                    allowClear
+                    placeholder="选择分组字段"
+                    showSearch
+                    optionFilterProp="label"
+                    options={availableFields}
+                  />
+                </Form.Item>
+              )}
+            </>
+          )}
+
+          <Divider>组件位置与尺寸</Divider>
+          <Row gutter={16}>
+            <Col span={12}>
+              <Form.Item
+                name="widgetX"
+                label="X 位置（列）"
+                tooltip={`组件左上角所在的列，从 0 开始，最小步长 ${GRID_STEP}`}
+                rules={[
+                  { required: true, message: '请输入 X 位置' },
+                  {
+                    validator: (_, v) => {
+                      const n = Number(v);
+                      if (isNaN(n) || n < 0 || n >= GRID_COLS) {
+                        return Promise.reject(new Error(`范围 0-${GRID_COLS - 1}`));
+                      }
+                      return Promise.resolve();
+                    },
+                  },
+                ]}
+              >
+                <InputNumber
+                  min={0}
+                  max={GRID_COLS - 1}
+                  step={GRID_STEP}
+                  style={{ width: '100%' }}
+                  addonBefore="第"
+                  addonAfter={`列 / ${GRID_COLS}`}
+                />
+              </Form.Item>
+            </Col>
+            <Col span={12}>
+              <Form.Item
+                name="widgetY"
+                label="Y 位置（行）"
+                tooltip={`组件左上角所在的行，从 0 开始，最小步长 ${GRID_STEP}`}
+                rules={[
+                  { required: true, message: '请输入 Y 位置' },
+                  {
+                    validator: (_, v) => {
+                      const n = Number(v);
+                      if (isNaN(n) || n < 0) {
+                        return Promise.reject(new Error('不能小于 0'));
+                      }
+                      return Promise.resolve();
+                    },
+                  },
+                ]}
+              >
+                <InputNumber
+                  min={0}
+                  step={GRID_STEP}
+                  style={{ width: '100%' }}
+                  addonBefore="第"
+                  addonAfter="行"
+                />
+              </Form.Item>
+            </Col>
+          </Row>
+          <Row gutter={16}>
+            <Col span={12}>
+              <Form.Item
+                name="widgetWidth"
+                label="宽度（列数）"
+                tooltip={`共 ${GRID_COLS} 列，每列约 ${Math.round((1200 - (GRID_COLS - 1) * GAP) / GRID_COLS)}px，最小步长 ${GRID_STEP}`}
+                rules={[
+                  { required: true, message: '请输入宽度' },
+                  {
+                    validator: (_, v) => {
+                      const n = Number(v);
+                      const minWidth = editingWidget
+                        ? WIDGET_MIN_SIZE[editingWidget.type].w
+                        : MIN_W;
+                      if (isNaN(n) || n < minWidth || n > GRID_COLS) {
+                        return Promise.reject(new Error(`范围 ${minWidth}-${GRID_COLS}`));
+                      }
+                      return Promise.resolve();
+                    },
+                  },
+                ]}
+              >
+                <InputNumber
+                  min={editingWidget ? WIDGET_MIN_SIZE[editingWidget.type].w : MIN_W}
+                  max={GRID_COLS}
+                  step={GRID_STEP}
+                  style={{ width: '100%' }}
+                  addonBefore="宽"
+                  addonAfter={`列 / ${GRID_COLS}`}
+                />
+              </Form.Item>
+            </Col>
+            <Col span={12}>
+              <Form.Item
+                name="widgetHeight"
+                label="高度（行数）"
+                tooltip={`每行 ${WIDGET_HEIGHT}px，最小步长 ${GRID_STEP}`}
+                rules={[
+                  { required: true, message: '请输入高度' },
+                  {
+                    validator: (_, v) => {
+                      const n = Number(v);
+                      const minHeight = editingWidget
+                        ? WIDGET_MIN_SIZE[editingWidget.type].h
+                        : MIN_H;
+                      if (isNaN(n) || n < minHeight) {
+                        return Promise.reject(new Error(`最小 ${minHeight} 行`));
+                      }
+                      return Promise.resolve();
+                    },
+                  },
+                ]}
+              >
+                <InputNumber
+                  min={editingWidget ? WIDGET_MIN_SIZE[editingWidget.type].h : MIN_H}
+                  step={GRID_STEP}
+                  style={{ width: '100%' }}
+                  addonBefore="高"
+                  addonAfter={`行 (${WIDGET_HEIGHT}px/行)`}
+                />
+              </Form.Item>
+            </Col>
+          </Row>
+
+          <Divider>数据筛选条件</Divider>
+          <FieldFilter
+            fields={availableFields}
+            value={widgetFilters}
+            onChange={setWidgetFilters}
+          />
+        </Form>
+      </Modal>
+    </div>
+  );
+}

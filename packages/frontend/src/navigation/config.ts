@@ -1,0 +1,128 @@
+import type {
+  NavigationItemSetting,
+  NavigationSettings,
+} from '../api';
+
+export interface BuiltInNavigationItem {
+  key: string;
+  label: string;
+  location: string;
+  sortOrder: number;
+}
+
+export const BUILT_IN_NAVIGATION_ITEMS: BuiltInNavigationItem[] = [
+  { key: '/dashboard', label: '仪表盘', location: '一级导航', sortOrder: 0 },
+  { key: 'group-entities', label: '实体', location: '一级导航', sortOrder: 100 },
+  { key: '/entities', label: '实体管理', location: '实体', sortOrder: 0 },
+  { key: 'group-bi', label: '数据看板', location: '一级导航', sortOrder: 200 },
+  { key: '/bi/overview', label: '数据纵览', location: '数据看板', sortOrder: -10 },
+  { key: '/bi/operation', label: '运营看板', location: '数据看板', sortOrder: 0 },
+  { key: '/bi/service', label: '客服看板', location: '数据看板', sortOrder: 10 },
+  { key: '/bi/ad', label: '投放看板', location: '数据看板', sortOrder: 20 },
+  { key: '/bi/config', label: '数据配置', location: '数据看板', sortOrder: 900 },
+  { key: 'group-hrms', label: 'HRMS', location: '一级导航', sortOrder: 250 },
+  { key: '/hrms/prediction', label: '人力测算', location: 'HRMS', sortOrder: 0 },
+  { key: '/hrms/attendance', label: '考勤排班', location: 'HRMS', sortOrder: 5 },
+  { key: '/hrms/audits', label: '员工操作日志', location: 'HRMS', sortOrder: 8 },
+  { key: '/hrms/data-sources', label: '数据接入', location: 'HRMS', sortOrder: 10 },
+  { key: 'group-admin', label: '管理', location: '一级导航', sortOrder: 300 },
+  { key: '/workflows', label: '工作流', location: '管理', sortOrder: 0 },
+  { key: '/users', label: '用户管理', location: '管理', sortOrder: 10 },
+  { key: '/roles', label: '角色权限', location: '管理', sortOrder: 20 },
+  { key: '/teams', label: '团队', location: '管理', sortOrder: 30 },
+  { key: '/api-users', label: 'API 用户', location: '管理', sortOrder: 40 },
+  { key: '/settings', label: '系统设置', location: '管理', sortOrder: 900 },
+];
+
+export const DEFAULT_NAVIGATION_SETTINGS: NavigationSettings = {
+  brandTitle: 'EasyGanGan 客服管理工作台系统',
+  collapsedTitle: 'EasyGanGan',
+  logoUrl: '',
+  logoSize: 38,
+  browserTitle: 'EasyGanGan',
+  faviconUrl: '',
+  announcements: [],
+  sidebarWidth: 220,
+  collapsedWidth: 80,
+  defaultCollapsed: false,
+  items: BUILT_IN_NAVIGATION_ITEMS.map(({ key, label, sortOrder }) => ({
+    key,
+    label,
+    visible: true,
+    sortOrder,
+  })),
+  iframePages: [],
+  loginSubtitle: '一站式客服与工单数字化管理平台',
+  loginBackgroundUrl: '',
+  loginShowDefaultHint: true,
+  loginButtonText: '登录',
+};
+
+export function normalizeNavigationSettings(
+  value?: Partial<NavigationSettings> | null,
+): NavigationSettings {
+  const savedItems = new Map(
+    (Array.isArray(value?.items) ? value.items : []).map((item) => [item.key, item]),
+  );
+  const items: NavigationItemSetting[] = BUILT_IN_NAVIGATION_ITEMS.map((item) => ({
+    key: item.key,
+    label: savedItems.get(item.key)?.label || item.label,
+    visible: savedItems.get(item.key)?.visible ?? true,
+    sortOrder: savedItems.get(item.key)?.sortOrder ?? item.sortOrder,
+  }));
+
+  for (const item of savedItems.values()) {
+    if (!items.some((known) => known.key === item.key)) items.push(item);
+  }
+
+  return {
+    brandTitle: value?.brandTitle || DEFAULT_NAVIGATION_SETTINGS.brandTitle,
+    collapsedTitle:
+      value?.collapsedTitle || DEFAULT_NAVIGATION_SETTINGS.collapsedTitle,
+    logoUrl: typeof value?.logoUrl === 'string' ? value.logoUrl : '',
+    logoSize:
+      Number.isFinite(Number(value?.logoSize))
+        ? Math.min(56, Math.max(20, Number(value?.logoSize)))
+        : DEFAULT_NAVIGATION_SETTINGS.logoSize,
+    browserTitle:
+      typeof value?.browserTitle === 'string' && value.browserTitle.trim()
+        ? value.browserTitle.trim()
+        : DEFAULT_NAVIGATION_SETTINGS.browserTitle,
+    faviconUrl: typeof value?.faviconUrl === 'string' ? value.faviconUrl : '',
+    announcements: Array.isArray(value?.announcements)
+      ? value.announcements
+          .filter((item) => item && typeof item.text === 'string')
+          .map((item) => ({
+            id: item.id || `${Date.now()}-${Math.random().toString(36).slice(2)}`,
+            text: item.text.trim(),
+            enabled: item.enabled !== false,
+            createdAt: item.createdAt || new Date().toISOString(),
+          }))
+          .filter((item) => item.text.length > 0)
+      : [],
+    sidebarWidth:
+      Number(value?.sidebarWidth) || DEFAULT_NAVIGATION_SETTINGS.sidebarWidth,
+    collapsedWidth:
+      Number(value?.collapsedWidth) || DEFAULT_NAVIGATION_SETTINGS.collapsedWidth,
+    defaultCollapsed:
+      value?.defaultCollapsed ?? DEFAULT_NAVIGATION_SETTINGS.defaultCollapsed,
+    items,
+    iframePages: Array.isArray(value?.iframePages)
+      ? value.iframePages.map((item) => ({
+          ...item,
+          accessMode: item.accessMode ?? (item.adminOnly ? 'admin' : 'all'),
+          allowedRoles: Array.isArray(item.allowedRoles) ? item.allowedRoles : [],
+        }))
+      : [],
+    loginSubtitle: typeof value?.loginSubtitle === 'string'
+      ? value.loginSubtitle
+      : DEFAULT_NAVIGATION_SETTINGS.loginSubtitle,
+    loginBackgroundUrl: typeof value?.loginBackgroundUrl === 'string'
+      ? value.loginBackgroundUrl
+      : '',
+    loginShowDefaultHint: value?.loginShowDefaultHint ?? true,
+    loginButtonText: typeof value?.loginButtonText === 'string'
+      ? value.loginButtonText
+      : DEFAULT_NAVIGATION_SETTINGS.loginButtonText,
+  };
+}

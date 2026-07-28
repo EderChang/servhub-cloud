@@ -1,0 +1,262 @@
+import { useEffect, useMemo, useState } from 'react';
+import { Navigate, useNavigate } from 'react-router-dom';
+import { Button, Form, Input, Typography, Alert, Grid } from 'antd';
+import { LockOutlined, UserOutlined } from '@ant-design/icons';
+import { useAuthStore } from '../stores/auth';
+import { settingsApi } from '../api';
+import { DEFAULT_NAVIGATION_SETTINGS } from '../navigation/config';
+
+const { Title, Text, Paragraph } = Typography;
+const { useBreakpoint } = Grid;
+
+export default function Login() {
+  const navigate = useNavigate();
+  const screens = useBreakpoint();
+  const isMobile = !screens.md;
+  const { login, isAuthenticated, loading } = useAuthStore();
+  const [form] = Form.useForm<{ username: string; password: string }>();
+  const [branding, setBranding] = useState(DEFAULT_NAVIGATION_SETTINGS);
+
+  useEffect(() => {
+    void settingsApi.publicBranding().then((value) => {
+      const browserTitle = value.browserTitle || value.brandTitle || DEFAULT_NAVIGATION_SETTINGS.browserTitle || '';
+      setBranding((prev) => ({ ...prev, ...value, browserTitle }));
+      document.title = browserTitle;
+      if (value.faviconUrl || value.logoUrl) {
+        let link = document.querySelector<HTMLLinkElement>('link[rel="icon"]');
+        if (!link) {
+          link = document.createElement('link');
+          link.rel = 'icon';
+          document.head.appendChild(link);
+        }
+        link.href = value.faviconUrl || value.logoUrl || '';
+      }
+    }).catch(() => undefined);
+  }, []);
+
+  const subtitle = branding.loginSubtitle || '一站式客服与工单数字化管理平台';
+  const backgroundUrl = branding.loginBackgroundUrl || '';
+  const showHint = branding.loginShowDefaultHint ?? true;
+  const buttonText = branding.loginButtonText || '登录';
+
+  // 取品牌色生成默认渐变背景（若无自定义背景）
+  const defaultBgGradient = useMemo(
+    () => 'linear-gradient(135deg, #1677ff 0%, #0958d9 50%, #003eb3 100%)',
+    [],
+  );
+
+  // 已登录跳转
+  if (isAuthenticated) {
+    return <Navigate to="/dashboard" replace />;
+  }
+
+  const handleSubmit = async (values: { username: string; password: string }) => {
+    try {
+      await login(values.username, values.password);
+      navigate('/dashboard');
+    } catch {
+      // 错误提示已由 axios 拦截器处理
+    }
+  };
+
+  // ===== 品牌展示区 =====
+  const BrandPanel = () => (
+    <div
+      style={{
+        position: 'relative',
+        flex: isMobile ? '0 0 auto' : '1 1 50%',
+        minHeight: isMobile ? 220 : '100vh',
+        display: 'flex',
+        flexDirection: 'column',
+        alignItems: 'center',
+        justifyContent: 'center',
+        padding: '48px 40px',
+        background: backgroundUrl
+          ? `url(${backgroundUrl}) center / cover no-repeat`
+          : defaultBgGradient,
+        overflow: 'hidden',
+      }}
+    >
+      {/* 背景遮罩：有自定义背景时加暗色蒙版保证文字可读 */}
+      <div
+        style={{
+          position: 'absolute',
+          inset: 0,
+          background: backgroundUrl
+            ? 'rgba(0,0,0,0.45)'
+            : 'transparent',
+        }}
+      />
+
+      {/* 品牌内容 */}
+      <div
+        style={{
+          position: 'relative',
+          zIndex: 1,
+          textAlign: 'center',
+          maxWidth: 440,
+          color: '#fff',
+        }}
+      >
+        {/* Logo */}
+        {branding.logoUrl && (
+          <img
+            src={branding.logoUrl}
+            alt={branding.brandTitle}
+            style={{
+              height: 64,
+              width: 'auto',
+              marginBottom: 24,
+              filter: 'drop-shadow(0 2px 8px rgba(0,0,0,0.15))',
+            }}
+          />
+        )}
+
+        {/* 主标题 */}
+        <Title
+          level={isMobile ? 2 : 1}
+          style={{
+            color: '#fff',
+            marginBottom: 12,
+            fontWeight: 700,
+            letterSpacing: 0.5,
+            textShadow: '0 2px 12px rgba(0,0,0,0.2)',
+          }}
+        >
+          {branding.brandTitle}
+        </Title>
+
+        {/* 副标题 */}
+        {subtitle && (
+          <Paragraph
+            style={{
+              color: 'rgba(255,255,255,0.82)',
+              fontSize: isMobile ? 15 : 17,
+              marginBottom: 0,
+              lineHeight: 1.7,
+              textShadow: '0 1px 6px rgba(0,0,0,0.15)',
+            }}
+          >
+            {subtitle}
+          </Paragraph>
+        )}
+      </div>
+    </div>
+  );
+
+  // ===== 登录表单区 =====
+  const LoginFormPanel = () => (
+    <div
+      style={{
+        flex: isMobile ? '0 0 auto' : '1 1 50%',
+        display: 'flex',
+        alignItems: 'center',
+        justifyContent: 'center',
+        padding: isMobile ? '32px 24px' : '48px',
+        background: '#fff',
+        minHeight: isMobile ? 0 : '100vh',
+      }}
+    >
+      <div style={{ width: '100%', maxWidth: 400 }}>
+        {/* 移动端显示品牌标题 */}
+        {isMobile && (
+          <div style={{ textAlign: 'center', marginBottom: 28 }}>
+            {branding.logoUrl && (
+              <img
+                src={branding.logoUrl}
+                alt={branding.brandTitle}
+                style={{ height: 48, marginBottom: 12 }}
+              />
+            )}
+            <Title level={3} style={{ marginBottom: 4 }}>
+              {branding.brandTitle}
+            </Title>
+            {subtitle && (
+              <Text type="secondary" style={{ fontSize: 14 }}>
+                {subtitle}
+              </Text>
+            )}
+          </div>
+        )}
+
+        {/* 桌面端简洁标题 */}
+        {!isMobile && (
+          <div style={{ marginBottom: 28 }}>
+            <Title level={4} style={{ marginBottom: 4 }}>
+              欢迎回来
+            </Title>
+            <Text type="secondary">请输入您的账号信息</Text>
+          </div>
+        )}
+
+        {/* 默认管理员提示 */}
+        {showHint && (
+          <Alert
+            type="info"
+            showIcon
+            message="默认管理员账号: admin / admin@123456"
+            style={{ marginBottom: 20 }}
+          />
+        )}
+
+        {/* 登录表单 */}
+        <Form
+          form={form}
+          layout="vertical"
+          onFinish={handleSubmit}
+          autoComplete="off"
+          initialValues={{ username: 'admin', password: 'admin@123456' }}
+          size="large"
+          style={{ marginTop: 4 }}
+        >
+          <Form.Item
+            name="username"
+            rules={[{ required: true, message: '请输入用户名' }]}
+          >
+            <Input
+              prefix={<UserOutlined style={{ color: '#bfbfbf' }} />}
+              placeholder="用户名"
+            />
+          </Form.Item>
+
+          <Form.Item
+            name="password"
+            rules={[{ required: true, message: '请输入密码' }]}
+          >
+            <Input.Password
+              prefix={<LockOutlined style={{ color: '#bfbfbf' }} />}
+              placeholder="密码"
+            />
+          </Form.Item>
+
+          <Form.Item style={{ marginBottom: 0, marginTop: 8 }}>
+            <Button
+              type="primary"
+              htmlType="submit"
+              size="large"
+              block
+              loading={loading}
+              style={{ height: 44, borderRadius: 8, fontWeight: 500 }}
+            >
+              {buttonText}
+            </Button>
+          </Form.Item>
+        </Form>
+      </div>
+    </div>
+  );
+
+  return (
+    <div
+      style={{
+        display: 'flex',
+        flexDirection: isMobile ? 'column' : 'row',
+        minHeight: '100vh',
+        background: '#fff',
+      }}
+    >
+      <BrandPanel />
+      <LoginFormPanel />
+    </div>
+  );
+}

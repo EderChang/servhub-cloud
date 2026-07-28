@@ -1,0 +1,983 @@
+import {
+  Injectable,
+  Logger,
+  BadRequestException,
+  NotFoundException,
+} from '@nestjs/common';
+import { PrismaService } from '../../prisma/prisma.service';
+import { fromJsonString } from '../../common/utils';
+import dayjs from 'dayjs';
+import isBetween from 'dayjs/plugin/isBetween';
+import type { FieldFilter } from './dto';
+
+dayjs.extend(isBetween);
+
+type PeriodType = 'daily' | 'weekly' | 'monthly';
+
+interface FieldFilterItem {
+  field: string;
+  operator: 'eq' | 'ne' | 'gt' | 'lt' | 'gte' | 'lte' | 'in' | 'contains';
+  value: string | number | string[];
+}
+
+interface MetricStats {
+  sum: number;
+  avg: number;
+  max: number;
+  min: number;
+  count: number;
+  prevSum: number;
+  prevAvg: number;
+  prevMax: number;
+  prevMin: number;
+  prevCount: number;
+  changePercent: number | null;
+  changeStatus: 'up' | 'down' | 'no_data';
+}
+
+interface KpiSummaryResult {
+  periodType: PeriodType;
+  totalRows: number;
+  currentPeriodRows: number;
+  previousPeriodRows: number;
+  metrics: Record<string, MetricStats>;
+}
+
+interface TrendSeries {
+  name: string;
+  data: number[];
+}
+
+interface TrendDataResult {
+  periodType: PeriodType;
+  metricField: string;
+  groupField: string | null;
+  categories: string[];
+  series: TrendSeries[];
+}
+
+interface SubjectRankItem {
+  subjectKey: string | null;
+  subjectName: string | null;
+  totalCount: number;
+  metrics: Record<string, number>;
+}
+
+interface SubjectListResult {
+  items: SubjectRankItem[];
+  total: number;
+  limit: number;
+  offset: number;
+}
+
+interface AnomalyItem {
+  date: string;
+  field: string;
+  currentValue: number;
+  previousValue: number;
+  changePercent: number;
+  direction: 'up' | 'down';
+  subjectKey?: string | null;
+  subjectName?: string | null;
+}
+
+interface AnomaliesResult {
+  anomalies: AnomalyItem[];
+  total: number;
+  threshold: number;
+  hasSpendNoConversion: boolean;
+}
+
+interface DashboardMetaResult {
+  subjectCount: number;
+  dateRange: { start: string; end: string };
+  dataSourceInfo: { datasetCount: number; lastUpdate: string | null };
+  generatedAt: string;
+}
+
+interface DataRecordWithData {
+  id: string;
+  shopId: string;
+  datasetId: string;
+  recordDate: Date;
+  subjectKey: string | null;
+  subjectName: string | null;
+  groupKey: string | null;
+  data: string;
+  createdAt: Date;
+  parsedData: Record<string, unknown>;
+}
+
+@Injectable()
+export class BiDataService {
+  private readonly logger = new Logger(BiDataService.name);
+
+  constructor(private readonly prisma: PrismaService) {}
+
+  async getKpiSummary(
+    shopId: string,
+    dashboardType: string,
+    metricFields: string[],
+    periodType: PeriodType = 'daily',
+    startDate?: string,
+    endDate?: string,
+    filters?: FieldFilterItem[],
+  ): Promise<KpiSummaryResult> {
+    if (!shopId) {
+      throw new BadRequestException('缺少 shopId 参数');
+    }
+    if (!dashboardType) {
+      throw new BadRequestException('缺少 dashboardType 参数');
+    }
+
+    const { currentStart, currentEnd, previousStart, previousEnd } = this.calculatePeriodRanges(
+      periodType,
+      startDate,
+      endDate,
+    );
+
+    // 没有日期范围时查全部数据
+    const allRecords = this.applyFilters(
+      await this.fetchRecordsInRange(
+        shopId,
+        dashboardType,
+        previousStart || currentStart,
+        currentEnd,
+      ),
+      filters,
+    );
+
+    // 如果有日期范围，过滤当前/上期记录；否则全部为当前记录
+    const currentRecords = currentStart && currentEnd
+      ? allRecords.filter((r) => dayjs(r.recordDate).isBetween(currentStart, currentEnd, 'day', '[]'))
+      : allRecords;
+    const previousRecords = previousStart && previousEnd
+      ? allRecords.filter((r) => dayjs(r.recordDate).isBetween(previousStart, previousEnd, 'day', '[]'))
+      : [];
+
+    const metrics: Record<string, MetricStats> = {};
+    const fieldsToCompute = metricFields?.length > 0 ? metricFields : this.inferNumericFields(allRecords);
+
+    for (const field of fieldsToCompute) {
+      const currentValues = this.extractNumericValues(currentRecords, field);
+      const prevValues = this.extractNumericValues(previousRecords, field);
+
+      const currentStats = this.computeStats(currentValues);
+      const previousStats = this.computeStats(prevValues);
+      const prevSum = previousStats.sum;
+
+      const hasComparison =
+        currentValues.length > 0 &&
+        prevValues.length > 0 &&
+        prevSum !== 0;
+      const changePercent = hasComparison
+        ? ((currentStats.sum - prevSum) / prevSum) * 100
+        : null;
+
+      metrics[field] = {
+        sum: currentStats.sum,
+        avg: currentStats.avg,
+        max: currentStats.max,
+        min: currentStats.min,
+        count: currentStats.count,
+        prevSum,
+        prevAvg: previousStats.avg,
+        prevMax: previousStats.max,
+        prevMin: previousStats.min,
+        prevCount: previousStats.count,
+        changePercent,
+        changeStatus: changePercent === null
+          ? 'no_data'
+          : changePercent >= 0
+            ? 'up'
+            : 'down',
+      };
+    }
+
+    return {
+      periodType,
+      totalRows: allRecords.length,
+      currentPeriodRows: currentRecords.length,
+      previousPeriodRows: previousRecords.length,
+      metrics,
+    };
+  }
+
+  async getTrendData(
+    shopId: string,
+    dashboardType: string,
+    metricField: string,
+    groupField: string | null,
+    periodType: PeriodType = 'daily',
+    startDate?: string,
+    endDate?: string,
+    filters?: FieldFilterItem[],
+  ): Promise<TrendDataResult> {
+    if (!shopId) {
+      throw new BadRequestException('缺少 shopId 参数');
+    }
+    if (!dashboardType) {
+      throw new BadRequestException('缺少 dashboardType 参数');
+    }
+    if (!metricField) {
+      throw new BadRequestException('缺少 metricField 参数');
+    }
+
+    const { currentStart, currentEnd } = this.calculatePeriodRanges(
+      periodType,
+      startDate,
+      endDate,
+    );
+
+    const records = this.applyFilters(
+      await this.fetchRecordsInRange(shopId, dashboardType, currentStart, currentEnd),
+      filters,
+    );
+
+    // 没有日期范围时，从记录中动态生成 categories
+    let categories: string[];
+    if (currentStart && currentEnd) {
+      categories = this.generatePeriodCategories(periodType, currentStart, currentEnd);
+    } else {
+      // 从记录中提取实际的周期 categories
+      const periodKeys = new Set<string>();
+      for (const r of records) {
+        periodKeys.add(this.getPeriodKey(r.recordDate, periodType));
+      }
+      categories = Array.from(periodKeys).sort();
+    }
+    const categoryIndex = new Map(categories.map((c, i) => [c, i]));
+
+    const seriesMap = new Map<string, number[]>();
+
+    for (const record of records) {
+      const periodKey = this.getPeriodKey(record.recordDate, periodType);
+      const idx = categoryIndex.get(periodKey);
+      if (idx === undefined) continue;
+
+      const value = this.getNumericValue(record.parsedData[metricField]);
+      const groupName = groupField
+        ? String(record.parsedData[groupField] ?? record.groupKey ?? '未分组')
+        : '总计';
+
+      if (!seriesMap.has(groupName)) {
+        seriesMap.set(groupName, new Array(categories.length).fill(0));
+      }
+      const seriesData = seriesMap.get(groupName)!;
+      seriesData[idx] += value;
+    }
+
+    const series = Array.from(seriesMap.entries())
+      .map(([name, data]) => ({ name, data }))
+      .sort((a, b) => {
+        const sumA = a.data.reduce((s, v) => s + v, 0);
+        const sumB = b.data.reduce((s, v) => s + v, 0);
+        return sumB - sumA;
+      });
+
+    return {
+      periodType,
+      metricField,
+      groupField,
+      categories,
+      series,
+    };
+  }
+
+  async getSubjectList(
+    shopId: string,
+    dashboardType: string,
+    sortBy: string = 'totalCount',
+    sortOrder: 'asc' | 'desc' = 'desc',
+    limit: number = 20,
+    offset: number = 0,
+    startDate?: string,
+    endDate?: string,
+    filters?: FieldFilterItem[],
+  ): Promise<SubjectListResult> {
+    if (!shopId) {
+      throw new BadRequestException('缺少 shopId 参数');
+    }
+    if (!dashboardType) {
+      throw new BadRequestException('缺少 dashboardType 参数');
+    }
+
+    const start = startDate ? dayjs(startDate).startOf('day').toDate() : dayjs().subtract(30, 'day').startOf('day').toDate();
+    const end = endDate ? dayjs(endDate).endOf('day').toDate() : dayjs().endOf('day').toDate();
+
+    const records = this.applyFilters(
+      await this.fetchRecordsInRange(shopId, dashboardType, start, end),
+      filters,
+    );
+
+    const subjectMap = new Map<string, SubjectRankItem>();
+    const numericFields = this.inferNumericFields(records);
+
+    for (const record of records) {
+      const key = record.subjectKey ?? '__null__';
+      if (!subjectMap.has(key)) {
+        subjectMap.set(key, {
+          subjectKey: record.subjectKey,
+          subjectName: record.subjectName,
+          totalCount: 0,
+          metrics: {},
+        });
+      }
+      const item = subjectMap.get(key)!;
+      item.totalCount += 1;
+
+      for (const field of numericFields) {
+        const val = this.getNumericValue(record.parsedData[field]);
+        item.metrics[field] = (item.metrics[field] ?? 0) + val;
+      }
+    }
+
+    let items = Array.from(subjectMap.values());
+
+    if (sortBy === 'totalCount') {
+      items.sort((a, b) => sortOrder === 'desc' ? b.totalCount - a.totalCount : a.totalCount - b.totalCount);
+    } else if (items.length > 0 && items[0].metrics[sortBy] !== undefined) {
+      items.sort((a, b) => {
+        const va = a.metrics[sortBy] ?? 0;
+        const vb = b.metrics[sortBy] ?? 0;
+        return sortOrder === 'desc' ? vb - va : va - vb;
+      });
+    }
+
+    const total = items.length;
+    const paginatedItems = items.slice(offset, offset + limit);
+
+    return {
+      items: paginatedItems,
+      total,
+      limit,
+      offset,
+    };
+  }
+
+  async getDetailRecords(
+    shopId: string,
+    dashboardType: string,
+    limit: number = 50,
+    offset: number = 0,
+    startDate?: string,
+    endDate?: string,
+    sortBy: string = 'recordDate',
+    sortOrder: 'asc' | 'desc' = 'desc',
+    filters?: FieldFilterItem[],
+    periodType: PeriodType = 'daily',
+  ): Promise<{
+    items: Array<{
+      id: string;
+      recordDate: string;
+      subjectKey: string | null;
+      subjectName: string | null;
+      groupKey: string | null;
+      data: Record<string, unknown>;
+      compare?: {
+        [field: string]: {
+          value: number | null;
+          status: 'up' | 'down' | 'no_data';
+        };
+      };
+    }>;
+    total: number;
+    limit: number;
+    offset: number;
+  }> {
+    if (!shopId) throw new BadRequestException('缺少 shopId 参数');
+    if (!dashboardType) throw new BadRequestException('缺少 dashboardType 参数');
+
+    const {
+      currentStart: start,
+      currentEnd: end,
+      previousStart: prevStart,
+      previousEnd: prevEnd,
+    } = this.calculatePeriodRanges(periodType, startDate, endDate);
+    const detailPrevStart = periodType === 'daily' && start
+      ? dayjs(start).subtract(1, 'day').startOf('day').toDate()
+      : prevStart;
+    const detailPrevEnd = periodType === 'daily' && end
+      ? dayjs(end).subtract(1, 'day').endOf('day').toDate()
+      : prevEnd;
+
+    const records = this.applyFilters(
+      await this.fetchRecordsInRange(shopId, dashboardType, start, end),
+      filters,
+    );
+
+    const prevRecords = detailPrevStart && detailPrevEnd
+      ? this.applyFilters(
+          await this.fetchRecordsInRange(shopId, dashboardType, detailPrevStart, detailPrevEnd),
+          filters,
+        )
+      : [];
+
+    const buildCompareKey = (r: DataRecordWithData, date: dayjs.Dayjs) => {
+      return JSON.stringify([
+        date.format('YYYY-MM-DD'),
+        r.subjectKey ?? '',
+        r.subjectName ?? '',
+        r.groupKey ?? '',
+      ]);
+    };
+
+    const buildCurrentCompareKey = (r: DataRecordWithData) => {
+      const dateD = dayjs(r.recordDate);
+      if (periodType === 'daily') {
+        return buildCompareKey(r, dateD.subtract(1, 'day'));
+      }
+      if (periodType === 'weekly') {
+        return buildCompareKey(r, dateD.subtract(1, 'week'));
+      }
+      return buildCompareKey(r, dateD.subtract(1, 'month'));
+    };
+
+    const prevRecordMap = new Map<string, DataRecordWithData>();
+    for (const r of prevRecords) {
+      const key = buildCompareKey(r, dayjs(r.recordDate));
+      prevRecordMap.set(key, r);
+    }
+
+    // 识别数值字段
+    const allRecords = [...records, ...prevRecords];
+    const numericFields = new Set<string>();
+    for (const r of allRecords) {
+      for (const [k, v] of Object.entries(r.parsedData)) {
+        if (this.tryGetNumericValue(v) !== null) {
+          numericFields.add(k);
+        }
+      }
+    }
+
+    // 排序
+    records.sort((a, b) => {
+      let av: unknown, bv: unknown;
+      if (sortBy === 'recordDate') {
+        av = a.recordDate.getTime();
+        bv = b.recordDate.getTime();
+      } else if (sortBy === 'subjectKey') {
+        av = a.subjectKey ?? '';
+        bv = b.subjectKey ?? '';
+      } else if (sortBy === 'subjectName') {
+        av = a.subjectName ?? '';
+        bv = b.subjectName ?? '';
+      } else {
+        av = a.parsedData[sortBy];
+        bv = b.parsedData[sortBy];
+      }
+      if (av == null && bv == null) return 0;
+      if (av == null) return 1;
+      if (bv == null) return -1;
+      if (typeof av === 'number' && typeof bv === 'number') {
+        return sortOrder === 'asc' ? av - bv : bv - av;
+      }
+      const as = String(av);
+      const bs = String(bv);
+      return sortOrder === 'asc' ? as.localeCompare(bs) : bs.localeCompare(as);
+    });
+
+    const total = records.length;
+    const items = records.slice(offset, offset + limit).map((r) => {
+      const compare: Record<string, { value: number | null; status: 'up' | 'down' | 'no_data' }> = {};
+      const prevKey = buildCurrentCompareKey(r);
+      const prevRecord = prevRecordMap.get(prevKey);
+
+      for (const field of numericFields) {
+        const currentVal = this.tryGetNumericValue(r.parsedData[field]);
+        const prevVal = this.tryGetNumericValue(prevRecord?.parsedData?.[field]);
+
+        if (
+          currentVal === null ||
+          prevVal === null ||
+          prevVal === 0
+        ) {
+          compare[field] = { value: null, status: 'no_data' };
+        } else {
+          const change = ((currentVal - prevVal) / prevVal) * 100;
+          compare[field] = {
+            value: change,
+            status: change >= 0 ? 'up' : 'down',
+          };
+        }
+      }
+
+      return {
+        id: r.id,
+        recordDate: dayjs(r.recordDate).format('YYYY-MM-DD'),
+        subjectKey: r.subjectKey,
+        subjectName: r.subjectName,
+        groupKey: r.groupKey,
+        data: r.parsedData,
+        compare,
+      };
+    });
+
+    return { items, total, limit, offset };
+  }
+
+  async getAnomalies(
+    shopId: string,
+    dashboardType: string,
+    threshold: number = 25,
+    startDate?: string,
+    endDate?: string,
+    filters?: FieldFilterItem[],
+  ): Promise<AnomaliesResult> {
+    if (!shopId) {
+      throw new BadRequestException('缺少 shopId 参数');
+    }
+    if (!dashboardType) {
+      throw new BadRequestException('缺少 dashboardType 参数');
+    }
+
+    const anomalyRules = await this.prisma.biAnomalyRule.findMany({
+      where: { shopId, dashboardType, isEnabled: true },
+      orderBy: { sortOrder: 'asc' },
+    });
+
+    const end = endDate ? dayjs(endDate).endOf('day') : dayjs().endOf('day');
+    const start = startDate ? dayjs(startDate).startOf('day') : end.subtract(30, 'day').startOf('day');
+    const extendedStart = start.subtract(1, 'day').startOf('day');
+
+    const records = this.applyFilters(
+      await this.fetchRecordsInRange(
+        shopId,
+        dashboardType,
+        extendedStart.toDate(),
+        end.toDate(),
+      ),
+      filters,
+    );
+
+    const anomalies: AnomalyItem[] = [];
+    const numericFields = anomalyRules.length > 0
+      ? anomalyRules.map((r) => r.fieldKey)
+      : this.inferNumericFields(records).slice(0, 5);
+
+    const dailyByField = new Map<string, Map<string, number>>();
+
+    for (const record of records) {
+      const dateStr = dayjs(record.recordDate).format('YYYY-MM-DD');
+      for (const field of numericFields) {
+        const val = this.getNumericValue(record.parsedData[field]);
+        if (!dailyByField.has(field)) {
+          dailyByField.set(field, new Map());
+        }
+        const dayMap = dailyByField.get(field)!;
+        dayMap.set(dateStr, (dayMap.get(dateStr) ?? 0) + val);
+      }
+    }
+
+    const sortedDates = Array.from(
+      new Set(records.map((r) => dayjs(r.recordDate).format('YYYY-MM-DD'))),
+    ).sort();
+
+    for (const field of numericFields) {
+      const dayMap = dailyByField.get(field);
+      if (!dayMap) continue;
+
+      const rule = anomalyRules.find((r) => r.fieldKey === field);
+      const effectiveThreshold = rule?.threshold ?? threshold;
+      const direction = rule?.direction ?? 'both';
+      const minValue = rule?.minValue ?? 0;
+
+      for (let i = 1; i < sortedDates.length; i++) {
+        const currDate = sortedDates[i];
+        const prevDate = sortedDates[i - 1];
+        const currentValue = dayMap.get(currDate) ?? 0;
+        const previousValue = dayMap.get(prevDate) ?? 0;
+
+        if (currentValue < minValue && previousValue < minValue) continue;
+        if (previousValue === 0 && currentValue === 0) continue;
+
+        const changePercent = previousValue !== 0
+          ? ((currentValue - previousValue) / Math.abs(previousValue)) * 100
+          : currentValue > 0 ? 100 : -100;
+
+        const absChange = Math.abs(changePercent);
+        if (absChange < effectiveThreshold) continue;
+
+        const dir: 'up' | 'down' = changePercent > 0 ? 'up' : 'down';
+        if (direction !== 'both' && direction !== dir) continue;
+
+        anomalies.push({
+          date: currDate,
+          field,
+          currentValue,
+          previousValue,
+          changePercent,
+          direction: dir,
+        });
+      }
+    }
+
+    anomalies.sort((a, b) => dayjs(b.date).valueOf() - dayjs(a.date).valueOf());
+
+    let hasSpendNoConversion = false;
+    const spendFields = ['spend', 'cost', '花费', '支出', '消费'];
+    const conversionFields = ['conversion', 'order', 'deal', '成交', '订单', '转化'];
+    const availableFields = this.inferNumericFields(records);
+
+    const spendField = spendFields.find((f) => availableFields.includes(f));
+    const convField = conversionFields.find((f) => availableFields.includes(f));
+
+    if (spendField && convField) {
+      hasSpendNoConversion = records.some((r) => {
+        const spend = this.getNumericValue(r.parsedData[spendField]);
+        const conv = this.getNumericValue(r.parsedData[convField]);
+        return spend > 0 && conv === 0;
+      });
+    }
+
+    return {
+      anomalies,
+      total: anomalies.length,
+      threshold,
+      hasSpendNoConversion,
+    };
+  }
+
+  async getDashboardMeta(
+    shopId: string,
+    dashboardType: string,
+  ): Promise<DashboardMetaResult> {
+    if (!shopId) {
+      throw new BadRequestException('缺少 shopId 参数');
+    }
+    if (!dashboardType) {
+      throw new BadRequestException('缺少 dashboardType 参数');
+    }
+
+    const shop = await this.prisma.biShop.findUnique({
+      where: { id: shopId },
+      select: { id: true },
+    });
+    if (!shop) {
+      throw new NotFoundException('店铺不存在');
+    }
+
+    const datasets = await this.prisma.biDataset.findMany({
+      where: { shopId, dashboardType, status: 'completed' },
+      select: { id: true, updatedAt: true },
+    });
+    const datasetIds = datasets.map((dataset) => dataset.id);
+    const [dateRangeResult, subjectCountResult] = await Promise.all([
+      this.prisma.biDataRecord.aggregate({
+        where: { shopId, datasetId: { in: datasetIds } },
+        _min: { recordDate: true },
+        _max: { recordDate: true },
+      }),
+      this.prisma.biDataRecord.groupBy({
+        by: ['subjectKey'],
+        where: { shopId, datasetId: { in: datasetIds } },
+        _count: true,
+      }),
+    ]);
+
+    const lastDataset = await this.prisma.biDataset.findFirst({
+      where: { shopId, dashboardType, status: 'completed' },
+      orderBy: { updatedAt: 'desc' },
+      select: { updatedAt: true },
+    });
+
+    const subjectKeys = subjectCountResult.filter((r) => r.subjectKey != null);
+    const minDate = dateRangeResult._min?.recordDate;
+    const maxDate = dateRangeResult._max?.recordDate;
+
+    return {
+      subjectCount: subjectKeys.length,
+      dateRange: {
+        start: minDate ? dayjs(minDate).format('YYYY-MM-DD') : '',
+        end: maxDate ? dayjs(maxDate).format('YYYY-MM-DD') : '',
+      },
+      dataSourceInfo: {
+        datasetCount: datasets.length,
+        lastUpdate: lastDataset?.updatedAt
+          ? dayjs(lastDataset.updatedAt).format('YYYY-MM-DD HH:mm:ss')
+          : null,
+      },
+      generatedAt: dayjs().format('YYYY-MM-DD HH:mm:ss'),
+    };
+  }
+
+  /**
+   * 应用字段筛选器，过滤记录
+   */
+  private applyFilters(
+    records: DataRecordWithData[],
+    filters?: FieldFilterItem[],
+  ): DataRecordWithData[] {
+    if (!filters || filters.length === 0) return records;
+
+    return records.filter((record) => {
+      return filters.every((filter) => {
+        const { field, operator, value } = filter;
+        // 支持 subjectKey/subjectName/groupKey 等内置字段，也支持 data 中的自定义字段
+        const recordVal =
+          field === 'subjectKey' ? record.subjectKey :
+          field === 'subjectName' ? record.subjectName :
+          field === 'groupKey' ? record.groupKey :
+          record.parsedData[field];
+
+        if (recordVal == null) return operator === 'ne';
+
+        const numVal = typeof recordVal === 'number' ? recordVal : Number(recordVal);
+        const strVal = String(recordVal);
+
+        switch (operator) {
+          case 'eq':
+            return strVal === String(value) || (!isNaN(numVal) && numVal === Number(value));
+          case 'ne':
+            return strVal !== String(value) && (isNaN(numVal) || numVal !== Number(value));
+          case 'gt':
+            return !isNaN(numVal) && numVal > Number(value);
+          case 'lt':
+            return !isNaN(numVal) && numVal < Number(value);
+          case 'gte':
+            return !isNaN(numVal) && numVal >= Number(value);
+          case 'lte':
+            return !isNaN(numVal) && numVal <= Number(value);
+          case 'in':
+            if (Array.isArray(value)) {
+              return value.map(String).includes(strVal);
+            }
+            return false;
+          case 'contains':
+            return strVal.toLowerCase().includes(String(value).toLowerCase());
+          default:
+            return true;
+        }
+      });
+    });
+  }
+
+  private async fetchRecordsInRange(
+    shopId: string,
+    dashboardType: string,
+    start?: Date,
+    end?: Date,
+  ): Promise<DataRecordWithData[]> {
+    const datasets = await this.prisma.biDataset.findMany({
+      where: { shopId, dashboardType, status: 'completed' },
+      select: { id: true },
+    });
+
+    if (datasets.length === 0) {
+      return [];
+    }
+
+    const datasetIds = datasets.map((d) => d.id);
+
+    const records = await this.prisma.biDataRecord.findMany({
+      where: {
+        datasetId: { in: datasetIds },
+        ...(start && end ? { recordDate: { gte: start, lte: end } } : {}),
+      },
+      orderBy: { recordDate: 'asc' },
+    });
+
+    return records.map((r) => ({
+      ...r,
+      parsedData: fromJsonString<Record<string, unknown>>(r.data, {}),
+    }));
+  }
+
+  private calculatePeriodRanges(
+    periodType: PeriodType,
+    startDate?: string,
+    endDate?: string,
+  ) {
+    // 如果没有传日期范围，返回 undefined，查询全部数据
+    if (!startDate && !endDate) {
+      return {
+        currentStart: undefined as Date | undefined,
+        currentEnd: undefined as Date | undefined,
+        previousStart: undefined as Date | undefined,
+        previousEnd: undefined as Date | undefined,
+      };
+    }
+
+    const anchor = dayjs(endDate || startDate || undefined);
+    let currentStart: dayjs.Dayjs;
+    let currentEnd: dayjs.Dayjs;
+    let shiftUnit: 'day' | 'week' | 'month';
+
+    switch (periodType) {
+      case 'weekly': {
+        // 周期固定为周一至周日，避免按“当前日期”截断本周。
+        const daysSinceMonday = (anchor.day() + 6) % 7;
+        currentStart = anchor.subtract(daysSinceMonday, 'day').startOf('day');
+        currentEnd = currentStart.add(6, 'day').endOf('day');
+        shiftUnit = 'week';
+        break;
+      }
+      case 'monthly':
+        // 月周期固定为自然月，环比对应上一个完整自然月。
+        currentStart = anchor.startOf('month');
+        currentEnd = anchor.endOf('month');
+        shiftUnit = 'month';
+        break;
+      case 'daily':
+      default:
+        // 日周期保留用户选择的日期范围；单日时就是当天对比前一天。
+        currentStart = startDate ? dayjs(startDate).startOf('day') : anchor.startOf('day');
+        currentEnd = endDate ? dayjs(endDate).endOf('day') : anchor.endOf('day');
+        shiftUnit = 'day';
+        break;
+    }
+
+    const dailyDayCount = Math.max(
+      1,
+      currentEnd.startOf('day').diff(currentStart.startOf('day'), 'day') + 1,
+    );
+    const previousStart = periodType === 'daily'
+      ? currentStart.subtract(dailyDayCount, 'day').startOf('day')
+      : currentStart.subtract(1, shiftUnit).startOf('day');
+    const previousEnd = periodType === 'monthly'
+      ? previousStart.endOf('month')
+      : periodType === 'weekly'
+        ? previousStart.add(6, 'day').endOf('day')
+        : currentStart.subtract(1, 'day').endOf('day');
+
+    return {
+      currentStart: currentStart.toDate(),
+      currentEnd: currentEnd.toDate(),
+      previousStart: previousStart.toDate(),
+      previousEnd: previousEnd.toDate(),
+    };
+  }
+
+  private generatePeriodCategories(
+    periodType: PeriodType,
+    start: Date,
+    end: Date,
+  ): string[] {
+    const categories: string[] = [];
+    const startD = dayjs(start);
+    const endD = dayjs(end);
+
+    switch (periodType) {
+      case 'daily': {
+        let current = startD.startOf('day');
+        while (current.isBefore(endD) || current.isSame(endD, 'day')) {
+          categories.push(current.format('YYYY-MM-DD'));
+          current = current.add(1, 'day');
+        }
+        break;
+      }
+      case 'weekly': {
+        let current = startD.startOf('week');
+        const endWeek = endD.endOf('week');
+        while (current.isBefore(endWeek) || current.isSame(endWeek, 'week')) {
+          categories.push(current.format('YYYY年第WW周'));
+          current = current.add(1, 'week');
+        }
+        break;
+      }
+      case 'monthly': {
+        let current = startD.startOf('month');
+        const endMonth = endD.endOf('month');
+        while (current.isBefore(endMonth) || current.isSame(endMonth, 'month')) {
+          categories.push(current.format('YYYY-MM'));
+          current = current.add(1, 'month');
+        }
+        break;
+      }
+    }
+
+    return categories;
+  }
+
+  private getPeriodKey(date: Date, periodType: PeriodType): string {
+    const d = dayjs(date);
+    switch (periodType) {
+      case 'daily':
+        return d.format('YYYY-MM-DD');
+      case 'weekly':
+        return d.format('YYYY年第WW周');
+      case 'monthly':
+        return d.format('YYYY-MM');
+      default:
+        return d.format('YYYY-MM-DD');
+    }
+  }
+
+  private extractNumericValues(
+    records: DataRecordWithData[],
+    field: string,
+  ): number[] {
+    const values: number[] = [];
+    for (const record of records) {
+      const val = this.tryGetNumericValue(record.parsedData[field]);
+      if (val !== null) values.push(val);
+    }
+    return values;
+  }
+
+  private tryGetNumericValue(value: unknown): number | null {
+    if (typeof value === 'number') return Number.isFinite(value) ? value : null;
+    if (typeof value === 'string') {
+      const cleaned = value.replace(/[,，\s]/g, '').trim();
+      if (!cleaned) return null;
+      const isPercent = cleaned.endsWith('%');
+      const num = Number(isPercent ? cleaned.slice(0, -1) : cleaned);
+      if (!Number.isFinite(num)) return null;
+      return isPercent ? num / 100 : num;
+    }
+    if (typeof value === 'boolean') return value ? 1 : 0;
+    return null;
+  }
+
+  private getNumericValue(value: unknown): number {
+    return this.tryGetNumericValue(value) ?? 0;
+  }
+
+  private computeStats(values: number[]): {
+    sum: number;
+    avg: number;
+    max: number;
+    min: number;
+    count: number;
+  } {
+    if (values.length === 0) {
+      return { sum: 0, avg: 0, max: 0, min: 0, count: 0 };
+    }
+    let sum = 0;
+    let max = -Infinity;
+    let min = Infinity;
+    for (const v of values) {
+      sum += v;
+      if (v > max) max = v;
+      if (v < min) min = v;
+    }
+    return {
+      sum,
+      avg: sum / values.length,
+      max: max === -Infinity ? 0 : max,
+      min: min === Infinity ? 0 : min,
+      count: values.length,
+    };
+  }
+
+  private inferNumericFields(records: DataRecordWithData[]): string[] {
+    const fieldScore = new Map<string, number>();
+    const sampleSize = Math.min(records.length, 50);
+
+    for (let i = 0; i < sampleSize; i++) {
+      const data = records[i].parsedData;
+      for (const [key, value] of Object.entries(data)) {
+        if (typeof value === 'number') {
+          fieldScore.set(key, (fieldScore.get(key) ?? 0) + 1);
+        } else if (typeof value === 'string' && this.tryGetNumericValue(value) !== null) {
+          fieldScore.set(key, (fieldScore.get(key) ?? 0) + 0.5);
+        }
+      }
+    }
+
+    return Array.from(fieldScore.entries())
+      .filter(([, score]) => score >= sampleSize * 0.3)
+      .sort((a, b) => b[1] - a[1])
+      .map(([key]) => key);
+  }
+}

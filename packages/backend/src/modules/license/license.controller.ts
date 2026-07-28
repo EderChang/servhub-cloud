@@ -1,0 +1,45 @@
+import { Controller, Get, Post, Body, HttpException, HttpStatus, Logger } from '@nestjs/common';
+import { ApiTags, ApiOperation } from '@nestjs/swagger';
+import { Public } from '../../common/decorators/public.decorator';
+import { LicenseService } from './license.service';
+import { ActivateLicenseDto } from './dto';
+
+@ApiTags('授权')
+@Controller('license')
+export class LicenseController {
+  private readonly logger = new Logger(LicenseController.name);
+
+  constructor(private readonly licenseService: LicenseService) {}
+
+  @Public()
+  @ApiOperation({ summary: '获取授权状态' })
+  @Get('status')
+  async getStatus() {
+    return this.licenseService.getStatus();
+  }
+
+  @Public()
+  @ApiOperation({ summary: '激活授权码' })
+  @Post('activate')
+  async activate(@Body() dto: ActivateLicenseDto) {
+    try {
+      const result = await this.licenseService.activate(dto.code, dto.deviceInfo);
+      return {
+        success: true,
+        codeType: result.codeType,
+        seatsLimit: result.seatsLimit,
+        expiresAt: result.expiresAt.toISOString(),
+      };
+    } catch (error) {
+      const msg = error instanceof Error ? error.message : '激活失败';
+      this.logger.warn(`激活失败: ${msg}`);
+      throw new HttpException({ success: false, message: msg }, HttpStatus.BAD_REQUEST);
+    }
+  }
+
+  @ApiOperation({ summary: '手动验证授权（管理员）' })
+  @Post('verify')
+  async verify() {
+    return this.licenseService.verify();
+  }
+}

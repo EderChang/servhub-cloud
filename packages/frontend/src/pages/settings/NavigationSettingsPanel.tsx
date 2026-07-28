@@ -1,0 +1,1120 @@
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import {
+  Alert,
+  Button,
+  Col,
+  Form,
+  Input,
+  InputNumber,
+  Modal,
+  Popconfirm,
+  Row,
+  Select,
+  Space,
+  Spin,
+  Switch,
+  Table,
+  Tag,
+  Typography,
+  Upload,
+  message,
+  type TableColumnsType,
+} from 'antd';
+import {
+  AppstoreOutlined,
+  DashboardOutlined,
+  DeleteOutlined,
+  EditOutlined,
+  ExportOutlined,
+  FileTextOutlined,
+  GlobalOutlined,
+  HolderOutlined,
+  LinkOutlined,
+  PlusOutlined,
+  ReloadOutlined,
+  SaveOutlined,
+  UploadOutlined,
+} from '@ant-design/icons';
+import {
+  rolesApi,
+  settingsApi,
+  type IframePageSetting,
+  type NavigationItemSetting,
+  type NavigationSettings,
+} from '../../api';
+import {
+  BUILT_IN_NAVIGATION_ITEMS,
+  DEFAULT_NAVIGATION_SETTINGS,
+  normalizeNavigationSettings,
+} from '../../navigation/config';
+
+const { Text, Title } = Typography;
+
+const GROUP_OPTIONS = [
+  { value: 'root', label: '一级导航' },
+  { value: 'entities', label: '实体分组' },
+  { value: 'bi', label: '数据看板分组' },
+  { value: 'hrms', label: 'HRMS 分组' },
+  { value: 'admin', label: '管理分组' },
+];
+
+const ICON_OPTIONS = [
+  { value: 'link', label: '链接', icon: <LinkOutlined /> },
+  { value: 'global', label: '网页', icon: <GlobalOutlined /> },
+  { value: 'file', label: '文档', icon: <FileTextOutlined /> },
+  { value: 'app', label: '应用', icon: <AppstoreOutlined /> },
+  { value: 'dashboard', label: '看板', icon: <DashboardOutlined /> },
+];
+
+const LOCATION_ORDER = ['一级导航', '实体', '数据看板', 'HRMS', '管理'];
+
+function renderIcon(icon: IframePageSetting['icon']) {
+  return ICON_OPTIONS.find((item) => item.value === icon)?.icon ?? <LinkOutlined />;
+}
+
+export default function NavigationSettingsPanel() {
+  const [config, setConfig] = useState<NavigationSettings>(
+    DEFAULT_NAVIGATION_SETTINGS,
+  );
+  const [loading, setLoading] = useState(false);
+  const [saving, setSaving] = useState(false);
+  const [iframeModalOpen, setIframeModalOpen] = useState(false);
+  const [editingIframeKey, setEditingIframeKey] = useState<string | null>(null);
+  const [draggingBuiltInKey, setDraggingBuiltInKey] = useState<string | null>(null);
+  const [draggingIframeKey, setDraggingIframeKey] = useState<string | null>(null);
+  const [roleOptions, setRoleOptions] = useState<Array<{ value: string; label: string }>>([]);
+  const builtInDragSourceRef = useRef<string | null>(null);
+  const builtInDragTargetRef = useRef<string | null>(null);
+  const iframeDragSourceRef = useRef<string | null>(null);
+  const iframeDragTargetRef = useRef<string | null>(null);
+  const [iframeForm] = Form.useForm<IframePageSetting>();
+  const [announcementText, setAnnouncementText] = useState('');
+  const accessMode = Form.useWatch('accessMode', iframeForm);
+
+  const load = useCallback(async () => {
+    setLoading(true);
+    try {
+      const value = await settingsApi.getNavigation();
+      setConfig(normalizeNavigationSettings(value));
+    } catch (error) {
+      const err = error as { message?: string };
+      message.error(err.message || '导航配置加载失败');
+    } finally {
+      setLoading(false);
+    }
+  }, []);
+
+  useEffect(() => {
+    void load();
+    void rolesApi.list({ page: 1, pageSize: 100 })
+      .then((result) => {
+        setRoleOptions(
+          (result.items ?? []).map((role) => ({ value: role.name, label: role.label })),
+        );
+      })
+      .catch(() => setRoleOptions([]));
+  }, [load]);
+
+  useEffect(() => {
+    const stopDragging = () => {
+      setDraggingBuiltInKey(null);
+      setDraggingIframeKey(null);
+      builtInDragSourceRef.current = null;
+      builtInDragTargetRef.current = null;
+      iframeDragSourceRef.current = null;
+      iframeDragTargetRef.current = null;
+    };
+    window.addEventListener('mouseup', stopDragging);
+    return () => window.removeEventListener('mouseup', stopDragging);
+  }, []);
+
+  const updateItem = (
+    key: string,
+    changes: Partial<NavigationItemSetting>,
+  ) => {
+    setConfig((current) => ({
+      ...current,
+      items: current.items.map((item) =>
+        item.key === key ? { ...item, ...changes } : item,
+      ),
+    }));
+  };
+
+  const builtInRows = useMemo<
+    Array<NavigationItemSetting & { location: string }>
+  >(
+    () =>
+      BUILT_IN_NAVIGATION_ITEMS.map((item) => {
+        const saved = config.items.find((value) => value.key === item.key);
+        return {
+          key: item.key,
+          label: saved?.label || item.label,
+          visible: saved?.visible ?? true,
+          sortOrder: saved?.sortOrder ?? item.sortOrder,
+          location: item.location,
+        };
+      }).sort((left, right) => {
+        const locationDiff = LOCATION_ORDER.indexOf(left.location) - LOCATION_ORDER.indexOf(right.location);
+        return locationDiff || left.sortOrder - right.sortOrder;
+      }),
+    [config.items],
+  );
+
+  const save = async (nextConfig = config) => {
+    setSaving(true);
+    try {
+      const saved = await settingsApi.updateNavigation(nextConfig);
+      setConfig(normalizeNavigationSettings(saved));
+      window.dispatchEvent(new Event('navigation-config-changed'));
+      message.success('导航布局已保存');
+    } catch (error) {
+      const err = error as { message?: string };
+      message.error(err.message || '保存失败');
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  const openIframeModal = (item?: IframePageSetting) => {
+    setEditingIframeKey(item?.key ?? null);
+    iframeForm.setFieldsValue(
+      item ?? {
+        key: '',
+        name: '',
+        url: '',
+        icon: 'global',
+        group: 'root',
+        sortOrder: 100,
+        enabled: true,
+        adminOnly: false,
+        accessMode: 'all',
+        allowedRoles: [],
+        sandbox: false,
+        allowFullscreen: true,
+      },
+    );
+    setIframeModalOpen(true);
+  };
+
+  const saveIframe = async () => {
+    let values: IframePageSetting;
+    try {
+      values = await iframeForm.validateFields();
+    } catch {
+      return;
+    }
+    const duplicate = config.iframePages.some(
+      (item) => item.key === values.key && item.key !== editingIframeKey,
+    );
+    if (duplicate) {
+      iframeForm.setFields([
+        { name: 'key', errors: ['页面标识已存在'] },
+      ]);
+      return;
+    }
+    const existingSortOrder = editingIframeKey
+      ? config.iframePages.find((item) => item.key === editingIframeKey)?.sortOrder
+      : undefined;
+    const nextSortOrder = existingSortOrder ?? (
+      Math.max(
+        -10,
+        ...config.iframePages
+          .filter((item) => item.group === values.group)
+          .map((item) => item.sortOrder),
+      ) + 10
+    );
+    const normalizedValues: IframePageSetting = {
+      ...values,
+      sortOrder: nextSortOrder,
+      adminOnly: values.accessMode === 'admin',
+      allowedRoles: values.accessMode === 'roles' ? (values.allowedRoles ?? []) : [],
+    };
+    const nextPages = editingIframeKey
+      ? config.iframePages.map((item) =>
+          item.key === editingIframeKey ? normalizedValues : item,
+        )
+      : [...config.iframePages, normalizedValues];
+    const nextConfig = { ...config, iframePages: nextPages };
+    setConfig(nextConfig);
+    setIframeModalOpen(false);
+    await save(nextConfig);
+  };
+
+  const deleteIframe = async (key: string) => {
+    const nextConfig = {
+      ...config,
+      iframePages: config.iframePages.filter((item) => item.key !== key),
+    };
+    setConfig(nextConfig);
+    await save(nextConfig);
+  };
+
+  const addAnnouncement = async () => {
+    const text = announcementText.trim();
+    if (!text) {
+      message.warning('请输入公告内容');
+      return;
+    }
+    const nextConfig = {
+      ...config,
+      announcements: [
+        ...(config.announcements ?? []),
+        {
+          id: `${Date.now()}-${Math.random().toString(36).slice(2)}`,
+          text,
+          enabled: true,
+          createdAt: new Date().toISOString(),
+        },
+      ],
+    };
+    setAnnouncementText('');
+    await save(nextConfig);
+  };
+
+  const updateAnnouncement = async (id: string, enabled: boolean) => {
+    await save({
+      ...config,
+      announcements: (config.announcements ?? []).map((item) =>
+        item.id === id ? { ...item, enabled } : item,
+      ),
+    });
+  };
+
+  const removeAnnouncement = async (id: string) => {
+    await save({
+      ...config,
+      announcements: (config.announcements ?? []).filter((item) => item.id !== id),
+    });
+  };
+
+  const moveBuiltInItem = (sourceKey: string, targetKey: string) => {
+    if (sourceKey === targetKey) return;
+    const source = builtInRows.find((item) => item.key === sourceKey);
+    const target = builtInRows.find((item) => item.key === targetKey);
+    if (!source || !target) return;
+    if (source.location !== target.location) {
+      message.warning('菜单只能在同一层级内调整顺序');
+      return;
+    }
+
+    const rows = builtInRows.filter((item) => item.location === source.location);
+    const sourceIndex = rows.findIndex((item) => item.key === sourceKey);
+    const targetIndex = rows.findIndex((item) => item.key === targetKey);
+    const reordered = [...rows];
+    const [moved] = reordered.splice(sourceIndex, 1);
+    reordered.splice(targetIndex, 0, moved);
+    const orderMap = new Map(reordered.map((item, index) => [item.key, index * 10]));
+
+    setConfig((current) => ({
+      ...current,
+      items: current.items.map((item) => (
+        orderMap.has(item.key)
+          ? { ...item, sortOrder: orderMap.get(item.key)! }
+          : item
+      )),
+    }));
+  };
+
+  const moveIframeItem = (sourceKey: string, targetKey: string) => {
+    if (sourceKey === targetKey) return;
+    const source = config.iframePages.find((item) => item.key === sourceKey);
+    const target = config.iframePages.find((item) => item.key === targetKey);
+    if (!source || !target) return;
+    if (source.group !== target.group) {
+      message.warning('iframe 页面只能在同一导航位置内调整顺序');
+      return;
+    }
+
+    const groupItems = config.iframePages
+      .filter((item) => item.group === source.group)
+      .sort((left, right) => left.sortOrder - right.sortOrder);
+    const sourceIndex = groupItems.findIndex((item) => item.key === sourceKey);
+    const targetIndex = groupItems.findIndex((item) => item.key === targetKey);
+    const reordered = [...groupItems];
+    const [moved] = reordered.splice(sourceIndex, 1);
+    reordered.splice(targetIndex, 0, moved);
+    const orderMap = new Map(reordered.map((item, index) => [item.key, index * 10]));
+
+    setConfig((current) => ({
+      ...current,
+      iframePages: current.iframePages.map((item) => (
+        orderMap.has(item.key)
+          ? { ...item, sortOrder: orderMap.get(item.key)! }
+          : item
+      )),
+    }));
+  };
+
+  const builtInColumns: TableColumnsType<
+    NavigationItemSetting & { location: string }
+  > = [
+    {
+      title: '',
+      key: 'drag',
+      width: 44,
+      align: 'center',
+      render: (_, item) => (
+        <Button
+          type="text"
+          size="small"
+          draggable
+          aria-label={`拖动${item.label}`}
+          icon={<HolderOutlined />}
+          style={{ color: '#8c8c8c', cursor: 'grab' }}
+          onMouseDown={(event) => {
+            event.preventDefault();
+            builtInDragSourceRef.current = item.key;
+            builtInDragTargetRef.current = item.key;
+            setDraggingBuiltInKey(item.key);
+          }}
+          onDragStart={(event) => {
+            event.dataTransfer.effectAllowed = 'move';
+            event.dataTransfer.setData('text/plain', item.key);
+            builtInDragSourceRef.current = item.key;
+            builtInDragTargetRef.current = item.key;
+            setDraggingBuiltInKey(item.key);
+          }}
+        />
+      ),
+    },
+    {
+      title: '菜单项',
+      key: 'item',
+      width: 220,
+      render: (_, item) => (
+        <div>
+          <Text strong>{item.label}</Text>
+          <div>
+            <Text type="secondary" style={{ fontSize: 12 }}>
+              {item.key}
+            </Text>
+          </div>
+        </div>
+      ),
+    },
+    {
+      title: '位置',
+      dataIndex: 'location',
+      width: 120,
+      render: (value: string) => <Tag>{value}</Tag>,
+    },
+    {
+      title: '显示名称',
+      key: 'label',
+      render: (_, item) => (
+        <Input
+          value={item.label}
+          maxLength={50}
+          onChange={(event) => updateItem(item.key, { label: event.target.value })}
+        />
+      ),
+    },
+    {
+      title: '显示',
+      key: 'visible',
+      width: 80,
+      align: 'center',
+      render: (_, item) => (
+        <Switch
+          checked={item.visible}
+          onChange={(visible) => updateItem(item.key, { visible })}
+        />
+      ),
+    },
+  ];
+
+  const iframeColumns: TableColumnsType<IframePageSetting> = [
+    {
+      title: '',
+      key: 'drag',
+      width: 44,
+      align: 'center',
+      render: (_, item) => (
+        <Button
+          type="text"
+          size="small"
+          draggable
+          aria-label={`拖动${item.name}`}
+          icon={<HolderOutlined />}
+          style={{ color: '#8c8c8c', cursor: 'grab' }}
+          onMouseDown={(event) => {
+            event.preventDefault();
+            iframeDragSourceRef.current = item.key;
+            iframeDragTargetRef.current = item.key;
+            setDraggingIframeKey(item.key);
+          }}
+          onDragStart={(event) => {
+            event.dataTransfer.effectAllowed = 'move';
+            event.dataTransfer.setData('text/plain', item.key);
+            iframeDragSourceRef.current = item.key;
+            iframeDragTargetRef.current = item.key;
+            setDraggingIframeKey(item.key);
+          }}
+        />
+      ),
+    },
+    {
+      title: '页面',
+      key: 'name',
+      width: 190,
+      render: (_, item) => (
+        <Space>
+          {renderIcon(item.icon)}
+          <div>
+            <Text strong>{item.name}</Text>
+            <div>
+              <Text type="secondary" style={{ fontSize: 12 }}>
+                /iframe/{item.key}
+              </Text>
+            </div>
+          </div>
+        </Space>
+      ),
+    },
+    {
+      title: '地址',
+      dataIndex: 'url',
+      ellipsis: true,
+    },
+    {
+      title: '位置',
+      dataIndex: 'group',
+      width: 130,
+      render: (value: string) =>
+        GROUP_OPTIONS.find((item) => item.value === value)?.label ?? value,
+    },
+    {
+      title: '权限',
+      key: 'permission',
+      width: 150,
+      render: (_, item) => {
+        if (item.accessMode === 'admin' || item.adminOnly) {
+          return <Tag color="blue">角色权限 + 仅管理员</Tag>;
+        }
+        if (item.accessMode === 'roles') {
+          return <Tag color="purple">角色权限 + 指定角色</Tag>;
+        }
+        return <Tag color="green">由角色权限控制</Tag>;
+      },
+    },
+    {
+      title: '状态',
+      dataIndex: 'enabled',
+      width: 80,
+      render: (enabled: boolean) =>
+        enabled ? <Tag color="green">启用</Tag> : <Tag>停用</Tag>,
+    },
+    {
+      title: '操作',
+      key: 'actions',
+      width: 140,
+      render: (_, item) => (
+        <Space size={4}>
+          <Button
+            type="text"
+            icon={<ExportOutlined />}
+            title="访问"
+            href={`/iframe/${item.key}`}
+            target="_blank"
+          />
+          <Button
+            type="text"
+            icon={<EditOutlined />}
+            title="编辑"
+            onClick={() => openIframeModal(item)}
+          />
+          <Popconfirm
+            title="删除 iframe 页面"
+            description={`确定删除“${item.name}”吗？`}
+            okText="删除"
+            okType="danger"
+            cancelText="取消"
+            onConfirm={() => deleteIframe(item.key)}
+          >
+            <Button type="text" danger icon={<DeleteOutlined />} title="删除" />
+          </Popconfirm>
+        </Space>
+      ),
+    },
+  ];
+
+  return (
+    <Spin spinning={loading}>
+      <Space direction="vertical" size={24} style={{ width: '100%' }}>
+        <section>
+          <div
+            style={{
+              display: 'flex',
+              alignItems: 'center',
+              justifyContent: 'space-between',
+              marginBottom: 16,
+            }}
+          >
+            <div>
+              <Title level={5} style={{ margin: 0 }}>
+                左侧导航布局
+              </Title>
+              <Text type="secondary">拖动菜单行调整顺序，修改后统一保存。</Text>
+            </div>
+            <Space>
+              <Button icon={<ReloadOutlined />} onClick={load}>
+                重新加载
+              </Button>
+              <Button
+                type="primary"
+                icon={<SaveOutlined />}
+                loading={saving}
+                onClick={() => save()}
+              >
+                保存布局
+              </Button>
+            </Space>
+          </div>
+
+          <Row gutter={16}>
+            <Col xs={24} md={8}>
+              <Text type="secondary">展开标题</Text>
+              <Input
+                value={config.brandTitle}
+                maxLength={40}
+                onChange={(event) =>
+                  setConfig((current) => ({
+                    ...current,
+                    brandTitle: event.target.value,
+                  }))
+                }
+              />
+            </Col>
+            <Col xs={24} md={8}>
+              <Text type="secondary">浏览器标签页名称</Text>
+              <Input
+                value={config.browserTitle}
+                maxLength={100}
+                placeholder="例如：XX 工作台"
+                onChange={(event) =>
+                  setConfig((current) => ({
+                    ...current,
+                    browserTitle: event.target.value,
+                  }))
+                }
+              />
+            </Col>
+            <Col xs={24} md={4}>
+              <Text type="secondary">折叠标题</Text>
+              <Input
+                value={config.collapsedTitle}
+                maxLength={10}
+                onChange={(event) =>
+                  setConfig((current) => ({
+                    ...current,
+                    collapsedTitle: event.target.value,
+                  }))
+                }
+              />
+            </Col>
+            <Col xs={12} md={4}>
+              <Text type="secondary">展开宽度</Text>
+              <InputNumber
+                min={180}
+                max={320}
+                value={config.sidebarWidth}
+                onChange={(value) =>
+                  setConfig((current) => ({
+                    ...current,
+                    sidebarWidth: Number(value) || 220,
+                  }))
+                }
+                style={{ width: '100%' }}
+              />
+            </Col>
+            <Col xs={12} md={4}>
+              <Text type="secondary">折叠宽度</Text>
+              <InputNumber
+                min={48}
+                max={100}
+                value={config.collapsedWidth}
+                onChange={(value) =>
+                  setConfig((current) => ({
+                    ...current,
+                    collapsedWidth: Number(value) || 80,
+                  }))
+                }
+                style={{ width: '100%' }}
+              />
+            </Col>
+            <Col xs={24} md={4}>
+              <Text type="secondary">默认折叠</Text>
+              <div style={{ height: 32, display: 'flex', alignItems: 'center' }}>
+                <Switch
+                  checked={config.defaultCollapsed}
+                  onChange={(defaultCollapsed) =>
+                    setConfig((current) => ({ ...current, defaultCollapsed }))
+                  }
+                />
+              </div>
+            </Col>
+            <Col xs={24} md={8}>
+              <Text type="secondary">页眉 Logo</Text>
+              <div style={{ display: 'flex', alignItems: 'center', gap: 8, minHeight: 32 }}>
+                <Upload
+                  accept="image/png,image/jpeg,image/webp,image/svg+xml"
+                  maxCount={1}
+                  showUploadList={false}
+                  beforeUpload={(file) => {
+                    if (file.size > 2 * 1024 * 1024) {
+                      message.error('Logo 文件不能超过 2MB');
+                      return Upload.LIST_IGNORE;
+                    }
+                    const reader = new FileReader();
+                    reader.onload = () => {
+                      void save({ ...config, logoUrl: String(reader.result || '') });
+                    };
+                    reader.readAsDataURL(file);
+                    return false;
+                  }}
+                >
+                  <Button icon={<UploadOutlined />}>上传 Logo</Button>
+                </Upload>
+                {config.logoUrl && (
+                  <Button type="link" danger onClick={() => void save({ ...config, logoUrl: '' })}>
+                    移除
+                  </Button>
+                )}
+              </div>
+              <div style={{ color: '#8c8c8c', fontSize: 12, marginTop: 4 }}>
+                支持 PNG、JPG、WebP、SVG，页眉会自动保持图片比例。
+              </div>
+            </Col>
+            <Col xs={12} md={4}>
+              <Text type="secondary">Logo 大小（px）</Text>
+              <InputNumber
+                min={20}
+                max={56}
+                value={config.logoSize}
+                onChange={(value) =>
+                  setConfig((current) => ({
+                    ...current,
+                    logoSize: Math.min(56, Math.max(20, Number(value) || 38)),
+                  }))
+                }
+                style={{ width: '100%' }}
+              />
+              <div style={{ color: '#8c8c8c', fontSize: 12, marginTop: 4 }}>
+                窄屏会自动缩小以适应页眉。
+              </div>
+            </Col>
+            <Col xs={24} md={8}>
+              <Text type="secondary">浏览器标签页图标</Text>
+              <div style={{ display: 'flex', alignItems: 'center', gap: 8, minHeight: 32 }}>
+                <Upload
+                  accept="image/png,image/jpeg,image/webp,image/svg+xml,image/x-icon"
+                  maxCount={1}
+                  showUploadList={false}
+                  beforeUpload={(file) => {
+                    if (file.size > 512 * 1024) {
+                      message.error('标签页图标不能超过 512KB');
+                      return Upload.LIST_IGNORE;
+                    }
+                    const reader = new FileReader();
+                    reader.onload = () => {
+                      void save({ ...config, faviconUrl: String(reader.result || '') });
+                    };
+                    reader.readAsDataURL(file);
+                    return false;
+                  }}
+                >
+                  <Button icon={<UploadOutlined />}>上传图标</Button>
+                </Upload>
+                {config.faviconUrl && (
+                  <Button type="link" danger onClick={() => void save({ ...config, faviconUrl: '' })}>
+                    移除
+                  </Button>
+                )}
+              </div>
+              <div style={{ color: '#8c8c8c', fontSize: 12, marginTop: 4 }}>
+                支持 PNG、JPG、WebP、SVG、ICO，建议使用正方形图片。
+              </div>
+            </Col>
+          </Row>
+
+          {/* ===== 登录页设置 ===== */}
+          <div style={{ marginTop: 24, marginBottom: 8 }}>
+            <Title level={5} style={{ margin: 0 }}>
+              登录页设置
+            </Title>
+            <Text type="secondary">自定义登录页的显示内容，修改后保存生效。</Text>
+          </div>
+          <Row gutter={16}>
+            <Col xs={24} md={8}>
+              <Text type="secondary">登录页副标题</Text>
+              <Input
+                value={config.loginSubtitle}
+                maxLength={100}
+                placeholder="一站式客服与工单数字化管理平台"
+                onChange={(event) =>
+                  setConfig((current) => ({
+                    ...current,
+                    loginSubtitle: event.target.value,
+                  }))
+                }
+              />
+            </Col>
+            <Col xs={24} md={8}>
+              <Text type="secondary">登录按钮文字</Text>
+              <Input
+                value={config.loginButtonText}
+                maxLength={20}
+                placeholder="登录"
+                onChange={(event) =>
+                  setConfig((current) => ({
+                    ...current,
+                    loginButtonText: event.target.value,
+                  }))
+                }
+              />
+            </Col>
+            <Col xs={24} md={8}>
+              <Text type="secondary">默认管理员提示</Text>
+              <div style={{ height: 32, display: 'flex', alignItems: 'center' }}>
+                <Switch
+                  checked={config.loginShowDefaultHint ?? true}
+                  onChange={(checked) =>
+                    setConfig((current) => ({
+                      ...current,
+                      loginShowDefaultHint: checked,
+                    }))
+                  }
+                />
+                <Text type="secondary" style={{ marginLeft: 8, fontSize: 12 }}>
+                  {config.loginShowDefaultHint ?? true ? '显示默认账号提示' : '隐藏默认账号提示'}
+                </Text>
+              </div>
+            </Col>
+            <Col xs={24} md={12}>
+              <Text type="secondary">登录页背景图</Text>
+              <div style={{ display: 'flex', alignItems: 'center', gap: 8, minHeight: 32 }}>
+                <Upload
+                  accept="image/png,image/jpeg,image/webp"
+                  maxCount={1}
+                  showUploadList={false}
+                  beforeUpload={(file) => {
+                    if (file.size > 3 * 1024 * 1024) {
+                      message.error('背景图不能超过 3MB');
+                      return Upload.LIST_IGNORE;
+                    }
+                    const reader = new FileReader();
+                    reader.onload = () => {
+                      void save({ ...config, loginBackgroundUrl: String(reader.result || '') });
+                    };
+                    reader.readAsDataURL(file);
+                    return false;
+                  }}
+                >
+                  <Button icon={<UploadOutlined />}>上传背景图</Button>
+                </Upload>
+                {config.loginBackgroundUrl && (
+                  <Button
+                    type="link"
+                    danger
+                    onClick={() => void save({ ...config, loginBackgroundUrl: '' })}
+                  >
+                    移除
+                  </Button>
+                )}
+              </div>
+              <div style={{ color: '#8c8c8c', fontSize: 12, marginTop: 4 }}>
+                支持 JPG、PNG、WebP。建议 1920×1080 或相近比例，不传则使用系统默认蓝色渐变。
+              </div>
+            </Col>
+          </Row>
+
+          <Table
+            rowKey="key"
+            columns={builtInColumns}
+            dataSource={builtInRows}
+            pagination={false}
+            size="small"
+            style={{ marginTop: 16 }}
+            scroll={{ x: 760 }}
+            onRow={(item) => ({
+              onDragOver: (event) => event.preventDefault(),
+              onDragEnter: () => {
+                const sourceKey = builtInDragSourceRef.current;
+                if (
+                  sourceKey
+                  && sourceKey !== item.key
+                  && builtInDragTargetRef.current !== item.key
+                ) {
+                  builtInDragTargetRef.current = item.key;
+                  moveBuiltInItem(sourceKey, item.key);
+                }
+              },
+              onMouseEnter: () => {
+                const sourceKey = builtInDragSourceRef.current;
+                if (
+                  sourceKey
+                  && sourceKey !== item.key
+                  && builtInDragTargetRef.current !== item.key
+                ) {
+                  builtInDragTargetRef.current = item.key;
+                  moveBuiltInItem(sourceKey, item.key);
+                }
+              },
+              style: {
+                opacity: draggingBuiltInKey === item.key ? 0.55 : 1,
+              },
+            })}
+          />
+        </section>
+
+        <section>
+          <div style={{ marginBottom: 12 }}>
+            <Title level={5} style={{ margin: 0 }}>页眉公告</Title>
+            <Text type="secondary">发布后，启用的公告会在页眉中滚动显示。</Text>
+          </div>
+          <Space.Compact style={{ width: '100%', marginBottom: 12 }}>
+            <Input
+              value={announcementText}
+              maxLength={300}
+              placeholder="输入要通知全体员工的公告内容"
+              onChange={(event) => setAnnouncementText(event.target.value)}
+              onPressEnter={() => void addAnnouncement()}
+            />
+            <Button type="primary" icon={<PlusOutlined />} onClick={() => void addAnnouncement()}>
+              发布公告
+            </Button>
+          </Space.Compact>
+          {(config.announcements ?? []).length === 0 ? (
+            <Text type="secondary">暂无公告</Text>
+          ) : (
+            <Space direction="vertical" style={{ width: '100%' }}>
+              {(config.announcements ?? []).map((announcement) => (
+                <div key={announcement.id} style={{ display: 'flex', alignItems: 'center', gap: 12, padding: '10px 12px', border: '1px solid #f0f0f0', borderRadius: 6 }}>
+                  <Switch
+                    checked={announcement.enabled}
+                    checkedChildren="显示"
+                    unCheckedChildren="隐藏"
+                    onChange={(enabled) => void updateAnnouncement(announcement.id, enabled)}
+                  />
+                  <Text style={{ flex: 1 }}>{announcement.text}</Text>
+                  <Button type="text" danger icon={<DeleteOutlined />} aria-label="删除公告" onClick={() => void removeAnnouncement(announcement.id)} />
+                </div>
+              ))}
+            </Space>
+          )}
+        </section>
+
+        <section>
+          <div
+            style={{
+              display: 'flex',
+              alignItems: 'center',
+              justifyContent: 'space-between',
+              marginBottom: 12,
+            }}
+          >
+            <div>
+              <Title level={5} style={{ margin: 0 }}>
+                iframe 页面
+              </Title>
+              <Text type="secondary">可直接访问、按角色开放，并支持拖动排序。</Text>
+            </div>
+            <Button
+              type="primary"
+              icon={<PlusOutlined />}
+              onClick={() => openIframeModal()}
+            >
+              新增 iframe
+            </Button>
+          </div>
+          <Alert
+            type="info"
+            showIcon
+            message="目标网站必须允许被 iframe 嵌入；若网站设置了 X-Frame-Options 或 CSP 限制，请使用“新窗口打开”。"
+            style={{ marginBottom: 12 }}
+          />
+          <Table
+            rowKey="key"
+            columns={iframeColumns}
+            dataSource={[...config.iframePages].sort((left, right) => {
+              const groupDiff = GROUP_OPTIONS.findIndex((item) => item.value === left.group)
+                - GROUP_OPTIONS.findIndex((item) => item.value === right.group);
+              return groupDiff || left.sortOrder - right.sortOrder;
+            })}
+            pagination={false}
+            size="small"
+            scroll={{ x: 900 }}
+            onRow={(item) => ({
+              onDragOver: (event) => event.preventDefault(),
+              onDragEnter: () => {
+                const sourceKey = iframeDragSourceRef.current;
+                if (
+                  sourceKey
+                  && sourceKey !== item.key
+                  && iframeDragTargetRef.current !== item.key
+                ) {
+                  iframeDragTargetRef.current = item.key;
+                  moveIframeItem(sourceKey, item.key);
+                }
+              },
+              onMouseEnter: () => {
+                const sourceKey = iframeDragSourceRef.current;
+                if (
+                  sourceKey
+                  && sourceKey !== item.key
+                  && iframeDragTargetRef.current !== item.key
+                ) {
+                  iframeDragTargetRef.current = item.key;
+                  moveIframeItem(sourceKey, item.key);
+                }
+              },
+              style: {
+                opacity: draggingIframeKey === item.key ? 0.55 : 1,
+              },
+            })}
+          />
+        </section>
+      </Space>
+
+      <Modal
+        title={editingIframeKey ? '编辑 iframe 页面' : '新增 iframe 页面'}
+        open={iframeModalOpen}
+        onCancel={() => setIframeModalOpen(false)}
+        onOk={saveIframe}
+        okText="保存"
+        cancelText="取消"
+        confirmLoading={saving}
+        width={680}
+        destroyOnHidden
+        forceRender
+      >
+        <Form form={iframeForm} layout="vertical" autoComplete="off">
+          <Row gutter={16}>
+            <Col span={12}>
+              <Form.Item
+                name="name"
+                label="页面名称"
+                rules={[{ required: true, message: '请输入页面名称' }]}
+              >
+                <Input placeholder="如：知识库" maxLength={50} />
+              </Form.Item>
+            </Col>
+            <Col span={12}>
+              <Form.Item
+                name="key"
+                label="页面标识"
+                tooltip="用于页面路由，保存后不可修改"
+                rules={[
+                  { required: true, message: '请输入页面标识' },
+                  {
+                    pattern: /^[a-z][a-z0-9_-]{1,39}$/,
+                    message: '以小写字母开头，仅使用小写字母、数字、下划线或短横线',
+                  },
+                ]}
+              >
+                <Input placeholder="knowledge_base" disabled={Boolean(editingIframeKey)} />
+              </Form.Item>
+            </Col>
+          </Row>
+          <Form.Item
+            name="url"
+            label="页面地址"
+            rules={[
+              { required: true, message: '请输入页面地址' },
+              {
+                validator: async (_, value: string) => {
+                  try {
+                    const url = new URL(value);
+                    if (!['http:', 'https:'].includes(url.protocol)) throw new Error();
+                  } catch {
+                    throw new Error('请输入完整的 HTTP 或 HTTPS 地址');
+                  }
+                },
+              },
+            ]}
+          >
+            <Input placeholder="https://example.com/dashboard" />
+          </Form.Item>
+          <Row gutter={16}>
+            <Col span={8}>
+              <Form.Item name="icon" label="图标" rules={[{ required: true }]}>
+                <Select
+                  options={ICON_OPTIONS.map((item) => ({
+                    value: item.value,
+                    label: (
+                      <Space>
+                        {item.icon}
+                        {item.label}
+                      </Space>
+                    ),
+                  }))}
+                />
+              </Form.Item>
+            </Col>
+            <Col span={8}>
+              <Form.Item name="group" label="导航位置" rules={[{ required: true }]}>
+                <Select options={GROUP_OPTIONS} />
+              </Form.Item>
+            </Col>
+            <Col span={8}>
+              <Form.Item
+                name="accessMode"
+                label="额外访问限制"
+                tooltip="保存后会自动加入角色权限；此处可在角色权限之外继续收紧访问范围"
+                rules={[{ required: true }]}
+              >
+                <Select
+                  options={[
+                    { value: 'all', label: '仅按角色权限' },
+                    { value: 'admin', label: '仅管理员' },
+                    { value: 'roles', label: '角色权限且指定角色' },
+                  ]}
+                />
+              </Form.Item>
+            </Col>
+          </Row>
+          {accessMode === 'roles' && (
+            <Form.Item
+              name="allowedRoles"
+              label="允许访问的角色"
+              rules={[{ required: true, message: '请至少选择一个角色' }]}
+            >
+              <Select
+                mode="multiple"
+                placeholder="选择角色"
+                options={roleOptions}
+                optionFilterProp="label"
+              />
+            </Form.Item>
+          )}
+          <Row gutter={16}>
+            <Col span={8}>
+              <Form.Item name="enabled" label="启用" valuePropName="checked">
+                <Switch />
+              </Form.Item>
+            </Col>
+            <Col span={8}>
+              <Form.Item
+                name="allowFullscreen"
+                label="允许全屏"
+                valuePropName="checked"
+              >
+                <Switch />
+              </Form.Item>
+            </Col>
+            <Col span={8}>
+              <Form.Item
+                name="sandbox"
+                label="沙箱隔离"
+                tooltip="提高安全性，但部分第三方页面可能无法登录或打开弹窗"
+                valuePropName="checked"
+              >
+                <Switch />
+              </Form.Item>
+            </Col>
+          </Row>
+        </Form>
+      </Modal>
+    </Spin>
+  );
+}

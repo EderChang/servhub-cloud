@@ -1,0 +1,78 @@
+import {
+  Controller,
+  Get,
+  Put,
+  Delete,
+  Param,
+  Body,
+} from '@nestjs/common';
+import { ApiTags, ApiBearerAuth, ApiOperation } from '@nestjs/swagger';
+import { SettingsService } from './settings.service';
+import { NavigationSettingsDto, UpdateSettingDto } from './dto';
+import { Public } from '../../common/decorators/public.decorator';
+import { RequirePermissions } from '../../common/decorators/permissions.decorator';
+
+@ApiTags('系统设置')
+@ApiBearerAuth('access-token')
+@Controller('settings')
+export class SettingsController {
+  constructor(private readonly settingsService: SettingsService) {}
+
+  @Public()
+  @Get('public')
+  @ApiOperation({ summary: '公开设置 (无需认证, 系统名称、logo 等)' })
+  getPublicSettings() {
+    return this.settingsService.getPublicSettings();
+  }
+
+  @Public()
+  @Get('branding')
+  @ApiOperation({ summary: '公开品牌设置 (登录页和浏览器标签页)' })
+  getPublicBranding() {
+    return this.settingsService.getPublicBranding();
+  }
+
+  @Get()
+  @ApiOperation({ summary: '所有设置 (key-value 对象)' })
+  @RequirePermissions({ entity: 'Setting', action: 'read' })
+  getAll() {
+    return this.settingsService.getAll();
+  }
+
+  @Get('navigation/layout')
+  @ApiOperation({ summary: '获取左侧导航和 iframe 页面配置' })
+  getNavigationSettings() {
+    return this.settingsService.getNavigationSettings();
+  }
+
+  @Put('navigation/layout')
+  @ApiOperation({ summary: '更新左侧导航和 iframe 页面配置' })
+  @RequirePermissions({ entity: 'Setting', action: 'update' })
+  updateNavigationSettings(@Body() dto: NavigationSettingsDto) {
+    return this.settingsService.updateNavigationSettings(dto);
+  }
+
+  @Get(':key')
+  @ApiOperation({ summary: '获取单个设置' })
+  @RequirePermissions({ entity: 'Setting', action: 'read' })
+  getOne(@Param('key') key: string) {
+    return this.settingsService.getOne(key);
+  }
+
+  @Put(':key')
+  @ApiOperation({ summary: '更新设置' })
+  @RequirePermissions({ entity: 'Setting', action: 'update' })
+  update(
+    @Param('key') key: string,
+    @Body() dto: UpdateSettingDto,
+  ) {
+    return this.settingsService.update(key, dto.value, dto.type);
+  }
+
+  @Delete(':key')
+  @ApiOperation({ summary: '删除设置' })
+  @RequirePermissions({ entity: 'Setting', action: 'update' })
+  remove(@Param('key') key: string) {
+    return this.settingsService.remove(key);
+  }
+}

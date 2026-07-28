@@ -1,0 +1,156 @@
+import { useCallback, useEffect, useState } from 'react';
+import { Badge, Button, Tooltip, Typography, message, theme } from 'antd';
+import {
+  ClockCircleOutlined,
+  LoginOutlined,
+  LogoutOutlined,
+} from '@ant-design/icons';
+import dayjs from 'dayjs';
+import { hrmsApi, type HrmsAttendanceCurrent } from '../api';
+
+const { Text } = Typography;
+
+function formatDuration(seconds: number) {
+  const safe = Math.max(0, Math.floor(seconds));
+  const hours = Math.floor(safe / 3600);
+  const minutes = Math.floor((safe % 3600) / 60);
+  const secs = safe % 60;
+  return `${String(hours).padStart(2, '0')}:${String(minutes).padStart(2, '0')}:${String(secs).padStart(2, '0')}`;
+}
+
+const statusText = {
+  online: '在线',
+  away: '离开',
+  offline: '离线',
+} as const;
+
+export default function HeaderAttendance({ compact = false }: { compact?: boolean }) {
+  const [current, setCurrent] = useState<HrmsAttendanceCurrent | null>(null);
+  const [clock, setClock] = useState(() => dayjs());
+  const [loading, setLoading] = useState(true);
+  const [actionLoading, setActionLoading] = useState(false);
+  const { token } = theme.useToken();
+
+  const load = useCallback(async () => {
+    if (!navigator.onLine) return;
+    try {
+      setCurrent(await hrmsApi.getAttendanceCurrent());
+    } catch {
+      // Header status retries automatically and must not interrupt other work.
+    } finally {
+      setLoading(false);
+    }
+  }, []);
+
+  useEffect(() => {
+    void load();
+    const refreshTimer = window.setInterval(load, 30_000);
+    const clockTimer = window.setInterval(() => setClock(dayjs()), 1_000);
+    const onOnline = () => void load();
+    const onAttendanceChanged = () => void load();
+    window.addEventListener('online', onOnline);
+    window.addEventListener('hrms-attendance-changed', onAttendanceChanged);
+    return () => {
+      window.clearInterval(refreshTimer);
+      window.clearInterval(clockTimer);
+      window.removeEventListener('online', onOnline);
+      window.removeEventListener('hrms-attendance-changed', onAttendanceChanged);
+    };
+  }, [load]);
+
+  useEffect(() => {
+    if (!current?.session) return undefined;
+    const timer = window.setInterval(() => {
+      if (!navigator.onLine) return;
+      void hrmsApi.heartbeat().then(setCurrent).catch(() => undefined);
+    }, 60_000);
+    return () => window.clearInterval(timer);
+  }, [Boolean(current?.session)]);
+
+  const handleAction = async () => {
+    const wasOnline = Boolean(current?.session);
+    setActionLoading(true);
+    try {
+      const next = wasOnline ? await hrmsApi.checkOut() : await hrmsApi.checkIn();
+      setCurrent(next);
+      message.success(wasOnline ? '已签退，今日累计工时已更新' : '签到成功');
+      window.dispatchEvent(new CustomEvent('hrms-attendance-changed'));
+    } finally {
+      setActionLoading(false);
+    }
+  };
+
+  const offset = current?.session
+    ? Math.max(0, clock.diff(dayjs(current.serverTime), 'second'))
+    : 0;
+  const liveSeconds = (current?.session?.liveSeconds ?? 0) + offset;
+  const todaySeconds = (current?.todaySeconds ?? 0) + offset;
+  const status = current?.status ?? 'offline';
+  const tooltip = (
+    <div>
+      <div>今日累计：{formatDuration(todaySeconds)}</div>
+      {current?.nextSchedule && (
+        <div>
+          今日班次：{current.nextSchedule.shiftTemplate?.name ?? '已排班'}{' '}
+          {dayjs(current.nextSchedule.startAt).format('HH:mm')}-
+          {dayjs(current.nextSchedule.endAt).format('HH:mm')}
+        </div>
+      )}
+    </div>
+  );
+
+  return (
+    <Tooltip title={tooltip} placement="bottom">
+      <div
+        aria-label="页眉考勤"
+        style={{
+          height: 34,
+          display: 'flex',
+          alignItems: 'center',
+          gap: 8,
+          padding: compact ? 0 : '0 4px 0 10px',
+          border: compact ? undefined : `1px solid ${token.colorBorderSecondary}`,
+          borderRadius: 6,
+          background: compact ? undefined : token.colorFillAlter,
+          whiteSpace: 'nowrap',
+        }}
+      >
+        {!compact && (
+          <div
+            aria-live="polite"
+            style={{
+              minWidth: 128,
+              display: 'flex',
+              alignItems: 'center',
+              gap: 7,
+            }}
+          >
+            <Badge status={status === 'online' ? 'success' : status === 'away' ? 'warning' : 'default'} />
+            <Text type="secondary" style={{ fontSize: 12 }}>{statusText[status]}</Text>
+            <Text
+              strong
+              style={{
+                fontSize: 12,
+                fontVariantNumeric: 'tabular-nums',
+                color: token.colorText,
+              }}
+            >
+              {current?.session ? formatDuration(liveSeconds) : formatDuration(todaySeconds)}
+            </Text>
+          </div>
+        )}
+        <Button
+          type={current?.session ? 'default' : 'primary'}
+          danger={Boolean(current?.session)}
+          size="small"
+          icon={current?.session ? <LogoutOutlined /> : compact ? <ClockCircleOutlined /> : <LoginOutlined />}
+          loading={loading || actionLoading}
+          aria-label={current?.session ? '签退' : '签到'}
+          onClick={() => void handleAction()}
+        >
+          {compact ? null : current?.session ? '签退' : '签到'}
+        </Button>
+      </div>
+    </Tooltip>
+  );
+}

@@ -1,0 +1,1765 @@
+// API 服务模块 - 集中管理所有后端接口调用
+import { request } from './client';
+import type {
+  AuthUser,
+  PaginatedResult,
+  EntityDef,
+  FieldDef,
+  LayoutDef,
+  ListColumn,
+  DynamicRecord,
+  RecordSyncTarget,
+  SyncedRecordSummary,
+  Workflow,
+  WorkflowLog,
+  Role,
+  Team,
+  User,
+  ApiUser,
+  Activity,
+  Attachment,
+  Permission,
+} from '@shared/types';
+
+// ============ 通用查询参数 ============
+export interface QueryParams {
+  page?: number;
+  pageSize?: number;
+  search?: string;
+  orderBy?: string;
+  orderDir?: 'asc' | 'desc';
+  filters?: Array<{ field: string; operator: string; value?: unknown }>;
+}
+
+// 后端分页结构 (来自 calculatePagination)
+export interface ServerPagination {
+  total: number;
+  page: number;
+  pageSize: number;
+  totalPages: number;
+  hasNext: boolean;
+  hasPrev: boolean;
+}
+
+export interface ServerListResponse<T> {
+  items: T[];
+  pagination: ServerPagination;
+}
+
+// ============ 认证 ============
+export const authApi = {
+  login: (username: string, password: string) =>
+    request<{
+      accessToken: string;
+      refreshToken: string;
+      expiresIn: number;
+      user: AuthUser;
+    }>({ method: 'POST', url: '/auth/login', data: { username, password } }),
+  logout: () => request({ method: 'POST', url: '/auth/logout' }),
+  refresh: (refreshToken: string) =>
+    request<{ accessToken: string; refreshToken: string }>({
+      method: 'POST',
+      url: '/auth/refresh',
+      data: { refreshToken },
+    }),
+  me: () => request<AuthUser>({ method: 'GET', url: '/auth/me' }),
+  changePassword: (currentPassword: string, newPassword: string) =>
+    request({ method: 'POST', url: '/auth/change-password', data: { currentPassword, newPassword } }),
+};
+
+// ============ 用户 ============
+export interface UserWithRelations extends Omit<User, 'roles' | 'teams'> {
+  roles: Array<{ id: string; name: string; label: string; dataScope: string }>;
+  teams: Array<{ id: string; name: string; role: string }>;
+}
+export const usersApi = {
+  list: (params: QueryParams) =>
+    request<ServerListResponse<UserWithRelations>>({ method: 'GET', url: '/users', params }),
+  get: (id: string) => request<UserWithRelations>({ method: 'GET', url: `/users/${id}` }),
+  create: (data: Partial<UserWithRelations> & { password?: string }) =>
+    request<UserWithRelations>({ method: 'POST', url: '/users', data }),
+  update: (id: string, data: Partial<UserWithRelations>) =>
+    request<UserWithRelations>({ method: 'PATCH', url: `/users/${id}`, data }),
+  updateStatus: (id: string, status: string) =>
+    request({ method: 'PATCH', url: `/users/${id}/status`, data: { status } }),
+  updateRoles: (id: string, roleIds: string[]) =>
+    request({ method: 'PATCH', url: `/users/${id}/roles`, data: { roleIds } }),
+  updateTeams: (id: string, teamIds: string[]) =>
+    request({
+      method: 'PATCH',
+      url: `/users/${id}/teams`,
+      data: { teams: teamIds.map((tid) => ({ teamId: tid, role: 'member' as const })) },
+    }),
+  remove: (id: string) => request({ method: 'DELETE', url: `/users/${id}` }),
+};
+
+// ============ 角色 ============
+export interface RoleWithPermissions extends Role {
+  permissions: Array<{ id: string; entity: string; action: string; scope: string }>;
+  userCount?: number;
+  permissionCount?: number;
+}
+export const rolesApi = {
+  list: (params: QueryParams) =>
+    request<ServerListResponse<RoleWithPermissions>>({ method: 'GET', url: '/roles', params }),
+  get: (id: string) => request<RoleWithPermissions>({ method: 'GET', url: `/roles/${id}` }),
+  create: (data: { name: string; label: string; description?: string; dataScope?: string }) =>
+    request<RoleWithPermissions>({ method: 'POST', url: '/roles', data }),
+  update: (id: string, data: Partial<RoleWithPermissions>) =>
+    request<RoleWithPermissions>({ method: 'PATCH', url: `/roles/${id}`, data }),
+  setPermissions: (id: string, permissions: Array<{ entity: string; action: string; scope?: string }>) =>
+    request<{ roleId: string; permissions: Permission[] }>({
+      method: 'PUT',
+      url: `/roles/${id}/permissions`,
+      data: { permissions },
+    }),
+  users: (id: string, params: QueryParams) =>
+    request<ServerListResponse<User>>({ method: 'GET', url: `/roles/${id}/users`, params }),
+  remove: (id: string) => request({ method: 'DELETE', url: `/roles/${id}` }),
+};
+
+// ============ 团队 ============
+export const teamsApi = {
+  list: (params: QueryParams) =>
+    request<ServerListResponse<Team & { memberCount?: number }>>({ method: 'GET', url: '/teams', params }),
+  get: (id: string) => request<Team>({ method: 'GET', url: `/teams/${id}` }),
+  create: (data: { name: string; description?: string }) =>
+    request<Team>({ method: 'POST', url: '/teams', data }),
+  update: (id: string, data: Partial<Team>) =>
+    request<Team>({ method: 'PATCH', url: `/teams/${id}`, data }),
+  addMember: (id: string, userId: string, role: 'member' | 'leader' = 'member') =>
+    request({ method: 'POST', url: `/teams/${id}/members`, data: { userId, role } }),
+  updateMember: (id: string, userId: string, role: 'member' | 'leader') =>
+    request({ method: 'PATCH', url: `/teams/${id}/members/${userId}`, data: { role } }),
+  removeMember: (id: string, userId: string) =>
+    request({ method: 'DELETE', url: `/teams/${id}/members/${userId}` }),
+  remove: (id: string) => request({ method: 'DELETE', url: `/teams/${id}` }),
+};
+
+// ============ 实体构建器 ============
+export const entitiesApi = {
+  list: (params?: QueryParams) =>
+    request<ServerListResponse<EntityDef>>({ method: 'GET', url: '/entities', params }),
+  get: (id: string) => request<EntityDef>({ method: 'GET', url: `/entities/${id}` }),
+  getByName: (name: string) =>
+    request<EntityDef>({ method: 'GET', url: `/entities/by-name/${name}` }),
+  create: (data: {
+    name: string;
+    label: string;
+    labelSingular?: string;
+    labelPlural?: string;
+    description?: string;
+    icon?: string;
+    color?: string;
+  }) => request<EntityDef>({ method: 'POST', url: '/entities', data }),
+  update: (id: string, data: Partial<EntityDef>) =>
+    request<EntityDef>({ method: 'PATCH', url: `/entities/${id}`, data }),
+  remove: (id: string) => request({ method: 'DELETE', url: `/entities/${id}` }),
+  // 字段
+  listFields: (id: string) => request<FieldDef[]>({ method: 'GET', url: `/entities/${id}/fields` }),
+  createField: (id: string, data: Partial<FieldDef> & { name: string; label: string; type: string }) =>
+    request<FieldDef>({ method: 'POST', url: `/entities/${id}/fields`, data }),
+  updateField: (id: string, fieldId: string, data: Partial<FieldDef>) =>
+    request<FieldDef>({ method: 'PATCH', url: `/entities/${id}/fields/${fieldId}`, data }),
+  removeField: (id: string, fieldId: string) =>
+    request({ method: 'DELETE', url: `/entities/${id}/fields/${fieldId}` }),
+  reorderFields: (id: string, fieldIds: string[]) =>
+    request({ method: 'PATCH', url: `/entities/${id}/fields/reorder`, data: { fieldIds } }),
+  // 布局
+  listLayouts: (id: string) => request<LayoutDef[]>({ method: 'GET', url: `/entities/${id}/layouts` }),
+  createLayout: (id: string, data: Partial<LayoutDef>) =>
+    request<LayoutDef>({ method: 'POST', url: `/entities/${id}/layouts`, data }),
+  updateLayout: (id: string, layoutId: string, data: Partial<LayoutDef>) =>
+    request<LayoutDef>({
+      method: 'PATCH',
+      url: `/entities/${id}/layouts/${layoutId}`,
+      data,
+    }),
+  setDefaultLayout: (id: string, layoutId: string) =>
+    request({ method: 'PATCH', url: `/entities/${id}/layouts/${layoutId}/default` }),
+  removeLayout: (id: string, layoutId: string) =>
+    request({ method: 'DELETE', url: `/entities/${id}/layouts/${layoutId}` }),
+};
+
+// ============ 动态记录 ============
+export const recordsApi = {
+  list: (entityName: string, params: QueryParams) =>
+    request<ServerListResponse<DynamicRecord>>({
+      method: 'GET',
+      url: `/records/${entityName}`,
+      params,
+    }),
+  get: (entityName: string, id: string) =>
+    request<DynamicRecord>({ method: 'GET', url: `/records/${entityName}/${id}` }),
+  create: (entityName: string, data: Record<string, unknown>) =>
+    request<DynamicRecord>({ method: 'POST', url: `/records/${entityName}`, data }),
+  update: (entityName: string, id: string, data: Record<string, unknown>) =>
+    request<DynamicRecord>({ method: 'PATCH', url: `/records/${entityName}/${id}`, data }),
+  remove: (entityName: string, id: string) =>
+    request({ method: 'DELETE', url: `/records/${entityName}/${id}` }),
+  assign: (
+    entityName: string,
+    id: string,
+    assignedToId: string | null,
+    assignedTeamId?: string | null,
+  ) =>
+    request({
+      method: 'PATCH',
+      url: `/records/${entityName}/${id}/assign`,
+      data: { assignedToId, assignedTeamId },
+    }),
+  batchDelete: (entityName: string, ids: string[]) =>
+    request({ method: 'DELETE', url: `/records/${entityName}/batch`, data: { ids } }),
+  export: (entityName: string, params?: QueryParams & { scope?: 'self' | 'team' | 'all' }) =>
+    request<Blob>({ method: 'GET', url: `/records/${entityName}/export`, params, responseType: 'blob' }),
+  importPreview: (entityName: string, file: File) => {
+    const formData = new FormData();
+    formData.append('file', file);
+    return request<{
+      headers: string[];
+      totalRows: number;
+      previewRows: Array<Record<string, unknown>>;
+      errors: Array<{ row: number; field?: string; message: string }>;
+      canImport: boolean;
+    }>({
+      method: 'POST',
+      url: `/records/${entityName}/import/preview`,
+      data: formData,
+      headers: { 'Content-Type': 'multipart/form-data' },
+    });
+  },
+  import: (entityName: string, file: File) => {
+    const formData = new FormData();
+    formData.append('file', file);
+    return request<{ success: boolean; count: number; message: string }>({
+      method: 'POST',
+      url: `/records/${entityName}/import`,
+      data: formData,
+      headers: { 'Content-Type': 'multipart/form-data' },
+    });
+  },
+  activities: (entityName: string, id: string) =>
+    request<Activity[]>({ method: 'GET', url: `/records/${entityName}/${id}/activities` }),
+  duplicate: (entityName: string, id: string) =>
+    request<DynamicRecord>({ method: 'POST', url: `/records/${entityName}/${id}/duplicate` }),
+};
+
+// ============ 工作流 ============
+export const workflowsApi = {
+  list: (params: QueryParams) =>
+    request<ServerListResponse<Workflow>>({ method: 'GET', url: '/workflows', params }),
+  get: (id: string) => request<Workflow>({ method: 'GET', url: `/workflows/${id}` }),
+  create: (data: Partial<Workflow>) =>
+    request<Workflow>({ method: 'POST', url: '/workflows', data }),
+  update: (id: string, data: Partial<Workflow>) =>
+    request<Workflow>({ method: 'PATCH', url: `/workflows/${id}`, data }),
+  toggle: (id: string) => request({ method: 'PATCH', url: `/workflows/${id}/toggle` }),
+  execute: (id: string, recordId: string) =>
+    request({ method: 'POST', url: `/workflows/${id}/execute/${recordId}` }),
+  logs: (id: string, params?: QueryParams) =>
+    request<ServerListResponse<WorkflowLog>>({ method: 'GET', url: `/workflows/${id}/logs`, params }),
+  remove: (id: string) => request({ method: 'DELETE', url: `/workflows/${id}` }),
+};
+
+// ============ API 用户 ============
+export const apiUsersApi = {
+  list: (params: QueryParams) =>
+    request<ServerListResponse<ApiUser>>({ method: 'GET', url: '/api-users', params }),
+  get: (id: string) => request<ApiUser>({ method: 'GET', url: `/api-users/${id}` }),
+  create: (data: { name: string; description?: string; expiresAt?: string }) =>
+    request<ApiUser & { token: string }>({ method: 'POST', url: '/api-users', data }),
+  update: (id: string, data: Partial<ApiUser>) =>
+    request<ApiUser>({ method: 'PATCH', url: `/api-users/${id}`, data }),
+  regenerate: (id: string) =>
+    request<{ token: string }>({ method: 'POST', url: `/api-users/${id}/regenerate` }),
+  toggle: (id: string) => request({ method: 'PATCH', url: `/api-users/${id}/toggle` }),
+  setScopes: (id: string, scopes: Array<{ entity: string; actions: string[]; scope?: string }>) =>
+    request({ method: 'PUT', url: `/api-users/${id}/scopes`, data: scopes }),
+  logs: (id: string) => request({ method: 'GET', url: `/api-users/${id}/logs` }),
+  remove: (id: string) => request({ method: 'DELETE', url: `/api-users/${id}` }),
+};
+
+// ============ 活动 / 评论 / 附件 ============
+export const activitiesApi = {
+  list: (params: QueryParams) =>
+    request<ServerListResponse<Activity>>({ method: 'GET', url: '/activities', params }),
+  byEntity: (entityType: string, entityId: string) =>
+    request<Activity[]>({ method: 'GET', url: `/activities/entity/${entityType}/${entityId}` }),
+};
+
+export interface CommentItem {
+  id: string;
+  body: string;
+  isInternal: boolean;
+  entityType: string;
+  entityId: string;
+  parentId: string | null;
+  createdById: string | null;
+  createdAt: string;
+  updatedAt: string;
+  createdBy?: {
+    id: string;
+    username: string;
+    firstName: string;
+    lastName: string;
+    avatar: string | null;
+  } | null;
+  replies?: CommentItem[];
+}
+
+export const commentsApi = {
+  list: (entityType: string, entityId: string) =>
+    request<CommentItem[]>({
+      method: 'GET',
+      url: `/comments/${entityType}/${entityId}`,
+    }),
+  create: (entityType: string, entityId: string, body: string, isInternal = false) =>
+    request({ method: 'POST', url: `/comments/${entityType}/${entityId}`, data: { body, isInternal } }),
+  update: (id: string, body: string) =>
+    request({ method: 'PATCH', url: `/comments/${id}`, data: { body } }),
+  reply: (id: string, body: string, isInternal = false) =>
+    request({ method: 'POST', url: `/comments/${id}/reply`, data: { body, isInternal } }),
+  remove: (id: string) => request({ method: 'DELETE', url: `/comments/${id}` }),
+};
+
+export const attachmentsApi = {
+  getConfig: () =>
+    request<{ maxSizeMb: number; hardMaxSizeMb: number; maxFilesPerUpload: number }>({
+      method: 'GET',
+      url: '/attachments/config',
+    }),
+  updateConfig: (maxSizeMb: number) =>
+    request<{ maxSizeMb: number; hardMaxSizeMb: number; maxFilesPerUpload: number }>({
+      method: 'PATCH',
+      url: '/attachments/config',
+      data: { maxSizeMb },
+    }),
+  upload: (file: File, relatedEntityType: string, relatedEntityId: string) => {
+    const formData = new FormData();
+    formData.append('file', file);
+    formData.append('relatedEntityType', relatedEntityType);
+    formData.append('relatedEntityId', relatedEntityId);
+    return request<Attachment>({
+      method: 'POST',
+      url: '/attachments/upload',
+      data: formData,
+      headers: { 'Content-Type': 'multipart/form-data' },
+    });
+  },
+  uploadMultiple: (files: File[], relatedEntityType: string, relatedEntityId: string) => {
+    const formData = new FormData();
+    files.forEach((f) => formData.append('files', f));
+    formData.append('relatedEntityType', relatedEntityType);
+    formData.append('relatedEntityId', relatedEntityId);
+    return request<Attachment[]>({
+      method: 'POST',
+      url: '/attachments/upload-multiple',
+      data: formData,
+      headers: { 'Content-Type': 'multipart/form-data' },
+    });
+  },
+  list: (
+    params: QueryParams & {
+      relatedEntityType?: string;
+      relatedEntityId?: string;
+      uploadedById?: string;
+    },
+  ) =>
+    request<ServerListResponse<Attachment>>({ method: 'GET', url: '/attachments', params }),
+  download: (id: string) =>
+    request<Blob>({
+      method: 'GET',
+      url: `/attachments/${id}/download`,
+      responseType: 'blob',
+    }),
+  previewBlob: (id: string) =>
+    request<Blob>({
+      method: 'GET',
+      url: `/attachments/${id}/preview`,
+      responseType: 'blob',
+    }),
+  remove: (id: string) => request({ method: 'DELETE', url: `/attachments/${id}` }),
+};
+
+// ============ 通知、工单提醒与在线求助 ============
+export interface NotificationItem {
+  id: string;
+  userId: string;
+  type: 'ticket_reminder' | 'help_request' | string;
+  title: string;
+  message: string;
+  data: {
+    route?: string;
+    ticketId?: string;
+    ticketName?: string;
+    ruleId?: string;
+    soundAttachmentId?: string | null;
+    requesterId?: string;
+    requesterName?: string;
+    description?: string;
+    sourcePage?: string;
+    event?: string;
+  } | null;
+  isRead: boolean;
+  createdAt: string;
+}
+
+export interface ReminderCondition {
+  field: string;
+  operator: 'equals' | 'notEquals' | 'includes' | 'notIncludes' | 'isEmpty' | 'isNotEmpty';
+  value?: string;
+}
+
+export interface TicketReminderRule {
+  id: string;
+  name: string;
+  eventType: 'ticket_created';
+  recipientType: 'teams' | 'users';
+  teamIds: string[];
+  userIds: string[];
+  conditionMode: 'all' | 'any';
+  conditions: ReminderCondition[];
+  soundAttachmentId: string | null;
+  toastTitle: string;
+  toastMessage: string;
+  isEnabled: boolean;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface OnlineColleague {
+  id: string;
+  username: string;
+  firstName: string;
+  lastName: string;
+  avatar: string | null;
+  status: 'online';
+  lastSeenAt: string;
+  currentPath: string | null;
+}
+
+const silentHeaders = { 'X-Silent-Error': '1' };
+
+export const notificationsApi = {
+  list: (params: { page?: number; pageSize?: number; isRead?: boolean; type?: string } = {}) =>
+    request<ServerListResponse<NotificationItem>>({
+      method: 'GET',
+      url: '/notifications',
+      params,
+      headers: silentHeaders,
+    }),
+  unreadCount: () =>
+    request<{ count: number }>({
+      method: 'GET',
+      url: '/notifications/unread-count',
+      headers: silentHeaders,
+    }),
+  markRead: (id: string) =>
+    request<NotificationItem>({ method: 'PATCH', url: `/notifications/${id}/read` }),
+  markAllRead: () =>
+    request<{ success: true; updated: number }>({
+      method: 'PATCH',
+      url: '/notifications/read-all',
+    }),
+  remove: (id: string) =>
+    request({ method: 'DELETE', url: `/notifications/${id}` }),
+  reminderRules: () =>
+    request<TicketReminderRule[]>({
+      method: 'GET',
+      url: '/notifications/reminder-rules',
+    }),
+  createReminderRule: (data: Omit<TicketReminderRule, 'id' | 'eventType' | 'createdAt' | 'updatedAt'>) =>
+    request<TicketReminderRule>({
+      method: 'POST',
+      url: '/notifications/reminder-rules',
+      data,
+    }),
+  updateReminderRule: (
+    id: string,
+    data: Omit<TicketReminderRule, 'id' | 'eventType' | 'createdAt' | 'updatedAt'>,
+  ) =>
+    request<TicketReminderRule>({
+      method: 'PATCH',
+      url: `/notifications/reminder-rules/${id}`,
+      data,
+    }),
+  removeReminderRule: (id: string) =>
+    request({ method: 'DELETE', url: `/notifications/reminder-rules/${id}` }),
+  reminderHistory: (params: { page?: number; pageSize?: number } = {}) =>
+    request<ServerListResponse<NotificationItem & {
+      user?: {
+        id: string;
+        username: string;
+        firstName: string;
+        lastName: string;
+      };
+    }>>({
+      method: 'GET',
+      url: '/notifications/reminder-history',
+      params,
+    }),
+  heartbeat: (currentPath: string) =>
+    request({
+      method: 'POST',
+      url: '/notifications/presence/heartbeat',
+      data: { currentPath },
+      headers: silentHeaders,
+    }),
+  onlineColleagues: () =>
+    request<OnlineColleague[]>({
+      method: 'GET',
+      url: '/notifications/presence/online',
+      headers: silentHeaders,
+    }),
+  sendHelp: (data: {
+    recipientUserId: string;
+    description: string;
+    sourcePage: string;
+  }) =>
+    request<NotificationItem>({
+      method: 'POST',
+      url: '/notifications/help',
+      data,
+    }),
+};
+
+// ============ Dashboard ============
+export const dashboardApi = {
+  stats: () =>
+    request<{
+      total: number;
+      todayNew: number;
+      pending: number;
+      assignedToMe: number;
+      byStatus: Array<{ name: string; value: number }>;
+    }>({ method: 'GET', url: '/dashboard/stats' }),
+  ticketsByStatus: () =>
+    request<Array<{ name: string; value: number }>>({ method: 'GET', url: '/dashboard/tickets-by-status' }),
+  ticketsByPriority: () =>
+    request<Array<{ name: string; value: number }>>({ method: 'GET', url: '/dashboard/tickets-by-priority' }),
+  ticketsTrend: () =>
+    request<{ dates: string[]; values: number[] }>({ method: 'GET', url: '/dashboard/tickets-trend' }),
+  recentActivities: (limit = 20) =>
+    request<Activity[]>({ method: 'GET', url: '/dashboard/recent-activities', params: { limit } }),
+  myTasks: () => request<DynamicRecord[]>({ method: 'GET', url: '/dashboard/my-tasks' }),
+  teamStats: () =>
+    request<{
+      hasTeam: boolean;
+      teams: Array<{
+        teamId: string;
+        teamName: string;
+        myRole: string;
+        memberCount: number;
+        ticketCount: number;
+        byStatus: Array<{ name: string; value: number }>;
+      }>;
+    }>({ method: 'GET', url: '/dashboard/team-stats' }),
+};
+
+// ============ 系统设置 ============
+export interface NavigationItemSetting {
+  key: string;
+  label: string;
+  visible: boolean;
+  sortOrder: number;
+}
+
+export interface HeaderAnnouncement {
+  id: string;
+  text: string;
+  enabled: boolean;
+  createdAt: string;
+}
+
+export interface IframePageSetting {
+  key: string;
+  name: string;
+  url: string;
+  icon: 'link' | 'global' | 'file' | 'app' | 'dashboard';
+  group: 'root' | 'entities' | 'bi' | 'hrms' | 'admin';
+  sortOrder: number;
+  enabled: boolean;
+  adminOnly: boolean;
+  accessMode: 'all' | 'admin' | 'roles';
+  allowedRoles: string[];
+  sandbox: boolean;
+  allowFullscreen: boolean;
+}
+
+export interface NavigationSettings {
+  brandTitle: string;
+  collapsedTitle: string;
+  logoUrl?: string;
+  /** 页眉 Logo 的边长（像素），图片本身仍保持原始比例。 */
+  logoSize?: number;
+  /** 浏览器标签页标题；为空时使用展开标题。 */
+  browserTitle?: string;
+  /** 浏览器标签页图标，可使用上传后的 data URL。 */
+  faviconUrl?: string;
+  announcements: HeaderAnnouncement[];
+  sidebarWidth: number;
+  collapsedWidth: number;
+  defaultCollapsed: boolean;
+  items: NavigationItemSetting[];
+  iframePages: IframePageSetting[];
+  /** 登录页自定义 */
+  loginSubtitle?: string;
+  loginBackgroundUrl?: string;
+  loginShowDefaultHint?: boolean;
+  loginButtonText?: string;
+}
+
+export const settingsApi = {
+  public: () => request<Record<string, unknown>>({ method: 'GET', url: '/settings/public' }),
+  publicBranding: () => request<Pick<NavigationSettings, 'brandTitle' | 'browserTitle' | 'logoUrl' | 'faviconUrl' | 'loginSubtitle' | 'loginBackgroundUrl' | 'loginShowDefaultHint' | 'loginButtonText'>>({ method: 'GET', url: '/settings/branding' }),
+  list: () =>
+    request<Array<{ key: string; value: unknown; type: string }>>({ method: 'GET', url: '/settings' }),
+  get: (key: string) =>
+    request<{ key: string; value: unknown; type: string }>({ method: 'GET', url: `/settings/${key}` }),
+  set: (key: string, value: string, type?: string) =>
+    request({ method: 'PUT', url: `/settings/${key}`, data: { value, type } }),
+  remove: (key: string) => request({ method: 'DELETE', url: `/settings/${key}` }),
+  getNavigation: () =>
+    request<NavigationSettings>({ method: 'GET', url: '/settings/navigation/layout' }),
+  updateNavigation: (data: NavigationSettings) =>
+    request<NavigationSettings>({
+      method: 'PUT',
+      url: '/settings/navigation/layout',
+      data,
+    }),
+};
+
+// ============ BI 数据看板 ============
+// 店铺
+export interface BiShop {
+  id: string;
+  name: string;
+  shopKey: string;
+  platform: string;
+  status: string;
+  config?: Record<string, unknown>;
+  createdAt: string;
+  updatedAt: string;
+}
+
+// 数据集
+export interface BiDataset {
+  id: string;
+  shopId: string;
+  dashboardType: string;
+  name: string;
+  sourceType: string;
+  sourceName?: string;
+  rowCount: number;
+  status: 'processing' | 'completed' | 'failed';
+  errorMsg?: string;
+  uploadById?: string;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface BiUploadPreviewField {
+  sourceField: string;
+  targetField: string;
+  fieldType: 'string' | 'number' | 'date' | 'boolean';
+  formatHint?: string;
+  isRequired?: boolean;
+  isDateField?: boolean;
+  isSubjectKey?: boolean;
+  isSubjectName?: boolean;
+  isGroupKey?: boolean;
+}
+
+export interface BiUploadPreviewFile {
+  fileName: string;
+  totalRows: number;
+  previewRows: Array<Record<string, unknown>>;
+  fields: BiUploadPreviewField[];
+  skippedRows: number;
+}
+
+export interface BiUploadPreviewResult {
+  files: BiUploadPreviewFile[];
+  allFields: BiUploadPreviewField[];
+}
+
+// 数据记录
+export interface BiDataRecord {
+  id: string;
+  shopId: string;
+  datasetId: string;
+  recordDate: string;
+  subjectKey?: string;
+  subjectName?: string;
+  groupKey?: string;
+  data: Record<string, unknown>;
+  createdAt: string;
+}
+
+// 字段映射
+export interface BiFieldMapping {
+  id: string;
+  shopId: string;
+  dashboardType: string;
+  sourceField: string;
+  targetField: string;
+  fieldType: 'string' | 'number' | 'date' | 'boolean';
+  formatHint?: string;
+  isRequired: boolean;
+  sortOrder: number;
+}
+
+// 异常规则
+export interface BiAnomalyRule {
+  id: string;
+  shopId: string;
+  dashboardType: string;
+  fieldKey: string;
+  ruleName: string;
+  conditionType: 'change_percent' | 'absolute' | 'threshold';
+  threshold: number;
+  direction: 'up' | 'down' | 'both';
+  minValue: number;
+  isEnabled: boolean;
+  sortOrder: number;
+}
+
+// 看板布局
+export interface BiDashboardLayout {
+  id: string;
+  shopId: string;
+  userId?: string;
+  dashboardType: string;
+  name: string;
+  isDefault: boolean;
+  layout?: Record<string, unknown>;
+  widgets?: BiWidgetConfig[];
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface BiWidgetConfig {
+  id: string;
+  title: string;
+  widgetType: 'kpi' | 'line' | 'bar' | 'pie' | 'table' | 'number';
+  position: { x: number; y: number; w: number; h: number };
+  config: {
+    metricField?: string;
+    groupField?: string;
+    chartStyle?: string;
+    [key: string]: unknown;
+  };
+}
+
+// KPI结果
+export interface BiKpiSummary {
+  periodType: 'daily' | 'weekly' | 'monthly';
+  totalRows: number;
+  currentPeriodRows: number;
+  previousPeriodRows: number;
+  metrics: Record<string, {
+    sum: number;
+    avg: number;
+    max: number;
+    min: number;
+    count: number;
+    prevSum: number;
+    prevAvg: number;
+    prevMax: number;
+    prevMin: number;
+    prevCount: number;
+    changePercent: number | null;
+    changeStatus: 'up' | 'down' | 'no_data';
+  }>;
+}
+
+// 趋势数据
+export interface BiTrendData {
+  periodType: string;
+  metricField: string;
+  groupField?: string;
+  categories: string[];
+  series: Array<{ name: string; data: number[] }>;
+}
+
+// 主体排行
+export interface BiSubjectList {
+  items: Array<{
+    subjectKey: string;
+    subjectName: string;
+    totalCount: number;
+    metrics: Record<string, number>;
+  }>;
+  total: number;
+  limit: number;
+  offset: number;
+}
+
+// 异常数据
+export interface BiAnomalyResult {
+  anomalies: Array<{
+    date: string;
+    field: string;
+    currentValue: number;
+    previousValue: number;
+    changePercent: number;
+    direction: 'up' | 'down';
+    subjectKey?: string;
+    subjectName?: string;
+  }>;
+  total: number;
+  threshold: number;
+  hasSpendNoConversion: boolean;
+}
+
+// 看板元数据
+export interface BiDashboardMeta {
+  subjectCount: number;
+  dateRange: { start: string; end: string };
+  dataSourceInfo: { datasetCount: number; lastUpdate: string };
+  generatedAt: string;
+}
+
+// 外部数据源
+export interface BiApiSource {
+  id: string;
+  shopId: string;
+  dashboardType: string;
+  sourceType:
+    | 'feishu_base'
+    | 'feishu_cn'
+    | 'lark_global'
+    | 'tencent_docs'
+    | 'dingtalk_docs'
+    | 'http_api';
+  name: string;
+  config: Record<string, unknown>;
+  syncField?: Array<{
+    sourceField: string;
+    targetField: string;
+    fieldType?: 'string' | 'number' | 'date' | 'boolean';
+  }>;
+  syncStatus: 'idle' | 'syncing' | 'success' | 'failed';
+  lastSyncAt?: string;
+  lastSyncCount: number;
+  lastError?: string;
+  isEnabled: boolean;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface BiDashboardMetric {
+  field: string;
+  title: string;
+  color?: string;
+  aliases?: string[];
+  aggregation?: 'sum' | 'avg' | 'count' | 'max' | 'min';
+  showInOverview?: boolean;
+}
+
+export interface BiDashboardDefinition {
+  id: string;
+  key: string;
+  name: string;
+  description?: string;
+  icon: string;
+  color: string;
+  primaryMetric?: string;
+  metrics: BiDashboardMetric[];
+  isActive: boolean;
+  isSystem: boolean;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface BiOverviewSummary {
+  totals: {
+    datasetCount: number;
+    recordCount: number;
+    subjectCount: number;
+    dashboardCount: number;
+    shopCount: number;
+  };
+  dateRange: { start: string | null; end: string | null };
+  dashboardDistribution: Array<{
+    key: string;
+    name: string;
+    color: string;
+    datasetCount: number;
+    recordCount: number;
+  }>;
+  dashboardCards: Array<{
+    key: string;
+    name: string;
+    color: string;
+    cards: Array<{
+      field: string;
+      title: string;
+      color: string;
+      value: number;
+      avg: number;
+      count: number;
+      aggregation: 'sum' | 'avg' | 'count' | 'max' | 'min';
+      changePercent: number | null;
+      changeStatus: 'up' | 'down' | 'no_data';
+    }>;
+  }>;
+  options: {
+    dashboards: Array<{
+      key: string;
+      name: string;
+      color: string;
+      isSystem: boolean;
+    }>;
+    shops: Array<{ id: string; name: string; platform: string }>;
+  };
+  generatedAt: string;
+}
+
+export interface BiOverviewDataset {
+  id: string;
+  name: string;
+  dashboardType: string;
+  dashboardName: string;
+  shopId: string;
+  shopName: string;
+  platform: string;
+  sourceType: string;
+  sourceName?: string | null;
+  apiSourceName?: string | null;
+  rowCount: number;
+  status: string;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface BiOverviewRecord {
+  id: string;
+  dashboardType: string;
+  dashboardName: string;
+  shopId: string;
+  shopName: string;
+  platform: string;
+  datasetId: string;
+  datasetName: string;
+  sourceType: string;
+  sourceName?: string | null;
+  recordDate: string;
+  subjectKey?: string | null;
+  subjectName?: string | null;
+  groupKey?: string | null;
+  data: Record<string, unknown>;
+}
+
+export const biApi = {
+  // 店铺
+  getShops: (params?: any) =>
+    request<{ items: BiShop[]; total: number; limit: number; offset: number }>({
+      method: 'GET',
+      url: '/bi/shops',
+      params,
+    }),
+  getShop: (id: string) =>
+    request<BiShop>({ method: 'GET', url: `/bi/shops/${id}` }),
+  createShop: (data: any) =>
+    request<BiShop>({ method: 'POST', url: '/bi/shops', data }),
+  updateShop: (id: string, data: any) =>
+    request<BiShop>({ method: 'PATCH', url: `/bi/shops/${id}`, data }),
+  deleteShop: (id: string) =>
+    request({ method: 'DELETE', url: `/bi/shops/${id}` }),
+
+  // 上传
+  uploadPreview: (formData: FormData) =>
+    request<BiUploadPreviewResult>({ method: 'POST', url: '/bi/upload/preview', data: formData, headers: { 'Content-Type': 'multipart/form-data' } }),
+  uploadConfirm: (formData: FormData) =>
+    request<BiDataset>({ method: 'POST', url: '/bi/upload/confirm', data: formData, headers: { 'Content-Type': 'multipart/form-data' } }),
+  getDatasets: (params: any) =>
+    request<{ items: BiDataset[]; total: number; limit: number; offset: number }>({ method: 'GET', url: '/bi/upload/datasets', params }),
+  getDataset: (id: string) =>
+    request<BiDataset>({ method: 'GET', url: `/bi/upload/datasets/${id}` }),
+  deleteDataset: (id: string) =>
+    request({ method: 'DELETE', url: `/bi/upload/datasets/${id}` }),
+  getDataRecords: (datasetId: string, params?: any) =>
+    request<{ items: BiDataRecord[]; total: number; limit: number; offset: number }>({
+      method: 'GET',
+      url: `/bi/upload/datasets/${datasetId}/records`,
+      params,
+    }),
+  updateDataRecord: (id: string, data: any) =>
+    request<BiDataRecord>({ method: 'PATCH', url: `/bi/upload/records/${id}`, data }),
+  deleteDataRecord: (id: string) =>
+    request({ method: 'DELETE', url: `/bi/upload/records/${id}` }),
+
+  // 数据查询
+  getKpi: (params: any) => {
+    const { filters, ...rest } = params;
+    return request<BiKpiSummary>({
+      method: 'GET',
+      url: '/bi/data/kpi',
+      params: {
+        ...rest,
+        ...(filters?.length ? { filters: JSON.stringify(filters) } : {}),
+      },
+    });
+  },
+  getTrend: (params: any) => {
+    const { filters, ...rest } = params;
+    return request<BiTrendData>({
+      method: 'GET',
+      url: '/bi/data/trend',
+      params: {
+        ...rest,
+        ...(filters?.length ? { filters: JSON.stringify(filters) } : {}),
+      },
+    });
+  },
+  getSubjectList: (params: any) => {
+    const { filters, ...rest } = params;
+    return request<BiSubjectList>({
+      method: 'GET',
+      url: '/bi/data/subject-list',
+      params: {
+        ...rest,
+        ...(filters?.length ? { filters: JSON.stringify(filters) } : {}),
+      },
+    });
+  },
+  getAnomalies: (params: any) => {
+    const { filters, ...rest } = params;
+    return request<BiAnomalyResult>({
+      method: 'GET',
+      url: '/bi/data/anomalies',
+      params: {
+        ...rest,
+        ...(filters?.length ? { filters: JSON.stringify(filters) } : {}),
+      },
+    });
+  },
+  getDetailRecords: (params: any) => {
+    const { filters, ...rest } = params;
+    return request<{ items: any[]; total: number; limit: number; offset: number }>({
+      method: 'GET',
+      url: '/bi/data/detail-records',
+      params: {
+        ...rest,
+        ...(filters?.length ? { filters: JSON.stringify(filters) } : {}),
+      },
+    });
+  },
+  getMeta: (params: any) =>
+    request<BiDashboardMeta>({ method: 'GET', url: '/bi/data/meta', params }),
+
+  // 导出
+  exportData: (data: any) =>
+    request<Blob>({ method: 'POST', url: '/bi/export/data', data, responseType: 'blob' }),
+  exportSnapshot: (data: any) =>
+    request<Blob>({ method: 'POST', url: '/bi/export/snapshot', data, responseType: 'blob' }),
+
+  // 布局
+  getLayouts: (params: any) =>
+    request<{ items: BiDashboardLayout[]; total: number; limit: number; offset: number }>({ method: 'GET', url: '/bi/layouts', params }),
+  getDefaultLayout: (params: any) =>
+    request<BiDashboardLayout>({ method: 'GET', url: '/bi/layouts/default', params }),
+  getLayout: (id: string) =>
+    request<BiDashboardLayout>({ method: 'GET', url: `/bi/layouts/${id}` }),
+  createLayout: (data: any) =>
+    request<BiDashboardLayout>({ method: 'POST', url: '/bi/layouts', data }),
+  updateLayout: (id: string, data: any) =>
+    request<BiDashboardLayout>({ method: 'PATCH', url: `/bi/layouts/${id}`, data }),
+  deleteLayout: (id: string) =>
+    request({ method: 'DELETE', url: `/bi/layouts/${id}` }),
+  setDefaultLayout: (id: string) =>
+    request({ method: 'POST', url: `/bi/layouts/${id}/default` }),
+
+  // 配置 - 字段映射
+  getFieldMappings: (params: any) =>
+    request<BiFieldMapping[]>({ method: 'GET', url: '/bi/config/field-mappings', params }),
+  createFieldMapping: (data: any) =>
+    request<BiFieldMapping>({ method: 'POST', url: '/bi/config/field-mappings', data }),
+  updateFieldMapping: (id: string, data: any) =>
+    request<BiFieldMapping>({ method: 'PATCH', url: `/bi/config/field-mappings/${id}`, data }),
+  deleteFieldMapping: (id: string) =>
+    request({ method: 'DELETE', url: `/bi/config/field-mappings/${id}` }),
+  batchFieldMappings: (data: any) =>
+    request<BiFieldMapping[]>({ method: 'POST', url: '/bi/config/field-mappings/batch', data }),
+
+  // 配置 - 异常规则
+  getAnomalyRules: (params: any) =>
+    request<BiAnomalyRule[]>({ method: 'GET', url: '/bi/config/anomaly-rules', params }),
+  createAnomalyRule: (data: any) =>
+    request<BiAnomalyRule>({ method: 'POST', url: '/bi/config/anomaly-rules', data }),
+  updateAnomalyRule: (id: string, data: any) =>
+    request<BiAnomalyRule>({ method: 'PATCH', url: `/bi/config/anomaly-rules/${id}`, data }),
+  deleteAnomalyRule: (id: string) =>
+    request({ method: 'DELETE', url: `/bi/config/anomaly-rules/${id}` }),
+
+  // 外部数据源
+  getApiSources: (params: any) =>
+    request<{ items: BiApiSource[]; total: number; limit: number; offset: number }>({ method: 'GET', url: '/bi/api-sources', params }),
+  getApiSource: (id: string) =>
+    request<BiApiSource>({ method: 'GET', url: `/bi/api-sources/${id}` }),
+  createApiSource: (data: any) =>
+    request<BiApiSource>({ method: 'POST', url: '/bi/api-sources', data }),
+  updateApiSource: (id: string, data: any) =>
+    request<BiApiSource>({ method: 'PATCH', url: `/bi/api-sources/${id}`, data }),
+  deleteApiSource: (id: string) =>
+    request({ method: 'DELETE', url: `/bi/api-sources/${id}` }),
+  syncApiSource: (id: string) =>
+    request<{
+      syncStatus: string;
+      recordCount: number;
+      skippedRows: number;
+      message: string;
+    }>({ method: 'POST', url: `/bi/api-sources/${id}/sync` }),
+  testApiSource: (id: string) =>
+    request<{
+      success: boolean;
+      provider: string;
+      recordCount: number;
+      fields: string[];
+      preview: Array<Record<string, unknown>>;
+    }>({ method: 'POST', url: `/bi/api-sources/${id}/test` }),
+
+  // 看板实体
+  getDashboardDefinitions: (params?: { includeInactive?: boolean }) =>
+    request<BiDashboardDefinition[]>({
+      method: 'GET',
+      url: '/bi/dashboard-definitions',
+      params,
+    }),
+  getDashboardDefinition: (key: string) =>
+    request<BiDashboardDefinition>({
+      method: 'GET',
+      url: `/bi/dashboard-definitions/${key}`,
+    }),
+  createDashboardDefinition: (data: any) =>
+    request<BiDashboardDefinition>({
+      method: 'POST',
+      url: '/bi/dashboard-definitions',
+      data,
+    }),
+  updateDashboardDefinition: (id: string, data: any) =>
+    request<BiDashboardDefinition>({
+      method: 'PATCH',
+      url: `/bi/dashboard-definitions/${id}`,
+      data,
+    }),
+  deleteDashboardDefinition: (id: string) =>
+    request({ method: 'DELETE', url: `/bi/dashboard-definitions/${id}` }),
+
+  // 数据纵览
+  getOverviewSummary: (params?: any) =>
+    request<BiOverviewSummary>({
+      method: 'GET',
+      url: '/bi/overview/summary',
+      params,
+    }),
+  getOverviewDatasets: (params?: any) =>
+    request<{ items: BiOverviewDataset[]; total: number; page: number; pageSize: number }>({
+      method: 'GET',
+      url: '/bi/overview/datasets',
+      params,
+    }),
+  getOverviewRecords: (params?: any) =>
+    request<{
+      items: BiOverviewRecord[];
+      fields: string[];
+      total: number;
+      page: number;
+      pageSize: number;
+    }>({
+      method: 'GET',
+      url: '/bi/overview/records',
+      params,
+    }),
+};
+
+// ============ HRMS 人力测算 ============
+export type HrmsSourceKind = 'bi_dashboard' | 'external_api';
+export type HrmsMetricRole = 'business' | 'reception' | 'combined';
+export type HrmsShopScope = 'all' | 'selected';
+export type HrmsDimension = 'daily' | 'weekly' | 'monthly';
+
+export interface HrmsDataBinding {
+  id: string;
+  name: string;
+  sourceKind: HrmsSourceKind;
+  metricRole: HrmsMetricRole;
+  shopScope: HrmsShopScope;
+  shopId: string;
+  dashboardType: string;
+  apiSourceId?: string | null;
+  dateField?: string | null;
+  brandField?: string | null;
+  salesField: string;
+  ordersField?: string | null;
+  receptionField: string;
+  isEnabled: boolean;
+  createdAt: string;
+  updatedAt: string;
+  shop?: { id: string; name: string; platform: string } | null;
+  dashboard?: { key: string; name: string } | null;
+  apiSource?: {
+    id: string;
+    name: string;
+    sourceType: string;
+    syncStatus: string;
+    lastSyncAt?: string | null;
+    lastSyncCount: number;
+    lastError?: string | null;
+  } | null;
+}
+
+export interface HrmsSourceField {
+  key: string;
+  label: string;
+  sample?: unknown;
+  numeric: boolean;
+}
+
+export interface HrmsHistorySummary {
+  dimension: HrmsDimension;
+  sourceCount: number;
+  recordCount: number;
+  dayCount: number;
+  dateRange: { start: string | null; end: string | null };
+  totals: { sales: number; orders: number; reception: number };
+  trend: Array<{
+    date: string;
+    sales: number;
+    orders: number;
+    reception: number;
+  }>;
+}
+
+export interface HrmsPredictionSettings {
+  id: string;
+  dailyHistoryDays: number;
+  monthlyHistoryDays: number;
+  maxPerPerson: number;
+  capacityDays: number;
+  bufferRate: number;
+  priceWeight: number;
+  updatedAt: string;
+}
+
+export interface HrmsPredictionResult {
+  dimension: HrmsDimension;
+  periods: number;
+  estimatedSales: number;
+  historyWindowDays: number;
+  historyDays: number;
+  maxPerPerson: number;
+  priceWeight: number;
+  receptionWeight: number;
+  bufferRate: number;
+  brands: Array<{
+    brand: string;
+    historyDays: number;
+    salesSharePercent: number;
+    avgPrice: number | null;
+    receptionPerOrder: number | null;
+    receptionSalesRatio: number | null;
+    estimatedSales: number;
+    estimatedOrders: number;
+    receptionByPrice: number | null;
+    receptionByRatio: number | null;
+    estimatedReception: number;
+  }>;
+  estimatedOrders: number;
+  receptionByPrice: number;
+  receptionByRatio: number;
+  estimatedReception: number;
+  baseManpower: number;
+  bufferedManpower: number;
+  coverageExtra: number;
+  finalManpower: number;
+  confidence95: { low: number; high: number; margin: number };
+  manpowerRange: { low: number; high: number };
+  byPeriod: Array<{
+    key: string;
+    label: string;
+    sharePercent: number;
+    estimatedSales: number;
+    estimatedReception: number;
+    baseManpower: number;
+    bufferedManpower: number;
+    coverageExtra: number;
+    finalManpower: number;
+  }>;
+  formula: {
+    pathA: string;
+    pathB: string;
+    blend: string;
+    manpower: string;
+  };
+  generatedAt: string;
+}
+
+export type HrmsAttendanceStatus = 'online' | 'away' | 'offline';
+
+export interface HrmsTeamRef {
+  id: string;
+  name: string;
+}
+
+export interface HrmsEmployee {
+  id: string;
+  username?: string | null;
+  name: string;
+  employeeNo?: string | null;
+  department?: string | null;
+  employmentType: 'internal' | 'outsourced';
+  userId?: string | null;
+  isActive: boolean;
+  teams: HrmsTeamRef[];
+}
+
+export interface HrmsShiftTemplate {
+  id: string;
+  name: string;
+  startTime: string;
+  endTime: string;
+  breakMinutes: number;
+  color: string;
+  isActive: boolean;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface HrmsSchedule {
+  id: string;
+  employeeId: string;
+  userId?: string | null;
+  shiftTemplateId?: string | null;
+  workDate: string;
+  startAt: string;
+  endAt: string;
+  scheduledMinutes: number;
+  expectedMinutes: number;
+  status: 'scheduled' | 'completed' | 'cancelled';
+  note?: string | null;
+  employee?: HrmsEmployee;
+  shiftTemplate?: HrmsShiftTemplate | null;
+}
+
+export interface HrmsAttendanceCurrent {
+  status: HrmsAttendanceStatus;
+  session: null | {
+    id: string;
+    checkInAt: string;
+    lastHeartbeatAt: string;
+    lastActivityAt: string;
+    status: HrmsAttendanceStatus;
+    liveSeconds: number;
+  };
+  todaySeconds: number;
+  nextSchedule?: HrmsSchedule | null;
+  awayAfterSeconds: number;
+  checkoutAfterSeconds: number;
+  inactivityMinutes: number;
+  inactivityDeadline?: string | null;
+  requiresCheckIn: boolean;
+  lastCheckoutReason?: string | null;
+  serverTime: string;
+}
+
+export interface HrmsOnlineBoard {
+  serverTime: string;
+  summary: { total: number; online: number; away: number; offline: number };
+  employees: Array<
+    HrmsEmployee & {
+      avatar?: string | null;
+      status: HrmsAttendanceStatus;
+      checkInAt?: string | null;
+      lastHeartbeatAt?: string | null;
+      liveSeconds: number;
+      todaySeconds: number;
+    }
+  >;
+}
+
+export interface HrmsMonthlyStats {
+  month: string;
+  range: { start: string; end: string };
+  totals: {
+    actualMinutes: number;
+    scheduledMinutes: number;
+    expectedMinutes: number;
+    attendanceRate: number | null;
+  };
+  rows: Array<
+    HrmsEmployee & {
+      employeeId: string;
+      actualMinutes: number;
+      scheduledMinutes: number;
+      expectedMinutes: number;
+      scheduleDays: number;
+      attendanceRate: number | null;
+      varianceMinutes: number;
+    }
+  >;
+}
+
+export interface HrmsAttendanceLog {
+  id: string;
+  checkInAt: string;
+  lastHeartbeatAt: string;
+  checkOutAt?: string | null;
+  status: HrmsAttendanceStatus;
+  durationSeconds: number;
+  autoCheckedOut: boolean;
+  checkoutReason?: 'manual' | 'heartbeat_timeout' | 'inactivity_timeout' | 'admin' | null;
+  user: HrmsEmployee;
+  schedule?: HrmsSchedule | null;
+}
+
+export type HrmsAuditAction =
+  | 'page_view'
+  | 'interaction'
+  | 'check_in'
+  | 'recheck_in'
+  | 'check_out'
+  | 'inactivity_checkout';
+
+export interface HrmsOperationAudit {
+  id: string;
+  userId: string;
+  sessionId?: string | null;
+  actionType: HrmsAuditAction;
+  route?: string | null;
+  target?: string | null;
+  metadata?: string | null;
+  ipAddress?: string | null;
+  userAgent?: string | null;
+  createdAt: string;
+  user: HrmsEmployee;
+}
+
+export interface HrmsAttendanceSetting {
+  id: string;
+  inactivityMinutes: number;
+  updatedAt: string;
+}
+
+export const hrmsApi = {
+  getBindings: () =>
+    request<HrmsDataBinding[]>({ method: 'GET', url: '/hrms/bindings' }),
+  createBinding: (data: Partial<HrmsDataBinding>) =>
+    request<HrmsDataBinding>({ method: 'POST', url: '/hrms/bindings', data }),
+  updateBinding: (id: string, data: Partial<HrmsDataBinding>) =>
+    request<HrmsDataBinding>({
+      method: 'PATCH',
+      url: `/hrms/bindings/${id}`,
+      data,
+    }),
+  deleteBinding: (id: string) =>
+    request({ method: 'DELETE', url: `/hrms/bindings/${id}` }),
+  syncBinding: (id: string) =>
+    request<{
+      bindingId: string;
+      syncStatus: string;
+      recordCount: number;
+      skippedRows: number;
+      message: string;
+    }>({ method: 'POST', url: `/hrms/bindings/${id}/sync` }),
+  getSourceFields: (params: {
+    sourceKind: HrmsSourceKind;
+    shopScope?: HrmsShopScope;
+    shopId?: string;
+    dashboardType?: string;
+    apiSourceId?: string;
+  }) =>
+    request<{
+      fields: HrmsSourceField[];
+      preview: Array<Record<string, unknown>>;
+      recordCount: number;
+      shopCount: number;
+      sourceName: string;
+      hasData: boolean;
+    }>({ method: 'GET', url: '/hrms/source-fields', params }),
+  getHistory: (dimension: HrmsDimension) =>
+    request<HrmsHistorySummary>({
+      method: 'GET',
+      url: '/hrms/history',
+      params: { dimension },
+    }),
+  predict: (data: {
+    dimension: HrmsDimension;
+    periods: number;
+    estimatedSales: number;
+    maxPerPerson?: number;
+    priceWeight?: number;
+    bufferRate?: number;
+  }) =>
+    request<HrmsPredictionResult>({
+      method: 'POST',
+      url: '/hrms/predict',
+      data,
+    }),
+  getPredictionRuns: () =>
+    request<
+      Array<{
+        id: string;
+        dimension: HrmsDimension;
+        periods: number;
+        estimatedSales: number;
+        result: HrmsPredictionResult;
+        createdAt: string;
+      }>
+    >({ method: 'GET', url: '/hrms/prediction-runs' }),
+  getSettings: () =>
+    request<HrmsPredictionSettings>({
+      method: 'GET',
+      url: '/hrms/settings',
+    }),
+  updateSettings: (data: Partial<HrmsPredictionSettings>) =>
+    request<HrmsPredictionSettings>({
+      method: 'PATCH',
+      url: '/hrms/settings',
+      data,
+    }),
+  getAttendanceCurrent: () =>
+    request<HrmsAttendanceCurrent>({
+      method: 'GET',
+      url: '/hrms/attendance/me',
+      headers: silentHeaders,
+    }),
+  checkIn: () =>
+    request<HrmsAttendanceCurrent>({
+      method: 'POST',
+      url: '/hrms/attendance/check-in',
+    }),
+  heartbeat: () =>
+    request<HrmsAttendanceCurrent>({
+      method: 'POST',
+      url: '/hrms/attendance/heartbeat',
+      headers: silentHeaders,
+    }),
+  reportActivity: (data: {
+    actionType: 'page_view' | 'interaction';
+    route?: string;
+    target?: string;
+    metadata?: string;
+  }) =>
+    request<HrmsAttendanceCurrent>({
+      method: 'POST',
+      url: '/hrms/attendance/activity',
+      data,
+      headers: silentHeaders,
+    }),
+  checkOut: () =>
+    request<HrmsAttendanceCurrent>({
+      method: 'POST',
+      url: '/hrms/attendance/check-out',
+    }),
+  getOnlineBoard: (teamId?: string) =>
+    request<HrmsOnlineBoard>({
+      method: 'GET',
+      url: '/hrms/attendance/online',
+      params: { teamId },
+    }),
+  getAttendanceEmployees: () =>
+    request<HrmsEmployee[]>({
+      method: 'GET',
+      url: '/hrms/attendance/employees',
+    }),
+  createAttendanceEmployee: (data: {
+    name: string;
+    employeeNo?: string;
+    department?: string;
+    employmentType?: 'internal' | 'outsourced';
+  }) =>
+    request<HrmsEmployee>({
+      method: 'POST',
+      url: '/hrms/attendance/employees',
+      data,
+    }),
+  updateAttendanceEmployee: (
+    id: string,
+    data: Partial<
+      Pick<
+        HrmsEmployee,
+        'name' | 'employeeNo' | 'department' | 'employmentType' | 'isActive'
+      >
+    >,
+  ) =>
+    request<HrmsEmployee>({
+      method: 'PATCH',
+      url: `/hrms/attendance/employees/${id}`,
+      data,
+    }),
+  deleteAttendanceEmployee: (id: string) =>
+    request({
+      method: 'DELETE',
+      url: `/hrms/attendance/employees/${id}`,
+    }),
+  getMonthlyStats: (params?: { month?: string; userId?: string; teamId?: string }) =>
+    request<HrmsMonthlyStats>({
+      method: 'GET',
+      url: '/hrms/attendance/monthly-stats',
+      params,
+    }),
+  getOperationAudits: (params?: {
+    startDate?: string;
+    endDate?: string;
+    userId?: string;
+    teamId?: string;
+    actionType?: HrmsAuditAction;
+    limit?: number;
+  }) =>
+    request<{ range: { start: string; end: string }; items: HrmsOperationAudit[] }>({
+      method: 'GET',
+      url: '/hrms/attendance/audits',
+      params,
+    }),
+  getAttendanceSetting: () =>
+    request<HrmsAttendanceSetting>({
+      method: 'GET',
+      url: '/hrms/attendance/inactivity-settings',
+    }),
+  updateAttendanceSetting: (inactivityMinutes: number) =>
+    request<HrmsAttendanceSetting>({
+      method: 'PATCH',
+      url: '/hrms/attendance/inactivity-settings',
+      data: { inactivityMinutes },
+    }),
+  getAttendanceLogs: (params?: {
+    startDate?: string;
+    endDate?: string;
+    userId?: string;
+    teamId?: string;
+  }) =>
+    request<{ range: { start: string; end: string }; items: HrmsAttendanceLog[] }>({
+      method: 'GET',
+      url: '/hrms/attendance/logs',
+      params,
+    }),
+  exportAttendanceLogs: (params?: {
+    startDate?: string;
+    endDate?: string;
+    userId?: string;
+    teamId?: string;
+  }) =>
+    request<Blob>({
+      method: 'GET',
+      url: '/hrms/attendance/export',
+      params,
+      responseType: 'blob',
+    }),
+  getShiftTemplates: () =>
+    request<HrmsShiftTemplate[]>({
+      method: 'GET',
+      url: '/hrms/shift-templates',
+    }),
+  createShiftTemplate: (data: Partial<HrmsShiftTemplate>) =>
+    request<HrmsShiftTemplate>({
+      method: 'POST',
+      url: '/hrms/shift-templates',
+      data,
+    }),
+  updateShiftTemplate: (id: string, data: Partial<HrmsShiftTemplate>) =>
+    request<HrmsShiftTemplate>({
+      method: 'PATCH',
+      url: `/hrms/shift-templates/${id}`,
+      data,
+    }),
+  deleteShiftTemplate: (id: string) =>
+    request({ method: 'DELETE', url: `/hrms/shift-templates/${id}` }),
+  getSchedules: (params?: {
+    month?: string;
+    startDate?: string;
+    endDate?: string;
+    userId?: string;
+    teamId?: string;
+  }) =>
+    request<HrmsSchedule[]>({
+      method: 'GET',
+      url: '/hrms/schedules',
+      params,
+    }),
+  createSchedule: (data: {
+    employeeId: string;
+    shiftTemplateId: string;
+    workDate: string;
+    expectedMinutes?: number;
+    note?: string;
+  }) =>
+    request<HrmsSchedule>({
+      method: 'POST',
+      url: '/hrms/schedules',
+      data,
+    }),
+  updateSchedule: (id: string, data: Partial<HrmsSchedule>) =>
+    request<HrmsSchedule>({
+      method: 'PATCH',
+      url: `/hrms/schedules/${id}`,
+      data,
+    }),
+  deleteSchedule: (id: string) =>
+    request({ method: 'DELETE', url: `/hrms/schedules/${id}` }),
+  importSchedules: (file: File) => {
+    const data = new FormData();
+    data.append('file', file);
+    return request<{
+      totalRows: number;
+      created: number;
+      updated: number;
+      skipped: number;
+      errors: Array<{ row: number; message: string }>;
+    }>({
+      method: 'POST',
+      url: '/hrms/schedules/import',
+      data,
+    });
+  },
+  downloadScheduleImportTemplate: () =>
+    request<Blob>({
+      method: 'GET',
+      url: '/hrms/schedules/import-template',
+      responseType: 'blob',
+    }),
+};
+
+// ============ 系统授权 ============
+export interface LicenseStatus {
+  activated: boolean;
+  status: 'active' | 'expired' | 'revoked' | 'none';
+  codeType?: string;
+  seatsLimit?: number;
+  expiresAt?: string;
+  expiresInDays?: number;
+}
+
+export const licenseApi = {
+  getStatus: () =>
+    request<LicenseStatus>({ method: 'GET', url: '/license/status' }),
+  activate: (code: string, deviceInfo?: string) =>
+    request<{ success: boolean; codeType: string; seatsLimit: number; expiresAt: string }>({
+      method: 'POST',
+      url: '/license/activate',
+      data: { code, deviceInfo },
+    }),
+};
+
+// Re-export common types
+export type {
+  AuthUser,
+  PaginatedResult,
+  EntityDef,
+  FieldDef,
+  LayoutDef,
+  ListColumn,
+  DynamicRecord,
+  RecordSyncTarget,
+  SyncedRecordSummary,
+  Workflow,
+  WorkflowLog,
+  Role,
+  Team,
+  User,
+  ApiUser,
+  Activity,
+  Attachment,
+  Permission,
+};

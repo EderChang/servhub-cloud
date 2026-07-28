@@ -1,0 +1,466 @@
+import {
+  BadRequestException,
+  ForbiddenException,
+  Injectable,
+  Logger,
+  NotFoundException,
+} from '@nestjs/common';
+import { PrismaService } from '../../prisma/prisma.service';
+import { AuthenticatedUser } from '../../common/decorators/current-user.decorator';
+import {
+  PresenceHeartbeatDto,
+  QueryNotificationDto,
+  SendHelpRequestDto,
+  UpsertTicketReminderRuleDto,
+} from './dto';
+import { toJsonString, fromJsonString, calculatePagination } from '../../common/utils/index';
+import { AttachmentsService } from '../attachments/attachments.service';
+
+interface TicketCreatedPayload {
+  id: string;
+  name: string;
+  data: Record<string, unknown>;
+  assignedTeamId?: string | null;
+  assignedToId?: string | null;
+}
+
+interface ReminderCondition {
+  field: string;
+  operator: 'equals' | 'notEquals' | 'includes' | 'notIncludes' | 'isEmpty' | 'isNotEmpty';
+  value?: unknown;
+}
+
+@Injectable()
+export class NotificationsService {
+  private readonly logger = new Logger(NotificationsService.name);
+
+  constructor(
+    private readonly prisma: PrismaService,
+    private readonly attachmentsService: AttachmentsService,
+  ) {}
+
+  // 创建通知 (供其他模块调用)
+  async create(params: {
+    userId: string;
+    type: string;
+    title: string;
+    message: string;
+    data?: Record<string, unknown>;
+  }): Promise<void> {
+    try {
+      await this.prisma.notification.create({
+        data: {
+          userId: params.userId,
+          type: params.type,
+          title: params.title,
+          message: params.message,
+          data: params.data !== undefined ? toJsonString(params.data) : null,
+        },
+      });
+    } catch (err) {
+      // 通知创建失败不应阻断主流程, 仅记录日志
+      this.logger.error(`创建通知失败: ${err instanceof Error ? err.message : String(err)}`);
+    }
+  }
+
+  // 批量创建通知 (供其他模块调用)
+  async createMany(params: {
+    userIds: string[];
+    type: string;
+    title: string;
+    message: string;
+    data?: Record<string, unknown>;
+  }): Promise<void> {
+    if (!params.userIds.length) return;
+    try {
+      await this.prisma.notification.createMany({
+        data: params.userIds.map((userId) => ({
+          userId,
+          type: params.type,
+          title: params.title,
+          message: params.message,
+          data: params.data !== undefined ? toJsonString(params.data) : null,
+        })),
+      });
+    } catch (err) {
+      this.logger.error(`批量创建通知失败: ${err instanceof Error ? err.message : String(err)}`);
+    }
+  }
+
+  // 当前用户通知列表 (分页)
+  async findAll(userId: string, query: QueryNotificationDto) {
+    const { page = 1, pageSize = 20, isRead, type } = query;
+    const where: Record<string, unknown> = { userId };
+    if (typeof isRead === 'boolean') where.isRead = isRead;
+    if (type) where.type = type;
+
+    const [items, total] = await Promise.all([
+      this.prisma.notification.findMany({
+        where,
+        skip: (page - 1) * pageSize,
+        take: pageSize,
+        orderBy: { createdAt: 'desc' },
+      }),
+      this.prisma.notification.count({ where }),
+    ]);
+
+    return {
+      items: items.map((item) => ({
+        ...item,
+        data: fromJsonString<unknown>(item.data as string | null, null),
+      })),
+      pagination: calculatePagination(total, page, pageSize),
+    };
+  }
+
+  // 未读数量
+  async unreadCount(userId: string): Promise<{ count: number }> {
+    const count = await this.prisma.notification.count({
+      where: { userId, isRead: false },
+    });
+    return { count };
+  }
+
+  // 标记单条已读
+  async markAsRead(id: string, user: AuthenticatedUser) {
+    const notification = await this.prisma.notification.findUnique({ where: { id } });
+    if (!notification) {
+      throw new NotFoundException('通知不存在');
+    }
+    if (notification.userId !== user.id && !user.roles.includes('admin')) {
+      throw new ForbiddenException('无权操作此通知');
+    }
+    const updated = await this.prisma.notification.update({
+      where: { id },
+      data: { isRead: true },
+    });
+    return {
+      ...updated,
+      data: fromJsonString<unknown>(updated.data as string | null, null),
+    };
+  }
+
+  // 全部标记已读
+  async markAllAsRead(userId: string) {
+    const result = await this.prisma.notification.updateMany({
+      where: { userId, isRead: false },
+      data: { isRead: true },
+    });
+    return { success: true, updated: result.count };
+  }
+
+  // 删除通知
+  async remove(id: string, user: AuthenticatedUser) {
+    const notification = await this.prisma.notification.findUnique({ where: { id } });
+    if (!notification) {
+      throw new NotFoundException('通知不存在');
+    }
+    if (notification.userId !== user.id && !user.roles.includes('admin')) {
+      throw new ForbiddenException('无权删除此通知');
+    }
+    await this.prisma.notification.delete({ where: { id } });
+    return { success: true, message: '通知已删除' };
+  }
+
+  async listReminderRules(user: AuthenticatedUser) {
+    this.assertAdmin(user);
+    const items = await this.prisma.ticketReminderRule.findMany({
+      orderBy: { createdAt: 'desc' },
+    });
+    return items.map((item) => this.transformRule(item));
+  }
+
+  async createReminderRule(dto: UpsertTicketReminderRuleDto, user: AuthenticatedUser) {
+    this.assertAdmin(user);
+    await this.validateReminderRule(dto);
+    const item = await this.prisma.ticketReminderRule.create({
+      data: this.ruleData(dto, user.id),
+    });
+    return this.transformRule(item);
+  }
+
+  async updateReminderRule(
+    id: string,
+    dto: UpsertTicketReminderRuleDto,
+    user: AuthenticatedUser,
+  ) {
+    this.assertAdmin(user);
+    const existing = await this.prisma.ticketReminderRule.findUnique({ where: { id } });
+    if (!existing) throw new NotFoundException('提醒规则不存在');
+    await this.validateReminderRule(dto);
+    const item = await this.prisma.ticketReminderRule.update({
+      where: { id },
+      data: this.ruleData(dto),
+    });
+    return this.transformRule(item);
+  }
+
+  async removeReminderRule(id: string, user: AuthenticatedUser) {
+    this.assertAdmin(user);
+    const existing = await this.prisma.ticketReminderRule.findUnique({ where: { id } });
+    if (!existing) throw new NotFoundException('提醒规则不存在');
+    await this.prisma.ticketReminderRule.delete({ where: { id } });
+    return { success: true };
+  }
+
+  async reminderHistory(user: AuthenticatedUser, page = 1, pageSize = 20) {
+    this.assertAdmin(user);
+    const safePage = Math.max(1, page);
+    const safePageSize = Math.min(100, Math.max(1, pageSize));
+    const where = { type: 'ticket_reminder' };
+    const [items, total] = await Promise.all([
+      this.prisma.notification.findMany({
+        where,
+        include: {
+          user: {
+            select: {
+              id: true,
+              username: true,
+              firstName: true,
+              lastName: true,
+            },
+          },
+        },
+        orderBy: { createdAt: 'desc' },
+        skip: (safePage - 1) * safePageSize,
+        take: safePageSize,
+      }),
+      this.prisma.notification.count({ where }),
+    ]);
+    return {
+      items: items.map((item) => ({
+        ...item,
+        data: fromJsonString(item.data, null),
+      })),
+      pagination: calculatePagination(total, safePage, safePageSize),
+    };
+  }
+
+  async notifyTicketCreated(ticket: TicketCreatedPayload): Promise<void> {
+    try {
+      const rules = await this.prisma.ticketReminderRule.findMany({
+        where: { eventType: 'ticket_created', isEnabled: true },
+      });
+      for (const rule of rules) {
+        const conditions = fromJsonString<ReminderCondition[]>(rule.conditions, []);
+        if (!this.matchesConditions(ticket, conditions, rule.conditionMode)) continue;
+
+        const teamIds = fromJsonString<string[]>(rule.teamIds, []);
+        const configuredUserIds = fromJsonString<string[]>(rule.userIds, []);
+        let recipientIds = configuredUserIds;
+        if (rule.recipientType === 'teams' && teamIds.length > 0) {
+          const members = await this.prisma.teamMember.findMany({
+            where: { teamId: { in: teamIds }, user: { status: 'active' } },
+            select: { userId: true },
+          });
+          recipientIds = members.map((item) => item.userId);
+        }
+        recipientIds = Array.from(new Set(recipientIds));
+        if (recipientIds.length === 0) continue;
+
+        const values = {
+          id: ticket.id,
+          name: ticket.name,
+          ...(ticket.data ?? {}),
+        };
+        await this.createMany({
+          userIds: recipientIds,
+          type: 'ticket_reminder',
+          title: this.renderTemplate(rule.toastTitle, values),
+          message: this.renderTemplate(rule.toastMessage, values),
+          data: {
+            ticketId: ticket.id,
+            ticketName: ticket.name,
+            route: `/tickets/${ticket.id}`,
+            ruleId: rule.id,
+            soundAttachmentId: rule.soundAttachmentId,
+            event: 'ticket_created',
+          },
+        });
+      }
+    } catch (error) {
+      this.logger.error(
+        `工单提醒处理失败: ${error instanceof Error ? error.message : String(error)}`,
+      );
+    }
+  }
+
+  async heartbeat(userId: string, dto: PresenceHeartbeatDto) {
+    const now = new Date();
+    await this.prisma.userPresence.upsert({
+      where: { userId },
+      create: {
+        userId,
+        lastSeenAt: now,
+        currentPath: dto.currentPath?.slice(0, 500) || null,
+        status: 'online',
+      },
+      update: {
+        lastSeenAt: now,
+        currentPath: dto.currentPath?.slice(0, 500) || null,
+        status: 'online',
+      },
+    });
+    return { status: 'online', lastSeenAt: now };
+  }
+
+  async onlineColleagues(userId: string) {
+    const cutoff = new Date(Date.now() - 90_000);
+    const presence = await this.prisma.userPresence.findMany({
+      where: { userId: { not: userId }, lastSeenAt: { gte: cutoff } },
+      orderBy: { lastSeenAt: 'desc' },
+    });
+    if (presence.length === 0) return [];
+    const users = await this.prisma.user.findMany({
+      where: {
+        id: { in: presence.map((item) => item.userId) },
+        status: 'active',
+        deletedAt: null,
+      },
+      select: {
+        id: true,
+        username: true,
+        firstName: true,
+        lastName: true,
+        avatar: true,
+      },
+    });
+    const presenceByUser = new Map(presence.map((item) => [item.userId, item]));
+    return users.map((item) => ({
+      ...item,
+      status: 'online',
+      lastSeenAt: presenceByUser.get(item.id)?.lastSeenAt,
+      currentPath: presenceByUser.get(item.id)?.currentPath ?? null,
+    }));
+  }
+
+  async sendHelpRequest(dto: SendHelpRequestDto, user: AuthenticatedUser) {
+    const description = dto.description.trim();
+    if (!description) throw new BadRequestException('请填写问题描述');
+    if (dto.recipientUserId === user.id) {
+      throw new BadRequestException('不能向自己发送求助');
+    }
+    const recipient = await this.prisma.user.findFirst({
+      where: { id: dto.recipientUserId, status: 'active', deletedAt: null },
+      select: { id: true },
+    });
+    if (!recipient) throw new NotFoundException('接收人不存在或已停用');
+
+    const requesterName =
+      `${user.firstName ?? ''}${user.lastName ?? ''}`.trim() || user.username;
+    const notification = await this.prisma.notification.create({
+      data: {
+        userId: recipient.id,
+        type: 'help_request',
+        title: `${requesterName} 发起在线求助`,
+        message: description,
+        data: toJsonString({
+          requesterId: user.id,
+          requesterName,
+          description,
+          sourcePage: dto.sourcePage,
+          route: dto.sourcePage,
+          event: 'help_request',
+        }),
+      },
+    });
+    return {
+      ...notification,
+      data: fromJsonString(notification.data, null),
+    };
+  }
+
+  private assertAdmin(user: AuthenticatedUser) {
+    if (!user.roles.includes('admin')) {
+      throw new ForbiddenException('仅管理员可以管理工单提醒');
+    }
+  }
+
+  private async validateReminderRule(dto: UpsertTicketReminderRuleDto) {
+    if (!dto.name.trim()) throw new BadRequestException('规则名称不能为空');
+    const recipientIds = dto.recipientType === 'teams' ? dto.teamIds : dto.userIds;
+    if (!recipientIds?.length) throw new BadRequestException('请选择提醒对象');
+    if (dto.soundAttachmentId) {
+      const attachment = await this.attachmentsService.findOne(dto.soundAttachmentId);
+      if (!attachment.mimeType.startsWith('audio/')) {
+        throw new BadRequestException('提醒声音必须是音频文件');
+      }
+    }
+  }
+
+  private ruleData(dto: UpsertTicketReminderRuleDto, createdById?: string) {
+    return {
+      name: dto.name.trim(),
+      eventType: 'ticket_created',
+      recipientType: dto.recipientType,
+      teamIds: toJsonString(dto.teamIds ?? []),
+      userIds: toJsonString(dto.userIds ?? []),
+      conditionMode: dto.conditionMode ?? 'all',
+      conditions: toJsonString(dto.conditions ?? []),
+      soundAttachmentId: dto.soundAttachmentId || null,
+      toastTitle: dto.toastTitle?.trim() || '新工单',
+      toastMessage: dto.toastMessage?.trim() || '{name}',
+      isEnabled: dto.isEnabled ?? true,
+      ...(createdById ? { createdById } : {}),
+    };
+  }
+
+  private transformRule(rule: {
+    teamIds: string;
+    userIds: string;
+    conditions: string;
+    [key: string]: unknown;
+  }) {
+    return {
+      ...rule,
+      teamIds: fromJsonString(rule.teamIds, []),
+      userIds: fromJsonString(rule.userIds, []),
+      conditions: fromJsonString(rule.conditions, []),
+    };
+  }
+
+  private matchesConditions(
+    ticket: TicketCreatedPayload,
+    conditions: ReminderCondition[],
+    mode: string,
+  ) {
+    if (conditions.length === 0) return true;
+    const values: Record<string, unknown> = {
+      ...ticket.data,
+      assignedTeamId: ticket.assignedTeamId,
+      assignedToId: ticket.assignedToId,
+      id: ticket.id,
+      name: ticket.name,
+    };
+    const match = (condition: ReminderCondition) => {
+      const actual = values[condition.field];
+      const expected = condition.value;
+      const empty = actual == null || actual === '' || (Array.isArray(actual) && actual.length === 0);
+      switch (condition.operator) {
+        case 'equals':
+          return String(actual ?? '') === String(expected ?? '');
+        case 'notEquals':
+          return String(actual ?? '') !== String(expected ?? '');
+        case 'includes':
+          return Array.isArray(actual)
+            ? actual.map(String).includes(String(expected))
+            : String(actual ?? '').includes(String(expected ?? ''));
+        case 'notIncludes':
+          return Array.isArray(actual)
+            ? !actual.map(String).includes(String(expected))
+            : !String(actual ?? '').includes(String(expected ?? ''));
+        case 'isEmpty':
+          return empty;
+        case 'isNotEmpty':
+          return !empty;
+      }
+    };
+    return mode === 'any' ? conditions.some(match) : conditions.every(match);
+  }
+
+  private renderTemplate(template: string, values: Record<string, unknown>) {
+    return template.replace(/\{([^}]+)\}/g, (_match, field: string) =>
+      values[field] == null ? '' : String(values[field]),
+    );
+  }
+}

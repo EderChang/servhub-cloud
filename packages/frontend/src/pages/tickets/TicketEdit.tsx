@@ -1,0 +1,755 @@
+import { useCallback, useEffect, useMemo, useState } from 'react';
+import { useNavigate, useParams } from 'react-router-dom';
+import {
+  Button,
+  Card,
+  Checkbox,
+  Col,
+  Divider,
+  Empty,
+  Form,
+  Result,
+  Row,
+  Select,
+  Space,
+  Spin,
+  Switch,
+  Tag,
+  Tooltip,
+  Typography,
+  message,
+} from 'antd';
+import {
+  ArrowLeftOutlined,
+  CloseOutlined,
+  SaveOutlined,
+  SyncOutlined,
+} from '@ant-design/icons';
+import { DynamicField } from '../../components/DynamicField';
+import AttachmentPanel from '../../components/AttachmentPanel';
+import {
+  attachmentsApi,
+  entitiesApi,
+  recordsApi,
+  teamsApi,
+  usersApi,
+  type DynamicRecord,
+  type EntityDef,
+  type FieldDef,
+  type Team,
+} from '../../api';
+import { useAuthStore } from '../../stores/auth';
+import { fullName } from '../../utils';
+import { isFieldVisible } from '../../utils/fieldVisibility';
+
+interface Assignee {
+  id: string;
+  username: string;
+  firstName?: string | null;
+  lastName?: string | null;
+}
+
+const { Text, Title } = Typography;
+
+export default function TicketEdit() {
+  const { id } = useParams<{ id: string }>();
+  const navigate = useNavigate();
+  const isEdit = !!id;
+
+  const [form] = Form.useForm();
+  const selectedTeamId = Form.useWatch('assignedTeamId', form);
+  const watchedValues =
+    (Form.useWatch([], form) as Record<string, unknown> | undefined) ?? {};
+  const hasPermission = useAuthStore((state) => state.hasPermission);
+  const [loading, setLoading] = useState(true);
+  const [saving, setSaving] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const [entity, setEntity] = useState<EntityDef | null>(null);
+  const [allEntities, setAllEntities] = useState<EntityDef[]>([]);
+  const [users, setUsers] = useState<Assignee[]>([]);
+  const [teams, setTeams] = useState<Team[]>([]);
+  const [teamMembers, setTeamMembers] = useState<Assignee[]>([]);
+  const [pendingFiles, setPendingFiles] = useState<File[]>([]);
+  const [syncEnabled, setSyncEnabled] = useState(false);
+  const [syncEntityNames, setSyncEntityNames] = useState<string[]>([]);
+  const [syncFieldSelections, setSyncFieldSelections] = useState<
+    Record<string, string[]>
+  >({});
+  const [linkOptionsByEntity, setLinkOptionsByEntity] = useState<
+    Record<string, Array<{ label: string; value: string }>>
+  >({});
+
+  const loadTeamMembers = useCallback(async (teamId?: string) => {
+    if (!teamId) {
+      setTeamMembers([]);
+      return;
+    }
+    try {
+      const team = await teamsApi.get(teamId);
+      setTeamMembers(
+        (team.members ?? [])
+          .map((membership) => membership.user)
+          .filter(Boolean) as Assignee[],
+      );
+    } catch {
+      setTeamMembers([]);
+    }
+  }, []);
+
+  const load = useCallback(async () => {
+    setLoading(true);
+    setError(null);
+    try {
+      const [ent, usersRes, teamsRes, entitiesRes] = await Promise.all([
+        entitiesApi.getByName('Ticket'),
+        usersApi.list({ pageSize: 100 }),
+        teamsApi.list({ pageSize: 100 }),
+        entitiesApi.list({ pageSize: 200 }),
+      ]);
+      setEntity(ent);
+      setAllEntities(entitiesRes.items);
+      setUsers(usersRes.items as unknown as Assignee[]);
+      setTeams(teamsRes.items);
+      if (id) {
+        const rec = await recordsApi.get('Ticket', id);
+        form.setFieldsValue({
+          ...rec.data,
+          assignedTeamId: rec.assignedTeamId ?? undefined,
+          assignedToId: rec.assignedToId ?? undefined,
+        });
+        await loadTeamMembers(rec.assignedTeamId ?? undefined);
+      } else {
+        const defaults = ent.fields.reduce<Record<string, unknown>>(
+          (result, field) => {
+            if (field.defaultValue !== undefined && field.defaultValue !== null) {
+              result[field.name] = field.defaultValue;
+            }
+            return result;
+          },
+          {},
+        );
+        form.setFieldsValue(defaults);
+      }
+    } catch (e) {
+      const err = e as { message?: string };
+      setError(err?.message ?? '加载失败');
+    } finally {
+      setLoading(false);
+    }
+  }, [id, form, loadTeamMembers]);
+
+  useEffect(() => {
+    load();
+  }, [load]);
+
+  const availableSyncEntities = useMemo(
+    () =>
+      allEntities.filter(
+        (item) =>
+          item.isActive &&
+          item.name !== 'Ticket' &&
+          hasPermission(item.name, 'create'),
+      ),
+    [allEntities, hasPermission],
+  );
+  const selectedSyncEntities = useMemo(
+    () =>
+      syncEntityNames
+        .map((name) => availableSyncEntities.find((item) => item.name === name))
+        .filter(Boolean) as EntityDef[],
+    [availableSyncEntities, syncEntityNames],
+  );
+  const sourceFieldMap = useMemo(
+    () =>
+      new Map<string, FieldDef>(
+        (entity?.fields ?? []).map((field) => [field.name, field]),
+      ),
+    [entity],
+  );
+
+  useEffect(() => {
+    let cancelled = false;
+    const linkEntityNames = new Set<string>();
+    for (const field of [
+      ...(entity?.fields ?? []),
+      ...selectedSyncEntities.flatMap((item) => item.fields ?? []),
+    ]) {
+      if (field.type === 'link' && field.options?.linkEntity) {
+        linkEntityNames.add(field.options.linkEntity);
+      }
+    }
+    Promise.all(
+      Array.from(linkEntityNames).map(async (linkEntityName) => {
+        try {
+          const response = await recordsApi.list(linkEntityName, {
+            page: 1,
+            pageSize: 100,
+          });
+          return [
+            linkEntityName,
+            response.items.map((record) => ({
+              value: record.id,
+              label: record.name || '(未命名)',
+            })),
+          ] as const;
+        } catch {
+          return [linkEntityName, []] as const;
+        }
+      }),
+    ).then((entries) => {
+      if (!cancelled) {
+        setLinkOptionsByEntity(Object.fromEntries(entries));
+      }
+    });
+    return () => {
+      cancelled = true;
+    };
+  }, [entity, selectedSyncEntities]);
+
+  const isSelectableSyncField = (field: FieldDef) =>
+    field.type !== 'autoNumber' && field.type !== 'formula';
+
+  const handleSyncEntitiesChange = (entityNames: string[]) => {
+    setSyncEntityNames(entityNames);
+    setSyncFieldSelections((current) => {
+      const next: Record<string, string[]> = {};
+      for (const entityName of entityNames) {
+        const target = availableSyncEntities.find(
+          (item) => item.name === entityName,
+        );
+        next[entityName] =
+          current[entityName] ??
+          (target?.fields ?? [])
+            .filter(
+              (field) => field.isRequired && isSelectableSyncField(field),
+            )
+            .map((field) => field.name);
+      }
+      return next;
+    });
+  };
+
+  const handleSyncFieldChange = (
+    entityName: string,
+    fieldName: string,
+    checked: boolean,
+  ) => {
+    setSyncFieldSelections((current) => {
+      const selected = new Set(current[entityName] ?? []);
+      if (checked) selected.add(fieldName);
+      else selected.delete(fieldName);
+      return { ...current, [entityName]: Array.from(selected) };
+    });
+    if (!checked) {
+      form.setFieldValue(['syncData', entityName, fieldName], undefined);
+    }
+  };
+
+  const handleSave = async () => {
+    let values: Record<string, unknown>;
+    try {
+      values = (await form.validateFields()) as Record<string, unknown>;
+    } catch {
+      // 校验错误由 Form 内联展示
+      return;
+    }
+    setSaving(true);
+    try {
+      const {
+        assignedTeamId,
+        assignedToId,
+        syncData,
+        ...fieldValues
+      } = values as {
+        assignedTeamId?: string;
+        assignedToId?: string;
+        syncData?: Record<string, Record<string, unknown>>;
+      } & Record<string, unknown>;
+      const syncTargets = syncEnabled
+        ? selectedSyncEntities.map((targetEntity) => {
+            const selectedFields = new Set(
+              syncFieldSelections[targetEntity.name] ?? [],
+            );
+            const data = Object.fromEntries(
+              (targetEntity.fields ?? [])
+                .filter((field) => selectedFields.has(field.name))
+                .map((field) => [
+                  field.name,
+                  sourceFieldMap.has(field.name)
+                    ? fieldValues[field.name]
+                    : syncData?.[targetEntity.name]?.[field.name],
+                ]),
+            );
+            return { entityName: targetEntity.name, data };
+          })
+        : [];
+      const payload: Record<string, unknown> = {
+        data: fieldValues,
+        assignedTeamId: assignedTeamId ?? null,
+        assignedToId: assignedToId ?? null,
+        syncTargets,
+      };
+      const saved: DynamicRecord = id
+        ? await recordsApi.update('Ticket', id, payload)
+        : await recordsApi.create('Ticket', payload);
+      let attachmentFailed = false;
+      if (!isEdit && pendingFiles.length > 0) {
+        try {
+          await attachmentsApi.uploadMultiple(pendingFiles, 'Ticket', saved.id);
+        } catch {
+          attachmentFailed = true;
+        }
+      }
+      const syncCount = saved.syncedRecords?.length ?? 0;
+      if (attachmentFailed) {
+        message.warning('工单已创建，但部分附件上传失败，可在详情页重新上传');
+      } else {
+        message.success(
+          syncCount > 0
+            ? `${isEdit ? '更新' : '创建'}成功，已同步创建 ${syncCount} 条记录`
+            : isEdit
+              ? '更新成功'
+              : '创建成功',
+        );
+      }
+      navigate(`/tickets/${saved.id}`);
+    } catch (e) {
+      const err = e as { message?: string };
+      message.error(err?.message ?? '保存失败');
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  const handleCancel = () => {
+    navigate(-1);
+  };
+
+  if (loading) {
+    return (
+      <div style={{ textAlign: 'center', padding: '80px 0' }}>
+        <Spin size="large" tip={isEdit ? '加载工单...' : '加载表单...'} />
+      </div>
+    );
+  }
+
+  if (error) {
+    return (
+      <Result
+        status="error"
+        title="加载失败"
+        subTitle={error}
+        extra={
+          <Button type="primary" onClick={load}>
+            重试
+          </Button>
+        }
+      />
+    );
+  }
+
+  const fields: FieldDef[] = [...(entity?.fields ?? [])]
+    .filter((f) => f.name !== 'name')
+    .sort((a, b) => a.order - b.order);
+  const basicFieldNames = new Set([
+    'subject',
+    'status',
+    'priority',
+    'type',
+  ]);
+  const contentFieldNames = new Set(['description', 'resolution']);
+  const basicFields = fields.filter((field) => basicFieldNames.has(field.name));
+  const contentFields = fields.filter((field) =>
+    contentFieldNames.has(field.name),
+  );
+  const additionalFields = fields.filter(
+    (field) =>
+      !basicFieldNames.has(field.name) &&
+      !contentFieldNames.has(field.name),
+  );
+
+  const renderField = (field: FieldDef, singleColumn = false) => {
+    const fullWidth =
+      field.name === 'subject' ||
+      field.type === 'text' ||
+      field.type === 'json';
+    return (
+      <Form.Item noStyle shouldUpdate key={field.id}>
+        {({ getFieldsValue }) =>
+          isFieldVisible(
+            field,
+            getFieldsValue(true) as Record<string, unknown>,
+          ) ? (
+            <Col
+              xs={24}
+              md={singleColumn || fullWidth ? 24 : 12}
+            >
+              <Form.Item
+                name={field.name}
+                label={field.label}
+                preserve={false}
+                rules={
+                  field.isRequired && field.type !== 'bool'
+                    ? [
+                        {
+                          required: true,
+                          message: `请填写${field.label}`,
+                        },
+                      ]
+                    : []
+                }
+                tooltip={field.description ?? undefined}
+              >
+                <DynamicField
+                  field={field}
+                  linkOptions={
+                    field.options?.linkEntity
+                      ? linkOptionsByEntity[field.options.linkEntity]
+                      : undefined
+                  }
+                />
+              </Form.Item>
+            </Col>
+          ) : null
+        }
+      </Form.Item>
+    );
+  };
+
+  return (
+    <div style={{ maxWidth: 1280, margin: '0 auto' }}>
+      <div
+        style={{
+          display: 'flex',
+          alignItems: 'flex-start',
+          gap: 12,
+          marginBottom: 16,
+        }}
+      >
+        <Tooltip title="返回工单列表">
+          <Button
+            aria-label="返回工单列表"
+            icon={<ArrowLeftOutlined />}
+            onClick={handleCancel}
+          />
+        </Tooltip>
+        <div>
+          <Title level={3} style={{ margin: 0, fontSize: 24 }}>
+            {isEdit ? '编辑工单' : '创建工单'}
+          </Title>
+          <Text type="secondary">
+            {isEdit ? '更新问题信息与处理进度' : '记录问题信息并安排后续处理'}
+          </Text>
+        </div>
+      </div>
+
+      <Form form={form} layout="vertical" onFinish={handleSave}>
+        <Row gutter={[16, 16]} align="top">
+          <Col xs={24} md={16}>
+            <Card styles={{ body: { padding: '22px 24px 6px' } }}>
+              {basicFields.length > 0 && (
+                <>
+                  <div style={{ marginBottom: 16 }}>
+                    <Text strong style={{ fontSize: 16 }}>
+                      基本信息
+                    </Text>
+                    <br />
+                    <Text type="secondary">
+                      工单主题、状态与处理优先级
+                    </Text>
+                  </div>
+                  <Row gutter={[24, 0]}>
+                    {basicFields.map((field) => renderField(field))}
+                  </Row>
+                </>
+              )}
+
+              {contentFields.length > 0 && (
+                <>
+                  <Divider style={{ margin: '4px 0 20px' }} />
+                  <div style={{ marginBottom: 16 }}>
+                    <Text strong style={{ fontSize: 16 }}>
+                      问题与处理
+                    </Text>
+                    <br />
+                    <Text type="secondary">
+                      问题描述及对应解决方案
+                    </Text>
+                  </div>
+                  <Row gutter={[24, 0]}>
+                    {contentFields.map((field) =>
+                      renderField(field, true),
+                    )}
+                  </Row>
+                </>
+              )}
+            </Card>
+            <Card size="small" style={{ marginTop: 16 }}>
+              <AttachmentPanel
+                entityType="Ticket"
+                entityId={isEdit ? id : undefined}
+                pendingFiles={pendingFiles}
+                onPendingFilesChange={setPendingFiles}
+              />
+            </Card>
+          </Col>
+
+          <Col xs={24} md={8}>
+            <Card
+              title="分配与关联"
+              size="small"
+              style={{ position: 'sticky', top: 16 }}
+              styles={{ body: { padding: '18px 18px 2px' } }}
+            >
+              <Form.Item
+                name="assignedTeamId"
+                label="负责团队"
+                rules={[
+                  {
+                    required: true,
+                    message: '请选择负责团队',
+                  },
+                ]}
+              >
+                <Select
+                  showSearch
+                  optionFilterProp="label"
+                  placeholder="选择负责团队"
+                  options={teams.map((team) => ({
+                    value: team.id,
+                    label: team.name,
+                  }))}
+                  onChange={(teamId) => {
+                    form.setFieldValue('assignedToId', undefined);
+                    loadTeamMembers(teamId);
+                  }}
+                />
+              </Form.Item>
+              <Form.Item name="assignedToId" label="指派人员（可选）">
+                <Select
+                  allowClear
+                  showSearch
+                  optionFilterProp="label"
+                  placeholder={
+                    selectedTeamId
+                      ? '选择团队成员'
+                      : '请先选择负责团队'
+                  }
+                  disabled={!selectedTeamId}
+                  options={(selectedTeamId ? teamMembers : users).map((u) => ({
+                    value: u.id,
+                    label: fullName(u),
+                  }))}
+                />
+              </Form.Item>
+              {additionalFields.length > 0 && (
+                <>
+                  <Divider style={{ margin: '4px 0 18px' }} />
+                  <Row gutter={[16, 0]}>
+                    {additionalFields.map((field) =>
+                      renderField(field, true),
+                    )}
+                  </Row>
+                </>
+              )}
+            </Card>
+          </Col>
+        </Row>
+
+        <Card
+          size="small"
+          title={
+            <Space size={8}>
+              <SyncOutlined />
+              <span>同步其他实体</span>
+            </Space>
+          }
+          extra={
+            <Switch
+              checked={syncEnabled}
+              onChange={setSyncEnabled}
+              aria-label="同步其他实体"
+            />
+          }
+          style={{ marginTop: 16 }}
+          styles={{ body: { padding: syncEnabled ? '18px 20px' : 0 } }}
+        >
+          {syncEnabled && (
+            <>
+              {availableSyncEntities.length === 0 ? (
+                <Empty
+                  image={Empty.PRESENTED_IMAGE_SIMPLE}
+                  description="暂无可同步实体"
+                />
+              ) : (
+                <>
+                  <div style={{ marginBottom: 18 }}>
+                    <Text strong>目标实体</Text>
+                    <Select
+                      mode="multiple"
+                      value={syncEntityNames}
+                      onChange={handleSyncEntitiesChange}
+                      placeholder="选择要同步创建记录的实体"
+                      style={{ width: '100%', marginTop: 8 }}
+                      options={availableSyncEntities.map((item) => ({
+                        value: item.name,
+                        label: item.labelSingular || item.label,
+                      }))}
+                    />
+                  </div>
+
+                  {selectedSyncEntities.map((targetEntity, entityIndex) => {
+                    const selectedFields = new Set(
+                      syncFieldSelections[targetEntity.name] ?? [],
+                    );
+                    const selectableFields = (targetEntity.fields ?? []).filter(
+                      isSelectableSyncField,
+                    );
+                    return (
+                      <section
+                        key={targetEntity.name}
+                        style={{
+                          paddingTop: entityIndex === 0 ? 0 : 18,
+                          marginTop: entityIndex === 0 ? 0 : 18,
+                          borderTop:
+                            entityIndex === 0
+                              ? undefined
+                              : '1px solid #f0f0f0',
+                        }}
+                      >
+                        <Text strong style={{ fontSize: 15 }}>
+                          {targetEntity.labelSingular || targetEntity.label}
+                        </Text>
+                        <Row gutter={[20, 8]} style={{ marginTop: 12 }}>
+                          {selectableFields.map((field) => {
+                            const checked = selectedFields.has(field.name);
+                            const sourceField = sourceFieldMap.get(field.name);
+                            return (
+                              <Col xs={24} md={12} key={field.id}>
+                                <div
+                                  style={{
+                                    minHeight: checked ? 92 : 32,
+                                    paddingBottom: 10,
+                                  }}
+                                >
+                                  <Space size={8} wrap>
+                                    <Checkbox
+                                      checked={checked}
+                                      disabled={field.isRequired}
+                                      onChange={(event) =>
+                                        handleSyncFieldChange(
+                                          targetEntity.name,
+                                          field.name,
+                                          event.target.checked,
+                                        )
+                                      }
+                                    >
+                                      {field.label}
+                                      {field.isRequired && (
+                                        <Text type="danger"> *</Text>
+                                      )}
+                                    </Checkbox>
+                                    {sourceField && (
+                                      <Tag color="blue">同名自动带入</Tag>
+                                    )}
+                                  </Space>
+                                  {checked && (
+                                    <div
+                                      style={{
+                                        marginTop: 8,
+                                        marginLeft: 24,
+                                      }}
+                                    >
+                                      {sourceField ? (
+                                        <DynamicField
+                                          field={field}
+                                          value={watchedValues[field.name]}
+                                          disabled
+                                          linkOptions={
+                                            field.options?.linkEntity
+                                              ? linkOptionsByEntity[
+                                                  field.options.linkEntity
+                                                ]
+                                              : undefined
+                                          }
+                                        />
+                                      ) : (
+                                        <Form.Item
+                                          name={[
+                                            'syncData',
+                                            targetEntity.name,
+                                            field.name,
+                                          ]}
+                                          preserve={false}
+                                          rules={
+                                            field.isRequired &&
+                                            field.type !== 'bool'
+                                              ? [
+                                                  {
+                                                    required: true,
+                                                    message: `请填写${field.label}`,
+                                                  },
+                                                ]
+                                              : []
+                                          }
+                                          style={{ marginBottom: 0 }}
+                                        >
+                                          <DynamicField
+                                            field={field}
+                                            linkOptions={
+                                              field.options?.linkEntity
+                                                ? linkOptionsByEntity[
+                                                    field.options.linkEntity
+                                                  ]
+                                                : undefined
+                                            }
+                                          />
+                                        </Form.Item>
+                                      )}
+                                    </div>
+                                  )}
+                                </div>
+                              </Col>
+                            );
+                          })}
+                        </Row>
+                      </section>
+                    );
+                  })}
+                </>
+              )}
+            </>
+          )}
+        </Card>
+
+        <div
+          style={{
+            position: 'sticky',
+            bottom: 0,
+            zIndex: 9,
+            display: 'flex',
+            justifyContent: 'flex-end',
+            padding: '12px 0',
+            marginTop: 4,
+            background: '#f5f5f5',
+            borderTop: '1px solid #e8e8e8',
+          }}
+        >
+          <Space>
+            <Button icon={<CloseOutlined />} onClick={handleCancel}>
+              取消
+            </Button>
+            <Button
+              type="primary"
+              htmlType="submit"
+              icon={<SaveOutlined />}
+              loading={saving}
+            >
+              保存
+            </Button>
+          </Space>
+        </div>
+      </Form>
+    </div>
+  );
+}

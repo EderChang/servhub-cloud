@@ -1,0 +1,440 @@
+import {
+  ConflictException,
+  Injectable,
+  NotFoundException,
+} from '@nestjs/common';
+import { Prisma } from '@prisma/client';
+import * as argon2 from 'argon2';
+
+import { PrismaService } from '../../prisma/prisma.service';
+import { buildWhereClause, calculatePagination } from '../../common/utils';
+import {
+  AssignUserRolesDto,
+  AssignUserTeamsDto,
+  CreateUserDto,
+  UpdateUserDto,
+  UpdateUserStatusDto,
+} from './dto';
+import type { PaginationDto } from '../../common/dto/pagination.dto';
+
+// 允许排序的字段白名单
+const ALLOWED_ORDER_FIELDS = new Set([
+  'createdAt',
+  'updatedAt',
+  'username',
+  'email',
+  'firstName',
+  'lastName',
+  'lastLoginAt',
+  'status',
+]);
+
+// 列表搜索字段
+const SEARCH_FIELDS = ['username', 'email', 'firstName', 'lastName'];
+
+@Injectable()
+export class UsersService {
+  constructor(private readonly prisma: PrismaService) {}
+
+  // ============ 列表 ============
+  async findAll(query: PaginationDto) {
+    const page = query.page ?? 1;
+    const pageSize = query.pageSize ?? 20;
+    const orderByField = query.orderBy && ALLOWED_ORDER_FIELDS.has(query.orderBy)
+      ? query.orderBy
+      : 'createdAt';
+    const orderDir = query.orderDir ?? 'desc';
+
+    // 构造 where (软删除过滤 + 搜索 + 自定义过滤器)
+    const where = {
+      deletedAt: null,
+      ...(buildWhereClause(
+        query.filters as any,
+        SEARCH_FIELDS,
+        query.search,
+      ) as Record<string, unknown>),
+    } as Prisma.UserWhereInput;
+
+    const [total, items] = await Promise.all([
+      this.prisma.user.count({ where }),
+      this.prisma.user.findMany({
+        where,
+        skip: (page - 1) * pageSize,
+        take: pageSize,
+        orderBy: { [orderByField]: orderDir },
+        include: {
+          roles: { include: { role: true } },
+          teams: { include: { team: true } },
+        },
+      }),
+    ]);
+
+    return {
+      items: items.map(this.transformUser),
+      pagination: calculatePagination(total, page, pageSize),
+    };
+  }
+
+  // ============ 详情 ============
+  async findOne(id: string) {
+    const user = await this.prisma.user.findFirst({
+      where: { id, deletedAt: null },
+      include: {
+        roles: {
+          include: {
+            role: { include: { permissions: true } },
+          },
+        },
+        teams: { include: { team: true } },
+      },
+    });
+
+    if (!user) {
+      throw new NotFoundException('用户不存在');
+    }
+
+    return this.transformUserDetail(user);
+  }
+
+  // ============ 当前用户 profile ============
+  async findMyProfile(userId: string) {
+    const user = await this.prisma.user.findFirst({
+      where: { id: userId, deletedAt: null },
+      include: {
+        roles: {
+          include: {
+            role: { include: { permissions: true } },
+          },
+        },
+        teams: { include: { team: true } },
+      },
+    });
+
+    if (!user) {
+      throw new NotFoundException('用户不存在');
+    }
+
+    const permissions = user.roles.flatMap((ur) =>
+      ur.role.permissions.map((p) => ({
+        entity: p.entity,
+        action: p.action,
+        scope: p.scope,
+      })),
+    );
+
+    return {
+      id: user.id,
+      username: user.username,
+      email: user.email,
+      firstName: user.firstName,
+      lastName: user.lastName,
+      avatar: user.avatar,
+      status: user.status,
+      lastLoginAt: user.lastLoginAt,
+      roles: user.roles.map((ur) => ({
+        id: ur.role.id,
+        name: ur.role.name,
+        label: ur.role.label,
+        dataScope: ur.role.dataScope,
+      })),
+      teams: user.teams.map((tm) => ({
+        id: tm.team.id,
+        name: tm.team.name,
+        role: tm.role,
+      })),
+      permissions,
+    };
+  }
+
+  // ============ 创建 ============
+  async create(dto: CreateUserDto) {
+    // 唯一性校验
+    const [existsUsername, existsEmail] = await Promise.all([
+      this.prisma.user.findFirst({
+        where: { username: dto.username, deletedAt: null },
+        select: { id: true },
+      }),
+      this.prisma.user.findFirst({
+        where: { email: dto.email, deletedAt: null },
+        select: { id: true },
+      }),
+    ]);
+
+    if (existsUsername) {
+      throw new ConflictException('用户名已存在');
+    }
+    if (existsEmail) {
+      throw new ConflictException('邮箱已被使用');
+    }
+
+    const passwordHash = await argon2.hash(dto.password);
+
+    const user = await this.prisma.user.create({
+      data: {
+        username: dto.username,
+        email: dto.email,
+        passwordHash,
+        firstName: dto.firstName,
+        lastName: dto.lastName,
+        avatar: dto.avatar ?? null,
+        status: dto.status ?? 'active',
+      },
+      include: {
+        roles: { include: { role: true } },
+        teams: { include: { team: true } },
+      },
+    });
+
+    return this.transformUserDetail(user);
+  }
+
+  // ============ 更新 ============
+  async update(id: string, dto: UpdateUserDto) {
+    const user = await this.prisma.user.findFirst({
+      where: { id, deletedAt: null },
+      select: { id: true, email: true },
+    });
+
+    if (!user) {
+      throw new NotFoundException('用户不存在');
+    }
+
+    // 邮箱唯一性校验
+    if (dto.email && dto.email !== user.email) {
+      const existsEmail = await this.prisma.user.findFirst({
+        where: { email: dto.email, NOT: { id }, deletedAt: null },
+        select: { id: true },
+      });
+      if (existsEmail) {
+        throw new ConflictException('邮箱已被使用');
+      }
+    }
+
+    const updated = await this.prisma.user.update({
+      where: { id },
+      data: {
+        ...(dto.email !== undefined && { email: dto.email }),
+        ...(dto.firstName !== undefined && { firstName: dto.firstName }),
+        ...(dto.lastName !== undefined && { lastName: dto.lastName }),
+        ...(dto.avatar !== undefined && { avatar: dto.avatar }),
+        ...(dto.status !== undefined && { status: dto.status }),
+      },
+      include: {
+        roles: { include: { role: true } },
+        teams: { include: { team: true } },
+      },
+    });
+
+    return this.transformUserDetail(updated);
+  }
+
+  // ============ 更新状态 ============
+  async updateStatus(id: string, dto: UpdateUserStatusDto) {
+    const user = await this.prisma.user.findFirst({
+      where: { id, deletedAt: null },
+      select: { id: true },
+    });
+
+    if (!user) {
+      throw new NotFoundException('用户不存在');
+    }
+
+    const updated = await this.prisma.user.update({
+      where: { id },
+      data: { status: dto.status },
+      select: { id: true, status: true },
+    });
+
+    return updated;
+  }
+
+  // ============ 分配角色 (整体替换) ============
+  async assignRoles(id: string, dto: AssignUserRolesDto) {
+    const user = await this.prisma.user.findFirst({
+      where: { id, deletedAt: null },
+      select: { id: true },
+    });
+
+    if (!user) {
+      throw new NotFoundException('用户不存在');
+    }
+
+    const roleIds = dto.roleIds ?? [];
+
+    // 校验角色是否都存在
+    if (roleIds.length > 0) {
+      const existingCount = await this.prisma.role.count({
+        where: { id: { in: roleIds } },
+      });
+      if (existingCount !== roleIds.length) {
+        throw new NotFoundException('部分角色不存在');
+      }
+    }
+
+    // 事务: 先删后建
+    await this.prisma.$transaction([
+      this.prisma.userRole.deleteMany({ where: { userId: id } }),
+      ...(roleIds.length > 0
+        ? [
+            this.prisma.userRole.createMany({
+              data: roleIds.map((roleId) => ({ userId: id, roleId })),
+            }),
+          ]
+        : []),
+    ]);
+
+    const userWithRoles = await this.prisma.user.findUnique({
+      where: { id },
+      include: {
+        roles: { include: { role: { include: { permissions: true } } } },
+      },
+    });
+
+    return {
+      userId: id,
+      roles: (userWithRoles?.roles ?? []).map((ur) => ({
+        id: ur.role.id,
+        name: ur.role.name,
+        label: ur.role.label,
+        dataScope: ur.role.dataScope,
+      })),
+    };
+  }
+
+  // ============ 加入团队 (整体替换) ============
+  async assignTeams(id: string, dto: AssignUserTeamsDto) {
+    const user = await this.prisma.user.findFirst({
+      where: { id, deletedAt: null },
+      select: { id: true },
+    });
+
+    if (!user) {
+      throw new NotFoundException('用户不存在');
+    }
+
+    const teams = dto.teams ?? [];
+
+    // 校验团队是否都存在
+    if (teams.length > 0) {
+      const teamIds = teams.map((t) => t.teamId);
+      const existingCount = await this.prisma.team.count({
+        where: { id: { in: teamIds } },
+      });
+      if (existingCount !== teamIds.length) {
+        throw new NotFoundException('部分团队不存在');
+      }
+    }
+
+    await this.prisma.$transaction([
+      this.prisma.teamMember.deleteMany({ where: { userId: id } }),
+      ...(teams.length > 0
+        ? [
+            this.prisma.teamMember.createMany({
+              data: teams.map((t) => ({
+                userId: id,
+                teamId: t.teamId,
+                role: t.role ?? 'member',
+              })),
+            }),
+          ]
+        : []),
+    ]);
+
+    const userWithTeams = await this.prisma.user.findUnique({
+      where: { id },
+      include: { teams: { include: { team: true } } },
+    });
+
+    return {
+      userId: id,
+      teams: (userWithTeams?.teams ?? []).map((tm) => ({
+        id: tm.team.id,
+        name: tm.team.name,
+        role: tm.role,
+      })),
+    };
+  }
+
+  // ============ 软删除 ============
+  async remove(id: string) {
+    const user = await this.prisma.user.findFirst({
+      where: { id, deletedAt: null },
+      select: { id: true },
+    });
+
+    if (!user) {
+      throw new NotFoundException('用户不存在');
+    }
+
+    await this.prisma.user.update({
+      where: { id },
+      data: { deletedAt: new Date() },
+    });
+
+    return { id, deletedAt: new Date().toISOString() };
+  }
+
+  // ============ 私有: 转换列表项 (不含 passwordHash) ============
+  // 使用 any 入参以兼容不同的 include 组合
+  private transformUser(user: any) {
+    return {
+      id: user.id,
+      username: user.username,
+      email: user.email,
+      firstName: user.firstName,
+      lastName: user.lastName,
+      avatar: user.avatar,
+      status: user.status,
+      lastLoginAt: user.lastLoginAt,
+      createdAt: user.createdAt,
+      updatedAt: user.updatedAt,
+      roles: (user.roles ?? []).map((ur: any) => ({
+        id: ur.role.id,
+        name: ur.role.name,
+        label: ur.role.label,
+        dataScope: ur.role.dataScope,
+      })),
+      teams: (user.teams ?? []).map((tm: any) => ({
+        id: tm.team.id,
+        name: tm.team.name,
+        role: tm.role,
+      })),
+    };
+  }
+
+  // ============ 私有: 转换详情 (含 permissions, 若有) ============
+  private transformUserDetail(user: any) {
+    return {
+      id: user.id,
+      username: user.username,
+      email: user.email,
+      firstName: user.firstName,
+      lastName: user.lastName,
+      avatar: user.avatar,
+      status: user.status,
+      lastLoginAt: user.lastLoginAt,
+      createdAt: user.createdAt,
+      updatedAt: user.updatedAt,
+      roles: (user.roles ?? []).map((ur: any) => ({
+        id: ur.role.id,
+        name: ur.role.name,
+        label: ur.role.label,
+        description: ur.role.description,
+        dataScope: ur.role.dataScope,
+        isSystem: ur.role.isSystem,
+        permissions: (ur.role.permissions ?? []).map((p: any) => ({
+          id: p.id,
+          entity: p.entity,
+          action: p.action,
+          scope: p.scope,
+        })),
+      })),
+      teams: (user.teams ?? []).map((tm: any) => ({
+        id: tm.team.id,
+        name: tm.team.name,
+        description: tm.team.description,
+        role: tm.role,
+      })),
+    };
+  }
+}

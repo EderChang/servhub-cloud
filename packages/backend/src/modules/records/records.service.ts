@@ -1,0 +1,1615 @@
+import {
+  Injectable,
+  NotFoundException,
+  BadRequestException,
+  ForbiddenException,
+} from '@nestjs/common';
+import { PrismaService } from '../../prisma/prisma.service';
+import { AuthenticatedUser } from '../../common/decorators/current-user.decorator';
+import {
+  buildWhereClause,
+  calculatePagination,
+  validateFieldValue,
+  toJsonString,
+  fromJsonString,
+} from '../../common/utils';
+import type { FilterRuleDto } from '../../common/dto/pagination.dto';
+import {
+  CreateRecordDto,
+  UpdateRecordDto,
+  QueryRecordsDto,
+  BatchCreateRecordsDto,
+  BatchDeleteRecordsDto,
+  AssignRecordDto,
+  SyncRecordTargetDto,
+} from './dto';
+import { NotificationsService } from '../notifications/notifications.service';
+import { Workbook } from 'exceljs';
+
+// FieldDef 本地类型 (Prisma 客户端为环境问题生成的 stub, 暂用本地接口)
+interface FieldDef {
+  id: string;
+  entityId: string;
+  name: string;
+  label: string;
+  type: string;
+  isRequired: boolean;
+  isUnique: boolean;
+  isSearchable: boolean;
+  isAudited: boolean;
+  defaultValue: unknown;
+  options: unknown;
+  maxLength: number | null;
+  minLength: number | null;
+  validationPattern: string | null;
+  description: string | null;
+  order: number;
+}
+
+// Prisma 类型别名 (Prisma 客户端因 SQLite+Json 环境问题未正确生成, 暂用本地别名)
+type RecordWhereInput = Record<string, unknown>;
+type InputJsonValue = unknown;
+type RecordOrderByWithRelationInput = Record<string, 'asc' | 'desc'>;
+
+// 字段选项结构 (与 entities 模块约定一致)
+interface FieldOptions {
+  isSystem?: boolean;
+  enumOptions?: Array<{ value: string; label: string; color?: string }>;
+  linkEntity?: string;
+  autoNumberPrefix?: string;
+  autoNumberPadding?: number;
+  visibilityRule?: {
+    mode: 'all' | 'any';
+    conditions: Array<{
+      field: string;
+      operator:
+        | 'equals'
+        | 'notEquals'
+        | 'includes'
+        | 'notIncludes'
+        | 'isEmpty'
+        | 'isNotEmpty';
+      value?: unknown;
+    }>;
+  };
+  [key: string]: unknown;
+}
+
+interface PreparedSyncTarget {
+  entityDef: {
+    id: string;
+    name: string;
+    labelSingular: string;
+    fields: FieldDef[];
+  };
+  prepared: {
+    name: string;
+    namePending: boolean;
+    data: Record<string, unknown>;
+  };
+}
+
+// 记录的系统字段 (不存于 data JSON)
+const SYSTEM_FIELDS = new Set([
+  'id',
+  'name',
+  'assignedTeamId',
+  'assignedToId',
+  'createdById',
+  'updatedById',
+  'createdAt',
+  'updatedAt',
+  'entityId',
+  'deletedAt',
+]);
+
+@Injectable()
+export class RecordsService {
+  constructor(
+    private readonly prisma: PrismaService,
+    private readonly notificationsService: NotificationsService,
+  ) {}
+
+  // ============ 查询 ============
+
+  async findRecords(entityName: string, query: QueryRecordsDto, user: AuthenticatedUser) {
+    const entityDef = await this.getEntityDef(entityName);
+
+    const page = query.page ?? 1;
+    const pageSize = query.pageSize ?? 20;
+
+    // 累积 AND 条件, 最后统一赋值
+    const conditions: RecordWhereInput[] = [];
+
+    // 数据范围
+    await this.applyDataScope(conditions, user, entityName, 'read', query.scope);
+
+    // 系统字段过滤器 + 数据字段过滤器
+    const systemFilters: FilterRuleDto[] = [];
+    const dataFilters: FilterRuleDto[] = [];
+    if (query.filters && query.filters.length > 0) {
+      for (const f of query.filters) {
+        if (SYSTEM_FIELDS.has(f.field)) {
+          systemFilters.push(f);
+        } else {
+          dataFilters.push(f);
+        }
+      }
+    }
+
+    // 系统字段过滤 (复用 buildWhereClause, 仅作用于系统字段)
+    if (systemFilters.length > 0) {
+      const systemWhere = buildWhereClause(systemFilters) as Record<string, unknown>;
+      if (systemWhere && Object.keys(systemWhere).length > 0) {
+        conditions.push(systemWhere as RecordWhereInput);
+      }
+    }
+
+    // 数据字段过滤 (JSON path)
+    for (const f of dataFilters) {
+      const cond = this.buildDataJsonFilter(f.field, f.operator, f.value);
+      if (cond) conditions.push(cond);
+    }
+
+    // 搜索: name 系统字段 + 可搜索的数据字段
+    // SQLite 下 data 为 String 类型, 使用 contains 进行子串匹配
+    if (query.search) {
+      const orParts: RecordWhereInput[] = [{ name: { contains: query.search } }];
+      // SQLite 下直接对 JSON 字符串做 contains 搜索 (简化实现)
+      orParts.push({
+        data: { contains: query.search },
+      } as RecordWhereInput);
+      conditions.push({ OR: orParts });
+    }
+
+    const where: RecordWhereInput = {
+      entityId: entityDef.id,
+      deletedAt: null,
+      ...(conditions.length > 0 ? { AND: conditions } : {}),
+    };
+
+    // 排序
+    const orderBy = this.buildOrderBy(query.orderBy, query.orderDir ?? 'desc');
+
+    const [total, records] = await Promise.all([
+      this.prisma.record.count({ where }),
+      this.prisma.record.findMany({
+        where,
+        orderBy,
+        skip: (page - 1) * pageSize,
+        take: pageSize,
+        include: {
+          assignedTeam: { select: { id: true, name: true, description: true } },
+          assignedTo: { select: { id: true, username: true, firstName: true, lastName: true, avatar: true } },
+          createdBy: { select: { id: true, username: true, firstName: true, lastName: true, avatar: true } },
+          updatedBy: { select: { id: true, username: true, firstName: true, lastName: true, avatar: true } },
+        },
+      }),
+    ]);
+
+    const pagination = calculatePagination(total, page, pageSize);
+
+    return {
+      items: records.map((r: any) => this.transformRecord(r)),
+      pagination,
+    };
+  }
+
+  async findRecord(entityName: string, id: string, user: AuthenticatedUser) {
+    const entityDef = await this.getEntityDef(entityName);
+    const record = await this.getRecordForUser(entityDef, id, user, 'read');
+    return this.transformRecord(record);
+  }
+
+  // ============ 创建 ============
+
+  async createRecord(entityName: string, dto: CreateRecordDto, user: AuthenticatedUser) {
+    const entityDef = await this.getEntityDef(entityName);
+    return this.createRecordInternal(entityDef, dto, user);
+  }
+
+  async batchCreateRecords(
+    entityName: string,
+    dto: BatchCreateRecordsDto,
+    user: AuthenticatedUser,
+  ) {
+    const entityDef = await this.getEntityDef(entityName);
+
+    if (!dto.items || dto.items.length === 0) {
+      throw new BadRequestException('批量创建列表不能为空');
+    }
+
+    const created = await this.prisma.$transaction(async (tx: any) => {
+      const results: Array<Record<string, unknown>> = [];
+      for (const item of dto.items) {
+        await this.validateAssignment(item.assignedTeamId, item.assignedToId);
+        // 校验与准备数据 (复用内部逻辑, 但使用 tx)
+        const prepared = await this.prepareCreateData(entityDef, item, user);
+        const record = await tx.record.create({
+          data: {
+            entityId: entityDef.id,
+            name: prepared.name,
+            data: toJsonString(prepared.data),
+            createdById: user.id,
+            updatedById: user.id,
+            assignedTeamId: item.assignedTeamId ?? null,
+            assignedToId: item.assignedToId ?? null,
+          },
+        });
+        if (prepared.namePending) {
+          await tx.record.update({
+            where: { id: record.id },
+            data: { name: record.id },
+          });
+          record.name = record.id;
+        }
+        await tx.activity.create({
+          data: {
+            entityType: entityName,
+            entityId: record.id,
+            type: 'create',
+            description: `创建${entityDef.labelSingular}`,
+            userId: user.id,
+          },
+        });
+        results.push(this.transformRecord(record));
+      }
+      return results;
+    });
+
+    if (entityDef.name === 'Ticket') {
+      for (const record of created) {
+        await this.notificationsService.notifyTicketCreated({
+          id: String(record.id),
+          name: String(record.name),
+          data: (record.data ?? {}) as Record<string, unknown>,
+          assignedTeamId: (record.assignedTeamId as string | null | undefined) ?? null,
+          assignedToId: (record.assignedToId as string | null | undefined) ?? null,
+        });
+      }
+    }
+
+    return { items: created, count: created.length };
+  }
+
+  // ============ 更新 ============
+
+  async updateRecord(
+    entityName: string,
+    id: string,
+    dto: UpdateRecordDto,
+    user: AuthenticatedUser,
+  ) {
+    const entityDef = await this.getEntityDef(entityName);
+    const record = await this.getRecordForUser(entityDef, id, user, 'update');
+    const effectiveTeamId =
+      dto.assignedTeamId === undefined
+        ? record.assignedTeamId
+        : dto.assignedTeamId ?? null;
+    const effectiveUserId =
+      dto.assignedToId === undefined
+        ? record.assignedToId
+        : dto.assignedToId ?? null;
+    await this.validateAssignment(effectiveTeamId, effectiveUserId);
+
+    // 合并 data (仅保留已定义字段, 不允许修改 autoNumber)
+    const existingData = fromJsonString<Record<string, unknown>>(record.data as string, {});
+    let mergedData = existingData;
+    if (dto.data) {
+      const fieldMap = this.buildFieldMap(entityDef);
+      mergedData = { ...existingData };
+      for (const [key, value] of Object.entries(dto.data)) {
+        const field = fieldMap.get(key);
+        if (!field) continue; // 忽略未定义字段
+        if (field.type === 'autoNumber') continue; // 不允许修改自动编号
+        mergedData[key] = value;
+      }
+    }
+
+    if (dto.data && Object.keys(dto.data).length > 0) {
+      const errors = this.validateDataFields(entityDef, mergedData, false);
+      if (errors.length > 0) {
+        throw new BadRequestException({ message: '字段校验失败', errors });
+      }
+    }
+
+    const preparedSyncTargets = await this.prepareSyncTargets(
+      entityName,
+      dto.syncTargets,
+      user,
+    );
+
+    const { updated, syncedRecords } = await this.prisma.$transaction(
+      async (tx: any) => {
+        const result = await tx.record.update({
+          where: { id },
+          data: {
+            ...(dto.data ? { data: toJsonString(mergedData) } : {}),
+            ...(dto.name !== undefined ? { name: dto.name } : {}),
+            ...(dto.assignedTeamId !== undefined
+              ? { assignedTeamId: dto.assignedTeamId ?? null }
+              : {}),
+            ...(dto.assignedToId !== undefined
+              ? { assignedToId: dto.assignedToId ?? null }
+              : {}),
+            updatedById: user.id,
+          },
+          include: {
+            assignedTeam: {
+              select: { id: true, name: true, description: true },
+            },
+            assignedTo: {
+              select: {
+                id: true,
+                username: true,
+                firstName: true,
+                lastName: true,
+                avatar: true,
+              },
+            },
+            createdBy: {
+              select: {
+                id: true,
+                username: true,
+                firstName: true,
+                lastName: true,
+                avatar: true,
+              },
+            },
+            updatedBy: {
+              select: {
+                id: true,
+                username: true,
+                firstName: true,
+                lastName: true,
+                avatar: true,
+              },
+            },
+          },
+        });
+
+        // 记录活动
+        const changes: Record<string, { from: unknown; to: unknown }> = {};
+        if (dto.data) {
+          for (const key of Object.keys(dto.data)) {
+            changes[key] = { from: existingData[key], to: dto.data[key] };
+          }
+        }
+        await tx.activity.create({
+          data: {
+            entityType: entityName,
+            entityId: id,
+            type: 'update',
+            description: `更新${entityDef.labelSingular}`,
+            data: toJsonString({
+              changes,
+              syncedEntities: preparedSyncTargets.map(
+                (target) => target.entityDef.name,
+              ),
+            }),
+            userId: user.id,
+          },
+        });
+
+        const createdSyncRecords = await this.createSynchronizedRecords(
+          tx,
+          preparedSyncTargets,
+          user,
+          {
+            entityName,
+            entityLabel: entityDef.labelSingular,
+            recordId: id,
+          },
+        );
+
+        return { updated: result, syncedRecords: createdSyncRecords };
+      },
+    );
+
+    // TODO: 触发工作流 (recordUpdated)
+
+    return {
+      ...this.transformRecord(updated),
+      syncedRecords,
+    };
+  }
+
+  // ============ 删除 (软删除) ============
+
+  async deleteRecord(entityName: string, id: string, user: AuthenticatedUser) {
+    const entityDef = await this.getEntityDef(entityName);
+    await this.getRecordForUser(entityDef, id, user, 'delete');
+
+    await this.prisma.$transaction(async (tx: any) => {
+      await tx.record.update({
+        where: { id },
+        data: { deletedAt: new Date() },
+      });
+      await tx.activity.create({
+        data: {
+          entityType: entityName,
+          entityId: id,
+          type: 'delete',
+          description: `删除${entityDef.labelSingular}`,
+          userId: user.id,
+        },
+      });
+    });
+
+    return { success: true, message: '记录已删除' };
+  }
+
+  async batchDeleteRecords(
+    entityName: string,
+    dto: BatchDeleteRecordsDto,
+    user: AuthenticatedUser,
+  ) {
+    const entityDef = await this.getEntityDef(entityName);
+
+    if (!dto.ids || dto.ids.length === 0) {
+      throw new BadRequestException('ID 列表不能为空');
+    }
+
+    const result = await this.prisma.$transaction(async (tx: any) => {
+      // 仅删除当前实体且未删除的记录
+      const updateResult = await tx.record.updateMany({
+        where: {
+          id: { in: dto.ids },
+          entityId: entityDef.id,
+          deletedAt: null,
+        },
+        data: { deletedAt: new Date() },
+      });
+
+      // 记录活动
+      if (updateResult.count > 0) {
+        await tx.activity.create({
+          data: {
+            entityType: entityName,
+            entityId: dto.ids.join(','),
+            type: 'delete',
+            description: `批量删除 ${updateResult.count} 条${entityDef.labelPlural}`,
+            data: toJsonString({ ids: dto.ids }),
+            userId: user.id,
+          },
+        });
+      }
+
+      return updateResult.count;
+    });
+
+    return { success: true, count: result };
+  }
+
+  // ============ 分配 ============
+
+  async assignRecord(
+    entityName: string,
+    id: string,
+    dto: AssignRecordDto,
+    user: AuthenticatedUser,
+  ) {
+    const entityDef = await this.getEntityDef(entityName);
+    const record = await this.getRecordForUser(entityDef, id, user, 'assign');
+
+    const effectiveTeamId =
+      dto.assignedTeamId === undefined
+        ? record.assignedTeamId
+        : dto.assignedTeamId ?? null;
+    const effectiveUserId =
+      dto.assignedToId === undefined
+        ? record.assignedToId
+        : dto.assignedToId ?? null;
+    await this.validateAssignment(effectiveTeamId, effectiveUserId);
+
+    const updated = await this.prisma.$transaction(async (tx: any) => {
+      const result = await tx.record.update({
+        where: { id },
+        data: {
+          ...(dto.assignedTeamId !== undefined
+            ? { assignedTeamId: dto.assignedTeamId ?? null }
+            : {}),
+          ...(dto.assignedToId !== undefined
+            ? { assignedToId: dto.assignedToId ?? null }
+            : {}),
+          updatedById: user.id,
+        },
+        include: {
+          assignedTeam: { select: { id: true, name: true, description: true } },
+          assignedTo: { select: { id: true, username: true, firstName: true, lastName: true, avatar: true } },
+          createdBy: { select: { id: true, username: true, firstName: true, lastName: true, avatar: true } },
+          updatedBy: { select: { id: true, username: true, firstName: true, lastName: true, avatar: true } },
+        },
+      });
+
+      await tx.activity.create({
+        data: {
+          entityType: entityName,
+          entityId: id,
+          type: 'assign',
+          description: dto.assignedTeamId
+            ? `分配${entityDef.labelSingular}给团队`
+            : dto.assignedToId
+              ? `指派${entityDef.labelSingular}给用户`
+              : `取消分配${entityDef.labelSingular}`,
+          data: toJsonString({
+            team: {
+              from: record.assignedTeamId,
+              to:
+                dto.assignedTeamId === undefined
+                  ? record.assignedTeamId
+                  : dto.assignedTeamId ?? null,
+            },
+            user: {
+              from: record.assignedToId,
+              to: effectiveUserId,
+            },
+          }),
+          userId: user.id,
+        },
+      });
+
+      return result;
+    });
+
+    return this.transformRecord(updated);
+  }
+
+  // ============ 活动历史 ============
+
+  async getRecordActivities(entityName: string, id: string, user: AuthenticatedUser) {
+    const entityDef = await this.getEntityDef(entityName);
+    await this.getRecordForUser(entityDef, id, user, 'read');
+
+    return this.prisma.activity.findMany({
+      where: {
+        entityType: entityName,
+        entityId: id,
+      },
+      include: {
+        user: {
+          select: { id: true, username: true, firstName: true, lastName: true, avatar: true },
+        },
+      },
+      orderBy: { createdAt: 'desc' },
+      take: 100,
+    });
+  }
+
+  // ============ 复制 ============
+
+  async duplicateRecord(entityName: string, id: string, user: AuthenticatedUser) {
+    const entityDef = await this.getEntityDef(entityName);
+    const original = await this.getRecordForUser(entityDef, id, user, 'read');
+
+    const originalData = fromJsonString<Record<string, unknown>>(original.data as string, {});
+    const data: Record<string, unknown> = { ...originalData };
+
+    // 移除自动编号字段 (复制时重新生成)
+    for (const field of entityDef.fields) {
+      if (field.type === 'autoNumber') {
+        delete data[field.name];
+      }
+    }
+
+    return this.createRecordInternal(
+      entityDef,
+      {
+        name: `${original.name} (副本)`,
+        data,
+        assignedTeamId: original.assignedTeamId ?? undefined,
+        assignedToId: original.assignedToId ?? undefined,
+      },
+      user,
+    );
+  }
+
+  async exportRecords(
+    entityName: string,
+    query: QueryRecordsDto,
+    user: AuthenticatedUser,
+  ): Promise<{ filename: string; content: Buffer; mimeType: string }> {
+    const entityDef = await this.getEntityDef(entityName);
+    const conditions: RecordWhereInput[] = [];
+    await this.applyDataScope(conditions, user, entityName, 'read', query.scope);
+
+    if (query.search) {
+      conditions.push({
+        OR: [{ name: { contains: query.search } }, { data: { contains: query.search } }],
+      });
+    }
+    for (const filter of query.filters ?? []) {
+      if (SYSTEM_FIELDS.has(filter.field)) {
+        conditions.push(buildWhereClause([filter]) as RecordWhereInput);
+      } else {
+        const jsonFilter = this.buildDataJsonFilter(
+          filter.field,
+          filter.operator,
+          filter.value,
+        );
+        if (jsonFilter) conditions.push(jsonFilter);
+      }
+    }
+
+    const records = await this.prisma.record.findMany({
+      where: {
+        entityId: entityDef.id,
+        deletedAt: null,
+        ...(conditions.length > 0 ? { AND: conditions } : {}),
+      },
+      orderBy: { createdAt: 'desc' },
+    });
+
+    const workbook = new Workbook();
+    const sheet = workbook.addWorksheet(entityDef.labelPlural || entityDef.label);
+    const columns = [
+      { key: 'name', header: '名称' },
+      ...entityDef.fields.map((field) => ({ key: field.name, header: field.label || field.name })),
+      { key: 'createdAt', header: '创建时间' },
+      { key: 'updatedAt', header: '更新时间' },
+    ];
+    sheet.columns = columns.map((column) => ({
+      ...column,
+      width: Math.max(14, Math.min(32, column.header.length * 2 + 8)),
+    }));
+    for (const record of records) {
+      const data = fromJsonString<Record<string, unknown>>(record.data as string, {});
+      const row: Record<string, unknown> = {
+        name: record.name,
+        createdAt: record.createdAt,
+        updatedAt: record.updatedAt,
+      };
+      for (const field of entityDef.fields) row[field.name] = this.excelValue(data[field.name]);
+      sheet.addRow(row);
+    }
+    sheet.getRow(1).font = { bold: true };
+    sheet.views = [{ state: 'frozen', ySplit: 1 }];
+    const content = Buffer.from(await workbook.xlsx.writeBuffer());
+    const safeName = (entityDef.labelPlural || entityDef.name).replace(/[\\/:*?"<>|]/g, '_');
+    return {
+      filename: `${safeName}_导出_${new Date().toISOString().slice(0, 10)}.xlsx`,
+      content,
+      mimeType: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
+    };
+  }
+
+  async previewImport(
+    entityName: string,
+    file: Express.Multer.File,
+    user: AuthenticatedUser,
+  ) {
+    const parsed = await this.parseImportFile(entityName, file);
+    const entityDef = await this.getEntityDef(entityName);
+    const errors: Array<{ row: number; field?: string; message: string }> = [];
+    const previewRows: Array<Record<string, unknown>> = [];
+    for (let index = 0; index < parsed.rows.length; index += 1) {
+      const row = parsed.rows[index];
+      try {
+        const prepared = await this.prepareCreateData(entityDef, { name: row.name as string | undefined, data: row.data }, user);
+        if (previewRows.length < 20) previewRows.push({ name: prepared.name, ...prepared.data });
+      } catch (error) {
+        const payload = error as { response?: { errors?: Array<{ field?: string; message: string }> }; message?: string };
+        const rowErrors = payload.response?.errors;
+        if (rowErrors?.length) {
+          rowErrors.forEach((item) => errors.push({ row: index + 2, ...item }));
+        } else {
+          errors.push({ row: index + 2, message: payload.message ?? '字段校验失败' });
+        }
+      }
+    }
+    return {
+      headers: parsed.headers,
+      totalRows: parsed.rows.length,
+      previewRows,
+      errors,
+      canImport: parsed.rows.length > 0 && errors.length === 0,
+    };
+  }
+
+  async importRecords(
+    entityName: string,
+    file: Express.Multer.File,
+    user: AuthenticatedUser,
+  ) {
+    const entityDef = await this.getEntityDef(entityName);
+    const parsed = await this.parseImportFile(entityName, file);
+    if (parsed.rows.length === 0) throw new BadRequestException('Excel 中没有可导入的数据行');
+    if (parsed.rows.length > 10000) throw new BadRequestException('单次最多导入 10000 条记录');
+
+    const preparedRows: Array<{ name: string; data: Record<string, unknown>; namePending: boolean }> = [];
+    const errors: Array<{ row: number; field?: string; message: string }> = [];
+    const autoNumberFields = entityDef.fields.filter((field) => field.type === 'autoNumber');
+    const existingRecordCount = autoNumberFields.length
+      ? await this.prisma.record.count({ where: { entityId: entityDef.id, deletedAt: null } })
+      : 0;
+    for (let index = 0; index < parsed.rows.length; index += 1) {
+      try {
+        const row = {
+          name: parsed.rows[index].name,
+          data: { ...parsed.rows[index].data },
+        };
+        autoNumberFields.forEach((field) => {
+          if (row.data[field.name] != null && row.data[field.name] !== '') return;
+          const options = fromJsonString<FieldOptions>(field.options as string | null, {});
+          const prefix = options.autoNumberPrefix ?? field.name.toUpperCase().slice(0, 3);
+          const padding = options.autoNumberPadding ?? 6;
+          row.data[field.name] = `${prefix}-${String(existingRecordCount + index + 1).padStart(padding, '0')}`;
+        });
+        preparedRows.push(await this.prepareCreateData(entityDef, row, user));
+      } catch (error) {
+        const payload = error as { response?: { errors?: Array<{ field?: string; message: string }> }; message?: string };
+        const rowErrors = payload.response?.errors;
+        if (rowErrors?.length) {
+          rowErrors.forEach((item) => errors.push({ row: index + 2, ...item }));
+        } else {
+          errors.push({ row: index + 2, message: payload.message ?? '字段校验失败' });
+        }
+      }
+    }
+    if (errors.length > 0) {
+      throw new BadRequestException({
+        message: `导入校验失败，共 ${errors.length} 个错误`,
+        errors: errors.slice(0, 100),
+      });
+    }
+
+    const created = await this.prisma.$transaction(async (tx: any) => {
+      const results: any[] = [];
+      for (const prepared of preparedRows) {
+        const record = await tx.record.create({
+          data: {
+            entityId: entityDef.id,
+            name: prepared.name,
+            data: toJsonString(prepared.data),
+            createdById: user.id,
+            updatedById: user.id,
+          },
+        });
+        if (prepared.namePending) {
+          await tx.record.update({ where: { id: record.id }, data: { name: record.id } });
+          record.name = record.id;
+        }
+        await tx.activity.create({
+          data: {
+            entityType: entityName,
+            entityId: record.id,
+            type: 'create',
+            description: `导入${entityDef.labelSingular}`,
+            userId: user.id,
+          },
+        });
+        results.push(record);
+      }
+      return results;
+    });
+    return { success: true, count: created.length, message: `成功导入 ${created.length} 条记录` };
+  }
+
+  private async parseImportFile(
+    entityName: string,
+    file: Express.Multer.File,
+  ): Promise<{
+    headers: string[];
+    rows: Array<{ name?: string; data: Record<string, unknown> }>;
+  }> {
+    const entityDef = await this.getEntityDef(entityName);
+    const workbook = new Workbook();
+    try {
+      await workbook.xlsx.load(file.buffer as any);
+    } catch {
+      throw new BadRequestException('无法读取 Excel 文件，请使用 .xlsx 格式');
+    }
+    const sheet = workbook.worksheets[0];
+    if (!sheet) throw new BadRequestException('Excel 中没有工作表');
+    const headerValues = (sheet.getRow(1).values as unknown[]).slice(1);
+    const headers = headerValues.map((value) => String(value ?? '').trim());
+    if (headers.length === 0 || headers.every((header) => !header)) {
+      throw new BadRequestException('Excel 第一行必须是字段名称');
+    }
+    const fieldByHeader = new Map<string, string>();
+    fieldByHeader.set('名称', 'name');
+    fieldByHeader.set('name', 'name');
+    for (const field of entityDef.fields) {
+      fieldByHeader.set(field.name, field.name);
+      fieldByHeader.set(field.label, field.name);
+    }
+    const mapped = headers.map((header) => fieldByHeader.get(header));
+    if (!mapped.some(Boolean)) {
+      throw new BadRequestException('未找到可匹配的实体字段，请使用字段名或字段标签作为表头');
+    }
+    const fieldsByName = new Map(entityDef.fields.map((field) => [field.name, field]));
+    const rows: Array<{ name?: string; data: Record<string, unknown> }> = [];
+    for (let rowIndex = 2; rowIndex <= sheet.rowCount; rowIndex += 1) {
+      const values = (sheet.getRow(rowIndex).values as unknown[]).slice(1);
+      if (values.every((value) => value == null || String(value).trim() === '')) continue;
+      const data: Record<string, unknown> = {};
+      let name: string | undefined;
+      mapped.forEach((fieldName, columnIndex) => {
+        if (!fieldName) return;
+        const value = this.normalizeImportValue(values[columnIndex], fieldsByName.get(fieldName));
+        if (fieldName === 'name') name = value == null ? undefined : String(value);
+        else data[fieldName] = value;
+      });
+      rows.push({ name, data });
+    }
+    return { headers, rows };
+  }
+
+  private normalizeImportValue(value: unknown, field?: FieldDef): unknown {
+    if (value == null || value === '') return value;
+    if (!field) return value;
+    if (['int', 'float', 'currency'].includes(field.type)) {
+      const numberValue = typeof value === 'number' ? value : Number(String(value).replace(/,/g, ''));
+      return Number.isFinite(numberValue) ? numberValue : value;
+    }
+    if (field.type === 'bool') {
+      if (typeof value === 'boolean') return value;
+      return ['true', '1', '是', '是的', 'yes', 'y'].includes(String(value).toLowerCase());
+    }
+    return value instanceof Date ? value.toISOString() : value;
+  }
+
+  private excelValue(value: unknown): unknown {
+    if (value == null) return '';
+    if (Array.isArray(value) || typeof value === 'object') return JSON.stringify(value);
+    return value;
+  }
+
+  // ============ 内部: 实体定义查询 ============
+
+  private async getEntityDef(entityName: string) {
+    const entity = await this.prisma.entityDef.findUnique({
+      where: { name: entityName },
+      include: { fields: { orderBy: { order: 'asc' } } },
+    });
+    if (!entity) {
+      throw new NotFoundException(`实体 '${entityName}' 不存在`);
+    }
+    if (!entity.isActive) {
+      throw new BadRequestException(`实体 '${entityName}' 已停用`);
+    }
+    return entity;
+  }
+
+  // ============ 内部: 创建数据准备 ============
+
+  private async prepareCreateData(
+    entityDef: { id: string; labelSingular: string; fields: FieldDef[] },
+    dto: {
+      name?: string;
+      data: Record<string, unknown>;
+      assignedTeamId?: string;
+      assignedToId?: string;
+    },
+    user: AuthenticatedUser,
+  ): Promise<{ name: string; namePending: boolean; data: Record<string, unknown> }> {
+    const fieldMap = this.buildFieldMap(entityDef);
+    const data: Record<string, unknown> = {};
+
+    // 仅保留已定义字段
+    for (const field of entityDef.fields) {
+      if (field.name in dto.data) {
+        data[field.name] = dto.data[field.name];
+      }
+    }
+
+    // 应用默认值
+    this.applyDefaultValues(entityDef.fields, data);
+
+    // 生成自动编号
+    for (const field of entityDef.fields) {
+      if (field.type === 'autoNumber' && (data[field.name] == null || data[field.name] === '')) {
+        data[field.name] = await this.generateAutoNumber(entityDef.id, field);
+      }
+    }
+
+    // 校验
+    const errors = this.validateDataFields(entityDef, data, false);
+    if (errors.length > 0) {
+      throw new BadRequestException({ message: '字段校验失败', errors });
+    }
+
+    // 推导 name
+    let name = dto.name ?? '';
+    let namePending = false;
+    if (!name) {
+      if ('name' in data && typeof data.name === 'string' && data.name) {
+        name = data.name;
+      } else {
+        const varcharField = entityDef.fields.find((f) => f.type === 'varchar');
+        if (varcharField && data[varcharField.name] != null && String(data[varcharField.name]) !== '') {
+          name = String(data[varcharField.name]);
+        } else {
+          // 使用记录 ID (创建后回填)
+          namePending = true;
+          name = '';
+        }
+      }
+    }
+
+    return { name, namePending, data };
+  }
+
+  private async createRecordInternal(
+    entityDef: {
+      id: string;
+      name: string;
+      labelSingular: string;
+      fields: FieldDef[];
+    },
+    dto: {
+      name?: string;
+      data: Record<string, unknown>;
+      assignedTeamId?: string;
+      assignedToId?: string;
+      syncTargets?: SyncRecordTargetDto[];
+    },
+    user: AuthenticatedUser,
+  ) {
+    await this.validateAssignment(dto.assignedTeamId, dto.assignedToId);
+    const prepared = await this.prepareCreateData(entityDef, dto, user);
+    const preparedSyncTargets = await this.prepareSyncTargets(
+      entityDef.name,
+      dto.syncTargets,
+      user,
+    );
+
+    const { record, syncedRecords } = await this.prisma.$transaction(
+      async (tx: any) => {
+        const created = await tx.record.create({
+          data: {
+            entityId: entityDef.id,
+            name: prepared.name || '__PENDING__',
+            data: toJsonString(prepared.data),
+            createdById: user.id,
+            updatedById: user.id,
+            assignedTeamId: dto.assignedTeamId ?? null,
+            assignedToId: dto.assignedToId ?? null,
+          },
+          include: {
+            assignedTeam: {
+              select: { id: true, name: true, description: true },
+            },
+            assignedTo: {
+              select: {
+                id: true,
+                username: true,
+                firstName: true,
+                lastName: true,
+                avatar: true,
+              },
+            },
+            createdBy: {
+              select: {
+                id: true,
+                username: true,
+                firstName: true,
+                lastName: true,
+                avatar: true,
+              },
+            },
+            updatedBy: {
+              select: {
+                id: true,
+                username: true,
+                firstName: true,
+                lastName: true,
+                avatar: true,
+              },
+            },
+          },
+        });
+
+        // 若 name 待定, 使用记录 ID 回填
+        if (prepared.namePending) {
+          await tx.record.update({
+            where: { id: created.id },
+            data: { name: created.id },
+          });
+          created.name = created.id;
+        }
+
+        await tx.activity.create({
+          data: {
+            entityType: entityDef.name,
+            entityId: created.id,
+            type: 'create',
+            description: `创建${entityDef.labelSingular}`,
+            userId: user.id,
+          },
+        });
+
+        const createdSyncRecords = await this.createSynchronizedRecords(
+          tx,
+          preparedSyncTargets,
+          user,
+          {
+            entityName: entityDef.name,
+            entityLabel: entityDef.labelSingular,
+            recordId: created.id,
+          },
+        );
+
+        return { record: created, syncedRecords: createdSyncRecords };
+      },
+    );
+
+    if (entityDef.name === 'Ticket') {
+      await this.notificationsService.notifyTicketCreated({
+        id: record.id,
+        name: record.name,
+        data: prepared.data,
+        assignedTeamId: dto.assignedTeamId ?? null,
+        assignedToId: dto.assignedToId ?? null,
+      });
+    }
+
+    return {
+      ...this.transformRecord(record),
+      syncedRecords,
+    };
+  }
+
+  private async prepareSyncTargets(
+    sourceEntityName: string,
+    targets: SyncRecordTargetDto[] | undefined,
+    user: AuthenticatedUser,
+  ): Promise<PreparedSyncTarget[]> {
+    if (!targets || targets.length === 0) return [];
+
+    const seen = new Set<string>();
+    const preparedTargets: PreparedSyncTarget[] = [];
+    for (const target of targets) {
+      const entityName = target.entityName.trim();
+      if (!entityName) {
+        throw new BadRequestException('同步目标实体不能为空');
+      }
+      if (entityName === sourceEntityName) {
+        throw new BadRequestException('不能将记录同步到当前实体');
+      }
+      if (seen.has(entityName)) {
+        throw new BadRequestException(`同步目标实体 '${entityName}' 重复`);
+      }
+      seen.add(entityName);
+      this.assertCanCreateEntity(user, entityName);
+
+      const entityDef = await this.getEntityDef(entityName);
+      const prepared = await this.prepareCreateData(
+        entityDef,
+        { data: target.data ?? {} },
+        user,
+      );
+      preparedTargets.push({ entityDef, prepared });
+    }
+    return preparedTargets;
+  }
+
+  private assertCanCreateEntity(
+    user: AuthenticatedUser,
+    entityName: string,
+  ): void {
+    if (user.roles.includes('admin') || user.roles.includes('data_admin')) {
+      return;
+    }
+    const allowed = user.permissions.some(
+      (permission) =>
+        (permission.entity === entityName || permission.entity === '*') &&
+        (permission.action === 'create' || permission.action === '*'),
+    );
+    if (!allowed) {
+      throw new ForbiddenException(
+        `权限不足，无法向实体 '${entityName}' 同步创建记录`,
+      );
+    }
+  }
+
+  private async createSynchronizedRecords(
+    tx: any,
+    targets: PreparedSyncTarget[],
+    user: AuthenticatedUser,
+    source: {
+      entityName: string;
+      entityLabel: string;
+      recordId: string;
+    },
+  ): Promise<
+    Array<{
+      entityName: string;
+      entityLabel: string;
+      id: string;
+      name: string;
+    }>
+  > {
+    const results: Array<{
+      entityName: string;
+      entityLabel: string;
+      id: string;
+      name: string;
+    }> = [];
+
+    for (const target of targets) {
+      const created = await tx.record.create({
+        data: {
+          entityId: target.entityDef.id,
+          name: target.prepared.name || '__PENDING__',
+          data: toJsonString(target.prepared.data),
+          createdById: user.id,
+          updatedById: user.id,
+        },
+      });
+      if (target.prepared.namePending) {
+        await tx.record.update({
+          where: { id: created.id },
+          data: { name: created.id },
+        });
+        created.name = created.id;
+      }
+      await tx.activity.create({
+        data: {
+          entityType: target.entityDef.name,
+          entityId: created.id,
+          type: 'create',
+          description: `从${source.entityLabel}同步创建${target.entityDef.labelSingular}`,
+          data: toJsonString({
+            sourceEntity: source.entityName,
+            sourceRecordId: source.recordId,
+          }),
+          userId: user.id,
+        },
+      });
+      results.push({
+        entityName: target.entityDef.name,
+        entityLabel: target.entityDef.labelSingular,
+        id: created.id,
+        name: created.name,
+      });
+    }
+
+    return results;
+  }
+
+  // ============ 内部: 校验 ============
+
+  private validateDataFields(
+    entityDef: { fields: FieldDef[] },
+    data: Record<string, unknown>,
+    isUpdate: boolean,
+  ): Array<{ field: string; message: string }> {
+    const errors: Array<{ field: string; message: string }> = [];
+
+    for (const field of entityDef.fields) {
+      // 更新时仅校验已提供的字段
+      if (isUpdate && !(field.name in data)) continue;
+
+      const value = data[field.name];
+      const options = fromJsonString<FieldOptions | null>(field.options as string | null, null);
+
+      if (!this.isFieldVisible(options?.visibilityRule, data)) {
+        continue;
+      }
+
+      const error = validateFieldValue(field.type, value, {
+        isRequired: field.isRequired,
+        maxLength: field.maxLength,
+        minLength: field.minLength,
+        validationPattern: field.validationPattern,
+        enumOptions: options?.enumOptions,
+      });
+
+      if (error) {
+        errors.push({ field: field.name, message: error });
+      }
+    }
+
+    return errors;
+  }
+
+  private isFieldVisible(
+    rule: FieldOptions['visibilityRule'],
+    data: Record<string, unknown>,
+  ): boolean {
+    if (!rule || rule.conditions.length === 0) return true;
+
+    const isEmpty = (value: unknown) =>
+      value === undefined ||
+      value === null ||
+      value === '' ||
+      (Array.isArray(value) && value.length === 0);
+    const valuesEqual = (left: unknown, right: unknown) => {
+      if (Array.isArray(left) || Array.isArray(right)) {
+        return JSON.stringify(left) === JSON.stringify(right);
+      }
+      if (left === right) return true;
+      if (left == null || right == null) return false;
+      return String(left) === String(right);
+    };
+
+    const matches = rule.conditions.map((condition) => {
+      const currentValue = data[condition.field];
+      switch (condition.operator) {
+        case 'equals':
+          return valuesEqual(currentValue, condition.value);
+        case 'notEquals':
+          return !valuesEqual(currentValue, condition.value);
+        case 'includes':
+          return Array.isArray(currentValue)
+            ? currentValue.some((item) =>
+                valuesEqual(item, condition.value),
+              )
+            : String(currentValue ?? '').includes(
+                String(condition.value ?? ''),
+              );
+        case 'notIncludes':
+          return Array.isArray(currentValue)
+            ? !currentValue.some((item) =>
+                valuesEqual(item, condition.value),
+              )
+            : !String(currentValue ?? '').includes(
+                String(condition.value ?? ''),
+              );
+        case 'isEmpty':
+          return isEmpty(currentValue);
+        case 'isNotEmpty':
+          return !isEmpty(currentValue);
+        default:
+          return true;
+      }
+    });
+
+    return rule.mode === 'any'
+      ? matches.some(Boolean)
+      : matches.every(Boolean);
+  }
+
+  // ============ 内部: 默认值 ============
+
+  private applyDefaultValues(
+    fields: FieldDef[],
+    data: Record<string, unknown>,
+  ): void {
+    for (const field of fields) {
+      // 已存在则跳过 (保留用户传入值, 即使为 null)
+      if (field.name in data) continue;
+
+      // 显式 defaultValue 优先 (从 JSON 字符串解析)
+      const defaultVal = fromJsonString<unknown>(field.defaultValue as string | null, null);
+      if (defaultVal != null) {
+        data[field.name] = defaultVal;
+        continue;
+      }
+
+      // 按类型推导默认值
+      const options = fromJsonString<FieldOptions | null>(field.options as string | null, null);
+      data[field.name] = this.getDefaultForType(field.type, options);
+    }
+  }
+
+  private getDefaultForType(type: string, options: FieldOptions | null): unknown {
+    switch (type) {
+      case 'varchar':
+      case 'text':
+        return '';
+      case 'int':
+      case 'float':
+      case 'currency':
+        return 0;
+      case 'bool':
+        return false;
+      case 'date':
+      case 'datetime':
+      case 'link':
+        return null;
+      case 'enum':
+        return options?.enumOptions && options.enumOptions.length > 0
+          ? options.enumOptions[0].value
+          : null;
+      case 'multiEnum':
+        return [];
+      case 'json':
+        return null;
+      case 'autoNumber':
+      case 'formula':
+        return null; // 由生成器或公式引擎填充
+      default:
+        return null;
+    }
+  }
+
+  // ============ 内部: 自动编号 ============
+
+  private async generateAutoNumber(
+    entityId: string,
+    field: FieldDef,
+  ): Promise<string> {
+    const options = fromJsonString<FieldOptions>(field.options as string | null, {} as FieldOptions);
+    const prefix = options.autoNumberPrefix ?? field.name.toUpperCase().slice(0, 3);
+    const padding = options.autoNumberPadding ?? 6;
+    const count = await this.prisma.record.count({
+      where: { entityId, deletedAt: null },
+    });
+    const seq = (count + 1).toString().padStart(padding, '0');
+    return `${prefix}-${seq}`;
+  }
+
+  private async validateAssignment(
+    assignedTeamId?: string | null,
+    assignedToId?: string | null,
+  ): Promise<void> {
+    if (assignedTeamId) {
+      const team = await this.prisma.team.findUnique({
+        where: { id: assignedTeamId },
+        select: { id: true },
+      });
+      if (!team) {
+        throw new BadRequestException('负责团队不存在');
+      }
+    }
+
+    if (assignedToId) {
+      const targetUser = await this.prisma.user.findUnique({
+        where: { id: assignedToId },
+        select: { id: true },
+      });
+      if (!targetUser) {
+        throw new BadRequestException('指派人员不存在');
+      }
+    }
+
+    if (assignedTeamId && assignedToId) {
+      const membership = await this.prisma.teamMember.findUnique({
+        where: {
+          userId_teamId: {
+            userId: assignedToId,
+            teamId: assignedTeamId,
+          },
+        },
+        select: { userId: true },
+      });
+      if (!membership) {
+        throw new BadRequestException('指派人员必须属于负责团队');
+      }
+    }
+  }
+
+  // ============ 内部: 数据范围 ============
+
+  private async applyDataScope(
+    conditions: RecordWhereInput[],
+    user: AuthenticatedUser,
+    entityName: string,
+    action: string,
+    requestedScope?: 'self' | 'team' | 'all',
+  ): Promise<void> {
+    const perm = user.permissions.find(
+      (p) => p.entity === entityName && p.action === action,
+    );
+    const permScope = perm?.scope ?? 'self';
+
+    // 请求的范围不能超过权限范围
+    const scope = this.resolveScope(permScope, requestedScope);
+
+    if (scope === 'all') return;
+
+    if (scope === 'self') {
+      const teamIds = await this.getUserTeamIds(user.id);
+      conditions.push({
+        OR: [
+          { assignedToId: user.id },
+          { createdById: user.id },
+          ...(teamIds.length > 0
+            ? [{ assignedTeamId: { in: teamIds } }]
+            : []),
+        ],
+      });
+      return;
+    }
+
+    // team: 当前用户所在团队的所有成员
+    if (scope === 'team') {
+      const teamIds = await this.getUserTeamIds(user.id);
+      const userIds = await this.getTeamMemberUserIds(user.id);
+      conditions.push({
+        OR: [
+          ...(teamIds.length > 0
+            ? [{ assignedTeamId: { in: teamIds } }]
+            : []),
+          { assignedToId: { in: userIds } },
+          { createdById: { in: userIds } },
+        ],
+      });
+    }
+  }
+
+  private resolveScope(
+    permScope: string,
+    requestedScope?: string,
+  ): 'self' | 'team' | 'all' {
+    const rank = (s: string): number => (s === 'all' ? 2 : s === 'team' ? 1 : 0);
+    if (requestedScope && rank(requestedScope) < rank(permScope)) {
+      return requestedScope as 'self' | 'team' | 'all';
+    }
+    return permScope as 'self' | 'team' | 'all';
+  }
+
+  private async getTeamMemberUserIds(userId: string): Promise<string[]> {
+    const teamIds = await this.getUserTeamIds(userId);
+    if (teamIds.length === 0) return [userId];
+
+    const members = await this.prisma.teamMember.findMany({
+      where: { teamId: { in: teamIds } },
+      select: { userId: true },
+    });
+
+    const userIds = new Set<string>([userId]);
+    for (const m of members) userIds.add(m.userId);
+    return [...userIds];
+  }
+
+  private async getUserTeamIds(userId: string): Promise<string[]> {
+    const myTeams = await this.prisma.teamMember.findMany({
+      where: { userId },
+      select: { teamId: true },
+    });
+    return myTeams.map((team: { teamId: string }) => team.teamId);
+  }
+
+  // ============ 内部: 单条记录查询 (带数据范围) ============
+
+  private async getRecordForUser(
+    entityDef: { id: string; name: string; labelSingular: string },
+    id: string,
+    user: AuthenticatedUser,
+    action: string,
+  ) {
+    const conditions: RecordWhereInput[] = [];
+    await this.applyDataScope(conditions, user, entityDef.name, action);
+
+    const where: RecordWhereInput = {
+      id,
+      entityId: entityDef.id,
+      deletedAt: null,
+      ...(conditions.length > 0 ? { AND: conditions } : {}),
+    };
+
+    const record = await this.prisma.record.findFirst({
+      where,
+      include: {
+        assignedTeam: { select: { id: true, name: true, description: true } },
+        assignedTo: { select: { id: true, username: true, firstName: true, lastName: true, avatar: true } },
+        createdBy: { select: { id: true, username: true, firstName: true, lastName: true, avatar: true } },
+        updatedBy: { select: { id: true, username: true, firstName: true, lastName: true, avatar: true } },
+      },
+    });
+
+    if (!record) {
+      throw new NotFoundException(`${entityDef.labelSingular}不存在或无权访问`);
+    }
+    return record;
+  }
+
+  // ============ 内部: JSON 过滤 ============
+  // SQLite 下 data 为 String 类型 (JSON 字符串), 使用 contains 进行模式匹配
+  // PostgreSQL 下可使用 path + string_contains 等 JSON 路径查询
+
+  private buildDataJsonFilter(
+    field: string,
+    operator: string,
+    value: unknown,
+  ): RecordWhereInput | null {
+    // 构造 JSON 字符串模式: "field":"value"
+    const jsonPattern = (v: unknown) =>
+      `"${field}":${JSON.stringify(v)}`;
+
+    switch (operator) {
+      case 'equals':
+        return { data: { contains: jsonPattern(value) } } as unknown as RecordWhereInput;
+      case 'notEqual':
+        return { NOT: { data: { contains: jsonPattern(value) } } } as unknown as RecordWhereInput;
+      case 'contains':
+        return { data: { contains: String(value) } } as unknown as RecordWhereInput;
+      case 'notContains':
+        return { NOT: { data: { contains: String(value) } } } as unknown as RecordWhereInput;
+      case 'startsWith':
+        return { data: { contains: jsonPattern(String(value)) } } as unknown as RecordWhereInput;
+      case 'endsWith':
+        return { data: { contains: String(value) } } as unknown as RecordWhereInput;
+      case 'isEmpty':
+        return {
+          OR: [
+            { data: { contains: `"${field}":null` } },
+            { data: { contains: `"${field}":""` } },
+          ],
+        } as unknown as RecordWhereInput;
+      case 'isNotEmpty':
+        return {
+          NOT: {
+            OR: [
+              { data: { contains: `"${field}":null` } },
+              { data: { contains: `"${field}":""` } },
+            ],
+          },
+        } as unknown as RecordWhereInput;
+      case 'in': {
+        const arr = value as unknown[];
+        if (!Array.isArray(arr)) return null;
+        return {
+          OR: arr.map((v) => ({ data: { contains: jsonPattern(v) } })),
+        } as unknown as RecordWhereInput;
+      }
+      case 'notIn': {
+        const arr = value as unknown[];
+        if (!Array.isArray(arr)) return null;
+        return {
+          NOT: { OR: arr.map((v) => ({ data: { contains: jsonPattern(v) } })) },
+        } as unknown as RecordWhereInput;
+      }
+      // 数值比较在 SQLite String 模式下无法精确实现, 返回 null (前端可自行过滤)
+      case 'greaterThan':
+      case 'lessThan':
+      case 'greaterThanOrEqual':
+      case 'lessThanOrEqual':
+      case 'between':
+        return null;
+      default:
+        return null;
+    }
+  }
+
+  // ============ 内部: 排序 ============
+
+  private buildOrderBy(
+    orderBy?: string,
+    orderDir: 'asc' | 'desc' = 'desc',
+  ): RecordOrderByWithRelationInput {
+    // 仅系统字段支持数据库层排序, 数据字段回退到 createdAt
+    if (orderBy && SYSTEM_FIELDS.has(orderBy)) {
+      return { [orderBy]: orderDir } as RecordOrderByWithRelationInput;
+    }
+    return { createdAt: 'desc' };
+  }
+
+  // ============ 内部: 工具 ============
+
+  private buildFieldMap(
+    entityDef: { fields: FieldDef[] },
+  ): Map<string, FieldDef> {
+    const map = new Map<string, FieldDef>();
+    for (const field of entityDef.fields) {
+      map.set(field.name, field);
+    }
+    return map;
+  }
+
+  private transformRecord(record: {
+    id: string;
+    name: string;
+    data: unknown;
+    assignedTeamId: string | null;
+    assignedToId: string | null;
+    createdById: string | null;
+    updatedById: string | null;
+    createdAt: Date;
+    updatedAt: Date;
+    assignedTeam?: unknown;
+    assignedTo?: unknown;
+    createdBy?: unknown;
+    updatedBy?: unknown;
+  }) {
+    const data = fromJsonString<Record<string, unknown>>(record.data as string | null, {});
+    return {
+      id: record.id,
+      name: record.name,
+      data,
+      assignedTeamId: record.assignedTeamId,
+      assignedTeam: record.assignedTeam ?? null,
+      assignedToId: record.assignedToId,
+      assignedTo: record.assignedTo ?? null,
+      createdById: record.createdById,
+      createdBy: record.createdBy ?? null,
+      updatedById: record.updatedById,
+      updatedBy: record.updatedBy ?? null,
+      createdAt: record.createdAt,
+      updatedAt: record.updatedAt,
+    };
+  }
+}

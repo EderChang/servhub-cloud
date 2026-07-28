@@ -1,0 +1,1739 @@
+import { useCallback, useEffect, useMemo, useState } from 'react';
+import { useNavigate, useParams } from 'react-router-dom';
+import {
+  Alert,
+  Button,
+  Card,
+  Checkbox,
+  Col,
+  ColorPicker,
+  Divider,
+  Drawer,
+  Empty,
+  Form,
+  Input,
+  InputNumber,
+  Modal,
+  Popconfirm,
+  Row,
+  Segmented,
+  Select,
+  Space,
+  Spin,
+  Table,
+  Tabs,
+  Tag,
+  Tooltip,
+  Typography,
+  message,
+} from 'antd';
+import type { TableColumnsType } from 'antd';
+import {
+  ArrowDownOutlined,
+  ArrowUpOutlined,
+  DeleteOutlined,
+  EditOutlined,
+  PlusOutlined,
+  ReloadOutlined,
+  SaveOutlined,
+  SettingOutlined,
+} from '@ant-design/icons';
+import {
+  entitiesApi,
+  type EntityDef,
+  type FieldDef,
+  type LayoutDef,
+  type ListColumn,
+} from '../../api';
+import { FIELD_TYPE_LABELS, formatDateTime } from '../../utils';
+
+const { Title, Text, Paragraph } = Typography;
+
+type LayoutType = 'detail' | 'edit' | 'list' | 'massUpdate';
+
+const LAYOUT_TYPE_OPTIONS: Array<{ label: string; value: LayoutType }> = [
+  { label: '详情布局', value: 'detail' },
+  { label: '编辑布局', value: 'edit' },
+  { label: '列表布局', value: 'list' },
+  { label: '批量更新布局', value: 'massUpdate' },
+];
+
+const FIELD_TYPE_OPTIONS = Object.entries(FIELD_TYPE_LABELS).map(
+  ([value, label]) => ({ value, label }),
+);
+
+interface EnumOption {
+  value: string;
+  label: string;
+  color?: string;
+}
+
+interface FieldFormValues {
+  name: string;
+  label: string;
+  type: string;
+  isRequired?: boolean;
+  isUnique?: boolean;
+  isSearchable?: boolean;
+  isAudited?: boolean;
+  defaultValue?: string;
+  maxLength?: number;
+  minLength?: number;
+  validationPattern?: string;
+  description?: string;
+  enumOptions?: EnumOption[];
+  linkEntity?: string;
+  enableVisibilityRule?: boolean;
+  visibilityMode?: 'all' | 'any';
+  visibilityConditions?: Array<{
+    field: string;
+    operator:
+      | 'equals'
+      | 'notEquals'
+      | 'includes'
+      | 'notIncludes'
+      | 'isEmpty'
+      | 'isNotEmpty';
+    value?: string | number | boolean | string[];
+  }>;
+}
+
+interface EntityFormValues {
+  name: string;
+  label: string;
+  labelSingular?: string;
+  labelPlural?: string;
+  description?: string;
+  icon?: string;
+  color?: string;
+}
+
+export default function EntityBuilder() {
+  const { id } = useParams<{ id?: string }>();
+  const navigate = useNavigate();
+  const isEdit = !!id;
+
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState<string | null>(null);
+  const [savingEntity, setSavingEntity] = useState(false);
+  const [entity, setEntity] = useState<EntityDef | null>(null);
+
+  // 字段
+  const [fields, setFields] = useState<FieldDef[]>([]);
+  const [fieldsLoading, setFieldsLoading] = useState(false);
+  const [fieldDrawerOpen, setFieldDrawerOpen] = useState(false);
+  const [editingField, setEditingField] = useState<FieldDef | null>(null);
+  const [fieldSaving, setFieldSaving] = useState(false);
+  const [fieldForm] = Form.useForm<FieldFormValues>();
+  const [watchedType, setWatchedType] = useState<string>('varchar');
+
+  // 布局
+  const [layouts, setLayouts] = useState<LayoutDef[]>([]);
+  const [layoutsLoading, setLayoutsLoading] = useState(false);
+  const [layoutType, setLayoutType] = useState<LayoutType>('detail');
+  const [layoutModalOpen, setLayoutModalOpen] = useState(false);
+  const [layoutSaving, setLayoutSaving] = useState(false);
+  const [layoutForm] = Form.useForm<{ name: string; columns: number }>();
+  const [listLayoutModalOpen, setListLayoutModalOpen] = useState(false);
+  const [editingListLayout, setEditingListLayout] =
+    useState<LayoutDef | null>(null);
+  const [listColumns, setListColumns] = useState<ListColumn[]>([]);
+  const [listFieldToAdd, setListFieldToAdd] = useState<string>();
+
+  // 实体基本信息表单
+  const [entityForm] = Form.useForm();
+
+  const loadEntity = useCallback(async () => {
+    if (!id) {
+      setLoading(false);
+      setEntity(null);
+      return;
+    }
+    setLoading(true);
+    setError(null);
+    try {
+      const ent = await entitiesApi.get(id);
+      setEntity(ent);
+      entityForm.setFieldsValue({
+        name: ent.name,
+        label: ent.label,
+        labelSingular: ent.labelSingular,
+        labelPlural: ent.labelPlural,
+        description: ent.description ?? '',
+        icon: ent.icon ?? '',
+        color: ent.color ?? '',
+      });
+    } catch (e) {
+      const err = e as { message?: string };
+      setError(err?.message ?? '加载实体失败');
+    } finally {
+      setLoading(false);
+    }
+  }, [id, entityForm]);
+
+  const loadFields = useCallback(async () => {
+    if (!id) return;
+    setFieldsLoading(true);
+    try {
+      const list = await entitiesApi.listFields(id);
+      setFields(list);
+    } catch (e) {
+      const err = e as { message?: string };
+      message.error(err?.message ?? '加载字段失败');
+    } finally {
+      setFieldsLoading(false);
+    }
+  }, [id]);
+
+  const loadLayouts = useCallback(async () => {
+    if (!id) return;
+    setLayoutsLoading(true);
+    try {
+      const list = await entitiesApi.listLayouts(id);
+      setLayouts(list);
+    } catch (e) {
+      const err = e as { message?: string };
+      message.error(err?.message ?? '加载布局失败');
+    } finally {
+      setLayoutsLoading(false);
+    }
+  }, [id]);
+
+  useEffect(() => {
+    loadEntity();
+  }, [loadEntity]);
+
+  useEffect(() => {
+    if (isEdit && id) {
+      loadFields();
+      loadLayouts();
+    }
+  }, [isEdit, id, loadFields, loadLayouts]);
+
+  const handleSaveEntity = async () => {
+    let values: EntityFormValues;
+    try {
+      values = await entityForm.validateFields();
+    } catch {
+      return;
+    }
+    setSavingEntity(true);
+    try {
+      const payload = {
+        name: values.name,
+        label: values.label,
+        labelSingular: values.labelSingular,
+        labelPlural: values.labelPlural,
+        description: values.description || undefined,
+        icon: values.icon || undefined,
+        color: values.color || undefined,
+      };
+      if (isEdit && id) {
+        const updated = await entitiesApi.update(id, payload);
+        setEntity(updated);
+        message.success('实体已保存');
+      } else {
+        const created = await entitiesApi.create({
+          name: payload.name,
+          label: payload.label,
+          labelSingular: payload.labelSingular,
+          labelPlural: payload.labelPlural,
+          description: payload.description,
+          icon: payload.icon,
+          color: payload.color,
+        });
+        message.success('实体已创建');
+        navigate(`/entities/${created.id}`);
+      }
+    } catch (e) {
+      const err = e as { message?: string };
+      message.error(err?.message ?? '保存失败');
+    } finally {
+      setSavingEntity(false);
+    }
+  };
+
+  // ============ 字段操作 ============
+  const openAddField = () => {
+    setEditingField(null);
+    setWatchedType('varchar');
+    fieldForm.resetFields();
+    fieldForm.setFieldsValue({
+      type: 'varchar',
+      isRequired: false,
+      isUnique: false,
+      isSearchable: false,
+      isAudited: false,
+      enumOptions: [{ value: '', label: '' }],
+      enableVisibilityRule: false,
+      visibilityMode: 'all',
+      visibilityConditions: [
+        { field: '', operator: 'equals', value: undefined },
+      ],
+    });
+    setFieldDrawerOpen(true);
+  };
+
+  const openEditField = (field: FieldDef) => {
+    setEditingField(field);
+    setWatchedType(field.type);
+    fieldForm.setFieldsValue({
+      name: field.name,
+      label: field.label,
+      type: field.type,
+      isRequired: field.isRequired,
+      isUnique: field.isUnique,
+      isSearchable: field.isSearchable,
+      isAudited: field.isAudited,
+      defaultValue:
+        field.defaultValue == null ? '' : String(field.defaultValue),
+      maxLength: field.maxLength ?? undefined,
+      minLength: field.minLength ?? undefined,
+      validationPattern: field.validationPattern ?? '',
+      description: field.description ?? '',
+      enumOptions: field.options?.enumOptions ?? [
+        { value: '', label: '' },
+      ],
+      linkEntity: field.options?.linkEntity ?? '',
+      enableVisibilityRule: !!field.options?.visibilityRule,
+      visibilityMode: field.options?.visibilityRule?.mode ?? 'all',
+      visibilityConditions: (
+        field.options?.visibilityRule?.conditions ?? [
+          { field: '', operator: 'equals', value: undefined },
+        ]
+      ).map((condition) => ({
+        ...condition,
+        value: condition.value as
+          | string
+          | number
+          | boolean
+          | string[]
+          | undefined,
+      })),
+    });
+    setFieldDrawerOpen(true);
+  };
+
+  const handleSaveField = async () => {
+    if (!id) {
+      message.warning('请先保存实体基本信息');
+      return;
+    }
+    let values: FieldFormValues;
+    try {
+      values = await fieldForm.validateFields();
+    } catch {
+      return;
+    }
+    setFieldSaving(true);
+    try {
+      const isEnumType = values.type === 'enum' || values.type === 'multiEnum';
+      const payload: Partial<FieldDef> = {
+        name: values.name,
+        label: values.label,
+        type: values.type as FieldDef['type'],
+        isRequired: !!values.isRequired,
+        isUnique: !!values.isUnique,
+        isSearchable: !!values.isSearchable,
+        isAudited: !!values.isAudited,
+        defaultValue: values.defaultValue || undefined,
+        maxLength: values.maxLength ?? null,
+        minLength: values.minLength ?? null,
+        validationPattern: values.validationPattern || undefined,
+        description: values.description || undefined,
+        options: {
+          ...(editingField?.options ?? {}),
+          enumOptions: isEnumType
+            ? (values.enumOptions ?? []).filter((o) => o.value && o.label)
+            : undefined,
+          linkEntity: values.type === 'link' ? values.linkEntity : undefined,
+          visibilityRule: values.enableVisibilityRule
+            ? {
+                mode: values.visibilityMode ?? 'all',
+                conditions: (values.visibilityConditions ?? []).filter(
+                  (condition) => condition.field && condition.operator,
+                ),
+              }
+            : undefined,
+        },
+      };
+      if (editingField) {
+        const updated = await entitiesApi.updateField(id, editingField.id, payload);
+        setFields((prev) =>
+          prev.map((f) => (f.id === editingField.id ? updated : f)),
+        );
+        message.success('字段已更新');
+      } else {
+        const created = await entitiesApi.createField(id, payload as FieldDef);
+        setFields((prev) => [...prev, created]);
+        message.success('字段已添加');
+      }
+      setFieldDrawerOpen(false);
+    } catch (e) {
+      const err = e as { message?: string };
+      message.error(err?.message ?? '保存字段失败');
+    } finally {
+      setFieldSaving(false);
+    }
+  };
+
+  const handleDeleteField = async (field: FieldDef) => {
+    if (!id) return;
+    try {
+      await entitiesApi.removeField(id, field.id);
+      setFields((prev) => prev.filter((f) => f.id !== field.id));
+      message.success('字段已删除');
+    } catch (e) {
+      const err = e as { message?: string };
+      message.error(err?.message ?? '删除字段失败');
+    }
+  };
+
+  const moveField = async (index: number, direction: 'up' | 'down') => {
+    if (!id) return;
+    const newIndex = direction === 'up' ? index - 1 : index + 1;
+    if (newIndex < 0 || newIndex >= fields.length) return;
+    const next = [...fields];
+    [next[index], next[newIndex]] = [next[newIndex], next[index]];
+    setFields(next);
+    try {
+      await entitiesApi.reorderFields(id, next.map((f) => f.id));
+    } catch (e) {
+      const err = e as { message?: string };
+      message.error(err?.message ?? '排序失败');
+      loadFields();
+    }
+  };
+
+  const fieldColumns: TableColumnsType<FieldDef> = [
+    {
+      title: '排序',
+      key: 'order',
+      width: 80,
+      align: 'center',
+      render: (_v, _r, index) => (
+        <Space size={0}>
+          <Button
+            type="text"
+            size="small"
+            icon={<ArrowUpOutlined />}
+            disabled={index === 0}
+            onClick={() => moveField(index, 'up')}
+          />
+          <Button
+            type="text"
+            size="small"
+            icon={<ArrowDownOutlined />}
+            disabled={index === fields.length - 1}
+            onClick={() => moveField(index, 'down')}
+          />
+        </Space>
+      ),
+    },
+    {
+      title: '字段名',
+      dataIndex: 'name',
+      key: 'name',
+      ellipsis: true,
+      render: (val: string) => <Text code>{val}</Text>,
+    },
+    {
+      title: '标签',
+      dataIndex: 'label',
+      key: 'label',
+      ellipsis: true,
+    },
+    {
+      title: '类型',
+      dataIndex: 'type',
+      key: 'type',
+      width: 120,
+      render: (val: string) => (
+        <Tag>{FIELD_TYPE_LABELS[val] ?? val}</Tag>
+      ),
+    },
+    {
+      title: '必填',
+      dataIndex: 'isRequired',
+      key: 'isRequired',
+      width: 70,
+      align: 'center',
+      render: (val: boolean) => (val ? <Tag color="red">必填</Tag> : '-'),
+    },
+    {
+      title: '唯一',
+      dataIndex: 'isUnique',
+      key: 'isUnique',
+      width: 70,
+      align: 'center',
+      render: (val: boolean) => (val ? <Tag color="blue">唯一</Tag> : '-'),
+    },
+    {
+      title: '可搜索',
+      dataIndex: 'isSearchable',
+      key: 'isSearchable',
+      width: 80,
+      align: 'center',
+      render: (val: boolean) => (val ? <Tag color="green">可搜索</Tag> : '-'),
+    },
+    {
+      title: '操作',
+      key: 'actions',
+      width: 100,
+      fixed: 'right',
+      render: (_v, record) => (
+        <Space size={2}>
+          <Tooltip title="编辑">
+            <Button
+              type="text"
+              size="small"
+              icon={<EditOutlined />}
+              onClick={() => openEditField(record)}
+            />
+          </Tooltip>
+          <Popconfirm
+            title="删除字段"
+            description="确定要删除此字段吗？关联的数据也会受影响。"
+            okText="删除"
+            okType="danger"
+            cancelText="取消"
+            onConfirm={() => handleDeleteField(record)}
+          >
+            <Tooltip title="删除">
+              <Button type="text" size="small" danger icon={<DeleteOutlined />} />
+            </Tooltip>
+          </Popconfirm>
+        </Space>
+      ),
+    },
+  ];
+
+  // ============ 布局操作 ============
+  const currentLayouts = useMemo(
+    () => layouts.filter((l) => l.type === layoutType),
+    [layouts, layoutType],
+  );
+
+  const openAddLayout = () => {
+    layoutForm.resetFields();
+    layoutForm.setFieldsValue({ name: '', columns: 2 });
+    setLayoutModalOpen(true);
+  };
+
+  const handleSaveLayout = async () => {
+    if (!id) return;
+    let values: { name: string; columns: number };
+    try {
+      values = await layoutForm.validateFields();
+    } catch {
+      return;
+    }
+    setLayoutSaving(true);
+    try {
+      const created = await entitiesApi.createLayout(id, {
+        type: layoutType,
+        name: values.name,
+        panels:
+          layoutType === 'list'
+            ? ({ columns: [] } as LayoutDef['panels'])
+            : [{ columns: values.columns, rows: [] }],
+        isDefault: currentLayouts.length === 0,
+      });
+      setLayouts((prev) => [...prev, created]);
+      message.success('布局已创建');
+      setLayoutModalOpen(false);
+    } catch (e) {
+      const err = e as { message?: string };
+      message.error(err?.message ?? '创建布局失败');
+    } finally {
+      setLayoutSaving(false);
+    }
+  };
+
+  const handleSetDefaultLayout = async (layoutId: string) => {
+    if (!id) return;
+    try {
+      await entitiesApi.setDefaultLayout(id, layoutId);
+      setLayouts((prev) =>
+        prev.map((l) => ({
+          ...l,
+          isDefault: l.type === layoutType ? l.id === layoutId : l.isDefault,
+        })),
+      );
+      message.success('已设为默认布局');
+    } catch (e) {
+      const err = e as { message?: string };
+      message.error(err?.message ?? '设置默认布局失败');
+    }
+  };
+
+  const handleDeleteLayout = async (layoutId: string) => {
+    if (!id) return;
+    try {
+      await entitiesApi.removeLayout(id, layoutId);
+      setLayouts((prev) => prev.filter((l) => l.id !== layoutId));
+      message.success('布局已删除');
+    } catch (e) {
+      const err = e as { message?: string };
+      message.error(err?.message ?? '删除布局失败');
+    }
+  };
+
+  const getListColumns = (layout: LayoutDef): ListColumn[] => {
+    const panels = layout.panels as unknown;
+    if (
+      panels &&
+      !Array.isArray(panels) &&
+      typeof panels === 'object' &&
+      Array.isArray((panels as { columns?: unknown }).columns)
+    ) {
+      return (panels as { columns: ListColumn[] }).columns;
+    }
+    return [];
+  };
+
+  const getListFieldLabel = (fieldName: string) => {
+    const systemLabels: Record<string, string> = {
+      name: '名称',
+      assignedTeam: '负责团队',
+      assignedTo: '指派人员',
+      createdAt: '创建时间',
+      updatedAt: '更新时间',
+    };
+    return (
+      systemLabels[fieldName] ||
+      fields.find((field) => field.name === fieldName)?.label ||
+      fieldName
+    );
+  };
+
+  const openListLayoutEditor = (layout: LayoutDef) => {
+    setEditingListLayout(layout);
+    setListColumns(getListColumns(layout));
+    setListFieldToAdd(undefined);
+    setListLayoutModalOpen(true);
+  };
+
+  const addListColumn = (fieldName: string) => {
+    if (listColumns.some((column) => column.field === fieldName)) {
+      message.warning('该字段已在列表中');
+      return;
+    }
+    setListColumns((current) => [
+      ...current,
+      {
+        field: fieldName,
+        label: getListFieldLabel(fieldName),
+        width: fieldName === 'name' ? 240 : 140,
+        isSortable: ['name', 'createdAt', 'updatedAt'].includes(fieldName),
+        isLink: ['name', 'subject', 'ticketNumber'].includes(fieldName),
+      },
+    ]);
+    setListFieldToAdd(undefined);
+  };
+
+  const updateListColumn = (
+    index: number,
+    patch: Partial<ListColumn>,
+  ) => {
+    setListColumns((current) =>
+      current.map((column, columnIndex) =>
+        columnIndex === index ? { ...column, ...patch } : column,
+      ),
+    );
+  };
+
+  const moveListColumn = (index: number, direction: 'up' | 'down') => {
+    const nextIndex = direction === 'up' ? index - 1 : index + 1;
+    if (nextIndex < 0 || nextIndex >= listColumns.length) return;
+    setListColumns((current) => {
+      const next = [...current];
+      [next[index], next[nextIndex]] = [next[nextIndex], next[index]];
+      return next;
+    });
+  };
+
+  const handleSaveListLayout = async () => {
+    if (!id || !editingListLayout) return;
+    if (listColumns.length === 0) {
+      message.warning('请至少添加一个列表字段');
+      return;
+    }
+    setLayoutSaving(true);
+    try {
+      const normalizedColumns = listColumns.map((column) => ({
+        ...column,
+        isSortable: ['name', 'createdAt', 'updatedAt'].includes(column.field)
+          ? column.isSortable
+          : false,
+      }));
+      const updated = await entitiesApi.updateLayout(
+        id,
+        editingListLayout.id,
+        {
+          panels: { columns: normalizedColumns },
+        } as Partial<LayoutDef>,
+      );
+      setLayouts((current) =>
+        current.map((layout) =>
+          layout.id === updated.id ? updated : layout,
+        ),
+      );
+      message.success('列表配置已保存');
+      setListLayoutModalOpen(false);
+    } catch (e) {
+      const err = e as { message?: string };
+      message.error(err?.message ?? '保存列表配置失败');
+    } finally {
+      setLayoutSaving(false);
+    }
+  };
+
+  const renderLayoutPreview = (layout: LayoutDef) => {
+    if (layout.type === 'list') {
+      const columns = getListColumns(layout);
+      if (columns.length === 0) {
+        return <Empty description="暂无列表字段" />;
+      }
+      return (
+        <Space wrap size={[8, 8]}>
+          {columns.map((column, index) => (
+            <Tag key={column.field}>
+              {index + 1}. {column.label || getListFieldLabel(column.field)}
+            </Tag>
+          ))}
+        </Space>
+      );
+    }
+
+    const panels = Array.isArray(layout.panels) ? layout.panels : [];
+    if (panels.length === 0) {
+      return <Empty description="暂无布局内容" />;
+    }
+    return (
+      <div style={{ display: 'flex', flexDirection: 'column', gap: 16 }}>
+        {panels.map((panel, pi) => (
+          <Card
+            key={pi}
+            size="small"
+            title={panel.label || `面板 ${pi + 1}`}
+            type="inner"
+          >
+            {panel.rows.length === 0 ? (
+              <Empty description="暂无字段" />
+            ) : (
+              <div
+                style={{
+                  display: 'grid',
+                  gridTemplateColumns: `repeat(${panel.columns || 1}, 1fr)`,
+                  gap: 8,
+                }}
+              >
+                {panel.rows.flatMap((row, ri) =>
+                  row.cells.map((cell, ci) => {
+                    const field = fields.find((f) => f.name === cell.field);
+                    const colspan = cell.colspan ?? 1;
+                    return (
+                      <div
+                        key={`${ri}-${ci}`}
+                        style={{
+                          gridColumn: `span ${colspan}`,
+                          padding: '6px 10px',
+                          background: '#fafafa',
+                          border: '1px solid #f0f0f0',
+                          borderRadius: 4,
+                          opacity: cell.isHidden ? 0.4 : 1,
+                        }}
+                      >
+                        <Text type="secondary" style={{ fontSize: 12 }}>
+                          {cell.labelOverride || field?.label || cell.field}
+                          {cell.isReadOnly && (
+                            <Tag style={{ marginLeft: 4 }}>只读</Tag>
+                          )}
+                        </Text>
+                        <div style={{ marginTop: 4 }}>
+                          <Text strong>
+                            {field?.name ? (
+                              <Text code style={{ fontSize: 12 }}>
+                                {field.name}
+                              </Text>
+                            ) : (
+                              <Text type="secondary" style={{ fontSize: 12 }}>
+                                (字段未找到)
+                              </Text>
+                            )}
+                          </Text>
+                        </div>
+                      </div>
+                    );
+                  }),
+                )}
+              </div>
+            )}
+          </Card>
+        ))}
+      </div>
+    );
+  };
+
+  // ============ 渲染 ============
+  if (loading) {
+    return (
+      <div
+        style={{
+          display: 'flex',
+          justifyContent: 'center',
+          alignItems: 'center',
+          minHeight: 300,
+        }}
+      >
+        <Spin size="large" tip="加载中..." />
+      </div>
+    );
+  }
+
+  if (error) {
+    return (
+      <Alert
+        type="error"
+        message="加载失败"
+        description={error}
+        showIcon
+        action={
+          <Button size="small" onClick={loadEntity} icon={<ReloadOutlined />}>
+            重试
+          </Button>
+        }
+      />
+    );
+  }
+
+  const isSystem = !!entity?.isSystem;
+
+  return (
+    <div>
+      <div
+        style={{
+          display: 'flex',
+          alignItems: 'center',
+          justifyContent: 'space-between',
+          marginBottom: 16,
+        }}
+      >
+        <Space align="center">
+          <Title level={4} style={{ margin: 0 }}>
+            {isEdit ? '编辑实体' : '新建实体'}
+          </Title>
+          {isSystem && <Tag color="purple">系统预置</Tag>}
+        </Space>
+        <Space>
+          <Button onClick={loadEntity} icon={<ReloadOutlined />}>
+            刷新
+          </Button>
+          <Button
+            type="primary"
+            icon={<SaveOutlined />}
+            loading={savingEntity}
+            onClick={handleSaveEntity}
+          >
+            保存实体
+          </Button>
+        </Space>
+      </div>
+
+      {/* 实体基本信息 */}
+      <Card size="small" style={{ marginBottom: 16 }}>
+        <Form form={entityForm} layout="vertical">
+          <Row gutter={16}>
+            <Col xs={24} sm={12} md={6}>
+              <Form.Item
+                name="name"
+                label="实体标识 (name)"
+                rules={[
+                  { required: true, message: '请输入实体标识' },
+                  {
+                    pattern: /^[A-Z][a-zA-Z0-9]*$/,
+                    message: '以大写字母开头，仅含字母数字',
+                  },
+                ]}
+              >
+                <Input
+                  placeholder="如 Ticket"
+                  disabled={isSystem}
+                />
+              </Form.Item>
+            </Col>
+            <Col xs={24} sm={12} md={6}>
+              <Form.Item
+                name="label"
+                label="显示标签"
+                rules={[{ required: true, message: '请输入显示标签' }]}
+              >
+                <Input placeholder="如 工单" />
+              </Form.Item>
+            </Col>
+            <Col xs={24} sm={12} md={6}>
+              <Form.Item name="labelSingular" label="单数标签">
+                <Input placeholder="如 工单" />
+              </Form.Item>
+            </Col>
+            <Col xs={24} sm={12} md={6}>
+              <Form.Item name="labelPlural" label="复数标签">
+                <Input placeholder="如 工单" />
+              </Form.Item>
+            </Col>
+            <Col xs={24} sm={12} md={6}>
+              <Form.Item name="icon" label="图标 (icon)">
+                <Input placeholder="如 ticket" />
+              </Form.Item>
+            </Col>
+            <Col xs={24} sm={12} md={6}>
+              <Form.Item
+                name="color"
+                label="主题色"
+                getValueFromEvent={(c: { toHexString: () => string }) =>
+                  c?.toHexString?.() ?? ''
+                }
+              >
+                <ColorPicker showText format="hex" />
+              </Form.Item>
+            </Col>
+            <Col xs={24} md={12}>
+              <Form.Item name="description" label="描述">
+                <Input.TextArea rows={1} placeholder="实体描述" />
+              </Form.Item>
+            </Col>
+          </Row>
+          {isSystem && (
+            <Alert
+              type="info"
+              showIcon
+              message="系统预置实体的 name 字段不可修改"
+              style={{ marginTop: 8 }}
+            />
+          )}
+          {!isEdit && (
+            <Alert
+              type="warning"
+              showIcon
+              message="新建实体后请先保存，保存成功后即可管理字段与布局"
+              style={{ marginTop: 8 }}
+            />
+          )}
+          {isEdit && entity && (
+            <Paragraph type="secondary" style={{ marginTop: 8, marginBottom: 0 }}>
+              创建时间: {formatDateTime(entity.createdAt)} · 更新时间:{' '}
+              {formatDateTime(entity.updatedAt)}
+            </Paragraph>
+          )}
+        </Form>
+      </Card>
+
+      {!isEdit ? (
+        <Card size="small">
+          <Empty description="请先保存实体后管理字段与布局" />
+        </Card>
+      ) : (
+        <Card size="small">
+          <Tabs
+            defaultActiveKey="fields"
+            items={[
+              {
+                key: 'fields',
+                label: '字段定义',
+                children: (
+                  <Spin spinning={fieldsLoading}>
+                    <div
+                      style={{
+                        display: 'flex',
+                        justifyContent: 'space-between',
+                        alignItems: 'center',
+                        marginBottom: 12,
+                      }}
+                    >
+                      <Text strong>字段列表 ({fields.length})</Text>
+                      <Button
+                        type="primary"
+                        icon={<PlusOutlined />}
+                        onClick={openAddField}
+                      >
+                        添加字段
+                      </Button>
+                    </div>
+                    <Table<FieldDef>
+                      rowKey="id"
+                      columns={fieldColumns}
+                      dataSource={fields}
+                      pagination={false}
+                      scroll={{ x: 900 }}
+                      size="middle"
+                    />
+                  </Spin>
+                ),
+              },
+              {
+                key: 'layouts',
+                label: '布局设计',
+                children: (
+                  <Spin spinning={layoutsLoading}>
+                    <div
+                      style={{
+                        display: 'flex',
+                        justifyContent: 'space-between',
+                        alignItems: 'center',
+                        marginBottom: 12,
+                        gap: 12,
+                        flexWrap: 'wrap',
+                      }}
+                    >
+                      <Segmented
+                        options={LAYOUT_TYPE_OPTIONS}
+                        value={layoutType}
+                        onChange={(val) => setLayoutType(val as LayoutType)}
+                      />
+                      <Button
+                        type="primary"
+                        icon={<PlusOutlined />}
+                        onClick={openAddLayout}
+                      >
+                        新建布局
+                      </Button>
+                    </div>
+
+                    {currentLayouts.length === 0 ? (
+                      <Empty
+                        description={`暂无${LAYOUT_TYPE_OPTIONS.find((o) => o.value === layoutType)?.label}类型布局`}
+                      />
+                    ) : (
+                      <div
+                        style={{
+                          display: 'flex',
+                          flexDirection: 'column',
+                          gap: 16,
+                        }}
+                      >
+                        {currentLayouts.map((layout) => (
+                          <Card
+                            key={layout.id}
+                            size="small"
+                            title={
+                              <Space>
+                                <Text strong>{layout.name}</Text>
+                                {layout.isDefault && (
+                                  <Tag color="green">默认</Tag>
+                                )}
+                              </Space>
+                            }
+                            extra={
+                              <Space size={4}>
+                                {layout.type === 'list' && (
+                                  <Tooltip title="配置列表字段">
+                                    <Button
+                                      type="text"
+                                      size="small"
+                                      icon={<EditOutlined />}
+                                      onClick={() =>
+                                        openListLayoutEditor(layout)
+                                      }
+                                    />
+                                  </Tooltip>
+                                )}
+                                {!layout.isDefault && (
+                                  <Tooltip title="设为默认">
+                                    <Button
+                                      type="text"
+                                      size="small"
+                                      icon={<SettingOutlined />}
+                                      onClick={() =>
+                                        handleSetDefaultLayout(layout.id)
+                                      }
+                                    />
+                                  </Tooltip>
+                                )}
+                                <Popconfirm
+                                  title="删除布局"
+                                  description="确定要删除此布局吗？"
+                                  okText="删除"
+                                  okType="danger"
+                                  cancelText="取消"
+                                  onConfirm={() => handleDeleteLayout(layout.id)}
+                                >
+                                  <Tooltip title="删除">
+                                    <Button
+                                      type="text"
+                                      size="small"
+                                      danger
+                                      icon={<DeleteOutlined />}
+                                    />
+                                  </Tooltip>
+                                </Popconfirm>
+                              </Space>
+                            }
+                          >
+                            {renderLayoutPreview(layout)}
+                          </Card>
+                        ))}
+                      </div>
+                    )}
+                  </Spin>
+                ),
+              },
+              {
+                key: 'meta',
+                label: '元信息',
+                children: entity ? (
+                  <div style={{ maxWidth: 600 }}>
+                    <Paragraph>
+                      <Text strong>实体 ID: </Text>
+                      <Text code>{entity.id}</Text>
+                    </Paragraph>
+                    <Paragraph>
+                      <Text strong>name: </Text>
+                      <Text code>{entity.name}</Text>
+                    </Paragraph>
+                    <Paragraph>
+                      <Text strong>是否系统预置: </Text>
+                      {entity.isSystem ? '是' : '否'}
+                    </Paragraph>
+                    <Paragraph>
+                      <Text strong>是否启用: </Text>
+                      {entity.isActive ? '是' : '否'}
+                    </Paragraph>
+                    <Paragraph>
+                      <Text strong>字段数量: </Text>
+                      {entity.fields?.length ?? fields.length}
+                    </Paragraph>
+                    <Paragraph>
+                      <Text strong>布局数量: </Text>
+                      {entity.layouts?.length ?? layouts.length}
+                    </Paragraph>
+                    <Paragraph>
+                      <Text strong>创建时间: </Text>
+                      {formatDateTime(entity.createdAt)}
+                    </Paragraph>
+                    <Paragraph>
+                      <Text strong>更新时间: </Text>
+                      {formatDateTime(entity.updatedAt)}
+                    </Paragraph>
+                  </div>
+                ) : (
+                  <Empty />
+                ),
+              },
+            ]}
+          />
+        </Card>
+      )}
+
+      {/* 字段 Drawer */}
+      <Drawer
+        title={editingField ? '编辑字段' : '添加字段'}
+        width={480}
+        open={fieldDrawerOpen}
+        onClose={() => setFieldDrawerOpen(false)}
+        destroyOnClose
+        extra={
+          <Space>
+            <Button onClick={() => setFieldDrawerOpen(false)}>取消</Button>
+            <Button
+              type="primary"
+              icon={<SaveOutlined />}
+              loading={fieldSaving}
+              onClick={handleSaveField}
+            >
+              保存
+            </Button>
+          </Space>
+        }
+      >
+        <Form form={fieldForm} layout="vertical">
+          <Form.Item
+            name="name"
+            label="字段名 (name)"
+            rules={[
+              { required: true, message: '请输入字段名' },
+              {
+                pattern: /^[a-z][a-zA-Z0-9]*$/,
+                message: '以小写字母开头，仅含字母数字',
+              },
+            ]}
+          >
+            <Input placeholder="如 subject" />
+          </Form.Item>
+          <Form.Item
+            name="label"
+            label="显示标签"
+            rules={[{ required: true, message: '请输入显示标签' }]}
+          >
+            <Input placeholder="如 主题" />
+          </Form.Item>
+          <Form.Item
+            name="type"
+            label="字段类型"
+            rules={[{ required: true, message: '请选择字段类型' }]}
+          >
+            <Select
+              options={FIELD_TYPE_OPTIONS}
+              placeholder="选择字段类型"
+              onChange={(val) => setWatchedType(val)}
+            />
+          </Form.Item>
+
+          <Row gutter={16}>
+            <Col span={12}>
+              <Form.Item name="isRequired" valuePropName="checked">
+                <Checkbox>必填</Checkbox>
+              </Form.Item>
+            </Col>
+            <Col span={12}>
+              <Form.Item name="isUnique" valuePropName="checked">
+                <Checkbox>唯一</Checkbox>
+              </Form.Item>
+            </Col>
+            <Col span={12}>
+              <Form.Item name="isSearchable" valuePropName="checked">
+                <Checkbox>可搜索</Checkbox>
+              </Form.Item>
+            </Col>
+            <Col span={12}>
+              <Form.Item name="isAudited" valuePropName="checked">
+                <Checkbox>记录变更历史</Checkbox>
+              </Form.Item>
+            </Col>
+          </Row>
+
+          <Form.Item name="defaultValue" label="默认值">
+            <Input placeholder="默认值" />
+          </Form.Item>
+
+          <Row gutter={16}>
+            <Col span={12}>
+              <Form.Item name="maxLength" label="最大长度">
+                <InputNumber min={0} style={{ width: '100%' }} />
+              </Form.Item>
+            </Col>
+            <Col span={12}>
+              <Form.Item name="minLength" label="最小长度">
+                <InputNumber min={0} style={{ width: '100%' }} />
+              </Form.Item>
+            </Col>
+          </Row>
+
+          <Form.Item name="validationPattern" label="校验正则">
+            <Input placeholder="如 ^[A-Z]+$" />
+          </Form.Item>
+
+          <Form.Item name="description" label="字段描述">
+            <Input.TextArea rows={2} placeholder="字段说明" />
+          </Form.Item>
+
+          {/* 枚举选项编辑器 */}
+          {(watchedType === 'enum' || watchedType === 'multiEnum') && (
+            <Form.List name="enumOptions">
+              {(subFields, { add, remove }) => (
+                <Card
+                  size="small"
+                  title="枚举选项"
+                  type="inner"
+                  style={{ marginBottom: 16 }}
+                  extra={
+                    <Button
+                      type="link"
+                      size="small"
+                      icon={<PlusOutlined />}
+                      onClick={() => add({ value: '', label: '' })}
+                    >
+                      添加选项
+                    </Button>
+                  }
+                >
+                  {subFields.length === 0 ? (
+                    <Empty description="暂无选项" />
+                  ) : (
+                    subFields.map((subField) => (
+                      <Row
+                        key={subField.key}
+                        gutter={8}
+                        style={{ marginBottom: 8 }}
+                        align="middle"
+                      >
+                        <Col span={9}>
+                          <Form.Item
+                            {...subField}
+                            name={[subField.name, 'value']}
+                            rules={[
+                              { required: true, message: '请输入 value' },
+                            ]}
+                          >
+                            <Input placeholder="value" />
+                          </Form.Item>
+                        </Col>
+                        <Col span={9}>
+                          <Form.Item
+                            {...subField}
+                            name={[subField.name, 'label']}
+                            rules={[
+                              { required: true, message: '请输入 label' },
+                            ]}
+                          >
+                            <Input placeholder="label" />
+                          </Form.Item>
+                        </Col>
+                        <Col span={4}>
+                          <Form.Item
+                            {...subField}
+                            name={[subField.name, 'color']}
+                          >
+                            <Input placeholder="颜色" />
+                          </Form.Item>
+                        </Col>
+                        <Col span={2}>
+                          <Button
+                            type="text"
+                            size="small"
+                            danger
+                            icon={<DeleteOutlined />}
+                            onClick={() => remove(subField.name)}
+                          />
+                        </Col>
+                      </Row>
+                    ))
+                  )}
+                </Card>
+              )}
+            </Form.List>
+          )}
+
+          {/* 关联实体 */}
+          {watchedType === 'link' && (
+            <Form.Item name="linkEntity" label="关联实体 (name)">
+              <Input placeholder="如 Customer" />
+            </Form.Item>
+          )}
+
+          <Divider />
+          <Form.Item name="enableVisibilityRule" valuePropName="checked">
+            <Checkbox>按条件显示该字段</Checkbox>
+          </Form.Item>
+          <Form.Item
+            noStyle
+            shouldUpdate={(previous, current) =>
+              previous.enableVisibilityRule !==
+              current.enableVisibilityRule
+            }
+          >
+            {({ getFieldValue }) =>
+              getFieldValue('enableVisibilityRule') ? (
+                <>
+                  <Form.Item name="visibilityMode" label="条件关系">
+                    <Segmented
+                      options={[
+                        { label: '全部满足', value: 'all' },
+                        { label: '任一满足', value: 'any' },
+                      ]}
+                    />
+                  </Form.Item>
+                  <Form.List name="visibilityConditions">
+                    {(conditionFields, { add, remove }) => (
+                      <div>
+                        <div
+                          style={{
+                            display: 'flex',
+                            justifyContent: 'space-between',
+                            alignItems: 'center',
+                            marginBottom: 12,
+                          }}
+                        >
+                          <Text strong>显示条件</Text>
+                          <Button
+                            type="link"
+                            size="small"
+                            icon={<PlusOutlined />}
+                            onClick={() =>
+                              add({
+                                field: '',
+                                operator: 'equals',
+                                value: undefined,
+                              })
+                            }
+                          >
+                            添加条件
+                          </Button>
+                        </div>
+                        {conditionFields.map((conditionField) => (
+                          <Row
+                            key={conditionField.key}
+                            gutter={8}
+                            align="top"
+                          >
+                            <Col span={8}>
+                              <Form.Item
+                                name={[conditionField.name, 'field']}
+                                rules={[
+                                  {
+                                    required: true,
+                                    message: '请选择字段',
+                                  },
+                                ]}
+                              >
+                                <Select
+                                  placeholder="条件字段"
+                                  options={fields
+                                    .filter(
+                                      (field) =>
+                                        field.id !== editingField?.id,
+                                    )
+                                    .map((field) => ({
+                                      value: field.name,
+                                      label: field.label,
+                                    }))}
+                                />
+                              </Form.Item>
+                            </Col>
+                            <Col span={7}>
+                              <Form.Item
+                                name={[conditionField.name, 'operator']}
+                                rules={[
+                                  {
+                                    required: true,
+                                    message: '请选择关系',
+                                  },
+                                ]}
+                              >
+                                <Select
+                                  placeholder="关系"
+                                  options={[
+                                    { value: 'equals', label: '等于' },
+                                    {
+                                      value: 'notEquals',
+                                      label: '不等于',
+                                    },
+                                    { value: 'includes', label: '包含' },
+                                    {
+                                      value: 'notIncludes',
+                                      label: '不包含',
+                                    },
+                                    { value: 'isEmpty', label: '为空' },
+                                    {
+                                      value: 'isNotEmpty',
+                                      label: '不为空',
+                                    },
+                                  ]}
+                                />
+                              </Form.Item>
+                            </Col>
+                            <Form.Item
+                              noStyle
+                              shouldUpdate={(previous, current) => {
+                                const previousCondition =
+                                  previous.visibilityConditions?.[
+                                    conditionField.name
+                                  ];
+                                const currentCondition =
+                                  current.visibilityConditions?.[
+                                    conditionField.name
+                                  ];
+                                return (
+                                  previousCondition?.field !==
+                                    currentCondition?.field ||
+                                  previousCondition?.operator !==
+                                    currentCondition?.operator
+                                );
+                              }}
+                            >
+                              {({ getFieldValue: readValue }) => {
+                                const operator = readValue([
+                                  'visibilityConditions',
+                                  conditionField.name,
+                                  'operator',
+                                ]);
+                                if (
+                                  operator === 'isEmpty' ||
+                                  operator === 'isNotEmpty'
+                                ) {
+                                  return <Col span={7} />;
+                                }
+                                const sourceName = readValue([
+                                  'visibilityConditions',
+                                  conditionField.name,
+                                  'field',
+                                ]);
+                                const sourceField = fields.find(
+                                  (field) => field.name === sourceName,
+                                );
+                                const enumOptions =
+                                  sourceField?.options?.enumOptions ?? [];
+                                return (
+                                  <Col span={7}>
+                                    <Form.Item
+                                      name={[
+                                        conditionField.name,
+                                        'value',
+                                      ]}
+                                      rules={[
+                                        {
+                                          required: true,
+                                          message: '请设置值',
+                                        },
+                                      ]}
+                                    >
+                                      {enumOptions.length > 0 ? (
+                                        <Select
+                                          placeholder="条件值"
+                                          options={enumOptions.map(
+                                            (option) => ({
+                                              value: option.value,
+                                              label: option.label,
+                                            }),
+                                          )}
+                                        />
+                                      ) : (
+                                        <Input placeholder="条件值" />
+                                      )}
+                                    </Form.Item>
+                                  </Col>
+                                );
+                              }}
+                            </Form.Item>
+                            <Col span={2}>
+                              <Button
+                                type="text"
+                                danger
+                                icon={<DeleteOutlined />}
+                                onClick={() =>
+                                  remove(conditionField.name)
+                                }
+                              />
+                            </Col>
+                          </Row>
+                        ))}
+                      </div>
+                    )}
+                  </Form.List>
+                </>
+              ) : null
+            }
+          </Form.Item>
+        </Form>
+      </Drawer>
+
+      {/* 新建布局 Modal */}
+      <Modal
+        title="新建布局"
+        open={layoutModalOpen}
+        onCancel={() => setLayoutModalOpen(false)}
+        confirmLoading={layoutSaving}
+        onOk={handleSaveLayout}
+        okText="创建"
+        cancelText="取消"
+      >
+        <Form form={layoutForm} layout="vertical">
+          <Form.Item
+            name="name"
+            label="布局名称"
+            rules={[{ required: true, message: '请输入布局名称' }]}
+          >
+            <Input placeholder="如 默认详情布局" />
+          </Form.Item>
+          <Form.Item
+            name="columns"
+            label="列数"
+            rules={[{ required: true, message: '请选择列数' }]}
+          >
+            <Select
+              options={[
+                { value: 1, label: '1 列' },
+                { value: 2, label: '2 列' },
+                { value: 3, label: '3 列' },
+              ]}
+            />
+          </Form.Item>
+        </Form>
+      </Modal>
+
+      <Modal
+        title={`配置列表字段${editingListLayout ? ` · ${editingListLayout.name}` : ''}`}
+        width={860}
+        open={listLayoutModalOpen}
+        onCancel={() => setListLayoutModalOpen(false)}
+        onOk={handleSaveListLayout}
+        confirmLoading={layoutSaving}
+        okText="保存配置"
+        cancelText="取消"
+      >
+        <div
+          style={{
+            display: 'flex',
+            alignItems: 'center',
+            gap: 12,
+            marginBottom: 16,
+          }}
+        >
+          <Select
+            value={listFieldToAdd}
+            onChange={(fieldName) => {
+              setListFieldToAdd(fieldName);
+              addListColumn(fieldName);
+            }}
+            placeholder="添加列表字段"
+            style={{ width: 260 }}
+            options={[
+              { value: 'name', label: '名称' },
+              { value: 'assignedTeam', label: '负责团队' },
+              { value: 'assignedTo', label: '指派人员' },
+              { value: 'createdAt', label: '创建时间' },
+              { value: 'updatedAt', label: '更新时间' },
+              ...fields.map((field) => ({
+                value: field.name,
+                label: field.label,
+              })),
+            ].filter(
+              (option) =>
+                !listColumns.some(
+                  (column) => column.field === option.value,
+                ),
+            )}
+          />
+          <Text type="secondary">列顺序即列表中的显示顺序</Text>
+        </div>
+        <Table<ListColumn>
+          rowKey="field"
+          size="small"
+          pagination={false}
+          dataSource={listColumns}
+          columns={[
+            {
+              title: '顺序',
+              key: 'order',
+              width: 80,
+              render: (_value, _column, index) => (
+                <Space size={0}>
+                  <Button
+                    type="text"
+                    size="small"
+                    icon={<ArrowUpOutlined />}
+                    disabled={index === 0}
+                    onClick={() => moveListColumn(index, 'up')}
+                  />
+                  <Button
+                    type="text"
+                    size="small"
+                    icon={<ArrowDownOutlined />}
+                    disabled={index === listColumns.length - 1}
+                    onClick={() => moveListColumn(index, 'down')}
+                  />
+                </Space>
+              ),
+            },
+            {
+              title: '字段',
+              dataIndex: 'field',
+              width: 140,
+              render: (fieldName: string) => (
+                <Text>{getListFieldLabel(fieldName)}</Text>
+              ),
+            },
+            {
+              title: '列标题',
+              dataIndex: 'label',
+              render: (value: string, _column, index) => (
+                <Input
+                  value={value}
+                  placeholder={getListFieldLabel(
+                    listColumns[index].field,
+                  )}
+                  onChange={(event) =>
+                    updateListColumn(index, {
+                      label: event.target.value,
+                    })
+                  }
+                />
+              ),
+            },
+            {
+              title: '宽度',
+              dataIndex: 'width',
+              width: 110,
+              render: (value: number, _column, index) => (
+                <InputNumber
+                  value={value}
+                  min={80}
+                  max={480}
+                  onChange={(nextValue) =>
+                    updateListColumn(index, {
+                      width: nextValue ?? 140,
+                    })
+                  }
+                  style={{ width: '100%' }}
+                />
+              ),
+            },
+            {
+              title: '排序',
+              dataIndex: 'isSortable',
+              width: 70,
+              align: 'center',
+              render: (value: boolean, column, index) => {
+                const canSort = ['name', 'createdAt', 'updatedAt'].includes(
+                  column.field,
+                );
+                return (
+                  <Tooltip
+                    title={
+                      canSort ? undefined : '当前仅系统字段支持数据库排序'
+                    }
+                  >
+                    <Checkbox
+                      checked={canSort && value}
+                      disabled={!canSort}
+                      onChange={(event) =>
+                        updateListColumn(index, {
+                          isSortable: event.target.checked,
+                        })
+                      }
+                    />
+                  </Tooltip>
+                );
+              },
+            },
+            {
+              title: '详情链接',
+              dataIndex: 'isLink',
+              width: 90,
+              align: 'center',
+              render: (value: boolean, _column, index) => (
+                <Checkbox
+                  checked={value}
+                  onChange={(event) =>
+                    updateListColumn(index, {
+                      isLink: event.target.checked,
+                    })
+                  }
+                />
+              ),
+            },
+            {
+              title: '',
+              key: 'delete',
+              width: 48,
+              render: (_value, _column, index) => (
+                <Button
+                  type="text"
+                  danger
+                  icon={<DeleteOutlined />}
+                  onClick={() =>
+                    setListColumns((current) =>
+                      current.filter(
+                        (_item, itemIndex) => itemIndex !== index,
+                      ),
+                    )
+                  }
+                />
+              ),
+            },
+          ]}
+        />
+      </Modal>
+    </div>
+  );
+}

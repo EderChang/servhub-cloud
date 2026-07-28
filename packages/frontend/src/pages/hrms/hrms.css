@@ -1,0 +1,290 @@
+.hrms-page {
+  min-width: 0;
+}
+
+.hrms-page-header {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 16px;
+  margin-bottom: 18px;
+}
+
+.hrms-page-title {
+  margin: 0 !important;
+}
+
+.hrms-page-subtitle {
+  display: block;
+  margin-top: 4px;
+  color: #667085;
+}
+
+.hrms-toolbar {
+  padding: 16px;
+  background: #fff;
+  border: 1px solid #e5e7eb;
+  border-radius: 8px;
+}
+
+.hrms-stat-grid {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 12px;
+  margin: 16px 0;
+}
+
+.hrms-stat-card {
+  min-width: 0;
+  border-radius: 8px !important;
+}
+
+.hrms-stat-card .ant-statistic-content {
+  overflow-wrap: anywhere;
+}
+
+.hrms-section {
+  margin-top: 18px;
+}
+
+.hrms-section-heading {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  margin-bottom: 10px;
+}
+
+.hrms-chart {
+  height: 280px;
+}
+
+.hrms-formula-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 10px;
+}
+
+.hrms-formula-item {
+  padding: 12px;
+  background: #f7f8fa;
+  border-left: 3px solid #1677ff;
+}
+
+.hrms-source-summary {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  align-items: center;
+}
+
+.hrms-field-preview {
+  max-height: 260px;
+  overflow: auto;
+  border: 1px solid #e5e7eb;
+  border-radius: 6px;
+}
+
+.hrms-attendance-self {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 18px;
+  padding: 18px 20px;
+  margin-bottom: 18px;
+  background: #fff;
+  border: 1px solid #dce3e8;
+  border-left: 4px solid #24506b;
+  border-radius: 6px;
+}
+
+.hrms-attendance-self-main,
+.hrms-attendance-self-action {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+}
+
+.hrms-presence-ring {
+  display: grid;
+  width: 44px;
+  height: 44px;
+  place-items: center;
+  color: #24506b;
+  font-size: 20px;
+  border: 3px solid;
+  border-radius: 50%;
+}
+
+.hrms-attendance-self-title {
+  font-size: 16px;
+}
+
+.hrms-attendance-self-meta {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px 18px;
+  margin-top: 5px;
+  color: #667085;
+}
+
+.hrms-duration-large,
+.hrms-duration {
+  color: #173f55;
+  font-variant-numeric: tabular-nums;
+  font-weight: 600;
+}
+
+.hrms-duration-large {
+  min-width: 92px;
+  font-size: 18px;
+  text-align: right;
+}
+
+.hrms-attendance-tabs {
+  padding: 0 16px 16px;
+  background: color-mix(in srgb, currentColor 2%, transparent);
+  border: 1px solid color-mix(in srgb, currentColor 14%, transparent);
+  border-radius: 6px;
+}
+
+.hrms-attendance-summary {
+  display: flex;
+  align-items: center;
+  gap: 24px;
+  min-height: 48px;
+  padding: 8px 12px;
+  margin-bottom: 12px;
+  color: #475467;
+  background: #f4f7f9;
+  border-bottom: 1px solid #dce3e8;
+}
+
+.hrms-attendance-summary strong {
+  margin-left: 6px;
+  color: #173f55;
+  font-size: 17px;
+}
+
+.hrms-status-label {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+}
+
+.hrms-status-dot {
+  display: inline-block;
+  flex: 0 0 auto;
+  width: 9px;
+  height: 9px;
+  border-radius: 50%;
+}
+
+.hrms-status-dot.online {
+  background: #22a06b;
+}
+
+.hrms-status-dot.away {
+  background: #d9a514;
+}
+
+.hrms-status-dot.offline {
+  background: #98a2b3;
+}
+
+.hrms-shift-swatch {
+  display: inline-block;
+  width: 12px;
+  height: 12px;
+  border: 1px solid rgba(0, 0, 0, 0.08);
+  border-radius: 3px;
+}
+
+.hrms-muted {
+  margin-top: 1px;
+  color: #98a2b3;
+  font-size: 12px;
+}
+
+.hrms-shift-form {
+  padding: 12px 12px 0;
+  margin-bottom: 14px;
+  background: #f4f7f9;
+  border: 1px solid #e2e8ec;
+  border-radius: 6px;
+}
+
+.hrms-attendance-stat-grid {
+  margin-top: 8px;
+}
+
+.hrms-attendance-stat-grid .ant-card {
+  border-color: #dce3e8;
+  border-radius: 6px;
+}
+
+.hrms-audit-setting {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+  padding: 14px 16px;
+  margin-bottom: 14px;
+  background: color-mix(in srgb, currentColor 5%, transparent);
+  border: 1px solid color-mix(in srgb, currentColor 14%, transparent);
+  border-left: 3px solid #1677ff;
+  border-radius: 6px;
+}
+
+@media (max-width: 1100px) {
+  .hrms-stat-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+
+@media (max-width: 720px) {
+  .hrms-page-header {
+    align-items: stretch;
+    flex-direction: column;
+  }
+
+  .hrms-stat-grid,
+  .hrms-formula-grid {
+    grid-template-columns: 1fr;
+  }
+
+  .hrms-toolbar .ant-space {
+    width: 100%;
+  }
+
+  .hrms-attendance-self,
+  .hrms-attendance-self-main,
+  .hrms-attendance-self-action {
+    align-items: stretch;
+    flex-direction: column;
+  }
+
+  .hrms-attendance-self-action .ant-btn {
+    width: 100%;
+  }
+
+  .hrms-duration-large {
+    text-align: left;
+  }
+
+  .hrms-attendance-summary {
+    align-items: flex-start;
+    flex-direction: column;
+    gap: 8px;
+  }
+
+  .hrms-attendance-tabs {
+    padding-right: 10px;
+    padding-left: 10px;
+  }
+
+  .hrms-audit-setting {
+    align-items: stretch;
+    flex-direction: column;
+  }
+}

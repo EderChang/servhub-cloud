@@ -1,0 +1,416 @@
+import { useState, useCallback, useEffect } from 'react';
+import {
+  Modal,
+  Form,
+  Select,
+  Upload,
+  Progress,
+  Table,
+  Tag,
+  Space,
+  Button,
+  Alert,
+  Typography,
+  message,
+} from 'antd';
+import {
+  InboxOutlined,
+  FileExcelOutlined,
+  CheckCircleOutlined,
+  CloseCircleOutlined,
+  UploadOutlined,
+} from '@ant-design/icons';
+import type { UploadFile, UploadProps } from 'antd/es/upload/interface';
+import { biApi, type BiUploadPreviewResult } from '../../../api';
+
+const { Title, Text } = Typography;
+const { Dragger } = Upload;
+
+interface UploadModalProps {
+  open: boolean;
+  onCancel: () => void;
+  onSuccess?: () => void;
+  shops: Array<{ value: string; label: string }>;
+  defaultShopId?: string;
+  defaultDashboardType?: string;
+  dashboardOptions?: Array<{ value: string; label: string }>;
+  lockContext?: boolean;
+}
+
+interface PreviewData {
+  fileName: string;
+  columns: string[];
+  rows: Record<string, unknown>[];
+  rowCount: number;
+  skippedRows: number;
+}
+
+function formatPreviewValue(value: unknown): string | number {
+  if (value == null || value === '') return '-';
+  if (typeof value === 'string' || typeof value === 'number') return value;
+  if (typeof value === 'boolean') return value ? '是' : '否';
+  if (value instanceof Date) return value.toISOString();
+
+  if (typeof value === 'object') {
+    const cellObject = value as Record<string, unknown>;
+    if (Array.isArray(cellObject.richText)) {
+      return cellObject.richText
+        .map((part) => (
+          part && typeof part === 'object' && 'text' in part
+            ? String((part as Record<string, unknown>).text ?? '')
+            : String(part ?? '')
+        ))
+        .join('');
+    }
+    if ('result' in cellObject) return formatPreviewValue(cellObject.result);
+    if (typeof cellObject.text === 'string') return cellObject.text;
+    try {
+      return JSON.stringify(cellObject);
+    } catch {
+      return String(cellObject);
+    }
+  }
+
+  return String(value);
+}
+
+function normalizePreviewData(response: BiUploadPreviewResult): PreviewData {
+  const filePreview = response.files?.[0];
+  if (
+    !filePreview ||
+    !Array.isArray(filePreview.fields) ||
+    !Array.isArray(filePreview.previewRows)
+  ) {
+    throw new Error('预览数据格式异常');
+  }
+
+  const columns = Array.from(
+    new Set(
+      filePreview.fields
+        .map((field) => field.sourceField)
+        .filter((field): field is string => typeof field === 'string' && field.length > 0),
+    ),
+  );
+  if (columns.length === 0) {
+    throw new Error('Excel 中未识别到有效字段');
+  }
+
+  return {
+    fileName: filePreview.fileName,
+    columns,
+    rows: filePreview.previewRows,
+    rowCount: Number.isFinite(filePreview.totalRows) ? filePreview.totalRows : filePreview.previewRows.length,
+    skippedRows: Number.isFinite(filePreview.skippedRows) ? filePreview.skippedRows : 0,
+  };
+}
+
+export default function UploadModal({
+  open,
+  onCancel,
+  onSuccess,
+  shops,
+  defaultShopId,
+  defaultDashboardType = 'operation',
+  dashboardOptions,
+  lockContext = false,
+}: UploadModalProps) {
+  const [form] = Form.useForm();
+  const [fileList, setFileList] = useState<UploadFile[]>([]);
+  const [uploading, setUploading] = useState(false);
+  const [uploadProgress, setUploadProgress] = useState(0);
+  const [previewData, setPreviewData] = useState<PreviewData | null>(null);
+  const [previewLoading, setPreviewLoading] = useState(false);
+  const [currentFile, setCurrentFile] = useState<File | null>(null);
+
+  const selectedShop = Form.useWatch('shopId', form);
+
+  useEffect(() => {
+    if (open) {
+      if (defaultShopId) {
+        form.setFieldValue('shopId', defaultShopId);
+      }
+      form.setFieldValue('dashboardType', defaultDashboardType);
+    }
+  }, [defaultDashboardType, defaultShopId, form, open]);
+
+  const handlePreview = useCallback(async (file: File) => {
+    setPreviewLoading(true);
+    setPreviewData(null);
+    try {
+      const values = await form.validateFields(['shopId', 'dashboardType']).catch(() => null);
+      if (!values?.shopId) {
+        message.warning('请先选择店铺');
+        setPreviewLoading(false);
+        return;
+      }
+      const formData = new FormData();
+      formData.append('shopId', values.shopId);
+      formData.append('dashboardType', values.dashboardType || 'operation');
+      formData.append('files', file);
+      const res = await biApi.uploadPreview(formData);
+      setPreviewData(normalizePreviewData(res));
+    } catch (e) {
+      console.error('预览失败', e);
+      message.error(e instanceof Error ? e.message : '文件预览失败');
+    } finally {
+      setPreviewLoading(false);
+    }
+  }, [form]);
+
+  const uploadProps: UploadProps = {
+    fileList,
+    multiple: true,
+    accept: '.xlsx,.xls',
+    beforeUpload: (file) => {
+      setCurrentFile(file);
+      handlePreview(file);
+      return false;
+    },
+    onChange: ({ fileList: newFileList }) => {
+      setFileList(newFileList);
+      if (newFileList.length > 0) {
+        const file = newFileList[newFileList.length - 1]?.originFileObj;
+        if (file) {
+          setCurrentFile(file);
+        }
+      }
+    },
+    onRemove: () => {
+      setPreviewData(null);
+      setCurrentFile(null);
+    },
+  };
+
+  const handleUpload = async () => {
+    try {
+      await form.validateFields();
+    } catch {
+      return;
+    }
+
+    if (!currentFile) {
+      message.warning('请先选择文件');
+      return;
+    }
+
+    setUploading(true);
+    setUploadProgress(0);
+    let interval: ReturnType<typeof setInterval> | undefined;
+
+    try {
+      let progress = 0;
+      interval = setInterval(() => {
+        progress += Math.random() * 20;
+        if (progress > 90) {
+          progress = 90;
+          clearInterval(interval);
+        }
+        setUploadProgress(Math.floor(progress));
+      }, 200);
+
+      const values = form.getFieldsValue();
+      const formData = new FormData();
+      formData.append('shopId', values.shopId);
+      formData.append('dashboardType', values.dashboardType || 'operation');
+      formData.append('datasetName', values.datasetName || '新数据集');
+      if (currentFile) {
+        formData.append('files', currentFile);
+      }
+      const result = await biApi.uploadConfirm(formData);
+
+      clearInterval(interval);
+      interval = undefined;
+      setUploadProgress(100);
+
+      message.success(`上传成功，共 ${result.rowCount} 条数据`);
+      onSuccess?.();
+      handleCancel();
+    } catch (e) {
+      console.error('上传失败', e);
+      message.error('上传失败，请检查文件格式');
+    } finally {
+      if (interval) clearInterval(interval);
+      setUploading(false);
+    }
+  };
+
+  const handleCancel = () => {
+    form.resetFields();
+    setFileList([]);
+    setPreviewData(null);
+    setCurrentFile(null);
+    setUploadProgress(0);
+    onCancel();
+  };
+
+  const previewColumns = previewData?.columns.map((col) => ({
+    title: col,
+    dataIndex: col,
+    key: col,
+    ellipsis: true,
+    width: 150,
+    render: (value: unknown) => formatPreviewValue(value),
+  }));
+
+  return (
+    <Modal
+      title={
+        <Space>
+          <UploadOutlined />
+          上传数据
+        </Space>
+      }
+      open={open}
+      onCancel={handleCancel}
+      width={800}
+      footer={null}
+      destroyOnClose
+    >
+      <Form form={form} layout="vertical" initialValues={{ shopId: undefined, dashboardType: defaultDashboardType }}>
+        <Form.Item
+          name="shopId"
+          label="店铺选择"
+          rules={[{ required: true, message: '请选择店铺' }]}
+        >
+          <Select
+            placeholder="请选择店铺"
+            options={shops}
+            showSearch
+            optionFilterProp="label"
+            disabled={lockContext}
+          />
+        </Form.Item>
+
+        <Form.Item
+          name="dashboardType"
+          label="看板类型"
+          rules={[{ required: true, message: '请选择看板类型' }]}
+        >
+          <Select
+            placeholder="请选择看板类型"
+            options={dashboardOptions || [
+              { value: 'operation', label: '运营版' },
+              { value: 'service', label: '客服版' },
+              { value: 'ad', label: '投放版' },
+            ]}
+            disabled={lockContext}
+          />
+        </Form.Item>
+
+        <Form.Item name="datasetName" label="数据集名称">
+          <Select
+            placeholder="选择数据集名称（可选，留空自动生成）"
+            showSearch
+            allowClear
+            options={[
+              { value: '日常数据', label: '日常数据' },
+              { value: '月度汇总', label: '月度汇总' },
+              { value: '活动数据', label: '活动数据' },
+              { value: '自定义数据', label: '自定义数据' },
+            ]}
+          />
+        </Form.Item>
+
+        <Form.Item label="文件上传">
+          <Dragger {...uploadProps}>
+            <p className="ant-upload-drag-icon">
+              <InboxOutlined />
+            </p>
+            <p className="ant-upload-text">点击或拖拽文件到此区域上传</p>
+            <p className="ant-upload-hint">
+              支持 .xlsx、.xls 格式的 Excel 文件，单个文件不超过 50MB
+            </p>
+          </Dragger>
+        </Form.Item>
+
+        {uploading && (
+          <Form.Item label="上传进度">
+            <Progress percent={uploadProgress} status="active" />
+          </Form.Item>
+        )}
+
+        {previewData && (
+          <div style={{ marginTop: 16 }}>
+            <div
+              style={{
+                display: 'flex',
+                alignItems: 'center',
+                justifyContent: 'space-between',
+                marginBottom: 12,
+              }}
+            >
+              <Title level={5} style={{ margin: 0 }}>
+                <FileExcelOutlined style={{ color: '#52c41a' }} /> 解析预览
+              </Title>
+              <Space size="small">
+                <Tag>{previewData.fileName}</Tag>
+                <Tag color="green">
+                  <CheckCircleOutlined /> 字段: {previewData.columns.length} 个
+                </Tag>
+                <Tag color="blue">
+                  数据: {previewData.rowCount} 行
+                </Tag>
+                {previewData.skippedRows > 0 && (
+                  <Tag color="orange">跳过: {previewData.skippedRows} 行</Tag>
+                )}
+              </Space>
+            </div>
+
+            <Alert
+              type="info"
+              showIcon
+              message="字段列表"
+              description={
+                <Space size={[4, 4]} wrap>
+                  {previewData.columns.map((col) => (
+                    <Tag key={col}>{col}</Tag>
+                  ))}
+                </Space>
+              }
+              style={{ marginBottom: 12 }}
+            />
+
+            <div style={{ maxHeight: 240, overflow: 'auto', border: '1px solid #f0f0f0', borderRadius: 6 }}>
+              <Table
+                dataSource={previewData.rows.slice(0, 5)}
+                columns={previewColumns || []}
+                pagination={false}
+                size="small"
+                rowKey={(_, index) => String(index)}
+                loading={previewLoading}
+              />
+            </div>
+            {previewData.rowCount > 5 && (
+              <Text type="secondary" style={{ fontSize: 12, marginTop: 8, display: 'block' }}>
+                仅显示前 5 行，共 {previewData.rowCount} 行数据
+              </Text>
+            )}
+          </div>
+        )}
+
+        <div
+          style={{
+            display: 'flex',
+            justifyContent: 'flex-end',
+            marginTop: 24,
+            borderTop: '1px solid #f0f0f0',
+            paddingTop: 16,
+          }}
+        >
+          <Space>
+            <Button onClick={handleCancel}>取消</Button>
+            <Button
+              type="primary"
+              icon={<UploadOutlined />}
+              onClick={handleUpload}
+              loading={uploading}
+              disabled={!selectedShop || !currentFile}
+            >
+              确认上传
+            </Button>
+          </Space>
+        </div>
+      </Form>
+    </Modal>
+  );
+}

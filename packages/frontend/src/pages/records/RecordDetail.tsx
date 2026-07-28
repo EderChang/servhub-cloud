@@ -1,0 +1,454 @@
+import { useCallback, useEffect, useState } from 'react';
+import { Link, useNavigate, useParams } from 'react-router-dom';
+import {
+  Avatar,
+  Button,
+  Card,
+  Col,
+  Descriptions,
+  Empty,
+  Input,
+  List,
+  Modal,
+  Popconfirm,
+  Result,
+  Row,
+  Select,
+  Space,
+  Spin,
+  Timeline,
+  Tooltip,
+  message,
+} from 'antd';
+import {
+  CopyOutlined,
+  DeleteOutlined,
+  EditOutlined,
+  SendOutlined,
+  UserOutlined,
+} from '@ant-design/icons';
+import {
+  commentsApi,
+  entitiesApi,
+  recordsApi,
+  usersApi,
+  type Activity,
+  type CommentItem as ApiCommentItem,
+  type DynamicRecord,
+  type EntityDef,
+  type FieldDef,
+} from '../../api';
+import { FieldValue } from '../../components/DynamicField';
+import AttachmentPanel from '../../components/AttachmentPanel';
+import { isFieldVisible } from '../../utils/fieldVisibility';
+import {
+  formatDateTime,
+  fromNow,
+  fullName,
+  getAvatarColor,
+  getAvatarText,
+} from '../../utils';
+
+interface Assignee {
+  id: string;
+  username: string;
+  firstName?: string | null;
+  lastName?: string | null;
+}
+
+function readData(record: DynamicRecord): Record<string, unknown> {
+  return record.data ?? {};
+}
+
+export default function RecordDetail() {
+  const { entityName, id } = useParams<{ entityName: string; id: string }>();
+  const navigate = useNavigate();
+
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState<string | null>(null);
+  const [record, setRecord] = useState<DynamicRecord | null>(null);
+  const [entity, setEntity] = useState<EntityDef | null>(null);
+  const [activities, setActivities] = useState<Activity[]>([]);
+  const [comments, setComments] = useState<ApiCommentItem[]>([]);
+  const [commentInput, setCommentInput] = useState('');
+  const [submittingComment, setSubmittingComment] = useState(false);
+  const [assignModalOpen, setAssignModalOpen] = useState(false);
+  const [assignUserId, setAssignUserId] = useState<string | undefined>();
+  const [users, setUsers] = useState<Assignee[]>([]);
+  const [assigning, setAssigning] = useState(false);
+  const [duplicating, setDuplicating] = useState(false);
+
+  const load = useCallback(async () => {
+    if (!id || !entityName) return;
+    setLoading(true);
+    setError(null);
+    try {
+      const [rec, ent, acts, cmts] = await Promise.all([
+        recordsApi.get(entityName, id),
+        entitiesApi.getByName(entityName),
+        recordsApi.activities(entityName, id),
+        commentsApi.list(entityName, id),
+      ]);
+      setRecord(rec);
+      setEntity(ent);
+      setActivities(acts);
+      setComments(cmts);
+      setAssignUserId(rec.assignedToId ?? undefined);
+    } catch (e) {
+      const err = e as { message?: string };
+      setError(err?.message ?? '加载记录失败');
+    } finally {
+      setLoading(false);
+    }
+  }, [id, entityName]);
+
+  useEffect(() => {
+    load();
+  }, [load]);
+
+  const loadUsers = useCallback(async () => {
+    try {
+      const res = await usersApi.list({ pageSize: 100 });
+      setUsers(res.items as unknown as Assignee[]);
+    } catch {
+      // 忽略用户列表加载失败
+    }
+  }, []);
+
+  const openAssignModal = () => {
+    if (users.length === 0) loadUsers();
+    setAssignUserId(record?.assignedToId ?? undefined);
+    setAssignModalOpen(true);
+  };
+
+  const handleAssign = async () => {
+    if (!id || !entityName || !assignUserId) {
+      message.warning('请选择分配人');
+      return;
+    }
+    setAssigning(true);
+    try {
+      await recordsApi.assign(entityName, id, assignUserId);
+      message.success('分配成功');
+      setAssignModalOpen(false);
+      load();
+    } catch (e) {
+      const err = e as { message?: string };
+      message.error(err?.message ?? '分配失败');
+    } finally {
+      setAssigning(false);
+    }
+  };
+
+  const handleDelete = async () => {
+    if (!id || !entityName) return;
+    try {
+      await recordsApi.remove(entityName, id);
+      message.success('记录已删除');
+      navigate(`/record/${entityName}`);
+    } catch (e) {
+      const err = e as { message?: string };
+      message.error(err?.message ?? '删除失败');
+    }
+  };
+
+  const handleDuplicate = async () => {
+    if (!id || !entityName) return;
+    setDuplicating(true);
+    try {
+      const dup = await recordsApi.duplicate(entityName, id);
+      message.success('记录已复制');
+      navigate(`/record/${entityName}/${dup.id}`);
+    } catch (e) {
+      const err = e as { message?: string };
+      message.error(err?.message ?? '复制失败');
+    } finally {
+      setDuplicating(false);
+    }
+  };
+
+  const handleAddComment = async () => {
+    if (!id || !entityName) return;
+    const body = commentInput.trim();
+    if (!body) {
+      message.warning('请输入评论内容');
+      return;
+    }
+    setSubmittingComment(true);
+    try {
+      await commentsApi.create(entityName, id, body);
+      setCommentInput('');
+      message.success('评论已发送');
+      const [cmts, acts] = await Promise.all([
+        commentsApi.list(entityName, id),
+        recordsApi.activities(entityName, id),
+      ]);
+      setComments(cmts);
+      setActivities(acts);
+    } catch (e) {
+      const err = e as { message?: string };
+      message.error(err?.message ?? '评论失败');
+    } finally {
+      setSubmittingComment(false);
+    }
+  };
+
+  if (loading) {
+    return (
+      <div style={{ textAlign: 'center', padding: '80px 0' }}>
+        <Spin size="large" tip="加载中..." />
+      </div>
+    );
+  }
+
+  if (error) {
+    return (
+      <Result
+        status="error"
+        title="加载失败"
+        subTitle={error}
+        extra={
+          <Button type="primary" onClick={load}>
+            重试
+          </Button>
+        }
+      />
+    );
+  }
+
+  if (!record) {
+    return (
+      <Result
+        status="404"
+        title="记录不存在"
+        extra={
+          <Link to={`/record/${entityName}`}>
+            <Button type="primary">返回列表</Button>
+          </Link>
+        }
+      />
+    );
+  }
+
+  const data = readData(record);
+  const fields: FieldDef[] = (entity?.fields ?? []).filter(
+    (f) => f.name !== 'name' && isFieldVisible(f, data),
+  );
+  const entityLabel = entity?.labelSingular || entity?.label || '记录';
+
+  return (
+    <div>
+      {/* 顶部信息 */}
+      <Card style={{ marginBottom: 16 }}>
+        <div
+          style={{
+            display: 'flex',
+            justifyContent: 'space-between',
+            alignItems: 'flex-start',
+            flexWrap: 'wrap',
+            gap: 12,
+          }}
+        >
+          <div
+            style={{
+              display: 'flex',
+              alignItems: 'center',
+              gap: 12,
+              flexWrap: 'wrap',
+            }}
+          >
+            <h2 style={{ margin: 0 }}>{record.name || '(未命名)'}</h2>
+          </div>
+          <Space wrap>
+            <Button
+              icon={<EditOutlined />}
+              onClick={() => navigate(`/record/${entityName}/${record.id}/edit`)}
+            >
+              编辑
+            </Button>
+            <Button icon={<UserOutlined />} onClick={openAssignModal}>
+              分配
+            </Button>
+            <Button
+              icon={<CopyOutlined />}
+              loading={duplicating}
+              onClick={handleDuplicate}
+            >
+              复制
+            </Button>
+            <Popconfirm
+              title="删除记录"
+              description="确定要删除此记录吗？此操作不可恢复。"
+              okText="删除"
+              okType="danger"
+              cancelText="取消"
+              onConfirm={handleDelete}
+            >
+              <Button danger icon={<DeleteOutlined />}>
+                删除
+              </Button>
+            </Popconfirm>
+          </Space>
+        </div>
+      </Card>
+
+      <Row gutter={[16, 16]}>
+        {/* 左侧: 字段详情 */}
+        <Col xs={24} md={16}>
+          <Card title={`${entityLabel}详情`} size="small">
+            {fields.length === 0 ? (
+              <Empty description="无字段" />
+            ) : (
+              <Descriptions column={1} bordered size="small">
+                {fields.map((field) => (
+                  <Descriptions.Item key={field.id} label={field.label}>
+                    <FieldValue field={field} value={data[field.name]} />
+                  </Descriptions.Item>
+                ))}
+              </Descriptions>
+            )}
+          </Card>
+          <Card title="附件" size="small" style={{ marginTop: 16 }}>
+            <AttachmentPanel entityType={entityName ?? ''} entityId={record.id} />
+          </Card>
+        </Col>
+
+        {/* 右侧: 分配信息 / 活动 / 评论 */}
+        <Col xs={24} md={8}>
+          {/* 分配信息 */}
+          <Card title="分配信息" size="small" style={{ marginBottom: 16 }}>
+            <Descriptions column={1} size="small">
+              <Descriptions.Item label="指派人员">
+                {record.assignedTo ? (
+                  <Space size={6}>
+                    <Avatar
+                      size="small"
+                      style={{
+                        backgroundColor: getAvatarColor(record.assignedTo.id),
+                      }}
+                    >
+                      {getAvatarText(fullName(record.assignedTo))}
+                    </Avatar>
+                    {fullName(record.assignedTo)}
+                  </Space>
+                ) : (
+                  <span style={{ color: '#999' }}>未分配</span>
+                )}
+              </Descriptions.Item>
+              <Descriptions.Item label="创建人">
+                {record.createdBy ? fullName(record.createdBy) : '-'}
+              </Descriptions.Item>
+              <Descriptions.Item label="创建时间">
+                {formatDateTime(record.createdAt)}
+              </Descriptions.Item>
+              <Descriptions.Item label="更新时间">
+                <Tooltip title={formatDateTime(record.updatedAt)}>
+                  {formatDateTime(record.updatedAt)} ({fromNow(record.updatedAt)})
+                </Tooltip>
+              </Descriptions.Item>
+            </Descriptions>
+          </Card>
+
+          {/* 活动时间线 */}
+          <Card title="活动记录" size="small" style={{ marginBottom: 16 }}>
+            {activities.length === 0 ? (
+              <Empty description="暂无活动" />
+            ) : (
+              <Timeline
+                items={activities.map((act) => ({
+                  color: 'blue',
+                  children: (
+                    <div>
+                      <div>{act.description}</div>
+                      <div style={{ fontSize: 12, color: '#999' }}>
+                        {fullName(act.user)} · {fromNow(act.createdAt)}
+                      </div>
+                    </div>
+                  ),
+                }))}
+              />
+            )}
+          </Card>
+
+          {/* 评论 */}
+          <Card title="评论" size="small">
+            {comments.length === 0 ? (
+              <Empty description="暂无评论" />
+            ) : (
+              <List
+                dataSource={comments}
+                renderItem={(c) => (
+                  <List.Item>
+                    <List.Item.Meta
+                      avatar={
+                        <Avatar
+                          size="small"
+                          style={{
+                            backgroundColor: getAvatarColor(c.createdBy?.id),
+                          }}
+                        >
+                          {getAvatarText(fullName(c.createdBy))}
+                        </Avatar>
+                      }
+                      title={fullName(c.createdBy)}
+                      description={
+                        <div>
+                          <div style={{ whiteSpace: 'pre-wrap' }}>
+                            {c.body}
+                          </div>
+                          <span style={{ fontSize: 12, color: '#999' }}>
+                            {fromNow(c.createdAt)}
+                          </span>
+                        </div>
+                      }
+                    />
+                  </List.Item>
+                )}
+              />
+            )}
+            <div style={{ marginTop: 12 }}>
+              <Input.TextArea
+                value={commentInput}
+                onChange={(e) => setCommentInput(e.target.value)}
+                placeholder="输入评论..."
+                autoSize={{ minRows: 2, maxRows: 5 }}
+              />
+              <div style={{ textAlign: 'right', marginTop: 8 }}>
+                <Button
+                  type="primary"
+                  icon={<SendOutlined />}
+                  loading={submittingComment}
+                  onClick={handleAddComment}
+                >
+                  发送
+                </Button>
+              </div>
+            </div>
+          </Card>
+        </Col>
+      </Row>
+
+      {/* 分配弹窗 */}
+      <Modal
+        title="分配"
+        open={assignModalOpen}
+        onOk={handleAssign}
+        onCancel={() => setAssignModalOpen(false)}
+        confirmLoading={assigning}
+        okText="分配"
+        cancelText="取消"
+      >
+        <Select
+          value={assignUserId}
+          onChange={setAssignUserId}
+          showSearch
+          optionFilterProp="label"
+          placeholder="选择分配人"
+          style={{ width: '100%' }}
+          allowClear
+          options={users.map((u) => ({ value: u.id, label: fullName(u) }))}
+        />
+      </Modal>
+    </div>
+  );
+}

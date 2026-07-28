@@ -1,0 +1,240 @@
+import { useCallback, useEffect, useRef, useState } from 'react';
+import {
+  Button,
+  Empty,
+  List,
+  Popconfirm,
+  Space,
+  Tag,
+  Typography,
+  message,
+  theme,
+} from 'antd';
+import {
+  DeleteOutlined,
+  DownloadOutlined,
+  FileOutlined,
+  PaperClipOutlined,
+  UploadOutlined,
+} from '@ant-design/icons';
+import { attachmentsApi, type Attachment } from '../api';
+
+const { Text } = Typography;
+
+function formatFileSize(bytes: number) {
+  if (bytes < 1024) return `${bytes} B`;
+  if (bytes < 1024 * 1024) return `${(bytes / 1024).toFixed(1)} KB`;
+  return `${(bytes / 1024 / 1024).toFixed(1)} MB`;
+}
+
+export default function AttachmentPanel({
+  entityType,
+  entityId,
+  pendingFiles = [],
+  onPendingFilesChange,
+}: {
+  entityType: string;
+  entityId?: string;
+  pendingFiles?: File[];
+  onPendingFilesChange?: (files: File[]) => void;
+}) {
+  const { token } = theme.useToken();
+  const inputRef = useRef<HTMLInputElement>(null);
+  const [items, setItems] = useState<Attachment[]>([]);
+  const [loading, setLoading] = useState(false);
+  const [uploading, setUploading] = useState(false);
+  const [maxSizeMb, setMaxSizeMb] = useState(10);
+  const [maxFilesPerUpload, setMaxFilesPerUpload] = useState(10);
+
+  const load = useCallback(async () => {
+    if (!entityId) return;
+    setLoading(true);
+    try {
+      const result = await attachmentsApi.list({
+        page: 1,
+        pageSize: 100,
+        relatedEntityType: entityType,
+        relatedEntityId: entityId,
+      });
+      setItems(result.items);
+    } finally {
+      setLoading(false);
+    }
+  }, [entityId, entityType]);
+
+  useEffect(() => {
+    void attachmentsApi.getConfig().then((config) => {
+      setMaxSizeMb(config.maxSizeMb);
+      setMaxFilesPerUpload(config.maxFilesPerUpload);
+    });
+  }, []);
+
+  useEffect(() => {
+    void load();
+  }, [load]);
+
+  const chooseFiles = async (files: File[]) => {
+    if (files.length === 0) return;
+    const limited = files.slice(0, maxFilesPerUpload);
+    if (files.length > maxFilesPerUpload) {
+      message.warning(`单次最多选择 ${maxFilesPerUpload} 个附件`);
+    }
+    const maxBytes = maxSizeMb * 1024 * 1024;
+    const oversized = limited.find((file) => file.size > maxBytes);
+    if (oversized) {
+      message.error(`文件“${oversized.name}”超过 ${maxSizeMb}MB 的上传限制`);
+      return;
+    }
+
+    if (!entityId) {
+      const next = [...pendingFiles];
+      limited.forEach((file) => {
+        if (!next.some((item) => item.name === file.name && item.size === file.size)) {
+          next.push(file);
+        }
+      });
+      onPendingFilesChange?.(next.slice(0, maxFilesPerUpload));
+      return;
+    }
+
+    setUploading(true);
+    try {
+      await attachmentsApi.uploadMultiple(limited, entityType, entityId);
+      message.success(`已上传 ${limited.length} 个附件`);
+      await load();
+    } finally {
+      setUploading(false);
+    }
+  };
+
+  const download = async (item: Attachment) => {
+    const blob = await attachmentsApi.download(item.id);
+    const url = window.URL.createObjectURL(blob);
+    const link = document.createElement('a');
+    link.href = url;
+    link.download = item.name;
+    document.body.appendChild(link);
+    link.click();
+    link.remove();
+    window.setTimeout(() => window.URL.revokeObjectURL(url), 1000);
+  };
+
+  const remove = async (item: Attachment) => {
+    await attachmentsApi.remove(item.id);
+    message.success('附件已删除');
+    await load();
+  };
+
+  const dataSource: Array<Attachment | File> = entityId ? items : pendingFiles;
+
+  return (
+    <div>
+      <div
+        style={{
+          display: 'flex',
+          alignItems: 'center',
+          justifyContent: 'space-between',
+          gap: 12,
+          marginBottom: 10,
+        }}
+      >
+        <Space size={6}>
+          <PaperClipOutlined />
+          <Text strong>附件</Text>
+          <Tag>{dataSource.length}</Tag>
+          <Text type="secondary" style={{ fontSize: 12 }}>
+            单个文件不超过 {maxSizeMb}MB
+          </Text>
+        </Space>
+        <Button
+          icon={<UploadOutlined />}
+          loading={uploading}
+          onClick={() => inputRef.current?.click()}
+        >
+          选择文件
+        </Button>
+        <input
+          ref={inputRef}
+          type="file"
+          multiple
+          hidden
+          onChange={(event) => {
+            void chooseFiles(Array.from(event.target.files ?? []));
+            event.target.value = '';
+          }}
+        />
+      </div>
+
+      {dataSource.length === 0 ? (
+        <div
+          style={{
+            padding: '18px 0',
+            border: `1px dashed ${token.colorBorder}`,
+            borderRadius: 6,
+          }}
+        >
+          <Empty image={Empty.PRESENTED_IMAGE_SIMPLE} description="暂无附件" />
+        </div>
+      ) : (
+        <List
+          size="small"
+          loading={loading}
+          bordered
+          dataSource={dataSource}
+          renderItem={(item) => {
+            const existing = 'id' in item;
+            return (
+              <List.Item
+                actions={
+                  existing
+                    ? [
+                        <Button
+                          key="download"
+                          type="text"
+                          size="small"
+                          icon={<DownloadOutlined />}
+                          onClick={() => void download(item)}
+                        >
+                          下载
+                        </Button>,
+                        <Popconfirm
+                          key="delete"
+                          title="删除该附件？"
+                          onConfirm={() => void remove(item)}
+                        >
+                          <Button type="text" size="small" danger icon={<DeleteOutlined />}>
+                            删除
+                          </Button>
+                        </Popconfirm>,
+                      ]
+                    : [
+                        <Button
+                          key="remove-pending"
+                          type="text"
+                          size="small"
+                          danger
+                          icon={<DeleteOutlined />}
+                          onClick={() =>
+                            onPendingFilesChange?.(
+                              pendingFiles.filter((file) => file !== item),
+                            )
+                          }
+                        >
+                          移除
+                        </Button>,
+                      ]
+                }
+              >
+                <List.Item.Meta
+                  avatar={<FileOutlined style={{ color: token.colorPrimary }} />}
+                  title={item.name}
+                  description={formatFileSize(item.size)}
+                />
+              </List.Item>
+            );
+          }}
+        />
+      )}
+    </div>
+  );
+}

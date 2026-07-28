@@ -1,0 +1,594 @@
+import { useCallback, useEffect, useState, type Key } from 'react';
+import { Link, useNavigate } from 'react-router-dom';
+import {
+  Alert,
+  Avatar,
+  Button,
+  Card,
+  Input,
+  Modal,
+  Popconfirm,
+  Select,
+  Space,
+  Spin,
+  Table,
+  Tag,
+  Tooltip,
+  Typography,
+  message,
+} from 'antd';
+import type { TableColumnsType, TableProps } from 'antd';
+import {
+  CopyOutlined,
+  DeleteOutlined,
+  EditOutlined,
+  PlusOutlined,
+  ReloadOutlined,
+  SearchOutlined,
+  TeamOutlined,
+} from '@ant-design/icons';
+import {
+  entitiesApi,
+  recordsApi,
+  type DynamicRecord,
+  type EntityDef,
+  type FieldDef,
+  type ListColumn,
+} from '../../api';
+import { FieldValue } from '../../components/DynamicField';
+import {
+  PRIORITY_COLORS,
+  PRIORITY_LABELS,
+  STATUS_COLORS,
+  STATUS_LABELS,
+  formatDateTime,
+  fromNow,
+  fullName,
+  getAvatarColor,
+  getAvatarText,
+} from '../../utils';
+
+const STATUS_OPTIONS = Object.entries(STATUS_LABELS).map(([value, label]) => ({
+  value,
+  label,
+}));
+
+const PRIORITY_OPTIONS = Object.entries(PRIORITY_LABELS).map(([value, label]) => ({
+  value,
+  label,
+}));
+
+interface TicketData {
+  status?: string;
+  priority?: string;
+  subject?: string;
+  ticketNumber?: string;
+  description?: string;
+  [key: string]: unknown;
+}
+
+const { Text, Title } = Typography;
+
+function readData(record: DynamicRecord): TicketData {
+  return (record.data ?? {}) as TicketData;
+}
+
+const DEFAULT_LIST_COLUMNS: ListColumn[] = [
+  {
+    field: 'subject',
+    label: '工单',
+    width: 260,
+    isLink: true,
+  },
+  { field: 'status', label: '状态', width: 110 },
+  { field: 'priority', label: '优先级', width: 100 },
+  { field: 'assignedTeam', label: '负责团队', width: 150 },
+  { field: 'assignedTo', label: '指派人员', width: 170 },
+  {
+    field: 'createdAt',
+    label: '创建时间',
+    width: 150,
+    isSortable: true,
+  },
+];
+
+function readListColumns(entity: EntityDef | null): ListColumn[] {
+  const layout = entity?.layouts
+    ?.filter((item) => item.type === 'list')
+    .sort((left, right) => Number(right.isDefault) - Number(left.isDefault))[0];
+  const panels = layout?.panels as unknown;
+  if (
+    panels &&
+    !Array.isArray(panels) &&
+    typeof panels === 'object' &&
+    Array.isArray((panels as { columns?: unknown }).columns)
+  ) {
+    const configured = (panels as { columns: ListColumn[] }).columns;
+    if (configured.length > 0) return configured;
+  }
+  return DEFAULT_LIST_COLUMNS;
+}
+
+export default function TicketList() {
+  const navigate = useNavigate();
+  const [entity, setEntity] = useState<EntityDef | null>(null);
+  const [loading, setLoading] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const [items, setItems] = useState<DynamicRecord[]>([]);
+  const [total, setTotal] = useState(0);
+  const [page, setPage] = useState(1);
+  const [pageSize, setPageSize] = useState(10);
+  const [searchInput, setSearchInput] = useState('');
+  const [search, setSearch] = useState('');
+  const [statusFilter, setStatusFilter] = useState<string[]>([]);
+  const [priorityFilter, setPriorityFilter] = useState<string[]>([]);
+  const [orderBy, setOrderBy] = useState<string>('createdAt');
+  const [orderDir, setOrderDir] = useState<'asc' | 'desc'>('desc');
+  const [selectedRowKeys, setSelectedRowKeys] = useState<Key[]>([]);
+  const [batchDeleting, setBatchDeleting] = useState(false);
+  const [duplicatingId, setDuplicatingId] = useState<string | null>(null);
+
+  useEffect(() => {
+    entitiesApi
+      .getByName('Ticket')
+      .then(setEntity)
+      .catch(() => setEntity(null));
+  }, []);
+
+  const load = useCallback(async () => {
+    setLoading(true);
+    setError(null);
+    try {
+      const filters: Array<{ field: string; operator: string; value: unknown }> = [];
+      if (statusFilter.length > 0) {
+        filters.push({ field: 'status', operator: 'in', value: statusFilter });
+      }
+      if (priorityFilter.length > 0) {
+        filters.push({ field: 'priority', operator: 'in', value: priorityFilter });
+      }
+      const res = await recordsApi.list('Ticket', {
+        page,
+        pageSize,
+        search: search.trim() || undefined,
+        filters: filters.length > 0 ? filters : undefined,
+        orderBy,
+        orderDir,
+      });
+      setItems(res.items);
+      setTotal(res.pagination.total);
+    } catch (e) {
+      const err = e as { message?: string };
+      setError(err?.message ?? '加载工单列表失败');
+    } finally {
+      setLoading(false);
+    }
+  }, [page, pageSize, search, statusFilter, priorityFilter, orderBy, orderDir]);
+
+  useEffect(() => {
+    load();
+  }, [load]);
+
+  const handleSearch = (value: string) => {
+    setSearch(value);
+    setPage(1);
+  };
+
+  const handleStatusChange = (values: string[]) => {
+    setStatusFilter(values);
+    setPage(1);
+  };
+
+  const handlePriorityChange = (values: string[]) => {
+    setPriorityFilter(values);
+    setPage(1);
+  };
+
+  const handleTableChange: TableProps<DynamicRecord>['onChange'] = (
+    pagination,
+    _filters,
+    sorter,
+  ) => {
+    if (pagination.current) setPage(pagination.current);
+    if (pagination.pageSize) setPageSize(pagination.pageSize);
+    const s = Array.isArray(sorter) ? sorter[0] : sorter;
+    if (s?.field && s?.order) {
+      setOrderBy(String(s.field));
+      setOrderDir(s.order === 'ascend' ? 'asc' : 'desc');
+    } else {
+      setOrderBy('createdAt');
+      setOrderDir('desc');
+    }
+  };
+
+  const handleDuplicate = async (record: DynamicRecord) => {
+    setDuplicatingId(record.id);
+    try {
+      const dup = await recordsApi.duplicate('Ticket', record.id);
+      message.success('工单已复制');
+      navigate(`/tickets/${dup.id}`);
+    } catch (e) {
+      const err = e as { message?: string };
+      message.error(err?.message ?? '复制失败');
+    } finally {
+      setDuplicatingId(null);
+    }
+  };
+
+  const handleDelete = async (record: DynamicRecord) => {
+    try {
+      await recordsApi.remove('Ticket', record.id);
+      message.success('工单已删除');
+      setSelectedRowKeys((keys) => keys.filter((k) => k !== record.id));
+      load();
+    } catch (e) {
+      const err = e as { message?: string };
+      message.error(err?.message ?? '删除失败');
+    }
+  };
+
+  const handleBatchDelete = () => {
+    if (selectedRowKeys.length === 0) {
+      message.warning('请先选择要删除的工单');
+      return;
+    }
+    const count = selectedRowKeys.length;
+    Modal.confirm({
+      zIndex: 3000,
+      title: '批量删除工单',
+      content: `确定要删除选中的 ${count} 条工单吗？此操作不可恢复。`,
+      okText: '删除',
+      okType: 'danger',
+      cancelText: '取消',
+      onOk: async () => {
+        setBatchDeleting(true);
+        try {
+          const ids = selectedRowKeys.map((k) => String(k));
+          await recordsApi.batchDelete('Ticket', ids);
+          message.success(`已删除 ${ids.length} 条工单`);
+          setSelectedRowKeys([]);
+          setPage(1);
+          load();
+        } catch (e) {
+          const err = e as { message?: string };
+          message.error(err?.message ?? '批量删除失败');
+        } finally {
+          setBatchDeleting(false);
+        }
+      },
+    });
+  };
+
+  const fieldMap = new Map<string, FieldDef>(
+    (entity?.fields ?? []).map((field) => [field.name, field]),
+  );
+  const configuredColumns = readListColumns(entity);
+  const dataColumns: TableColumnsType<DynamicRecord> = configuredColumns.map(
+    (column) => {
+      const baseColumn = {
+        title: column.label || column.field,
+        key: column.field,
+        width: column.width,
+        ellipsis: true,
+        sorter: column.isSortable,
+        sortOrder:
+          orderBy === column.field
+            ? orderDir === 'asc'
+              ? ('ascend' as const)
+              : ('descend' as const)
+            : undefined,
+      };
+
+      if (column.field === 'name') {
+        return {
+          ...baseColumn,
+          dataIndex: 'name',
+          render: (value: string, record: DynamicRecord) =>
+            column.isLink ? (
+              <Link to={`/tickets/${record.id}`}>{value || '(未命名)'}</Link>
+            ) : (
+              value || '(未命名)'
+            ),
+        };
+      }
+
+      if (column.field === 'assignedTeam') {
+        return {
+          ...baseColumn,
+          render: (_value: unknown, record: DynamicRecord) =>
+            record.assignedTeam ? (
+              <Space size={6}>
+                <TeamOutlined style={{ color: '#1677ff' }} />
+                <span>{record.assignedTeam.name}</span>
+              </Space>
+            ) : (
+              <Text type="secondary">未分配</Text>
+            ),
+        };
+      }
+
+      if (column.field === 'assignedTo') {
+        return {
+          ...baseColumn,
+          render: (_value: unknown, record: DynamicRecord) => {
+            const user = record.assignedTo;
+            if (!user) return <Text type="secondary">未指派</Text>;
+            const name = fullName(user);
+            return (
+              <Space size={8}>
+                <Avatar
+                  size="small"
+                  style={{ backgroundColor: getAvatarColor(user.id) }}
+                >
+                  {getAvatarText(name)}
+                </Avatar>
+                <span>{name}</span>
+              </Space>
+            );
+          },
+        };
+      }
+
+      if (
+        column.field === 'createdAt' ||
+        column.field === 'updatedAt'
+      ) {
+        return {
+          ...baseColumn,
+          dataIndex: column.field,
+          render: (value: string) => (
+            <Tooltip title={formatDateTime(value)}>{fromNow(value)}</Tooltip>
+          ),
+        };
+      }
+
+      if (column.field === 'status') {
+        return {
+          ...baseColumn,
+          render: (_value: unknown, record: DynamicRecord) => {
+            const status = String(readData(record).status ?? 'open');
+            return (
+              <Tag color={STATUS_COLORS[status] ?? 'default'}>
+                {STATUS_LABELS[status] ?? status}
+              </Tag>
+            );
+          },
+        };
+      }
+
+      if (column.field === 'priority') {
+        return {
+          ...baseColumn,
+          render: (_value: unknown, record: DynamicRecord) => {
+            const priority = String(readData(record).priority ?? 'medium');
+            return (
+              <Tag color={PRIORITY_COLORS[priority] ?? 'default'}>
+                {PRIORITY_LABELS[priority] ?? priority}
+              </Tag>
+            );
+          },
+        };
+      }
+
+      const field = fieldMap.get(column.field);
+      return {
+        ...baseColumn,
+        render: (_value: unknown, record: DynamicRecord) => {
+          const value = readData(record)[column.field];
+          const content = field ? (
+            <FieldValue field={field} value={value} />
+          ) : (
+            <span>{value == null ? '-' : String(value)}</span>
+          );
+          return column.isLink ? (
+            <Link to={`/tickets/${record.id}`}>{content}</Link>
+          ) : (
+            content
+          );
+        },
+      };
+    },
+  );
+
+  const columns: TableColumnsType<DynamicRecord> = [
+    ...dataColumns,
+    {
+      title: '操作',
+      key: 'actions',
+      width: 128,
+      fixed: 'right',
+      responsive: ['sm'],
+      render: (_, record) => (
+        <Space size={2}>
+          <Tooltip title="编辑">
+            <Button
+              type="text"
+              size="small"
+              icon={<EditOutlined />}
+              onClick={() => navigate(`/tickets/${record.id}/edit`)}
+            />
+          </Tooltip>
+          <Tooltip title="复制">
+            <Button
+              type="text"
+              size="small"
+              icon={<CopyOutlined />}
+              loading={duplicatingId === record.id}
+              onClick={() => handleDuplicate(record)}
+            />
+          </Tooltip>
+          <Popconfirm
+            title="删除工单"
+            description="确定要删除此工单吗？此操作不可恢复。"
+            okText="删除"
+            okType="danger"
+            cancelText="取消"
+            onConfirm={() => handleDelete(record)}
+            getPopupContainer={() => document.body}
+            zIndex={3000}
+          >
+            <Button
+              type="text"
+              size="small"
+              danger
+              icon={<DeleteOutlined />}
+              aria-label="删除工单"
+              title="删除"
+            />
+          </Popconfirm>
+        </Space>
+      ),
+    },
+  ];
+
+  const hasSelection = selectedRowKeys.length > 0;
+
+  return (
+    <div>
+      <div
+        style={{
+          display: 'flex',
+          alignItems: 'flex-start',
+          justifyContent: 'space-between',
+          flexWrap: 'wrap',
+          gap: 16,
+          marginBottom: 16,
+        }}
+      >
+        <div>
+          <Title level={3} style={{ margin: 0, fontSize: 24 }}>
+            工单
+          </Title>
+          <Text type="secondary">
+            {loading ? '正在加载工单...' : `共 ${total} 条工单`}
+          </Text>
+        </div>
+        <Button
+          type="primary"
+          icon={<PlusOutlined />}
+          onClick={() => navigate('/tickets/new')}
+        >
+          创建工单
+        </Button>
+      </div>
+
+      {error ? (
+        <Alert
+          type="error"
+          message="加载失败"
+          description={error}
+          showIcon
+          action={
+            <Button size="small" onClick={load} icon={<ReloadOutlined />}>
+              重试
+            </Button>
+          }
+        />
+      ) : (
+        <Card size="small" styles={{ body: { padding: 0 } }}>
+        <div
+          style={{
+            display: 'flex',
+            flexWrap: 'wrap',
+            gap: 10,
+            alignItems: 'center',
+            padding: '14px 16px',
+            borderBottom: '1px solid #f0f0f0',
+          }}
+        >
+          <Input.Search
+            value={searchInput}
+            onChange={(e) => {
+              setSearchInput(e.target.value);
+              if (e.target.value === '' && search !== '') {
+                setSearch('');
+                setPage(1);
+              }
+            }}
+            onSearch={handleSearch}
+            placeholder="搜索工单名称..."
+            allowClear
+            style={{ width: 300, maxWidth: '100%' }}
+            prefix={<SearchOutlined style={{ color: '#999' }} />}
+          />
+          <Select
+            mode="multiple"
+            value={statusFilter}
+            onChange={handleStatusChange}
+            options={STATUS_OPTIONS}
+            placeholder="状态筛选"
+            allowClear
+            style={{ width: 180, maxWidth: '100%' }}
+            maxTagCount="responsive"
+          />
+          <Select
+            mode="multiple"
+            value={priorityFilter}
+            onChange={handlePriorityChange}
+            options={PRIORITY_OPTIONS}
+            placeholder="优先级筛选"
+            allowClear
+            style={{ width: 170, maxWidth: '100%' }}
+            maxTagCount="responsive"
+          />
+          <Tooltip title="刷新">
+            <Button
+              aria-label="刷新工单"
+              icon={<ReloadOutlined />}
+              onClick={load}
+              loading={loading}
+            />
+          </Tooltip>
+          <div style={{ flex: 1 }} />
+          {hasSelection && (
+            <>
+              <Text type="secondary">
+                已选择 {selectedRowKeys.length} 条
+              </Text>
+              <Button
+                danger
+                icon={<DeleteOutlined />}
+                onClick={handleBatchDelete}
+                loading={batchDeleting}
+              >
+                批量删除
+              </Button>
+            </>
+          )}
+        </div>
+
+          <Spin spinning={loading}>
+            <Table<DynamicRecord>
+              rowKey="id"
+              columns={columns}
+              dataSource={items}
+              onChange={handleTableChange}
+              rowSelection={{
+                selectedRowKeys,
+                onChange: (keys) => setSelectedRowKeys(keys),
+              }}
+              pagination={{
+                current: page,
+                pageSize,
+                total,
+                showSizeChanger: true,
+                showTotal: (t) => `共 ${t} 条`,
+                style: { margin: '16px 16px 12px' },
+              }}
+              scroll={{
+                x: Math.max(
+                  920,
+                  configuredColumns.reduce(
+                    (totalWidth, column) =>
+                      totalWidth + (column.width ?? 140),
+                    128,
+                  ),
+                ),
+              }}
+              size="middle"
+            />
+          </Spin>
+        </Card>
+      )}
+    </div>
+  );
+}

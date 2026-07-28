@@ -1,0 +1,677 @@
+import { useEffect, useMemo, useState } from 'react';
+import { Link, Outlet, useLocation, useNavigate } from 'react-router-dom';
+import {
+  Avatar,
+  Badge,
+  Button,
+  Dropdown,
+  Layout,
+  Menu,
+  Tooltip,
+  theme,
+  type MenuProps,
+} from 'antd';
+import {
+  AppstoreOutlined,
+  BellOutlined,
+  DashboardOutlined,
+  LogoutOutlined,
+  MenuFoldOutlined,
+  MenuUnfoldOutlined,
+  SettingOutlined,
+  TeamOutlined,
+  ToolOutlined,
+  UserOutlined,
+  ApiOutlined,
+  ProfileOutlined,
+  PartitionOutlined,
+  BellFilled,
+  UnorderedListOutlined,
+  BarChartOutlined,
+  CloudUploadOutlined,
+  FundOutlined,
+  CustomerServiceOutlined,
+  FileTextOutlined,
+  GlobalOutlined,
+  LinkOutlined,
+  CalculatorOutlined,
+  CloudServerOutlined,
+  ScheduleOutlined,
+  SafetyCertificateOutlined,
+  MoonOutlined,
+  SunOutlined,
+} from '@ant-design/icons';
+import { useAuthStore } from '../stores/auth';
+import { useEntityStore } from '../stores/entity';
+import { fullName, getAvatarColor, getAvatarText } from '../utils';
+import {
+  biApi,
+  settingsApi,
+  type BiDashboardDefinition,
+  type IframePageSetting,
+  type NavigationSettings,
+} from '../api';
+import {
+  DEFAULT_NAVIGATION_SETTINGS,
+  normalizeNavigationSettings,
+} from '../navigation/config';
+import NotificationCenter from '../components/NotificationCenter';
+import OnlineHelp from '../components/OnlineHelp';
+import { useThemeStore } from '../stores/theme';
+import HeaderAttendance from '../components/HeaderAttendance';
+import AttendanceGuard from '../components/AttendanceGuard';
+import { iframePermissionKey } from '../permissions/catalog';
+
+const { Header, Sider, Content } = Layout;
+
+type MenuItem = Required<MenuProps>['items'][number];
+
+function getIframeIcon(icon: IframePageSetting['icon']) {
+  switch (icon) {
+    case 'global':
+      return <GlobalOutlined />;
+    case 'file':
+      return <FileTextOutlined />;
+    case 'app':
+      return <AppstoreOutlined />;
+    case 'dashboard':
+      return <DashboardOutlined />;
+    default:
+      return <LinkOutlined />;
+  }
+}
+
+export default function MainLayout() {
+  const [isNarrow, setIsNarrow] = useState(() => window.innerWidth < 768);
+  const [collapsed, setCollapsed] = useState(() => window.innerWidth < 768);
+  const [menuOpenKeys, setMenuOpenKeys] = useState<string[]>(['group-entities']);
+  const [dashboardDefinitions, setDashboardDefinitions] = useState<BiDashboardDefinition[]>([]);
+  const [navigationSettings, setNavigationSettings] =
+    useState<NavigationSettings>(DEFAULT_NAVIGATION_SETTINGS);
+  const location = useLocation();
+  const navigate = useNavigate();
+  const { user, isAuthenticated, hasRole, hasPermission, logout } = useAuthStore();
+  const { entities, loadEntities } = useEntityStore();
+  const { mode, toggle: toggleTheme } = useThemeStore();
+  const { token } = theme.useToken();
+  const isAdmin = hasRole('admin');
+  const logoSize = Math.min(
+    navigationSettings.logoSize || 38,
+    isNarrow ? 30 : 52,
+  );
+
+  useEffect(() => {
+    if (!isAuthenticated) return;
+
+    const loadDashboardDefinitions = () => {
+      void biApi
+        .getDashboardDefinitions()
+        .then(setDashboardDefinitions)
+        .catch(() => setDashboardDefinitions([]));
+    };
+    const loadNavigationSettings = () => {
+      void settingsApi
+        .getNavigation()
+        .then((value) => {
+          const normalized = normalizeNavigationSettings(value);
+          setNavigationSettings(normalized);
+          setCollapsed(normalized.defaultCollapsed || window.innerWidth < 768);
+        })
+        .catch(() => setNavigationSettings(DEFAULT_NAVIGATION_SETTINGS));
+    };
+
+    loadEntities();
+    loadDashboardDefinitions();
+    loadNavigationSettings();
+    window.addEventListener('bi-dashboard-definitions-changed', loadDashboardDefinitions);
+    window.addEventListener('navigation-config-changed', loadNavigationSettings);
+    return () => {
+      window.removeEventListener('bi-dashboard-definitions-changed', loadDashboardDefinitions);
+      window.removeEventListener('navigation-config-changed', loadNavigationSettings);
+    };
+  }, [isAuthenticated, loadEntities]);
+
+  // Keep browser chrome in sync with the branding configured by the administrator.
+  useEffect(() => {
+    const title = navigationSettings.browserTitle?.trim() || navigationSettings.brandTitle || 'EasyGanGan';
+    document.title = title;
+    let link = document.querySelector<HTMLLinkElement>('link[rel="icon"]');
+    if (!link) {
+      link = document.createElement('link');
+      link.rel = 'icon';
+      document.head.appendChild(link);
+    }
+    if (navigationSettings.faviconUrl) {
+      link.href = navigationSettings.faviconUrl;
+    } else if (navigationSettings.logoUrl) {
+      link.href = navigationSettings.logoUrl;
+    } else {
+      link.removeAttribute('href');
+    }
+  }, [navigationSettings.browserTitle, navigationSettings.brandTitle, navigationSettings.faviconUrl, navigationSettings.logoUrl]);
+
+  useEffect(() => {
+    const handleResize = () => {
+      const nextNarrow = window.innerWidth < 768;
+      setIsNarrow(nextNarrow);
+      if (nextNarrow) setCollapsed(true);
+    };
+    window.addEventListener('resize', handleResize);
+    return () => window.removeEventListener('resize', handleResize);
+  }, []);
+
+  const selectedKeys = useMemo(() => {
+    const path = location.pathname;
+    const segs = path.split('/').filter(Boolean);
+    if (segs.length === 0) return ['/dashboard'];
+    if (segs[0] === 'record' && segs[1]) {
+      return [`/record/${segs[1]}`];
+    }
+    if (segs[0] === 'bi' && segs[1] === 'custom' && segs[2]) {
+      return [`/bi/custom/${segs[2]}`];
+    }
+    if (segs[0] === 'bi' && segs[1]) {
+      return [`/bi/${segs[1]}`];
+    }
+    if (segs[0] === 'hrms' && segs[1]) {
+      return [`/hrms/${segs[1]}`];
+    }
+    if (segs[0] === 'iframe' && segs[1]) {
+      return [`/iframe/${segs[1]}`];
+    }
+    return [`/${segs[0]}`];
+  }, [location.pathname]);
+
+  useEffect(() => {
+    const segs = location.pathname.split('/').filter(Boolean);
+    const out: string[] = [];
+    // 实体记录展开实体分组
+    if (segs[0] === 'record' || segs[0] === 'tickets') {
+      out.push('group-entities');
+    }
+    // 管理类页面展开管理分组
+    const adminPages = ['workflows', 'users', 'roles', 'teams', 'api-users', 'settings'];
+    if (adminPages.includes(segs[0])) {
+      out.push('group-admin');
+    }
+    // BI 页面展开数据看板分组
+    if (segs[0] === 'bi') {
+      out.push('group-bi');
+    }
+    if (segs[0] === 'hrms') {
+      out.push('group-hrms');
+    }
+    if (segs[0] === 'iframe' && segs[1]) {
+      const iframePage = navigationSettings.iframePages.find(
+        (item) => item.key === segs[1],
+      );
+      if (iframePage?.group !== 'root') {
+        out.push(`group-${iframePage?.group}`);
+      }
+    }
+    if (out.length > 0) {
+      setMenuOpenKeys((prev) => {
+        const next = new Set(prev);
+        out.forEach((k) => next.add(k));
+        return Array.from(next);
+      });
+    }
+  }, [location.pathname, navigationSettings.iframePages]);
+
+  const menuItems: MenuItem[] = useMemo(() => {
+    interface OrderedMenuItem {
+      key: string;
+      order: number;
+      item: MenuItem;
+    }
+
+    const overrides = new Map(
+      navigationSettings.items.map((item) => [item.key, item]),
+    );
+    const setting = (key: string, label: string, order: number) => ({
+      label: overrides.get(key)?.label || label,
+      visible: overrides.get(key)?.visible ?? true,
+      order: overrides.get(key)?.sortOrder ?? order,
+    });
+    const sortItems = (items: OrderedMenuItem[]) =>
+      items
+        .sort((left, right) => left.order - right.order)
+        .map((entry) => entry.item);
+    const activeIframePages = navigationSettings.iframePages.filter((page) => {
+      if (!page.enabled) return false;
+      if (isAdmin) return true;
+      if (!hasPermission(iframePermissionKey(page.key), 'read')) return false;
+      if (page.accessMode === 'admin' || page.adminOnly) return false;
+      if (page.accessMode === 'roles') {
+        return page.allowedRoles.some((role) => user?.roles?.includes(role));
+      }
+      return true;
+    });
+    const iframeItems = (
+      group: IframePageSetting['group'],
+    ): OrderedMenuItem[] =>
+      activeIframePages
+        .filter((page) => page.group === group)
+        .map((page) => ({
+          key: `/iframe/${page.key}`,
+          order: page.sortOrder,
+          item: {
+            key: `/iframe/${page.key}`,
+            icon: getIframeIcon(page.icon),
+            label: <Link to={`/iframe/${page.key}`}>{page.name}</Link>,
+          },
+        }));
+
+    const topLevelItems: OrderedMenuItem[] = [];
+    const dashboardSetting = setting('/dashboard', '仪表盘', 0);
+    if (dashboardSetting.visible && hasPermission('Dashboard', 'read')) {
+      topLevelItems.push({
+        key: '/dashboard',
+        order: dashboardSetting.order,
+        item: {
+          key: '/dashboard',
+          icon: <DashboardOutlined />,
+          label: <Link to="/dashboard">{dashboardSetting.label}</Link>,
+        },
+      });
+    }
+    topLevelItems.push(...iframeItems('root'));
+
+    const entityChildren: OrderedMenuItem[] = [];
+    const entityAdminSetting = setting('/entities', '实体管理', 0);
+    if (
+      entityAdminSetting.visible
+      && hasPermission('Entity', 'read')
+    ) {
+      entityChildren.push({
+        key: '/entities',
+        order: entityAdminSetting.order,
+        item: {
+          key: '/entities',
+          icon: <ToolOutlined />,
+          label: <Link to="/entities">{entityAdminSetting.label}</Link>,
+        },
+      });
+    }
+    entities
+      .filter((entity) => entity.isActive)
+      .filter((entity) => isAdmin || hasPermission(entity.name, 'read'))
+      .forEach((entity, index) => {
+        const recordPath =
+          entity.name === 'Ticket' ? '/tickets' : `/record/${entity.name}`;
+        const entitySetting = setting(
+          recordPath,
+          entity.labelPlural || entity.label || entity.name,
+          100 + index,
+        );
+        if (!entitySetting.visible) return;
+        entityChildren.push({
+          key: recordPath,
+          order: entitySetting.order,
+          item: {
+            key: recordPath,
+            icon: <UnorderedListOutlined />,
+            label: <Link to={recordPath}>{entitySetting.label}</Link>,
+          },
+        });
+      });
+    entityChildren.push(...iframeItems('entities'));
+
+    const entityGroupSetting = setting('group-entities', '实体', 100);
+    if (entityGroupSetting.visible && entityChildren.length > 0) {
+      topLevelItems.push({
+        key: 'group-entities',
+        order: entityGroupSetting.order,
+        item: {
+          key: 'group-entities',
+          icon: <AppstoreOutlined />,
+          label: entityGroupSetting.label,
+          children: sortItems(entityChildren),
+        },
+      });
+    }
+
+    const biChildren: OrderedMenuItem[] = [];
+    const addBiItem = (
+      key: string,
+      defaultLabel: string,
+      defaultOrder: number,
+      icon: React.ReactNode,
+      permission = 'BiDashboard',
+    ) => {
+      const itemSetting = setting(key, defaultLabel, defaultOrder);
+      if (!itemSetting.visible || !hasPermission(permission, 'read')) return;
+      biChildren.push({
+        key,
+        order: itemSetting.order,
+        item: {
+          key,
+          icon,
+          label: <Link to={key}>{itemSetting.label}</Link>,
+        },
+      });
+    };
+    addBiItem('/bi/overview', '数据纵览', -10, <DashboardOutlined />);
+    addBiItem('/bi/operation', '运营看板', 0, <FundOutlined />);
+    addBiItem('/bi/service', '客服看板', 10, <CustomerServiceOutlined />);
+    addBiItem('/bi/ad', '投放看板', 20, <BarChartOutlined />);
+    dashboardDefinitions
+      .filter((item) => item.isActive && !item.isSystem)
+      .forEach((dashboard, index) => {
+        const key = `/bi/custom/${dashboard.key}`;
+        const itemSetting = setting(key, dashboard.name, 100 + index);
+        if (!itemSetting.visible || !hasPermission('BiDashboard', 'read')) return;
+        biChildren.push({
+          key,
+          order: itemSetting.order,
+          item: {
+            key,
+            icon: <BarChartOutlined style={{ color: dashboard.color }} />,
+            label: <Link to={key}>{itemSetting.label}</Link>,
+          },
+        });
+      });
+    biChildren.push(...iframeItems('bi'));
+    addBiItem('/bi/config', '数据配置', 900, <SettingOutlined />, 'BiConfig');
+
+    const biGroupSetting = setting('group-bi', '数据看板', 200);
+    if (biGroupSetting.visible && biChildren.length > 0) {
+      topLevelItems.push({
+        key: 'group-bi',
+        order: biGroupSetting.order,
+        item: {
+          key: 'group-bi',
+          icon: <BarChartOutlined />,
+          label: biGroupSetting.label,
+          children: sortItems(biChildren),
+        },
+      });
+    }
+
+    const hrmsChildren: OrderedMenuItem[] = [];
+    const addHrmsItem = (
+      key: string,
+      defaultLabel: string,
+      defaultOrder: number,
+      icon: React.ReactNode,
+      permission: string,
+    ) => {
+      const itemSetting = setting(key, defaultLabel, defaultOrder);
+      if (!itemSetting.visible || !hasPermission(permission, 'read')) return;
+      hrmsChildren.push({
+        key,
+        order: itemSetting.order,
+        item: {
+          key,
+          icon,
+          label: <Link to={key}>{itemSetting.label}</Link>,
+        },
+      });
+    };
+    addHrmsItem('/hrms/prediction', '人力测算', 0, <CalculatorOutlined />, 'HrmsPrediction');
+    addHrmsItem('/hrms/attendance', '考勤排班', 5, <ScheduleOutlined />, 'HrmsAttendance');
+    addHrmsItem('/hrms/audits', '员工操作日志', 8, <SafetyCertificateOutlined />, 'HrmsAudit');
+    addHrmsItem('/hrms/data-sources', '数据接入', 10, <CloudServerOutlined />, 'HrmsDataSource');
+    hrmsChildren.push(...iframeItems('hrms'));
+    const hrmsGroupSetting = setting('group-hrms', 'HRMS', 250);
+    if (hrmsGroupSetting.visible && hrmsChildren.length > 0) {
+      topLevelItems.push({
+        key: 'group-hrms',
+        order: hrmsGroupSetting.order,
+        item: {
+          key: 'group-hrms',
+          icon: <TeamOutlined />,
+          label: hrmsGroupSetting.label,
+          children: sortItems(hrmsChildren),
+        },
+      });
+    }
+
+    const adminItems: OrderedMenuItem[] = [];
+    const addAdminItem = (
+      key: string,
+      defaultLabel: string,
+      defaultOrder: number,
+      icon: React.ReactNode,
+      allowed: boolean,
+    ) => {
+      const itemSetting = setting(key, defaultLabel, defaultOrder);
+      if (!allowed || !itemSetting.visible) return;
+      adminItems.push({
+        key,
+        order: itemSetting.order,
+        item: {
+          key,
+          icon,
+          label: <Link to={key}>{itemSetting.label}</Link>,
+        },
+      });
+    };
+    addAdminItem(
+      '/workflows',
+      '工作流',
+      0,
+      <PartitionOutlined />,
+      hasPermission('Workflow', 'read'),
+    );
+    addAdminItem(
+      '/users',
+      '用户管理',
+      10,
+      <UserOutlined />,
+      hasPermission('User', 'read'),
+    );
+    addAdminItem(
+      '/roles',
+      '角色权限',
+      20,
+      <TeamOutlined />,
+      hasPermission('Role', 'read'),
+    );
+    addAdminItem(
+      '/teams',
+      '团队',
+      30,
+      <TeamOutlined />,
+      hasPermission('Team', 'read'),
+    );
+    addAdminItem(
+      '/api-users',
+      'API 用户',
+      40,
+      <ApiOutlined />,
+      hasPermission('ApiUser', 'read'),
+    );
+    addAdminItem(
+      '/settings',
+      '系统设置',
+      900,
+      <SettingOutlined />,
+      hasPermission('Setting', 'read'),
+    );
+    adminItems.push(...iframeItems('admin'));
+
+    const adminGroupSetting = setting('group-admin', '管理', 300);
+    if (adminGroupSetting.visible && adminItems.length > 0) {
+      topLevelItems.push({
+        key: 'group-admin',
+        order: adminGroupSetting.order,
+        item: {
+          key: 'group-admin',
+          icon: <SettingOutlined />,
+          label: adminGroupSetting.label,
+          children: sortItems(adminItems),
+        },
+      });
+    }
+
+    return sortItems(topLevelItems);
+  }, [
+    entities,
+    dashboardDefinitions,
+    isAdmin,
+    hasPermission,
+    navigationSettings,
+    user,
+  ]);
+
+  // 用户下拉菜单
+  const userMenuItems: MenuProps['items'] = [
+    {
+      key: 'profile',
+      icon: <UserOutlined />,
+      label: '个人资料',
+      onClick: () => navigate('/profile'),
+    },
+    {
+      type: 'divider',
+    },
+    {
+      key: 'logout',
+      icon: <LogoutOutlined />,
+      label: '退出登录',
+      onClick: async () => {
+        await logout();
+        navigate('/login');
+      },
+    },
+  ];
+
+  return (
+    <Layout style={{ minHeight: '100vh', background: token.colorBgLayout }}>
+      <Header
+        style={{
+          height: 64,
+          lineHeight: 'normal',
+          padding: '0 18px',
+          display: 'grid',
+          gridTemplateColumns: isNarrow ? 'auto 1fr auto' : 'minmax(220px, 280px) 1fr auto',
+          alignItems: 'center',
+          gap: 16,
+          borderBottom: `1px solid ${token.colorBorderSecondary}`,
+          background: token.colorBgContainer,
+          position: 'sticky',
+          top: 0,
+          zIndex: 20,
+        }}
+      >
+        <div style={{ display: 'flex', alignItems: 'center', gap: 10, minWidth: 0 }}>
+          <Button
+            type="text"
+            icon={collapsed ? <MenuUnfoldOutlined /> : <MenuFoldOutlined />}
+            onClick={() => setCollapsed(!collapsed)}
+          />
+          <div style={{ display: 'flex', alignItems: 'center', gap: 9, minWidth: 0 }}>
+            {navigationSettings.logoUrl ? (
+              <img
+                src={navigationSettings.logoUrl}
+                alt="系统 Logo"
+                style={{ width: logoSize, height: logoSize, objectFit: 'contain', flexShrink: 0 }}
+              />
+            ) : (
+              <div style={{ width: logoSize, height: logoSize, borderRadius: 8, background: token.colorPrimary, color: '#fff', display: 'grid', placeItems: 'center', fontWeight: 700, flexShrink: 0 }}>
+                {(navigationSettings.brandTitle || 'E').slice(0, 1)}
+              </div>
+            )}
+            {!isNarrow && (
+              <strong style={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
+                {navigationSettings.brandTitle}
+              </strong>
+            )}
+          </div>
+        </div>
+        <div
+          aria-live="polite"
+          style={{ minWidth: 0, overflow: 'hidden', color: token.colorTextSecondary, fontSize: 13 }}
+        >
+          {navigationSettings.announcements.length > 0 && (
+            <div style={{ overflow: 'hidden', whiteSpace: 'nowrap' }}>
+              <div className="header-announcement-track">
+                {navigationSettings.announcements.filter((item) => item.enabled).map((item) => (
+                  <span key={item.id} style={{ marginRight: 56 }}>{item.text}</span>
+                ))}
+              </div>
+            </div>
+          )}
+        </div>
+        <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'flex-end', gap: isNarrow ? 4 : 8 }}>
+            <HeaderAttendance compact={isNarrow} />
+            <Tooltip title={mode === 'dark' ? '切换为亮色主题' : '切换为暗色主题'}>
+              <Button
+                type="text"
+                icon={mode === 'dark' ? <SunOutlined /> : <MoonOutlined />}
+                aria-label="切换主题"
+                onClick={toggleTheme}
+              />
+            </Tooltip>
+            <NotificationCenter />
+            <Dropdown menu={{ items: userMenuItems }} placement="bottomRight">
+              <div
+                style={{ display: 'flex', alignItems: 'center', gap: 8, cursor: 'pointer' }}
+                onClick={(e) => e.stopPropagation()}
+              >
+                <Avatar
+                  style={{ backgroundColor: getAvatarColor(user?.id) }}
+                  size="small"
+                >
+                  {getAvatarText(fullName(user))}
+                </Avatar>
+                <span style={{ fontSize: 14 }}>
+                  {fullName(user)}
+                  {hasRole('admin') && (
+                    <span
+                      style={{
+                        marginLeft: 6,
+                        padding: '1px 6px',
+                        fontSize: 11,
+                        background: '#1677ff',
+                        color: '#fff',
+                        borderRadius: 4,
+                      }}
+                    >
+                      管理员
+                    </span>
+                  )}
+                </span>
+              </div>
+            </Dropdown>
+        </div>
+      </Header>
+      <Layout>
+        <Sider
+          trigger={null}
+          collapsible
+          collapsed={collapsed}
+          collapsedWidth={isNarrow ? 64 : navigationSettings.collapsedWidth}
+          theme="dark"
+          width={navigationSettings.sidebarWidth}
+          style={{ overflow: 'auto', height: 'calc(100vh - 64px)', position: 'sticky', top: 64, left: 0 }}
+        >
+          <Menu
+            theme="dark"
+            mode="inline"
+            selectedKeys={selectedKeys}
+            openKeys={menuOpenKeys}
+            onOpenChange={(keys) => setMenuOpenKeys(keys as string[])}
+            items={menuItems}
+            style={{ borderRight: 0 }}
+          />
+        </Sider>
+        <Layout>
+        <Content
+          style={{
+            margin: 0,
+            padding: 16,
+            overflow: 'auto',
+            background: token.colorBgLayout,
+          }}
+        >
+          <Outlet />
+        </Content>
+        </Layout>
+      </Layout>
+      <OnlineHelp />
+      <AttendanceGuard />
+    </Layout>
+  );
+}

@@ -1,0 +1,788 @@
+// EasyGanGan 客服管理工作台系统 - 数据库 Schema
+// 本地开发使用 SQLite, 生产环境切换 PostgreSQL (修改 provider 即可)
+//
+// 注意: SQLite 不支持 Json 类型, 这里用 String 存储 JSON 文本
+// 切换 PostgreSQL 时可将下方所有 String + 注释 "JSON" 的字段改为 Json 类型
+// 代码中使用 toJsonString() / fromJsonString() 工具函数进行序列化
+
+generator client {
+  provider = "prisma-client-js"
+  // 不设置 output: 让 Prisma 使用默认路径 (会自动写入 @prisma/client 的 default 入口)
+  // 若设置 output, Prisma 仅写入 .prisma/client/index, 而 @prisma/client 的 main 入口 default.js 仍为 stub
+}
+
+datasource db {
+  // 本地: sqlite  生产: postgresql
+  provider = "sqlite"
+  url      = env("DATABASE_URL")
+}
+
+// ============ 用户系统 ============
+
+model User {
+  id           String    @id @default(cuid())
+  username     String    @unique
+  email        String    @unique
+  passwordHash String
+  firstName    String
+  lastName     String
+  avatar       String?
+  status       String    @default("active") // active | inactive | suspended
+  lastLoginAt  DateTime?
+  createdAt    DateTime  @default(now())
+  updatedAt    DateTime  @updatedAt
+  deletedAt    DateTime?
+
+  roles                  UserRole[]
+  teams                  TeamMember[]
+  assignedRecords        Record[]                @relation("RecordAssignedTo")
+  createdRecords         Record[]                @relation("RecordCreatedBy")
+  updatedRecords         Record[]                @relation("RecordUpdatedBy")
+  activities             Activity[]
+  attachments            Attachment[]
+  notifications          Notification[]
+  createdComments        Comment[]               @relation("CommentCreatedBy")
+  refreshTokens          RefreshToken[]
+  hrmsAttendanceSessions HrmsAttendanceSession[]
+  hrmsSchedules          HrmsSchedule[]
+  hrmsEmployee           HrmsEmployee?
+  hrmsOperationAudits    HrmsOperationAudit[]
+
+  @@index([status])
+}
+
+model Role {
+  id          String   @id @default(cuid())
+  name        String   @unique
+  label       String
+  description String?
+  dataScope   String   @default("self") // self | team | all
+  isSystem    Boolean  @default(false)
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+
+  users       UserRole[]
+  permissions RolePermission[]
+
+  @@index([name])
+}
+
+model UserRole {
+  userId String
+  roleId String
+  user   User   @relation(fields: [userId], references: [id], onDelete: Cascade)
+  role   Role   @relation(fields: [roleId], references: [id], onDelete: Cascade)
+
+  assignedAt DateTime @default(now())
+
+  @@id([userId, roleId])
+  @@index([roleId])
+}
+
+model RolePermission {
+  id     String @id @default(cuid())
+  roleId String
+  entity String
+  action String // create | read | update | delete | export | assign | share
+  scope  String // self | team | all
+
+  role Role @relation(fields: [roleId], references: [id], onDelete: Cascade)
+
+  @@unique([roleId, entity, action])
+  @@index([roleId])
+  @@index([entity, action])
+}
+
+model Team {
+  id          String   @id @default(cuid())
+  name        String   @unique
+  description String?
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+
+  members         TeamMember[]
+  assignedRecords Record[]     @relation("RecordAssignedTeam")
+}
+
+model TeamMember {
+  userId String
+  teamId String
+  role   String @default("member") // member | leader
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+  team Team @relation(fields: [teamId], references: [id], onDelete: Cascade)
+
+  joinedAt DateTime @default(now())
+
+  @@id([userId, teamId])
+  @@index([teamId])
+}
+
+// ============ 实体构建器 ============
+
+model EntityDef {
+  id            String   @id @default(cuid())
+  name          String   @unique // 唯一标识, 如 'Ticket'
+  label         String
+  labelSingular String
+  labelPlural   String
+  description   String?
+  icon          String?
+  color         String?
+  isSystem      Boolean  @default(false)
+  isActive      Boolean  @default(true)
+  createdAt     DateTime @default(now())
+  updatedAt     DateTime @updatedAt
+
+  fields    FieldDef[]
+  layouts   LayoutDef[]
+  workflows Workflow[]
+  records   Record[]
+}
+
+model FieldDef {
+  id                String   @id @default(cuid())
+  entityId          String
+  name              String
+  label             String
+  type              String
+  isRequired        Boolean  @default(false)
+  isUnique          Boolean  @default(false)
+  isSearchable      Boolean  @default(false)
+  isAudited         Boolean  @default(false)
+  defaultValue      String? // JSON: 默认值
+  options           String? // JSON: 字段选项配置
+  maxLength         Int?
+  minLength         Int?
+  validationPattern String?
+  description       String?
+  order             Int      @default(0)
+  createdAt         DateTime @default(now())
+  updatedAt         DateTime @updatedAt
+
+  entity EntityDef @relation(fields: [entityId], references: [id], onDelete: Cascade)
+
+  @@unique([entityId, name])
+  @@index([entityId])
+}
+
+model LayoutDef {
+  id        String   @id @default(cuid())
+  entityId  String
+  type      String // detail | edit | list | massUpdate
+  name      String
+  panels    String // JSON: 布局面板定义
+  isDefault Boolean  @default(false)
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  entity EntityDef @relation(fields: [entityId], references: [id], onDelete: Cascade)
+
+  @@unique([entityId, type, name])
+  @@index([entityId])
+}
+
+// ============ 动态记录存储 ============
+// 所有实体的记录统一存于此, data 字段存储自定义字段值
+
+model Record {
+  id             String    @id @default(cuid())
+  entityId       String
+  name           String
+  data           String // JSON: 自定义字段值
+  assignedTeamId String?
+  assignedToId   String?
+  createdById    String?
+  updatedById    String?
+  createdAt      DateTime  @default(now())
+  updatedAt      DateTime  @updatedAt
+  deletedAt      DateTime?
+
+  entity       EntityDef @relation(fields: [entityId], references: [id], onDelete: Cascade)
+  assignedTeam Team?     @relation("RecordAssignedTeam", fields: [assignedTeamId], references: [id], onDelete: SetNull)
+  assignedTo   User?     @relation("RecordAssignedTo", fields: [assignedToId], references: [id], onDelete: SetNull)
+  createdBy    User?     @relation("RecordCreatedBy", fields: [createdById], references: [id], onDelete: SetNull)
+  updatedBy    User?     @relation("RecordUpdatedBy", fields: [updatedById], references: [id], onDelete: SetNull)
+
+  @@index([entityId, deletedAt])
+  @@index([assignedTeamId])
+  @@index([assignedToId])
+  @@index([createdById])
+  @@index([updatedAt])
+}
+
+// ============ 工作流 ============
+
+model Workflow {
+  id                String   @id @default(cuid())
+  name              String
+  description       String?
+  entityId          String
+  triggerType       String
+  triggerConditions String? // JSON: 触发条件
+  conditions        String? // JSON: 主条件
+  isActive          Boolean  @default(true)
+  isSystem          Boolean  @default(false)
+  executionOrder    Int      @default(0)
+  createdAt         DateTime @default(now())
+  updatedAt         DateTime @updatedAt
+
+  entity  EntityDef        @relation(fields: [entityId], references: [id], onDelete: Cascade)
+  actions WorkflowAction[]
+  logs    WorkflowLog[]
+
+  @@index([entityId, isActive])
+  @@index([triggerType])
+}
+
+model WorkflowAction {
+  id         String @id @default(cuid())
+  workflowId String
+  type       String
+  config     String // JSON: 动作配置
+  order      Int    @default(0)
+
+  workflow Workflow @relation(fields: [workflowId], references: [id], onDelete: Cascade)
+
+  @@index([workflowId])
+}
+
+model WorkflowLog {
+  id         String   @id @default(cuid())
+  workflowId String
+  recordId   String
+  entityName String
+  status     String // success | failed | skipped
+  message    String?
+  actions    String? // JSON: 动作执行日志
+  duration   Int      @default(0)
+  createdAt  DateTime @default(now())
+
+  workflow Workflow @relation(fields: [workflowId], references: [id], onDelete: Cascade)
+
+  @@index([workflowId, createdAt])
+  @@index([recordId])
+  @@index([entityName, createdAt])
+}
+
+// ============ API 用户 ============
+
+model ApiUser {
+  id          String    @id @default(cuid())
+  name        String
+  description String?
+  tokenHash   String    @unique
+  tokenPrefix String
+  isActive    Boolean   @default(true)
+  expiresAt   DateTime?
+  lastUsedAt  DateTime?
+  createdAt   DateTime  @default(now())
+  updatedAt   DateTime  @updatedAt
+
+  scopes ApiUserScope[]
+}
+
+model ApiUserScope {
+  id        String @id @default(cuid())
+  apiUserId String
+  entity    String
+  actions   String // JSON: string[] of actions
+  scope     String
+
+  apiUser ApiUser @relation(fields: [apiUserId], references: [id], onDelete: Cascade)
+
+  @@index([apiUserId])
+  @@index([entity])
+}
+
+// ============ 活动 / 审计 ============
+
+model Activity {
+  id          String   @id @default(cuid())
+  entityType  String
+  entityId    String
+  type        String
+  description String
+  data        String? // JSON: 活动数据
+  userId      String?
+  createdAt   DateTime @default(now())
+
+  user User? @relation(fields: [userId], references: [id], onDelete: SetNull)
+
+  @@index([entityType, entityId])
+  @@index([userId, createdAt])
+  @@index([createdAt])
+}
+
+// ============ 附件 ============
+
+model Attachment {
+  id                String   @id @default(cuid())
+  name              String
+  mimeType          String
+  size              Int
+  path              String
+  relatedEntityType String
+  relatedEntityId   String
+  uploadedById      String?
+  createdAt         DateTime @default(now())
+
+  uploadedBy User? @relation(fields: [uploadedById], references: [id], onDelete: SetNull)
+
+  @@index([relatedEntityType, relatedEntityId])
+}
+
+// ============ 评论 (工单专用) ============
+
+model Comment {
+  id          String   @id @default(cuid())
+  entityType  String
+  entityId    String
+  body        String
+  isInternal  Boolean  @default(false)
+  parentId    String?
+  createdById String?
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+
+  createdBy User?     @relation("CommentCreatedBy", fields: [createdById], references: [id], onDelete: SetNull)
+  parent    Comment?  @relation("CommentReplies", fields: [parentId], references: [id], onDelete: Cascade)
+  replies   Comment[] @relation("CommentReplies")
+
+  @@index([entityType, entityId, createdAt])
+  @@index([parentId])
+}
+
+// ============ 通知 ============
+
+model Notification {
+  id        String   @id @default(cuid())
+  userId    String
+  type      String
+  title     String
+  message   String
+  data      String? // JSON: 通知数据
+  isRead    Boolean  @default(false)
+  createdAt DateTime @default(now())
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId, isRead, createdAt])
+}
+
+model TicketReminderRule {
+  id                String   @id @default(cuid())
+  name              String
+  eventType         String   @default("ticket_created")
+  recipientType     String
+  teamIds           String   @default("[]")
+  userIds           String   @default("[]")
+  conditionMode     String   @default("all")
+  conditions        String   @default("[]")
+  soundAttachmentId String?
+  toastTitle        String   @default("新工单")
+  toastMessage      String   @default("{name}")
+  isEnabled         Boolean  @default(true)
+  createdById       String?
+  createdAt         DateTime @default(now())
+  updatedAt         DateTime @updatedAt
+
+  @@index([eventType, isEnabled])
+}
+
+model UserPresence {
+  userId      String   @id
+  lastSeenAt  DateTime
+  currentPath String?
+  status      String   @default("online")
+  updatedAt   DateTime @updatedAt
+
+  @@index([lastSeenAt])
+}
+
+// ============ 刷新令牌 ============
+
+model RefreshToken {
+  id        String    @id @default(cuid())
+  userId    String
+  token     String    @unique
+  expiresAt DateTime
+  createdAt DateTime  @default(now())
+  revokedAt DateTime?
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId])
+}
+
+// ============ 系统设置 ============
+
+model Setting {
+  id    String @id @default(cuid())
+  key   String @unique
+  value String
+  type  String @default("string") // string | number | boolean | json
+}
+
+// ============ BI 数据看板 ============
+
+// 店铺表 - 核心隔离维度
+model BiShop {
+  id          String   @id @default(cuid())
+  name        String // 店铺名称
+  shopKey     String   @unique // 店铺唯一标识（如天猫店铺ID）
+  platform    String // 平台：tmall | taobao | jd | pdd | douyin | other
+  status      String   @default("active") // active | inactive
+  config      String? // JSON: 店铺扩展配置
+  createdById String?
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+
+  fieldMappings    BiFieldMapping[]
+  datasets         BiDataset[]
+  dataRecords      BiDataRecord[]
+  dashboardLayouts BiDashboardLayout[]
+  anomalyRules     BiAnomalyRule[]
+  apiSources       BiApiSource[]
+
+  @@index([status])
+  @@index([platform])
+}
+
+// 字段映射规则 - 按店铺+看板类型配置
+model BiFieldMapping {
+  id            String   @id @default(cuid())
+  shopId        String
+  dashboardType String // operation | service | ad
+  sourceField   String // 源字段名（Excel列名）
+  targetField   String // 目标字段名（系统标准字段）
+  fieldType     String // string | number | date | boolean
+  formatHint    String? // 格式提示（如日期格式：YYYY-MM-DD）
+  isRequired    Boolean  @default(false)
+  sortOrder     Int      @default(0)
+  createdAt     DateTime @default(now())
+  updatedAt     DateTime @updatedAt
+
+  shop BiShop @relation(fields: [shopId], references: [id], onDelete: Cascade)
+
+  @@unique([shopId, dashboardType, sourceField])
+  @@index([shopId, dashboardType])
+}
+
+// 数据集 - 每次上传生成一个数据集
+model BiDataset {
+  id            String   @id @default(cuid())
+  shopId        String
+  apiSourceId   String?
+  dashboardType String // operation | service | ad
+  name          String // 数据集名称
+  sourceType    String // excel | feishu_base | api
+  sourceName    String? // 来源名称（文件名/多维表格名等）
+  rowCount      Int      @default(0)
+  status        String   @default("processing") // processing | completed | failed
+  errorMsg      String?
+  uploadById    String?
+  createdAt     DateTime @default(now())
+  updatedAt     DateTime @updatedAt
+
+  shop      BiShop         @relation(fields: [shopId], references: [id], onDelete: Cascade)
+  apiSource BiApiSource?   @relation(fields: [apiSourceId], references: [id], onDelete: SetNull)
+  records   BiDataRecord[]
+
+  @@index([shopId, dashboardType])
+  @@index([apiSourceId])
+  @@index([status])
+  @@index([createdAt])
+}
+
+// 数据记录 - 结构化持久化的业务明细数据
+model BiDataRecord {
+  id          String   @id @default(cuid())
+  shopId      String
+  datasetId   String
+  recordDate  DateTime // 日期（用于趋势分析）
+  subjectKey  String? // 主体标识（如商品ID、客服ID等）
+  subjectName String? // 主体名称
+  groupKey    String? // 分组维度（如产品线、渠道等）
+  data        String // JSON: 动态业务字段值
+  createdAt   DateTime @default(now())
+
+  shop    BiShop    @relation(fields: [shopId], references: [id], onDelete: Cascade)
+  dataset BiDataset @relation(fields: [datasetId], references: [id], onDelete: Cascade)
+
+  @@index([shopId, recordDate])
+  @@index([shopId, subjectKey])
+  @@index([shopId, groupKey])
+  @@index([datasetId])
+}
+
+// 看板布局配置 - 按店铺+版本+用户保存
+model BiDashboardLayout {
+  id            String   @id @default(cuid())
+  shopId        String
+  userId        String?
+  dashboardType String // operation | service | ad
+  name          String // 布局名称
+  isDefault     Boolean  @default(false)
+  layout        String? // JSON: 整体布局配置（列数、间距等）
+  widgets       String? // JSON: 组件配置数组
+  createdAt     DateTime @default(now())
+  updatedAt     DateTime @updatedAt
+
+  shop BiShop @relation(fields: [shopId], references: [id], onDelete: Cascade)
+
+  @@index([shopId, dashboardType])
+  @@index([shopId, userId, dashboardType])
+}
+
+// 异常检测规则
+model BiAnomalyRule {
+  id            String   @id @default(cuid())
+  shopId        String
+  dashboardType String // operation | service | ad
+  fieldKey      String // 检测的字段
+  ruleName      String // 规则名称
+  conditionType String   @default("change_percent") // change_percent | absolute | threshold
+  threshold     Float    @default(25)
+  direction     String   @default("both") // up | down | both
+  minValue      Float    @default(0)
+  isEnabled     Boolean  @default(true)
+  sortOrder     Int      @default(0)
+  createdAt     DateTime @default(now())
+  updatedAt     DateTime @updatedAt
+
+  shop BiShop @relation(fields: [shopId], references: [id], onDelete: Cascade)
+
+  @@index([shopId, dashboardType])
+}
+
+// 外部数据源配置（飞书多维表格/API等）
+model BiApiSource {
+  id            String    @id @default(cuid())
+  shopId        String
+  dashboardType String // operation | service | ad
+  sourceType    String // feishu_base | http_api
+  name          String // 数据源名称
+  config        String // JSON: 连接配置（app_id、table_id、url、headers等）
+  syncField     String? // 同步字段映射 JSON
+  syncStatus    String    @default("idle") // idle | syncing | success | failed
+  lastSyncAt    DateTime?
+  lastSyncCount Int       @default(0)
+  lastError     String?
+  isEnabled     Boolean   @default(true)
+  createdById   String?
+  createdAt     DateTime  @default(now())
+  updatedAt     DateTime  @updatedAt
+
+  shop     BiShop      @relation(fields: [shopId], references: [id], onDelete: Cascade)
+  datasets BiDataset[]
+
+  @@index([shopId, dashboardType])
+  @@index([sourceType])
+}
+
+// 可自定义的数据看板实体
+model BiDashboardDefinition {
+  id            String   @id @default(cuid())
+  key           String   @unique
+  name          String
+  description   String?
+  icon          String   @default("bar-chart")
+  color         String   @default("#1677ff")
+  primaryMetric String?
+  metrics       String? // JSON: [{ field, title, color, aliases }]
+  isActive      Boolean  @default(true)
+  isSystem      Boolean  @default(false)
+  createdById   String?
+  createdAt     DateTime @default(now())
+  updatedAt     DateTime @updatedAt
+
+  @@index([isActive])
+  @@index([isSystem])
+}
+
+// ============ HRMS 人力测算 ============
+
+// HRMS 不复制外部连接凭据；通过此表把现有 BI 数据源映射为统一测算字段。
+model HrmsDataBinding {
+  id             String   @id @default(cuid())
+  name           String
+  sourceKind     String // bi_dashboard | external_api
+  metricRole     String   @default("combined") // business | reception | combined(legacy)
+  shopScope      String   @default("all") // all | selected
+  shopId         String
+  dashboardType  String
+  apiSourceId    String?
+  dateField      String?
+  brandField     String?
+  salesField     String
+  ordersField    String?
+  receptionField String
+  isEnabled      Boolean  @default(true)
+  createdById    String?
+  createdAt      DateTime @default(now())
+  updatedAt      DateTime @updatedAt
+
+  @@index([isEnabled])
+  @@index([shopId, dashboardType])
+  @@index([apiSourceId])
+}
+
+model HrmsPredictionSetting {
+  id                 String   @id @default("default")
+  dailyHistoryDays   Int      @default(30)
+  monthlyHistoryDays Int      @default(60)
+  maxPerPerson       Float    @default(250)
+  bufferRate         Float    @default(0.2)
+  priceWeight        Float    @default(0.5)
+  updatedAt          DateTime @updatedAt
+}
+
+model HrmsPredictionRun {
+  id             String   @id @default(cuid())
+  dimension      String
+  periods        Int      @default(1)
+  estimatedSales Float
+  maxPerPerson   Float
+  bufferRate     Float
+  priceWeight    Float
+  result         String // JSON
+  createdById    String?
+  createdAt      DateTime @default(now())
+
+  @@index([createdAt])
+  @@index([createdById])
+}
+
+// ============ HRMS 考勤与排班 ============
+
+model HrmsShiftTemplate {
+  id           String   @id @default(cuid())
+  name         String
+  startTime    String
+  endTime      String
+  breakMinutes Int      @default(0)
+  color        String   @default("#1677ff")
+  isActive     Boolean  @default(true)
+  createdAt    DateTime @default(now())
+  updatedAt    DateTime @updatedAt
+
+  schedules HrmsSchedule[]
+
+  @@index([isActive])
+}
+
+model HrmsEmployee {
+  id             String   @id @default(cuid())
+  name           String
+  employeeNo     String?  @unique
+  department     String?
+  employmentType String   @default("outsourced") // internal | outsourced
+  userId         String?  @unique
+  isActive       Boolean  @default(true)
+  createdAt      DateTime @default(now())
+  updatedAt      DateTime @updatedAt
+
+  user      User?          @relation(fields: [userId], references: [id], onDelete: SetNull)
+  schedules HrmsSchedule[]
+
+  @@index([name, isActive])
+  @@index([department, isActive])
+}
+
+model HrmsSchedule {
+  id               String   @id @default(cuid())
+  employeeId       String
+  userId           String?
+  shiftTemplateId  String?
+  workDate         DateTime
+  startAt          DateTime
+  endAt            DateTime
+  scheduledMinutes Int
+  expectedMinutes  Int
+  status           String   @default("scheduled") // scheduled | completed | cancelled
+  note             String?
+  createdAt        DateTime @default(now())
+  updatedAt        DateTime @updatedAt
+
+  employee      HrmsEmployee            @relation(fields: [employeeId], references: [id], onDelete: Restrict)
+  user          User?                   @relation(fields: [userId], references: [id], onDelete: SetNull)
+  shiftTemplate HrmsShiftTemplate?      @relation(fields: [shiftTemplateId], references: [id], onDelete: SetNull)
+  sessions      HrmsAttendanceSession[]
+
+  @@unique([employeeId, workDate])
+  @@index([employeeId, workDate])
+  @@index([userId, workDate])
+  @@index([workDate, status])
+  @@index([shiftTemplateId])
+}
+
+model HrmsAttendanceSession {
+  id              String    @id @default(cuid())
+  userId          String
+  scheduleId      String?
+  checkInAt       DateTime
+  lastHeartbeatAt DateTime
+  lastActivityAt  DateTime  @default(now())
+  checkOutAt      DateTime?
+  status          String    @default("online") // online | away | offline
+  durationSeconds Int       @default(0)
+  autoCheckedOut  Boolean   @default(false)
+  checkoutReason  String? // manual | heartbeat_timeout | inactivity_timeout | admin
+  createdAt       DateTime  @default(now())
+  updatedAt       DateTime  @updatedAt
+
+  user     User                 @relation(fields: [userId], references: [id], onDelete: Cascade)
+  schedule HrmsSchedule?        @relation(fields: [scheduleId], references: [id], onDelete: SetNull)
+  audits   HrmsOperationAudit[]
+
+  @@index([userId, checkInAt])
+  @@index([status, checkOutAt])
+  @@index([lastHeartbeatAt])
+  @@index([lastActivityAt])
+  @@index([scheduleId])
+}
+
+model HrmsAttendanceSetting {
+  id                String   @id @default("default")
+  inactivityMinutes Int      @default(15)
+  updatedAt         DateTime @updatedAt
+}
+
+model HrmsOperationAudit {
+  id         String   @id @default(cuid())
+  userId     String
+  sessionId  String?
+  actionType String
+  route      String?
+  target     String?
+  metadata   String?
+  ipAddress  String?
+  userAgent  String?
+  createdAt  DateTime @default(now())
+
+  user    User                   @relation(fields: [userId], references: [id], onDelete: Cascade)
+  session HrmsAttendanceSession? @relation(fields: [sessionId], references: [id], onDelete: SetNull)
+
+  @@index([userId, createdAt])
+  @@index([sessionId, createdAt])
+  @@index([actionType, createdAt])
+}
+
+// ============ 系统授权 ============
+
+model SystemLicense {
+  id              String    @id @default("default")
+  token           String
+  publicKey       String?
+  instanceId      String?
+  expiresAt       DateTime
+  codeType        String    @default("trial") // subscription / perpetual / trial
+  seatsLimit      Int       @default(0)
+  deviceId        String
+  status          String    @default("active") // active / expired / revoked
+  activatedAt     DateTime  @default(now())
+  lastHeartbeatAt DateTime?
+  createdAt       DateTime  @default(now())
+  updatedAt       DateTime  @updatedAt
+}
