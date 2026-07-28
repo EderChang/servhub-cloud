@@ -264,11 +264,6 @@ export class EntitiesService {
     await this.getEntityOrThrow(entityId);
     const field = await this.getFieldOrThrow(entityId, fieldId);
 
-    const options = fromJsonString<FieldOptions>(field.options, {} as FieldOptions);
-    if (options.isSystem === true) {
-      throw new ForbiddenException('系统预置字段不可删除');
-    }
-
     // 删除字段并从所有 records.data 中移除该字段
     await this.prisma.$transaction(async (tx: any) => {
       await tx.fieldDef.delete({ where: { id: fieldId } });
