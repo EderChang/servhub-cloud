@@ -7,7 +7,7 @@ import { DEFAULT_NAVIGATION_SETTINGS } from '../navigation/config';
 
 interface Branding {
   brandTitle: string;
-  browserTitle: string;
+  browserTitle?: string;
   loginSubtitle?: string;
   loginBackgroundUrl?: string;
 }
