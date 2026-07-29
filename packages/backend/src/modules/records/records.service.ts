@@ -674,7 +674,7 @@ export class RecordsService {
       const data = fromJsonString<Record<string, unknown>>(record.data as string, {});
       const row: Record<string, unknown> = {};
       if (includeSystem) row.name = record.name;
-      for (const field of exportFields) row[field.name] = this.excelValue(data[field.name]);
+      for (const field of exportFields) row[field.name] = this.excelValue(data[field.name], field);
       if (includeCreatedAt) row.createdAt = record.createdAt;
       if (includeUpdatedAt) row.updatedAt = record.updatedAt;
       sheet.addRow(row);
@@ -866,10 +866,37 @@ export class RecordsService {
     return value instanceof Date ? value.toISOString() : value;
   }
 
-  private excelValue(value: unknown): unknown {
-    if (value == null) return '';
-    if (Array.isArray(value) || typeof value === 'object') return JSON.stringify(value);
-    return value;
+  private excelValue(value: unknown, field?: FieldDef): unknown {
+    if (value == null || value === '') return '';
+    if (!field) {
+      if (Array.isArray(value) || typeof value === 'object') return JSON.stringify(value);
+      return value;
+    }
+    const opts = (field.options as FieldOptions | null)?.enumOptions ?? [];
+    switch (field.type) {
+      case 'enum': {
+        const opt = opts.find((o) => o.value === String(value));
+        return opt ? opt.label : String(value);
+      }
+      case 'multiEnum': {
+        const arr = Array.isArray(value) ? value : [value];
+        return arr.map((v) => {
+          const opt = opts.find((o) => o.value === String(v));
+          return opt ? opt.label : String(v);
+        }).join(', ');
+      }
+      case 'bool':
+        return value ? '是' : '否';
+      case 'currency': {
+        const num = Number(value);
+        return isNaN(num) ? '' : `¥${num.toFixed(2)}`;
+      }
+      case 'json':
+        return typeof value === 'string' ? value : JSON.stringify(value);
+      default:
+        if (Array.isArray(value) || typeof value === 'object') return JSON.stringify(value);
+        return value;
+    }
   }
 
   // ============ 内部: 实体定义查询 ============
