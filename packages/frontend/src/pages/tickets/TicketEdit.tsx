@@ -63,29 +63,6 @@ export default function TicketEdit() {
   const selectedTeamId = Form.useWatch('assignedTeamId', form);
   const watchedValues =
     (Form.useWatch([], form) as Record<string, unknown> | undefined) ?? {};
-  const skuValue = Form.useWatch('sku', form) as string | undefined;
-
-  // SKU 填写后自动查询商品名称
-  useEffect(() => {
-    const sku = (skuValue ?? '').trim();
-    if (!sku) return;
-    // 如果商品名称已经有值（且不是通过 OCR 刚填充的），不自动覆盖
-    const currentProductName = form.getFieldValue('productName');
-    if (currentProductName && typeof currentProductName === 'string' && currentProductName.trim()) {
-      return;
-    }
-    let cancelled = false;
-    ticketsApi.findProductName(sku)
-      .then((res) => {
-        if (cancelled) return;
-        const name = res.name;
-        if (name) {
-          form.setFieldsValue({ productName: name });
-        }
-      })
-      .catch(() => { /* ignore */ });
-    return () => { cancelled = true; };
-  }, [skuValue]);
   const hasPermission = useAuthStore((state) => state.hasPermission);
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);

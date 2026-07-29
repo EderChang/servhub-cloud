@@ -1,19 +1,5 @@
 import { BadRequestException, Injectable, Logger, OnModuleDestroy } from '@nestjs/common';
 import { ExtractTextDto } from './dto';
-import * as skuProductMapping from './sku-product-mapping.json';
-
-/** SKU -> 商品名称内存映射表（从 sku-product-mapping.json 加载） */
-const SKU_PRODUCT_MAP: Map<string, string> = new Map();
-try {
-  const raw = (skuProductMapping as any).default ?? skuProductMapping;
-  const mappings = raw?.mappings ?? (skuProductMapping as any)?.mappings ?? {};
-  for (const [sku, name] of Object.entries(mappings)) {
-    if (sku && name) SKU_PRODUCT_MAP.set(String(sku).trim(), String(name));
-  }
-} catch {
-  // ignore load error
-}
-
 /** 快递公司映射：关键词 -> 枚举 value */
 const EXPRESS_MAP: Array<{ value: string; keywords: string[] }> = [
   { value: 'sf', keywords: ['顺丰', 'sf', 'SF', '顺风速运', '顺丰速运'] },
@@ -677,16 +663,6 @@ export class TicketsService implements OnModuleDestroy {
       return words.join('\n');
     }
     throw new Error(`不支持的 OCR_PROVIDER: ${provider}`);
-  }
-
-  /**
-   * 根据 SKU 查询商品名称（从内存映射表查询，无需数据库）。
-   * 未找到时返回 null（前端展示为 '-'）。
-   */
-  findProductNameBySku(sku: string): string | null {
-    const trimmed = (sku ?? '').trim();
-    if (!trimmed) return null;
-    return SKU_PRODUCT_MAP.get(trimmed) ?? null;
   }
 
   /** 模块销毁时清理 Tesseract worker */

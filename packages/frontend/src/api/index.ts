@@ -416,13 +416,6 @@ export const ticketsApi = {
       headers: { 'Content-Type': 'multipart/form-data' },
     });
   },
-  /** 根据 SKU 查询商品名称 */
-  findProductName: (sku: string) =>
-    request<{ sku: string; name: string | null }>({
-      method: 'GET',
-      url: '/tickets/product-name',
-      params: { sku },
-    }),
 };
 
 
