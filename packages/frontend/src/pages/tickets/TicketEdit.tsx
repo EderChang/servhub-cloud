@@ -28,7 +28,7 @@ import {
 import { DynamicField } from '../../components/DynamicField';
 import { LayoutFormRenderer, getDefaultLayout, getLayoutPanels } from '../../components/LayoutFormRenderer';
 import AttachmentPanel from '../../components/AttachmentPanel';
-import OcrRecognitionPanel, { type FieldPatch } from '../../components/OcrRecognitionPanel';
+import OcrRecognitionPanel, { type FieldPatch, EXPRESS_OPTIONS } from '../../components/OcrRecognitionPanel';
 import {
   attachmentsApi,
   entitiesApi,
@@ -450,6 +450,32 @@ export default function TicketEdit() {
         <div style={{ marginBottom: 16 }}>
           <OcrRecognitionPanel
             onApply={(patch: FieldPatch) => {
+              // 快递公司字段映射：OCR 返回短码(如'zt')，需匹配实体枚举选项的实际 value
+              if (patch.expressCompany && entity?.fields) {
+                const expressField = entity.fields.find(
+                  (f) => f.name === 'expressCompany' && f.type === 'enum',
+                );
+                const enumOptions = expressField?.options?.enumOptions ?? [];
+                if (enumOptions.length > 0) {
+                  const ocrVal = patch.expressCompany;
+                  // 1) 直接匹配 value
+                  const directMatch = enumOptions.find((o) => o.value === ocrVal);
+                  if (directMatch) {
+                    // value 匹配，直接用
+                  } else {
+                    // 2) 通过 OCR 短码找中文标签，再匹配枚举的 label 或 value
+                    const ocrLabel = EXPRESS_OPTIONS.find((o) => o.value === ocrVal)?.label;
+                    if (ocrLabel) {
+                      const labelMatch = enumOptions.find(
+                        (o) => o.label === ocrLabel || o.value === ocrLabel,
+                      );
+                      if (labelMatch) {
+                        patch.expressCompany = labelMatch.value;
+                      }
+                    }
+                  }
+                }
+              }
               form.setFieldsValue(patch);
             }}
             currentValues={{

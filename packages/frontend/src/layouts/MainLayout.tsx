@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState } from 'react';
-import { Link, Outlet, useLocation, useNavigate } from 'react-router-dom';
+import { Link, useLocation, useNavigate } from 'react-router-dom';
 import {
   Avatar,
   Badge,
@@ -57,6 +57,7 @@ import {
 } from '../navigation/config';
 import NotificationCenter from '../components/NotificationCenter';
 import OnlineHelp from '../components/OnlineHelp';
+import PageTabs from '../components/PageTabs';
 import { useThemeStore } from '../stores/theme';
 import HeaderAttendance from '../components/HeaderAttendance';
 import AttendanceGuard from '../components/AttendanceGuard';
@@ -114,6 +115,7 @@ export default function MainLayout() {
   const { entities, loadEntities } = useEntityStore();
   const { mode, toggle: toggleTheme } = useThemeStore();
   const { token } = theme.useToken();
+  const [helpOpen, setHelpOpen] = useState(false);
   const isAdmin = hasRole('admin');
   const logoSize = Math.min(
     navigationSettings.logoSize || 38,
@@ -559,6 +561,14 @@ export default function MainLayout() {
 
   return (
     <Layout style={{ minHeight: '100vh', background: token.colorBgLayout }}>
+      <style>{`
+        .page-tab-label:hover .page-tab-refresh {
+          opacity: 1 !important;
+        }
+        .page-tab-refresh:hover {
+          color: ${token.colorPrimary} !important;
+        }
+      `}</style>
       <Header
         style={{
           height: 48,
@@ -624,6 +634,14 @@ export default function MainLayout() {
                 onClick={toggleTheme}
               />
             </Tooltip>
+            <Tooltip title="在线求助">
+              <Button
+                type="text"
+                icon={<CustomerServiceOutlined />}
+                aria-label="在线求助"
+                onClick={() => setHelpOpen((v) => !v)}
+              />
+            </Tooltip>
             <NotificationCenter />
             <Dropdown menu={{ items: userMenuItems }} placement="bottomRight">
               <div
@@ -657,6 +675,7 @@ export default function MainLayout() {
             </Dropdown>
         </div>
       </Header>
+      <PageTabs />
       <Layout>
         <Sider
           trigger={null}
@@ -686,7 +705,7 @@ export default function MainLayout() {
             background: token.colorBgLayout,
           }}
         >
-          <Outlet />
+
         </Content>
         {navigationSettings.copyright && (
           <footer
@@ -704,7 +723,7 @@ export default function MainLayout() {
         )}
         </Layout>
       </Layout>
-      <OnlineHelp />
+      <OnlineHelp open={helpOpen} onToggle={() => setHelpOpen((v) => !v)} />
       <AttendanceGuard />
     </Layout>
   );

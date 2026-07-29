@@ -13,7 +13,6 @@ import {
 } from 'antd';
 import {
   CloseOutlined,
-  CustomerServiceOutlined,
   LeftOutlined,
   SendOutlined,
 } from '@ant-design/icons';
@@ -26,8 +25,19 @@ import { fullName, getAvatarColor, getAvatarText } from '../utils';
 
 const { Text, Title } = Typography;
 
-export default function OnlineHelp() {
-  const [open, setOpen] = useState(false);
+interface OnlineHelpProps {
+  open: boolean;
+  onToggle: () => void;
+}
+
+export default function OnlineHelp({ open, onToggle }: OnlineHelpProps) {
+  const setOpen = (v: boolean | ((prev: boolean) => boolean)) => {
+    if (typeof v === 'function') {
+      onToggle();
+    } else if (v !== open) {
+      onToggle();
+    }
+  };
   const [loading, setLoading] = useState(false);
   const [sending, setSending] = useState(false);
   const [colleagues, setColleagues] = useState<OnlineColleague[]>([]);
@@ -96,7 +106,7 @@ export default function OnlineHelp() {
       message.success('求助已发送');
       setDescription('');
       setSelected(null);
-      setOpen(false);
+      onToggle();
     } finally {
       setSending(false);
     }
@@ -150,7 +160,7 @@ export default function OnlineHelp() {
               type="text"
               icon={<CloseOutlined />}
               aria-label="关闭在线求助"
-              onClick={() => setOpen(false)}
+              onClick={onToggle}
             />
           </div>
 
@@ -252,24 +262,7 @@ export default function OnlineHelp() {
         </section>
       )}
 
-      <Button
-        type="primary"
-        shape="circle"
-        size="large"
-        icon={<CustomerServiceOutlined />}
-        aria-label="在线求助"
-        title="在线求助"
-        onClick={() => setOpen((value) => !value)}
-        style={{
-          position: 'fixed',
-          right: 24,
-          bottom: 24,
-          zIndex: 1002,
-          width: 48,
-          height: 48,
-          boxShadow: token.boxShadowSecondary,
-        }}
-      />
+
     </>
   );
 }
