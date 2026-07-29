@@ -164,28 +164,6 @@ export const OPERATOR_LABELS: Record<string, string> = {
   between: '介于',
 };
 
-// 复制到剪贴板
-export async function copyToClipboard(text: string): Promise<boolean> {
-  try {
-    await navigator.clipboard.writeText(text);
-    return true;
-  } catch {
-    // fallback
-    const ta = document.createElement('textarea');
-    ta.value = text;
-    document.body.appendChild(ta);
-    ta.select();
-    try {
-      const ok = document.execCommand('copy');
-      document.body.removeChild(ta);
-      return ok;
-    } catch {
-      document.body.removeChild(ta);
-      return false;
-    }
-  }
-}
-
 // 下载 Blob
 export function downloadBlob(blob: Blob, filename: string) {
   const url = URL.createObjectURL(blob);
@@ -198,6 +176,36 @@ export function downloadBlob(blob: Blob, filename: string) {
   window.setTimeout(() => URL.revokeObjectURL(url), 1000);
 }
 
+// 复制文本到剪贴板（兼容非 HTTPS 环境）
+export async function copyToClipboard(text: string): Promise<boolean> {
+  // 优先使用 Clipboard API（需 HTTPS 或 localhost）
+  if (navigator.clipboard && window.isSecureContext) {
+    try {
+      await navigator.clipboard.writeText(text);
+      return true;
+    } catch {
+      // 回退到 execCommand
+    }
+  }
+  // 回退方案：使用临时 textarea + execCommand
+  try {
+    const textarea = document.createElement('textarea');
+    textarea.value = text;
+    textarea.style.position = 'fixed';
+    textarea.style.left = '-9999px';
+    textarea.style.top = '0';
+    document.body.appendChild(textarea);
+    textarea.focus();
+    textarea.select();
+    const ok = document.execCommand('copy');
+    document.body.removeChild(textarea);
+    return ok;
+  } catch {
+    return false;
+  }
+}
+
+// 用户头像文字
 // 用户头像文字
 export function getAvatarText(name?: string): string {
   if (!name) return '?';

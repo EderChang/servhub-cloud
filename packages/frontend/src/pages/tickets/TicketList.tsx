@@ -43,6 +43,7 @@ import {
   PRIORITY_LABELS,
   STATUS_COLORS,
   STATUS_LABELS,
+  copyToClipboard,
   formatDateTime,
   fromNow,
   fullName,
@@ -255,10 +256,10 @@ export default function TicketList() {
       return;
     }
 
-    try {
-      await navigator.clipboard.writeText(text);
+    const ok = await copyToClipboard(text);
+    if (ok) {
       message.success('内容已复制到剪贴板');
-    } catch {
+    } else {
       message.error('复制失败，请手动复制');
     }
   };
