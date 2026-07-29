@@ -231,6 +231,9 @@ export default function EntityBuilder() {
         description: ent.description ?? '',
         icon: ent.icon ?? '',
         color: ent.color ?? '',
+        copyEnabled: ent.options?.copyTemplate?.enabled ?? false,
+        copyTemplate: ent.options?.copyTemplate?.template ?? '',
+        copyFields: ent.options?.copyTemplate?.fields ?? [],
       });
     } catch (e) {
       const err = e as { message?: string };
@@ -1299,6 +1302,54 @@ export default function EntityBuilder() {
               </Form.Item>
             </Col>
           </Row>
+          <Row gutter={16} style={{ marginTop: 8 }}>
+            <Col xs={24}>
+              <Form.Item
+                name="copyEnabled"
+                valuePropName="checked"
+                style={{ marginBottom: 4 }}
+              >
+                <Checkbox>启用复制内容功能（复制按钮将复制字段内容到剪贴板，而非创建新记录）</Checkbox>
+              </Form.Item>
+            </Col>
+          </Row>
+          <Form.Item noStyle shouldUpdate={(prev, curr) => prev.copyEnabled !== curr.copyEnabled}>
+            {({ getFieldValue }) => {
+              const enabled = getFieldValue('copyEnabled');
+              if (!enabled) return null;
+              return (
+                <Row gutter={16}>
+                  <Col xs={24} md={16}>
+                    <Form.Item
+                      name="copyTemplate"
+                      label="复制模板"
+                      extra={<>支持占位符，如 {'{{subject}}'}、{'{{status}}'}。为空时自动拼接所有字段。</>}
+                    >
+                      <Input.TextArea
+                        rows={3}
+                        placeholder="例如：工单主题: {{subject}}
+状态: {{status}}
+描述: {{description}}"
+                      />
+                    </Form.Item>
+                  </Col>
+                  <Col xs={24} md={8}>
+                    <Form.Item
+                      name="copyFields"
+                      label="要复制的字段"
+                      extra="选择要包含在复制内容中的字段"
+                    >
+                      <Select
+                        mode="multiple"
+                        placeholder="选择字段"
+                        options={fields.map((f) => ({ value: f.name, label: f.label }))}
+                      />
+                    </Form.Item>
+                  </Col>
+                </Row>
+              );
+            }}
+          </Form.Item>
           {isSystem && (
             <Alert
               type="info"

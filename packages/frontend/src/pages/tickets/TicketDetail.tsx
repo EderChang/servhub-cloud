@@ -195,18 +195,58 @@ export default function TicketDetail() {
     }
   };
 
-  const handleDuplicate = async () => {
-    if (!id) return;
-    setDuplicating(true);
+  const handleCopyContent = async () => {
+    if (!ticket || !entity) return;
+    const copyTemplate = entity.options?.copyTemplate;
+    const data = readData(ticket);
+    const allFields = entity?.fields ?? [];
+    const fieldMap = new Map(allFields.map((f) => [f.name, f]));
+
+    let text = '';
+    if (copyTemplate?.enabled && copyTemplate.template) {
+      text = copyTemplate.template.replace(/\{\{(\w+)\}\}/g, (_match, fieldName) => {
+        const value = data[fieldName];
+        if (value === null || value === undefined) return '';
+        const field = fieldMap.get(fieldName);
+        if (field && (field.type === 'enum' || field.type === 'multiEnum')) {
+          const opts = field.options?.enumOptions ?? [];
+          const arr = Array.isArray(value) ? value : [value];
+          return arr.map((v) => opts.find((o) => o.value === v)?.label ?? v).join(', ');
+        }
+        return String(value);
+      });
+    } else {
+      const copyFields = copyTemplate?.fields && copyTemplate.fields.length > 0
+        ? copyTemplate.fields
+        : allFields.filter((f) => f.name !== 'name').map((f) => f.name);
+      const lines = copyFields
+        .map((fieldName) => {
+          const field = fieldMap.get(fieldName);
+          if (!field) return null;
+          const value = data[fieldName];
+          if (value === null || value === undefined || value === '') return null;
+          let displayValue = String(value);
+          if (field.type === 'enum' || field.type === 'multiEnum') {
+            const opts = field.options?.enumOptions ?? [];
+            const arr = Array.isArray(value) ? value : [value];
+            displayValue = arr.map((v) => opts.find((o) => o.value === v)?.label ?? v).join(', ');
+          }
+          return `${field.label}: ${displayValue}`;
+        })
+        .filter(Boolean);
+      text = lines.join('\n');
+    }
+
+    if (!text.trim()) {
+      message.warning('没有可复制的内容');
+      return;
+    }
+
     try {
-      const dup = await recordsApi.duplicate('Ticket', id);
-      message.success('工单已复制');
-      navigate(`/tickets/${dup.id}`);
-    } catch (e) {
-      const err = e as { message?: string };
-      message.error(err?.message ?? '复制失败');
-    } finally {
-      setDuplicating(false);
+      await navigator.clipboard.writeText(text);
+      message.success('内容已复制到剪贴板');
+    } catch {
+      message.error('复制失败，请手动复制');
     }
   };
 
@@ -414,10 +454,9 @@ export default function TicketDetail() {
             </Button>
             <Button
               icon={<CopyOutlined />}
-              loading={duplicating}
-              onClick={handleDuplicate}
+              onClick={handleCopyContent}
             >
-              复制
+              复制内容
             </Button>
             <Popconfirm
               title="删除工单"

@@ -129,6 +129,7 @@ model EntityDef {
   description   String?
   icon          String?
   color         String?
+  options       String? // JSON: 实体选项配置（复制模板等）
   isSystem      Boolean  @default(false)
   isActive      Boolean  @default(true)
   createdAt     DateTime @default(now())

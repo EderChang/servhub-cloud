@@ -99,6 +99,17 @@ export interface Permission {
 
 // ============ 实体构建器 ============
 
+export interface CopyTemplateConfig {
+  /** 是否启用复制功能 */
+  enabled: boolean;
+  /** 复制模板，支持 {{fieldName}} 占位符，如 "工单: {{subject}}\n状态: {{status}}" */
+  template: string;
+  /** 要复制的字段列表（用于自动生成模板或校验） */
+  fields?: string[];
+  /** 字段分隔符（模板为空时使用） */
+  separator?: string;
+}
+
 export interface EntityDef extends BaseEntity {
   name: string;            // 唯一标识，如 'Ticket', 'Customer'
   label: string;           // 中文标签，如 '工单'
@@ -111,6 +122,11 @@ export interface EntityDef extends BaseEntity {
   isActive: boolean;
   fields: FieldDef[];
   layouts: LayoutDef[];
+  /** 实体级选项配置（复制模板等） */
+  options?: {
+    copyTemplate?: CopyTemplateConfig;
+    [key: string]: unknown;
+  } | null;
 }
 
 export interface FieldDef extends BaseEntity {

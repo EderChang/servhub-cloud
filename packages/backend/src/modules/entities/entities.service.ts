@@ -20,6 +20,17 @@ import {
 import { toJsonString, fromJsonString, calculatePagination } from '../../common/utils/index';
 import { PaginationDto } from '../../common/dto/pagination.dto';
 
+// 实体级选项
+interface EntityOptions {
+  copyTemplate?: {
+    enabled: boolean;
+    template: string;
+    fields?: string[];
+    separator?: string;
+  };
+  [key: string]: unknown;
+}
+
 // 系统字段标识存储于 options.isSystem 中 (无需修改 schema)
 interface FieldOptions {
   isSystem?: boolean;
@@ -115,6 +126,7 @@ export class EntitiesService {
         description: dto.description,
         icon: dto.icon,
         color: dto.color,
+        options: dto.options !== undefined ? toJsonString(dto.options) : null,
         isActive: dto.isActive ?? true,
       },
       include: { fields: true, layouts: true },
@@ -497,6 +509,7 @@ export class EntitiesService {
   }) {
     return {
       ...entity,
+      options: fromJsonString<EntityOptions>(entity.options as string | null, {}),
       fields: (entity.fields ?? []).map((f) => this.transformField(f as any)),
       layouts: (entity.layouts ?? []).map((l) => this.transformLayout(l as any)),
     };
