@@ -506,9 +506,13 @@ export default function DashboardView({ dashboardType, definition }: DashboardVi
         filters: activeFilters.length > 0 ? activeFilters : undefined,
       };
 
-      // 不限制指标字段，让后端返回所有数值字段，各看板卡片/图表可自由选择
+      // 只传当前看板预设的指标字段，实现看板间数据隔离
       const kpiConfigs = getKpiConfigs(dashboardType, definition);
-      const kpiRes = await biApi.getKpi(params).catch(() => null);
+      const presetMetricFields = kpiConfigs.flatMap((c) => [c.field, ...c.aliases]);
+      const kpiRes = await biApi.getKpi({
+        ...params,
+        metricFields: presetMetricFields.length > 0 ? presetMetricFields : undefined,
+      }).catch(() => null);
       const primaryConfig = kpiConfigs[0];
       const metricField = kpiRes
         ? resolveKpiMetricField(kpiRes.metrics ?? {}, primaryConfig)
@@ -560,14 +564,15 @@ export default function DashboardView({ dashboardType, definition }: DashboardVi
     }
     // 切换看板类型时清除旧的组件数据缓存
     setWidgetDataCache({});
-    // 需要独立加载数据的组件：有自定义筛选条件 OR 折线/柱状图配了自定义指标字段
+    // 需要独立加载数据的组件：有自定义筛选条件 OR 配了自定义指标字段的KPI/折线/柱状图
     const globalMetricField = getPrimaryMetric(dashboardType, definition);
+    const globalKpiFields = new Set(getKpiConfigs(dashboardType, definition).flatMap((c) => [c.field, ...c.aliases]));
     const widgetsNeedData = widgets.filter(
       (w) =>
         (w.config?.filters && w.config.filters.length > 0) ||
-        ((w.type === 'line' || w.type === 'bar') &&
+        ((w.type === 'kpi' || w.type === 'line' || w.type === 'bar') &&
           w.config?.metricField &&
-          w.config.metricField !== globalMetricField),
+          !globalKpiFields.has(w.config.metricField)),
     );
     if (widgetsNeedData.length === 0) {
       setWidgetDataCache({});
@@ -821,7 +826,7 @@ th{background:#f8fafc;color:#4b5563;position:sticky;top:0}
   const renderWidget = (widget: DashboardWidgetConfig) => {
     const kpiConfigs = getKpiConfigs(dashboardType, definition);
     const hasWidgetFilters = widget.config?.filters && widget.config.filters.length > 0;
-    const hasCustomMetric = (widget.type === 'line' || widget.type === 'bar') && widget.config?.metricField;
+    const hasCustomMetric = (widget.type === 'kpi' || widget.type === 'line' || widget.type === 'bar') && widget.config?.metricField;
     const usesWidgetCache = hasWidgetFilters || hasCustomMetric;
     const widgetCache = usesWidgetCache ? widgetDataCache[widget.id] : null;
     // 组件自身筛选或自定义指标加载中
@@ -910,7 +915,7 @@ th{background:#f8fafc;color:#4b5563;position:sticky;top:0}
             avg={metric?.avg}
             count={metric?.count}
             loading={widgetLoading || loading}
-            color={config?.color || '#1677ff'}
+            color={widget.config?.color || config?.color || '#1677ff'}
             precision={calcType === 'count' || Number.isInteger(displayValue) ? 0 : 2}
             subLabel={displayLabel}
             description={`当前指标字段：${metricField}`}

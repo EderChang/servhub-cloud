@@ -1,5 +1,5 @@
 import { useState, useCallback, useEffect, useMemo, useRef } from 'react';
-import { Button, Dropdown, Card, Space, Tooltip, Modal, Form, Select, Input, Divider, Row, Col, InputNumber } from 'antd';
+import { Button, Dropdown, Card, Space, Tooltip, Modal, Form, Select, Input, Divider, Row, Col, InputNumber, ColorPicker } from 'antd';
 import {
   PlusOutlined,
   SettingOutlined,
@@ -26,6 +26,7 @@ export interface WidgetConfig {
   visibleFields?: string[];
   metricCalcType?: MetricCalcType;
   formula?: string;
+  color?: string;
 }
 
 export interface DashboardWidgetConfig {
@@ -433,6 +434,7 @@ export default function DashboardGrid({
       visibleFields: widget.config?.visibleFields,
       metricCalcType: widget.config?.metricCalcType || 'sum',
       formula: widget.config?.formula,
+      color: widget.config?.color,
       widgetX: widget.x,
       widgetY: widget.y,
       widgetWidth: widget.w,
@@ -469,6 +471,7 @@ export default function DashboardGrid({
                   visibleFields: values.visibleFields,
                   metricCalcType: values.metricCalcType,
                   formula: values.formula,
+                  color: values.color,
                   filters: widgetFilters,
                 },
               }
@@ -818,6 +821,12 @@ export default function DashboardGrid({
                     }
                   </Form.Item>
                 </>
+              )}
+
+              {editingWidget?.type === 'kpi' && (
+                <Form.Item name="color" label="卡片颜色">
+                  <ColorPicker showText format="hex" />
+                </Form.Item>
               )}
 
               {(editingWidget?.type === 'line' ||
