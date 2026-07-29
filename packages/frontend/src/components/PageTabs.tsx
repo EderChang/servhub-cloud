@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useLocation, useNavigate, useOutlet } from 'react-router-dom';
 import { Tabs, theme, Tooltip } from 'antd';
 import { CloseOutlined, ReloadOutlined } from '@ant-design/icons';
@@ -132,6 +132,10 @@ class TabStore {
   tabs: TabItem[] = [{ key: HOME_PATH, label: '仪表盘', path: HOME_PATH, closable: false }];
   refreshKeys: Record<string, number> = {};
   activeKey: string = HOME_PATH;
+  /** 每次刷新自增，用于强制 KeepAliveContent 重挂载对应页面 */
+  refreshTick: number = 0;
+  /** 标记本次刷新针对哪个 key */
+  refreshTargetKey: string | null = null;
   listeners: Set<() => void> = new Set();
 
   setTabs(tabs: TabItem[]) {
@@ -146,6 +150,13 @@ class TabStore {
     this.activeKey = key;
     this.listeners.forEach((l) => l());
   }
+  /** 触发指定 key 的页面刷新 */
+  triggerRefresh(key: string) {
+    this.refreshKeys = { ...this.refreshKeys, [key]: (this.refreshKeys[key] ?? 0) + 1 };
+    this.refreshTargetKey = key;
+    this.refreshTick += 1;
+    this.listeners.forEach((l) => l());
+  }
 }
 
 export const tabStore = new TabStore();
@@ -153,7 +164,7 @@ export const tabStore = new TabStore();
 export function KeepAliveContent() {
   const outlet = useOutlet();
   const [, forceUpdate] = useState(0);
-  const { tabs, refreshKeys, activeKey } = tabStore;
+  const { tabs, refreshKeys, activeKey, refreshTargetKey, refreshTick } = tabStore;
 
   useEffect(() => {
     const listener = () => forceUpdate((v) => v + 1);
@@ -163,6 +174,20 @@ export function KeepAliveContent() {
 
   const tabKeys = useMemo(() => new Set(tabs.map((t) => t.key)), [tabs]);
   const [cache, setCache] = useState<Record<string, React.ReactNode>>({});
+  const lastTickRef = useRef(0);
+
+  // 刷新时清除目标 key 的缓存，使下次渲染重新捕获 outlet
+  useEffect(() => {
+    if (refreshTick !== lastTickRef.current && refreshTargetKey) {
+      lastTickRef.current = refreshTick;
+      setCache((prev) => {
+        if (!(refreshTargetKey in prev)) return prev;
+        const next = { ...prev };
+        delete next[refreshTargetKey];
+        return next;
+      });
+    }
+  }, [refreshTick, refreshTargetKey]);
 
   useEffect(() => {
     if (outlet) {
@@ -277,10 +302,11 @@ export default function PageTabs() {
     [activeKey, navigate],
   );
 
-  // 手动刷新标签页
+  // 手动刷新标签页：通过 store 触发，清除缓存后重新挂载
   const handleRefresh = useCallback((key: string, e: React.MouseEvent) => {
     e.stopPropagation();
-    setRefreshKeys((prev) => ({ ...prev, [key]: (prev[key] ?? 0) + 1 }));
+    tabStore.triggerRefresh(key);
+    setRefreshKeysState(tabStore.refreshKeys);
   }, []);
 
   const tabKeys = useMemo(() => new Set(tabs.map((t) => t.key)), [tabs]);
@@ -298,21 +324,19 @@ export default function PageTabs() {
         }}
       >
         <span>{tab.label}</span>
-        {tab.closable && (
-          <Tooltip title="刷新此页">
-            <ReloadOutlined
-              className="page-tab-refresh"
-              onClick={(e) => handleRefresh(tab.key, e)}
-              style={{
-                fontSize: 11,
-                color: token.colorTextTertiary,
-                opacity: 0,
-                transition: 'opacity 0.2s',
-                cursor: 'pointer',
-              }}
-            />
-          </Tooltip>
-        )}
+        <Tooltip title="刷新此页">
+          <ReloadOutlined
+            className="page-tab-refresh"
+            onClick={(e) => handleRefresh(tab.key, e)}
+            style={{
+              fontSize: 11,
+              color: token.colorTextTertiary,
+              opacity: 0,
+              transition: 'opacity 0.2s',
+              cursor: 'pointer',
+            }}
+          />
+        </Tooltip>
       </div>
     ),
     [handleRefresh, token.colorTextTertiary],

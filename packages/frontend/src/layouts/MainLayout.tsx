@@ -683,7 +683,6 @@ export default function MainLayout() {
             </Dropdown>
         </div>
       </Header>
-      <PageTabs />
       <Layout>
         <Sider
           trigger={null}
@@ -692,7 +691,7 @@ export default function MainLayout() {
           collapsedWidth={isNarrow ? 64 : navigationSettings.collapsedWidth}
           theme="dark"
           width={navigationSettings.sidebarWidth}
-          style={{ overflow: 'auto', height: 'calc(100vh - 86px)', position: 'sticky', top: 86, left: 0 }}
+          style={{ overflow: 'auto', height: 'calc(100vh - 48px)', position: 'sticky', top: 48, left: 0 }}
         >
           <Menu
             theme="dark"
@@ -705,6 +704,7 @@ export default function MainLayout() {
           />
         </Sider>
         <Layout>
+        <PageTabs />
         <Content
           style={{
             margin: 0,
