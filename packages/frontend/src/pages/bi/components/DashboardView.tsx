@@ -506,12 +506,17 @@ export default function DashboardView({ dashboardType, definition }: DashboardVi
         filters: activeFilters.length > 0 ? activeFilters : undefined,
       };
 
-      // 传入当前看板类型预设的指标字段，避免后端返回所有数值字段
+      // 传入当前看板类型预设的指标字段 + 用户在KPI卡片中自定义配置的指标字段
       const kpiConfigs = getKpiConfigs(dashboardType, definition);
       const presetMetricFields = kpiConfigs.flatMap((c) => [c.field, ...c.aliases]);
+      // 收集所有KPI卡片用户自定义的 metricField 和公式中引用的字段
+      const customMetricFields = widgets
+        .filter((w) => w.type === 'kpi' && w.config?.metricField)
+        .map((w) => w.config!.metricField as string);
+      const allMetricFields = Array.from(new Set([...presetMetricFields, ...customMetricFields]));
       const kpiRes = await biApi.getKpi({
         ...params,
-        metricFields: presetMetricFields.length > 0 ? presetMetricFields : undefined,
+        metricFields: allMetricFields.length > 0 ? allMetricFields : undefined,
       }).catch(() => null);
       const primaryConfig = kpiConfigs[0];
       const metricField = kpiRes
