@@ -75,32 +75,44 @@ function formatPreviewValue(value: unknown): string | number {
 }
 
 function normalizePreviewData(response: BiUploadPreviewResult): PreviewData {
-  const filePreview = response.files?.[0];
-  if (
-    !filePreview ||
-    !Array.isArray(filePreview.fields) ||
-    !Array.isArray(filePreview.previewRows)
-  ) {
+  const filePreviews = response.files ?? [];
+  if (filePreviews.length === 0) {
     throw new Error('预览数据格式异常');
   }
 
-  const columns = Array.from(
-    new Set(
-      filePreview.fields
-        .map((field) => field.sourceField)
-        .filter((field): field is string => typeof field === 'string' && field.length > 0),
-    ),
-  );
+  // Merge all files' fields and preview rows
+  const allFields = new Set<string>();
+  let totalRowCount = 0;
+  let totalSkipped = 0;
+  const allPreviewRows: Record<string, unknown>[] = [];
+  const fileNames: string[] = [];
+
+  for (const fp of filePreviews) {
+    if (!Array.isArray(fp.fields)) continue;
+    fp.fields.forEach((f) => {
+      if (typeof f.sourceField === 'string' && f.sourceField.length > 0) {
+        allFields.add(f.sourceField);
+      }
+    });
+    totalRowCount += Number.isFinite(fp.totalRows) ? fp.totalRows : 0;
+    totalSkipped += Number.isFinite(fp.skippedRows) ? fp.skippedRows : 0;
+    if (Array.isArray(fp.previewRows)) {
+      allPreviewRows.push(...fp.previewRows);
+    }
+    fileNames.push(fp.fileName);
+  }
+
+  const columns = Array.from(allFields);
   if (columns.length === 0) {
     throw new Error('Excel 中未识别到有效字段');
   }
 
   return {
-    fileName: filePreview.fileName,
+    fileName: fileNames.length === 1 ? fileNames[0] : `${fileNames.length} 个文件`,
     columns,
-    rows: filePreview.previewRows,
-    rowCount: Number.isFinite(filePreview.totalRows) ? filePreview.totalRows : filePreview.previewRows.length,
-    skippedRows: Number.isFinite(filePreview.skippedRows) ? filePreview.skippedRows : 0,
+    rows: allPreviewRows.slice(0, 20),
+    rowCount: totalRowCount,
+    skippedRows: totalSkipped,
   };
 }
 
@@ -120,7 +132,7 @@ export default function UploadModal({
   const [uploadProgress, setUploadProgress] = useState(0);
   const [previewData, setPreviewData] = useState<PreviewData | null>(null);
   const [previewLoading, setPreviewLoading] = useState(false);
-  const [currentFile, setCurrentFile] = useState<File | null>(null);
+  const [allFiles, setAllFiles] = useState<File[]>([]);
 
   const selectedShop = Form.useWatch('shopId', form);
 
@@ -133,7 +145,8 @@ export default function UploadModal({
     }
   }, [defaultDashboardType, defaultShopId, form, open]);
 
-  const handlePreview = useCallback(async (file: File) => {
+  const handlePreview = useCallback(async (files: File[]) => {
+    if (files.length === 0) return;
     setPreviewLoading(true);
     setPreviewData(null);
     try {
@@ -146,7 +159,7 @@ export default function UploadModal({
       const formData = new FormData();
       formData.append('shopId', values.shopId);
       formData.append('dashboardType', values.dashboardType || 'operation');
-      formData.append('files', file);
+      files.forEach((f) => formData.append('files', f));
       const res = await biApi.uploadPreview(formData);
       setPreviewData(normalizePreviewData(res));
     } catch (e) {
@@ -161,23 +174,25 @@ export default function UploadModal({
     fileList,
     multiple: true,
     accept: '.xlsx,.xls',
-    beforeUpload: (file) => {
-      setCurrentFile(file);
-      handlePreview(file);
+    beforeUpload: (file, allSelectedFiles) => {
+      // Collect all valid File objects from the upload selection
+      const validFiles = allSelectedFiles
+        .map((f) => (f as UploadFile).originFileObj as File)
+        .filter(Boolean);
+      setAllFiles(validFiles);
+      handlePreview(validFiles);
       return false;
     },
     onChange: ({ fileList: newFileList }) => {
       setFileList(newFileList);
-      if (newFileList.length > 0) {
-        const file = newFileList[newFileList.length - 1]?.originFileObj;
-        if (file) {
-          setCurrentFile(file);
-        }
-      }
+      const validFiles = newFileList
+        .map((f) => f.originFileObj as File)
+        .filter(Boolean);
+      setAllFiles(validFiles);
     },
     onRemove: () => {
       setPreviewData(null);
-      setCurrentFile(null);
+      setAllFiles([]);
     },
   };
 
@@ -188,7 +203,7 @@ export default function UploadModal({
       return;
     }
 
-    if (!currentFile) {
+    if (allFiles.length === 0) {
       message.warning('请先选择文件');
       return;
     }
@@ -213,9 +228,7 @@ export default function UploadModal({
       formData.append('shopId', values.shopId);
       formData.append('dashboardType', values.dashboardType || 'operation');
       formData.append('datasetName', values.datasetName || '新数据集');
-      if (currentFile) {
-        formData.append('files', currentFile);
-      }
+      allFiles.forEach((f) => formData.append('files', f));
       const result = await biApi.uploadConfirm(formData);
 
       clearInterval(interval);
@@ -238,7 +251,7 @@ export default function UploadModal({
     form.resetFields();
     setFileList([]);
     setPreviewData(null);
-    setCurrentFile(null);
+    setAllFiles([]);
     setUploadProgress(0);
     onCancel();
   };
@@ -404,7 +417,7 @@ export default function UploadModal({
               icon={<UploadOutlined />}
               onClick={handleUpload}
               loading={uploading}
-              disabled={!selectedShop || !currentFile}
+              disabled={!selectedShop || allFiles.length === 0}
             >
               确认上传
             </Button>

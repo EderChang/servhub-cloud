@@ -57,8 +57,13 @@ export class BiUploadController {
     if (!body.dashboardType) {
       throw new BadRequestException('缺少 dashboardType 参数');
     }
+    // 修复中文文件名乱码：multer 默认按 latin1 解码，需转为 utf8
+    const decodedFiles = files.map((f) => ({
+      ...f,
+      originalname: Buffer.from(f.originalname, 'latin1').toString('utf8'),
+    }));
     return this.biUploadService.previewExcel(
-      files,
+      decodedFiles,
       String(body.shopId),
       body.dashboardType as any,
     );
@@ -102,6 +107,11 @@ export class BiUploadController {
     if (!body.datasetName) {
       throw new BadRequestException('缺少 datasetName 参数');
     }
+    // 修复中文文件名乱码
+    const decodedFiles = files.map((f) => ({
+      ...f,
+      originalname: Buffer.from(f.originalname, 'latin1').toString('utf8'),
+    }));
     // fieldMappings 可能是 JSON 字符串，尝试解析
     let parsedMappings: any;
     if (body.fieldMappings) {
@@ -114,7 +124,7 @@ export class BiUploadController {
       }
     }
     return this.biUploadService.confirmUpload(
-      files,
+      decodedFiles,
       String(body.shopId),
       body.dashboardType as any,
       body.datasetName,
