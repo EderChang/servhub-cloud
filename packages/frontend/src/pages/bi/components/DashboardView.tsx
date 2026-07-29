@@ -569,8 +569,14 @@ export default function DashboardView({ dashboardType, definition }: DashboardVi
     }
     // 切换看板类型时清除旧的组件数据缓存
     setWidgetDataCache({});
+    // 需要独立加载数据的组件：有自定义筛选条件 OR 折线/柱状图配了自定义指标字段
+    const globalMetricField = getPrimaryMetric(dashboardType, definition);
     const widgetsNeedData = widgets.filter(
-      (w) => w.config?.filters && w.config.filters.length > 0,
+      (w) =>
+        (w.config?.filters && w.config.filters.length > 0) ||
+        ((w.type === 'line' || w.type === 'bar') &&
+          w.config?.metricField &&
+          w.config.metricField !== globalMetricField),
     );
     if (widgetsNeedData.length === 0) {
       setWidgetDataCache({});
@@ -824,9 +830,11 @@ th{background:#f8fafc;color:#4b5563;position:sticky;top:0}
   const renderWidget = (widget: DashboardWidgetConfig) => {
     const kpiConfigs = getKpiConfigs(dashboardType, definition);
     const hasWidgetFilters = widget.config?.filters && widget.config.filters.length > 0;
-    const widgetCache = hasWidgetFilters ? widgetDataCache[widget.id] : null;
-    // 组件自身筛选加载中
-    const widgetLoading = hasWidgetFilters && !widgetCache;
+    const hasCustomMetric = (widget.type === 'line' || widget.type === 'bar') && widget.config?.metricField;
+    const usesWidgetCache = hasWidgetFilters || hasCustomMetric;
+    const widgetCache = usesWidgetCache ? widgetDataCache[widget.id] : null;
+    // 组件自身筛选或自定义指标加载中
+    const widgetLoading = usesWidgetCache && !widgetCache;
 
     switch (widget.type) {
       case 'kpi': {
