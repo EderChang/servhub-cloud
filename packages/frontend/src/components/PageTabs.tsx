@@ -276,6 +276,13 @@ export default function PageTabs() {
     return tabs[0]?.key;
   }, [currentPath, tabs]);
 
+  // 将当前 activeKey 同步到 tabStore，供 KeepAliveContent 读取
+  useEffect(() => {
+    if (tabStore.activeKey !== activeKey) {
+      tabStore.setActiveKey(activeKey);
+    }
+  }, [activeKey]);
+
   const handleChange = useCallback(
     (key: string) => {
       const tab = tabs.find((t) => t.key === key);
