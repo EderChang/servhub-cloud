@@ -387,14 +387,12 @@ export interface TicketsExtractResult {
   trackingNumber?: string;
   expressCompany?: string;
   sku?: string;
-  productName?: string;
   platform?: string;
   rawText?: string;
   candidates?: {
     orderNumbers?: string[];
     trackingNumbers?: string[];
     skuNumbers?: string[];
-    productNames?: string[];
     platforms?: string[];
   };
 }

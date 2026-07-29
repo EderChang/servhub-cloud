@@ -457,7 +457,6 @@ export default function TicketEdit() {
               trackingNumber: typeof watchedValues.trackingNumber === 'string' ? watchedValues.trackingNumber : undefined,
               expressCompany: typeof watchedValues.expressCompany === 'string' ? watchedValues.expressCompany : undefined,
               sku: typeof watchedValues.sku === 'string' ? watchedValues.sku : undefined,
-              productName: typeof watchedValues.productName === 'string' ? watchedValues.productName : undefined,
               platform: typeof watchedValues.platform === 'string' ? watchedValues.platform : undefined,
             }}
           />

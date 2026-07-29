@@ -185,6 +185,52 @@ function detectExpressCompany(text: string): string | undefined {
 }
 
 /**
+ * 用户指定规则：从「物流动态」等标签后面提取快递公司+运单号
+ * 格式：快递公司名 + 逗号/空格 + 运单号
+ * 例："物流动态：中通快递，79016024452128"
+ *   → expressCompany = 'zt', trackingNumber = '79016024452128'
+ */
+function extractExpressAndTracking(text: string): { expressCompany?: string; trackingNumber?: string } {
+  const labels = ['物流动态', '物流信息', '物流状态', '物流：', '物流:', '运单', '快递', '物流单号'];
+
+  for (const label of labels) {
+    const idx = text.indexOf(label);
+    if (idx === -1) continue;
+
+    // 取标签后面的文本（最多 300 字符）
+    const afterText = text.slice(idx + label.length, idx + label.length + 300);
+
+    // 尝试匹配：快递公司关键词 + 可选标点 + 数字
+    // 先在 EXPRESS_MAP 中找匹配的快递公司
+    for (const entry of EXPRESS_MAP) {
+      for (const kw of entry.keywords) {
+        const kwIdx = afterText.indexOf(kw);
+        if (kwIdx === -1) continue;
+
+        // 在关键词后面找数字
+        const afterKw = afterText.slice(kwIdx + kw.length, kwIdx + kw.length + 50);
+        // 跳过逗号、空格、冒号等分隔符
+        const numMatch = afterKw.match(/[,，、\s:：]*([0-9]{8,20})/);
+        if (numMatch && numMatch[1]) {
+          return {
+            expressCompany: entry.value,
+            trackingNumber: numMatch[1],
+          };
+        }
+      }
+    }
+
+    // 如果没匹配到快递公司，尝试直接找数字作为运单号
+    const numMatch = afterText.match(/[,，、\s:：]*([0-9]{10,20})/);
+    if (numMatch && numMatch[1]) {
+      return { trackingNumber: numMatch[1] };
+    }
+  }
+
+  return {};
+}
+
+/**
  * 按上下文关键字为候选排序：
  * 文本中靠近 "订单号" / "运单号" 字样的候选优先
  */
@@ -444,14 +490,27 @@ export class TicketsService implements OnModuleDestroy {
       (c) => !trackingSet.has(c.toUpperCase()),
     );
 
-    const orderNumber = pickClosest(text, orderFiltered, ['订单号', '订单编号', '订单ID', '订单', '已评价', '售后完成', '售后期', '订单总价']);
-    const trackingNumber = pickClosest(text, trackingCandidates, ['运单号', '物流单号', '快递单号', '快递号', '物流', '物流动态', '发货']);
-    const expressCompany = detectExpressCompany(text);
+    // 1) 订单号：在「订单状态/已评价/售后完成」之前，卡片顶部
+    const orderNumber = pickClosest(text, orderFiltered, ['订单号', '订单编号', '订单ID', '订单', '订单状态', '已评价', '售后完成', '售后期', '订单总价']);
 
-    // SKU / 款号 / 商品条码 提取（运单号过滤已排除 EAN13 69条码，这里可以放心收）
+    // 2) 快递公司+运单号：优先用「物流动态」上下文规则
+    const expressAndTracking = extractExpressAndTracking(text);
+    let trackingNumber = expressAndTracking.trackingNumber;
+    let expressCompany = expressAndTracking.expressCompany;
+
+    // 如果物流动态规则没匹配到，回退到通用匹配
+    if (!trackingNumber) {
+      trackingNumber = pickClosest(text, trackingCandidates, ['运单号', '物流单号', '快递单号', '快递号', '物流', '物流动态', '发货']);
+    }
+    if (!expressCompany) {
+      expressCompany = detectExpressCompany(text);
+    }
+
+    // 3) SKU：「编号/款号/货号」后面的数字
     const skuCandidates = extractSkuCandidates(text);
     const sku = pickClosestSku(text, skuCandidates);
-    const productName = extractProductName(text, sku);
+
+    // 4) 平台识别
     const platform = detectPlatform(text, orderNumber);
 
     return {
@@ -459,14 +518,12 @@ export class TicketsService implements OnModuleDestroy {
       trackingNumber,
       expressCompany,
       sku,
-      productName,
       platform,
       rawText: text.slice(0, 500),
       candidates: {
         orderNumbers: orderFiltered,
         trackingNumbers: trackingCandidates,
         skuNumbers: skuCandidates,
-        productNames: productName ? [productName] : [],
         platforms: platform ? [platform] : [],
       },
     };
@@ -523,6 +580,8 @@ export class TicketsService implements OnModuleDestroy {
         orderNumber: fromOcr.orderNumber || fromFilename.orderNumber,
         trackingNumber: fromOcr.trackingNumber || fromFilename.trackingNumber,
         expressCompany: fromOcr.expressCompany || fromFilename.expressCompany,
+        sku: fromOcr.sku || fromFilename.sku,
+        platform: fromOcr.platform || fromFilename.platform,
         rawText: ocrText.slice(0, 500),
         candidates: {
           ...fromOcr.candidates,
@@ -544,12 +603,6 @@ export class TicketsService implements OnModuleDestroy {
               ...(fromOcr.candidates?.skuNumbers ?? []),
             ]),
           ],
-          productNames: [
-            ...new Set([
-              ...(fromFilename.candidates?.productNames ?? []),
-              ...(fromOcr.candidates?.productNames ?? []),
-            ]),
-          ],
           platforms: [
             ...new Set([
               ...(fromFilename.candidates?.platforms ?? []),
@@ -566,7 +619,6 @@ export class TicketsService implements OnModuleDestroy {
       trackingNumber: fromFilename.trackingNumber,
       expressCompany: fromFilename.expressCompany,
       sku: fromFilename.sku,
-      productName: fromFilename.productName,
       platform: fromFilename.platform,
       rawText: 'OCR_PENDING',
       candidates: fromFilename.candidates,

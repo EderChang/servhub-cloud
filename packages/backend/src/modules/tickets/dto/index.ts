@@ -39,12 +39,6 @@ export class OcrResultDto {
   @MaxLength(200)
   sku?: string;
 
-  @ApiPropertyOptional({ description: '识别到的商品名称（宝贝标题/商品描述）' })
-  @IsOptional()
-  @IsString()
-  @MaxLength(500)
-  productName?: string;
-
   @ApiPropertyOptional({ description: '识别到的订单来源平台（jd/douyin/pdd/tb/tmall/wechat/meituan/eleme/kuaishou/other）' })
   @IsOptional()
   @IsString()

@@ -67,7 +67,6 @@ export interface FieldPatch {
   trackingNumber?: string;
   expressCompany?: string;
   sku?: string;
-  productName?: string;
   platform?: string;
 }
 
@@ -106,14 +105,12 @@ export default function OcrRecognitionPanel({
       if (res.trackingNumber) patch.trackingNumber = res.trackingNumber;
       if (res.expressCompany) patch.expressCompany = res.expressCompany;
       if (res.sku) patch.sku = res.sku;
-      if (res.productName) patch.productName = res.productName;
       if (res.platform) patch.platform = res.platform;
       const hasAny =
         patch.orderNumber !== undefined ||
         patch.trackingNumber !== undefined ||
         patch.expressCompany !== undefined ||
         patch.sku !== undefined ||
-        patch.productName !== undefined ||
         patch.platform !== undefined;
       if (!hasAny) {
         message.warning('识别结果为空，未应用任何字段');
@@ -244,14 +241,12 @@ export default function OcrRecognitionPanel({
     trackingNumber: result?.trackingNumber ?? currentValues?.trackingNumber ?? '',
     expressCompany: result?.expressCompany ?? currentValues?.expressCompany ?? '',
     sku: result?.sku ?? currentValues?.sku ?? '',
-    productName: result?.productName ?? currentValues?.productName ?? '',
     platform: result?.platform ?? currentValues?.platform ?? '',
   };
 
   const trackingCandidates = result?.candidates?.trackingNumbers ?? [];
   const orderCandidates = result?.candidates?.orderNumbers ?? [];
   const skuCandidates = result?.candidates?.skuNumbers ?? [];
-  const productNameCandidates = result?.candidates?.productNames ?? [];
   const platformCandidates = result?.candidates?.platforms ?? [];
 
   return (
@@ -527,31 +522,7 @@ export default function OcrRecognitionPanel({
             )}
           </div>
 
-          <div style={{ marginTop: 8 }}>
-            <div style={{ fontSize: 12, color: '#888', marginBottom: 4 }}>
-              商品名称
-            </div>
-            <Input.TextArea
-              value={merged.productName}
-              onChange={(e) => setResult({ ...result, productName: e.target.value })}
-              placeholder="未识别到（一般为宝贝标题/商品标题）"
-              rows={2}
-            />
-            {productNameCandidates.length > 0 && (
-              <div style={{ marginTop: 6 }}>
-                {productNameCandidates.map((c) => (
-                  <Tag
-                    key={c}
-                    color="geekblue"
-                    style={{ cursor: 'pointer', maxWidth: '100%' }}
-                    onClick={() => setResult({ ...result, productName: c })}
-                  >
-                    候选: {c.length > 60 ? c.slice(0, 60) + '…' : c}
-                  </Tag>
-                ))}
-              </div>
-            )}
-          </div>
+
 
           <div style={{ marginTop: 12, textAlign: 'right' }}>
             <Button
