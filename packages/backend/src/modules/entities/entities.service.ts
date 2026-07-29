@@ -163,6 +163,7 @@ export class EntitiesService {
         ...(dto.description !== undefined ? { description: dto.description } : {}),
         ...(dto.icon !== undefined ? { icon: dto.icon } : {}),
         ...(dto.color !== undefined ? { color: dto.color || null } : {}),
+        ...(dto.options !== undefined ? { options: dto.options !== null ? toJsonString(dto.options) : null } : {}),
         ...(dto.isActive !== undefined ? { isActive: dto.isActive } : {}),
       },
       include: { fields: { orderBy: { order: 'asc' } }, layouts: true },
@@ -500,6 +501,7 @@ export class EntitiesService {
     description: string | null;
     icon: string | null;
     color: string | null;
+    options: string | null;
     isSystem: boolean;
     isActive: boolean;
     createdAt: Date;

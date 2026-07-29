@@ -60,4 +60,8 @@ export class CreateEntityDto {
   @IsOptional()
   @IsBoolean()
   isActive?: boolean;
+
+  @ApiPropertyOptional({ description: '实体选项配置 (JSON)' })
+  @IsOptional()
+  options?: Record<string, unknown>;
 }
