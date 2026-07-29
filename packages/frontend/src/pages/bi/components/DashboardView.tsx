@@ -474,6 +474,12 @@ export default function DashboardView({ dashboardType, definition }: DashboardVi
   const loadData = useCallback(async () => {
     if (!selectedShopId) return;
     setLoading(true);
+    // 切换看板类型时清除旧数据，防止上一个看板的 KPI/趋势数据残留显示
+    setKpiData(null);
+    setTrendData(null);
+    setSubjectList([]);
+    setDetailRecords([]);
+    setDetailTotal(0);
     try {
       const metaRes = await biApi.getMeta({
         shopId: selectedShopId,
@@ -500,8 +506,14 @@ export default function DashboardView({ dashboardType, definition }: DashboardVi
         filters: activeFilters.length > 0 ? activeFilters : undefined,
       };
 
-      const kpiRes = await biApi.getKpi(params).catch(() => null);
-      const primaryConfig = getKpiConfigs(dashboardType, definition)[0];
+      // 传入当前看板类型预设的指标字段，避免后端返回所有数值字段
+      const kpiConfigs = getKpiConfigs(dashboardType, definition);
+      const presetMetricFields = kpiConfigs.flatMap((c) => [c.field, ...c.aliases]);
+      const kpiRes = await biApi.getKpi({
+        ...params,
+        metricFields: presetMetricFields.length > 0 ? presetMetricFields : undefined,
+      }).catch(() => null);
+      const primaryConfig = kpiConfigs[0];
       const metricField = kpiRes
         ? resolveKpiMetricField(kpiRes.metrics ?? {}, primaryConfig)
         : getPrimaryMetric(dashboardType, definition);
@@ -550,6 +562,8 @@ export default function DashboardView({ dashboardType, definition }: DashboardVi
       setWidgetDataCache({});
       return;
     }
+    // 切换看板类型时清除旧的组件数据缓存
+    setWidgetDataCache({});
     const widgetsNeedData = widgets.filter(
       (w) => w.config?.filters && w.config.filters.length > 0,
     );
