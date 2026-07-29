@@ -211,7 +211,7 @@ export const recordsApi = {
     }),
   batchDelete: (entityName: string, ids: string[]) =>
     request({ method: 'DELETE', url: `/records/${entityName}/batch`, data: { ids } }),
-  export: (entityName: string, params?: QueryParams & { scope?: 'self' | 'team' | 'all' }) =>
+  export: (entityName: string, params?: QueryParams & { scope?: 'self' | 'team' | 'all'; fields?: string }) =>
     request<Blob>({ method: 'GET', url: `/records/${entityName}/export`, params, responseType: 'blob' }),
   importPreview: (entityName: string, file: File) => {
     const formData = new FormData();

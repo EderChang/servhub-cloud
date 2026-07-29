@@ -5,6 +5,7 @@ import {
   Avatar,
   Button,
   Card,
+  Checkbox,
   Input,
   Modal,
   Popconfirm,
@@ -21,6 +22,7 @@ import type { TableColumnsType, TableProps } from 'antd';
 import {
   CopyOutlined,
   DeleteOutlined,
+  DownloadOutlined,
   EditOutlined,
   PlusOutlined,
   ReloadOutlined,
@@ -126,6 +128,8 @@ export default function TicketList() {
   const [orderDir, setOrderDir] = useState<'asc' | 'desc'>('desc');
   const [selectedRowKeys, setSelectedRowKeys] = useState<Key[]>([]);
   const [batchDeleting, setBatchDeleting] = useState(false);
+  const [exportModalOpen, setExportModalOpen] = useState(false);
+  const [exportFields, setExportFields] = useState<string[]>([]);
   const [duplicatingId, setDuplicatingId] = useState<string | null>(null); // 保留用于可能的后续扩展
   const [editingStatusId, setEditingStatusId] = useState<string | null>(null);
   const [savingStatusId, setSavingStatusId] = useState<string | null>(null);
@@ -301,6 +305,34 @@ export default function TicketList() {
         }
       },
     });
+  };
+
+  const handleExport = () => {
+    setExportModalOpen(true);
+  };
+
+  const handleConfirmExport = async () => {
+    try {
+      const fieldsParam = exportFields.length > 0 ? exportFields.join(',') : undefined;
+      const blob = await recordsApi.export('Ticket', {
+        search: search.trim() || undefined,
+        orderBy,
+        orderDir,
+        fields: fieldsParam,
+      });
+      const url = window.URL.createObjectURL(blob as unknown as Blob);
+      const anchor = document.createElement('a');
+      anchor.href = url;
+      anchor.download = `工单导出_${new Date().toISOString().slice(0, 10)}.xlsx`;
+      document.body.appendChild(anchor);
+      anchor.click();
+      document.body.removeChild(anchor);
+      window.URL.revokeObjectURL(url);
+      message.success('导出成功');
+      setExportModalOpen(false);
+    } catch {
+      message.error('导出失败');
+    }
   };
 
   const fieldMap = new Map<string, FieldDef>(
@@ -643,6 +675,9 @@ export default function TicketList() {
               loading={loading}
             />
           </Tooltip>
+          <Button icon={<DownloadOutlined />} onClick={handleExport}>
+            导出
+          </Button>
           <div style={{ flex: 1 }} />
           {hasSelection && (
             <>
@@ -694,6 +729,50 @@ export default function TicketList() {
           </Spin>
         </Card>
       )}
+
+      <Modal
+        open={exportModalOpen}
+        title="导出字段选择"
+        onCancel={() => setExportModalOpen(false)}
+        onOk={handleConfirmExport}
+        okText="导出"
+        width={520}
+      >
+        <Space direction="vertical" style={{ width: '100%' }}>
+          <div style={{ display: 'flex', gap: 12, marginBottom: 8 }}>
+            <Button
+              size="small"
+              onClick={() =>
+                setExportFields([
+                  'name',
+                  ...(entity?.fields ?? []).map((f) => f.name),
+                  'createdAt',
+                  'updatedAt',
+                ])
+              }
+            >
+              全选
+            </Button>
+            <Button size="small" onClick={() => setExportFields([])}>
+              取消全选
+            </Button>
+          </div>
+          <Checkbox.Group
+            value={exportFields}
+            onChange={(vals) => setExportFields(vals as string[])}
+            style={{ display: 'flex', flexDirection: 'column', gap: 8 }}
+          >
+            <Checkbox value="name">名称</Checkbox>
+            {(entity?.fields ?? []).map((field) => (
+              <Checkbox key={field.name} value={field.name}>
+                {field.label}
+              </Checkbox>
+            ))}
+            <Checkbox value="createdAt">创建时间</Checkbox>
+            <Checkbox value="updatedAt">更新时间</Checkbox>
+          </Checkbox.Group>
+        </Space>
+      </Modal>
     </div>
   );
 }

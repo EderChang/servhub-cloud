@@ -616,6 +616,7 @@ export class RecordsService {
     entityName: string,
     query: QueryRecordsDto,
     user: AuthenticatedUser,
+    fieldList?: string[],
   ): Promise<{ filename: string; content: Buffer; mimeType: string }> {
     const entityDef = await this.getEntityDef(entityName);
     const conditions: RecordWhereInput[] = [];
@@ -650,24 +651,32 @@ export class RecordsService {
 
     const workbook = new Workbook();
     const sheet = workbook.addWorksheet(entityDef.labelPlural || entityDef.label);
-    const columns = [
-      { key: 'name', header: '名称' },
-      ...entityDef.fields.map((field) => ({ key: field.name, header: field.label || field.name })),
-      { key: 'createdAt', header: '创建时间' },
-      { key: 'updatedAt', header: '更新时间' },
-    ];
+
+    // 根据 fieldList 决定导出的字段；未提供则导出全部
+    const exportFields = fieldList && fieldList.length > 0
+      ? entityDef.fields.filter((f) => fieldList.includes(f.name))
+      : entityDef.fields;
+    const includeSystem = !fieldList || fieldList.length === 0 || fieldList.includes('name');
+    const includeCreatedAt = !fieldList || fieldList.length === 0 || fieldList.includes('createdAt');
+    const includeUpdatedAt = !fieldList || fieldList.length === 0 || fieldList.includes('updatedAt');
+
+    const columns: Array<{ key: string; header: string }> = [];
+    if (includeSystem) columns.push({ key: 'name', header: '名称' });
+    columns.push(...exportFields.map((field) => ({ key: field.name, header: field.label || field.name })));
+    if (includeCreatedAt) columns.push({ key: 'createdAt', header: '创建时间' });
+    if (includeUpdatedAt) columns.push({ key: 'updatedAt', header: '更新时间' });
+
     sheet.columns = columns.map((column) => ({
       ...column,
       width: Math.max(14, Math.min(32, column.header.length * 2 + 8)),
     }));
     for (const record of records) {
       const data = fromJsonString<Record<string, unknown>>(record.data as string, {});
-      const row: Record<string, unknown> = {
-        name: record.name,
-        createdAt: record.createdAt,
-        updatedAt: record.updatedAt,
-      };
-      for (const field of entityDef.fields) row[field.name] = this.excelValue(data[field.name]);
+      const row: Record<string, unknown> = {};
+      if (includeSystem) row.name = record.name;
+      for (const field of exportFields) row[field.name] = this.excelValue(data[field.name]);
+      if (includeCreatedAt) row.createdAt = record.createdAt;
+      if (includeUpdatedAt) row.updatedAt = record.updatedAt;
       sheet.addRow(row);
     }
     sheet.getRow(1).font = { bold: true };

@@ -81,15 +81,17 @@ export class RecordsController {
   }
 
   @Get(':entityName/export')
-  @ApiOperation({ summary: '导出实体记录 Excel' })
+  @ApiOperation({ summary: '导出实体记录 Excel（支持自定义字段）' })
   @DynamicEntityPermission('read')
   async exportRecords(
     @Param('entityName') entityName: string,
     @Query() query: QueryRecordsDto,
+    @Query('fields') fields: string | undefined,
     @CurrentUser() user: AuthenticatedUser,
     @Res() res: Response,
   ) {
-    const result = await this.recordsService.exportRecords(entityName, query, user);
+    const fieldList = fields ? fields.split(',').map((f) => f.trim()).filter(Boolean) : undefined;
+    const result = await this.recordsService.exportRecords(entityName, query, user, fieldList);
     res.setHeader('Content-Type', result.mimeType);
     res.setHeader(
       'Content-Disposition',

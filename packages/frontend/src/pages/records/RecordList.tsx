@@ -4,6 +4,7 @@ import {
   Alert,
   Button,
   Card,
+  Checkbox,
   Input,
   Modal,
   Popconfirm,
@@ -101,6 +102,8 @@ export default function RecordList() {
   } | null>(null);
   const [importing, setImporting] = useState(false);
   const importInputRef = useRef<HTMLInputElement>(null);
+  const [exportModalOpen, setExportModalOpen] = useState(false);
+  const [exportFields, setExportFields] = useState<string[]>([]);
 
   const loadEntity = useCallback(async () => {
     if (!entityName) return;
@@ -229,11 +232,18 @@ export default function RecordList() {
 
   const handleExport = async () => {
     if (!entityName) return;
+    setExportModalOpen(true);
+  };
+
+  const handleConfirmExport = async () => {
+    if (!entityName) return;
     try {
+      const fieldsParam = exportFields.length > 0 ? exportFields.join(',') : undefined;
       const blob = await recordsApi.export(entityName, {
         search: search.trim() || undefined,
         orderBy,
         orderDir,
+        fields: fieldsParam,
       });
       const url = window.URL.createObjectURL(blob as unknown as Blob);
       const anchor = document.createElement('a');
@@ -244,6 +254,7 @@ export default function RecordList() {
       anchor.remove();
       window.setTimeout(() => window.URL.revokeObjectURL(url), 1000);
       message.success('数据已导出');
+      setExportModalOpen(false);
     } catch {
       message.error('导出失败');
     }
@@ -537,6 +548,50 @@ export default function RecordList() {
           </Spin>
         </Card>
       )}
+      <Modal
+        open={exportModalOpen}
+        title="导出字段选择"
+        onCancel={() => setExportModalOpen(false)}
+        onOk={handleConfirmExport}
+        okText="导出"
+        width={520}
+      >
+        <Space direction="vertical" style={{ width: '100%' }}>
+          <div style={{ display: 'flex', gap: 12, marginBottom: 8 }}>
+            <Button
+              size="small"
+              onClick={() =>
+                setExportFields([
+                  'name',
+                  ...(entity?.fields ?? []).map((f) => f.name),
+                  'createdAt',
+                  'updatedAt',
+                ])
+              }
+            >
+              全选
+            </Button>
+            <Button size="small" onClick={() => setExportFields([])}>
+              取消全选
+            </Button>
+          </div>
+          <Checkbox.Group
+            value={exportFields}
+            onChange={(vals) => setExportFields(vals as string[])}
+            style={{ display: 'flex', flexDirection: 'column', gap: 8 }}
+          >
+            <Checkbox value="name">名称</Checkbox>
+            {(entity?.fields ?? []).map((field) => (
+              <Checkbox key={field.name} value={field.name}>
+                {field.label}
+              </Checkbox>
+            ))}
+            <Checkbox value="createdAt">创建时间</Checkbox>
+            <Checkbox value="updatedAt">更新时间</Checkbox>
+          </Checkbox.Group>
+        </Space>
+      </Modal>
+
       <Modal
         open={!!importPreview}
         title={`导入预览${importFile ? ` - ${importFile.name}` : ''}`}
