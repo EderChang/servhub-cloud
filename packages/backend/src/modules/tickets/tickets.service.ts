@@ -1,6 +1,18 @@
 import { BadRequestException, Injectable, Logger, OnModuleDestroy } from '@nestjs/common';
 import { ExtractTextDto } from './dto';
-import { PrismaService } from '../../prisma/prisma.service';
+import * as skuProductMapping from './sku-product-mapping.json';
+
+/** SKU -> 商品名称内存映射表（从 sku-product-mapping.json 加载） */
+const SKU_PRODUCT_MAP: Map<string, string> = new Map();
+try {
+  const raw = (skuProductMapping as any).default ?? skuProductMapping;
+  const mappings = raw?.mappings ?? (skuProductMapping as any)?.mappings ?? {};
+  for (const [sku, name] of Object.entries(mappings)) {
+    if (sku && name) SKU_PRODUCT_MAP.set(String(sku).trim(), String(name));
+  }
+} catch {
+  // ignore load error
+}
 
 /** 快递公司映射：关键词 -> 枚举 value */
 const EXPRESS_MAP: Array<{ value: string; keywords: string[] }> = [
@@ -473,8 +485,6 @@ function filterTrackingCandidates(
 export class TicketsService implements OnModuleDestroy {
   private readonly logger = new Logger(TicketsService.name);
 
-  constructor(private readonly prisma: PrismaService) {}
-
   /** 从纯文本中提取订单号 / 运单号 / 快递公司 */
   extractFromText(dto: ExtractTextDto) {
     const text = (dto.text ?? '').trim();
@@ -670,22 +680,13 @@ export class TicketsService implements OnModuleDestroy {
   }
 
   /**
-   * 根据 SKU 查询商品名称。
-   * 支持精确匹配和去除前后空格后的匹配。
+   * 根据 SKU 查询商品名称（从内存映射表查询，无需数据库）。
    * 未找到时返回 null（前端展示为 '-'）。
    */
-  async findProductNameBySku(sku: string): Promise<string | null> {
+  findProductNameBySku(sku: string): string | null {
     const trimmed = (sku ?? '').trim();
     if (!trimmed) return null;
-    try {
-      const rows = await this.prisma.$queryRaw<
-        Array<{ name: string }>
-      >`SELECT name FROM "ProductSkuMapping" WHERE sku = ${trimmed} LIMIT 1`;
-      return rows[0]?.name ?? null;
-    } catch (e) {
-      this.logger.warn(`查询商品名称失败: ${e}`);
-      return null;
-    }
+    return SKU_PRODUCT_MAP.get(trimmed) ?? null;
   }
 
   /** 模块销毁时清理 Tesseract worker */

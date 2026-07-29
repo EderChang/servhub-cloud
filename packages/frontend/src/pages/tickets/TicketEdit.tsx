@@ -382,6 +382,12 @@ export default function TicketEdit() {
   const editLayout = entity ? getDefaultLayout(entity.layouts, 'edit') : undefined;
   const editPanels = getLayoutPanels(editLayout);
   const hasLayout = editPanels.length > 0;
+  
+  // 侧边栏配置
+  const sidebar = (editLayout as any)?.sidebar;
+  const showSidebar = sidebar?.enabled ?? true;
+  const sidebarWidth = sidebar?.width ?? 8;
+  const showSystemFields = sidebar?.showSystemFields ?? true;
 
   // Fallback: split fields into sections (when no layout)
   const basicFieldNames = new Set(['subject', 'status', 'priority', 'type']);
@@ -512,7 +518,7 @@ export default function TicketEdit() {
           />
         </div>
         <Row gutter={[16, 16]} align="top">
-          <Col xs={24} md={16}>
+          <Col xs={24} md={showSidebar ? 24 - sidebarWidth : 24}>
             {hasLayout ? (
               <LayoutFormRenderer
                 panels={editPanels}
@@ -569,7 +575,8 @@ export default function TicketEdit() {
             </Card>
           </Col>
 
-          <Col xs={24} md={8}>
+          {showSidebar && (
+          <Col xs={24} md={sidebarWidth}>
             <Card
               title="分配与关联"
               size="small"
@@ -629,6 +636,7 @@ export default function TicketEdit() {
               )}
             </Card>
           </Col>
+          )}
         </Row>
 
         <Card

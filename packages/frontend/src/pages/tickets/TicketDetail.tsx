@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { Link, useNavigate, useParams } from 'react-router-dom';
 import {
   Avatar,
@@ -61,6 +61,11 @@ import {
   getAvatarText,
 } from '../../utils';
 
+const STATUS_OPTIONS = Object.entries(STATUS_LABELS).map(([value, label]) => ({
+  value,
+  label,
+}));
+
 interface Assignee {
   id: string;
   username: string;
@@ -91,6 +96,9 @@ export default function TicketDetail() {
   const [teamMembers, setTeamMembers] = useState<Assignee[]>([]);
   const [assigning, setAssigning] = useState(false);
   const [duplicating, setDuplicating] = useState(false);
+  const [editingStatus, setEditingStatus] = useState(false);
+  const [savingStatus, setSavingStatus] = useState(false);
+  const statusEditRef = useRef<HTMLDivElement | null>(null);
 
   const load = useCallback(async () => {
     if (!id) return;
@@ -228,6 +236,39 @@ export default function TicketDetail() {
     }
   };
 
+  const handleStatusQuickChange = async (newStatus: string) => {
+    if (!id || !ticket) return;
+    const currentStatus = String(readData(ticket).status ?? 'open');
+    if (newStatus === currentStatus) {
+      setEditingStatus(false);
+      return;
+    }
+    setSavingStatus(true);
+    try {
+      await recordsApi.update('Ticket', id, { status: newStatus });
+      message.success('状态已更新');
+      setEditingStatus(false);
+      load();
+    } catch (e) {
+      const err = e as { message?: string };
+      message.error(err?.message ?? '更新状态失败');
+    } finally {
+      setSavingStatus(false);
+    }
+  };
+
+  // 点击外部关闭编辑
+  useEffect(() => {
+    if (!editingStatus) return;
+    const handleClickOutside = (e: MouseEvent) => {
+      if (statusEditRef.current && !statusEditRef.current.contains(e.target as Node)) {
+        setEditingStatus(false);
+      }
+    };
+    document.addEventListener('mousedown', handleClickOutside);
+    return () => document.removeEventListener('mousedown', handleClickOutside);
+  }, [editingStatus]);
+
   if (loading) {
     return (
       <div style={{ textAlign: 'center', padding: '80px 0' }}>
@@ -280,6 +321,13 @@ export default function TicketDetail() {
   );
   const detailLayout = getDefaultLayout(entity?.layouts, 'detail');
   const detailPanels = getLayoutPanels(detailLayout);
+  
+  // 侧边栏配置
+  const sidebar = (detailLayout as any)?.sidebar;
+  const showSidebar = sidebar?.enabled ?? true;
+  const sidebarWidth = sidebar?.width ?? 8;
+  const showSystemFields = sidebar?.showSystemFields ?? true;
+  
   const systemFieldLabels = {
     name: '工单标题',
     status: '状态',
@@ -323,9 +371,33 @@ export default function TicketDetail() {
             }}
           >
             <h2 style={{ margin: 0 }}>{ticket.name || '(未命名)'}</h2>
-            <Tag color={STATUS_COLORS[status] ?? 'default'}>
-              {STATUS_LABELS[status] ?? status}
-            </Tag>
+            {editingStatus ? (
+              <div ref={statusEditRef} onClick={(e) => e.stopPropagation()}>
+                <Select
+                  autoFocus
+                  size="small"
+                  value={status}
+                  onChange={(val) => handleStatusQuickChange(val)}
+                  onBlur={() => setEditingStatus(false)}
+                  loading={savingStatus}
+                  style={{ width: 140 }}
+                  options={STATUS_OPTIONS}
+                />
+              </div>
+            ) : (
+              <Tooltip title="点击快速修改状态">
+                <Tag
+                  color={STATUS_COLORS[status] ?? 'default'}
+                  style={{ cursor: 'pointer', userSelect: 'none' }}
+                  onClick={(e) => {
+                    e.stopPropagation();
+                    setEditingStatus(true);
+                  }}
+                >
+                  {STATUS_LABELS[status] ?? status}
+                </Tag>
+              </Tooltip>
+            )}
             <Tag color={PRIORITY_COLORS[priority] ?? 'default'}>
               {PRIORITY_LABELS[priority] ?? priority}
             </Tag>
@@ -365,7 +437,7 @@ export default function TicketDetail() {
 
       <Row gutter={[16, 16]}>
         {/* 左侧: 工单字段 */}
-        <Col xs={24} md={16}>
+        <Col xs={24} md={showSidebar ? 24 - sidebarWidth : 24}>
           {detailPanels.length > 0 ? (
             <LayoutDetailRenderer
               panels={detailPanels}
@@ -395,7 +467,8 @@ export default function TicketDetail() {
         </Col>
 
         {/* 右侧: 分配信息 / 活动 / 评论 */}
-        <Col xs={24} md={8}>
+        {showSidebar && (
+        <Col xs={24} md={sidebarWidth}>
           {/* 分配信息 */}
           <Card title="分配信息" size="small" style={{ marginBottom: 16 }}>
             <Descriptions column={1} size="small">
@@ -517,6 +590,7 @@ export default function TicketDetail() {
             </div>
           </Card>
         </Col>
+        )}
       </Row>
 
       {/* 分配弹窗 */}

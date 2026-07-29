@@ -192,6 +192,8 @@ export interface LayoutDef extends BaseEntity {
   name: string;
   panels: LayoutPanel[] | ListLayoutConfig;
   isDefault: boolean;
+  /** 侧边栏配置（仅 detail/edit 类型布局） */
+  sidebar?: SidebarConfig;
 }
 
 export interface LayoutPanel {
@@ -224,6 +226,23 @@ export interface ListColumn {
 
 export interface ListLayoutConfig {
   columns: ListColumn[];
+}
+
+// 侧边栏配置
+export interface SidebarConfig {
+  /** 是否启用侧边栏 */
+  enabled: boolean;
+  /** 侧边栏宽度（占比，默认 8/24） */
+  width?: number;
+  /** 侧边栏中显示的面板（引用 panels 中的 label 或 id） */
+  panelLabels?: string[];
+  /** 是否显示系统字段（状态、优先级、分配信息等） */
+  showSystemFields?: boolean;
+  /** 系统字段分组配置 */
+  systemFieldGroups?: Array<{
+    label: string;
+    fields: string[];
+  }>;
 }
 
 // ============ 动态记录 ============

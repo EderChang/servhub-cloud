@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState, type Key } from 'react';
+import { useCallback, useEffect, useRef, useState, type Key } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
 import {
   Alert,
@@ -127,6 +127,9 @@ export default function TicketList() {
   const [selectedRowKeys, setSelectedRowKeys] = useState<Key[]>([]);
   const [batchDeleting, setBatchDeleting] = useState(false);
   const [duplicatingId, setDuplicatingId] = useState<string | null>(null);
+  const [editingStatusId, setEditingStatusId] = useState<string | null>(null);
+  const [savingStatusId, setSavingStatusId] = useState<string | null>(null);
+  const statusEditRef = useRef<HTMLDivElement | null>(null);
 
   useEffect(() => {
     entitiesApi
@@ -346,10 +349,39 @@ export default function TicketList() {
           ...baseColumn,
           render: (_value: unknown, record: DynamicRecord) => {
             const status = String(readData(record).status ?? 'open');
+            const isEditing = editingStatusId === record.id;
+            const isSaving = savingStatusId === record.id;
+
+            if (isEditing) {
+              return (
+                <div ref={statusEditRef} onClick={(e) => e.stopPropagation()}>
+                  <Select
+                    autoFocus
+                    size="small"
+                    value={status}
+                    onChange={(val) => handleStatusQuickChange(record, val)}
+                    onBlur={() => setEditingStatusId(null)}
+                    loading={isSaving}
+                    style={{ width: 140 }}
+                    options={STATUS_OPTIONS}
+                  />
+                </div>
+              );
+            }
+
             return (
-              <Tag color={STATUS_COLORS[status] ?? 'default'}>
-                {STATUS_LABELS[status] ?? status}
-              </Tag>
+              <Tooltip title="点击快速修改状态">
+                <Tag
+                  color={STATUS_COLORS[status] ?? 'default'}
+                  style={{ cursor: 'pointer', userSelect: 'none' }}
+                  onClick={(e) => {
+                    e.stopPropagation();
+                    setEditingStatusId(record.id);
+                  }}
+                >
+                  {STATUS_LABELS[status] ?? status}
+                </Tag>
+              </Tooltip>
             );
           },
         };
@@ -388,6 +420,38 @@ export default function TicketList() {
       };
     },
   );
+
+  const handleStatusQuickChange = async (record: DynamicRecord, newStatus: string) => {
+    const currentStatus = String(readData(record).status ?? 'open');
+    if (newStatus === currentStatus) {
+      setEditingStatusId(null);
+      return;
+    }
+    setSavingStatusId(record.id);
+    try {
+      await recordsApi.update('Ticket', record.id, { status: newStatus });
+      message.success('状态已更新');
+      setEditingStatusId(null);
+      load();
+    } catch (e) {
+      const err = e as { message?: string };
+      message.error(err?.message ?? '更新状态失败');
+    } finally {
+      setSavingStatusId(null);
+    }
+  };
+
+  // 点击外部关闭编辑
+  useEffect(() => {
+    if (!editingStatusId) return;
+    const handleClickOutside = (e: MouseEvent) => {
+      if (statusEditRef.current && !statusEditRef.current.contains(e.target as Node)) {
+        setEditingStatusId(null);
+      }
+    };
+    document.addEventListener('mousedown', handleClickOutside);
+    return () => document.removeEventListener('mousedown', handleClickOutside);
+  }, [editingStatusId]);
 
   const columns: TableColumnsType<DynamicRecord> = [
     ...dataColumns,

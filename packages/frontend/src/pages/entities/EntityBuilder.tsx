@@ -195,6 +195,22 @@ export default function EntityBuilder() {
     cellIndex: number;
   } | null>(null);
   const [draggedPanelIndex, setDraggedPanelIndex] = useState<number | null>(null);
+  const [sidebarConfig, setSidebarConfig] = useState<{
+    enabled: boolean;
+    width: number;
+    panelLabels: string[];
+    showSystemFields: boolean;
+    systemFieldGroups: Array<{ label: string; fields: string[] }>;
+  }>({
+    enabled: false,
+    width: 8,
+    panelLabels: [],
+    showSystemFields: true,
+    systemFieldGroups: [
+      { label: '分配信息', fields: ['assignedTeam', 'assignedTo'] },
+      { label: '系统信息', fields: ['createdBy', 'createdAt', 'updatedAt'] },
+    ],
+  });
 
   const loadEntity = useCallback(async () => {
     if (!id) {
@@ -842,6 +858,31 @@ export default function EntityBuilder() {
     setDetailFieldToAdd(undefined);
     setDraggedDetailField(null);
     setDraggedPanelIndex(null);
+    // 加载侧边栏配置
+    const sidebar = (layout as any).sidebar;
+    if (sidebar) {
+      setSidebarConfig({
+        enabled: sidebar.enabled ?? false,
+        width: sidebar.width ?? 8,
+        panelLabels: sidebar.panelLabels ?? [],
+        showSystemFields: sidebar.showSystemFields ?? true,
+        systemFieldGroups: sidebar.systemFieldGroups ?? [
+          { label: '分配信息', fields: ['assignedTeam', 'assignedTo'] },
+          { label: '系统信息', fields: ['createdBy', 'createdAt', 'updatedAt'] },
+        ],
+      });
+    } else {
+      setSidebarConfig({
+        enabled: false,
+        width: 8,
+        panelLabels: [],
+        showSystemFields: true,
+        systemFieldGroups: [
+          { label: '分配信息', fields: ['assignedTeam', 'assignedTo'] },
+          { label: '系统信息', fields: ['createdBy', 'createdAt', 'updatedAt'] },
+        ],
+      });
+    }
     setDetailLayoutModalOpen(true);
   };
 
@@ -1013,7 +1054,10 @@ export default function EntityBuilder() {
       const updated = await entitiesApi.updateLayout(
         id,
         editingDetailLayout.id,
-        { panels: detailPanels } as Partial<LayoutDef>,
+        {
+          panels: detailPanels,
+          sidebar: sidebarConfig.enabled ? sidebarConfig : undefined,
+        } as Partial<LayoutDef>,
       );
       setLayouts((current) =>
         current.map((layout) =>
@@ -2460,6 +2504,71 @@ export default function EntityBuilder() {
             添加面板
           </Button>
         )}
+
+        {/* 侧边栏配置 */}
+        <div style={{ marginTop: 24, paddingTop: 16, borderTop: '1px dashed #f0f0f0' }}>
+          <div style={{ marginBottom: 12 }}>
+            <Text strong style={{ fontSize: 14 }}>侧边栏设置</Text>
+            <Text type="secondary" style={{ marginLeft: 8 }}>配置编辑/详情页右侧侧边栏显示的内容</Text>
+          </div>
+          <Row gutter={[16, 12]}>
+            <Col span={8}>
+              <Form.Item label="启用侧边栏" style={{ marginBottom: 0 }}>
+                <Checkbox
+                  checked={sidebarConfig.enabled}
+                  onChange={(e) => setSidebarConfig((c) => ({ ...c, enabled: e.target.checked }))}
+                >
+                  显示侧边栏
+                </Checkbox>
+              </Form.Item>
+            </Col>
+            <Col span={8}>
+              <Form.Item label="侧边栏宽度" style={{ marginBottom: 0 }}>
+                <Select
+                  value={sidebarConfig.width}
+                  size="small"
+                  disabled={!sidebarConfig.enabled}
+                  style={{ width: '100%' }}
+                  options={[
+                    { value: 6, label: '窄 (6/24)' },
+                    { value: 8, label: '标准 (8/24)' },
+                    { value: 10, label: '宽 (10/24)' },
+                  ]}
+                  onChange={(v) => setSidebarConfig((c) => ({ ...c, width: v }))}
+                />
+              </Form.Item>
+            </Col>
+            <Col span={8}>
+              <Form.Item label="显示系统字段" style={{ marginBottom: 0 }}>
+                <Checkbox
+                  checked={sidebarConfig.showSystemFields}
+                  disabled={!sidebarConfig.enabled}
+                  onChange={(e) => setSidebarConfig((c) => ({ ...c, showSystemFields: e.target.checked }))}
+                >
+                  分配/系统信息
+                </Checkbox>
+              </Form.Item>
+            </Col>
+          </Row>
+          {sidebarConfig.enabled && (
+            <div style={{ marginTop: 12 }}>
+              <Text type="secondary" style={{ fontSize: 12 }}>
+                选择要在侧边栏中显示的面板（可选）：
+              </Text>
+              <Select
+                mode="multiple"
+                value={sidebarConfig.panelLabels}
+                onChange={(labels) => setSidebarConfig((c) => ({ ...c, panelLabels: labels }))}
+                placeholder="选择面板"
+                style={{ width: '100%', marginTop: 8 }}
+                options={detailPanels.map((p, i) => ({
+                  value: p.label || `面板 ${i + 1}`,
+                  label: p.label || `面板 ${i + 1}`,
+                }))}
+              />
+            </div>
+          )}
+        </div>
       </Modal>
     </div>
   );
