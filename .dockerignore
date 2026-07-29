@@ -29,3 +29,6 @@ uploads
 .idea
 ssh_key*
 id_rsa*
+
+# OCR 训练数据文件 (tesseract.js 运行时从 CDN 自动下载，无需打进镜像)
+packages/backend/*.traineddata
