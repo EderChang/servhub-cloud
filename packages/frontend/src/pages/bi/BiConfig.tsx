@@ -105,11 +105,12 @@ const BUILTIN_DASHBOARD_TYPE_OPTIONS = [
 ];
 
 const PLATFORM_OPTIONS = [
-  { value: '天猫', label: '天猫' },
-  { value: '京东', label: '京东' },
-  { value: '拼多多', label: '拼多多' },
-  { value: '抖音', label: '抖音' },
-  { value: '快手', label: '快手' },
+  { value: 'tmall', label: '天猫' },
+  { value: 'taobao', label: '淘宝' },
+  { value: 'jd', label: '京东' },
+  { value: 'pdd', label: '拼多多' },
+  { value: 'douyin', label: '抖音' },
+  { value: 'other', label: '其他' },
 ];
 
 const AGGREGATION_OPTIONS = [
@@ -311,7 +312,7 @@ export default function BiConfig() {
     setEditingShop(shop || null);
     shopForm.setFieldsValue({
       ...(shop || {}),
-      platform: shop?.platform || '天猫',
+      platform: shop?.platform || 'tmall',
       status: shop?.status || 'active',
       allowCustomDashboardLayout: shop?.config?.allowCustomDashboardLayout ?? true,
     });
@@ -1542,6 +1543,9 @@ export default function BiConfig() {
         <Form form={shopForm} layout="vertical">
           <Form.Item name="name" label="店铺名称" rules={[{ required: true, message: '请输入店铺名称' }]}>
             <Input placeholder="请输入店铺名称" />
+          </Form.Item>
+          <Form.Item name="shopKey" label="店铺标识" rules={[{ required: true, message: '请输入店铺标识' }]}>
+            <Input placeholder="请输入店铺唯一标识" />
           </Form.Item>
           <Form.Item name="platform" label="平台" rules={[{ required: true }]}>
             <Select options={PLATFORM_OPTIONS} />
