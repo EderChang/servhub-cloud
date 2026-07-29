@@ -19,6 +19,7 @@ import { DashboardModule } from './modules/dashboard/dashboard.module';
 import { BiModule } from './modules/bi/bi.module';
 import { HrmsModule } from './modules/hrms/hrms.module';
 import { SettingsModule } from './modules/settings/settings.module';
+import { TicketsModule } from './modules/tickets/tickets.module';
 import { SeedsModule } from './modules/seeds/seeds.module';
 import { LicenseModule } from './modules/license/license.module';
 
@@ -56,6 +57,7 @@ import { PermissionGuard } from './common/guards/permission.guard';
     DashboardModule,
     BiModule,
     HrmsModule,
+    TicketsModule,
     SettingsModule,
 
     // 启动时种子数据 (只在首次运行)

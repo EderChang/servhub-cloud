@@ -16,6 +16,7 @@ export default function Login() {
   const { login, isAuthenticated, loading } = useAuthStore();
   const [form] = Form.useForm<{ username: string; password: string }>();
   const [branding, setBranding] = useState(DEFAULT_NAVIGATION_SETTINGS);
+  const [loginError, setLoginError] = useState<string | null>(null);
 
   useEffect(() => {
     void settingsApi.publicBranding().then((value) => {
@@ -51,11 +52,17 @@ export default function Login() {
   }
 
   const handleSubmit = async (values: { username: string; password: string }) => {
+    setLoginError(null);
     try {
       await login(values.username, values.password);
       navigate('/dashboard');
-    } catch {
-      // 错误提示已由 axios 拦截器处理
+    } catch (err: any) {
+      const msg = err?.message || '';
+      if (msg.includes('401') || msg.includes('status code 401')) {
+        setLoginError('用户名或密码错误');
+      } else {
+        setLoginError('登录失败，请检查用户名和密码');
+      }
     }
   };
 
@@ -194,8 +201,19 @@ export default function Login() {
           <Alert
             type="info"
             showIcon
-            message="默认管理员账号: admin / admin@123456"
+            message="默认管理员账号: admin"
+            description="若忘记密码请联系系统管理员重置。"
             style={{ marginBottom: 20 }}
+          />
+        )}
+        {loginError && (
+          <Alert
+            type="error"
+            showIcon
+            message={loginError}
+            style={{ marginBottom: 20 }}
+            closable
+            onClose={() => setLoginError(null)}
           />
         )}
 
@@ -205,7 +223,7 @@ export default function Login() {
           layout="vertical"
           onFinish={handleSubmit}
           autoComplete="off"
-          initialValues={{ username: 'admin', password: 'admin@123456' }}
+          initialValues={{ username: 'admin' }}
           size="large"
           style={{ marginTop: 4 }}
         >

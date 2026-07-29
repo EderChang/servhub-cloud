@@ -381,6 +381,46 @@ export const attachmentsApi = {
   remove: (id: string) => request({ method: 'DELETE', url: `/attachments/${id}` }),
 };
 
+// ============ 工单辅助识别（OCR / 文本提取）============
+export interface TicketsExtractResult {
+  orderNumber?: string;
+  trackingNumber?: string;
+  expressCompany?: string;
+  sku?: string;
+  productName?: string;
+  platform?: string;
+  rawText?: string;
+  candidates?: {
+    orderNumbers?: string[];
+    trackingNumbers?: string[];
+    skuNumbers?: string[];
+    productNames?: string[];
+    platforms?: string[];
+  };
+}
+
+export const ticketsApi = {
+  /** 从复制粘贴的文本中提取订单号/运单号/快递公司 */
+  extractText: (text: string) =>
+    request<TicketsExtractResult>({
+      method: 'POST',
+      url: '/tickets/extract-text',
+      data: { text },
+    }),
+  /** 从图片（粘贴/上传）中OCR识别字段，图片仅在内存处理不保存 */
+  ocrImage: (file: File) => {
+    const fd = new FormData();
+    fd.append('image', file);
+    return request<TicketsExtractResult>({
+      method: 'POST',
+      url: '/tickets/ocr',
+      data: fd,
+      headers: { 'Content-Type': 'multipart/form-data' },
+    });
+  },
+};
+
+
 // ============ 通知、工单提醒与在线求助 ============
 export interface NotificationItem {
   id: string;
@@ -1773,3 +1813,23 @@ export type {
   Attachment,
   Permission,
 };
+
+
+// 订单来源平台枚举（与后端 tickets.service.ts PLATFORM_KEYWORDS 保持一致）
+export const PLATFORM_OPTIONS: Array<{ value: string; label: string }> = [
+  { value: 'jd', label: '京东' },
+  { value: 'douyin', label: '抖音' },
+  { value: 'pdd', label: '拼多多' },
+  { value: 'tb', label: '淘宝' },
+  { value: 'tmall', label: '天猫' },
+  { value: 'wechat', label: '微信视频号' },
+  { value: 'meituan', label: '美团' },
+  { value: 'eleme', label: '饿了么' },
+  { value: 'kuaishou', label: '快手' },
+  { value: 'other', label: '其他' },
+];
+
+export const PLATFORM_VALUE_LABEL: Record<string, string> = PLATFORM_OPTIONS.reduce(
+  (acc, o) => ({ ...acc, [o.value]: o.label }),
+  {},
+);

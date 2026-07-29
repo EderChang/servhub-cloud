@@ -36,6 +36,7 @@ import {
   EditOutlined,
   PlusOutlined,
   ReloadOutlined,
+  UndoOutlined,
   SaveOutlined,
   SettingOutlined,
 } from '@ant-design/icons';
@@ -290,12 +291,21 @@ export default function EntityBuilder() {
         labelPlural: values.labelPlural,
         description: values.description || undefined,
         icon: values.icon || undefined,
-        color: values.color || undefined,
+        color: values.color || null,
       };
       if (isEdit && id) {
         const updated = await entitiesApi.update(id, payload);
         setEntity(updated);
-        updateEntityStore(updated);
+        entityForm.setFieldsValue({
+          name: updated.name,
+          label: updated.label,
+          labelSingular: updated.labelSingular,
+          labelPlural: updated.labelPlural,
+          description: updated.description ?? '',
+          icon: updated.icon ?? '',
+          color: updated.color ?? '',
+        });
+        await reloadEntityStore(true);
         message.success('实体已保存');
       } else {
         const created = await entitiesApi.create({
@@ -305,7 +315,7 @@ export default function EntityBuilder() {
           labelPlural: payload.labelPlural,
           description: payload.description,
           icon: payload.icon,
-          color: payload.color,
+          color: payload.color as string | undefined,
         });
         await reloadEntityStore(true);
         message.success('实体已创建');
@@ -1225,8 +1235,18 @@ export default function EntityBuilder() {
                 getValueFromEvent={(c: { toHexString: () => string }) =>
                   c?.toHexString?.() ?? ''
                 }
+                style={{ marginBottom: 0 }}
               >
-                <ColorPicker showText format="hex" />
+                <Input.Group compact style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
+                  <ColorPicker showText format="hex" />
+                  <Tooltip title="恢复默认颜色">
+                    <Button
+                      size="small"
+                      icon={<UndoOutlined />}
+                      onClick={() => entityForm.setFieldValue('color', '')}
+                    />
+                  </Tooltip>
+                </Input.Group>
               </Form.Item>
             </Col>
             <Col xs={24} md={12}>

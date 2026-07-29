@@ -3,6 +3,7 @@ import {
   IsBoolean,
   IsOptional,
   IsString,
+  ValidateIf,
   Matches,
   MaxLength,
   MinLength,
@@ -50,9 +51,10 @@ export class CreateEntityDto {
 
   @ApiPropertyOptional({ description: '主题色', example: '#1890ff' })
   @IsOptional()
+  @ValidateIf((o) => o.color !== null)
   @IsString()
   @MaxLength(20)
-  color?: string;
+  color?: string | null;
 
   @ApiPropertyOptional({ description: '是否激活', default: true })
   @IsOptional()

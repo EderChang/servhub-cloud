@@ -28,6 +28,7 @@ import {
 import { DynamicField } from '../../components/DynamicField';
 import { LayoutFormRenderer, getDefaultLayout, getLayoutPanels } from '../../components/LayoutFormRenderer';
 import AttachmentPanel from '../../components/AttachmentPanel';
+import OcrRecognitionPanel, { type FieldPatch } from '../../components/OcrRecognitionPanel';
 import {
   attachmentsApi,
   entitiesApi,
@@ -446,6 +447,21 @@ export default function TicketEdit() {
       </div>
 
       <Form form={form} layout="vertical" onFinish={handleSave}>
+        <div style={{ marginBottom: 16 }}>
+          <OcrRecognitionPanel
+            onApply={(patch: FieldPatch) => {
+              form.setFieldsValue(patch);
+            }}
+            currentValues={{
+              orderNumber: typeof watchedValues.orderNumber === 'string' ? watchedValues.orderNumber : undefined,
+              trackingNumber: typeof watchedValues.trackingNumber === 'string' ? watchedValues.trackingNumber : undefined,
+              expressCompany: typeof watchedValues.expressCompany === 'string' ? watchedValues.expressCompany : undefined,
+              sku: typeof watchedValues.sku === 'string' ? watchedValues.sku : undefined,
+              productName: typeof watchedValues.productName === 'string' ? watchedValues.productName : undefined,
+              platform: typeof watchedValues.platform === 'string' ? watchedValues.platform : undefined,
+            }}
+          />
+        </div>
         <Row gutter={[16, 16]} align="top">
           <Col xs={24} md={16}>
             {hasLayout ? (

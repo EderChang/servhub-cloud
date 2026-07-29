@@ -59,21 +59,27 @@ export const useAuthStore = create<AuthState>((set, get) => ({
   },
 
   login: async (username, password) => {
-    const data = await request<{
-      accessToken: string;
-      refreshToken: string;
-      expiresIn: number;
-      user: AuthUser;
-    }>({
-      method: 'POST',
-      url: '/auth/login',
-      data: { username, password },
-    });
-    localStorage.setItem('accessToken', data.accessToken);
-    localStorage.setItem('refreshToken', data.refreshToken);
-    localStorage.setItem('user', JSON.stringify(data.user));
-    set({ user: data.user, isAuthenticated: true });
-    return data.user;
+    set({ loading: true });
+    try {
+      const data = await request<{
+        accessToken: string;
+        refreshToken: string;
+        expiresIn: number;
+        user: AuthUser;
+      }>({
+        method: 'POST',
+        url: '/auth/login',
+        data: { username, password },
+      });
+      localStorage.setItem('accessToken', data.accessToken);
+      localStorage.setItem('refreshToken', data.refreshToken);
+      localStorage.setItem('user', JSON.stringify(data.user));
+      set({ user: data.user, isAuthenticated: true, loading: false });
+      return data.user;
+    } catch (err) {
+      set({ loading: false });
+      throw err;
+    }
   },
 
   logout: async () => {

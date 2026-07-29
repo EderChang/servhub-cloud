@@ -150,7 +150,7 @@ export class EntitiesService {
         ...(dto.labelPlural !== undefined ? { labelPlural: dto.labelPlural } : {}),
         ...(dto.description !== undefined ? { description: dto.description } : {}),
         ...(dto.icon !== undefined ? { icon: dto.icon } : {}),
-        ...(dto.color !== undefined ? { color: dto.color } : {}),
+        ...(dto.color !== undefined ? { color: dto.color || null } : {}),
         ...(dto.isActive !== undefined ? { isActive: dto.isActive } : {}),
       },
       include: { fields: { orderBy: { order: 'asc' } }, layouts: true },
