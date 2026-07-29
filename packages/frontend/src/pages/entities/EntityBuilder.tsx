@@ -1074,7 +1074,7 @@ export default function EntityBuilder() {
         editingDetailLayout.id,
         {
           panels: detailPanels,
-          sidebar: sidebarConfig.enabled ? sidebarConfig : undefined,
+          sidebar: sidebarConfig.enabled ? { ...sidebarConfig } : undefined,
         } as Partial<LayoutDef>,
       );
       setLayouts((current) =>

@@ -85,9 +85,9 @@ function detectPlatform(text: string, orderNumber?: string): string | undefined 
     for (const kw of p.keywords) {
       if (upper.includes(kw.toUpperCase())) score += 5;
     }
-    // 2) 订单号前缀匹配（+15 分，优先级最高）
+    // 2) 订单号前缀匹配（+20 分，优先级最高）
     if (p.prefix && orderNumber && p.prefix.test(orderNumber)) {
-      score += 15;
+      score += 20;
     }
     // 3) 特征词命中（每个特征 +3 分，用来区分相似度高的平台，比如京东 vs 天猫 vs 淘宝）
     for (const feat of p.features) {
@@ -99,7 +99,14 @@ function detectPlatform(text: string, orderNumber?: string): string | undefined 
     }
   }
 
-  return best?.value;
+  // 阈值：至少需要有较强的证据才能返回平台
+  // 如果没有订单号前缀匹配，需要至少 8 分（关键词+特征词组合）
+  if (!best) return undefined;
+  const hasPrefixMatch = orderNumber && PLATFORM_KEYWORDS.some(
+    (p) => p.prefix && p.prefix.test(orderNumber) && p.value === best!.value
+  );
+  if (!hasPrefixMatch && best.score < 8) return undefined;
+  return best.value;
 }
 
 
@@ -150,6 +157,7 @@ function extractAll(text: string, patterns: Array<{ name: string; regex: RegExp 
       const cleaned = m.replace(/[-_\s]/g, '').toUpperCase();
       if (!set.has(cleaned)) {
         set.add(cleaned);
+        // 保留原始匹配值（用于位置查找）和清理后的值（用于去重）
         result.push(m.trim());
       }
     }
@@ -237,11 +245,16 @@ function pickClosest(text: string, candidates: string[], labels: string[]): stri
   if (candidates.length === 0) return undefined;
   if (candidates.length === 1) return candidates[0];
 
-  // 查找最近的标签出现位置
+  // 查找最近的标签出现位置（使用不区分大小写查找）
+  const upperText = text.toUpperCase();
   let bestIdx = 0;
   let bestDistance = Infinity;
   for (let i = 0; i < candidates.length; i++) {
-    const candPos = text.indexOf(candidates[i]);
+    // 尝试原始值、大写值、去除分隔符后的值
+    const cand = candidates[i];
+    let candPos = text.indexOf(cand);
+    if (candPos === -1) candPos = upperText.indexOf(cand.toUpperCase());
+    if (candPos === -1) candPos = upperText.indexOf(cand.replace(/[-_\s]/g, '').toUpperCase());
     if (candPos === -1) continue;
     for (const label of labels) {
       const labelPos = text.lastIndexOf(label, candPos);
@@ -509,8 +522,18 @@ export class TicketsService implements OnModuleDestroy {
     const skuCandidates = extractSkuCandidates(text);
     const sku = pickClosestSku(text, skuCandidates);
 
-    // 4) 平台识别
-    const platform = detectPlatform(text, orderNumber);
+    // 4) 平台识别（订单号有字母前缀时直接推断，纯数字时加强上下文分析）
+    let platform = detectPlatform(text, orderNumber);
+    // 若未识别到平台且订单号为纯数字，尝试用更强的上下文规则
+    if (!platform && orderNumber && /^\d+$/.test(orderNumber)) {
+      // 天猫/淘宝/抖音/快手 的纯数字订单号通常伴随特定上下文
+      if (/天猫|TMALL|品牌日|旗舰店|天猫超市/.test(text)) platform = 'tmall';
+      else if (/淘宝|TAOBAO|淘金币|亲，/.test(text)) platform = 'tb';
+      else if (/抖音|抖店|DY|抖音小店|巨量/.test(text)) platform = 'douyin';
+      else if (/拼多多|PDD|多多|砍价|小额打款/.test(text)) platform = 'pdd';
+      else if (/快手|KS|快手小店|老铁/.test(text)) platform = 'kuaishou';
+      else if (/京东|JD|京东物流|京东自营|京喜/.test(text)) platform = 'jd';
+    }
 
     return {
       orderNumber,
