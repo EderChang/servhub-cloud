@@ -57,7 +57,7 @@ import {
 } from '../navigation/config';
 import NotificationCenter from '../components/NotificationCenter';
 import OnlineHelp from '../components/OnlineHelp';
-import PageTabs from '../components/PageTabs';
+import PageTabs, { tabStore, KeepAliveContent } from '../components/PageTabs';
 import { useThemeStore } from '../stores/theme';
 import HeaderAttendance from '../components/HeaderAttendance';
 import AttendanceGuard from '../components/AttendanceGuard';
@@ -104,7 +104,7 @@ function getEntityIcon(icon?: string | null, color?: string | null) {
 
 export default function MainLayout() {
   const [isNarrow, setIsNarrow] = useState(() => window.innerWidth < 768);
-  const [collapsed, setCollapsed] = useState(() => window.innerWidth < 768);
+  const [collapsed, setCollapsed] = useState(false);
   const [menuOpenKeys, setMenuOpenKeys] = useState<string[]>(['group-entities']);
   const [dashboardDefinitions, setDashboardDefinitions] = useState<BiDashboardDefinition[]>([]);
   const [navigationSettings, setNavigationSettings] =
@@ -137,7 +137,7 @@ export default function MainLayout() {
         .then((value) => {
           const normalized = normalizeNavigationSettings(value);
           setNavigationSettings(normalized);
-          setCollapsed(normalized.defaultCollapsed || window.innerWidth < 768);
+          setCollapsed(normalized.defaultCollapsed ?? false);
         })
         .catch(() => setNavigationSettings(DEFAULT_NAVIGATION_SETTINGS));
     };
@@ -713,7 +713,7 @@ export default function MainLayout() {
             background: token.colorBgLayout,
           }}
         >
-
+<KeepAliveContent />
         </Content>
         {navigationSettings.copyright && (
           <footer

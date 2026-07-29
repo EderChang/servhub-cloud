@@ -115,16 +115,115 @@ export function KeepAliveOutlet({
   );
 }
 
+/**
+ * KeepAlive 页面内容渲染器：放在 Content 内部使用。
+ * 读取 PageTabs 的内部状态来决定缓存哪些路由。
+ */
+export function PageTabsContent() {
+  const location = useLocation();
+  const currentPath = location.pathname;
+
+  // 读取全局的 tabs 状态（通过 localStorage 事件或 context）
+  // 但更简单的方式：直接从 PageTabs 暴露的 store 读取
+  return <KeepAliveContent />;
+}
+
+class TabStore {
+  tabs: TabItem[] = [{ key: HOME_PATH, label: '仪表盘', path: HOME_PATH, closable: false }];
+  refreshKeys: Record<string, number> = {};
+  activeKey: string = HOME_PATH;
+  listeners: Set<() => void> = new Set();
+
+  setTabs(tabs: TabItem[]) {
+    this.tabs = tabs;
+    this.listeners.forEach((l) => l());
+  }
+  setRefreshKeys(keys: Record<string, number>) {
+    this.refreshKeys = keys;
+    this.listeners.forEach((l) => l());
+  }
+  setActiveKey(key: string) {
+    this.activeKey = key;
+    this.listeners.forEach((l) => l());
+  }
+}
+
+export const tabStore = new TabStore();
+
+export function KeepAliveContent() {
+  const outlet = useOutlet();
+  const [, forceUpdate] = useState(0);
+  const { tabs, refreshKeys, activeKey } = tabStore;
+
+  useEffect(() => {
+    const listener = () => forceUpdate((v) => v + 1);
+    tabStore.listeners.add(listener);
+    return () => { tabStore.listeners.delete(listener); };
+  }, []);
+
+  const tabKeys = useMemo(() => new Set(tabs.map((t) => t.key)), [tabs]);
+  const [cache, setCache] = useState<Record<string, React.ReactNode>>({});
+
+  useEffect(() => {
+    if (outlet) {
+      setCache((prev) => {
+        if (prev[activeKey] === outlet) return prev;
+        return { ...prev, [activeKey]: outlet };
+      });
+    }
+  }, [activeKey, outlet]);
+
+  useEffect(() => {
+    setCache((prev) => {
+      const next: Record<string, React.ReactNode> = {};
+      for (const [k, v] of Object.entries(prev)) {
+        if (tabKeys.has(k)) next[k] = v;
+      }
+      return next;
+    });
+  }, [tabKeys]);
+
+  return (
+    <>
+      {Object.entries(cache).map(([key, element]) => {
+        const rKey = `${key}__${refreshKeys[key] ?? 0}`;
+        return (
+          <div
+            key={rKey}
+            style={{ display: key === activeKey ? 'block' : 'none' }}
+          >
+            {element}
+          </div>
+        );
+      })}
+    </>
+  );
+}
+
 export default function PageTabs() {
   const location = useLocation();
   const navigate = useNavigate();
   const { token } = theme.useToken();
   const currentPath = location.pathname;
 
-  const [tabs, setTabs] = useState<TabItem[]>([
-    { key: HOME_PATH, label: '仪表盘', path: HOME_PATH, closable: false },
-  ]);
-  const [refreshKeys, setRefreshKeys] = useState<Record<string, number>>({});
+  const [tabs, setTabsState] = useState<TabItem[]>(tabStore.tabs);
+  const [refreshKeys, setRefreshKeysState] = useState<Record<string, number>>(tabStore.refreshKeys);
+
+  const setTabs = useCallback((updater: (prev: TabItem[]) => TabItem[]) => {
+    setTabsState((prev) => {
+      const next = updater(prev);
+      tabStore.setTabs(next);
+      return next;
+    });
+  }, []);
+
+  const setRefreshKeys = useCallback((updater: (prev: Record<string, number>) => Record<string, number>) => {
+    setRefreshKeysState((prev) => {
+      const next = updater(prev);
+      tabStore.setRefreshKeys(next);
+      return next;
+    });
+  }, []);
 
   // 当路由变化时，自动添加标签
   useEffect(() => {
@@ -220,47 +319,40 @@ export default function PageTabs() {
   );
 
   return (
-    <>
-      <div
-        style={{
-          background: token.colorBgContainer,
-          borderBottom: `1px solid ${token.colorBorderSecondary}`,
-          padding: '0 16px',
-          display: 'flex',
-          alignItems: 'center',
-          height: 38,
-          overflow: 'hidden',
-        }}
-      >
-        <Tabs
-          activeKey={activeKey}
-          onChange={handleChange}
-          onEdit={handleEdit}
-          type="editable-card"
-          hideAdd
-          size="small"
-          tabPosition="top"
-          items={tabs.map((t) => ({
-            key: t.key,
-            label: renderLabel(t),
-            closable: t.closable,
-            closeIcon: <CloseOutlined style={{ fontSize: 10 }} />,
-          }))}
-          style={{
-            flex: 1,
-            minWidth: 0,
-          }}
-          tabBarStyle={{
-            margin: 0,
-            borderBottom: 'none',
-          }}
-        />
-      </div>
-      <KeepAliveOutlet
+    <div
+      style={{
+        background: token.colorBgContainer,
+        borderBottom: `1px solid ${token.colorBorderSecondary}`,
+        padding: '0 16px',
+        display: 'flex',
+        alignItems: 'center',
+        height: 38,
+        overflow: 'hidden',
+      }}
+    >
+      <Tabs
         activeKey={activeKey}
-        tabKeys={tabKeys}
-        refreshKeys={refreshKeys}
+        onChange={handleChange}
+        onEdit={handleEdit}
+        type="editable-card"
+        hideAdd
+        size="small"
+        tabPosition="top"
+        items={tabs.map((t) => ({
+          key: t.key,
+          label: renderLabel(t),
+          closable: t.closable,
+          closeIcon: <CloseOutlined style={{ fontSize: 10 }} />,
+        }))}
+        style={{
+          flex: 1,
+          minWidth: 0,
+        }}
+        tabBarStyle={{
+          margin: 0,
+          borderBottom: 'none',
+        }}
       />
-    </>
+    </div>
   );
 }
