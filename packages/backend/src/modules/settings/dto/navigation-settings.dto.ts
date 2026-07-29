@@ -129,6 +129,11 @@ export class NavigationSettingsDto {
   logoUrl?: string;
 
   @IsOptional()
+  @IsString()
+  @MaxLength(2000000)
+  logoDarkUrl?: string;
+
+  @IsOptional()
   @IsInt()
   @Min(20)
   @Max(80)

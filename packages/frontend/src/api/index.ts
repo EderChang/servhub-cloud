@@ -628,6 +628,8 @@ export interface NavigationSettings {
   brandTitle: string;
   collapsedTitle: string;
   logoUrl?: string;
+  /** 深色模式下的页眉 Logo（为空时回退到 logoUrl）。 */
+  logoDarkUrl?: string;
   /** 页眉 Logo 的边长（像素），图片本身仍保持原始比例。 */
   logoSize?: number;
   /** 浏览器标签页标题；为空时使用展开标题。 */
@@ -651,7 +653,7 @@ export interface NavigationSettings {
 
 export const settingsApi = {
   public: () => request<Record<string, unknown>>({ method: 'GET', url: '/settings/public' }),
-  publicBranding: () => request<Pick<NavigationSettings, 'brandTitle' | 'browserTitle' | 'logoUrl' | 'faviconUrl' | 'loginSubtitle' | 'loginBackgroundUrl' | 'loginShowDefaultHint' | 'loginButtonText'>>({ method: 'GET', url: '/settings/branding' }),
+  publicBranding: () => request<Pick<NavigationSettings, 'brandTitle' | 'browserTitle' | 'logoUrl' | 'logoDarkUrl' | 'faviconUrl' | 'loginSubtitle' | 'loginBackgroundUrl' | 'loginShowDefaultHint' | 'loginButtonText'>>({ method: 'GET', url: '/settings/branding' }),
   list: () =>
     request<Array<{ key: string; value: unknown; type: string }>>({ method: 'GET', url: '/settings' }),
   get: (key: string) =>

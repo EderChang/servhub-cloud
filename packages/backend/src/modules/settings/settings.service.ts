@@ -11,6 +11,7 @@ const DEFAULT_NAVIGATION_SETTINGS: NavigationSettingsDto = {
   brandTitle: 'EasyGanGan 客服管理工作台系统',
   collapsedTitle: 'EasyGanGan',
   logoUrl: '',
+  logoDarkUrl: '',
   logoSize: 38,
   browserTitle: 'EasyGanGan',
   faviconUrl: '',
@@ -175,6 +176,7 @@ export class SettingsService {
       brandTitle: navigation.brandTitle,
       browserTitle: navigation.browserTitle || navigation.brandTitle,
       logoUrl: navigation.logoUrl || '',
+      logoDarkUrl: navigation.logoDarkUrl || '',
       faviconUrl: navigation.faviconUrl || navigation.logoUrl || '',
       loginSubtitle: navigation.loginSubtitle || '',
       loginBackgroundUrl: navigation.loginBackgroundUrl || '',
@@ -192,6 +194,7 @@ export class SettingsService {
       ...DEFAULT_NAVIGATION_SETTINGS,
       ...(saved && typeof saved === 'object' ? saved : {}),
       logoUrl: typeof saved?.logoUrl === 'string' ? saved.logoUrl : '',
+      logoDarkUrl: typeof saved?.logoDarkUrl === 'string' ? saved.logoDarkUrl : '',
       logoSize: Number.isFinite(Number(saved?.logoSize))
         ? Math.min(80, Math.max(20, Number(saved?.logoSize)))
         : DEFAULT_NAVIGATION_SETTINGS.logoSize,

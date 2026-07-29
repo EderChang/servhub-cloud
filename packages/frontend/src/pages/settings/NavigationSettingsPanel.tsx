@@ -684,6 +684,36 @@ export default function NavigationSettingsPanel() {
               <div style={{ color: '#8c8c8c', fontSize: 12, marginTop: 4 }}>
                 支持 PNG、JPG、WebP、SVG，页眉会自动保持图片比例。
               </div>
+              <Text type="secondary" style={{ display: 'block', marginTop: 12 }}>深色模式 Logo</Text>
+              <div style={{ display: 'flex', alignItems: 'center', gap: 8, minHeight: 32 }}>
+                <Upload
+                  accept="image/png,image/jpeg,image/webp,image/svg+xml"
+                  maxCount={1}
+                  showUploadList={false}
+                  beforeUpload={(file) => {
+                    if (file.size > 2 * 1024 * 1024) {
+                      message.error('Logo 文件不能超过 2MB');
+                      return Upload.LIST_IGNORE;
+                    }
+                    const reader = new FileReader();
+                    reader.onload = () => {
+                      void save({ ...config, logoDarkUrl: String(reader.result || '') });
+                    };
+                    reader.readAsDataURL(file);
+                    return false;
+                  }}
+                >
+                  <Button icon={<UploadOutlined />}>上传深色 Logo</Button>
+                </Upload>
+                {config.logoDarkUrl && (
+                  <Button type="link" danger onClick={() => void save({ ...config, logoDarkUrl: '' })}>
+                    移除
+                  </Button>
+                )}
+              </div>
+              <div style={{ color: '#8c8c8c', fontSize: 12, marginTop: 4 }}>
+                深色模式下显示的 Logo，留空则使用上方默认 Logo。
+              </div>
             </Col>
             <Col xs={12} md={4}>
               <Text type="secondary">Logo 大小（px）</Text>

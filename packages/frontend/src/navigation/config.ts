@@ -38,6 +38,7 @@ export const DEFAULT_NAVIGATION_SETTINGS: NavigationSettings = {
   brandTitle: 'EasyGanGan 客服管理工作台系统',
   collapsedTitle: 'EasyGanGan',
   logoUrl: '',
+  logoDarkUrl: '',
   logoSize: 38,
   browserTitle: 'EasyGanGan',
   faviconUrl: '',
@@ -81,6 +82,7 @@ export function normalizeNavigationSettings(
     collapsedTitle:
       value?.collapsedTitle || DEFAULT_NAVIGATION_SETTINGS.collapsedTitle,
     logoUrl: typeof value?.logoUrl === 'string' ? value.logoUrl : '',
+    logoDarkUrl: typeof value?.logoDarkUrl === 'string' ? value.logoDarkUrl : '',
     logoSize:
       Number.isFinite(Number(value?.logoSize))
         ? Math.min(80, Math.max(20, Number(value?.logoSize)))

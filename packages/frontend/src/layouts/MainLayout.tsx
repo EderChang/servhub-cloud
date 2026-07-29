@@ -592,12 +592,20 @@ export default function MainLayout() {
             onClick={() => setCollapsed(!collapsed)}
           />
           <div style={{ display: 'flex', alignItems: 'center', gap: 9, minWidth: 0 }}>
-            {navigationSettings.logoUrl ? (
-              <img
-                src={navigationSettings.logoUrl}
-                alt="系统 Logo"
-                style={{ width: logoSize, height: logoSize, objectFit: 'contain', flexShrink: 0 }}
-              />
+            {(mode === 'dark' && (navigationSettings.logoDarkUrl || navigationSettings.logoUrl))
+              ? (
+                <img
+                  src={navigationSettings.logoDarkUrl || navigationSettings.logoUrl}
+                  alt="系统 Logo"
+                  style={{ width: logoSize, height: logoSize, objectFit: 'contain', flexShrink: 0 }}
+                />
+              )
+              : (mode === 'light' && navigationSettings.logoUrl) ? (
+                <img
+                  src={navigationSettings.logoUrl}
+                  alt="系统 Logo"
+                  style={{ width: logoSize, height: logoSize, objectFit: 'contain', flexShrink: 0 }}
+                />
             ) : (
               <div style={{ width: logoSize, height: logoSize, borderRadius: 8, background: token.colorPrimary, color: '#fff', display: 'grid', placeItems: 'center', fontWeight: 700, flexShrink: 0 }}>
                 {(navigationSettings.brandTitle || 'E').slice(0, 1)}
@@ -684,7 +692,7 @@ export default function MainLayout() {
           collapsedWidth={isNarrow ? 64 : navigationSettings.collapsedWidth}
           theme="dark"
           width={navigationSettings.sidebarWidth}
-          style={{ overflow: 'auto', height: 'calc(100vh - 48px)', position: 'sticky', top: 48, left: 0 }}
+          style={{ overflow: 'auto', height: 'calc(100vh - 86px)', position: 'sticky', top: 86, left: 0 }}
         >
           <Menu
             theme="dark"
