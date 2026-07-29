@@ -1,7 +1,9 @@
 import {
   Body,
   Controller,
+  Get,
   Post,
+  Query,
   UploadedFile,
   UseInterceptors,
   BadRequestException,
@@ -90,5 +92,15 @@ export class TicketsController {
   async ocr(@UploadedFile() file: Express.Multer.File, @CurrentUser() _user: AuthenticatedUser): Promise<OcrResultDto> {
     if (!file) throw new BadRequestException('未提供图片');
     return this.ticketsService.recognizeFromImage(file) as any;
+  }
+
+  @Get('product-name')
+  @ApiOperation({
+    summary: '根据 SKU 查询商品名称',
+    description: '在商品 SKU/编号 字段填写后，自动查询并返回对应的商品名称。未找到时返回 null。',
+  })
+  async findProductName(@Query('sku') sku: string) {
+    const name = await this.ticketsService.findProductNameBySku(sku);
+    return { success: true, data: { sku, name } };
   }
 }

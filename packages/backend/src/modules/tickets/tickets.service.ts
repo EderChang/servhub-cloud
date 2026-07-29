@@ -1,5 +1,6 @@
 import { BadRequestException, Injectable, Logger, OnModuleDestroy } from '@nestjs/common';
 import { ExtractTextDto } from './dto';
+import { PrismaService } from '../../prisma/prisma.service';
 
 /** 快递公司映射：关键词 -> 枚举 value */
 const EXPRESS_MAP: Array<{ value: string; keywords: string[] }> = [
@@ -472,6 +473,8 @@ function filterTrackingCandidates(
 export class TicketsService implements OnModuleDestroy {
   private readonly logger = new Logger(TicketsService.name);
 
+  constructor(private readonly prisma: PrismaService) {}
+
   /** 从纯文本中提取订单号 / 运单号 / 快递公司 */
   extractFromText(dto: ExtractTextDto) {
     const text = (dto.text ?? '').trim();
@@ -664,6 +667,25 @@ export class TicketsService implements OnModuleDestroy {
       return words.join('\n');
     }
     throw new Error(`不支持的 OCR_PROVIDER: ${provider}`);
+  }
+
+  /**
+   * 根据 SKU 查询商品名称。
+   * 支持精确匹配和去除前后空格后的匹配。
+   * 未找到时返回 null（前端展示为 '-'）。
+   */
+  async findProductNameBySku(sku: string): Promise<string | null> {
+    const trimmed = (sku ?? '').trim();
+    if (!trimmed) return null;
+    try {
+      const rows = await this.prisma.$queryRaw<
+        Array<{ name: string }>
+      >`SELECT name FROM "ProductSkuMapping" WHERE sku = ${trimmed} LIMIT 1`;
+      return rows[0]?.name ?? null;
+    } catch (e) {
+      this.logger.warn(`查询商品名称失败: ${e}`);
+      return null;
+    }
   }
 
   /** 模块销毁时清理 Tesseract worker */
