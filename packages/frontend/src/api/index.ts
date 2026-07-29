@@ -151,6 +151,7 @@ export const entitiesApi = {
     description?: string;
     icon?: string;
     color?: string;
+    options?: Record<string, unknown>;
   }) => request<EntityDef>({ method: 'POST', url: '/entities', data }),
   update: (id: string, data: Partial<EntityDef>) =>
     request<EntityDef>({ method: 'PATCH', url: `/entities/${id}`, data }),

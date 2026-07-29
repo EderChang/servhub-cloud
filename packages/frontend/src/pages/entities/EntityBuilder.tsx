@@ -115,6 +115,9 @@ interface EntityFormValues {
   description?: string;
   icon?: string;
   color?: string;
+  copyEnabled?: boolean;
+  copyTemplate?: string;
+  copyFields?: string[];
 }
 
 export default function EntityBuilder() {
@@ -303,6 +306,13 @@ export default function EntityBuilder() {
     }
     setSavingEntity(true);
     try {
+      const options = {
+        copyTemplate: {
+          enabled: values.copyEnabled ?? false,
+          template: values.copyTemplate ?? '',
+          fields: values.copyFields ?? [],
+        },
+      };
       const payload = {
         name: values.name,
         label: values.label,
@@ -311,6 +321,7 @@ export default function EntityBuilder() {
         description: values.description || undefined,
         icon: values.icon || undefined,
         color: values.color || null,
+        options,
       };
       if (isEdit && id) {
         const updated = await entitiesApi.update(id, payload);
@@ -323,6 +334,9 @@ export default function EntityBuilder() {
           description: updated.description ?? '',
           icon: updated.icon ?? '',
           color: updated.color ?? '',
+          copyEnabled: updated.options?.copyTemplate?.enabled ?? false,
+          copyTemplate: updated.options?.copyTemplate?.template ?? '',
+          copyFields: updated.options?.copyTemplate?.fields ?? [],
         });
         await reloadEntityStore(true);
         message.success('实体已保存');
@@ -335,6 +349,7 @@ export default function EntityBuilder() {
           description: payload.description,
           icon: payload.icon,
           color: payload.color as string | undefined,
+          options: payload.options,
         });
         await reloadEntityStore(true);
         message.success('实体已创建');
