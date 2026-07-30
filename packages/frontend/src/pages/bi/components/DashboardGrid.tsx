@@ -27,8 +27,6 @@ export interface WidgetConfig {
   metricCalcType?: MetricCalcType;
   formula?: string;
   color?: string;
-  /** 数据集ID：不传则继承看板全局选择 */
-  datasetId?: string;
 }
 
 export interface DashboardWidgetConfig {
@@ -50,8 +48,6 @@ interface DashboardGridProps {
   editable?: boolean;
   /** 可用字段列表 */
   availableFields?: Array<{ value: string; label: string; type?: 'number' | 'string' }>;
-  /** 可选数据集列表（用于卡片级选择） */
-  datasets?: Array<{ value: string; label: string }>;
 }
 
 const WIDGET_TYPE_OPTIONS: Array<{
@@ -181,7 +177,6 @@ export default function DashboardGrid({
   renderWidget,
   editable = true,
   availableFields = [],
-  datasets = [],
 }: DashboardGridProps) {
   const [draggingId, setDraggingId] = useState<string | null>(null);
   const [dragStart, setDragStart] = useState<{
@@ -450,7 +445,6 @@ export default function DashboardGrid({
       metricCalcType: widget.config?.metricCalcType || 'sum',
       formula: widget.config?.formula,
       color: widget.config?.color,
-      datasetId: widget.config?.datasetId,
       widgetX: widget.x,
       widgetY: widget.y,
       widgetWidth: widget.w,
@@ -488,7 +482,6 @@ export default function DashboardGrid({
                   metricCalcType: values.metricCalcType,
                   formula: values.formula,
                   color: values.color,
-                  datasetId: values.datasetId,
                   filters: widgetFilters,
                 },
               }
@@ -761,22 +754,6 @@ export default function DashboardGrid({
               options={WIDGET_TYPE_OPTIONS.map((o) => ({ value: o.type, label: o.label }))}
             />
           </Form.Item>
-
-          {datasets.length > 0 && (
-            <Form.Item
-              name="datasetId"
-              label="数据集"
-              tooltip="选择此卡片使用的数据集，不选则使用看板全局选择或全部数据集汇总"
-            >
-              <Select
-                allowClear
-                placeholder="使用看板全局选择（或汇总全部数据集）"
-                showSearch
-                optionFilterProp="label"
-                options={datasets}
-              />
-            </Form.Item>
-          )}
 
           {editingWidget?.type === 'table' && (
             <Form.Item

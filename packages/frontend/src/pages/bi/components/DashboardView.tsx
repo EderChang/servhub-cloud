@@ -629,9 +629,8 @@ export default function DashboardView({ dashboardType, definition }: DashboardVi
             endDate,
             filters: combinedFilters,
           };
-          // 卡片级 datasetId 优先，否则用全局
-          const effectiveDatasetId = widget.config?.datasetId || selectedDatasetId;
-          if (effectiveDatasetId) params.datasetId = effectiveDatasetId;
+          // 使用全局数据集选择
+          if (selectedDatasetId) params.datasetId = selectedDatasetId;
           try {
             if (widget.type === 'kpi') {
               const kpiConfigs = getKpiConfigs(dashboardType, definition);
@@ -1289,10 +1288,6 @@ th{background:#f8fafc;color:#4b5563;position:sticky;top:0}
                 onChange={handleWidgetsChange}
                 renderWidget={renderWidget}
                 availableFields={availableFields}
-                datasets={datasets.map((d) => ({
-                  value: d.id,
-                  label: `${d.name || d.id} (${d.rowCount ?? 0} 条)`,
-                }))}
                 editable={allowCustomLayout}
               />
             </Col>
