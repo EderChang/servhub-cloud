@@ -851,7 +851,7 @@ export class BiUploadService {
         '花费', '佣金', '成本', '收入', '支出', '转化', 'UV', 'PV', 'GMV', '客单',
         '率', '比', '单价', '费用', '买家', '卖家', '访客', '浏览', '点击',
         '下单', '支付', '订单', '商品', '件数', '包裹', '物流',
-      ].some((k) => lower.includes(k.toLowerCase())),
+      ].some((k) => lower.includes(k.toLowerCase()))
     )
       return 'number';
     if (['是否', 'is_', 'has_'].some((k) => lower.includes(k))) return 'boolean';
