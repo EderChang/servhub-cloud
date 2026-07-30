@@ -45,8 +45,6 @@ interface FieldDef {
   description: string | null;
   order: number;
 }
-
-// Prisma 类型别名 (Prisma 客户端因 SQLite+Json 环境问题未正确生成, 暂用本地别名)
 type RecordWhereInput = Record<string, unknown>;
 type InputJsonValue = unknown;
 type RecordOrderByWithRelationInput = Record<string, 'asc' | 'desc'>;
@@ -117,10 +115,7 @@ export class RecordsService {
     private readonly prisma: PrismaService,
     private readonly notificationsService: NotificationsService,
   ) {}
-
-  // ============ 查询 ============
-
-  async findRecords(entityName: string, query: QueryRecordsDto, user: AuthenticatedUser) {
+async findRecords(entityName: string, query: QueryRecordsDto, user: AuthenticatedUser) {
     const entityDef = await this.getEntityDef(entityName);
 
     const page = query.page ?? 1;
@@ -158,8 +153,6 @@ export class RecordsService {
       const cond = this.buildDataJsonFilter(f.field, f.operator, f.value);
       if (cond) conditions.push(cond);
     }
-
-    // 搜索: name 系统字段 + 可搜索的数据字段
     // SQLite 下 data 为 String 类型, 使用 contains 进行子串匹配
     if (query.search) {
       const orParts: RecordWhereInput[] = [{ name: { contains: query.search } }];
@@ -175,8 +168,6 @@ export class RecordsService {
       deletedAt: null,
       ...(conditions.length > 0 ? { AND: conditions } : {}),
     };
-
-    // 排序
     const orderBy = this.buildOrderBy(query.orderBy, query.orderDir ?? 'desc');
 
     const [total, records] = await Promise.all([
@@ -208,10 +199,7 @@ export class RecordsService {
     const record = await this.getRecordForUser(entityDef, id, user, 'read');
     return this.transformRecord(record);
   }
-
-  // ============ 创建 ============
-
-  async createRecord(entityName: string, dto: CreateRecordDto, user: AuthenticatedUser) {
+async createRecord(entityName: string, dto: CreateRecordDto, user: AuthenticatedUser) {
     const entityDef = await this.getEntityDef(entityName);
     return this.createRecordInternal(entityDef, dto, user);
   }
@@ -279,10 +267,7 @@ export class RecordsService {
 
     return { items: created, count: created.length };
   }
-
-  // ============ 更新 ============
-
-  async updateRecord(
+async updateRecord(
     entityName: string,
     id: string,
     dto: UpdateRecordDto,
@@ -414,17 +399,12 @@ export class RecordsService {
       },
     );
 
-    // TODO: 触发工作流 (recordUpdated)
-
     return {
       ...this.transformRecord(updated),
       syncedRecords,
     };
   }
-
-  // ============ 删除 (软删除) ============
-
-  async deleteRecord(entityName: string, id: string, user: AuthenticatedUser) {
+async deleteRecord(entityName: string, id: string, user: AuthenticatedUser) {
     const entityDef = await this.getEntityDef(entityName);
     await this.getRecordForUser(entityDef, id, user, 'delete');
 
@@ -488,10 +468,7 @@ export class RecordsService {
 
     return { success: true, count: result };
   }
-
-  // ============ 分配 ============
-
-  async assignRecord(
+async assignRecord(
     entityName: string,
     id: string,
     dto: AssignRecordDto,
@@ -562,10 +539,7 @@ export class RecordsService {
 
     return this.transformRecord(updated);
   }
-
-  // ============ 活动历史 ============
-
-  async getRecordActivities(entityName: string, id: string, user: AuthenticatedUser) {
+async getRecordActivities(entityName: string, id: string, user: AuthenticatedUser) {
     const entityDef = await this.getEntityDef(entityName);
     await this.getRecordForUser(entityDef, id, user, 'read');
 
@@ -583,10 +557,7 @@ export class RecordsService {
       take: 100,
     });
   }
-
-  // ============ 复制 ============
-
-  async duplicateRecord(entityName: string, id: string, user: AuthenticatedUser) {
+async duplicateRecord(entityName: string, id: string, user: AuthenticatedUser) {
     const entityDef = await this.getEntityDef(entityName);
     const original = await this.getRecordForUser(entityDef, id, user, 'read');
 
@@ -898,10 +869,7 @@ export class RecordsService {
         return value;
     }
   }
-
-  // ============ 内部: 实体定义查询 ============
-
-  private async getEntityDef(entityName: string) {
+private async getEntityDef(entityName: string) {
     const entity = await this.prisma.entityDef.findUnique({
       where: { name: entityName },
       include: { fields: { orderBy: { order: 'asc' } } },
@@ -914,10 +882,7 @@ export class RecordsService {
     }
     return entity;
   }
-
-  // ============ 内部: 创建数据准备 ============
-
-  private async prepareCreateData(
+private async prepareCreateData(
     entityDef: { id: string; labelSingular: string; fields: FieldDef[] },
     dto: {
       name?: string;
@@ -939,8 +904,6 @@ export class RecordsService {
 
     // 应用默认值
     this.applyDefaultValues(entityDef.fields, data);
-
-    // 生成自动编号
     for (const field of entityDef.fields) {
       if (field.type === 'autoNumber' && (data[field.name] == null || data[field.name] === '')) {
         data[field.name] = await this.generateAutoNumber(entityDef.id, field);
@@ -1211,10 +1174,7 @@ export class RecordsService {
 
     return results;
   }
-
-  // ============ 内部: 校验 ============
-
-  private validateDataFields(
+private validateDataFields(
     entityDef: { fields: FieldDef[] },
     data: Record<string, unknown>,
     isUpdate: boolean,
@@ -1222,7 +1182,6 @@ export class RecordsService {
     const errors: Array<{ field: string; message: string }> = [];
 
     for (const field of entityDef.fields) {
-      // 更新时仅校验已提供的字段
       if (isUpdate && !(field.name in data)) continue;
 
       const value = data[field.name];
@@ -1326,10 +1285,6 @@ export class RecordsService {
       : matches.every(Boolean);
   }
 
-  /**
-   * 根据条件筛选规则过滤枚举选项值
-   * 返回允许的 option value 列表
-   */
   private getFilteredEnumValues(
     rule: NonNullable<FieldOptions['optionFilterRule']>,
     data: Record<string, unknown>,
@@ -1363,10 +1318,7 @@ export class RecordsService {
       .filter((o) => allowed.has(o.value))
       .map((o) => o.value);
   }
-
-  // ============ 内部: 默认值 ============
-
-  private applyDefaultValues(
+private applyDefaultValues(
     fields: FieldDef[],
     data: Record<string, unknown>,
   ): void {
@@ -1417,10 +1369,7 @@ export class RecordsService {
         return null;
     }
   }
-
-  // ============ 内部: 自动编号 ============
-
-  private async generateAutoNumber(
+private async generateAutoNumber(
     entityId: string,
     field: FieldDef,
   ): Promise<string> {
@@ -1473,10 +1422,7 @@ export class RecordsService {
       }
     }
   }
-
-  // ============ 内部: 数据范围 ============
-
-  private async applyDataScope(
+private async applyDataScope(
     conditions: RecordWhereInput[],
     user: AuthenticatedUser,
     entityName: string,
@@ -1506,8 +1452,6 @@ export class RecordsService {
       });
       return;
     }
-
-    // team: 当前用户所在团队的所有成员
     if (scope === 'team') {
       const teamIds = await this.getUserTeamIds(user.id);
       const userIds = await this.getTeamMemberUserIds(user.id);
@@ -1555,10 +1499,7 @@ export class RecordsService {
     });
     return myTeams.map((team: { teamId: string }) => team.teamId);
   }
-
-  // ============ 内部: 单条记录查询 (带数据范围) ============
-
-  private async getRecordForUser(
+private async getRecordForUser(
     entityDef: { id: string; name: string; labelSingular: string },
     id: string,
     user: AuthenticatedUser,
@@ -1589,9 +1530,7 @@ export class RecordsService {
     }
     return record;
   }
-
-  // ============ 内部: JSON 过滤 ============
-  // SQLite 下 data 为 String 类型 (JSON 字符串), 使用 contains 进行模式匹配
+// SQLite 下 data 为 String 类型 (JSON 字符串), 使用 contains 进行模式匹配
   // PostgreSQL 下可使用 path + string_contains 等 JSON 路径查询
 
   private buildDataJsonFilter(
@@ -1657,23 +1596,16 @@ export class RecordsService {
         return null;
     }
   }
-
-  // ============ 内部: 排序 ============
-
-  private buildOrderBy(
+private buildOrderBy(
     orderBy?: string,
     orderDir: 'asc' | 'desc' = 'desc',
   ): RecordOrderByWithRelationInput {
-    // 仅系统字段支持数据库层排序, 数据字段回退到 createdAt
     if (orderBy && SYSTEM_FIELDS.has(orderBy)) {
       return { [orderBy]: orderDir } as RecordOrderByWithRelationInput;
     }
     return { createdAt: 'desc' };
   }
-
-  // ============ 内部: 工具 ============
-
-  private buildFieldMap(
+private buildFieldMap(
     entityDef: { fields: FieldDef[] },
   ): Map<string, FieldDef> {
     const map = new Map<string, FieldDef>();

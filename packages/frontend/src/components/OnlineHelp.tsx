@@ -262,7 +262,6 @@ export default function OnlineHelp({ open, onToggle }: OnlineHelpProps) {
         </section>
       )}
 
-
     </>
   );
 }

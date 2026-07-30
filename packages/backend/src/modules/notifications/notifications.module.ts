@@ -7,7 +7,6 @@ import { AttachmentsModule } from '../attachments/attachments.module';
   imports: [AttachmentsModule],
   controllers: [NotificationsController],
   providers: [NotificationsService],
-  // 导出 NotificationsService 供其他模块调用 (如发送通知)
   exports: [NotificationsService],
 })
 export class NotificationsModule {}

@@ -57,7 +57,6 @@ export class BiUploadController {
     if (!body.dashboardType) {
       throw new BadRequestException('缺少 dashboardType 参数');
     }
-    // 修复中文文件名乱码：multer 默认按 latin1 解码，需转为 utf8
     const decodedFiles = files.map((f) => ({
       ...f,
       originalname: Buffer.from(f.originalname, 'latin1').toString('utf8'),

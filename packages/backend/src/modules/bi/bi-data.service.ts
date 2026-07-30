@@ -454,8 +454,6 @@ export class BiDataService {
         }
       }
     }
-
-    // 排序
     records.sort((a, b) => {
       let av: unknown, bv: unknown;
       if (sortBy === 'recordDate') {
@@ -711,9 +709,6 @@ export class BiDataService {
     };
   }
 
-  /**
-   * 应用字段筛选器，过滤记录
-   */
   private applyFilters(
     records: DataRecordWithData[],
     filters?: FieldFilterItem[],

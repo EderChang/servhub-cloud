@@ -64,9 +64,7 @@ export default function Login() {
       }
     }
   };
-
-  // ===== 品牌展示区 =====
-  const BrandPanel = () => (
+const BrandPanel = () => (
     <div
       style={{
         position: 'relative',
@@ -83,7 +81,7 @@ export default function Login() {
         overflow: 'hidden',
       }}
     >
-      {/* 背景遮罩：有自定义背景时加暗色蒙版保证文字可读 */}
+      {}
       <div
         style={{
           position: 'absolute',
@@ -94,7 +92,7 @@ export default function Login() {
         }}
       />
 
-      {/* 品牌内容 */}
+      {}
       <div
         style={{
           position: 'relative',
@@ -104,7 +102,7 @@ export default function Login() {
           color: '#fff',
         }}
       >
-        {/* Logo */}
+        {}
         {branding.logoUrl && (
           <img
             src={branding.logoUrl}
@@ -118,7 +116,7 @@ export default function Login() {
           />
         )}
 
-        {/* 主标题 */}
+        {}
         <Title
           level={isMobile ? 2 : 1}
           style={{
@@ -132,7 +130,7 @@ export default function Login() {
           {branding.brandTitle}
         </Title>
 
-        {/* 副标题 */}
+        {}
         {subtitle && (
           <Paragraph
             style={{
@@ -149,9 +147,7 @@ export default function Login() {
       </div>
     </div>
   );
-
-  // ===== 登录表单区 =====
-  const LoginFormPanel = () => (
+const LoginFormPanel = () => (
     <div
       style={{
         flex: isMobile ? '0 0 auto' : '1 1 50%',
@@ -164,7 +160,7 @@ export default function Login() {
       }}
     >
       <div style={{ width: '100%', maxWidth: 400 }}>
-        {/* 移动端显示品牌标题 */}
+        {}
         {isMobile && (
           <div style={{ textAlign: 'center', marginBottom: 28 }}>
             {branding.logoUrl && (
@@ -185,7 +181,7 @@ export default function Login() {
           </div>
         )}
 
-        {/* 桌面端简洁标题 */}
+        {}
         {!isMobile && (
           <div style={{ marginBottom: 28 }}>
             <Title level={4} style={{ marginBottom: 4 }}>
@@ -206,7 +202,7 @@ export default function Login() {
           />
         )}
 
-        {/* 登录表单 */}
+        {}
         <Form
           form={form}
           layout="vertical"

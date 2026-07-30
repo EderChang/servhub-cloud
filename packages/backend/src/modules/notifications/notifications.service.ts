@@ -38,8 +38,6 @@ export class NotificationsService {
     private readonly prisma: PrismaService,
     private readonly attachmentsService: AttachmentsService,
   ) {}
-
-  // 创建通知 (供其他模块调用)
   async create(params: {
     userId: string;
     type: string;
@@ -148,8 +146,6 @@ export class NotificationsService {
     });
     return { success: true, updated: result.count };
   }
-
-  // 删除通知
   async remove(id: string, user: AuthenticatedUser) {
     const notification = await this.prisma.notification.findUnique({ where: { id } });
     if (!notification) {

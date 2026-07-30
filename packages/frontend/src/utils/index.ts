@@ -187,7 +187,6 @@ export async function copyToClipboard(text: string): Promise<boolean> {
       // 回退到 execCommand
     }
   }
-  // 回退方案：使用临时 textarea + execCommand
   try {
     const textarea = document.createElement('textarea');
     textarea.value = text;

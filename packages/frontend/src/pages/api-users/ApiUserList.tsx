@@ -63,8 +63,6 @@ export default function ApiUserList() {
   const [regenToken, setRegenToken] = useState<string | null>(null);
   const [regenName, setRegenName] = useState<string>('');
   const [regenerating, setRegenerating] = useState(false);
-
-  // 日志抽屉
   const [logsOpen, setLogsOpen] = useState(false);
   const [logsLoading, setLogsLoading] = useState(false);
   const [logsData, setLogsData] = useState<unknown>(null);
@@ -431,7 +429,7 @@ export default function ApiUserList() {
         </Card>
       )}
 
-      {/* 重新生成 Token 结果 */}
+      {}
       <Modal
         title="新 Token 已生成"
         open={!!regenToken}
@@ -465,7 +463,7 @@ export default function ApiUserList() {
         </Input.Group>
       </Modal>
 
-      {/* 日志抽屉 */}
+      {}
       <Drawer
         title={`调用日志 - ${logsName}`}
         open={logsOpen}

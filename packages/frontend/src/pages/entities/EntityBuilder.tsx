@@ -152,8 +152,6 @@ export default function EntityBuilder() {
   const [listColumns, setListColumns] = useState<ListColumn[]>([]);
   const [listFieldToAdd, setListFieldToAdd] = useState<string>();
   const [draggedListIndex, setDraggedListIndex] = useState<number | null>(null);
-
-  // 实体基本信息表单
   const [entityForm] = Form.useForm();
   const updateEntityStore = useEntityStore((state) => state.updateEntity);
   const reloadEntityStore = useEntityStore((state) => state.loadEntities);
@@ -362,9 +360,7 @@ export default function EntityBuilder() {
       setSavingEntity(false);
     }
   };
-
-  // ============ 字段操作 ============
-  const openAddField = () => {
+const openAddField = () => {
     setEditingField(null);
     setWatchedType('varchar');
     fieldForm.resetFields();
@@ -650,9 +646,7 @@ export default function EntityBuilder() {
       ),
     },
   ];
-
-  // ============ 布局操作 ============
-  const currentLayouts = useMemo(
+const currentLayouts = useMemo(
     () => layouts.filter((l) => l.type === layoutType),
     [layouts, layoutType],
   );
@@ -845,9 +839,7 @@ export default function EntityBuilder() {
       setLayoutSaving(false);
     }
   };
-
-  // ============ 详情/编辑布局编辑器 ============
-  const getDetailPanels = (layout: LayoutDef) => {
+const getDetailPanels = (layout: LayoutDef) => {
     const rawPanels = Array.isArray(layout.panels) ? layout.panels : [];
     return rawPanels.map((panel: any) => ({
       label: panel.label ?? '',
@@ -1178,9 +1170,7 @@ export default function EntityBuilder() {
       </div>
     );
   };
-
-  // ============ 渲染 ============
-  if (loading) {
+if (loading) {
     return (
       <div
         style={{
@@ -1244,7 +1234,7 @@ export default function EntityBuilder() {
         </Space>
       </div>
 
-      {/* 实体基本信息 */}
+      {}
       <Card size="small" style={{ marginBottom: 16 }}>
         <Form form={entityForm} layout="vertical">
           <Row gutter={16}>
@@ -1598,7 +1588,7 @@ export default function EntityBuilder() {
         </Card>
       )}
 
-      {/* 字段 Drawer */}
+      {}
       <Drawer
         title={editingField ? '编辑字段' : '添加字段'}
         width={480}
@@ -1700,7 +1690,7 @@ export default function EntityBuilder() {
             <Input.TextArea rows={2} placeholder="字段说明" />
           </Form.Item>
 
-          {/* 枚举选项编辑器 */}
+          {}
           {(watchedType === 'enum' || watchedType === 'multiEnum') && (
             <Form.List name="enumOptions">
               {(subFields, { add, remove }) => (
@@ -1795,7 +1785,7 @@ export default function EntityBuilder() {
             </Form.List>
           )}
 
-          {/* 关联实体 */}
+          {}
           {watchedType === 'link' && (
             <Form.Item name="linkEntity" label="关联实体 (name)">
               <Input placeholder="如 Customer" />
@@ -2006,7 +1996,7 @@ export default function EntityBuilder() {
             }
           </Form.Item>
 
-          {/* 按条件筛选选项 — 仅 enum/multiEnum 类型显示 */}
+          {}
           {(watchedFormType === 'enum' || watchedFormType === 'multiEnum') && (
             <>
               <Divider />
@@ -2186,7 +2176,7 @@ export default function EntityBuilder() {
         </Form>
       </Drawer>
 
-      {/* 新建布局 Modal */}
+      {}
       <Modal
         title={`新建${LAYOUT_TYPE_OPTIONS.find((o) => o.value === layoutType)?.label ?? '布局'}`}
         open={layoutModalOpen}
@@ -2341,7 +2331,7 @@ export default function EntityBuilder() {
         </div>
       </Modal>
 
-      {/* 详情/编辑布局编辑器 Modal */}
+      {}
       <Modal
         title={`配置布局字段${
           editingDetailLayout ? ` · ${editingDetailLayout.name}` : ''
@@ -2571,7 +2561,7 @@ export default function EntityBuilder() {
           </Button>
         )}
 
-        {/* 侧边栏配置 */}
+        {}
         <div style={{ marginTop: 24, paddingTop: 16, borderTop: '1px dashed #f0f0f0' }}>
           <div style={{ marginBottom: 12 }}>
             <Text strong style={{ fontSize: 14 }}>侧边栏设置</Text>

@@ -32,6 +32,4 @@ export class CreateLayoutDto {
   @IsBoolean()
   isDefault?: boolean;
 }
-
-// 更新布局
 export class UpdateLayoutDto extends PartialType(CreateLayoutDto) {}

@@ -20,8 +20,6 @@ import type {
   Attachment,
   Permission,
 } from '@shared/types';
-
-// ============ 通用查询参数 ============
 export interface QueryParams {
   page?: number;
   pageSize?: number;
@@ -45,8 +43,6 @@ export interface ServerListResponse<T> {
   items: T[];
   pagination: ServerPagination;
 }
-
-// ============ 认证 ============
 export const authApi = {
   login: (username: string, password: string) =>
     request<{
@@ -66,8 +62,6 @@ export const authApi = {
   changePassword: (currentPassword: string, newPassword: string) =>
     request({ method: 'POST', url: '/auth/change-password', data: { currentPassword, newPassword } }),
 };
-
-// ============ 用户 ============
 export interface UserWithRelations extends Omit<User, 'roles' | 'teams'> {
   roles: Array<{ id: string; name: string; label: string; dataScope: string }>;
   teams: Array<{ id: string; name: string; role: string }>;
@@ -92,8 +86,6 @@ export const usersApi = {
     }),
   remove: (id: string) => request({ method: 'DELETE', url: `/users/${id}` }),
 };
-
-// ============ 角色 ============
 export interface RoleWithPermissions extends Role {
   permissions: Array<{ id: string; entity: string; action: string; scope: string }>;
   userCount?: number;
@@ -117,8 +109,6 @@ export const rolesApi = {
     request<ServerListResponse<User>>({ method: 'GET', url: `/roles/${id}/users`, params }),
   remove: (id: string) => request({ method: 'DELETE', url: `/roles/${id}` }),
 };
-
-// ============ 团队 ============
 export const teamsApi = {
   list: (params: QueryParams) =>
     request<ServerListResponse<Team & { memberCount?: number }>>({ method: 'GET', url: '/teams', params }),
@@ -135,8 +125,6 @@ export const teamsApi = {
     request({ method: 'DELETE', url: `/teams/${id}/members/${userId}` }),
   remove: (id: string) => request({ method: 'DELETE', url: `/teams/${id}` }),
 };
-
-// ============ 实体构建器 ============
 export const entitiesApi = {
   list: (params?: QueryParams) =>
     request<ServerListResponse<EntityDef>>({ method: 'GET', url: '/entities', params }),
@@ -181,8 +169,6 @@ export const entitiesApi = {
   removeLayout: (id: string, layoutId: string) =>
     request({ method: 'DELETE', url: `/entities/${id}/layouts/${layoutId}` }),
 };
-
-// ============ 动态记录 ============
 export const recordsApi = {
   list: (entityName: string, params: QueryParams) =>
     request<ServerListResponse<DynamicRecord>>({
@@ -244,8 +230,6 @@ export const recordsApi = {
   duplicate: (entityName: string, id: string) =>
     request<DynamicRecord>({ method: 'POST', url: `/records/${entityName}/${id}/duplicate` }),
 };
-
-// ============ 工作流 ============
 export const workflowsApi = {
   list: (params: QueryParams) =>
     request<ServerListResponse<Workflow>>({ method: 'GET', url: '/workflows', params }),
@@ -261,8 +245,6 @@ export const workflowsApi = {
     request<ServerListResponse<WorkflowLog>>({ method: 'GET', url: `/workflows/${id}/logs`, params }),
   remove: (id: string) => request({ method: 'DELETE', url: `/workflows/${id}` }),
 };
-
-// ============ API 用户 ============
 export const apiUsersApi = {
   list: (params: QueryParams) =>
     request<ServerListResponse<ApiUser>>({ method: 'GET', url: '/api-users', params }),
@@ -279,8 +261,6 @@ export const apiUsersApi = {
   logs: (id: string) => request({ method: 'GET', url: `/api-users/${id}/logs` }),
   remove: (id: string) => request({ method: 'DELETE', url: `/api-users/${id}` }),
 };
-
-// ============ 活动 / 评论 / 附件 ============
 export const activitiesApi = {
   list: (params: QueryParams) =>
     request<ServerListResponse<Activity>>({ method: 'GET', url: '/activities', params }),
@@ -381,8 +361,6 @@ export const attachmentsApi = {
     }),
   remove: (id: string) => request({ method: 'DELETE', url: `/attachments/${id}` }),
 };
-
-// ============ 工单辅助识别（OCR / 文本提取）============
 export interface TicketsExtractResult {
   orderNumber?: string;
   trackingNumber?: string;
@@ -399,14 +377,12 @@ export interface TicketsExtractResult {
 }
 
 export const ticketsApi = {
-  /** 从复制粘贴的文本中提取订单号/运单号/快递公司 */
   extractText: (text: string) =>
     request<TicketsExtractResult>({
       method: 'POST',
       url: '/tickets/extract-text',
       data: { text },
     }),
-  /** 从图片（粘贴/上传）中OCR识别字段，图片仅在内存处理不保存 */
   ocrImage: (file: File) => {
     const fd = new FormData();
     fd.append('image', file);
@@ -418,9 +394,6 @@ export const ticketsApi = {
     });
   },
 };
-
-
-// ============ 通知、工单提醒与在线求助 ============
 export interface NotificationItem {
   id: string;
   userId: string;
@@ -561,8 +534,6 @@ export const notificationsApi = {
       data,
     }),
 };
-
-// ============ Dashboard ============
 export const dashboardApi = {
   stats: () =>
     request<{
@@ -594,8 +565,6 @@ export const dashboardApi = {
       }>;
     }>({ method: 'GET', url: '/dashboard/team-stats' }),
 };
-
-// ============ 系统设置 ============
 export interface NavigationItemSetting {
   key: string;
   label: string;
@@ -629,13 +598,9 @@ export interface NavigationSettings {
   brandTitle: string;
   collapsedTitle: string;
   logoUrl?: string;
-  /** 深色模式下的页眉 Logo（为空时回退到 logoUrl）。 */
   logoDarkUrl?: string;
-  /** 页眉 Logo 的边长（像素），图片本身仍保持原始比例。 */
   logoSize?: number;
-  /** 浏览器标签页标题；为空时使用展开标题。 */
   browserTitle?: string;
-  /** 浏览器标签页图标，可使用上传后的 data URL。 */
   faviconUrl?: string;
   announcements: HeaderAnnouncement[];
   sidebarWidth: number;
@@ -643,12 +608,10 @@ export interface NavigationSettings {
   defaultCollapsed: boolean;
   items: NavigationItemSetting[];
   iframePages: IframePageSetting[];
-  /** 登录页自定义 */
   loginSubtitle?: string;
   loginBackgroundUrl?: string;
   loginShowDefaultHint?: boolean;
   loginButtonText?: string;
-  /** 页脚版权信息，留空则不显示。 */
   copyright?: string;
 }
 
@@ -671,8 +634,6 @@ export const settingsApi = {
       data,
     }),
 };
-
-// ============ BI 数据看板 ============
 // 店铺
 export interface BiShop {
   id: string;
@@ -751,8 +712,6 @@ export interface BiFieldMapping {
   isRequired: boolean;
   sortOrder: number;
 }
-
-// 异常规则
 export interface BiAnomalyRule {
   id: string;
   shopId: string;
@@ -837,8 +796,6 @@ export interface BiSubjectList {
   limit: number;
   offset: number;
 }
-
-// 异常数据
 export interface BiAnomalyResult {
   anomalies: Array<{
     date: string;
@@ -1096,8 +1053,6 @@ export const biApi = {
   },
   getMeta: (params: any) =>
     request<BiDashboardMeta>({ method: 'GET', url: '/bi/data/meta', params }),
-
-  // 导出
   exportData: (data: any) =>
     request<Blob>({ method: 'POST', url: '/bi/export/data', data, responseType: 'blob' }),
   exportSnapshot: (data: any) =>
@@ -1118,8 +1073,6 @@ export const biApi = {
     request({ method: 'DELETE', url: `/bi/layouts/${id}` }),
   setDefaultLayout: (id: string) =>
     request({ method: 'POST', url: `/bi/layouts/${id}/default` }),
-
-  // 配置 - 字段映射
   getFieldMappings: (params: any) =>
     request<BiFieldMapping[]>({ method: 'GET', url: '/bi/config/field-mappings', params }),
   getDatasetFields: (params: any) =>
@@ -1132,8 +1085,6 @@ export const biApi = {
     request({ method: 'DELETE', url: `/bi/config/field-mappings/${id}` }),
   batchFieldMappings: (data: any) =>
     request<BiFieldMapping[]>({ method: 'POST', url: '/bi/config/field-mappings/batch', data }),
-
-  // 配置 - 异常规则
   getAnomalyRules: (params: any) =>
     request<BiAnomalyRule[]>({ method: 'GET', url: '/bi/config/anomaly-rules', params }),
   createAnomalyRule: (data: any) =>
@@ -1223,8 +1174,6 @@ export const biApi = {
       params,
     }),
 };
-
-// ============ HRMS 人力测算 ============
 export type HrmsSourceKind = 'bi_dashboard' | 'external_api';
 export type HrmsMetricRole = 'business' | 'reception' | 'combined';
 export type HrmsShopScope = 'all' | 'selected';
@@ -1770,8 +1719,6 @@ export const hrmsApi = {
       responseType: 'blob',
     }),
 };
-
-// ============ 系统授权 ============
 export interface LicenseStatus {
   activated: boolean;
   status: 'active' | 'expired' | 'revoked' | 'none';
@@ -1821,7 +1768,6 @@ export type {
   Attachment,
   Permission,
 };
-
 
 // 订单来源平台枚举（与后端 tickets.service.ts PLATFORM_KEYWORDS 保持一致）
 export const PLATFORM_OPTIONS: Array<{ value: string; label: string }> = [

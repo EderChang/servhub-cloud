@@ -27,17 +27,12 @@ import { RequirePermissions } from '../../common/decorators/permissions.decorato
 @Controller('entities')
 export class EntitiesController {
   constructor(private readonly entitiesService: EntitiesService) {}
-
-  // ============ 实体 CRUD ============
-
-  @Get()
+@Get()
   @ApiOperation({ summary: '实体列表' })
   @RequirePermissions({ entity: 'Entity', action: 'read' })
   findEntities(@Query() query: PaginationDto) {
     return this.entitiesService.findEntities(query);
   }
-
-  // 注意: by-name 必须在 :id 之前定义, 避免被动态参数匹配
   @Get('by-name/:name')
   @ApiOperation({ summary: '通过名称查询实体 (含字段和布局)' })
   @RequirePermissions({ entity: 'Entity', action: 'read' })
@@ -72,10 +67,7 @@ export class EntitiesController {
   deleteEntity(@Param('id') id: string) {
     return this.entitiesService.deleteEntity(id);
   }
-
-  // ============ 字段管理 ============
-
-  @Get(':id/fields')
+@Get(':id/fields')
   @ApiOperation({ summary: '字段列表' })
   @RequirePermissions({ entity: 'Entity', action: 'read' })
   findFields(@Param('id') id: string) {
@@ -88,8 +80,6 @@ export class EntitiesController {
   createField(@Param('id') id: string, @Body() dto: CreateFieldDto) {
     return this.entitiesService.createField(id, dto);
   }
-
-  // 注意: reorder 必须在 :fieldId 之前定义
   @Patch(':id/fields/reorder')
   @ApiOperation({ summary: '重排字段顺序' })
   @RequirePermissions({ entity: 'Entity', action: 'update' })
@@ -117,10 +107,7 @@ export class EntitiesController {
   ) {
     return this.entitiesService.deleteField(id, fieldId);
   }
-
-  // ============ 布局管理 ============
-
-  @Get(':id/layouts')
+@Get(':id/layouts')
   @ApiOperation({ summary: '布局列表' })
   @RequirePermissions({ entity: 'Entity', action: 'read' })
   findLayouts(@Param('id') id: string) {
@@ -133,8 +120,6 @@ export class EntitiesController {
   createLayout(@Param('id') id: string, @Body() dto: CreateLayoutDto) {
     return this.entitiesService.createLayout(id, dto);
   }
-
-  // 设为默认需在通用更新之前定义 (路径更深, 不会冲突, 但保持清晰)
   @Patch(':id/layouts/:layoutId/default')
   @ApiOperation({ summary: '设为默认布局' })
   @RequirePermissions({ entity: 'Entity', action: 'update' })

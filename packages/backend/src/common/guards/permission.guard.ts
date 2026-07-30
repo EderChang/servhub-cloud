@@ -11,8 +11,6 @@ import {
   RequiredPermission,
 } from '../decorators/permissions.decorator';
 import { AuthenticatedUser } from '../decorators/current-user.decorator';
-
-// 权限守卫: 检查用户是否有执行特定操作的权限
 @Injectable()
 export class PermissionGuard implements CanActivate {
   constructor(private readonly reflector: Reflector) {}

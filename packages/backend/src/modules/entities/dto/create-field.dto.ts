@@ -142,8 +142,6 @@ export class CreateFieldDto {
   @Min(0)
   order?: number;
 }
-
-// 字段重排单项
 export class ReorderFieldItemDto {
   @ApiProperty({ description: '字段 ID' })
   @IsString()
@@ -154,8 +152,6 @@ export class ReorderFieldItemDto {
   @Min(0)
   order!: number;
 }
-
-// 字段重排请求体 (支持两种格式: fieldIds 或 items)
 export class ReorderFieldsDto {
   @ApiPropertyOptional({ description: '字段 ID 列表 (按顺序排列, 简化格式)', type: [String] })
   @IsOptional()

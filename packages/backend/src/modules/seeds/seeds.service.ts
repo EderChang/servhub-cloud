@@ -4,11 +4,6 @@ import { PrismaService } from '../../prisma/prisma.service';
 import { toJsonString } from '../../common/utils';
 import * as argon2 from 'argon2';
 
-/**
- * 启动时种子数据服务
- * - 首次启动时创建默认管理员、系统角色、权限及预置实体 (工单/客户)
- * - 通过 Setting 表的 'seed.completed' 标记判断是否已执行
- */
 @Injectable()
 export class SeedsService implements OnModuleInit {
   private readonly logger = new Logger(SeedsService.name);
@@ -53,10 +48,7 @@ export class SeedsService implements OnModuleInit {
       throw err;
     }
   }
-
-  // ============ 角色 ============
-
-  private async seedRoles(tx: any) {
+private async seedRoles(tx: any) {
     const roles = [
       {
         name: 'admin',
@@ -107,8 +99,6 @@ export class SeedsService implements OnModuleInit {
         });
       }
     }
-
-    // 主管: 工单/客户全部权限, 其他只读
     const managerRole = await tx.role.findUnique({ where: { name: 'manager' } });
     if (managerRole) {
       for (const action of ['create', 'read', 'update', 'delete', 'export', 'assign']) {
@@ -128,8 +118,6 @@ export class SeedsService implements OnModuleInit {
         });
       }
     }
-
-    // 客服: 工单读写 + 分配, 客户只读
     const agentRole = await tx.role.findUnique({ where: { name: 'agent' } });
     if (agentRole) {
       for (const action of ['create', 'read', 'update', 'assign']) {
@@ -150,10 +138,7 @@ export class SeedsService implements OnModuleInit {
       });
     }
   }
-
-  // ============ 管理员用户 ============
-
-  private async seedAdminUser(tx: any) {
+private async seedAdminUser(tx: any) {
     const username = this.config.get<string>('ADMIN_USERNAME', 'admin');
     const password = this.config.get<string>('ADMIN_PASSWORD', 'admin@123456');
     const email = this.config.get<string>('ADMIN_EMAIL', 'admin@example.com');
@@ -187,10 +172,7 @@ export class SeedsService implements OnModuleInit {
       });
     }
   }
-
-  // ============ 团队 ============
-
-  private async seedTeams(tx: any) {
+private async seedTeams(tx: any) {
     const teams = [
       { name: 'support', description: '客服支持团队' },
       { name: 'dev', description: '开发团队' },
@@ -203,10 +185,7 @@ export class SeedsService implements OnModuleInit {
       });
     }
   }
-
-  // ============ 工单实体 ============
-
-  private async seedTicketEntity(tx: any) {
+private async seedTicketEntity(tx: any) {
     const existing = await tx.entityDef.findUnique({ where: { name: 'Ticket' } });
     if (existing) return;
 
@@ -352,10 +331,7 @@ export class SeedsService implements OnModuleInit {
       },
     });
   }
-
-  // ============ 客户实体 ============
-
-  private async seedCustomerEntity(tx: any) {
+private async seedCustomerEntity(tx: any) {
     const existing = await tx.entityDef.findUnique({ where: { name: 'Customer' } });
     if (existing) return;
 
@@ -467,10 +443,7 @@ export class SeedsService implements OnModuleInit {
       },
     });
   }
-
-  // ============ BI 数据看板 V2（以店铺为核心） ============
-
-  async runBiV2Seed(): Promise<void> {
+async runBiV2Seed(): Promise<void> {
     const flag = await this.prisma.setting.findUnique({
       where: { key: 'seed.bi.v2.completed' },
     });

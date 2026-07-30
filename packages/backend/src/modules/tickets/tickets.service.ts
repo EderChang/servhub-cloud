@@ -1,6 +1,5 @@
 import { BadRequestException, Injectable, Logger, OnModuleDestroy } from '@nestjs/common';
 import { ExtractTextDto } from './dto';
-/** 快递公司映射：关键词 -> 枚举 value */
 const EXPRESS_MAP: Array<{ value: string; keywords: string[] }> = [
   { value: 'sf', keywords: ['顺丰', 'sf', 'SF', '顺风速运', '顺丰速运'] },
   { value: 'yt', keywords: ['圆通', 'yt', 'YT', '圆通速递', '圆通快递'] },
@@ -12,10 +11,6 @@ const EXPRESS_MAP: Array<{ value: string; keywords: string[] }> = [
   { value: 'db', keywords: ['德邦', 'db', 'DB', '德邦快递', '德邦物流'] },
   { value: 'jt', keywords: ['极兔', 'jt', 'JT', '极兔速递', '极兔快递'] },
 ];
-/**
- * 平台识别规则：关键词 + 订单号前缀 + 平台特征词三重匹配
- *  value 对应 Ticket.platform 枚举：jd/douyin/pdd/tb/tmall/wechat/meituan/eleme/kuaishou
- */
 const PLATFORM_KEYWORDS: Array<{ value: string; keywords: string[]; prefix?: RegExp; features: string[] }> = [
   {
     value: 'jd',
@@ -73,7 +68,6 @@ const PLATFORM_KEYWORDS: Array<{ value: string; keywords: string[]; prefix?: Reg
   },
 ];
 
-/** 从文本识别订单来源平台 */
 function detectPlatform(text: string, orderNumber?: string): string | undefined {
   if (!text) return undefined;
   const upper = text.toUpperCase();
@@ -98,8 +92,6 @@ function detectPlatform(text: string, orderNumber?: string): string | undefined 
       best = { value: p.value, score };
     }
   }
-
-  // 阈值：至少需要有较强的证据才能返回平台
   // 如果没有订单号前缀匹配，需要至少 8 分（关键词+特征词组合）
   if (!best) return undefined;
   const hasPrefixMatch = orderNumber && PLATFORM_KEYWORDS.some(
@@ -109,19 +101,6 @@ function detectPlatform(text: string, orderNumber?: string): string | undefined 
   return best.value;
 }
 
-
-
-/**
- * 运单号 (trackingNumber) 规则：
- *  - 顺丰：SF 开头 + 12 位数字 / 12-15 位数字
- *  - EMS：EE/EQ/EA 等开头 + 9 位数字 + CN / 纯 13 位数字
- *  - 京东：JD 开头 + 10~13 位数字 / 纯 10~13 位数字
- *  - 圆通/中通/韵达/申通/极兔等：纯 12~15 位数字（较长）
- * 订单号 (orderNumber) 规则：
- *  - 常见格式：字母前缀 + 数字（JD/DD/TB/PDD + 8~20 位）
- *  - 纯数字 8~20 位
- * 为了降低误匹配，优先匹配含字母前缀的组合，纯数字用长度+上下文区分
- */
 const TRACKING_PATTERNS: Array<{ name: string; regex: RegExp }> = [
   { name: 'sf', regex: /SF[0-9]{10,15}/gi },
   { name: 'ems', regex: /[A-Z]{2}[0-9]{9}[A-Z]{0,2}/gi },
@@ -132,7 +111,6 @@ const TRACKING_PATTERNS: Array<{ name: string; regex: RegExp }> = [
   { name: 'st', regex: /ST[0-9]{10,15}/gi },
   { name: 'jt', regex: /JT[0-9]{10,15}/gi },
   { name: 'db', regex: /DB[0-9]{10,15}/gi },
-  // 通用纯数字：长度 12~18 的连续数字串。注意不要误伤日期/电话
   { name: 'generic_long', regex: /(?<!\d)\d{12,18}(?!\d)/g },
 ];
 
@@ -147,7 +125,6 @@ const ORDER_PATTERNS: Array<{ name: string; regex: RegExp }> = [
   { name: 'generic_short', regex: /(?<!\d)\d{8,15}(?!\d)/g },
 ];
 
-/** 从文本中按正则提取所有命中，去重并保持顺序 */
 function extractAll(text: string, patterns: Array<{ name: string; regex: RegExp }>): string[] {
   const set = new Set<string>();
   const result: string[] = [];
@@ -165,7 +142,6 @@ function extractAll(text: string, patterns: Array<{ name: string; regex: RegExp 
   return result;
 }
 
-/** 从文本中推断快递公司 */
 function detectExpressCompany(text: string): string | undefined {
   const upper = text.toUpperCase();
   for (const entry of EXPRESS_MAP) {
@@ -191,12 +167,6 @@ function detectExpressCompany(text: string): string | undefined {
   return undefined;
 }
 
-/**
- * 用户指定规则：从「物流动态」等标签后面提取快递公司+运单号
- * 格式：快递公司名 + 逗号/空格 + 运单号
- * 例："物流动态：中通快递，79016024452128"
- *   → expressCompany = 'zt', trackingNumber = '79016024452128'
- */
 function extractExpressAndTracking(text: string): { expressCompany?: string; trackingNumber?: string } {
   const labels = ['物流动态', '物流信息', '物流状态', '物流：', '物流:', '运单', '快递', '物流单号'];
 
@@ -206,8 +176,6 @@ function extractExpressAndTracking(text: string): { expressCompany?: string; tra
 
     // 取标签后面的文本（最多 300 字符）
     const afterText = text.slice(idx + label.length, idx + label.length + 300);
-
-    // 尝试匹配：快递公司关键词 + 可选标点 + 数字
     // 先在 EXPRESS_MAP 中找匹配的快递公司
     for (const entry of EXPRESS_MAP) {
       for (const kw of entry.keywords) {
@@ -237,10 +205,6 @@ function extractExpressAndTracking(text: string): { expressCompany?: string; tra
   return {};
 }
 
-/**
- * 按上下文关键字为候选排序：
- * 文本中靠近 "订单号" / "运单号" 字样的候选优先
- */
 function pickClosest(text: string, candidates: string[], labels: string[]): string | undefined {
   if (candidates.length === 0) return undefined;
   if (candidates.length === 1) return candidates[0];
@@ -269,8 +233,6 @@ function pickClosest(text: string, candidates: string[], labels: string[]): stri
   }
   return candidates[bestIdx];
 }
-
-// ===== Tesseract.js 内置 OCR =====
 // 使用单例 worker，避免每次请求都重新初始化
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 let tesseractWorker: any = null;
@@ -301,14 +263,6 @@ async function getTesseractWorker(logger: Logger) {
   return tesseractLoadingPromise;
 }
 
-
-/**
- * SKU / 款号 / 货号 / 商品条码 识别规则：
- *  - 前缀匹配（优先级最高）：SKU / 款号 / 货号 / 商品编号 / 商品ID / 条形码 / 条码 / 编号（天猫截图里的「编号」）
- *  - 69 开头的 13 位商品条码 EAN13（排除在运单号里，这里在 SKU 里专门提取）
- *  - 978/977 开头的 13 位 ISBN（也视为商品编码）
- *  - 4-20 位字母数字 + -/_/ 混合（服装款号、内部SKU编码）
- */
 const SKU_PATTERNS: Array<{ name: string; regex: RegExp }> = [
   // SKU / 编号 / 款号 / 货号 / 条形码 前缀提取（捕获组1为内容）
   {
@@ -343,7 +297,6 @@ function extractSkuCandidates(text: string): string[] {
       if (/^\d{4}[-/.]\d{1,2}[-/.]\d{1,2}$/.test(cleaned)) continue;
       // 4~8 位纯数字（大概率是价格/数量/时间戳片段）
       if (/^\d{4,8}$/.test(cleaned)) continue;
-      // 时间格式：HH:MM 或 HH:MM:SS
       if (/^\d{1,2}:\d{2}(:\d{2})?$/.test(cleaned)) continue;
       set.add(cleaned);
       result.push(cleaned);
@@ -375,11 +328,6 @@ function pickClosestSku(text: string, candidates: string[]): string | undefined 
   return candidates[bestIdx];
 }
 
-/**
- * 商品名称识别：
- *  - 前缀匹配：商品名称 / 品名 / 宝贝 / 宝贝标题 / 商品标题 / 商品：/ 宝贝：
- *  - Fallback：在「SKU/编号/款号/货号」行上方附近找一条长中文描述（3+汉字，非纯价格/时间/状态）
- */
 function extractProductName(text: string, skuHint: string | undefined): string | undefined {
   // 1) 精确关键词前缀匹配：商品名称 / 品名 / 宝贝名称 / 宝贝标题 / 商品标题 / 商品： / 宝贝：
   const patterns: Array<{ name: string; regex: RegExp }> = [
@@ -401,7 +349,6 @@ function extractProductName(text: string, skuHint: string | undefined): string |
   }
 
   // 2) Fallback：在「SKU / 编号 / 款号 / 货号 / 规格」行的上方 1-8 行，找最有「商品标题特征」的一行：
-  //    特征：汉字占比高 (>=3)、长度 4~120、不是价格/状态/时间/物流/收货行、不含 ¥/￥/元/优惠/实付 字样强烈干扰。
   const lines = text.split(/\r?\n/);
   let anchorIdx = -1;
   if (skuHint) {
@@ -429,7 +376,6 @@ function extractProductName(text: string, skuHint: string | undefined): string |
       if (/^[0-9¥￥\.\s,，元/\-:%（）()【】·]+$/.test(line)) continue;
       // —— 排除：订单页状态/时间/收货/备注 等功能行
       if (/^(已评价|售后期|售后完成|优惠|订单总价|实收|实付|价保信息|价保|发货时间|收货信息|下单时间|下单日期|订单备注|问题:|问题：|快递|物流|退货宝|物流动态|查看评价|物流助手|查看价保|说明书|小额打款|快捷复制|补发|退款组成|查看详情|开单|工单|订单号|运单号|快递公司|支持价保|保障中|价保信息支持)/.test(line)) continue;
-      // 打分：汉字多、含有商品关键词（杀虫剂/药/喷雾/家用 等泛词不硬写，用含 「/」分隔号、不含标点冒号结尾的更像标题）加分
       let score = hanCount * 1 + line.length * 0.2;
       if (/\.{3}|…|\.\.\./.test(line)) score += 8;  // "非无毒..." 这样的商品标题省略号特征
       if (/[A-Za-z]/.test(line)) score += 2;         // 含英文（品牌/型号）
@@ -446,14 +392,6 @@ function extractProductName(text: string, skuHint: string | undefined): string |
   return undefined;
 }
 
-
-
-/**
- * 运单号候选后处理：过滤掉明显不是运单号的纯数字串
- *   - 69 开头的 13 位纯数字 = 商品条码 EAN13，不是运单号
- *   - SKU: / 编号: / 款号: / 货号: / 条形码: / 条码: 前缀后跟的数字串 = 商品编号，不是运单号
- *   - 978/977 开头的 13 位 = ISBN 图书条码
- */
 function filterTrackingCandidates(
   candidates: string[],
   text: string,
@@ -472,7 +410,6 @@ function filterTrackingCandidates(
     if (digitsOnly && cand.length === 13 && (cand.startsWith('69') || cand.startsWith('978') || cand.startsWith('977'))) {
       return false;
     }
-    // 黑名单命中：紧挨 SKU/款号/货号等前缀
     if (blacklist.has(cand)) {
       return false;
     }
@@ -480,11 +417,9 @@ function filterTrackingCandidates(
   });
 }
 
-
 export class TicketsService implements OnModuleDestroy {
   private readonly logger = new Logger(TicketsService.name);
 
-  /** 从纯文本中提取订单号 / 运单号 / 快递公司 */
   extractFromText(dto: ExtractTextDto) {
     const text = (dto.text ?? '').trim();
     if (!text) {
@@ -551,14 +486,6 @@ export class TicketsService implements OnModuleDestroy {
     };
   }
 
-  /**
-   * 基于图片的 OCR 识别。
-   * 识别策略（按优先级）：
-   *   1. 若配置了 OCR_PROVIDER（baidu / tencent 等）+ 对应密钥 → 调用外部 OCR
-   *   2. 否则（默认）→ 使用内置 Tesseract.js 进行本地 OCR
-   *   3. 都失败 → 从文件名提取线索，标记 OCR_PENDING
-   * 图片仅在内存中处理，识别后不保存。
-   */
   async recognizeFromImage(
     file: Express.Multer.File | undefined,
   ) {
@@ -647,19 +574,12 @@ export class TicketsService implements OnModuleDestroy {
     };
   }
 
-  /** 使用内置 Tesseract.js 进行 OCR 识别 */
   private async runTesseractOcr(file: Express.Multer.File): Promise<string> {
     const worker = await getTesseractWorker(this.logger);
     const { data } = await worker.recognize(file.buffer);
     return (data?.text ?? '').trim();
   }
 
-  /**
-   * 调用外部 OCR。需要配置 env：
-   *   OCR_PROVIDER=baidu
-   *   OCR_API_KEY=your_baidu_api_key
-   *   OCR_SECRET_KEY=your_baidu_secret_key
-   */
   private async callExternalOcr(
     file: Express.Multer.File,
     provider: string,
@@ -688,7 +608,6 @@ export class TicketsService implements OnModuleDestroy {
     throw new Error(`不支持的 OCR_PROVIDER: ${provider}`);
   }
 
-  /** 模块销毁时清理 Tesseract worker */
   async onModuleDestroy() {
     if (tesseractWorker) {
       try {

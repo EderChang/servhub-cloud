@@ -70,8 +70,6 @@ export default function ApiUserEdit() {
   const [tokenPrefix, setTokenPrefix] = useState<string>('');
   const [scopeRows, setScopeRows] = useState<ScopeRow[]>(() => defaultScopeRows());
   const [customEntity, setCustomEntity] = useState('');
-
-  // 创建后展示 token
   const [createdToken, setCreatedToken] = useState<string | null>(null);
   const [createdName, setCreatedName] = useState<string>('');
 
@@ -113,8 +111,6 @@ export default function ApiUserEdit() {
   useEffect(() => {
     load();
   }, [load]);
-
-  // 处理创建后跳转携带的 token
   useEffect(() => {
     if (id && location.state) {
       const s = location.state as { createdToken?: string; createdName?: string } | null;
@@ -386,7 +382,7 @@ export default function ApiUserEdit() {
         </Space>
       </div>
 
-      {/* 创建后 Token 展示 */}
+      {}
       <Modal
         title="API Token 已生成"
         open={!!createdToken}

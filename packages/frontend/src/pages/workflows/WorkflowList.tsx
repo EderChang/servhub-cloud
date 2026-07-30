@@ -77,8 +77,6 @@ export default function WorkflowList() {
   const [executeTarget, setExecuteTarget] = useState<Workflow | null>(null);
   const [executeRecordId, setExecuteRecordId] = useState('');
   const [executing, setExecuting] = useState(false);
-
-  // 日志抽屉
   const [logsTarget, setLogsTarget] = useState<Workflow | null>(null);
   const [logs, setLogs] = useState<WorkflowLog[]>([]);
   const [logsLoading, setLogsLoading] = useState(false);
@@ -378,7 +376,7 @@ export default function WorkflowList() {
         </Card>
       )}
 
-      {/* 手动执行 Modal */}
+      {}
       <Modal
         open={!!executeTarget}
         title={executeTarget ? `手动执行 - ${executeTarget.name}` : '手动执行'}
@@ -399,7 +397,7 @@ export default function WorkflowList() {
         />
       </Modal>
 
-      {/* 日志抽屉 */}
+      {}
       <Drawer
         title={logsTarget ? `执行日志 - ${logsTarget.name}` : '执行日志'}
         open={!!logsTarget}

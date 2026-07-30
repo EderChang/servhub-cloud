@@ -1,4 +1,3 @@
-// 核心类型定义
 // 与 Prisma schema 保持一致
 
 import type {
@@ -11,9 +10,6 @@ import type {
   ConditionOperator,
   UserStatus,
 } from '../constants/index.js';
-
-// ============ 基础类型 ============
-
 export interface BaseEntity {
   id: string;
   createdAt: string;
@@ -45,9 +41,6 @@ export interface FilterRule {
 export interface QueryParams extends PaginationQuery {
   filters?: FilterRule[];
 }
-
-// ============ 用户系统 ============
-
 export interface User extends BaseEntity {
   username: string;
   email: string;
@@ -96,17 +89,10 @@ export interface Permission {
   action: PermissionAction;
   scope: DataScope;
 }
-
-// ============ 实体构建器 ============
-
 export interface CopyTemplateConfig {
-  /** 是否启用复制功能 */
   enabled: boolean;
-  /** 复制模板，支持 {{fieldName}} 占位符，如 "工单: {{subject}}\n状态: {{status}}" */
   template: string;
-  /** 要复制的字段列表（用于自动生成模板或校验） */
   fields?: string[];
-  /** 字段分隔符（模板为空时使用） */
   separator?: string;
 }
 
@@ -122,7 +108,6 @@ export interface EntityDef extends BaseEntity {
   isActive: boolean;
   fields: FieldDef[];
   layouts: LayoutDef[];
-  /** 实体级选项配置（复制模板等） */
   options?: {
     copyTemplate?: CopyTemplateConfig;
     [key: string]: unknown;
@@ -177,9 +162,7 @@ export interface OptionFilterMapping {
 export interface OptionFilterRule {
   // 控制字段 name
   field: string;
-  // 映射: 控制字段值 → 允许显示的选项 value 列表
   mappings: OptionFilterMapping[];
-  // 无匹配时: 'showAll' = 显示全部选项, 'showNone' = 不显示任何选项
   fallback?: 'showAll' | 'showNone';
 }
 
@@ -208,7 +191,6 @@ export interface LayoutDef extends BaseEntity {
   name: string;
   panels: LayoutPanel[] | ListLayoutConfig;
   isDefault: boolean;
-  /** 侧边栏配置（仅 detail/edit 类型布局） */
   sidebar?: SidebarConfig;
 }
 
@@ -246,23 +228,15 @@ export interface ListLayoutConfig {
 
 // 侧边栏配置
 export interface SidebarConfig {
-  /** 是否启用侧边栏 */
   enabled: boolean;
-  /** 侧边栏宽度（占比，默认 8/24） */
   width?: number;
-  /** 侧边栏中显示的面板（引用 panels 中的 label 或 id） */
   panelLabels?: string[];
-  /** 是否显示系统字段（状态、优先级、分配信息等） */
   showSystemFields?: boolean;
-  /** 系统字段分组配置 */
   systemFieldGroups?: Array<{
     label: string;
     fields: string[];
   }>;
 }
-
-// ============ 动态记录 ============
-
 export interface DynamicRecord {
   id: string;
   name: string;
@@ -290,9 +264,6 @@ export interface SyncedRecordSummary {
   id: string;
   name: string;
 }
-
-// ============ 工作流 ============
-
 export interface Workflow extends BaseEntity {
   name: string;
   description?: string | null;
@@ -370,9 +341,6 @@ export interface WorkflowLogAction {
   message?: string;
   result?: unknown;
 }
-
-// ============ API 用户 ============
-
 export interface ApiUser extends BaseEntity {
   name: string;
   description?: string | null;
@@ -389,9 +357,6 @@ export interface ApiUserScope {
   actions: PermissionAction[];
   scope: DataScope;
 }
-
-// ============ 活动 / 审计 ============
-
 export interface Activity extends BaseEntity {
   entityType: string;
   entityId: string;
@@ -401,9 +366,6 @@ export interface Activity extends BaseEntity {
   userId?: string | null;
   user?: User | null;
 }
-
-// ============ 附件 ============
-
 export interface Attachment extends BaseEntity {
   name: string;
   mimeType: string;
@@ -413,9 +375,6 @@ export interface Attachment extends BaseEntity {
   relatedEntityId: string;
   uploadedById?: string | null;
 }
-
-// ============ 认证 ============
-
 export interface AuthTokens {
   accessToken: string;
   refreshToken: string;
@@ -432,9 +391,6 @@ export interface ChangePasswordRequest {
   currentPassword: string;
   newPassword: string;
 }
-
-// ============ 通用响应 ============
-
 export interface ApiResponse<T = unknown> {
   success: boolean;
   data?: T;

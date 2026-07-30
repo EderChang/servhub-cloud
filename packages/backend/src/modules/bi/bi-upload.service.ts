@@ -741,11 +741,6 @@ export class BiUploadService {
     return rowData;
   }
 
-  /**
-   * ExcelJS 会把公式、富文本、超链接和错误单元格表示为对象。对象如果原样
-   * 返回给前端，React 表格会因 “Objects are not valid as a React child” 整页崩溃；
-   * 对象如果进入数值字段，也会污染后续聚合。这里统一转换为可序列化的基础值。
-   */
   private normalizeExcelCellValue(value: unknown, formattedText?: unknown): ExcelCellPrimitive {
     if (value == null) return null;
     if (value instanceof Date) return value;

@@ -157,7 +157,7 @@ export default function MainLayout() {
 
   // Keep browser chrome in sync with the branding configured by the administrator.
   useEffect(() => {
-    const title = navigationSettings.browserTitle?.trim() || navigationSettings.brandTitle || '客策ServHub';
+    const title = navigationSettings.browserTitle?.trim() || navigationSettings.brandTitle || 'ServHub';
     document.title = title;
     let link = document.querySelector<HTMLLinkElement>('link[rel="icon"]');
     if (!link) {
@@ -209,7 +209,6 @@ export default function MainLayout() {
   useEffect(() => {
     const segs = location.pathname.split('/').filter(Boolean);
     const out: string[] = [];
-    // 实体记录展开实体分组
     if (segs[0] === 'record' || segs[0] === 'tickets') {
       out.push('group-entities');
     }

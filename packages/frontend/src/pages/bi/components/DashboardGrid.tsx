@@ -46,7 +46,6 @@ interface DashboardGridProps {
   onEditWidget?: (widget: DashboardWidgetConfig) => void;
   renderWidget: (widget: DashboardWidgetConfig) => React.ReactNode;
   editable?: boolean;
-  /** 可用字段列表 */
   availableFields?: Array<{ value: string; label: string; type?: 'number' | 'string' }>;
 }
 
@@ -198,8 +197,6 @@ export default function DashboardGrid({
   const [editingWidget, setEditingWidget] = useState<DashboardWidgetConfig | null>(null);
   const [editForm] = Form.useForm();
   const [widgetFilters, setWidgetFilters] = useState<FilterCondition[]>([]);
-
-  // 本地状态：拖拽/调整时实时更新 UI，结束时才提交 onChange
   const [localWidgets, setLocalWidgets] = useState<DashboardWidgetConfig[]>(() =>
     normalizeWidgetLayout(widgets),
   );
@@ -214,8 +211,6 @@ export default function DashboardGrid({
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [widgets]);
-
-  // 提交变更：更新本地 + 通知父组件
   const commitChange = useCallback(
     (newWidgets: DashboardWidgetConfig[]) => {
       localWidgetsRef.current = newWidgets;

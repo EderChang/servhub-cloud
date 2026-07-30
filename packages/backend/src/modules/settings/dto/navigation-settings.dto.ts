@@ -175,10 +175,7 @@ export class NavigationSettingsDto {
   @ValidateNested({ each: true })
   @Type(() => NavigationItemSettingDto)
   items?: NavigationItemSettingDto[];
-
-  // ===== 登录页自定义 =====
-
-  @IsOptional()
+@IsOptional()
   @IsString()
   @MaxLength(100)
   loginSubtitle?: string;
@@ -203,10 +200,7 @@ export class NavigationSettingsDto {
   @ValidateNested({ each: true })
   @Type(() => IframePageSettingDto)
   iframePages?: IframePageSettingDto[];
-
-  // ===== 页脚版权 =====
-
-  @IsOptional()
+@IsOptional()
   @IsString()
   @MaxLength(200)
   copyright?: string;

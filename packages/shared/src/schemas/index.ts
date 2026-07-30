@@ -49,8 +49,6 @@ export const createTeamSchema = z.object({
     role: z.enum(['member', 'leader']).default('member'),
   })).optional(),
 });
-
-// 实体
 export const createEntitySchema = z.object({
   name: z.string().min(1).max(50).regex(/^[A-Z][a-zA-Z0-9]*$/, '名称必须以大写字母开头'),
   label: z.string().min(1).max(100),
@@ -182,8 +180,6 @@ export const createRecordSchema = z.object({
 });
 
 export const updateRecordSchema = createRecordSchema.partial();
-
-// 查询参数
 export const querySchema = z.object({
   page: z.coerce.number().int().min(1).default(1),
   pageSize: z.coerce.number().int().min(1).max(200).default(20),

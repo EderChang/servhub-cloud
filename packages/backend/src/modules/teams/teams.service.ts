@@ -28,9 +28,7 @@ const SEARCH_FIELDS = ['name', 'description'];
 @Injectable()
 export class TeamsService {
   constructor(private readonly prisma: PrismaService) {}
-
-  // ============ 列表 ============
-  async findAll(query: PaginationDto) {
+async findAll(query: PaginationDto) {
     const page = query.page ?? 1;
     const pageSize = query.pageSize ?? 20;
     const orderByField = query.orderBy && ALLOWED_ORDER_FIELDS.has(query.orderBy)
@@ -70,9 +68,7 @@ export class TeamsService {
       pagination: calculatePagination(total, page, pageSize),
     };
   }
-
-  // ============ 详情 (包含 members) ============
-  async findOne(id: string) {
+async findOne(id: string) {
     const team = await this.prisma.team.findUnique({
       where: { id },
       include: {
@@ -112,9 +108,7 @@ export class TeamsService {
       })),
     };
   }
-
-  // ============ 创建 ============
-  async create(dto: CreateTeamDto) {
+async create(dto: CreateTeamDto) {
     const exists = await this.prisma.team.findUnique({
       where: { name: dto.name },
       select: { id: true },
@@ -141,9 +135,7 @@ export class TeamsService {
       members: [],
     };
   }
-
-  // ============ 更新 ============
-  async update(id: string, dto: UpdateTeamDto) {
+async update(id: string, dto: UpdateTeamDto) {
     const team = await this.prisma.team.findUnique({
       where: { id },
       select: { id: true, name: true },
@@ -182,9 +174,7 @@ export class TeamsService {
       memberCount: updated.members.length,
     };
   }
-
-  // ============ 添加成员 ============
-  async addMember(id: string, dto: AddMemberDto) {
+async addMember(id: string, dto: AddMemberDto) {
     const team = await this.prisma.team.findUnique({
       where: { id },
       select: { id: true },
@@ -245,9 +235,7 @@ export class TeamsService {
       user: member!.user,
     };
   }
-
-  // ============ 移除成员 ============
-  async removeMember(id: string, userId: string) {
+async removeMember(id: string, userId: string) {
     const team = await this.prisma.team.findUnique({
       where: { id },
       select: { id: true },
@@ -271,9 +259,7 @@ export class TeamsService {
 
     return { userId, teamId: id, removed: true };
   }
-
-  // ============ 更新成员角色 ============
-  async updateMemberRole(id: string, userId: string, dto: UpdateMemberRoleDto) {
+async updateMemberRole(id: string, userId: string, dto: UpdateMemberRoleDto) {
     const team = await this.prisma.team.findUnique({
       where: { id },
       select: { id: true },
@@ -316,9 +302,7 @@ export class TeamsService {
       user: updated.user,
     };
   }
-
-  // ============ 删除团队 ============
-  async remove(id: string) {
+async remove(id: string) {
     const team = await this.prisma.team.findUnique({
       where: { id },
       select: { id: true },

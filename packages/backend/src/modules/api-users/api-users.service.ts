@@ -14,10 +14,7 @@ export class ApiUsersService {
   private readonly logger = new Logger(ApiUsersService.name);
 
   constructor(private readonly prisma: PrismaService) {}
-
-  // ==================== Token 工具 ====================
-
-  // 生成 64 字符随机 token
+// 生成 64 字符随机 token
   private generateToken(): string {
     return randomBytes(32).toString('hex');
   }
@@ -45,11 +42,6 @@ export class ApiUsersService {
     } as unknown as SanitizedApiUser;
   }
 
-  /**
-   * 验证 token (供 JwtAuthGuard 使用)
-   * 通过 sha256(token) 查询 ApiUser, 并更新最后使用时间
-   * 返回 null 表示无效 / 已禁用 / 已过期
-   */
   async validateToken(token: string): Promise<ApiUserWithScopes | null> {
     try {
       const tokenHash = this.hashToken(token);
@@ -59,8 +51,6 @@ export class ApiUsersService {
       });
       if (!apiUser || !apiUser.isActive) return null;
       if (apiUser.expiresAt && apiUser.expiresAt < new Date()) return null;
-
-      // 更新最后使用时间
       await this.prisma.apiUser.update({
         where: { id: apiUser.id },
         data: { lastUsedAt: new Date() },
@@ -73,10 +63,7 @@ export class ApiUsersService {
       return null;
     }
   }
-
-  // ==================== CRUD ====================
-
-  // 列表 (分页, 不返回 tokenHash)
+// 列表 (分页, 不返回 tokenHash)
   async findAll(page = 1, pageSize = 20) {
     const skip = (page - 1) * pageSize;
     const [items, total] = await Promise.all([

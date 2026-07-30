@@ -7,7 +7,6 @@ import { toJsonString, fromJsonString, calculatePagination } from '../../common/
 export interface LogActivityParams {
   entityType: string;
   entityId: string;
-  // 活动类型: create | update | delete | comment | assign | workflow 等
   type: string;
   description: string;
   data?: Record<string, unknown>;
@@ -41,8 +40,6 @@ export class ActivitiesService {
       );
     }
   }
-
-  // 全局活动列表 (分页, 支持按 type 过滤)
   async findAll(page = 1, pageSize = 20, type?: string) {
     const skip = (page - 1) * pageSize;
     const where: Prisma.ActivityWhereInput = {};

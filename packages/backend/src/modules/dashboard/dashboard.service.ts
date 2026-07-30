@@ -92,8 +92,6 @@ export class DashboardService {
       data: fromJsonString<Record<string, unknown>>(r.data as string | null, {}),
     })) as unknown as TicketRecordRow[];
   }
-
-  // 总览统计: 工单总数、按状态分布、今日新增、待处理、我分配的
   async getStats(user: AuthenticatedUser) {
     const records = await this.getTicketRecords();
     const total = records.length;
@@ -232,7 +230,6 @@ export class DashboardService {
     if (!entityId) return [];
 
     // 使用 contains (LIKE) 过滤掉已关闭工单
-    // 注意: 简化实现, 依赖 JSON 序列化格式 `"status":"closed"`
     const myTeamIds = (
       await this.prisma.teamMember.findMany({
         where: { userId: user.id },

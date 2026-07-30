@@ -12,7 +12,6 @@ interface FieldFilterProps {
   fields: Array<{ value: string; label: string; type?: 'number' | 'string' }>;
   value?: FilterCondition[];
   onChange?: (filters: FilterCondition[]) => void;
-  /** 是否用 Popover 包裹（用于工具栏紧凑展示） */
   compact?: boolean;
 }
 

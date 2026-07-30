@@ -39,10 +39,6 @@ export class WorkflowsService {
   private readonly logger = new Logger(WorkflowsService.name);
 
   constructor(private readonly prisma: PrismaService) {}
-
-  // ==================== 转换 ====================
-
-  // 将 Prisma 返回的工作流转换为前端期望的结构
   // SQLite 下 triggerConditions / conditions / actions[].config 均为 JSON 字符串, 需解析回对象
   private transformWorkflow(workflow: any) {
     return {
@@ -55,10 +51,6 @@ export class WorkflowsService {
       })),
     };
   }
-
-  // ==================== CRUD ====================
-
-  // 工作流列表 (可按 entityId 过滤, 支持分页/搜索)
   async findAll(entityId: string | undefined, query?: PaginationDto) {
     const page = query?.page ?? 1;
     const pageSize = query?.pageSize ?? 50;
@@ -186,8 +178,6 @@ export class WorkflowsService {
     });
     return this.transformWorkflow(updated);
   }
-
-  // 删除工作流 (isSystem 不可删)
   async remove(id: string) {
     const workflow = await this.findOne(id);
     if (workflow.isSystem) {
@@ -251,10 +241,6 @@ export class WorkflowsService {
 
     return { success: true, message: '工作流已执行' };
   }
-
-  // ==================== 触发与执行 ====================
-
-  // 触发工作流 (由 records service 调用)
   async trigger(payload: WorkflowTriggerPayload): Promise<void> {
     try {
       const workflows = await this.prisma.workflow.findMany({
@@ -407,7 +393,6 @@ export class WorkflowsService {
     const config = fromJsonString<Record<string, unknown>>(action.config, {});
 
     switch (action.type) {
-      // 更新 record.data 中指定字段
       case 'updateField': {
         const field = config.field as string;
         const value = config.value;
@@ -451,8 +436,6 @@ export class WorkflowsService {
         });
         return { assignedToId: leader.userId };
       }
-
-      // 发送邮件 (仅记录日志, 后续接入邮件服务)
       case 'sendEmail': {
         this.logger.log(
           `[sendEmail] 收件人=${config.to ?? ''}, 主题=${config.subject ?? ''} (邮件服务尚未接入)`,
@@ -474,8 +457,6 @@ export class WorkflowsService {
         });
         return { recordId: created.id };
       }
-
-      // 创建任务 (简化: 作为 createRecord 的别名, 创建一条记录)
       case 'createTask': {
         const entityId = config.entityId as string;
         const name = (config.name as string) ?? '由工作流创建的任务';
@@ -489,8 +470,6 @@ export class WorkflowsService {
         });
         return { taskId: created.id };
       }
-
-      // webhook: 调用外部 URL
       case 'webhook': {
         const url = config.url as string;
         const method = (config.method ?? 'POST') as string;
@@ -503,8 +482,6 @@ export class WorkflowsService {
         });
         return { status: response.status };
       }
-
-      // apiCall: 调用外部 API
       case 'apiCall': {
         const url = config.url as string;
         const method = (config.method ?? 'GET') as string;

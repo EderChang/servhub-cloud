@@ -19,12 +19,9 @@ interface FilterBarProps {
   onUploadClick: () => void;
   onRefresh?: () => void;
   loading?: boolean;
-  /** 可选筛选字段列表 */
   filterFields?: Array<{ value: string; label: string; type?: 'number' | 'string' }>;
-  /** 当前活跃的字段筛选条件 */
   activeFilters?: FilterCondition[];
   onFiltersChange?: (filters: FilterCondition[]) => void;
-  /** 右侧额外操作按钮 */
   extraActions?: React.ReactNode;
 }
 

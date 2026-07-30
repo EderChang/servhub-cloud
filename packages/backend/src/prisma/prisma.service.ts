@@ -16,7 +16,6 @@ export class PrismaService extends PrismaClient implements OnModuleInit, OnModul
     this.logger.log('数据库连接已建立');
 
     // SQLite 启用 WAL 模式提升并发
-    // 注意: PRAGMA journal_mode 返回结果, 用 queryRaw 而非 executeRaw
     if (process.env.DATABASE_URL?.startsWith('file:')) {
       try {
         await this.$queryRawUnsafe('PRAGMA journal_mode = WAL;');

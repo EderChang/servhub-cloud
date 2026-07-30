@@ -1,4 +1,4 @@
-# 客策ServHub客服一体化工作台系统
+# ServHubinternal workbench
 
 一站式客服与工单数字化管理平台。
 

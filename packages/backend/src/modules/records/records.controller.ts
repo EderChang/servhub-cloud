@@ -32,10 +32,7 @@ import {
 @Controller('records')
 export class RecordsController {
   constructor(private readonly recordsService: RecordsService) {}
-
-  // ============ 列表 & 创建 ============
-
-  @Get(':entityName')
+@Get(':entityName')
   @ApiOperation({ summary: '分页查询记录 (支持 filters/search/orderBy)' })
   @DynamicEntityPermission('read')
   findRecords(
@@ -56,8 +53,6 @@ export class RecordsController {
   ) {
     return this.recordsService.createRecord(entityName, dto, user);
   }
-
-  // 批量操作需在 :id 路由之前定义, 避免被动态参数匹配
   @Post(':entityName/batch')
   @ApiOperation({ summary: '批量创建记录' })
   @DynamicEntityPermission('create')
@@ -126,10 +121,7 @@ export class RecordsController {
     if (!file) throw new BadRequestException('请选择 Excel 文件');
     return this.recordsService.importRecords(entityName, file, user);
   }
-
-  // ============ 单条记录 ============
-
-  @Get(':entityName/:id')
+@Get(':entityName/:id')
   @ApiOperation({ summary: '记录详情' })
   @DynamicEntityPermission('read')
   findRecord(
@@ -162,10 +154,7 @@ export class RecordsController {
   ) {
     return this.recordsService.deleteRecord(entityName, id, user);
   }
-
-  // ============ 记录操作 ============
-
-  @Patch(':entityName/:id/assign')
+@Patch(':entityName/:id/assign')
   @ApiOperation({ summary: '分配记录给用户' })
   @DynamicEntityPermission('assign')
   assignRecord(

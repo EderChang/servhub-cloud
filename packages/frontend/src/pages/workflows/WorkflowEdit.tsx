@@ -81,8 +81,6 @@ const DEFAULTS = {
     order: number;
   }>,
 };
-
-// ===== 值序列化辅助 =====
 function stringifyValue(v: unknown): string {
   if (v === null || v === undefined) return '';
   if (typeof v === 'string') return v;
@@ -112,8 +110,6 @@ function safeStringify(v: unknown): string {
     return '';
   }
 }
-
-// ===== JSON 编辑字段 =====
 function JsonField({
   value,
   onChange,
@@ -173,8 +169,6 @@ function JsonField({
     </>
   );
 }
-
-// ===== 条件列表子组件 =====
 interface ConditionRow {
   field: string;
   operator: string;
@@ -259,8 +253,6 @@ function ConditionList({
     </Form.List>
   );
 }
-
-// ===== 动作配置字段 =====
 function ActionConfigFields({
   form,
   index,
@@ -450,8 +442,6 @@ function ActionConfigFields({
 
   return null;
 }
-
-// ===== 主组件 =====
 export default function WorkflowEdit() {
   const { id } = useParams<{ id: string }>();
   const navigate = useNavigate();
@@ -608,7 +598,7 @@ export default function WorkflowEdit() {
   return (
     <div>
       <Form form={form} layout="vertical" initialValues={DEFAULTS}>
-        {/* 基本信息 */}
+        {}
         <Card title="基本信息" size="small" style={{ marginBottom: 16 }}>
           <Row gutter={16}>
             <Col xs={24} md={12}>
@@ -657,7 +647,7 @@ export default function WorkflowEdit() {
           </Row>
         </Card>
 
-        {/* 触发条件 */}
+        {}
         <Card title="触发条件" size="small" style={{ marginBottom: 16 }}>
           <Form.Item
             name="triggerType"
@@ -678,7 +668,7 @@ export default function WorkflowEdit() {
           />
         </Card>
 
-        {/* 执行条件 */}
+        {}
         <Card title="执行条件" size="small" style={{ marginBottom: 16 }}>
           <div style={{ marginBottom: 8, color: '#666', fontSize: 13 }}>
             执行条件（触发后，记录需额外满足以下条件才会执行动作）：
@@ -689,7 +679,7 @@ export default function WorkflowEdit() {
           />
         </Card>
 
-        {/* 动作列表 */}
+        {}
         <Card title="动作列表" size="small" style={{ marginBottom: 16 }}>
           <Form.List name="actions">
             {(fields, { add, remove }) => (
@@ -766,7 +756,7 @@ export default function WorkflowEdit() {
         </Card>
       </Form>
 
-      {/* 底部按钮 */}
+      {}
       <div style={{ textAlign: 'right', marginTop: 16 }}>
         <Space>
           <Button icon={<CloseOutlined />} onClick={handleCancel}>

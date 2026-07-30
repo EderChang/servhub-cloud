@@ -32,15 +32,10 @@ export class WorkflowActionDto {
   @Min(0)
   order?: number = 0;
 }
-
-// 工作流条件 (触发条件 / 执行条件共用)
 export interface WorkflowCondition {
-  // 字段名 (来自 record.data)
   field: string;
-  // 操作符 (equals / notEqual / contains / greaterThan / lessThan / in / between 等)
   operator: string;
   // 比较值
   value: unknown;
-  // 与上一条件的逻辑关系 (默认 AND)
   logic?: 'AND' | 'OR';
 }

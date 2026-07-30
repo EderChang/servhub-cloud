@@ -1,20 +1,11 @@
-// 工具函数
 
 import { Prisma } from '@prisma/client';
-
-// ============ JSON 序列化助手 ============
-// SQLite 不支持原生 Json 类型, 用 String 存储 JSON 文本
-// PostgreSQL 可直接使用 Json 类型, 此处工具仍兼容
-
-// 将对象序列化为 JSON 字符串 (用于存储到 String 字段)
 export function toJsonString(value: unknown): string {
   if (value === null || value === undefined) {
     return JSON.stringify(null);
   }
   return JSON.stringify(value);
 }
-
-// 从 JSON 字符串解析为对象 (从 String 字段读取)
 export function fromJsonString<T = unknown>(value: string | null | undefined, fallback: T): T {
   if (value === null || value === undefined || value === '') {
     return fallback;
@@ -25,12 +16,7 @@ export function fromJsonString<T = unknown>(value: string | null | undefined, fa
     return fallback;
   }
 }
-
-// 类型别名: 兼容 PostgreSQL Json 类型的 InputJsonValue
 export type JsonValue = Prisma.InputJsonValue;
-
-// 构造 Prisma where 条件
-// 接受任何形状的 filter (FilterRule / FilterRuleDto / { field, operator, value })
 export function buildWhereClause(
   filters: Array<{ field: string; operator: string; value?: unknown }> | undefined,
   searchFields?: string[],
@@ -54,8 +40,6 @@ export function buildWhereClause(
       })),
     });
   }
-
-  // 删除空的 AND 数组
   if ((where.AND as unknown[]).length === 0) {
     delete where.AND;
   }
@@ -106,8 +90,6 @@ function buildFilterCondition(filter: { field: string; operator: string; value?:
       return null;
   }
 }
-
-// 工作流条件评估
 export function evaluateCondition(
   fieldValue: unknown,
   operator: string,
@@ -161,8 +143,6 @@ export function evaluateCondition(
       return false;
   }
 }
-
-// 生成 token (随机字符串)
 export function generateToken(length: number = 32): string {
   const chars = 'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789';
   let result = '';
@@ -173,8 +153,6 @@ export function generateToken(length: number = 32): string {
   }
   return result;
 }
-
-// 计算分页信息
 export function calculatePagination(total: number, page: number, pageSize: number) {
   const totalPages = Math.ceil(total / pageSize);
   return {
@@ -186,8 +164,6 @@ export function calculatePagination(total: number, page: number, pageSize: numbe
     hasPrev: page > 1,
   };
 }
-
-// 安全的 JSON 解析
 export function safeJsonParse<T>(str: string | null | undefined, fallback: T): T {
   if (!str) return fallback;
   try {
@@ -196,8 +172,6 @@ export function safeJsonParse<T>(str: string | null | undefined, fallback: T): T
     return fallback;
   }
 }
-
-// 验证字段值是否符合字段定义
 export function validateFieldValue(
   type: string,
   value: unknown,

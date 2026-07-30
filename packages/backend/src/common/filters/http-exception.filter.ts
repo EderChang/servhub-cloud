@@ -8,8 +8,6 @@ import {
 } from '@nestjs/common';
 import { Request, Response } from 'express';
 import { Prisma } from '@prisma/client';
-
-// 统一异常过滤器: 将各种异常转换为标准响应格式
 @Catch()
 export class HttpExceptionFilter implements ExceptionFilter {
   private readonly logger = new Logger(HttpExceptionFilter.name);
@@ -40,7 +38,6 @@ export class HttpExceptionFilter implements ExceptionFilter {
         details = r.details;
       }
     } else if (exception instanceof Prisma.PrismaClientKnownRequestError) {
-      // Prisma 错误码映射
       switch (exception.code) {
         case 'P2002':
           status = HttpStatus.CONFLICT;

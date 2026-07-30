@@ -145,8 +145,6 @@ export class CommentsService {
       },
     });
   }
-
-  // 权限校验: 仅作者或管理员可修改/删除
   private assertCanModify(createdById: string | null, user: AuthenticatedUser) {
     const isOwner = createdById === user.id;
     const isAdmin = user.roles.includes('admin');

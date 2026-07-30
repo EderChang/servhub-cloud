@@ -1,6 +1,5 @@
 // 动态字段渲染器
 // 根据 FieldDef 生成对应的表单控件
-// 注意: 所有 Form.Item 注入的 props (value/onChange/id/onBlur 等) 都会被透传给内部控件
 import {
   DatePicker,
   Input,
@@ -50,8 +49,6 @@ export function DynamicField({
   const placeholder = isSelectType
     ? `请选择${field.label}`
     : `请输入${field.label}`;
-
-  // 计算筛选后的枚举选项（在顶层计算，避免在 switch 中调 hook）
   const isEnumType = field.type === 'enum' || field.type === 'multiEnum';
   const filteredOptions = isEnumType
     ? getFilteredEnumOptions(field, formValues ?? {})
@@ -78,8 +75,6 @@ export function DynamicField({
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [allowedKey, value]);
-
-  // 计算用于显示的值（过滤掉不在允许选项中的值，避免残留标签）
   let displayValue = value;
   if (isEnumType) {
     if (field.type === 'enum') {

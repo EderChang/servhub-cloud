@@ -22,7 +22,6 @@ import { CurrentUser, AuthenticatedUser } from '../../common/decorators/current-
 import { TicketsService } from './tickets.service';
 import { ExtractTextDto, OcrResultDto } from './dto';
 
-/** 内存存储：不把 OCR 上传的图片保存到磁盘 */
 const MEMORY_STORAGE = memoryStorage();
 
 const MAX_IMAGE_SIZE = 20 * 1024 * 1024; // 20MB

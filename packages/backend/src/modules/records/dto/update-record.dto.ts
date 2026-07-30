@@ -1,8 +1,6 @@
 import { PartialType, OmitType, ApiPropertyOptional } from '@nestjs/swagger';
 import { IsObject, IsOptional } from 'class-validator';
 import { CreateRecordDto } from './create-record.dto';
-
-// 更新记录: name 与 assignedToId 可选, data 可选 (局部更新由 service 合并)
 export class UpdateRecordDto extends PartialType(
   OmitType(CreateRecordDto, ['data'] as const),
 ) {

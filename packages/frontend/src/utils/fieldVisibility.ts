@@ -71,11 +71,6 @@ export function isFieldVisible(
   return isVisibilityRuleMatched(field.options?.visibilityRule, values);
 }
 
-/**
- * 根据条件筛选规则过滤枚举选项
- * 当 optionFilterRule 指定的控制字段值匹配某个映射时，只返回映射中列出的选项
- * 无匹配时根据 fallback 决定: 'showAll'(默认) 返回全部, 'showNone' 返回空数组
- */
 export function getFilteredEnumOptions(
   field: FieldDef,
   values: Record<string, unknown>,

@@ -10,7 +10,6 @@ export interface TabItem {
   closable: boolean;
 }
 
-/** 根据路径推断标签标题 */
 function pathToLabel(pathname: string): string {
   const segs = pathname.split('/').filter(Boolean);
   if (segs.length === 0) return '仪表盘';
@@ -63,7 +62,6 @@ function pathToLabel(pathname: string): string {
 
 const HOME_PATH = '/dashboard';
 
-/** KeepAlive Outlet: 缓存已打开的路由页面，切换标签时不清除状态 */
 export function KeepAliveOutlet({
   activeKey,
   tabKeys,
@@ -75,8 +73,6 @@ export function KeepAliveOutlet({
 }) {
   const outlet = useOutlet();
   const [cache, setCache] = useState<Record<string, React.ReactNode>>({});
-
-  // 更新当前路由的缓存
   useEffect(() => {
     if (outlet) {
       setCache((prev) => {
@@ -115,16 +111,11 @@ export function KeepAliveOutlet({
   );
 }
 
-/**
- * KeepAlive 页面内容渲染器：放在 Content 内部使用。
- * 读取 PageTabs 的内部状态来决定缓存哪些路由。
- */
 export function PageTabsContent() {
   const location = useLocation();
   const currentPath = location.pathname;
 
   // 读取全局的 tabs 状态（通过 localStorage 事件或 context）
-  // 但更简单的方式：直接从 PageTabs 暴露的 store 读取
   return <KeepAliveContent />;
 }
 
@@ -132,9 +123,7 @@ class TabStore {
   tabs: TabItem[] = [{ key: HOME_PATH, label: '仪表盘', path: HOME_PATH, closable: false }];
   refreshKeys: Record<string, number> = {};
   activeKey: string = HOME_PATH;
-  /** 每次刷新自增，用于强制 KeepAliveContent 重挂载对应页面 */
   refreshTick: number = 0;
-  /** 标记本次刷新针对哪个 key */
   refreshTargetKey: string | null = null;
   listeners: Set<() => void> = new Set();
 
@@ -150,7 +139,6 @@ class TabStore {
     this.activeKey = key;
     this.listeners.forEach((l) => l());
   }
-  /** 触发指定 key 的页面刷新 */
   triggerRefresh(key: string) {
     this.refreshKeys = { ...this.refreshKeys, [key]: (this.refreshKeys[key] ?? 0) + 1 };
     this.refreshTargetKey = key;
@@ -308,8 +296,6 @@ export default function PageTabs() {
     },
     [activeKey, navigate],
   );
-
-  // 手动刷新标签页：通过 store 触发，清除缓存后重新挂载
   const handleRefresh = useCallback((key: string, e: React.MouseEvent) => {
     e.stopPropagation();
     tabStore.triggerRefresh(key);

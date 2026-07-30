@@ -57,7 +57,6 @@ export const PLATFORM_VALUE_LABEL: Record<string, string> = PLATFORM_OPTIONS.red
   {},
 );
 
-
 function isImageFile(file: File) {
   return /^image\/(png|jpe?g|webp|bmp|gif)$/i.test(file.type);
 }
@@ -71,19 +70,11 @@ export interface FieldPatch {
 }
 
 interface Props {
-  /** 当识别出结果后，把 patch 应用到表单 */
   onApply: (patch: FieldPatch) => void;
-  /** 当前已填入的字段，用于识别前展示/合并 */
   currentValues?: FieldPatch;
   maxImageSizeMb?: number;
 }
 
-/**
- * 工单辅助识别面板：
- *  - 方式 1：粘贴/拖拽图片 -> 调用 OCR
- *  - 方式 2：粘贴大段文本 -> 正则提取
- * 识别完成后预览结果，客服确认后点"应用到表单"
- */
 export default function OcrRecognitionPanel({
   onApply,
   currentValues,
@@ -154,7 +145,6 @@ export default function OcrRecognitionPanel({
         return false;
       } finally {
         setLoading(false);
-        // 图片不留存：撤销 blob URL，GC 会清理 File 对象内存
         setTimeout(() => {
           if (previewUrl) URL.revokeObjectURL(previewUrl);
         }, 60_000);
@@ -190,8 +180,6 @@ export default function OcrRecognitionPanel({
     const ok = await runImageOcr(f);
     options.onSuccess?.(ok ? { ok: true } : new Error('fail'));
   };
-
-  // 粘贴事件：只在非 text tab 时拦截文本（切到 text tab 并填入）
   // 在 text tab 时让 TextArea 默认行为处理，避免重复插入
   const handlePaste = useCallback(
     async (e: React.ClipboardEvent) => {
@@ -210,7 +198,6 @@ export default function OcrRecognitionPanel({
           }
         }
       }
-      // 文本粘贴：仅在 image tab 时拦截并切到 text tab
       // 在 text tab 时让 TextArea 默认行为处理，不干预
       const text = e.clipboardData?.getData('text');
       if (text && tabKey !== 'text') {
@@ -375,7 +362,7 @@ export default function OcrRecognitionPanel({
         </Space>
       )}
 
-      {/* 识别结果预览 + 二次确认应用区 */}
+      {}
       {result && (
         <div style={{ marginTop: 16 }}>
           {result.rawText === 'OCR_PENDING' ? (
@@ -521,8 +508,6 @@ export default function OcrRecognitionPanel({
               </div>
             )}
           </div>
-
-
 
           <div style={{ marginTop: 12, textAlign: 'right' }}>
             <Button

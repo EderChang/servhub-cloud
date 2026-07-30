@@ -126,8 +126,6 @@ export class JwtAuthGuard {
     if (apiUser.expiresAt && apiUser.expiresAt < new Date()) {
       return null;
     }
-
-    // 更新最后使用时间
     await this.prisma.apiUser.update({
       where: { id: apiUser.id },
       data: { lastUsedAt: new Date() },

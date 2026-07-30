@@ -353,7 +353,6 @@ export default function DashboardView({ dashboardType, definition }: DashboardVi
   const [availableFields, setAvailableFields] = useState<
     Array<{ value: string; label: string; type?: 'number' | 'string' }>
   >([]);
-  // 组件级数据缓存: widgetId -> { kpi?, trend?, subjects?, detail? }
   const [widgetDataCache, setWidgetDataCache] = useState<Record<string, any>>({});
   // 全局明细数据（用于默认表格组件）
   const [detailRecords, setDetailRecords] = useState<any[]>([]);
@@ -595,7 +594,6 @@ export default function DashboardView({ dashboardType, definition }: DashboardVi
     }
     // 切换看板类型时清除旧的组件数据缓存
     setWidgetDataCache({});
-    // 需要独立加载数据的组件：有自定义筛选条件 OR 配了自定义指标字段的KPI/折线/柱状图
     const globalMetricField = getPrimaryMetric(dashboardType, definition);
     const globalKpiFields = new Set(getKpiConfigs(dashboardType, definition).flatMap((c) => [c.field, ...c.aliases]));
     const widgetsNeedData = widgets.filter(
@@ -1200,7 +1198,7 @@ th{background:#f8fafc;color:#4b5563;position:sticky;top:0}
         style={{ marginBottom: 16 }}
       />
 
-      {/* 全局数据集选择 */}
+      {}
         {datasets.length > 0 && (
           <div style={{ marginBottom: 8, display: 'flex', alignItems: 'center', gap: 8 }}>
             <span style={{ color: '#595959', fontSize: 12 }}>数据集：</span>

@@ -146,9 +146,7 @@ export default function TeamList() {
     setSearch(value);
     setPage(1);
   };
-
-  // ===== 团队增删改 =====
-  const handleCreateTeam = async () => {
+const handleCreateTeam = async () => {
     let values: Record<string, unknown>;
     try {
       values = (await createForm.validateFields()) as Record<string, unknown>;
@@ -220,9 +218,7 @@ export default function TeamList() {
       setRemovingId(null);
     }
   };
-
-  // ===== 成员管理 =====
-  const openAddMember = async (teamId: string) => {
+const openAddMember = async (teamId: string) => {
     setAddMemberTeamId(teamId);
     setAddMemberOpen(true);
     addMemberForm.resetFields();
@@ -555,7 +551,7 @@ export default function TeamList() {
         </Card>
       )}
 
-      {/* 新建团队 */}
+      {}
       <Modal
         title="新建团队"
         open={createOpen}
@@ -580,7 +576,7 @@ export default function TeamList() {
         </Form>
       </Modal>
 
-      {/* 编辑团队 */}
+      {}
       <Modal
         title="编辑团队"
         open={editOpen}
@@ -608,7 +604,7 @@ export default function TeamList() {
         </Form>
       </Modal>
 
-      {/* 添加成员 */}
+      {}
       <Modal
         title="添加成员"
         open={addMemberOpen}

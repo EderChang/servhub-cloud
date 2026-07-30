@@ -99,8 +99,7 @@ export default function TicketDetail() {
   const [duplicating, setDuplicating] = useState(false);
   const [editingStatus, setEditingStatus] = useState(false);
   const [savingStatus, setSavingStatus] = useState(false);
-  const statusEditRef = useRef<HTMLDivElement | null>(null);
-
+  
   const load = useCallback(async () => {
     if (!id) return;
     setLoading(true);
@@ -298,18 +297,6 @@ export default function TicketDetail() {
     }
   };
 
-  // 点击外部关闭编辑
-  useEffect(() => {
-    if (!editingStatus) return;
-    const handleClickOutside = (e: MouseEvent) => {
-      if (statusEditRef.current && !statusEditRef.current.contains(e.target as Node)) {
-        setEditingStatus(false);
-      }
-    };
-    document.addEventListener('mousedown', handleClickOutside);
-    return () => document.removeEventListener('mousedown', handleClickOutside);
-  }, [editingStatus]);
-
   if (loading) {
     return (
       <div style={{ textAlign: 'center', padding: '80px 0' }}>
@@ -392,7 +379,7 @@ export default function TicketDetail() {
 
   return (
     <div>
-      {/* 顶部信息 */}
+      {}
       <Card style={{ marginBottom: 16 }}>
         <div
           style={{
@@ -413,18 +400,32 @@ export default function TicketDetail() {
           >
             <h2 style={{ margin: 0 }}>{ticket.name || '(未命名)'}</h2>
             {editingStatus ? (
-              <div ref={statusEditRef} onClick={(e) => e.stopPropagation()}>
-                <Select
-                  autoFocus
-                  size="small"
-                  value={status}
-                  onChange={(val) => handleStatusQuickChange(val)}
-                  onBlur={() => setEditingStatus(false)}
-                  loading={savingStatus}
-                  style={{ width: 140 }}
-                  options={STATUS_OPTIONS}
-                />
-              </div>
+              <Spin size="small" spinning={savingStatus}>
+                <Space size={4}>
+                  {STATUS_OPTIONS.filter((opt) => opt.value !== status).map((opt) => (
+                    <Tag
+                      key={opt.value}
+                      color={STATUS_COLORS[opt.value] ?? 'default'}
+                      style={{ cursor: 'pointer', userSelect: 'none' }}
+                      onClick={(e) => {
+                        e.stopPropagation();
+                        handleStatusQuickChange(opt.value);
+                      }}
+                    >
+                      {opt.label}
+                    </Tag>
+                  ))}
+                  <Tag
+                    style={{ cursor: 'pointer', userSelect: 'none' }}
+                    onClick={(e) => {
+                      e.stopPropagation();
+                      setEditingStatus(false);
+                    }}
+                  >
+                    取消
+                  </Tag>
+                </Space>
+              </Spin>
             ) : (
               <Tooltip title="点击快速修改状态">
                 <Tag
@@ -476,7 +477,7 @@ export default function TicketDetail() {
       </Card>
 
       <Row gutter={[16, 16]}>
-        {/* 左侧: 工单字段 */}
+        {}
         <Col xs={24} md={showSidebar ? 24 - sidebarWidth : 24}>
           {detailPanels.length > 0 ? (
             <LayoutDetailRenderer
@@ -506,10 +507,10 @@ export default function TicketDetail() {
           </Card>
         </Col>
 
-        {/* 右侧: 分配信息 / 活动 / 评论 */}
+        {}
         {showSidebar && (
         <Col xs={24} md={sidebarWidth}>
-          {/* 分配信息 */}
+          {}
           <Card title="分配信息" size="small" style={{ marginBottom: 16 }}>
             <Descriptions column={1} size="small">
               <Descriptions.Item label="负责团队">
@@ -553,7 +554,7 @@ export default function TicketDetail() {
             </Descriptions>
           </Card>
 
-          {/* 活动时间线 */}
+          {}
           <Card title="活动记录" size="small" style={{ marginBottom: 16 }}>
             {activities.length === 0 ? (
               <Empty description="暂无活动" />
@@ -574,7 +575,7 @@ export default function TicketDetail() {
             )}
           </Card>
 
-          {/* 评论 */}
+          {}
           <Card title="评论" size="small">
             {comments.length === 0 ? (
               <Empty description="暂无评论" />
@@ -633,7 +634,7 @@ export default function TicketDetail() {
         )}
       </Row>
 
-      {/* 分配弹窗 */}
+      {}
       <Modal
         title="分配工单"
         open={assignModalOpen}

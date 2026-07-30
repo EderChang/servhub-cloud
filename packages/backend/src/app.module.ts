@@ -29,19 +29,12 @@ import { PermissionGuard } from './common/guards/permission.guard';
 
 @Module({
   imports: [
-    // 配置
     ConfigModule.forRoot({
       isGlobal: true,
       envFilePath: ['.env', '../../.env'],
     }),
-
-    // 核心
     PrismaModule,
-
-    // 授权系统
     LicenseModule,
-
-    // 业务模块
     AuthModule,
     UsersModule,
     RolesModule,
@@ -59,22 +52,17 @@ import { PermissionGuard } from './common/guards/permission.guard';
     HrmsModule,
     TicketsModule,
     SettingsModule,
-
-    // 启动时种子数据 (只在首次运行)
     SeedsModule,
   ],
   providers: [
-    // 全局授权守卫 (最先执行，未激活则拦截所有请求)
     {
       provide: APP_GUARD,
       useClass: LicenseGuard,
     },
-    // 全局 JWT 认证守卫
     {
       provide: APP_GUARD,
       useClass: JwtAuthGuard,
     },
-    // 全局权限守卫 (后执行)
     {
       provide: APP_GUARD,
       useClass: PermissionGuard,

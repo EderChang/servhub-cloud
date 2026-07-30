@@ -1,7 +1,5 @@
-// 客策ServHub客服一体化工作台系统 - 数据库 Schema
+// ServHub database schema
 // 本地开发使用 SQLite, 生产环境切换 PostgreSQL (修改 provider 即可)
-//
-// 注意: SQLite 不支持 Json 类型, 这里用 String 存储 JSON 文本
 // 切换 PostgreSQL 时可将下方所有 String + 注释 "JSON" 的字段改为 Json 类型
 // 代码中使用 toJsonString() / fromJsonString() 工具函数进行序列化
 
@@ -12,13 +10,9 @@ generator client {
 }
 
 datasource db {
-  // 本地: sqlite  生产: postgresql
   provider = "sqlite"
   url      = env("DATABASE_URL")
 }
-
-// ============ 用户系统 ============
-
 model User {
   id           String    @id @default(cuid())
   username     String    @unique
@@ -117,9 +111,6 @@ model TeamMember {
   @@id([userId, teamId])
   @@index([teamId])
 }
-
-// ============ 实体构建器 ============
-
 model EntityDef {
   id            String   @id @default(cuid())
   name          String   @unique // 唯一标识, 如 'Ticket'
@@ -182,8 +173,6 @@ model LayoutDef {
   @@unique([entityId, type, name])
   @@index([entityId])
 }
-
-// ============ 动态记录存储 ============
 // 所有实体的记录统一存于此, data 字段存储自定义字段值
 
 model Record {
@@ -211,9 +200,6 @@ model Record {
   @@index([createdById])
   @@index([updatedAt])
 }
-
-// ============ 工作流 ============
-
 model Workflow {
   id                String   @id @default(cuid())
   name              String
@@ -265,9 +251,6 @@ model WorkflowLog {
   @@index([recordId])
   @@index([entityName, createdAt])
 }
-
-// ============ API 用户 ============
-
 model ApiUser {
   id          String    @id @default(cuid())
   name        String
@@ -295,9 +278,6 @@ model ApiUserScope {
   @@index([apiUserId])
   @@index([entity])
 }
-
-// ============ 活动 / 审计 ============
-
 model Activity {
   id          String   @id @default(cuid())
   entityType  String
@@ -314,9 +294,6 @@ model Activity {
   @@index([userId, createdAt])
   @@index([createdAt])
 }
-
-// ============ 附件 ============
-
 model Attachment {
   id                String   @id @default(cuid())
   name              String
@@ -332,9 +309,6 @@ model Attachment {
 
   @@index([relatedEntityType, relatedEntityId])
 }
-
-// ============ 评论 (工单专用) ============
-
 model Comment {
   id          String   @id @default(cuid())
   entityType  String
@@ -353,9 +327,6 @@ model Comment {
   @@index([entityType, entityId, createdAt])
   @@index([parentId])
 }
-
-// ============ 通知 ============
-
 model Notification {
   id        String   @id @default(cuid())
   userId    String
@@ -400,9 +371,6 @@ model UserPresence {
 
   @@index([lastSeenAt])
 }
-
-// ============ 刷新令牌 ============
-
 model RefreshToken {
   id        String    @id @default(cuid())
   userId    String
@@ -415,18 +383,12 @@ model RefreshToken {
 
   @@index([userId])
 }
-
-// ============ 系统设置 ============
-
 model Setting {
   id    String @id @default(cuid())
   key   String @unique
   value String
   type  String @default("string") // string | number | boolean | json
 }
-
-// ============ BI 数据看板 ============
-
 // 店铺表 - 核心隔离维度
 model BiShop {
   id          String   @id @default(cuid())
@@ -535,8 +497,6 @@ model BiDashboardLayout {
   @@index([shopId, dashboardType])
   @@index([shopId, userId, dashboardType])
 }
-
-// 异常检测规则
 model BiAnomalyRule {
   id            String   @id @default(cuid())
   shopId        String
@@ -601,10 +561,6 @@ model BiDashboardDefinition {
   @@index([isActive])
   @@index([isSystem])
 }
-
-// ============ HRMS 人力测算 ============
-
-// HRMS 不复制外部连接凭据；通过此表把现有 BI 数据源映射为统一测算字段。
 model HrmsDataBinding {
   id             String   @id @default(cuid())
   name           String
@@ -654,9 +610,6 @@ model HrmsPredictionRun {
   @@index([createdAt])
   @@index([createdById])
 }
-
-// ============ HRMS 考勤与排班 ============
-
 model HrmsShiftTemplate {
   id           String   @id @default(cuid())
   name         String
@@ -769,9 +722,6 @@ model HrmsOperationAudit {
   @@index([sessionId, createdAt])
   @@index([actionType, createdAt])
 }
-
-// ============ 系统授权 ============
-
 model SystemLicense {
   id              String    @id @default("default")
   token           String

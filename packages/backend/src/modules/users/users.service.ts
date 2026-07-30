@@ -35,9 +35,7 @@ const SEARCH_FIELDS = ['username', 'email', 'firstName', 'lastName'];
 @Injectable()
 export class UsersService {
   constructor(private readonly prisma: PrismaService) {}
-
-  // ============ 列表 ============
-  async findAll(query: PaginationDto) {
+async findAll(query: PaginationDto) {
     const page = query.page ?? 1;
     const pageSize = query.pageSize ?? 20;
     const orderByField = query.orderBy && ALLOWED_ORDER_FIELDS.has(query.orderBy)
@@ -74,9 +72,7 @@ export class UsersService {
       pagination: calculatePagination(total, page, pageSize),
     };
   }
-
-  // ============ 详情 ============
-  async findOne(id: string) {
+async findOne(id: string) {
     const user = await this.prisma.user.findFirst({
       where: { id, deletedAt: null },
       include: {
@@ -95,9 +91,7 @@ export class UsersService {
 
     return this.transformUserDetail(user);
   }
-
-  // ============ 当前用户 profile ============
-  async findMyProfile(userId: string) {
+async findMyProfile(userId: string) {
     const user = await this.prisma.user.findFirst({
       where: { id: userId, deletedAt: null },
       include: {
@@ -145,9 +139,7 @@ export class UsersService {
       permissions,
     };
   }
-
-  // ============ 创建 ============
-  async create(dto: CreateUserDto) {
+async create(dto: CreateUserDto) {
     // 唯一性校验
     const [existsUsername, existsEmail] = await Promise.all([
       this.prisma.user.findFirst({
@@ -187,9 +179,7 @@ export class UsersService {
 
     return this.transformUserDetail(user);
   }
-
-  // ============ 更新 ============
-  async update(id: string, dto: UpdateUserDto) {
+async update(id: string, dto: UpdateUserDto) {
     const user = await this.prisma.user.findFirst({
       where: { id, deletedAt: null },
       select: { id: true, email: true },
@@ -227,9 +217,7 @@ export class UsersService {
 
     return this.transformUserDetail(updated);
   }
-
-  // ============ 更新状态 ============
-  async updateStatus(id: string, dto: UpdateUserStatusDto) {
+async updateStatus(id: string, dto: UpdateUserStatusDto) {
     const user = await this.prisma.user.findFirst({
       where: { id, deletedAt: null },
       select: { id: true },
@@ -247,9 +235,7 @@ export class UsersService {
 
     return updated;
   }
-
-  // ============ 分配角色 (整体替换) ============
-  async assignRoles(id: string, dto: AssignUserRolesDto) {
+async assignRoles(id: string, dto: AssignUserRolesDto) {
     const user = await this.prisma.user.findFirst({
       where: { id, deletedAt: null },
       select: { id: true },
@@ -300,9 +286,7 @@ export class UsersService {
       })),
     };
   }
-
-  // ============ 加入团队 (整体替换) ============
-  async assignTeams(id: string, dto: AssignUserTeamsDto) {
+async assignTeams(id: string, dto: AssignUserTeamsDto) {
     const user = await this.prisma.user.findFirst({
       where: { id, deletedAt: null },
       select: { id: true },
@@ -354,9 +338,7 @@ export class UsersService {
       })),
     };
   }
-
-  // ============ 软删除 ============
-  async remove(id: string) {
+async remove(id: string) {
     const user = await this.prisma.user.findFirst({
       where: { id, deletedAt: null },
       select: { id: true },
@@ -373,9 +355,7 @@ export class UsersService {
 
     return { id, deletedAt: new Date().toISOString() };
   }
-
-  // ============ 私有: 转换列表项 (不含 passwordHash) ============
-  // 使用 any 入参以兼容不同的 include 组合
+// 使用 any 入参以兼容不同的 include 组合
   private transformUser(user: any) {
     return {
       id: user.id,
@@ -401,9 +381,7 @@ export class UsersService {
       })),
     };
   }
-
-  // ============ 私有: 转换详情 (含 permissions, 若有) ============
-  private transformUserDetail(user: any) {
+private transformUserDetail(user: any) {
     return {
       id: user.id,
       username: user.username,

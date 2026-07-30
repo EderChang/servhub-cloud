@@ -365,8 +365,6 @@ export default function TicketEdit() {
   const showSidebar = sidebar?.enabled ?? true;
   const sidebarWidth = sidebar?.width ?? 8;
   const showSystemFields = sidebar?.showSystemFields ?? true;
-
-  // Fallback: split fields into sections (when no layout)
   const basicFieldNames = new Set(['subject', 'status', 'priority', 'type']);
   const contentFieldNames = new Set(['description', 'resolution']);
   const basicFields = fields.filter((field) => basicFieldNames.has(field.name));
@@ -457,7 +455,6 @@ export default function TicketEdit() {
         <div style={{ marginBottom: 16 }}>
           <OcrRecognitionPanel
             onApply={(patch: FieldPatch) => {
-              // 快递公司字段映射：OCR 返回短码(如'zt')，需匹配实体枚举选项的实际 value
               if (patch.expressCompany && entity?.fields) {
                 const expressField = entity.fields.find(
                   (f) => f.name === 'expressCompany' && f.type === 'enum',

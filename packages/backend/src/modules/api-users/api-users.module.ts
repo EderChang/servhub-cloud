@@ -5,7 +5,6 @@ import { ApiUsersService } from './api-users.service';
 @Module({
   controllers: [ApiUsersController],
   providers: [ApiUsersService],
-  // 导出 ApiUsersService, 供 JwtAuthGuard / 其他模块调用 validateToken
   exports: [ApiUsersService],
 })
 export class ApiUsersModule {}

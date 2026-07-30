@@ -264,7 +264,7 @@ export default function RecordDetail() {
 
   return (
     <div>
-      {/* 顶部信息 */}
+      {}
       <Card style={{ marginBottom: 16 }}>
         <div
           style={{
@@ -319,7 +319,7 @@ export default function RecordDetail() {
       </Card>
 
       <Row gutter={[16, 16]}>
-        {/* 左侧: 字段详情 */}
+        {}
         <Col xs={24} md={16}>
           {detailPanels.length > 0 ? (
             <LayoutDetailRenderer
@@ -349,9 +349,9 @@ export default function RecordDetail() {
           </Card>
         </Col>
 
-        {/* 右侧: 分配信息 / 活动 / 评论 */}
+        {}
         <Col xs={24} md={8}>
-          {/* 分配信息 */}
+          {}
           <Card title="分配信息" size="small" style={{ marginBottom: 16 }}>
             <Descriptions column={1} size="small">
               <Descriptions.Item label="指派人员">
@@ -385,7 +385,7 @@ export default function RecordDetail() {
             </Descriptions>
           </Card>
 
-          {/* 活动时间线 */}
+          {}
           <Card title="活动记录" size="small" style={{ marginBottom: 16 }}>
             {activities.length === 0 ? (
               <Empty description="暂无活动" />
@@ -406,7 +406,7 @@ export default function RecordDetail() {
             )}
           </Card>
 
-          {/* 评论 */}
+          {}
           <Card title="评论" size="small">
             {comments.length === 0 ? (
               <Empty description="暂无评论" />
@@ -464,7 +464,7 @@ export default function RecordDetail() {
         </Col>
       </Row>
 
-      {/* 分配弹窗 */}
+      {}
       <Modal
         title="分配"
         open={assignModalOpen}

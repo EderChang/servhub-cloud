@@ -10,19 +10,13 @@ import { TransformInterceptor } from './common/interceptors/transform.intercepto
 async function bootstrap() {
   const logger = new Logger('Bootstrap');
   const app = await NestFactory.create(AppModule, { bodyParser: false });
-
-  // 全局前缀
   app.setGlobalPrefix('api');
-
-  // CORS
   app.enableCors({
     origin: process.env.CORS_ORIGIN?.split(',') ?? true,
     credentials: true,
     methods: ['GET', 'POST', 'PUT', 'PATCH', 'DELETE', 'OPTIONS'],
     allowedHeaders: ['Content-Type', 'Authorization', 'X-Requested-With'],
   });
-
-  // 全局验证管道
   app.useGlobalPipes(
     new ValidationPipe({
       whitelist: true,
@@ -33,23 +27,15 @@ async function bootstrap() {
       },
     }),
   );
-
-  // 全局异常过滤器
   app.useGlobalFilters(new HttpExceptionFilter());
-
-  // 全局拦截器
   app.useGlobalInterceptors(new RequestLoggerInterceptor(), new TransformInterceptor());
-
-  // 请求体大小限制 (生产环境降低以节省内存)
   const maxBodySize = process.env.NODE_ENV === 'production' ? '10mb' : '50mb';
   app.use(json({ limit: maxBodySize }));
   app.use(urlencoded({ extended: true, limit: maxBodySize }));
-
-  // Swagger 文档 (仅在非生产环境启用，节省内存和启动时间)
   if (process.env.NODE_ENV !== 'production') {
     const config = new DocumentBuilder()
-      .setTitle('客策ServHub API')
-      .setDescription('客策ServHub客服一体化工作台系统 - 集成工单、知识库、数据分析的一站式客服平台')
+      .setTitle('ServHub API')
+      .setDescription('内部工单与数据管理平台接口文档')
       .setVersion('0.1.0')
       .addBearerAuth(
         { type: 'http', scheme: 'bearer', bearerFormat: 'JWT' },
@@ -68,8 +54,8 @@ async function bootstrap() {
 
   await app.listen(port, host);
 
-  logger.log(`🚀 客策ServHub 后端已启动: http://${host}:${port}`);
-  logger.log(`📚 API 文档地址: http://${host}:${port}/api/docs`);
+  logger.log(`🚀 Backend started at http://${host}:${port}`);
+  logger.log(`📚 API docs: http://${host}:${port}/api/docs`);
 }
 
 bootstrap().catch((err) => {

@@ -1,5 +1,4 @@
 // Axios HTTP 客户端
-// 统一处理: 鉴权 / 错误 / 401 自动刷新 / 业务返回结构
 import axios, {
   type AxiosInstance,
   type AxiosRequestConfig,
@@ -30,10 +29,8 @@ const client: AxiosInstance = axios.create({
     'Content-Type': 'application/json',
   },
   paramsSerializer: (params) =>
-    qs.stringify(params, { arrayFormat: 'repeat', skipNulls: true }),
+    qs.stringify(params, { arrayFormat: 'indices', allowDots: false, skipNulls: true }),
 });
-
-// 请求拦截: 注入 Authorization
 client.interceptors.request.use(
   (config: InternalAxiosRequestConfig) => {
     const token = localStorage.getItem('accessToken');
@@ -57,8 +54,6 @@ function onTokenRefreshed(token: string | null) {
   refreshSubscribers.forEach((cb) => cb(token));
   refreshSubscribers = [];
 }
-
-// 响应拦截: 拆包 data / 401 自动刷新 / 错误提示
 client.interceptors.response.use(
   (response: AxiosResponse<ApiEnvelope>) => {
     const envelope = response.data;
@@ -72,7 +67,6 @@ client.interceptors.response.use(
       message.error(msg);
       return Promise.reject(new Error(msg));
     }
-    // 拆包: 把 data 直接返回
     return envelope.data as unknown as AxiosResponse;
   },
   async (err) => {
@@ -162,8 +156,6 @@ client.interceptors.response.use(
     return Promise.reject(err);
   },
 );
-
-// 包装: request<T> 直接返回 data 部分
 export function request<T = unknown>(config: AxiosRequestConfig): Promise<T> {
   return client(config) as unknown as Promise<T>;
 }

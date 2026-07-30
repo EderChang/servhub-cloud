@@ -768,7 +768,7 @@ export default function NavigationSettingsPanel() {
             </Col>
           </Row>
 
-          {/* ===== 登录页设置 ===== */}
+          {}
           <div style={{ marginTop: 24, marginBottom: 8 }}>
             <Title level={5} style={{ margin: 0 }}>
               登录页设置
@@ -859,7 +859,7 @@ export default function NavigationSettingsPanel() {
             </Col>
           </Row>
 
-          {/* ===== 页脚版权 ===== */}
+          {}
           <div style={{ marginTop: 24, marginBottom: 8 }}>
             <Title level={5} style={{ margin: 0 }}>
               页脚版权
@@ -872,7 +872,7 @@ export default function NavigationSettingsPanel() {
               <Input
                 value={config.copyright}
                 maxLength={200}
-                placeholder="例如：© 2026 客策ServHub. All rights reserved."
+                placeholder="例如：© 2026 ServHub. All rights reserved."
                 onChange={(event) =>
                   setConfig((current) => ({
                     ...current,

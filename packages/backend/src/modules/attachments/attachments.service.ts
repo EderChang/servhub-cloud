@@ -35,8 +35,6 @@ export async function ensureDateDir(): Promise<{ dir: string; subdir: string }> 
   await fs.mkdir(dir, { recursive: true });
   return { dir, subdir };
 }
-
-// 生成唯一文件名: ${uuid}_${原文件名}
 export function generateFilename(originalName: string): string {
   return `${randomUUID()}_${originalName}`;
 }
@@ -136,7 +134,6 @@ export class AttachmentsService {
       });
       return attachment;
     } catch (err) {
-      // 数据库写入失败时回滚已上传的文件
       await fs.unlink(file.path).catch(() => undefined);
       throw err;
     }

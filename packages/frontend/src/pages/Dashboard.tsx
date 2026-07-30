@@ -179,7 +179,7 @@ export default function Dashboard() {
 
   return (
     <div>
-      {/* 顶部统计卡片 */}
+      {}
       <Row gutter={[16, 16]}>
         <Col xs={12} sm={12} md={6}>
           <Card>
@@ -219,7 +219,7 @@ export default function Dashboard() {
         </Col>
       </Row>
 
-      {/* 图表区 */}
+      {}
       <Row gutter={[16, 16]} style={{ marginTop: 16 }}>
         <Col xs={24} md={12}>
           <Card title="工单状态分布" size="small">
@@ -249,7 +249,7 @@ export default function Dashboard() {
         </Col>
       </Row>
 
-      {/* 我的待办 + 最近活动 */}
+      {}
       <Row gutter={[16, 16]} style={{ marginTop: 16 }}>
         <Col xs={24} md={12}>
           <Card

@@ -9,20 +9,12 @@ const { Text } = Typography;
 interface LayoutFormRendererProps {
   panels: LayoutPanel[];
   fields: FieldDef[];
-  /** Form instance for reading current values (for conditional visibility) */
   form?: FormInstance;
-  /** Link options for link-type fields, keyed by entity name */
   linkOptionsByEntity?: Record<string, Array<{ label: string; value: string }>>;
-  /** System field labels for fields not in the FieldDef list */
   systemFieldLabels?: Record<string, string>;
-  /** Whether to render system fields (assignedToId etc.) as static text */
   readOnlySystemFields?: boolean;
 }
 
-/**
- * Renders form fields according to a layout configuration.
- * Each panel becomes a Card, fields are arranged in a grid based on panel.columns.
- */
 export function LayoutFormRenderer({
   panels,
   fields,
@@ -58,8 +50,6 @@ export function LayoutFormRenderer({
     panelColumns: number,
   ) => {
     const fieldDef = fieldMap.get(cell.field);
-
-    // System field not in entity fields (e.g. name, createdAt, assignedTeam)
     if (!fieldDef) {
       if (cell.isHidden) return null;
       return (
@@ -142,7 +132,7 @@ export function LayoutFormRenderer({
         </Card>
       ))}
 
-      {/* Fields not in any panel */}
+      {}
       {unusedFields.length > 0 && (
         <Card size="small" style={{ marginBottom: 16 }} title="其他字段">
           <Row gutter={[16, 0]}>
@@ -196,11 +186,6 @@ interface LayoutDetailRendererProps {
   systemFieldLabels?: Record<string, string>;
 }
 
-/**
- * Renders a read-only detail page using the same layout definition as the
- * editor. Keeping this separate from Descriptions ensures detail settings are
- * actually consumed and preserves panel/column/colspan configuration.
- */
 export function LayoutDetailRenderer({
   panels,
   fields,
@@ -267,9 +252,6 @@ export function LayoutDetailRenderer({
   );
 }
 
-/**
- * Extract the default layout of a given type from an entity's layouts.
- */
 export function getDefaultLayout(
   layouts: LayoutDef[] | undefined,
   type: 'detail' | 'edit' | 'list' | 'massUpdate',
@@ -280,9 +262,6 @@ export function getDefaultLayout(
   return layouts.find((l) => l.type === type);
 }
 
-/**
- * Get panels from a layout (non-list type).
- */
 export function getLayoutPanels(layout: LayoutDef | undefined): LayoutPanel[] {
   if (!layout) return [];
   return Array.isArray(layout.panels) ? (layout.panels as LayoutPanel[]) : [];

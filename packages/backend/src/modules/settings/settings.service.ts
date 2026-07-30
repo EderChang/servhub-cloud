@@ -3,17 +3,16 @@ import { PrismaService } from '../../prisma/prisma.service';
 import { NavigationSettingsDto, SettingType } from './dto';
 
 // 公开设置 key 前缀 (无需认证即可访问)
-// 命名约定: 以 public. / site. / app. 开头的 key 视为公开设置
 const PUBLIC_PREFIXES = ['public.', 'site.', 'app.'];
 const NAVIGATION_SETTING_KEY = 'navigation.layout';
 
 const DEFAULT_NAVIGATION_SETTINGS: NavigationSettingsDto = {
-  brandTitle: '客策ServHub客服一体化工作台系统',
-  collapsedTitle: '客策ServHub',
+  brandTitle: 'ServHub',
+  collapsedTitle: 'ServHub',
   logoUrl: '',
   logoDarkUrl: '',
   logoSize: 38,
-  browserTitle: '客策ServHub',
+  browserTitle: 'ServHub',
   faviconUrl: '',
   announcements: [],
   sidebarWidth: 220,
@@ -21,7 +20,7 @@ const DEFAULT_NAVIGATION_SETTINGS: NavigationSettingsDto = {
   defaultCollapsed: false,
   items: [],
   iframePages: [],
-  loginSubtitle: '一站式客服与工单数字化管理平台',
+  loginSubtitle: 'Internal workbench & ticketing platform',
   loginBackgroundUrl: '',
   loginShowDefaultHint: true,
   loginButtonText: '登录',
@@ -37,8 +36,6 @@ export class SettingsService {
   private readonly logger = new Logger(SettingsService.name);
 
   constructor(private readonly prisma: PrismaService) {}
-
-  // 类型转换: 将存储的字符串值按 type 转换为对应类型
   private castValue(rawValue: string, type: string): unknown {
     switch (type) {
       case 'number': {
@@ -81,8 +78,6 @@ export class SettingsService {
         return value == null ? '' : String(value);
     }
   }
-
-  // 获取设置值 (带类型转换), 不存在则返回默认值
   async get<T>(key: string, defaultValue: T): Promise<T> {
     const setting = await this.prisma.setting.findUnique({ where: { key } });
     if (!setting) return defaultValue;
@@ -100,8 +95,6 @@ export class SettingsService {
       update: { value: serialized, type: finalType },
     });
   }
-
-  // 获取所有设置 (数组格式, 带类型转换)
   async getAll(): Promise<Array<{ key: string; value: unknown; type: string }>> {
     const settings = await this.prisma.setting.findMany();
     return settings.map((s) => ({
@@ -110,8 +103,6 @@ export class SettingsService {
       type: s.type,
     }));
   }
-
-  // 获取单个设置 (带类型转换后的值)
   async getOne(key: string) {
     const setting = await this.prisma.setting.findUnique({ where: { key } });
     if (!setting) {
@@ -123,8 +114,6 @@ export class SettingsService {
       type: setting.type,
     };
   }
-
-  // 更新设置 (从 DTO, value 为字符串, type 可选)
   async update(key: string, value: string, type?: SettingType) {
     // 若未指定 type, 沿用已存在记录的 type, 否则默认 string
     let finalType: SettingType;
@@ -147,8 +136,6 @@ export class SettingsService {
       type: finalType,
     };
   }
-
-  // 删除设置
   async remove(key: string) {
     const setting = await this.prisma.setting.findUnique({ where: { key } });
     if (!setting) {
@@ -157,8 +144,6 @@ export class SettingsService {
     await this.prisma.setting.delete({ where: { key } });
     return { success: true, message: '设置已删除' };
   }
-
-  // 获取公开设置 (无需认证, 仅返回 public./site./app. 前缀的 key)
   async getPublicSettings(): Promise<Record<string, unknown>> {
     const all = await this.getAll();
     const result: Record<string, unknown> = {};

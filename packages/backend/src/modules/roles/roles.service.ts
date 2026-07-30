@@ -30,9 +30,7 @@ const SEARCH_FIELDS = ['name', 'label', 'description'];
 @Injectable()
 export class RolesService {
   constructor(private readonly prisma: PrismaService) {}
-
-  // ============ 列表 ============
-  async findAll(query: PaginationDto) {
+async findAll(query: PaginationDto) {
     const page = query.page ?? 1;
     const pageSize = query.pageSize ?? 20;
     const orderByField = query.orderBy && ALLOWED_ORDER_FIELDS.has(query.orderBy)
@@ -76,9 +74,7 @@ export class RolesService {
       pagination: calculatePagination(total, page, pageSize),
     };
   }
-
-  // ============ 详情 (包含 permissions) ============
-  async findOne(id: string) {
+async findOne(id: string) {
     const role = await this.prisma.role.findUnique({
       where: { id },
       include: {
@@ -109,9 +105,7 @@ export class RolesService {
       })),
     };
   }
-
-  // ============ 创建 ============
-  async create(dto: CreateRoleDto) {
+async create(dto: CreateRoleDto) {
     const exists = await this.prisma.role.findUnique({
       where: { name: dto.name },
       select: { id: true },
@@ -135,9 +129,7 @@ export class RolesService {
 
     return this.transformRole(role);
   }
-
-  // ============ 更新 (系统预置角色 isSystem=true 不可修改 name) ============
-  async update(id: string, dto: UpdateRoleDto) {
+async update(id: string, dto: UpdateRoleDto) {
     const role = await this.prisma.role.findUnique({
       where: { id },
       select: { id: true, name: true, isSystem: true },
@@ -176,9 +168,7 @@ export class RolesService {
 
     return this.transformRole(updated);
   }
-
-  // ============ 设置权限 (整体替换) ============
-  async setPermissions(id: string, dto: SetPermissionsDto) {
+async setPermissions(id: string, dto: SetPermissionsDto) {
     const role = await this.prisma.role.findUnique({
       where: { id },
       select: { id: true, isSystem: true },
@@ -189,8 +179,6 @@ export class RolesService {
     }
 
     const perms = dto.permissions;
-
-    // 事务: 删除旧权限, 创建新权限
     await this.prisma.$transaction([
       this.prisma.rolePermission.deleteMany({ where: { roleId: id } }),
       ...(perms.length > 0
@@ -222,9 +210,7 @@ export class RolesService {
       })),
     };
   }
-
-  // ============ 拥有此角色的用户列表 ============
-  async findUsersByRole(id: string, query: PaginationDto) {
+async findUsersByRole(id: string, query: PaginationDto) {
     const role = await this.prisma.role.findUnique({
       where: { id },
       select: { id: true, name: true, label: true },
@@ -275,9 +261,7 @@ export class RolesService {
       pagination: calculatePagination(total, page, pageSize),
     };
   }
-
-  // ============ 删除 (isSystem=true 不可删除) ============
-  async remove(id: string) {
+async remove(id: string) {
     const role = await this.prisma.role.findUnique({
       where: { id },
       select: { id: true, isSystem: true, name: true },
@@ -303,9 +287,7 @@ export class RolesService {
 
     return { id, deleted: true };
   }
-
-  // ============ 私有: 转换角色 ============
-  private transformRole(role: Prisma.RoleGetPayload<{
+private transformRole(role: Prisma.RoleGetPayload<{
     include: { permissions: true };
   }>) {
     return {

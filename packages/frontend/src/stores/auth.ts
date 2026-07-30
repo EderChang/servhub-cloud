@@ -1,5 +1,4 @@
 // 认证状态 store (zustand)
-// 管理: 用户信息 / token / 登录登出 / 权限查询
 import { create } from 'zustand';
 import type { AuthUser } from '@shared/types';
 import { request } from '../api/client';
@@ -8,8 +7,6 @@ interface AuthState {
   user: AuthUser | null;
   isAuthenticated: boolean;
   loading: boolean;
-
-  // 初始化: 从 localStorage 读取并校验 token
   init: () => Promise<void>;
   // 登录
   login: (username: string, password: string) => Promise<AuthUser>;
@@ -39,7 +36,6 @@ export const useAuthStore = create<AuthState>((set, get) => ({
         const u = JSON.parse(userStr) as AuthUser;
         set({ user: u, isAuthenticated: true, loading: false });
       } catch {
-        // 缓存损坏, 忽略
       }
     }
     // 后台校验当前用户

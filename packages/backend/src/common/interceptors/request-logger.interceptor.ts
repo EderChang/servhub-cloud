@@ -7,8 +7,6 @@ import {
 } from '@nestjs/common';
 import { Observable, tap } from 'rxjs';
 import { Request, Response } from 'express';
-
-// 请求日志拦截器: 生产环境仅记录慢查询(>500ms)和错误, 开发环境记录全部请求
 @Injectable()
 export class RequestLoggerInterceptor implements NestInterceptor {
   private readonly logger = new Logger('HTTP');

@@ -69,7 +69,6 @@ export class BiConfigService {
         }
       }
     } else {
-      // 未指定数据集：扫描该看板类型下所有数据集
       const datasets = await this.prisma.biDataset.findMany({
         where: { shopId, dashboardType, status: 'completed' },
         select: { id: true },
@@ -104,7 +103,6 @@ export class BiConfigService {
     return transformed;
   }
 
-  /** 获取指定数据集实际包含的字段及类型（从真实数据记录推断） */
   async listDatasetFields(shopId: string, dashboardType: string, datasetId: string) {
     // 先获取该看板的标准字段映射
     const standardMappings = await this.prisma.biFieldMapping.findMany({

@@ -19,8 +19,6 @@ import {
 } from './dto';
 import { toJsonString, fromJsonString, calculatePagination } from '../../common/utils/index';
 import { PaginationDto } from '../../common/dto/pagination.dto';
-
-// 实体级选项
 interface EntityOptions {
   copyTemplate?: {
     enabled: boolean;
@@ -30,8 +28,6 @@ interface EntityOptions {
   };
   [key: string]: unknown;
 }
-
-// 系统字段标识存储于 options.isSystem 中 (无需修改 schema)
 interface FieldOptions {
   isSystem?: boolean;
   enumOptions?: Array<{ value: string; label: string; color?: string }>;
@@ -40,8 +36,6 @@ interface FieldOptions {
   autoNumberPadding?: number;
   [key: string]: unknown;
 }
-
-// Prisma 类型别名 (Prisma 客户端因 SQLite+Json 环境问题未正确生成, 暂用本地别名)
 type JsonValue = unknown;
 type InputJsonValue = unknown;
 type FieldDefUpdateInput = Record<string, unknown>;
@@ -50,10 +44,7 @@ type LayoutDefUpdateInput = Record<string, unknown>;
 @Injectable()
 export class EntitiesService {
   constructor(private readonly prisma: PrismaService) {}
-
-  // ============ 实体 CRUD ============
-
-  async findEntities(query?: PaginationDto) {
+async findEntities(query?: PaginationDto) {
     const page = query?.page ?? 1;
     const pageSize = query?.pageSize ?? 50;
     const search = query?.search?.trim();
@@ -173,15 +164,10 @@ export class EntitiesService {
 
   async deleteEntity(id: string) {
     const entity = await this.getEntityOrThrow(id);
-
-    // 删除实体 (级联删除 fields / layouts / records / workflows)
     await this.prisma.entityDef.delete({ where: { id } });
     return { success: true, message: `实体 '${entity.name}' 已删除` };
   }
-
-  // ============ 字段管理 ============
-
-  async findFields(entityId: string) {
+async findFields(entityId: string) {
     await this.getEntityOrThrow(entityId);
     const fields = await this.prisma.fieldDef.findMany({
       where: { entityId },
@@ -205,14 +191,10 @@ export class EntitiesService {
     if (dup) {
       throw new ConflictException(`字段 '${dto.name}' 已存在`);
     }
-
-    // 校验 enum/multiEnum 必须提供选项
     const options = (dto.options ?? undefined) as FieldOptions | undefined;
     if ((dto.type === 'enum' || dto.type === 'multiEnum') && (!options || !options.enumOptions || options.enumOptions.length === 0)) {
       throw new BadRequestException('枚举字段必须提供 enumOptions 选项');
     }
-
-    // 计算排序序号
     const lastField = await this.prisma.fieldDef.findFirst({
       where: { entityId },
       orderBy: { order: 'desc' },
@@ -276,8 +258,6 @@ export class EntitiesService {
   async deleteField(entityId: string, fieldId: string) {
     await this.getEntityOrThrow(entityId);
     const field = await this.getFieldOrThrow(entityId, fieldId);
-
-    // 删除字段并从所有 records.data 中移除该字段
     await this.prisma.$transaction(async (tx: any) => {
       await tx.fieldDef.delete({ where: { id: fieldId } });
 
@@ -303,8 +283,6 @@ export class EntitiesService {
 
   async reorderFields(entityId: string, dto: ReorderFieldsDto) {
     await this.getEntityOrThrow(entityId);
-
-    // 支持两种格式: fieldIds (简化) 或 items (完整)
     let items: Array<{ id: string; order: number }>;
     if (dto.items && dto.items.length > 0) {
       items = dto.items;
@@ -329,10 +307,7 @@ export class EntitiesService {
     });
     return fields.map((f) => this.transformField(f));
   }
-
-  // ============ 布局管理 ============
-
-  async findLayouts(entityId: string) {
+async findLayouts(entityId: string) {
     await this.getEntityOrThrow(entityId);
     const layouts = await this.prisma.layoutDef.findMany({
       where: { entityId },
@@ -443,10 +418,6 @@ export class EntitiesService {
     const updated = await this.prisma.layoutDef.findUnique({ where: { id: layoutId } });
     return updated ? this.transformLayout(updated as any) : null;
   }
-
-  // ============ 内部工具 ============
-
-  // 转换字段: 解析 options / defaultValue JSON 字符串
   private transformField(field: {
     id: string;
     entityId: string;
@@ -473,8 +444,6 @@ export class EntitiesService {
       options: fromJsonString<FieldOptions>(field.options as string | null, {}),
     };
   }
-
-  // 转换布局: 解析 panels JSON 字符串
   private transformLayout(layout: {
     id: string;
     entityId: string;
@@ -490,8 +459,6 @@ export class EntitiesService {
       panels: fromJsonString<unknown>(layout.panels as string | null, []),
     };
   }
-
-  // 转换实体 (含 fields / layouts)
   private transformEntity(entity: {
     id: string;
     name: string;
