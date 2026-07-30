@@ -13,7 +13,7 @@ import {
   BadRequestException,
 } from '@nestjs/common';
 import { FileInterceptor } from '@nestjs/platform-express';
-import { ApiTags, ApiOperation, ApiBearerAuth } from '@nestjs/swagger';
+import { ApiTags, ApiOperation, ApiBearerAuth, ApiQuery } from '@nestjs/swagger';
 import { Response } from 'express';
 import { RecordsService } from './records.service';
 import { CurrentUser, AuthenticatedUser } from '../../common/decorators/current-user.decorator';
@@ -75,18 +75,33 @@ export class RecordsController {
     return this.recordsService.batchDeleteRecords(entityName, dto, user);
   }
 
+  @Patch(':entityName/batch-update')
+  @ApiOperation({ summary: '批量更新记录字段' })
+  @ApiQuery({ name: 'entityName', required: true })
+  @DynamicEntityPermission('update')
+  async batchUpdateRecords(
+    @Param('entityName') entityName: string,
+    @Body() dto: { ids: string[]; fieldUpdates: Record<string, unknown> },
+    @CurrentUser() user: AuthenticatedUser,
+  ) {
+    return this.recordsService.batchUpdateRecords(entityName, dto.ids, dto.fieldUpdates, user);
+  }
+
   @Get(':entityName/export')
   @ApiOperation({ summary: '导出实体记录 Excel（支持自定义字段）' })
+  @ApiQuery({ name: 'ids', required: false, description: '指定记录ID列表（逗号分隔），不指定则全部导出' })
   @DynamicEntityPermission('read')
   async exportRecords(
     @Param('entityName') entityName: string,
     @Query() query: QueryRecordsDto,
     @Query('fields') fields: string | undefined,
+    @Query('ids') ids: string | undefined,
     @CurrentUser() user: AuthenticatedUser,
     @Res() res: Response,
   ) {
     const fieldList = fields ? fields.split(',').map((f) => f.trim()).filter(Boolean) : undefined;
-    const result = await this.recordsService.exportRecords(entityName, query, user, fieldList);
+    const idList = ids ? ids.split(',').filter(Boolean) : undefined;
+    const result = await this.recordsService.exportRecords(entityName, query, user, fieldList, idList);
     res.setHeader('Content-Type', result.mimeType);
     res.setHeader(
       'Content-Disposition',
@@ -186,6 +201,18 @@ export class RecordsController {
     @CurrentUser() user: AuthenticatedUser,
   ) {
     return this.recordsService.duplicateRecord(entityName, id, user);
+  }
+
+  @Post(':entityName/:id/remind')
+  @ApiOperation({ summary: '催办记录（工单）' })
+  @DynamicEntityPermission('read')
+  async remindRecord(
+    @Param('entityName') entityName: string,
+    @Param('id') id: string,
+    @Body() dto: { reason?: string },
+    @CurrentUser() user: AuthenticatedUser,
+  ) {
+    return this.recordsService.remindRecord(entityName, id, dto.reason, user);
   }
 
   @Get(':entityName/:id/synced-records')

@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { Link, useNavigate, useParams } from 'react-router-dom';
 import {
+  Alert,
   Avatar,
   Button,
   Card,
@@ -22,6 +23,7 @@ import {
   message,
 } from 'antd';
 import {
+  BellOutlined,
   CopyOutlined,
   DeleteOutlined,
   EditOutlined,
@@ -98,6 +100,9 @@ export default function TicketDetail() {
   const [assigning, setAssigning] = useState(false);
   const [duplicating, setDuplicating] = useState(false);
   const [editingStatus, setEditingStatus] = useState(false);
+  const [remindModalOpen, setRemindModalOpen] = useState(false);
+  const [remindReason, setRemindReason] = useState('');
+  const [reminding, setReminding] = useState(false);
   const [savingStatus, setSavingStatus] = useState(false);
   
   const load = useCallback(async () => {
@@ -460,6 +465,19 @@ export default function TicketDetail() {
             >
               复制内容
             </Button>
+            <Button
+              icon={<BellOutlined />}
+              onClick={() => {
+                if (!ticket?.assignedToId && !ticket?.assignedTeamId) {
+                  message.warning('工单尚未分配，无法催办');
+                  return;
+                }
+                setRemindModalOpen(true);
+                setRemindReason('');
+              }}
+            >
+              催办
+            </Button>
             <Popconfirm
               title="删除工单"
               description="确定要删除此工单吗？此操作不可恢复。"
@@ -681,6 +699,59 @@ export default function TicketDetail() {
                 value: user.id,
                 label: fullName(user),
               }))}
+            />
+          </div>
+        </Space>
+      </Modal>
+
+      <Modal
+        title="发起催办"
+        open={remindModalOpen}
+        onOk={async () => {
+          try {
+            setReminding(true);
+            const res = await recordsApi.remind('Ticket', id!, remindReason || undefined);
+            message.success(`已通知 ${res.notified} 人`);
+            setRemindModalOpen(false);
+            load();
+          } catch (e: any) {
+            message.error(e?.message ?? '催办失败');
+          } finally {
+            setReminding(false);
+          }
+        }}
+        onCancel={() => setRemindModalOpen(false)}
+        confirmLoading={reminding}
+        okText="发送催办"
+        cancelText="取消"
+      >
+        <Space direction="vertical" size={16} style={{ width: '100%' }}>
+          <Alert
+            type="info"
+            showIcon
+            message={
+              <div>
+                <div>将通知以下人员：</div>
+                <div style={{ marginTop: 4 }}>
+                  {ticket?.assignedTo && (
+                    <Tag>指派人：{fullName(ticket.assignedTo)}</Tag>
+                  )}
+                  {ticket?.assignedTeam && (
+                    <Tag>团队：{ticket.assignedTeam.name}</Tag>
+                  )}
+                </div>
+              </div>
+            }
+          />
+          <div>
+            <div style={{ marginBottom: 8 }}>催办理由（可选）</div>
+            <Input.TextArea
+              value={remindReason}
+              onChange={(e) => setRemindReason(e.target.value)}
+              rows={4}
+              placeholder="请输入催办理由..."
+              maxLength={500}
+              showCount
             />
           </div>
         </Space>

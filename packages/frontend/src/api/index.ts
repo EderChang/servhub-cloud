@@ -197,7 +197,7 @@ export const recordsApi = {
     }),
   batchDelete: (entityName: string, ids: string[]) =>
     request({ method: 'DELETE', url: `/records/${entityName}/batch`, data: { ids } }),
-  export: (entityName: string, params?: QueryParams & { scope?: 'self' | 'team' | 'all'; fields?: string }) =>
+  export: (entityName: string, params?: QueryParams & { scope?: 'self' | 'team' | 'all'; fields?: string; ids?: string }) =>
     request<Blob>({ method: 'GET', url: `/records/${entityName}/export`, params, responseType: 'blob' }),
   importPreview: (entityName: string, file: File) => {
     const formData = new FormData();
@@ -233,6 +233,18 @@ export const recordsApi = {
     request<{ entityName: string; entityLabel: string; count: number }[]>({
       method: 'GET',
       url: `/records/${entityName}/${id}/synced-records`,
+    }),
+  batchUpdate: (entityName: string, ids: string[], fieldUpdates: Record<string, unknown>) =>
+    request<{ total: number; success: number; fail: number; details?: any[] }>({
+      method: 'PATCH',
+      url: `/records/${entityName}/batch-update`,
+      data: { ids, fieldUpdates },
+    }),
+  remind: (entityName: string, id: string, reason?: string) =>
+    request<{ notified: number; receivers: string[] }>({
+      method: 'POST',
+      url: `/records/${entityName}/${id}/remind`,
+      data: { reason },
     }),
 };
 export const workflowsApi = {

@@ -220,6 +220,18 @@ export default function EntityBuilder() {
       { label: '系统信息', fields: ['createdBy', 'createdAt', 'updatedAt'] },
     ],
   });
+  const [batchPasteModalOpen, setBatchPasteModalOpen] = useState(false);
+  const [batchPasteText, setBatchPasteText] = useState('');
+
+  const parsePastedContent = (text: string): EnumOption[] => {
+    const lines = text.split(/[\n,]/).map((l) => l.trim()).filter(Boolean);
+    return lines.map((line) => {
+      const parts = line.split(/[,，]/).map((p) => p.trim()).filter(Boolean);
+      const [label, value, color] = parts;
+      const finalValue = value || generatePinyinValue(label);
+      return { label, value: finalValue, color };
+    }).filter((o) => o.label && o.value);
+  };
 
   const loadEntity = useCallback(async () => {
     if (!id) {
@@ -1737,20 +1749,30 @@ if (loading) {
           {(watchedType === 'enum' || watchedType === 'multiEnum') && (
             <Form.List name="enumOptions">
               {(subFields, { add, remove }) => (
+                <>
                 <Card
                   size="small"
                   title="枚举选项"
                   type="inner"
                   style={{ marginBottom: 16 }}
                   extra={
-                    <Button
-                      type="link"
-                      size="small"
-                      icon={<PlusOutlined />}
-                      onClick={() => add({ value: '', label: '' })}
-                    >
-                      添加选项
-                    </Button>
+                    <Space size={4}>
+                      <Button
+                        type="link"
+                        size="small"
+                        onClick={() => { setBatchPasteModalOpen(true); setBatchPasteText(''); }}
+                      >
+                        批量粘贴
+                      </Button>
+                      <Button
+                        type="link"
+                        size="small"
+                        icon={<PlusOutlined />}
+                        onClick={() => add({ value: '', label: '' })}
+                      >
+                        添加选项
+                      </Button>
+                    </Space>
                   }
                 >
                   {subFields.length === 0 ? (
@@ -1832,6 +1854,63 @@ if (loading) {
                     ))
                   )}
                 </Card>
+                <Modal
+                  title="批量添加枚举选项"
+                  open={batchPasteModalOpen}
+                  onOk={() => {
+                    const newOptions = parsePastedContent(batchPasteText);
+                    if (newOptions.length === 0) {
+                      message.warning('未解析到有效选项');
+                      return;
+                    }
+                    const existingOptions = fieldForm.getFieldValue('enumOptions') as EnumOption[] | undefined || [];
+                    const existingValues = new Set(existingOptions.map((o) => o.value));
+                    const duplicates: string[] = [];
+                    const validOptions: EnumOption[] = [];
+                    for (const opt of newOptions) {
+                      if (existingValues.has(opt.value)) {
+                        duplicates.push(opt.value);
+                      } else {
+                        existingValues.add(opt.value);
+                        validOptions.push(opt);
+                      }
+                    }
+                    if (validOptions.length === 0) {
+                      message.warning('所有选项value都已存在，无法添加');
+                      return;
+                    }
+                    for (const opt of validOptions) {
+                      add(opt);
+                    }
+                    if (duplicates.length > 0) {
+                      message.warning(`跳过 ${duplicates.length} 个重复value: ${duplicates.join(', ')}`);
+                    }
+                    message.success(`成功添加 ${validOptions.length} 个选项`);
+                    setBatchPasteModalOpen(false);
+                    setBatchPasteText('');
+                  }}
+                  onCancel={() => { setBatchPasteModalOpen(false); setBatchPasteText(''); }}
+                  okText="确认添加"
+                  cancelText="取消"
+                  width={560}
+                >
+                  <div style={{ marginBottom: 12 }}>
+                    <div style={{ marginBottom: 8, color: '#666' }}>格式说明：每行一个，或用英文逗号,分隔，支持以下格式：</div>
+                    <div style={{ background: '#f5f5f5', padding: '8px 12px', borderRadius: 4, fontSize: 13, lineHeight: '20px', fontFamily: 'monospace' }}>
+                      待处理<br />
+                      处理中,process<br />
+                      已解决,resolved,success
+                    </div>
+                    <div style={{ marginTop: 8, color: '#999', fontSize: 12 }}>格式：label[,value][,color]，value省略时会根据label自动生成拼音</div>
+                  </div>
+                  <Input.TextArea
+                    value={batchPasteText}
+                    onChange={(e) => setBatchPasteText(e.target.value)}
+                    rows={10}
+                    placeholder={'待处理\n处理中,process\n已解决,resolved,success'}
+                  />
+                </Modal>
+                </>
               )}
             </Form.List>
           )}

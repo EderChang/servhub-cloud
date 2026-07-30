@@ -5,11 +5,18 @@ import {
   Button,
   Card,
   Checkbox,
+  DatePicker,
+  Drawer,
+  Form,
   Input,
+  InputNumber,
   Modal,
   Popconfirm,
+  Radio,
+  Select,
   Space,
   Spin,
+  Switch,
   Table,
   Tooltip,
   Typography,
@@ -104,6 +111,12 @@ export default function RecordList() {
   const importInputRef = useRef<HTMLInputElement>(null);
   const [exportModalOpen, setExportModalOpen] = useState(false);
   const [exportFields, setExportFields] = useState<string[]>([]);
+  const [exportScope, setExportScope] = useState<'all' | 'selected'>('all');
+  const [batchUpdateOpen, setBatchUpdateOpen] = useState(false);
+  const [batchUpdateField, setBatchUpdateField] = useState('');
+  const [batchUpdateValue, setBatchUpdateValue] = useState('');
+  const [batchUpdating, setBatchUpdating] = useState(false);
+  const [batchUpdateForm] = Form.useForm();
 
   const loadEntity = useCallback(async () => {
     if (!entityName) return;
@@ -239,11 +252,15 @@ export default function RecordList() {
     if (!entityName) return;
     try {
       const fieldsParam = exportFields.length > 0 ? exportFields.join(',') : undefined;
+      const idsParam = exportScope === 'selected' && selectedRowKeys.length > 0
+        ? selectedRowKeys.join(',')
+        : undefined;
       const blob = await recordsApi.export(entityName, {
         search: search.trim() || undefined,
         orderBy,
         orderDir,
         fields: fieldsParam,
+        ids: idsParam,
       });
       const url = window.URL.createObjectURL(blob as unknown as Blob);
       const anchor = document.createElement('a');
@@ -494,14 +511,23 @@ export default function RecordList() {
           />
           <div style={{ flex: 1 }} />
           {hasSelection && (
-            <Button
-              danger
-              icon={<DeleteOutlined />}
-              onClick={handleBatchDelete}
-              loading={batchDeleting}
-            >
-              批量删除 ({selectedRowKeys.length})
-            </Button>
+            <>
+              <Button
+                icon={<EditOutlined />}
+                onClick={() => { setBatchUpdateOpen(true); batchUpdateForm.resetFields(); setBatchUpdateField(''); }}
+                disabled={!entity || (entity?.fields || []).filter((f) => ['varchar','enum','text','number','integer','date','datetime','boolean','email','phone','url'].includes(f.type)).length === 0}
+              >
+                批量更新
+              </Button>
+              <Button
+                danger
+                icon={<DeleteOutlined />}
+                onClick={handleBatchDelete}
+                loading={batchDeleting}
+              >
+                批量删除 ({selectedRowKeys.length})
+              </Button>
+            </>
           )}
           <Link to={`/record/${entityName}/new`}>
             <Button type="primary" icon={<PlusOutlined />}>
@@ -557,6 +583,12 @@ export default function RecordList() {
         width={520}
       >
         <Space direction="vertical" style={{ width: '100%' }}>
+          <Form.Item label="导出范围" style={{ marginBottom: 0 }}>
+            <Radio.Group value={exportScope} onChange={(e) => setExportScope(e.target.value)}>
+              <Radio value="all">全部记录（当前筛选条件）</Radio>
+              <Radio value="selected" disabled={!hasSelection}>仅选中记录 {hasSelection ? `(${selectedRowKeys.length}条)` : ''}</Radio>
+            </Radio.Group>
+          </Form.Item>
           <div style={{ display: 'flex', gap: 12, marginBottom: 8 }}>
             <Button
               size="small"
@@ -591,6 +623,105 @@ export default function RecordList() {
           </Checkbox.Group>
         </Space>
       </Modal>
+
+      <Drawer
+        title={`批量更新字段 (选中 ${selectedRowKeys.length} 条)`}
+        open={batchUpdateOpen}
+        onClose={() => setBatchUpdateOpen(false)}
+        width={480}
+        extra={
+          <Space>
+            <Button onClick={() => setBatchUpdateOpen(false)}>取消</Button>
+            <Button type="primary" loading={batchUpdating} onClick={async () => {
+              try {
+                const vals = await batchUpdateForm.validateFields();
+                setBatchUpdating(true);
+                const fieldDef = entity?.fields?.find((f) => f.name === vals.field);
+                let value: unknown = vals.value;
+                if (fieldDef?.type === 'enum') {
+                  value = vals.value;
+                } else if (fieldDef?.type === 'number' || fieldDef?.type === 'integer') {
+                  value = Number(vals.value);
+                } else if (fieldDef?.type === 'boolean') {
+                  value = Boolean(vals.value);
+                }
+                const res = await recordsApi.batchUpdate(
+                  entityName!,
+                  selectedRowKeys.map((k) => String(k)),
+                  { [vals.field]: value },
+                );
+                message.success(`成功更新 ${res.success} 条${res.fail > 0 ? `，失败 ${res.fail} 条` : ''}`);
+                setBatchUpdateOpen(false);
+                load();
+              } catch (e: any) {
+                message.error(e?.message ?? '批量更新失败');
+              } finally {
+                setBatchUpdating(false);
+              }
+            }}>
+              确认更新
+            </Button>
+          </Space>
+        }
+      >
+        <Form form={batchUpdateForm} layout="vertical">
+          <Form.Item label="选择字段" name="field" rules={[{ required: true, message: '请选择要更新的字段' }]}>
+            <Select
+              placeholder="选择要批量更新的字段"
+              options={(entity?.fields || [])
+                .filter((f) => ['varchar','enum','text','number','integer','date','datetime','boolean'].includes(f.type))
+                .map((f) => ({ value: f.name, label: `${f.label} (${f.name})` }))}
+              onChange={(val) => { setBatchUpdateField(val); batchUpdateForm.setFieldValue('value', undefined); }}
+            />
+          </Form.Item>
+          {batchUpdateField && (() => {
+            const fd = entity?.fields?.find((f) => f.name === batchUpdateField);
+            if (fd?.type === 'enum') {
+              return (
+                <Form.Item label="值" name="value" rules={[{ required: true, message: '请选择值' }]}>
+                  <Select
+                    placeholder="选择目标值"
+                    options={(fd.options?.enumOptions ?? []).map((o) => ({ value: o.value, label: o.label }))}
+                  />
+                </Form.Item>
+              );
+            }
+            if (fd?.type === 'boolean') {
+              return (
+                <Form.Item label="值" name="value" rules={[{ required: true }]} valuePropName="checked">
+                  <Switch />
+                </Form.Item>
+              );
+            }
+            if (fd?.type === 'number' || fd?.type === 'integer') {
+              return (
+                <Form.Item label="值" name="value" rules={[{ required: true, message: '请输入值' }]}>
+                  <InputNumber style={{ width: '100%' }} placeholder="输入数值" />
+                </Form.Item>
+              );
+            }
+            if (fd?.type === 'date') {
+              return (
+                <Form.Item label="值" name="value" rules={[{ required: true, message: '请选择日期' }]}>
+                  <DatePicker style={{ width: '100%' }} format="YYYY-MM-DD" onChange={(d) => batchUpdateForm.setFieldValue('value', d ? d.format('YYYY-MM-DD') : undefined)} />
+                </Form.Item>
+              );
+            }
+            if (fd?.type === 'datetime') {
+              return (
+                <Form.Item label="值" name="value" rules={[{ required: true, message: '请选择时间' }]}>
+                  <DatePicker showTime style={{ width: '100%' }} format="YYYY-MM-DD HH:mm:ss" onChange={(d) => batchUpdateForm.setFieldValue('value', d ? d.format('YYYY-MM-DD HH:mm:ss') : undefined)} />
+                </Form.Item>
+              );
+            }
+            return (
+              <Form.Item label="值" name="value" rules={[{ required: true, message: '请输入值' }]}>
+                <Input placeholder="输入目标值" />
+              </Form.Item>
+            );
+          })()}
+        </Form>
+      </Drawer>
 
       <Modal
         open={!!importPreview}

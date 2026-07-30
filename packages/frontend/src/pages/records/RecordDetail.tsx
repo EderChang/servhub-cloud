@@ -16,6 +16,7 @@ import {
   Select,
   Space,
   Spin,
+  Tag,
   Timeline,
   Tooltip,
   message,
@@ -391,17 +392,47 @@ export default function RecordDetail() {
               <Empty description="暂无活动" />
             ) : (
               <Timeline
-                items={activities.map((act) => ({
-                  color: 'blue',
-                  children: (
-                    <div>
-                      <div>{act.description}</div>
-                      <div style={{ fontSize: 12, color: '#999' }}>
-                        {fullName(act.user)} · {fromNow(act.createdAt)}
+                items={activities.map((act) => {
+                  const data = act.data as unknown as { changes?: Record<string, { from: unknown; to: unknown }>; batch?: boolean } | null;
+                  const changes = data?.changes;
+                  const fieldLabel = (name: string) => entity?.fields?.find((f) => f.name === name)?.label || name;
+                  const renderValue = (fieldName: string, v: unknown) => {
+                    if (v === null || v === undefined || v === '') return '-';
+                    const f = entity?.fields?.find((x) => x.name === fieldName);
+                    if ((f?.type === 'enum' || f?.type === 'multiEnum') && f.options?.enumOptions) {
+                      const arr = Array.isArray(v) ? v : [v];
+                      return arr.map((x) => f.options!.enumOptions!.find((o) => o.value === x)?.label ?? x).join(', ');
+                    }
+                    if (f?.type === 'boolean') return v ? '是' : '否';
+                    return String(v);
+                  };
+                  return {
+                    color: act.type === 'delete' ? 'red' : act.type === 'create' ? 'green' : 'blue',
+                    children: (
+                      <div>
+                        <div>
+                          {act.description}
+                          {data?.batch ? <Tag color="orange" style={{ marginLeft: 8 }}>批量操作</Tag> : null}
+                        </div>
+                        {changes && Object.keys(changes).length > 0 && (
+                          <div style={{ marginTop: 6, fontSize: 13, background: '#fafafa', padding: '8px 12px', borderRadius: 6 }}>
+                            {Object.entries(changes).map(([field, change]) => (
+                              <div key={field} style={{ lineHeight: '22px' }}>
+                                <strong>{fieldLabel(field)}：</strong>
+                                <span style={{ color: '#999', textDecoration: 'line-through' }}>{renderValue(field, change.from)}</span>
+                                {' → '}
+                                <span style={{ color: '#1677ff' }}>{renderValue(field, change.to)}</span>
+                              </div>
+                            ))}
+                          </div>
+                        )}
+                        <div style={{ fontSize: 12, color: '#999', marginTop: 4 }}>
+                          {fullName(act.user)} · {fromNow(act.createdAt)}
+                        </div>
                       </div>
-                    </div>
-                  ),
-                }))}
+                    ),
+                  };
+                })}
               />
             )}
           </Card>

@@ -33,11 +33,11 @@ const client: AxiosInstance = axios.create({
 });
 client.interceptors.request.use(
   (config: InternalAxiosRequestConfig) => {
-    const token = localStorage.getItem('accessToken');
+    const token = sessionStorage.getItem('accessToken');
     if (token) {
       config.headers.set('Authorization', `Bearer ${token}`);
     }
-    const apiToken = localStorage.getItem('apiToken');
+    const apiToken = sessionStorage.getItem('apiToken');
     if (apiToken) {
       config.headers.set('X-API-Token', apiToken);
     }
@@ -102,7 +102,7 @@ client.interceptors.response.use(
       originalRequest._retry = true;
       isRefreshing = true;
       try {
-        const refreshToken = localStorage.getItem('refreshToken');
+        const refreshToken = sessionStorage.getItem('refreshToken');
         if (!refreshToken) throw new Error('No refresh token');
 
         const res = await axios.post<ApiEnvelope<{ accessToken: string; refreshToken: string }>>(
@@ -112,17 +112,17 @@ client.interceptors.response.use(
         const data = res.data?.data;
         if (!data?.accessToken) throw new Error('Refresh failed');
 
-        localStorage.setItem('accessToken', data.accessToken);
-        localStorage.setItem('refreshToken', data.refreshToken);
+        sessionStorage.setItem('accessToken', data.accessToken);
+        sessionStorage.setItem('refreshToken', data.refreshToken);
         onTokenRefreshed(data.accessToken);
         originalRequest.headers.set('Authorization', `Bearer ${data.accessToken}`);
         return client(originalRequest);
       } catch (e) {
         onTokenRefreshed(null);
         // 刷新失败, 跳转登录
-        localStorage.removeItem('accessToken');
-        localStorage.removeItem('refreshToken');
-        localStorage.removeItem('user');
+        sessionStorage.removeItem('accessToken');
+        sessionStorage.removeItem('refreshToken');
+        sessionStorage.removeItem('user');
         if (window.location.pathname !== '/login') {
           message.warning('登录已过期, 请重新登录');
           window.location.href = '/login';

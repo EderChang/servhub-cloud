@@ -24,13 +24,13 @@ export const useAuthStore = create<AuthState>((set, get) => ({
   loading: true,
 
   init: async () => {
-    const token = localStorage.getItem('accessToken');
-    const userStr = localStorage.getItem('user');
+    const token = sessionStorage.getItem('accessToken');
+    const userStr = sessionStorage.getItem('user');
     if (!token) {
       set({ loading: false, isAuthenticated: false, user: null });
       return;
     }
-    // 优先用 localStorage 缓存
+    // 优先用 sessionStorage 缓存
     if (userStr) {
       try {
         const u = JSON.parse(userStr) as AuthUser;
@@ -44,12 +44,12 @@ export const useAuthStore = create<AuthState>((set, get) => ({
         method: 'GET',
         url: '/auth/me',
       });
-      localStorage.setItem('user', JSON.stringify(user));
+      sessionStorage.setItem('user', JSON.stringify(user));
       set({ user, isAuthenticated: true, loading: false });
     } catch {
-      localStorage.removeItem('accessToken');
-      localStorage.removeItem('refreshToken');
-      localStorage.removeItem('user');
+      sessionStorage.removeItem('accessToken');
+      sessionStorage.removeItem('refreshToken');
+      sessionStorage.removeItem('user');
       set({ user: null, isAuthenticated: false, loading: false });
     }
   },
@@ -67,9 +67,9 @@ export const useAuthStore = create<AuthState>((set, get) => ({
         url: '/auth/login',
         data: { username, password },
       });
-      localStorage.setItem('accessToken', data.accessToken);
-      localStorage.setItem('refreshToken', data.refreshToken);
-      localStorage.setItem('user', JSON.stringify(data.user));
+      sessionStorage.setItem('accessToken', data.accessToken);
+      sessionStorage.setItem('refreshToken', data.refreshToken);
+      sessionStorage.setItem('user', JSON.stringify(data.user));
       set({ user: data.user, isAuthenticated: true, loading: false });
       return data.user;
     } catch (err) {
@@ -84,9 +84,9 @@ export const useAuthStore = create<AuthState>((set, get) => ({
     } catch {
       // ignore
     }
-    localStorage.removeItem('accessToken');
-    localStorage.removeItem('refreshToken');
-    localStorage.removeItem('user');
+    sessionStorage.removeItem('accessToken');
+    sessionStorage.removeItem('refreshToken');
+    sessionStorage.removeItem('user');
     set({ user: null, isAuthenticated: false });
   },
 

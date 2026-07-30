@@ -635,11 +635,168 @@ async duplicateRecord(entityName: string, id: string, user: AuthenticatedUser) {
     );
   }
 
+  async batchUpdateRecords(
+    entityName: string,
+    ids: string[],
+    fieldUpdates: Record<string, unknown>,
+    user: AuthenticatedUser,
+  ) {
+    const entityDef = await this.getEntityDef(entityName);
+    if (!ids || ids.length === 0) {
+      throw new BadRequestException('请选择要更新的记录');
+    }
+    if (!fieldUpdates || Object.keys(fieldUpdates).length === 0) {
+      throw new BadRequestException('请指定要更新的字段和值');
+    }
+    const fieldMap = this.buildFieldMap(entityDef);
+    const cleanUpdates: Record<string, unknown> = {};
+    for (const [key, value] of Object.entries(fieldUpdates)) {
+      const field = fieldMap.get(key);
+      if (!field) continue;
+      if (field.type === 'autoNumber') continue;
+      cleanUpdates[key] = value;
+    }
+    if (Object.keys(cleanUpdates).length === 0) {
+      throw new BadRequestException('没有合法的字段可更新');
+    }
+    const results: { id: string; success: boolean; error?: string }[] = [];
+    for (const id of ids) {
+      try {
+        const record = await this.getRecordForUser(entityDef, id, user, 'update');
+        const existingData = fromJsonString<Record<string, unknown>>(record.data as string, {});
+        const mergedData = { ...existingData, ...cleanUpdates };
+        const errors = this.validateDataFields(entityDef, mergedData, false);
+        if (errors.length > 0) {
+          results.push({ id, success: false, error: errors.map((e) => e.message).join(', ') });
+          continue;
+        }
+        const changes: Record<string, { from: unknown; to: unknown }> = {};
+        for (const key of Object.keys(cleanUpdates)) {
+          changes[key] = { from: existingData[key], to: cleanUpdates[key] };
+        }
+        await this.prisma.$transaction(async (tx: any) => {
+          await tx.record.update({
+            where: { id },
+            data: {
+              data: toJsonString(mergedData),
+              updatedById: user.id,
+            },
+          });
+          await tx.activity.create({
+            data: {
+              entityType: entityName,
+              entityId: id,
+              type: 'update',
+              description: `批量更新${entityDef.labelSingular}字段`,
+              data: toJsonString({ changes, batch: true }),
+              userId: user.id,
+            },
+          });
+        });
+        results.push({ id, success: true });
+      } catch (e: any) {
+        results.push({ id, success: false, error: e?.message ?? '更新失败' });
+      }
+    }
+    const successCount = results.filter((r) => r.success).length;
+    const failCount = results.length - successCount;
+    return {
+      total: ids.length,
+      success: successCount,
+      fail: failCount,
+      details: failCount > 0 ? results : undefined,
+    };
+  }
+
+  async remindRecord(entityName: string, id: string, reason: string | undefined, user: AuthenticatedUser) {
+    const entityDef = await this.getEntityDef(entityName);
+    const record = await this.prisma.record.findUnique({
+      where: { id },
+      include: {
+        assignedTo: {
+          select: { id: true, username: true, firstName: true, lastName: true },
+        },
+        assignedTeam: {
+          select: {
+            id: true,
+            name: true,
+            description: true,
+            members: {
+              include: {
+                user: {
+                  select: { id: true, username: true, firstName: true, lastName: true },
+                },
+              },
+            },
+          },
+        },
+      },
+    });
+    if (!record || record.entityId !== entityDef.id) {
+      throw new NotFoundException('记录不存在');
+    }
+    if (!record.assignedToId && !record.assignedTeamId) {
+      throw new BadRequestException('该工单尚未分配，无法催办');
+    }
+    const receiverIds = new Set<string>();
+    if (record.assignedToId) receiverIds.add(record.assignedToId);
+    if (record.assignedTeam?.members) {
+      for (const m of record.assignedTeam.members) {
+        receiverIds.add(m.userId);
+      }
+    }
+    receiverIds.delete(user.id);
+    const recordName = record.name || id;
+    const userName = user.firstName && user.lastName
+      ? `${user.lastName}${user.firstName}`
+      : user.username;
+    const message = reason
+      ? `${userName}催办「${recordName}」：${reason}`
+      : `${userName}催办「${recordName}」，请及时处理`;
+    await this.prisma.$transaction(async (tx: any) => {
+      for (const uid of receiverIds) {
+        await tx.notification.create({
+          data: {
+            userId: uid,
+            type: 'reminder',
+            title: `工单催办：${recordName}`,
+            body: message,
+            data: toJsonString({
+              entity: entityName,
+              recordId: id,
+              by: user.id,
+              reason,
+            }),
+            read: false,
+          },
+        });
+      }
+      await tx.activity.create({
+        data: {
+          entityType: entityName,
+          entityId: id,
+          type: 'workflow',
+          description: `发起催办${reason ? '：' + reason : ''}`,
+          data: toJsonString({
+            notifiedUsers: Array.from(receiverIds),
+            reason,
+          }),
+          userId: user.id,
+        },
+      });
+    });
+    return {
+      notified: Array.from(receiverIds).length,
+      receivers: Array.from(receiverIds),
+    };
+  }
+
   async exportRecords(
     entityName: string,
     query: QueryRecordsDto,
     user: AuthenticatedUser,
     fieldList?: string[],
+    ids?: string[],
   ): Promise<{ filename: string; content: Buffer; mimeType: string }> {
     const entityDef = await this.getEntityDef(entityName);
     const conditions: RecordWhereInput[] = [];
@@ -661,6 +818,9 @@ async duplicateRecord(entityName: string, id: string, user: AuthenticatedUser) {
         );
         if (jsonFilter) conditions.push(jsonFilter);
       }
+    }
+    if (ids && ids.length > 0) {
+      conditions.push({ id: { in: ids } });
     }
 
     const records = await this.prisma.record.findMany({
