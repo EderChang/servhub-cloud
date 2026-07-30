@@ -1035,56 +1035,61 @@ export const biApi = {
 
   // 数据查询
   getKpi: (params: any) => {
-    const { filters, ...rest } = params;
+    const { filters, datasetId, ...rest } = params;
     return request<BiKpiSummary>({
       method: 'GET',
       url: '/bi/data/kpi',
       params: {
         ...rest,
+        ...(datasetId ? { datasetId } : {}),
         ...(filters?.length ? { filters: JSON.stringify(filters) } : {}),
       },
     });
   },
   getTrend: (params: any) => {
-    const { filters, ...rest } = params;
+    const { filters, datasetId, ...rest } = params;
     return request<BiTrendData>({
       method: 'GET',
       url: '/bi/data/trend',
       params: {
         ...rest,
+        ...(datasetId ? { datasetId } : {}),
         ...(filters?.length ? { filters: JSON.stringify(filters) } : {}),
       },
     });
   },
   getSubjectList: (params: any) => {
-    const { filters, ...rest } = params;
+    const { filters, datasetId, ...rest } = params;
     return request<BiSubjectList>({
       method: 'GET',
       url: '/bi/data/subject-list',
       params: {
         ...rest,
+        ...(datasetId ? { datasetId } : {}),
         ...(filters?.length ? { filters: JSON.stringify(filters) } : {}),
       },
     });
   },
   getAnomalies: (params: any) => {
-    const { filters, ...rest } = params;
+    const { filters, datasetId, ...rest } = params;
     return request<BiAnomalyResult>({
       method: 'GET',
       url: '/bi/data/anomalies',
       params: {
         ...rest,
+        ...(datasetId ? { datasetId } : {}),
         ...(filters?.length ? { filters: JSON.stringify(filters) } : {}),
       },
     });
   },
   getDetailRecords: (params: any) => {
-    const { filters, ...rest } = params;
+    const { filters, datasetId, ...rest } = params;
     return request<{ items: any[]; total: number; limit: number; offset: number }>({
       method: 'GET',
       url: '/bi/data/detail-records',
       params: {
         ...rest,
+        ...(datasetId ? { datasetId } : {}),
         ...(filters?.length ? { filters: JSON.stringify(filters) } : {}),
       },
     });
@@ -1117,6 +1122,8 @@ export const biApi = {
   // 配置 - 字段映射
   getFieldMappings: (params: any) =>
     request<BiFieldMapping[]>({ method: 'GET', url: '/bi/config/field-mappings', params }),
+  getDatasetFields: (params: any) =>
+    request<{ items: any[]; total: number }>({ method: 'GET', url: '/bi/config/field-mappings/by-dataset', params }),
   createFieldMapping: (data: any) =>
     request<BiFieldMapping>({ method: 'POST', url: '/bi/config/field-mappings', data }),
   updateFieldMapping: (id: string, data: any) =>

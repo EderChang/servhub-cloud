@@ -25,8 +25,20 @@ export class BiConfigController {
   listFieldMappings(
     @Query('shopId') shopId: string,
     @Query('dashboardType') dashboardType: string,
+    @Query('datasetId') datasetId?: string,
   ) {
-    return this.biConfigService.listFieldMappings(shopId, dashboardType);
+    return this.biConfigService.listFieldMappings(shopId, dashboardType, datasetId);
+  }
+
+  @Get('field-mappings/by-dataset')
+  @ApiOperation({ summary: '获取指定数据集实际包含的字段（从真实数据推断）' })
+  @RequirePermissions({ entity: 'BiConfig', action: 'read' })
+  listDatasetFields(
+    @Query('shopId') shopId: string,
+    @Query('dashboardType') dashboardType: string,
+    @Query('datasetId') datasetId: string,
+  ) {
+    return this.biConfigService.listDatasetFields(shopId, dashboardType, datasetId);
   }
 
   @Post('field-mappings')

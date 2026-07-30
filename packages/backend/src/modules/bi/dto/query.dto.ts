@@ -90,4 +90,9 @@ export class QueryDataDto {
   @IsOptional()
   @Transform(({ value }) => transformFilters(value))
   filters?: FieldFilter[];
+
+  @ApiPropertyOptional({ description: '数据集ID (不传则查当前看板下所有数据集)' })
+  @IsOptional()
+  @IsString()
+  datasetId?: string;
 }

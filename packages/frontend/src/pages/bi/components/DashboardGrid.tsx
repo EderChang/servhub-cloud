@@ -27,6 +27,8 @@ export interface WidgetConfig {
   metricCalcType?: MetricCalcType;
   formula?: string;
   color?: string;
+  /** 数据集ID：不传则继承看板全局选择 */
+  datasetId?: string;
 }
 
 export interface DashboardWidgetConfig {
@@ -48,6 +50,8 @@ interface DashboardGridProps {
   editable?: boolean;
   /** 可用字段列表 */
   availableFields?: Array<{ value: string; label: string; type?: 'number' | 'string' }>;
+  /** 可选数据集列表（用于卡片级选择） */
+  datasets?: Array<{ value: string; label: string }>;
 }
 
 const WIDGET_TYPE_OPTIONS: Array<{
@@ -177,6 +181,7 @@ export default function DashboardGrid({
   renderWidget,
   editable = true,
   availableFields = [],
+  datasets = [],
 }: DashboardGridProps) {
   const [draggingId, setDraggingId] = useState<string | null>(null);
   const [dragStart, setDragStart] = useState<{
@@ -425,6 +430,16 @@ export default function DashboardGrid({
     return () => resizeObserver.disconnect();
   }, []);
 
+  // 按字段类型拆分数值字段（指标）和字符串字段（维度）
+  const metricFieldOptions = useMemo(
+    () => availableFields.filter((f) => !f.type || f.type === 'number'),
+    [availableFields],
+  );
+  const dimFieldOptions = useMemo(
+    () => availableFields.filter((f) => !f.type || f.type === 'string'),
+    [availableFields],
+  );
+
   const openEditModal = useCallback((widget: DashboardWidgetConfig) => {
     setEditingWidget(widget);
     editForm.setFieldsValue({
@@ -435,6 +450,7 @@ export default function DashboardGrid({
       metricCalcType: widget.config?.metricCalcType || 'sum',
       formula: widget.config?.formula,
       color: widget.config?.color,
+      datasetId: widget.config?.datasetId,
       widgetX: widget.x,
       widgetY: widget.y,
       widgetWidth: widget.w,
@@ -472,6 +488,7 @@ export default function DashboardGrid({
                   metricCalcType: values.metricCalcType,
                   formula: values.formula,
                   color: values.color,
+                  datasetId: values.datasetId,
                   filters: widgetFilters,
                 },
               }
@@ -745,6 +762,22 @@ export default function DashboardGrid({
             />
           </Form.Item>
 
+          {datasets.length > 0 && (
+            <Form.Item
+              name="datasetId"
+              label="数据集"
+              tooltip="选择此卡片使用的数据集，不选则使用看板全局选择或全部数据集汇总"
+            >
+              <Select
+                allowClear
+                placeholder="使用看板全局选择（或汇总全部数据集）"
+                showSearch
+                optionFilterProp="label"
+                options={datasets}
+              />
+            </Form.Item>
+          )}
+
           {editingWidget?.type === 'table' && (
             <Form.Item
               name="visibleFields"
@@ -772,10 +805,10 @@ export default function DashboardGrid({
               >
                 <Select
                   allowClear
-                  placeholder="选择指标字段"
+                  placeholder="选择指标字段（仅显示数值类型字段）"
                   showSearch
                   optionFilterProp="label"
-                  options={availableFields}
+                  options={metricFieldOptions}
                 />
               </Form.Item>
 
@@ -839,10 +872,10 @@ export default function DashboardGrid({
                 >
                   <Select
                     allowClear
-                    placeholder="选择分组字段"
+                    placeholder="选择分组字段（仅显示文本类型字段）"
                     showSearch
                     optionFilterProp="label"
-                    options={availableFields}
+                    options={dimFieldOptions}
                   />
                 </Form.Item>
               )}

@@ -1,5 +1,5 @@
 import { useState, useEffect, useCallback, useMemo } from 'react';
-import { Alert, Spin, Empty, Row, Col, Button, Space, message, Modal, Table, Popconfirm } from 'antd';
+import { Alert, Spin, Empty, Row, Col, Button, Space, message, Modal, Table, Popconfirm, Select } from 'antd';
 import {
   WarningOutlined,
   InfoCircleOutlined,
@@ -362,6 +362,8 @@ export default function DashboardView({ dashboardType, definition }: DashboardVi
   const [datasetModalOpen, setDatasetModalOpen] = useState(false);
   const [datasets, setDatasets] = useState<any[]>([]);
   const [datasetsLoading, setDatasetsLoading] = useState(false);
+  // 全局数据集选择（不传则汇总全部数据集）
+  const [selectedDatasetId, setSelectedDatasetId] = useState<string>('');
 
   // 加载布局
   const loadLayout = useCallback(async (shopId: string, type: DashboardType) => {
@@ -431,6 +433,7 @@ export default function DashboardView({ dashboardType, definition }: DashboardVi
         setShops(items);
         if (items.length > 0) {
           setSelectedShopId(items[0].id);
+          setSelectedDatasetId('');
         }
       })
       .catch(() => {
@@ -438,14 +441,40 @@ export default function DashboardView({ dashboardType, definition }: DashboardVi
       });
   }, []);
 
+  // 加载当前店铺+看板的数据集列表（供全局选择器和卡片选择器使用）
+  useEffect(() => {
+    if (!selectedShopId) {
+      setDatasets([]);
+      setSelectedDatasetId('');
+      return;
+    }
+    setDatasetsLoading(true);
+    biApi
+      .getDatasets({ shopId: selectedShopId, dashboardType, limit: 200, offset: 0 })
+      .then((res) => {
+        const items = res?.items || [];
+        setDatasets(items);
+        // 如果上次选的 datasetId 不在新列表里，清空
+        if (selectedDatasetId && !items.some((d: any) => d.id === selectedDatasetId)) {
+          setSelectedDatasetId('');
+        }
+      })
+      .catch(() => {
+        setDatasets([]);
+      })
+      .finally(() => setDatasetsLoading(false));
+  }, [selectedShopId, dashboardType]);
+
   // 加载字段映射，构建可用字段列表
   useEffect(() => {
     if (!selectedShopId) {
       setAvailableFields([]);
       return;
     }
+    const fieldFetchParams: any = { shopId: selectedShopId, dashboardType };
+    if (selectedDatasetId) fieldFetchParams.datasetId = selectedDatasetId;
     biApi
-      .getFieldMappings({ shopId: selectedShopId, dashboardType })
+      .getFieldMappings(fieldFetchParams)
       .then((res) => {
         const arr = Array.isArray(res) ? res : ((res as any)?.items ?? []);
         const fields = arr.map((fm: any) => ({
@@ -469,7 +498,7 @@ export default function DashboardView({ dashboardType, definition }: DashboardVi
           { value: 'groupKey', label: '分组', type: 'string' },
         ]);
       });
-  }, [selectedShopId, dashboardType]);
+  }, [selectedShopId, dashboardType, selectedDatasetId]);
 
   const loadData = useCallback(async () => {
     if (!selectedShopId) return;
@@ -484,6 +513,7 @@ export default function DashboardView({ dashboardType, definition }: DashboardVi
       const metaRes = await biApi.getMeta({
         shopId: selectedShopId,
         dashboardType,
+        ...(selectedDatasetId ? { datasetId: selectedDatasetId } : {}),
       }).catch(() => null);
       if (metaRes) {
         setMetaInfo(metaRes);
@@ -504,6 +534,7 @@ export default function DashboardView({ dashboardType, definition }: DashboardVi
         startDate,
         endDate,
         filters: activeFilters.length > 0 ? activeFilters : undefined,
+        ...(selectedDatasetId ? { datasetId: selectedDatasetId } : {}),
       };
 
       // 只传当前看板预设的指标字段，实现看板间数据隔离
@@ -539,7 +570,7 @@ export default function DashboardView({ dashboardType, definition }: DashboardVi
     } finally {
       setLoading(false);
     }
-  }, [selectedShopId, dashboardType, definition, periodType, dateRange, activeFilters]);
+  }, [selectedShopId, dashboardType, definition, periodType, dateRange, activeFilters, selectedDatasetId]);
 
   const handlePeriodTypeChange = useCallback((nextPeriodType: PeriodType) => {
     const metaEndDate = metaInfo?.dateRange?.end;
@@ -598,6 +629,9 @@ export default function DashboardView({ dashboardType, definition }: DashboardVi
             endDate,
             filters: combinedFilters,
           };
+          // 卡片级 datasetId 优先，否则用全局
+          const effectiveDatasetId = widget.config?.datasetId || selectedDatasetId;
+          if (effectiveDatasetId) params.datasetId = effectiveDatasetId;
           try {
             if (widget.type === 'kpi') {
               const kpiConfigs = getKpiConfigs(dashboardType, definition);
@@ -1163,6 +1197,27 @@ th{background:#f8fafc;color:#4b5563;position:sticky;top:0}
         style={{ marginBottom: 16 }}
       />
 
+      {/* 全局数据集选择 */}
+        {datasets.length > 0 && (
+          <div style={{ marginBottom: 8, display: 'flex', alignItems: 'center', gap: 8 }}>
+            <span style={{ color: '#595959', fontSize: 12 }}>数据集：</span>
+            <Select
+              allowClear
+              style={{ minWidth: 220 }}
+              placeholder="全部数据集（汇总）"
+              showSearch
+              optionFilterProp="label"
+              value={selectedDatasetId || undefined}
+              onChange={(val) => {
+                setSelectedDatasetId(val || '');
+              }}
+              options={datasets.map((d) => ({
+                value: d.id,
+                label: `${d.name || d.id} (${d.rowCount ?? 0} 条)`,
+              }))}
+            />
+          </div>
+        )}
       <FilterBar
         periodType={periodType}
         onPeriodTypeChange={handlePeriodTypeChange}
@@ -1234,6 +1289,10 @@ th{background:#f8fafc;color:#4b5563;position:sticky;top:0}
                 onChange={handleWidgetsChange}
                 renderWidget={renderWidget}
                 availableFields={availableFields}
+                datasets={datasets.map((d) => ({
+                  value: d.id,
+                  label: `${d.name || d.id} (${d.rowCount ?? 0} 条)`,
+                }))}
                 editable={allowCustomLayout}
               />
             </Col>

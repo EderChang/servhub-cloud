@@ -122,6 +122,7 @@ export class BiDataService {
     startDate?: string,
     endDate?: string,
     filters?: FieldFilterItem[],
+    datasetId?: string,
   ): Promise<KpiSummaryResult> {
     if (!shopId) {
       throw new BadRequestException('缺少 shopId 参数');
@@ -143,6 +144,7 @@ export class BiDataService {
         dashboardType,
         previousStart || currentStart,
         currentEnd,
+        datasetId,
       ),
       filters,
     );
@@ -212,6 +214,7 @@ export class BiDataService {
     startDate?: string,
     endDate?: string,
     filters?: FieldFilterItem[],
+    datasetId?: string,
   ): Promise<TrendDataResult> {
     if (!shopId) {
       throw new BadRequestException('缺少 shopId 参数');
@@ -230,7 +233,7 @@ export class BiDataService {
     );
 
     const records = this.applyFilters(
-      await this.fetchRecordsInRange(shopId, dashboardType, currentStart, currentEnd),
+      await this.fetchRecordsInRange(shopId, dashboardType, currentStart, currentEnd, datasetId),
       filters,
     );
 
@@ -294,6 +297,7 @@ export class BiDataService {
     startDate?: string,
     endDate?: string,
     filters?: FieldFilterItem[],
+    datasetId?: string,
   ): Promise<SubjectListResult> {
     if (!shopId) {
       throw new BadRequestException('缺少 shopId 参数');
@@ -306,7 +310,7 @@ export class BiDataService {
     const end = endDate ? dayjs(endDate).endOf('day').toDate() : dayjs().endOf('day').toDate();
 
     const records = this.applyFilters(
-      await this.fetchRecordsInRange(shopId, dashboardType, start, end),
+      await this.fetchRecordsInRange(shopId, dashboardType, start, end, datasetId),
       filters,
     );
 
@@ -366,6 +370,7 @@ export class BiDataService {
     sortOrder: 'asc' | 'desc' = 'desc',
     filters?: FieldFilterItem[],
     periodType: PeriodType = 'daily',
+    datasetId?: string,
   ): Promise<{
     items: Array<{
       id: string;
@@ -402,13 +407,13 @@ export class BiDataService {
       : prevEnd;
 
     const records = this.applyFilters(
-      await this.fetchRecordsInRange(shopId, dashboardType, start, end),
+      await this.fetchRecordsInRange(shopId, dashboardType, start, end, datasetId),
       filters,
     );
 
     const prevRecords = detailPrevStart && detailPrevEnd
       ? this.applyFilters(
-          await this.fetchRecordsInRange(shopId, dashboardType, detailPrevStart, detailPrevEnd),
+          await this.fetchRecordsInRange(shopId, dashboardType, detailPrevStart, detailPrevEnd, datasetId),
           filters,
         )
       : [];
@@ -523,6 +528,7 @@ export class BiDataService {
     startDate?: string,
     endDate?: string,
     filters?: FieldFilterItem[],
+    datasetId?: string,
   ): Promise<AnomaliesResult> {
     if (!shopId) {
       throw new BadRequestException('缺少 shopId 参数');
@@ -546,6 +552,7 @@ export class BiDataService {
         dashboardType,
         extendedStart.toDate(),
         end.toDate(),
+        datasetId,
       ),
       filters,
     );
@@ -641,6 +648,7 @@ export class BiDataService {
   async getDashboardMeta(
     shopId: string,
     dashboardType: string,
+    datasetId?: string,
   ): Promise<DashboardMetaResult> {
     if (!shopId) {
       throw new BadRequestException('缺少 shopId 参数');
@@ -658,7 +666,9 @@ export class BiDataService {
     }
 
     const datasets = await this.prisma.biDataset.findMany({
-      where: { shopId, dashboardType, status: 'completed' },
+      where: datasetId
+        ? { id: datasetId, shopId, dashboardType, status: 'completed' }
+        : { shopId, dashboardType, status: 'completed' },
       select: { id: true, updatedAt: true },
     });
     const datasetIds = datasets.map((dataset) => dataset.id);
@@ -757,9 +767,12 @@ export class BiDataService {
     dashboardType: string,
     start?: Date,
     end?: Date,
+    datasetId?: string,
   ): Promise<DataRecordWithData[]> {
     const datasets = await this.prisma.biDataset.findMany({
-      where: { shopId, dashboardType, status: 'completed' },
+      where: datasetId
+        ? { id: datasetId, shopId, dashboardType, status: 'completed' }
+        : { shopId, dashboardType, status: 'completed' },
       select: { id: true },
     });
 

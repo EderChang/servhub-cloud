@@ -37,7 +37,7 @@ export interface AnomalyRuleDto {
 export class BiConfigService {
   constructor(private readonly prisma: PrismaService) {}
 
-  async listFieldMappings(shopId: string, dashboardType: string) {
+  async listFieldMappings(shopId: string, dashboardType: string, datasetId?: string) {
     const mappings = await this.prisma.biFieldMapping.findMany({
       where: {
         shopId,
@@ -46,7 +46,105 @@ export class BiConfigService {
       orderBy: { sortOrder: 'asc' },
     });
 
-    return mappings.map((mapping) => this.transformFieldMapping(mapping));
+    const transformed = mappings.map((mapping) => this.transformFieldMapping(mapping));
+
+    // 如果指定了 datasetId，只返回该数据集实际包含的字段
+    if (datasetId) {
+      const records = await this.prisma.biDataRecord.findMany({
+        where: { datasetId },
+        take: 100,
+        select: { data: true },
+      });
+
+      const actualFields = new Set<string>();
+      for (const r of records) {
+        try {
+          const data = JSON.parse(r.data || '{}');
+          for (const key of Object.keys(data)) {
+            actualFields.add(key);
+          }
+        } catch {
+          // ignore parse errors
+        }
+      }
+
+      if (actualFields.size > 0) {
+        return transformed.filter(
+          (fm) => actualFields.has(fm.sourceField) || actualFields.has(fm.targetField),
+        );
+      }
+    }
+
+    return transformed;
+  }
+
+  /** 获取指定数据集实际包含的字段及类型（从真实数据记录推断） */
+  async listDatasetFields(shopId: string, dashboardType: string, datasetId: string) {
+    // 先获取该看板的标准字段映射
+    const standardMappings = await this.prisma.biFieldMapping.findMany({
+      where: { shopId, dashboardType },
+    });
+    const typeByField = new Map<string, string>();
+    for (const m of standardMappings) {
+      typeByField.set(m.sourceField.toLowerCase(), m.fieldType);
+      typeByField.set(m.targetField.toLowerCase(), m.fieldType);
+    }
+
+    // 扫描数据集中的真实记录，收集实际字段
+    const records = await this.prisma.biDataRecord.findMany({
+      where: { datasetId },
+      take: 500,
+      select: { data: true },
+    });
+
+    const fieldSampleValues = new Map<string, any[]>();
+    for (const r of records) {
+      try {
+        const data = JSON.parse(r.data || '{}');
+        for (const [key, value] of Object.entries(data)) {
+          if (!fieldSampleValues.has(key)) fieldSampleValues.set(key, []);
+          if (value != null && value !== '') {
+            const arr = fieldSampleValues.get(key)!;
+            if (arr.length < 20) arr.push(value);
+          }
+        }
+      } catch {
+        // ignore
+      }
+    }
+
+    // 推断字段类型
+    function inferType(samples: any[]): string {
+      if (samples.length === 0) return 'string';
+      let numericCount = 0;
+      let dateCount = 0;
+      for (const v of samples) {
+        const num = Number(v);
+        if (typeof v === 'number' || (typeof v === 'string' && v !== '' && Number.isFinite(num))) {
+          numericCount++;
+        }
+        if (typeof v === 'string' && /\d{4}[-/]\d{1,2}[-/]\d{1,2}/.test(v)) {
+          dateCount++;
+        }
+      }
+      if (dateCount > samples.length * 0.6) return 'date';
+      if (numericCount > samples.length * 0.8) return 'number';
+      return 'string';
+    }
+
+    const result = [];
+    for (const [field, samples] of fieldSampleValues.entries()) {
+      const lower = field.toLowerCase();
+      const fieldType = typeByField.get(lower) || inferType(samples);
+      result.push({
+        sourceField: field,
+        targetField: field,
+        fieldType,
+        sampleCount: samples.length,
+      });
+    }
+
+    return { items: result, total: result.length };
   }
 
   async createFieldMapping(dto: FieldMappingDto) {

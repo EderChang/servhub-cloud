@@ -29,6 +29,7 @@ export class BiDataController {
       query.startDate,
       query.endDate,
       query.filters,
+      query.datasetId,
     );
   }
 
@@ -55,6 +56,7 @@ export class BiDataController {
       query.startDate,
       query.endDate,
       query.filters,
+      query.datasetId,
     );
   }
 
@@ -83,6 +85,7 @@ export class BiDataController {
       query.startDate,
       query.endDate,
       query.filters,
+      query.datasetId,
     );
   }
 
@@ -102,6 +105,7 @@ export class BiDataController {
       query.startDate,
       query.endDate,
       query.filters,
+      query.datasetId,
     );
   }
 
@@ -131,6 +135,7 @@ export class BiDataController {
       sortOrder ?? 'desc',
       query.filters,
       query.periodType ?? 'daily',
+      query.datasetId,
     );
   }
 
@@ -140,6 +145,7 @@ export class BiDataController {
   getDashboardMeta(
     @Query('shopId') shopId: string,
     @Query('dashboardType') dashboardType: string,
+    @Query('datasetId') datasetId?: string,
   ) {
     if (!shopId) {
       throw new BadRequestException('缺少 shopId 参数');
@@ -147,6 +153,6 @@ export class BiDataController {
     if (!dashboardType) {
       throw new BadRequestException('缺少 dashboardType 参数');
     }
-    return this.biDataService.getDashboardMeta(shopId, dashboardType);
+    return this.biDataService.getDashboardMeta(shopId, dashboardType, datasetId);
   }
 }
