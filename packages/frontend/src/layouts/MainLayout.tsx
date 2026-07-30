@@ -286,6 +286,30 @@ export default function MainLayout() {
           },
         }));
 
+    // 渲染自定义分组（非系统分组且分组下有iframePages）
+    const systemGroups = new Set(['group-entities', 'group-bi', 'group-hrms', 'group-admin']);
+    const allGroupSettings = navigationSettings.items.filter((item) => item.key.startsWith('group-'));
+    
+    allGroupSettings.forEach((groupSetting) => {
+      if (systemGroups.has(groupSetting.key)) return; // 跳过系统分组
+      if (!groupSetting.visible) return; // 跳过隐藏分组
+      
+      // 检查该分组下是否有iframePages
+      const groupIframeItems = iframeItems(groupSetting.key.replace('group-', ''));
+      if (groupIframeItems.length === 0) return;
+      
+      topLevelItems.push({
+        key: groupSetting.key,
+        order: groupSetting.sortOrder,
+        item: {
+          key: groupSetting.key,
+          icon: <AppstoreOutlined />,
+          label: groupSetting.label,
+          children: sortItems(groupIframeItems),
+        },
+      });
+    });
+
     const topLevelItems: OrderedMenuItem[] = [];
     const dashboardSetting = setting('/dashboard', '仪表盘', 0);
     if (dashboardSetting.visible && hasPermission('Dashboard', 'read')) {

@@ -286,7 +286,7 @@ export default function TicketDetail() {
     }
     setSavingStatus(true);
     try {
-      await recordsApi.update('Ticket', id, { status: newStatus });
+      await recordsApi.update('Ticket', id, { data: { status: newStatus } });
       message.success('状态已更新');
       setEditingStatus(false);
       load();

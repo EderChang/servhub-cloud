@@ -615,7 +615,7 @@ export interface IframePageSetting {
   name: string;
   url: string;
   icon: 'link' | 'global' | 'file' | 'app' | 'dashboard';
-  group: 'root' | 'entities' | 'bi' | 'hrms' | 'admin';
+  group: 'root' | 'entities' | 'bi' | 'hrms' | 'admin' | string;
   sortOrder: number;
   enabled: boolean;
   adminOnly: boolean;

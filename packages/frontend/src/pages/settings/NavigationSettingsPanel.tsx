@@ -14,6 +14,7 @@ import {
   Spin,
   Switch,
   Table,
+  Tabs,
   Tag,
   Typography,
   Upload,
@@ -47,6 +48,7 @@ import {
   DEFAULT_NAVIGATION_SETTINGS,
   normalizeNavigationSettings,
 } from '../../navigation/config';
+import GroupManagementPanel from './GroupManagementPanel';
 
 const { Text, Title } = Typography;
 
@@ -538,10 +540,9 @@ export default function NavigationSettingsPanel() {
     },
   ];
 
-  return (
-    <Spin spinning={loading}>
-      <Space direction="vertical" size={24} style={{ width: '100%' }}>
-        <section>
+  const layoutContent = (
+    <Space direction="vertical" size={24} style={{ width: '100%' }}>
+      <section>
           <div
             style={{
               display: 'flex',
@@ -1029,6 +1030,31 @@ export default function NavigationSettingsPanel() {
           />
         </section>
       </Space>
+  );
+
+  return (
+    <Spin spinning={loading}>
+      <Tabs
+        defaultActiveKey="layout"
+        items={[
+          {
+            key: 'layout',
+            label: '导航布局',
+            children: layoutContent,
+          },
+          {
+            key: 'groups',
+            label: '分组管理',
+            children: (
+              <GroupManagementPanel
+                config={config}
+                onUpdate={save}
+                saving={saving}
+              />
+            ),
+          },
+        ]}
+      />
 
       <Modal
         title={editingIframeKey ? '编辑 iframe 页面' : '新增 iframe 页面'}
