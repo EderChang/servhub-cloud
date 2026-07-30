@@ -48,15 +48,16 @@ export class BiConfigService {
 
     const transformed = mappings.map((mapping) => this.transformFieldMapping(mapping));
 
-    // 如果指定了 datasetId，只返回该数据集实际包含的字段
+    // 收集实际数据集中存在的字段
+    let actualFields = new Set<string>();
+
     if (datasetId) {
+      // 指定了数据集：只扫描该数据集
       const records = await this.prisma.biDataRecord.findMany({
         where: { datasetId },
         take: 100,
         select: { data: true },
       });
-
-      const actualFields = new Set<string>();
       for (const r of records) {
         try {
           const data = JSON.parse(r.data || '{}');
@@ -67,12 +68,37 @@ export class BiConfigService {
           // ignore parse errors
         }
       }
+    } else {
+      // 未指定数据集：扫描该看板类型下所有数据集
+      const datasets = await this.prisma.biDataset.findMany({
+        where: { shopId, dashboardType, status: 'completed' },
+        select: { id: true },
+      });
 
-      if (actualFields.size > 0) {
-        return transformed.filter(
-          (fm) => actualFields.has(fm.sourceField) || actualFields.has(fm.targetField),
-        );
+      for (const ds of datasets) {
+        const records = await this.prisma.biDataRecord.findMany({
+          where: { datasetId: ds.id },
+          take: 50,
+          select: { data: true },
+        });
+        for (const r of records) {
+          try {
+            const data = JSON.parse(r.data || '{}');
+            for (const key of Object.keys(data)) {
+              actualFields.add(key);
+            }
+          } catch {
+            // ignore parse errors
+          }
+        }
       }
+    }
+
+    // 只返回在实际数据中存在的字段映射
+    if (actualFields.size > 0) {
+      return transformed.filter(
+        (fm) => actualFields.has(fm.sourceField) || actualFields.has(fm.targetField),
+      );
     }
 
     return transformed;
