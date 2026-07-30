@@ -8,12 +8,12 @@ const PUBLIC_PREFIXES = ['public.', 'site.', 'app.'];
 const NAVIGATION_SETTING_KEY = 'navigation.layout';
 
 const DEFAULT_NAVIGATION_SETTINGS: NavigationSettingsDto = {
-  brandTitle: 'EasyGanGan 客服管理工作台系统',
-  collapsedTitle: 'EasyGanGan',
+  brandTitle: '客策ServHub客服一体化工作台系统',
+  collapsedTitle: '客策ServHub',
   logoUrl: '',
   logoDarkUrl: '',
   logoSize: 38,
-  browserTitle: 'EasyGanGan',
+  browserTitle: '客策ServHub',
   faviconUrl: '',
   announcements: [],
   sidebarWidth: 220,

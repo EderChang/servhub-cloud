@@ -1,8 +1,8 @@
 {
-  "name": "@easygangan/backend",
+  "name": "@servhub/backend",
   "version": "0.1.0",
   "private": true,
-  "description": "EasyGanGan 客服管理工作台系统后端 (NestJS + Prisma)",
+  "description": "客策ServHub客服一体化工作台系统后端 (NestJS + Prisma)",
   "scripts": {
     "build": "nest build",
     "start": "nest start",

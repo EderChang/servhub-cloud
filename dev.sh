@@ -17,7 +17,7 @@ RED='\033[0;31m'
 NC='\033[0m' # No Color
 
 echo -e "${GREEN}================================================${NC}"
-echo -e "${GREEN}  EasyGanGan 客服管理工作台系统 - 本地开发环境启动${NC}"
+echo -e "${GREEN}  客策ServHub客服一体化工作台系统 - 本地开发环境启动${NC}"
 echo -e "${GREEN}================================================${NC}"
 echo ""
 
@@ -59,19 +59,19 @@ fi
 # 生成 Prisma Client (如果不存在)
 if [ ! -d "packages/backend/node_modules/.prisma/client" ]; then
   echo -e "${YELLOW}生成 Prisma Client...${NC}"
-  npm -w @easygangan/backend run prisma:generate
+  npm -w @servhub/backend run prisma:generate
 fi
 
 # 数据库迁移 (如果数据库不存在)
 if [ ! -f "packages/backend/prisma/dev.db" ]; then
   echo -e "${YELLOW}首次启动, 创建数据库 + 迁移...${NC}"
-  npm -w @easygangan/backend run prisma:migrate
+  npm -w @servhub/backend run prisma:migrate
 fi
 
 # 构建共享包
 if [ ! -d "packages/shared/dist" ]; then
-  echo -e "${YELLOW}构建共享包 @easygangan/shared...${NC}"
-  npm -w @easygangan/shared run build
+  echo -e "${YELLOW}构建共享包 @servhub/shared...${NC}"
+  npm -w @servhub/shared run build
 fi
 
 echo ""

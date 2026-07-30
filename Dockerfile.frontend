@@ -19,13 +19,13 @@ COPY packages/frontend/ ./packages/frontend/
 COPY tsconfig.base.json ./
 
 # 构建共享包 (前端依赖共享类型)
-RUN npm -w @easygangan/shared run build
+RUN npm -w @servhub/shared run build
 
 # 设置生产环境 API 地址 (通过 Nginx 反向代理, 使用相对路径)
 ENV VITE_API_BASE_URL=/api
 
 # 构建前端
-RUN npm -w @easygangan/frontend run build
+RUN npm -w @servhub/frontend run build
 
 # ============ Stage 2: 运行 ============
 FROM nginx:alpine AS runner

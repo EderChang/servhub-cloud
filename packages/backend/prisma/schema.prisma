@@ -1,4 +1,4 @@
-// EasyGanGan 客服管理工作台系统 - 数据库 Schema
+// 客策ServHub客服一体化工作台系统 - 数据库 Schema
 // 本地开发使用 SQLite, 生产环境切换 PostgreSQL (修改 provider 即可)
 //
 // 注意: SQLite 不支持 Json 类型, 这里用 String 存储 JSON 文本

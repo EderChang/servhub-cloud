@@ -46,6 +46,15 @@ export function resolveAbsolutePath(relativePath: string): string {
   return path.join(getUploadDir(), relativePath);
 }
 
+// multer 默认将中文文件名按 latin1 存储, 这里转回 utf8 以避免乱码
+export function decodeFilename(name: string): string {
+  try {
+    return Buffer.from(name, 'latin1').toString('utf8');
+  } catch {
+    return name;
+  }
+}
+
 // multer 磁盘存储引擎: 文件保存到 ${UPLOAD_DIR}/${YYYY}/${MM}/${DD}/${uuid}_${原文件名}
 export function buildMulterStorage(): StorageEngine {
   return diskStorage({
@@ -55,7 +64,7 @@ export function buildMulterStorage(): StorageEngine {
         .catch((err) => cb(err as Error, ''));
     },
     filename: (_req, file, cb) => {
-      cb(null, generateFilename(file.originalname));
+      cb(null, generateFilename(decodeFilename(file.originalname)));
     },
   });
 }

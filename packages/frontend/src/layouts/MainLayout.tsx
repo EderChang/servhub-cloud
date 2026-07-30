@@ -126,8 +126,10 @@ export default function MainLayout() {
     if (!isAuthenticated) return;
 
     const loadDashboardDefinitions = () => {
+      // 传入 includeInactive=true 拉取全部看板 (含已停用),
+      // 否则停用的内置看板不会返回, 前端无法据此隐藏导航菜单
       void biApi
-        .getDashboardDefinitions()
+        .getDashboardDefinitions({ includeInactive: true })
         .then(setDashboardDefinitions)
         .catch(() => setDashboardDefinitions([]));
     };
@@ -155,7 +157,7 @@ export default function MainLayout() {
 
   // Keep browser chrome in sync with the branding configured by the administrator.
   useEffect(() => {
-    const title = navigationSettings.browserTitle?.trim() || navigationSettings.brandTitle || 'EasyGanGan';
+    const title = navigationSettings.browserTitle?.trim() || navigationSettings.brandTitle || '客策ServHub';
     document.title = title;
     let link = document.querySelector<HTMLLinkElement>('link[rel="icon"]');
     if (!link) {
@@ -616,7 +618,7 @@ export default function MainLayout() {
                 />
             ) : (
               <div style={{ width: logoSize, height: logoSize, borderRadius: 8, background: token.colorPrimary, color: '#fff', display: 'grid', placeItems: 'center', fontWeight: 700, flexShrink: 0 }}>
-                {(navigationSettings.brandTitle || 'E').slice(0, 1)}
+                {(navigationSettings.brandTitle || '客').slice(0, 1)}
               </div>
             )}
             {!isNarrow && (

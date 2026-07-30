@@ -63,8 +63,13 @@ export class AttachmentsController {
     if (!file) {
       throw new BadRequestException('未提供文件');
     }
+    // multer 的 originalname 是 latin1 编码, 需转回 utf8 以避免中文乱码
+    const decodedFile: Express.Multer.File = {
+      ...file,
+      originalname: Buffer.from(file.originalname, 'latin1').toString('utf8'),
+    };
     return this.attachmentsService.create(
-      file,
+      decodedFile,
       dto.relatedEntityType ?? '',
       dto.relatedEntityId ?? '',
       user,
@@ -94,8 +99,13 @@ export class AttachmentsController {
     @Body() dto: UploadAttachmentDto,
     @CurrentUser() user: AuthenticatedUser,
   ) {
+    // multer 的 originalname 是 latin1 编码, 需转回 utf8 以避免中文乱码
+    const decodedFiles: Express.Multer.File[] = (files ?? []).map((file) => ({
+      ...file,
+      originalname: Buffer.from(file.originalname, 'latin1').toString('utf8'),
+    }));
     return this.attachmentsService.createMany(
-      files,
+      decodedFiles,
       dto.relatedEntityType ?? '',
       dto.relatedEntityId ?? '',
       user,
@@ -111,8 +121,9 @@ export class AttachmentsController {
   @Get(':id/download')
   @ApiOperation({ summary: '下载文件' })
   async download(@Param('id') id: string, @Res() res: Response) {
-    const { absolutePath } = await this.attachmentsService.getFilePath(id);
-    res.download(absolutePath, (err) => {
+    const { absolutePath, attachment } = await this.attachmentsService.getFilePath(id);
+    // 使用数据库存储的原始文件名, 避免磁盘路径乱码影响下载文件名
+    res.download(absolutePath, attachment.name, (err) => {
       if (err) {
         // 文件不存在或读取失败
         if (!res.headersSent) {
@@ -137,7 +148,7 @@ export class AttachmentsController {
       });
     } else {
       // 其他类型触发下载
-      res.download(absolutePath, (err) => {
+      res.download(absolutePath, attachment.name, (err) => {
         if (err && !res.headersSent) {
           res.status(404).json({ statusCode: 404, message: '文件不存在或已被删除' });
         }

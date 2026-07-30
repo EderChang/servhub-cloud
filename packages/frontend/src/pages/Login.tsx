@@ -37,7 +37,6 @@ export default function Login() {
 
   const subtitle = branding.loginSubtitle || '一站式客服与工单数字化管理平台';
   const backgroundUrl = branding.loginBackgroundUrl || '';
-  const showHint = branding.loginShowDefaultHint ?? true;
   const buttonText = branding.loginButtonText || '登录';
 
   // 取品牌色生成默认渐变背景（若无自定义背景）
@@ -196,16 +195,6 @@ export default function Login() {
           </div>
         )}
 
-        {/* 默认管理员提示 */}
-        {showHint && (
-          <Alert
-            type="info"
-            showIcon
-            message="默认管理员账号: admin"
-            description="若忘记密码请联系系统管理员重置。"
-            style={{ marginBottom: 20 }}
-          />
-        )}
         {loginError && (
           <Alert
             type="error"
@@ -223,7 +212,6 @@ export default function Login() {
           layout="vertical"
           onFinish={handleSubmit}
           autoComplete="off"
-          initialValues={{ username: 'admin' }}
           size="large"
           style={{ marginTop: 4 }}
         >

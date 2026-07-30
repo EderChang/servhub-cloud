@@ -1,4 +1,4 @@
-# EasyGanGan 客服管理工作台系统
+# 客策ServHub客服一体化工作台系统
 
 一站式客服与工单数字化管理平台。
 
@@ -27,7 +27,7 @@
 git clone git@github.com:EderChang/JUGUANG-Customer-service-workdesk.git
 cd JUGUANG-Customer-service-workdesk
 
-# 配置 License Key（必须，联系 admin@cdkf.work 获取）
+# 配置 License Key（必须，联系 EderChang@outlook.com 获取）
 cp .env.example .env
 # 编辑 .env 填入 LICENSE_KEY_ID 和 LICENSE_CLIENT_KEY
 
@@ -43,4 +43,4 @@ docker compose --env-file .env.production up -d --build
 
 ## License
 
-本系统使用基于激活码的授权机制，商业使用请联系 admin@cdkf.work 获取授权。
+本系统使用基于激活码的授权机制，商业使用请联系 EderChang@outlook.com 获取授权。

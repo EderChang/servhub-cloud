@@ -120,7 +120,7 @@ export default function Activation() {
           type="info"
           showIcon
           message="激活码格式：XXXX-XXXX-XXXX-XXXX"
-          description="如未获取激活码，请联系系统管理员：admin@cdkf.work"
+          description="如未获取激活码，请联系系统管理员：EderChang@outlook.com"
           style={{ marginBottom: 20 }}
         />
 

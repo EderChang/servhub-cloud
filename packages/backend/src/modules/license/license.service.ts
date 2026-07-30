@@ -49,7 +49,7 @@ export class LicenseService implements OnModuleInit {
     if (!keyId || !clientKey || keyId === 'your_key_id_here' || clientKey === 'your_client_key_here') {
       throw new Error(
         '未配置 License 密钥（LICENSE_KEY_ID / LICENSE_CLIENT_KEY），' +
-        '请参考 .env.example 填写正确的授权信息。获取方式：联系 admin@cdkf.work',
+        '请参考 .env.example 填写正确的授权信息。获取方式：联系 EderChang@outlook.com',
       );
     }
 

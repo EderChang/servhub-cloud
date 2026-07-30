@@ -871,7 +871,7 @@ export default function NavigationSettingsPanel() {
               <Input
                 value={config.copyright}
                 maxLength={200}
-                placeholder="例如：© 2026 EasyGanGan. All rights reserved."
+                placeholder="例如：© 2026 客策ServHub. All rights reserved."
                 onChange={(event) =>
                   setConfig((current) => ({
                     ...current,

@@ -48,8 +48,8 @@ async function bootstrap() {
   // Swagger 文档 (仅在非生产环境启用，节省内存和启动时间)
   if (process.env.NODE_ENV !== 'production') {
     const config = new DocumentBuilder()
-      .setTitle('EasyGanGan API')
-      .setDescription('EasyGanGan 客服管理工作台系统 - 集成工单、知识库、数据分析的一站式客服平台')
+      .setTitle('客策ServHub API')
+      .setDescription('客策ServHub客服一体化工作台系统 - 集成工单、知识库、数据分析的一站式客服平台')
       .setVersion('0.1.0')
       .addBearerAuth(
         { type: 'http', scheme: 'bearer', bearerFormat: 'JWT' },
@@ -68,7 +68,7 @@ async function bootstrap() {
 
   await app.listen(port, host);
 
-  logger.log(`🚀 EasyGanGan 后端已启动: http://${host}:${port}`);
+  logger.log(`🚀 客策ServHub 后端已启动: http://${host}:${port}`);
   logger.log(`📚 API 文档地址: http://${host}:${port}/api/docs`);
 }
 

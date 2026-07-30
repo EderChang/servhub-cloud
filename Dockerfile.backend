@@ -21,7 +21,7 @@ COPY packages/backend/ ./packages/backend/
 COPY tsconfig.base.json ./
 
 # 构建共享包
-RUN npm -w @easygangan/shared run build
+RUN npm -w @servhub/shared run build
 
 # 切换 Prisma provider 为 postgresql (生产环境)
 RUN sed -i 's/provider = "sqlite"/provider = "postgresql"/' packages/backend/prisma/schema.prisma
@@ -29,10 +29,10 @@ RUN sed -i 's/provider = "sqlite"/provider = "postgresql"/' packages/backend/pri
 RUN sed -i 's/provider = "sqlite"/provider = "postgresql"/' packages/backend/prisma/migrations/migration_lock.toml
 
 # 生成 Prisma Client
-RUN npm -w @easygangan/backend run prisma:generate
+RUN npm -w @servhub/backend run prisma:generate
 
 # 编译后端
-RUN npm -w @easygangan/backend run build
+RUN npm -w @servhub/backend run build
 
 # ============ Stage 2: 运行 ============
 FROM node:20-alpine AS runner

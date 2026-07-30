@@ -1,5 +1,5 @@
 {
-  "name": "@easygangan/frontend",
+  "name": "@servhub/frontend",
   "version": "0.1.0",
   "private": true,
   "type": "module",
@@ -12,7 +12,7 @@
   "dependencies": {
     "@ant-design/icons": "^5.5.2",
     "@ant-design/pro-components": "^2.8.2",
-    "@easygangan/shared": "*",
+    "@servhub/shared": "*",
     "antd": "^5.22.2",
     "axios": "^1.7.9",
     "dayjs": "^1.11.13",

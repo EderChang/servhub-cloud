@@ -35,12 +35,12 @@ export const BUILT_IN_NAVIGATION_ITEMS: BuiltInNavigationItem[] = [
 ];
 
 export const DEFAULT_NAVIGATION_SETTINGS: NavigationSettings = {
-  brandTitle: 'EasyGanGan 客服管理工作台系统',
-  collapsedTitle: 'EasyGanGan',
+  brandTitle: '客策ServHub客服一体化工作台系统',
+  collapsedTitle: '客策ServHub',
   logoUrl: '',
   logoDarkUrl: '',
   logoSize: 38,
-  browserTitle: 'EasyGanGan',
+  browserTitle: '客策ServHub',
   faviconUrl: '',
   announcements: [],
   sidebarWidth: 220,
