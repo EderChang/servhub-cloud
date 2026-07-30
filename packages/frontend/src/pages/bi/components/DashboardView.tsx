@@ -858,8 +858,12 @@ th{background:#f8fafc;color:#4b5563;position:sticky;top:0}
 
   const renderWidget = (widget: DashboardWidgetConfig) => {
     const kpiConfigs = getKpiConfigs(dashboardType, definition);
+    const globalKpiFields = new Set(kpiConfigs.flatMap((c) => [c.field, ...c.aliases]));
     const hasWidgetFilters = widget.config?.filters && widget.config.filters.length > 0;
-    const hasCustomMetric = (widget.type === 'kpi' || widget.type === 'line' || widget.type === 'bar') && widget.config?.metricField;
+    // 只有 metricField 不在预设字段中时才算"自定义"，否则使用全局 kpiData
+    const hasCustomMetric = (widget.type === 'kpi' || widget.type === 'line' || widget.type === 'bar')
+      && widget.config?.metricField
+      && !globalKpiFields.has(widget.config.metricField);
     const usesWidgetCache = hasWidgetFilters || hasCustomMetric;
     const widgetCache = usesWidgetCache ? widgetDataCache[widget.id] : null;
     // 组件自身筛选或自定义指标加载中
