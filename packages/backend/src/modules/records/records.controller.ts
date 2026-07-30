@@ -187,4 +187,14 @@ export class RecordsController {
   ) {
     return this.recordsService.duplicateRecord(entityName, id, user);
   }
+
+  @Get(':entityName/:id/synced-records')
+  @ApiOperation({ summary: '查询当前记录已同步创建的记录列表' })
+  @DynamicEntityPermission('read')
+  getSyncedRecords(
+    @Param('entityName') entityName: string,
+    @Param('id') id: string,
+  ) {
+    return this.recordsService.getSyncedRecords(entityName, id);
+  }
 }

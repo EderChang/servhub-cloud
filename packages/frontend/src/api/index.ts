@@ -229,6 +229,11 @@ export const recordsApi = {
     request<Activity[]>({ method: 'GET', url: `/records/${entityName}/${id}/activities` }),
   duplicate: (entityName: string, id: string) =>
     request<DynamicRecord>({ method: 'POST', url: `/records/${entityName}/${id}/duplicate` }),
+  syncedRecords: (entityName: string, id: string) =>
+    request<{ entityName: string; entityLabel: string; count: number }[]>({
+      method: 'GET',
+      url: `/records/${entityName}/${id}/synced-records`,
+    }),
 };
 export const workflowsApi = {
   list: (params: QueryParams) =>

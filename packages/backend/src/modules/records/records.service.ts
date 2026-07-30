@@ -557,6 +557,58 @@ async getRecordActivities(entityName: string, id: string, user: AuthenticatedUse
       take: 100,
     });
   }
+
+  async getSyncedRecords(entityName: string, recordId: string) {
+    const entityDef = await this.getEntityDef(entityName);
+    const record = await this.prisma.record.findUnique({
+      where: { id: recordId },
+    });
+    if (!record || record.entityId !== entityDef.id) {
+      throw new NotFoundException('记录不存在');
+    }
+    // SQLite 下 data 为 String 类型，使用 contains 匹配 sourceEntity 和 sourceRecordId
+    const sourceEntityPattern = `"sourceEntity":"${entityName}"`;
+    const sourceRecordIdPattern = `"sourceRecordId":"${recordId}"`;
+    const activities = await this.prisma.activity.findMany({
+      where: {
+        type: 'create',
+        AND: [
+          { data: { contains: sourceEntityPattern } },
+          { data: { contains: sourceRecordIdPattern } },
+        ],
+      },
+    });
+    // 按实体分组
+    const entityMap = new Map<
+      string,
+      { entityName: string; entityLabel: string; count: number }
+    >();
+    for (const act of activities) {
+      const key = act.entityType;
+      if (!entityMap.has(key)) {
+        let entityLabel = key;
+        try {
+          const targetEntity = await this.prisma.entityDef.findUnique({
+            where: { name: key },
+            select: { labelSingular: true, label: true },
+          });
+          entityLabel =
+            targetEntity?.labelSingular ||
+            targetEntity?.label ||
+            key;
+        } catch {
+          // 实体可能已删除，使用 entityType 作为 label
+        }
+        entityMap.set(key, {
+          entityName: key,
+          entityLabel,
+          count: 0,
+        });
+      }
+      entityMap.get(key)!.count++;
+    }
+    return Array.from(entityMap.values());
+  }
 async duplicateRecord(entityName: string, id: string, user: AuthenticatedUser) {
     const entityDef = await this.getEntityDef(entityName);
     const original = await this.getRecordForUser(entityDef, id, user, 'read');

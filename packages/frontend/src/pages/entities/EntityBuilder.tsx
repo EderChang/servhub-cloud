@@ -49,6 +49,7 @@ import {
 } from '../../api';
 import { FIELD_TYPE_LABELS, formatDateTime } from '../../utils';
 import { useEntityStore } from '../../stores/entity';
+import { pinyin } from 'pinyin-pro';
 
 const { Title, Text, Paragraph } = Typography;
 
@@ -69,6 +70,12 @@ interface EnumOption {
   label: string;
   color?: string;
 }
+
+const generatePinyinValue = (label: string): string => {
+  if (!label) return '';
+  // 转换为拼音，无空格，全小写
+  return pinyin(label, { toneType: 'none', type: 'array', nonZh: 'consecutive' }).join('').toLowerCase();
+};
 
 interface FieldFormValues {
   name: string;
@@ -118,6 +125,7 @@ interface EntityFormValues {
   copyEnabled?: boolean;
   copyTemplate?: string;
   copyFields?: string[];
+  createStatusField?: boolean;
 }
 
 export default function EntityBuilder() {
@@ -349,6 +357,28 @@ export default function EntityBuilder() {
           color: payload.color as string | undefined,
           options: payload.options,
         });
+        // 如果选择了创建状态字段
+        if (values.createStatusField) {
+          await entitiesApi.createField(created.id, {
+            name: 'status',
+            label: '状态',
+            type: 'enum',
+            isRequired: true,
+            isSearchable: true,
+            isAudited: true,
+            defaultValue: 'open',
+            options: {
+              enumOptions: [
+                { value: 'open', label: '待处理', color: 'default' },
+                { value: 'inProgress', label: '处理中', color: 'processing' },
+                { value: 'pending', label: '挂起', color: 'warning' },
+                { value: 'resolved', label: '已解决', color: 'success' },
+                { value: 'closed', label: '已关闭', color: 'default' },
+                { value: 'reopened', label: '已重开', color: 'error' },
+              ],
+            },
+          });
+        }
         await reloadEntityStore(true);
         message.success('实体已创建');
         navigate(`/entities/${created.id}`);
@@ -1318,6 +1348,19 @@ if (loading) {
               </Form.Item>
             </Col>
           </Row>
+          {!isEdit && (
+            <Row gutter={16} style={{ marginTop: 8 }}>
+              <Col xs={24}>
+                <Form.Item
+                  name="createStatusField"
+                  valuePropName="checked"
+                  style={{ marginBottom: 4 }}
+                >
+                  <Checkbox>创建状态字段（自动生成status枚举字段，含待处理/处理中/挂起/已解决/已关闭/已重开选项）</Checkbox>
+                </Form.Item>
+              </Col>
+            </Row>
+          )}
           <Form.Item noStyle shouldUpdate={(prev, curr) => prev.copyEnabled !== curr.copyEnabled}>
             {({ getFieldValue }) => {
               const enabled = getFieldValue('copyEnabled');
@@ -1725,7 +1768,7 @@ if (loading) {
                             {...subField}
                             name={[subField.name, 'value']}
                             rules={[
-                              { required: true, message: '请输入 value' },
+                              { required: true, message: '请输入 label 以自动生成 value' },
                               {
                                 validator: (_, val) => {
                                   if (!val) return Promise.resolve();
@@ -1746,7 +1789,7 @@ if (loading) {
                               },
                             ]}
                           >
-                            <Input placeholder="value" />
+                            <Input placeholder="根据label自动生成" readOnly />
                           </Form.Item>
                         </Col>
                         <Col span={9}>
@@ -1757,7 +1800,15 @@ if (loading) {
                               { required: true, message: '请输入 label' },
                             ]}
                           >
-                            <Input placeholder="label" />
+                            <Input
+                              placeholder="label"
+                              onChange={(e) => {
+                                fieldForm.setFieldValue(
+                                  ['enumOptions', subField.name, 'value'],
+                                  generatePinyinValue(e.target.value),
+                                );
+                              }}
+                            />
                           </Form.Item>
                         </Col>
                         <Col span={4}>

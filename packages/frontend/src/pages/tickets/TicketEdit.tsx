@@ -8,6 +8,7 @@ import {
   Divider,
   Empty,
   Form,
+  Modal,
   Result,
   Row,
   Select,
@@ -81,6 +82,9 @@ export default function TicketEdit() {
   const [linkOptionsByEntity, setLinkOptionsByEntity] = useState<
     Record<string, Array<{ label: string; value: string }>>
   >({});
+  const [existingSyncedEntities, setExistingSyncedEntities] = useState<
+    { entityName: string; entityLabel: string; count: number }[]
+  >([]);
 
   const loadTeamMembers = useCallback(async (teamId?: string) => {
     if (!teamId) {
@@ -114,12 +118,16 @@ export default function TicketEdit() {
       setUsers(usersRes.items as unknown as Assignee[]);
       setTeams(teamsRes.items);
       if (id) {
-        const rec = await recordsApi.get('Ticket', id);
+        const [rec, synced] = await Promise.all([
+          recordsApi.get('Ticket', id),
+          recordsApi.syncedRecords('Ticket', id).catch(() => []),
+        ]);
         form.setFieldsValue({
           ...rec.data,
           assignedTeamId: rec.assignedTeamId ?? undefined,
           assignedToId: rec.assignedToId ?? undefined,
         });
+        setExistingSyncedEntities(synced);
         await loadTeamMembers(rec.assignedTeamId ?? undefined);
       } else {
         const defaults = ent.fields.reduce<Record<string, unknown>>(
@@ -276,12 +284,45 @@ export default function TicketEdit() {
             const data = Object.fromEntries(
               (targetEntity.fields ?? [])
                 .filter((field) => selectedFields.has(field.name))
-                .map((field) => [
-                  field.name,
-                  sourceFieldMap.has(field.name)
-                    ? fieldValues[field.name]
-                    : syncData?.[targetEntity.name]?.[field.name],
-                ]),
+                .map((field) => {
+                  let value: unknown;
+                  if (sourceFieldMap.has(field.name)) {
+                    value = fieldValues[field.name];
+                    // 源字段是enum/multiEnum时，将value映射为label
+                    const sourceField = sourceFieldMap.get(field.name);
+                    if (
+                      sourceField &&
+                      (sourceField.type === 'enum' ||
+                        sourceField.type === 'multiEnum') &&
+                      sourceField.options?.enumOptions
+                    ) {
+                      const mapToLabel = (v: string) =>
+                        sourceField.options!.enumOptions!.find(
+                          (o) => o.value === v,
+                        )?.label ?? v;
+                      value = Array.isArray(value)
+                        ? value.map(mapToLabel)
+                        : mapToLabel(String(value));
+                    }
+                    // 目标字段也是enum时，尝试用label匹配目标的enumOptions获取对应value
+                    if (
+                      field.type === 'enum' &&
+                      field.options?.enumOptions &&
+                      value != null
+                    ) {
+                      const mapToValue = (v: string) =>
+                        field.options!.enumOptions!.find(
+                          (o) => o.label === v || o.value === v,
+                        )?.value ?? v;
+                      value = Array.isArray(value)
+                        ? value.map(mapToValue)
+                        : mapToValue(String(value));
+                    }
+                  } else {
+                    value = syncData?.[targetEntity.name]?.[field.name];
+                  }
+                  return [field.name, value];
+                }),
             );
             return { entityName: targetEntity.name, data };
           })
@@ -624,7 +665,31 @@ export default function TicketEdit() {
           extra={
             <Switch
               checked={syncEnabled}
-              onChange={setSyncEnabled}
+              onChange={(checked) => {
+                if (checked && existingSyncedEntities.length > 0) {
+                  Modal.confirm({
+                    title: '已同步过其他实体记录',
+                    content: (
+                      <div>
+                        <p>该工单已同步创建过以下实体记录：</p>
+                        <ul>
+                          {existingSyncedEntities.map((s) => (
+                            <li key={s.entityName}>
+                              {s.entityLabel} ({s.count}条)
+                            </li>
+                          ))}
+                        </ul>
+                        <p>再次同步将创建新的记录，是否继续？</p>
+                      </div>
+                    ),
+                    okText: '继续同步',
+                    cancelText: '取消',
+                    onOk: () => setSyncEnabled(true),
+                  });
+                } else {
+                  setSyncEnabled(checked);
+                }
+              }}
               aria-label="同步其他实体"
             />
           }
