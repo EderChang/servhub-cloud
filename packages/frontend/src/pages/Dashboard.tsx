@@ -5,6 +5,7 @@ import {
   Col,
   List,
   Row,
+  Space,
   Spin,
   Statistic,
   Tag,
@@ -23,7 +24,7 @@ import {
   PlusOutlined,
 } from '@ant-design/icons';
 import ReactECharts from 'echarts-for-react';
-import { dashboardApi } from '../api';
+import { biApi, dashboardApi } from '../api';
 import type { Activity, DynamicRecord } from '../api';
 import {
   fromNow,
@@ -44,6 +45,26 @@ interface Stats {
   byStatus: Array<{ name: string; value: number }>;
 }
 
+const { Text } = Typography;
+
+const METRIC_LABELS: Record<string, string> = {
+  gmv: '成交额',
+  orders: '订单量',
+  impressions: '曝光量',
+  clicks: '点击量',
+  spend: '花费',
+  conversions: '转化数',
+  ctr: '点击率',
+  cvr: '转化率',
+  cpc: '单次点击成本',
+  cpa: '单次转化成本',
+  roas: 'ROAS',
+  revenue: '收入',
+  cost: '成本',
+  profit: '利润',
+};
+
+
 export default function Dashboard() {
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
@@ -53,6 +74,69 @@ export default function Dashboard() {
   const [trend, setTrend] = useState<{ dates: string[]; values: number[] } | null>(null);
   const [activities, setActivities] = useState<Activity[]>([]);
   const [myTasks, setMyTasks] = useState<DynamicRecord[]>([]);
+  const [dailyReport, setDailyReport] = useState<{
+    shops: Array<{
+      shopId: string;
+      shopName: string;
+      dashboards: Array<{
+        dashboardType: string;
+        dashboardName: string;
+        kpis: Array<{ title: string; value: number; changePercent: number | null; changeStatus: string }>;
+      }>;
+    }>;
+    generatedAt: string;
+  } | null>(null);
+  const [generatingReport, setGeneratingReport] = useState(false);
+
+  const generateDailyReport = async () => {
+    setGeneratingReport(true);
+    try {
+      const today = new Date();
+      const endDate = today.toISOString().slice(0, 10);
+      const startDate = new Date(today.getTime() - 29 * 24 * 60 * 60 * 1000).toISOString().slice(0, 10);
+      const shopsRes = await biApi.getShops({ limit: 100, offset: 0 });
+      const shops = shopsRes.items || [];
+      const dashboardTypes = [
+        { type: 'operation', name: '运营看板' },
+        { type: 'service', name: '客服看板' },
+        { type: 'ad', name: '投放看板' },
+      ];
+      const reportShops = await Promise.all(
+        shops.map(async (shop: any) => {
+          const dashboards = await Promise.all(
+            dashboardTypes.map(async (dt) => {
+              try {
+                const kpi = await biApi.getKpi({
+                  shopId: shop.id,
+                  dashboardType: dt.type,
+                  periodType: 'daily',
+                  startDate,
+                  endDate,
+                  metricFields: ['gmv', 'orders', 'impressions', 'clicks', 'spend', 'conversions'],
+                });
+                const metrics = kpi?.metrics || {};
+                const kpis = Object.entries(metrics).map(([field, stat]: [string, any]) => ({
+                  title: METRIC_LABELS[field] || field,
+                  value: stat?.sum ?? 0,
+                  changePercent: stat?.changePercent ?? null,
+                  changeStatus: stat?.changeStatus ?? 'no_data',
+                }));
+                return { dashboardType: dt.type, dashboardName: dt.name, kpis };
+              } catch {
+                return { dashboardType: dt.type, dashboardName: dt.name, kpis: [] };
+              }
+            }),
+          );
+          return { shopId: shop.id, shopName: shop.name, dashboards };
+        }),
+      );
+      setDailyReport({ shops: reportShops, generatedAt: new Date().toISOString() });
+    } catch (e: any) {
+      setError(e?.message ?? '生成日报失败');
+    } finally {
+      setGeneratingReport(false);
+    }
+  };
 
   const load = async () => {
     setLoading(true);
@@ -245,6 +329,85 @@ export default function Dashboard() {
         <Col xs={24}>
           <Card title="近 30 天创建趋势" size="small">
             <ReactECharts option={trendLineOption} style={{ height: 280 }} />
+          </Card>
+        </Col>
+      </Row>
+
+      <Row gutter={[16, 16]} style={{ marginTop: 16 }}>
+        <Col xs={24}>
+          <Card
+            size="small"
+            title="数据日报"
+            extra={
+              <Space>
+                {dailyReport && (
+                  <Text type="secondary" style={{ fontSize: 12 }}>
+                    生成于 {new Date(dailyReport.generatedAt).toLocaleString('zh-CN')}
+                  </Text>
+                )}
+                <Button
+                  type="primary"
+                  size="small"
+                  icon={<FileTextOutlined />}
+                  loading={generatingReport}
+                  onClick={generateDailyReport}
+                >
+                  {dailyReport ? '重新生成' : '生成日报'}
+                </Button>
+                {dailyReport && (
+                  <Button size="small" onClick={() => setDailyReport(null)}>关闭</Button>
+                )}
+              </Space>
+            }
+          >
+            {dailyReport ? (
+              <Row gutter={[16, 16]}>
+                {dailyReport.shops.map((shop) => (
+                  <Col xs={24} lg={12} key={shop.shopId}>
+                    <Card
+                      type="inner"
+                      size="small"
+                      title={shop.shopName}
+                      style={{ marginBottom: 8 }}
+                    >
+                      {shop.dashboards.map((db) => (
+                        <div key={db.dashboardType} style={{ marginBottom: 12 }}>
+                          <Text strong style={{ fontSize: 13, color: '#1677ff' }}>{db.dashboardName}</Text>
+                          {db.kpis.length === 0 ? (
+                            <Text type="secondary" style={{ marginLeft: 12 }}>暂无数据</Text>
+                          ) : (
+                            <Row gutter={8} style={{ marginTop: 4 }}>
+                              {db.kpis.map((kpi, i) => (
+                                <Col span={6} key={i}>
+                                  <Statistic
+                                    title={kpi.title}
+                                    value={kpi.value}
+                                    precision={Number.isInteger(kpi.value) ? 0 : 2}
+                                    valueStyle={{
+                                      fontSize: 16,
+                                      color: kpi.changeStatus === 'up' ? '#3f8600' : kpi.changeStatus === 'down' ? '#cf1322' : undefined,
+                                    }}
+                                    suffix={
+                                      kpi.changePercent != null ? (
+                                        <span style={{ fontSize: 11 }}>
+                                          {kpi.changePercent >= 0 ? '↑' : '↓'}{Math.abs(kpi.changePercent).toFixed(1)}%
+                                        </span>
+                                      ) : null
+                                    }
+                                  />
+                                </Col>
+                              ))}
+                            </Row>
+                          )}
+                        </div>
+                      ))}
+                    </Card>
+                  </Col>
+                ))}
+              </Row>
+            ) : (
+              <Empty description="点击「生成日报」按钮生成数据总结" />
+            )}
           </Card>
         </Col>
       </Row>

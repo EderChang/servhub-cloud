@@ -25,12 +25,14 @@ import {
   SettingOutlined,
   BellOutlined,
   PaperClipOutlined,
+  ClearOutlined,
 } from '@ant-design/icons';
 
 import { settingsApi } from '../../api';
 import NavigationSettingsPanel from './NavigationSettingsPanel';
 import TicketReminderSettings from './TicketReminderSettings';
 import AttachmentSettingsPanel from './AttachmentSettingsPanel';
+import CleanupSettingsPanel from './CleanupSettingsPanel';
 import LicenseSettingsPanel from './LicenseSettingsPanel';
 
 const { Title, Text } = Typography;
@@ -340,6 +342,16 @@ export default function Settings() {
               </Space>
             ),
             children: <AttachmentSettingsPanel />,
+          },
+          {
+            key: 'cleanup',
+            label: (
+              <Space size={6}>
+                <ClearOutlined />
+                数据清理
+              </Space>
+            ),
+            children: <CleanupSettingsPanel />,
           },
           {
             key: 'license',

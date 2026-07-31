@@ -27,6 +27,7 @@ import {
   PlusOutlined,
   ReloadOutlined,
   SearchOutlined,
+  SnippetsOutlined,
   TeamOutlined,
 } from '@ant-design/icons';
 import {
@@ -339,6 +340,15 @@ export default function TicketList() {
   const fieldMap = new Map<string, FieldDef>(
     (entity?.fields ?? []).map((field) => [field.name, field]),
   );
+  // 从实体字段定义中读取状态/优先级的选项（支持自定义状态选项）
+  const statusField = fieldMap.get('status');
+  const priorityField = fieldMap.get('priority');
+  const statusOptions = statusField?.options?.enumOptions ?? [];
+  const priorityOptions = priorityField?.options?.enumOptions ?? [];
+  const statusLabelMap = new Map(statusOptions.map((o) => [o.value, o.label]));
+  const statusColorMap = new Map(statusOptions.map((o) => [o.value, o.color]));
+  const priorityLabelMap = new Map(priorityOptions.map((o) => [o.value, o.label]));
+  const priorityColorMap = new Map(priorityOptions.map((o) => [o.value, o.color]));
   const configuredColumns = readListColumns(entity);
   const dataColumns: TableColumnsType<DynamicRecord> = configuredColumns.map(
     (column) => {
@@ -438,23 +448,25 @@ export default function TicketList() {
                     onBlur={() => setEditingStatusId(null)}
                     loading={isSaving}
                     style={{ width: 140 }}
-                    options={STATUS_OPTIONS}
+                    options={statusOptions.length > 0 ? statusOptions.map((o) => ({ value: o.value, label: o.label })) : STATUS_OPTIONS}
                   />
                 </div>
               );
             }
 
+            const label = statusLabelMap.get(status) ?? STATUS_LABELS[status] ?? status;
+            const color = statusColorMap.get(status) ?? STATUS_COLORS[status] ?? 'default';
             return (
               <Tooltip title="点击快速修改状态">
                 <Tag
-                  color={STATUS_COLORS[status] ?? 'default'}
+                  color={color}
                   style={{ cursor: 'pointer', userSelect: 'none' }}
                   onClick={(e) => {
                     e.stopPropagation();
                     setEditingStatusId(record.id);
                   }}
                 >
-                  {STATUS_LABELS[status] ?? status}
+                  {label}
                 </Tag>
               </Tooltip>
             );
@@ -467,9 +479,11 @@ export default function TicketList() {
           ...baseColumn,
           render: (_value: unknown, record: DynamicRecord) => {
             const priority = String(readData(record).priority ?? 'medium');
+            const pLabel = priorityLabelMap.get(priority) ?? PRIORITY_LABELS[priority] ?? priority;
+            const pColor = priorityColorMap.get(priority) ?? PRIORITY_COLORS[priority] ?? 'default';
             return (
-              <Tag color={PRIORITY_COLORS[priority] ?? 'default'}>
-                {PRIORITY_LABELS[priority] ?? priority}
+              <Tag color={pColor}>
+                {pLabel}
               </Tag>
             );
           },
@@ -504,7 +518,7 @@ export default function TicketList() {
     }
     setSavingStatusId(record.id);
     try {
-      await recordsApi.update('Ticket', record.id, { status: newStatus });
+      await recordsApi.update('Ticket', record.id, { data: { status: newStatus } });
       message.success('状态已更新');
       setEditingStatusId(null);
       load();
@@ -600,13 +614,21 @@ export default function TicketList() {
             {loading ? '正在加载工单...' : `共 ${total} 条工单`}
           </Text>
         </div>
-        <Button
-          type="primary"
-          icon={<PlusOutlined />}
-          onClick={() => navigate('/tickets/new')}
-        >
-          创建工单
-        </Button>
+        <Space>
+          <Button
+            icon={<SnippetsOutlined />}
+            onClick={() => navigate('/tickets/public-pool')}
+          >
+            公共任务池
+          </Button>
+          <Button
+            type="primary"
+            icon={<PlusOutlined />}
+            onClick={() => navigate('/tickets/new')}
+          >
+            创建工单
+          </Button>
+        </Space>
       </div>
 
       {error ? (

@@ -51,8 +51,32 @@ export default function NotificationCenter() {
     [navigate],
   );
 
+  const playBeep = useCallback(() => {
+    try {
+      const AudioCtx = window.AudioContext || (window as unknown as { webkitAudioContext: typeof AudioContext }).webkitAudioContext;
+      const ctx = new AudioCtx();
+      const oscillator = ctx.createOscillator();
+      const gain = ctx.createGain();
+      oscillator.connect(gain);
+      gain.connect(ctx.destination);
+      oscillator.frequency.setValueAtTime(880, ctx.currentTime);
+      oscillator.frequency.setValueAtTime(1100, ctx.currentTime + 0.12);
+      gain.gain.setValueAtTime(0.001, ctx.currentTime);
+      gain.gain.exponentialRampToValueAtTime(0.3, ctx.currentTime + 0.02);
+      gain.gain.exponentialRampToValueAtTime(0.001, ctx.currentTime + 0.3);
+      oscillator.start(ctx.currentTime);
+      oscillator.stop(ctx.currentTime + 0.3);
+      oscillator.addEventListener('ended', () => ctx.close(), { once: true });
+    } catch {
+      // Browsers may block audio until the user has interacted with the page.
+    }
+  }, []);
+
   const playSound = useCallback(async (attachmentId?: string | null) => {
-    if (!attachmentId) return;
+    if (!attachmentId) {
+      playBeep();
+      return;
+    }
     try {
       const blob = await attachmentsApi.previewBlob(attachmentId);
       const url = URL.createObjectURL(blob);
@@ -60,9 +84,10 @@ export default function NotificationCenter() {
       audio.addEventListener('ended', () => URL.revokeObjectURL(url), { once: true });
       await audio.play();
     } catch {
-      // Browsers may block audio until the user has interacted with the page.
+      // Fallback to beep if attachment playback fails.
+      playBeep();
     }
-  }, []);
+  }, [playBeep]);
 
   const refresh = useCallback(async () => {
     if (!navigator.onLine) return;

@@ -499,15 +499,63 @@ export default function DashboardView({ dashboardType, definition }: DashboardVi
       });
   }, [selectedShopId, dashboardType, selectedDatasetId]);
 
-  const loadData = useCallback(async () => {
+  // 本地看板数据缓存（sessionStorage，5分钟有效期）
+  const DASHBOARD_CACHE_TTL = 5 * 60 * 1000; // 5分钟
+  const buildCacheKey = useCallback((suffix: string) => {
+    const validDateRange = isValidDateRange(dateRange) ? dateRange : null;
+    const startDate = validDateRange?.[0].format('YYYY-MM-DD') ?? 'none';
+    const endDate = validDateRange?.[1].format('YYYY-MM-DD') ?? 'none';
+    const filterKey = activeFilters.length > 0 ? JSON.stringify(activeFilters) : 'none';
+    return `dash_${selectedShopId}_${dashboardType}_${periodType}_${startDate}_${endDate}_${selectedDatasetId || 'all'}_${filterKey}_${suffix}`;
+  }, [selectedShopId, dashboardType, periodType, dateRange, activeFilters, selectedDatasetId]);
+
+  const readCache = useCallback(<T,>(key: string): { data: T; ts: number } | null => {
+    try {
+      const raw = sessionStorage.getItem(key);
+      if (!raw) return null;
+      const parsed = JSON.parse(raw);
+      if (!parsed?.ts || Date.now() - parsed.ts > DASHBOARD_CACHE_TTL) return null;
+      return parsed;
+    } catch { return null; }
+  }, []);
+
+  const writeCache = useCallback((key: string, data: unknown) => {
+    try {
+      sessionStorage.setItem(key, JSON.stringify({ data, ts: Date.now() }));
+    } catch { /* sessionStorage 满了就跳过 */ }
+  }, []);
+
+  const loadData = useCallback(async (opts?: { skipCache?: boolean }) => {
     if (!selectedShopId) return;
+    const skipCache = opts?.skipCache ?? false;
+
+    // 尝试从缓存恢复（非手动刷新时）
+    if (!skipCache) {
+      const cached = readCache<{ kpi: BiKpiSummary | null; trend: BiTrendData | null; subjects: any[]; detail: any[]; detailTotal: number; meta: any; hasWarning: boolean }>(buildCacheKey('main'));
+      if (cached) {
+        setKpiData(cached.data.kpi);
+        setTrendData(cached.data.trend);
+        setSubjectList(cached.data.subjects);
+        setDetailRecords(cached.data.detail);
+        setDetailTotal(cached.data.detailTotal);
+        if (cached.data.meta) setMetaInfo(cached.data.meta);
+        setHasWarning(cached.data.hasWarning);
+        setLoading(false);
+        // 后台静默刷新
+        setTimeout(() => loadData({ skipCache: true }), 100);
+        return;
+      }
+    }
+
     setLoading(true);
     // 切换看板类型时清除旧数据，防止上一个看板的 KPI/趋势数据残留显示
-    setKpiData(null);
-    setTrendData(null);
-    setSubjectList([]);
-    setDetailRecords([]);
-    setDetailTotal(0);
+    if (skipCache) {
+      setKpiData(null);
+      setTrendData(null);
+      setSubjectList([]);
+      setDetailRecords([]);
+      setDetailTotal(0);
+    }
     try {
       const metaRes = await biApi.getMeta({
         shopId: selectedShopId,
@@ -564,12 +612,22 @@ export default function DashboardView({ dashboardType, definition }: DashboardVi
         setDetailRecords(detailRes?.items || []);
         setDetailTotal(detailRes?.total || 0);
       }
+      // 写入本地缓存
+      writeCache(buildCacheKey('main'), {
+        kpi: kpiRes ?? null,
+        trend: trendRes ?? null,
+        subjects: subjectRes?.items || [],
+        detail: detailRes?.items || [],
+        detailTotal: detailRes?.total || 0,
+        meta: metaRes ?? null,
+        hasWarning: (anomalyRes as any)?.hasSpendNoConversion ?? false,
+      });
     } catch (e) {
       console.error('加载数据失败', e);
     } finally {
       setLoading(false);
     }
-  }, [selectedShopId, dashboardType, definition, periodType, dateRange, activeFilters, selectedDatasetId]);
+  }, [selectedShopId, dashboardType, definition, periodType, dateRange, activeFilters, selectedDatasetId, buildCacheKey, readCache, writeCache]);
 
   const handlePeriodTypeChange = useCallback((nextPeriodType: PeriodType) => {
     const metaEndDate = metaInfo?.dateRange?.end;
@@ -1231,7 +1289,7 @@ th{background:#f8fafc;color:#4b5563;position:sticky;top:0}
           setUploadContextLocked(false);
           setUploadModalOpen(true);
         }}
-        onRefresh={loadData}
+        onRefresh={() => loadData({ skipCache: true })}
         loading={loading}
         filterFields={availableFields}
         activeFilters={activeFilters}

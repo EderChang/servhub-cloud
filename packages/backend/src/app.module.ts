@@ -21,7 +21,10 @@ import { HrmsModule } from './modules/hrms/hrms.module';
 import { SettingsModule } from './modules/settings/settings.module';
 import { TicketsModule } from './modules/tickets/tickets.module';
 import { SeedsModule } from './modules/seeds/seeds.module';
+import { CleanupModule } from './modules/cleanup/cleanup.module';
 import { LicenseModule } from './modules/license/license.module';
+import { ApprovalModule } from './modules/approval/approval.module';
+import { KnowledgeModule } from './modules/knowledge/knowledge.module';
 
 import { LicenseGuard } from './modules/license/license.guard';
 import { JwtAuthGuard } from './common/guards/jwt-auth.guard';
@@ -53,6 +56,9 @@ import { PermissionGuard } from './common/guards/permission.guard';
     TicketsModule,
     SettingsModule,
     SeedsModule,
+    CleanupModule,
+    ApprovalModule,
+    KnowledgeModule,
   ],
   providers: [
     {

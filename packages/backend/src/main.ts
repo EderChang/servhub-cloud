@@ -56,6 +56,21 @@ async function bootstrap() {
 
   logger.log(`🚀 Backend started at http://${host}:${port}`);
   logger.log(`📚 API docs: http://${host}:${port}/api/docs`);
+
+  // 定时清理任务：每6小时执行一次
+  const { CleanupService } = await import('./modules/cleanup/cleanup.service');
+  const cleanupService = app.get(CleanupService);
+  const runCleanup = async () => {
+    try {
+      const result = await cleanupService.runAutoCleanup();
+      logger.log(`🧹 定时清理完成: 活动${result.activities.deleted}条, 通知${result.notifications.deleted}条, 工单归档${result.tickets.archived}条, 图片${result.images.deleted}个`);
+    } catch (err: any) {
+      logger.error(`定时清理任务失败: ${err?.message ?? err}`);
+    }
+  };
+  setTimeout(runCleanup, 5 * 60 * 1000);
+  setInterval(runCleanup, 6 * 60 * 60 * 1000);
+  logger.log('✅ 定时清理任务已注册（每6小时执行）');
 }
 
 bootstrap().catch((err) => {

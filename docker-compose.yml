@@ -63,7 +63,8 @@ services:
     deploy:
       resources:
         limits:
-          memory: 384M
+          memory: 512M
+          cpus: '1.0'
         reservations:
           memory: 256M
     networks:
@@ -83,7 +84,8 @@ services:
     deploy:
       resources:
         limits:
-          memory: 64M
+          memory: 512M
+          cpus: '1.0'
         reservations:
           memory: 32M
     networks:

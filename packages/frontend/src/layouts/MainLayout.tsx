@@ -40,6 +40,9 @@ import {
   SafetyCertificateOutlined,
   MoonOutlined,
   SunOutlined,
+  AuditOutlined,
+  BookOutlined,
+  SnippetsOutlined,
 } from '@ant-design/icons';
 import { useAuthStore } from '../stores/auth';
 import { useEntityStore } from '../stores/entity';
@@ -285,30 +288,6 @@ export default function MainLayout() {
           },
         }));
 
-    // 渲染自定义分组（非系统分组且分组下有iframePages）
-    const systemGroups = new Set(['group-entities', 'group-bi', 'group-hrms', 'group-admin']);
-    const allGroupSettings = navigationSettings.items.filter((item) => item.key.startsWith('group-'));
-    
-    allGroupSettings.forEach((groupSetting) => {
-      if (systemGroups.has(groupSetting.key)) return; // 跳过系统分组
-      if (!groupSetting.visible) return; // 跳过隐藏分组
-      
-      // 检查该分组下是否有iframePages
-      const groupIframeItems = iframeItems(groupSetting.key.replace('group-', ''));
-      if (groupIframeItems.length === 0) return;
-      
-      topLevelItems.push({
-        key: groupSetting.key,
-        order: groupSetting.sortOrder,
-        item: {
-          key: groupSetting.key,
-          icon: <AppstoreOutlined />,
-          label: groupSetting.label,
-          children: sortItems(groupIframeItems),
-        },
-      });
-    });
-
     const topLevelItems: OrderedMenuItem[] = [];
     const dashboardSetting = setting('/dashboard', '仪表盘', 0);
     if (dashboardSetting.visible && hasPermission('Dashboard', 'read')) {
@@ -482,6 +461,45 @@ export default function MainLayout() {
       });
     }
 
+    // 工作协作分组：审批中心 + 知识库 + 公共任务池
+    const collabChildren: OrderedMenuItem[] = [];
+    const addCollabItem = (
+      key: string,
+      defaultLabel: string,
+      defaultOrder: number,
+      icon: React.ReactNode,
+      permission: string,
+    ) => {
+      const itemSetting = setting(key, defaultLabel, defaultOrder);
+      if (!itemSetting.visible || !hasPermission(permission, 'read')) return;
+      collabChildren.push({
+        key,
+        order: itemSetting.order,
+        item: {
+          key,
+          icon,
+          label: <Link to={key}>{itemSetting.label}</Link>,
+        },
+      });
+    };
+    addCollabItem('/approval', '审批中心', 0, <AuditOutlined />, 'Approval');
+    addCollabItem('/knowledge', '知识库', 10, <BookOutlined />, 'KnowledgeBase');
+    addCollabItem('/tickets/public-pool', '公共任务池', 20, <SnippetsOutlined />, 'Ticket');
+    collabChildren.push(...iframeItems('collab'));
+    const collabGroupSetting = setting('group-collab', '工作协作', 150);
+    if (collabGroupSetting.visible && collabChildren.length > 0) {
+      topLevelItems.push({
+        key: 'group-collab',
+        order: collabGroupSetting.order,
+        item: {
+          key: 'group-collab',
+          icon: <AuditOutlined />,
+          label: collabGroupSetting.label,
+          children: sortItems(collabChildren),
+        },
+      });
+    }
+
     const adminItems: OrderedMenuItem[] = [];
     const addAdminItem = (
       key: string,
@@ -559,6 +577,26 @@ export default function MainLayout() {
         },
       });
     }
+
+    // 渲染自定义分组（非系统分组且分组下有iframePages）
+    const systemGroups = new Set(['group-entities', 'group-bi', 'group-hrms', 'group-admin', 'group-collab']);
+    const allGroupSettings = navigationSettings.items.filter((item) => item.key.startsWith('group-'));
+    allGroupSettings.forEach((groupSetting) => {
+      if (systemGroups.has(groupSetting.key)) return;
+      if (!groupSetting.visible) return;
+      const groupIframeItems = iframeItems(groupSetting.key.replace('group-', ''));
+      if (groupIframeItems.length === 0) return;
+      topLevelItems.push({
+        key: groupSetting.key,
+        order: groupSetting.sortOrder,
+        item: {
+          key: groupSetting.key,
+          icon: <AppstoreOutlined />,
+          label: groupSetting.label,
+          children: sortItems(groupIframeItems),
+        },
+      });
+    });
 
     return sortItems(topLevelItems);
   }, [

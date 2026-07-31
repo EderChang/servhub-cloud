@@ -1055,7 +1055,8 @@ async duplicateRecord(entityName: string, id: string, user: AuthenticatedUser) {
       if (Array.isArray(value) || typeof value === 'object') return JSON.stringify(value);
       return value;
     }
-    const opts = (field.options as FieldOptions | null)?.enumOptions ?? [];
+    const parsedOptions = fromJsonString<FieldOptions>(field.options as string | null, {});
+    const opts = parsedOptions.enumOptions ?? [];
     switch (field.type) {
       case 'enum': {
         const opt = opts.find((o) => o.value === String(value));

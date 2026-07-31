@@ -394,6 +394,8 @@ export interface TicketsExtractResult {
 }
 
 export const ticketsApi = {
+  getPublicPool: (params?: { page?: number; pageSize?: number; search?: string }) =>
+    request<{ items: any[]; total: number }>({ method: 'GET', url: '/tickets/public-pool', params }),
   extractText: (text: string) =>
     request<TicketsExtractResult>({
       method: 'POST',
@@ -650,6 +652,15 @@ export const settingsApi = {
       url: '/settings/navigation/layout',
       data,
     }),
+};
+// 清理
+export const cleanupApi = {
+  run: () => request<{ activities: { deleted: number }; notifications: { deleted: number }; tickets: { archived: number }; images: { deleted: number } }>({ method: 'POST', url: '/cleanup/run' }),
+  cleanActivities: (retentionDays?: number) => request<{ deleted: number }>({ method: 'POST', url: '/cleanup/activities', data: { retentionDays } }),
+  cleanNotifications: (retentionDays?: number) => request<{ deleted: number }>({ method: 'POST', url: '/cleanup/notifications', data: { retentionDays } }),
+  archiveTickets: (retentionDays?: number) => request<{ archived: number }>({ method: 'POST', url: '/cleanup/tickets', data: { retentionDays } }),
+  cleanImages: () => request<{ deleted: number }>({ method: 'POST', url: '/cleanup/attachments/images' }),
+  cleanByCategory: (category: string, olderThanDays?: number) => request<{ deleted: number }>({ method: 'POST', url: '/cleanup/attachments/category', data: { category, olderThanDays } }),
 };
 // 店铺
 export interface BiShop {
@@ -1804,3 +1815,86 @@ export const PLATFORM_VALUE_LABEL: Record<string, string> = PLATFORM_OPTIONS.red
   (acc, o) => ({ ...acc, [o.value]: o.label }),
   {},
 );
+
+// 分级审批
+export interface ApprovalLevel {
+  level: number;
+  name?: string;
+  approverType: 'user' | 'team';
+  approverIds: string[];
+}
+
+export interface ApprovalFlow {
+  id: string;
+  name: string;
+  description?: string;
+  levels: ApprovalLevel[];
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface ApprovalStep {
+  level: number;
+  action: 'submit' | 'approve' | 'reject' | 'rollback';
+  userId: string;
+  userName: string;
+  comment?: string;
+  at: string;
+}
+
+export interface ApprovalInstance {
+  id: string;
+  flowId: string;
+  flowName: string;
+  title: string;
+  entityId?: string;
+  entityName?: string;
+  currentLevel: number;
+  status: 'pending' | 'approved' | 'rejected';
+  levels: ApprovalLevel[];
+  steps: ApprovalStep[];
+  submittedById: string;
+  submittedByName: string;
+  submittedAt: string;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export const approvalApi = {
+  getFlows: () => request<ApprovalFlow[]>({ method: 'GET', url: '/approval/flows' }),
+  saveFlow: (data: any) => request<ApprovalFlow>({ method: 'POST', url: '/approval/flows', data }),
+  submit: (data: any) => request<ApprovalInstance>({ method: 'POST', url: '/approval/submit', data }),
+  approve: (id: string, comment?: string) => request<ApprovalInstance>({ method: 'POST', url: `/approval/${id}/approve`, data: { comment } }),
+  reject: (id: string, comment?: string) => request<ApprovalInstance>({ method: 'POST', url: `/approval/${id}/reject`, data: { comment } }),
+  rollback: (id: string, comment?: string) => request<ApprovalInstance>({ method: 'POST', url: `/approval/${id}/rollback`, data: { comment } }),
+  pending: () => request<ApprovalInstance[]>({ method: 'GET', url: '/approval/pending' }),
+  submitted: () => request<ApprovalInstance[]>({ method: 'GET', url: '/approval/submitted' }),
+  deleteFlow: (id: string) => request<{ success: true }>({ method: 'DELETE', url: `/approval/flows/${id}` }),
+};
+
+export interface KnowledgeTreeNode {
+  id: string;
+  title: string;
+  type: 'folder' | 'document';
+  parentId: string | null;
+  sortOrder: number;
+  category?: string;
+  content?: string;
+  createdAt: string;
+  updatedAt: string;
+  children: KnowledgeTreeNode[];
+}
+
+export const knowledgeApi = {
+  tree: () => request<KnowledgeTreeNode[]>({ method: 'GET', url: '/knowledge/tree' }),
+  list: (params?: { page?: number; pageSize?: number; search?: string; category?: string; parentId?: string | null }) =>
+    request<{ items: any[]; pagination: any }>({ method: 'GET', url: '/knowledge', params }),
+  get: (id: string) => request<any>({ method: 'GET', url: `/knowledge/${id}` }),
+  create: (data: { title: string; content?: string; category?: string; tags?: string[]; parentId?: string | null; type?: 'folder' | 'document' }) =>
+    request({ method: 'POST', url: '/knowledge', data }),
+  update: (id: string, data: Partial<{ title: string; content: string; category: string; tags: string[]; parentId: string | null; type: 'folder' | 'document'; sortOrder: number }>) =>
+    request({ method: 'PUT', url: `/knowledge/${id}`, data }),
+  remove: (id: string) => request({ method: 'DELETE', url: `/knowledge/${id}` }),
+  import: (text: string) => request({ method: 'POST', url: '/knowledge/import', data: { text } }),
+  categories: () => request<string[]>({ method: 'GET', url: '/knowledge/categories' }),
+};

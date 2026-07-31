@@ -1,5 +1,9 @@
 import { BadRequestException, Injectable, Logger, OnModuleDestroy } from '@nestjs/common';
 import { ExtractTextDto } from './dto';
+import { NotFoundException } from '@nestjs/common';
+import { PrismaService } from '../../prisma/prisma.service';
+import { AuthenticatedUser } from '../../common/decorators/current-user.decorator';
+import { calculatePagination } from '../../common/utils';
 const EXPRESS_MAP: Array<{ value: string; keywords: string[] }> = [
   { value: 'sf', keywords: ['顺丰', 'sf', 'SF', '顺风速运', '顺丰速运'] },
   { value: 'yt', keywords: ['圆通', 'yt', 'YT', '圆通速递', '圆通快递'] },
@@ -619,5 +623,50 @@ export class TicketsService implements OnModuleDestroy {
       tesseractWorker = null;
       tesseractLoadingPromise = null;
     }
+  }
+
+  constructor(private readonly prisma: PrismaService) {}
+
+  async getPublicPool(
+    params: { page?: number; pageSize?: number; search?: string },
+    _user: AuthenticatedUser,
+  ) {
+    const entity = await this.prisma.entityDef.findUnique({
+      where: { name: 'Ticket' },
+    });
+    if (!entity) {
+      throw new NotFoundException('Ticket 实体不存在');
+    }
+    const page = params.page ?? 1;
+    const pageSize = params.pageSize ?? 20;
+
+    const where: Record<string, unknown> = {
+      entityId: entity.id,
+      deletedAt: null,
+      assignedToId: null,
+      assignedTeamId: null,
+    };
+
+    if (params.search) {
+      (where as Record<string, unknown>).OR = [
+        { name: { contains: params.search } },
+        { data: { contains: params.search } },
+      ];
+    }
+
+    const [total, records] = await Promise.all([
+      this.prisma.record.count({ where }),
+      this.prisma.record.findMany({
+        where,
+        orderBy: { createdAt: 'desc' },
+        skip: (page - 1) * pageSize,
+        take: pageSize,
+      }),
+    ]);
+
+    return {
+      items: records,
+      pagination: calculatePagination(total, page, pageSize),
+    };
   }
 }

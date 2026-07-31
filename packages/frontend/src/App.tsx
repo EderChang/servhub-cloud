@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { Suspense, lazy, useEffect, useState } from 'react';
 import {
   BrowserRouter,
   Navigate,
@@ -13,39 +13,42 @@ import { licenseApi } from './api';
 import Login from './pages/Login';
 import Activation from './pages/Activation';
 import MainLayout from './layouts/MainLayout';
-import Dashboard from './pages/Dashboard';
-import TicketList from './pages/tickets/TicketList';
-import TicketDetail from './pages/tickets/TicketDetail';
-import TicketEdit from './pages/tickets/TicketEdit';
-import EntityList from './pages/entities/EntityList';
-import EntityBuilder from './pages/entities/EntityBuilder';
-import WorkflowList from './pages/workflows/WorkflowList';
-import WorkflowEdit from './pages/workflows/WorkflowEdit';
-import UserList from './pages/users/UserList';
-import UserEdit from './pages/users/UserEdit';
-import RoleList from './pages/roles/RoleList';
-import RoleEdit from './pages/roles/RoleEdit';
-import TeamList from './pages/teams/TeamList';
-import ApiUserList from './pages/api-users/ApiUserList';
-import ApiUserEdit from './pages/api-users/ApiUserEdit';
-import Settings from './pages/settings/Settings';
-import Profile from './pages/Profile';
-import NotFound from './pages/NotFound';
-import RecordList from './pages/records/RecordList';
-import RecordDetail from './pages/records/RecordDetail';
-import RecordEdit from './pages/records/RecordEdit';
-import OperationDashboard from './pages/bi/OperationDashboard';
-import ServiceDashboard from './pages/bi/ServiceDashboard';
-import AdDashboard from './pages/bi/AdDashboard';
-import BiConfig from './pages/bi/BiConfig';
-import CustomDashboard from './pages/bi/CustomDashboard';
-import OverviewDashboard from './pages/bi/OverviewDashboard';
-import IframePage from './pages/iframe/IframePage';
-import HrmsPrediction from './pages/hrms/HrmsPrediction';
-import HrmsDataSources from './pages/hrms/HrmsDataSources';
-import HrmsAttendance from './pages/hrms/HrmsAttendance';
-import HrmsAuditLog from './pages/hrms/HrmsAuditLog';
-import NotificationList from './pages/notifications/NotificationList';
+const Dashboard = lazy(() => import('./pages/Dashboard'));
+const TicketList = lazy(() => import('./pages/tickets/TicketList'));
+const TicketDetail = lazy(() => import('./pages/tickets/TicketDetail'));
+const TicketEdit = lazy(() => import('./pages/tickets/TicketEdit'));
+const EntityList = lazy(() => import('./pages/entities/EntityList'));
+const EntityBuilder = lazy(() => import('./pages/entities/EntityBuilder'));
+const WorkflowList = lazy(() => import('./pages/workflows/WorkflowList'));
+const WorkflowEdit = lazy(() => import('./pages/workflows/WorkflowEdit'));
+const UserList = lazy(() => import('./pages/users/UserList'));
+const UserEdit = lazy(() => import('./pages/users/UserEdit'));
+const RoleList = lazy(() => import('./pages/roles/RoleList'));
+const RoleEdit = lazy(() => import('./pages/roles/RoleEdit'));
+const TeamList = lazy(() => import('./pages/teams/TeamList'));
+const ApiUserList = lazy(() => import('./pages/api-users/ApiUserList'));
+const ApiUserEdit = lazy(() => import('./pages/api-users/ApiUserEdit'));
+const Settings = lazy(() => import('./pages/settings/Settings'));
+const Profile = lazy(() => import('./pages/Profile'));
+const NotFound = lazy(() => import('./pages/NotFound'));
+const RecordList = lazy(() => import('./pages/records/RecordList'));
+const RecordDetail = lazy(() => import('./pages/records/RecordDetail'));
+const RecordEdit = lazy(() => import('./pages/records/RecordEdit'));
+const OperationDashboard = lazy(() => import('./pages/bi/OperationDashboard'));
+const ServiceDashboard = lazy(() => import('./pages/bi/ServiceDashboard'));
+const AdDashboard = lazy(() => import('./pages/bi/AdDashboard'));
+const BiConfig = lazy(() => import('./pages/bi/BiConfig'));
+const CustomDashboard = lazy(() => import('./pages/bi/CustomDashboard'));
+const OverviewDashboard = lazy(() => import('./pages/bi/OverviewDashboard'));
+const IframePage = lazy(() => import('./pages/iframe/IframePage'));
+const HrmsPrediction = lazy(() => import('./pages/hrms/HrmsPrediction'));
+const HrmsDataSources = lazy(() => import('./pages/hrms/HrmsDataSources'));
+const HrmsAttendance = lazy(() => import('./pages/hrms/HrmsAttendance'));
+const HrmsAuditLog = lazy(() => import('./pages/hrms/HrmsAuditLog'));
+const NotificationList = lazy(() => import('./pages/notifications/NotificationList'));
+const ApprovalCenter = lazy(() => import('./pages/approval/ApprovalCenter'));
+const KnowledgeBase = lazy(() => import('./pages/knowledge/KnowledgeBase'));
+const PublicTicketPool = lazy(() => import('./pages/tickets/PublicTicketPool'));
 function ProtectedRoute({ children }: { children: React.ReactNode }) {
   const { isAuthenticated, loading } = useAuthStore();
   if (loading) {
@@ -156,77 +159,83 @@ export default function App() {
       getPopupContainer={() => document.body}
     >
       <BrowserRouter>
-        <Routes>
-          <Route path="/activate" element={<Activation />} />
-          <Route path="/login" element={<Login />} />
-          <Route
-            path="/"
-            element={
-              <LicenseGate>
-                <ProtectedRoute>
-                  <MainLayout />
-                </ProtectedRoute>
-              </LicenseGate>
-            }
-          >
-            <Route index element={<Navigate to="/dashboard" replace />} />
-            <Route path="dashboard" element={<RequirePermission entity="Dashboard" action="read"><Dashboard /></RequirePermission>} />
-            {}
-            <Route path="tickets" element={<RequirePermission entity="Ticket" action="read"><TicketList /></RequirePermission>} />
-            <Route path="tickets/new" element={<RequirePermission entity="Ticket" action="create"><TicketEdit /></RequirePermission>} />
-            <Route path="tickets/:id" element={<RequirePermission entity="Ticket" action="read"><TicketDetail /></RequirePermission>} />
-            <Route path="tickets/:id/edit" element={<RequirePermission entity="Ticket" action="update"><TicketEdit /></RequirePermission>} />
-            {}
-            <Route path="entities" element={<RequirePermission entity="Entity" action="read"><EntityList /></RequirePermission>} />
-            <Route path="entities/:id" element={<RequirePermission entity="Entity" action="read"><EntityBuilder /></RequirePermission>} />
-            <Route path="entities/new" element={<RequirePermission entity="Entity" action="create"><EntityBuilder /></RequirePermission>} />
-            {}
-            <Route path="workflows" element={<RequirePermission entity="Workflow" action="read"><WorkflowList /></RequirePermission>} />
-            <Route path="workflows/new" element={<RequirePermission entity="Workflow" action="create"><WorkflowEdit /></RequirePermission>} />
-            <Route path="workflows/:id" element={<RequirePermission entity="Workflow" action="read"><WorkflowEdit /></RequirePermission>} />
-            {}
-            <Route path="users" element={<RequirePermission entity="User" action="read"><UserList /></RequirePermission>} />
-            <Route path="users/new" element={<RequirePermission entity="User" action="create"><UserEdit /></RequirePermission>} />
-            <Route path="users/:id" element={<RequirePermission entity="User" action="read"><UserEdit /></RequirePermission>} />
-            <Route path="users/:id/edit" element={<RequirePermission entity="User" action="update"><UserEdit /></RequirePermission>} />
-            {}
-            <Route path="roles" element={<RequirePermission entity="Role" action="read"><RoleList /></RequirePermission>} />
-            <Route path="roles/new" element={<RequirePermission entity="Role" action="create"><RoleEdit /></RequirePermission>} />
-            <Route path="roles/:id" element={<RequirePermission entity="Role" action="read"><RoleEdit /></RequirePermission>} />
-            <Route path="roles/:id/edit" element={<RequirePermission entity="Role" action="update"><RoleEdit /></RequirePermission>} />
-            {}
-            <Route path="teams" element={<RequirePermission entity="Team" action="read"><TeamList /></RequirePermission>} />
-            {}
-            <Route path="api-users" element={<RequirePermission entity="ApiUser" action="read"><ApiUserList /></RequirePermission>} />
-            <Route path="api-users/new" element={<RequirePermission entity="ApiUser" action="create"><ApiUserEdit /></RequirePermission>} />
-            <Route path="api-users/:id" element={<RequirePermission entity="ApiUser" action="read"><ApiUserEdit /></RequirePermission>} />
-            {}
-            <Route path="settings" element={<RequirePermission entity="Setting" action="read"><Settings /></RequirePermission>} />
-            <Route path="profile" element={<Profile />} />
-            <Route path="notifications" element={<RequirePermission entity="Notification" action="read"><NotificationList /></RequirePermission>} />
-            {}
-            <Route path="record/:entityName" element={<RequireRecordPermission action="read"><RecordList /></RequireRecordPermission>} />
-            <Route path="record/:entityName/new" element={<RequireRecordPermission action="create"><RecordEdit /></RequireRecordPermission>} />
-            <Route path="record/:entityName/:id" element={<RequireRecordPermission action="read"><RecordDetail /></RequireRecordPermission>} />
-            <Route path="record/:entityName/:id/edit" element={<RequireRecordPermission action="update"><RecordEdit /></RequireRecordPermission>} />
-            {}
-            <Route path="bi/overview" element={<RequirePermission entity="BiDashboard" action="read"><OverviewDashboard /></RequirePermission>} />
-            <Route path="bi/operation" element={<RequirePermission entity="BiDashboard" action="read"><OperationDashboard /></RequirePermission>} />
-            <Route path="bi/service" element={<RequirePermission entity="BiDashboard" action="read"><ServiceDashboard /></RequirePermission>} />
-            <Route path="bi/ad" element={<RequirePermission entity="BiDashboard" action="read"><AdDashboard /></RequirePermission>} />
-            <Route path="bi/custom/:dashboardType" element={<RequirePermission entity="BiDashboard" action="read"><CustomDashboard /></RequirePermission>} />
-            <Route path="bi/config" element={<RequirePermission entity="BiConfig" action="read"><BiConfig /></RequirePermission>} />
-            {}
-            <Route path="hrms" element={<Navigate to="/hrms/prediction" replace />} />
-            <Route path="hrms/prediction" element={<RequirePermission entity="HrmsPrediction" action="read"><HrmsPrediction /></RequirePermission>} />
-            <Route path="hrms/data-sources" element={<RequirePermission entity="HrmsDataSource" action="read"><HrmsDataSources /></RequirePermission>} />
-            <Route path="hrms/attendance" element={<RequirePermission entity="HrmsAttendance" action="read"><HrmsAttendance /></RequirePermission>} />
-            <Route path="hrms/audits" element={<RequirePermission entity="HrmsAudit" action="read"><HrmsAuditLog /></RequirePermission>} />
-            {}
-            <Route path="iframe/:pageKey" element={<IframePage />} />
-          </Route>
-          <Route path="*" element={<NotFound />} />
-        </Routes>
+        <Suspense fallback={<div style={{ textAlign: 'center', padding: '80px 0' }}><Spin size="large" /></div>}>
+          <Routes>
+            <Route path="/activate" element={<Activation />} />
+            <Route path="/login" element={<Login />} />
+            <Route
+              path="/"
+              element={
+                <LicenseGate>
+                  <ProtectedRoute>
+                    <MainLayout />
+                  </ProtectedRoute>
+                </LicenseGate>
+              }
+            >
+              <Route index element={<Navigate to="/dashboard" replace />} />
+              <Route path="dashboard" element={<RequirePermission entity="Dashboard" action="read"><Dashboard /></RequirePermission>} />
+              {}
+              <Route path="tickets" element={<RequirePermission entity="Ticket" action="read"><TicketList /></RequirePermission>} />
+              <Route path="tickets/new" element={<RequirePermission entity="Ticket" action="create"><TicketEdit /></RequirePermission>} />
+              <Route path="tickets/:id" element={<RequirePermission entity="Ticket" action="read"><TicketDetail /></RequirePermission>} />
+              <Route path="tickets/:id/edit" element={<RequirePermission entity="Ticket" action="update"><TicketEdit /></RequirePermission>} />
+              {}
+              <Route path="entities" element={<RequirePermission entity="Entity" action="read"><EntityList /></RequirePermission>} />
+              <Route path="entities/:id" element={<RequirePermission entity="Entity" action="read"><EntityBuilder /></RequirePermission>} />
+              <Route path="entities/new" element={<RequirePermission entity="Entity" action="create"><EntityBuilder /></RequirePermission>} />
+              {}
+              <Route path="workflows" element={<RequirePermission entity="Workflow" action="read"><WorkflowList /></RequirePermission>} />
+              <Route path="workflows/new" element={<RequirePermission entity="Workflow" action="create"><WorkflowEdit /></RequirePermission>} />
+              <Route path="workflows/:id" element={<RequirePermission entity="Workflow" action="read"><WorkflowEdit /></RequirePermission>} />
+              {}
+              <Route path="users" element={<RequirePermission entity="User" action="read"><UserList /></RequirePermission>} />
+              <Route path="users/new" element={<RequirePermission entity="User" action="create"><UserEdit /></RequirePermission>} />
+              <Route path="users/:id" element={<RequirePermission entity="User" action="read"><UserEdit /></RequirePermission>} />
+              <Route path="users/:id/edit" element={<RequirePermission entity="User" action="update"><UserEdit /></RequirePermission>} />
+              {}
+              <Route path="roles" element={<RequirePermission entity="Role" action="read"><RoleList /></RequirePermission>} />
+              <Route path="roles/new" element={<RequirePermission entity="Role" action="create"><RoleEdit /></RequirePermission>} />
+              <Route path="roles/:id" element={<RequirePermission entity="Role" action="read"><RoleEdit /></RequirePermission>} />
+              <Route path="roles/:id/edit" element={<RequirePermission entity="Role" action="update"><RoleEdit /></RequirePermission>} />
+              {}
+              <Route path="teams" element={<RequirePermission entity="Team" action="read"><TeamList /></RequirePermission>} />
+              {}
+              <Route path="api-users" element={<RequirePermission entity="ApiUser" action="read"><ApiUserList /></RequirePermission>} />
+              <Route path="api-users/new" element={<RequirePermission entity="ApiUser" action="create"><ApiUserEdit /></RequirePermission>} />
+              <Route path="api-users/:id" element={<RequirePermission entity="ApiUser" action="read"><ApiUserEdit /></RequirePermission>} />
+              {}
+              <Route path="settings" element={<RequirePermission entity="Setting" action="read"><Settings /></RequirePermission>} />
+              <Route path="profile" element={<Profile />} />
+              <Route path="notifications" element={<RequirePermission entity="Notification" action="read"><NotificationList /></RequirePermission>} />
+              {}
+              <Route path="tickets/public-pool" element={<RequirePermission entity="Ticket" action="read"><PublicTicketPool /></RequirePermission>} />
+              <Route path="approval" element={<RequirePermission entity="Approval" action="read"><ApprovalCenter /></RequirePermission>} />
+              <Route path="knowledge" element={<RequirePermission entity="Knowledge" action="read"><KnowledgeBase /></RequirePermission>} />
+              {}
+              <Route path="record/:entityName" element={<RequireRecordPermission action="read"><RecordList /></RequireRecordPermission>} />
+              <Route path="record/:entityName/new" element={<RequireRecordPermission action="create"><RecordEdit /></RequireRecordPermission>} />
+              <Route path="record/:entityName/:id" element={<RequireRecordPermission action="read"><RecordDetail /></RequireRecordPermission>} />
+              <Route path="record/:entityName/:id/edit" element={<RequireRecordPermission action="update"><RecordEdit /></RequireRecordPermission>} />
+              {}
+              <Route path="bi/overview" element={<RequirePermission entity="BiDashboard" action="read"><OverviewDashboard /></RequirePermission>} />
+              <Route path="bi/operation" element={<RequirePermission entity="BiDashboard" action="read"><OperationDashboard /></RequirePermission>} />
+              <Route path="bi/service" element={<RequirePermission entity="BiDashboard" action="read"><ServiceDashboard /></RequirePermission>} />
+              <Route path="bi/ad" element={<RequirePermission entity="BiDashboard" action="read"><AdDashboard /></RequirePermission>} />
+              <Route path="bi/custom/:dashboardType" element={<RequirePermission entity="BiDashboard" action="read"><CustomDashboard /></RequirePermission>} />
+              <Route path="bi/config" element={<RequirePermission entity="BiConfig" action="read"><BiConfig /></RequirePermission>} />
+              {}
+              <Route path="hrms" element={<Navigate to="/hrms/prediction" replace />} />
+              <Route path="hrms/prediction" element={<RequirePermission entity="HrmsPrediction" action="read"><HrmsPrediction /></RequirePermission>} />
+              <Route path="hrms/data-sources" element={<RequirePermission entity="HrmsDataSource" action="read"><HrmsDataSources /></RequirePermission>} />
+              <Route path="hrms/attendance" element={<RequirePermission entity="HrmsAttendance" action="read"><HrmsAttendance /></RequirePermission>} />
+              <Route path="hrms/audits" element={<RequirePermission entity="HrmsAudit" action="read"><HrmsAuditLog /></RequirePermission>} />
+              {}
+              <Route path="iframe/:pageKey" element={<IframePage />} />
+            </Route>
+            <Route path="*" element={<NotFound />} />
+          </Routes>
+        </Suspense>
       </BrowserRouter>
     </ConfigProvider>
   );
