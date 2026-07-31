@@ -82,6 +82,8 @@ services:
       - backend
     ports:
       - "8090:80"
+    volumes:
+      - ./nginx-videos:/usr/share/nginx/html/videos:ro
     deploy:
       resources:
         limits:

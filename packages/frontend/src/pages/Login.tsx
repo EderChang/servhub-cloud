@@ -10,6 +10,8 @@ import AgreementModal from '../components/AgreementModal';
 const { Title, Text, Paragraph } = Typography;
 const { useBreakpoint } = Grid;
 
+const VIDEO_BG_URL = '/videos/beijing.webm';
+
 export default function Login() {
   const navigate = useNavigate();
   const screens = useBreakpoint();
@@ -20,7 +22,7 @@ export default function Login() {
   const [loginError, setLoginError] = useState<string | null>(null);
   const [agreed, setAgreed] = useState(false);
   const [agreementOpen, setAgreementOpen] = useState(false);
-  const [bgLoaded, setBgLoaded] = useState(false);
+  const [pageReady, setPageReady] = useState(false);
 
   useEffect(() => {
     void settingsApi.publicBranding().then((value) => {
@@ -36,32 +38,17 @@ export default function Login() {
         }
         link.href = value.faviconUrl || value.logoUrl || '';
       }
-      // 预加载背景图
-      const bgUrl = value.loginBackgroundUrl;
-      if (bgUrl) {
-        const img = new Image();
-        img.onload = () => setBgLoaded(true);
-        img.onerror = () => setBgLoaded(true); // 加载失败也继续显示
-        img.src = bgUrl;
-      } else {
-        setBgLoaded(true); // 无背景图直接就绪
-      }
-    }).catch(() => {
-      setBgLoaded(true);
-    });
+    }).catch(() => undefined);
   }, []);
 
   const subtitle = branding.loginSubtitle || '一站式客服与工单数字化管理平台';
-  const backgroundUrl = branding.loginBackgroundUrl || '';
   const buttonText = branding.loginButtonText || '登录';
 
-  // 取品牌色生成默认渐变背景（若无自定义背景）
   const defaultBgGradient = useMemo(
     () => 'linear-gradient(135deg, #1677ff 0%, #0958d9 50%, #003eb3 100%)',
     [],
   );
 
-  // 已登录跳转
   if (isAuthenticated) {
     return <Navigate to="/dashboard" replace />;
   }
@@ -84,7 +71,8 @@ export default function Login() {
       }
     }
   };
-const BrandPanel = () => (
+
+  const BrandPanel = ({ onVideoReady }: { onVideoReady: () => void }) => (
     <div
       style={{
         position: 'relative',
@@ -95,44 +83,48 @@ const BrandPanel = () => (
         alignItems: 'center',
         justifyContent: 'center',
         padding: '48px 40px',
-        background: backgroundUrl && bgLoaded
-          ? `url(${backgroundUrl}) center / cover no-repeat`
-          : defaultBgGradient,
+        background: defaultBgGradient,
         overflow: 'hidden',
-        transition: 'background 0.4s ease',
       }}
     >
-      {}
+      <video
+        autoPlay
+        muted
+        loop
+        playsInline
+        onLoadedData={onVideoReady}
+        onError={onVideoReady}
+        style={{
+          position: 'absolute',
+          top: 0,
+          left: 0,
+          width: '100%',
+          height: '100%',
+          objectFit: 'cover',
+          zIndex: 0,
+        }}
+      >
+        <source src={VIDEO_BG_URL} type="video/webm" />
+      </video>
+
       <div
         style={{
           position: 'absolute',
           inset: 0,
-          background: backgroundUrl && bgLoaded
-            ? 'rgba(0,0,0,0.45)'
-            : 'transparent',
-          transition: 'background 0.4s ease',
+          background: 'rgba(0,0,0,0.45)',
+          zIndex: 1,
         }}
       />
 
-      {/* 加载中显示动画 */}
-      {!bgLoaded && (
-        <div style={{ position: 'relative', zIndex: 2 }}>
-          <Spin size="large" />
-        </div>
-      )}
-
-      {/* 加载完成后显示品牌内容 */}
-      {bgLoaded && (
       <div
         style={{
           position: 'relative',
-          zIndex: 1,
+          zIndex: 2,
           textAlign: 'center',
           maxWidth: 440,
           color: '#fff',
         }}
       >
-        {}
         {branding.logoUrl && (
           <img
             src={branding.logoUrl}
@@ -146,7 +138,6 @@ const BrandPanel = () => (
           />
         )}
 
-        {}
         <Title
           level={isMobile ? 2 : 1}
           style={{
@@ -160,7 +151,6 @@ const BrandPanel = () => (
           {branding.brandTitle}
         </Title>
 
-        {}
         {subtitle && (
           <Paragraph
             style={{
@@ -175,10 +165,10 @@ const BrandPanel = () => (
           </Paragraph>
         )}
       </div>
-      )}
     </div>
   );
-const LoginFormPanel = () => (
+
+  const LoginFormPanel = () => (
     <div
       style={{
         flex: isMobile ? '0 0 auto' : '1 1 50%',
@@ -191,7 +181,6 @@ const LoginFormPanel = () => (
       }}
     >
       <div style={{ width: '100%', maxWidth: 400 }}>
-        {}
         {isMobile && (
           <div style={{ textAlign: 'center', marginBottom: 28 }}>
             {branding.logoUrl && (
@@ -212,7 +201,6 @@ const LoginFormPanel = () => (
           </div>
         )}
 
-        {}
         {!isMobile && (
           <div style={{ marginBottom: 28 }}>
             <Title level={4} style={{ marginBottom: 4 }}>
@@ -233,7 +221,6 @@ const LoginFormPanel = () => (
           />
         )}
 
-        {}
         <Form
           form={form}
           layout="vertical"
@@ -322,7 +309,22 @@ const LoginFormPanel = () => (
           flex: 1,
         }}
       >
-        <BrandPanel />
+        {!pageReady && (
+          <div
+            style={{
+              position: 'fixed',
+              inset: 0,
+              zIndex: 9999,
+              display: 'flex',
+              alignItems: 'center',
+              justifyContent: 'center',
+              background: '#0a0a0a',
+            }}
+          >
+            <Spin size="large" style={{ color: '#fff' }} />
+          </div>
+        )}
+        <BrandPanel onVideoReady={() => setPageReady(true)} />
         <LoginFormPanel />
       </div>
       <footer

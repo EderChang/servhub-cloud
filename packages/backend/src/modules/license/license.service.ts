@@ -916,6 +916,47 @@ export class LicenseService implements OnModuleInit {
   }
 
   async isActive(): Promise<boolean> {
+    // 优先尝试从本地文件读取 License（Docker 重启后保持激活）
+    const fileLicense = this.loadLicenseFromFile();
+    if (fileLicense && fileLicense.status === 'active') {
+      if (this.detectClockRollback()) {
+        await this.revokeLicense();
+        return false;
+      }
+      const now = Date.now();
+      const expiry = fileLicense.expiresAt.getTime();
+      if (now > expiry) {
+        await this.revokeLicense();
+        return false;
+      }
+      const runtime = this.getRuntimeDeviceId();
+      if (runtime === fileLicense.deviceId) {
+        return true;
+      }
+      const legacyId = this.generateLegacyDeviceId();
+      if (legacyId === fileLicense.deviceId) {
+        await this.migrateDeviceId(runtime);
+        const updated = await this.getLicenseWithSignature();
+        if (updated) {
+          await this.refreshIntegritySignature(updated);
+          this.saveLicenseToFile(updated);
+        }
+        return true;
+      }
+      if (this.isRunningInContainer()) {
+        this.logger.log('容器环境检测到 deviceId 变化，文件完整性验证通过，自动迁移授权');
+        await this.migrateDeviceId(runtime);
+        const updated = await this.getLicenseWithSignature();
+        if (updated) {
+          await this.refreshIntegritySignature(updated);
+          this.saveLicenseToFile(updated);
+        }
+        return true;
+      }
+      return false;
+    }
+
+    // 回退到数据库验证
     const license = await this.getLicenseWithSignature();
     if (!license || license.status !== 'active') return false;
 
@@ -949,7 +990,114 @@ export class LicenseService implements OnModuleInit {
     return true;
   }
 
+  private async migrateDeviceId(newDeviceId: string): Promise<void> {
+    try {
+      await this.prisma.systemLicense.update({
+        where: { id: 'default' },
+        data: { deviceId: newDeviceId },
+      });
+      const updated = await this.prisma.systemLicense.findUnique({ where: { id: 'default' } });
+      if (updated) {
+        const sig = this.computeIntegritySignature({
+          token: updated.token,
+          expiresAt: updated.expiresAt,
+          codeType: updated.codeType,
+          seatsLimit: updated.seatsLimit,
+          deviceId: newDeviceId,
+          status: updated.status,
+        });
+        await this.updateIntegritySignature(sig);
+      }
+      this.logger.log('deviceId 已自动迁移到当前设备');
+    } catch (err) {
+      this.logger.error('deviceId 迁移失败: ' + (err instanceof Error ? err.message : String(err)));
+    }
+  }
+
   async getStatus() {
+    // 优先尝试从本地文件读取 License（Docker 重启后保持激活）
+    const fileLicense = this.loadLicenseFromFile();
+    if (fileLicense && fileLicense.status === 'active') {
+      // 时钟回拨检测
+      if (this.detectClockRollback()) {
+        await this.revokeLicense();
+        return { activated: false, status: 'revoked' as const };
+      }
+
+      const now = Date.now();
+      const expiry = fileLicense.expiresAt.getTime();
+      if (now > expiry) {
+        await this.revokeLicense();
+        return { activated: false, status: 'expired' as const };
+      }
+
+      const runtime = this.getRuntimeDeviceId();
+      if (runtime === fileLicense.deviceId) {
+        // deviceId 完全匹配，直接返回 active
+        const isActive = expiry > now;
+        return {
+          activated: true,
+          status: isActive ? ('active' as const) : (fileLicense.status as string),
+          codeType: fileLicense.codeType,
+          seatsLimit: fileLicense.seatsLimit,
+          expiresAt: fileLicense.expiresAt.toISOString(),
+          expiresInDays: isActive
+            ? Math.max(0, Math.ceil((expiry - now) / (1000 * 60 * 60 * 24)))
+            : 0,
+        };
+      }
+
+      // deviceId 不匹配，尝试旧算法兼容
+      const legacyId = this.generateLegacyDeviceId();
+      if (legacyId === fileLicense.deviceId) {
+        await this.migrateDeviceId(runtime);
+        const updated = await this.getLicenseWithSignature();
+        if (updated) {
+          await this.refreshIntegritySignature(updated);
+          this.saveLicenseToFile(updated);
+        }
+        const isActive = expiry > now;
+        return {
+          activated: true,
+          status: isActive ? ('active' as const) : (fileLicense.status as string),
+          codeType: fileLicense.codeType,
+          seatsLimit: fileLicense.seatsLimit,
+          expiresAt: fileLicense.expiresAt.toISOString(),
+          expiresInDays: isActive
+            ? Math.max(0, Math.ceil((expiry - now) / (1000 * 60 * 60 * 24)))
+            : 0,
+        };
+      }
+
+      // 容器环境下，文件完整性验证通过即可自动迁移 deviceId
+      // （容器重建后 hostname 等标识会变化，这是正常场景）
+      if (this.isRunningInContainer()) {
+        this.logger.log('容器环境检测到 deviceId 变化，文件完整性验证通过，自动迁移授权');
+        await this.migrateDeviceId(runtime);
+        const updated = await this.getLicenseWithSignature();
+        if (updated) {
+          await this.refreshIntegritySignature(updated);
+          this.saveLicenseToFile(updated);
+        }
+        const isActive = expiry > now;
+        return {
+          activated: true,
+          status: isActive ? ('active' as const) : (fileLicense.status as string),
+          codeType: fileLicense.codeType,
+          seatsLimit: fileLicense.seatsLimit,
+          expiresAt: fileLicense.expiresAt.toISOString(),
+          expiresInDays: isActive
+            ? Math.max(0, Math.ceil((expiry - now) / (1000 * 60 * 60 * 24)))
+            : 0,
+        };
+      }
+
+      // 非容器环境且 deviceId 不匹配，视为数据库克隆/篡改
+      this.logger.warn('运行时 deviceId 与本地文件不一致，可能是数据库克隆到另一台机器');
+      return { activated: false, status: 'revoked' as const };
+    }
+
+    // 本地文件不存在或无效，回退到数据库验证
     const license = await this.getLicenseWithSignature();
     if (!license) {
       return { activated: false, status: 'none' as const };
