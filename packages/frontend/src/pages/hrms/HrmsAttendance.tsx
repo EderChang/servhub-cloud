@@ -508,101 +508,115 @@ export default function HrmsAttendance() {
     },
   ];
 
-  const scheduleColumns: TableColumnsType<HrmsSchedule> = [
-    {
-      title: '日期',
-      dataIndex: 'workDate',
-      width: 120,
-      render: (value: string) => dayjs(value).format('YYYY-MM-DD'),
-    },
+  // 横排排班表：行=员工，列=日期
+  const scheduleDays = useMemo(() => {
+    const start = scheduleMonth.startOf('month');
+    const end = scheduleMonth.endOf('month');
+    const days: Dayjs[] = [];
+    let d = start;
+    while (d.isBefore(end) || d.isSame(end, 'day')) {
+      days.push(d);
+      d = d.add(1, 'day');
+    }
+    return days;
+  }, [scheduleMonth]);
+
+  const weekdayLabels = ['日', '一', '二', '三', '四', '五', '六'];
+
+  const schedulePivotRows = useMemo(() => {
+    const map = new Map<string, { employee: HrmsSchedule['employee']; days: Record<string, HrmsSchedule | null> }>();
+    for (const s of schedules) {
+      const empId = s.employeeId;
+      if (!map.has(empId)) {
+        map.set(empId, { employee: s.employee, days: {} });
+      }
+      const dateKey = dayjs(s.workDate).format('YYYY-MM-DD');
+      map.get(empId)!.days[dateKey] = s;
+    }
+    return Array.from(map.values());
+  }, [schedules]);
+
+  const scheduleColumns: TableColumnsType<any> = [
     {
       title: '员工',
+      dataIndex: 'employeeName',
       key: 'employee',
-      width: 160,
-      render: (_, item) => (
-        <Space size={6}>
-          {item.employee?.name ?? '—'}
-          {item.employee?.employmentType === 'outsourced' && (
-            <Tag color="orange">外包</Tag>
+      fixed: 'left',
+      width: 140,
+      render: (_, row: any) => (
+        <Space size={4}>
+          <span style={{ fontWeight: 500 }}>{row.employee?.name ?? '—'}</span>
+          {row.employee?.employmentType === 'outsourced' && (
+            <Tag color="orange" style={{ margin: 0, fontSize: 10 }}>外包</Tag>
           )}
         </Space>
       ),
     },
-    {
-      title: '团队/部门',
-      key: 'team',
-      width: 160,
-      render: (_, item) =>
-        item.employee?.department ||
-        item.employee?.teams.map((team) => team.name).join('、') ||
-        '—',
-    },
-    {
-      title: '班次',
-      key: 'shift',
-      width: 170,
-      render: (_, item) => (
-        <Space size={6}>
-          <span
-            className="hrms-shift-swatch"
-            style={{ background: item.shiftTemplate?.color ?? '#98a2b3' }}
-          />
-          {item.shiftTemplate?.name ?? '自定义班次'}
-        </Space>
-      ),
-    },
-    {
-      title: '上班时间',
-      key: 'time',
-      width: 150,
-      render: (_, item) =>
-        `${dayjs(item.startAt).format('HH:mm')} - ${dayjs(item.endAt).format('HH:mm')}`,
-    },
-    {
-      title: '排班时长',
-      dataIndex: 'scheduledMinutes',
-      width: 120,
-      render: formatMinutes,
-    },
-    {
-      title: '应出勤',
-      dataIndex: 'expectedMinutes',
-      width: 120,
-      render: formatMinutes,
-    },
-    {
-      title: '状态',
-      dataIndex: 'status',
-      width: 100,
-      render: (value: string) => (
-        <Tag color={value === 'cancelled' ? 'default' : value === 'completed' ? 'green' : 'blue'}>
-          {value === 'cancelled' ? '已取消' : value === 'completed' ? '已完成' : '已排班'}
-        </Tag>
-      ),
-    },
-    {
-      title: '操作',
-      key: 'action',
-      fixed: 'right',
-      width: 100,
-      render: (_, item) =>
-        canUpdateSchedule || canDeleteSchedule ? (
-          <Space size={4}>
-            {canUpdateSchedule && (
-              <Tooltip title="编辑">
-                <Button type="text" icon={<EditOutlined />} onClick={() => openScheduleModal(item)} />
-              </Tooltip>
-            )}
-            {canDeleteSchedule && (
-              <Popconfirm title="删除该排班？" onConfirm={() => void deleteSchedule(item.id)}>
-                <Tooltip title="删除">
-                  <Button type="text" danger icon={<DeleteOutlined />} />
-                </Tooltip>
-              </Popconfirm>
-            )}
-          </Space>
-        ) : '—',
-    },
+    ...scheduleDays.map((d) => {
+      const dateStr = d.format('YYYY-MM-DD');
+      const weekday = weekdayLabels[d.day()];
+      const isWeekend = d.day() === 0 || d.day() === 6;
+      return {
+        title: (
+          <div style={{ textAlign: 'center', lineHeight: 1.4 }}>
+            <div style={{ fontSize: 13, fontWeight: 600 }}>{d.format('D')}</div>
+            <div style={{ fontSize: 11, color: isWeekend ? '#ff4d4f' : '#999' }}>{weekday}</div>
+          </div>
+        ),
+        dataIndex: dateStr,
+        key: dateStr,
+        width: 52,
+        align: 'center' as const,
+        onCell: (row: any) => ({
+          onClick: () => {
+            const sch = row.days?.[dateStr];
+            if (sch && (canUpdateSchedule || canDeleteSchedule)) {
+              openScheduleModal(sch);
+            }
+          },
+          style: { cursor: row.days?.[dateStr] ? 'pointer' : 'default', padding: '4px 2px' },
+        }),
+        render: (_: any, row: any) => {
+          const sch: HrmsSchedule | null = row.days?.[dateStr] ?? null;
+          if (!sch) return <span style={{ color: '#f0f0f0' }}>-</span>;
+          const color = sch.shiftTemplate?.color ?? '#98a2b3';
+          const isCancelled = sch.status === 'cancelled';
+          const startTime = dayjs(sch.startAt).format('HH:mm');
+          const endTime = dayjs(sch.endAt).format('HH:mm');
+          const shiftName = sch.shiftTemplate?.name ?? '自定义';
+          return (
+            <Tooltip
+              title={
+                <div>
+                  <div>{shiftName}</div>
+                  <div>{startTime} - {endTime}</div>
+                  <div>排班: {Math.floor(sch.scheduledMinutes / 60)}h{sch.scheduledMinutes % 60 > 0 ? `${sch.scheduledMinutes % 60}m` : ''}</div>
+                  {sch.note && <div>备注: {sch.note}</div>}
+                  {canUpdateSchedule && <div style={{ marginTop: 4, color: '#69b1ff' }}>点击编辑</div>}
+                </div>
+              }
+            >
+              <div
+                style={{
+                  background: isCancelled ? 'transparent' : color + '22',
+                  border: `1px solid ${isCancelled ? '#d9d9d9' : color + '88'}`,
+                  borderRadius: 4,
+                  padding: '2px 0',
+                  fontSize: 11,
+                  color: isCancelled ? '#bbb' : undefined,
+                  textDecoration: isCancelled ? 'line-through' : 'none',
+                  whiteSpace: 'nowrap',
+                  overflow: 'hidden',
+                  textOverflow: 'ellipsis',
+                }}
+              >
+                {shiftName}
+              </div>
+            </Tooltip>
+          );
+        },
+      };
+    }),
   ];
 
   const statColumns: TableColumnsType<HrmsMonthlyStats['rows'][number]> = [
@@ -853,12 +867,14 @@ export default function HrmsAttendance() {
         </Space>
       </div>
       <Table
-        rowKey="id"
+        rowKey={(row) => row.employee?.id ?? Math.random().toString()}
         columns={scheduleColumns}
-        dataSource={schedules}
+        dataSource={schedulePivotRows}
         loading={loading}
-        pagination={{ pageSize: 20, showSizeChanger: false }}
-        scroll={{ x: 1250 }}
+        pagination={false}
+        scroll={{ x: 140 + scheduleDays.length * 52 }}
+        size="small"
+        bordered
       />
     </>
   );

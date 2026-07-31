@@ -3,6 +3,7 @@ import { ConfigService } from '@nestjs/config';
 import { PrismaService } from '../../prisma/prisma.service';
 import * as crypto from 'crypto';
 import * as os from 'os';
+import * as child_process from 'child_process';
 
 interface LicenseData {
   token: string;
@@ -13,11 +14,34 @@ interface LicenseData {
   seatsLimit: number;
 }
 
+interface LicenseWithSignature {
+  token: string;
+  publicKey?: string | null;
+  instanceId?: string | null;
+  expiresAt: Date;
+  codeType: string;
+  seatsLimit: number;
+  deviceId: string;
+  status: string;
+  lastHeartbeatAt?: Date | null;
+  integritySignature?: string | null;
+}
+
+const OFFLINE_GRACE_MS = 24 * 60 * 60 * 1000; // 24 小时离线宽限期
+const CLOCK_ROLLBACK_MS = 60 * 60 * 1000; // 1 小时容忍范围
+
 @Injectable()
 export class LicenseService implements OnModuleInit {
   private readonly logger = new Logger(LicenseService.name);
   private heartbeatTimer: ReturnType<typeof setInterval> | null = null;
   private consecutiveFailures = 0;
+
+  // 运行时缓存：当前机器的 deviceId，用于检测数据库克隆
+  private runtimeDeviceId: string | null = null;
+  // 服务器最近一次返回的时间，用于检测时钟回拨
+  private lastKnownServerTime: number | null = null;
+  // 避免反复探测 integritySignature 列
+  private integrityColumnChecked = false;
 
   constructor(
     private readonly config: ConfigService,
@@ -33,13 +57,17 @@ export class LicenseService implements OnModuleInit {
       return;
     }
 
+    // 确保 integritySignature 列存在
+    await this.ensureIntegrityColumn();
+
     // 启动定时心跳（每5分钟）
     const hasLicense = await this.isActive();
     if (hasLicense) {
       this.startHeartbeat();
     }
   }
-private getConfig() {
+
+  private getConfig() {
     const keyId = this.config.get<string>('LICENSE_KEY_ID');
     const clientKey = this.config.get<string>('LICENSE_CLIENT_KEY');
 
@@ -56,8 +84,16 @@ private getConfig() {
       clientKey,
     };
   }
-private getHmacKey(): string {
+
+  private getHmacKey(): string {
     return crypto.createHash('sha256').update(this.getConfig().clientKey).digest('hex');
+  }
+
+  /**
+   * 完整性签名密钥：基于 LICENSE_CLIENT_KEY + 固定盐
+   */
+  private getIntegrityKey(): string {
+    return `${this.getConfig().clientKey}|license-integrity-salt-v2`;
   }
 
   private serverPath(clientPath: string): string {
@@ -70,7 +106,8 @@ private getHmacKey(): string {
       .update(text)
       .digest('hex');
   }
-private async request<T = any>(method: string, path: string, data: Record<string, any> | null = null): Promise<T> {
+
+  private async request<T = any>(method: string, path: string, data: Record<string, any> | null = null): Promise<T> {
     const config = this.getConfig();
     const timestamp = Math.floor(Date.now() / 1000).toString();
     const nonce = crypto.randomBytes(8).toString('hex');
@@ -98,6 +135,15 @@ private async request<T = any>(method: string, path: string, data: Record<string
       };
 
       const req = https.request(options, (res: any) => {
+        // 记录服务器时间用于时钟回拨检测
+        const dateHeader = res.headers && res.headers['date'];
+        if (dateHeader) {
+          const serverTime = new Date(dateHeader as string).getTime();
+          if (!isNaN(serverTime)) {
+            this.lastKnownServerTime = serverTime;
+          }
+        }
+
         let chunks = '';
         res.on('data', (d: string) => chunks += d);
         res.on('end', () => {
@@ -123,19 +169,316 @@ private async request<T = any>(method: string, path: string, data: Record<string
       req.end();
     });
   }
-private generateDeviceId(): string {
-    const components = [
+
+  /**
+   * 增强 deviceId 生成：在原有基础上加入 MAC 地址和磁盘序列号
+   */
+  private generateDeviceId(): string {
+    const components: string[] = [
       os.hostname(),
       os.cpus()[0]?.model || 'unknown',
       os.totalmem().toString(),
       os.platform(),
       os.arch(),
     ];
+
+    // MAC 地址
+    try {
+      const interfaces = os.networkInterfaces();
+      const macs: string[] = [];
+      for (const name of Object.keys(interfaces)) {
+        const ifaces = interfaces[name];
+        if (!ifaces) continue;
+        for (const iface of ifaces) {
+          if (iface.mac && iface.mac !== '00:00:00:00:00:00') {
+            macs.push(`${name}:${iface.mac}`);
+          }
+        }
+      }
+      if (macs.length > 0) {
+        components.push(macs.sort().join(','));
+      }
+    } catch {
+      // 忽略
+    }
+
+    // 磁盘序列号
+    try {
+      const diskSerial = this.readDiskSerial();
+      if (diskSerial) {
+        components.push(`disk:${diskSerial}`);
+      }
+    } catch {
+      // 忽略
+    }
+
     return crypto.createHash('sha256')
       .update(components.join('|'))
       .digest('hex');
   }
-async activate(code: string, deviceInfo?: string): Promise<LicenseData> {
+
+  /**
+   * 跨平台读取磁盘序列号（尽力而为，失败返回 null）
+   */
+  private readDiskSerial(): string | null {
+    try {
+      const platform = os.platform();
+      if (platform === 'darwin') {
+        const out = child_process.execSync('diskutil info /dev/disk0 2>/dev/null', {
+          encoding: 'utf8',
+          timeout: 2000,
+        });
+        const m =
+          out.match(/Volume UUID:\s+([A-Fa-f0-9-]+)/i) ||
+          out.match(/Disk \/ Partition UUID:\s+([A-Fa-f0-9-]+)/i) ||
+          out.match(/Serial Number:\s+(\S+)/i);
+        return m ? m[1] : null;
+      } else if (platform === 'linux') {
+        const out = child_process.execSync('lsblk -dno SERIAL 2>/dev/null | head -n1', {
+          encoding: 'utf8',
+          timeout: 2000,
+        });
+        const s = out.trim();
+        return s || null;
+      } else if (platform === 'win32') {
+        const out = child_process.execSync('vol C:', { encoding: 'utf8', timeout: 2000 });
+        const m = out.match(/Volume Serial Number is ([A-Fa-f0-9-]+)/i);
+        return m ? m[1] : null;
+      }
+    } catch {
+      // 忽略
+    }
+    return null;
+  }
+
+  // ---------------------------------------------------------------------------
+  // 完整性签名（HMAC-SHA256）
+  // ---------------------------------------------------------------------------
+
+  /**
+   * 计算关键字段的完整性签名
+   * 字段顺序固定：{ token, expiresAt, codeType, seatsLimit, deviceId, status }
+   */
+  private computeIntegritySignature(fields: {
+    token: string;
+    expiresAt: Date;
+    codeType: string;
+    seatsLimit: number;
+    deviceId: string;
+    status: string;
+  }): string {
+    const payload = JSON.stringify({
+      token: fields.token,
+      expiresAt:
+        fields.expiresAt instanceof Date ? fields.expiresAt.toISOString() : fields.expiresAt,
+      codeType: fields.codeType,
+      seatsLimit: fields.seatsLimit,
+      deviceId: fields.deviceId,
+      status: fields.status,
+    });
+    return crypto
+      .createHmac('sha256', this.getIntegrityKey())
+      .update(payload)
+      .digest('hex');
+  }
+
+  /**
+   * 常量时间字符串比较，避免时序攻击
+   */
+  private safeEqual(a: string, b: string): boolean {
+    if (a.length !== b.length) return false;
+    try {
+      return crypto.timingSafeEqual(Buffer.from(a, 'utf8'), Buffer.from(b, 'utf8'));
+    } catch {
+      return false;
+    }
+  }
+
+  /**
+   * 确保 SystemLicense 表存在 integritySignature 列
+   */
+  private async ensureIntegrityColumn(): Promise<void> {
+    if (this.integrityColumnChecked) return;
+    try {
+      const rows = await this.prisma.$queryRaw<{ name: string }[]>`
+        SELECT name FROM pragma_table_info('SystemLicense') WHERE name = 'integritySignature'
+      `;
+      if (!rows || rows.length === 0) {
+        await this.prisma.$executeRawUnsafe(
+          'ALTER TABLE "SystemLicense" ADD COLUMN "integritySignature" TEXT',
+        );
+        this.logger.log('已为 SystemLicense 添加 integritySignature 列');
+      }
+    } catch (err) {
+      this.logger.warn(`检查/添加 integritySignature 列失败: ${err instanceof Error ? err.message : err}`);
+    } finally {
+      this.integrityColumnChecked = true;
+    }
+  }
+
+  /**
+   * 使用原始 SQL 更新 integritySignature 列；列不存在时自动添加
+   */
+  private async updateIntegritySignature(signature: string): Promise<void> {
+    try {
+      await this.prisma.$executeRawUnsafe(
+        `UPDATE "SystemLicense" SET "integritySignature" = ? WHERE id = 'default'`,
+        signature,
+      );
+    } catch (err) {
+      // 列可能尚未存在，尝试添加后重试
+      try {
+        await this.prisma.$executeRawUnsafe(
+          'ALTER TABLE "SystemLicense" ADD COLUMN "integritySignature" TEXT',
+        );
+        this.integrityColumnChecked = true;
+        await this.prisma.$executeRawUnsafe(
+          `UPDATE "SystemLicense" SET "integritySignature" = ? WHERE id = 'default'`,
+          signature,
+        );
+      } catch (err2) {
+        this.logger.warn(
+          `更新 integritySignature 失败: ${err2 instanceof Error ? err2.message : err2}`,
+        );
+      }
+    }
+  }
+
+  /**
+   * 读取 license 数据，并通过原始 SQL 合并 integritySignature 字段
+   */
+  private async getLicenseWithSignature(): Promise<LicenseWithSignature | null> {
+    const license = await this.prisma.systemLicense.findUnique({ where: { id: 'default' } });
+    if (!license) return null;
+
+    let integritySignature: string | null = null;
+    try {
+      const rows = await this.prisma.$queryRaw<{ integritySignature: string | null }[]>`
+        SELECT "integritySignature" FROM "SystemLicense" WHERE id = 'default'
+      `;
+      if (rows && rows.length > 0) {
+        integritySignature = rows[0].integritySignature;
+      }
+    } catch {
+      // 列可能不存在
+    }
+
+    return { ...license, integritySignature };
+  }
+
+  /**
+   * 重新计算并写入完整性签名
+   */
+  private async refreshIntegritySignature(license: LicenseWithSignature): Promise<void> {
+    const sig = this.computeIntegritySignature({
+      token: license.token,
+      expiresAt: license.expiresAt,
+      codeType: license.codeType,
+      seatsLimit: license.seatsLimit,
+      deviceId: license.deviceId,
+      status: license.status,
+    });
+    await this.updateIntegritySignature(sig);
+  }
+
+  /**
+   * 验证完整性签名是否匹配
+   */
+  private verifyIntegritySignature(license: LicenseWithSignature): boolean {
+    if (!license.integritySignature) {
+      // 无签名视为不匹配（首次激活后会被设置）
+      return false;
+    }
+    const expected = this.computeIntegritySignature({
+      token: license.token,
+      expiresAt: license.expiresAt,
+      codeType: license.codeType,
+      seatsLimit: license.seatsLimit,
+      deviceId: license.deviceId,
+      status: license.status,
+    });
+    return this.safeEqual(expected, license.integritySignature);
+  }
+
+  // ---------------------------------------------------------------------------
+  // 运行时 deviceId 校验（防止数据库克隆到另一台机器）
+  // ---------------------------------------------------------------------------
+
+  /**
+   * 返回当前机器的 deviceId（带缓存）
+   */
+  private getRuntimeDeviceId(): string {
+    if (!this.runtimeDeviceId) {
+      this.runtimeDeviceId = this.generateDeviceId();
+    }
+    return this.runtimeDeviceId;
+  }
+
+  /**
+   * 比对运行时 deviceId 与数据库存储的 deviceId
+   * 不一致则立即吊销
+   */
+  private async verifyRuntimeDeviceId(license: { deviceId: string }): Promise<boolean> {
+    const runtime = this.getRuntimeDeviceId();
+    if (runtime !== license.deviceId) {
+      this.logger.error(
+        `运行时 deviceId 与数据库不一致（疑似数据库克隆到其他机器），立即吊销授权`,
+      );
+      await this.revokeLicense();
+      return false;
+    }
+    return true;
+  }
+
+  // ---------------------------------------------------------------------------
+  // 时钟回拨检测
+  // ---------------------------------------------------------------------------
+
+  /**
+   * 如果本地时间落后于最近一次服务器时间超过 1 小时，返回 true
+   */
+  private detectClockRollback(): boolean {
+    if (this.lastKnownServerTime === null) return false;
+    const now = Date.now();
+    if (now < this.lastKnownServerTime - CLOCK_ROLLBACK_MS) {
+      this.logger.error(
+        `检测到时钟回拨：本地时间 ${new Date(now).toISOString()} 落后于服务器时间 ` +
+          `${new Date(this.lastKnownServerTime).toISOString()} 超过 1 小时，立即吊销授权`,
+      );
+      return true;
+    }
+    return false;
+  }
+
+  // ---------------------------------------------------------------------------
+  // 通用吊销
+  // ---------------------------------------------------------------------------
+
+  private async revokeLicense(): Promise<void> {
+    try {
+      await this.prisma.systemLicense.update({
+        where: { id: 'default' },
+        data: { status: 'revoked' },
+      });
+      // 重新计算被吊销状态下的签名，避免后续误报
+      const updated = await this.prisma.systemLicense.findUnique({ where: { id: 'default' } });
+      if (updated) {
+        await this.refreshIntegritySignature({
+          ...updated,
+          integritySignature: null,
+        });
+      }
+    } catch (err) {
+      this.logger.warn(`吊销授权失败: ${err instanceof Error ? err.message : err}`);
+    }
+    this.stopHeartbeat();
+  }
+
+  // ---------------------------------------------------------------------------
+  // 核心方法
+  // ---------------------------------------------------------------------------
+
+  async activate(code: string, deviceInfo?: string): Promise<LicenseData> {
     const deviceId = this.generateDeviceId();
     const result = await this.request<{
       success: boolean;
@@ -189,6 +532,21 @@ async activate(code: string, deviceInfo?: string): Promise<LicenseData> {
       },
     });
 
+    // 缓存运行时 deviceId
+    this.runtimeDeviceId = deviceId;
+
+    // 计算并写入完整性签名
+    await this.updateIntegritySignature(
+      this.computeIntegritySignature({
+        token: licenseData.token,
+        expiresAt: licenseData.expiresAt,
+        codeType: licenseData.codeType,
+        seatsLimit: licenseData.seatsLimit,
+        deviceId,
+        status: 'active',
+      }),
+    );
+
     // 启动心跳
     this.startHeartbeat();
 
@@ -197,8 +555,26 @@ async activate(code: string, deviceInfo?: string): Promise<LicenseData> {
   }
 
   async verify(): Promise<{ valid: boolean; remainingSeconds: number; needReactivate: boolean }> {
-    const license = await this.prisma.systemLicense.findUnique({ where: { id: 'default' } });
+    const license = await this.getLicenseWithSignature();
     if (!license || license.status !== 'active') {
+      return { valid: false, remainingSeconds: 0, needReactivate: true };
+    }
+
+    // 运行时 deviceId 校验
+    if (!(await this.verifyRuntimeDeviceId(license))) {
+      return { valid: false, remainingSeconds: 0, needReactivate: true };
+    }
+
+    // 完整性签名校验
+    if (!this.verifyIntegritySignature(license)) {
+      this.logger.error('完整性签名校验失败（疑似篡改 license 数据），立即吊销');
+      await this.revokeLicense();
+      return { valid: false, remainingSeconds: 0, needReactivate: true };
+    }
+
+    // 时钟回拨检测
+    if (this.detectClockRollback()) {
+      await this.revokeLicense();
       return { valid: false, remainingSeconds: 0, needReactivate: true };
     }
 
@@ -224,6 +600,11 @@ async activate(code: string, deviceInfo?: string): Promise<LicenseData> {
           where: { id: 'default' },
           data: { status: 'expired' },
         });
+        // 重新计算签名
+        const after = await this.getLicenseWithSignature();
+        if (after) {
+          await this.refreshIntegritySignature(after);
+        }
         return { valid: false, remainingSeconds: 0, needReactivate: true };
       }
 
@@ -241,10 +622,7 @@ async activate(code: string, deviceInfo?: string): Promise<LicenseData> {
       if (statusCode === 403 || statusCode === 401) {
         const reason = (error as any).body?.error || (error instanceof Error ? error.message : '');
         this.logger.warn(`授权被服务器明确拒绝 (${statusCode}): ${reason}`);
-        await this.prisma.systemLicense.update({
-          where: { id: 'default' },
-          data: { status: 'revoked' },
-        });
+        await this.revokeLicense();
         return { valid: false, remainingSeconds: 0, needReactivate: true };
       }
 
@@ -256,11 +634,23 @@ async activate(code: string, deviceInfo?: string): Promise<LicenseData> {
           where: { id: 'default' },
           data: { status: 'expired' },
         });
+        const after = await this.getLicenseWithSignature();
+        if (after) {
+          await this.refreshIntegritySignature(after);
+        }
         return { valid: false, remainingSeconds: 0, needReactivate: true };
       }
-      const threeDaysMs = 3 * 24 * 60 * 60 * 1000;
+
+      // 离线宽限期缩短至 24 小时，并且强制要求完整性签名校验通过
       const lastHb = license.lastHeartbeatAt ? license.lastHeartbeatAt.getTime() : 0;
-      if (now - lastHb < threeDaysMs) {
+      if (now - lastHb < OFFLINE_GRACE_MS) {
+        // 离线宽限期内仍需验证完整性签名
+        const graceLicense = await this.getLicenseWithSignature();
+        if (!graceLicense || !this.verifyIntegritySignature(graceLicense)) {
+          this.logger.error('离线宽限期内完整性签名校验失败，立即吊销');
+          await this.revokeLicense();
+          return { valid: false, remainingSeconds: 0, needReactivate: true };
+        }
         return {
           valid: true,
           remainingSeconds: Math.floor((expiry - now) / 1000),
@@ -272,8 +662,26 @@ async activate(code: string, deviceInfo?: string): Promise<LicenseData> {
   }
 
   async heartbeat(): Promise<{ success: boolean; token: string; expireAt: string } | null> {
-    const license = await this.prisma.systemLicense.findUnique({ where: { id: 'default' } });
+    const license = await this.getLicenseWithSignature();
     if (!license || license.status !== 'active') return null;
+
+    // 运行时 deviceId 校验
+    if (!(await this.verifyRuntimeDeviceId(license))) {
+      return null;
+    }
+
+    // 完整性签名校验
+    if (!this.verifyIntegritySignature(license)) {
+      this.logger.error('心跳前完整性签名校验失败（疑似篡改），立即吊销');
+      await this.revokeLicense();
+      return null;
+    }
+
+    // 时钟回拨检测
+    if (this.detectClockRollback()) {
+      await this.revokeLicense();
+      return null;
+    }
 
     try {
       const result = await this.request<{
@@ -295,17 +703,18 @@ async activate(code: string, deviceInfo?: string): Promise<LicenseData> {
             lastHeartbeatAt: new Date(),
           },
         });
+        // 刷新完整性签名（关键字段 token / expiresAt 已变更）
+        const updated = await this.getLicenseWithSignature();
+        if (updated) {
+          await this.refreshIntegritySignature(updated);
+        }
         this.consecutiveFailures = 0;
       } else {
         this.consecutiveFailures++;
         this.logger.warn(`心跳被服务器拒绝 (${this.consecutiveFailures}/3): ${result.error || '未知原因'}`);
         if (this.consecutiveFailures >= 3) {
           this.logger.error('心跳连续3次被拒绝，标记为 revoked');
-          await this.prisma.systemLicense.update({
-            where: { id: 'default' },
-            data: { status: 'revoked' },
-          });
-          this.stopHeartbeat();
+          await this.revokeLicense();
         }
       }
 
@@ -315,11 +724,7 @@ async activate(code: string, deviceInfo?: string): Promise<LicenseData> {
       if (statusCode === 403 || statusCode === 401) {
         const reason = (error as any).body?.error || (error instanceof Error ? error.message : '');
         this.logger.error(`心跳被服务器明确拒绝 (${statusCode}): ${reason}`);
-        await this.prisma.systemLicense.update({
-          where: { id: 'default' },
-          data: { status: 'revoked' },
-        });
-        this.stopHeartbeat();
+        await this.revokeLicense();
         return null;
       }
 
@@ -327,16 +732,13 @@ async activate(code: string, deviceInfo?: string): Promise<LicenseData> {
       this.consecutiveFailures++;
       if (this.consecutiveFailures >= 3) {
         this.logger.error('连续3次心跳失败，锁定系统');
-        await this.prisma.systemLicense.update({
-          where: { id: 'default' },
-          data: { status: 'revoked' },
-        });
-        this.stopHeartbeat();
+        await this.revokeLicense();
       }
       return null;
     }
   }
-private startHeartbeat() {
+
+  private startHeartbeat() {
     this.stopHeartbeat();
     this.heartbeatTimer = setInterval(async () => {
       await this.heartbeat();
@@ -350,40 +752,74 @@ private startHeartbeat() {
       this.heartbeatTimer = null;
     }
   }
-async isActive(): Promise<boolean> {
-    const license = await this.prisma.systemLicense.findUnique({ where: { id: 'default' } });
+
+  async isActive(): Promise<boolean> {
+    const license = await this.getLicenseWithSignature();
     if (!license || license.status !== 'active') return false;
+
+    // 运行时 deviceId 校验
+    if (!(await this.verifyRuntimeDeviceId(license))) return false;
+
+    // 完整性签名校验
+    if (!this.verifyIntegritySignature(license)) {
+      this.logger.error('isActive: 完整性签名校验失败（疑似篡改），立即吊销');
+      await this.revokeLicense();
+      return false;
+    }
+
+    // 时钟回拨检测
+    if (this.detectClockRollback()) {
+      await this.revokeLicense();
+      return false;
+    }
+
     if (license.expiresAt < new Date()) {
       await this.prisma.systemLicense.update({
         where: { id: 'default' },
         data: { status: 'expired' },
       });
+      const after = await this.getLicenseWithSignature();
+      if (after) {
+        await this.refreshIntegritySignature(after);
+      }
       return false;
     }
     return true;
   }
 
   async getStatus() {
-    const license = await this.prisma.systemLicense.findUnique({ where: { id: 'default' } });
+    const license = await this.getLicenseWithSignature();
     if (!license) {
       return { activated: false, status: 'none' as const };
     }
+
+    // 运行时 deviceId 校验
+    if (!(await this.verifyRuntimeDeviceId(license))) {
+      return { activated: false, status: 'revoked' as const };
+    }
+
+    // 完整性签名校验
+    if (!this.verifyIntegritySignature(license)) {
+      this.logger.error('getStatus: 完整性签名校验失败（疑似篡改），立即吊销');
+      await this.revokeLicense();
+      return { activated: false, status: 'revoked' as const };
+    }
+
+    // 时钟回拨检测
+    if (this.detectClockRollback()) {
+      await this.revokeLicense();
+      return { activated: false, status: 'revoked' as const };
+    }
+
     const twoMinutesAgo = Date.now() - 2 * 60 * 1000;
     const lastCheck = license.lastHeartbeatAt ? license.lastHeartbeatAt.getTime() : 0;
     if (lastCheck < twoMinutesAgo) {
-      try {
-        const result = await this.verify();
-        if (!result.valid) {
-          // 如果只是网络错误且宽限期失效，DB 状态仍为 active，此时信任本地状态
-          const afterVerify = await this.prisma.systemLicense.findUnique({ where: { id: 'default' } });
-          if (afterVerify && afterVerify.status === 'active' && afterVerify.expiresAt > new Date()) {
-            this.logger.warn('在线验证失败但本地状态有效，使用离线模式继续运行');
-          } else {
-            const s = afterVerify?.status || 'revoked';
-            return { activated: false, status: s as string };
-          }
-        }
-      } catch {
+      const result = await this.verify();
+      if (!result.valid) {
+        // 服务器判定无效即为无效，不再信任本地状态继续运行
+        const afterVerify = await this.prisma.systemLicense.findUnique({ where: { id: 'default' } });
+        const s = afterVerify?.status || 'revoked';
+        return { activated: false, status: s as string };
       }
       const updated = await this.prisma.systemLicense.findUnique({ where: { id: 'default' } });
       if (!updated || updated.status !== 'active') {
