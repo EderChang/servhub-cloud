@@ -22,6 +22,7 @@ import {
   ReloadOutlined,
 } from '@ant-design/icons';
 import { knowledgeApi, type KnowledgeTreeNode } from '../../api';
+import RichTextEditor from '../../components/RichTextEditor';
 import { formatDateTime } from '../../utils';
 
 const { Title, Text } = Typography;
@@ -439,14 +440,15 @@ export default function KnowledgeBase() {
                 </Button>
               </div>
             </div>
-            {/* 文档内容编辑器 */}
-            <Input.TextArea
-              value={docContent}
-              onChange={(e) => setDocContent(e.target.value)}
-              placeholder="在此输入文档内容..."
-              style={{ flex: 1, minHeight: 300, resize: 'none', fontFamily: 'monospace' }}
-              autoSize={false}
-            />
+            {/* 文档内容编辑器（富文本） */}
+            <div style={{ flex: 1, minHeight: 300 }}>
+              <RichTextEditor
+                value={docContent}
+                onChange={setDocContent}
+                placeholder="在此输入文档内容..."
+                minHeight={300}
+              />
+            </div>
           </div>
         )}
       </div>
@@ -517,13 +519,14 @@ export default function KnowledgeBase() {
             </div>
             <div>
               <Text type="secondary" style={{ fontSize: 12 }}>内容</Text>
-              <Input.TextArea
-                value={modalContent}
-                onChange={(e) => setModalContent(e.target.value)}
-                placeholder="文档内容..."
-                rows={6}
-                style={{ marginTop: 4 }}
-              />
+              <div style={{ marginTop: 4 }}>
+                <RichTextEditor
+                  value={modalContent}
+                  onChange={setModalContent}
+                  placeholder="文档内容..."
+                  minHeight={200}
+                />
+              </div>
             </div>
           </>
         )}

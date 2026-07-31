@@ -389,9 +389,15 @@ export class ApprovalService {
       orderBy: { createdAt: 'desc' },
     })) as RecordRow[];
     const result: ApprovalInstance[] = [];
+    // admin 可查看全部待审批，普通用户仅看到自己是审批人的
+    const isAdmin = (user as any).roles?.includes?.('admin') || (user as any).role === 'admin';
     for (const record of records) {
       const inst = this.buildInstance(record);
       if (inst.status !== 'pending') continue;
+      if (isAdmin) {
+        result.push(inst);
+        continue;
+      }
       const currentLevel = inst.levels.find((l) => l.level === inst.currentLevel);
       if (!currentLevel) continue;
       if (await this.isApprover(user, currentLevel)) {

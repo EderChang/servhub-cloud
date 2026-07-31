@@ -10,54 +10,69 @@ export interface TabItem {
   closable: boolean;
 }
 
+const PATH_LABELS: Record<string, string> = {
+  dashboard: '仪表盘',
+  tickets: '工单',
+  entities: '实体管理',
+  workflows: '工作流',
+  users: '用户管理',
+  roles: '角色权限',
+  teams: '团队',
+  'api-users': 'API 用户',
+  settings: '系统设置',
+  profile: '个人资料',
+  record: '记录',
+  bi: '数据看板',
+  hrms: 'HRMS',
+  iframe: '嵌入页',
+  approval: '审批中心',
+  knowledge: '知识库',
+};
+
+const BI_LABELS: Record<string, string> = {
+  overview: '数据纵览',
+  operation: '运营看板',
+  service: '客服看板',
+  ad: '投放看板',
+  config: '数据配置',
+};
+
+const HRMS_LABELS: Record<string, string> = {
+  prediction: '人力测算',
+  attendance: '考勤排班',
+  audits: '员工操作日志',
+  'data-sources': '数据接入',
+};
+
 function pathToLabel(pathname: string): string {
   const segs = pathname.split('/').filter(Boolean);
   if (segs.length === 0) return '仪表盘';
-  const map: Record<string, string> = {
-    dashboard: '仪表盘',
-    tickets: '工单',
-    entities: '实体管理',
-    workflows: '工作流',
-    users: '用户管理',
-    roles: '角色权限',
-    teams: '团队',
-    'api-users': 'API 用户',
-    settings: '系统设置',
-    profile: '个人资料',
-    record: '记录',
-    bi: '数据看板',
-    hrms: 'HRMS',
-    iframe: '嵌入页',
-  };
   if (segs[0] === 'record' && segs[1]) {
-    return map[segs[1]] || segs[1];
+    // 尝试从实体 store 中查找中文标签（延迟读取避免循环依赖）
+    try {
+      const entityStore = (window as any).__entityStore__?.getState?.();
+      const entities = entityStore?.entities ?? [];
+      const entity = entities.find((e: any) => e.name === segs[1]);
+      if (entity) return entity.labelPlural || entity.label || segs[1];
+    } catch {}
+    return segs[1] === 'Ticket' ? '工单' : PATH_LABELS[segs[1]] || segs[1];
+  }
+  if (segs[0] === 'tickets' && segs[1] === 'public-pool') {
+    return '公共任务池';
   }
   if (segs[0] === 'bi' && segs[1] === 'custom' && segs[2]) {
     return '自定义看板';
   }
   if (segs[0] === 'bi' && segs[1]) {
-    const biMap: Record<string, string> = {
-      overview: '数据纵览',
-      operation: '运营看板',
-      service: '客服看板',
-      ad: '投放看板',
-      config: '数据配置',
-    };
-    return biMap[segs[1]] || '数据看板';
+    return BI_LABELS[segs[1]] || '数据看板';
   }
   if (segs[0] === 'hrms' && segs[1]) {
-    const hrmsMap: Record<string, string> = {
-      prediction: '人力测算',
-      attendance: '考勤排班',
-      audits: '员工操作日志',
-      'data-sources': '数据接入',
-    };
-    return hrmsMap[segs[1]] || 'HRMS';
+    return HRMS_LABELS[segs[1]] || 'HRMS';
   }
   if (segs[0] === 'iframe' && segs[1]) {
     return '嵌入页';
   }
-  return map[segs[0]] || segs[0];
+  return PATH_LABELS[segs[0]] || segs[0];
 }
 
 const HOME_PATH = '/dashboard';

@@ -668,14 +668,14 @@ export default function MainLayout() {
                 <img
                   src={navigationSettings.logoDarkUrl || navigationSettings.logoUrl}
                   alt="系统 Logo"
-                  style={{ width: logoSize, height: logoSize, objectFit: 'contain', flexShrink: 0 }}
+                  style={{ height: logoSize, width: 'auto', maxWidth: logoSize * 3, objectFit: 'contain', flexShrink: 0 }}
                 />
               )
               : (mode === 'light' && navigationSettings.logoUrl) ? (
                 <img
                   src={navigationSettings.logoUrl}
                   alt="系统 Logo"
-                  style={{ width: logoSize, height: logoSize, objectFit: 'contain', flexShrink: 0 }}
+                  style={{ height: logoSize, width: 'auto', maxWidth: logoSize * 3, objectFit: 'contain', flexShrink: 0 }}
                 />
             ) : (
               <div style={{ width: logoSize, height: logoSize, borderRadius: 8, background: token.colorPrimary, color: '#fff', display: 'grid', placeItems: 'center', fontWeight: 700, flexShrink: 0 }}>

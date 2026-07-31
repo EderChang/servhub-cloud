@@ -42,3 +42,8 @@ export const useEntityStore = create<EntityState>((set, get) => ({
     return get().entities.find((e) => e.name === name);
   },
 }));
+
+// 暴露到 window 供 PageTabs 等非 React 组件读取实体标签
+if (typeof window !== 'undefined') {
+  (window as any).__entityStore__ = useEntityStore;
+}

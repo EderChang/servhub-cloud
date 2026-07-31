@@ -434,42 +434,9 @@ export default function TicketList() {
           ...baseColumn,
           render: (_value: unknown, record: DynamicRecord) => {
             const status = String(readData(record).status ?? 'open');
-            const isEditing = editingStatusId === record.id;
-            const isSaving = savingStatusId === record.id;
-
-            if (isEditing) {
-              return (
-                <div ref={statusEditRef} onClick={(e) => e.stopPropagation()}>
-                  <Select
-                    autoFocus
-                    size="small"
-                    value={status}
-                    onChange={(val) => handleStatusQuickChange(record, val)}
-                    onBlur={() => setEditingStatusId(null)}
-                    loading={isSaving}
-                    style={{ width: 140 }}
-                    options={statusOptions.length > 0 ? statusOptions.map((o) => ({ value: o.value, label: o.label })) : STATUS_OPTIONS}
-                  />
-                </div>
-              );
-            }
-
             const label = statusLabelMap.get(status) ?? STATUS_LABELS[status] ?? status;
             const color = statusColorMap.get(status) ?? STATUS_COLORS[status] ?? 'default';
-            return (
-              <Tooltip title="点击快速修改状态">
-                <Tag
-                  color={color}
-                  style={{ cursor: 'pointer', userSelect: 'none' }}
-                  onClick={(e) => {
-                    e.stopPropagation();
-                    setEditingStatusId(record.id);
-                  }}
-                >
-                  {label}
-                </Tag>
-              </Tooltip>
-            );
+            return <Tag color={color}>{label}</Tag>;
           },
         };
       }
