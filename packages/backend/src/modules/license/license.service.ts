@@ -123,11 +123,60 @@ export class LicenseService implements OnModuleInit {
     // 确保 integritySignature 列存在
     await this.ensureIntegrityColumn();
 
-    // 同步数据库 License 到本地文件（Docker 重启后保持激活状态）
-    const dbLicense = await this.getLicenseWithSignature();
-    if (dbLicense && dbLicense.status === 'active' && this.verifyIntegritySignature(dbLicense)) {
-      this.saveLicenseToFile(dbLicense);
-      this.logger.log('已将数据库授权同步到本地 license.json');
+    // 优先从本地文件恢复到数据库（Docker 重建后数据库可能被吊销，但文件仍有效）
+    const fileLicense = this.loadLicenseFromFile();
+    if (fileLicense && fileLicense.status === 'active') {
+      const dbLicense = await this.getLicenseWithSignature();
+      // 数据库状态为 revoked/none 但本地文件有效 → 从文件恢复
+      if (!dbLicense || dbLicense.status !== 'active') {
+        this.logger.log('数据库授权状态异常，从本地 license.json 恢复');
+        try {
+          const runtime = this.getRuntimeDeviceId();
+          await this.prisma.systemLicense.upsert({
+            where: { id: 'default' },
+            create: {
+              id: 'default',
+              token: fileLicense.token,
+              instanceId: fileLicense.instanceId,
+              expiresAt: fileLicense.expiresAt,
+              codeType: fileLicense.codeType,
+              seatsLimit: fileLicense.seatsLimit,
+              deviceId: runtime,
+              status: 'active',
+              lastHeartbeatAt: new Date(),
+            },
+            update: {
+              token: fileLicense.token,
+              instanceId: fileLicense.instanceId,
+              expiresAt: fileLicense.expiresAt,
+              codeType: fileLicense.codeType,
+              seatsLimit: fileLicense.seatsLimit,
+              deviceId: runtime,
+              status: 'active',
+              lastHeartbeatAt: new Date(),
+            },
+          });
+          const updated = await this.getLicenseWithSignature();
+          if (updated) {
+            await this.refreshIntegritySignature(updated);
+            this.saveLicenseToFile(updated);
+          }
+          this.logger.log('已从本地 license.json 恢复授权到数据库');
+        } catch (err) {
+          this.logger.error('从本地文件恢复授权失败: ' + (err instanceof Error ? err.message : String(err)));
+        }
+      } else if (dbLicense.status === 'active' && this.verifyIntegritySignature(dbLicense)) {
+        // 数据库也正常，同步最新数据到文件
+        this.saveLicenseToFile(dbLicense);
+        this.logger.log('已将数据库授权同步到本地 license.json');
+      }
+    } else {
+      // 本地文件无效或不存在，从数据库同步到文件
+      const dbLicense = await this.getLicenseWithSignature();
+      if (dbLicense && dbLicense.status === 'active' && this.verifyIntegritySignature(dbLicense)) {
+        this.saveLicenseToFile(dbLicense);
+        this.logger.log('已将数据库授权同步到本地 license.json');
+      }
     }
 
     // 启动定时心跳（每5分钟）
@@ -525,6 +574,7 @@ export class LicenseService implements OnModuleInit {
    * 比对运行时 deviceId 与数据库存储的 deviceId
    * 不一致时先尝试旧算法兼容（升级迁移），仍不一致才吊销
    */
+
   private async verifyRuntimeDeviceId(license: { deviceId: string }): Promise<boolean> {
     const runtime = this.getRuntimeDeviceId();
     if (runtime === license.deviceId) {
@@ -933,6 +983,7 @@ export class LicenseService implements OnModuleInit {
       if (runtime === fileLicense.deviceId) {
         return true;
       }
+      // deviceId 不匹配时，尝试旧算法兼容
       const legacyId = this.generateLegacyDeviceId();
       if (legacyId === fileLicense.deviceId) {
         await this.migrateDeviceId(runtime);
@@ -943,6 +994,7 @@ export class LicenseService implements OnModuleInit {
         }
         return true;
       }
+      // 容器环境下，文件完整性验证通过即可自动迁移 deviceId
       if (this.isRunningInContainer()) {
         this.logger.log('容器环境检测到 deviceId 变化，文件完整性验证通过，自动迁移授权');
         await this.migrateDeviceId(runtime);
@@ -1018,22 +1070,18 @@ export class LicenseService implements OnModuleInit {
     // 优先尝试从本地文件读取 License（Docker 重启后保持激活）
     const fileLicense = this.loadLicenseFromFile();
     if (fileLicense && fileLicense.status === 'active') {
-      // 时钟回拨检测
       if (this.detectClockRollback()) {
         await this.revokeLicense();
         return { activated: false, status: 'revoked' as const };
       }
-
       const now = Date.now();
       const expiry = fileLicense.expiresAt.getTime();
       if (now > expiry) {
         await this.revokeLicense();
         return { activated: false, status: 'expired' as const };
       }
-
       const runtime = this.getRuntimeDeviceId();
       if (runtime === fileLicense.deviceId) {
-        // deviceId 完全匹配，直接返回 active
         const isActive = expiry > now;
         return {
           activated: true,
@@ -1046,8 +1094,6 @@ export class LicenseService implements OnModuleInit {
             : 0,
         };
       }
-
-      // deviceId 不匹配，尝试旧算法兼容
       const legacyId = this.generateLegacyDeviceId();
       if (legacyId === fileLicense.deviceId) {
         await this.migrateDeviceId(runtime);
@@ -1068,9 +1114,6 @@ export class LicenseService implements OnModuleInit {
             : 0,
         };
       }
-
-      // 容器环境下，文件完整性验证通过即可自动迁移 deviceId
-      // （容器重建后 hostname 等标识会变化，这是正常场景）
       if (this.isRunningInContainer()) {
         this.logger.log('容器环境检测到 deviceId 变化，文件完整性验证通过，自动迁移授权');
         await this.migrateDeviceId(runtime);
@@ -1091,9 +1134,6 @@ export class LicenseService implements OnModuleInit {
             : 0,
         };
       }
-
-      // 非容器环境且 deviceId 不匹配，视为数据库克隆/篡改
-      this.logger.warn('运行时 deviceId 与本地文件不一致，可能是数据库克隆到另一台机器');
       return { activated: false, status: 'revoked' as const };
     }
 
@@ -1126,7 +1166,6 @@ export class LicenseService implements OnModuleInit {
     if (lastCheck < twoMinutesAgo) {
       const result = await this.verify();
       if (!result.valid) {
-        // 服务器判定无效即为无效，不再信任本地状态继续运行
         const afterVerify = await this.prisma.systemLicense.findUnique({ where: { id: 'default' } });
         const s = afterVerify?.status || 'revoked';
         return { activated: false, status: s as string };
