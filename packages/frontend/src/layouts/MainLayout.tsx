@@ -153,13 +153,20 @@ export default function MainLayout() {
     window.addEventListener('navigation-config-changed', loadNavigationSettings);
     // 定期刷新实体列表（60秒），确保多用户间的实体变更能同步
     const entityInterval = setInterval(() => loadEntities(true), 60_000);
-    // 窗口获得焦点时刷新实体列表
-    const handleFocus = () => loadEntities(true);
+    // 定期刷新用户权限（60秒），管理员修改角色权限后无需重新登录即可生效
+    const { refreshPermissions } = useAuthStore.getState();
+    const permInterval = setInterval(() => void refreshPermissions(), 60_000);
+    // 窗口获得焦点时刷新实体列表 + 权限
+    const handleFocus = () => {
+      void loadEntities(true);
+      void refreshPermissions();
+    };
     window.addEventListener('focus', handleFocus);
     return () => {
       window.removeEventListener('bi-dashboard-definitions-changed', loadDashboardDefinitions);
       window.removeEventListener('navigation-config-changed', loadNavigationSettings);
       clearInterval(entityInterval);
+      clearInterval(permInterval);
       window.removeEventListener('focus', handleFocus);
     };
   }, [isAuthenticated, loadEntities]);

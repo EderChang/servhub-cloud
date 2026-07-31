@@ -16,6 +16,8 @@ interface AuthState {
   logout: () => Promise<void>;
   // 当前用户是否有权限
   hasPermission: (entity: string, action: string) => boolean;
+  // 后台静默刷新权限 (管理员修改角色权限后, 无需重新登录即可生效)
+  refreshPermissions: () => Promise<void>;
   // 当前用户是否为某角色
   hasRole: (roleName: string) => boolean;
 }
@@ -110,8 +112,8 @@ export const useAuthStore = create<AuthState>((set, get) => ({
   hasPermission: (entity, action) => {
     const { user } = get();
     if (!user) return false;
-    // 管理员放行
-    if (user.roles?.includes('admin')) return true;
+    // 管理员、数据管理员 拥有所有权限 (与后端 permission.guard.ts 保持一致)
+    if (user.roles?.includes('admin') || user.roles?.includes('data_admin')) return true;
     if (!user.permissions) return false;
     return user.permissions.some(
       (p) =>
@@ -119,10 +121,27 @@ export const useAuthStore = create<AuthState>((set, get) => ({
         (p.action === action || p.action === ('*' as never)),
     );
   },
+  // 后台静默刷新权限 (用于角色权限变更后, 无需重新登录即可生效)
+  refreshPermissions: async () => {
+    const { isAuthenticated } = get();
+    if (!isAuthenticated) return;
+    try {
+      const user = await request<AuthUser>({
+        method: 'GET',
+        url: '/auth/me',
+      });
+      sessionStorage.setItem('user', JSON.stringify(user));
+      set({ user });
+    } catch {
+      // ignore
+    }
+  },
 
   hasRole: (roleName) => {
     const { user } = get();
     if (!user) return false;
+    // hasRole('admin') 同时匹配 data_admin 角色，保证 MainLayout 菜单过滤与后端一致
+    if (roleName === 'admin' && user.roles?.includes('data_admin')) return true;
     return user.roles?.includes(roleName) ?? false;
   },
 }));

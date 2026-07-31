@@ -58,6 +58,8 @@ export const SYSTEM_PERMISSION_RESOURCES: PermissionResource[] = [
   { key: 'Team', label: '团队管理', group: '系统管理', description: '维护团队及团队成员', actions: [...MANAGE, 'assign'] },
   { key: 'ApiUser', label: 'API 用户', group: '系统管理', description: '维护外部 API 账号及访问范围', actions: MANAGE },
   { key: 'Setting', label: '系统设置', group: '系统管理', description: '维护导航、附件、提醒和其他系统设置', actions: ['read', 'update'] },
+  { key: 'Approval', label: '审批中心', group: '工作协作', description: '发起、查看和处理分级审批申请与流程', actions: ['create', 'read', 'update', 'delete'], usesDataScope: true },
+  { key: 'KnowledgeBase', label: '知识库', group: '工作协作', description: '创建和维护知识库文档与文件夹结构', actions: ['create', 'read', 'update', 'delete'], usesDataScope: true },
 ];
 
 export function iframePermissionKey(pageKey: string) {
