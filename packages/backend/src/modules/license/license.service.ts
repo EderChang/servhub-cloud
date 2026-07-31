@@ -3,6 +3,7 @@ import { ConfigService } from '@nestjs/config';
 import { PrismaService } from '../../prisma/prisma.service';
 import * as crypto from 'crypto';
 import * as os from 'os';
+import * as fs from 'fs';
 import * as child_process from 'child_process';
 
 interface LicenseData {
@@ -42,11 +43,73 @@ export class LicenseService implements OnModuleInit {
   private lastKnownServerTime: number | null = null;
   // 避免反复探测 integritySignature 列
   private integrityColumnChecked = false;
+  private readonly licenseFilePath = process.env.LICENSE_FILE_PATH || '/app/data/license.json';
 
   constructor(
     private readonly config: ConfigService,
     private readonly prisma: PrismaService,
   ) {}
+
+  private loadLicenseFromFile(): LicenseWithSignature | null {
+    try {
+      if (!fs.existsSync(this.licenseFilePath)) return null;
+      const raw = fs.readFileSync(this.licenseFilePath, 'utf8');
+      const data = JSON.parse(raw) as LicenseWithSignature;
+      if (!data || !data.token) return null;
+      if (!data.integritySignature) return null;
+      const expected = this.computeIntegritySignature({
+        token: data.token,
+        expiresAt: data.expiresAt instanceof Date ? data.expiresAt : new Date(data.expiresAt),
+        codeType: data.codeType,
+        seatsLimit: data.seatsLimit,
+        deviceId: data.deviceId,
+        status: data.status,
+      });
+      if (!this.safeEqual(expected, data.integritySignature)) {
+        this.logger.warn('license.json 完整性签名校验失败（文件可能被篡改），忽略');
+        return null;
+      }
+      return {
+        ...data,
+        expiresAt: data.expiresAt instanceof Date ? data.expiresAt : new Date(data.expiresAt),
+        lastHeartbeatAt: data.lastHeartbeatAt
+          ? (data.lastHeartbeatAt instanceof Date ? data.lastHeartbeatAt : new Date(data.lastHeartbeatAt))
+          : null,
+      };
+    } catch {
+      return null;
+    }
+  }
+
+  private saveLicenseToFile(license: LicenseWithSignature): void {
+    try {
+      const path = require('path');
+      const dir = path.dirname(this.licenseFilePath);
+      if (!fs.existsSync(dir)) {
+        fs.mkdirSync(dir, { recursive: true });
+      }
+      fs.writeFileSync(
+        this.licenseFilePath,
+        JSON.stringify(license, (_, value) => {
+          if (value instanceof Date) return value.toISOString();
+          return value;
+        }, 2),
+        { mode: 0o600 },
+      );
+    } catch (err) {
+      this.logger.warn(`写入 license.json 失败: ${err instanceof Error ? err.message : err}`);
+    }
+  }
+
+  private deleteLicenseFile(): void {
+    try {
+      if (fs.existsSync(this.licenseFilePath)) {
+        fs.unlinkSync(this.licenseFilePath);
+      }
+    } catch {
+      // 忽略
+    }
+  }
 
   async onModuleInit() {
     // 检查 License 配置
@@ -59,6 +122,13 @@ export class LicenseService implements OnModuleInit {
 
     // 确保 integritySignature 列存在
     await this.ensureIntegrityColumn();
+
+    // 同步数据库 License 到本地文件（Docker 重启后保持激活状态）
+    const dbLicense = await this.getLicenseWithSignature();
+    if (dbLicense && dbLicense.status === 'active' && this.verifyIntegritySignature(dbLicense)) {
+      this.saveLicenseToFile(dbLicense);
+      this.logger.log('已将数据库授权同步到本地 license.json');
+    }
 
     // 启动定时心跳（每5分钟）
     const hasLicense = await this.isActive();
@@ -519,6 +589,7 @@ export class LicenseService implements OnModuleInit {
   // ---------------------------------------------------------------------------
 
   private async revokeLicense(): Promise<void> {
+    this.deleteLicenseFile();
     try {
       await this.prisma.systemLicense.update({
         where: { id: 'default' },
@@ -611,6 +682,12 @@ export class LicenseService implements OnModuleInit {
       }),
     );
 
+    // 同步到本地文件
+    const finalLicense = await this.getLicenseWithSignature();
+    if (finalLicense) {
+      this.saveLicenseToFile(finalLicense);
+    }
+
     // 启动心跳
     this.startHeartbeat();
 
@@ -619,13 +696,33 @@ export class LicenseService implements OnModuleInit {
   }
 
   async verify(): Promise<{ valid: boolean; remainingSeconds: number; needReactivate: boolean }> {
-    const license = await this.getLicenseWithSignature();
-    if (!license || license.status !== 'active') {
-      return { valid: false, remainingSeconds: 0, needReactivate: true };
+    // 优先尝试从本地文件读取 License（Docker 重启后保持激活）
+    const fileLicense = this.loadLicenseFromFile();
+    if (fileLicense && fileLicense.status === 'active') {
+      if (this.detectClockRollback()) {
+        await this.revokeLicense();
+        return { valid: false, remainingSeconds: 0, needReactivate: true };
+      }
+      const now = Date.now();
+      const expiry = fileLicense.expiresAt.getTime();
+      if (now > expiry) {
+        await this.revokeLicense();
+        return { valid: false, remainingSeconds: 0, needReactivate: true };
+      }
+      const lastHb = fileLicense.lastHeartbeatAt ? fileLicense.lastHeartbeatAt.getTime() : 0;
+      if (now - lastHb < OFFLINE_GRACE_MS) {
+        return {
+          valid: true,
+          remainingSeconds: Math.floor((expiry - now) / 1000),
+          needReactivate: false,
+        };
+      }
+      // 超过离线宽限期，回退到在线验证
     }
 
-    // 运行时 deviceId 校验
-    if (!(await this.verifyRuntimeDeviceId(license))) {
+    // 回退到数据库读取
+    const license = await this.getLicenseWithSignature();
+    if (!license || license.status !== 'active') {
       return { valid: false, remainingSeconds: 0, needReactivate: true };
     }
 
@@ -771,6 +868,7 @@ export class LicenseService implements OnModuleInit {
         const updated = await this.getLicenseWithSignature();
         if (updated) {
           await this.refreshIntegritySignature(updated);
+          this.saveLicenseToFile(updated);
         }
         this.consecutiveFailures = 0;
       } else {

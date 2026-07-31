@@ -60,6 +60,7 @@ services:
       NODE_OPTIONS: "--max-old-space-size=256"
     volumes:
       - uploads:/app/uploads
+      - license_data:/app/data
     deploy:
       resources:
         limits:
@@ -94,6 +95,7 @@ services:
 volumes:
   db_data:
   uploads:
+  license_data:
 
 networks:
   servhub_network:
