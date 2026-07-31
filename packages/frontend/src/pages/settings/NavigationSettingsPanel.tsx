@@ -52,11 +52,12 @@ import GroupManagementPanel from './GroupManagementPanel';
 
 const { Text, Title } = Typography;
 
-const GROUP_OPTIONS = [
+const BUILTIN_GROUP_OPTIONS = [
   { value: 'root', label: '一级导航' },
   { value: 'entities', label: '实体分组' },
   { value: 'bi', label: '数据看板分组' },
   { value: 'hrms', label: 'HRMS 分组' },
+  { value: 'collab', label: '工作协作分组' },
   { value: 'admin', label: '管理分组' },
 ];
 
@@ -78,6 +79,16 @@ export default function NavigationSettingsPanel() {
   const [config, setConfig] = useState<NavigationSettings>(
     DEFAULT_NAVIGATION_SETTINGS,
   );
+
+  const groupOptions = useMemo(() => {
+    const customGroups = config.items
+      .filter((item) => item.key.startsWith('group-') && !BUILTIN_GROUP_OPTIONS.some((g) => 'group-' + g.value === item.key))
+      .map((item) => ({
+        value: item.key.replace('group-', ''),
+        label: item.label || item.key,
+      }));
+    return [...BUILTIN_GROUP_OPTIONS, ...customGroups];
+  }, [config.items]);
   const [loading, setLoading] = useState(false);
   const [saving, setSaving] = useState(false);
   const [iframeModalOpen, setIframeModalOpen] = useState(false);
@@ -483,7 +494,7 @@ export default function NavigationSettingsPanel() {
       dataIndex: 'group',
       width: 130,
       render: (value: string) =>
-        GROUP_OPTIONS.find((item) => item.value === value)?.label ?? value,
+        groupOptions.find((item) => item.value === value)?.label ?? value,
     },
     {
       title: '权限',
@@ -992,8 +1003,8 @@ export default function NavigationSettingsPanel() {
             rowKey="key"
             columns={iframeColumns}
             dataSource={[...config.iframePages].sort((left, right) => {
-              const groupDiff = GROUP_OPTIONS.findIndex((item) => item.value === left.group)
-                - GROUP_OPTIONS.findIndex((item) => item.value === right.group);
+              const groupDiff = groupOptions.findIndex((item) => item.value === left.group)
+                - groupOptions.findIndex((item) => item.value === right.group);
               return groupDiff || left.sortOrder - right.sortOrder;
             })}
             pagination={false}
@@ -1133,7 +1144,7 @@ export default function NavigationSettingsPanel() {
             </Col>
             <Col span={8}>
               <Form.Item name="group" label="导航位置" rules={[{ required: true }]}>
-                <Select options={GROUP_OPTIONS} />
+                <Select options={groupOptions} />
               </Form.Item>
             </Col>
             <Col span={8}>
