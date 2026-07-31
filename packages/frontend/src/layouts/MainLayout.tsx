@@ -193,6 +193,14 @@ export default function MainLayout() {
     return () => window.removeEventListener('resize', handleResize);
   }, []);
 
+  // 定时刷新权限（每60秒），确保权限变更后及时同步
+  useEffect(() => {
+    const timer = setInterval(() => {
+      useAuthStore.getState().refreshPermissions();
+    }, 60 * 1000);
+    return () => clearInterval(timer);
+  }, []);
+
   const selectedKeys = useMemo(() => {
     const path = location.pathname;
     const segs = path.split('/').filter(Boolean);
@@ -271,7 +279,6 @@ export default function MainLayout() {
         .map((entry) => entry.item);
     const activeIframePages = navigationSettings.iframePages.filter((page) => {
       if (!page.enabled) return false;
-      if (isAdmin) return true;
       if (!hasPermission(iframePermissionKey(page.key), 'read')) return false;
       if (page.accessMode === 'admin' || page.adminOnly) return false;
       if (page.accessMode === 'roles') {
