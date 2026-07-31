@@ -640,9 +640,9 @@ export default function RecordList() {
                 let value: unknown = vals.value;
                 if (fieldDef?.type === 'enum') {
                   value = vals.value;
-                } else if (fieldDef?.type === 'number' || fieldDef?.type === 'integer') {
+                } else if (fieldDef?.type === 'int' || fieldDef?.type === 'float') {
                   value = Number(vals.value);
-                } else if (fieldDef?.type === 'boolean') {
+                } else if (fieldDef?.type === 'bool') {
                   value = Boolean(vals.value);
                 }
                 const res = await recordsApi.batchUpdate(
@@ -686,14 +686,14 @@ export default function RecordList() {
                 </Form.Item>
               );
             }
-            if (fd?.type === 'boolean') {
+            if (fd?.type === 'bool') {
               return (
                 <Form.Item label="值" name="value" rules={[{ required: true }]} valuePropName="checked">
                   <Switch />
                 </Form.Item>
               );
             }
-            if (fd?.type === 'number' || fd?.type === 'integer') {
+            if (fd?.type === 'int' || fd?.type === 'float') {
               return (
                 <Form.Item label="值" name="value" rules={[{ required: true, message: '请输入值' }]}>
                   <InputNumber style={{ width: '100%' }} placeholder="输入数值" />

@@ -403,7 +403,7 @@ export default function RecordDetail() {
                       const arr = Array.isArray(v) ? v : [v];
                       return arr.map((x) => f.options!.enumOptions!.find((o) => o.value === x)?.label ?? x).join(', ');
                     }
-                    if (f?.type === 'boolean') return v ? '是' : '否';
+                    if (f?.type === 'bool') return v ? '是' : '否';
                     return String(v);
                   };
                   return {

@@ -18,7 +18,8 @@ export default function PublicTicketPool() {
     try {
       const res = await ticketsApi.getPublicPool({ page, pageSize, search: search.trim() || undefined });
       setItems(res.items || []);
-      setTotal(res.pagination?.total ?? res.total ?? 0);
+      const r = res as unknown as { items: any[]; total?: number; pagination?: { total: number } };
+      setTotal(r.pagination?.total ?? r.total ?? 0);
     } catch (e: any) {
       message.error(e?.message ?? '加载失败');
     } finally {
