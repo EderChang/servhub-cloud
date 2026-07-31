@@ -27,7 +27,6 @@ import {
   PlusOutlined,
   ReloadOutlined,
   SearchOutlined,
-  SnippetsOutlined,
   TeamOutlined,
 } from '@ant-design/icons';
 import {
@@ -582,12 +581,6 @@ export default function TicketList() {
           </Text>
         </div>
         <Space>
-          <Button
-            icon={<SnippetsOutlined />}
-            onClick={() => navigate('/tickets/public-pool')}
-          >
-            公共任务池
-          </Button>
           <Button
             type="primary"
             icon={<PlusOutlined />}

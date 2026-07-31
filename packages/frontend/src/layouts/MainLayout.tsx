@@ -42,7 +42,6 @@ import {
   SunOutlined,
   AuditOutlined,
   BookOutlined,
-  SnippetsOutlined,
 } from '@ant-design/icons';
 import { useAuthStore } from '../stores/auth';
 import { useEntityStore } from '../stores/entity';
@@ -468,7 +467,7 @@ export default function MainLayout() {
       });
     }
 
-    // 工作协作分组：审批中心 + 知识库 + 公共任务池
+    // 工作协作分组：审批中心 + 知识库
     const collabChildren: OrderedMenuItem[] = [];
     const addCollabItem = (
       key: string,
@@ -491,8 +490,7 @@ export default function MainLayout() {
     };
     addCollabItem('/approval', '审批中心', 0, <AuditOutlined />, 'Approval');
     addCollabItem('/knowledge', '知识库', 10, <BookOutlined />, 'KnowledgeBase');
-    addCollabItem('/tickets/public-pool', '公共任务池', 20, <SnippetsOutlined />, 'Ticket');
-    collabChildren.push(...iframeItems('collab'));
+        collabChildren.push(...iframeItems('collab'));
     const collabGroupSetting = setting('group-collab', '工作协作', 150);
     if (collabGroupSetting.visible && collabChildren.length > 0) {
       topLevelItems.push({

@@ -22,7 +22,10 @@ export class ApprovalController {
 
   @Post('flows')
   @ApiOperation({ summary: '创建/更新审批流程定义' })
-  @RequirePermissions({ entity: 'Approval', action: 'create' })
+  @RequirePermissions(
+    { entity: 'Approval', action: 'create' },
+    { entity: 'Approval', action: 'update' },
+  )
   createFlow(@Body() body: any) {
     return this.approvalService.createFlow(body);
   }

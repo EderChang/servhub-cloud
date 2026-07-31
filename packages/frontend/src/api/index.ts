@@ -394,8 +394,6 @@ export interface TicketsExtractResult {
 }
 
 export const ticketsApi = {
-  getPublicPool: (params?: { page?: number; pageSize?: number; search?: string }) =>
-    request<{ items: any[]; total: number }>({ method: 'GET', url: '/tickets/public-pool', params }),
   extractText: (text: string) =>
     request<TicketsExtractResult>({
       method: 'POST',

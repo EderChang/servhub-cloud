@@ -626,47 +626,4 @@ export class TicketsService implements OnModuleDestroy {
   }
 
   constructor(private readonly prisma: PrismaService) {}
-
-  async getPublicPool(
-    params: { page?: number; pageSize?: number; search?: string },
-    _user: AuthenticatedUser,
-  ) {
-    const entity = await this.prisma.entityDef.findUnique({
-      where: { name: 'Ticket' },
-    });
-    if (!entity) {
-      throw new NotFoundException('Ticket 实体不存在');
     }
-    const page = params.page ?? 1;
-    const pageSize = params.pageSize ?? 20;
-
-    const where: Record<string, unknown> = {
-      entityId: entity.id,
-      deletedAt: null,
-      assignedToId: null,
-      assignedTeamId: null,
-    };
-
-    if (params.search) {
-      (where as Record<string, unknown>).OR = [
-        { name: { contains: params.search } },
-        { data: { contains: params.search } },
-      ];
-    }
-
-    const [total, records] = await Promise.all([
-      this.prisma.record.count({ where }),
-      this.prisma.record.findMany({
-        where,
-        orderBy: { createdAt: 'desc' },
-        skip: (page - 1) * pageSize,
-        take: pageSize,
-      }),
-    ]);
-
-    return {
-      items: records,
-      pagination: calculatePagination(total, page, pageSize),
-    };
-  }
-}

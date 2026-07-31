@@ -94,27 +94,4 @@ export class TicketsController {
     return this.ticketsService.recognizeFromImage(file) as any;
   }
 
-  @Get('public-pool')
-  @ApiOperation({
-    summary: '获取公共任务池（未分配的工单）',
-    description: '返回 assignedToId 和 assignedTeamId 均为 null 的 Ticket 记录列表。',
-  })
-  @ApiQuery({ name: 'page', required: false, type: Number })
-  @ApiQuery({ name: 'pageSize', required: false, type: Number })
-  @ApiQuery({ name: 'search', required: false, type: String })
-  getPublicPool(
-    @Query('page') page?: number,
-    @Query('pageSize') pageSize?: number,
-    @Query('search') search?: string,
-    @CurrentUser() user?: AuthenticatedUser,
-  ) {
-    return this.ticketsService.getPublicPool(
-      {
-        page: page ? Number(page) : undefined,
-        pageSize: pageSize ? Number(pageSize) : undefined,
-        search,
-      },
-      user as AuthenticatedUser,
-    );
-  }
 }

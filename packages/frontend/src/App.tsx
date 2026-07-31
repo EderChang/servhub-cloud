@@ -48,7 +48,6 @@ const HrmsAuditLog = lazy(() => import('./pages/hrms/HrmsAuditLog'));
 const NotificationList = lazy(() => import('./pages/notifications/NotificationList'));
 const ApprovalCenter = lazy(() => import('./pages/approval/ApprovalCenter'));
 const KnowledgeBase = lazy(() => import('./pages/knowledge/KnowledgeBase'));
-const PublicTicketPool = lazy(() => import('./pages/tickets/PublicTicketPool'));
 function ProtectedRoute({ children }: { children: React.ReactNode }) {
   const { isAuthenticated, loading } = useAuthStore();
   if (loading) {
@@ -209,7 +208,6 @@ export default function App() {
               <Route path="profile" element={<Profile />} />
               <Route path="notifications" element={<RequirePermission entity="Notification" action="read"><NotificationList /></RequirePermission>} />
               {}
-              <Route path="tickets/public-pool" element={<RequirePermission entity="Ticket" action="read"><PublicTicketPool /></RequirePermission>} />
               <Route path="approval" element={<RequirePermission entity="Approval" action="read"><ApprovalCenter /></RequirePermission>} />
               <Route path="knowledge" element={<RequirePermission entity="Knowledge" action="read"><KnowledgeBase /></RequirePermission>} />
               {}

@@ -57,9 +57,6 @@ function pathToLabel(pathname: string): string {
     } catch {}
     return segs[1] === 'Ticket' ? '工单' : PATH_LABELS[segs[1]] || segs[1];
   }
-  if (segs[0] === 'tickets' && segs[1] === 'public-pool') {
-    return '公共任务池';
-  }
   if (segs[0] === 'bi' && segs[1] === 'custom' && segs[2]) {
     return '自定义看板';
   }
