@@ -1,7 +1,23 @@
 import { Link } from 'react-router-dom';
 import { Button, Result } from 'antd';
+import { useEffect, useState } from 'react';
+import { settingsApi } from '../api';
 
 export default function NotFound() {
+  const [copyright, setCopyright] = useState('');
+  const [brandTitle, setBrandTitle] = useState('ServHub');
+
+  useEffect(() => {
+    settingsApi.publicBranding()
+      .then((b) => {
+        setBrandTitle(b.brandTitle || 'ServHub');
+        setCopyright(b.copyright || '');
+      })
+      .catch(() => undefined);
+  }, []);
+
+  const copyrightText = copyright || `© ${new Date().getFullYear()} ${brandTitle}. 保留所有权利。`;
+
   return (
     <div style={{ minHeight: '100vh', display: 'flex', flexDirection: 'column', alignItems: 'center', justifyContent: 'center' }}>
       <Result
@@ -15,7 +31,7 @@ export default function NotFound() {
         }
       />
       <footer style={{ position: 'fixed', bottom: 0, left: 0, right: 0, padding: '8px 16px', textAlign: 'center', fontSize: 12, color: 'rgba(0,0,0,0.45)', background: '#fafafa', borderTop: '1px solid #f0f0f0' }}>
-        © {new Date().getFullYear()} ServHub. 保留所有权利。
+        {copyrightText}
       </footer>
     </div>
   );

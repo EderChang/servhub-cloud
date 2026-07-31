@@ -303,7 +303,8 @@ const LoginFormPanel = () => (
     </div>
   );
 
-  const copyrightText = branding.copyright || `© ${new Date().getFullYear()} ${branding.brandTitle || 'ServHub'}. 保留所有权利。`;
+  const defaultCopyright = `© ${new Date().getFullYear()} ${branding.brandTitle || 'ServHub'}. 保留所有权利。`;
+  const copyrightText = branding.copyright || defaultCopyright;
 
   return (
     <div

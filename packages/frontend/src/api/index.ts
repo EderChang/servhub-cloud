@@ -634,7 +634,7 @@ export interface NavigationSettings {
 
 export const settingsApi = {
   public: () => request<Record<string, unknown>>({ method: 'GET', url: '/settings/public' }),
-  publicBranding: () => request<Pick<NavigationSettings, 'brandTitle' | 'browserTitle' | 'logoUrl' | 'logoDarkUrl' | 'faviconUrl' | 'loginSubtitle' | 'loginBackgroundUrl' | 'loginShowDefaultHint' | 'loginButtonText'>>({ method: 'GET', url: '/settings/branding' }),
+  publicBranding: () => request<Pick<NavigationSettings, 'brandTitle' | 'browserTitle' | 'logoUrl' | 'logoDarkUrl' | 'faviconUrl' | 'loginSubtitle' | 'loginBackgroundUrl' | 'loginShowDefaultHint' | 'loginButtonText' | 'copyright'>>({ method: 'GET', url: '/settings/branding' }),
   list: () =>
     request<Array<{ key: string; value: unknown; type: string }>>({ method: 'GET', url: '/settings' }),
   get: (key: string) =>

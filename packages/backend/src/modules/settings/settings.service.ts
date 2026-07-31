@@ -167,6 +167,7 @@ export class SettingsService {
       loginBackgroundUrl: navigation.loginBackgroundUrl || '',
       loginShowDefaultHint: navigation.loginShowDefaultHint ?? true,
       loginButtonText: navigation.loginButtonText || '登录',
+      copyright: navigation.copyright || '',
     };
   }
 

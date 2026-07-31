@@ -10,6 +10,7 @@ interface Branding {
   browserTitle?: string;
   loginSubtitle?: string;
   loginBackgroundUrl?: string;
+  copyright?: string;
 }
 
 export default function Activation() {
@@ -99,7 +100,8 @@ export default function Activation() {
     );
   }
 
-  const copyrightText = `© ${new Date().getFullYear()} ${branding.brandTitle || 'ServHub'}. 保留所有权利。`;
+  const defaultCopyright = `© ${new Date().getFullYear()} ${branding.brandTitle || 'ServHub'}. 保留所有权利。`;
+  const copyrightText = branding.copyright || defaultCopyright;
 
   return (
     <div className="login-bg" style={{ ...bgStyle, display: 'flex', flexDirection: 'column', justifyContent: 'center', alignItems: 'center' }}>
