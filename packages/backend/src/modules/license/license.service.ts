@@ -171,7 +171,30 @@ export class LicenseService implements OnModuleInit {
   }
 
   /**
-   * 增强 deviceId 生成：在原有基础上加入 MAC 地址和磁盘序列号
+   * 检测是否运行在 Docker / 容器环境中
+   * 容器内 MAC 地址和磁盘序列号在重启后会变化，不能用于设备指纹
+   */
+  private isRunningInContainer(): boolean {
+    try {
+      const fs = require('fs');
+      if (fs.existsSync('/.dockerenv')) return true;
+    } catch {
+      // 忽略
+    }
+    try {
+      const fs = require('fs');
+      const cgroup = fs.readFileSync('/proc/1/cgroup', 'utf8');
+      if (/docker|containerd|kubepods|lxc/.test(cgroup)) return true;
+    } catch {
+      // 忽略
+    }
+    return false;
+  }
+
+  /**
+   * 生成 deviceId：在物理机上加入 MAC 地址和磁盘序列号增强安全性；
+   * 在容器环境中仅使用稳定组件（hostname/cpu/mem/platform/arch），
+   * 因为容器重启后 MAC 地址和磁盘标识会变化，会导致误判。
    */
   private generateDeviceId(): string {
     const components: string[] = [
@@ -182,34 +205,37 @@ export class LicenseService implements OnModuleInit {
       os.arch(),
     ];
 
-    // MAC 地址
-    try {
-      const interfaces = os.networkInterfaces();
-      const macs: string[] = [];
-      for (const name of Object.keys(interfaces)) {
-        const ifaces = interfaces[name];
-        if (!ifaces) continue;
-        for (const iface of ifaces) {
-          if (iface.mac && iface.mac !== '00:00:00:00:00:00') {
-            macs.push(`${name}:${iface.mac}`);
+    // 仅在物理机（非容器）环境下加入 MAC 地址和磁盘序列号
+    if (!this.isRunningInContainer()) {
+      // MAC 地址
+      try {
+        const interfaces = os.networkInterfaces();
+        const macs: string[] = [];
+        for (const name of Object.keys(interfaces)) {
+          const ifaces = interfaces[name];
+          if (!ifaces) continue;
+          for (const iface of ifaces) {
+            if (iface.mac && iface.mac !== '00:00:00:00:00:00') {
+              macs.push(`${name}:${iface.mac}`);
+            }
           }
         }
+        if (macs.length > 0) {
+          components.push(macs.sort().join(','));
+        }
+      } catch {
+        // 忽略
       }
-      if (macs.length > 0) {
-        components.push(macs.sort().join(','));
-      }
-    } catch {
-      // 忽略
-    }
 
-    // 磁盘序列号
-    try {
-      const diskSerial = this.readDiskSerial();
-      if (diskSerial) {
-        components.push(`disk:${diskSerial}`);
+      // 磁盘序列号
+      try {
+        const diskSerial = this.readDiskSerial();
+        if (diskSerial) {
+          components.push(`disk:${diskSerial}`);
+        }
+      } catch {
+        // 忽略
       }
-    } catch {
-      // 忽略
     }
 
     return crypto.createHash('sha256')
@@ -469,8 +495,7 @@ export class LicenseService implements OnModuleInit {
       }
     }
 
-    this.logger.error('运行时 deviceId 与数据库不一致（疑似数据库克隆到其他机器），立即吊销授权');
-    await this.revokeLicense();
+    this.logger.warn('运行时 deviceId 与数据库不一致，可能是容器重启导致设备指纹变化，需要重新激活');
     return false;
   }
 
