@@ -9,14 +9,11 @@ import { PrismaService } from '../../prisma/prisma.service';
 import { AuthenticatedUser } from '../../common/decorators/current-user.decorator';
 import { fromJsonString, toJsonString } from '../../common/utils';
 
-const FLOW_SETTING_KEY = 'approval.flow';
-const APPROVAL_ENTITY_NAME = 'Approval';
-
 export interface ApprovalLevel {
-  level: number; // 1-5
+  level: number;
   name?: string;
   approverType: 'user' | 'team';
-  approverIds: string[]; // 用户 ID 或团队 ID
+  approverIds: string[];
 }
 
 export interface ApprovalFlow {
@@ -44,7 +41,8 @@ export interface ApprovalInstanceData {
   entityId?: string;
   entityName?: string;
   currentLevel: number;
-  status: 'pending' | 'approved' | 'rejected';
+  totalLevels: number;
+  status: 'pending' | 'approved' | 'rejected' | 'rolled_back' | 'cancelled';
   levels: ApprovalLevel[];
   steps: ApprovalStep[];
   submittedById: string;
@@ -58,18 +56,6 @@ export interface ApprovalInstance extends ApprovalInstanceData {
   updatedAt: Date;
 }
 
-// 本地 Record 行类型 (避免 Prisma stub 类型问题)
-interface RecordRow {
-  id: string;
-  entityId: string;
-  name: string;
-  data: string;
-  createdById: string | null;
-  createdAt: Date;
-  updatedAt: Date;
-  deletedAt: Date | null;
-}
-
 function displayName(user: AuthenticatedUser): string {
   const name = `${user.firstName ?? ''} ${user.lastName ?? ''}`.trim();
   return name || user.username;
@@ -78,35 +64,125 @@ function displayName(user: AuthenticatedUser): string {
 @Injectable()
 export class ApprovalService {
   private readonly logger = new Logger(ApprovalService.name);
+  private migrated = false;
 
   constructor(private readonly prisma: PrismaService) {}
 
-  // ---------- 流程定义 (存 Setting 表) ----------
-  private async readFlows(): Promise<ApprovalFlow[]> {
-    const setting = await this.prisma.setting.findUnique({
-      where: { key: FLOW_SETTING_KEY },
+  /**
+   * 一次性数据迁移：将旧的 Setting/Record 表中的审批数据
+   * 迁移到新的 ApprovalFlow/ApprovalInstance 独立表。
+   */
+  private async migrateFromLegacy(): Promise<void> {
+    if (this.migrated) return;
+    this.migrated = true;
+
+    // 1. 迁移流程定义 (从 Setting 表)
+    const flowSetting = await this.prisma.setting.findUnique({
+      where: { key: 'approval.flow' },
     });
-    if (!setting) return [];
-    const flows = fromJsonString<ApprovalFlow[]>(setting.value, []);
-    return Array.isArray(flows) ? flows : [];
+    if (flowSetting) {
+      const oldFlows = fromJsonString<ApprovalFlow[]>(flowSetting.value, []);
+      for (const flow of oldFlows) {
+        const exists = await this.prisma.approvalFlow.findUnique({
+          where: { code: flow.id },
+        });
+        if (!exists) {
+          await this.prisma.approvalFlow.create({
+            data: {
+              name: flow.name,
+              code: flow.id,
+              description: flow.description || null,
+              config: toJsonString(flow.levels),
+              isActive: true,
+              createdAt: flow.createdAt ? new Date(flow.createdAt) : new Date(),
+              updatedAt: flow.updatedAt ? new Date(flow.updatedAt) : new Date(),
+            },
+          });
+        }
+      }
+      await this.prisma.setting.delete({
+        where: { key: 'approval.flow' },
+      }).catch(() => {});
+      this.logger.log(`审批流程迁移完成: ${oldFlows.length} 条`);
+    }
+
+    // 2. 迁移审批实例 (从 Record 表, entity='Approval')
+    const oldEntity = await this.prisma.entityDef.findUnique({
+      where: { name: 'Approval' },
+    });
+    if (oldEntity) {
+      const oldRecords = await this.prisma.record.findMany({
+        where: { entityId: oldEntity.id, deletedAt: null },
+      });
+      for (const record of oldRecords) {
+        const data = fromJsonString<ApprovalInstanceData>(
+          record.data,
+          {} as ApprovalInstanceData,
+        );
+        const levels = data.levels || [];
+        const steps = data.steps || [];
+        const exists = await this.prisma.approvalInstance.findUnique({
+          where: { id: record.id },
+        });
+        if (!exists) {
+          await this.prisma.approvalInstance.create({
+            data: {
+              id: record.id,
+              flowId: data.flowId || '',
+              title: data.title || record.name,
+              status: data.status || 'pending',
+              currentLevel: data.currentLevel || 1,
+              totalLevels: levels.length || 1,
+              levels: toJsonString(levels),
+              applicantId: data.submittedById || record.createdById || '',
+              applicantName: data.submittedByName || null,
+              submittedAt: data.submittedAt ? new Date(data.submittedAt) : record.createdAt,
+              currentComment: toJsonString(steps),
+              createdAt: record.createdAt,
+              updatedAt: record.updatedAt,
+            },
+          });
+        }
+      }
+      // 软删除旧 Record
+      await this.prisma.record.updateMany({
+        where: { entityId: oldEntity.id },
+        data: { deletedAt: new Date() },
+      });
+      // 删除旧实体
+      await this.prisma.entityDef.delete({
+        where: { id: oldEntity.id },
+      }).catch(() => {});
+      this.logger.log(`审批实例迁移完成: ${oldRecords.length} 条`);
+    }
   }
 
-  private async writeFlows(flows: ApprovalFlow[]): Promise<void> {
-    const value = toJsonString(flows);
-    await this.prisma.setting.upsert({
-      where: { key: FLOW_SETTING_KEY },
-      create: { key: FLOW_SETTING_KEY, value, type: 'json' },
-      update: { value, type: 'json' },
-    });
+  // ---------- 流程定义 (独立 ApprovalFlow 表) ----------
+
+  private flowTransform(row: any): ApprovalFlow {
+    return {
+      id: row.code,
+      name: row.name,
+      description: row.description || undefined,
+      levels: fromJsonString<ApprovalLevel[]>(row.config, []),
+      createdAt: row.createdAt.toISOString(),
+      updatedAt: row.updatedAt.toISOString(),
+    };
   }
 
   async getFlows(): Promise<ApprovalFlow[]> {
-    return this.readFlows();
+    await this.migrateFromLegacy();
+    const rows = await this.prisma.approvalFlow.findMany({
+      where: { deletedAt: null, isActive: true },
+      orderBy: { createdAt: 'asc' },
+    });
+    return rows.map((r) => this.flowTransform(r));
   }
 
   async createFlow(
     data: Partial<ApprovalFlow> & { name: string; levels: ApprovalLevel[] },
   ): Promise<ApprovalFlow> {
+    await this.migrateFromLegacy();
     const levels = data.levels ?? [];
     if (!levels.length) {
       throw new BadRequestException('审批流程至少需要 1 个级别');
@@ -125,125 +201,81 @@ export class ApprovalService {
         throw new BadRequestException('每个级别必须配置至少 1 个审批人');
       }
     }
-    const flows = await this.readFlows();
-    const now = new Date().toISOString();
     const sortedLevels = levels
       .map((lv, idx) => ({ ...lv, level: idx + 1 }))
       .sort((a, b) => a.level - b.level);
-    const flow: ApprovalFlow = {
-      id: data.id || `flow_${Date.now()}`,
-      name: data.name,
-      description: data.description,
-      levels: sortedLevels,
-      createdAt: now,
-      updatedAt: now,
-    };
-    const idx = flows.findIndex((f) => f.id === flow.id);
-    if (idx >= 0) {
-      flow.createdAt = flows[idx].createdAt;
-      flows[idx] = flow;
-    } else {
-      flows.push(flow);
-    }
-    await this.writeFlows(flows);
-    return flow;
+    const code = data.id || `flow_${Date.now()}`;
+
+    await this.prisma.approvalFlow.upsert({
+      where: { code },
+      create: {
+        name: data.name,
+        code,
+        description: data.description || null,
+        config: toJsonString(sortedLevels),
+        isActive: true,
+      },
+      update: {
+        name: data.name,
+        description: data.description || null,
+        config: toJsonString(sortedLevels),
+        isActive: true,
+      },
+    });
+
+    const flow = await this.prisma.approvalFlow.findUnique({ where: { code } });
+    return this.flowTransform(flow!);
   }
 
   async deleteFlow(id: string): Promise<{ success: true }> {
-    const flows = await this.readFlows();
-    const idx = flows.findIndex((f) => f.id === id);
-    if (idx < 0) throw new NotFoundException(`审批流程 '${id}' 不存在`);
-    flows.splice(idx, 1);
-    await this.writeFlows(flows);
+    await this.migrateFromLegacy();
+    const flow = await this.prisma.approvalFlow.findUnique({
+      where: { code: id },
+    });
+    if (!flow || flow.deletedAt) {
+      throw new NotFoundException(`审批流程 '${id}' 不存在`);
+    }
+    await this.prisma.approvalFlow.update({
+      where: { code: id },
+      data: { deletedAt: new Date(), isActive: false },
+    });
     return { success: true };
   }
 
-  // ---------- 审批实例 (存 Record 表, entity='Approval') ----------
-  private async getApprovalEntityId(): Promise<string> {
-    const entity = await this.prisma.entityDef.findUnique({
-      where: { name: APPROVAL_ENTITY_NAME },
-    });
-    if (entity) return entity.id;
-    const created = await this.prisma.entityDef.create({
-      data: {
-        name: APPROVAL_ENTITY_NAME,
-        label: '审批',
-        labelSingular: '审批',
-        labelPlural: '审批',
-        description: '分级审批实例',
-      },
-    });
-    return created.id;
-  }
+  // ---------- 审批实例 (独立 ApprovalInstance 表) ----------
 
-  private buildInstance(record: RecordRow): ApprovalInstance {
-    const data = fromJsonString<ApprovalInstanceData>(
-      record.data,
-      {} as ApprovalInstanceData,
-    );
+  private instanceTransform(row: any): ApprovalInstance {
+    const levels = fromJsonString<ApprovalLevel[]>(row.levels, []);
+    const steps = fromJsonString<ApprovalStep[]>(row.currentComment || '[]', []);
+    const data: ApprovalInstanceData = {
+      flowId: row.flowId,
+      flowName: '',
+      title: row.title,
+      currentLevel: row.currentLevel,
+      totalLevels: row.totalLevels,
+      status: row.status as ApprovalInstanceData['status'],
+      levels,
+      steps,
+      submittedById: row.applicantId,
+      submittedByName: row.applicantName || undefined,
+      submittedAt: row.submittedAt.toISOString(),
+    };
     return {
-      id: record.id,
+      id: row.id,
       ...data,
-      createdAt: record.createdAt,
-      updatedAt: record.updatedAt,
+      createdAt: row.createdAt,
+      updatedAt: row.updatedAt,
     };
   }
 
-  private async getInstanceRow(id: string): Promise<RecordRow> {
-    const record = (await this.prisma.record.findUnique({
-      where: { id },
-    })) as RecordRow | null;
-    if (!record || record.deletedAt) {
+  private async getInstanceRow(id: string) {
+    const row = await this.prisma.approvalInstance.findFirst({
+      where: { id, deletedAt: null },
+    });
+    if (!row) {
       throw new NotFoundException('审批实例不存在');
     }
-    return record;
-  }
-
-  async submitApproval(
-    dto: { flowId: string; title: string; entityId?: string; entityName?: string },
-    user: AuthenticatedUser,
-  ): Promise<ApprovalInstance> {
-    if (!dto?.flowId) throw new BadRequestException('flowId 不能为空');
-    if (!dto?.title?.trim()) throw new BadRequestException('审批标题不能为空');
-    const flows = await this.readFlows();
-    const flow = flows.find((f) => f.id === dto.flowId);
-    if (!flow) throw new NotFoundException(`审批流程 '${dto.flowId}' 不存在`);
-    if (!flow.levels.length) {
-      throw new BadRequestException('审批流程未配置级别');
-    }
-    const entityId = await this.getApprovalEntityId();
-    const now = new Date().toISOString();
-    const data: ApprovalInstanceData = {
-      flowId: flow.id,
-      flowName: flow.name,
-      title: dto.title.trim(),
-      entityId: dto.entityId,
-      entityName: dto.entityName,
-      currentLevel: flow.levels[0].level,
-      status: 'pending',
-      levels: flow.levels,
-      steps: [
-        {
-          level: flow.levels[0].level,
-          action: 'submit',
-          userId: user.id,
-          userName: displayName(user),
-          at: now,
-        },
-      ],
-      submittedById: user.id,
-      submittedByName: displayName(user),
-      submittedAt: now,
-    };
-    const record = (await this.prisma.record.create({
-      data: {
-        entityId,
-        name: data.title,
-        data: toJsonString(data),
-        createdById: user.id,
-      },
-    })) as RecordRow;
-    return this.buildInstance(record);
+    return row;
   }
 
   private async isApprover(
@@ -254,7 +286,6 @@ export class ApprovalService {
     if (level.approverType === 'user') {
       return level.approverIds.includes(user.id);
     }
-    // team: 校验用户是否属于配置的任意团队
     const memberships = await this.prisma.teamMember.findMany({
       where: { userId: user.id, teamId: { in: level.approverIds } },
       select: { teamId: true },
@@ -262,15 +293,69 @@ export class ApprovalService {
     return memberships.length > 0;
   }
 
-  private async saveInstance(
-    record: RecordRow,
-    data: ApprovalInstanceData,
+  async submitApproval(
+    dto: { flowId: string; title: string; entityId?: string; entityName?: string },
+    user: AuthenticatedUser,
   ): Promise<ApprovalInstance> {
-    const updated = (await this.prisma.record.update({
-      where: { id: record.id },
-      data: { data: toJsonString(data) },
-    })) as RecordRow;
-    return this.buildInstance(updated);
+    await this.migrateFromLegacy();
+    if (!dto?.flowId) throw new BadRequestException('flowId 不能为空');
+    if (!dto?.title?.trim()) throw new BadRequestException('审批标题不能为空');
+    const flow = await this.prisma.approvalFlow.findUnique({
+      where: { code: dto.flowId },
+    });
+    if (!flow) throw new NotFoundException(`审批流程 '${dto.flowId}' 不存在`);
+    const levels = fromJsonString<ApprovalLevel[]>(flow.config, []);
+    if (!levels.length) {
+      throw new BadRequestException('审批流程未配置级别');
+    }
+    const now = new Date();
+    const nowStr = now.toISOString();
+    const firstLevel = levels[0];
+    const steps: ApprovalStep[] = [
+      {
+        level: firstLevel.level,
+        action: 'submit',
+        userId: user.id,
+        userName: displayName(user),
+        at: nowStr,
+      },
+    ];
+    const row = await this.prisma.approvalInstance.create({
+      data: {
+        flowId: flow.code,
+        title: dto.title.trim(),
+        status: 'pending',
+        currentLevel: firstLevel.level,
+        totalLevels: levels.length,
+        levels: toJsonString(levels),
+        applicantId: user.id,
+        applicantName: displayName(user),
+        submittedAt: now,
+        currentComment: toJsonString(steps),
+      },
+    });
+    return this.instanceTransform(row);
+  }
+
+  private async saveInstance(
+    id: string,
+    data: {
+      status: string;
+      currentLevel: number;
+      steps: ApprovalStep[];
+      finishedAt?: Date;
+    },
+  ): Promise<ApprovalInstance> {
+    const row = await this.prisma.approvalInstance.update({
+      where: { id },
+      data: {
+        status: data.status,
+        currentLevel: data.currentLevel,
+        currentComment: toJsonString(data.steps),
+        finishedAt: data.finishedAt || null,
+      },
+    });
+    return this.instanceTransform(row);
   }
 
   async approve(
@@ -278,38 +363,38 @@ export class ApprovalService {
     comment: string | undefined,
     user: AuthenticatedUser,
   ): Promise<ApprovalInstance> {
-    const record = await this.getInstanceRow(id);
-    const data = fromJsonString<ApprovalInstanceData>(
-      record.data,
-      {} as ApprovalInstanceData,
-    );
-    if (data.status !== 'pending') {
+    await this.migrateFromLegacy();
+    const row = await this.getInstanceRow(id);
+    if (row.status !== 'pending') {
       throw new BadRequestException('该审批已结束');
     }
-    const currentLevel = data.levels.find((l) => l.level === data.currentLevel);
+    const levels = fromJsonString<ApprovalLevel[]>(row.levels, []);
+    const currentLevel = levels.find((l) => l.level === row.currentLevel);
     if (!currentLevel) {
       throw new BadRequestException('当前审批级别配置异常');
     }
     if (!(await this.isApprover(user, currentLevel))) {
       throw new ForbiddenException('您不是当前级别的审批人');
     }
-    data.steps.push({
-      level: data.currentLevel,
+    const steps = fromJsonString<ApprovalStep[]>(row.currentComment || '[]', []);
+    steps.push({
+      level: row.currentLevel,
       action: 'approve',
       userId: user.id,
       userName: displayName(user),
       comment,
       at: new Date().toISOString(),
     });
-    const nextLevels = data.levels
-      .filter((l) => l.level > data.currentLevel)
+    const nextLevels = levels
+      .filter((l) => l.level > row.currentLevel)
       .sort((a, b) => a.level - b.level);
-    if (nextLevels.length === 0) {
-      data.status = 'approved';
-    } else {
-      data.currentLevel = nextLevels[0].level;
-    }
-    return this.saveInstance(record, data);
+    const isFinished = nextLevels.length === 0;
+    return this.saveInstance(id, {
+      status: isFinished ? 'approved' : 'pending',
+      currentLevel: isFinished ? row.currentLevel : nextLevels[0].level,
+      steps,
+      finishedAt: isFinished ? new Date() : undefined,
+    });
   }
 
   async reject(
@@ -317,31 +402,34 @@ export class ApprovalService {
     comment: string | undefined,
     user: AuthenticatedUser,
   ): Promise<ApprovalInstance> {
-    const record = await this.getInstanceRow(id);
-    const data = fromJsonString<ApprovalInstanceData>(
-      record.data,
-      {} as ApprovalInstanceData,
-    );
-    if (data.status !== 'pending') {
+    await this.migrateFromLegacy();
+    const row = await this.getInstanceRow(id);
+    if (row.status !== 'pending') {
       throw new BadRequestException('该审批已结束');
     }
-    const currentLevel = data.levels.find((l) => l.level === data.currentLevel);
+    const levels = fromJsonString<ApprovalLevel[]>(row.levels, []);
+    const currentLevel = levels.find((l) => l.level === row.currentLevel);
     if (!currentLevel) {
       throw new BadRequestException('当前审批级别配置异常');
     }
     if (!(await this.isApprover(user, currentLevel))) {
       throw new ForbiddenException('您不是当前级别的审批人');
     }
-    data.steps.push({
-      level: data.currentLevel,
+    const steps = fromJsonString<ApprovalStep[]>(row.currentComment || '[]', []);
+    steps.push({
+      level: row.currentLevel,
       action: 'reject',
       userId: user.id,
       userName: displayName(user),
       comment,
       at: new Date().toISOString(),
     });
-    data.status = 'rejected';
-    return this.saveInstance(record, data);
+    return this.saveInstance(id, {
+      status: 'rejected',
+      currentLevel: row.currentLevel,
+      steps,
+      finishedAt: new Date(),
+    });
   }
 
   async rollback(
@@ -349,56 +437,57 @@ export class ApprovalService {
     comment: string | undefined,
     user: AuthenticatedUser,
   ): Promise<ApprovalInstance> {
-    const record = await this.getInstanceRow(id);
-    const data = fromJsonString<ApprovalInstanceData>(
-      record.data,
-      {} as ApprovalInstanceData,
-    );
-    if (data.status !== 'pending') {
+    await this.migrateFromLegacy();
+    const row = await this.getInstanceRow(id);
+    if (row.status !== 'pending') {
       throw new BadRequestException('该审批已结束');
     }
-    const currentLevel = data.levels.find((l) => l.level === data.currentLevel);
+    const levels = fromJsonString<ApprovalLevel[]>(row.levels, []);
+    const currentLevel = levels.find((l) => l.level === row.currentLevel);
     if (!currentLevel) {
       throw new BadRequestException('当前审批级别配置异常');
     }
     if (!(await this.isApprover(user, currentLevel))) {
       throw new ForbiddenException('您不是当前级别的审批人');
     }
-    const prevLevels = data.levels
-      .filter((l) => l.level < data.currentLevel)
+    const prevLevels = levels
+      .filter((l) => l.level < row.currentLevel)
       .sort((a, b) => b.level - a.level);
     if (prevLevels.length === 0) {
       throw new BadRequestException('已是第一级，无法退回');
     }
-    data.steps.push({
-      level: data.currentLevel,
+    const steps = fromJsonString<ApprovalStep[]>(row.currentComment || '[]', []);
+    steps.push({
+      level: row.currentLevel,
       action: 'rollback',
       userId: user.id,
       userName: displayName(user),
       comment,
       at: new Date().toISOString(),
     });
-    data.currentLevel = prevLevels[0].level;
-    return this.saveInstance(record, data);
+    return this.saveInstance(id, {
+      status: 'pending',
+      currentLevel: prevLevels[0].level,
+      steps,
+    });
   }
 
   async getMyPending(user: AuthenticatedUser): Promise<ApprovalInstance[]> {
-    const entityId = await this.getApprovalEntityId();
-    const records = (await this.prisma.record.findMany({
-      where: { entityId, deletedAt: null },
+    await this.migrateFromLegacy();
+    const rows = await this.prisma.approvalInstance.findMany({
+      where: { deletedAt: null, status: 'pending' },
       orderBy: { createdAt: 'desc' },
-    })) as RecordRow[];
+    });
     const result: ApprovalInstance[] = [];
-    // admin 可查看全部待审批，普通用户仅看到自己是审批人的
     const isAdmin = (user as any).roles?.includes?.('admin') || (user as any).role === 'admin';
-    for (const record of records) {
-      const inst = this.buildInstance(record);
-      if (inst.status !== 'pending') continue;
+    for (const row of rows) {
+      const inst = this.instanceTransform(row);
       if (isAdmin) {
         result.push(inst);
         continue;
       }
-      const currentLevel = inst.levels.find((l) => l.level === inst.currentLevel);
+      const levels = fromJsonString<ApprovalLevel[]>(row.levels, []);
+      const currentLevel = levels.find((l) => l.level === row.currentLevel);
       if (!currentLevel) continue;
       if (await this.isApprover(user, currentLevel)) {
         result.push(inst);
@@ -408,11 +497,11 @@ export class ApprovalService {
   }
 
   async getMySubmitted(user: AuthenticatedUser): Promise<ApprovalInstance[]> {
-    const entityId = await this.getApprovalEntityId();
-    const records = (await this.prisma.record.findMany({
-      where: { entityId, deletedAt: null, createdById: user.id },
+    await this.migrateFromLegacy();
+    const rows = await this.prisma.approvalInstance.findMany({
+      where: { deletedAt: null, applicantId: user.id },
       orderBy: { createdAt: 'desc' },
-    })) as RecordRow[];
-    return records.map((r) => this.buildInstance(r));
+    });
+    return rows.map((r) => this.instanceTransform(r));
   }
 }
