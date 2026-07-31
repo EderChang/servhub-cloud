@@ -56,26 +56,42 @@ export class LicenseService implements OnModuleInit {
       const raw = fs.readFileSync(this.licenseFilePath, 'utf8');
       const data = JSON.parse(raw) as LicenseWithSignature;
       if (!data || !data.token) return null;
-      if (!data.integritySignature) return null;
-      const expected = this.computeIntegritySignature({
-        token: data.token,
-        expiresAt: data.expiresAt instanceof Date ? data.expiresAt : new Date(data.expiresAt),
-        codeType: data.codeType,
-        seatsLimit: data.seatsLimit,
-        deviceId: data.deviceId,
-        status: data.status,
-      });
-      if (!this.safeEqual(expected, data.integritySignature)) {
-        this.logger.warn('license.json 完整性签名校验失败（文件可能被篡改），忽略');
-        return null;
-      }
-      return {
+      const normalized: LicenseWithSignature = {
         ...data,
         expiresAt: data.expiresAt instanceof Date ? data.expiresAt : new Date(data.expiresAt),
         lastHeartbeatAt: data.lastHeartbeatAt
           ? (data.lastHeartbeatAt instanceof Date ? data.lastHeartbeatAt : new Date(data.lastHeartbeatAt))
           : null,
       };
+
+      // 老版本写入的 license.json 没有 integritySignature，兼容并自动补签
+      if (!normalized.integritySignature) {
+        this.logger.log('license.json 无完整性签名（老版本），自动迁移补签');
+        normalized.integritySignature = this.computeIntegritySignature({
+          token: normalized.token,
+          expiresAt: normalized.expiresAt,
+          codeType: normalized.codeType,
+          seatsLimit: normalized.seatsLimit,
+          deviceId: normalized.deviceId,
+          status: normalized.status,
+        });
+        this.saveLicenseToFile(normalized);
+        return normalized;
+      }
+
+      const expected = this.computeIntegritySignature({
+        token: normalized.token,
+        expiresAt: normalized.expiresAt,
+        codeType: normalized.codeType,
+        seatsLimit: normalized.seatsLimit,
+        deviceId: normalized.deviceId,
+        status: normalized.status,
+      });
+      if (!this.safeEqual(expected, normalized.integritySignature)) {
+        this.logger.warn('license.json 完整性签名校验失败（文件可能被篡改），忽略该文件');
+        return null;
+      }
+      return normalized;
     } catch {
       return null;
     }
@@ -522,12 +538,55 @@ export class LicenseService implements OnModuleInit {
   }
 
   /**
+   * 完整性签名为空，说明这是老版本激活后遗留的数据（升级前没有 integritySignature 机制），
+   * 需要执行一次性迁移而不是当成篡改。
+   */
+  private integrityNeedsMigration(license: { integritySignature?: string | null }): boolean {
+    return !license.integritySignature;
+  }
+
+  /**
+   * 验证完整性签名是否匹配；若尚未迁移（null），同步写入签名并返回 true
+   */
+  private async verifyOrMigrateIntegrity(license: LicenseWithSignature): Promise<boolean> {
+    if (this.integrityNeedsMigration(license)) {
+      this.logger.log('数据库 license 无完整性签名（老版本），执行迁移补签');
+      try {
+        await this.refreshIntegritySignature(license);
+        // 刷新到文件
+        const after = await this.getLicenseWithSignature();
+        if (after && after.status === 'active') this.saveLicenseToFile(after);
+        return true;
+      } catch (err) {
+        this.logger.warn('完整性签名迁移失败: ' + (err instanceof Error ? err.message : String(err)));
+        return false;
+      }
+    }
+    const expected = this.computeIntegritySignature({
+      token: license.token,
+      expiresAt: license.expiresAt,
+      codeType: license.codeType,
+      seatsLimit: license.seatsLimit,
+      deviceId: license.deviceId,
+      status: license.status,
+    });
+    if (this.safeEqual(expected, license.integritySignature!)) return true;
+
+    // 签名确实不匹配 → 疑似篡改，记录日志并吊销
+    this.logger.error('完整性签名校验失败（疑似篡改 license 数据），立即吊销');
+    await this.revokeLicense();
+    return false;
+  }
+
+  /**
    * 验证完整性签名是否匹配
+   * @deprecated 请使用 verifyOrMigrateIntegrity 以避免把老数据误判为篡改
    */
   private verifyIntegritySignature(license: LicenseWithSignature): boolean {
     if (!license.integritySignature) {
-      // 无签名视为不匹配（首次激活后会被设置）
-      return false;
+      // 老版本未迁移：不要直接判为失败，调用方应改走 verifyOrMigrateIntegrity
+      this.logger.warn('调用 verifyIntegritySignature 但签名为 null；返回 true 等待迁移路径处理');
+      return true;
     }
     const expected = this.computeIntegritySignature({
       token: license.token,
@@ -776,10 +835,8 @@ export class LicenseService implements OnModuleInit {
       return { valid: false, remainingSeconds: 0, needReactivate: true };
     }
 
-    // 完整性签名校验
-    if (!this.verifyIntegritySignature(license)) {
-      this.logger.error('完整性签名校验失败（疑似篡改 license 数据），立即吊销');
-      await this.revokeLicense();
+    // 完整性签名校验（支持老数据自动补签迁移）
+    if (!(await this.verifyOrMigrateIntegrity(license))) {
       return { valid: false, remainingSeconds: 0, needReactivate: true };
     }
 
@@ -855,11 +912,10 @@ export class LicenseService implements OnModuleInit {
       // 离线宽限期缩短至 24 小时，并且强制要求完整性签名校验通过
       const lastHb = license.lastHeartbeatAt ? license.lastHeartbeatAt.getTime() : 0;
       if (now - lastHb < OFFLINE_GRACE_MS) {
-        // 离线宽限期内仍需验证完整性签名
+        // 离线宽限期内仍需验证完整性签名（支持老数据自动补签迁移）
         const graceLicense = await this.getLicenseWithSignature();
-        if (!graceLicense || !this.verifyIntegritySignature(graceLicense)) {
-          this.logger.error('离线宽限期内完整性签名校验失败，立即吊销');
-          await this.revokeLicense();
+        if (!graceLicense || !(await this.verifyOrMigrateIntegrity(graceLicense))) {
+          // verifyOrMigrateIntegrity 内部已处理吊销日志；仅需要返回 needReactivate
           return { valid: false, remainingSeconds: 0, needReactivate: true };
         }
         return {
@@ -868,7 +924,8 @@ export class LicenseService implements OnModuleInit {
           needReactivate: false,
         };
       }
-      return { valid: false, remainingSeconds: 0, needReactivate: false };
+      // 超离线宽限期：提示需要重新激活（否则 activated=false 但不跳激活页，系统进入死锁）
+        return { valid: false, remainingSeconds: 0, needReactivate: true };
     }
   }
 
@@ -881,10 +938,8 @@ export class LicenseService implements OnModuleInit {
       return null;
     }
 
-    // 完整性签名校验
-    if (!this.verifyIntegritySignature(license)) {
-      this.logger.error('心跳前完整性签名校验失败（疑似篡改），立即吊销');
-      await this.revokeLicense();
+    // 完整性签名校验（支持老数据自动补签迁移）
+    if (!(await this.verifyOrMigrateIntegrity(license))) {
       return null;
     }
 
@@ -1015,10 +1070,8 @@ export class LicenseService implements OnModuleInit {
     // 运行时 deviceId 校验
     if (!(await this.verifyRuntimeDeviceId(license))) return false;
 
-    // 完整性签名校验
-    if (!this.verifyIntegritySignature(license)) {
-      this.logger.error('isActive: 完整性签名校验失败（疑似篡改），立即吊销');
-      await this.revokeLicense();
+    // 完整性签名校验（支持老数据自动补签迁移）
+    if (!(await this.verifyOrMigrateIntegrity(license))) {
       return false;
     }
 
@@ -1148,10 +1201,8 @@ export class LicenseService implements OnModuleInit {
       return { activated: false, status: 'revoked' as const };
     }
 
-    // 完整性签名校验
-    if (!this.verifyIntegritySignature(license)) {
-      this.logger.error('getStatus: 完整性签名校验失败（疑似篡改），立即吊销');
-      await this.revokeLicense();
+    // 完整性签名校验（支持老数据自动补签迁移）
+    if (!(await this.verifyOrMigrateIntegrity(license))) {
       return { activated: false, status: 'revoked' as const };
     }
 
