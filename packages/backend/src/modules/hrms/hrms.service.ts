@@ -60,6 +60,28 @@ interface BrandStats {
   receptionSalesRatio: number | null;
 }
 
+interface ShopStats {
+  shop: string;
+  bindingId: string;
+  days: number;
+  totalSales: number;
+  totalOrders: number;
+  totalReception: number;
+  salesShare: number;
+  avgPrice: number | null;
+  receptionPerOrder: number | null;
+  receptionSalesRatio: number | null;
+}
+
+interface CalculationStep {
+  id: string;
+  title: string;
+  description: string;
+  formula?: string;
+  values?: Array<{ label: string; value: string; highlight?: boolean }>;
+  subSteps?: CalculationStep[];
+}
+
 @Injectable()
 export class HrmsService {
   constructor(
@@ -411,6 +433,32 @@ export class HrmsService {
       typicalPeriodReception + margin,
     );
 
+    // 按店铺维度统计
+    const shopStats = this.buildShopStats(records);
+    const shopPrediction = this.calculateShopPrediction(
+      shopStats,
+      dto.estimatedSales,
+      priceWeight,
+    );
+
+    // 构建详细计算过程
+    const calculationSteps = this.buildCalculationSteps(
+      dto,
+      dimension,
+      periods,
+      capacityDays,
+      maxPerPerson,
+      priceWeight,
+      bufferRate,
+      totalPrediction,
+      shopPrediction,
+      manpower,
+      byPeriod,
+      confidenceLow,
+      confidenceHigh,
+      margin,
+    );
+
     const result = {
       dimension,
       periods,
@@ -426,6 +474,7 @@ export class HrmsService {
       receptionWeight: 1 - priceWeight,
       bufferRate,
       brands: totalPrediction.brands,
+      shops: shopPrediction.shops,
       estimatedOrders: totalPrediction.totalOrders,
       receptionByPrice: totalPrediction.totalReceptionA,
       receptionByRatio: totalPrediction.totalReceptionB,
@@ -441,6 +490,7 @@ export class HrmsService {
         high: Math.ceil(confidenceHigh / (maxPerPerson * capacityDays)),
       },
       byPeriod,
+      calculationSteps,
       formula: {
         pathA: '预估销售额 ÷ 历史客单价 × 历史每单接待量',
         pathB: '预估销售额 × 历史每日接待/销售额中位数',
@@ -1045,6 +1095,313 @@ export class HrmsService {
       values.reduce((sum, value) => sum + (value - mean) ** 2, 0) /
       (values.length - 1);
     return Math.sqrt(variance);
+  }
+
+  private buildShopStats(records: NormalizedRecord[]): ShopStats[] {
+    const grouped = new Map<
+      string,
+      {
+        bindingId: string;
+        sales: number;
+        orders: number;
+        reception: number;
+        daily: Map<
+          string,
+          { sales: number; orders: number; reception: number }
+        >;
+      }
+    >();
+    for (const record of records) {
+      const key = record.bindingName;
+      const current = grouped.get(key) ?? {
+        bindingId: record.bindingId,
+        sales: 0,
+        orders: 0,
+        reception: 0,
+        daily: new Map(),
+      };
+      current.sales += record.sales;
+      current.orders += record.orders;
+      current.reception += record.reception;
+      const day = current.daily.get(record.date) ?? {
+        sales: 0,
+        orders: 0,
+        reception: 0,
+      };
+      day.sales += record.sales;
+      day.orders += record.orders;
+      day.reception += record.reception;
+      current.daily.set(record.date, day);
+      grouped.set(key, current);
+    }
+    const totalSales = Array.from(grouped.values()).reduce(
+      (total, item) => total + item.sales,
+      0,
+    );
+    return Array.from(grouped.entries())
+      .filter(([, item]) => item.daily.size >= 1 && item.sales > 0)
+      .map(([shop, item]) => {
+        const ratios = Array.from(item.daily.values())
+          .filter((day) => day.sales > 0)
+          .map((day) => day.reception / day.sales);
+        return {
+          shop,
+          bindingId: item.bindingId,
+          days: item.daily.size,
+          totalSales: item.sales,
+          totalOrders: item.orders,
+          totalReception: item.reception,
+          salesShare: totalSales > 0 ? item.sales / totalSales : 0,
+          avgPrice: item.orders > 0 ? item.sales / item.orders : null,
+          receptionPerOrder:
+            item.orders > 0 ? item.reception / item.orders : null,
+          receptionSalesRatio: ratios.length ? this.median(ratios) : null,
+        };
+      })
+      .sort((a, b) => b.totalSales - a.totalSales);
+  }
+
+  private calculateShopPrediction(
+    stats: ShopStats[],
+    estimatedSales: number,
+    priceWeight: number,
+  ) {
+    let totalOrders = 0;
+    let totalReceptionA = 0;
+    let totalReceptionB = 0;
+    let totalReception = 0;
+    const shops = stats.map((item) => {
+      const shopSales = estimatedSales * item.salesShare;
+      const estimatedOrders =
+        item.avgPrice && item.avgPrice > 0 ? shopSales / item.avgPrice : 0;
+      const receptionA =
+        item.receptionPerOrder && estimatedOrders > 0
+          ? estimatedOrders * item.receptionPerOrder
+          : null;
+      const receptionB =
+        item.receptionSalesRatio && item.receptionSalesRatio > 0
+          ? shopSales * item.receptionSalesRatio
+          : null;
+      let reception: number;
+      if (receptionA !== null && receptionB !== null) {
+        reception =
+          receptionA * priceWeight + receptionB * (1 - priceWeight);
+      } else {
+        reception = receptionA ?? receptionB ?? 0;
+      }
+      totalOrders += estimatedOrders;
+      totalReceptionA += receptionA ?? 0;
+      totalReceptionB += receptionB ?? 0;
+      totalReception += reception;
+      return {
+        shop: item.shop,
+        bindingId: item.bindingId,
+        historyDays: item.days,
+        salesSharePercent: this.round(item.salesShare * 100, 1),
+        avgPrice: item.avgPrice ? this.round(item.avgPrice, 2) : null,
+        receptionPerOrder: item.receptionPerOrder
+          ? this.round(item.receptionPerOrder, 4)
+          : null,
+        receptionSalesRatio: item.receptionSalesRatio
+          ? this.round(item.receptionSalesRatio, 6)
+          : null,
+        estimatedSales: Math.round(shopSales),
+        estimatedOrders: Math.round(estimatedOrders),
+        receptionByPrice:
+          receptionA === null ? null : Math.round(receptionA),
+        receptionByRatio:
+          receptionB === null ? null : Math.round(receptionB),
+        estimatedReception: Math.round(reception),
+      };
+    });
+    return {
+      shops,
+      totalOrders: Math.round(totalOrders),
+      totalReceptionA: Math.round(totalReceptionA),
+      totalReceptionB: Math.round(totalReceptionB),
+      totalReception: Math.round(totalReception),
+    };
+  }
+
+  private buildCalculationSteps(
+    dto: HrmsPredictDto,
+    dimension: string,
+    periods: number,
+    capacityDays: number,
+    maxPerPerson: number,
+    priceWeight: number,
+    bufferRate: number,
+    totalPrediction: {
+      brands: Array<{
+        brand: string;
+        estimatedSales: number;
+        estimatedOrders: number;
+        receptionByPrice: number | null;
+        receptionByRatio: number | null;
+        estimatedReception: number;
+      }>;
+      totalOrders: number;
+      totalReceptionA: number;
+      totalReceptionB: number;
+      totalReception: number;
+    },
+    shopPrediction: {
+      shops: Array<{
+        shop: string;
+        estimatedSales: number;
+        estimatedOrders: number;
+        receptionByPrice: number | null;
+        receptionByRatio: number | null;
+        estimatedReception: number;
+      }>;
+      totalReception: number;
+    },
+    manpower: {
+      baseManpower: number;
+      bufferedManpower: number;
+      coverageExtra: number;
+      finalManpower: number;
+    },
+    byPeriod: Array<{
+      label: string;
+      estimatedReception: number;
+      baseManpower: number;
+      finalManpower: number;
+    }>,
+    confidenceLow: number,
+    confidenceHigh: number,
+    margin: number,
+  ): CalculationStep[] {
+    const dimensionLabel =
+      dimension === 'daily' ? '单日' : dimension === 'weekly' ? '单周' : '自然月';
+
+    const steps: CalculationStep[] = [
+      {
+        id: 'step-1',
+        title: '第1步：输入参数确认',
+        description: '汇总本次测算的全部输入条件',
+        values: [
+          { label: '预测维度', value: dimensionLabel },
+          { label: '预测周期数', value: `${periods} 个${dimension === 'daily' ? '天' : dimension === 'weekly' ? '周' : '月'}` },
+          { label: '预估总销售额', value: `¥${dto.estimatedSales.toLocaleString('zh-CN')}`, highlight: true },
+          { label: '单人每日接待上限', value: `${maxPerPerson} 人次` },
+          { label: '客单价法权重', value: `${this.round(priceWeight * 100, 0)}%` },
+          { label: '接待比法权重', value: `${this.round((1 - priceWeight) * 100, 0)}%` },
+          { label: '弹性缓冲率', value: `${this.round(bufferRate * 100, 0)}%` },
+          { label: '单周期容量天数', value: `${capacityDays} 天` },
+        ],
+      },
+      {
+        id: 'step-2',
+        title: '第2步：销售分配与订单估算',
+        description: '根据历史销售占比，将预估销售额拆分到各品牌/店铺，并计算预估订单数',
+        formula: '品牌预估销售额 = 总预估销售额 × 品牌历史销售占比；预估订单 = 品牌预估销售额 ÷ 历史客单价',
+        subSteps: totalPrediction.brands.slice(0, 8).map((b, idx) => ({
+          id: `step-2-brand-${idx}`,
+          title: `品牌「${b.brand}」`,
+          description: '拆分销售额与订单估算',
+          values: [
+            { label: '预估销售额', value: `¥${b.estimatedSales.toLocaleString('zh-CN')}` },
+            { label: '预估订单数', value: `${b.estimatedOrders.toLocaleString('zh-CN')} 单` },
+          ],
+        })),
+      },
+      {
+        id: 'step-3',
+        title: '第3步：接待量双路径计算',
+        description: '分别用客单价法（路径A）和接待比法（路径B）计算接待量',
+        subSteps: [
+          {
+            id: 'step-3-a',
+            title: '路径A：客单价法',
+            description: '基于订单量 × 每单接待量的历史比值计算',
+            formula: '接待A = 预估订单 × 历史每单接待量',
+            values: [
+              { label: '总预估订单', value: `${totalPrediction.totalOrders.toLocaleString('zh-CN')} 单` },
+              { label: '客单价法总接待', value: `${totalPrediction.totalReceptionA.toLocaleString('zh-CN')} 人次` },
+            ],
+          },
+          {
+            id: 'step-3-b',
+            title: '路径B：接待比法',
+            description: '基于销售额 × 接待/销售额中位数计算',
+            formula: '接待B = 预估销售额 × 历史接待/销售额中位数',
+            values: [
+              { label: '总预估销售额', value: `¥${dto.estimatedSales.toLocaleString('zh-CN')}` },
+              { label: '接待比法总接待', value: `${totalPrediction.totalReceptionB.toLocaleString('zh-CN')} 人次` },
+            ],
+          },
+        ],
+      },
+      {
+        id: 'step-4',
+        title: '第4步：融合接待量（加权平均）',
+        description: '使用权重将两种方法的结果融合为最终接待量',
+        formula: `融合接待 = 接待A × ${this.round(priceWeight * 100, 0)}% + 接待B × ${this.round((1 - priceWeight) * 100, 0)}%`,
+        values: [
+          { label: '客单价法接待（A）', value: `${totalPrediction.totalReceptionA.toLocaleString('zh-CN')} 人次` },
+          { label: '接待比法接待（B）', value: `${totalPrediction.totalReceptionB.toLocaleString('zh-CN')} 人次` },
+          { label: '融合后总接待量', value: `${totalPrediction.totalReception.toLocaleString('zh-CN')} 人次`, highlight: true },
+          { label: '接待量95%置信区间', value: `${confidenceLow.toLocaleString('zh-CN')} ~ ${confidenceHigh.toLocaleString('zh-CN')} 人次（±${Math.round(margin)}）` },
+        ],
+      },
+      {
+        id: 'step-5',
+        title: '第5步：人力需求计算',
+        description: '从接待量推导出基础人力、缓冲人力、覆盖补充，最终得到建议部署人数',
+        formula: `基础人力 = ⌈接待量 ÷ (${maxPerPerson} × ${capacityDays})⌉；缓冲人力 = ⌈基础人力 × (1 + ${this.round(bufferRate * 100, 0)}%)⌉；若缓冲=1则+1覆盖补充`,
+        values: [
+          { label: '总接待量', value: `${totalPrediction.totalReception.toLocaleString('zh-CN')} 人次` },
+          { label: '单人周期接待容量', value: `${maxPerPerson * capacityDays} 人次/人` },
+          { label: '基础人力（向上取整）', value: `${manpower.baseManpower} 人` },
+          { label: '缓冲人力（含弹性）', value: `${manpower.bufferedManpower} 人` },
+          { label: '最小覆盖补充', value: manpower.coverageExtra ? '1 人（缓冲=1时自动补充）' : '0 人' },
+          { label: '单周期建议部署', value: `${manpower.finalManpower} 人`, highlight: true },
+        ],
+      },
+    ];
+
+    // Add by-period comparison if multi-period
+    if (byPeriod.length > 1) {
+      const peakPeriod = byPeriod.reduce(
+        (peak, p) => (p.finalManpower > peak.finalManpower ? p : peak),
+        byPeriod[0],
+      );
+      steps.push({
+        id: 'step-6',
+        title: '第6步：多周期峰值取最大值',
+        description: '多周期测算时，取所有周期中最高的部署要求作为最终建议',
+        subSteps: byPeriod.map((p, idx) => ({
+          id: `step-6-period-${idx}`,
+          title: p.label,
+          description: '各周期独立测算结果',
+          values: [
+            { label: '预估接待', value: `${p.estimatedReception.toLocaleString('zh-CN')} 人次` },
+            { label: '基础人力', value: `${p.baseManpower} 人` },
+            { label: '建议部署', value: `${p.finalManpower} 人`, highlight: p.label === peakPeriod.label },
+          ],
+        })),
+        values: [
+          { label: `选取峰值（${peakPeriod.label}）`, value: `${peakPeriod.finalManpower} 人`, highlight: true },
+        ],
+      });
+    }
+
+    // Add final conclusion step
+    steps.push({
+      id: 'step-final',
+      title: '最终结论',
+      description: '综合以上所有步骤，得出本次测算的最终人力部署建议',
+      values: [
+        { label: '本次预估总销售额', value: `¥${dto.estimatedSales.toLocaleString('zh-CN')}` },
+        { label: '融合预估接待量', value: `${totalPrediction.totalReception.toLocaleString('zh-CN')} 人次` },
+        { label: '基础人力需求', value: `${manpower.baseManpower} 人` },
+        { label: '建议客服部署人数', value: `${manpower.finalManpower} 人`, highlight: true },
+        { label: '人力参考区间（95%置信）', value: `${Math.ceil(confidenceLow / (maxPerPerson * capacityDays))} - ${Math.ceil(confidenceHigh / (maxPerPerson * capacityDays))} 人` },
+      ],
+    });
+
+    return steps;
   }
 
   private round(value: number, digits: number) {

@@ -1270,6 +1270,21 @@ export interface HrmsPredictionSettings {
   updatedAt: string;
 }
 
+export interface CalculationStepValue {
+  label: string;
+  value: string;
+  highlight?: boolean;
+}
+
+export interface CalculationStep {
+  id: string;
+  title: string;
+  description: string;
+  formula?: string;
+  values?: CalculationStepValue[];
+  subSteps?: CalculationStep[];
+}
+
 export interface HrmsPredictionResult {
   dimension: HrmsDimension;
   periods: number;
@@ -1282,6 +1297,20 @@ export interface HrmsPredictionResult {
   bufferRate: number;
   brands: Array<{
     brand: string;
+    historyDays: number;
+    salesSharePercent: number;
+    avgPrice: number | null;
+    receptionPerOrder: number | null;
+    receptionSalesRatio: number | null;
+    estimatedSales: number;
+    estimatedOrders: number;
+    receptionByPrice: number | null;
+    receptionByRatio: number | null;
+    estimatedReception: number;
+  }>;
+  shops: Array<{
+    shop: string;
+    bindingId: string;
     historyDays: number;
     salesSharePercent: number;
     avgPrice: number | null;
@@ -1314,6 +1343,7 @@ export interface HrmsPredictionResult {
     coverageExtra: number;
     finalManpower: number;
   }>;
+  calculationSteps: CalculationStep[];
   formula: {
     pathA: string;
     pathB: string;

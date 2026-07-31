@@ -4,14 +4,17 @@ import {
   Button,
   Card,
   Col,
+  Collapse,
   Empty,
   Form,
   InputNumber,
   Row,
   Segmented,
+  Slider,
   Space,
   Spin,
   Statistic,
+  Steps,
   Table,
   Tag,
   Typography,
@@ -21,11 +24,13 @@ import {
   CalculatorOutlined,
   DatabaseOutlined,
   ReloadOutlined,
+  ShopOutlined,
   TeamOutlined,
 } from '@ant-design/icons';
 import ReactECharts from 'echarts-for-react';
 import {
   hrmsApi,
+  type CalculationStep as CalculationStepType,
   type HrmsDimension,
   type HrmsHistorySummary,
   type HrmsPredictionResult,
@@ -33,7 +38,7 @@ import {
 } from '../../api';
 import './hrms.css';
 
-const { Title, Text } = Typography;
+const { Title, Text, Paragraph } = Typography;
 
 const dimensionLabels: Record<HrmsDimension, string> = {
   daily: '按日',
@@ -49,6 +54,112 @@ function numberText(value?: number | null, digits = 0) {
   });
 }
 
+function CalculationStepCard({
+  step,
+  level = 0,
+}: {
+  step: CalculationStepType;
+  level?: number;
+}) {
+  const containerStyle: React.CSSProperties = {
+    padding: level === 0 ? 0 : 12,
+    marginLeft: level === 0 ? 0 : 16,
+    borderLeft: level === 0 ? 'none' : '2px dashed #e5e7eb',
+    marginBottom: 4,
+  };
+
+  return (
+    <div style={containerStyle}>
+      <div style={{ marginBottom: 8 }}>
+        <Text
+          strong
+          style={{
+            fontSize: level === 0 ? 15 : 13,
+            color: level === 0 ? '#1f2937' : '#4b5563',
+          }}
+        >
+          {step.title}
+        </Text>
+      </div>
+      {step.description && (
+        <Paragraph type="secondary" style={{ marginBottom: 8, fontSize: 12 }}>
+          {step.description}
+        </Paragraph>
+      )}
+      {step.formula && (
+        <div
+          style={{
+            padding: '8px 12px',
+            background: '#f0f5ff',
+            borderRadius: 6,
+            marginBottom: 10,
+            border: '1px solid #d6e4ff',
+            fontSize: 12,
+            fontFamily: 'ui-monospace, SFMono-Regular, Menlo, monospace',
+          }}
+        >
+          <Text style={{ color: '#1d4ed8' }}>{step.formula}</Text>
+        </div>
+      )}
+      {step.values && step.values.length > 0 && (
+        <div
+          style={{
+            display: 'grid',
+            gridTemplateColumns: 'repeat(auto-fill, minmax(200px, 1fr))',
+            gap: 8,
+            marginBottom: 8,
+          }}
+        >
+          {step.values.map((v, i) => {
+            const cardBg = v.highlight ? '#f0fdf4' : '#fafafa';
+            const cardBorder = v.highlight ? '1px solid #bbf7d0' : '1px solid #f0f0f0';
+            const valueColor = v.highlight ? '#15803d' : '#111827';
+            return (
+              <div
+                key={i}
+                style={{
+                  padding: '8px 12px',
+                  borderRadius: 6,
+                  background: cardBg,
+                  border: cardBorder,
+                }}
+              >
+                <div
+                  style={{
+                    fontSize: 11,
+                    color: '#6b7280',
+                    marginBottom: 2,
+                  }}
+                >
+                  {v.label}
+                </div>
+                <div style={{ fontSize: 14 }}>
+                  <Text
+                    strong={!!v.highlight}
+                    style={{
+                      color: valueColor,
+                      fontWeight: v.highlight ? 600 : 500,
+                    }}
+                  >
+                    {v.value}
+                  </Text>
+                </div>
+              </div>
+            );
+          })}
+        </div>
+      )}
+      {step.subSteps && step.subSteps.length > 0 && (
+        <div style={{ marginTop: 8 }}>
+          {step.subSteps.map((sub) => (
+            <CalculationStepCard key={sub.id} step={sub} level={level + 1} />
+          ))}
+        </div>
+      )}
+    </div>
+  );
+}
+
 export default function HrmsPrediction() {
   const [form] = Form.useForm();
   const [dimension, setDimension] = useState<HrmsDimension>('daily');
@@ -57,6 +168,7 @@ export default function HrmsPrediction() {
   const [result, setResult] = useState<HrmsPredictionResult | null>(null);
   const [loading, setLoading] = useState(true);
   const [calculating, setCalculating] = useState(false);
+  const [detailSection, setDetailSection] = useState<string | null>('process');
 
   const loadHistory = async (nextDimension: HrmsDimension) => {
     setLoading(true);
@@ -207,6 +319,82 @@ export default function HrmsPrediction() {
     },
   ];
 
+  const shopColumns = [
+    {
+      title: (
+        <Space>
+          <ShopOutlined />
+          店铺/来源
+        </Space>
+      ),
+      dataIndex: 'shop',
+      fixed: 'left' as const,
+      width: 180,
+    },
+    {
+      title: '历史天数',
+      dataIndex: 'historyDays',
+      width: 100,
+      render: (value: number) => `${value} 天`,
+    },
+    {
+      title: '销售占比',
+      dataIndex: 'salesSharePercent',
+      width: 110,
+      render: (value: number) => <Tag color="geekblue">{value}%</Tag>,
+    },
+    {
+      title: '历史客单价',
+      dataIndex: 'avgPrice',
+      width: 120,
+      render: (value: number | null) =>
+        value === null ? '—' : `¥${numberText(value, 2)}`,
+    },
+    {
+      title: '预估销售额',
+      dataIndex: 'estimatedSales',
+      width: 130,
+      render: (value: number) => `¥${numberText(value)}`,
+    },
+    {
+      title: '预估订单',
+      dataIndex: 'estimatedOrders',
+      width: 110,
+      render: (value: number) => numberText(value),
+    },
+    {
+      title: '客单价法接待',
+      dataIndex: 'receptionByPrice',
+      width: 130,
+      render: (value: number | null) =>
+        value === null ? <Tag color="default">缺数据</Tag> : numberText(value),
+    },
+    {
+      title: '接待比法接待',
+      dataIndex: 'receptionByRatio',
+      width: 130,
+      render: (value: number | null) =>
+        value === null ? <Tag color="default">缺数据</Tag> : numberText(value),
+    },
+    {
+      title: '融合接待量',
+      dataIndex: 'estimatedReception',
+      width: 130,
+      render: (value: number) => (
+        <Text strong style={{ color: '#1677ff' }}>
+          {numberText(value)}
+        </Text>
+      ),
+    },
+  ];
+
+  const processStepsItems = result?.calculationSteps?.map((step) => ({
+    key: step.id,
+    title: step.title
+      .replace(/^第\d+步：/, '')
+      .replace('最终结论', '结论'),
+  }));
+
   return (
     <div className="hrms-page">
       <div className="hrms-page-header">
@@ -219,7 +407,10 @@ export default function HrmsPrediction() {
           </Text>
         </div>
         <div className="hrms-source-summary">
-          <Tag icon={<DatabaseOutlined />} color={history?.sourceCount ? 'blue' : 'default'}>
+          <Tag
+            icon={<DatabaseOutlined />}
+            color={history?.sourceCount ? 'blue' : 'default'}
+          >
             {history?.sourceCount ?? 0} 个有效来源
           </Tag>
           <Tag>{history?.dayCount ?? 0} 天历史数据</Tag>
@@ -245,7 +436,7 @@ export default function HrmsPrediction() {
 
       <div className="hrms-toolbar">
         <Form form={form} layout="vertical">
-          <Row gutter={[14, 8]} align="bottom">
+          <Row gutter={[14, 12]} align="bottom">
             <Col xs={24} md={8} xl={5}>
               <Form.Item label="预测维度" style={{ marginBottom: 0 }}>
                 <Segmented
@@ -278,24 +469,105 @@ export default function HrmsPrediction() {
             </Col>
             {dimension !== 'daily' && (
               <Col xs={12} md={4} xl={3}>
-                <Form.Item name="periods" label="预测周期数" style={{ marginBottom: 0 }}>
+                <Form.Item
+                  name="periods"
+                  label="预测周期数"
+                  style={{ marginBottom: 0 }}
+                >
                   <InputNumber min={1} max={24} style={{ width: '100%' }} />
                 </Form.Item>
               </Col>
             )}
             <Col xs={12} md={5} xl={3}>
-              <Form.Item name="maxPerPerson" label="单人每日接待上限" style={{ marginBottom: 0 }}>
+              <Form.Item
+                name="maxPerPerson"
+                label="单人每日接待上限"
+                style={{ marginBottom: 0 }}
+              >
                 <InputNumber min={1} style={{ width: '100%' }} />
               </Form.Item>
             </Col>
-            <Col xs={12} md={5} xl={3}>
-              <Form.Item name="priceWeight" label="客单价法权重" style={{ marginBottom: 0 }}>
-                <InputNumber min={0} max={100} suffix="%" style={{ width: '100%' }} />
+            <Col xs={24} md={12} xl={6}>
+              <Form.Item
+                name="priceWeight"
+                label={
+                  <Space>
+                    <span>客单价法 / 接待比法 权重</span>
+                    <Form.Item
+                      noStyle
+                      shouldUpdate={(prev, cur) =>
+                        prev.priceWeight !== cur.priceWeight
+                      }
+                    >
+                      {({ getFieldValue }) => {
+                        const w = getFieldValue('priceWeight');
+                        const other = 100 - Number(w ?? 0);
+                        return (
+                          <Tag color="blue">
+                            {w ?? 0}% / {other}%
+                          </Tag>
+                        );
+                      }}
+                    </Form.Item>
+                  </Space>
+                }
+                style={{ marginBottom: 0 }}
+              >
+                <Slider
+                  min={0}
+                  max={100}
+                  step={5}
+                  marks={{
+                    0: '0%',
+                    25: '25%',
+                    50: '50%',
+                    75: '75%',
+                    100: '100%',
+                  }}
+                  tooltip={{
+                    formatter: (v) =>
+                      `客单价法 ${v}% / 接待比法 ${100 - (v ?? 0)}%`,
+                  }}
+                />
               </Form.Item>
             </Col>
-            <Col xs={12} md={5} xl={3}>
-              <Form.Item name="bufferRate" label="弹性缓冲" style={{ marginBottom: 0 }}>
-                <InputNumber min={0} max={100} suffix="%" style={{ width: '100%' }} />
+            <Col xs={24} md={12} xl={5}>
+              <Form.Item
+                name="bufferRate"
+                label={
+                  <Space>
+                    <span>弹性缓冲</span>
+                    <Form.Item
+                      noStyle
+                      shouldUpdate={(prev, cur) =>
+                        prev.bufferRate !== cur.bufferRate
+                      }
+                    >
+                      {({ getFieldValue }) => (
+                        <Tag color="orange">
+                          {getFieldValue('bufferRate') ?? 0}%
+                        </Tag>
+                      )}
+                    </Form.Item>
+                  </Space>
+                }
+                style={{ marginBottom: 0 }}
+              >
+                <Slider
+                  min={0}
+                  max={100}
+                  step={5}
+                  marks={{
+                    0: '0%',
+                    25: '25%',
+                    50: '50%',
+                    75: '75%',
+                    100: '100%',
+                  }}
+                  tooltip={{
+                    formatter: (v) => `缓冲率 ${v}%`,
+                  }}
+                />
               </Form.Item>
             </Col>
             <Col xs={12} md={4} xl={3}>
@@ -352,59 +624,179 @@ export default function HrmsPrediction() {
 
           <div className="hrms-section">
             <div className="hrms-section-heading">
-              <Title level={5} style={{ margin: 0 }}>品牌测算明细</Title>
-              <Tag color="blue">{result.formula.blend}</Tag>
-            </div>
-            <Table
-              rowKey="brand"
-              columns={brandColumns}
-              dataSource={result.brands}
-              pagination={false}
-              scroll={{ x: 1070 }}
-              size="middle"
-            />
-          </div>
-
-          {result.byPeriod.length > 1 && (
-            <div className="hrms-section">
-              <div className="hrms-section-heading">
-                <Title level={5} style={{ margin: 0 }}>周期拆分</Title>
-              </div>
-              <Table
-                rowKey="key"
-                dataSource={result.byPeriod}
-                pagination={false}
-                columns={[
-                  { title: '周期', dataIndex: 'label' },
-                  {
-                    title: '历史销售份额',
-                    dataIndex: 'sharePercent',
-                    render: (value: number) => `${value}%`,
-                  },
-                  {
-                    title: '预估销售额',
-                    dataIndex: 'estimatedSales',
-                    render: (value: number) => `¥${numberText(value)}`,
-                  },
-                  {
-                    title: '预估接待量',
-                    dataIndex: 'estimatedReception',
-                    render: (value: number) => numberText(value),
-                  },
-                  { title: '基础人力', dataIndex: 'baseManpower' },
-                  {
-                    title: '建议部署',
-                    dataIndex: 'finalManpower',
-                    render: (value: number) => <Text strong>{value} 人</Text>,
-                  },
+              <Title level={5} style={{ margin: 0 }}>
+                计算详情
+              </Title>
+              <Segmented
+                size="small"
+                value={detailSection}
+                onChange={(v) => setDetailSection(String(v))}
+                options={[
+                  { label: '🧮 整体计算过程', value: 'process' },
+                  { label: '🏷️ 品牌维度明细', value: 'brand' },
+                  { label: '🏪 店铺维度明细', value: 'shop' },
+                  { label: '📋 周期拆分', value: 'period' },
                 ]}
               />
             </div>
-          )}
+
+            {detailSection === 'process' && (
+              <div>
+                {processStepsItems && processStepsItems.length > 0 && (
+                  <div
+                    style={{
+                      marginBottom: 20,
+                      padding: '16px 24px',
+                      background: '#fafafa',
+                      borderRadius: 8,
+                    }}
+                  >
+                    <Steps
+                      size="small"
+                      current={processStepsItems.length - 1}
+                      items={processStepsItems}
+                    />
+                  </div>
+                )}
+                <Collapse
+                  defaultActiveKey={
+                    result?.calculationSteps?.map((s) => s.id) ?? []
+                  }
+                  items={
+                    result?.calculationSteps?.map((step) => ({
+                      key: step.id,
+                      label: (
+                        <Space>
+                          <Text strong>{step.title}</Text>
+                          {step.description && (
+                            <Text
+                              type="secondary"
+                              style={{ fontSize: 12 }}
+                            >
+                              {step.description.length > 40
+                                ? step.description.slice(0, 40) + '...'
+                                : step.description}
+                            </Text>
+                          )}
+                        </Space>
+                      ),
+                      children: <CalculationStepCard step={step} />,
+                    })) ?? []
+                  }
+                />
+              </div>
+            )}
+
+            {detailSection === 'brand' && (
+              <div>
+                <div
+                  className="hrms-section-heading"
+                  style={{ padding: '0 0 12px 0' }}
+                >
+                  <Tag color="blue">{result.formula.blend}</Tag>
+                </div>
+                <Table
+                  rowKey="brand"
+                  columns={brandColumns}
+                  dataSource={result.brands}
+                  pagination={false}
+                  scroll={{ x: 1070 }}
+                  size="middle"
+                />
+              </div>
+            )}
+
+            {detailSection === 'shop' && (
+              <div>
+                {result.shops && result.shops.length > 0 ? (
+                  <div>
+                    <div style={{ marginBottom: 12 }}>
+                      <Alert
+                        type="info"
+                        showIcon
+                        message="按店铺/数据来源维度的测算结果，有助于了解各渠道的单独人力需求"
+                      />
+                    </div>
+                    <Table
+                      rowKey={(r) => r.bindingId || r.shop}
+                      columns={shopColumns}
+                      dataSource={result.shops}
+                      pagination={false}
+                      scroll={{ x: 1150 }}
+                      size="middle"
+                    />
+                  </div>
+                ) : (
+                  <Empty description="暂无店铺维度数据（请配置店铺级数据接入）" />
+                )}
+              </div>
+            )}
+
+            {detailSection === 'period' && (
+              <div>
+                {result.byPeriod.length > 1 ? (
+                  <Table
+                    rowKey="key"
+                    dataSource={result.byPeriod}
+                    pagination={false}
+                    columns={[
+                      { title: '周期', dataIndex: 'label', width: 120 },
+                      {
+                        title: '历史销售份额',
+                        dataIndex: 'sharePercent',
+                        render: (value: number) => `${value}%`,
+                      },
+                      {
+                        title: '预估销售额',
+                        dataIndex: 'estimatedSales',
+                        render: (value: number) => `¥${numberText(value)}`,
+                      },
+                      {
+                        title: '预估接待量',
+                        dataIndex: 'estimatedReception',
+                        render: (value: number) => numberText(value),
+                      },
+                      {
+                        title: '基础人力',
+                        dataIndex: 'baseManpower',
+                        render: (v: number) => `${v} 人`,
+                      },
+                      {
+                        title: '缓冲人力',
+                        dataIndex: 'bufferedManpower',
+                        render: (v: number) => `${v} 人`,
+                      },
+                      {
+                        title: '覆盖补充',
+                        dataIndex: 'coverageExtra',
+                        render: (v: number) => (v ? '+1 人' : '—'),
+                      },
+                      {
+                        title: '建议部署',
+                        dataIndex: 'finalManpower',
+                        render: (value: number) => (
+                          <Tag
+                            color="green"
+                            style={{ fontSize: 14, padding: '2px 10px' }}
+                          >
+                            <strong>{value} 人</strong>
+                          </Tag>
+                        ),
+                      },
+                    ]}
+                  />
+                ) : (
+                  <Empty description="当前为单日维度，无需周期拆分（切换周/月维度可查看）" />
+                )}
+              </div>
+            )}
+          </div>
 
           <div className="hrms-section">
             <div className="hrms-section-heading">
-              <Title level={5} style={{ margin: 0 }}>计算口径</Title>
+              <Title level={5} style={{ margin: 0 }}>
+                计算口径速查
+              </Title>
             </div>
             <div className="hrms-formula-grid">
               {Object.entries(result.formula).map(([key, value]) => (
@@ -428,7 +820,9 @@ export default function HrmsPrediction() {
       ) : (
         <div className="hrms-section">
           {loading ? (
-            <div style={{ padding: 60, textAlign: 'center' }}><Spin /></div>
+            <div style={{ padding: 60, textAlign: 'center' }}>
+              <Spin />
+            </div>
           ) : (
             <Empty
               image={Empty.PRESENTED_IMAGE_SIMPLE}
@@ -441,7 +835,9 @@ export default function HrmsPrediction() {
       <div className="hrms-section">
         <div className="hrms-section-heading">
           <div>
-            <Title level={5} style={{ margin: 0 }}>历史数据趋势</Title>
+            <Title level={5} style={{ margin: 0 }}>
+              历史数据趋势
+            </Title>
             <Text type="secondary">
               {history?.dateRange.start && history?.dateRange.end
                 ? `${history.dateRange.start} 至 ${history.dateRange.end}`
