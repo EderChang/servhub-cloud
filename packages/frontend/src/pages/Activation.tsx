@@ -99,6 +99,8 @@ export default function Activation() {
     );
   }
 
+  const copyrightText = `© ${new Date().getFullYear()} ${branding.brandTitle || 'ServHub'}. 保留所有权利。`;
+
   return (
     <div className="login-bg" style={{ ...bgStyle, display: 'flex', flexDirection: 'column', justifyContent: 'center', alignItems: 'center' }}>
       {bgImage && <div style={{ position: 'absolute', inset: 0, background: 'rgba(0,0,0,0.45)', zIndex: 1 }} />}
@@ -166,6 +168,23 @@ export default function Activation() {
           </div>
         </Form>
       </Card>
+      <footer
+        style={{
+          position: 'fixed',
+          bottom: 0,
+          left: 0,
+          right: 0,
+          padding: '8px 16px',
+          textAlign: 'center',
+          fontSize: 12,
+          color: bgImage ? 'rgba(255,255,255,0.7)' : 'rgba(0,0,0,0.45)',
+          background: bgImage ? 'rgba(0,0,0,0.3)' : '#fafafa',
+          borderTop: '1px solid rgba(0,0,0,0.06)',
+          zIndex: 10,
+        }}
+      >
+        {copyrightText}
+      </footer>
     </div>
   );
 }

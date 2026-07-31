@@ -793,20 +793,18 @@ export default function MainLayout() {
         >
 <KeepAliveContent />
         </Content>
-        {navigationSettings.copyright && (
-          <footer
-            style={{
-              padding: '8px 16px',
-              textAlign: 'center',
-              fontSize: 12,
-              color: token.colorTextQuaternary,
-              borderTop: `1px solid ${token.colorBorderSecondary}`,
-              background: token.colorBgContainer,
-            }}
-          >
-            {navigationSettings.copyright}
-          </footer>
-        )}
+        <footer
+          style={{
+            padding: '6px 16px',
+            textAlign: 'center',
+            fontSize: 12,
+            color: token.colorTextQuaternary,
+            borderTop: `1px solid ${token.colorBorderSecondary}`,
+            background: token.colorBgContainer,
+          }}
+        >
+          {navigationSettings.copyright || `© ${new Date().getFullYear()} ${navigationSettings.brandTitle || 'ServHub'}. 保留所有权利。`}
+        </footer>
         </Layout>
       </Layout>
       <OnlineHelp open={helpOpen} onToggle={() => setHelpOpen((v) => !v)} />

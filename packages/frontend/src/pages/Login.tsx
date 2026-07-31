@@ -248,17 +248,39 @@ const LoginFormPanel = () => (
     </div>
   );
 
+  const copyrightText = branding.copyright || `© ${new Date().getFullYear()} ${branding.brandTitle || 'ServHub'}. 保留所有权利。`;
+
   return (
     <div
       style={{
         display: 'flex',
-        flexDirection: isMobile ? 'column' : 'row',
+        flexDirection: 'column',
         minHeight: '100vh',
         background: '#fff',
       }}
     >
-      <BrandPanel />
-      <LoginFormPanel />
+      <div
+        style={{
+          display: 'flex',
+          flexDirection: isMobile ? 'column' : 'row',
+          flex: 1,
+        }}
+      >
+        <BrandPanel />
+        <LoginFormPanel />
+      </div>
+      <footer
+        style={{
+          padding: '8px 16px',
+          textAlign: 'center',
+          fontSize: 12,
+          color: 'rgba(0, 0, 0, 0.45)',
+          background: '#fafafa',
+          borderTop: '1px solid #f0f0f0',
+        }}
+      >
+        {copyrightText}
+      </footer>
     </div>
   );
 }

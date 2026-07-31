@@ -57,7 +57,7 @@ export const DEFAULT_NAVIGATION_SETTINGS: NavigationSettings = {
   loginBackgroundUrl: '',
   loginShowDefaultHint: true,
   loginButtonText: '登录',
-  copyright: '',
+  copyright: `© ${new Date().getFullYear()} ServHub. 保留所有权利。`,
 };
 
 export function normalizeNavigationSettings(
@@ -127,6 +127,6 @@ export function normalizeNavigationSettings(
     loginButtonText: typeof value?.loginButtonText === 'string'
       ? value.loginButtonText
       : DEFAULT_NAVIGATION_SETTINGS.loginButtonText,
-    copyright: typeof value?.copyright === 'string' ? value.copyright : '',
+    copyright: typeof value?.copyright === 'string' && value.copyright.trim() ? value.copyright : `© ${new Date().getFullYear()} ServHub. 保留所有权利。`,
   };
 }
