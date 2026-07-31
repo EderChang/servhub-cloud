@@ -10,7 +10,7 @@ import AgreementModal from '../components/AgreementModal';
 const { Title, Text, Paragraph } = Typography;
 const { useBreakpoint } = Grid;
 
-const VIDEO_BG_URL = '/videos/beijing.webm';
+const VIDEO_BG_URL = '/videos/beijing.mp4';
 
 export default function Login() {
   const navigate = useNavigate();
@@ -92,6 +92,7 @@ export default function Login() {
         muted
         loop
         playsInline
+        preload="auto"
         onLoadedData={onVideoReady}
         onError={onVideoReady}
         style={{
@@ -104,7 +105,8 @@ export default function Login() {
           zIndex: 0,
         }}
       >
-        <source src={VIDEO_BG_URL} type="video/webm" />
+        <source src={VIDEO_BG_URL} type="video/mp4" />
+        <source src="/videos/beijing.webm" type="video/webm" />
       </video>
 
       <div
