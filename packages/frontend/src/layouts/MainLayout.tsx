@@ -147,14 +147,21 @@ export default function MainLayout() {
         .catch(() => setNavigationSettings(DEFAULT_NAVIGATION_SETTINGS));
     };
 
-    loadEntities();
+    loadEntities(true);
     loadDashboardDefinitions();
     loadNavigationSettings();
     window.addEventListener('bi-dashboard-definitions-changed', loadDashboardDefinitions);
     window.addEventListener('navigation-config-changed', loadNavigationSettings);
+    // 定期刷新实体列表（60秒），确保多用户间的实体变更能同步
+    const entityInterval = setInterval(() => loadEntities(true), 60_000);
+    // 窗口获得焦点时刷新实体列表
+    const handleFocus = () => loadEntities(true);
+    window.addEventListener('focus', handleFocus);
     return () => {
       window.removeEventListener('bi-dashboard-definitions-changed', loadDashboardDefinitions);
       window.removeEventListener('navigation-config-changed', loadNavigationSettings);
+      clearInterval(entityInterval);
+      window.removeEventListener('focus', handleFocus);
     };
   }, [isAuthenticated, loadEntities]);
 
