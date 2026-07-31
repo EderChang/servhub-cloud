@@ -1,10 +1,11 @@
 import { useEffect, useMemo, useState } from 'react';
 import { Navigate, useNavigate } from 'react-router-dom';
-import { Button, Form, Input, Typography, Alert, Grid, Spin } from 'antd';
+import { Button, Checkbox, Form, Input, Typography, Alert, Grid, Spin } from 'antd';
 import { LockOutlined, UserOutlined } from '@ant-design/icons';
 import { useAuthStore } from '../stores/auth';
 import { settingsApi } from '../api';
 import { DEFAULT_NAVIGATION_SETTINGS } from '../navigation/config';
+import AgreementModal from '../components/AgreementModal';
 
 const { Title, Text, Paragraph } = Typography;
 const { useBreakpoint } = Grid;
@@ -17,6 +18,8 @@ export default function Login() {
   const [form] = Form.useForm<{ username: string; password: string }>();
   const [branding, setBranding] = useState(DEFAULT_NAVIGATION_SETTINGS);
   const [loginError, setLoginError] = useState<string | null>(null);
+  const [agreed, setAgreed] = useState(false);
+  const [agreementOpen, setAgreementOpen] = useState(false);
   const [bgLoaded, setBgLoaded] = useState(false);
 
   useEffect(() => {
@@ -64,6 +67,10 @@ export default function Login() {
   }
 
   const handleSubmit = async (values: { username: string; password: string }) => {
+    if (!agreed) {
+      setAgreementOpen(true);
+      return;
+    }
     setLoginError(null);
     try {
       await login(values.username, values.password);
@@ -255,13 +262,37 @@ const LoginFormPanel = () => (
             />
           </Form.Item>
 
-          <Form.Item style={{ marginBottom: 0, marginTop: 8 }}>
+          <Form.Item style={{ marginBottom: 12, marginTop: 8 }}>
+            <Checkbox
+              checked={agreed}
+              onChange={(e) => {
+                if (e.target.checked) {
+                  setAgreementOpen(true);
+                } else {
+                  setAgreed(false);
+                }
+              }}
+            >
+              我已阅读并同意
+              <a
+                onClick={(e) => {
+                  e.preventDefault();
+                  setAgreementOpen(true);
+                }}
+                style={{ marginLeft: 4 }}
+              >
+                《用户使用协议》《隐私政策》《版权声明》
+              </a>
+            </Checkbox>
+          </Form.Item>
+          <Form.Item style={{ marginBottom: 0 }}>
             <Button
               type="primary"
               htmlType="submit"
               size="large"
               block
               loading={loading}
+              disabled={!agreed}
               style={{ height: 44, borderRadius: 8, fontWeight: 500 }}
             >
               {buttonText}
@@ -305,6 +336,14 @@ const LoginFormPanel = () => (
       >
         {copyrightText}
       </footer>
+      <AgreementModal
+        open={agreementOpen}
+        onClose={() => setAgreementOpen(false)}
+        onAgree={() => {
+          setAgreed(true);
+          setAgreementOpen(false);
+        }}
+      />
     </div>
   );
 }
