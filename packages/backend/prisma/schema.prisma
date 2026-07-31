@@ -405,6 +405,7 @@ model ApprovalInstance {
   id             String   @id @default(cuid())
   flowId         String
   title          String
+  content        String?  // 审批内容
   status         String   @default("pending") // pending | approved | rejected | rolled_back | cancelled
   currentLevel   Int      @default(1)
   totalLevels    Int      @default(1)

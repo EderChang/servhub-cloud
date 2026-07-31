@@ -1875,6 +1875,7 @@ export interface ApprovalInstance {
   flowId: string;
   flowName: string;
   title: string;
+  content?: string;
   entityId?: string;
   entityName?: string;
   currentLevel: number;

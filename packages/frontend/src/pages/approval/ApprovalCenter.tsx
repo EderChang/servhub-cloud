@@ -302,6 +302,7 @@ export default function ApprovalCenter() {
       await approvalApi.submit({
         flowId: values.flowId,
         title: values.title,
+        content: values.content || undefined,
         entityId: values.entityId || undefined,
         entityName: values.entityName || undefined,
       });
@@ -326,17 +327,24 @@ export default function ApprovalCenter() {
         key: 'title',
         ellipsis: true,
         render: (title: string, record) => (
-          <a
-            onClick={() => {
-              if (record.entityName && record.entityId) {
-                navigate(`/record/${record.entityName}/${record.entityId}`);
-              } else {
-                setHistoryTarget(record);
-              }
-            }}
-          >
-            {title}
-          </a>
+          <div>
+            <a
+              onClick={() => {
+                if (record.entityName && record.entityId) {
+                  navigate(`/record/${record.entityName}/${record.entityId}`);
+                } else {
+                  setHistoryTarget(record);
+                }
+              }}
+            >
+              {title}
+            </a>
+            {record.content && (
+              <div style={{ fontSize: 12, color: '#999', marginTop: 2, whiteSpace: 'normal' }}>
+                {record.content.length > 60 ? record.content.slice(0, 60) + '...' : record.content}
+              </div>
+            )}
+          </div>
         ),
       },
       { title: '流程', dataIndex: 'flowName', key: 'flowName', width: 140, ellipsis: true },
@@ -413,17 +421,24 @@ export default function ApprovalCenter() {
         key: 'title',
         ellipsis: true,
         render: (title: string, record) => (
-          <a
-            onClick={() => {
-              if (record.entityName && record.entityId) {
-                navigate(`/record/${record.entityName}/${record.entityId}`);
-              } else {
-                setHistoryTarget(record);
-              }
-            }}
-          >
-            {title}
-          </a>
+          <div>
+            <a
+              onClick={() => {
+                if (record.entityName && record.entityId) {
+                  navigate(`/record/${record.entityName}/${record.entityId}`);
+                } else {
+                  setHistoryTarget(record);
+                }
+              }}
+            >
+              {title}
+            </a>
+            {record.content && (
+              <div style={{ fontSize: 12, color: '#999', marginTop: 2, whiteSpace: 'normal' }}>
+                {record.content.length > 60 ? record.content.slice(0, 60) + '...' : record.content}
+              </div>
+            )}
+          </div>
         ),
       },
       { title: '流程', dataIndex: 'flowName', key: 'flowName', width: 140, ellipsis: true },
@@ -696,6 +711,13 @@ export default function ApprovalCenter() {
                 <Tag color="blue">{historyTarget.flowName}</Tag>
                 <Tag>当前级别：{levelLabel(historyTarget.currentLevel)}</Tag>
               </Space>
+              {historyTarget.content && (
+                <div style={{ marginTop: 12, padding: 12, background: '#f5f5f5', borderRadius: 6, whiteSpace: 'pre-wrap', fontSize: 13, lineHeight: 1.6 }}>
+                  {historyTarget.content}
+                </div>
+              )}
+              <Space wrap size={[8, 8]} style={{ marginTop: 12 }}>
+              </Space>
             </div>
             <Timeline
               items={(historyTarget.steps || [])
@@ -899,6 +921,14 @@ export default function ApprovalCenter() {
             rules={[{ required: true, message: '请输入审批标题' }]}
           >
             <Input placeholder="如：8月份差旅报销" maxLength={100} />
+          </Form.Item>
+          <Form.Item name="content" label="审批内容">
+            <Input.TextArea
+              placeholder="请输入审批内容详情"
+              rows={4}
+              maxLength={2000}
+              showCount
+            />
           </Form.Item>
           <Form.Item name="entityName" label="关联实体名（可选）">
             <Input placeholder="如：Ticket" maxLength={50} />

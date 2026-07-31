@@ -38,6 +38,7 @@ export interface ApprovalInstanceData {
   flowId: string;
   flowName: string;
   title: string;
+  content?: string;
   entityId?: string;
   entityName?: string;
   currentLevel: number;
@@ -251,6 +252,7 @@ export class ApprovalService {
       flowId: row.flowId,
       flowName: '',
       title: row.title,
+      content: row.content || undefined,
       currentLevel: row.currentLevel,
       totalLevels: row.totalLevels,
       status: row.status as ApprovalInstanceData['status'],
@@ -294,7 +296,7 @@ export class ApprovalService {
   }
 
   async submitApproval(
-    dto: { flowId: string; title: string; entityId?: string; entityName?: string },
+    dto: { flowId: string; title: string; content?: string; entityId?: string; entityName?: string },
     user: AuthenticatedUser,
   ): Promise<ApprovalInstance> {
     await this.migrateFromLegacy();
@@ -324,6 +326,7 @@ export class ApprovalService {
       data: {
         flowId: flow.code,
         title: dto.title.trim(),
+        content: dto.content?.trim() || null,
         status: 'pending',
         currentLevel: firstLevel.level,
         totalLevels: levels.length,

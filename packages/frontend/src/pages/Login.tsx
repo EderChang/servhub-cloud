@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useState } from 'react';
 import { Navigate, useNavigate } from 'react-router-dom';
-import { Button, Form, Input, Typography, Alert, Grid } from 'antd';
+import { Button, Form, Input, Typography, Alert, Grid, Spin } from 'antd';
 import { LockOutlined, UserOutlined } from '@ant-design/icons';
 import { useAuthStore } from '../stores/auth';
 import { settingsApi } from '../api';
@@ -17,6 +17,7 @@ export default function Login() {
   const [form] = Form.useForm<{ username: string; password: string }>();
   const [branding, setBranding] = useState(DEFAULT_NAVIGATION_SETTINGS);
   const [loginError, setLoginError] = useState<string | null>(null);
+  const [bgLoaded, setBgLoaded] = useState(false);
 
   useEffect(() => {
     void settingsApi.publicBranding().then((value) => {
@@ -32,7 +33,19 @@ export default function Login() {
         }
         link.href = value.faviconUrl || value.logoUrl || '';
       }
-    }).catch(() => undefined);
+      // 预加载背景图
+      const bgUrl = value.loginBackgroundUrl;
+      if (bgUrl) {
+        const img = new Image();
+        img.onload = () => setBgLoaded(true);
+        img.onerror = () => setBgLoaded(true); // 加载失败也继续显示
+        img.src = bgUrl;
+      } else {
+        setBgLoaded(true); // 无背景图直接就绪
+      }
+    }).catch(() => {
+      setBgLoaded(true);
+    });
   }, []);
 
   const subtitle = branding.loginSubtitle || '一站式客服与工单数字化管理平台';
@@ -75,10 +88,11 @@ const BrandPanel = () => (
         alignItems: 'center',
         justifyContent: 'center',
         padding: '48px 40px',
-        background: backgroundUrl
+        background: backgroundUrl && bgLoaded
           ? `url(${backgroundUrl}) center / cover no-repeat`
           : defaultBgGradient,
         overflow: 'hidden',
+        transition: 'background 0.4s ease',
       }}
     >
       {}
@@ -86,13 +100,22 @@ const BrandPanel = () => (
         style={{
           position: 'absolute',
           inset: 0,
-          background: backgroundUrl
+          background: backgroundUrl && bgLoaded
             ? 'rgba(0,0,0,0.45)'
             : 'transparent',
+          transition: 'background 0.4s ease',
         }}
       />
 
-      {}
+      {/* 加载中显示动画 */}
+      {!bgLoaded && (
+        <div style={{ position: 'relative', zIndex: 2 }}>
+          <Spin size="large" />
+        </div>
+      )}
+
+      {/* 加载完成后显示品牌内容 */}
+      {bgLoaded && (
       <div
         style={{
           position: 'relative',
@@ -145,6 +168,7 @@ const BrandPanel = () => (
           </Paragraph>
         )}
       </div>
+      )}
     </div>
   );
 const LoginFormPanel = () => (
