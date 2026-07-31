@@ -596,20 +596,11 @@ export class HrmsAttendanceService implements OnModuleInit, OnModuleDestroy {
     worksheet.getRow(1).eachCell((cell, column) => {
       headers.set(this.normalizeImportHeader(cell.text), column);
     });
-    const dateColumn = this.findImportColumn(headers, ['日期', '排班日期', 'date', 'workdate']);
     const nameColumn = this.findImportColumn(headers, ['员工姓名', '员工', '姓名', 'employee', 'name']);
+    const dateColumn = this.findImportColumn(headers, ['日期', '排班日期', 'date', 'workdate']);
     const shiftColumn = this.findImportColumn(headers, ['班次名称', '班次', 'shift']);
-    const expectedColumn = this.findImportColumn(headers, [
-      '应出勤小时',
-      '应时',
-      '应出勤',
-      'expectedhours',
-    ]);
-    const noteColumn = this.findImportColumn(headers, ['备注', 'note']);
-    if (!dateColumn || !nameColumn || !shiftColumn) {
-      throw new BadRequestException('表头必须包含“日期、员工姓名、班次”');
-    }
 
+    // 横版格式检测：有员工姓名列，但没有日期/班次列，且第2列起表头能解析为日期
     const [employees, shifts] = await Promise.all([
       this.prisma.hrmsEmployee.findMany({ where: { isActive: true } }),
       this.prisma.hrmsShiftTemplate.findMany({ where: { isActive: true } }),
@@ -622,6 +613,30 @@ export class HrmsAttendanceService implements OnModuleInit, OnModuleDestroy {
     const shiftsByName = new Map(
       shifts.map((shift) => [shift.name.trim(), shift]),
     );
+
+    const isHorizontal = !!nameColumn && !dateColumn && !shiftColumn;
+    if (isHorizontal) {
+      return this.parseHorizontalScheduleImport(
+        worksheet,
+        nameColumn,
+        employeesByName,
+        shiftsByName,
+      );
+    }
+
+    if (!dateColumn || !nameColumn || !shiftColumn) {
+      throw new BadRequestException(
+        '表头必须包含“日期、员工姓名、班次”（竖版），或使用横版模板（员工姓名 + 日期列）',
+      );
+    }
+
+    const expectedColumn = this.findImportColumn(headers, [
+      '应出勤小时',
+      '应时',
+      '应出勤',
+      'expectedhours',
+    ]);
+    const noteColumn = this.findImportColumn(headers, ['备注', 'note']);
 
     const errors: Array<{ row: number; message: string }> = [];
     let created = 0;
@@ -738,44 +753,241 @@ export class HrmsAttendanceService implements OnModuleInit, OnModuleDestroy {
     };
   }
 
-  async createScheduleImportTemplate() {
-    const workbook = new Workbook();
-    const worksheet = workbook.addWorksheet('排班导入');
-    worksheet.columns = [
-      { header: '日期', key: 'date', width: 16 },
-      { header: '员工姓名', key: 'employeeName', width: 18 },
-      { header: '班次', key: 'shift', width: 16 },
-      { header: '应出勤小时', key: 'expectedHours', width: 16 },
-      { header: '备注', key: 'note', width: 30 },
-    ];
-    worksheet.getRow(1).font = { bold: true, color: { argb: 'FFFFFFFF' } };
-    worksheet.getRow(1).fill = {
-      type: 'pattern',
-      pattern: 'solid',
-      fgColor: { argb: 'FF2F5D8A' },
-    };
-    worksheet.views = [{ state: 'frozen', ySplit: 1 }];
-    worksheet.addRow({
-      date: dayjs().format('YYYY-MM-DD'),
-      employeeName: '请替换为系统中的员工姓名',
-      shift: '白班',
-      expectedHours: 8,
-      note: '示例行，导入前请替换或删除',
+  private async parseHorizontalScheduleImport(
+    worksheet: import('exceljs').Worksheet,
+    nameColumn: number,
+    employeesByName: Map<string, any[]>,
+    shiftsByName: Map<string, any>,
+  ) {
+    const errors: Array<{ row: number; message: string }> = [];
+    let created = 0;
+    let updated = 0;
+    let skipped = 0;
+
+    // 解析日期列：跳过员工姓名列，从第2列开始检测日期表头
+    const dateColumns: Array<{ column: number; date: Dayjs }> = [];
+    worksheet.getRow(1).eachCell((cell, column) => {
+      if (column === nameColumn) return;
+      const date = this.parseImportDate(cell.value, cell.text);
+      if (date && date.isValid()) {
+        dateColumns.push({ column, date });
+      }
     });
+
+    if (dateColumns.length === 0) {
+      throw new BadRequestException(
+        '横版模板未识别到日期列，请确保第1行从第2列起为日期（YYYY-MM-DD）',
+      );
+    }
+
+    // 数据从第3行开始（第1行=日期表头，第2行=星期）
+    for (let rowNumber = 3; rowNumber <= worksheet.rowCount; rowNumber += 1) {
+      const row = worksheet.getRow(rowNumber);
+      const employeeName = row.getCell(nameColumn).text.trim();
+      if (!employeeName) continue;
+
+      const matchedEmployees = employeesByName.get(employeeName) ?? [];
+      if (matchedEmployees.length === 0) {
+        errors.push({ row: rowNumber, message: `未找到员工“${employeeName}”` });
+        skipped += 1;
+        continue;
+      }
+      if (matchedEmployees.length > 1) {
+        errors.push({
+          row: rowNumber,
+          message: `员工姓名“${employeeName}”存在重复，请先修改为唯一姓名`,
+        });
+        skipped += 1;
+        continue;
+      }
+      const employee = matchedEmployees[0];
+
+      for (const { column, date } of dateColumns) {
+        const shiftName = row.getCell(column).text.trim();
+        if (!shiftName) continue; // 空单元格 = 不排班
+
+        const shift = shiftsByName.get(shiftName);
+        if (!shift) {
+          errors.push({
+            row: rowNumber,
+            message: `未找到启用班次“${shiftName}”（员工 ${employeeName}，${date.format('YYYY-MM-DD')}）`,
+          });
+          skipped += 1;
+          continue;
+        }
+
+        const workDate = date.startOf('day');
+        const times = this.buildScheduleTimes(workDate.format('YYYY-MM-DD'), shift);
+        const uniqueWhere = {
+          employeeId_workDate: {
+            employeeId: employee.id,
+            workDate: workDate.toDate(),
+          },
+        };
+        const exists = await this.prisma.hrmsSchedule.findUnique({
+          where: uniqueWhere,
+          select: { id: true },
+        });
+        await this.prisma.hrmsSchedule.upsert({
+          where: uniqueWhere,
+          create: {
+            employeeId: employee.id,
+            userId: employee.userId,
+            shiftTemplateId: shift.id,
+            workDate: workDate.toDate(),
+            startAt: times.startAt,
+            endAt: times.endAt,
+            scheduledMinutes: times.scheduledMinutes,
+            expectedMinutes: times.scheduledMinutes,
+            status: 'scheduled',
+          },
+          update: {
+            userId: employee.userId,
+            shiftTemplateId: shift.id,
+            startAt: times.startAt,
+            endAt: times.endAt,
+            scheduledMinutes: times.scheduledMinutes,
+            expectedMinutes: times.scheduledMinutes,
+            status: 'scheduled',
+          },
+        });
+        if (exists) updated += 1;
+        else created += 1;
+      }
+    }
+
+    if (created + updated === 0 && errors.length > 0) {
+      throw new BadRequestException({
+        message: '没有成功导入任何排班',
+        errors,
+      });
+    }
+    return {
+      totalRows: worksheet.rowCount - 2,
+      created,
+      updated,
+      skipped,
+      errors,
+    };
+  }
+
+  async createScheduleImportTemplate() {
+    // 以当前月份为基准；若当月已过 27 号则使用下个月
+    const now = dayjs();
+    const monthStart = now.date() >= 27 ? now.add(1, 'month').startOf('month') : now.startOf('month');
+    const monthEnd = monthStart.endOf('month');
+
+    const days: Dayjs[] = [];
+    let d = monthStart;
+    while (d.isBefore(monthEnd) || d.isSame(monthEnd, 'day')) {
+      days.push(d);
+      d = d.add(1, 'day');
+    }
+
+    // 预填员工和班次列表
+    const [employees, shifts] = await Promise.all([
+      this.prisma.hrmsEmployee.findMany({
+        where: { isActive: true },
+        orderBy: [{ name: 'asc' }],
+      }),
+      this.prisma.hrmsShiftTemplate.findMany({ where: { isActive: true } }),
+    ]);
+
+    const workbook = new Workbook();
+    const worksheet = workbook.addWorksheet('排班导入', {
+      views: [{ state: 'frozen', xSplit: 1, ySplit: 2 }],
+    });
+
+    const weekdayLabels = ['日', '一', '二', '三', '四', '五', '六'];
+
+    // 第1行：员工姓名 + 日期（完整 YYYY-MM-DD）
+    const header1 = ['员工姓名'];
+    for (const day of days) {
+      header1.push(day.format('YYYY-MM-DD'));
+    }
+    worksheet.addRow(header1);
+
+    // 第2行：空 + 星期
+    const header2 = ['星期'];
+    for (const day of days) {
+      header2.push(weekdayLabels[day.day()]);
+    }
+    worksheet.addRow(header2);
+
+    // 预填员工姓名行
+    for (const employee of employees) {
+      const row: (string)[] = [employee.name];
+      for (let i = 0; i < days.length; i += 1) row.push('');
+      worksheet.addRow(row);
+    }
+
+    // 列宽与样式
+    worksheet.getColumn(1).width = 18;
+    for (let i = 2; i <= days.length + 1; i += 1) {
+      worksheet.getColumn(i).width = 12;
+    }
+
+    // 表头样式
+    const headerRow1 = worksheet.getRow(1);
+    const headerRow2 = worksheet.getRow(2);
+    for (let i = 1; i <= days.length + 1; i += 1) {
+      const day = i > 1 ? days[i - 2] : null;
+      const isWeekend = day ? (day.day() === 0 || day.day() === 6) : false;
+      const cell1 = headerRow1.getCell(i);
+      const cell2 = headerRow2.getCell(i);
+      cell1.font = { bold: true, color: { argb: 'FFFFFFFF' }, size: 10 };
+      cell1.alignment = { horizontal: 'center' };
+      cell1.fill = {
+        type: 'pattern',
+        pattern: 'solid',
+        fgColor: { argb: isWeekend ? 'FFB91C1C' : 'FF2F5D8A' },
+      };
+      cell2.font = { bold: true, color: { argb: isWeekend ? 'FFFF4D4F' : 'FFBFBFBF' }, size: 10 };
+      cell2.alignment = { horizontal: 'center' };
+      cell2.fill = {
+        type: 'pattern',
+        pattern: 'solid',
+        fgColor: { argb: 'FFF5F5F5' },
+      };
+    }
+
+    // 数据行样式：周末列加浅色背景
+    for (let rowIdx = 3; rowIdx <= employees.length + 2; rowIdx += 1) {
+      const row = worksheet.getRow(rowIdx);
+      for (let i = 1; i <= days.length + 1; i += 1) {
+        const cell = row.getCell(i);
+        cell.alignment = { horizontal: 'center', vertical: 'middle' };
+        if (i > 1) {
+          const day = days[i - 2];
+          if (day && (day.day() === 0 || day.day() === 6)) {
+            cell.fill = {
+              type: 'pattern',
+              pattern: 'solid',
+              fgColor: { argb: 'FFFFF1F0' },
+            };
+          }
+        }
+      }
+    }
+
+    // 说明 sheet
     const instructions = workbook.addWorksheet('导入说明');
     instructions.columns = [
       { key: 'item', width: 20 },
-      { key: 'detail', width: 80 },
+      { key: 'detail', width: 90 },
     ];
     instructions.addRows([
-      ['匹配规则', '系统按“日期 + 员工姓名”新增或更新当天排班。'],
-      ['员工姓名', '必须与排班管理中的员工档案完全一致；重名员工需先改为唯一姓名。'],
-      ['班次', '必须与“班次设置”中已启用的班次名称完全一致。'],
-      ['日期格式', '推荐 YYYY-MM-DD，例如 2026-07-27。'],
-      ['应出勤小时', '可留空，留空时按班次时长计算；填写范围为 0–24。'],
+      ['模板格式', '横版：第1列为员工姓名，第2列起为日期（YYYY-MM-DD），单元格填写班次名称。'],
+      ['匹配规则', '系统按“员工姓名 + 日期”新增或更新当天排班；单元格留空表示不排班。'],
+      ['员工姓名', '必须与系统员工档案完全一致；重名员工需先改为唯一姓名。模板已预填现有员工。'],
+      ['班次名称', `可用班次：${shifts.map((s) => s.name).join('、') || '（请先在班次设置中创建）'}。填写时需与班次名称完全一致。`],
+      ['日期', `当前模板已生成 ${monthStart.format('YYYY年M月')} 的日期列，可自行修改日期或增删列。`],
+      ['兼容旧版', '仍支持竖版导入（表头含“日期、员工姓名、班次”列）。'],
     ]);
+    instructions.getRow(1).font = { bold: true };
+
     return {
-      fileName: `排班导入模板-${dayjs().format('YYYYMMDD')}.xlsx`,
+      fileName: `排班导入模板-${monthStart.format('YYYYMM')}.xlsx`,
       buffer: await workbook.xlsx.writeBuffer(),
     };
   }
