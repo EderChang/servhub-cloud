@@ -241,6 +241,16 @@ export default function AgreementModal({ open, onClose, onAgree }: AgreementModa
       width={800}
       footer={
         <div style={{ textAlign: 'center' }}>
+          <div style={{ marginBottom: 12 }}>
+            <Button
+              type="link"
+              size="small"
+              onClick={() => setReadTabs(new Set(['user', 'privacy', 'copyright']))}
+              style={{ padding: 0, fontSize: 12 }}
+            >
+              一键确认已阅读全部协议
+            </Button>
+          </div>
           <Checkbox
             checked={allRead}
             disabled={!allRead}

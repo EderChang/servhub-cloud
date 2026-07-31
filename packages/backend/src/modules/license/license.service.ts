@@ -415,19 +415,63 @@ export class LicenseService implements OnModuleInit {
   }
 
   /**
+   * 用旧算法（不含 MAC 和磁盘序列号）生成 deviceId，用于兼容升级前激活的授权
+   */
+  private generateLegacyDeviceId(): string {
+    const components = [
+      os.hostname(),
+      os.cpus()[0]?.model || 'unknown',
+      os.totalmem().toString(),
+      os.platform(),
+      os.arch(),
+    ];
+    return crypto.createHash('sha256')
+      .update(components.join('|'))
+      .digest('hex');
+  }
+
+  /**
    * 比对运行时 deviceId 与数据库存储的 deviceId
-   * 不一致则立即吊销
+   * 不一致时先尝试旧算法兼容（升级迁移），仍不一致才吊销
    */
   private async verifyRuntimeDeviceId(license: { deviceId: string }): Promise<boolean> {
     const runtime = this.getRuntimeDeviceId();
-    if (runtime !== license.deviceId) {
-      this.logger.error(
-        `运行时 deviceId 与数据库不一致（疑似数据库克隆到其他机器），立即吊销授权`,
-      );
-      await this.revokeLicense();
-      return false;
+    if (runtime === license.deviceId) {
+      return true;
     }
-    return true;
+
+    // 尝试用旧算法（不含 MAC/磁盘序列号）比对，兼容升级前激活的授权
+    const legacyId = this.generateLegacyDeviceId();
+    if (legacyId === license.deviceId) {
+      // 旧算法匹配 -> 自动迁移到新 deviceId
+      this.logger.log('检测到旧版 deviceId，自动迁移到增强型设备指纹');
+      try {
+        await this.prisma.systemLicense.update({
+          where: { id: 'default' },
+          data: { deviceId: runtime },
+        });
+        const updatedLicense = await this.prisma.systemLicense.findUnique({ where: { id: 'default' } });
+        if (updatedLicense) {
+          const sig = this.computeIntegritySignature({
+            token: updatedLicense.token,
+            expiresAt: updatedLicense.expiresAt,
+            codeType: updatedLicense.codeType,
+            seatsLimit: updatedLicense.seatsLimit,
+            deviceId: runtime,
+            status: updatedLicense.status,
+          });
+          await this.updateIntegritySignature(sig);
+        }
+        return true;
+      } catch (err) {
+        this.logger.error('deviceId 迁移失败: ' + (err instanceof Error ? err.message : String(err)));
+        return true;
+      }
+    }
+
+    this.logger.error('运行时 deviceId 与数据库不一致（疑似数据库克隆到其他机器），立即吊销授权');
+    await this.revokeLicense();
+    return false;
   }
 
   // ---------------------------------------------------------------------------
