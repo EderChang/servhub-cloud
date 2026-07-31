@@ -326,8 +326,9 @@ export class LicenseService implements OnModuleInit {
   private async ensureIntegrityColumn(): Promise<void> {
     if (this.integrityColumnChecked) return;
     try {
-      const rows = await this.prisma.$queryRaw<{ name: string }[]>`
-        SELECT name FROM pragma_table_info('SystemLicense') WHERE name = 'integritySignature'
+      const rows = await this.prisma.$queryRaw<{ column_name: string }[]>`
+        SELECT column_name FROM information_schema.columns
+        WHERE table_name = 'SystemLicense' AND column_name = 'integritySignature'
       `;
       if (!rows || rows.length === 0) {
         await this.prisma.$executeRawUnsafe(
@@ -347,10 +348,7 @@ export class LicenseService implements OnModuleInit {
    */
   private async updateIntegritySignature(signature: string): Promise<void> {
     try {
-      await this.prisma.$executeRawUnsafe(
-        `UPDATE "SystemLicense" SET "integritySignature" = ? WHERE id = 'default'`,
-        signature,
-      );
+      await this.prisma.$executeRaw`UPDATE "SystemLicense" SET "integritySignature" = ${signature} WHERE id = 'default'`;
     } catch (err) {
       // 列可能尚未存在，尝试添加后重试
       try {
@@ -358,10 +356,7 @@ export class LicenseService implements OnModuleInit {
           'ALTER TABLE "SystemLicense" ADD COLUMN "integritySignature" TEXT',
         );
         this.integrityColumnChecked = true;
-        await this.prisma.$executeRawUnsafe(
-          `UPDATE "SystemLicense" SET "integritySignature" = ? WHERE id = 'default'`,
-          signature,
-        );
+        await this.prisma.$executeRaw`UPDATE "SystemLicense" SET "integritySignature" = ${signature} WHERE id = 'default'`;
       } catch (err2) {
         this.logger.warn(
           `更新 integritySignature 失败: ${err2 instanceof Error ? err2.message : err2}`,
