@@ -393,6 +393,13 @@ export class BiDataService {
     if (!shopId) throw new BadRequestException('缺少 shopId 参数');
     if (!dashboardType) throw new BadRequestException('缺少 dashboardType 参数');
 
+    const safeLimit = Number.isFinite(limit)
+      ? Math.min(100, Math.max(1, Math.floor(limit)))
+      : 50;
+    const safeOffset = Number.isFinite(offset)
+      ? Math.max(0, Math.floor(offset))
+      : 0;
+
     const {
       currentStart: start,
       currentEnd: end,
@@ -481,7 +488,7 @@ export class BiDataService {
     });
 
     const total = records.length;
-    const items = records.slice(offset, offset + limit).map((r) => {
+    const items = records.slice(safeOffset, safeOffset + safeLimit).map((r) => {
       const compare: Record<string, { value: number | null; status: 'up' | 'down' | 'no_data' }> = {};
       const prevKey = buildCurrentCompareKey(r);
       const prevRecord = prevRecordMap.get(prevKey);
@@ -516,7 +523,7 @@ export class BiDataService {
       };
     });
 
-    return { items, total, limit, offset };
+    return { items, total, limit: safeLimit, offset: safeOffset };
   }
 
   async getAnomalies(

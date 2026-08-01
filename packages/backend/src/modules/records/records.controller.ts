@@ -221,7 +221,8 @@ export class RecordsController {
   getSyncedRecords(
     @Param('entityName') entityName: string,
     @Param('id') id: string,
+    @CurrentUser() user: AuthenticatedUser,
   ) {
-    return this.recordsService.getSyncedRecords(entityName, id);
+    return this.recordsService.getSyncedRecords(entityName, id, user);
   }
 }

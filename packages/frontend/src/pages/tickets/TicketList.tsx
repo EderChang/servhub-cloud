@@ -462,7 +462,11 @@ export default function TicketList() {
         render: (_value: unknown, record: DynamicRecord) => {
           const value = readData(record)[column.field];
           const content = field ? (
-            <FieldValue field={field} value={value} />
+            <FieldValue
+              field={field}
+              value={value}
+              mailContext={entity ? { entity, recordId: record.id, recordName: record.name, data: readData(record) } : undefined}
+            />
           ) : (
             <span>{value == null ? '-' : String(value)}</span>
           );
@@ -561,7 +565,7 @@ export default function TicketList() {
   const hasSelection = selectedRowKeys.length > 0;
 
   return (
-    <div>
+    <div className="ticket-page">
       <div
         style={{
           display: 'flex',
@@ -681,6 +685,7 @@ export default function TicketList() {
 
           <Spin spinning={loading}>
             <Table<DynamicRecord>
+              className="ticket-list-table"
               rowKey="id"
               columns={columns}
               dataSource={items}

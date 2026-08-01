@@ -96,6 +96,16 @@ export interface CopyTemplateConfig {
   separator?: string;
 }
 
+export interface EmailTemplateConfig {
+  id: string;
+  name: string;
+  toField?: string;
+  cc?: string;
+  bcc?: string;
+  subject: string;
+  body: string;
+}
+
 export interface EntityDef extends BaseEntity {
   name: string;            // 唯一标识，如 'Ticket', 'Customer'
   label: string;           // 中文标签，如 '工单'
@@ -110,6 +120,7 @@ export interface EntityDef extends BaseEntity {
   layouts: LayoutDef[];
   options?: {
     copyTemplate?: CopyTemplateConfig;
+    emailTemplates?: EmailTemplateConfig[];
     [key: string]: unknown;
   } | null;
 }

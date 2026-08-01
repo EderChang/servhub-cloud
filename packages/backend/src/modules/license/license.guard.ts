@@ -5,6 +5,7 @@ import { LicenseService } from './license.service';
 // 不需要授权即可访问的路径前缀
 const LICENSE_FREE_PATHS = [
   '/api/license',
+  '/api/health',
   '/api/settings/public-branding',
   '/api/settings/branding',
   '/api/settings/public',

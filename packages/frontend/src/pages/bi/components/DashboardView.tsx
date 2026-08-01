@@ -1,4 +1,4 @@
-import { useState, useEffect, useCallback, useMemo } from 'react';
+import { useState, useEffect, useCallback, useMemo, useRef } from 'react';
 import { Alert, Spin, Empty, Row, Col, Button, Space, message, Modal, Table, Popconfirm, Select } from 'antd';
 import {
   WarningOutlined,
@@ -357,6 +357,10 @@ export default function DashboardView({ dashboardType, definition }: DashboardVi
   // 全局明细数据（用于默认表格组件）
   const [detailRecords, setDetailRecords] = useState<any[]>([]);
   const [detailTotal, setDetailTotal] = useState(0);
+  const [detailPage, setDetailPage] = useState(1);
+  const [detailPageSize, setDetailPageSize] = useState(20);
+  const [widgetTablePagination, setWidgetTablePagination] = useState<Record<string, { page: number; pageSize: number }>>({});
+  const dataRequestIdRef = useRef(0);
   // 数据管理弹窗
   const [datasetModalOpen, setDatasetModalOpen] = useState(false);
   const [datasets, setDatasets] = useState<any[]>([]);
@@ -506,8 +510,8 @@ export default function DashboardView({ dashboardType, definition }: DashboardVi
     const startDate = validDateRange?.[0].format('YYYY-MM-DD') ?? 'none';
     const endDate = validDateRange?.[1].format('YYYY-MM-DD') ?? 'none';
     const filterKey = activeFilters.length > 0 ? JSON.stringify(activeFilters) : 'none';
-    return `dash_${selectedShopId}_${dashboardType}_${periodType}_${startDate}_${endDate}_${selectedDatasetId || 'all'}_${filterKey}_${suffix}`;
-  }, [selectedShopId, dashboardType, periodType, dateRange, activeFilters, selectedDatasetId]);
+    return `dash_${selectedShopId}_${dashboardType}_${periodType}_${startDate}_${endDate}_${selectedDatasetId || 'all'}_${filterKey}_p${detailPage}_s${detailPageSize}_${suffix}`;
+  }, [selectedShopId, dashboardType, periodType, dateRange, activeFilters, selectedDatasetId, detailPage, detailPageSize]);
 
   const readCache = useCallback(<T,>(key: string): { data: T; ts: number } | null => {
     try {
@@ -527,12 +531,14 @@ export default function DashboardView({ dashboardType, definition }: DashboardVi
 
   const loadData = useCallback(async (opts?: { skipCache?: boolean }) => {
     if (!selectedShopId) return;
+    const requestId = ++dataRequestIdRef.current;
     const skipCache = opts?.skipCache ?? false;
 
     // 尝试从缓存恢复（非手动刷新时）
     if (!skipCache) {
       const cached = readCache<{ kpi: BiKpiSummary | null; trend: BiTrendData | null; subjects: any[]; detail: any[]; detailTotal: number; meta: any; hasWarning: boolean }>(buildCacheKey('main'));
       if (cached) {
+        if (requestId !== dataRequestIdRef.current) return;
         setKpiData(cached.data.kpi);
         setTrendData(cached.data.trend);
         setSubjectList(cached.data.subjects);
@@ -600,9 +606,14 @@ export default function DashboardView({ dashboardType, definition }: DashboardVi
         biApi.getTrend({ ...params, metricField }).catch(() => null),
         biApi.getSubjectList({ ...params, limit: 10, offset: 0 }).catch(() => null),
         biApi.getAnomalies(params).catch(() => null),
-        biApi.getDetailRecords({ ...params, limit: 100, offset: 0 }).catch(() => null),
+        biApi.getDetailRecords({
+          ...params,
+          limit: detailPageSize,
+          offset: (detailPage - 1) * detailPageSize,
+        }).catch(() => null),
       ]);
 
+      if (requestId !== dataRequestIdRef.current) return;
       if (kpiRes) setKpiData(kpiRes as BiKpiSummary);
       if (trendRes) setTrendData(trendRes as BiTrendData);
       if (subjectRes) setSubjectList(subjectRes?.items || []);
@@ -625,9 +636,21 @@ export default function DashboardView({ dashboardType, definition }: DashboardVi
     } catch (e) {
       console.error('加载数据失败', e);
     } finally {
-      setLoading(false);
+      if (requestId === dataRequestIdRef.current) setLoading(false);
     }
-  }, [selectedShopId, dashboardType, definition, periodType, dateRange, activeFilters, selectedDatasetId, buildCacheKey, readCache, writeCache]);
+  }, [selectedShopId, dashboardType, definition, periodType, dateRange, activeFilters, selectedDatasetId, detailPage, detailPageSize, buildCacheKey, readCache, writeCache]);
+
+  // 查询条件变化后，旧页码可能已超出新结果范围；所有明细表回到第一页。
+  useEffect(() => {
+    setDetailPage(1);
+    setWidgetTablePagination({});
+  }, [selectedShopId, dashboardType, periodType, dateRange, activeFilters, selectedDatasetId]);
+
+  // 后端返回的总数变化后收敛页码，避免筛选后仍显示不存在的页。
+  useEffect(() => {
+    const totalPages = Math.max(1, Math.ceil(detailTotal / detailPageSize));
+    if (detailPage > totalPages) setDetailPage(totalPages);
+  }, [detailPage, detailPageSize, detailTotal]);
 
   const handlePeriodTypeChange = useCallback((nextPeriodType: PeriodType) => {
     const metaEndDate = metaInfo?.dateRange?.end;
@@ -635,6 +658,7 @@ export default function DashboardView({ dashboardType, definition }: DashboardVi
     const parsedMetaEndDate = metaEndDate ? dayjs(metaEndDate) : null;
     const anchorDate = currentRange?.[1] ?? (parsedMetaEndDate?.isValid() ? parsedMetaEndDate : null);
     setPeriodType(nextPeriodType);
+    setDetailPage(1);
     if (anchorDate) {
       setDateRange(getPeriodDateRange(anchorDate, nextPeriodType));
     }
@@ -716,10 +740,11 @@ export default function DashboardView({ dashboardType, definition }: DashboardVi
               });
               cache[widget.id] = { subjects: res?.items || [] };
             } else if (widget.type === 'table') {
+              const tablePagination = widgetTablePagination[widget.id] ?? { page: 1, pageSize: 20 };
               const res = await biApi.getDetailRecords({
                 ...params,
-                limit: 100,
-                offset: 0,
+                limit: tablePagination.pageSize,
+                offset: (tablePagination.page - 1) * tablePagination.pageSize,
               });
               cache[widget.id] = { detail: res?.items || [], detailTotal: res?.total || 0 };
             }
@@ -734,7 +759,24 @@ export default function DashboardView({ dashboardType, definition }: DashboardVi
     return () => {
       cancelled = true;
     };
-  }, [widgets, selectedShopId, dashboardType, definition, periodType, dateRange, activeFilters]);
+  }, [widgets, selectedShopId, dashboardType, definition, periodType, dateRange, activeFilters, selectedDatasetId, widgetTablePagination]);
+
+  useEffect(() => {
+    setWidgetTablePagination((current) => {
+      let changed = false;
+      const next = { ...current };
+      for (const [widgetId, pagination] of Object.entries(current)) {
+        const total = widgetDataCache[widgetId]?.detailTotal;
+        if (!Number.isFinite(total)) continue;
+        const totalPages = Math.max(1, Math.ceil(total / pagination.pageSize));
+        if (pagination.page > totalPages) {
+          next[widgetId] = { ...pagination, page: totalPages };
+          changed = true;
+        }
+      }
+      return changed ? next : current;
+    });
+  }, [widgetDataCache]);
 
   const handleUploadSuccess = () => {
     if (dateRange) {
@@ -806,7 +848,7 @@ export default function DashboardView({ dashboardType, definition }: DashboardVi
 <title>${snapshotEscape(definition?.name || `${dashboardType} 数据看板`)}</title>
 <style>
 *{box-sizing:border-box}
-html,body{margin:0;padding:0;background:#f0f2f5;color:#1f2937;font-family:-apple-system,BlinkMacSystemFont,"Segoe UI","Microsoft YaHei",sans-serif}
+html,body{margin:0;padding:0;background:#f0f2f5;color:#1f2937;font-family:"PingFang SC","Microsoft YaHei",sans-serif}
 body{min-width:1100px}
 .snapshot-page{max-width:1400px;margin:0 auto;padding:24px}
 .snapshot-grid{display:grid;grid-template-columns:repeat(48,1fr);grid-auto-rows:36px;gap:0;width:100%}
@@ -1050,6 +1092,11 @@ th{background:#f8fafc;color:#4b5563;position:sticky;top:0}
       case 'table': {
         const detailSource = widgetCache?.detail ?? detailRecords;
         const totalCount = widgetCache?.detailTotal ?? detailTotal;
+        const tablePagination = usesWidgetCache
+          ? (widgetTablePagination[widget.id] ?? { page: 1, pageSize: 20 })
+          : { page: detailPage, pageSize: detailPageSize };
+        const totalPages = Math.max(1, Math.ceil(totalCount / tablePagination.pageSize));
+        const currentPage = Math.min(tablePagination.page, totalPages);
 
         const baseColumns: any[] = [];
         baseColumns.push({
@@ -1197,7 +1244,27 @@ th{background:#f8fafc;color:#4b5563;position:sticky;top:0}
             columns={allColumns}
             dataSource={detailSource as any}
             rowKey="id"
-            pagination={{ pageSize: 20, total: totalCount }}
+            pagination={{
+              current: currentPage,
+              pageSize: tablePagination.pageSize,
+              total: totalCount,
+              showSizeChanger: true,
+              pageSizeOptions: [20, 50, 100],
+              showTotal: (total) => `共 ${total} 条`,
+              onChange: (page, size) => {
+                const nextPageSize = Number(size) || tablePagination.pageSize;
+                const nextPage = nextPageSize !== tablePagination.pageSize ? 1 : page;
+                if (usesWidgetCache) {
+                  setWidgetTablePagination((current) => ({
+                    ...current,
+                    [widget.id]: { page: nextPage, pageSize: nextPageSize },
+                  }));
+                } else {
+                  setDetailPage(nextPage);
+                  setDetailPageSize(nextPageSize);
+                }
+              },
+            }}
             loading={widgetLoading || loading}
             height={getTableScrollHeight(widget.h)}
           />

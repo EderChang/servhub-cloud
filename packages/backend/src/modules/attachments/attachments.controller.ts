@@ -20,6 +20,7 @@ import { AttachmentsService, multerUploadOptions } from './attachments.service';
 import { QueryAttachmentDto, UpdateAttachmentConfigDto, UploadAttachmentDto } from './dto';
 import { CurrentUser, AuthenticatedUser } from '../../common/decorators/current-user.decorator';
 import { RequirePermissions } from '../../common/decorators/permissions.decorator';
+import { Public } from '../../common/decorators/public.decorator';
 
 @ApiTags('附件')
 @ApiBearerAuth('access-token')
@@ -38,6 +39,19 @@ export class AttachmentsController {
   @RequirePermissions({ entity: 'Setting', action: 'update' })
   updateConfig(@Body() dto: UpdateAttachmentConfigDto) {
     return this.attachmentsService.updateConfig(dto.maxSizeMb);
+  }
+
+  @Public()
+  @Get('branding-background/:id')
+  @ApiOperation({ summary: '公开读取登录页或激活页背景媒体' })
+  async brandingBackground(@Param('id') id: string, @Res() res: Response) {
+    const { absolutePath, attachment } =
+      await this.attachmentsService.getBrandingBackgroundPath(id);
+    res.setHeader('Content-Type', attachment.mimeType);
+    res.setHeader('Cache-Control', 'public, max-age=86400');
+    res.sendFile(absolutePath, (err) => {
+      if (err && !res.headersSent) res.status(404).end();
+    });
   }
 
   @Post('upload')

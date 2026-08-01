@@ -200,14 +200,6 @@ export default function MainLayout() {
     return () => window.removeEventListener('resize', handleResize);
   }, []);
 
-  // 定时刷新权限（每60秒），确保权限变更后及时同步
-  useEffect(() => {
-    const timer = setInterval(() => {
-      useAuthStore.getState().refreshPermissions();
-    }, 60 * 1000);
-    return () => clearInterval(timer);
-  }, []);
-
   const selectedKeys = useMemo(() => {
     const path = location.pathname;
     const segs = path.split('/').filter(Boolean);
@@ -286,6 +278,7 @@ export default function MainLayout() {
         .map((entry) => entry.item);
     const activeIframePages = navigationSettings.iframePages.filter((page) => {
       if (!page.enabled) return false;
+      if (isAdmin) return true;
       if (!hasPermission(iframePermissionKey(page.key), 'read')) return false;
       if (page.accessMode === 'admin' || page.adminOnly) return false;
       if (page.accessMode === 'roles') {
@@ -597,14 +590,15 @@ export default function MainLayout() {
       });
     }
 
-    // 渲染自定义分组（非系统分组且分组下有iframePages）
+    // 渲染自定义分组。管理员可看到空分组，普通用户只看到有权访问页面的分组。
     const systemGroups = new Set(['group-entities', 'group-bi', 'group-hrms', 'group-admin', 'group-collab']);
     const allGroupSettings = navigationSettings.items.filter((item) => item.key.startsWith('group-'));
     allGroupSettings.forEach((groupSetting) => {
       if (systemGroups.has(groupSetting.key)) return;
       if (!groupSetting.visible) return;
       const groupIframeItems = iframeItems(groupSetting.key.replace('group-', ''));
-      if (groupIframeItems.length === 0) return;
+      const children = sortItems(groupIframeItems);
+      if (children.length === 0 && !isAdmin) return;
       topLevelItems.push({
         key: groupSetting.key,
         order: groupSetting.sortOrder,
@@ -612,7 +606,13 @@ export default function MainLayout() {
           key: groupSetting.key,
           icon: <AppstoreOutlined />,
           label: groupSetting.label,
-          children: sortItems(groupIframeItems),
+          children: children.length > 0
+            ? children
+            : [{
+                key: `${groupSetting.key}-empty`,
+                label: '暂无页面',
+                disabled: true,
+              }],
         },
       });
     });
@@ -650,7 +650,14 @@ export default function MainLayout() {
   ];
 
   return (
-    <Layout style={{ minHeight: '100vh', background: token.colorBgLayout }}>
+    <Layout
+      style={{
+        height: '100vh',
+        minHeight: 0,
+        overflow: 'hidden',
+        background: token.colorBgLayout,
+      }}
+    >
       <style>{`
         .page-tab-label:hover .page-tab-refresh {
           opacity: 1 !important;
@@ -673,6 +680,7 @@ export default function MainLayout() {
           position: 'sticky',
           top: 0,
           zIndex: 20,
+          flexShrink: 0,
         }}
       >
         <div style={{ display: 'flex', alignItems: 'center', gap: 10, minWidth: 0 }}>
@@ -696,11 +704,7 @@ export default function MainLayout() {
                   alt="系统 Logo"
                   style={{ height: logoSize, width: 'auto', maxWidth: logoSize * 3, objectFit: 'contain', flexShrink: 0 }}
                 />
-            ) : (
-              <div style={{ width: logoSize, height: logoSize, borderRadius: 8, background: token.colorPrimary, color: '#fff', display: 'grid', placeItems: 'center', fontWeight: 700, flexShrink: 0 }}>
-                {(navigationSettings.brandTitle || '客').slice(0, 1)}
-              </div>
-            )}
+            ) : null}
             {!isNarrow && (
               <strong style={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
                 {navigationSettings.brandTitle}
@@ -773,7 +777,7 @@ export default function MainLayout() {
             </Dropdown>
         </div>
       </Header>
-      <Layout>
+      <Layout style={{ flex: 1, minHeight: 0, overflow: 'hidden' }}>
         <Sider
           trigger={null}
           collapsible
@@ -781,7 +785,7 @@ export default function MainLayout() {
           collapsedWidth={isNarrow ? 64 : navigationSettings.collapsedWidth}
           theme="dark"
           width={navigationSettings.sidebarWidth}
-          style={{ overflow: 'auto', height: 'calc(100vh - 48px)', position: 'sticky', top: 48, left: 0 }}
+          style={{ overflow: 'auto', height: '100%', position: 'relative', left: 0 }}
         >
           <Menu
             theme="dark"
@@ -793,30 +797,38 @@ export default function MainLayout() {
             style={{ borderRight: 0 }}
           />
         </Sider>
-        <Layout>
-        <PageTabs />
-        <Content
-          style={{
-            margin: 0,
-            padding: 16,
-            overflow: 'auto',
-            background: token.colorBgLayout,
-          }}
-        >
-<KeepAliveContent />
-        </Content>
-        <footer
-          style={{
-            padding: '6px 16px',
-            textAlign: 'center',
-            fontSize: 12,
-            color: token.colorTextQuaternary,
-            borderTop: `1px solid ${token.colorBorderSecondary}`,
-            background: token.colorBgContainer,
-          }}
-        >
-          {navigationSettings.copyright || `© ${new Date().getFullYear()} ${navigationSettings.brandTitle || 'ServHub'}. 保留所有权利。`}
-        </footer>
+        <Layout style={{ minWidth: 0, minHeight: 0, overflow: 'hidden' }}>
+          <PageTabs />
+          <Content
+            style={{
+              flex: 1,
+              minHeight: 0,
+              margin: 0,
+              padding: isNarrow ? '2px 4px' : '2px 6px',
+              overflow: 'auto',
+              background: token.colorBgLayout,
+            }}
+          >
+            <KeepAliveContent />
+          </Content>
+          <footer
+            style={{
+              height: 22,
+              lineHeight: '18px',
+              padding: '2px 12px',
+              flexShrink: 0,
+              overflow: 'hidden',
+              textAlign: 'center',
+              whiteSpace: 'nowrap',
+              textOverflow: 'ellipsis',
+              fontSize: 11,
+              color: token.colorTextQuaternary,
+              borderTop: `1px solid ${token.colorBorderSecondary}`,
+              background: token.colorBgContainer,
+            }}
+          >
+            {navigationSettings.copyright || `© ${new Date().getFullYear()} ${navigationSettings.brandTitle || 'ServHub'}. 保留所有权利。`}
+          </footer>
         </Layout>
       </Layout>
       <OnlineHelp open={helpOpen} onToggle={() => setHelpOpen((v) => !v)} />

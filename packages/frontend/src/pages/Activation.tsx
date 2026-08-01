@@ -4,6 +4,7 @@ import { Button, Card, Form, Input, Typography, Alert, Result, Spin, message } f
 import { KeyOutlined, SafetyOutlined } from '@ant-design/icons';
 import { licenseApi, type LicenseStatus, settingsApi } from '../api';
 import { DEFAULT_NAVIGATION_SETTINGS } from '../navigation/config';
+import BackgroundMedia from '../components/BackgroundMedia';
 
 interface Branding {
   brandTitle: string;
@@ -19,17 +20,32 @@ export default function Activation() {
   const [status, setStatus] = useState<LicenseStatus | null>(null);
   const [loading, setLoading] = useState(true);
   const [activating, setActivating] = useState(false);
+  const [brandingReady, setBrandingReady] = useState(false);
+  const [backgroundReady, setBackgroundReady] = useState(false);
   const [branding, setBranding] = useState<Branding>({
     ...DEFAULT_NAVIGATION_SETTINGS,
   });
 
   useEffect(() => {
-    settingsApi.publicBranding()
+    void settingsApi.publicBranding()
       .then((b) => setBranding((prev) => ({ ...prev, ...b })))
-      .catch(() => undefined);
-    document.title = '系统激活 - ' + (branding.browserTitle || DEFAULT_NAVIGATION_SETTINGS.browserTitle);
-    checkStatus();
+      .catch(() => undefined)
+      .finally(() => setBrandingReady(true));
+    void checkStatus();
   }, []);
+
+  useEffect(() => {
+    document.title = '系统激活 - ' + (branding.browserTitle || DEFAULT_NAVIGATION_SETTINGS.browserTitle);
+  }, [branding.browserTitle]);
+
+  const backgroundSource = branding.loginBackgroundUrl || '';
+
+  useEffect(() => {
+    setBackgroundReady(!backgroundSource);
+    if (!backgroundSource) return undefined;
+    const fallback = window.setTimeout(() => setBackgroundReady(true), 10_000);
+    return () => window.clearTimeout(fallback);
+  }, [backgroundSource]);
 
   const checkStatus = async () => {
     try {
@@ -52,34 +68,58 @@ export default function Activation() {
       message.success('系统激活成功！即将跳转登录页');
       setTimeout(() => navigate('/login', { replace: true }), 1000);
     } catch (e: any) {
-      const msg = e?.response?.data?.message || e?.message || '激活失败，请检查激活码是否正确';
+      const response = e?.response?.data;
+      const msg =
+        response?.error?.message ||
+        response?.message ||
+        (e?.response?.status >= 500
+          ? '激活服务暂时不可用，请确认后端服务已启动后重试'
+          : e?.message) ||
+        '激活失败，请检查激活码是否正确';
       message.error(msg);
     } finally {
       setActivating(false);
     }
   };
 
-  if (loading) {
-    return (
-      <div className="login-bg">
+  const showLoading = loading || !brandingReady || !backgroundReady;
+  const loadingMask = showLoading ? (
+    <div
+      style={{
+        position: 'fixed',
+        inset: 0,
+        zIndex: 9999,
+        display: 'flex',
+        alignItems: 'center',
+        justifyContent: 'center',
+        background: '#0a0a0a',
+      }}
+    >
+      <div style={{ textAlign: 'center', color: '#fff' }}>
         <Spin size="large" />
+        <div style={{ marginTop: 14, fontSize: 14 }}>页面加载中...</div>
       </div>
-    );
-  }
+    </div>
+  ) : null;
 
-  const bgImage = branding.loginBackgroundUrl;
-  const bgStyle: React.CSSProperties = bgImage
-    ? { backgroundImage: `url(${bgImage})`, backgroundSize: 'cover', backgroundPosition: 'center' }
-    : {};
+  const backgroundLayer = (
+    <>
+      <BackgroundMedia source={backgroundSource} onReady={() => setBackgroundReady(true)} />
+      {backgroundSource && (
+        <div style={{ position: 'absolute', inset: 0, background: 'rgba(0,0,0,0.45)', zIndex: 1 }} />
+      )}
+    </>
+  );
 
   // 授权已过期或撤销
   if (status?.activated && status?.status !== 'active') {
     return (
-      <div className="login-bg" style={{ ...bgStyle, display: 'flex', flexDirection: 'column', justifyContent: 'center', alignItems: 'center' }}>
-        {bgImage && <div style={{ position: 'absolute', inset: 0, background: 'rgba(0,0,0,0.45)', zIndex: 1 }} />}
+      <div className="login-bg" style={{ position: 'relative', display: 'flex', flexDirection: 'column', justifyContent: 'center', alignItems: 'center', overflow: 'hidden', padding: '24px 16px 64px' }}>
+        {loadingMask}
+        {backgroundLayer}
         <Card
-          style={{ width: 420, boxShadow: '0 8px 32px rgba(0,0,0,0.22)', borderRadius: 12, zIndex: 2 }}
-          bodyStyle={{ padding: '32px 32px 24px' }}
+          style={{ width: 'min(440px, 100%)', boxShadow: '0 8px 32px rgba(0,0,0,0.22)', borderRadius: 12, zIndex: 2 }}
+          styles={{ body: { padding: 'clamp(24px, 6vw, 32px)' } }}
         >
           <Result
             status="warning"
@@ -104,18 +144,19 @@ export default function Activation() {
   const copyrightText = branding.copyright || defaultCopyright;
 
   return (
-    <div className="login-bg" style={{ ...bgStyle, display: 'flex', flexDirection: 'column', justifyContent: 'center', alignItems: 'center' }}>
-      {bgImage && <div style={{ position: 'absolute', inset: 0, background: 'rgba(0,0,0,0.45)', zIndex: 1 }} />}
+    <div className="login-bg" style={{ position: 'relative', display: 'flex', flexDirection: 'column', justifyContent: 'center', alignItems: 'center', overflow: 'hidden', padding: '24px 16px 64px' }}>
+      {loadingMask}
+      {backgroundLayer}
       <Card
-        style={{ width: 420, boxShadow: '0 8px 32px rgba(0,0,0,0.22)', borderRadius: 12, zIndex: 2 }}
-        bodyStyle={{ padding: '32px 32px 24px' }}
+        style={{ width: 'min(460px, 100%)', boxShadow: '0 8px 32px rgba(0,0,0,0.22)', borderRadius: 12, zIndex: 2 }}
+        styles={{ body: { padding: 'clamp(24px, 6vw, 34px)' } }}
       >
         <div style={{ textAlign: 'center', marginBottom: 24 }}>
           <SafetyOutlined style={{ fontSize: 48, color: '#1677ff', marginBottom: 12 }} />
-          <Typography.Title level={3} style={{ marginBottom: 4 }}>
+          <Typography.Title level={3} style={{ marginBottom: 6, lineHeight: 1.3 }}>
             系统激活
           </Typography.Title>
-          <Typography.Text type="secondary">
+          <Typography.Text type="secondary" style={{ display: 'block', lineHeight: 1.7, textWrap: 'balance' }}>
             请输入从管理员处获取的激活码以继续使用
           </Typography.Text>
         </div>
@@ -123,8 +164,8 @@ export default function Activation() {
         <Alert
           type="info"
           showIcon
-          message="激活码格式：XXXX-XXXX-XXXX-XXXX"
-          description="如未获取激活码，请联系系统管理员：EderChang@outlook.com"
+          message={<span style={{ whiteSpace: 'nowrap' }}>激活码格式：XXXX-XXXX-XXXX-XXXX</span>}
+          description={<span style={{ lineHeight: 1.7 }}>如未获取激活码，请联系系统管理员：<span style={{ whiteSpace: 'nowrap' }}>EderChang@outlook.com</span></span>}
           style={{ marginBottom: 20 }}
         />
 
@@ -147,7 +188,7 @@ export default function Activation() {
               placeholder="如：ABCD-1234-EFGH-5678"
               size="large"
               maxLength={100}
-              style={{ textTransform: 'uppercase' }}
+              style={{ textTransform: 'uppercase', letterSpacing: '0.04em', fontSize: 15 }}
             />
           </Form.Item>
 
@@ -164,8 +205,9 @@ export default function Activation() {
           </Form.Item>
 
           <div style={{ textAlign: 'center' }}>
-            <Typography.Text type="secondary" style={{ fontSize: 12 }}>
-              已在管理后台激活？<a onClick={checkStatus} style={{ cursor: 'pointer' }}>刷新状态</a>
+            <Typography.Text type="secondary" style={{ fontSize: 12, lineHeight: 1.6 }}>
+              <span style={{ whiteSpace: 'nowrap' }}>已在管理后台激活？</span>{' '}
+              <a onClick={checkStatus} style={{ cursor: 'pointer', whiteSpace: 'nowrap' }}>刷新状态</a>
             </Typography.Text>
           </div>
         </Form>
@@ -179,13 +221,13 @@ export default function Activation() {
           padding: '8px 16px',
           textAlign: 'center',
           fontSize: 12,
-          color: bgImage ? 'rgba(255,255,255,0.7)' : 'rgba(0,0,0,0.45)',
-          background: bgImage ? 'rgba(0,0,0,0.3)' : '#fafafa',
+          color: backgroundSource ? 'rgba(255,255,255,0.7)' : 'rgba(0,0,0,0.45)',
+          background: backgroundSource ? 'rgba(0,0,0,0.3)' : '#fafafa',
           borderTop: '1px solid rgba(0,0,0,0.06)',
           zIndex: 10,
         }}
       >
-        {copyrightText}
+        <span style={{ lineHeight: 1.5 }}>{copyrightText}</span>
       </footer>
     </div>
   );

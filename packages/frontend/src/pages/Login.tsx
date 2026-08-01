@@ -6,11 +6,10 @@ import { useAuthStore } from '../stores/auth';
 import { settingsApi } from '../api';
 import { DEFAULT_NAVIGATION_SETTINGS } from '../navigation/config';
 import AgreementModal from '../components/AgreementModal';
+import BackgroundMedia from '../components/BackgroundMedia';
 
 const { Title, Text, Paragraph } = Typography;
 const { useBreakpoint } = Grid;
-
-const VIDEO_BG_URL = '/videos/beijing.mp4';
 
 export default function Login() {
   const navigate = useNavigate();
@@ -22,27 +21,40 @@ export default function Login() {
   const [loginError, setLoginError] = useState<string | null>(null);
   const [agreed, setAgreed] = useState(false);
   const [agreementOpen, setAgreementOpen] = useState(false);
-  const [pageReady, setPageReady] = useState(false);
+  const [brandingReady, setBrandingReady] = useState(false);
+  const [backgroundReady, setBackgroundReady] = useState(false);
 
   useEffect(() => {
-    void settingsApi.publicBranding().then((value) => {
-      const browserTitle = value.browserTitle || value.brandTitle || DEFAULT_NAVIGATION_SETTINGS.browserTitle || '';
-      setBranding((prev) => ({ ...prev, ...value, browserTitle }));
-      document.title = browserTitle;
-      if (value.faviconUrl || value.logoUrl) {
-        let link = document.querySelector<HTMLLinkElement>('link[rel="icon"]');
-        if (!link) {
-          link = document.createElement('link');
-          link.rel = 'icon';
-          document.head.appendChild(link);
+    void settingsApi.publicBranding()
+      .then((value) => {
+        const browserTitle = value.browserTitle || value.brandTitle || DEFAULT_NAVIGATION_SETTINGS.browserTitle || '';
+        setBranding((prev) => ({ ...prev, ...value, browserTitle }));
+        document.title = browserTitle;
+        if (value.faviconUrl || value.logoUrl) {
+          let link = document.querySelector<HTMLLinkElement>('link[rel="icon"]');
+          if (!link) {
+            link = document.createElement('link');
+            link.rel = 'icon';
+            document.head.appendChild(link);
+          }
+          link.href = value.faviconUrl || value.logoUrl || '';
         }
-        link.href = value.faviconUrl || value.logoUrl || '';
-      }
-    }).catch(() => undefined);
+      })
+      .catch(() => undefined)
+      .finally(() => setBrandingReady(true));
   }, []);
 
   const subtitle = branding.loginSubtitle || '一站式客服与工单数字化管理平台';
   const buttonText = branding.loginButtonText || '登录';
+  const backgroundSource = branding.loginBackgroundUrl || '';
+  const pageReady = brandingReady && backgroundReady;
+
+  useEffect(() => {
+    setBackgroundReady(!backgroundSource);
+    if (!backgroundSource) return undefined;
+    const fallback = window.setTimeout(() => setBackgroundReady(true), 10_000);
+    return () => window.clearTimeout(fallback);
+  }, [backgroundSource]);
 
   const defaultBgGradient = useMemo(
     () => 'linear-gradient(135deg, #1677ff 0%, #0958d9 50%, #003eb3 100%)',
@@ -61,7 +73,7 @@ export default function Login() {
     setLoginError(null);
     try {
       await login(values.username, values.password);
-      navigate('/dashboard');
+      navigate('/');
     } catch (err: any) {
       const msg = err?.message || '';
       if (msg.includes('401') || msg.includes('status code 401')) {
@@ -72,7 +84,7 @@ export default function Login() {
     }
   };
 
-  const BrandPanel = ({ onVideoReady }: { onVideoReady: () => void }) => (
+  const BrandPanel = ({ onBackgroundReady }: { onBackgroundReady: () => void }) => (
     <div
       style={{
         position: 'relative',
@@ -87,27 +99,7 @@ export default function Login() {
         overflow: 'hidden',
       }}
     >
-      <video
-        autoPlay
-        muted
-        loop
-        playsInline
-        preload="auto"
-        onLoadedData={onVideoReady}
-        onError={onVideoReady}
-        style={{
-          position: 'absolute',
-          top: 0,
-          left: 0,
-          width: '100%',
-          height: '100%',
-          objectFit: 'cover',
-          zIndex: 0,
-        }}
-      >
-        <source src={VIDEO_BG_URL} type="video/mp4" />
-        <source src="/videos/beijing.webm" type="video/webm" />
-      </video>
+      <BackgroundMedia source={backgroundSource} onReady={onBackgroundReady} />
 
       <div
         style={{
@@ -254,18 +246,13 @@ export default function Login() {
           <Form.Item style={{ marginBottom: 12, marginTop: 8 }}>
             <Checkbox
               checked={agreed}
-              onChange={(e) => {
-                if (e.target.checked) {
-                  setAgreementOpen(true);
-                } else {
-                  setAgreed(false);
-                }
-              }}
+              onChange={(e) => setAgreed(e.target.checked)}
             >
               我已阅读并同意
               <a
                 onClick={(e) => {
                   e.preventDefault();
+                  e.stopPropagation();
                   setAgreementOpen(true);
                 }}
                 style={{ marginLeft: 4 }}
@@ -323,10 +310,13 @@ export default function Login() {
               background: '#0a0a0a',
             }}
           >
-            <Spin size="large" style={{ color: '#fff' }} />
+            <div style={{ textAlign: 'center', color: '#fff' }}>
+              <Spin size="large" />
+              <div style={{ marginTop: 14, fontSize: 14 }}>页面加载中...</div>
+            </div>
           </div>
         )}
-        <BrandPanel onVideoReady={() => setPageReady(true)} />
+        <BrandPanel onBackgroundReady={() => setBackgroundReady(true)} />
         <LoginFormPanel />
       </div>
       <footer
@@ -348,6 +338,10 @@ export default function Login() {
           setAgreed(true);
           setAgreementOpen(false);
         }}
+        version={branding.agreementVersion}
+        userAgreementContent={branding.userAgreementContent}
+        privacyPolicyContent={branding.privacyPolicyContent}
+        copyrightStatementContent={branding.copyrightStatementContent}
       />
     </div>
   );

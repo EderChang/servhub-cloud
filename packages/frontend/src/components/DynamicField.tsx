@@ -11,6 +11,7 @@ import type { FieldDef } from '@shared/types';
 import dayjs from 'dayjs';
 import { useEffect } from 'react';
 import { getFilteredEnumOptions } from '../utils/fieldVisibility';
+import EmailFieldValue, { type MailFieldContext } from './EmailFieldValue';
 
 const { TextArea } = Input;
 
@@ -246,16 +247,20 @@ export function FieldValue({
   field,
   value,
   linkOptions,
+  mailContext,
 }: {
   field: FieldDef;
   value: unknown;
   linkOptions?: Array<{ label: string; value: string }>;
+  mailContext?: MailFieldContext;
 }) {
   if (value === null || value === undefined || value === '') {
     return <span style={{ color: '#999' }}>-</span>;
   }
 
   switch (field.type) {
+    case 'email':
+      return <EmailFieldValue email={String(value)} context={mailContext} />;
     case 'bool':
       return <span>{value ? '是' : '否'}</span>;
     case 'date':

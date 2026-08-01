@@ -704,13 +704,13 @@ export default function DashboardGrid({
               justifyContent: 'center',
               minHeight: 300,
             }}
-            bodyStyle={{
+            styles={{ body: {
               display: 'flex',
               flexDirection: 'column',
               alignItems: 'center',
               justifyContent: 'center',
               width: '100%',
-            }}
+            } }}
           >
             <AppstoreOutlined style={{ fontSize: 48, color: '#d9d9d9', marginBottom: 16 }} />
             <p style={{ color: '#999', marginBottom: 16 }}>暂无组件，点击右上角添加</p>
@@ -735,7 +735,7 @@ export default function DashboardGrid({
         onOk={handleEditSave}
         okText="保存"
         cancelText="取消"
-        destroyOnClose
+        destroyOnHidden
         width={560}
       >
         <Form form={editForm} layout="vertical">

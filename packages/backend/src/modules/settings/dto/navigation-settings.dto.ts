@@ -17,6 +17,7 @@ import {
 } from 'class-validator';
 
 export const IFRAME_PAGE_KEY_PATTERN = /^[a-z][a-z0-9_-]{1,39}$/;
+export const IFRAME_PAGE_GROUP_PATTERN = /^(root|[a-z0-9][a-z0-9_-]{0,39})$/;
 
 export class NavigationItemSettingDto {
   @IsString()
@@ -81,7 +82,10 @@ export class IframePageSettingDto {
   @IsIn(['link', 'global', 'file', 'app', 'dashboard'])
   icon!: string;
 
-  @IsIn(['root', 'entities', 'bi', 'hrms', 'admin'])
+  @IsString()
+  @Matches(IFRAME_PAGE_GROUP_PATTERN, {
+    message: 'iframe 页面分组必须是 root 或合法的导航分组标识',
+  })
   group!: string;
 
   @IsInt()
@@ -110,6 +114,10 @@ export class IframePageSettingDto {
 
   @IsBoolean()
   allowFullscreen!: boolean;
+
+  @IsOptional()
+  @IsBoolean()
+  compatibilityMode?: boolean;
 }
 
 export class NavigationSettingsDto {
@@ -182,7 +190,7 @@ export class NavigationSettingsDto {
 
   @IsOptional()
   @IsString()
-  @MaxLength(2000000)
+  @MaxLength(9000000)
   loginBackgroundUrl?: string;
 
   @IsOptional()
@@ -193,6 +201,36 @@ export class NavigationSettingsDto {
   @IsString()
   @MaxLength(200)
   loginButtonText?: string;
+
+  @IsOptional()
+  @IsString()
+  @MaxLength(40)
+  agreementVersion?: string;
+
+  @IsOptional()
+  @IsString()
+  @MaxLength(200000)
+  userAgreementContent?: string;
+
+  @IsOptional()
+  @IsString()
+  @MaxLength(200000)
+  privacyPolicyContent?: string;
+
+  @IsOptional()
+  @IsString()
+  @MaxLength(200000)
+  copyrightStatementContent?: string;
+
+  @IsOptional()
+  @IsString()
+  @MaxLength(100)
+  helpNotificationSoundAttachmentId?: string;
+
+  @IsOptional()
+  @IsString()
+  @MaxLength(100)
+  ticketNotificationSoundAttachmentId?: string;
 
   @IsOptional()
   @IsArray()

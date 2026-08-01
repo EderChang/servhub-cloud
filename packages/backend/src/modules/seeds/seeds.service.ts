@@ -598,7 +598,5 @@ async runBiV2Seed(): Promise<void> {
         }
       }
     }
-
-    this.logger.log('✅ BI V2 种子数据初始化完成');
   }
 }

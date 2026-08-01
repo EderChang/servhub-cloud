@@ -199,6 +199,16 @@ async findRecords(entityName: string, query: QueryRecordsDto, user: Authenticate
     const record = await this.getRecordForUser(entityDef, id, user, 'read');
     return this.transformRecord(record);
   }
+
+  async assertRecordAccess(
+    entityName: string,
+    id: string,
+    user: AuthenticatedUser,
+    action = 'read',
+  ): Promise<void> {
+    const entityDef = await this.getEntityDef(entityName);
+    await this.getRecordForUser(entityDef, id, user, action);
+  }
 async createRecord(entityName: string, dto: CreateRecordDto, user: AuthenticatedUser) {
     const entityDef = await this.getEntityDef(entityName);
     return this.createRecordInternal(entityDef, dto, user);
@@ -226,8 +236,8 @@ async createRecord(entityName: string, dto: CreateRecordDto, user: Authenticated
             entityId: entityDef.id,
             name: prepared.name,
             data: toJsonString(prepared.data),
-            createdById: user.id,
-            updatedById: user.id,
+            createdById: this.getActorUserId(user),
+            updatedById: this.getActorUserId(user),
             assignedTeamId: item.assignedTeamId ?? null,
             assignedToId: item.assignedToId ?? null,
           },
@@ -245,7 +255,7 @@ async createRecord(entityName: string, dto: CreateRecordDto, user: Authenticated
             entityId: record.id,
             type: 'create',
             description: `创建${entityDef.labelSingular}`,
-            userId: user.id,
+            userId: this.getActorUserId(user),
           },
         });
         results.push(this.transformRecord(record));
@@ -325,7 +335,7 @@ async updateRecord(
             ...(dto.assignedToId !== undefined
               ? { assignedToId: dto.assignedToId ?? null }
               : {}),
-            updatedById: user.id,
+            updatedById: this.getActorUserId(user),
           },
           include: {
             assignedTeam: {
@@ -380,7 +390,7 @@ async updateRecord(
                 (target) => target.entityDef.name,
               ),
             }),
-            userId: user.id,
+            userId: this.getActorUserId(user),
           },
         });
 
@@ -419,7 +429,7 @@ async deleteRecord(entityName: string, id: string, user: AuthenticatedUser) {
           entityId: id,
           type: 'delete',
           description: `删除${entityDef.labelSingular}`,
-          userId: user.id,
+          userId: this.getActorUserId(user),
         },
       });
     });
@@ -436,6 +446,10 @@ async deleteRecord(entityName: string, id: string, user: AuthenticatedUser) {
 
     if (!dto.ids || dto.ids.length === 0) {
       throw new BadRequestException('ID 列表不能为空');
+    }
+
+    for (const id of dto.ids) {
+      await this.getRecordForUser(entityDef, id, user, 'delete');
     }
 
     const result = await this.prisma.$transaction(async (tx: any) => {
@@ -458,7 +472,7 @@ async deleteRecord(entityName: string, id: string, user: AuthenticatedUser) {
             type: 'delete',
             description: `批量删除 ${updateResult.count} 条${entityDef.labelPlural}`,
             data: toJsonString({ ids: dto.ids }),
-            userId: user.id,
+            userId: this.getActorUserId(user),
           },
         });
       }
@@ -497,7 +511,7 @@ async assignRecord(
           ...(dto.assignedToId !== undefined
             ? { assignedToId: dto.assignedToId ?? null }
             : {}),
-          updatedById: user.id,
+          updatedById: this.getActorUserId(user),
         },
         include: {
           assignedTeam: { select: { id: true, name: true, description: true } },
@@ -530,7 +544,7 @@ async assignRecord(
               to: effectiveUserId,
             },
           }),
-          userId: user.id,
+          userId: this.getActorUserId(user),
         },
       });
 
@@ -558,8 +572,13 @@ async getRecordActivities(entityName: string, id: string, user: AuthenticatedUse
     });
   }
 
-  async getSyncedRecords(entityName: string, recordId: string) {
+  async getSyncedRecords(
+    entityName: string,
+    recordId: string,
+    user: AuthenticatedUser,
+  ) {
     const entityDef = await this.getEntityDef(entityName);
+    await this.getRecordForUser(entityDef, recordId, user, 'read');
     const record = await this.prisma.record.findUnique({
       where: { id: recordId },
     });
@@ -679,7 +698,7 @@ async duplicateRecord(entityName: string, id: string, user: AuthenticatedUser) {
             where: { id },
             data: {
               data: toJsonString(mergedData),
-              updatedById: user.id,
+              updatedById: this.getActorUserId(user),
             },
           });
           await tx.activity.create({
@@ -689,7 +708,7 @@ async duplicateRecord(entityName: string, id: string, user: AuthenticatedUser) {
               type: 'update',
               description: `批量更新${entityDef.labelSingular}字段`,
               data: toJsonString({ changes, batch: true }),
-              userId: user.id,
+              userId: this.getActorUserId(user),
             },
           });
         });
@@ -710,6 +729,7 @@ async duplicateRecord(entityName: string, id: string, user: AuthenticatedUser) {
 
   async remindRecord(entityName: string, id: string, reason: string | undefined, user: AuthenticatedUser) {
     const entityDef = await this.getEntityDef(entityName);
+    await this.getRecordForUser(entityDef, id, user, 'read');
     const record = await this.prisma.record.findUnique({
       where: { id },
       include: {
@@ -781,7 +801,7 @@ async duplicateRecord(entityName: string, id: string, user: AuthenticatedUser) {
             notifiedUsers: Array.from(receiverIds),
             reason,
           }),
-          userId: user.id,
+          userId: this.getActorUserId(user),
         },
       });
     });
@@ -961,8 +981,8 @@ async duplicateRecord(entityName: string, id: string, user: AuthenticatedUser) {
             entityId: entityDef.id,
             name: prepared.name,
             data: toJsonString(prepared.data),
-            createdById: user.id,
-            updatedById: user.id,
+            createdById: this.getActorUserId(user),
+            updatedById: this.getActorUserId(user),
           },
         });
         if (prepared.namePending) {
@@ -975,7 +995,7 @@ async duplicateRecord(entityName: string, id: string, user: AuthenticatedUser) {
             entityId: record.id,
             type: 'create',
             description: `导入${entityDef.labelSingular}`,
-            userId: user.id,
+            userId: this.getActorUserId(user),
           },
         });
         results.push(record);
@@ -1181,8 +1201,8 @@ private async prepareCreateData(
             entityId: entityDef.id,
             name: prepared.name || '__PENDING__',
             data: toJsonString(prepared.data),
-            createdById: user.id,
-            updatedById: user.id,
+            createdById: this.getActorUserId(user),
+            updatedById: this.getActorUserId(user),
             assignedTeamId: dto.assignedTeamId ?? null,
             assignedToId: dto.assignedToId ?? null,
           },
@@ -1235,7 +1255,7 @@ private async prepareCreateData(
             entityId: created.id,
             type: 'create',
             description: `创建${entityDef.labelSingular}`,
-            userId: user.id,
+            userId: this.getActorUserId(user),
           },
         });
 
@@ -1353,8 +1373,8 @@ private async prepareCreateData(
           entityId: target.entityDef.id,
           name: target.prepared.name || '__PENDING__',
           data: toJsonString(target.prepared.data),
-          createdById: user.id,
-          updatedById: user.id,
+          createdById: this.getActorUserId(user),
+          updatedById: this.getActorUserId(user),
         },
       });
       if (target.prepared.namePending) {
@@ -1374,7 +1394,7 @@ private async prepareCreateData(
             sourceEntity: source.entityName,
             sourceRecordId: source.recordId,
           }),
-          userId: user.id,
+          userId: this.getActorUserId(user),
         },
       });
       results.push({
@@ -1635,17 +1655,31 @@ private async generateAutoNumber(
       }
     }
   }
-private async applyDataScope(
+  private async applyDataScope(
     conditions: RecordWhereInput[],
     user: AuthenticatedUser,
     entityName: string,
     action: string,
     requestedScope?: 'self' | 'team' | 'all',
   ): Promise<void> {
-    const perm = user.permissions.find(
-      (p) => p.entity === entityName && p.action === action,
+    if (user.roles.includes('admin') || user.roles.includes('data_admin')) {
+      return;
+    }
+
+    const matchingPermissions = user.permissions.filter(
+      (permission) =>
+        (permission.entity === entityName || permission.entity === '*') &&
+        (permission.action === action || permission.action === '*'),
     );
-    const permScope = perm?.scope ?? 'self';
+    const scopeRank = (scope: string): number =>
+      scope === 'all' ? 2 : scope === 'team' ? 1 : 0;
+    const permScope = matchingPermissions.reduce(
+      (widest, permission) =>
+        scopeRank(permission.scope) > scopeRank(widest)
+          ? permission.scope
+          : widest,
+      'self',
+    );
 
     // 请求的范围不能超过权限范围
     const scope = this.resolveScope(permScope, requestedScope);
@@ -1689,6 +1723,10 @@ private async applyDataScope(
       return requestedScope as 'self' | 'team' | 'all';
     }
     return permScope as 'self' | 'team' | 'all';
+  }
+
+  private getActorUserId(user: AuthenticatedUser): string | null {
+    return user.type === 'user' ? user.id : null;
   }
 
   private async getTeamMemberUserIds(userId: string): Promise<string[]> {

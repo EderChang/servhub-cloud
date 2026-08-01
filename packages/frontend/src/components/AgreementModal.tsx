@@ -1,9 +1,8 @@
-import { useState } from 'react';
-import { Modal, Tabs, Checkbox, Button, Typography } from 'antd';
+import { Modal, Tabs, Button, Typography } from 'antd';
 
 const { Paragraph } = Typography;
 
-const AGREEMENT_VERSION = '2026-07-18';
+export const DEFAULT_AGREEMENT_VERSION = '2026-07-18';
 
 const USER_AGREEMENT = [
   {
@@ -178,32 +177,31 @@ const COPYRIGHT_STATEMENT = [
   },
 ];
 
-function AgreementContent({ sections }: { sections: { title: string; items: string[] }[] }) {
+function sectionsToText(sections: { title: string; items: string[] }[]): string {
+  return sections
+    .map((section) => `${section.title}\n${section.items.map((item, index) => `${index + 1}. ${item}`).join('\n')}`)
+    .join('\n\n');
+}
+
+export const DEFAULT_USER_AGREEMENT_CONTENT = sectionsToText(USER_AGREEMENT);
+export const DEFAULT_PRIVACY_POLICY_CONTENT = sectionsToText(PRIVACY_POLICY);
+export const DEFAULT_COPYRIGHT_STATEMENT_CONTENT = sectionsToText(COPYRIGHT_STATEMENT);
+
+function AgreementContent({ content, version }: { content: string; version: string }) {
   return (
     <div style={{ maxHeight: '55vh', overflowY: 'auto', paddingRight: 8 }}>
-      {sections.map((section) => (
-        <div key={section.title} style={{ marginBottom: 20 }}>
-          <Typography.Title level={5} style={{ marginBottom: 8, color: '#1a56db' }}>
-            {section.title}
-          </Typography.Title>
-          {section.items.map((item, idx) => (
-            <Paragraph
-              key={idx}
-              style={{
-                marginBottom: 6,
-                fontSize: 13,
-                lineHeight: 1.8,
-                paddingLeft: 12,
-                borderLeft: '2px solid #e5e7eb',
-              }}
-            >
-              {idx + 1}. {item}
-            </Paragraph>
-          ))}
-        </div>
-      ))}
+      <Paragraph
+        style={{
+          whiteSpace: 'pre-wrap',
+          marginBottom: 0,
+          fontSize: 13,
+          lineHeight: 1.85,
+        }}
+      >
+        {content}
+      </Paragraph>
       <div style={{ textAlign: 'center', padding: '12px 0', color: '#999', fontSize: 12 }}>
-        版本日期：{AGREEMENT_VERSION} | 著作权人：张文超
+        版本日期：{version} | 著作权人：张文超
       </div>
     </div>
   );
@@ -213,19 +211,21 @@ interface AgreementModalProps {
   open: boolean;
   onClose: () => void;
   onAgree: () => void;
+  version?: string;
+  userAgreementContent?: string;
+  privacyPolicyContent?: string;
+  copyrightStatementContent?: string;
 }
 
-export default function AgreementModal({ open, onClose, onAgree }: AgreementModalProps) {
-  const [activeTab, setActiveTab] = useState('user');
-  const [readTabs, setReadTabs] = useState<Set<string>>(new Set(['user']));
-
-  const handleTabChange = (key: string) => {
-    setActiveTab(key);
-    setReadTabs((prev) => new Set(prev).add(key));
-  };
-
-  const allRead = readTabs.size >= 3;
-
+export default function AgreementModal({
+  open,
+  onClose,
+  onAgree,
+  version = DEFAULT_AGREEMENT_VERSION,
+  userAgreementContent = DEFAULT_USER_AGREEMENT_CONTENT,
+  privacyPolicyContent = DEFAULT_PRIVACY_POLICY_CONTENT,
+  copyrightStatementContent = DEFAULT_COPYRIGHT_STATEMENT_CONTENT,
+}: AgreementModalProps) {
   return (
     <Modal
       open={open}
@@ -233,7 +233,7 @@ export default function AgreementModal({ open, onClose, onAgree }: AgreementModa
         <div style={{ textAlign: 'center' }}>
           <div style={{ fontSize: 16, fontWeight: 600 }}>法律条款与隐私政策</div>
           <div style={{ fontSize: 12, color: '#999', marginTop: 4 }}>
-            请依次阅读全部三份协议后勾选同意
+            可查看用户协议、隐私政策与版权声明
           </div>
         </div>
       }
@@ -241,78 +241,31 @@ export default function AgreementModal({ open, onClose, onAgree }: AgreementModa
       width={800}
       footer={
         <div style={{ textAlign: 'center' }}>
-          <div style={{ marginBottom: 12 }}>
-            <Button
-              type="link"
-              size="small"
-              onClick={() => setReadTabs(new Set(['user', 'privacy', 'copyright']))}
-              style={{ padding: 0, fontSize: 12 }}
-            >
-              一键确认已阅读全部协议
-            </Button>
-          </div>
-          <Checkbox
-            checked={allRead}
-            disabled={!allRead}
-            onChange={(e) => {
-              if (e.target.checked && allRead) {
-                onAgree();
-              }
-            }}
-            style={{ marginBottom: 12 }}
-          >
-            我已阅读并同意全部协议条款
-          </Checkbox>
-          <div>
-            <Button onClick={onClose} style={{ marginRight: 8 }}>取消</Button>
-            <Button type="primary" disabled={!allRead} onClick={onAgree}>
-              同意并继续
-            </Button>
-          </div>
+          <Button onClick={onClose} style={{ marginRight: 8 }}>关闭</Button>
+          <Button type="primary" onClick={onAgree}>同意并继续</Button>
         </div>
       }
     >
       <Tabs
-        activeKey={activeTab}
-        onChange={handleTabChange}
+        defaultActiveKey="user"
         items={[
           {
             key: 'user',
-            label: (
-              <span>
-                用户使用协议
-                {readTabs.has('user') && <span style={{ color: '#52c41a', marginLeft: 4 }}>✓</span>}
-              </span>
-            ),
-            children: <AgreementContent sections={USER_AGREEMENT} />,
+            label: '用户使用协议',
+            children: <AgreementContent content={userAgreementContent || DEFAULT_USER_AGREEMENT_CONTENT} version={version || DEFAULT_AGREEMENT_VERSION} />,
           },
           {
             key: 'privacy',
-            label: (
-              <span>
-                隐私政策
-                {readTabs.has('privacy') && <span style={{ color: '#52c41a', marginLeft: 4 }}>✓</span>}
-              </span>
-            ),
-            children: <AgreementContent sections={PRIVACY_POLICY} />,
+            label: '隐私政策',
+            children: <AgreementContent content={privacyPolicyContent || DEFAULT_PRIVACY_POLICY_CONTENT} version={version || DEFAULT_AGREEMENT_VERSION} />,
           },
           {
             key: 'copyright',
-            label: (
-              <span>
-                版权声明
-                {readTabs.has('copyright') && <span style={{ color: '#52c41a', marginLeft: 4 }}>✓</span>}
-              </span>
-            ),
-            children: <AgreementContent sections={COPYRIGHT_STATEMENT} />,
+            label: '版权声明',
+            children: <AgreementContent content={copyrightStatementContent || DEFAULT_COPYRIGHT_STATEMENT_CONTENT} version={version || DEFAULT_AGREEMENT_VERSION} />,
           },
         ]}
       />
-      {!allRead && (
-        <div style={{ textAlign: 'center', color: '#faad14', fontSize: 12, marginTop: 8 }}>
-          请依次点击查看全部三份协议后才能同意
-        </div>
-      )}
     </Modal>
   );
 }

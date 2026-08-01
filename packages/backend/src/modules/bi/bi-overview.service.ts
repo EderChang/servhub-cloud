@@ -1,6 +1,7 @@
 import { BadRequestException, Injectable } from '@nestjs/common';
 import { Prisma } from '@prisma/client';
 import dayjs from 'dayjs';
+import { Workbook } from 'exceljs';
 
 import { fromJsonString } from '../../common/utils';
 import { PrismaService } from '../../prisma/prisma.service';
@@ -110,12 +111,12 @@ export class BiOverviewService {
       this.prisma.biDataRecord.count({ where: recordWhere }),
       this.prisma.biDataRecord.findMany({
         where: recordWhere,
-        select: { data: true, dataset: { select: { dashboardType: true } } },
+        select: { recordDate: true, data: true, dataset: { select: { dashboardType: true } } },
       }),
       previousFilters
         ? this.prisma.biDataRecord.findMany({
             where: this.buildRecordWhere(previousFilters),
-            select: { data: true, dataset: { select: { dashboardType: true } } },
+            select: { recordDate: true, data: true, dataset: { select: { dashboardType: true } } },
           })
         : Promise.resolve([]),
     ]);
@@ -177,6 +178,7 @@ export class BiOverviewService {
       },
       dashboardDistribution,
       dashboardCards,
+      recordTrend: this.buildRecordTrend(currentMetricRecords, definitionMap),
       options: {
         dashboards: effectiveDefinitions.map((item) => ({
           key: item.key,
@@ -187,6 +189,117 @@ export class BiOverviewService {
         shops,
       },
       generatedAt: new Date().toISOString(),
+    };
+  }
+
+  private buildRecordTrend(
+    records: Array<{ recordDate: Date; dataset: { dashboardType: string } }>,
+    definitions: Map<string, { name: string; color: string }>,
+  ) {
+    const categories = Array.from(new Set(
+      records.map((record) => dayjs(record.recordDate).format('YYYY-MM-DD')),
+    )).sort();
+    const dashboardKeys = Array.from(new Set(records.map((record) => record.dataset.dashboardType)));
+    const counts = new Map<string, number>();
+    for (const record of records) {
+      const date = dayjs(record.recordDate).format('YYYY-MM-DD');
+      const key = `${record.dataset.dashboardType}\u0000${date}`;
+      counts.set(key, (counts.get(key) ?? 0) + 1);
+    }
+    return {
+      categories,
+      series: dashboardKeys.map((key) => ({
+        key,
+        name: definitions.get(key)?.name ?? key,
+        color: definitions.get(key)?.color ?? '#1677ff',
+        data: categories.map((date) => counts.get(`${key}\u0000${date}`) ?? 0),
+      })),
+    };
+  }
+
+  async getLayout(userId: string) {
+    const setting = await this.prisma.setting.findUnique({
+      where: { key: `bi.overview.layout.${userId}` },
+    });
+    return {
+      widgets: setting ? fromJsonString<Array<Record<string, unknown>>>(setting.value, []) : [],
+    };
+  }
+
+  async saveLayout(userId: string, widgets: Array<Record<string, unknown>>) {
+    if (!Array.isArray(widgets) || widgets.length > 100) {
+      throw new BadRequestException('数据纵览组件配置无效');
+    }
+    const normalized = widgets.map((widget, index) => ({
+      id: String(widget.id || `widget-${index}`),
+      type: String(widget.type || 'kpi'),
+      title: String(widget.title || '未命名组件').slice(0, 100),
+      x: Number(widget.x) || 0,
+      y: Number(widget.y) || 0,
+      w: Number(widget.w) || 12,
+      h: Number(widget.h) || 5,
+      config: widget.config && typeof widget.config === 'object' ? widget.config : {},
+    })).filter((widget) => ['kpi', 'line', 'bar', 'pie', 'table'].includes(widget.type));
+    const key = `bi.overview.layout.${userId}`;
+    await this.prisma.setting.upsert({
+      where: { key },
+      create: { key, value: JSON.stringify(normalized), type: 'json' },
+      update: { value: JSON.stringify(normalized), type: 'json' },
+    });
+    return { widgets: normalized };
+  }
+
+  async exportRecords(query: BiOverviewQuery) {
+    const filters = this.normalizeQuery(query);
+    const where = this.buildRecordWhere(filters);
+    const [records, definitions] = await Promise.all([
+      this.prisma.biDataRecord.findMany({
+        where,
+        orderBy: [{ recordDate: 'desc' }, { createdAt: 'desc' }],
+        include: {
+          shop: { select: { name: true, platform: true } },
+          dataset: { select: { name: true, dashboardType: true, sourceType: true } },
+        },
+      }),
+      this.getDashboardNameMap(),
+    ]);
+    if (!records.length) throw new BadRequestException('没有符合条件的数据可导出');
+    const parsed = records.map((record) => ({
+      dashboardName: definitions.get(record.dataset.dashboardType) ?? record.dataset.dashboardType,
+      shopName: record.shop.name,
+      platform: record.shop.platform,
+      datasetName: record.dataset.name,
+      sourceType: record.dataset.sourceType,
+      recordDate: dayjs(record.recordDate).format('YYYY-MM-DD'),
+      subjectKey: record.subjectKey ?? '',
+      subjectName: record.subjectName ?? '',
+      groupKey: record.groupKey ?? '',
+      data: fromJsonString<Record<string, unknown>>(record.data, {}),
+    }));
+    const dataFields = Array.from(new Set(parsed.flatMap((item) => Object.keys(item.data))));
+    const workbook = new Workbook();
+    const worksheet = workbook.addWorksheet('数据纵览');
+    const fixedColumns = [
+      ['dashboardName', '看板'], ['shopName', '店铺'], ['platform', '平台'],
+      ['datasetName', '数据集'], ['sourceType', '来源类型'], ['recordDate', '日期'],
+      ['subjectName', '主体'], ['subjectKey', '主体标识'], ['groupKey', '分组'],
+    ] as const;
+    worksheet.columns = [
+      ...fixedColumns.map(([key, header]) => ({ key, header, width: 18 })),
+      ...dataFields.map((field) => ({ key: `data.${field}`, header: field, width: 18 })),
+    ];
+    for (const item of parsed) {
+      const row: Record<string, unknown> = { ...item };
+      for (const field of dataFields) row[`data.${field}`] = item.data[field] as any;
+      worksheet.addRow(row);
+    }
+    worksheet.getRow(1).font = { bold: true };
+    worksheet.views = [{ state: 'frozen', ySplit: 1 }];
+    const content = Buffer.from(await workbook.xlsx.writeBuffer());
+    return {
+      filename: `bi_overview_${dayjs().format('YYYYMMDD_HHmmss')}.xlsx`,
+      mimeType: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
+      content,
     };
   }
 

@@ -14,6 +14,7 @@ export const BUILT_IN_NAVIGATION_ITEMS: BuiltInNavigationItem[] = [
   { key: '/dashboard', label: '仪表盘', location: '一级导航', sortOrder: 0 },
   { key: 'group-entities', label: '实体', location: '一级导航', sortOrder: 100 },
   { key: '/entities', label: '实体管理', location: '实体', sortOrder: 0 },
+  { key: 'group-collab', label: '工作协作', location: '一级导航', sortOrder: 150 },
   { key: 'group-bi', label: '数据看板', location: '一级导航', sortOrder: 200 },
   { key: '/bi/overview', label: '数据纵览', location: '数据看板', sortOrder: -10 },
   { key: '/bi/operation', label: '运营看板', location: '数据看板', sortOrder: 0 },
@@ -57,6 +58,12 @@ export const DEFAULT_NAVIGATION_SETTINGS: NavigationSettings = {
   loginBackgroundUrl: '',
   loginShowDefaultHint: true,
   loginButtonText: '登录',
+  agreementVersion: '',
+  userAgreementContent: '',
+  privacyPolicyContent: '',
+  copyrightStatementContent: '',
+  helpNotificationSoundAttachmentId: '',
+  ticketNotificationSoundAttachmentId: '',
   copyright: `© ${new Date().getFullYear()} ServHub. 保留所有权利。`,
 };
 
@@ -115,6 +122,7 @@ export function normalizeNavigationSettings(
           ...item,
           accessMode: item.accessMode ?? (item.adminOnly ? 'admin' : 'all'),
           allowedRoles: Array.isArray(item.allowedRoles) ? item.allowedRoles : [],
+          compatibilityMode: item.compatibilityMode ?? false,
         }))
       : [],
     loginSubtitle: typeof value?.loginSubtitle === 'string'
@@ -127,6 +135,26 @@ export function normalizeNavigationSettings(
     loginButtonText: typeof value?.loginButtonText === 'string'
       ? value.loginButtonText
       : DEFAULT_NAVIGATION_SETTINGS.loginButtonText,
+    agreementVersion: typeof value?.agreementVersion === 'string'
+      ? value.agreementVersion
+      : '',
+    userAgreementContent: typeof value?.userAgreementContent === 'string'
+      ? value.userAgreementContent
+      : '',
+    privacyPolicyContent: typeof value?.privacyPolicyContent === 'string'
+      ? value.privacyPolicyContent
+      : '',
+    copyrightStatementContent: typeof value?.copyrightStatementContent === 'string'
+      ? value.copyrightStatementContent
+      : '',
+    helpNotificationSoundAttachmentId:
+      typeof value?.helpNotificationSoundAttachmentId === 'string'
+        ? value.helpNotificationSoundAttachmentId
+        : '',
+    ticketNotificationSoundAttachmentId:
+      typeof value?.ticketNotificationSoundAttachmentId === 'string'
+        ? value.ticketNotificationSoundAttachmentId
+        : '',
     copyright: typeof value?.copyright === 'string' && value.copyright.trim() ? value.copyright : `© ${new Date().getFullYear()} ServHub. 保留所有权利。`,
   };
 }

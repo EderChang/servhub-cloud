@@ -39,6 +39,17 @@ npm run dev
 docker compose --env-file .env.production up -d --build
 ```
 
+### 生产环境嵌入代理
+
+需要兼容拒绝 iframe 的第三方页面时，必须给独立嵌入代理配置一个与主站不同的 HTTPS 子域名。不要在生产环境填写 `localhost`，否则每个访问者的浏览器都会尝试连接其自己的电脑。
+
+```env
+EMBED_PROXY_PUBLIC_URL=https://embed.example.com
+EMBED_PROXY_SECRET=请替换为至少32位的高强度随机值
+```
+
+将 `embed.example.com` 的反向代理上游指向部署服务器的 `8091` 端口，并确保该域名已配置有效 HTTPS 证书。主站和 `embed-proxy` 服务必须使用完全相同的 `EMBED_PROXY_SECRET`；缺少生产代理地址时，后端会明确拒绝创建兼容嵌入会话，避免错误回退到本机地址。
+
 首次启动后进入激活页面，使用授权服务器（cdkf.work）生成的激活码完成激活即可使用。
 
 ## License

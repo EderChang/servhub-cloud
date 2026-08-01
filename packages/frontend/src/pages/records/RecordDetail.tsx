@@ -329,6 +329,7 @@ export default function RecordDetail() {
               data={data}
               systemValues={systemValues}
               systemFieldLabels={systemFieldLabels}
+              mailContext={entity ? { entity, recordId: record.id, recordName: record.name, data } : undefined}
             />
           ) : (
             <Card title={`${entityLabel}详情`} size="small">
@@ -338,7 +339,7 @@ export default function RecordDetail() {
                 <Descriptions column={1} bordered size="small">
                   {fields.map((field) => (
                     <Descriptions.Item key={field.id} label={field.label}>
-                      <FieldValue field={field} value={data[field.name]} />
+                      <FieldValue field={field} value={data[field.name]} mailContext={entity ? { entity, recordId: record.id, recordName: record.name, data } : undefined} />
                     </Descriptions.Item>
                   ))}
                 </Descriptions>

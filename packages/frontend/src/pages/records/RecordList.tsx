@@ -388,7 +388,11 @@ export default function RecordList() {
         render: (_value: unknown, record: DynamicRecord) => {
           const value = readData(record)[column.field];
           const content = field ? (
-            <FieldValue field={field} value={value} />
+            <FieldValue
+              field={field}
+              value={value}
+              mailContext={entity ? { entity, recordId: record.id, recordName: record.name, data: readData(record) } : undefined}
+            />
           ) : (
             <span>{value == null ? '-' : String(value)}</span>
           );

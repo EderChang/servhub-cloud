@@ -2,6 +2,7 @@ import { Card, Col, Empty, Form, Row, Typography } from 'antd';
 import type { FormInstance } from 'antd';
 import type { FieldDef, LayoutCell, LayoutDef, LayoutPanel } from '@shared/types';
 import { DynamicField, FieldValue } from './DynamicField';
+import type { MailFieldContext } from './EmailFieldValue';
 import { isFieldVisible } from '../utils/fieldVisibility';
 
 const { Text } = Typography;
@@ -184,6 +185,7 @@ interface LayoutDetailRendererProps {
   data: Record<string, unknown>;
   systemValues?: Record<string, unknown>;
   systemFieldLabels?: Record<string, string>;
+  mailContext?: MailFieldContext;
 }
 
 export function LayoutDetailRenderer({
@@ -192,6 +194,7 @@ export function LayoutDetailRenderer({
   data,
   systemValues = {},
   systemFieldLabels = {},
+  mailContext,
 }: LayoutDetailRendererProps) {
   const fieldMap = new Map(fields.map((field) => [field.name, field]));
 
@@ -218,7 +221,7 @@ export function LayoutDetailRenderer({
       >
         <div style={{ color: '#8c8c8c', fontSize: 12, marginBottom: 4 }}>{label}</div>
         <div style={{ wordBreak: 'break-word' }}>
-          {field ? <FieldValue field={field} value={value} /> : String(value ?? '-')}
+          {field ? <FieldValue field={field} value={value} mailContext={mailContext} /> : String(value ?? '-')}
         </div>
       </div>
     );

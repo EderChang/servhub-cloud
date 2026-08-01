@@ -22,7 +22,7 @@ const { Text } = Typography;
 
 interface GroupManagementPanelProps {
   config: NavigationSettings;
-  onUpdate: (nextConfig: NavigationSettings) => void | Promise<void>;
+  onUpdate: (nextConfig: NavigationSettings) => boolean | void | Promise<boolean | void>;
   saving: boolean;
 }
 
@@ -35,7 +35,7 @@ interface GroupItem {
 }
 
 function isSystemGroup(key: string): boolean {
-  return ['group-entities', 'group-bi', 'group-hrms', 'group-admin'].includes(key);
+  return ['group-entities', 'group-collab', 'group-bi', 'group-hrms', 'group-admin'].includes(key);
 }
 
 export default function GroupManagementPanel({
@@ -74,7 +74,8 @@ export default function GroupManagementPanel({
           },
         ],
       };
-      await onUpdate(nextConfig);
+      const saved = await onUpdate(nextConfig);
+      if (saved === false) return;
       setAddingGroup(false);
       form.resetFields();
       message.success('分组已添加');
@@ -95,7 +96,8 @@ export default function GroupManagementPanel({
             : item,
         ),
       };
-      await onUpdate(nextConfig);
+      const saved = await onUpdate(nextConfig);
+      if (saved === false) return;
       setEditingKey(null);
       form.resetFields();
       message.success('分组已更新');
@@ -109,8 +111,14 @@ export default function GroupManagementPanel({
     const nextConfig: NavigationSettings = {
       ...config,
       items: config.items.filter((item) => item.key !== key),
+      iframePages: config.iframePages.map((item) =>
+        item.group === key.replace(/^group-/, '')
+          ? { ...item, group: 'root' }
+          : item,
+      ),
     };
-    await onUpdate(nextConfig);
+    const saved = await onUpdate(nextConfig);
+    if (saved === false) return;
     message.success('分组已删除');
   };
 
@@ -169,7 +177,7 @@ export default function GroupManagementPanel({
       render: (value: number, record: GroupItem) =>
         editingKey === record.key ? (
           <Form.Item name="sortOrder" noStyle>
-            <InputNumber min={0} max={9999} placeholder="排序" style={{ width: '100%' }} />
+            <InputNumber min={0} max={1000} placeholder="排序" style={{ width: '100%' }} />
           </Form.Item>
         ) : (
           <Text>{value}</Text>
@@ -281,7 +289,7 @@ export default function GroupManagementPanel({
               <Input placeholder="例如：报表中心" maxLength={20} style={{ width: 180 }} />
             </Form.Item>
             <Form.Item name="sortOrder" label="排序" initialValue={500}>
-              <InputNumber min={0} max={9999} placeholder="500" style={{ width: 100 }} />
+              <InputNumber min={0} max={1000} placeholder="500" style={{ width: 100 }} />
             </Form.Item>
             <Form.Item>
               <Space>

@@ -252,10 +252,10 @@ export class LicenseService implements OnModuleInit {
     const url = new URL(path, config.baseUrl);
 
     return new Promise((resolve, reject) => {
-      const https = require('https');
+      const transport = url.protocol === 'http:' ? require('http') : require('https');
       const options = {
         hostname: url.hostname,
-        port: url.port || 443,
+        port: url.port || (url.protocol === 'http:' ? 80 : 443),
         path: url.pathname + url.search,
         method,
         headers: {
@@ -269,7 +269,7 @@ export class LicenseService implements OnModuleInit {
         timeout: 15000,
       };
 
-      const req = https.request(options, (res: any) => {
+      const req = transport.request(options, (res: any) => {
         // 记录服务器时间用于时钟回拨检测
         const dateHeader = res.headers && res.headers['date'];
         if (dateHeader) {
@@ -280,8 +280,17 @@ export class LicenseService implements OnModuleInit {
         }
 
         let chunks = '';
-        res.on('data', (d: string) => chunks += d);
+        let responseTooLarge = false;
+        res.on('data', (d: string | Buffer) => {
+          if (responseTooLarge) return;
+          chunks += d.toString();
+          if (Buffer.byteLength(chunks) > 1024 * 1024) {
+            responseTooLarge = true;
+            req.destroy(new Error('授权服务响应异常：响应内容超过 1MB'));
+          }
+        });
         res.on('end', () => {
+          if (responseTooLarge) return;
           try {
             const result = JSON.parse(chunks);
             if (res.statusCode >= 200 && res.statusCode < 300) {
@@ -293,13 +302,19 @@ export class LicenseService implements OnModuleInit {
               reject(err);
             }
           } catch (e) {
-            reject(new Error(`解析响应失败: ${chunks.slice(0, 200)}`));
+            const err = new Error(`解析响应失败: ${chunks.slice(0, 200)}`);
+            (err as any).statusCode = res.statusCode || 502;
+            reject(err);
           }
         });
       });
 
       req.on('error', reject);
-      req.on('timeout', () => { req.destroy(); reject(new Error('请求超时')); });
+      req.on('timeout', () => {
+        const err = new Error('请求超时');
+        (err as any).code = 'ETIMEDOUT';
+        req.destroy(err);
+      });
       if (body) req.write(body);
       req.end();
     });
@@ -461,11 +476,23 @@ export class LicenseService implements OnModuleInit {
   private async ensureIntegrityColumn(): Promise<void> {
     if (this.integrityColumnChecked) return;
     try {
-      const rows = await this.prisma.$queryRaw<{ column_name: string }[]>`
-        SELECT column_name FROM information_schema.columns
-        WHERE table_name = 'SystemLicense' AND column_name = 'integritySignature'
-      `;
-      if (!rows || rows.length === 0) {
+      const databaseUrl = this.config.get<string>('DATABASE_URL', '');
+      let columnExists = false;
+
+      if (databaseUrl.startsWith('file:')) {
+        const rows = await this.prisma.$queryRawUnsafe<Array<{ name: string }>>(
+          'PRAGMA table_info("SystemLicense")',
+        );
+        columnExists = rows.some((row) => row.name === 'integritySignature');
+      } else {
+        const rows = await this.prisma.$queryRaw<{ column_name: string }[]>`
+          SELECT column_name FROM information_schema.columns
+          WHERE table_name = 'SystemLicense' AND column_name = 'integritySignature'
+        `;
+        columnExists = rows.length > 0;
+      }
+
+      if (!columnExists) {
         await this.prisma.$executeRawUnsafe(
           'ALTER TABLE "SystemLicense" ADD COLUMN "integritySignature" TEXT',
         );
@@ -741,12 +768,24 @@ export class LicenseService implements OnModuleInit {
       throw new Error('激活失败：授权服务器拒绝');
     }
 
+    const expiresAt = new Date(result.expireAt);
+    if (
+      !result.token ||
+      !result.instanceId ||
+      !result.expireAt ||
+      Number.isNaN(expiresAt.getTime())
+    ) {
+      const err = new Error('授权服务响应异常：缺少有效的令牌、实例编号或到期时间');
+      (err as any).statusCode = 502;
+      throw err;
+    }
+
     const licenseData: LicenseData = {
       token: result.token,
       instanceId: String(result.instanceId),
-      expiresAt: new Date(result.expireAt),
+      expiresAt,
       codeType: result.type || 'trial',
-      seatsLimit: result.maxSeats || 0,
+      seatsLimit: Number(result.maxSeats) || 0,
     };
 
     // 保存到数据库

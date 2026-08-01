@@ -10,6 +10,7 @@ import { ConfigProvider, Result, Spin } from 'antd';
 import zhCN from 'antd/locale/zh_CN';
 import { useAuthStore } from './stores/auth';
 import { licenseApi } from './api';
+import { iframePermissionKey } from './permissions/catalog';
 import Login from './pages/Login';
 import Activation from './pages/Activation';
 import MainLayout from './layouts/MainLayout';
@@ -53,7 +54,7 @@ function ProtectedRoute({ children }: { children: React.ReactNode }) {
   if (loading) {
     return (
       <div style={{ height: '100vh', display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
-        <Spin size="large" tip="加载中..." />
+        <Spin size="large" tip="加载中..."><span /></Spin>
       </div>
     );
   }
@@ -100,6 +101,42 @@ function RequireRecordPermission({
     </RequirePermission>
   );
 }
+
+function RequireIframePermission({ children }: { children: React.ReactNode }) {
+  const { pageKey } = useParams<{ pageKey: string }>();
+  if (!pageKey) return <Navigate to="/" replace />;
+  return (
+    <RequirePermission entity={iframePermissionKey(pageKey)} action="read">
+      {children}
+    </RequirePermission>
+  );
+}
+
+function AuthenticatedHome() {
+  const { hasPermission } = useAuthStore();
+  const candidates: Array<[string, string]> = [
+    ['Dashboard', '/dashboard'],
+    ['Ticket', '/tickets'],
+    ['Approval', '/approval'],
+    ['KnowledgeBase', '/knowledge'],
+    ['BiDashboard', '/bi/overview'],
+    ['HrmsPrediction', '/hrms/prediction'],
+    ['HrmsDataSource', '/hrms/data-sources'],
+    ['HrmsAttendance', '/hrms/attendance'],
+    ['HrmsAudit', '/hrms/audits'],
+    ['Entity', '/entities'],
+    ['Workflow', '/workflows'],
+    ['User', '/users'],
+    ['Role', '/roles'],
+    ['Team', '/teams'],
+    ['ApiUser', '/api-users'],
+    ['Setting', '/settings'],
+    ['Notification', '/notifications'],
+  ];
+  const destination = candidates.find(([entity]) => hasPermission(entity, 'read'))?.[1] ?? '/profile';
+  return <Navigate to={destination} replace />;
+}
+
 function LicenseGate({ children }: { children: React.ReactNode }) {
   const [licenseChecked, setLicenseChecked] = useState(false);
   const [isLicensed, setIsLicensed] = useState(true);
@@ -133,7 +170,7 @@ function LicenseGate({ children }: { children: React.ReactNode }) {
   if (!licenseChecked) {
     return (
       <div style={{ height: '100vh', display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
-        <Spin size="large" tip="检查系统授权..." />
+        <Spin size="large" tip="检查系统授权..."><span /></Spin>
       </div>
     );
   }
@@ -172,7 +209,7 @@ export default function App() {
                 </LicenseGate>
               }
             >
-              <Route index element={<Navigate to="/dashboard" replace />} />
+              <Route index element={<AuthenticatedHome />} />
               <Route path="dashboard" element={<RequirePermission entity="Dashboard" action="read"><Dashboard /></RequirePermission>} />
               {}
               <Route path="tickets" element={<RequirePermission entity="Ticket" action="read"><TicketList /></RequirePermission>} />
@@ -209,7 +246,7 @@ export default function App() {
               <Route path="notifications" element={<RequirePermission entity="Notification" action="read"><NotificationList /></RequirePermission>} />
               {}
               <Route path="approval" element={<RequirePermission entity="Approval" action="read"><ApprovalCenter /></RequirePermission>} />
-              <Route path="knowledge" element={<RequirePermission entity="Knowledge" action="read"><KnowledgeBase /></RequirePermission>} />
+              <Route path="knowledge" element={<RequirePermission entity="KnowledgeBase" action="read"><KnowledgeBase /></RequirePermission>} />
               {}
               <Route path="record/:entityName" element={<RequireRecordPermission action="read"><RecordList /></RequireRecordPermission>} />
               <Route path="record/:entityName/new" element={<RequireRecordPermission action="create"><RecordEdit /></RequireRecordPermission>} />
@@ -229,7 +266,7 @@ export default function App() {
               <Route path="hrms/attendance" element={<RequirePermission entity="HrmsAttendance" action="read"><HrmsAttendance /></RequirePermission>} />
               <Route path="hrms/audits" element={<RequirePermission entity="HrmsAudit" action="read"><HrmsAuditLog /></RequirePermission>} />
               {}
-              <Route path="iframe/:pageKey" element={<IframePage />} />
+              <Route path="iframe/:pageKey" element={<RequireIframePermission><IframePage /></RequireIframePermission>} />
             </Route>
             <Route path="*" element={<NotFound />} />
           </Routes>

@@ -38,7 +38,7 @@ export class PermissionGuard implements CanActivate {
       if (!dynamicEntityAction) return true;
       if (!user) throw new ForbiddenException('未授权访问');
 
-      const entityName = request.params?.entityName;
+      const entityName = request.params?.entityName ?? request.params?.entityType;
       if (!entityName) return true;
 
       // 管理员或数据管理员放行

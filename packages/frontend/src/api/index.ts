@@ -609,6 +609,7 @@ export interface IframePageSetting {
   allowedRoles: string[];
   sandbox: boolean;
   allowFullscreen: boolean;
+  compatibilityMode?: boolean;
 }
 
 export interface NavigationSettings {
@@ -629,12 +630,18 @@ export interface NavigationSettings {
   loginBackgroundUrl?: string;
   loginShowDefaultHint?: boolean;
   loginButtonText?: string;
+  agreementVersion?: string;
+  userAgreementContent?: string;
+  privacyPolicyContent?: string;
+  copyrightStatementContent?: string;
+  helpNotificationSoundAttachmentId?: string;
+  ticketNotificationSoundAttachmentId?: string;
   copyright?: string;
 }
 
 export const settingsApi = {
   public: () => request<Record<string, unknown>>({ method: 'GET', url: '/settings/public' }),
-  publicBranding: () => request<Pick<NavigationSettings, 'brandTitle' | 'browserTitle' | 'logoUrl' | 'logoDarkUrl' | 'faviconUrl' | 'loginSubtitle' | 'loginBackgroundUrl' | 'loginShowDefaultHint' | 'loginButtonText' | 'copyright'>>({ method: 'GET', url: '/settings/branding' }),
+  publicBranding: () => request<Pick<NavigationSettings, 'brandTitle' | 'browserTitle' | 'logoUrl' | 'logoDarkUrl' | 'faviconUrl' | 'loginSubtitle' | 'loginBackgroundUrl' | 'loginShowDefaultHint' | 'loginButtonText' | 'agreementVersion' | 'userAgreementContent' | 'privacyPolicyContent' | 'copyrightStatementContent' | 'copyright'>>({ method: 'GET', url: '/settings/branding' }),
   list: () =>
     request<Array<{ key: string; value: unknown; type: string }>>({ method: 'GET', url: '/settings' }),
   get: (key: string) =>
@@ -650,6 +657,54 @@ export const settingsApi = {
       url: '/settings/navigation/layout',
       data,
     }),
+};
+
+export const embedApi = {
+  createSession: (pageKey: string) =>
+    request<{ url: string; proxied: boolean; reason: string; expiresAt?: string }>({
+      method: 'POST',
+      url: `/embed/${pageKey}/session`,
+    }),
+};
+
+export interface MailServerSettings {
+  host: string;
+  port: number;
+  secure: boolean;
+  rejectUnauthorized: boolean;
+  username: string;
+  password: string;
+  passwordConfigured?: boolean;
+}
+
+export interface SharedMailSettings {
+  enabled: boolean;
+  fromName: string;
+  fromAddress: string;
+  smtp: MailServerSettings;
+  imap: MailServerSettings;
+  pop3: MailServerSettings;
+}
+
+export const mailApi = {
+  getSettings: () => request<SharedMailSettings>({ method: 'GET', url: '/mail/settings' }),
+  updateSettings: (data: SharedMailSettings) =>
+    request<SharedMailSettings>({ method: 'PUT', url: '/mail/settings', data }),
+  test: (protocol: 'smtp' | 'imap' | 'pop3') =>
+    request<{ success: boolean; message: string; elapsedMs: number }>({
+      method: 'POST',
+      url: '/mail/test',
+      data: { protocol },
+    }),
+  send: (data: {
+    to: string;
+    cc?: string;
+    bcc?: string;
+    subject: string;
+    body: string;
+    entityName?: string;
+    recordId?: string;
+  }) => request<{ sent: boolean; messageId: string }>({ method: 'POST', url: '/mail/send', data }),
 };
 // 清理
 export const cleanupApi = {
@@ -930,6 +985,10 @@ export interface BiOverviewSummary {
       changeStatus: 'up' | 'down' | 'no_data';
     }>;
   }>;
+  recordTrend: {
+    categories: string[];
+    series: Array<{ key: string; name: string; color: string; data: number[] }>;
+  };
   options: {
     dashboards: Array<{
       key: string;
@@ -975,6 +1034,17 @@ export interface BiOverviewRecord {
   subjectName?: string | null;
   groupKey?: string | null;
   data: Record<string, unknown>;
+}
+
+export interface BiOverviewLayoutWidget {
+  id: string;
+  type: 'kpi' | 'line' | 'bar' | 'pie' | 'table';
+  title: string;
+  x: number;
+  y: number;
+  w: number;
+  h: number;
+  config?: unknown;
 }
 
 export const biApi = {
@@ -1199,6 +1269,16 @@ export const biApi = {
       url: '/bi/overview/records',
       params,
     }),
+  getOverviewLayout: () =>
+    request<{ widgets: BiOverviewLayoutWidget[] }>({ method: 'GET', url: '/bi/overview/layout' }),
+  updateOverviewLayout: (widgets: BiOverviewLayoutWidget[]) =>
+    request<{ widgets: BiOverviewLayoutWidget[] }>({
+      method: 'PUT',
+      url: '/bi/overview/layout',
+      data: { widgets },
+    }),
+  exportOverview: (data: any) =>
+    request<Blob>({ method: 'POST', url: '/bi/overview/export', data, responseType: 'blob' }),
 };
 export type HrmsSourceKind = 'bi_dashboard' | 'external_api';
 export type HrmsMetricRole = 'business' | 'reception' | 'combined';

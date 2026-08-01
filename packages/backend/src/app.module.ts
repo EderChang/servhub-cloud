@@ -25,6 +25,9 @@ import { CleanupModule } from './modules/cleanup/cleanup.module';
 import { LicenseModule } from './modules/license/license.module';
 import { ApprovalModule } from './modules/approval/approval.module';
 import { KnowledgeModule } from './modules/knowledge/knowledge.module';
+import { MailModule } from './modules/mail/mail.module';
+import { EmbedModule } from './modules/embed/embed.module';
+import { HealthModule } from './modules/health/health.module';
 
 import { LicenseGuard } from './modules/license/license.guard';
 import { JwtAuthGuard } from './common/guards/jwt-auth.guard';
@@ -59,6 +62,9 @@ import { PermissionGuard } from './common/guards/permission.guard';
     CleanupModule,
     ApprovalModule,
     KnowledgeModule,
+    MailModule,
+    EmbedModule,
+    HealthModule,
   ],
   providers: [
     {

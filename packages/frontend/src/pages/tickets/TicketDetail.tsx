@@ -383,7 +383,7 @@ export default function TicketDetail() {
   };
 
   return (
-    <div>
+    <div className="ticket-page ticket-detail-page">
       {}
       <Card style={{ marginBottom: 16 }}>
         <div
@@ -504,6 +504,7 @@ export default function TicketDetail() {
               data={data}
               systemValues={systemValues}
               systemFieldLabels={systemFieldLabels}
+              mailContext={entity ? { entity, recordId: ticket.id, recordName: ticket.name, data } : undefined}
             />
           ) : (
             <Card title="工单详情" size="small" style={{ marginBottom: 16 }}>
@@ -513,7 +514,7 @@ export default function TicketDetail() {
                 <Descriptions column={1} bordered size="small">
                   {fields.map((field) => (
                     <Descriptions.Item key={field.id} label={field.label}>
-                      <FieldValue field={field} value={data[field.name]} />
+                      <FieldValue field={field} value={data[field.name]} mailContext={entity ? { entity, recordId: ticket.id, recordName: ticket.name, data } : undefined} />
                     </Descriptions.Item>
                   ))}
                 </Descriptions>

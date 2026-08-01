@@ -24,6 +24,12 @@ const DEFAULT_NAVIGATION_SETTINGS: NavigationSettingsDto = {
   loginBackgroundUrl: '',
   loginShowDefaultHint: true,
   loginButtonText: '登录',
+  agreementVersion: '',
+  userAgreementContent: '',
+  privacyPolicyContent: '',
+  copyrightStatementContent: '',
+  helpNotificationSoundAttachmentId: '',
+  ticketNotificationSoundAttachmentId: '',
   copyright: '',
 };
 
@@ -167,6 +173,10 @@ export class SettingsService {
       loginBackgroundUrl: navigation.loginBackgroundUrl || '',
       loginShowDefaultHint: navigation.loginShowDefaultHint ?? true,
       loginButtonText: navigation.loginButtonText || '登录',
+      agreementVersion: navigation.agreementVersion || '',
+      userAgreementContent: navigation.userAgreementContent || '',
+      privacyPolicyContent: navigation.privacyPolicyContent || '',
+      copyrightStatementContent: navigation.copyrightStatementContent || '',
       copyright: navigation.copyright || '',
     };
   }
@@ -193,6 +203,12 @@ export class SettingsService {
       loginBackgroundUrl: typeof saved?.loginBackgroundUrl === 'string' ? saved.loginBackgroundUrl : '',
       loginShowDefaultHint: saved?.loginShowDefaultHint ?? true,
       loginButtonText: typeof saved?.loginButtonText === 'string' ? saved.loginButtonText : DEFAULT_NAVIGATION_SETTINGS.loginButtonText,
+      agreementVersion: typeof saved?.agreementVersion === 'string' ? saved.agreementVersion : '',
+      userAgreementContent: typeof saved?.userAgreementContent === 'string' ? saved.userAgreementContent : '',
+      privacyPolicyContent: typeof saved?.privacyPolicyContent === 'string' ? saved.privacyPolicyContent : '',
+      copyrightStatementContent: typeof saved?.copyrightStatementContent === 'string' ? saved.copyrightStatementContent : '',
+      helpNotificationSoundAttachmentId: typeof saved?.helpNotificationSoundAttachmentId === 'string' ? saved.helpNotificationSoundAttachmentId : '',
+      ticketNotificationSoundAttachmentId: typeof saved?.ticketNotificationSoundAttachmentId === 'string' ? saved.ticketNotificationSoundAttachmentId : '',
       copyright: typeof saved?.copyright === 'string' ? saved.copyright : '',
     };
   }
@@ -213,6 +229,12 @@ export class SettingsService {
       loginBackgroundUrl: settings.loginBackgroundUrl ?? '',
       loginShowDefaultHint: settings.loginShowDefaultHint ?? true,
       loginButtonText: settings.loginButtonText ?? DEFAULT_NAVIGATION_SETTINGS.loginButtonText,
+      agreementVersion: settings.agreementVersion ?? '',
+      userAgreementContent: settings.userAgreementContent ?? '',
+      privacyPolicyContent: settings.privacyPolicyContent ?? '',
+      copyrightStatementContent: settings.copyrightStatementContent ?? '',
+      helpNotificationSoundAttachmentId: settings.helpNotificationSoundAttachmentId ?? '',
+      ticketNotificationSoundAttachmentId: settings.ticketNotificationSoundAttachmentId ?? '',
       copyright: settings.copyright ?? '',
     };
     await this.set(NAVIGATION_SETTING_KEY, normalized, 'json');

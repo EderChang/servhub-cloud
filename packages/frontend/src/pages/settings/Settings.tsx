@@ -24,7 +24,10 @@ import {
   SaveOutlined,
   SettingOutlined,
   BellOutlined,
+  FileProtectOutlined,
+  SoundOutlined,
   PaperClipOutlined,
+  MailOutlined,
   ClearOutlined,
 } from '@ant-design/icons';
 
@@ -34,6 +37,9 @@ import TicketReminderSettings from './TicketReminderSettings';
 import AttachmentSettingsPanel from './AttachmentSettingsPanel';
 import CleanupSettingsPanel from './CleanupSettingsPanel';
 import LicenseSettingsPanel from './LicenseSettingsPanel';
+import LegalSettingsPanel from './LegalSettingsPanel';
+import NotificationSoundSettingsPanel from './NotificationSoundSettingsPanel';
+import MailSettingsPanel from './MailSettingsPanel';
 
 const { Title, Text } = Typography;
 
@@ -332,6 +338,36 @@ export default function Settings() {
               </Space>
             ),
             children: <TicketReminderSettings />,
+          },
+          {
+            key: 'notification-sounds',
+            label: (
+              <Space size={6}>
+                <SoundOutlined />
+                通知铃声
+              </Space>
+            ),
+            children: <NotificationSoundSettingsPanel />,
+          },
+          {
+            key: 'legal',
+            label: (
+              <Space size={6}>
+                <FileProtectOutlined />
+                协议管理
+              </Space>
+            ),
+            children: <LegalSettingsPanel />,
+          },
+          {
+            key: 'mail',
+            label: (
+              <Space size={6}>
+                <MailOutlined />
+                邮件服务
+              </Space>
+            ),
+            children: <MailSettingsPanel />,
           },
           {
             key: 'attachments',

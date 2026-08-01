@@ -1,50 +1,39 @@
-import { useCallback, useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   Button,
   Card,
-  Col,
-  ConfigProvider,
   DatePicker,
   Empty,
   Input,
-  Progress,
-  Row,
   Select,
   Space,
-  Statistic,
+  Spin,
   Table,
   Tag,
-  Typography,
   message,
 } from 'antd';
 import {
-  AppstoreOutlined,
+  DownloadOutlined,
+  PictureOutlined,
   ReloadOutlined,
   SearchOutlined,
-  ShopOutlined,
-  TableOutlined,
-  TeamOutlined,
 } from '@ant-design/icons';
 import type { ColumnsType } from 'antd/es/table';
 import dayjs, { type Dayjs } from 'dayjs';
+import DashboardHeader from './components/DashboardHeader';
+import DashboardGrid, { type DashboardWidgetConfig } from './components/DashboardGrid';
 import KpiCard from './components/KpiCard';
-
+import LineChart from './components/LineChart';
+import BarChart from './components/BarChart';
+import PieChart from './components/PieChart';
 import {
   biApi,
   type BiOverviewRecord,
   type BiOverviewSummary,
 } from '../../api';
+import { useAuthStore } from '../../stores/auth';
 
 const { RangePicker } = DatePicker;
-const { Title, Text } = Typography;
-
-const AGGREGATION_LABELS: Record<string, string> = {
-  sum: '求和',
-  avg: '平均',
-  count: '计数',
-  max: '最大值',
-  min: '最小值',
-};
 
 const EMPTY_SUMMARY: BiOverviewSummary = {
   totals: {
@@ -57,8 +46,37 @@ const EMPTY_SUMMARY: BiOverviewSummary = {
   dateRange: { start: null, end: null },
   dashboardDistribution: [],
   dashboardCards: [],
+  recordTrend: { categories: [], series: [] },
   options: { dashboards: [], shops: [] },
   generatedAt: '',
+};
+
+const DEFAULT_WIDGETS: DashboardWidgetConfig[] = [
+  { id: 'overview-records', type: 'kpi', title: '数据记录', x: 0, y: 0, w: 12, h: 5, config: { metricField: 'recordCount' } },
+  { id: 'overview-subjects', type: 'kpi', title: '业务主体', x: 12, y: 0, w: 12, h: 5, config: { metricField: 'subjectCount' } },
+  { id: 'overview-dashboards', type: 'kpi', title: '看板数量', x: 24, y: 0, w: 12, h: 5, config: { metricField: 'dashboardCount' } },
+  { id: 'overview-shops', type: 'kpi', title: '店铺数量', x: 36, y: 0, w: 12, h: 5, config: { metricField: 'shopCount' } },
+  { id: 'overview-trend', type: 'line', title: '跨看板记录趋势', x: 0, y: 5, w: 24, h: 10, config: { metricField: 'recordCount', groupField: 'dashboardName' } },
+  { id: 'overview-pie', type: 'pie', title: '看板记录分布', x: 24, y: 5, w: 12, h: 10, config: { metricField: 'recordCount', groupField: 'dashboardName' } },
+  { id: 'overview-bar', type: 'bar', title: '看板数据量排行', x: 36, y: 5, w: 12, h: 10, config: { metricField: 'recordCount', groupField: 'dashboardName' } },
+  {
+    id: 'overview-table',
+    type: 'table',
+    title: '跨看板数据明细',
+    x: 0,
+    y: 15,
+    w: 48,
+    h: 14,
+    config: { visibleFields: ['spend', 'gmv', 'orders', 'clicks', 'impressions', 'conversions'] },
+  },
+];
+
+const TOTAL_LABELS: Record<keyof BiOverviewSummary['totals'], string> = {
+  datasetCount: '数据集数量',
+  recordCount: '数据记录数',
+  subjectCount: '业务主体数',
+  dashboardCount: '看板数量',
+  shopCount: '店铺数量',
 };
 
 function displayValue(value: unknown): string | number {
@@ -70,13 +88,41 @@ function displayValue(value: unknown): string | number {
     const objectValue = value as Record<string, unknown>;
     if ('result' in objectValue) return displayValue(objectValue.result);
     if (typeof objectValue.text === 'string') return objectValue.text;
-    try {
-      return JSON.stringify(value);
-    } catch {
-      return String(value);
-    }
+    try { return JSON.stringify(value); } catch { return String(value); }
   }
   return String(value);
+}
+
+function downloadBlob(blob: Blob, filename: string) {
+  const url = URL.createObjectURL(blob);
+  const anchor = document.createElement('a');
+  anchor.href = url;
+  anchor.download = filename;
+  document.body.appendChild(anchor);
+  anchor.click();
+  anchor.remove();
+  URL.revokeObjectURL(url);
+}
+
+function createDashboardSnapshot(root: HTMLElement) {
+  const clone = root.cloneNode(true) as HTMLElement;
+  const originalCanvases = root.querySelectorAll('canvas');
+  const clonedCanvases = clone.querySelectorAll('canvas');
+  originalCanvases.forEach((canvas, index) => {
+    try {
+      const image = document.createElement('img');
+      image.src = canvas.toDataURL('image/png');
+      image.style.cssText = canvas.getAttribute('style') || 'width:100%;height:100%';
+      clonedCanvases[index]?.replaceWith(image);
+    } catch {
+      // 某些浏览器禁止读取受污染画布；保留原画布容器。
+    }
+  });
+  clone.querySelectorAll('.widget-actions,.widget-drag-handle,.widget-resize-handle,.overview-edit-actions').forEach((node) => node.remove());
+  const styles = Array.from(document.styleSheets).map((sheet) => {
+    try { return Array.from(sheet.cssRules).map((rule) => rule.cssText).join('\n'); } catch { return ''; }
+  }).join('\n');
+  return `<!doctype html><html lang="zh-CN"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>数据纵览快照</title><style>${styles}\nhtml,body{margin:0;background:#f5f5f5;font-family:-apple-system,BlinkMacSystemFont,"PingFang SC","Microsoft YaHei",sans-serif}.snapshot-root{padding:16px;background:#f5f5f5}</style></head><body><main class="snapshot-root">${clone.outerHTML}</main></body></html>`;
 }
 
 export default function OverviewDashboard() {
@@ -88,16 +134,22 @@ export default function OverviewDashboard() {
   ]);
   const [searchInput, setSearchInput] = useState('');
   const [search, setSearch] = useState('');
-  const [refreshKey, setRefreshKey] = useState(0);
-
   const [summary, setSummary] = useState<BiOverviewSummary>(EMPTY_SUMMARY);
   const [records, setRecords] = useState<BiOverviewRecord[]>([]);
   const [recordFields, setRecordFields] = useState<string[]>([]);
   const [recordTotal, setRecordTotal] = useState(0);
   const [recordPage, setRecordPage] = useState(1);
   const [recordPageSize, setRecordPageSize] = useState(20);
-  const [summaryLoading, setSummaryLoading] = useState(false);
+  const [loading, setLoading] = useState(false);
   const [recordLoading, setRecordLoading] = useState(false);
+  const [widgets, setWidgets] = useState<DashboardWidgetConfig[]>(DEFAULT_WIDGETS);
+  const [layoutLoaded, setLayoutLoaded] = useState(false);
+  const snapshotRef = useRef<HTMLDivElement>(null);
+  const saveTimerRef = useRef<number>();
+  const recordRequestIdRef = useRef(0);
+  const hasPermission = useAuthStore((state) => state.hasPermission);
+  const canCustomize = hasPermission('BiDashboard', 'update');
+  const canExport = hasPermission('BiDashboard', 'export');
 
   const baseParams = useMemo(() => ({
     dashboardType,
@@ -108,11 +160,9 @@ export default function OverviewDashboard() {
   }), [dashboardType, shopId, dateRange, search]);
 
   const loadSummary = useCallback(async () => {
-    setSummaryLoading(true);
+    setLoading(true);
     try {
       const result = await biApi.getOverviewSummary(baseParams);
-      // Keep the overview usable while an older backend is being restarted or
-      // when a partially populated response is returned during migration.
       setSummary({
         ...EMPTY_SUMMARY,
         ...result,
@@ -120,22 +170,22 @@ export default function OverviewDashboard() {
         dateRange: { ...EMPTY_SUMMARY.dateRange, ...(result?.dateRange ?? {}) },
         dashboardDistribution: result?.dashboardDistribution ?? [],
         dashboardCards: result?.dashboardCards ?? [],
+        recordTrend: result?.recordTrend ?? EMPTY_SUMMARY.recordTrend,
         options: {
-          ...EMPTY_SUMMARY.options,
-          ...(result?.options ?? {}),
           dashboards: result?.options?.dashboards ?? [],
           shops: result?.options?.shops ?? [],
         },
       });
     } catch (error) {
-      console.error('加载数据纵览汇总失败', error);
-      message.error('数据纵览汇总加载失败');
+      console.error('加载数据纵览失败', error);
+      message.error('数据纵览加载失败');
     } finally {
-      setSummaryLoading(false);
+      setLoading(false);
     }
   }, [baseParams]);
 
   const loadRecords = useCallback(async () => {
+    const requestId = ++recordRequestIdRef.current;
     setRecordLoading(true);
     try {
       const result = await biApi.getOverviewRecords({
@@ -143,6 +193,7 @@ export default function OverviewDashboard() {
         page: recordPage,
         pageSize: recordPageSize,
       });
+      if (requestId !== recordRequestIdRef.current) return;
       setRecords(result.items ?? []);
       setRecordFields(result.fields ?? []);
       setRecordTotal(result.total ?? 0);
@@ -150,261 +201,286 @@ export default function OverviewDashboard() {
       console.error('加载纵览明细失败', error);
       message.error('数据明细加载失败');
     } finally {
-      setRecordLoading(false);
+      if (requestId === recordRequestIdRef.current) setRecordLoading(false);
     }
   }, [baseParams, recordPage, recordPageSize]);
 
-  useEffect(() => {
-    loadSummary();
-  }, [loadSummary, refreshKey]);
+  const refresh = useCallback(async () => {
+    await Promise.all([loadSummary(), loadRecords()]);
+  }, [loadRecords, loadSummary]);
+
+  useEffect(() => { void loadSummary(); }, [loadSummary]);
+  useEffect(() => { void loadRecords(); }, [loadRecords]);
 
   useEffect(() => {
-    loadRecords();
-  }, [loadRecords, refreshKey]);
+    const totalPages = Math.max(1, Math.ceil(recordTotal / recordPageSize));
+    if (recordPage > totalPages) setRecordPage(totalPages);
+  }, [recordPage, recordPageSize, recordTotal]);
 
-  const resetPages = () => {
-    setRecordPage(1);
-  };
+  useEffect(() => {
+    void biApi.getOverviewLayout().then((result) => {
+      if (Array.isArray(result.widgets) && result.widgets.length) {
+        setWidgets(result.widgets as DashboardWidgetConfig[]);
+      }
+    }).catch(() => undefined).finally(() => setLayoutLoaded(true));
+  }, []);
 
-  const applySearch = (value: string) => {
-    setSearch(value.trim());
-    resetPages();
-  };
+  useEffect(() => () => {
+    if (saveTimerRef.current) window.clearTimeout(saveTimerRef.current);
+  }, []);
 
-  const recordColumns = useMemo<ColumnsType<BiOverviewRecord>>(() => [
-    {
-      title: '看板',
-      dataIndex: 'dashboardName',
-      key: 'dashboardName',
-      width: 130,
-      fixed: 'left',
-      align: 'center',
-      render: (value: string) => <Tag color="cyan">{value}</Tag>,
-    },
-    {
-      title: '店铺',
-      dataIndex: 'shopName',
-      key: 'shopName',
-      width: 140,
-      fixed: 'left',
-      ellipsis: true,
-      align: 'center',
-    },
-    { title: '日期', dataIndex: 'recordDate', key: 'recordDate', width: 110, align: 'center' },
-    { title: '主体', dataIndex: 'subjectName', key: 'subjectName', width: 150, ellipsis: true, align: 'center', render: displayValue },
-    { title: '主体标识', dataIndex: 'subjectKey', key: 'subjectKey', width: 140, ellipsis: true, align: 'center', render: displayValue },
-    { title: '分组', dataIndex: 'groupKey', key: 'groupKey', width: 130, ellipsis: true, align: 'center', render: displayValue },
-    ...recordFields.map((field) => ({
-      title: field,
-      key: `data.${field}`,
-      width: 150,
-      ellipsis: true,
-      align: 'center' as const,
-      render: (_: unknown, item: BiOverviewRecord) => displayValue(item.data[field]),
-    })),
-  ], [recordFields]);
+  const handleWidgetsChange = useCallback((next: DashboardWidgetConfig[]) => {
+    setWidgets(next);
+    if (!layoutLoaded || !canCustomize) return;
+    if (saveTimerRef.current) window.clearTimeout(saveTimerRef.current);
+    saveTimerRef.current = window.setTimeout(() => {
+      void biApi.updateOverviewLayout(next).catch(() => message.error('数据纵览布局保存失败'));
+    }, 400);
+  }, [canCustomize, layoutLoaded]);
 
-  const totalRecords = summary.totals.recordCount;
-  const visibleDashboardCards = (summary.dashboardCards ?? []).filter((item) =>
-    dashboardType === 'all' || item.key === dashboardType
-  );
+  const metricOptions = useMemo(() => {
+    const options = Object.entries(TOTAL_LABELS).map(([value, label]) => ({ value, label, type: 'number' as const }));
+    for (const dashboard of summary.dashboardCards) {
+      for (const card of dashboard.cards) {
+        options.push({
+          value: `card:${dashboard.key}:${card.field}`,
+          label: `${dashboard.name} / ${card.title}`,
+          type: 'number',
+        });
+      }
+    }
+    return options;
+  }, [summary.dashboardCards]);
 
-  return (
-    <div style={{ minWidth: 0 }}>
-      <div style={{ marginBottom: 16 }}>
-        <Title level={4} style={{ margin: 0 }}>数据纵览</Title>
-        <Text type="secondary">统一查看所有业务看板的核心指标与数据明细</Text>
-      </div>
+  const availableFields = useMemo(() => [
+    ...metricOptions,
+    { value: 'dashboardName', label: '看板', type: 'string' as const },
+    { value: 'shopName', label: '店铺', type: 'string' as const },
+    { value: 'subjectName', label: '主体', type: 'string' as const },
+    ...recordFields.map((field) => ({ value: field, label: field, type: 'string' as const })),
+  ], [metricOptions, recordFields]);
 
-      <div style={{ background: '#fff', border: '1px solid #f0f0f0', borderRadius: 6, padding: 16, marginBottom: 16 }}>
-        <Space size={[12, 12]} wrap>
-          <Select
-            aria-label="看板分类"
-            value={dashboardType}
-            style={{ width: 180 }}
-            onChange={(value) => { setDashboardType(value); resetPages(); }}
-            options={[
-              { value: 'all', label: '全部看板' },
-              ...(summary.options?.dashboards ?? []).map((item) => ({ value: item.key, label: item.name })),
-            ]}
-          />
-          <Select
-            aria-label="店铺"
-            allowClear
-            showSearch
-            optionFilterProp="label"
-            placeholder="全部店铺"
-            value={shopId}
-            style={{ width: 180 }}
-            onChange={(value) => { setShopId(value); resetPages(); }}
-            options={(summary.options?.shops ?? []).map((item) => ({
-              value: item.id,
-              label: `${item.name} · ${item.platform}`,
-            }))}
-          />
-          <RangePicker
-            value={dateRange}
-            allowClear
-            onChange={(value) => {
-              setDateRange(value && value[0] && value[1] ? [value[0], value[1]] : null);
-              resetPages();
-            }}
-          />
-          <Input.Search
-            allowClear
-            value={searchInput}
-            prefix={<SearchOutlined />}
-            placeholder="搜索主体、分组或字段值"
-            style={{ width: 300 }}
-            onChange={(event) => setSearchInput(event.target.value)}
-            onSearch={applySearch}
-          />
-          <Button icon={<ReloadOutlined />} onClick={() => setRefreshKey((value) => value + 1)}>
-            刷新
-          </Button>
-        </Space>
-      </div>
+  const getMetric = useCallback((field?: string) => {
+    if (!field) return { value: summary.totals.recordCount, avg: undefined, count: summary.totals.recordCount, changePercent: null, changeStatus: 'no_data' as const };
+    if (field in summary.totals) {
+      const value = summary.totals[field as keyof BiOverviewSummary['totals']];
+      return { value, avg: undefined, count: value, changePercent: null, changeStatus: 'no_data' as const };
+    }
+    const [, dashboardKey, metricField] = field.split(':');
+    const card = summary.dashboardCards.find((item) => item.key === dashboardKey)?.cards.find((item) => item.field === metricField);
+    return card
+      ? { value: card.value, avg: card.avg, count: card.count, changePercent: card.changePercent, changeStatus: card.changeStatus }
+      : { value: 0, avg: undefined, count: 0, changePercent: null, changeStatus: 'no_data' as const };
+  }, [summary]);
 
-      <Row gutter={[12, 12]} style={{ marginBottom: 16 }}>
-        <Col xs={24} sm={8}>
-          <Card size="small" loading={summaryLoading}>
-            <Statistic title="数据记录" value={summary.totals.recordCount} prefix={<TableOutlined />} />
-          </Card>
-        </Col>
-        <Col xs={24} sm={8}>
-          <Card size="small" loading={summaryLoading}>
-            <Statistic title="业务主体" value={summary.totals.subjectCount} prefix={<TeamOutlined />} />
-          </Card>
-        </Col>
-        <Col xs={24} sm={8}>
-          <Card size="small" loading={summaryLoading}>
-            <Statistic
-              title="覆盖范围"
-              value={summary.totals.dashboardCount}
-              suffix={`看板 / ${summary.totals.shopCount} 店铺`}
-              prefix={<AppstoreOutlined />}
-            />
-          </Card>
-        </Col>
-      </Row>
+  const getDistribution = useCallback((metricField?: string) => {
+    if (metricField?.startsWith('card:')) {
+      const [, , field] = metricField.split(':');
+      return summary.dashboardCards.map((dashboard) => ({
+        name: dashboard.name,
+        value: dashboard.cards.find((card) => card.field === field)?.value ?? 0,
+      })).filter((item) => item.value !== 0);
+    }
+    const key = metricField === 'datasetCount' ? 'datasetCount' : 'recordCount';
+    return summary.dashboardDistribution.map((item) => ({ name: item.name, value: item[key] }));
+  }, [summary.dashboardCards, summary.dashboardDistribution]);
 
-      <div style={{ marginBottom: 16 }}>
-        <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 12, marginBottom: 12 }}>
-          <Text strong><AppstoreOutlined /> 看板数据卡片</Text>
-          <Text type="secondary">
-            {dashboardType === 'all' ? '按看板分类展示' : '当前看板指标'}
-          </Text>
-        </div>
-        {visibleDashboardCards.length === 0 ? (
-          <Empty image={Empty.PRESENTED_IMAGE_SIMPLE} description="当前条件下暂无指标卡片" />
-        ) : (
-          visibleDashboardCards.map((dashboard) => (
-            <div key={dashboard.key} style={{ marginBottom: 16 }}>
-              {dashboardType === 'all' && (
-                <Space size={8} style={{ marginBottom: 8 }}>
-                  <span style={{ width: 8, height: 8, borderRadius: 2, background: dashboard.color, display: 'inline-block' }} />
-                  <Text>{dashboard.name}</Text>
-                </Space>
-              )}
-              <Row gutter={[12, 12]}>
-                {dashboard.cards.map((card) => (
-                  <Col xs={24} sm={12} lg={6} key={`${dashboard.key}-${card.field}`}>
-                    <KpiCard
-                      title={card.title}
-                      value={card.value}
-                      avg={card.avg}
-                      count={card.count}
-                      changePercent={card.changePercent}
-                      changeStatus={card.changeStatus}
-                      color={card.color}
-                      precision={Number.isInteger(card.value) ? 0 : 2}
-                      subLabel={AGGREGATION_LABELS[card.aggregation] ?? '求和'}
-                      description={`字段：${card.field}；计算：${AGGREGATION_LABELS[card.aggregation] ?? '求和'}`}
-                      loading={summaryLoading}
-                    />
-                  </Col>
-                ))}
-              </Row>
-            </div>
-          ))
-        )}
-      </div>
+  const recordColumns = useMemo<ColumnsType<BiOverviewRecord>>(() => {
+    const visible = widgets.find((widget) => widget.type === 'table')?.config?.visibleFields;
+    const visibleFields = Array.isArray(visible) ? visible : [];
+    const fixed: ColumnsType<BiOverviewRecord> = [
+      { title: '看板', dataIndex: 'dashboardName', width: 120, fixed: 'left', render: (value) => <Tag color="cyan">{value}</Tag> },
+      { title: '店铺', dataIndex: 'shopName', width: 130, fixed: 'left', ellipsis: true },
+      { title: '日期', dataIndex: 'recordDate', width: 108 },
+      { title: '主体', dataIndex: 'subjectName', width: 140, ellipsis: true, render: displayValue },
+    ];
+    const fields = visibleFields.length ? recordFields.filter((field) => visibleFields.includes(field)) : recordFields;
+    return [
+      ...fixed,
+      ...fields.map((field) => ({
+        title: field,
+        key: `data.${field}`,
+        width: 140,
+        ellipsis: true,
+        render: (_: unknown, item: BiOverviewRecord) => displayValue(item.data[field]),
+      })),
+    ];
+  }, [recordFields, widgets]);
 
-      <div style={{ background: '#fff', border: '1px solid #f0f0f0', borderRadius: 6, padding: 16, marginBottom: 16 }}>
-        <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 12, marginBottom: 12 }}>
-          <Text strong>看板分类分布</Text>
-          <Text type="secondary">
-            数据范围：{summary.dateRange.start || '-'} 至 {summary.dateRange.end || '-'}
-          </Text>
-        </div>
-        {(summary.dashboardDistribution ?? []).length === 0 ? (
-          <Empty image={Empty.PRESENTED_IMAGE_SIMPLE} description="当前条件下暂无数据" />
-        ) : (
-          <Row gutter={[20, 12]}>
-            {(summary.dashboardDistribution ?? []).map((item) => (
-              <Col xs={24} md={12} key={item.key}>
-                <div style={{ display: 'flex', justifyContent: 'space-between', gap: 12, marginBottom: 4 }}>
-                  <Space size={8}>
-                    <span style={{ width: 8, height: 8, borderRadius: 2, background: item.color, display: 'inline-block' }} />
-                    <Text>{item.name}</Text>
-                  </Space>
-                  <Text type="secondary">
-                    {item.recordCount.toLocaleString('zh-CN')} 条记录
-                  </Text>
-                </div>
-                <Progress
-                  percent={totalRecords > 0 ? Math.round((item.recordCount / totalRecords) * 100) : 0}
-                  showInfo={false}
-                  strokeColor={item.color}
-                  trailColor="#f0f0f0"
-                  size="small"
-                />
-              </Col>
-            ))}
-          </Row>
-        )}
-      </div>
-
-      <div style={{ background: '#fff', border: '1px solid #f0f0f0', borderRadius: 6, padding: 16 }}>
-        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 12 }}>
-          <Text strong><ShopOutlined /> 跨看板数据明细</Text>
-          <Text type="secondary">共 {recordTotal.toLocaleString('zh-CN')} 条</Text>
-        </div>
-        <ConfigProvider
-          theme={{
-            components: {
-              Table: {
-                headerBg: '#e7edf4',
-                headerColor: '#26384d',
-                headerSplitColor: '#cbd5e1',
-                rowHoverBg: '#f5f8fb',
-              },
-            },
-          }}
-        >
+  const renderWidget = useCallback((widget: DashboardWidgetConfig) => {
+    const metricField = widget.config?.metricField;
+    if (widget.type === 'kpi') {
+      const metric = getMetric(metricField);
+      const calcType = widget.config?.metricCalcType || 'sum';
+      const value = calcType === 'avg' ? metric.avg ?? metric.value : calcType === 'count' ? metric.count : metric.value;
+      const color = typeof widget.config?.color === 'string' ? widget.config.color : '#1677ff';
+      return (
+        <KpiCard
+          title={widget.title}
+          value={value}
+          avg={metric.avg}
+          count={metric.count}
+          changePercent={metric.changePercent}
+          changeStatus={metric.changeStatus}
+          color={color}
+          precision={Number.isInteger(value) ? 0 : 2}
+          subLabel={calcType === 'avg' ? '平均' : calcType === 'count' ? '计数' : '汇总'}
+          loading={loading}
+        />
+      );
+    }
+    if (widget.type === 'line') {
+      return (
+        <LineChart
+          title={widget.title}
+          categories={summary.recordTrend.categories}
+          series={summary.recordTrend.series.map((item) => ({ name: item.name, data: item.data }))}
+          loading={loading}
+        />
+      );
+    }
+    const distribution = getDistribution(metricField);
+    if (widget.type === 'bar') {
+      return (
+        <BarChart
+          title={widget.title}
+          categories={distribution.map((item) => item.name)}
+          series={[{ name: widget.title, data: distribution.map((item) => item.value) }]}
+          loading={loading}
+        />
+      );
+    }
+    if (widget.type === 'pie') {
+      return <PieChart title={widget.title} data={distribution} loading={loading} />;
+    }
+    if (widget.type === 'table') {
+      const widgetHeight = Math.max(180, widget.h * 40 - 126);
+      return (
+        <Card title={`${widget.title}（共 ${recordTotal.toLocaleString('zh-CN')} 条）`} size="small" style={{ height: '100%' }} styles={{ body: { padding: 0 } }}>
           <Table
-            className="bi-overview-detail-table"
             rowKey="id"
             size="small"
             sticky
             loading={recordLoading}
             columns={recordColumns}
             dataSource={records}
-            scroll={{ x: 'max-content', y: 520 }}
+            scroll={{ x: 'max-content', y: widgetHeight }}
             pagination={{
               current: recordPage,
               pageSize: recordPageSize,
               total: recordTotal,
+              size: 'small',
               showSizeChanger: true,
               pageSizeOptions: [20, 50, 100],
-              showTotal: (total) => `共 ${total} 条记录`,
+              showTotal: (total) => `共 ${total} 条`,
               onChange: (page, size) => {
-                setRecordPage(page);
-                setRecordPageSize(size);
+                const nextPageSize = Number(size) || recordPageSize;
+                setRecordPage(nextPageSize !== recordPageSize ? 1 : page);
+                setRecordPageSize(nextPageSize);
               },
             }}
           />
-        </ConfigProvider>
+        </Card>
+      );
+    }
+    return <Empty description="未知组件类型" />;
+  }, [getDistribution, getMetric, loading, recordColumns, recordLoading, recordPage, recordPageSize, recordTotal, records, summary.recordTrend]);
+
+  const exportData = async () => {
+    try {
+      const blob = await biApi.exportOverview(baseParams);
+      downloadBlob(blob, `bi_overview_${dayjs().format('YYYYMMDD_HHmmss')}.xlsx`);
+      message.success('数据纵览已导出');
+    } catch {
+      message.error('数据纵览导出失败');
+    }
+  };
+
+  const exportSnapshot = () => {
+    if (!snapshotRef.current) return;
+    try {
+      const html = createDashboardSnapshot(snapshotRef.current);
+      downloadBlob(new Blob([html], { type: 'text/html;charset=utf-8' }), `bi_overview_snapshot_${dayjs().format('YYYYMMDD_HHmmss')}.html`);
+      message.success('数据纵览快照已生成');
+    } catch {
+      message.error('快照生成失败');
+    }
+  };
+
+  return (
+    <div style={{ minWidth: 0, minHeight: '100%', padding: '0 2px 2px' }}>
+      <div ref={snapshotRef} style={{ minWidth: 0 }}>
+        <DashboardHeader
+          dashboardType="overview"
+          dashboardName="数据纵览"
+          dashboardColor="#13c2c2"
+          dateRange={dateRange ? [dateRange[0].format('YYYY-MM-DD'), dateRange[1].format('YYYY-MM-DD')] : undefined}
+          entityCount={summary.totals.subjectCount}
+          dataSource={`${summary.totals.datasetCount} 个数据集 / ${summary.totals.shopCount} 个店铺`}
+          generateTime={summary.generatedAt ? dayjs(summary.generatedAt).format('YYYY-MM-DD HH:mm:ss') : undefined}
+        />
+
+        <Card size="small" style={{ marginBottom: 8 }} styles={{ body: { padding: 8 } }} className="overview-edit-actions">
+          <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: 8 }}>
+            <Space size={[8, 8]} wrap>
+              <Select
+                aria-label="看板分类"
+                value={dashboardType}
+                style={{ width: 160 }}
+                onChange={(value) => { setDashboardType(value); setRecordPage(1); }}
+                options={[
+                  { value: 'all', label: '全部看板' },
+                  ...summary.options.dashboards.map((item) => ({ value: item.key, label: item.name })),
+                ]}
+              />
+              <Select
+                aria-label="店铺"
+                allowClear
+                showSearch
+                optionFilterProp="label"
+                placeholder="全部店铺"
+                value={shopId}
+                style={{ width: 170 }}
+                onChange={(value) => { setShopId(value); setRecordPage(1); }}
+                options={summary.options.shops.map((item) => ({ value: item.id, label: `${item.name} · ${item.platform}` }))}
+              />
+              <RangePicker
+                value={dateRange}
+                allowClear
+                onChange={(value) => {
+                  setDateRange(value?.[0] && value?.[1] ? [value[0], value[1]] : null);
+                  setRecordPage(1);
+                }}
+              />
+              <Input.Search
+                allowClear
+                value={searchInput}
+                prefix={<SearchOutlined />}
+                placeholder="搜索主体、分组或字段值"
+                style={{ width: 260 }}
+                onChange={(event) => setSearchInput(event.target.value)}
+                onSearch={(value) => { setSearch(value.trim()); setRecordPage(1); }}
+              />
+            </Space>
+            <Space size="small">
+              <Button icon={<PictureOutlined />} onClick={exportSnapshot} disabled={!canExport}>看板快照</Button>
+              <Button icon={<DownloadOutlined />} onClick={exportData} disabled={!canExport}>导出数据</Button>
+              <Button icon={<ReloadOutlined />} onClick={() => void refresh()} loading={loading || recordLoading}>刷新</Button>
+            </Space>
+          </div>
+        </Card>
+
+        {!layoutLoaded ? (
+          <div style={{ minHeight: 360, display: 'grid', placeItems: 'center' }}><Spin size="large" /></div>
+        ) : (
+          <DashboardGrid
+            widgets={widgets}
+            onChange={handleWidgetsChange}
+            renderWidget={renderWidget}
+            availableFields={availableFields}
+            editable={canCustomize}
+          />
+        )}
       </div>
     </div>
   );

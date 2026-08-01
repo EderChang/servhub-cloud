@@ -6,13 +6,22 @@ import {
 import { PrismaService } from '../../prisma/prisma.service';
 import { AuthenticatedUser } from '../../common/decorators/current-user.decorator';
 import { CreateCommentDto, UpdateCommentDto } from './dto';
+import { RecordsService } from '../records/records.service';
 
 @Injectable()
 export class CommentsService {
-  constructor(private readonly prisma: PrismaService) {}
+  constructor(
+    private readonly prisma: PrismaService,
+    private readonly recordsService: RecordsService,
+  ) {}
 
   // 评论列表 (按时间正序, 包含 replies 与作者信息)
-  async findAll(entityType: string, entityId: string) {
+  async findAll(
+    entityType: string,
+    entityId: string,
+    user: AuthenticatedUser,
+  ) {
+    await this.recordsService.assertRecordAccess(entityType, entityId, user);
     // 仅返回顶级评论, replies 通过关系嵌套返回
     return this.prisma.comment.findMany({
       where: {
@@ -57,13 +66,19 @@ export class CommentsService {
     dto: CreateCommentDto,
     user: AuthenticatedUser,
   ) {
+    await this.recordsService.assertRecordAccess(
+      entityType,
+      entityId,
+      user,
+      'update',
+    );
     return this.prisma.comment.create({
       data: {
         entityType,
         entityId,
         body: dto.body,
         isInternal: dto.isInternal ?? false,
-        createdById: user.id,
+        createdById: user.type === 'user' ? user.id : null,
       },
       include: {
         createdBy: {
@@ -85,6 +100,13 @@ export class CommentsService {
     if (!comment) {
       throw new NotFoundException('评论不存在');
     }
+    this.assertEntityPermission(comment.entityType, user, 'update');
+    await this.recordsService.assertRecordAccess(
+      comment.entityType,
+      comment.entityId,
+      user,
+      'update',
+    );
     this.assertCanModify(comment.createdById, user);
 
     return this.prisma.comment.update({
@@ -110,6 +132,13 @@ export class CommentsService {
     if (!comment) {
       throw new NotFoundException('评论不存在');
     }
+    this.assertEntityPermission(comment.entityType, user, 'update');
+    await this.recordsService.assertRecordAccess(
+      comment.entityType,
+      comment.entityId,
+      user,
+      'update',
+    );
     this.assertCanModify(comment.createdById, user);
 
     await this.prisma.comment.delete({ where: { id } });
@@ -122,6 +151,13 @@ export class CommentsService {
     if (!parent) {
       throw new NotFoundException('父评论不存在');
     }
+    this.assertEntityPermission(parent.entityType, user, 'update');
+    await this.recordsService.assertRecordAccess(
+      parent.entityType,
+      parent.entityId,
+      user,
+      'update',
+    );
 
     return this.prisma.comment.create({
       data: {
@@ -130,7 +166,7 @@ export class CommentsService {
         body: dto.body,
         isInternal: dto.isInternal ?? parent.isInternal,
         parentId: parent.id,
-        createdById: user.id,
+        createdById: user.type === 'user' ? user.id : null,
       },
       include: {
         createdBy: {
@@ -150,6 +186,24 @@ export class CommentsService {
     const isAdmin = user.roles.includes('admin');
     if (!isOwner && !isAdmin) {
       throw new ForbiddenException('无权修改或删除此评论');
+    }
+  }
+
+  private assertEntityPermission(
+    entityType: string,
+    user: AuthenticatedUser,
+    action: string,
+  ) {
+    if (user.roles.includes('admin') || user.roles.includes('data_admin')) {
+      return;
+    }
+    const allowed = user.permissions.some(
+      (permission) =>
+        (permission.entity === entityType || permission.entity === '*') &&
+        (permission.action === action || permission.action === '*'),
+    );
+    if (!allowed) {
+      throw new ForbiddenException('权限不足，无法访问此记录的评论');
     }
   }
 }

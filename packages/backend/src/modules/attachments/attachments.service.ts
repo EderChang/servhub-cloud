@@ -223,6 +223,20 @@ export class AttachmentsService {
     return { absolutePath, attachment };
   }
 
+  async getBrandingBackgroundPath(id: string) {
+    const result = await this.getFilePath(id);
+    if (result.attachment.relatedEntityType !== 'BrandingBackground') {
+      throw new NotFoundException('背景文件不存在');
+    }
+    if (
+      !result.attachment.mimeType.startsWith('image/') &&
+      !result.attachment.mimeType.startsWith('video/')
+    ) {
+      throw new BadRequestException('背景文件格式不受支持');
+    }
+    return result;
+  }
+
   // 删除附件 (同时删除物理文件)
   async remove(id: string, user: AuthenticatedUser) {
     const attachment = await this.findOne(id);

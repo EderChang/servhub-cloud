@@ -125,6 +125,15 @@ interface EntityFormValues {
   copyEnabled?: boolean;
   copyTemplate?: string;
   copyFields?: string[];
+  emailTemplates?: Array<{
+    id: string;
+    name: string;
+    toField?: string;
+    cc?: string;
+    bcc?: string;
+    subject: string;
+    body: string;
+  }>;
   createStatusField?: boolean;
 }
 
@@ -255,6 +264,7 @@ export default function EntityBuilder() {
         copyEnabled: ent.options?.copyTemplate?.enabled ?? false,
         copyTemplate: ent.options?.copyTemplate?.template ?? '',
         copyFields: ent.options?.copyTemplate?.fields ?? [],
+        emailTemplates: ent.options?.emailTemplates ?? [],
       });
     } catch (e) {
       const err = e as { message?: string };
@@ -325,11 +335,16 @@ export default function EntityBuilder() {
     setSavingEntity(true);
     try {
       const options = {
+        ...(entity?.options ?? {}),
         copyTemplate: {
           enabled: values.copyEnabled ?? false,
           template: values.copyTemplate ?? '',
           fields: values.copyFields ?? [],
         },
+        emailTemplates: (values.emailTemplates ?? []).map((template) => ({
+          ...template,
+          id: template.id || crypto.randomUUID(),
+        })),
       };
       const payload = {
         name: values.name,
@@ -355,6 +370,7 @@ export default function EntityBuilder() {
           copyEnabled: updated.options?.copyTemplate?.enabled ?? false,
           copyTemplate: updated.options?.copyTemplate?.template ?? '',
           copyFields: updated.options?.copyTemplate?.fields ?? [],
+          emailTemplates: updated.options?.emailTemplates ?? [],
         });
         await reloadEntityStore(true);
         message.success('实体已保存');
@@ -1410,6 +1426,70 @@ if (loading) {
               );
             }}
           </Form.Item>
+          <Divider orientation="left" plain>邮件发送模板</Divider>
+          <Alert
+            type="info"
+            showIcon
+            message="邮箱字段在记录列表和详情页可直接点击发送"
+            description={<>主题和正文支持字段变量，例如 {'{{name}}'}、{'{{status}}'}；发送前仍可修改内容。</>}
+            style={{ marginBottom: 16 }}
+          />
+          <Form.List name="emailTemplates">
+            {(templateFields, { add, remove }) => (
+              <Space direction="vertical" size={12} style={{ width: '100%' }}>
+                {templateFields.map(({ key, name: templateIndex, ...restField }, index) => (
+                  <Card
+                    key={key}
+                    size="small"
+                    title={`邮件模板 ${index + 1}`}
+                    extra={
+                      <Popconfirm title="删除该邮件模板？" onConfirm={() => remove(templateIndex)}>
+                        <Button type="text" danger icon={<DeleteOutlined />} />
+                      </Popconfirm>
+                    }
+                  >
+                    <Form.Item {...restField} name={[templateIndex, 'id']} hidden><Input /></Form.Item>
+                    <Row gutter={16}>
+                      <Col xs={24} md={12}>
+                        <Form.Item {...restField} name={[templateIndex, 'name']} label="模板名称" rules={[{ required: true, message: '请输入模板名称' }]}>
+                          <Input placeholder="例如：工单受理通知" />
+                        </Form.Item>
+                      </Col>
+                      <Col xs={24} md={12}>
+                        <Form.Item {...restField} name={[templateIndex, 'toField']} label="默认收件人字段">
+                          <Select allowClear placeholder="选择邮件字段" options={fields.filter((field) => field.type === 'email').map((field) => ({ value: field.name, label: field.label }))} />
+                        </Form.Item>
+                      </Col>
+                      <Col xs={24} md={12}>
+                        <Form.Item {...restField} name={[templateIndex, 'cc']} label="默认抄送"><Input placeholder="多个邮箱用逗号分隔，也支持 {{emailField}}" /></Form.Item>
+                      </Col>
+                      <Col xs={24} md={12}>
+                        <Form.Item {...restField} name={[templateIndex, 'bcc']} label="默认密送"><Input placeholder="多个邮箱用逗号分隔" /></Form.Item>
+                      </Col>
+                      <Col xs={24}>
+                        <Form.Item {...restField} name={[templateIndex, 'subject']} label="邮件主题" rules={[{ required: true, message: '请输入邮件主题' }]}>
+                          <Input placeholder="例如：关于 {{name}} 的处理进度" />
+                        </Form.Item>
+                      </Col>
+                      <Col xs={24}>
+                        <Form.Item {...restField} name={[templateIndex, 'body']} label="邮件正文" rules={[{ required: true, message: '请输入邮件正文' }]}>
+                          <Input.TextArea rows={6} placeholder={'您好：\n您的单据 {{name}} 当前状态为 {{status}}。'} />
+                        </Form.Item>
+                      </Col>
+                    </Row>
+                  </Card>
+                ))}
+                <Button
+                  type="dashed"
+                  block
+                  icon={<PlusOutlined />}
+                  onClick={() => add({ id: crypto.randomUUID(), name: '', toField: fields.find((field) => field.type === 'email')?.name, subject: '', body: '' })}
+                >
+                  添加邮件模板
+                </Button>
+              </Space>
+            )}
+          </Form.List>
           {isSystem && (
             <Alert
               type="info"

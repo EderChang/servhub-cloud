@@ -68,10 +68,13 @@ ENV BACKEND_PORT=4000
 # 限制 Node.js V8 堆内存上限 (docker-compose 也会注入, 此处作为兜底)
 ENV NODE_OPTIONS="--max-old-space-size=256"
 
-EXPOSE 4000
+EXPOSE 4000 4100
 
-# 启动命令: 仅首次运行 db push (用标记文件判断), 之后直接启动
-# 这样可避免每次重启都消耗内存跑 prisma
+HEALTHCHECK --interval=15s --timeout=5s --start-period=30s --retries=5 \
+  CMD node -e "fetch('http://127.0.0.1:4000/api/health').then(r=>{if(!r.ok)process.exit(1)}).catch(()=>process.exit(1))"
+
+# 启动命令: 仅首次运行非破坏性的 db push (用标记文件判断), 之后直接启动
+# 遇到可能丢失数据的结构变更时终止部署，必须先人工迁移数据。
 CMD ["dumb-init", "sh", "-c", \
-  "if [ ! -f /app/.schema_pushed ]; then npx prisma db push --schema=packages/backend/prisma/schema.prisma --accept-data-loss && touch /app/.schema_pushed; fi && \
+  "if [ ! -f /app/.schema_pushed ]; then npx prisma db push --schema=packages/backend/prisma/schema.prisma && touch /app/.schema_pushed; fi && \
    node packages/backend/dist/main.js"]

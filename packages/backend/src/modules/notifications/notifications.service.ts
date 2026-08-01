@@ -15,6 +15,7 @@ import {
 } from './dto';
 import { toJsonString, fromJsonString, calculatePagination } from '../../common/utils/index';
 import { AttachmentsService } from '../attachments/attachments.service';
+import { SettingsService } from '../settings/settings.service';
 
 interface TicketCreatedPayload {
   id: string;
@@ -37,6 +38,7 @@ export class NotificationsService {
   constructor(
     private readonly prisma: PrismaService,
     private readonly attachmentsService: AttachmentsService,
+    private readonly settingsService: SettingsService,
   ) {}
   async create(params: {
     userId: string;
@@ -234,6 +236,8 @@ export class NotificationsService {
 
   async notifyTicketCreated(ticket: TicketCreatedPayload): Promise<void> {
     try {
+      const navigation = await this.settingsService.getNavigationSettings();
+      const defaultSoundAttachmentId = navigation.ticketNotificationSoundAttachmentId || null;
       const rules = await this.prisma.ticketReminderRule.findMany({
         where: { eventType: 'ticket_created', isEnabled: true },
       });
@@ -269,7 +273,7 @@ export class NotificationsService {
             ticketName: ticket.name,
             route: `/tickets/${ticket.id}`,
             ruleId: rule.id,
-            soundAttachmentId: rule.soundAttachmentId,
+            soundAttachmentId: rule.soundAttachmentId || defaultSoundAttachmentId,
             event: 'ticket_created',
           },
         });
@@ -344,6 +348,7 @@ export class NotificationsService {
 
     const requesterName =
       `${user.firstName ?? ''}${user.lastName ?? ''}`.trim() || user.username;
+    const navigation = await this.settingsService.getNavigationSettings();
     const notification = await this.prisma.notification.create({
       data: {
         userId: recipient.id,
@@ -357,6 +362,7 @@ export class NotificationsService {
           sourcePage: dto.sourcePage,
           route: dto.sourcePage,
           event: 'help_request',
+          soundAttachmentId: navigation.helpNotificationSoundAttachmentId || null,
         }),
       },
     });

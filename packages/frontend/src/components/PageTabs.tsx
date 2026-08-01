@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useState } from 'react';
 import { useLocation, useNavigate, useOutlet } from 'react-router-dom';
 import { Tabs, theme, Tooltip } from 'antd';
 import { CloseOutlined, ReloadOutlined } from '@ant-design/icons';
@@ -87,12 +87,11 @@ export function KeepAliveOutlet({
   const [cache, setCache] = useState<Record<string, React.ReactNode>>({});
   useEffect(() => {
     if (outlet) {
-      setCache((prev) => {
-        if (prev[activeKey] === outlet) return prev;
-        return { ...prev, [activeKey]: outlet };
-      });
+      setCache((prev) => (prev[activeKey] ? prev : { ...prev, [activeKey]: outlet }));
     }
-  }, [activeKey, outlet]);
+    // outlet 在每次父组件渲染时都可能产生新引用；缓存只应在进入新路由时写入。
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [activeKey]);
 
   // 清理已关闭标签的缓存
   useEffect(() => {
@@ -140,10 +139,12 @@ class TabStore {
   listeners: Set<() => void> = new Set();
 
   setTabs(tabs: TabItem[]) {
+    if (this.tabs === tabs) return;
     this.tabs = tabs;
     this.listeners.forEach((l) => l());
   }
   setRefreshKeys(keys: Record<string, number>) {
+    if (this.refreshKeys === keys) return;
     this.refreshKeys = keys;
     this.listeners.forEach((l) => l());
   }
@@ -163,8 +164,13 @@ export const tabStore = new TabStore();
 
 export function KeepAliveContent() {
   const outlet = useOutlet();
+  const location = useLocation();
   const [, forceUpdate] = useState(0);
-  const { tabs, refreshKeys, activeKey, refreshTargetKey, refreshTick } = tabStore;
+  const { tabs, refreshKeys } = tabStore;
+  // 内容缓存必须使用真实路由。若把根路由 `/` 提前归一化为 `/dashboard`，
+  // 首次登录时会把仅负责跳转的 <Navigate> 缓存到仪表盘 key 下；跳转完成后
+  // 因 key 没有变化，真实仪表盘 outlet 永远不会写入，表现为只有导航、内容空白。
+  const activeKey = location.pathname;
 
   useEffect(() => {
     const listener = () => forceUpdate((v) => v + 1);
@@ -172,31 +178,21 @@ export function KeepAliveContent() {
     return () => { tabStore.listeners.delete(listener); };
   }, []);
 
-  const tabKeys = useMemo(() => new Set(tabs.map((t) => t.key)), [tabs]);
+  const tabKeys = useMemo(() => {
+    const keys = new Set(tabs.map((t) => t.key));
+    // 路由刚切换时 PageTabs 的标签状态会晚一个 effect 更新，当前页必须先保留。
+    keys.add(activeKey);
+    return keys;
+  }, [activeKey, tabs]);
   const [cache, setCache] = useState<Record<string, React.ReactNode>>({});
-  const lastTickRef = useRef(0);
-
-  // 刷新时清除目标 key 的缓存，使下次渲染重新捕获 outlet
-  useEffect(() => {
-    if (refreshTick !== lastTickRef.current && refreshTargetKey) {
-      lastTickRef.current = refreshTick;
-      setCache((prev) => {
-        if (!(refreshTargetKey in prev)) return prev;
-        const next = { ...prev };
-        delete next[refreshTargetKey];
-        return next;
-      });
-    }
-  }, [refreshTick, refreshTargetKey]);
 
   useEffect(() => {
     if (outlet) {
-      setCache((prev) => {
-        if (prev[activeKey] === outlet) return prev;
-        return { ...prev, [activeKey]: outlet };
-      });
+      setCache((prev) => (prev[activeKey] ? prev : { ...prev, [activeKey]: outlet }));
     }
-  }, [activeKey, outlet]);
+    // useOutlet 返回的元素引用可能随父组件渲染变化，不能作为缓存写入依赖。
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [activeKey]);
 
   useEffect(() => {
     setCache((prev) => {
@@ -211,11 +207,17 @@ export function KeepAliveContent() {
   return (
     <>
       {Object.entries(cache).map(([key, element]) => {
+        // 仅点击标签上的刷新按钮时改变 wrapper key，强制重新挂载页面。
         const rKey = `${key}__${refreshKeys[key] ?? 0}`;
         return (
           <div
             key={rKey}
-            style={{ display: key === activeKey ? 'block' : 'none' }}
+            aria-hidden={key !== activeKey}
+            style={{
+              display: key === activeKey ? 'block' : 'none',
+              width: '100%',
+              height: '100%',
+            }}
           >
             {element}
           </div>
@@ -229,26 +231,26 @@ export default function PageTabs() {
   const location = useLocation();
   const navigate = useNavigate();
   const { token } = theme.useToken();
-  const currentPath = location.pathname;
+  const currentPath = location.pathname === '/' ? HOME_PATH : location.pathname;
 
   const [tabs, setTabsState] = useState<TabItem[]>(tabStore.tabs);
   const [refreshKeys, setRefreshKeysState] = useState<Record<string, number>>(tabStore.refreshKeys);
 
   const setTabs = useCallback((updater: (prev: TabItem[]) => TabItem[]) => {
-    setTabsState((prev) => {
-      const next = updater(prev);
-      tabStore.setTabs(next);
-      return next;
-    });
+    setTabsState(updater);
   }, []);
 
   const setRefreshKeys = useCallback((updater: (prev: Record<string, number>) => Record<string, number>) => {
-    setRefreshKeysState((prev) => {
-      const next = updater(prev);
-      tabStore.setRefreshKeys(next);
-      return next;
-    });
+    setRefreshKeysState(updater);
   }, []);
+
+  useEffect(() => {
+    tabStore.setTabs(tabs);
+  }, [tabs]);
+
+  useEffect(() => {
+    tabStore.setRefreshKeys(refreshKeys);
+  }, [refreshKeys]);
 
   // 当路由变化时，自动添加标签
   useEffect(() => {
@@ -256,6 +258,7 @@ export default function PageTabs() {
     setTabs((prev) => {
       const existing = prev.find((t) => t.key === currentPath);
       if (existing) {
+        if (existing.label === label) return prev;
         return prev.map((t) =>
           t.key === currentPath ? { ...t, label } : t,
         );
@@ -352,10 +355,13 @@ export default function PageTabs() {
       style={{
         background: token.colorBgContainer,
         borderBottom: `1px solid ${token.colorBorderSecondary}`,
-        padding: '0 16px',
+        padding: '0 8px',
         display: 'flex',
         alignItems: 'center',
-        height: 38,
+        height: 34,
+        flexShrink: 0,
+        position: 'relative',
+        zIndex: 10,
         overflow: 'hidden',
       }}
     >

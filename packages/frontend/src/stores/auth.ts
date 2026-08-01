@@ -10,8 +10,6 @@ interface AuthState {
   init: () => Promise<void>;
   // 登录
   login: (username: string, password: string) => Promise<AuthUser>;
-  // 刷新权限
-  refreshPermissions: () => Promise<void>;
   // 登出
   logout: () => Promise<void>;
   // 当前用户是否有权限
@@ -82,24 +80,14 @@ export const useAuthStore = create<AuthState>((set, get) => ({
     }
   },
 
-  refreshPermissions: async () => {
-    const accessToken = sessionStorage.getItem('accessToken');
-    if (!accessToken) return;
-    try {
-      const user = await request<AuthUser>({
-        method: 'GET',
-        url: '/auth/me',
-      });
-      sessionStorage.setItem('user', JSON.stringify(user));
-      set({ user, isAuthenticated: true });
-    } catch {
-      // 静默失败，保留当前权限
-    }
-  },
-
   logout: async () => {
+    const refreshToken = sessionStorage.getItem('refreshToken');
     try {
-      await request({ method: 'POST', url: '/auth/logout' });
+      await request({
+        method: 'POST',
+        url: '/auth/logout',
+        data: refreshToken ? { refreshToken } : undefined,
+      });
     } catch {
       // ignore
     }

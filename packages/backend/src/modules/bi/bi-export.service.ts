@@ -387,7 +387,7 @@ export class BiExportService {
   <style>
     * { margin: 0; padding: 0; box-sizing: border-box; }
     body {
-      font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', 'PingFang SC', 'Hiragino Sans GB', 'Microsoft YaHei', sans-serif;
+      font-family: 'PingFang SC', 'Microsoft YaHei', sans-serif;
       background: #f5f7fa;
       padding: 24px;
       color: #1f2937;
@@ -559,7 +559,7 @@ export class BiExportService {
   <style>
     * { margin: 0; padding: 0; box-sizing: border-box; }
     body {
-      font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', 'PingFang SC', 'Hiragino Sans GB', 'Microsoft YaHei', sans-serif;
+      font-family: 'PingFang SC', 'Microsoft YaHei', sans-serif;
       background: #f0f2f5;
       padding: 20px;
       color: #1f2937;

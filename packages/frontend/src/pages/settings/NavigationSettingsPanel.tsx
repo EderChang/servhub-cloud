@@ -37,6 +37,7 @@ import {
   UploadOutlined,
 } from '@ant-design/icons';
 import {
+  attachmentsApi,
   rolesApi,
   settingsApi,
   type IframePageSetting,
@@ -102,13 +103,18 @@ export default function NavigationSettingsPanel() {
   const iframeDragTargetRef = useRef<string | null>(null);
   const [iframeForm] = Form.useForm<IframePageSetting>();
   const [announcementText, setAnnouncementText] = useState('');
+  const [attachmentMaxSizeMb, setAttachmentMaxSizeMb] = useState(10);
   const accessMode = Form.useWatch('accessMode', iframeForm);
 
   const load = useCallback(async () => {
     setLoading(true);
     try {
-      const value = await settingsApi.getNavigation();
+      const [value, attachmentConfig] = await Promise.all([
+        settingsApi.getNavigation(),
+        attachmentsApi.getConfig(),
+      ]);
       setConfig(normalizeNavigationSettings(value));
+      setAttachmentMaxSizeMb(attachmentConfig.maxSizeMb);
     } catch (error) {
       const err = error as { message?: string };
       message.error(err.message || '导航配置加载失败');
@@ -173,16 +179,18 @@ export default function NavigationSettingsPanel() {
     [config.items],
   );
 
-  const save = async (nextConfig = config) => {
+  const save = async (nextConfig = config): Promise<boolean> => {
     setSaving(true);
     try {
       const saved = await settingsApi.updateNavigation(nextConfig);
       setConfig(normalizeNavigationSettings(saved));
       window.dispatchEvent(new Event('navigation-config-changed'));
       message.success('导航布局已保存');
+      return true;
     } catch (error) {
       const err = error as { message?: string };
       message.error(err.message || '保存失败');
+      return false;
     } finally {
       setSaving(false);
     }
@@ -204,6 +212,7 @@ export default function NavigationSettingsPanel() {
         allowedRoles: [],
         sandbox: false,
         allowFullscreen: true,
+        compatibilityMode: false,
       },
     );
     setIframeModalOpen(true);
@@ -833,26 +842,36 @@ export default function NavigationSettingsPanel() {
               </div>
             </Col>
             <Col xs={24} md={12}>
-              <Text type="secondary">登录页背景图</Text>
+              <Text type="secondary">登录页与激活页背景</Text>
               <div style={{ display: 'flex', alignItems: 'center', gap: 8, minHeight: 32 }}>
                 <Upload
-                  accept="image/png,image/jpeg,image/webp"
+                  accept="image/png,image/jpeg,image/webp,video/mp4,video/webm,video/ogg"
                   maxCount={1}
                   showUploadList={false}
-                  beforeUpload={(file) => {
-                    if (file.size > 3 * 1024 * 1024) {
-                      message.error('背景图不能超过 3MB');
+                  beforeUpload={async (file) => {
+                    const isVideo = file.type.startsWith('video/');
+                    const isImage = file.type.startsWith('image/');
+                    if (!isVideo && !isImage) {
+                      message.error('请选择支持的图片或视频文件');
                       return Upload.LIST_IGNORE;
                     }
-                    const reader = new FileReader();
-                    reader.onload = () => {
-                      void save({ ...config, loginBackgroundUrl: String(reader.result || '') });
-                    };
-                    reader.readAsDataURL(file);
-                    return false;
+                    if (file.size > attachmentMaxSizeMb * 1024 * 1024) {
+                      message.error(`背景${isVideo ? '视频' : '图片'}不能超过附件设置中的 ${attachmentMaxSizeMb}MB 限制`);
+                      return Upload.LIST_IGNORE;
+                    }
+                    try {
+                      const attachment = await attachmentsApi.upload(file, 'BrandingBackground', 'login-activation');
+                      await save({
+                        ...config,
+                        loginBackgroundUrl: `/api/attachments/branding-background/${attachment.id}`,
+                      });
+                    } catch (error) {
+                      message.error((error as { message?: string }).message ?? '背景上传失败');
+                    }
+                    return Upload.LIST_IGNORE;
                   }}
                 >
-                  <Button icon={<UploadOutlined />}>上传背景图</Button>
+                  <Button icon={<UploadOutlined />}>上传图片或视频</Button>
                 </Upload>
                 {config.loginBackgroundUrl && (
                   <Button
@@ -865,7 +884,7 @@ export default function NavigationSettingsPanel() {
                 )}
               </div>
               <div style={{ color: '#8c8c8c', fontSize: 12, marginTop: 4 }}>
-                支持 JPG、PNG、WebP。建议 1920×1080 或相近比例，不传则使用系统默认蓝色渐变。
+                图片支持 JPG、PNG、WebP；视频支持 MP4、WebM、OGG。当前单文件上限与附件设置同步，为 {attachmentMaxSizeMb}MB，建议使用 1920×1080。
               </div>
             </Col>
           </Row>
@@ -996,7 +1015,7 @@ export default function NavigationSettingsPanel() {
           <Alert
             type="info"
             showIcon
-            message="目标网站必须允许被 iframe 嵌入；若网站设置了 X-Frame-Options 或 CSP 限制，请使用“新窗口打开”。"
+            message="普通模式直接 iframe 嵌入；目标网站拒绝 iframe 时可在页面设置中开启兼容模式，页面仍在当前系统内显示。"
             style={{ marginBottom: 12 }}
           />
           <Table
@@ -1127,7 +1146,7 @@ export default function NavigationSettingsPanel() {
             <Input placeholder="https://example.com/dashboard" />
           </Form.Item>
           <Row gutter={16}>
-            <Col span={8}>
+            <Col span={6}>
               <Form.Item name="icon" label="图标" rules={[{ required: true }]}>
                 <Select
                   options={ICON_OPTIONS.map((item) => ({
@@ -1142,12 +1161,12 @@ export default function NavigationSettingsPanel() {
                 />
               </Form.Item>
             </Col>
-            <Col span={8}>
+            <Col span={6}>
               <Form.Item name="group" label="导航位置" rules={[{ required: true }]}>
                 <Select options={groupOptions} />
               </Form.Item>
             </Col>
-            <Col span={8}>
+            <Col span={6}>
               <Form.Item
                 name="accessMode"
                 label="额外访问限制"
@@ -1161,6 +1180,16 @@ export default function NavigationSettingsPanel() {
                     { value: 'roles', label: '角色权限且指定角色' },
                   ]}
                 />
+              </Form.Item>
+            </Col>
+            <Col span={6}>
+              <Form.Item
+                name="compatibilityMode"
+                label="兼容嵌入"
+                tooltip="系统会自动检测目标网站是否拒绝 iframe；开启后将始终使用短期隔离代理。"
+                valuePropName="checked"
+              >
+                <Switch />
               </Form.Item>
             </Col>
           </Row>

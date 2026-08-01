@@ -39,7 +39,7 @@ export default function AttachmentSettingsPanel() {
         <div>
           <Title level={5} style={{ margin: 0 }}>附件上传</Title>
           <Text type="secondary">
-            该限制适用于所有实体记录、工单提醒声音及其他附件上传入口。
+            该限制适用于所有实体记录、通知铃声、登录/激活背景及其他附件上传入口。
           </Text>
         </div>
         <Alert

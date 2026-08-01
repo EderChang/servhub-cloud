@@ -11,6 +11,7 @@ import { evaluateCondition, toJsonString, fromJsonString, calculatePagination } 
 import { CreateWorkflowDto, UpdateWorkflowDto } from './dto';
 import { WorkflowCondition } from './dto/workflow-action.dto';
 import { PaginationDto } from '../../common/dto/pagination.dto';
+import { MailService } from '../mail/mail.service';
 
 // 触发负载
 export interface WorkflowTriggerPayload {
@@ -38,7 +39,10 @@ interface ExecutionContextRecord {
 export class WorkflowsService {
   private readonly logger = new Logger(WorkflowsService.name);
 
-  constructor(private readonly prisma: PrismaService) {}
+  constructor(
+    private readonly prisma: PrismaService,
+    private readonly mailService: MailService,
+  ) {}
   // SQLite 下 triggerConditions / conditions / actions[].config 均为 JSON 字符串, 需解析回对象
   private transformWorkflow(workflow: any) {
     return {
@@ -231,6 +235,9 @@ export class WorkflowsService {
     });
     if (!record) {
       throw new NotFoundException('记录不存在');
+    }
+    if (record.entityId !== workflow.entityId) {
+      throw new BadRequestException('记录不属于该工作流关联的实体');
     }
 
     await this.executeWorkflow(workflow, {
@@ -437,10 +444,14 @@ export class WorkflowsService {
         return { assignedToId: leader.userId };
       }
       case 'sendEmail': {
-        this.logger.log(
-          `[sendEmail] 收件人=${config.to ?? ''}, 主题=${config.subject ?? ''} (邮件服务尚未接入)`,
-        );
-        return { sent: false, reason: '邮件服务尚未接入' };
+        return this.mailService.send({
+          to: String(config.to ?? ''),
+          cc: String(config.cc ?? ''),
+          bcc: String(config.bcc ?? ''),
+          subject: String(config.subject ?? ''),
+          body: String(config.emailBody ?? ''),
+          context: { ...record.data, id: record.id, entityName: record.entityName },
+        });
       }
 
       // 创建新记录 (简化)

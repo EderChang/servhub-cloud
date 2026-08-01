@@ -33,7 +33,20 @@ export class LicenseController {
     } catch (error) {
       const msg = error instanceof Error ? error.message : '激活失败';
       this.logger.warn(`激活失败: ${msg}`);
-      throw new HttpException({ success: false, message: msg }, HttpStatus.BAD_REQUEST);
+      const upstreamStatus = Number((error as { statusCode?: unknown })?.statusCode);
+      const errorCode = (error as NodeJS.ErrnoException)?.code;
+      const unavailable =
+        upstreamStatus >= 500 ||
+        ['ECONNREFUSED', 'ECONNRESET', 'ENOTFOUND', 'EAI_AGAIN', 'ETIMEDOUT'].includes(errorCode ?? '') ||
+        /请求超时|授权服务响应异常|解析响应失败/.test(msg);
+      throw new HttpException(
+        {
+          success: false,
+          code: unavailable ? 'LICENSE_SERVICE_UNAVAILABLE' : 'LICENSE_ACTIVATION_FAILED',
+          message: unavailable ? `授权服务暂时不可用：${msg}` : msg,
+        },
+        unavailable ? HttpStatus.SERVICE_UNAVAILABLE : HttpStatus.BAD_REQUEST,
+      );
     }
   }
 

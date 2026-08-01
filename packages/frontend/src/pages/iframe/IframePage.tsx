@@ -8,24 +8,21 @@ import {
   Space,
   Spin,
   Tooltip,
-  Typography,
 } from 'antd';
 import {
   ExportOutlined,
   FullscreenOutlined,
-  GlobalOutlined,
   LoginOutlined,
   ReloadOutlined,
 } from '@ant-design/icons';
 import {
+  embedApi,
   settingsApi,
   type IframePageSetting,
 } from '../../api';
 import { normalizeNavigationSettings } from '../../navigation/config';
 import { useAuthStore } from '../../stores/auth';
 import { iframePermissionKey } from '../../permissions/catalog';
-
-const { Text, Title } = Typography;
 
 const SANDBOX_PERMISSIONS = [
   'allow-downloads',
@@ -52,6 +49,8 @@ export default function IframePage() {
   const [loadingFrame, setLoadingFrame] = useState(true);
   const [loadFailed, setLoadFailed] = useState(false);
   const [frameVersion, setFrameVersion] = useState(0);
+  const [frameSrc, setFrameSrc] = useState('');
+  const [usingProxy, setUsingProxy] = useState(false);
   const containerRef = useRef<HTMLDivElement>(null);
   const frameRef = useRef<HTMLIFrameElement>(null);
   const hasRole = useAuthStore((state) => state.hasRole);
@@ -62,23 +61,31 @@ export default function IframePage() {
   useEffect(() => {
     let active = true;
     setLoadingConfig(true);
-    settingsApi
-      .getNavigation()
-      .then((value) => {
+    setLoadingFrame(true);
+    setLoadFailed(false);
+    setPage(null);
+    setFrameSrc('');
+    setUsingProxy(false);
+    void (async () => {
+      try {
+        const value = await settingsApi.getNavigation();
         if (!active) return;
         const config = normalizeNavigationSettings(value);
-        setPage(
-          config.iframePages.find(
-            (item) => item.key === pageKey && item.enabled,
-          ) ?? null,
-        );
-      })
-      .catch(() => {
-        if (active) setPage(null);
-      })
-      .finally(() => {
+        const matched = config.iframePages.find((item) => item.key === pageKey && item.enabled) ?? null;
+        setPage(matched);
+        if (!matched) return;
+        const session = await embedApi.createSession(matched.key);
+        if (!active) return;
+        setUsingProxy(session.proxied);
+        setFrameSrc(session.url);
+      } catch {
+        if (!active) return;
+        setLoadFailed(true);
+        setLoadingFrame(false);
+      } finally {
         if (active) setLoadingConfig(false);
-      });
+      }
+    })();
     return () => {
       active = false;
     };
@@ -97,18 +104,27 @@ export default function IframePage() {
   }, [hasPermission, isAdmin, page, user?.roles]);
 
   useEffect(() => {
-    if (!page || !loadingFrame) return;
+    if (!page || !frameSrc || !loadingFrame) return;
     const timeout = window.setTimeout(() => {
       setLoadingFrame(false);
       setLoadFailed(true);
     }, 15000);
     return () => window.clearTimeout(timeout);
-  }, [frameVersion, loadingFrame, page]);
+  }, [frameSrc, frameVersion, loadingFrame, page]);
 
-  const reloadFrame = () => {
+  const reloadFrame = async () => {
+    if (!page) return;
     setLoadingFrame(true);
     setLoadFailed(false);
-    setFrameVersion((version) => version + 1);
+    try {
+      const session = await embedApi.createSession(page.key);
+      setUsingProxy(session.proxied);
+      setFrameSrc(session.url);
+      setFrameVersion((version) => version + 1);
+    } catch {
+      setLoadingFrame(false);
+      setLoadFailed(true);
+    }
   };
 
   const requestFullscreen = async () => {
@@ -143,76 +159,24 @@ export default function IframePage() {
     <div
       ref={containerRef}
       style={{
-        height: 'calc(100vh - 96px)',
-        minHeight: 480,
+        height: '100%',
+        minHeight: 360,
         display: 'flex',
         flexDirection: 'column',
         overflow: 'hidden',
-        border: '1px solid #e5e7eb',
-        borderRadius: 6,
+        border: 0,
+        borderRadius: 0,
         background: '#fff',
       }}
     >
-      <div
-        style={{
-          minHeight: 56,
-          padding: '8px 12px',
-          display: 'flex',
-          alignItems: 'center',
-          justifyContent: 'space-between',
-          gap: 12,
-          borderBottom: '1px solid #f0f0f0',
-          flexShrink: 0,
-        }}
-      >
-        <Space size={10}>
-          <GlobalOutlined style={{ color: '#1677ff', fontSize: 18 }} />
-          <div>
-            <Title level={5} style={{ margin: 0 }}>
-              {page.name}
-            </Title>
-            <Text type="secondary" style={{ fontSize: 12 }}>
-              {hostname}
-            </Text>
-          </div>
-        </Space>
-        <Space>
-          <Badge
-            status={loadingFrame ? 'processing' : loadFailed ? 'error' : 'success'}
-            text={loadingFrame ? '正在加载' : loadFailed ? '加载异常' : '已加载'}
-          />
-          <Tooltip title="将键盘焦点移入嵌入页面">
-            <Button
-              aria-label="进入嵌入页面"
-              icon={<LoginOutlined />}
-              onClick={() => frameRef.current?.focus()}
-            />
-          </Tooltip>
-          <Tooltip title="刷新嵌入页面">
-            <Button icon={<ReloadOutlined />} onClick={reloadFrame} />
-          </Tooltip>
-          {page.allowFullscreen && (
-            <Tooltip title="全屏">
-              <Button icon={<FullscreenOutlined />} onClick={requestFullscreen} />
-            </Tooltip>
-          )}
-          <Button
-            icon={<ExportOutlined />}
-            href={page.url}
-            target="_blank"
-            rel="noopener noreferrer"
-          >
-            新窗口打开
-          </Button>
-        </Space>
-      </div>
-
       {loadFailed && (
         <Alert
           type="warning"
           showIcon
           message="嵌入页面响应较慢或拒绝嵌入"
-          description="可以重新加载，或在新窗口中直接访问原页面。"
+          description={usingProxy
+            ? '隔离兼容模式加载失败，请检查目标地址、服务器外网访问能力或目标站点登录要求。'
+            : '目标页面加载失败，可在系统设置中强制开启兼容嵌入模式。'}
           action={(
             <Button
               size="small"
@@ -244,30 +208,51 @@ export default function IframePage() {
             <Spin size="large" />
           </div>
         )}
-        <iframe
-          ref={frameRef}
-          key={`${page.key}-${frameVersion}`}
-          title={page.name}
-          src={page.url}
-          sandbox={page.sandbox ? SANDBOX_PERMISSIONS : undefined}
-          allowFullScreen={page.allowFullscreen}
-          allow="clipboard-read; clipboard-write; fullscreen"
-          tabIndex={0}
-          aria-label={`${page.name}嵌入页面`}
-          referrerPolicy="strict-origin-when-cross-origin"
-          onLoad={() => setLoadingFrame(false)}
-          onError={() => {
-            setLoadingFrame(false);
-            setLoadFailed(true);
-          }}
+        {frameSrc && (
+          <iframe
+            ref={frameRef}
+            key={`${page.key}-${frameVersion}`}
+            title={page.name}
+            src={frameSrc}
+            sandbox={usingProxy ? SANDBOX_PERMISSIONS : page.sandbox ? SANDBOX_PERMISSIONS : undefined}
+            allowFullScreen={page.allowFullscreen}
+            allow="clipboard-read; clipboard-write; fullscreen"
+            tabIndex={0}
+            aria-label={`${page.name}嵌入页面`}
+            referrerPolicy="strict-origin-when-cross-origin"
+            onLoad={() => setLoadingFrame(false)}
+            onError={() => {
+              setLoadingFrame(false);
+              setLoadFailed(true);
+            }}
+            style={{
+              display: 'block',
+              width: '100%',
+              height: '100%',
+              border: 0,
+              background: '#fff',
+            }}
+          />
+        )}
+        <Space
+          size={6}
           style={{
-            display: 'block',
-            width: '100%',
-            height: '100%',
-            border: 0,
-            background: '#fff',
+            position: 'absolute',
+            right: 16,
+            bottom: 16,
+            zIndex: 3,
+            padding: 6,
+            borderRadius: 10,
+            background: 'rgba(255,255,255,0.92)',
+            boxShadow: '0 6px 24px rgba(0,0,0,0.18)',
           }}
-        />
+        >
+          <Badge status={loadingFrame ? 'processing' : loadFailed ? 'error' : 'success'} />
+          <Tooltip title={`聚焦 ${page.name}（${hostname}）`}><Button size="small" type="text" icon={<LoginOutlined />} onClick={() => frameRef.current?.focus()} /></Tooltip>
+          <Tooltip title="刷新"><Button size="small" type="text" icon={<ReloadOutlined />} onClick={reloadFrame} /></Tooltip>
+          {page.allowFullscreen && <Tooltip title="全屏"><Button size="small" type="text" icon={<FullscreenOutlined />} onClick={requestFullscreen} /></Tooltip>}
+          <Tooltip title="兼容性备用：在新窗口打开"><Button size="small" type="text" icon={<ExportOutlined />} href={page.url} target="_blank" rel="noopener noreferrer" /></Tooltip>
+        </Space>
       </div>
     </div>
   );
