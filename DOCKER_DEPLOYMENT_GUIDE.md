@@ -514,6 +514,41 @@ bash <(curl -fsSL -L \
 - **B. 宝塔上传 zip**：把项目打成 zip，宝塔面板「文件 → 上传 → 解压到 /opt/sverhub」，然后在宝塔终端 `cd /opt/sverhub && chmod +x setup-wizard.sh && ./setup-wizard.sh`
 - **C. 宝塔 Git 插件**：在宝塔软件商店装「Git 管理」，URL 填 `https://xelloss-zhanggangan:26ef8d277ac1eabc85087e2f87d7776b@gitee.com/xelloss-zhanggangan/sverhub.git`，路径选 `/opt/sverhub`，拉完在终端跑脚本。
 
+### Q9. 启动向导时报 `unsupported shim version (3): not implemented` / `failed to start shim`？
+**根因**：服务器上装的是 Ubuntu 自带的 `docker.io`（Docker 20.10 甚至更早），对应 containerd 1.5.x，不认识 containerd shim v3 API。setup-wizard 容器里的 docker CLI 会通过 `/var/run/docker.sock` 去控宿主机 daemon，宿主机旧 containerd 收到新 spec 直接报错。
+
+**两条修复路径任选（优先方案 A，一次解决后续所有问题）：**
+
+- **方案 A · 推荐（彻底）**：把宿主机 Docker Engine 升级到官方 24.x+。执行完重跑 setup-wizard 即可：
+  ```bash
+  # 官方一键脚本（Debian/Ubuntu/CentOS 全兼容，会自动卸载旧 docker.io / docker-engine / containerd.io 旧包）
+  curl -fsSL https://get.docker.com | bash -s docker --mirror Aliyun
+  systemctl enable --now docker
+  docker --version        # 预期输出 Docker version 27.x.x 或 26.x.x
+  docker compose version  # 确认 Docker Compose v2 已安装
+
+  # 然后重新跑 setup-wizard（任选 10.1 里的一条）
+  ```
+
+- **方案 B · 临时绕过（暂时不升级 Docker）**：setup-wizard 基础镜像已经从 `docker:27-cli` 降级为 `docker:20-cli`（更保守的 API，对旧 daemon 友好）。**如果你服务器上项目代码已经拉下来了**，直接：
+  ```bash
+  cd /opt/sverhub
+  # 1) 先拉最新代码（拿到已经降级 Dockerfile 的最新 commit）
+  git pull origin main
+  # 2) 把之前 build 过的 servhub-setup-wizard:local 旧镜像删掉，强制重 build
+  docker rmi -f servhub-setup-wizard:local 2>/dev/null || true
+  docker rm -f servhub-wizard          2>/dev/null || true
+  # 3) 重跑向导
+  chmod +x setup-wizard.sh deploy.sh
+  WIZARD_PORT=8088 ./setup-wizard.sh
+  ```
+  如果 `git pull` 时 remote URL 没带 Token 需要输密码，先执行一次：
+  ```bash
+  cd /opt/sverhub
+  git remote set-url origin "https://xelloss-zhanggangan:26ef8d277ac1eabc85087e2f87d7776b@gitee.com/xelloss-zhanggangan/sverhub.git"
+  git pull origin main
+  ```
+
 ---
 
 ## 七、服务架构图（方便排查）
