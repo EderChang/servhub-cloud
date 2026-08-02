@@ -1,8 +1,18 @@
-import { useEffect } from 'react';
+import { useEffect, useRef, useState } from 'react';
+
+type BackgroundMediaKind = 'image' | 'video' | 'unknown';
+
+function detectBackgroundMediaKind(source?: string): BackgroundMediaKind {
+  if (!source) return 'unknown';
+  if (source.startsWith('data:video/')) return 'video';
+  if (source.startsWith('data:image/')) return 'image';
+  if (/\.(mp4|webm|ogg)(?:[?#].*)?$/i.test(source)) return 'video';
+  if (/\.(png|jpe?g|webp|bmp|gif|svg)(?:[?#].*)?$/i.test(source)) return 'image';
+  return 'unknown';
+}
 
 export function isVideoBackground(source?: string): boolean {
-  if (!source) return false;
-  return source.startsWith('data:video/') || /\.(mp4|webm|ogg)(?:[?#].*)?$/i.test(source);
+  return detectBackgroundMediaKind(source) === 'video';
 }
 
 interface BackgroundMediaProps {
@@ -11,9 +21,49 @@ interface BackgroundMediaProps {
 }
 
 export default function BackgroundMedia({ source, onReady }: BackgroundMediaProps) {
+  const onReadyRef = useRef(onReady);
+  const [mediaKind, setMediaKind] = useState<BackgroundMediaKind>(() =>
+    detectBackgroundMediaKind(source),
+  );
+
   useEffect(() => {
-    if (!source) onReady?.();
-  }, [source, onReady]);
+    onReadyRef.current = onReady;
+  }, [onReady]);
+
+  useEffect(() => {
+    const detected = detectBackgroundMediaKind(source);
+    setMediaKind(detected);
+
+    if (!source) {
+      onReadyRef.current?.();
+      return undefined;
+    }
+    if (detected !== 'unknown') return undefined;
+
+    const controller = new AbortController();
+    void fetch(source, {
+      method: 'HEAD',
+      credentials: 'same-origin',
+      signal: controller.signal,
+    })
+      .then((response) => {
+        const contentType = response.headers.get('content-type')?.toLowerCase() ?? '';
+        if (contentType.startsWith('video/')) {
+          setMediaKind('video');
+        } else {
+          setMediaKind('image');
+        }
+      })
+      .catch((error: unknown) => {
+        if ((error as { name?: string })?.name !== 'AbortError') {
+          // 跨域地址可能不允许 HEAD，请求失败时先按图片尝试；
+          // 图片加载失败后还会自动切换为视频。
+          setMediaKind('image');
+        }
+      });
+
+    return () => controller.abort();
+  }, [source]);
 
   if (!source) return null;
 
@@ -26,7 +76,9 @@ export default function BackgroundMedia({ source, onReady }: BackgroundMediaProp
     zIndex: 0,
   };
 
-  if (isVideoBackground(source)) {
+  if (mediaKind === 'unknown') return null;
+
+  if (mediaKind === 'video') {
     return (
       <video
         src={source}
@@ -35,12 +87,26 @@ export default function BackgroundMedia({ source, onReady }: BackgroundMediaProp
         loop
         playsInline
         preload="auto"
-        onCanPlay={onReady}
-        onError={onReady}
+        onCanPlay={() => onReadyRef.current?.()}
+        onError={() => onReadyRef.current?.()}
         style={style}
       />
     );
   }
 
-  return <img src={source} alt="" onLoad={onReady} onError={onReady} style={style} />;
+  return (
+    <img
+      src={source}
+      alt=""
+      onLoad={() => onReadyRef.current?.()}
+      onError={() => {
+        if (detectBackgroundMediaKind(source) === 'unknown') {
+          setMediaKind('video');
+          return;
+        }
+        onReadyRef.current?.();
+      }}
+      style={style}
+    />
+  );
 }
