@@ -67,10 +67,11 @@ export interface FieldPatch {
   expressCompany?: string;
   sku?: string;
   platform?: string;
+  rawText?: string;
 }
 
 interface Props {
-  onApply: (patch: FieldPatch) => void;
+  onApply: (patch: FieldPatch) => boolean | void;
   currentValues?: FieldPatch;
   maxImageSizeMb?: number;
 }
@@ -97,19 +98,19 @@ export default function OcrRecognitionPanel({
       if (res.expressCompany) patch.expressCompany = res.expressCompany;
       if (res.sku) patch.sku = res.sku;
       if (res.platform) patch.platform = res.platform;
-      const hasAny =
-        patch.orderNumber !== undefined ||
-        patch.trackingNumber !== undefined ||
-        patch.expressCompany !== undefined ||
-        patch.sku !== undefined ||
-        patch.platform !== undefined;
+      if (res.rawText && res.rawText !== 'OCR_PENDING') {
+        patch.rawText = res.rawText;
+      }
+      const hasAny = Object.values(patch).some(
+        (value) => value !== undefined && value !== '',
+      );
       if (!hasAny) {
         message.warning('识别结果为空，未应用任何字段');
         return;
       }
-      onApply(patch);
-      if (fromPreviewButton) {
-        message.success('已把识别结果应用到工单字段');
+      const applied = onApply(patch);
+      if (fromPreviewButton && applied !== false) {
+        message.success('已把识别结果应用到映射字段');
       }
     },
     [onApply],
@@ -515,7 +516,7 @@ export default function OcrRecognitionPanel({
               icon={<ScanOutlined />}
               onClick={() => applyNow(result, true)}
             >
-              应用到工单字段
+              应用到映射字段
             </Button>
           </div>
         </div>

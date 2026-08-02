@@ -19,6 +19,7 @@ import type {
   Activity,
   Attachment,
   Permission,
+  OcrFieldMappingConfig,
 } from '@shared/types';
 export interface QueryParams {
   page?: number;
@@ -1903,6 +1904,7 @@ export type {
   Activity,
   Attachment,
   Permission,
+  OcrFieldMappingConfig,
 };
 
 // 订单来源平台枚举（与后端 tickets.service.ts PLATFORM_KEYWORDS 保持一致）

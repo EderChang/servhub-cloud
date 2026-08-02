@@ -106,6 +106,15 @@ export interface EmailTemplateConfig {
   body: string;
 }
 
+export interface OcrFieldMappingConfig {
+  orderNumber?: string | null;
+  trackingNumber?: string | null;
+  expressCompany?: string | null;
+  sku?: string | null;
+  platform?: string | null;
+  rawText?: string | null;
+}
+
 export interface EntityDef extends BaseEntity {
   name: string;            // 唯一标识，如 'Ticket', 'Customer'
   label: string;           // 中文标签，如 '工单'
@@ -121,6 +130,7 @@ export interface EntityDef extends BaseEntity {
   options?: {
     copyTemplate?: CopyTemplateConfig;
     emailTemplates?: EmailTemplateConfig[];
+    ocrFieldMapping?: OcrFieldMappingConfig;
     [key: string]: unknown;
   } | null;
 }

@@ -46,6 +46,7 @@ import {
   type FieldDef,
   type LayoutDef,
   type ListColumn,
+  type OcrFieldMappingConfig,
 } from '../../api';
 import { FIELD_TYPE_LABELS, formatDateTime } from '../../utils';
 import { useEntityStore } from '../../stores/entity';
@@ -64,6 +65,41 @@ const LAYOUT_TYPE_OPTIONS: Array<{ label: string; value: LayoutType }> = [
 const FIELD_TYPE_OPTIONS = Object.entries(FIELD_TYPE_LABELS).map(
   ([value, label]) => ({ value, label }),
 );
+
+type OcrMappingKey = keyof OcrFieldMappingConfig;
+
+const OCR_FIELD_MAPPING_ITEMS: Array<{
+  key: OcrMappingKey;
+  label: string;
+  description: string;
+}> = [
+  { key: 'orderNumber', label: '订单号', description: '识别到的订单编号' },
+  { key: 'trackingNumber', label: '运单号', description: '识别到的物流/快递单号' },
+  { key: 'expressCompany', label: '快递公司', description: '快递公司名称或枚举值' },
+  { key: 'sku', label: '商品 SKU', description: '商品编号、款号、货号或条码' },
+  { key: 'platform', label: '订单平台', description: '京东、抖音、淘宝等来源平台' },
+  { key: 'rawText', label: '原始识别文本', description: 'OCR 返回的完整原始文本' },
+];
+
+const DEFAULT_OCR_FIELD_MAPPING: OcrFieldMappingConfig = {
+  orderNumber: 'orderNumber',
+  trackingNumber: 'trackingNumber',
+  expressCompany: 'expressCompany',
+  sku: 'sku',
+  platform: 'platform',
+  rawText: null,
+};
+
+const normalizeOcrFieldMapping = (
+  mapping?: OcrFieldMappingConfig | null,
+): OcrFieldMappingConfig => ({
+  orderNumber: mapping?.orderNumber?.trim() || null,
+  trackingNumber: mapping?.trackingNumber?.trim() || null,
+  expressCompany: mapping?.expressCompany?.trim() || null,
+  sku: mapping?.sku?.trim() || null,
+  platform: mapping?.platform?.trim() || null,
+  rawText: mapping?.rawText?.trim() || null,
+});
 
 interface EnumOption {
   value: string;
@@ -134,6 +170,7 @@ interface EntityFormValues {
     subject: string;
     body: string;
   }>;
+  ocrFieldMapping?: OcrFieldMappingConfig;
   createStatusField?: boolean;
 }
 
@@ -186,6 +223,9 @@ export default function EntityBuilder() {
     'optionFilterField',
     fieldForm,
   ) as string | undefined;
+  const watchedEntityName = Form.useWatch('name', entityForm) as
+    | string
+    | undefined;
 
   // 详情/编辑布局编辑器
   const [detailLayoutModalOpen, setDetailLayoutModalOpen] = useState(false);
@@ -265,6 +305,8 @@ export default function EntityBuilder() {
         copyTemplate: ent.options?.copyTemplate?.template ?? '',
         copyFields: ent.options?.copyTemplate?.fields ?? [],
         emailTemplates: ent.options?.emailTemplates ?? [],
+        ocrFieldMapping:
+          ent.options?.ocrFieldMapping ?? { ...DEFAULT_OCR_FIELD_MAPPING },
       });
     } catch (e) {
       const err = e as { message?: string };
@@ -332,6 +374,15 @@ export default function EntityBuilder() {
     } catch {
       return;
     }
+    if (values.name === 'Ticket') {
+      const selectedTargets = Object.values(
+        normalizeOcrFieldMapping(values.ocrFieldMapping),
+      ).filter((value): value is string => !!value);
+      if (new Set(selectedTargets).size !== selectedTargets.length) {
+        message.error('OCR识别结果不能重复映射到同一个目标字段');
+        return;
+      }
+    }
     setSavingEntity(true);
     try {
       const options = {
@@ -345,6 +396,13 @@ export default function EntityBuilder() {
           ...template,
           id: template.id || crypto.randomUUID(),
         })),
+        ...(values.name === 'Ticket'
+          ? {
+              ocrFieldMapping: normalizeOcrFieldMapping(
+                values.ocrFieldMapping,
+              ),
+            }
+          : {}),
       };
       const payload = {
         name: values.name,
@@ -371,6 +429,10 @@ export default function EntityBuilder() {
           copyTemplate: updated.options?.copyTemplate?.template ?? '',
           copyFields: updated.options?.copyTemplate?.fields ?? [],
           emailTemplates: updated.options?.emailTemplates ?? [],
+          ocrFieldMapping:
+            updated.options?.ocrFieldMapping ?? {
+              ...DEFAULT_OCR_FIELD_MAPPING,
+            },
         });
         await reloadEntityStore(true);
         message.success('实体已保存');
@@ -1365,6 +1427,52 @@ if (loading) {
               </Form.Item>
             </Col>
           </Row>
+          {isEdit && watchedEntityName === 'Ticket' && (
+            <>
+              <Divider orientation="left" plain>
+                OCR识别字段映射
+              </Divider>
+              <Alert
+                type="info"
+                showIcon
+                message="将 OCR 识别结果映射到工单自定义字段"
+                description="未选择的识别结果不会回填；快递公司和订单平台可映射到文本或单选枚举字段。"
+                style={{ marginBottom: 16 }}
+              />
+              <Row gutter={16}>
+                {OCR_FIELD_MAPPING_ITEMS.map((item) => {
+                  const allowEnum =
+                    item.key === 'expressCompany' || item.key === 'platform';
+                  const compatibleTypes = allowEnum
+                    ? ['varchar', 'text', 'enum']
+                    : ['varchar', 'text'];
+                  const targetOptions = fields
+                    .filter((field) => compatibleTypes.includes(field.type))
+                    .map((field) => ({
+                      value: field.name,
+                      label: `${field.label} (${field.name}) · ${FIELD_TYPE_LABELS[field.type]}`,
+                    }));
+                  return (
+                    <Col xs={24} md={12} lg={8} key={item.key}>
+                      <Form.Item
+                        name={['ocrFieldMapping', item.key]}
+                        label={item.label}
+                        extra={item.description}
+                      >
+                        <Select
+                          allowClear
+                          showSearch
+                          optionFilterProp="label"
+                          placeholder="不回填或选择目标字段"
+                          options={targetOptions}
+                        />
+                      </Form.Item>
+                    </Col>
+                  );
+                })}
+              </Row>
+            </>
+          )}
           <Row gutter={16} style={{ marginTop: 8 }}>
             <Col xs={24}>
               <Form.Item

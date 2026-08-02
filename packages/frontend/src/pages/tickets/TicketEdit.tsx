@@ -29,7 +29,11 @@ import {
 import { DynamicField } from '../../components/DynamicField';
 import { LayoutFormRenderer, getDefaultLayout, getLayoutPanels } from '../../components/LayoutFormRenderer';
 import AttachmentPanel from '../../components/AttachmentPanel';
-import OcrRecognitionPanel, { type FieldPatch, EXPRESS_OPTIONS } from '../../components/OcrRecognitionPanel';
+import OcrRecognitionPanel, {
+  type FieldPatch,
+  EXPRESS_OPTIONS,
+  PLATFORM_OPTIONS,
+} from '../../components/OcrRecognitionPanel';
 import {
   attachmentsApi,
   entitiesApi,
@@ -40,6 +44,7 @@ import {
   type DynamicRecord,
   type EntityDef,
   type FieldDef,
+  type OcrFieldMappingConfig,
   type Team,
 } from '../../api';
 import { useAuthStore } from '../../stores/auth';
@@ -54,6 +59,35 @@ interface Assignee {
 }
 
 const { Text, Title } = Typography;
+
+type OcrResultKey = keyof FieldPatch;
+
+const OCR_RESULT_KEYS: OcrResultKey[] = [
+  'orderNumber',
+  'trackingNumber',
+  'expressCompany',
+  'sku',
+  'platform',
+  'rawText',
+];
+
+const OCR_RESULT_LABELS: Record<OcrResultKey, string> = {
+  orderNumber: '订单号',
+  trackingNumber: '运单号',
+  expressCompany: '快递公司',
+  sku: '商品 SKU',
+  platform: '订单平台',
+  rawText: '原始识别文本',
+};
+
+const DEFAULT_OCR_FIELD_MAPPING: OcrFieldMappingConfig = {
+  orderNumber: 'orderNumber',
+  trackingNumber: 'trackingNumber',
+  expressCompany: 'expressCompany',
+  sku: 'sku',
+  platform: 'platform',
+  rawText: null,
+};
 
 export default function TicketEdit() {
   const { id } = useParams<{ id: string }>();
@@ -176,6 +210,99 @@ export default function TicketEdit() {
         (entity?.fields ?? []).map((field) => [field.name, field]),
       ),
     [entity],
+  );
+
+  const ocrFieldMapping = useMemo<
+    Record<OcrResultKey, string | undefined>
+  >(() => {
+    const configured = entity?.options?.ocrFieldMapping;
+    const mapping = configured ?? DEFAULT_OCR_FIELD_MAPPING;
+    return OCR_RESULT_KEYS.reduce(
+      (result, key) => {
+        const target = mapping?.[key];
+        result[key] =
+          typeof target === 'string' && target.trim()
+            ? target.trim()
+            : undefined;
+        return result;
+      },
+      {} as Record<OcrResultKey, string | undefined>,
+    );
+  }, [entity]);
+
+  const handleApplyOcr = useCallback(
+    (patch: FieldPatch): boolean => {
+      const mappedPatch: Record<string, string> = {};
+      const skipped: string[] = [];
+
+      for (const key of OCR_RESULT_KEYS) {
+        const value = patch[key];
+        if (value === undefined || value === '') continue;
+
+        const targetName = ocrFieldMapping[key];
+        if (!targetName) continue;
+
+        const targetField = entity?.fields.find(
+          (field) => field.name === targetName,
+        );
+        if (!targetField) {
+          skipped.push(`${OCR_RESULT_LABELS[key]}（目标字段不存在）`);
+          continue;
+        }
+
+        const sourceOptions =
+          key === 'expressCompany'
+            ? EXPRESS_OPTIONS
+            : key === 'platform'
+              ? PLATFORM_OPTIONS
+              : [];
+        const sourceLabel = sourceOptions.find(
+          (option) => option.value === value,
+        )?.label;
+
+        if (targetField.type === 'enum') {
+          const enumOptions = targetField.options?.enumOptions ?? [];
+          const matched = enumOptions.find(
+            (option) =>
+              option.value === value ||
+              option.label === value ||
+              (!!sourceLabel &&
+                (option.value === sourceLabel || option.label === sourceLabel)),
+          );
+          if (!matched) {
+            skipped.push(`${OCR_RESULT_LABELS[key]}（枚举选项不匹配）`);
+            continue;
+          }
+          mappedPatch[targetName] = matched.value;
+          continue;
+        }
+
+        mappedPatch[targetName] = sourceLabel || value;
+      }
+
+      if (Object.keys(mappedPatch).length === 0) {
+        message.warning('OCR识别结果未配置可用的目标字段映射');
+        return false;
+      }
+
+      form.setFieldsValue(mappedPatch);
+      if (skipped.length > 0) {
+        message.warning(`部分识别结果未回填：${skipped.join('、')}`);
+      }
+      return true;
+    },
+    [entity, form, ocrFieldMapping],
+  );
+
+  const getOcrCurrentValue = useCallback(
+    (key: OcrResultKey): string | undefined => {
+      const targetName = ocrFieldMapping[key];
+      if (!targetName) return undefined;
+      const value = watchedValues[targetName];
+      if (value === undefined || value === null) return undefined;
+      return typeof value === 'string' ? value : String(value);
+    },
+    [ocrFieldMapping, watchedValues],
   );
 
   useEffect(() => {
@@ -495,40 +622,13 @@ export default function TicketEdit() {
       <Form form={form} layout="vertical" onFinish={handleSave}>
         <div style={{ marginBottom: 16 }}>
           <OcrRecognitionPanel
-            onApply={(patch: FieldPatch) => {
-              if (patch.expressCompany && entity?.fields) {
-                const expressField = entity.fields.find(
-                  (f) => f.name === 'expressCompany' && f.type === 'enum',
-                );
-                const enumOptions = expressField?.options?.enumOptions ?? [];
-                if (enumOptions.length > 0) {
-                  const ocrVal = patch.expressCompany;
-                  // 1) 直接匹配 value
-                  const directMatch = enumOptions.find((o) => o.value === ocrVal);
-                  if (directMatch) {
-                    // value 匹配，直接用
-                  } else {
-                    // 2) 通过 OCR 短码找中文标签，再匹配枚举的 label 或 value
-                    const ocrLabel = EXPRESS_OPTIONS.find((o) => o.value === ocrVal)?.label;
-                    if (ocrLabel) {
-                      const labelMatch = enumOptions.find(
-                        (o) => o.label === ocrLabel || o.value === ocrLabel,
-                      );
-                      if (labelMatch) {
-                        patch.expressCompany = labelMatch.value;
-                      }
-                    }
-                  }
-                }
-              }
-              form.setFieldsValue(patch);
-            }}
+            onApply={handleApplyOcr}
             currentValues={{
-              orderNumber: typeof watchedValues.orderNumber === 'string' ? watchedValues.orderNumber : undefined,
-              trackingNumber: typeof watchedValues.trackingNumber === 'string' ? watchedValues.trackingNumber : undefined,
-              expressCompany: typeof watchedValues.expressCompany === 'string' ? watchedValues.expressCompany : undefined,
-              sku: typeof watchedValues.sku === 'string' ? watchedValues.sku : undefined,
-              platform: typeof watchedValues.platform === 'string' ? watchedValues.platform : undefined,
+              orderNumber: getOcrCurrentValue('orderNumber'),
+              trackingNumber: getOcrCurrentValue('trackingNumber'),
+              expressCompany: getOcrCurrentValue('expressCompany'),
+              sku: getOcrCurrentValue('sku'),
+              platform: getOcrCurrentValue('platform'),
             }}
           />
         </div>
