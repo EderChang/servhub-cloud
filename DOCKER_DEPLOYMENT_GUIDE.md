@@ -81,8 +81,10 @@ sudo systemctl daemon-reload && sudo systemctl restart docker
 
 ### 2.1 拉取项目代码
 ```bash
-# 方式 A：从 Gitee 仓库克隆（推荐）
-git clone https://gitee.com/xelloss-zhanggangan/sverhub.git
+# 方式 A：从 Gitee 仓库克隆（推荐，推荐用下面的带 Token 一条命令，全程无需输入账号密码）
+# 一条命令：带 Gitee Token 拉取（服务器上全程不用输账号密码）\nGITEE_TOKEN=26ef8d277ac1eabc85087e2f87d7776b bash -c 'git clone https://xelloss-zhanggangan:$GITEE_TOKEN@gitee.com/xelloss-zhanggangan/sverhub.git sverhub && cd sverhub && chmod +x deploy.sh && ./deploy.sh --setup'\n
+# 普通克隆（之后 pull 需要账号密码，不推荐）
+git clone https://xelloss-zhanggangan:26ef8d277ac1eabc85087e2f87d7776b@gitee.com/xelloss-zhanggangan/sverhub.git
 cd sverhub
 
 # 方式 B：从本地上传（scp / rsync / 宝塔文件管理上传 zip）
@@ -352,7 +354,7 @@ ls -lh /opt/sverhub/backups/   # 记住最新的三个文件名
 # ========== 在新服务器上执行 ==========
 # 1. 按本文 "一、前置准备" 装好 Docker
 # 2. 克隆代码并配置 .env.production（密码等可以沿用旧的）
-git clone https://gitee.com/xelloss-zhanggangan/sverhub.git
+git clone https://xelloss-zhanggangan:26ef8d277ac1eabc85087e2f87d7776b@gitee.com/xelloss-zhanggangan/sverhub.git
 cd sverhub && cp .env.example .env.production
 # 编辑 .env.production 填入之前的配置（POSTGRES_PASSWORD 必须和旧库一致）
 # 3. 先只启动 db，准备恢复
@@ -535,7 +537,7 @@ docker compose --env-file .env.production up -d    # 会自动重建端口映射
 
 ```bash
 # 1. 克隆 + 配置（8 个必填变量）
-git clone https://gitee.com/xelloss-zhanggangan/sverhub.git
+git clone https://xelloss-zhanggangan:26ef8d277ac1eabc85087e2f87d7776b@gitee.com/xelloss-zhanggangan/sverhub.git
 cd sverhub && cp .env.example .env.production && vim .env.production
 
 # 2. 一键构建启动

@@ -3,6 +3,12 @@
 #
 # 设计目标：在宝塔、普通 Linux 或云服务器上使用同一套命令完成配置校验和部署。
 # 脚本只会创建/更新 .env.production，不会删除 Docker 卷，也不会执行 down -v。
+#
+# 全程无需交互输密码：
+#   1) 新服务器一条命令克隆并部署（推荐）：
+#        bash -c "$(curl -fsSL https://gitee.com/xelloss-zhanggangan/sverhub/raw/main/deploy.sh)" #          -- --clone-with-token 26ef8d277ac1eabc85087e2f87d7776b
+#   2) 或先 export GITEE_TOKEN=26ef8d277ac1eabc85087e2f87d7776b，再运行 ./deploy.sh；
+#      脚本会自动把 origin 改成带 Token 的 HTTPS URL，后续 git pull 也不用输密码。
 
 set -Eeuo pipefail
 
@@ -14,20 +20,40 @@ PROJECT_NAME="${COMPOSE_PROJECT_NAME:-servhub}"
 LOW_MEMORY=false
 BUILD=true
 SETUP_ONLY=false
+GITEE_TOKEN="${GITEE_TOKEN:-}"
+GITEE_OWNER="${GITEE_OWNER:-xelloss-zhanggangan}"
+GITEE_REPO="${GITEE_REPO:-sverhub}"
+CLONE_MODE=""
+CLONE_TO_DIR=""
+SKIP_DEPLOY=false
 
 usage() {
   cat <<'USAGE'
 用法：
-  ./deploy.sh                         首次生成配置并部署
-  ./deploy.sh --low-memory            1GB-2GB 内存主机部署
-  ./deploy.sh --setup                 只生成 .env.production，不启动容器
-  ./deploy.sh --no-build               使用现有镜像重启（更新代码通常不要用此选项）
-  ./deploy.sh --env-file FILE         使用指定环境文件
-  ./deploy.sh --project-name NAME     设置 Compose 项目名，适合同机多实例
-  ./deploy.sh --help
+  【新服务器首次：一条命令全程不用输账号密码（克隆 + 生成密钥 + 部署）】
+    ./deploy.sh --clone-with-token 26ef8d277ac1eabc85087e2f87d7776b
+    ./deploy.sh --clone-with-token 26ef8d277ac1eabc85087e2f87d7776b --clone-to /opt/sverhub
+    ./deploy.sh --clone-with-token 26ef8d277ac1eabc85087e2f87d7776b --low-memory
+
+  【或先 export 再用 --clone（推荐写在服务器 shell 初始化脚本里）】
+    export GITEE_TOKEN=26ef8d277ac1eabc85087e2f87d7776b
+    ./deploy.sh --clone
+
+  【已进入项目目录（已 clone 过），仅部署】
+    ./deploy.sh                         首次生成配置并部署
+    ./deploy.sh --low-memory            1GB-2GB 内存主机部署
+    ./deploy.sh --setup                 只生成 .env.production，不启动容器
+    ./deploy.sh --no-build              使用现有镜像重启（更新代码通常不要用此选项）
+    ./deploy.sh --env-file FILE         使用指定环境文件
+    ./deploy.sh --project-name NAME     设置 Compose 项目名，适合同机多实例
+    ./deploy.sh --help
 
 首次运行会从 .env.example 创建 .env.production，并自动生成随机密钥。
 请在再次运行前填写 LICENSE_KEY_ID 和 LICENSE_CLIENT_KEY。
+
+只要检测到 GITEE_TOKEN（环境变量或 --clone-with-token 参数），脚本会
+自动把本地 git remote origin 改写为带令牌的 HTTPS URL，后续 git pull
+无需再次输入账号密码；同时凭据不会写入 ~/.netrc。
 USAGE
 }
 
@@ -202,6 +228,72 @@ wait_for_health() {
   return 0
 }
 
+
+ensure_git_remote_with_token() {
+  [[ -z "${GITEE_TOKEN:-}" ]] && return 0
+  command -v git >/dev/null 2>&1 || return 0
+  [[ -d .git ]] || return 0
+  local expected_url="https://${GITEE_OWNER}:${GITEE_TOKEN}@gitee.com/${GITEE_OWNER}/${GITEE_REPO}.git"
+  local current_url
+  current_url="$(git remote get-url origin 2>/dev/null || true)"
+  if [[ -z "$current_url" ]]; then
+    git remote add origin "$expected_url" >/dev/null 2>&1 || true
+    return 0
+  fi
+  # 若已经是带令牌的 URL 且 owner/repo 匹配，则不用改
+  if [[ "$current_url" == *"@gitee.com/${GITEE_OWNER}/${GITEE_REPO}.git"* ]]; then
+    return 0
+  fi
+  git remote set-url origin "$expected_url" >/dev/null 2>&1 || true
+  # 顺便把 credential.helper 设成 store（全局），避免其他 Git 操作仍弹窗
+  git config --global credential.helper store 2>/dev/null || true
+}
+
+do_clone_and_exec() {
+  local target_dir="${1:-/opt/sverhub}"
+  [[ -n "${GITEE_TOKEN:-}" ]] || die "--clone 需要设置 GITEE_TOKEN，或改用 --clone-with-token <token>"
+  command -v git >/dev/null 2>&1 || die "--clone 需要 git，先执行:  apt-get install -y git 或  yum install -y git"
+
+  local clone_url="https://${GITEE_OWNER}:${GITEE_TOKEN}@gitee.com/${GITEE_OWNER}/${GITEE_REPO}.git"
+
+  # 目录不存在就直接克隆
+  if [[ ! -d "$target_dir" ]]; then
+    local parent
+    parent="$(dirname -- "$target_dir")"
+    mkdir -p "$parent"
+    info "克隆源码到 $target_dir （带 Gitee Token，不用输账号密码）..."
+    git clone --depth 20 "$clone_url" "$target_dir" \
+      || die "git clone 失败，请检查 Token / 网络（错误码 $?）"
+  # 目录存在且是 git 仓库 -> 确保 remote 带 token 然后 pull
+  elif [[ -d "${target_dir}/.git" ]]; then
+    info "目录已存在且是 Git 仓库，更新 remote 并拉取最新代码..."
+    (
+      cd "$target_dir"
+      git remote set-url origin "$clone_url" >/dev/null 2>&1 || true
+      git fetch --depth 20 origin main || die "git fetch 失败"
+      git -c advice.detachedHead=false checkout main
+      git reset --hard origin/main || die "git pull 失败"
+    )
+  else
+    die "目录 $target_dir 已存在但不是 Git 仓库；请手动删除后重试，或改用 --clone-to <其他目录>"
+  fi
+
+  info "代码已就绪：$target_dir"
+  # 把 GITEE_TOKEN 保留到子进程
+  export GITEE_TOKEN GITEE_OWNER GITEE_REPO
+  # 不再执行后续当前目录的流程，切换到新目录重新执行 deploy.sh（去掉 clone 参数）
+  shift_vars=()
+  for arg in "$@"; do
+    case "$arg" in
+      --clone|--clone-with-token|--clone-to) ;;
+      *) shift_vars+=("$arg") ;;
+    esac
+  done
+  # 去掉前两个特殊参数（TOKEN / 目录）对应的值
+  exec bash "${target_dir}/deploy.sh" "${shift_vars[@]}"
+}
+
+
 while [[ $# -gt 0 ]]; do
   case "$1" in
     --low-memory) LOW_MEMORY=true; shift ;;
@@ -217,10 +309,40 @@ while [[ $# -gt 0 ]]; do
       PROJECT_NAME="$2"
       shift 2
       ;;
+    --clone-with-token)
+      [[ $# -ge 2 ]] || die "--clone-with-token 需要令牌"
+      GITEE_TOKEN="$2"
+      CLONE_MODE="clone"
+      shift 2
+      ;;
+    --clone)
+      CLONE_MODE="clone"
+      shift
+      ;;
+    --clone-to)
+      [[ $# -ge 2 ]] || die "--clone-to 需要目录路径"
+      CLONE_TO_DIR="$2"
+      shift 2
+      ;;
+    --gitee-token)
+      [[ $# -ge 2 ]] || die "--gitee-token 需要令牌"
+      GITEE_TOKEN="$2"
+      shift 2
+      ;;
     --help|-h) usage; exit 0 ;;
     *) die "未知参数：$1（使用 --help 查看帮助）" ;;
   esac
 done
+
+# ---- CLONE 模式：先拉代码再跳到新目录里执行 deploy，剩余逻辑不再执行 ----
+if [[ "$CLONE_MODE" == "clone" ]]; then
+  do_clone_and_exec "${CLONE_TO_DIR:-/opt/sverhub}" "$@"
+  # 正常情况下 do_clone_and_exec 里已经 exec 不会到这里；防止意外
+  exit 0
+fi
+
+# ---- 任何模式下：若有 GITEE_TOKEN 且当前目录是 git 仓库，则把 remote 改写成带令牌 ----
+ensure_git_remote_with_token
 
 create_env_if_missing
 [[ "$SETUP_ONLY" == true ]] && exit 0
