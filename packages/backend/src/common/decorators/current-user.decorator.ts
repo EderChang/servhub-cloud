@@ -14,6 +14,7 @@ export interface AuthenticatedUser {
   }>;
   type: 'user' | 'api_user';
   apiUserId?: string;
+  sessionId?: string;
 }
 
 export const CurrentUser = createParamDecorator(

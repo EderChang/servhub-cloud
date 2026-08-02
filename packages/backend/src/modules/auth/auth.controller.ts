@@ -30,8 +30,11 @@ export class AuthController {
   @HttpCode(200)
   @ApiBearerAuth('access-token')
   @ApiOperation({ summary: '退出登录' })
-  async logout(@Body() body: { refreshToken?: string }) {
-    return this.authService.logout(body.refreshToken);
+  async logout(
+    @CurrentUser() user: AuthenticatedUser,
+    @Body() body: { refreshToken?: string },
+  ) {
+    return this.authService.logout(user.sessionId, body.refreshToken);
   }
 
   @Get('me')
@@ -39,6 +42,22 @@ export class AuthController {
   @ApiOperation({ summary: '获取当前用户信息' })
   async me(@CurrentUser() user: AuthenticatedUser) {
     return this.authService.me(user.id);
+  }
+
+  @Get('session-policy')
+  @ApiBearerAuth('access-token')
+  @ApiOperation({ summary: '获取当前账号会话策略' })
+  async sessionPolicy() {
+    return this.authService.getSessionPolicy();
+  }
+
+  @Post('activity')
+  @HttpCode(200)
+  @ApiBearerAuth('access-token')
+  @ApiOperation({ summary: '更新当前登录会话活动时间' })
+  async activity() {
+    // JwtAuthGuard 已完成会话校验并按节流策略刷新 lastActivityAt。
+    return { success: true };
   }
 
   @Post('change-password')

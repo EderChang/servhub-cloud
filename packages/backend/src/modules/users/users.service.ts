@@ -1,8 +1,10 @@
 import {
   ConflictException,
   Injectable,
+  Logger,
   NotFoundException,
 } from '@nestjs/common';
+import { randomUUID } from 'crypto';
 import { Prisma } from '@prisma/client';
 import * as argon2 from 'argon2';
 
@@ -16,6 +18,7 @@ import {
   UpdateUserStatusDto,
 } from './dto';
 import type { PaginationDto } from '../../common/dto/pagination.dto';
+import { LicenseService } from '../license/license.service';
 
 // 允许排序的字段白名单
 const ALLOWED_ORDER_FIELDS = new Set([
@@ -34,7 +37,27 @@ const SEARCH_FIELDS = ['username', 'email', 'firstName', 'lastName'];
 
 @Injectable()
 export class UsersService {
-  constructor(private readonly prisma: PrismaService) {}
+  private readonly logger = new Logger(UsersService.name);
+  private accountMutationQueue: Promise<void> = Promise.resolve();
+
+  constructor(
+    private readonly prisma: PrismaService,
+    private readonly licenseService: LicenseService,
+  ) {}
+
+  private async withAccountMutationLock<T>(operation: () => Promise<T>): Promise<T> {
+    const previous = this.accountMutationQueue;
+    let release!: () => void;
+    this.accountMutationQueue = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    await previous;
+    try {
+      return await operation();
+    } finally {
+      release();
+    }
+  }
 async findAll(query: PaginationDto) {
     const page = query.page ?? 1;
     const pageSize = query.pageSize ?? 20;
@@ -140,6 +163,7 @@ async findMyProfile(userId: string) {
     };
   }
 async create(dto: CreateUserDto) {
+  return this.withAccountMutationLock(async () => {
     // 唯一性校验
     const [existsUsername, existsEmail] = await Promise.all([
       this.prisma.user.findFirst({
@@ -160,24 +184,48 @@ async create(dto: CreateUserDto) {
     }
 
     const passwordHash = await argon2.hash(dto.password);
+    const userId = randomUUID();
+    await this.licenseService.assertAccountCapacity();
+    await this.licenseService.registerAccount(
+      userId,
+      [dto.username, `${dto.firstName}${dto.lastName}`.trim(), dto.email]
+        .filter(Boolean)
+        .join(' / '),
+    );
 
-    const user = await this.prisma.user.create({
-      data: {
-        username: dto.username,
-        email: dto.email,
-        passwordHash,
-        firstName: dto.firstName,
-        lastName: dto.lastName,
-        avatar: dto.avatar ?? null,
-        status: dto.status ?? 'active',
-      },
-      include: {
-        roles: { include: { role: true } },
-        teams: { include: { team: true } },
-      },
-    });
+    let user;
+    try {
+      user = await this.prisma.user.create({
+        data: {
+          id: userId,
+          username: dto.username,
+          email: dto.email,
+          passwordHash,
+          firstName: dto.firstName,
+          lastName: dto.lastName,
+          avatar: dto.avatar ?? null,
+          status: dto.status ?? 'active',
+        },
+        include: {
+          roles: { include: { role: true } },
+          teams: { include: { team: true } },
+        },
+      });
+    } catch (error) {
+      try {
+        await this.licenseService.unregisterAccount(userId);
+      } catch (compensationError) {
+        this.logger.error(
+          `创建用户失败后释放授权席位失败 (${userId}): ${
+            compensationError instanceof Error ? compensationError.message : compensationError
+          }`,
+        );
+      }
+      throw error;
+    }
 
     return this.transformUserDetail(user);
+  });
   }
 async update(id: string, dto: UpdateUserDto) {
     const user = await this.prisma.user.findFirst({
@@ -339,22 +387,54 @@ async assignTeams(id: string, dto: AssignUserTeamsDto) {
     };
   }
 async remove(id: string) {
+  return this.withAccountMutationLock(async () => {
     const user = await this.prisma.user.findFirst({
       where: { id, deletedAt: null },
-      select: { id: true },
+      select: {
+        id: true,
+        username: true,
+        email: true,
+        firstName: true,
+        lastName: true,
+      },
     });
 
     if (!user) {
       throw new NotFoundException('用户不存在');
     }
 
-    await this.prisma.user.update({
-      where: { id },
-      data: { deletedAt: new Date() },
-    });
+    await this.licenseService.unregisterAccount(id);
+    const deletedAt = new Date();
+    try {
+      await this.prisma.user.update({
+        where: { id },
+        data: { deletedAt },
+      });
+    } catch (error) {
+      try {
+        await this.licenseService.registerAccount(
+          id,
+          [
+            user.username,
+            `${user.firstName ?? ''}${user.lastName ?? ''}`.trim(),
+            user.email,
+          ]
+            .filter(Boolean)
+            .join(' / '),
+        );
+      } catch (compensationError) {
+        this.logger.error(
+          `删除用户失败后恢复授权席位失败 (${id}): ${
+            compensationError instanceof Error ? compensationError.message : compensationError
+          }`,
+        );
+      }
+      throw error;
+    }
 
-    return { id, deletedAt: new Date().toISOString() };
-  }
+    return { id, deletedAt: deletedAt.toISOString() };
+  });
+}
 // 使用 any 入参以兼容不同的 include 组合
   private transformUser(user: any) {
     return {

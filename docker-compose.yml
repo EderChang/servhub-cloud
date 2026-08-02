@@ -54,7 +54,10 @@ services:
       CORS_ORIGIN: http://ticket.cdkf.work,https://ticket.cdkf.work,http://cdkf.work,https://cdkf.work,http://8.210.199.238:8090,http://localhost,http://localhost:5173
       LICENSE_KEY_ID: ${LICENSE_KEY_ID}
       LICENSE_CLIENT_KEY: ${LICENSE_CLIENT_KEY}
-      LICENSE_BASE_URL: ${LICENSE_BASE_URL:-https://cdkf.work}
+      LICENSE_BASE_URL: ${LICENSE_BASE_URL:-https://cdkf.work/auth}
+      LICENSE_CONFIG_LOCK_MODE: ${LICENSE_CONFIG_LOCK_MODE:-env}
+      LICENSE_CONFIG_FILE: ${LICENSE_CONFIG_FILE:-/app/data/license-config.json}
+      LICENSE_CONFIG_AUDIT_FILE: ${LICENSE_CONFIG_AUDIT_FILE:-/app/data/license-config-audit.log}
       MAIL_CONFIG_SECRET: ${MAIL_CONFIG_SECRET:-}
       # 生产环境必须显式填写浏览器可访问的独立 HTTPS 域名，不能回退到访问者自己的 localhost。
       EMBED_PROXY_PUBLIC_URL: ${EMBED_PROXY_PUBLIC_URL:-}

@@ -1,10 +1,24 @@
 import { Injectable, Logger, NotFoundException } from '@nestjs/common';
 import { PrismaService } from '../../prisma/prisma.service';
-import { NavigationSettingsDto, SettingType } from './dto';
+import {
+  NavigationSettingsDto,
+  SessionSecuritySettingsDto,
+  SettingType,
+} from './dto';
 
 // 公开设置 key 前缀 (无需认证即可访问)
 const PUBLIC_PREFIXES = ['public.', 'site.', 'app.'];
 const NAVIGATION_SETTING_KEY = 'navigation.layout';
+const SESSION_SECURITY_SETTING_KEY = 'security.session';
+
+export const DEFAULT_SESSION_SECURITY_SETTINGS: SessionSecuritySettingsDto = {
+  accessTokenMinutes: 15,
+  sessionValidityDays: 7,
+  autoRefreshEnabled: true,
+  idleLogoutEnabled: true,
+  idleTimeoutMinutes: 30,
+  singleDeviceLogin: true,
+};
 
 const DEFAULT_NAVIGATION_SETTINGS: NavigationSettingsDto = {
   brandTitle: 'ServHub',
@@ -40,6 +54,9 @@ function isPublicKey(key: string): boolean {
 @Injectable()
 export class SettingsService {
   private readonly logger = new Logger(SettingsService.name);
+  private sessionSecurityCache:
+    | { value: SessionSecuritySettingsDto; expiresAt: number }
+    | null = null;
 
   constructor(private readonly prisma: PrismaService) {}
   private castValue(rawValue: string, type: string): unknown {
@@ -239,5 +256,76 @@ export class SettingsService {
     };
     await this.set(NAVIGATION_SETTING_KEY, normalized, 'json');
     return normalized;
+  }
+
+  async getSessionSecuritySettings(): Promise<SessionSecuritySettingsDto> {
+    if (this.sessionSecurityCache && this.sessionSecurityCache.expiresAt > Date.now()) {
+      return this.sessionSecurityCache.value;
+    }
+    const saved = await this.get<Partial<SessionSecuritySettingsDto>>(
+      SESSION_SECURITY_SETTING_KEY,
+      {},
+    );
+    const normalized = {
+      accessTokenMinutes: this.clampInteger(
+        saved?.accessTokenMinutes,
+        5,
+        1440,
+        DEFAULT_SESSION_SECURITY_SETTINGS.accessTokenMinutes,
+      ),
+      sessionValidityDays: this.clampInteger(
+        saved?.sessionValidityDays,
+        1,
+        30,
+        DEFAULT_SESSION_SECURITY_SETTINGS.sessionValidityDays,
+      ),
+      autoRefreshEnabled:
+        typeof saved?.autoRefreshEnabled === 'boolean'
+          ? saved.autoRefreshEnabled
+          : DEFAULT_SESSION_SECURITY_SETTINGS.autoRefreshEnabled,
+      idleLogoutEnabled:
+        typeof saved?.idleLogoutEnabled === 'boolean'
+          ? saved.idleLogoutEnabled
+          : DEFAULT_SESSION_SECURITY_SETTINGS.idleLogoutEnabled,
+      idleTimeoutMinutes: this.clampInteger(
+        saved?.idleTimeoutMinutes,
+        5,
+        1440,
+        DEFAULT_SESSION_SECURITY_SETTINGS.idleTimeoutMinutes,
+      ),
+      singleDeviceLogin:
+        typeof saved?.singleDeviceLogin === 'boolean'
+          ? saved.singleDeviceLogin
+          : DEFAULT_SESSION_SECURITY_SETTINGS.singleDeviceLogin,
+    };
+    this.sessionSecurityCache = { value: normalized, expiresAt: Date.now() + 5_000 };
+    return normalized;
+  }
+
+  async updateSessionSecuritySettings(
+    settings: SessionSecuritySettingsDto,
+  ): Promise<SessionSecuritySettingsDto> {
+    const normalized: SessionSecuritySettingsDto = {
+      accessTokenMinutes: this.clampInteger(settings.accessTokenMinutes, 5, 1440, 15),
+      sessionValidityDays: this.clampInteger(settings.sessionValidityDays, 1, 30, 7),
+      autoRefreshEnabled: Boolean(settings.autoRefreshEnabled),
+      idleLogoutEnabled: Boolean(settings.idleLogoutEnabled),
+      idleTimeoutMinutes: this.clampInteger(settings.idleTimeoutMinutes, 5, 1440, 30),
+      singleDeviceLogin: Boolean(settings.singleDeviceLogin),
+    };
+    await this.set(SESSION_SECURITY_SETTING_KEY, normalized, 'json');
+    this.sessionSecurityCache = { value: normalized, expiresAt: Date.now() + 5_000 };
+    return normalized;
+  }
+
+  private clampInteger(
+    value: unknown,
+    min: number,
+    max: number,
+    fallback: number,
+  ): number {
+    const parsed = Number(value);
+    if (!Number.isFinite(parsed)) return fallback;
+    return Math.min(max, Math.max(min, Math.round(parsed)));
   }
 }

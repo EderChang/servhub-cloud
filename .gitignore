@@ -66,3 +66,5 @@ pids/
 ssh_deploy_key
 *.pem
 *.key
+license-config.json
+license-client-key.txt

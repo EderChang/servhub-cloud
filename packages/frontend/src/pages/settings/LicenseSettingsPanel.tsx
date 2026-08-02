@@ -19,6 +19,7 @@ const STATUS_TAG_MAP: Record<string, { color: string; label: string }> = {
   expired: { color: 'orange', label: '已过期' },
   revoked: { color: 'red', label: '已撤销' },
   none: { color: 'default', label: '未激活' },
+  config_invalid: { color: 'red', label: '配置异常' },
 };
 
 export default function LicenseSettingsPanel() {
@@ -123,8 +124,11 @@ export default function LicenseSettingsPanel() {
             {status.codeType && (
               <Descriptions.Item label="授权类型">{status.codeType}</Descriptions.Item>
             )}
-            {status.seatsLimit != null && status.seatsLimit > 0 && (
-              <Descriptions.Item label="坐席上限">{status.seatsLimit}</Descriptions.Item>
+            {status.seatsLimit != null && (
+              <Descriptions.Item label="账号配额">
+                {status.usedSeats ?? 0} / {status.seatsLimit}
+                {status.remainingSeats != null ? `（剩余 ${status.remainingSeats}）` : ''}
+              </Descriptions.Item>
             )}
             {status.expiresAt && (
               <Descriptions.Item label="到期时间">

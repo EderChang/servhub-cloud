@@ -2,11 +2,13 @@
 import { create } from 'zustand';
 import type { AuthUser } from '@shared/types';
 import { request } from '../api/client';
+import type { SessionSecuritySettings } from '../api';
 
 interface AuthState {
   user: AuthUser | null;
   isAuthenticated: boolean;
   loading: boolean;
+  sessionPolicy: SessionSecuritySettings | null;
   init: () => Promise<void>;
   // 登录
   login: (username: string, password: string) => Promise<AuthUser>;
@@ -16,20 +18,42 @@ interface AuthState {
   hasPermission: (entity: string, action: string) => boolean;
   // 后台静默刷新权限 (管理员修改角色权限后, 无需重新登录即可生效)
   refreshPermissions: () => Promise<void>;
+  applySessionPolicy: (policy: SessionSecuritySettings) => void;
   // 当前用户是否为某角色
   hasRole: (roleName: string) => boolean;
+}
+
+function getOrCreateDeviceId(): string {
+  const key = 'servhubDeviceId';
+  const existing = localStorage.getItem(key);
+  if (existing) return existing;
+  const value = globalThis.crypto?.randomUUID?.()
+    ?? `device-${Date.now()}-${Math.random().toString(36).slice(2)}`;
+  localStorage.setItem(key, value);
+  return value;
+}
+
+function readSessionPolicy(): SessionSecuritySettings | null {
+  const raw = sessionStorage.getItem('sessionPolicy');
+  if (!raw) return null;
+  try {
+    return JSON.parse(raw) as SessionSecuritySettings;
+  } catch {
+    return null;
+  }
 }
 
 export const useAuthStore = create<AuthState>((set, get) => ({
   user: null,
   isAuthenticated: false,
   loading: true,
+  sessionPolicy: readSessionPolicy(),
 
   init: async () => {
     const token = sessionStorage.getItem('accessToken');
     const userStr = sessionStorage.getItem('user');
     if (!token) {
-      set({ loading: false, isAuthenticated: false, user: null });
+      set({ loading: false, isAuthenticated: false, user: null, sessionPolicy: null });
       return;
     }
     // 优先用 sessionStorage 缓存
@@ -47,12 +71,23 @@ export const useAuthStore = create<AuthState>((set, get) => ({
         url: '/auth/me',
       });
       sessionStorage.setItem('user', JSON.stringify(user));
-      set({ user, isAuthenticated: true, loading: false });
+      let sessionPolicy = readSessionPolicy();
+      try {
+        sessionPolicy = await request<SessionSecuritySettings>({
+          method: 'GET',
+          url: '/auth/session-policy',
+        });
+        sessionStorage.setItem('sessionPolicy', JSON.stringify(sessionPolicy));
+      } catch {
+        // 会话本身已通过 /auth/me 校验，策略加载失败时沿用缓存。
+      }
+      set({ user, isAuthenticated: true, loading: false, sessionPolicy });
     } catch {
       sessionStorage.removeItem('accessToken');
       sessionStorage.removeItem('refreshToken');
       sessionStorage.removeItem('user');
-      set({ user: null, isAuthenticated: false, loading: false });
+      sessionStorage.removeItem('sessionPolicy');
+      set({ user: null, isAuthenticated: false, loading: false, sessionPolicy: null });
     }
   },
 
@@ -63,16 +98,25 @@ export const useAuthStore = create<AuthState>((set, get) => ({
         accessToken: string;
         refreshToken: string;
         expiresIn: number;
+        sessionExpiresAt: string;
+        sessionPolicy: SessionSecuritySettings;
         user: AuthUser;
       }>({
         method: 'POST',
         url: '/auth/login',
-        data: { username, password },
+        data: { username, password, deviceId: getOrCreateDeviceId() },
       });
       sessionStorage.setItem('accessToken', data.accessToken);
       sessionStorage.setItem('refreshToken', data.refreshToken);
       sessionStorage.setItem('user', JSON.stringify(data.user));
-      set({ user: data.user, isAuthenticated: true, loading: false });
+      sessionStorage.setItem('sessionPolicy', JSON.stringify(data.sessionPolicy));
+      sessionStorage.setItem('sessionExpiresAt', data.sessionExpiresAt);
+      set({
+        user: data.user,
+        isAuthenticated: true,
+        loading: false,
+        sessionPolicy: data.sessionPolicy,
+      });
       return data.user;
     } catch (err) {
       set({ loading: false });
@@ -94,7 +138,9 @@ export const useAuthStore = create<AuthState>((set, get) => ({
     sessionStorage.removeItem('accessToken');
     sessionStorage.removeItem('refreshToken');
     sessionStorage.removeItem('user');
-    set({ user: null, isAuthenticated: false });
+    sessionStorage.removeItem('sessionPolicy');
+    sessionStorage.removeItem('sessionExpiresAt');
+    set({ user: null, isAuthenticated: false, sessionPolicy: null });
   },
 
   hasPermission: (entity, action) => {
@@ -123,6 +169,11 @@ export const useAuthStore = create<AuthState>((set, get) => ({
     } catch {
       // ignore
     }
+  },
+
+  applySessionPolicy: (policy) => {
+    sessionStorage.setItem('sessionPolicy', JSON.stringify(policy));
+    set({ sessionPolicy: policy });
   },
 
   hasRole: (roleName) => {

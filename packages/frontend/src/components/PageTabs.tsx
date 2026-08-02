@@ -27,6 +27,7 @@ const PATH_LABELS: Record<string, string> = {
   iframe: '嵌入页',
   approval: '审批中心',
   knowledge: '知识库',
+  'cost-comparison': '成本测算中心',
 };
 
 const BI_LABELS: Record<string, string> = {
@@ -65,6 +66,9 @@ function pathToLabel(pathname: string): string {
   }
   if (segs[0] === 'hrms' && segs[1]) {
     return HRMS_LABELS[segs[1]] || 'HRMS';
+  }
+  if (segs[0] === 'cost-comparison' && segs[1] === 'trend') {
+    return '月份成本对比';
   }
   if (segs[0] === 'iframe' && segs[1]) {
     return '嵌入页';

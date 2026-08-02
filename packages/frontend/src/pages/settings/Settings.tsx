@@ -29,6 +29,7 @@ import {
   PaperClipOutlined,
   MailOutlined,
   ClearOutlined,
+  SafetyCertificateOutlined,
 } from '@ant-design/icons';
 
 import { settingsApi } from '../../api';
@@ -40,6 +41,7 @@ import LicenseSettingsPanel from './LicenseSettingsPanel';
 import LegalSettingsPanel from './LegalSettingsPanel';
 import NotificationSoundSettingsPanel from './NotificationSoundSettingsPanel';
 import MailSettingsPanel from './MailSettingsPanel';
+import SessionSecuritySettingsPanel from './SessionSecuritySettingsPanel';
 
 const { Title, Text } = Typography;
 
@@ -84,7 +86,8 @@ export default function Settings() {
       const items = (list as SettingItem[]).filter(
         (item) =>
           item.key !== 'navigation.layout' &&
-          item.key !== 'attachment.maxSizeMb',
+          item.key !== 'attachment.maxSizeMb' &&
+          item.key !== 'security.session',
       );
       setSettings(items);
       setValues(
@@ -388,6 +391,16 @@ export default function Settings() {
               </Space>
             ),
             children: <CleanupSettingsPanel />,
+          },
+          {
+            key: 'session-security',
+            label: (
+              <Space size={6}>
+                <SafetyCertificateOutlined />
+                账号安全
+              </Space>
+            ),
+            children: <SessionSecuritySettingsPanel />,
           },
           {
             key: 'license',

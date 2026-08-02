@@ -640,6 +640,15 @@ export interface NavigationSettings {
   copyright?: string;
 }
 
+export interface SessionSecuritySettings {
+  accessTokenMinutes: number;
+  sessionValidityDays: number;
+  autoRefreshEnabled: boolean;
+  idleLogoutEnabled: boolean;
+  idleTimeoutMinutes: number;
+  singleDeviceLogin: boolean;
+}
+
 export const settingsApi = {
   public: () => request<Record<string, unknown>>({ method: 'GET', url: '/settings/public' }),
   publicBranding: () => request<Pick<NavigationSettings, 'brandTitle' | 'browserTitle' | 'logoUrl' | 'logoDarkUrl' | 'faviconUrl' | 'loginSubtitle' | 'loginBackgroundUrl' | 'loginShowDefaultHint' | 'loginButtonText' | 'agreementVersion' | 'userAgreementContent' | 'privacyPolicyContent' | 'copyrightStatementContent' | 'copyright'>>({ method: 'GET', url: '/settings/branding' }),
@@ -656,6 +665,14 @@ export const settingsApi = {
     request<NavigationSettings>({
       method: 'PUT',
       url: '/settings/navigation/layout',
+      data,
+    }),
+  getSessionSecurity: () =>
+    request<SessionSecuritySettings>({ method: 'GET', url: '/settings/security/session' }),
+  updateSessionSecurity: (data: SessionSecuritySettings) =>
+    request<SessionSecuritySettings>({
+      method: 'PUT',
+      url: '/settings/security/session',
       data,
     }),
 };
@@ -1858,9 +1875,11 @@ export const hrmsApi = {
 };
 export interface LicenseStatus {
   activated: boolean;
-  status: 'active' | 'expired' | 'revoked' | 'none';
+  status: 'active' | 'expired' | 'revoked' | 'none' | 'config_invalid';
   codeType?: string;
   seatsLimit?: number;
+  usedSeats?: number;
+  remainingSeats?: number;
   expiresAt?: string;
   expiresInDays?: number;
 }
@@ -1869,13 +1888,23 @@ export interface LicenseSyncResult {
   valid: boolean;
   remainingSeconds: number;
   needReactivate: boolean;
+  seatLimit?: number;
+  usedSeats?: number;
+  remainingSeats?: number;
 }
 
 export const licenseApi = {
   getStatus: () =>
     request<LicenseStatus>({ method: 'GET', url: '/license/status' }),
   activate: (code: string, deviceInfo?: string) =>
-    request<{ success: boolean; codeType: string; seatsLimit: number; expiresAt: string }>({
+    request<{
+      success: boolean;
+      codeType: string;
+      seatsLimit: number;
+      usedSeats: number;
+      remainingSeats: number;
+      expiresAt: string;
+    }>({
       method: 'POST',
       url: '/license/activate',
       data: { code, deviceInfo },
@@ -2008,4 +2037,165 @@ export const knowledgeApi = {
   remove: (id: string) => request({ method: 'DELETE', url: `/knowledge/${id}` }),
   import: (text: string) => request({ method: 'POST', url: '/knowledge/import', data: { text } }),
   categories: () => request<string[]>({ method: 'GET', url: '/knowledge/categories' }),
+};
+
+export interface CostComparisonInput {
+  calculationMode?: 'comparison' | 'mixed';
+  headcount?: number;
+  selfOperatedHeadcount?: number;
+  monthlyPayDays?: number;
+  dailyWorkHours?: number;
+  scheduleFactor?: number;
+  annualAttritionRate?: number;
+  outsourcedMonthlyFee?: number;
+  fixedSalary?: number;
+  socialInsuranceHousingFund?: number;
+  employeeBenefits?: number;
+  annualBonusAllocation?: number;
+  recruitmentAllocation?: number;
+  trainingAllocation?: number;
+  managementAllocation?: number;
+  computerEquipment?: number;
+  systemCrmFee?: number;
+  phoneSupplies?: number;
+  workstationRent?: number;
+  utilitiesProperty?: number;
+  foodAccommodationSubsidy?: number;
+  outsourceCoordinationManagement?: number;
+  outsourceFacilitySystemSupport?: number;
+  customCategories?: CostComparisonCustomCategory[];
+}
+
+export interface CostComparisonCustomItem {
+  key: string;
+  label: string;
+  perCapita: number;
+}
+
+export interface CostComparisonCustomCategory {
+  key: string;
+  label: string;
+  side: 'self' | 'outsourced';
+  items: CostComparisonCustomItem[];
+}
+
+export interface CostComparisonSetting extends Required<Omit<CostComparisonInput, 'customCategories' | 'calculationMode' | 'selfOperatedHeadcount'>> {
+  id: string;
+  outsourcedServiceFee: number;
+  customCategories: CostComparisonCustomCategory[];
+  updatedAt: string;
+}
+
+export interface CostComparisonCategory {
+  key: string;
+  label: string;
+  items: Array<{ key: string; label: string; perCapita: number }>;
+  subtotal: number;
+}
+
+export interface CostComparisonSideResult {
+  categories: CostComparisonCategory[];
+  perCapita: number;
+  monthlyTotal: number;
+  annualTotal: number;
+}
+
+export interface CostComparisonResult {
+  params: Required<Pick<CostComparisonInput,
+    'calculationMode' | 'headcount' | 'selfOperatedHeadcount' | 'monthlyPayDays' |
+    'dailyWorkHours' | 'scheduleFactor' | 'annualAttritionRate' | 'outsourcedMonthlyFee'>> & {
+      outsourcedHeadcount: number;
+    };
+  selfOperated: CostComparisonSideResult;
+  outsourced: CostComparisonSideResult;
+  comparison: Array<{
+    metric: string;
+    selfOperated: number;
+    outsourced: number;
+    difference: number;
+    diffRate: number;
+  }>;
+  customCategories: CostComparisonCustomCategory[];
+  mixedSummary?: {
+    totalHeadcount: number;
+    selfOperatedHeadcount: number;
+    outsourcedHeadcount: number;
+    selfOperatedRate: number;
+    outsourcedRate: number;
+    selfMonthlyTotal: number;
+    outsourcedMonthlyTotal: number;
+    combinedMonthlyTotal: number;
+    combinedAnnualTotal: number;
+    blendedPerCapita: number;
+  };
+  conclusion: string;
+  generatedAt: string;
+}
+
+export interface CostComparisonRun {
+  id: string;
+  headcount: number;
+  paramsSnapshot: CostComparisonInput;
+  periodYear: number;
+  periodMonth: string;
+  label?: string | null;
+  notes?: string | null;
+  selfPerCapita: number;
+  selfMonthlyTotal: number;
+  selfAnnualTotal: number;
+  outsourcePerCapita: number;
+  outsourceMonthlyTotal: number;
+  outsourceAnnualTotal: number;
+  diffPerCapita: number;
+  diffMonthlyTotal: number;
+  diffAnnualTotal: number;
+  diffRate: number;
+  conclusion: string;
+  result?: CostComparisonResult;
+  createdById?: string | null;
+  createdAt: string;
+}
+
+export interface CostComparisonCompareResult {
+  months: string[];
+  missingMonths: string[];
+  rows: Array<{ metric: string; values: Array<number | string | null> }>;
+  trends: {
+    selfAnnualTotal: Array<number | null>;
+    outsourceAnnualTotal: Array<number | null>;
+    diffRate: Array<number | null>;
+  };
+}
+
+export const costComparisonApi = {
+  getSettings: () => request<CostComparisonSetting>({ method: 'GET', url: '/cost-comparison/settings' }),
+  updateSettings: (data: CostComparisonInput) =>
+    request<CostComparisonSetting>({ method: 'PATCH', url: '/cost-comparison/settings', data }),
+  calc: (data: CostComparisonInput) =>
+    request<CostComparisonResult>({ method: 'POST', url: '/cost-comparison/calc', data }),
+  exportCalculation: (data: CostComparisonInput) =>
+    request<Blob>({ method: 'POST', url: '/cost-comparison/export', data, responseType: 'blob' }),
+  createRun: (data: CostComparisonInput & { periodMonth: string; label?: string; notes?: string }) =>
+    request<CostComparisonRun>({ method: 'POST', url: '/cost-comparison/runs', data }),
+  listRuns: (params?: { periodMonth?: string; periodYear?: number }) =>
+    request<CostComparisonRun[]>({ method: 'GET', url: '/cost-comparison/runs', params }),
+  getRun: (id: string) =>
+    request<CostComparisonRun>({ method: 'GET', url: `/cost-comparison/runs/${id}` }),
+  deleteRun: (id: string) =>
+    request<{ id: string; deleted: boolean }>({ method: 'DELETE', url: `/cost-comparison/runs/${id}` }),
+  listAvailableMonths: () =>
+    request<string[]>({ method: 'GET', url: '/cost-comparison/runs/months' }),
+  compare: (months: string[]) =>
+    request<CostComparisonCompareResult>({
+      method: 'GET',
+      url: '/cost-comparison/compare',
+      params: { months: months.join(',') },
+    }),
+  exportCompare: (months: string[]) =>
+    request<Blob>({
+      method: 'GET',
+      url: '/cost-comparison/compare/export',
+      params: { months: months.join(',') },
+      responseType: 'blob',
+    }),
 };

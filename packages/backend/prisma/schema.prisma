@@ -13,6 +13,7 @@ datasource db {
   provider = "sqlite"
   url      = env("DATABASE_URL")
 }
+
 model User {
   id           String    @id @default(cuid())
   username     String    @unique
@@ -111,6 +112,7 @@ model TeamMember {
   @@id([userId, teamId])
   @@index([teamId])
 }
+
 model EntityDef {
   id            String   @id @default(cuid())
   name          String   @unique // 唯一标识, 如 'Ticket'
@@ -174,6 +176,7 @@ model LayoutDef {
   @@unique([entityId, type, name])
   @@index([entityId])
 }
+
 // 所有实体的记录统一存于此, data 字段存储自定义字段值
 
 model Record {
@@ -201,6 +204,7 @@ model Record {
   @@index([createdById])
   @@index([updatedAt])
 }
+
 model Workflow {
   id                String   @id @default(cuid())
   name              String
@@ -252,6 +256,7 @@ model WorkflowLog {
   @@index([recordId])
   @@index([entityName, createdAt])
 }
+
 model ApiUser {
   id          String    @id @default(cuid())
   name        String
@@ -279,6 +284,7 @@ model ApiUserScope {
   @@index([apiUserId])
   @@index([entity])
 }
+
 model Activity {
   id          String   @id @default(cuid())
   entityType  String
@@ -295,6 +301,7 @@ model Activity {
   @@index([userId, createdAt])
   @@index([createdAt])
 }
+
 model Attachment {
   id                String   @id @default(cuid())
   name              String
@@ -310,6 +317,7 @@ model Attachment {
 
   @@index([relatedEntityType, relatedEntityId])
 }
+
 model Comment {
   id          String   @id @default(cuid())
   entityType  String
@@ -328,6 +336,7 @@ model Comment {
   @@index([entityType, entityId, createdAt])
   @@index([parentId])
 }
+
 model Notification {
   id        String   @id @default(cuid())
   userId    String
@@ -372,30 +381,36 @@ model UserPresence {
 
   @@index([lastSeenAt])
 }
+
 model RefreshToken {
-  id        String    @id @default(cuid())
-  userId    String
-  token     String    @unique
-  expiresAt DateTime
-  createdAt DateTime  @default(now())
-  revokedAt DateTime?
+  id             String    @id @default(cuid())
+  userId         String
+  token          String    @unique
+  expiresAt      DateTime
+  lastActivityAt DateTime  @default(now())
+  deviceId       String?
+  revokedAt      DateTime?
+  revokedReason  String?
+  createdAt      DateTime  @default(now())
 
   user User @relation(fields: [userId], references: [id], onDelete: Cascade)
 
   @@index([userId])
+  @@index([userId, revokedAt])
 }
+
 // 审批流程定义 - 独立表
 model ApprovalFlow {
-  id          String   @id @default(cuid())
+  id          String    @id @default(cuid())
   name        String
-  code        String   @unique
+  code        String    @unique
   description String?
-  config      String   // JSON: levels, approvers, etc.
-  isActive    Boolean  @default(true)
+  config      String // JSON: levels, approvers, etc.
+  isActive    Boolean   @default(true)
   createdById String?
   updatedById String?
-  createdAt   DateTime @default(now())
-  updatedAt   DateTime @updatedAt
+  createdAt   DateTime  @default(now())
+  updatedAt   DateTime  @updatedAt
   deletedAt   DateTime?
 
   @@index([code, deletedAt])
@@ -403,21 +418,21 @@ model ApprovalFlow {
 
 // 审批实例 - 独立表，记录每次审批申请
 model ApprovalInstance {
-  id             String   @id @default(cuid())
+  id             String    @id @default(cuid())
   flowId         String
   title          String
-  content        String?  // 审批内容
-  status         String   @default("pending") // pending | approved | rejected | rolled_back | cancelled
-  currentLevel   Int      @default(1)
-  totalLevels    Int      @default(1)
-  levels         String   // JSON: [{level, approvers, status, comment, decidedAt}]
+  content        String? // 审批内容
+  status         String    @default("pending") // pending | approved | rejected | rolled_back | cancelled
+  currentLevel   Int       @default(1)
+  totalLevels    Int       @default(1)
+  levels         String // JSON: [{level, approvers, status, comment, decidedAt}]
   applicantId    String
   applicantName  String?
-  submittedAt    DateTime @default(now())
+  submittedAt    DateTime  @default(now())
   finishedAt     DateTime?
   currentComment String?
-  createdAt      DateTime @default(now())
-  updatedAt      DateTime @updatedAt
+  createdAt      DateTime  @default(now())
+  updatedAt      DateTime  @updatedAt
   deletedAt      DateTime?
 
   @@index([flowId, deletedAt])
@@ -427,19 +442,19 @@ model ApprovalInstance {
 
 // 知识库文档 - 独立表，不依赖 EntityDef/Record
 model KnowledgeDoc {
-  id         String    @id @default(cuid())
-  title      String
-  content    String    @default("") // 富文本 HTML
-  type       String    @default("document") // folder | document
-  parentId   String? // 父级 ID（null=根级）
-  sortOrder  Int       @default(0)
-  category   String?
-  tags       String? // JSON array
+  id          String    @id @default(cuid())
+  title       String
+  content     String    @default("") // 富文本 HTML
+  type        String    @default("document") // folder | document
+  parentId    String? // 父级 ID（null=根级）
+  sortOrder   Int       @default(0)
+  category    String?
+  tags        String? // JSON array
   createdById String?
   updatedById String?
-  createdAt  DateTime  @default(now())
-  updatedAt  DateTime  @updatedAt
-  deletedAt  DateTime?
+  createdAt   DateTime  @default(now())
+  updatedAt   DateTime  @updatedAt
+  deletedAt   DateTime?
 
   @@index([parentId, deletedAt])
   @@index([type, deletedAt])
@@ -451,6 +466,7 @@ model Setting {
   value String
   type  String @default("string") // string | number | boolean | json
 }
+
 // 店铺表 - 核心隔离维度
 model BiShop {
   id          String   @id @default(cuid())
@@ -559,6 +575,7 @@ model BiDashboardLayout {
   @@index([shopId, dashboardType])
   @@index([shopId, userId, dashboardType])
 }
+
 model BiAnomalyRule {
   id            String   @id @default(cuid())
   shopId        String
@@ -623,6 +640,7 @@ model BiDashboardDefinition {
   @@index([isActive])
   @@index([isSystem])
 }
+
 model HrmsDataBinding {
   id             String   @id @default(cuid())
   name           String
@@ -672,6 +690,64 @@ model HrmsPredictionRun {
   @@index([createdAt])
   @@index([createdById])
 }
+
+model CostComparisonSetting {
+  id                              String   @id @default("default")
+  headcount                       Int      @default(10)
+  monthlyPayDays                  Float    @default(21.75)
+  dailyWorkHours                  Float    @default(8)
+  scheduleFactor                  Float    @default(1.2)
+  annualAttritionRate             Float    @default(20)
+  outsourcedMonthlyFee            Float    @default(6500)
+  fixedSalary                     Float    @default(4500)
+  socialInsuranceHousingFund      Float    @default(1350)
+  employeeBenefits                Float    @default(500)
+  annualBonusAllocation           Float    @default(375)
+  recruitmentAllocation           Float    @default(125)
+  trainingAllocation              Float    @default(80)
+  managementAllocation            Float    @default(200)
+  computerEquipment               Float    @default(150)
+  systemCrmFee                    Float    @default(100)
+  phoneSupplies                   Float    @default(50)
+  workstationRent                 Float    @default(300)
+  utilitiesProperty               Float    @default(80)
+  outsourcedServiceFee            Float    @default(6500)
+  foodAccommodationSubsidy        Float    @default(0)
+  outsourceCoordinationManagement Float    @default(150)
+  outsourceFacilitySystemSupport  Float    @default(100)
+  customCategories                String   @default("[]") // JSON: 可自定义成本类别和明细
+  qualitativeComparison           String
+  updatedAt                       DateTime @updatedAt
+}
+
+model CostComparisonRun {
+  id                    String   @id @default(cuid())
+  headcount             Int
+  paramsSnapshot        String
+  periodYear            Int
+  periodMonth           String
+  label                 String?
+  notes                 String?
+  selfPerCapita         Float
+  selfMonthlyTotal      Float
+  selfAnnualTotal       Float
+  outsourcePerCapita    Float
+  outsourceMonthlyTotal Float
+  outsourceAnnualTotal  Float
+  diffPerCapita         Float
+  diffMonthlyTotal      Float
+  diffAnnualTotal       Float
+  diffRate              Float
+  conclusion            String
+  result                String
+  createdById           String?
+  createdAt             DateTime @default(now())
+
+  @@index([createdAt])
+  @@index([createdById])
+  @@index([periodYear, periodMonth])
+}
+
 model HrmsShiftTemplate {
   id           String   @id @default(cuid())
   name         String
@@ -784,19 +860,20 @@ model HrmsOperationAudit {
   @@index([sessionId, createdAt])
   @@index([actionType, createdAt])
 }
+
 model SystemLicense {
-  id              String    @id @default("default")
-  token           String
-  publicKey       String?
-  instanceId      String?
-  expiresAt       DateTime
-  codeType        String    @default("trial") // subscription / perpetual / trial
-  seatsLimit      Int       @default(0)
-  deviceId        String
-  status          String    @default("active") // active / expired / revoked
+  id                 String    @id @default("default")
+  token              String
+  publicKey          String?
+  instanceId         String?
+  expiresAt          DateTime
+  codeType           String    @default("trial") // subscription / perpetual / trial
+  seatsLimit         Int       @default(0)
+  deviceId           String
+  status             String    @default("active") // active / expired / revoked
   integritySignature String?
-  activatedAt     DateTime  @default(now())
-  lastHeartbeatAt DateTime?
-  createdAt       DateTime  @default(now())
-  updatedAt       DateTime  @updatedAt
+  activatedAt        DateTime  @default(now())
+  lastHeartbeatAt    DateTime?
+  createdAt          DateTime  @default(now())
+  updatedAt          DateTime  @updatedAt
 }

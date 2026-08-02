@@ -31,7 +31,16 @@ export class LicenseGuard {
     }
 
     // 检查授权
-    const active = await this.licenseService.isActive();
+    let active = false;
+    try {
+      active = await this.licenseService.isActive();
+    } catch {
+      throw new ForbiddenException({
+        statusCode: 403,
+        message: '授权配置校验失败，请联系系统维护人员',
+        code: 'LICENSE_CONFIG_INVALID',
+      });
+    }
     if (!active) {
       throw new ForbiddenException({
         statusCode: 403,

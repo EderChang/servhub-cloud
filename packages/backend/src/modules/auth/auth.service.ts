@@ -1,23 +1,36 @@
 import {
-  Injectable,
-  UnauthorizedException,
-  ConflictException,
-  NotFoundException,
   BadRequestException,
+  Injectable,
+  NotFoundException,
+  UnauthorizedException,
 } from '@nestjs/common';
 import { JwtService } from '@nestjs/jwt';
-import { ConfigService } from '@nestjs/config';
 import { PrismaService } from '../../prisma/prisma.service';
 import { LoginDto, ChangePasswordDto } from './dto';
 import * as argon2 from 'argon2';
 import { randomBytes } from 'crypto';
+import { SettingsService } from '../settings/settings.service';
+
+type UserWithRoles = {
+  id: string;
+  username: string;
+  email: string;
+  firstName: string;
+  lastName: string;
+  roles: Array<{
+    role: {
+      name: string;
+      permissions: Array<{ entity: string; action: string; scope: string }>;
+    };
+  }>;
+};
 
 @Injectable()
 export class AuthService {
   constructor(
     private readonly prisma: PrismaService,
     private readonly jwtService: JwtService,
-    private readonly config: ConfigService,
+    private readonly settingsService: SettingsService,
   ) {}
 
   async login(dto: LoginDto) {
@@ -34,10 +47,9 @@ export class AuthService {
       },
     });
 
-    if (!user) {
+    if (!user || user.deletedAt) {
       throw new UnauthorizedException('用户名或密码错误');
     }
-
     if (user.status !== 'active') {
       throw new UnauthorizedException('账号已被禁用');
     }
@@ -47,13 +59,33 @@ export class AuthService {
       throw new UnauthorizedException('用户名或密码错误');
     }
 
-    // 更新最后登录时间
+    const policy = await this.settingsService.getSessionSecuritySettings();
+    const tokens = await this.generateTokens(user, {
+      deviceId: dto.deviceId,
+      sessionValidityDays: policy.sessionValidityDays,
+      accessTokenMinutes: policy.accessTokenMinutes,
+    });
+
+    if (policy.singleDeviceLogin) {
+      await this.prisma.refreshToken.updateMany({
+        where: {
+          userId: user.id,
+          id: { not: tokens.sessionId },
+          revokedAt: null,
+        },
+        data: {
+          revokedAt: new Date(),
+          revokedReason: 'replaced_by_new_login',
+        },
+      });
+    }
+
     await this.prisma.user.update({
       where: { id: user.id },
       data: { lastLoginAt: new Date() },
     });
 
-    return this.generateTokens(user);
+    return this.toPublicTokenResult(tokens, policy);
   }
 
   async refresh(refreshToken: string) {
@@ -72,24 +104,78 @@ export class AuthService {
       },
     });
 
-    if (!token || token.revokedAt || token.expiresAt < new Date()) {
-      throw new UnauthorizedException('刷新令牌无效或已过期');
+    if (!token) {
+      throw new UnauthorizedException({
+        code: 'SESSION_INVALID',
+        message: '登录会话不存在，请重新登录',
+      });
+    }
+    if (token.revokedAt) {
+      const replaced = token.revokedReason === 'replaced_by_new_login';
+      throw new UnauthorizedException({
+        code: replaced ? 'SESSION_REPLACED' : 'SESSION_REVOKED',
+        message: replaced ? '该账号已在其他设备登录，当前设备已下线' : '登录会话已失效',
+      });
+    }
+    if (token.expiresAt <= new Date()) {
+      await this.revokeSession(token.id, 'session_expired');
+      throw new UnauthorizedException({
+        code: 'SESSION_EXPIRED',
+        message: '登录会话已超过最长有效时间，请重新登录',
+      });
+    }
+    if (token.user.status !== 'active' || token.user.deletedAt) {
+      await this.revokeSession(token.id, 'user_unavailable');
+      throw new UnauthorizedException('账号已被禁用或删除');
     }
 
-    // 撤销当前刷新令牌 (一次性使用)
-    await this.prisma.refreshToken.update({
-      where: { id: token.id },
-      data: { revokedAt: new Date() },
+    const policy = await this.settingsService.getSessionSecuritySettings();
+    if (!policy.autoRefreshEnabled) {
+      await this.revokeSession(token.id, 'token_refresh_disabled');
+      throw new UnauthorizedException({
+        code: 'TOKEN_REFRESH_DISABLED',
+        message: '访问令牌已到期，请重新登录',
+      });
+    }
+    if (
+      policy.idleLogoutEnabled &&
+      Date.now() - token.lastActivityAt.getTime() > policy.idleTimeoutMinutes * 60_000
+    ) {
+      await this.revokeSession(token.id, 'idle_timeout');
+      throw new UnauthorizedException({
+        code: 'SESSION_IDLE_TIMEOUT',
+        message: '长时间未操作，系统已自动退出',
+      });
+    }
+
+    const tokens = await this.generateTokens(token.user, {
+      deviceId: token.deviceId ?? undefined,
+      sessionExpiresAt: token.expiresAt,
+      accessTokenMinutes: policy.accessTokenMinutes,
     });
 
-    return this.generateTokens(token.user);
+    await this.prisma.refreshToken.updateMany({
+      where: {
+        userId: token.userId,
+        ...(policy.singleDeviceLogin ? { id: { not: tokens.sessionId } } : { id: token.id }),
+        revokedAt: null,
+      },
+      data: {
+        revokedAt: new Date(),
+        revokedReason: policy.singleDeviceLogin ? 'rotated_single_device_session' : 'token_rotated',
+      },
+    });
+
+    return this.toPublicTokenResult(tokens, policy);
   }
 
-  async logout(refreshToken?: string) {
-    if (refreshToken) {
+  async logout(sessionId?: string, refreshToken?: string) {
+    if (sessionId) {
+      await this.revokeSession(sessionId, 'manual_logout');
+    } else if (refreshToken) {
       await this.prisma.refreshToken.updateMany({
         where: { token: refreshToken, revokedAt: null },
-        data: { revokedAt: new Date() },
+        data: { revokedAt: new Date(), revokedReason: 'manual_logout' },
       });
     }
     return { success: true, message: '已退出登录' };
@@ -97,28 +183,26 @@ export class AuthService {
 
   async changePassword(userId: string, dto: ChangePasswordDto) {
     const user = await this.prisma.user.findUnique({ where: { id: userId } });
-    if (!user) {
-      throw new NotFoundException('用户不存在');
-    }
+    if (!user) throw new NotFoundException('用户不存在');
 
     const valid = await argon2.verify(user.passwordHash, dto.currentPassword);
-    if (!valid) {
-      throw new BadRequestException('当前密码不正确');
-    }
+    if (!valid) throw new BadRequestException('当前密码不正确');
 
     const newHash = await argon2.hash(dto.newPassword);
     await this.prisma.user.update({
       where: { id: userId },
       data: { passwordHash: newHash },
     });
-
-    // 撤销所有刷新令牌
     await this.prisma.refreshToken.updateMany({
       where: { userId, revokedAt: null },
-      data: { revokedAt: new Date() },
+      data: { revokedAt: new Date(), revokedReason: 'password_changed' },
     });
 
     return { success: true, message: '密码已更新，请重新登录' };
+  }
+
+  async getSessionPolicy() {
+    return this.settingsService.getSessionSecuritySettings();
   }
 
   async me(userId: string) {
@@ -136,9 +220,7 @@ export class AuthService {
       },
     });
 
-    if (!user) {
-      throw new NotFoundException('用户不存在');
-    }
+    if (!user) throw new NotFoundException('用户不存在');
 
     const permissions = user.roles.flatMap((ur) =>
       ur.role.permissions.map((p) => ({
@@ -167,14 +249,15 @@ export class AuthService {
     };
   }
 
-  private async generateTokens(user: {
-    id: string;
-    username: string;
-    email: string;
-    firstName: string;
-    lastName: string;
-    roles: Array<{ role: { name: string; permissions: Array<{ entity: string; action: string; scope: string }> } }>;
-  }) {
+  private async generateTokens(
+    user: UserWithRoles,
+    options: {
+      deviceId?: string;
+      sessionValidityDays?: number;
+      sessionExpiresAt?: Date;
+      accessTokenMinutes: number;
+    },
+  ) {
     const permissions = user.roles.flatMap((ur) =>
       ur.role.permissions.map((p) => ({
         entity: p.entity,
@@ -183,37 +266,39 @@ export class AuthService {
       })),
     );
 
+    const refreshToken = randomBytes(40).toString('hex');
+    const expiresAt = options.sessionExpiresAt
+      ? new Date(options.sessionExpiresAt)
+      : new Date(Date.now() + (options.sessionValidityDays ?? 7) * 86_400_000);
+    const session = await this.prisma.refreshToken.create({
+      data: {
+        userId: user.id,
+        token: refreshToken,
+        expiresAt,
+        lastActivityAt: new Date(),
+        deviceId: options.deviceId?.trim() || null,
+      },
+    });
+
     const payload = {
       sub: user.id,
+      sid: session.id,
       username: user.username,
       email: user.email,
       firstName: user.firstName,
       lastName: user.lastName,
       type: 'user',
     };
-
-    const accessToken = await this.jwtService.signAsync(payload);
-
-    const refreshToken = randomBytes(40).toString('hex');
-    const refreshExpiresInDays = parseInt(
-      this.config.get<string>('JWT_REFRESH_EXPIRES_IN', '7d').replace('d', ''),
-      10,
-    );
-    const expiresAt = new Date();
-    expiresAt.setDate(expiresAt.getDate() + refreshExpiresInDays);
-
-    await this.prisma.refreshToken.create({
-      data: {
-        userId: user.id,
-        token: refreshToken,
-        expiresAt,
-      },
+    const accessToken = await this.jwtService.signAsync(payload, {
+      expiresIn: `${options.accessTokenMinutes}m`,
     });
 
     return {
+      sessionId: session.id,
       accessToken,
       refreshToken,
-      expiresIn: 15 * 60, // 15 分钟
+      expiresIn: options.accessTokenMinutes * 60,
+      sessionExpiresAt: expiresAt.toISOString(),
       user: {
         id: user.id,
         username: user.username,
@@ -224,5 +309,20 @@ export class AuthService {
         permissions,
       },
     };
+  }
+
+  private toPublicTokenResult<T extends { sessionId: string }>(
+    tokens: T,
+    sessionPolicy: Awaited<ReturnType<SettingsService['getSessionSecuritySettings']>>,
+  ): Omit<T, 'sessionId'> & { sessionPolicy: typeof sessionPolicy } {
+    const { sessionId: _sessionId, ...publicTokens } = tokens;
+    return { ...publicTokens, sessionPolicy };
+  }
+
+  private async revokeSession(sessionId: string, reason: string): Promise<void> {
+    await this.prisma.refreshToken.updateMany({
+      where: { id: sessionId, revokedAt: null },
+      data: { revokedAt: new Date(), revokedReason: reason },
+    });
   }
 }

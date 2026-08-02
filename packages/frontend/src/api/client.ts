@@ -105,7 +105,24 @@ client.interceptors.response.use(
         const refreshToken = sessionStorage.getItem('refreshToken');
         if (!refreshToken) throw new Error('No refresh token');
 
-        const res = await axios.post<ApiEnvelope<{ accessToken: string; refreshToken: string }>>(
+        const cachedPolicy = sessionStorage.getItem('sessionPolicy');
+        if (cachedPolicy) {
+          try {
+            const policy = JSON.parse(cachedPolicy) as { autoRefreshEnabled?: boolean };
+            if (policy.autoRefreshEnabled === false) {
+              throw new Error('TOKEN_REFRESH_DISABLED');
+            }
+          } catch (policyError) {
+            if ((policyError as Error).message === 'TOKEN_REFRESH_DISABLED') throw policyError;
+          }
+        }
+
+        const res = await axios.post<ApiEnvelope<{
+          accessToken: string;
+          refreshToken: string;
+          sessionExpiresAt?: string;
+          sessionPolicy?: unknown;
+        }>>(
           '/api/auth/refresh',
           { refreshToken },
         );
@@ -114,17 +131,33 @@ client.interceptors.response.use(
 
         sessionStorage.setItem('accessToken', data.accessToken);
         sessionStorage.setItem('refreshToken', data.refreshToken);
+        if (data.sessionExpiresAt) {
+          sessionStorage.setItem('sessionExpiresAt', data.sessionExpiresAt);
+        }
+        if (data.sessionPolicy) {
+          sessionStorage.setItem('sessionPolicy', JSON.stringify(data.sessionPolicy));
+        }
         onTokenRefreshed(data.accessToken);
         originalRequest.headers.set('Authorization', `Bearer ${data.accessToken}`);
         return client(originalRequest);
-      } catch (e) {
+      } catch (e: any) {
         onTokenRefreshed(null);
         // 刷新失败, 跳转登录
         sessionStorage.removeItem('accessToken');
         sessionStorage.removeItem('refreshToken');
         sessionStorage.removeItem('user');
+        sessionStorage.removeItem('sessionPolicy');
+        sessionStorage.removeItem('sessionExpiresAt');
         if (window.location.pathname !== '/login') {
-          message.warning('登录已过期, 请重新登录');
+          const code = e?.response?.data?.error?.code ?? e?.message;
+          const logoutMessage = code === 'SESSION_REPLACED'
+            ? '该账号已在其他设备登录，当前设备已下线'
+            : code === 'SESSION_IDLE_TIMEOUT'
+              ? '长时间未操作，系统已自动退出'
+              : code === 'TOKEN_REFRESH_DISABLED'
+                ? '登录令牌已到期，请重新登录'
+                : '登录已过期，请重新登录';
+          message.warning(logoutMessage);
           window.location.href = '/login';
         }
         return Promise.reject(e);

@@ -8,7 +8,11 @@ import {
 } from '@nestjs/common';
 import { ApiTags, ApiBearerAuth, ApiOperation } from '@nestjs/swagger';
 import { SettingsService } from './settings.service';
-import { NavigationSettingsDto, UpdateSettingDto } from './dto';
+import {
+  NavigationSettingsDto,
+  SessionSecuritySettingsDto,
+  UpdateSettingDto,
+} from './dto';
 import { Public } from '../../common/decorators/public.decorator';
 import { RequirePermissions } from '../../common/decorators/permissions.decorator';
 
@@ -50,6 +54,20 @@ export class SettingsController {
   @RequirePermissions({ entity: 'Setting', action: 'update' })
   updateNavigationSettings(@Body() dto: NavigationSettingsDto) {
     return this.settingsService.updateNavigationSettings(dto);
+  }
+
+  @Get('security/session')
+  @ApiOperation({ summary: '获取账号会话安全设置' })
+  @RequirePermissions({ entity: 'Setting', action: 'read' })
+  getSessionSecuritySettings() {
+    return this.settingsService.getSessionSecuritySettings();
+  }
+
+  @Put('security/session')
+  @ApiOperation({ summary: '更新账号会话安全设置' })
+  @RequirePermissions({ entity: 'Setting', action: 'update' })
+  updateSessionSecuritySettings(@Body() dto: SessionSecuritySettingsDto) {
+    return this.settingsService.updateSessionSecuritySettings(dto);
   }
 
   @Get(':key')

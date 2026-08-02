@@ -14,6 +14,7 @@ import { iframePermissionKey } from './permissions/catalog';
 import Login from './pages/Login';
 import Activation from './pages/Activation';
 import MainLayout from './layouts/MainLayout';
+import SessionSecurityGuard from './components/SessionSecurityGuard';
 const Dashboard = lazy(() => import('./pages/Dashboard'));
 const TicketList = lazy(() => import('./pages/tickets/TicketList'));
 const TicketDetail = lazy(() => import('./pages/tickets/TicketDetail'));
@@ -49,6 +50,8 @@ const HrmsAuditLog = lazy(() => import('./pages/hrms/HrmsAuditLog'));
 const NotificationList = lazy(() => import('./pages/notifications/NotificationList'));
 const ApprovalCenter = lazy(() => import('./pages/approval/ApprovalCenter'));
 const KnowledgeBase = lazy(() => import('./pages/knowledge/KnowledgeBase'));
+const CostComparison = lazy(() => import('./pages/cost-comparison/CostComparison'));
+const CostComparisonTrend = lazy(() => import('./pages/cost-comparison/CostComparisonTrend'));
 function ProtectedRoute({ children }: { children: React.ReactNode }) {
   const { isAuthenticated, loading } = useAuthStore();
   if (loading) {
@@ -124,6 +127,7 @@ function AuthenticatedHome() {
     ['HrmsDataSource', '/hrms/data-sources'],
     ['HrmsAttendance', '/hrms/attendance'],
     ['HrmsAudit', '/hrms/audits'],
+    ['CostComparison', '/cost-comparison'],
     ['Entity', '/entities'],
     ['Workflow', '/workflows'],
     ['User', '/users'],
@@ -204,7 +208,9 @@ export default function App() {
               element={
                 <LicenseGate>
                   <ProtectedRoute>
-                    <MainLayout />
+                    <SessionSecurityGuard>
+                      <MainLayout />
+                    </SessionSecurityGuard>
                   </ProtectedRoute>
                 </LicenseGate>
               }
@@ -265,6 +271,8 @@ export default function App() {
               <Route path="hrms/data-sources" element={<RequirePermission entity="HrmsDataSource" action="read"><HrmsDataSources /></RequirePermission>} />
               <Route path="hrms/attendance" element={<RequirePermission entity="HrmsAttendance" action="read"><HrmsAttendance /></RequirePermission>} />
               <Route path="hrms/audits" element={<RequirePermission entity="HrmsAudit" action="read"><HrmsAuditLog /></RequirePermission>} />
+              <Route path="cost-comparison" element={<RequirePermission entity="CostComparison" action="read"><CostComparison /></RequirePermission>} />
+              <Route path="cost-comparison/trend" element={<RequirePermission entity="CostComparison" action="read"><CostComparisonTrend /></RequirePermission>} />
               {}
               <Route path="iframe/:pageKey" element={<RequireIframePermission><IframePage /></RequireIframePermission>} />
             </Route>

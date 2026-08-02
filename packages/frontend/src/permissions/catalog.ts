@@ -53,6 +53,7 @@ export const SYSTEM_PERMISSION_RESOURCES: PermissionResource[] = [
   { key: 'HrmsAttendance', label: '考勤与工时', group: 'HRMS', description: '查看在线状态、工时统计和上下线明细', actions: ['read', 'update', 'export'] },
   { key: 'HrmsSchedule', label: '排班管理', group: 'HRMS', description: '维护员工档案、班次和排班导入', actions: [...MANAGE, 'export'] },
   { key: 'HrmsAudit', label: '员工操作日志', group: 'HRMS', description: '查看员工页面访问、操作和签到签退审计', actions: ['read'] },
+  { key: 'CostComparison', label: '成本测算中心', group: 'HRMS', description: '配置参数及自定义成本结构，测算自营与外包客服成本，支持按月保存、对比和快照', actions: ['read', 'update', 'create', 'export'] },
   { key: 'User', label: '用户管理', group: '系统管理', description: '维护系统账号及角色分配', actions: [...MANAGE, 'assign'] },
   { key: 'Role', label: '角色权限', group: '系统管理', description: '维护角色及其功能、数据权限', actions: MANAGE },
   { key: 'Team', label: '团队管理', group: '系统管理', description: '维护团队及团队成员', actions: [...MANAGE, 'assign'] },

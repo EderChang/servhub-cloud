@@ -42,6 +42,7 @@ import {
   SunOutlined,
   AuditOutlined,
   BookOutlined,
+  LineChartOutlined,
 } from '@ant-design/icons';
 import { useAuthStore } from '../stores/auth';
 import { useEntityStore } from '../stores/entity';
@@ -459,6 +460,8 @@ export default function MainLayout() {
     addHrmsItem('/hrms/attendance', '考勤排班', 5, <ScheduleOutlined />, 'HrmsAttendance');
     addHrmsItem('/hrms/audits', '员工操作日志', 8, <SafetyCertificateOutlined />, 'HrmsAudit');
     addHrmsItem('/hrms/data-sources', '数据接入', 10, <CloudServerOutlined />, 'HrmsDataSource');
+    addHrmsItem('/cost-comparison', '成本测算中心', 12, <CalculatorOutlined />, 'CostComparison');
+    addHrmsItem('/cost-comparison/trend', '月份成本对比', 13, <LineChartOutlined />, 'CostComparison');
     hrmsChildren.push(...iframeItems('hrms'));
     const hrmsGroupSetting = setting('group-hrms', 'HRMS', 250);
     if (hrmsGroupSetting.visible && hrmsChildren.length > 0) {

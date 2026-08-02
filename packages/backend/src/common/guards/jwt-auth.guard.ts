@@ -5,6 +5,7 @@ import { PrismaService } from '../../prisma/prisma.service';
 import { IS_PUBLIC_KEY } from '../decorators/public.decorator';
 import { AuthenticatedUser } from '../decorators/current-user.decorator';
 import { fromJsonString } from '../utils';
+import { SettingsService } from '../../modules/settings/settings.service';
 
 // 全局 JWT 认证守卫
 // 同时支持 JWT (Authorization: Bearer xxx) 和 API Token (X-API-Token: xxx)
@@ -14,6 +15,7 @@ export class JwtAuthGuard {
     private readonly reflector: Reflector,
     private readonly jwtService: JwtService,
     private readonly prisma: PrismaService,
+    private readonly settingsService: SettingsService,
   ) {}
 
   async canActivate(context: ExecutionContext): Promise<boolean> {
@@ -60,10 +62,67 @@ export class JwtAuthGuard {
         firstName: string;
         lastName: string;
         type?: string;
+        sid?: string;
       }>(token);
 
       if (payload.type && payload.type !== 'user') {
         return null;
+      }
+      if (!payload.sid) {
+        throw new UnauthorizedException({
+          code: 'SESSION_INVALID',
+          message: '登录令牌不包含有效会话，请重新登录',
+        });
+      }
+
+      const session = await this.prisma.refreshToken.findUnique({
+        where: { id: payload.sid },
+      });
+      if (!session || session.userId !== payload.sub) {
+        throw new UnauthorizedException({
+          code: 'SESSION_INVALID',
+          message: '登录会话不存在，请重新登录',
+        });
+      }
+      if (session.revokedAt) {
+        const replaced = session.revokedReason === 'replaced_by_new_login';
+        throw new UnauthorizedException({
+          code: replaced ? 'SESSION_REPLACED' : 'SESSION_REVOKED',
+          message: replaced ? '该账号已在其他设备登录，当前设备已下线' : '登录会话已失效',
+        });
+      }
+      const now = new Date();
+      if (session.expiresAt <= now) {
+        await this.prisma.refreshToken.updateMany({
+          where: { id: session.id, revokedAt: null },
+          data: { revokedAt: now, revokedReason: 'session_expired' },
+        });
+        throw new UnauthorizedException({
+          code: 'SESSION_EXPIRED',
+          message: '登录会话已超过最长有效时间，请重新登录',
+        });
+      }
+
+      const policy = await this.settingsService.getSessionSecuritySettings();
+      if (
+        policy.idleLogoutEnabled &&
+        now.getTime() - session.lastActivityAt.getTime() > policy.idleTimeoutMinutes * 60_000
+      ) {
+        await this.prisma.refreshToken.updateMany({
+          where: { id: session.id, revokedAt: null },
+          data: { revokedAt: now, revokedReason: 'idle_timeout' },
+        });
+        throw new UnauthorizedException({
+          code: 'SESSION_IDLE_TIMEOUT',
+          message: '长时间未操作，系统已自动退出',
+        });
+      }
+
+      if (now.getTime() - session.lastActivityAt.getTime() >= 60_000) {
+        await this.prisma.refreshToken.update({
+          where: { id: session.id },
+          data: { lastActivityAt: now },
+        });
       }
 
       // 从数据库加载用户角色和权限
@@ -103,8 +162,10 @@ export class JwtAuthGuard {
         roles: user.roles.map((ur) => ur.role.name),
         permissions,
         type: 'user',
+        sessionId: session.id,
       };
-    } catch {
+    } catch (error) {
+      if (error instanceof UnauthorizedException) throw error;
       return null;
     }
   }

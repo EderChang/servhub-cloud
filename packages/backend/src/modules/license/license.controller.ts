@@ -15,7 +15,11 @@ export class LicenseController {
   @ApiOperation({ summary: '获取授权状态' })
   @Get('status')
   async getStatus() {
-    return this.licenseService.getStatus();
+    try {
+      return await this.licenseService.getStatus();
+    } catch {
+      return { activated: false, status: 'config_invalid' as const };
+    }
   }
 
   @Public()
@@ -28,6 +32,8 @@ export class LicenseController {
         success: true,
         codeType: result.codeType,
         seatsLimit: result.seatsLimit,
+        usedSeats: result.usedSeats,
+        remainingSeats: result.remainingSeats,
         expiresAt: result.expiresAt.toISOString(),
       };
     } catch (error) {
@@ -53,6 +59,6 @@ export class LicenseController {
   @ApiOperation({ summary: '手动验证授权（管理员）' })
   @Post('verify')
   async verify() {
-    return this.licenseService.verify();
+    return this.licenseService.verify(true);
   }
 }
