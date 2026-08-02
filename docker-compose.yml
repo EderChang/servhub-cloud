@@ -1,4 +1,4 @@
-# Docker Compose - 客策ServHub客服一体化工作台系统生产环境部署
+# Docker Compose - ServHub 生产环境部署
 # 使用: docker compose --env-file .env.production up -d --build
 
 x-logging: &servhub-logging
@@ -11,12 +11,12 @@ services:
   # ============ PostgreSQL 数据库 ============
   db:
     image: postgres:16-alpine
-    container_name: servhub_db
+    container_name: ${SERVHUB_CONTAINER_PREFIX:-servhub}_db
     restart: unless-stopped
     environment:
       POSTGRES_DB: ${POSTGRES_DB:-servhub_system}
       POSTGRES_USER: ${POSTGRES_USER:-servhub}
-      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-servhub_pass_2026}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?POSTGRES_PASSWORD is required}
     volumes:
       - db_data:/var/lib/postgresql/data
       - ./postgresql.conf:/etc/postgresql/postgresql.conf:ro
@@ -46,36 +46,36 @@ services:
       context: .
       dockerfile: Dockerfile.backend
     image: servhub-backend:local
-    container_name: servhub_backend
+    container_name: ${SERVHUB_CONTAINER_PREFIX:-servhub}_backend
     restart: unless-stopped
     depends_on:
       db:
         condition: service_healthy
     environment:
       NODE_ENV: production
-      DATABASE_URL: postgresql://${POSTGRES_USER:-servhub}:${POSTGRES_PASSWORD:-servhub_pass_2026}@db:5432/${POSTGRES_DB:-servhub_system}?schema=public&connection_limit=${DATABASE_CONNECTION_LIMIT:-3}&pool_timeout=10
+      DATABASE_URL: postgresql://${POSTGRES_USER:-servhub}:${POSTGRES_PASSWORD:?POSTGRES_PASSWORD is required}@db:5432/${POSTGRES_DB:-servhub_system}?schema=public&connection_limit=${DATABASE_CONNECTION_LIMIT:-3}&pool_timeout=10
       PRISMA_SCHEMA_SYNC: ${PRISMA_SCHEMA_SYNC:-auto}
-      JWT_ACCESS_SECRET: ${JWT_ACCESS_SECRET}
-      JWT_REFRESH_SECRET: ${JWT_REFRESH_SECRET}
+      JWT_ACCESS_SECRET: ${JWT_ACCESS_SECRET:?JWT_ACCESS_SECRET is required}
+      JWT_REFRESH_SECRET: ${JWT_REFRESH_SECRET:?JWT_REFRESH_SECRET is required}
       JWT_ACCESS_EXPIRES_IN: 15m
       JWT_REFRESH_EXPIRES_IN: 7d
       ADMIN_USERNAME: ${ADMIN_USERNAME:-admin}
-      ADMIN_PASSWORD: ${ADMIN_PASSWORD:-admin@123456}
-      ADMIN_EMAIL: ${ADMIN_EMAIL:-EderChang@outlook.com}
+      ADMIN_PASSWORD: ${ADMIN_PASSWORD:?ADMIN_PASSWORD is required}
+      ADMIN_EMAIL: ${ADMIN_EMAIL:-admin@example.com}
       ADMIN_NAME: 超级管理员
-      CORS_ORIGIN: http://ticket.cdkf.work,https://ticket.cdkf.work,http://cdkf.work,https://cdkf.work,http://8.210.199.238:8090,http://localhost,http://localhost:5173
-      LICENSE_KEY_ID: ${LICENSE_KEY_ID}
-      LICENSE_CLIENT_KEY: ${LICENSE_CLIENT_KEY}
+      CORS_ORIGIN: ${CORS_ORIGIN:-http://localhost:8090}
+      LICENSE_KEY_ID: ${LICENSE_KEY_ID:?LICENSE_KEY_ID is required}
+      LICENSE_CLIENT_KEY: ${LICENSE_CLIENT_KEY:?LICENSE_CLIENT_KEY is required}
       LICENSE_BASE_URL: ${LICENSE_BASE_URL:-https://cdkf.work/auth}
       LICENSE_CONFIG_LOCK_MODE: ${LICENSE_CONFIG_LOCK_MODE:-env}
       LICENSE_CONFIG_FILE: ${LICENSE_CONFIG_FILE:-/app/data/license-config.json}
       LICENSE_CONFIG_AUDIT_FILE: ${LICENSE_CONFIG_AUDIT_FILE:-/app/data/license-config-audit.log}
-      MAIL_CONFIG_SECRET: ${MAIL_CONFIG_SECRET:-}
+      MAIL_CONFIG_SECRET: ${MAIL_CONFIG_SECRET:?MAIL_CONFIG_SECRET is required}
       # 生产环境必须显式填写浏览器可访问的独立 HTTPS 域名，不能回退到访问者自己的 localhost。
       EMBED_PROXY_PUBLIC_URL: ${EMBED_PROXY_PUBLIC_URL:-}
       EMBED_PROXY_SECRET: ${EMBED_PROXY_SECRET:-}
       UPLOAD_DIR: /app/uploads
-      MAX_FILE_SIZE: 10485760
+      MAX_FILE_SIZE: ${MAX_FILE_SIZE:-209715200}
       ATTENDANCE_SWEEP_INTERVAL_MS: ${ATTENDANCE_SWEEP_INTERVAL_MS:-60000}
       OCR_TESSERACT_IDLE_MS: ${OCR_TESSERACT_IDLE_MS:-120000}
       OCR_MAX_IMAGE_SIZE_BYTES: ${OCR_MAX_IMAGE_SIZE_BYTES:-10485760}
@@ -107,7 +107,7 @@ services:
   # ============ 独立嵌入代理（与主前端隔离 origin） ============
   embed-proxy:
     image: servhub-backend:local
-    container_name: servhub_embed_proxy
+    container_name: ${SERVHUB_CONTAINER_PREFIX:-servhub}_embed_proxy
     restart: unless-stopped
     depends_on:
       backend:
@@ -116,8 +116,8 @@ services:
     environment:
       NODE_ENV: production
       PRISMA_SCHEMA_SYNC: "off"
-      JWT_ACCESS_SECRET: ${JWT_ACCESS_SECRET}
-      EMBED_PROXY_SECRET: ${EMBED_PROXY_SECRET:-}
+      JWT_ACCESS_SECRET: ${JWT_ACCESS_SECRET:?JWT_ACCESS_SECRET is required}
+      EMBED_PROXY_SECRET: ${EMBED_PROXY_SECRET:?EMBED_PROXY_SECRET is required}
       EMBED_PROXY_HOST: 0.0.0.0
       EMBED_PROXY_PORT: 4100
       EMBED_PROXY_MAX_BODY_SIZE: ${EMBED_PROXY_MAX_BODY_SIZE:-8388608}
@@ -127,7 +127,7 @@ services:
       EMBED_PROXY_SESSION_TTL_MS: ${EMBED_PROXY_SESSION_TTL_MS:-1800000}
       NODE_OPTIONS: "--max-old-space-size=${EMBED_PROXY_NODE_MAX_OLD_SPACE_SIZE:-96} --max-semi-space-size=4"
     ports:
-      - "8091:4100"
+      - "${SERVHUB_EMBED_PROXY_PORT:-8091}:4100"
     mem_limit: 192m
     mem_reservation: 64m
     pids_limit: 100
@@ -153,13 +153,13 @@ services:
     build:
       context: .
       dockerfile: Dockerfile.frontend
-    container_name: servhub_frontend
+    container_name: ${SERVHUB_CONTAINER_PREFIX:-servhub}_frontend
     restart: unless-stopped
     depends_on:
       backend:
         condition: service_healthy
     ports:
-      - "8090:80"
+      - "${SERVHUB_HTTP_PORT:-8090}:80"
     volumes:
       - ./nginx-videos:/usr/share/nginx/html/videos:ro
     mem_limit: 96m

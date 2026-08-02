@@ -31,7 +31,7 @@ services:
     mem_limit: 320m
     mem_reservation: 160m
     environment:
-      DATABASE_URL: postgresql://${POSTGRES_USER:-servhub}:${POSTGRES_PASSWORD:-servhub_pass_2026}@db:5432/${POSTGRES_DB:-servhub_system}?schema=public&connection_limit=2&pool_timeout=10
+      DATABASE_URL: postgresql://${POSTGRES_USER:-servhub}:${POSTGRES_PASSWORD:?POSTGRES_PASSWORD is required}@db:5432/${POSTGRES_DB:-servhub_system}?schema=public&connection_limit=2&pool_timeout=10
       NODE_OPTIONS: "--max-old-space-size=192 --max-semi-space-size=8"
       ATTENDANCE_SWEEP_INTERVAL_MS: 120000
       OCR_TESSERACT_IDLE_MS: 30000

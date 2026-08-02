@@ -1,4 +1,4 @@
-# ServHubinternal workbench
+# ServHub 客服一体化平台
 
 一站式客服与工单数字化管理平台。
 

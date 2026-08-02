@@ -1,0 +1,660 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<title>客策 ServHub · 官方产品文档</title>
+<style>
+  @page { size: A4; margin: 26mm 20mm 22mm 20mm; }
+  @page :first { margin: 0; }
+  :root{
+    --brand:#1E40AF; --brand-2:#0EA5E9; --brand-deep:#1E3A8A;
+    --ink:#0F172A; --ink-2:#334155; --muted:#64748B;
+    --line:#E2E8F0; --line-2:#CBD5E1; --bg:#F8FAFC; --bg-2:#F1F5F9;
+    --accent:#F59E0B; --ok:#059669; --danger:#DC2626;
+  }
+  *{box-sizing:border-box}
+  html,body{margin:0;padding:0}
+  body{font-family:"PingFang SC","Hiragino Sans GB","Microsoft YaHei","Segoe UI",-apple-system,sans-serif;color:var(--ink);font-size:10.5pt;line-height:1.78;-webkit-print-color-adjust:exact;print-color-adjust:exact}
+  .cover{page-break-after:always;width:210mm;height:297mm;position:relative;background:radial-gradient(900px 500px at 85% 12%, rgba(14,165,233,.35), transparent 60%),radial-gradient(700px 400px at 10% 90%, rgba(37,99,235,.30), transparent 55%),linear-gradient(160deg,#0B1B3A 0%, #142C5C 45%, #1E40AF 100%);color:#fff;overflow:hidden}
+  .cover::before{content:"";position:absolute;inset:0;background-image:linear-gradient(rgba(255,255,255,.05) 1px, transparent 1px),linear-gradient(90deg, rgba(255,255,255,.05) 1px, transparent 1px);background-size:40px 40px;mask-image:linear-gradient(180deg, transparent, #000 30%, #000 70%, transparent);-webkit-mask-image:linear-gradient(180deg, transparent, #000 30%, #000 70%, transparent)}
+  .cover-inner{position:relative;height:100%;padding:32mm 24mm;display:flex;flex-direction:column}
+  .cover-logo{display:flex;align-items:center;gap:12px}
+  .cover-logo .mark{width:48px;height:48px}
+  .cover-logo .name{font-size:16pt;font-weight:700;letter-spacing:1px}
+  .cover-logo .name b{color:#7DD3FC}
+  .cover-mid{margin-top:auto;margin-bottom:auto}
+  .cover-eyebrow{display:inline-block;font-size:10pt;letter-spacing:4px;color:#7DD3FC;border:1px solid rgba(125,211,252,.4);padding:5px 14px;border-radius:3px;margin-bottom:24px;text-transform:uppercase}
+  .cover h1{font-size:46pt;line-height:1.1;font-weight:800;margin:0 0 16px;letter-spacing:-1px}
+  .cover h1 .grad{background:linear-gradient(120deg,#7DD3FC 0%,#22D3EE 50%,#0EA5E9 100%);-webkit-background-clip:text;background-clip:text;color:transparent}
+  .cover .tagline{font-size:15pt;color:#CBD5E1;margin:0 0 36px;font-weight:300;max-width:140mm}
+  .cover-meta{display:flex;gap:40px;margin-top:30px}
+  .cover-meta .m .k{font-size:9pt;color:#94A3B8;letter-spacing:1px;margin-bottom:4px}
+  .cover-meta .m .v{font-size:12pt;font-weight:600;color:#fff}
+  .cover-bottom{border-top:1px solid rgba(255,255,255,.15);padding-top:18px;display:flex;justify-content:space-between;align-items:flex-end;font-size:9pt;color:#94A3B8}
+  .cover-bottom .conf{background:rgba(245,158,11,.15);border:1px solid rgba(245,158,11,.4);color:#FCD34D;padding:4px 12px;border-radius:3px;font-weight:600;letter-spacing:1px}
+  .cover-deco{position:absolute;right:-60mm;top:40mm;width:140mm;height:140mm;border-radius:50%;border:1px solid rgba(125,211,252,.12)}
+  .cover-deco::before{content:"";position:absolute;inset:14mm;border-radius:50%;border:1px solid rgba(125,211,252,.08)}
+  .cover-deco::after{content:"";position:absolute;inset:28mm;border-radius:50%;border:1px solid rgba(125,211,252,.05)}
+  .toc{page-break-after:always}
+  .toc h1{font-size:22pt;font-weight:800;color:var(--ink);margin:0 0 4px;border-bottom:3px solid var(--brand);padding-bottom:12px;display:inline-block}
+  .toc .toc-sub{color:var(--muted);font-size:10pt;margin:8px 0 24px}
+  .toc ol{list-style:none;padding:0;margin:0}
+  .toc .l1{font-size:11.5pt;font-weight:700;color:var(--ink);margin-top:14px;margin-bottom:6px;display:flex;align-items:baseline}
+  .toc .l1 .n{display:inline-block;width:24px;color:var(--brand);font-variant-numeric:tabular-nums}
+  .toc .l1 .t{flex:1}
+  .toc .l1 .d{color:var(--line-2);letter-spacing:2px}
+  .toc .l1 .p{color:var(--brand);font-weight:700;font-variant-numeric:tabular-nums;min-width:24px;text-align:right}
+  .toc .l2{font-size:10pt;color:var(--ink-2);margin-left:24px;margin-top:3px;display:flex;align-items:baseline}
+  .toc .l2 .t{flex:1}
+  .toc .l2 .d{color:var(--line-2);letter-spacing:2px;margin:0 4px}
+  .toc .l2 .p{color:var(--muted);font-variant-numeric:tabular-nums;min-width:24px;text-align:right}
+  .chapter-cover{page-break-before:always;page-break-after:always;height:230mm;display:flex;flex-direction:column;justify-content:center;border-left:6px solid var(--brand);padding-left:18mm}
+  .chapter-cover .ch-num{font-size:80pt;font-weight:800;color:var(--bg-2);line-height:1;margin-bottom:-20px;letter-spacing:-4px}
+  .chapter-cover .ch-eyebrow{font-size:10pt;color:var(--brand);font-weight:700;letter-spacing:3px;text-transform:uppercase;margin-bottom:8px}
+  .chapter-cover h2{font-size:30pt;font-weight:800;color:var(--ink);margin:0 0 14px;letter-spacing:-.5px}
+  .chapter-cover .ch-desc{font-size:11pt;color:var(--muted);max-width:130mm;line-height:1.8;margin:0}
+  h2.sec{font-size:17pt;font-weight:800;color:var(--ink);margin:0 0 14px;padding-bottom:8px;border-bottom:2px solid var(--brand);page-break-after:avoid}
+  h2.sec .sn{color:var(--brand);margin-right:10px;font-variant-numeric:tabular-nums}
+  h3.sub{font-size:12.5pt;font-weight:700;color:var(--brand-deep);margin:18px 0 8px;page-break-after:avoid}
+  h3.sub::before{content:"";display:inline-block;width:4px;height:13px;background:var(--brand);margin-right:8px;vertical-align:-1px;border-radius:2px}
+  h4{font-size:11pt;font-weight:700;color:var(--ink);margin:14px 0 6px;page-break-after:avoid}
+  p{margin:6px 0;color:var(--ink-2);text-align:justify}
+  ul,ol{margin:6px 0 6px 22px;padding:0;color:var(--ink-2)}
+  li{margin:3px 0}
+  strong{color:var(--ink);font-weight:700}
+  a{color:var(--brand);text-decoration:none}
+  :not(pre)>code{background:var(--bg-2);color:var(--brand-deep);padding:1px 6px;border-radius:3px;font-size:9.5pt;border:1px solid var(--line);font-family:"SF Mono","Menlo",Consolas,monospace}
+  .code{background:#0F172A;color:#E2E8F0;border-radius:6px;padding:10px 14px;margin:10px 0;font-size:9pt;line-height:1.65;white-space:pre-wrap;word-break:break-all;border-left:3px solid var(--brand-2);page-break-inside:avoid;font-family:"SF Mono","Menlo",Consolas,monospace}
+  .code .c{color:#64748B} .code .k{color:#7DD3FC} .code .s{color:#86EFAC} .code .v{color:#FCD34D} .code .cm{color:#94A3B8}
+  .tbl{width:100%;border-collapse:collapse;margin:10px 0;font-size:9.5pt;page-break-inside:avoid}
+  .tbl caption{font-size:9pt;color:var(--muted);text-align:left;margin-bottom:6px;font-style:italic}
+  .tbl thead th{background:var(--brand-deep);color:#fff;font-weight:600;text-align:left;padding:8px 10px;border:1px solid var(--brand-deep);white-space:nowrap}
+  .tbl tbody td{padding:7px 10px;border:1px solid var(--line);color:var(--ink-2);vertical-align:top}
+  .tbl tbody tr:nth-child(even){background:var(--bg)}
+  .tbl code{font-size:9pt}
+  .note{border:1px solid var(--line);border-left:4px solid var(--brand);background:var(--bg);padding:10px 14px;margin:10px 0;border-radius:4px;font-size:9.8pt;color:var(--ink-2);page-break-inside:avoid}
+  .note .nt{font-weight:700;color:var(--brand-deep);margin-bottom:3px;display:block;font-size:9pt;letter-spacing:1px}
+  .note.warn{border-left-color:var(--accent);background:#FFFBEB;color:#92400E} .note.warn .nt{color:#92400E}
+  .note.danger{border-left-color:var(--danger);background:#FEF2F2;color:#991B1B} .note.danger .nt{color:#991B1B}
+  .note.ok{border-left-color:var(--ok);background:#ECFDF5;color:#065F46} .note.ok .nt{color:#065F46}
+  .steps{counter-reset:s;margin:10px 0;padding:0;list-style:none}
+  .steps .step{position:relative;padding:8px 10px 8px 42px;margin-bottom:8px;background:var(--bg);border:1px solid var(--line);border-radius:5px;page-break-inside:avoid}
+  .steps .step::before{counter-increment:s;content:counter(s);position:absolute;left:10px;top:8px;width:22px;height:22px;border-radius:50%;background:var(--brand);color:#fff;font-weight:700;font-size:9.5pt;display:flex;align-items:center;justify-content:center}
+  .steps .step b{color:var(--ink)} .steps .step p{margin:2px 0;font-size:9.8pt}
+  .faq{margin:8px 0;page-break-inside:avoid;border:1px solid var(--line);border-radius:5px;overflow:hidden}
+  .faq .q{background:var(--bg);padding:7px 12px;font-weight:700;color:var(--ink);font-size:10pt;border-bottom:1px solid var(--line)}
+  .faq .q::before{content:"Q · ";color:var(--brand);font-weight:800}
+  .faq .a{padding:8px 12px;color:var(--ink-2);font-size:9.8pt}
+  .faq .a::before{content:"A · ";color:var(--ok);font-weight:800}
+  .mod-grid{display:grid;grid-template-columns:1fr 1fr;gap:8px;margin:10px 0}
+  .mod{border:1px solid var(--line);border-radius:5px;padding:9px 12px;page-break-inside:avoid;background:#fff}
+  .mod .mt{font-weight:700;color:var(--brand-deep);font-size:10pt;margin-bottom:2px}
+  .mod .md{font-size:9pt;color:var(--muted);margin:0;line-height:1.6}
+  .doc-info{background:var(--bg);border:1px solid var(--line);border-radius:6px;padding:14px 18px;margin:0 0 18px;font-size:9.5pt}
+  .doc-info table{width:100%}
+  .doc-info td{padding:3px 8px;border:none;color:var(--ink-2);vertical-align:top}
+  .doc-info td.k{font-weight:700;color:var(--ink);width:24%;white-space:nowrap}
+  .hr-thin{border:none;border-top:1px solid var(--line);margin:14px 0}
+</style>
+</head>
+<body>
+
+<div class="cover">
+  <div class="cover-deco"></div>
+  <div class="cover-inner">
+    <div class="cover-logo">
+      <svg class="mark" viewBox="0 0 48 48" fill="none">
+        <defs><linearGradient id="lg" x1="0" y1="0" x2="48" y2="48"><stop stop-color="#22D3EE"/><stop offset="1" stop-color="#0EA5E9"/></linearGradient></defs>
+        <rect width="48" height="48" rx="12" fill="url(#lg)"/>
+        <path d="M14 17c0-1.1.9-2 2-2h14a4 4 0 014 4v6a4 4 0 01-4 4h-9l-5 4v-4h-0a2 2 0 01-2-2V17z" fill="#fff" opacity=".96"/>
+        <circle cx="20" cy="22" r="1.7" fill="#0EA5E9"/><circle cx="25" cy="22" r="1.7" fill="#0EA5E9"/><circle cx="30" cy="22" r="1.7" fill="#0EA5E9"/>
+        <path d="M30 31l3 5 3-8" stroke="#FCD34D" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" fill="none"/>
+      </svg>
+      <span class="name">客策 <b>ServHub</b></span>
+    </div>
+    <div class="cover-mid">
+      <span class="cover-eyebrow">Official Product Documentation</span>
+      <h1>客策 <span class="grad">ServHub</span></h1>
+      <div style="font-size:20pt;font-weight:300;color:#E2E8F0;margin-bottom:18px;letter-spacing:2px">客服一体化工作台</div>
+      <p class="tagline">一站式客服与工单数字化管理平台 —— 从工单流转、知识库到数据看板与人力测算，让每一次服务都更高效、更可衡量。</p>
+      <div class="cover-meta">
+        <div class="m"><div class="k">VERSION</div><div class="v">v0.1.0</div></div>
+        <div class="m"><div class="k">UPDATED</div><div class="v">2026-08-02</div></div>
+        <div class="m"><div class="k">CLASSIFICATION</div><div class="v">商业交付文档</div></div>
+      </div>
+    </div>
+    <div class="cover-bottom">
+      <div>
+        <div style="color:#fff;font-weight:600;margin-bottom:3px">客策 ServHub · 客服一体化工作台</div>
+        <div>商业使用请联系获取授权 · EderChang@outlook.com</div>
+      </div>
+      <div class="conf">机密 · CONFIDENTIAL</div>
+    </div>
+  </div>
+</div>
+
+<section style="page-break-after:always">
+  <div class="doc-info">
+    <table>
+      <tr><td class="k">文档名称</td><td>客策 ServHub 客服一体化工作台 · 官方产品文档</td></tr>
+      <tr><td class="k">当前版本</td><td>v0.1.0</td></tr>
+      <tr><td class="k">发布日期</td><td>2026 年 8 月 2 日</td></tr>
+      <tr><td class="k">文档密级</td><td>机密 · CONFIDENTIAL（仅供商业客户阅读）</td></tr>
+      <tr><td class="k">适用范围</td><td>私有化部署形态的客户交付、运维与集成对接</td></tr>
+      <tr><td class="k">授权咨询</td><td>EderChang@outlook.com · 授权服务器 cdkf.work</td></tr>
+      <tr><td class="k">阅读说明</td><td>本手册采用章节编号体系（1 / 1.1 / 1.1.1），含部署、API、运维、故障排查四大模块。</td></tr>
+    </table>
+  </div>
+</section>
+
+<section class="toc">
+  <h1>目录</h1>
+  <div class="toc-sub">CONTENTS · 客策 ServHub 官方产品文档 v0.1.0</div>
+  <ol>
+    <li class="l1"><span class="n">1</span><span class="t">产品概览</span><span class="d">····································</span><span class="p">3</span></li>
+    <li class="l2"><span class="t">1.1 系统简介</span><span class="d">······························</span><span class="p">3</span></li>
+    <li class="l2"><span class="t">1.2 技术架构</span><span class="d">······························</span><span class="p">3</span></li>
+    <li class="l2"><span class="t">1.3 核心价值</span><span class="d">······························</span><span class="p">4</span></li>
+    <li class="l1"><span class="n">2</span><span class="t">核心功能特性</span><span class="d">······························</span><span class="p">5</span></li>
+    <li class="l1"><span class="n">3</span><span class="t">使用指南</span><span class="d">····································</span><span class="p">6</span></li>
+    <li class="l2"><span class="t">3.1 首次登录与激活</span><span class="d">·························</span><span class="p">6</span></li>
+    <li class="l2"><span class="t">3.2 权限体系</span><span class="d">·································</span><span class="p">7</span></li>
+    <li class="l2"><span class="t">3.3 日常操作要点</span><span class="d">···························</span><span class="p">7</span></li>
+    <li class="l1"><span class="n">4</span><span class="t">部署手册</span><span class="d">·····································</span><span class="p">8</span></li>
+    <li class="l2"><span class="t">4.1 环境要求</span><span class="d">·································</span><span class="p">8</span></li>
+    <li class="l2"><span class="t">4.2 首次部署</span><span class="d">·································</span><span class="p">8</span></li>
+    <li class="l2"><span class="t">4.3 生产环境变量配置</span><span class="d">·····················</span><span class="p">9</span></li>
+    <li class="l2"><span class="t">4.4 版本更新</span><span class="d">·······························</span><span class="p">10</span></li>
+    <li class="l2"><span class="t">4.5 服务架构与端口</span><span class="d">·······················</span><span class="p">10</span></li>
+    <li class="l2"><span class="t">4.6 HTTPS 与嵌入代理</span><span class="d">·····················</span><span class="p">11</span></li>
+    <li class="l1"><span class="n">5</span><span class="t">API 集成</span><span class="d">······································</span><span class="p">12</span></li>
+    <li class="l2"><span class="t">5.1 接口约定</span><span class="d">·······························</span><span class="p">12</span></li>
+    <li class="l2"><span class="t">5.2 认证方式</span><span class="d">·······························</span><span class="p">12</span></li>
+    <li class="l2"><span class="t">5.3 通用响应格式</span><span class="d">·························</span><span class="p">13</span></li>
+    <li class="l2"><span class="t">5.4 接口模块清单</span><span class="d">·························</span><span class="p">13</span></li>
+    <li class="l2"><span class="t">5.5 调用示例</span><span class="d">·······························</span><span class="p">14</span></li>
+    <li class="l1"><span class="n">6</span><span class="t">运维维护</span><span class="d">·····································</span><span class="p">15</span></li>
+    <li class="l2"><span class="t">6.1 日常运维命令</span><span class="d">·························</span><span class="p">15</span></li>
+    <li class="l2"><span class="t">6.2 数据库维护</span><span class="d">···························</span><span class="p">15</span></li>
+    <li class="l2"><span class="t">6.3 备份与恢复</span><span class="d">···························</span><span class="p">16</span></li>
+    <li class="l2"><span class="t">6.4 日志与监控</span><span class="d">···························</span><span class="p">16</span></li>
+    <li class="l2"><span class="t">6.5 资源与性能</span><span class="d">···························</span><span class="p">17</span></li>
+    <li class="l1"><span class="n">7</span><span class="t">故障排查手册</span><span class="d">·······························</span><span class="p">18</span></li>
+    <li class="l2"><span class="t">7.1 部署阶段故障</span><span class="d">·························</span><span class="p">18</span></li>
+    <li class="l2"><span class="t">7.2 运行阶段故障</span><span class="d">·························</span><span class="p">19</span></li>
+    <li class="l2"><span class="t">7.3 授权相关故障</span><span class="d">·························</span><span class="p">20</span></li>
+    <li class="l2"><span class="t">7.4 诊断速查表</span><span class="d">···························</span><span class="p">20</span></li>
+  </ol>
+</section>
+
+<div class="chapter-cover">
+  <div class="ch-num">01</div>
+  <div class="ch-eyebrow">Chapter One</div>
+  <h2>产品概览</h2>
+  <p class="ch-desc">客策 ServHub 采用前后端分离与容器化部署架构，以「动态实体」为核心建模能力，配套工作流、审批、数据看板，帮助企业快速构建标准化的客服与工单管理体系。</p>
+</div>
+
+<h2 class="sec"><span class="sn">1.1</span>系统简介</h2>
+<p>客策 ServHub 是一套面向客服与工单场景的一体化数字化管理平台，涵盖工单管理、知识库、数据看板（BI）、人力测算（HRMS）、审批中心、工作流自动化、动态实体建模等能力，并内置基于激活码的授权系统与多租户品牌定制。系统采用前后端分离 + 容器化部署架构，以「动态实体」为核心，允许管理员按业务需要自定义实体（如工单、发票）、字段与布局，并配套工作流、审批、通知、数据看板等能力。系统通过激活码进行授权控制，未激活时拒绝所有业务请求。</p>
+
+<h2 class="sec"><span class="sn">1.2</span>技术架构</h2>
+<table class="tbl">
+  <caption>表 1-1 技术栈一览</caption>
+  <thead><tr><th style="width:18%">层</th><th>技术选型</th></tr></thead>
+  <tbody>
+    <tr><td><strong>后端</strong></td><td>NestJS 10 + Prisma 5 + PostgreSQL 16 + JWT + Swagger</td></tr>
+    <tr><td><strong>前端</strong></td><td>React 18 + Vite 5 + Ant Design Pro 5 + ECharts 5 + Zustand</td></tr>
+    <tr><td><strong>部署</strong></td><td>Docker Compose（Nginx + 后端 + PostgreSQL + 嵌入代理）</td></tr>
+    <tr><td><strong>项目结构</strong></td><td>npm workspaces monorepo（shared / backend / frontend）</td></tr>
+    <tr><td><strong>运行时</strong></td><td>Node.js ≥ 20</td></tr>
+    <tr><td><strong>授权</strong></td><td>基于激活码的授权系统（cdkf.work 授权服务器）</td></tr>
+  </tbody>
+</table>
+
+<h3 class="sub">服务架构图</h3>
+<p>系统由 4 个容器服务组成，部署于同一 Docker 桥接网络 <code>servhub_network</code>，请求链路如下：</p>
+<div class="code">浏览器 / 客户端
+    │  访问 :8090
+    ▼
+┌─────────────────────────────────┐
+│  Nginx 前端容器 (servhub_frontend)  │  静态文件 + /api 反向代理 + /uploads
+└─────────────────────────────────┘
+    │  /api/  → backend:4000
+    ▼
+┌─────────────────────────────────┐
+│  NestJS 后端容器 (servhub_backend)  │  全局前缀 /api · 三级守卫 · 32 控制器
+└─────────────────────────────────┘
+    │  Prisma ORM
+    ▼
+┌─────────────────────────────────┐
+│  PostgreSQL 16 (servhub_db)        │  数据卷 db_data
+└─────────────────────────────────┘
+
+旁路：嵌入代理 (servhub_embed_proxy) :8091 → :4100  独立 origin，兼容拒绝 iframe 的第三方页面</div>
+
+<h2 class="sec"><span class="sn">1.3</span>核心价值</h2>
+<p>客策 ServHub 以动态实体建模驱动业务灵活性 —— 管理员可按需自定义实体（工单、发票、客户…）、字段与布局，无需改动代码即可适配多样化客服场景，并通过工作流、审批、看板实现端到端数字化闭环。其核心价值体现在三个方面：</p>
+<ul>
+  <li><strong>业务敏捷</strong>：动态实体 + 工作流让业务变更无需开发介入，降低迭代成本。</li>
+  <li><strong>数据闭环</strong>：从一线坐席录入到 BI 看板决策，数据一处沉淀、多处复用。</li>
+  <li><strong>安全可控</strong>：三级守卫 + 细粒度权限 + 激活码授权，满足企业合规要求。</li>
+</ul>
+
+<div class="chapter-cover">
+  <div class="ch-num">02</div>
+  <div class="ch-eyebrow">Chapter Two</div>
+  <h2>核心功能特性</h2>
+  <p class="ch-desc">覆盖客服作业全链路，从一线坐席到管理决策，一站式满足。系统提供 11+ 核心功能模块，支撑工单、知识、数据、人力、协作五大场景。</p>
+</div>
+
+<h2 class="sec"><span class="sn">2</span>功能模块一览</h2>
+<div class="mod-grid">
+  <div class="mod"><div class="mt">工单管理</div><p class="md">多状态流转、自定义字段、批量操作、催办通知，支持文本/图片智能识别订单号、运单号与快递公司。</p></div>
+  <div class="mod"><div class="mt">动态实体建模</div><p class="md">自定义实体、字段类型、表单布局，支持记录增删改查、批量、导入导出、分配、复制与活动追溯。</p></div>
+  <div class="mod"><div class="mt">数据看板（BI）</div><p class="md">ECharts 可视化看板、自定义布局、数据集上传、第三方 API 数据源、店铺管理、KPI 与异常规则、导出。</p></div>
+  <div class="mod"><div class="mt">人力测算（HRMS）</div><p class="md">考勤工时、在线状态、排班管理、员工档案、人力测算预测与操作审计日志。</p></div>
+  <div class="mod"><div class="mt">知识库</div><p class="md">FAQ / 话术工具，文档与文件夹分级管理，支持数据范围权限控制。</p></div>
+  <div class="mod"><div class="mt">审批中心</div><p class="md">分级审批流程发起与处理，支持数据范围权限，全流程可追溯。</p></div>
+  <div class="mod"><div class="mt">工作流自动化</div><p class="md">触发器与动作配置，实现工单分配、状态变更、通知等自动化流转。</p></div>
+  <div class="mod"><div class="mt">细粒度权限体系</div><p class="md">三级守卫（授权→认证→权限），7 种动作 + 数据范围，角色、团队、API 用户分层管控。</p></div>
+  <div class="mod"><div class="mt">通知中心</div><p class="md">站内通知、提醒规则、声音提醒，支持工单催办与到期提醒。</p></div>
+  <div class="mod"><div class="mt">附件管理</div><p class="md">文件上传、OCR 文字识别、图片预览，附件大小动态可配置。</p></div>
+  <div class="mod"><div class="mt">系统设置</div><p class="md">导航、品牌、附件、清理、邮件、提醒、授权、法律等全量配置。</p></div>
+  <div class="mod"><div class="mt">嵌入代理</div><p class="md">兼容拒绝 iframe 的第三方页面嵌入，独立 origin 保障安全。</p></div>
+</div>
+
+<div class="chapter-cover">
+  <div class="ch-num">03</div>
+  <div class="ch-eyebrow">Chapter Three</div>
+  <h2>使用指南</h2>
+  <p class="ch-desc">面向系统使用者的快速上手说明，涵盖激活登录、权限配置与日常操作要点。</p>
+</div>
+
+<h2 class="sec"><span class="sn">3.1</span>首次登录与激活</h2>
+<ol class="steps">
+  <li class="step"><b>访问系统</b><p>部署完成后，浏览器访问前端地址 <code>http://&lt;服务器IP&gt;:8090</code>。</p></li>
+  <li class="step"><b>输入激活码</b><p>首次进入会跳转至激活页面，输入由授权服务器（cdkf.work）生成的激活码完成激活。激活成功后系统正式可用。</p></li>
+  <li class="step"><b>登录管理员账号</b><p>使用默认账号登录：用户名 <code>admin</code>，密码 <code>admin@123456</code>（可通过环境变量自定义）。</p></li>
+  <li class="step"><b>完成初始化配置</b><p>登录后在「个人中心」修改默认密码，并在「系统设置」中完成品牌、导航、邮件等基础配置。</p></li>
+</ol>
+<div class="note warn"><span class="nt">重要提示</span>授权密钥（LICENSE_KEY_ID / LICENSE_CLIENT_KEY）需联系 EderChang@outlook.com 或在 https://cdkf.work 获取，未配置或未激活时系统拒绝所有业务请求。强烈建议首次登录后立即修改默认密码。</div>
+
+<h2 class="sec"><span class="sn">3.2</span>权限体系</h2>
+<p>系统通过三个全局守卫顺序校验：<strong>LicenseGuard → JwtAuthGuard → PermissionGuard</strong>。所有请求必须依次通过授权校验、身份认证、权限校验后方可到达业务逻辑。</p>
+<table class="tbl">
+  <caption>表 3-1 权限体系核心概念</caption>
+  <thead><tr><th style="width:22%">概念</th><th>说明</th></tr></thead>
+  <tbody>
+    <tr><td><strong>权限资源</strong></td><td>系统资源（User / Role / BiDashboard / HrmsAttendance 等）+ 业务实体资源（按动态实体自动生成，如 Ticket）</td></tr>
+    <tr><td><strong>权限动作</strong></td><td><code>create</code> · <code>read</code> · <code>update</code> · <code>delete</code> · <code>export</code> · <code>assign</code> · <code>share</code> 共 7 种</td></tr>
+    <tr><td><strong>数据范围</strong></td><td>部分资源支持数据范围控制（scope），限定用户可见数据边界</td></tr>
+    <tr><td><strong>角色</strong></td><td>管理员在「角色权限」中分配功能权限与数据权限，再将角色赋予用户</td></tr>
+    <tr><td><strong>API 用户</strong></td><td>为外部集成创建独立账号，通过 <code>X-API-Token</code> 调用，权限精细到 entity + actions + scope</td></tr>
+  </tbody>
+</table>
+<div class="note danger"><span class="nt">权限拒绝</span>未拥有对应 entity + action 权限的请求会被 PermissionGuard 拒绝（HTTP 403）。新增用户后请务必为其分配角色与权限。</div>
+
+<h2 class="sec"><span class="sn">3.3</span>日常操作要点</h2>
+<div class="mod-grid">
+  <div class="mod"><div class="mt">业务实体建模</div><p class="md">在「实体管理」中创建实体 → 定义字段 → 配置布局，即可生成对应的记录列表与表单，无需开发。</p></div>
+  <div class="mod"><div class="mt">工单处理</div><p class="md">支持文本/图片智能识别订单号运单号、批量操作、催办、分配、复制，全流程活动可追溯。</p></div>
+  <div class="mod"><div class="mt">数据导出</div><p class="md">记录列表支持按字段导出 Excel，BI 看板支持数据集与明细导出，满足报表与归档需求。</p></div>
+  <div class="mod"><div class="mt">自动化流转</div><p class="md">通过工作流配置触发器与动作，实现工单分配、状态变更、通知等自动化处理。</p></div>
+</div>
+
+<div class="chapter-cover">
+  <div class="ch-num">04</div>
+  <div class="ch-eyebrow">Chapter Four</div>
+  <h2>部署手册</h2>
+  <p class="ch-desc">基于 Docker Compose 的容器化部署，适用于私有仓库服务器环境。本章涵盖环境要求、首次部署、版本更新、服务架构与高级配置。</p>
+</div>
+
+<h2 class="sec"><span class="sn">4.1</span>环境要求</h2>
+<table class="tbl">
+  <caption>表 4-1 部署环境要求</caption>
+  <thead><tr><th style="width:22%">项</th><th>要求</th></tr></thead>
+  <tbody>
+    <tr><td><strong>操作系统</strong></td><td>Linux（推荐 CentOS 7+ / Ubuntu 20.04+）</td></tr>
+    <tr><td><strong>Docker</strong></td><td>≥ 20.10</td></tr>
+    <tr><td><strong>Docker Compose</strong></td><td>≥ 2.0（v2 插件形态）</td></tr>
+    <tr><td><strong>内存</strong></td><td>≥ 2GB（建议 4GB）</td></tr>
+    <tr><td><strong>磁盘</strong></td><td>≥ 20GB（含数据库与上传文件）</td></tr>
+    <tr><td><strong>端口</strong></td><td>8090（前端）、8091（嵌入代理，可选）</td></tr>
+    <tr><td><strong>Git</strong></td><td>已安装且可访问 Gitee 私有仓库</td></tr>
+  </tbody>
+</table>
+
+<h2 class="sec"><span class="sn">4.2</span>首次部署</h2>
+<p>在部署服务器上依次执行以下命令：</p>
+<h4>步骤一 · 克隆仓库</h4>
+<div class="code"><span class="c"># 进入站点根目录并克隆私有仓库</span>
+cd /www/wwwroot
+git clone https://oauth2:26ef8d277ac1eabc85087e2f87d7776b@gitee.com/xelloss-zhanggangan/servhubkefuyitihuapingtaitai.git servhub
+cd servhub</div>
+<h4>步骤二 · 配置生产环境变量</h4>
+<div class="code"><span class="c"># 创建生产环境配置文件并按 4.3 节说明填写</span>
+cp .env.example .env.production
+vim .env.production</div>
+<h4>步骤三 · 构建并启动服务</h4>
+<div class="code"><span class="c"># 构建镜像并后台启动全部服务</span>
+docker compose --project-name servhub --env-file .env.production up -d --build</div>
+<div class="note"><span class="nt">首次构建说明</span>首次构建会拉取镜像、编译前后端、执行 Prisma db push 初始化数据库表结构并创建默认管理员。构建完成后访问 http://&lt;服务器IP&gt;:8090 完成激活。</div>
+
+<h2 class="sec"><span class="sn">4.3</span>生产环境变量配置</h2>
+<p>编辑 <code>.env.production</code>，<strong>必须修改</strong>以下项为高强度随机值：</p>
+<div class="code"><span class="c"># ===== 数据库 =====</span>
+POSTGRES_DB=servhub_system
+POSTGRES_USER=servhub
+POSTGRES_PASSWORD=<span class="v">&lt;强随机密码&gt;</span>
+
+<span class="c"># ===== JWT 密钥（至少 32 位） =====</span>
+JWT_ACCESS_SECRET=<span class="v">&lt;至少32位强随机值&gt;</span>
+JWT_REFRESH_SECRET=<span class="v">&lt;与 ACCESS_SECRET 不同的至少32位强随机值&gt;</span>
+
+<span class="c"># ===== 邮箱配置加密密钥（至少 32 位） =====</span>
+MAIL_CONFIG_SECRET=<span class="v">&lt;至少32位强随机值&gt;</span>
+
+<span class="c"># ===== 默认管理员 =====</span>
+ADMIN_USERNAME=admin
+ADMIN_PASSWORD=<span class="v">&lt;强密码&gt;</span>
+ADMIN_EMAIL=<span class="v">&lt;管理员邮箱&gt;</span>
+
+<span class="c"># ===== 授权系统（必配） =====</span>
+LICENSE_BASE_URL=https://cdkf.work
+LICENSE_KEY_ID=<span class="v">&lt;向系统提供方申请&gt;</span>
+LICENSE_CLIENT_KEY=<span class="v">&lt;向系统提供方申请&gt;</span>
+
+<span class="c"># ===== 嵌入代理（生产环境必须配置独立 HTTPS 子域名） =====</span>
+EMBED_PROXY_PUBLIC_URL=https://embed.<span class="v">&lt;你的域名&gt;</span>
+EMBED_PROXY_SECRET=<span class="v">&lt;至少32位强随机值&gt;</span></div>
+<div class="note warn"><span class="nt">安全要求</span>所有标明「至少 32 位」的密钥请使用 <code>openssl rand -hex 32</code> 生成，切勿使用示例默认值。DATABASE_URL 由 docker-compose 根据 POSTGRES_* 自动拼接，通常无需手动设置。</div>
+
+<h2 class="sec"><span class="sn">4.4</span>版本更新</h2>
+<p>当仓库有新版本时，按以下流程滚动更新：</p>
+<div class="code">cd /www/wwwroot/servhub
+git pull --ff-only
+docker compose --project-name servhub --env-file .env.production up -d --build</div>
+<div class="note"><span class="nt">更新说明</span>
+• <code>git pull --ff-only</code> 仅执行快进合并，避免意外合并提交；若无法快进，说明本地有改动，请先 <code>git stash</code>。<br>
+• <code>--build</code> 会重新构建前后端镜像，确保代码更新生效。<br>
+• 后端容器通过标记文件 <code>.schema_pushed</code> 判断是否首次执行 <code>prisma db push</code>，常规更新不会触发改库结构。<br>
+• 数据卷（db_data / uploads / license_data）在更新中保留，数据不丢失。</div>
+
+<h2 class="sec"><span class="sn">4.5</span>服务架构与端口</h2>
+<table class="tbl">
+  <caption>表 4-2 服务架构与端口映射</caption>
+  <thead><tr><th>服务</th><th>容器名</th><th>端口</th><th>说明</th></tr></thead>
+  <tbody>
+    <tr><td>db</td><td>servhub_db</td><td>内部 5432</td><td>PostgreSQL 16，数据卷 db_data</td></tr>
+    <tr><td>backend</td><td>servhub_backend</td><td>内部 4000</td><td>NestJS API，全局前缀 /api</td></tr>
+    <tr><td>embed-proxy</td><td>servhub_embed_proxy</td><td>8091 → 4100</td><td>独立 origin 嵌入代理</td></tr>
+    <tr><td>frontend</td><td>servhub_frontend</td><td>8090 → 80</td><td>Nginx 静态文件 + /api 反向代理</td></tr>
+  </tbody>
+</table>
+<p>请求链路：浏览器 → <code>:8090</code>（Nginx）→ 静态文件 / <code>/api/</code> 反代到 <code>backend:4000</code>。所有容器均配置健康检查与资源限制，<code>restart: unless-stopped</code> 保证异常自动拉起。</p>
+
+<h2 class="sec"><span class="sn">4.6</span>HTTPS 与嵌入代理</h2>
+<h4>HTTPS 配置</h4>
+<p>生产环境建议在前端 <code>:8090</code> 前再加一层 Nginx / 宝塔反向代理并配置 HTTPS 证书。需将实际访问域名加入 <code>CORS_ORIGIN</code>，否则前端调用 API 会被跨域策略拦截。docker-compose 默认 CORS_ORIGIN 已包含 ticket.cdkf.work、cdkf.work 与 8.210.199.238:8090，请按实际域名调整。</p>
+<h4>嵌入代理配置</h4>
+<p>当需嵌入「拒绝被 iframe 的第三方页面」时，必须配置与主站<strong>不同 origin</strong> 的 HTTPS 子域名：</p>
+<div class="code">EMBED_PROXY_PUBLIC_URL=https://embed.&lt;你的域名&gt;
+EMBED_PROXY_SECRET=<span class="v">&lt;至少32位强随机值&gt;</span></div>
+<p>将该域名反代上游指向 <code>:8091</code>。主站后端与 embed-proxy 必须使用<strong>完全相同</strong>的 <code>EMBED_PROXY_SECRET</code>。缺少生产代理地址时，后端会拒绝创建兼容嵌入会话。默认 <code>EMBED_PROXY_ALLOW_PRIVATE_NETWORK=false</code>，禁止访问内网地址；确需嵌入可信内网站点时才改为 true。</p>
+
+<div class="chapter-cover">
+  <div class="ch-num">05</div>
+  <div class="ch-eyebrow">Chapter Five</div>
+  <h2>API 集成</h2>
+  <p class="ch-desc">为外部系统提供标准化 RESTful 接口，支持 JWT 会话与 API Token 两种认证方式。本章涵盖接口约定、认证机制、响应规范与调用示例。</p>
+</div>
+
+<h2 class="sec"><span class="sn">5.1</span>接口约定</h2>
+<table class="tbl">
+  <caption>表 5-1 接口约定</caption>
+  <thead><tr><th style="width:24%">项</th><th>说明</th></tr></thead>
+  <tbody>
+    <tr><td><strong>基础路径</strong></td><td><code>/api</code>（前端通过 Nginx 反代以相对路径访问）</td></tr>
+    <tr><td><strong>请求格式</strong></td><td><code>application/json</code>，文件上传为 <code>multipart/form-data</code></td></tr>
+    <tr><td><strong>请求体上限</strong></td><td>生产 10MB / 开发 50MB；图片单文件最大 20MB</td></tr>
+    <tr><td><strong>接口文档</strong></td><td>开发环境 <code>/api/docs</code>（Swagger，生产关闭）</td></tr>
+  </tbody>
+</table>
+
+<h2 class="sec"><span class="sn">5.2</span>认证方式</h2>
+<h4>方式一 · JWT（适用于前端用户会话）</h4>
+<p>登录获取令牌后，在请求头携带 Access Token：<code>Authorization: Bearer &lt;accessToken&gt;</code>。Access Token 有效期 15 分钟；Refresh Token 有效期 7 天，一次性使用，刷新后旧令牌失效。</p>
+<h4>方式二 · API Token（适用于外部系统集成）</h4>
+<p>在「系统管理 → API 用户」创建 API 用户后获得 64 位十六进制 Token（仅创建/重置时返回一次），调用时携带：<code>X-API-Token: &lt;token&gt;</code>。Token 以 SHA-256 哈希存储，不可逆向恢复，遗失需重新生成。可设置过期时间、启用/禁用、权限范围（scopes）。</p>
+<h4>公开接口（无需认证）</h4>
+<div class="code">/api/auth/login        用户登录
+/api/auth/refresh      刷新令牌
+/api/license/status    获取授权状态
+/api/license/activate  激活授权码
+/api/health            健康检查</div>
+
+<h2 class="sec"><span class="sn">5.3</span>通用响应格式</h2>
+<div class="mod-grid">
+  <div class="mod"><div class="mt">成功响应</div>
+    <div class="code">{
+  <span class="k">"success"</span>: <span class="v">true</span>,
+  <span class="k">"data"</span>: { }
+}</div>
+  </div>
+  <div class="mod"><div class="mt">错误响应</div>
+    <div class="code">{
+  <span class="k">"success"</span>: <span class="v">false</span>,
+  <span class="k">"error"</span>: {
+    <span class="k">"code"</span>: <span class="s">"ERROR_CODE"</span>,
+    <span class="k">"message"</span>: <span class="s">"错误描述"</span>,
+    <span class="k">"details"</span>: <span class="v">null</span>
+  },
+  <span class="k">"timestamp"</span>: <span class="s">"2026-08-02T08:00:00Z"</span>,
+  <span class="k">"path"</span>: <span class="s">"/api/xxx"</span>
+}</div>
+  </div>
+</div>
+<table class="tbl">
+  <caption>表 5-2 常见错误码</caption>
+  <thead><tr><th style="width:14%">HTTP</th><th style="width:32%">错误码</th><th>含义</th></tr></thead>
+  <tbody>
+    <tr><td>400</td><td><code>VALIDATION_ERROR</code></td><td>参数校验失败（details 含字段级错误）</td></tr>
+    <tr><td>401</td><td>—</td><td>未授权 / 令牌无效或过期</td></tr>
+    <tr><td>403</td><td>—</td><td>已认证但无对应权限</td></tr>
+    <tr><td>404</td><td><code>NOT_FOUND</code></td><td>记录不存在</td></tr>
+    <tr><td>409</td><td><code>DUPLICATE</code></td><td>违反唯一约束</td></tr>
+    <tr><td>503</td><td><code>LICENSE_SERVICE_UNAVAILABLE</code></td><td>授权服务不可用</td></tr>
+    <tr><td>503</td><td><code>DATABASE_UNAVAILABLE</code></td><td>数据库连接不可用</td></tr>
+  </tbody>
+</table>
+
+<h2 class="sec"><span class="sn">5.4</span>接口模块清单</h2>
+<p>全部接口前缀为 <code>/api</code>，共 32 个控制器：</p>
+<table class="tbl">
+  <caption>表 5-3 API 接口模块清单</caption>
+  <thead><tr><th style="width:20%">模块</th><th style="width:26%">路由前缀</th><th>说明</th></tr></thead>
+  <tbody>
+    <tr><td>认证</td><td><code>auth</code></td><td>登录、刷新、登出、当前用户、修改密码</td></tr>
+    <tr><td>用户</td><td><code>users</code></td><td>用户 CRUD、角色分配</td></tr>
+    <tr><td>角色</td><td><code>roles</code></td><td>角色 CRUD、权限分配</td></tr>
+    <tr><td>团队</td><td><code>teams</code></td><td>团队与成员管理</td></tr>
+    <tr><td>动态实体</td><td><code>entities</code></td><td>实体、字段、布局定义</td></tr>
+    <tr><td>动态记录</td><td><code>records</code></td><td>按 entityName 增删改查、批量、导入导出、分配、催办、复制</td></tr>
+    <tr><td>工单辅助</td><td><code>tickets</code></td><td>文本提取订单号/运单号、图片 OCR 识别</td></tr>
+    <tr><td>工作流</td><td><code>workflows</code></td><td>工作流与动作配置</td></tr>
+    <tr><td>API 用户</td><td><code>api-users</code></td><td>外部 API 账号与 Token 管理</td></tr>
+    <tr><td>活动</td><td><code>activities</code></td><td>操作活动记录</td></tr>
+    <tr><td>附件</td><td><code>attachments</code></td><td>文件上传与管理</td></tr>
+    <tr><td>评论</td><td><code>comments</code></td><td>记录评论协作</td></tr>
+    <tr><td>通知</td><td><code>notifications</code></td><td>站内通知</td></tr>
+    <tr><td>仪表盘</td><td><code>dashboard</code></td><td>首页数据汇总</td></tr>
+    <tr><td>数据看板</td><td><code>bi/*</code></td><td>overview / data / layouts / shops / config / api-sources / upload / export / dashboard-definitions</td></tr>
+    <tr><td>人力测算</td><td><code>hrms</code></td><td>考勤、排班、测算、审计、数据源</td></tr>
+    <tr><td>设置</td><td><code>settings</code></td><td>导航、附件、清理、提醒等系统设置</td></tr>
+    <tr><td>审批</td><td><code>approval</code></td><td>审批发起与处理</td></tr>
+    <tr><td>知识库</td><td><code>knowledge</code></td><td>文档与文件夹</td></tr>
+    <tr><td>邮件</td><td><code>mail</code></td><td>邮件配置与发送</td></tr>
+    <tr><td>嵌入</td><td><code>embed</code></td><td>兼容嵌入会话</td></tr>
+    <tr><td>授权</td><td><code>license</code></td><td>授权状态、激活、验证</td></tr>
+    <tr><td>清理</td><td><code>cleanup</code></td><td>手动/自动数据清理</td></tr>
+    <tr><td>健康检查</td><td><code>health</code></td><td>服务与数据库健康状态</td></tr>
+  </tbody>
+</table>
+
+<h2 class="sec"><span class="sn">5.5</span>调用示例</h2>
+<h4>1) 登录获取令牌</h4>
+<div class="code">curl -X POST http://&lt;服务器IP&gt;:8090/api/auth/login \
+  -H <span class="s">"Content-Type: application/json"</span> \
+  -d <span class="s">'{"username":"admin","password":"admin@123456"}'</span></div>
+<h4>2) 携带 JWT 查询工单记录</h4>
+<div class="code">curl http://&lt;服务器IP&gt;:8090/api/records/Ticket?page=1&amp;pageSize=20 \
+  -H <span class="s">"Authorization: Bearer &lt;accessToken&gt;"</span></div>
+<h4>3) 使用 API Token 创建记录</h4>
+<div class="code">curl -X POST http://&lt;服务器IP&gt;:8090/api/records/Ticket \
+  -H <span class="s">"Content-Type: application/json"</span> \
+  -H <span class="s">"X-API-Token: &lt;apiToken&gt;"</span> \
+  -d <span class="s">'{"data":{"title":"测试工单","priority":"high"}}'</span></div>
+<h4>4) 图片 OCR 识别运单号</h4>
+<div class="code">curl -X POST http://&lt;服务器IP&gt;:8090/api/tickets/ocr \
+  -H <span class="s">"Authorization: Bearer &lt;accessToken&gt;"</span> \
+  -F <span class="s">"image=@/path/to/waybill.png"</span></div>
+<h4>5) 刷新令牌与健康检查</h4>
+<div class="code"><span class="c"># 刷新令牌</span>
+curl -X POST http://&lt;服务器IP&gt;:8090/api/auth/refresh \
+  -H <span class="s">"Content-Type: application/json"</span> \
+  -d <span class="s">'{"refreshToken":"&lt;refreshToken&gt;"}'</span>
+
+<span class="c"># 健康检查</span>
+curl http://&lt;服务器IP&gt;:8090/api/health</div>
+
+<div class="chapter-cover">
+  <div class="ch-num">06</div>
+  <div class="ch-eyebrow">Chapter Six</div>
+  <h2>运维维护</h2>
+  <p class="ch-desc">保障系统稳定运行的日常运维、备份恢复、日志监控与升级流程。本章命令默认在项目目录 /www/wwwroot/servhub 下执行。</p>
+</div>
+
+<h2 class="sec"><span class="sn">6.1</span>日常运维命令</h2>
+<div class="note"><span class="nt">命令约定</span>以下命令均在项目目录 <code>/www/wwwroot/servhub</code> 下执行，并需带上 <code>--project-name servhub</code> 与 <code>--env-file .env.production</code>。</div>
+<div class="code"><span class="c"># 查看服务状态</span>
+docker compose --project-name servhub ps
+
+<span class="c"># 查看实时日志（全部 / 指定服务）</span>
+docker compose --project-name servhub logs -f
+docker compose --project-name servhub logs --tail=200 backend
+
+<span class="c"># 重启单个服务</span>
+docker compose --project-name servhub restart backend
+
+<span class="c"># 停止 / 启动</span>
+docker compose --project-name servhub down
+docker compose --project-name servhub --env-file .env.production up -d</div>
+
+<h2 class="sec"><span class="sn">6.2</span>数据库维护</h2>
+<p>数据库为 PostgreSQL 16，容器名 <code>servhub_db</code>，数据持久化在 Docker 卷 <code>db_data</code>。</p>
+<div class="code"><span class="c"># 进入 PostgreSQL 交互</span>
+docker exec -it servhub_db psql -U servhub -d servhub_system
+
+<span class="c"># 备份数据库（导出到宿主机当前目录）</span>
+docker exec servhub_db pg_dump -U servhub servhub_system &gt; backup_$(date +%F).sql
+
+<span class="c"># 执行 SQL 文件</span>
+docker exec -i servhub_db psql -U servhub -d servhub_system &lt; some.sql</div>
+<div class="note warn"><span class="nt">结构管理</span>表结构由 Prisma 管理，生产环境后端容器启动时通过 <code>prisma db push</code> 自动同步。<strong>不要手动改表结构</strong>，以免与 schema.prisma 不一致。</div>
+
+<h2 class="sec"><span class="sn">6.3</span>备份与恢复</h2>
+<table class="tbl">
+  <caption>表 6-1 备份对象一览</caption>
+  <thead><tr><th style="width:18%">数据</th><th style="width:24%">存储位置</th><th>备份方式</th></tr></thead>
+  <tbody>
+    <tr><td>数据库</td><td>卷 db_data</td><td>pg_dump 导出 SQL</td></tr>
+    <tr><td>上传文件</td><td>卷 uploads</td><td>复制卷内容</td></tr>
+    <tr><td>授权数据</td><td>卷 license_data</td><td>复制卷内容（含激活态）</td></tr>
+  </tbody>
+</table>
+<h4>备份脚本示例</h4>
+<div class="code">cd /www/wwwroot/servhub
+TS=$(date +%Y%m%d_%H%M%S)
+mkdir -p backup/$TS
+
+<span class="c"># 数据库</span>
+docker exec servhub_db pg_dump -U servhub servhub_system &gt; backup/$TS/db.sql
+
+<span class="c"># 上传文件与授权数据卷</span>
+docker run --rm -v servhub_uploads:/data -v $PWD/backup/$TS:/backup alpine cp -r /data /backup/uploads
+docker run --rm -v servhub_license_data:/data -v $PWD/backup/$TS:/backup alpine cp -r /data /backup/license_data</div>
+<div class="note ok"><span class="nt">恢复方法</span>恢复数据库：<code>docker exec -i servhub_db psql -U servhub -d servhub_system &lt; backup/&lt;日期&gt;/db.sql</code>。建议通过 crontab 每日定时备份，并定期将备份文件转存到异地。</div>
+
+<h2 class="sec"><span class="sn">6.4</span>日志与监控</h2>
+<div class="mod-grid">
+  <div class="mod"><div class="mt">后端日志</div><p class="md"><code>docker compose logs backend</code>。请求拦截器记录每个请求，5xx 输出堆栈（仅开发模式），4xx 输出警告。</p></div>
+  <div class="mod"><div class="mt">定时清理</div><p class="md">后端每 6 小时自动清理活动、通知、工单归档、图片，启动 5 分钟后首次执行。</p></div>
+  <div class="mod"><div class="mt">健康检查</div><p class="md"><code>GET /api/health</code> 返回 status / database / uptimeSeconds；容器 healthcheck 可用 <code>docker ps</code> 查看。</p></div>
+  <div class="mod"><div class="mt">日志轮转</div><p class="md">Docker 日志默认无上限，建议在 /etc/docker/daemon.json 配置 max-size 与 max-file。</p></div>
+</div>
+
+<h2 class="sec"><span class="sn">6.5</span>资源与性能</h2>
+<table class="tbl">
+  <caption>表 6-2 容器资源限制</caption>
+  <thead><tr><th>服务</th><th>内存上限</th><th>预留</th></tr></thead>
+  <tbody>
+    <tr><td>db</td><td>512M</td><td>256M</td></tr>
+    <tr><td>backend</td><td>512M（V8 堆 256M）</td><td>256M</td></tr>
+    <tr><td>embed-proxy</td><td>256M（V8 堆 128M）</td><td>64M</td></tr>
+    <tr><td>frontend</td><td>512M</td><td>32M</td></tr>
+  </tbody>
+</table>
+<p>如遇 OOM 或高负载，可在 <code>docker-compose.yml</code> 的 <code>deploy.resources.limits</code> 中按服务器实际配置调大，并同步调整后端 <code>NODE_OPTIONS</code> 的 <code>--max-old-space-size</code>。</p>
+
+<div class="chapter-cover">
+  <div class="ch-num">07</div>
+  <div class="ch-eyebrow">Chapter Seven</div>
+  <h2>故障排查手册</h2>
+  <p class="ch-desc">常见问题的快速定位与解决方案，覆盖部署、运行与授权三大场景，附诊断速查表。</p>
+</div>
+
+<h2 class="sec"><span class="sn">7.1</span>部署阶段故障</h2>
+<div class="faq"><div class="q">docker compose 构建失败，提示 npm 安装超时</div><div class="a">镜像构建已配置淘宝镜像源（registry.npmmirror.com）。若仍超时，检查服务器网络出口；可尝试预置代理后重新构建，或分步执行 <code>npm -w @servhub/shared run build</code> 定位失败包。</div></div>
+<div class="faq"><div class="q">后端容器启动后立即退出，报 LicenseGuard 或数据库连接错误</div><div class="a">① 确认 .env.production 中 LICENSE_KEY_ID、LICENSE_CLIENT_KEY、JWT_ACCESS_SECRET、JWT_REFRESH_SECRET、POSTGRES_PASSWORD 已正确填写；② 确认 servhub_db 容器为 healthy，若 db 启动过慢可手动 <code>docker compose restart backend</code>。</div></div>
+<div class="faq"><div class="q">首次启动后访问 :8090 白屏或 502</div><div class="a">① <code>docker compose ps</code> 确认 frontend 与 backend 均为 healthy；② <code>docker compose logs backend</code> 查看是否迁移失败或端口未监听；③ Nginx 反代目标为 backend:4000，后端未就绪会 502，等待 30 秒启动期后再试。</div></div>
+<div class="faq"><div class="q">git pull --ff-only 提示无法快进</div><div class="a">说明本地有未提交改动。执行 <code>git stash</code> 暂存后重试，或 <code>git status</code> 检查改动内容。切勿使用 <code>git pull</code> 强制合并，以免污染部署目录。</div></div>
+
+<h2 class="sec"><span class="sn">7.2</span>运行阶段故障</h2>
+<div class="faq"><div class="q">前端登录提示 401「未授权访问」</div><div class="a">① 确认账号密码正确且账号未被禁用（status !== 'active'）；② Access Token 15 分钟过期，前端会自动用 Refresh Token 刷新，若 Refresh Token 也失效（7 天或已撤销）需重新登录；③ 检查 JWT_ACCESS_SECRET/JWT_REFRESH_SECRET 是否被改动——改动后已签发令牌全部失效。</div></div>
+<div class="faq"><div class="q">调用接口返回 403，但已登录</div><div class="a">PermissionGuard 拒绝。当前用户角色未分配该 entity + action 权限。请管理员在「角色权限」中为该角色补充对应权限，或将角色赋予用户。</div></div>
+<div class="faq"><div class="q">跨域错误（CORS）</div><div class="a">CORS_ORIGIN 未包含当前访问域名。在 .env.production 中以逗号分隔补充域名（含 http/https 与端口），重启 backend 生效。</div></div>
+<div class="faq"><div class="q">文件上传失败，提示 413 或文件过大</div><div class="a">Nginx client_max_body_size 默认 210m，后端 JSON 体上限 10m、图片单文件 20m。若在前置反向代理层，需同步调大其 client_max_body_size。业务侧附件大小上限在「系统设置 → 附件设置」中动态配置。</div></div>
+<div class="faq"><div class="q">嵌入第三方页面空白或报 X-Frame-Options</div><div class="a">需启用嵌入代理。确认已配置 EMBED_PROXY_PUBLIC_URL（独立 HTTPS 子域名）与 EMBED_PROXY_SECRET，且主站与 embed-proxy 使用相同密钥。生产环境不填会拒绝创建兼容嵌入会话。</div></div>
+<div class="faq"><div class="q">OCR 识别返回 OCR_PENDING</div><div class="a">未配置外部 OCR 服务（如百度 OCR）。后端在未配置 OCR_PROVIDER 与密钥时自动降级，仅从文件名提取候选并返回 OCR_PENDING 标记。如需真实识别，请配置对应 OCR 提供商密钥。</div></div>
+<div class="faq"><div class="q">容器频繁重启或 OOM Killed</div><div class="a">① <code>docker stats</code> 查看实时内存占用；② 后端 V8 堆上限 256M，若数据量大可能不足，调大 NODE_OPTIONS 的 --max-old-space-size 与容器内存 limits；③ 检查是否有异常的大查询或导出任务。</div></div>
+
+<h2 class="sec"><span class="sn">7.3</span>授权相关故障</h2>
+<div class="faq"><div class="q">系统提示「授权未激活」或拒绝所有业务请求</div><div class="a">① 首次部署需在激活页面输入激活码完成激活；② 确认 LICENSE_KEY_ID/LICENSE_CLIENT_KEY 正确，LICENSE_BASE_URL 可达；③ 授权数据存在卷 license_data 中，若误删该卷需重新激活。</div></div>
+<div class="faq"><div class="q">激活返回 LICENSE_SERVICE_UNAVAILABLE</div><div class="a">授权服务器（cdkf.work）暂时不可达。排查服务器到 cdkf.work 的网络（DNS、防火墙、出网）。该错误为 503，可稍后重试；若持续失败请联系 EderChang@outlook.com。</div></div>
+<div class="faq"><div class="q">激活返回 LICENSE_ACTIVATION_FAILED</div><div class="a">激活码本身无效或已被占用/过期。请确认激活码状态，必要时重新获取。</div></div>
+
+<h2 class="sec"><span class="sn">7.4</span>诊断速查表</h2>
+<table class="tbl">
+  <caption>表 7-1 故障诊断速查表</caption>
+  <thead><tr><th style="width:22%">现象</th><th style="width:26%">首先检查</th><th>命令</th></tr></thead>
+  <tbody>
+    <tr><td>服务无法访问</td><td>容器状态</td><td><code>docker compose --project-name servhub ps</code></td></tr>
+    <tr><td>502 / 504</td><td>backend 健康</td><td><code>docker compose logs --tail=100 backend</code></td></tr>
+    <tr><td>白屏</td><td>frontend / Nginx</td><td><code>docker compose logs --tail=100 frontend</code></td></tr>
+    <tr><td>数据库错误</td><td>db 健康</td><td><code>docker compose logs --tail=100 db</code></td></tr>
+    <tr><td>授权异常</td><td>授权状态</td><td><code>curl http://localhost:8090/api/license/status</code></td></tr>
+    <tr><td>全局健康</td><td>后端 + 数据库</td><td><code>curl http://localhost:8090/api/health</code></td></tr>
+    <tr><td>跨域 / 401 / 403</td><td>环境变量与权限</td><td>检查 .env.production 与角色权限</td></tr>
+    <tr><td>磁盘满</td><td>卷与日志</td><td><code>docker system df</code></td></tr>
+  </tbody>
+</table>
+
+<hr class="hr-thin">
+<p style="text-align:center;color:var(--muted);font-size:9pt;margin-top:20px">
+— 文档结束 —<br>
+© 2026 客策 ServHub · 客服一体化工作台 · 保留所有权利 · v0.1.0 · 2026-08-02<br>
+商业使用请联系 EderChang@outlook.com 获取授权 · 授权服务器 cdkf.work
+</p>
+
+</body>
+</html>
