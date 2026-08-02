@@ -2,7 +2,11 @@
 # 客策 ServHub · 可视化设置向导一键启动脚本
 # 作用：
 #   1. 自动下载最新代码（若目录不存在），全程不用输 Gitee 账号密码
-#   2. 拉起一个独立的 setup-wizard Docker 容器（前端Vue向导 + 轻量Node后端）
+#   2. 二选一地启动向导：
+#      a. 容器模式（默认）：拉起 setup-wizard Docker 容器（前端 + Node 后端）
+#      b. 原生模式（RUN_NATIVE=1）：宿主机直接装 node+nginx 起向导，
+#         彻底绕开 "容器内 docker CLI → 宿主机旧 containerd" 导致的
+#         unsupported shim version (3) 问题。
 #   3. 打印浏览器访问地址（默认 http://<服务器IP>:8088）
 #   4. 用户在向导里填完所有配置 → 一键生成 .env.production → 一键 docker compose up
 #
@@ -10,10 +14,15 @@
 #   请永远使用下面第 1 条（git clone）或 第 2 条（Contents API Base64）
 #   来下载本脚本，不要用任何形式的 ".../raw/main/setup-wizard.sh?access_token=..." 直链。
 #
-# 用法（优先用第 1 条，99.9% 不 403）：
+# 关于 unsupported shim version (3)：服务器装的如果是 Ubuntu 自带的 docker.io
+#   20.10 或更早（containerd < 1.6），容器内 docker CLI 控宿主机 daemon 必炸。
+#   检测到旧版本会打印大警告。最简单的终解：在启动命令前加 RUN_NATIVE=1，
+#   向导直接在宿主机起（装个 node+nginx，30 秒搞定），不建任何向导容器。
+#
+# 用法（优先用第 1 条，99.9% 不 403；如果遇到 shim v3 错误，前面加 RUN_NATIVE=1）：
 #
 #   【第 1 条 · 推荐】git clone + 立即启动向导（Token 已内嵌，最稳）
-#      WIZARD_PORT=8088 INSTALL_DIR=/opt/sverhub GITEE_TOKEN=26ef8d277ac1eabc85087e2f87d7776b bash -c '
+#      RUN_NATIVE=1 WIZARD_PORT=8088 INSTALL_DIR=/opt/sverhub GITEE_TOKEN=26ef8d277ac1eabc85087e2f87d7776b bash -c '
 #        set -e
 #        command -v git >/dev/null 2>&1 || (apt-get install -y -qq git 2>/dev/null || yum install -y -q git 2>/dev/null)
 #        mkdir -p "$(dirname "$INSTALL_DIR")"
@@ -24,12 +33,12 @@
 #      '
 #
 #   【第 2 条 · 兜底 · 纯 curl】走 Contents API Base64（绝对不 403，服务器有 python3 就行）
-#      bash <(curl -fsSL -L \
+#      RUN_NATIVE=1 bash <(curl -fsSL -L \
 #        "https://gitee.com/api/v5/repos/xelloss-zhanggangan/sverhub/contents/setup-wizard.sh?access_token=26ef8d277ac1eabc85087e2f87d7776b&ref=main" \
 #        | python3 -c "import sys,json,base64; sys.stdout.write(base64.b64decode(json.load(sys.stdin)['content']).decode())")
 #
 #   【第 3 条 · 宝塔面板专用】把脚本通过「文件」上传后执行：
-#      WIZARD_PORT=8088 INSTALL_DIR=/opt/sverhub bash /root/setup-wizard.sh
+#      RUN_NATIVE=1 WIZARD_PORT=8088 INSTALL_DIR=/opt/sverhub bash /root/setup-wizard.sh
 #
 #   自定义端口/目录（在命令前加环境变量即可）：
 #      WIZARD_PORT=8089 INSTALL_DIR=/www/sverhub ...
@@ -39,21 +48,94 @@
 
 set -Eeuo pipefail
 
+# ========== 可调环境变量 ==========
 INSTALL_DIR="${INSTALL_DIR:-/opt/sverhub}"
 WIZARD_PORT="${WIZARD_PORT:-8088}"
 GITEE_TOKEN="${GITEE_TOKEN:-26ef8d277ac1eabc85087e2f87d7776b}"
 GITEE_OWNER="${GITEE_OWNER:-xelloss-zhanggangan}"
 GITEE_REPO="${GITEE_REPO:-sverhub}"
 
+# RUN_NATIVE=1 时使用的临时路径（在宿主机上）
+NATIVE_RUN_DIR="${NATIVE_RUN_DIR:-/tmp/sverhub-wizard-native}"
+NATIVE_BACKEND_PORT="${NATIVE_BACKEND_PORT:-8787}"
+NATIVE_BACKEND_PID_FILE="$NATIVE_RUN_DIR/backend.pid"
+NATIVE_NGINX_PID_FILE="$NATIVE_RUN_DIR/nginx.pid"
+NATIVE_LOG_FILE="$NATIVE_RUN_DIR/run.log"
+
+# ========== 日志 & 工具函数 ==========
 info()  { printf "\r\033[2K  [\033[0;36mINFO\033[0m] %s\n" "$*"; }
 ok()    { printf "\r\033[2K  [ \033[00;32mOK\033[0m ] %s\n" "$*"; }
 warn()  { printf "\r\033[2K  [\033[0;33mWARN\033[0m] %s\n" "$*"; }
 fail()  { printf "\r\033[2K  [\033[0;31mFAIL\033[0m] %s\n" "$*"; exit 1; }
 
+verlte() {
+  # 返回 0 (true) 当 $1 <= $2（按 semver 主版本比较）
+  [[ "$1" == "$2" ]] && return 0
+  [[  "$1" < "$2"  ]] && return 0 || return 1
+}
+
+# ========== 基础检查 ==========
 command -v docker >/dev/null 2>&1 || fail "未检测到 docker，请先安装 Docker（Docker 手册第一章有一键安装脚本）"
 docker compose version >/dev/null 2>&1 || fail "未检测到 docker compose 插件，请先安装"
 
-# --- 步骤 1：确保代码存在（如目录不存在则拉取） ---
+# ========== Docker 版本检测（含 shim v3 旧版本警告） ==========
+DOCKER_SERVER_VER="$(docker version --format '{{.Server.Version}}' 2>/dev/null | sed -E 's/-.*//' | cut -d. -f1 || echo "0")"
+CONTAINERD_VER="$(docker version --format '{{.Server.KernelVersion}}' 2>/dev/null | head -1 || echo "0")"
+# containerd 真实版本最好从 containerd --version 拿
+if command -v containerd >/dev/null 2>&1; then
+  CONTAINERD_VER="$(containerd --version 2>&1 | sed -E 's/.*v([0-9]+\.[0-9]+).*/\1/' | cut -d. -f1,2 || echo "0.0")"
+fi
+CONTAINERD_MAJOR="$(echo "$CONTAINERD_VER" | cut -d. -f1)"
+CONTAINERD_MINOR="$(echo "$CONTAINERD_VER" | cut -d. -f2 || echo "0")"
+CONTAINERD_NUM=$(( CONTAINERD_MAJOR * 100 + CONTAINERD_MINOR ))
+
+OLD_DOCKER=0
+# Docker Server < 23 极大概率配的旧 containerd；containerd < 1.6 必不支持 shim v2+v3 runtime spec
+if [[ "$DOCKER_SERVER_VER" -lt 23 ]]; then OLD_DOCKER=1; fi
+if [[ "$CONTAINERD_NUM" -lt 106 ]]; then OLD_DOCKER=1; fi   # 1.6 => 106
+
+if [[ "$OLD_DOCKER" == "1" && -z "${RUN_NATIVE:-}" ]]; then
+  echo ""
+  echo "┌─────────────────────────────────────────────────────────────────────┐"
+  echo "│  ⚠️  检测到宿主机 Docker / containerd 版本过旧                         │"
+  echo "│     Docker Server: $DOCKER_SERVER_VER  |  containerd: ${CONTAINERD_MAJOR}.${CONTAINERD_MINOR}   │"
+  echo "│                                                                     │"
+  echo "│  这会在向导内部调用 docker compose up 时触发：                         │"
+  echo "│     unsupported shim version (3): not implemented                  │"
+  echo "│                                                                     │"
+  echo "│  👉 两条终解：（任选其一，按你的环境挑）                               │"
+  echo "│                                                                     │"
+  echo "│  A) [推荐，最省事] 加 RUN_NATIVE=1 重跑本脚本：                         │"
+  echo "│       向导直接在宿主机装 node+nginx 起，不建任何向导容器，              │"
+  echo "│     从根本上杜绝 shim v3 问题。只需加前缀：                             │"
+  echo "│       RUN_NATIVE=1 WIZARD_PORT=8088 ./setup-wizard.sh              │"
+  echo "│                                                                     │"
+  echo "│  B) [彻底升级] 升级官方 Docker 24+：                                   │"
+  echo "│       curl -fsSL https://get.docker.com \                           │"
+  echo "│         | bash -s docker --mirror Aliyun                           │"
+  echo "│       升级完后再重跑本脚本（不加 RUN_NATIVE 也行）                       │"
+  echo "└─────────────────────────────────────────────────────────────────────┘"
+  echo ""
+  warn "5 秒后按默认（容器模式）继续。若已经遇到 shim v3 报错，请 Ctrl+C 后加 RUN_NATIVE=1 重跑"
+  sleep 5
+fi
+
+# ========== 原生模式：起向导的清理钩子 ==========
+cleanup_native() {
+  local pid_nginx pid_backend
+  pid_nginx="$(cat "$NATIVE_NGINX_PID_FILE" 2>/dev/null || true)"
+  pid_backend="$(cat "$NATIVE_BACKEND_PID_FILE" 2>/dev/null || true)"
+  [[ -n "${pid_nginx:-}" ]] && kill "$pid_nginx" 2>/dev/null || true
+  [[ -n "${pid_backend:-}" ]] && kill "$pid_backend" 2>/dev/null || true
+  sleep 1
+  # 保险起见按进程名再扫一遍
+  pkill -f "node setup-backend.js" 2>/dev/null || true
+}
+if [[ "${RUN_NATIVE:-}" == "1" ]]; then
+  trap cleanup_native EXIT INT TERM HUP
+fi
+
+# ========== 步骤 1：确保代码存在（如目录不存在则拉取） ==========
 if [[ ! -d "$INSTALL_DIR" ]]; then
   info "目录 $INSTALL_DIR 不存在，正在用 Gitee Token 拉取源码（无需输账号密码）..."
   PARENT_DIR="$(dirname -- "$INSTALL_DIR")"
@@ -71,7 +153,6 @@ if [[ ! -d "$INSTALL_DIR" ]]; then
 elif [[ ! -d "${INSTALL_DIR}/.git" ]]; then
   warn "目录 $INSTALL_DIR 已存在但不是 Git 仓库，请手动清空后重试，或用 INSTALL_DIR=/其他目录"
 else
-  # 已存在且是 git 仓库：确保 remote 带 token，后续 pull 不用密码
   cd "$INSTALL_DIR"
   EXPECTED_REMOTE="https://${GITEE_OWNER}:${GITEE_TOKEN}@gitee.com/${GITEE_OWNER}/${GITEE_REPO}.git"
   CUR="$(git remote get-url origin 2>/dev/null || true)"
@@ -83,15 +164,179 @@ fi
 
 cd "$INSTALL_DIR"
 
-# --- 步骤 2：确保 setup-wizard 有依赖 ---
-# 如果宿主机没有 npm，我们在 Dockerfile 里用官方 node 镜像 + 内嵌 package.json（无任何外部依赖）
-# 所以此处无需安装 node。
+# ========== 原生模式主流程（RUN_NATIVE=1） ==========
+if [[ "${RUN_NATIVE:-}" == "1" ]]; then
+  echo ""
+  info "RUN_NATIVE=1：在宿主机直接启动向导（不建任何 Docker 容器，彻底避开 shim v3 问题）"
+  mkdir -p "$NATIVE_RUN_DIR"
+  : > "$NATIVE_LOG_FILE"
 
-# --- 步骤 3：构建 & 启动 setup-wizard 容器 ---
+  # --- 1) 装 node + npm + nginx + curl ---
+  info "安装依赖：nodejs / npm / nginx / curl（若已有则跳过）..."
+  if command -v apt-get >/dev/null 2>&1; then
+    DEBIAN_FRONTEND=noninteractive apt-get update -qq >> "$NATIVE_LOG_FILE" 2>&1 || true
+    DEBIAN_FRONTEND=noninteractive apt-get install -y -qq \
+      nodejs npm nginx curl tini coreutils  >> "$NATIVE_LOG_FILE" 2>&1 \
+      || warn "apt-get install 返回非 0，继续检测现有二进制是否可用"
+  elif command -v yum >/dev/null 2>&1; then
+    # CentOS/RHEL：先装 epel 才会有 nginx，没 nginx 就跳过后续启 nginx 的步骤用 8787 直连
+    ( yum install -y -q epel-release >> "$NATIVE_LOG_FILE" 2>&1 ) || true
+    ( yum install -y -q nodejs npm nginx curl >> "$NATIVE_LOG_FILE" 2>&1 ) \
+      || warn "yum install 返回非 0，继续检测现有二进制是否可用"
+  else
+    warn "未检测到 apt-get / yum，假定 node/nginx 已手动安装"
+  fi
+  command -v node >/dev/null 2>&1 || fail "原生模式需要 nodejs，但 node 命令不可用。请手动 apt install -y nodejs npm / yum install -y nodejs"
+  command -v nginx >/dev/null 2>&1 || {
+    NGINX_MISSING=1
+    warn "未检测到 nginx。将使用 setup-backend 的端口 ${NATIVE_BACKEND_PORT} 直连向导页面（无静态资源 nginx 反代，用后端托管 SPA）"
+  }
+  ok "依赖就绪（node $(node -v 2>/dev/null)，nginx: ${NGINX_MISSING:-installed}）"
+
+  # --- 2) 启动 setup-backend.js（Node，监听 0.0.0.0:8787） ---
+  info "启动 setup-backend（Node 端口 $NATIVE_BACKEND_PORT）..."
+  (
+    cd "$INSTALL_DIR/setup-wizard"
+    export WIZARD_BACKEND_PORT="$NATIVE_BACKEND_PORT"
+    export PROJECT_ROOT="$INSTALL_DIR"
+    # 让后端也托管一下前端静态（端口 8787 直接能打开，即使没 nginx 也能跑通）
+    export SERVE_STATIC_FROM="$INSTALL_DIR/setup-wizard/public"
+    exec node "$INSTALL_DIR/setup-wizard/setup-backend.js" >> "$NATIVE_LOG_FILE" 2>&1
+  ) &
+  NATIVE_BACKEND_PID=$!
+  echo "$NATIVE_BACKEND_PID" > "$NATIVE_BACKEND_PID_FILE"
+  sleep 2
+  kill -0 "$NATIVE_BACKEND_PID" 2>/dev/null || {
+    echo "setup-backend 启动失败，尾日志："; tail -n 60 "$NATIVE_LOG_FILE"; exit 1;
+  }
+  ok "setup-backend 已启动（PID $NATIVE_BACKEND_PID）"
+
+  # --- 3) 可选：启 nginx 暴露 WIZARD_PORT（8088）反代到 8787 + 托管静态 ---
+  WIZARD_LISTEN_PORT="$NATIVE_BACKEND_PORT"
+  if [[ -z "${NGINX_MISSING:-}" ]]; then
+    info "启动 nginx（端口 $WIZARD_PORT → 反代 setup-backend:8787）..."
+    # 生成一个临时 nginx.conf：独立 pid、独立 error/access log，不跟系统 nginx 冲突
+    mkdir -p "$NATIVE_RUN_DIR/nginx/logs" "$NATIVE_RUN_DIR/nginx/tmp"
+    cat > "$NATIVE_RUN_DIR/nginx/nginx.conf" <<EOF
+pid $NATIVE_RUN_DIR/nginx/nginx.pid;
+worker_processes auto;
+error_log  $NATIVE_RUN_DIR/nginx/logs/error.log warn;
+events { worker_connections 1024; }
+http {
+  access_log $NATIVE_RUN_DIR/nginx/logs/access.log;
+  client_body_temp_path $NATIVE_RUN_DIR/nginx/tmp/client_body;
+  proxy_temp_path       $NATIVE_RUN_DIR/nginx/tmp/proxy;
+  fastcgi_temp_path     $NATIVE_RUN_DIR/nginx/tmp/fastcgi;
+  uwsgi_temp_path       $NATIVE_RUN_DIR/nginx/tmp/uwsgi;
+  scgi_temp_path        $NATIVE_RUN_DIR/nginx/tmp/scgi;
+  include       /etc/nginx/mime.types;
+  default_type  application/octet-stream;
+  sendfile on;
+  keepalive_timeout 65;
+
+  server {
+    listen ${WIZARD_PORT} default_server;
+    listen [::]:${WIZARD_PORT} default_server;
+    server_name _;
+    client_max_body_size 4M;
+    root $INSTALL_DIR/setup-wizard/public;
+    index index.html;
+
+    location /api/ {
+      proxy_pass         http://127.0.0.1:${NATIVE_BACKEND_PORT};
+      proxy_http_version 1.1;
+      proxy_set_header   Host              \$host;
+      proxy_set_header   X-Real-IP         \$remote_addr;
+      proxy_set_header   X-Forwarded-For   \$proxy_add_x_forwarded_for;
+      proxy_set_header   X-Forwarded-Proto \$scheme;
+      proxy_read_timeout 600s;
+      proxy_send_timeout 600s;
+    }
+
+    location = /healthz { return 200 'ok'; add_header Content-Type text/plain; }
+
+    location / {
+      try_files \$uri \$uri/ /index.html;
+    }
+  }
+}
+EOF
+    # 停掉可能存在的系统 nginx（会占 80，不影响我们，但防止 nginx -t 读到系统配置报错）
+    nginx -c "$NATIVE_RUN_DIR/nginx/nginx.conf" -t >> "$NATIVE_LOG_FILE" 2>&1 \
+      || fail "临时 nginx.conf 语法错误，检查 $NATIVE_RUN_DIR/nginx/logs/error.log"
+    nginx -c "$NATIVE_RUN_DIR/nginx/nginx.conf" >> "$NATIVE_LOG_FILE" 2>&1
+    sleep 1
+    # 从 nginx.pid 读出来写入统一的 NATIVE_NGINX_PID_FILE，清理函数会 kill
+    if [[ -f "$NATIVE_RUN_DIR/nginx/nginx.pid" ]]; then
+      cp "$NATIVE_RUN_DIR/nginx/nginx.pid" "$NATIVE_NGINX_PID_FILE"
+    fi
+    WIZARD_LISTEN_PORT="$WIZARD_PORT"
+    ok "nginx 已启动，对外端口 ${WIZARD_PORT}"
+  else
+    # 没 nginx，直接把 WIZARD_LISTEN_PORT 指到 Node 端口（Node 会托管静态 SPA）
+    WIZARD_LISTEN_PORT="$NATIVE_BACKEND_PORT"
+    warn "无 nginx，直接使用 Node ${NATIVE_BACKEND_PORT} 端口打开向导。宝塔/安全组放行 TCP ${NATIVE_BACKEND_PORT}"
+  fi
+
+  # --- 4) 健康检查 ---
+  info "健康检查中（最多 60 秒）..."
+  for i in $(seq 1 20); do
+    if curl -fsS "http://127.0.0.1:${WIZARD_LISTEN_PORT}/api/health" >/dev/null 2>&1; then
+      break
+    fi
+    sleep 3
+  done
+  if ! curl -fsS "http://127.0.0.1:${WIZARD_LISTEN_PORT}/api/health" >/dev/null 2>&1; then
+    echo "健康检查失败。相关日志："
+    echo "—— setup-backend ——"
+    tail -n 40 "$NATIVE_LOG_FILE" || true
+    echo "—— nginx error ——"
+    [[ -f "$NATIVE_RUN_DIR/nginx/logs/error.log" ]] && tail -n 20 "$NATIVE_RUN_DIR/nginx/logs/error.log" || true
+    exit 1
+  fi
+  ok "健康检查通过：/api/health → 200"
+
+  # --- 5) 打印访问地址 ---
+  HOST_IPV4="$(hostname -I 2>/dev/null | awk '{print $1}')"
+  [[ -z "$HOST_IPV4" ]] && HOST_IPV4="$(curl -sS --max-time 5 ifconfig.me 2>/dev/null || echo "127.0.0.1")"
+  echo ""
+  echo ""
+  echo "============================================================"
+  echo "  ✅  ServHub 设置向导（原生模式 RUN_NATIVE=1）已就绪"
+  echo "------------------------------------------------------------"
+  echo "  浏览器打开（任一）："
+  echo "   - 本地测试 :  http://localhost:${WIZARD_LISTEN_PORT}/"
+  echo "   - 服务器IP :  http://${HOST_IPV4}:${WIZARD_LISTEN_PORT}/"
+  echo "   - 宝塔面板/安全组 : 请确保放行 TCP 端口 ${WIZARD_LISTEN_PORT}"
+  [[ -n "${NGINX_MISSING:-}" ]] && echo "   - ⚠️  未安装 nginx，直接使用 Node ${NATIVE_BACKEND_PORT} 端口"
+  echo "------------------------------------------------------------"
+  echo "  向导会引导您完成 4 步："
+  echo "    1. 基础域名与端口  2. 管理员账号  3. 授权服务  4. 邮箱（可选）"
+  echo "  最后点【一键部署】即可生成 .env.production 并启动所有容器"
+  echo ""
+  echo "  💡 按 Ctrl+C 关闭此向导（仅关向导页面，不影响已部署的 sverhub 服务）"
+  echo "  安装目录：$INSTALL_DIR"
+  echo "  日志文件：$NATIVE_LOG_FILE"
+  echo "============================================================"
+
+  # 等待用户 Ctrl+C（后台进程会被 trap EXIT/INT 清理）
+  wait
+  exit 0
+fi
+
+# ========== 容器模式（默认） ==========
 info "正在构建并启动 ServHub 设置向导容器（端口 $WIZARD_PORT）..."
 cd setup-wizard
 docker compose up -d --build >/tmp/sverhub-wizard-build.log 2>&1 || {
-  echo "容器构建失败，日志如下："; cat /tmp/sverhub-wizard-build.log; exit 1;
+  echo ""
+  echo "容器构建/启动失败。如果你看到以下任何关键字："
+  echo "  unsupported shim version (3)  |  failed to start shim  |  Unimplemented"
+  echo "👉 请加 RUN_NATIVE=1 重跑本脚本（不建任何向导容器，彻底绕开）："
+  echo "     RUN_NATIVE=1 WIZARD_PORT=8088 ./setup-wizard.sh"
+  echo ""
+  echo "错误日志如下："
+  cat /tmp/sverhub-wizard-build.log
+  exit 1
 }
 sleep 3
 # 健康检查
@@ -102,13 +347,13 @@ for i in 1 2 3 4 5; do
   sleep 3
 done
 
-# --- 步骤 4：打印访问地址 ---
+# 步骤 4：打印访问地址
 HOST_IPV4="$(hostname -I 2>/dev/null | awk '{print $1}')"
 [[ -z "$HOST_IPV4" ]] && HOST_IPV4="$(curl -sS --max-time 5 ifconfig.me 2>/dev/null || echo "127.0.0.1")"
 echo ""
 echo ""
 echo "============================================================"
-echo "  ✅  ServHub 设置向导已就绪"
+echo "  ✅  ServHub 设置向导已就绪（容器模式）"
 echo "------------------------------------------------------------"
 echo "  浏览器打开（任一）："
 echo "   - 本地测试 :  http://localhost:${WIZARD_PORT}/"
@@ -118,6 +363,11 @@ echo "------------------------------------------------------------"
 echo "  向导会引导您完成 4 步："
 echo "    1. 基础域名与端口  2. 管理员账号  3. 授权服务  4. 邮箱（可选）"
 echo "  最后点【一键部署】即可生成 .env.production 并启动所有容器"
+echo ""
+echo "  ⚠️  如果部署阶段出现 unsupported shim version(3)："
+echo "     运行下面命令关闭旧容器 + 切原生模式重跑："
+echo "       cd $INSTALL_DIR/setup-wizard && docker compose down"
+echo "       cd $INSTALL_DIR && RUN_NATIVE=1 WIZARD_PORT=8088 ./setup-wizard.sh"
 echo ""
 echo "  安装目录：$INSTALL_DIR"
 echo "============================================================"

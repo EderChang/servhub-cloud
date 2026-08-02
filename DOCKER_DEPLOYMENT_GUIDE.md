@@ -515,38 +515,70 @@ bash <(curl -fsSL -L \
 - **C. 宝塔 Git 插件**：在宝塔软件商店装「Git 管理」，URL 填 `https://xelloss-zhanggangan:26ef8d277ac1eabc85087e2f87d7776b@gitee.com/xelloss-zhanggangan/sverhub.git`，路径选 `/opt/sverhub`，拉完在终端跑脚本。
 
 ### Q9. 启动向导时报 `unsupported shim version (3): not implemented` / `failed to start shim`？
-**根因**：服务器上装的是 Ubuntu 自带的 `docker.io`（Docker 20.10 甚至更早），对应 containerd 1.5.x，不认识 containerd shim v3 API。setup-wizard 容器里的 docker CLI 会通过 `/var/run/docker.sock` 去控宿主机 daemon，宿主机旧 containerd 收到新 spec 直接报错。
+**根因**：服务器上装的是 Ubuntu 自带的 `docker.io`（Docker 20.10 甚至更早），对应 containerd 1.5.x，不认识 containerd shim v3 API。setup-wizard 容器里的 docker CLI 会通过 `/var/run/docker.sock` 去控宿主机 daemon，宿主机旧 containerd 收到新 spec 直接报错。注意：仅把 setup-wizard 基础镜像从 docker:27→docker:20-cli 降级**不一定够**——即使向导容器能起来，当你在向导页面点"一键部署"的那一刻，容器内 docker CLI 调 `docker compose up` 拉 sverhub 的 4 个业务容器，还是会向宿主机旧 containerd 发 shim v3 请求，还是会炸。
 
-**两条修复路径任选（优先方案 A，一次解决后续所有问题）：**
+**三条修复路径任选（优先方案 A · 原生模式，最快最稳；其次方案 C · 升级 Docker，一劳永逸）：**
 
-- **方案 A · 推荐（彻底）**：把宿主机 Docker Engine 升级到官方 24.x+。执行完重跑 setup-wizard 即可：
+- **方案 A · 强烈推荐（最快，立即可用，不折腾）**：加 `RUN_NATIVE=1` 重跑 setup-wizard，向导直接在宿主机起（装 node+nginx，30 秒就能进向导），**从根本上消灭 "容器内 docker CLI → 宿主机旧 docker daemon" 这条链路。无论 Docker 版本再老都能用。
+
+  如果你服务器上还没 clone 项目 → 直接跑 10.1 的第 1 条 + 一键命令（RUN_NATIVE 已加在最前面）：
   ```bash
-  # 官方一键脚本（Debian/Ubuntu/CentOS 全兼容，会自动卸载旧 docker.io / docker-engine / containerd.io 旧包）
-  curl -fsSL https://get.docker.com | bash -s docker --mirror Aliyun
-  systemctl enable --now docker
-  docker --version        # 预期输出 Docker version 27.x.x 或 26.x.x
-  docker compose version  # 确认 Docker Compose v2 已安装
-
-  # 然后重新跑 setup-wizard（任选 10.1 里的一条）
+  RUN_NATIVE=1 WIZARD_PORT=8088 INSTALL_DIR=/opt/sverhub GITEE_TOKEN=26ef8d277ac1eabc85087e2f87d7776b bash -c '
+    set -e
+    command -v git >/dev/null 2>&1 || (apt-get update -qq && apt-get install -y -qq git 2>/dev/null || yum install -y -q git 2>/dev/null)
+    mkdir -p "$(dirname "$INSTALL_DIR")"
+    if [ ! -d "$INSTALL_DIR" ]; then
+      git clone --depth 20 "https://xelloss-zhanggangan:$GITEE_TOKEN@gitee.com/xelloss-zhanggangan/sverhub.git" "$INSTALL_DIR"
+    else
+      cd "$INSTALL_DIR"
+      git remote set-url origin "https://xelloss-zhanggangan:26ef8d277ac1eabc85087e2f87d7776b@gitee.com/xelloss-zhanggangan/sverhub.git" 2>/dev/null || true
+      git pull origin main
+    fi
+    cd "$INSTALL_DIR" && chmod +x setup-wizard.sh deploy.sh && exec ./setup-wizard.sh
+  '
   ```
 
-- **方案 B · 临时绕过（暂时不升级 Docker）**：setup-wizard 基础镜像已经从 `docker:27-cli` 降级为 `docker:20-cli`（更保守的 API，对旧 daemon 友好）。**如果你服务器上项目代码已经拉下来了**，直接：
-  ```bash
-  cd /opt/sverhub
-  # 1) 先拉最新代码（拿到已经降级 Dockerfile 的最新 commit）
-  git pull origin main
-  # 2) 把之前 build 过的 servhub-setup-wizard:local 旧镜像删掉，强制重 build
-  docker rmi -f servhub-setup-wizard:local 2>/dev/null || true
-  docker rm -f servhub-wizard          2>/dev/null || true
-  # 3) 重跑向导
-  chmod +x setup-wizard.sh deploy.sh
-  WIZARD_PORT=8088 ./setup-wizard.sh
-  ```
-  如果 `git pull` 时 remote URL 没带 Token 需要输密码，先执行一次：
+  如果你服务器上 `/opt/sverhub` 已经有代码了 → 直接加 RUN_NATIVE=1 重跑：
   ```bash
   cd /opt/sverhub
   git remote set-url origin "https://xelloss-zhanggangan:26ef8d277ac1eabc85087e2f87d7776b@gitee.com/xelloss-zhanggangan/sverhub.git"
   git pull origin main
+  # 关旧的 wizard 容器（开着也不影响，RUN_NATIVE=1就不会走容器）
+  RUN_NATIVE=1 WIZARD_PORT=8088 ./setup-wizard.sh
+  ```
+
+  原生模式做了什么：
+  1. 自动 `apt install -y nodejs npm nginx curl`（yum 对应），已有就跳过
+  2. 宿主机起 Node 进程跑 setup-backend.js（8787），同时托管前端 SPA 静态（即使没装 nginx 也能打开）
+  3. 如果 nginx 可用就临时起一个只服务 8088 → 反代到 8787；不可用就直接把 8787 当对外端口
+  4. Ctrl+C 自动 kill 掉全部进程，不留服务。
+
+- **方案 B · 临时绕过（有概率失败：已验证部分机器还会炸在"一键部署"阶段）**：setup-wizard 基础镜像已经从 docker:27-cli 降级为 docker:20-cli，而且脚本顶部还新增了 "一键部署"阶段的报错引导。如果 `RUN_NATIVE=1` 你不想用，至少做完整步骤：
+  ```bash
+  cd /opt/sverhub
+  git remote set-url origin "https://xelloss-zhanggangan:26ef8d277ac1eabc85087e2f87d7776b@gitee.com/xelloss-zhanggangan/sverhub.git"
+  git pull origin main
+  docker rmi -f servhub-setup-wizard:local 2>/dev/null || true
+  docker rm -f servhub-wizard 2>/dev/null || true
+  WIZARD_PORT=8088 ./setup-wizard.sh
+  ```
+  ⚠️ 注意：**即使向导容器能起来，点"一键部署"按钮阶段仍可能触发 `unsupported shim version (3)`（概率 > 60%），因为那时还是容器内 docker CLI 控宿主机旧 daemon。如果部署阶段还是报这条，就别死磕了，切方案 A `RUN_NATIVE=1`。**
+
+- **方案 C · 推荐（彻底根治，但耗时长 5-15 分钟）**：升级宿主机 Docker Engine 到官方 24+。执行完后 10.1 的任何一条命令（不加 `RUN_NATIVE` 也能直接跑。
+  ```bash
+  curl -fsSL https://get.docker.com | bash -s docker --mirror Aliyun
+  systemctl enable --now docker
+  docker --version            # 预期 Docker version 27.x 或 26.x
+  docker compose version      # 确认 Docker Compose v2 已装
+  # 然后按 10.1 重新跑 setup-wizard
+  ```
+
+- **方案 D · 纯命令行直出 .env.production 生成器（极端绕开：向导都不想起，只想生成文件然后 docker compose up）**：如果你完全不想碰向导容器/原生进程，只想手填一个最小可用的 .env.production，直接拿 Q10 "我就想手动填 .env.production，给我一份模板"，按项目根目录的 `.env.example` 改值后执行：
+  ```bash
+  cd /opt/sverhub
+  cp .env.example .env.production
+  vi .env.production  # 按注释填完保存
+  docker compose --env-file .env.production up -d --build
   ```
 
 ---

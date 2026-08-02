@@ -29,6 +29,18 @@ const PROJECT_ROOT = process.env.PROJECT_ROOT || path.resolve(__dirname, '..');
 const ENV_EXAMPLE  = path.join(PROJECT_ROOT, '.env.example');
 const ENV_OUTPUT   = path.join(PROJECT_ROOT, '.env.production');
 const DEPLOY_LOG   = '/tmp/sverhub-deploy.log';
+// 原生模式（宿主机没 nginx 时）：把这个环境变量指向 public 目录，
+// Node 后端就同时承担托管静态 SPA 的任务，即使没 nginx 也能打开向导页面。
+const SERVE_STATIC_FROM = process.env.SERVE_STATIC_FROM || '';
+const STATIC_ROOT = (() => {
+  if (SERVE_STATIC_FROM) {
+    try { return fs.statSync(SERVE_STATIC_FROM).isDirectory() ? SERVE_STATIC_FROM : ''; } catch (_) { return ''; }
+  }
+  return '';
+})();
+if (STATIC_ROOT) {
+  console.log(`[setup-backend] SERVE_STATIC_FROM=$SERVE_STATIC_FROM 已设置，SPA 静态资源直接由 Node 托管（无 nginx 也能跑）`);
+}
 
 // -------- 工具函数 --------
 const randHex = (bytes = 32) => crypto.randomBytes(bytes).toString('hex');
@@ -140,6 +152,66 @@ function buildEnvContent(payload) {
   return lines.join('\n');
 }
 
+// -------- 静态文件托管（SERVE_STATIC_FROM 启用时使用：原生无 nginx 模式） --------
+const MIME = {
+  '.html': 'text/html; charset=utf-8',
+  '.js':   'application/javascript; charset=utf-8',
+  '.css':  'text/css; charset=utf-8',
+  '.json': 'application/json; charset=utf-8',
+  '.svg':  'image/svg+xml',
+  '.png':  'image/png',
+  '.jpg':  'image/jpeg',
+  '.jpeg': 'image/jpeg',
+  '.gif':  'image/gif',
+  '.webp': 'image/webp',
+  '.ico':  'image/x-icon',
+  '.woff': 'font/woff',
+  '.woff2':'font/woff2',
+  '.map':  'application/json; charset=utf-8'
+};
+function safeStaticPath(urlPath) {
+  // 把 URL 路径转成 STATIC_ROOT 下的绝对路径，且禁止穿越（../）
+  let p = decodeURIComponent(urlPath.split('?')[0]);
+  p = p.replace(/\/+/g, '/');
+  const abs = path.resolve(STATIC_ROOT, '.' + p);
+  if (!abs.startsWith(STATIC_ROOT)) return null;
+  return abs;
+}
+function tryStatic(req, res) {
+  if (!STATIC_ROOT) return false;
+  if (req.method !== 'GET' && req.method !== 'HEAD') return false;
+  let urlPath = req.url === '/' ? '/index.html' : req.url;
+  // 去掉查询串
+  urlPath = urlPath.split('?')[0];
+  let filePath = safeStaticPath(urlPath);
+  if (!filePath) return false;
+  let stat = null;
+  try {
+    stat = fs.statSync(filePath);
+    if (stat.isDirectory()) {
+      filePath = path.join(filePath, 'index.html');
+      stat = fs.statSync(filePath);
+    }
+  } catch (_) { stat = null; }
+  // SPA 兜底：文件不存在时返回 /index.html
+  if (!stat) {
+    try {
+      filePath = path.join(STATIC_ROOT, 'index.html');
+      stat = fs.statSync(filePath);
+    } catch (_) { return false; }
+  }
+  const ext = path.extname(filePath).toLowerCase();
+  const type = MIME[ext] || 'application/octet-stream';
+  const content = fs.readFileSync(filePath);
+  res.writeHead(200, {
+    'Content-Type': type,
+    'Content-Length': Buffer.byteLength(content),
+    'Cache-Control': ext === '.html' || ext === '' ? 'no-cache' : 'public, max-age=3600'
+  });
+  res.end(req.method === 'HEAD' ? undefined : content);
+  return true;
+}
+
 // -------- 校验 --------
 function validateForm(payload) {
   const errs = [];
@@ -166,6 +238,9 @@ const server = http.createServer(async (req, res) => {
   if (req.method === 'OPTIONS') return sendJson(res, 204, null);
 
   try {
+    // 静态文件（原生模式没 nginx 时，先尝试静态，命中就直接返回不走下面 API 路由）
+    if (tryStatic(req, res)) return;
+
     if (req.method === 'GET' && req.url === '/api/health') {
       return sendJson(res, 200, { ok: true, time: nowIso(), projectRoot: PROJECT_ROOT, hasEnvExample: fileExists(ENV_EXAMPLE) });
     }
