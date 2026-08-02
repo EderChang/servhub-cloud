@@ -1,0 +1,550 @@
+# 客策 ServHub · Docker 通用部署与运维手册
+
+> 本手册适用于以下项目结构：**Monorepo + NestJS（后端）+ React/Vite（前端）+ Prisma + PostgreSQL + Nginx**
+> 通过 Docker Compose 一键编排 4 个核心服务：`db`（PostgreSQL）、`backend`（NestJS）、`embed-proxy`（嵌入代理）、`frontend`（Nginx）。
+
+---
+
+## 一、前置准备（服务器环境）
+
+### 1.1 服务器最低配置
+
+| 部署模式 | CPU | 内存 | 磁盘 | 系统 |
+|---|---|---|---|---|
+| 标准生产环境 | 2 核 | 2 GB | 40 GB SSD | Ubuntu 22.04 / Debian 12 / CentOS 7+ |
+| 低内存优化版 | 1 核 | 1 GB | 20 GB SSD | 同上 |
+| 推荐生产环境 | 4 核 | 4 GB+ | 100 GB SSD+ | 同上 |
+
+### 1.2 安装 Docker 与 Docker Compose（一键脚本）
+
+#### Ubuntu / Debian：
+```bash
+# 1. 卸载旧版（若有）
+sudo apt-get remove -y docker docker-engine docker.io containerd runc 2>/dev/null || true
+
+# 2. 安装依赖并添加 Docker 官方 GPG 密钥
+sudo apt-get update
+sudo apt-get install -y ca-certificates curl gnupg lsb-release
+sudo mkdir -p /etc/apt/keyrings
+curl -fsSL https://download.docker.com/linux/ubuntu/gpg | sudo gpg --dearmor -o /etc/apt/keyrings/docker.gpg
+
+# 3. 添加仓库并安装
+echo \
+  "deb [arch=$(dpkg --print-architecture) signed-by=/etc/apt/keyrings/docker.gpg] https://download.docker.com/linux/ubuntu \
+  $(lsb_release -cs) stable" | sudo tee /etc/apt/sources.list.d/docker.list > /dev/null
+sudo apt-get update
+sudo apt-get install -y docker-ce docker-ce-cli containerd.io docker-compose-plugin
+
+# 4. 免 sudo（重新登录后生效）
+sudo usermod -aG docker $USER
+
+# 5. 设置开机自启
+sudo systemctl enable docker && sudo systemctl start docker
+
+# 6. 验证
+docker --version          # 建议 24.0+
+docker compose version    # 建议 v2.20+
+```
+
+#### CentOS / RHEL / 宝塔面板服务器：
+```bash
+sudo yum install -y yum-utils
+sudo yum-config-manager --add-repo https://download.docker.com/linux/centos/docker-ce.repo
+sudo yum install -y docker-ce docker-ce-cli containerd.io docker-compose-plugin
+sudo systemctl enable docker && sudo systemctl start docker
+docker --version && docker compose version
+```
+
+### 1.3 可选：配置 Docker 镜像加速（国内服务器必做）
+```bash
+sudo mkdir -p /etc/docker
+sudo tee /etc/docker/daemon.json <<'EOF'
+{
+  "registry-mirrors": [
+    "https://docker.m.daocloud.io",
+    "https://docker.1ms.run",
+    "https://hub.rat.dev"
+  ],
+  "log-driver": "local",
+  "log-opts": {
+    "max-size": "10m",
+    "max-file": "3"
+  }
+}
+EOF
+sudo systemctl daemon-reload && sudo systemctl restart docker
+```
+
+---
+
+## 二、拉取代码与首次部署
+
+### 2.1 拉取项目代码
+```bash
+# 方式 A：从 Gitee 仓库克隆（推荐）
+git clone https://gitee.com/xelloss-zhanggangan/sverhub.git
+cd sverhub
+
+# 方式 B：从本地上传（scp / rsync / 宝塔文件管理上传 zip）
+# scp -P 22 ./sverhub.zip user@server:/opt/ && unzip sverhub.zip
+```
+
+### 2.2 配置生产环境变量（**必做，否则启动失败**）
+
+项目根目录已提供 `.env.example` 作为模板。复制一份为 `.env.production`：
+
+```bash
+cp .env.example .env.production
+```
+
+#### 方法一：一键生成随机密钥（推荐）
+```bash
+# 如果项目有 deploy.sh，直接运行：
+chmod +x deploy.sh && ./deploy.sh --setup
+
+# 它会自动生成以下 5 个随机 64 位密钥并写入 .env.production：
+#   POSTGRES_PASSWORD
+#   JWT_ACCESS_SECRET
+#   JWT_REFRESH_SECRET
+#   MAIL_CONFIG_SECRET
+#   EMBED_PROXY_SECRET
+```
+
+#### 方法二：手动填写 `.env.production`（以下为必填项）
+```bash
+# ===== 必须手工填写的 8 个变量 =====
+
+# 1. PostgreSQL 密码（32位随机，用 openssl rand -hex 32 生成）
+POSTGRES_PASSWORD=________________________________
+
+# 2. JWT 密钥（两个不能相同）
+JWT_ACCESS_SECRET=________________________________
+JWT_REFRESH_SECRET=________________________________
+
+# 3. 初始管理员密码（首次登录用，之后可在后台改）
+ADMIN_PASSWORD=________________________________
+
+# 4. 邮箱配置加密密钥（即使暂时不用邮箱也必须填）
+MAIL_CONFIG_SECRET=________________________________
+
+# 5. 嵌入代理密钥（不用嵌入功能也要填）
+EMBED_PROXY_SECRET=________________________________
+
+# 6. 授权系统的 3 个变量（找授权服务提供方获取）
+LICENSE_KEY_ID=________________________          # 例：8244cd4c4bb7fb25
+LICENSE_CLIENT_KEY=________________________      # 例：d4ce365215ee9966e...
+LICENSE_BASE_URL=https://cdkf.work/auth
+
+# ===== 其他可选（保持默认即可） =====
+# 对外端口
+SERVHUB_HTTP_PORT=8090          # 主站 HTTP 端口
+SERVHUB_EMBED_PROXY_PORT=8091   # 嵌入代理端口
+# 首次管理员账号
+ADMIN_USERNAME=admin
+ADMIN_EMAIL=admin@example.com
+```
+
+> 一键生成随机密码的 3 个小工具：
+> ```bash
+> openssl rand -hex 32   # 生成 64 位十六进制
+> openssl rand -base64 32
+> # 或一次性生成 5 个密码写入环境变量
+> for i in 1 2 3 4 5; do openssl rand -hex 32; done
+> ```
+
+### 2.3 一键启动所有服务
+
+#### 标准部署（内存 >= 2 GB）：
+```bash
+cd sverhub
+# 首次会自动构建镜像，大约 5~15 分钟（取决于服务器网络）
+docker compose --env-file .env.production up -d --build
+
+# 查看构建与启动日志（实时）
+docker compose --env-file .env.production logs -f --tail=50
+```
+
+#### 低内存服务器（内存 1 GB 左右）：
+```bash
+# 使用专门的低内存编排文件，数据库/后端内存上限会下调到 256MB
+docker compose -f docker-compose.low-memory.yml \
+  --env-file .env.production up -d --build
+
+# 查看日志
+docker compose -f docker-compose.low-memory.yml \
+  --env-file .env.production logs -f --tail=50
+```
+
+### 2.4 验证启动是否成功
+
+所有容器状态为 `healthy` 即代表成功：
+```bash
+$ docker compose ps
+
+NAME                  IMAGE                    STATUS   ...   PORTS
+servhub_db            postgres:16-alpine       healthy  ...
+servhub_backend       servhub-backend:local    healthy  ...
+servhub_embed_proxy   servhub-backend:local    healthy  ...   0.0.0.0:8091->4100/tcp
+servhub_frontend      servhub-frontend:local   running  ...   0.0.0.0:8090->80/tcp
+```
+
+然后浏览器打开 `http://<服务器IP>:8090`，用配置的 `ADMIN_USERNAME / ADMIN_PASSWORD` 登录即可。
+
+---
+
+## 三、日常运维常用命令速查表
+
+### 3.1 服务启停与状态
+```bash
+# 进入项目目录后执行
+cd /opt/sverhub
+
+# 查看服务状态
+docker compose --env-file .env.production ps
+docker compose --env-file .env.production top   # 看容器内进程
+
+# 启动/停止/重启（全服务）
+docker compose --env-file .env.production start
+docker compose --env-file .env.production stop
+docker compose --env-file .env.production restart
+
+# 单独重启某一个服务（例如修改了前端代码后只重启 frontend）
+docker compose --env-file .env.production restart backend
+docker compose --env-file .env.production restart frontend
+
+# 彻底停止并删除容器（保留数据库/上传数据卷，下次启动数据还在）
+docker compose --env-file .env.production down
+
+# 停止 + 删除容器 + 删除数据卷（⚠️ 会清空数据库和上传文件，慎用！）
+docker compose --env-file .env.production down -v
+```
+
+### 3.2 代码更新后重新部署
+```bash
+cd /opt/sverhub
+
+# 1. 拉取最新代码
+git pull origin main
+
+# 2. 重新构建并平滑重启（只会重建有变化的服务）
+docker compose --env-file .env.production up -d --build
+
+# 3. 只重建某一个服务（更快）
+docker compose --env-file .env.production up -d --build --no-deps backend
+docker compose --env-file .env.production up -d --build --no-deps frontend
+
+# 4. 清理旧的无用镜像（释放磁盘空间，建议每月执行一次）
+docker image prune -f
+docker builder prune -f
+```
+
+### 3.3 查看日志（排查问题神器）
+```bash
+# 所有服务实时日志
+docker compose --env-file .env.production logs -f
+
+# 只看后端日志（最常用，接口报错都在这里）
+docker compose --env-file .env.production logs -f backend
+
+# 只看数据库日志
+docker compose --env-file .env.production logs -f db
+
+# 只看最后 200 行，非实时
+docker compose --env-file .env.production logs --tail=200 backend
+
+# 只看某个时间段的错误（带 grep）
+docker compose --env-file .env.production logs backend 2>&1 | grep -i "error\|exception" | tail -50
+```
+
+### 3.4 进入容器内部调试
+```bash
+# 进入后端容器（可执行 prisma 命令、node 脚本等）
+docker compose --env-file .env.production exec backend sh
+
+# 进入 PostgreSQL 容器，用 psql 操作数据库
+docker compose --env-file .env.production exec db sh
+# 然后在容器内执行：
+psql -U servhub -d servhub_system
+# \dt                # 查看所有表
+# \d tablename       # 查看表结构
+# SELECT * FROM users LIMIT 5;
+# \q                 # 退出 psql
+
+# 进入前端 Nginx 容器
+docker compose --env-file .env.production exec frontend sh
+```
+
+---
+
+## 四、数据备份与恢复（生产必备）
+
+### 4.1 自动每日备份（推荐添加到 crontab）
+```bash
+# 创建备份脚本
+cat > /opt/sverhub/backup.sh <<'EOF'
+#!/bin/bash
+BACKUP_DIR="/opt/sverhub/backups"
+DATE=$(date +%Y%m%d_%H%M%S)
+mkdir -p $BACKUP_DIR
+
+# 1. 备份 PostgreSQL 数据库（SQL 文件 + GZIP 压缩）
+cd /opt/sverhub
+docker compose --env-file .env.production exec -T db \
+  pg_dump -U servhub servhub_system \
+  | gzip > $BACKUP_DIR/servhub_db_$DATE.sql.gz
+
+# 2. 备份上传文件（附件/头像/OCR识别图等）
+docker run --rm \
+  -v sverhub_uploads:/data \
+  -v $BACKUP_DIR:/backup \
+  alpine tar czf /backup/servhub_uploads_$DATE.tar.gz -C /data .
+
+# 3. 备份授权配置
+docker run --rm \
+  -v sverhub_license_data:/data \
+  -v $BACKUP_DIR:/backup \
+  alpine tar czf /backup/servhub_license_$DATE.tar.gz -C /data .
+
+# 4. 只保留最近 30 天的备份
+find $BACKUP_DIR -type f -mtime +30 -delete
+
+echo "[$DATE] Backup completed"
+EOF
+chmod +x /opt/sverhub/backup.sh
+
+# 加入 crontab 每天凌晨 2:30 自动备份
+crontab -e
+# 添加这一行：
+30 2 * * * /opt/sverhub/backup.sh >> /opt/sverhub/backups/backup.log 2>&1
+```
+
+### 4.2 手动备份
+```bash
+# 立即备份一次
+/opt/sverhub/backup.sh
+ls -lh /opt/sverhub/backups/
+```
+
+### 4.3 恢复数据库（从 SQL 文件）
+```bash
+# ⚠️ 恢复会覆盖当前数据库，请确保已备份最新数据！
+# 先停后端服务，避免恢复过程中写入
+docker compose --env-file .env.production stop backend embed-proxy
+
+# 解压并恢复 SQL
+gunzip -c /opt/sverhub/backups/servhub_db_YYYYMMDD_HHMMSS.sql.gz \
+  | docker compose --env-file .env.production exec -T db \
+      psql -U servhub servhub_system
+
+# 恢复后启动服务
+docker compose --env-file .env.production start backend embed-proxy
+```
+
+### 4.4 迁移到新服务器（完整搬家流程）
+```bash
+# ========== 在旧服务器上执行 ==========
+# 1. 打包数据库 + 上传文件
+/opt/sverhub/backup.sh
+ls -lh /opt/sverhub/backups/   # 记住最新的三个文件名
+# 2. 下载到本地（或直接 rsync 到新服务器）
+# scp -P 22 root@old-server:/opt/sverhub/backups/*.gz ./
+
+# ========== 在新服务器上执行 ==========
+# 1. 按本文 "一、前置准备" 装好 Docker
+# 2. 克隆代码并配置 .env.production（密码等可以沿用旧的）
+git clone https://gitee.com/xelloss-zhanggangan/sverhub.git
+cd sverhub && cp .env.example .env.production
+# 编辑 .env.production 填入之前的配置（POSTGRES_PASSWORD 必须和旧库一致）
+# 3. 先只启动 db，准备恢复
+docker compose --env-file .env.production up -d db
+sleep 15
+# 4. 恢复数据库 + 上传文件 + 授权数据
+gunzip -c servhub_db_*.sql.gz \
+  | docker compose --env-file .env.production exec -T db psql -U servhub servhub_system
+docker run --rm -v sverhub_uploads:/data -v $(pwd):/backup alpine \
+  tar xzf /backup/servhub_uploads_*.tar.gz -C /data
+docker run --rm -v sverhub_license_data:/data -v $(pwd):/backup alpine \
+  tar xzf /backup/sverhub_license_*.tar.gz -C /data
+# 5. 完整启动所有服务
+docker compose --env-file .env.production up -d --build
+```
+
+---
+
+## 五、宝塔面板 + 域名 + HTTPS 配置
+
+使用宝塔（BT Panel）反向代理到 Docker 的 8090 端口，实现域名访问 + 自动 SSL：
+
+### 5.1 在宝塔面板添加站点
+1. 宝塔 → 网站 → 添加站点
+   - 域名：填写你的域名，如 `crm.yourcompany.com`
+   - PHP版本：**纯静态**
+   - 数据库：不创建
+2. 进入站点设置 → **反向代理** → 添加反向代理：
+   - 代理名称：`servhub`
+   - 目标URL：`http://127.0.0.1:8090`
+   - 发送域名：`$host`
+3. 站点设置 → **SSL** → Let's Encrypt → 申请免费证书 → 开启"强制HTTPS"
+
+### 5.2 修改 `.env.production` 中的域名
+```env
+# 改为实际域名
+APP_PUBLIC_URL=https://crm.yourcompany.com
+CORS_ORIGIN=https://crm.yourcompany.com
+# 如果有嵌入代理，也要配一个单独的 HTTPS 子域名
+EMBED_PROXY_PUBLIC_URL=https://embed.yourcompany.com
+```
+
+修改后**不需要重建镜像**，重启容器即可：
+```bash
+docker compose --env-file .env.production restart
+```
+
+### 5.3 嵌入代理的宝塔反向代理（可选）
+同理在宝塔新增站点 `embed.yourcompany.com`，反向代理到 `http://127.0.0.1:8091`，同样申请 SSL 证书即可。
+
+---
+
+## 六、常见问题 FAQ
+
+### Q1. 浏览器打开 IP:8090 无法访问？
+```bash
+# 检查 1：容器是否都在 running/healthy
+docker compose --env-file .env.production ps
+# 检查 2：端口是否真的在监听
+ss -tlnp | grep -E "8090|8091"
+# 检查 3：防火墙是否放行 8090/8091
+#   Ubuntu:  ufw allow 8090/tcp && ufw allow 8091/tcp
+#   CentOS:  firewall-cmd --permanent --add-port=8090/tcp
+#            firewall-cmd --reload
+#   云服务器（阿里云/腾讯云/华为云）：安全组放行 8090、8091、443、80
+```
+
+### Q2. 后端容器一直 `restarting` / `unhealthy`？
+看后端日志找错误原因（90% 的情况是下面三种之一）：
+```bash
+docker compose --env-file .env.production logs backend --tail=100
+```
+
+**常见原因A：PostgreSQL 密码或环境变量没填对**
+- 报错关键字：`password authentication failed`、`connection refused`
+- 解决：检查 `.env.production` 中 `POSTGRES_PASSWORD` 是否真的改了；如果先启动过 db 再改密码，数据库文件里保留的还是**第一次的密码**，需要：
+  ```bash
+  docker compose --env-file .env.production down -v    # ⚠️ 删库
+  docker compose --env-file .env.production up -d --build
+  ```
+
+**常见原因B：授权系统的 3 个 LICENSE 变量未填**
+- 报错关键字：`license`、`signature`、`401`、`unauthorized`
+- 解决：在授权管理后台 https://cdkf.work/auth/admin/ 生成 SDK 密钥，填入 `LICENSE_KEY_ID / LICENSE_CLIENT_KEY`
+
+**常见原因C：Prisma 数据库迁移失败**
+- 报错关键字：`PrismaClientInitializationError`、`migration`
+- 解决：手动执行迁移
+  ```bash
+  docker compose --env-file .env.production exec backend sh
+  cd packages/backend && npx prisma migrate deploy
+  ```
+
+### Q3. 前端页面空白或 CSS/JS 404？
+- 先确认 frontend 容器在运行，构建时没报错
+- 看前端构建日志：
+  ```bash
+  docker compose --env-file .env.production build frontend --no-cache
+  ```
+- 或者进容器检查文件是否真的生成了：
+  ```bash
+  docker compose --env-file .env.production exec frontend sh -c "ls /usr/share/nginx/html/"
+  ```
+- 应该有 `index.html` + `assets/` 目录，没有就是构建失败，需要看构建阶段的 npm install / npm run build 输出。
+
+### Q4. 小内存服务器（1GB）OOM（内存溢出）自动杀死容器？
+- 必须使用低内存编排文件：`docker-compose.low-memory.yml`
+- 再加一个 Linux Swap 交换分区（虚拟内存）：
+  ```bash
+  # 创建 2GB swap
+  sudo fallocate -l 2G /swapfile && sudo chmod 600 /swapfile
+  sudo mkswap /swapfile && sudo swapon /swapfile
+  echo '/swapfile none swap sw 0 0' | sudo tee -a /etc/fstab
+  free -h   # 看 Swap 那一行
+  ```
+
+### Q5. 忘记管理员密码怎么办？
+两种方式：
+- 方式 A（推荐）：直接改 `.env.production` 中的 `ADMIN_PASSWORD`，然后执行 **backend 容器重启**。后端启动时会校验该账号，不存在就创建/重置。
+  ```bash
+  docker compose --env-file .env.production restart backend
+  ```
+- 方式 B：进数据库直接改 users 表的 passwordHash 字段。
+
+### Q6. 如何修改端口？
+编辑 `.env.production` 的 `SERVHUB_HTTP_PORT` 和 `SERVHUB_EMBED_PROXY_PORT`，然后：
+```bash
+docker compose --env-file .env.production up -d    # 会自动重建端口映射
+```
+
+---
+
+## 七、服务架构图（方便排查）
+
+```
+              浏览器 / 客户端 HTTPS
+                    │
+                    ▼
+       宝塔 Nginx 反向代理 (443)
+           (crm.yourcompany.com)
+                    │
+    ┌───────────────┼───────────────┐
+    ▼               ▼               ▼
+:8090 前端      :4000 后端      :8091 嵌入代理
+(Nginx静态)   (NestJS+Prisma)  (独立微服务)
+                    │
+                    ▼
+             :5432 PostgreSQL
+            (Docker Volume 持久化)
+```
+
+**4 个容器 + 3 个数据卷：**
+
+| 容器名 | 作用 | 对内端口 | 对外端口 | 数据卷 |
+|---|---|---|---|---|
+| servhub_db | PostgreSQL 数据库 | 5432 | - | `db_data` |
+| servhub_backend | NestJS 后端 + Prisma + 鉴权 | 4000 | - | `uploads`, `license_data` |
+| servhub_embed_proxy | 嵌入内容代理（独立 origin） | 4100 | 8091 | - |
+| servhub_frontend | React 前端静态资源 + Nginx | 80 | 8090 | - |
+
+---
+
+## 八、安全加固建议（生产必做）
+
+1. **SSH 改端口 + 禁用密码登录**：只留密钥登录，端口改掉默认 22
+2. **宝塔面板端口改掉 8888**，且只允许你的办公 IP 访问
+3. **所有重要密码长度 >= 32 位**：`openssl rand -hex 32` 生成
+4. **不要把 `.env.production` 提交到 Git**（已经在 .gitignore 里了）
+5. **开启服务器自动安全更新**：
+   ```bash
+   # Ubuntu
+   sudo apt-get install -y unattended-upgrades
+   sudo dpkg-reconfigure -plow unattended-upgrades
+   ```
+6. **定期跑备份并抽查恢复**：每月至少验证一次恢复流程可用
+
+---
+
+## 九、快速开始（三行命令 TL;DR）
+
+```bash
+# 1. 克隆 + 配置（8 个必填变量）
+git clone https://gitee.com/xelloss-zhanggangan/sverhub.git
+cd sverhub && cp .env.example .env.production && vim .env.production
+
+# 2. 一键构建启动
+docker compose --env-file .env.production up -d --build
+
+# 3. 看日志等所有服务 healthy
+docker compose --env-file .env.production logs -f --tail=20
+
+# 4. 浏览器打开 http://服务器IP:8090 用 admin / 配置的密码登录
+```
+
+部署中遇到问题，把 `docker compose logs backend --tail=200` 的错误输出发给技术支持即可快速定位。
