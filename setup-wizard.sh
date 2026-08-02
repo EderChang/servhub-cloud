@@ -139,6 +139,146 @@ if [[ "${RUN_NATIVE:-}" == "1" ]]; then
 fi
 
 # ========== 步骤 1：确保代码存在（如目录不存在则拉取） ==========
+# ---------- 进度辅助（写结构化进度 JSON，setup-backend + 前端共用）----------
+# PROGRESS_FILE 路径必须和 setup-backend.js 里的 SVERHUB_PROGRESS_FILE 默认值一致
+SVERHUB_PROGRESS_FILE="${SVERHUB_PROGRESS_FILE:-/tmp/sverhub-deploy-progress.json}"
+mkdir -p "$(dirname -- "$SVERHUB_PROGRESS_FILE")" 2>/dev/null || true
+# 初始化一份进度文件（phase=bootstrap）。每次重跑重置 bootstrapSteps，保留 deploySteps 历史
+_progress_init_bootstrap() {
+  python3 - "$SVERHUB_PROGRESS_FILE" <<'PY' 2>/dev/null || \
+  python  - "$SVERHUB_PROGRESS_FILE" <<'PY' 2>/dev/null || true
+import json, os, sys, datetime
+p = sys.argv[1]
+now = datetime.datetime.utcnow().replace(microsecond=0).isoformat() + "Z"
+base = {
+  "version": 1,
+  "phase": "bootstrap",
+  "phaseText": "启动向导：正在准备运行环境",
+  "startedAt": now,
+  "updatedAt": now,
+  "finishedAt": None,
+  "overallPercent": 0,
+  "currentStepId": None,
+  "estimatedSecondsLeft": None,
+  "bootstrapSteps": [
+    {"id":"prepare_dir",   "name":"准备安装目录",            "status":"pending", "desc":"检查 git / 创建 INSTALL_DIR"},
+    {"id":"clone_pull",    "name":"拉取项目代码",            "status":"pending", "desc":"git clone（首次）或 git pull 更新到 Gitee main 分支"},
+    {"id":"install_deps",  "name":"安装系统依赖（node/nginx）","status":"pending","desc":"apt/yum 装 nodejs + npm + 可选 nginx + curl"},
+    {"id":"start_backend", "name":"启动向导后端服务",        "status":"pending", "desc":"启动 Node setup-backend.js（默认 8787）"},
+    {"id":"start_proxy",   "name":"启动前端代理（可选）",    "status":"pending", "desc":"临时 nginx 暴露 8088；NGINX_DISABLE=1 则 skipped"},
+    {"id":"health_check",  "name":"健康检查",                "status":"pending", "desc":"curl 本地 /api/health 返回 200"},
+  ],
+  "deploySteps": [],
+  "notes": [],
+  "lastError": None
+}
+# 如果已存在 deploySteps，保留它们（避免覆盖上一次的 deploy 进度）
+try:
+  with open(p, "r", encoding="utf-8") as f:
+    old = json.load(f) or {}
+  if isinstance(old.get("deploySteps"), list) and len(old["deploySteps"]) > 0:
+    base["deploySteps"] = old["deploySteps"]
+except Exception:
+  pass
+os.makedirs(os.path.dirname(p) or ".", exist_ok=True)
+with open(p, "w", encoding="utf-8") as f:
+  json.dump(base, f, ensure_ascii=False, indent=2)
+PY
+}
+# 把一个或多个 step 写为 status；extra 可以省略
+_progress_set() {
+  # 用法: _progress_set prepare_dir running [extra_k=v ...]
+  #       _progress_set id1 status1 id2 status2 ...
+  local items="[]"
+  local step_ids="" extra_json="{}"
+  # 简单处理：两两配对 (id status)，最后面形如 "note=xxx desc=yyy" 算全局 extra
+  local pairs=() kvs=()
+  while [[ $# -gt 0 ]]; do
+    if [[ "$1" == *=* && "$1" != ok* && "$1" != running* && "$1" != skipped* && "$1" != pending* && "$1" != fail* ]]; then
+      kvs+=("$1"); shift; continue
+    fi
+    if [[ $# -ge 2 ]]; then
+      pairs+=("$1" "$2"); shift 2
+    else
+      shift
+    fi
+  done
+  if [[ ${#pairs[@]} -gt 0 ]]; then
+    local p
+    local pairs_json=""
+    for ((i=0; i<${#pairs[@]}; i+=2)); do
+      local _k="${pairs[$i]}" _v="${pairs[$i+1]}"
+      pairs_json="${pairs_json},$(printf '{"id":"%s","status":"%s"}' "$_k" "$_v")"
+    done
+    items="[${pairs_json#,}]"
+  fi
+  if [[ ${#kvs[@]} -gt 0 ]]; then
+    extra_json="{"
+    local first=1
+    for kv in "${kvs[@]}"; do
+      local ek="${kv%%=*}" ev="${kv#*=}"
+      [[ $first -eq 1 ]] && first=0 || extra_json+=","
+      extra_json+="$(printf '"%s":"%s"' "$ek" "$ev")"
+    done
+    extra_json+="}"
+  fi
+  # 如果后端已经起来，优先走 POST /api/progress/bootstrap（Node 内部会合并进度、重算 percent、写磁盘）
+  # 否则直接改 JSON 文件
+  local USE_HTTP=0
+  if command -v curl >/dev/null 2>&1; then
+    local HP="${NATIVE_BACKEND_PORT:-8787}"
+    if curl -fsS "http://127.0.0.1:$HP/api/health" >/dev/null 2>&1; then USE_HTTP=1; fi
+  fi
+  if [[ $USE_HTTP -eq 1 ]]; then
+    curl -fsS -X POST "http://127.0.0.1:${NATIVE_BACKEND_PORT:-8787}/api/progress/bootstrap" \
+         -H "Content-Type: application/json" \
+         -d "$(printf '{"steps":%s,"extra":%s}' "$items" "$extra_json")" >/dev/null 2>&1 || true
+  else
+    # 回退：python 直接写 JSON
+    python3 - "$SVERHUB_PROGRESS_FILE" "$items" "$extra_json" <<'PY' 2>/dev/null || \
+    python  - "$SVERHUB_PROGRESS_FILE" "$items" "$extra_json" <<'PY' 2>/dev/null || true
+import json, sys, datetime
+p, items_json, extra_json = sys.argv[1], sys.argv[2], sys.argv[3]
+try:
+  with open(p, "r", encoding="utf-8") as f: data = json.load(f)
+except Exception:
+  sys.exit(0)
+try: items = json.loads(items_json)
+except Exception: items = []
+now = datetime.datetime.utcnow().replace(microsecond=0).isoformat() + "Z"
+data.setdefault("bootstrapSteps", [])
+by_id = {s["id"]: s for s in data["bootstrapSteps"] if isinstance(s, dict) and "id" in s}
+for it in items:
+  sid, sts = it.get("id"), it.get("status")
+  if not sid: continue
+  step = by_id.get(sid)
+  if not step:
+    step = {"id": sid, "name": sid, "status": "pending", "desc": ""}
+    data["bootstrapSteps"].append(step)
+  step["status"] = sts or "running"
+  if sts == "running": data["currentStepId"] = sid
+# 重新算 overallPercent（bootstrap 模式按 100 / n 线性）
+bs = data.get("bootstrapSteps") or []
+if len(bs) > 0:
+  w = 100.0 / len(bs); acc = 0.0
+  for s in bs:
+    st = s.get("status") or "pending"
+    if st in ("ok", "skipped"): acc += w
+    elif st == "running": acc += w * 0.5
+  data["overallPercent"] = max(0, min(100, int(round(acc))))
+data["updatedAt"] = now
+if data.get("phase") not in ("bootstrap","deploy","done","error"): data["phase"] = "bootstrap"
+try:
+  with open(p, "w", encoding="utf-8") as f: json.dump(data, f, ensure_ascii=False, indent=2)
+except Exception:
+  pass
+PY
+  fi
+}
+# 开始：初始化 bootstrap 进度文件
+_progress_init_bootstrap
+_progress_set prepare_dir running note="检查目录与 git"
+
 if [[ ! -d "$INSTALL_DIR" ]]; then
   info "目录 $INSTALL_DIR 不存在，正在用 Gitee Token 拉取源码（无需输账号密码）..."
   PARENT_DIR="$(dirname -- "$INSTALL_DIR")"
@@ -150,10 +290,13 @@ if [[ ! -d "$INSTALL_DIR" ]]; then
     else fail "请先手动安装 git：apt-get install -y git 或 yum install -y git"; fi
   }
   CLONE_URL="https://${GITEE_OWNER}:${GITEE_TOKEN}@gitee.com/${GITEE_OWNER}/${GITEE_REPO}.git"
-  git clone --depth 20 "$CLONE_URL" "$INSTALL_DIR" >/dev/null 2>&1 \
-    || fail "git clone 失败，请检查网络或 Token"
+  _progress_set prepare_dir ok clone_pull running note="首次 clone 中"
+  git clone --depth 20 "$CLONE_URL" "$INSTALL_DIR" >> "$NATIVE_LOG_FILE" 2>&1 \
+    || fail "git clone 失败，请检查网络或 Token（进度可在 /tmp/sverhub-deploy-progress.json 查看）"
+  _progress_set clone_pull ok note="克隆完成"
   ok "源码已克隆到 $INSTALL_DIR"
 elif [[ ! -d "${INSTALL_DIR}/.git" ]]; then
+  _progress_set prepare_dir fail desc="目录存在但不是 Git 仓库"
   warn "目录 $INSTALL_DIR 已存在但不是 Git 仓库，请手动清空后重试，或用 INSTALL_DIR=/其他目录"
 else
   cd "$INSTALL_DIR"
@@ -162,6 +305,9 @@ else
   if [[ "$CUR" != *"@gitee.com/${GITEE_OWNER}/${GITEE_REPO}.git"* ]]; then
     git remote set-url origin "$EXPECTED_REMOTE" >/dev/null 2>&1 || true
   fi
+  _progress_set prepare_dir ok clone_pull running note="git pull 更新"
+  git pull origin main >> "$NATIVE_LOG_FILE" 2>&1 || warn "git pull 失败，使用当前目录版本（可能不是最新）"
+  _progress_set clone_pull ok note="代码已就绪"
   ok "项目目录已就绪：$INSTALL_DIR"
 fi
 
@@ -176,6 +322,7 @@ if [[ "${RUN_NATIVE:-}" == "1" ]]; then
 
   # --- 1) 装 node + npm + nginx + curl ---
   info "安装依赖：nodejs / npm / nginx / curl（若已有则跳过）..."
+  _progress_set install_deps running note="apt/yum 安装中"
   if command -v apt-get >/dev/null 2>&1; then
     DEBIAN_FRONTEND=noninteractive apt-get update -qq >> "$NATIVE_LOG_FILE" 2>&1 || true
     DEBIAN_FRONTEND=noninteractive apt-get install -y -qq \
@@ -189,29 +336,36 @@ if [[ "${RUN_NATIVE:-}" == "1" ]]; then
   else
     warn "未检测到 apt-get / yum，假定 node/nginx 已手动安装"
   fi
-  command -v node >/dev/null 2>&1 || fail "原生模式需要 nodejs，但 node 命令不可用。请手动 apt install -y nodejs npm / yum install -y nodejs"
+  command -v node >/dev/null 2>&1 || { _progress_set install_deps fail desc="node 二进制不可用"; fail "原生模式需要 nodejs，但 node 命令不可用。请手动 apt install -y nodejs npm / yum install -y nodejs"; }
   # 三种情况标记 NGINX_MISSING：没装 nginx / 用户显式 NGINX_DISABLE=1 / 端口 < 1024 且当前用户不是 root（非 root 绑 80/8080 这类特权端口会 permission denied，直接跳过 nginx 稳）
+  PROXY_NOTE=""
   if ! command -v nginx >/dev/null 2>&1; then
     NGINX_MISSING=1
+    PROXY_NOTE="系统未安装 nginx"
     warn "未检测到 nginx。将使用 setup-backend 的端口 ${NATIVE_BACKEND_PORT} 直连向导页面（Node 托管 SPA 静态）"
   elif [[ "${NGINX_DISABLE}" == "1" ]]; then
     NGINX_MISSING=1
+    PROXY_NOTE="环境变量 NGINX_DISABLE=1 已跳过"
     info "NGINX_DISABLE=1：跳过 nginx，直接使用 setup-backend 的 ${NATIVE_BACKEND_PORT} 端口打开向导"
   else
     # 非 root + 特权端口 -> 强制跳过 nginx，避免 bind 80 permission denied
     if [[ ${WIZARD_PORT} -lt 1024 && $(id -u) -ne 0 ]]; then
       NGINX_MISSING=1
+      PROXY_NOTE="非 root 用户使用特权端口，跳过"
       warn "当前用户不是 root，WIZARD_PORT=${WIZARD_PORT} 是特权端口（<1024）。跳过 nginx，改用 Node ${NATIVE_BACKEND_PORT} 端口打开向导"
     fi
   fi
+  _progress_set install_deps ok note="node=$(node -v 2>/dev/null | head -c 8)"
   ok "依赖就绪（node $(node -v 2>/dev/null)，nginx: ${NGINX_MISSING:-installed，状态：${NGINX_DISABLE:-disabled-by-user}}）"
 
   # --- 2) 启动 setup-backend.js（Node，监听 0.0.0.0:8787） ---
   info "启动 setup-backend（Node 端口 $NATIVE_BACKEND_PORT）..."
+  _progress_set start_backend running note="端口 ${NATIVE_BACKEND_PORT}"
   (
     cd "$INSTALL_DIR/setup-wizard"
     export WIZARD_BACKEND_PORT="$NATIVE_BACKEND_PORT"
     export PROJECT_ROOT="$INSTALL_DIR"
+    export SVERHUB_PROGRESS_FILE
     # 让后端也托管一下前端静态（端口 8787 直接能打开，即使没 nginx 也能跑通）
     export SERVE_STATIC_FROM="$INSTALL_DIR/setup-wizard/public"
     exec node "$INSTALL_DIR/setup-wizard/setup-backend.js" >> "$NATIVE_LOG_FILE" 2>&1
@@ -220,11 +374,14 @@ if [[ "${RUN_NATIVE:-}" == "1" ]]; then
   echo "$NATIVE_BACKEND_PID" > "$NATIVE_BACKEND_PID_FILE"
   sleep 2
   kill -0 "$NATIVE_BACKEND_PID" 2>/dev/null || {
+    _progress_set start_backend fail desc="进程已退出"
     echo "setup-backend 启动失败，尾日志："; tail -n 60 "$NATIVE_LOG_FILE"; exit 1;
   }
+  _progress_set start_backend ok note="PID=${NATIVE_BACKEND_PID}"
   ok "setup-backend 已启动（PID $NATIVE_BACKEND_PID）"
 
   # --- 3) 可选：启 nginx 暴露 WIZARD_PORT（8088）反代到 8787 + 托管静态 ---
+  _progress_set start_proxy running note="${NGINX_MISSING:-nginx OK，端口 ${WIZARD_PORT}}"
   WIZARD_LISTEN_PORT="$NATIVE_BACKEND_PORT"
   if [[ -z "${NGINX_MISSING:-}" ]]; then
     info "启动 nginx（端口 $WIZARD_PORT → 反代 setup-backend:${NATIVE_BACKEND_PORT}）..."
@@ -323,10 +480,12 @@ EOF
       echo ""
       echo "—— 你可以：下次重跑时加 NGINX_DISABLE=1 彻底跳过 nginx，完全使用 Node 端口 ——"
       echo ""
+      _progress_set start_proxy skipped note="nginx -t 失败，已跳过"
       NGINX_MISSING=1
     else
       nginx -c "$NATIVE_RUN_DIR/nginx/nginx.conf" >> "$NATIVE_LOG_FILE" 2>&1 || {
         warn "nginx 启动失败（非致命），继续使用 Node ${NATIVE_BACKEND_PORT} 端口对外"
+        _progress_set start_proxy fail desc="启动命令非 0"
         NGINX_MISSING=1
       }
       if [[ -z "${NGINX_MISSING:-}" ]]; then
@@ -335,9 +494,12 @@ EOF
           cp "$NATIVE_RUN_DIR/nginx/nginx.pid" "$NATIVE_NGINX_PID_FILE"
         fi
         WIZARD_LISTEN_PORT="$WIZARD_PORT"
+        _progress_set start_proxy ok note="对外端口 ${WIZARD_PORT}"
         ok "nginx 已启动，对外端口 ${WIZARD_PORT}"
       fi
     fi
+  else
+    _progress_set start_proxy skipped note="${PROXY_NOTE:-跳过 nginx}"
   fi
   # 二次确认：如果最终 NGINX_MISSING=1（没装/禁用/失败），就走 Node 直连
   if [[ -n "${NGINX_MISSING:-}" ]]; then
@@ -346,6 +508,7 @@ EOF
   fi
 
   # --- 4) 健康检查 ---
+  _progress_set health_check running note="端口 ${WIZARD_LISTEN_PORT}/api/health"
   info "健康检查中（最多 60 秒）..."
   for i in $(seq 1 20); do
     if curl -fsS "http://127.0.0.1:${WIZARD_LISTEN_PORT}/api/health" >/dev/null 2>&1; then
@@ -354,6 +517,7 @@ EOF
     sleep 3
   done
   if ! curl -fsS "http://127.0.0.1:${WIZARD_LISTEN_PORT}/api/health" >/dev/null 2>&1; then
+    _progress_set health_check fail desc="/api/health 非 200"
     echo "健康检查失败。相关日志："
     echo "—— setup-backend ——"
     tail -n 40 "$NATIVE_LOG_FILE" || true
@@ -361,7 +525,23 @@ EOF
     [[ -f "$NATIVE_RUN_DIR/nginx/logs/error.log" ]] && tail -n 20 "$NATIVE_RUN_DIR/nginx/logs/error.log" || true
     exit 1
   fi
+  _progress_set health_check ok overallPercent=100 note="/api/health 返回 200"
   ok "健康检查通过：/api/health → 200"
+  # 收尾：phase 保持 bootstrap，phaseText 提示用户开始 5 步配置
+  python3 - "$SVERHUB_PROGRESS_FILE" <<'PY' 2>/dev/null || python - "$SVERHUB_PROGRESS_FILE" <<'PY' 2>/dev/null || true
+import json, sys, datetime
+p = sys.argv[1]
+try:
+  with open(p, "r", encoding="utf-8") as f: data = json.load(f)
+except Exception: sys.exit(0)
+data["phase"] = "config"
+data["phaseText"] = "向导就绪：请完成 5 步配置，然后在第 5 页点【一键部署】"
+data["overallPercent"] = 0
+data["currentStepId"] = None
+data["finishedAt"] = None
+with open(p, "w", encoding="utf-8") as f:
+  json.dump(data, f, ensure_ascii=False, indent=2)
+PY
 
   # --- 5) 打印访问地址 ---
   HOST_IPV4="$(hostname -I 2>/dev/null | awk '{print $1}')"

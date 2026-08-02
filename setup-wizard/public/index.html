@@ -78,7 +78,47 @@
   .kv div.v { color: var(--text); font-family: ui-monospace, monospace; word-break: break-all; }
   .spinner { display: inline-block; width: 14px; height: 14px; border: 2px solid #fff; border-top-color: transparent; border-radius: 50%; animation: spin 0.7s linear infinite; vertical-align: -2px; margin-right: 8px; }
   @keyframes spin { to { transform: rotate(360deg); } }
-  @media (max-width: 720px) { .row { grid-template-columns: 1fr; } .kv { grid-template-columns: 1fr; } }
+  /* 安装进度条 / Step 明细（新增） */
+  .install-panel { padding: 18px 32px 0; border-bottom: 1px solid var(--border); background: linear-gradient(180deg,#f8faff 0%,#ffffff 100%); }
+  .install-header { display: flex; align-items: center; justify-content: space-between; margin-bottom: 12px; }
+  .install-phase { display: flex; align-items: center; gap: 10px; font-weight: 600; }
+  .install-phase .dot { width: 8px; height: 8px; border-radius: 50%; background: var(--muted); }
+  .install-phase.bootstrap .dot { background: var(--warning); animation: pulse 1.4s infinite; }
+  .install-phase.config    .dot { background: var(--muted); }
+  .install-phase.deploy    .dot { background: var(--brand);   animation: pulse 1.4s infinite; }
+  .install-phase.done      .dot { background: var(--success); }
+  .install-phase.error     .dot { background: var(--danger); }
+  .install-percent { font-variant-numeric: tabular-nums; color: var(--muted); font-size: 13px; }
+  .install-percent b { color: var(--text); font-size: 16px; }
+  .overall-bar { position: relative; height: 8px; background: var(--border); border-radius: 999px; overflow: hidden; }
+  .overall-bar > i { display: block; height: 100%; background: linear-gradient(90deg,#6366f1,#4f46e5); transition: width .3s ease; width: 0; }
+  .overall-bar.done > i { background: linear-gradient(90deg,#22c55e,#16a34a); }
+  .overall-bar.error > i { background: linear-gradient(90deg,#ef4444,#dc2626); }
+  .install-sub { display: flex; justify-content: space-between; color: var(--muted); font-size: 12.5px; margin-top: 6px; }
+  .steps-grid { margin-top: 12px; display: grid; grid-template-columns: repeat(2,1fr); gap: 10px 14px; }
+  .step-card { border: 1px solid var(--border); background: #fff; border-radius: 10px; padding: 10px 12px; display: flex; align-items: flex-start; gap: 10px; transition: all .2s; }
+  .step-card.cur { border-color: var(--brand); box-shadow: 0 0 0 3px var(--brand-weak); }
+  .step-card.fail { border-color: var(--danger); background: #fef2f2; }
+  .step-card.done { border-color: var(--success); background: #f0fdf4; }
+  .step-sym { width: 22px; height: 22px; border-radius: 6px; display: inline-flex; align-items: center; justify-content: center; font-size: 12px; font-weight: 700; flex-shrink: 0; }
+  .step-sym.pending { background:#f1f5f9; color: var(--muted); }
+  .step-sym.running { background: var(--brand-weak); color: var(--brand); }
+  .step-sym.ok      { background: #dcfce7; color: var(--success); }
+  .step-sym.skipped { background: #f1f5f9; color: var(--muted); font-weight:500; }
+  .step-sym.fail    { background: #fee2e2; color: var(--danger); }
+  .step-card-body { flex: 1; min-width: 0; }
+  .step-card-row { display: flex; justify-content: space-between; gap: 10px; align-items: baseline; }
+  .step-card-name { font-size: 13.5px; font-weight: 600; }
+  .step-card-note { font-size: 12px; color: var(--muted); }
+  .step-card-desc { font-size: 12px; color: var(--muted); margin-top: 2px; line-height: 1.55; }
+  .step-card-logs { margin-top: 8px; max-height: 120px; overflow: auto; background: #0f172a; color: #cbd5e1; border-radius: 6px; padding: 8px 10px; font-family: ui-monospace,SFMono-Regular,Menlo,monospace; font-size: 11.5px; line-height: 1.5; }
+  .step-card-logs .l-line { white-space: pre-wrap; word-break: break-all; }
+  .step-card-logs .l-err  { color: #fca5a5; }
+  .step-card-logs .l-ok   { color: #86efac; }
+  .log-toggle { margin-left: 6px; font-size: 12px; color: var(--brand); cursor: pointer; border: 1px dashed var(--brand); border-radius: 999px; padding: 0 8px; }
+  .show-when-running { display: none; }
+  .steps-grid.running .show-when-runnning { display: block; }
+  @media (max-width: 720px) { .steps-grid { grid-template-columns: 1fr; } }
 </style>
 </head>
 <body>
@@ -98,6 +138,71 @@
       <div v-for="(s, i) in steps" :key="s.key" :class="['step', step===i?'active':'', step>i||allDone?'done':'']">
         <div class="step-circle">{{ step > i ? '✓' : i+1 }}</div>
         <div class="step-label">{{ s.label }}</div>
+      </div>
+    </div>
+
+    <!-- 新增：整体安装进度条 + Step 明细 + 实时日志（始终显示） -->
+    <div class="install-panel">
+      <div class="install-header">
+        <div :class="['install-phase', prog.phase || 'config']"><span class="dot"></span><span>{{ prog.phaseText || '准备中' }}</span></div>
+        <div class="install-percent"><b>{{ prog.overallPercent ?? 0 }}%</b> 完成
+          <span v-if="prog.estimatedSecondsLeft && prog.phase !== 'done' && prog.phase !== 'error'" style="margin-left:10px">（约剩余 {{ formatSeconds(prog.estimatedSecondsLeft) }}）</span>
+        </div>
+      </div>
+      <div :class="['overall-bar', prog.phase]"><i :style="{ width: (prog.overallPercent ?? 0) + '%' }"></i></div>
+      <div class="install-sub">
+        <div>{{ (currentStepList || []).filter(s => s.status === 'ok' || s.status === 'skipped').length }} / {{ (currentStepList || []).length }} 步已完成</div>
+        <div v-if="prog.currentStepId && currentStepById && (prog.phase === 'bootstrap' || prog.phase === 'deploy')">
+          当前：<b>{{ currentStepById.name || '' }}</b>
+        </div>
+      </div>
+      <div :class="['steps-grid', (prog.phase === 'bootstrap' || prog.phase === 'deploy') ? 'running' : '']">
+        <div v-for="(s, idx) in currentStepList" :key="s.id"
+             :class="['step-card',
+                      s.id === prog.currentStepId ? 'cur' : '',
+                      s.status === 'fail' ? 'fail' : '',
+                      (s.status === 'ok' || s.status === 'skipped') ? 'done' : '']">
+          <div :class="['step-sym', statusOfStep(s)]">
+            <span v-if="s.status === 'ok'">✓</span>
+            <span v-else-if="s.status === 'fail'">×</span>
+            <span v-else-if="s.status === 'skipped'">—</span>
+            <span v-else-if="s.status === 'running'">•</span>
+            <span v-else>{{ idx+1 }}</span>
+          </div>
+          <div class="step-card-body">
+            <div class="step-card-row">
+              <div class="step-card-name">{{ s.name }}</div>
+              <div class="step-card-note">
+                <span v-if="s.note">{{ s.note }}</span>
+                <span class="log-toggle" v-if="s.logs && s.logs.length" @click="toggleStepLog(s.id)">
+                  {{ showStepLogs[s.id] ? '收起日志' : '查看日志(' + s.logs.length + ')' }}
+                </span>
+              </div>
+            </div>
+            <div class="step-card-desc">{{ s.desc || '' }}
+              <span v-if="typeof s.percent === 'number' && s.status === 'running'" style="color:var(--brand);margin-left:8px">权重 {{ s.percent }}%</span>
+            </div>
+            <div v-if="showStepLogs[s.id] && s.logs && s.logs.length" class="step-card-logs">
+              <div v-for="(lg, li) in s.logs.slice(-50)" :key="li"
+                   :class="['l-line', /\[STDERR\]|失败|error|fail/i.test(lg.line)?'l-err':(/\[DONE\].*退出码 0|\[STDOUT\].*Success/i.test(lg.line)?'l-ok':'')]">{{ lg.line }}</div>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <!-- 常驻实时日志 -->
+      <div class="section-title" style="margin: 18px 0 10px; display: flex; align-items: center; justify-content: space-between;">
+        <span style="display:flex; align-items:center; gap:8px; font-size: 14px; font-weight:600;">
+          <span>实时日志</span>
+          <span class="tag" style="font-size: 11px; color: var(--muted); padding: 2px 8px; border: 1px solid var(--border); border-radius: 999px;">tail -200</span>
+        </span>
+        <span v-if="lastPollTime" style="color: var(--muted); font-size:12px; font-weight: 400;">更新于 {{ lastPollTime }}</span>
+      </div>
+      <div class="log-box" ref="logBoxRef" style="height: 260px; margin-bottom: 12px;">
+        <div v-if="!deployLogLines.length" style="opacity: .55; text-align:center; padding: 16px 0;">
+          等待事件：如果正在执行『一键部署』或运行 RUN_NATIVE=1 向导脚本，下方会自动刷新日志...
+        </div>
+        <div v-for="(l, i) in deployLogLines" :key="i" :class="lineClass(l)">{{ l }}</div>
       </div>
     </div>
 
@@ -330,19 +435,67 @@ createApp({
     const errorsOf = (field) => allErrors.value.find(e => e.field === field);
 
     // ---------- 状态 ----------
+    const prog = reactive({
+      phase: 'config', phaseText: '准备中：请完成 5 步配置',
+      overallPercent: 0, estimatedSecondsLeft: null,
+      startedAt: null, updatedAt: null, finishedAt: null,
+      currentStepId: null, lastError: null,
+      bootstrapSteps: [], deploySteps: [], notes: [],
+    });
+    const showStepLogs = reactive({});
+    const toggleStepLog = (id) => { showStepLogs[id] = !showStepLogs[id]; };
+    const lastPollTime = ref('');
+    const logBoxRef = ref(null);
+    const statusOfStep = (s) => {
+      const st = (s && s.status) || 'pending';
+      if (st === 'ok') return 'ok';
+      if (st === 'skipped') return 'skipped';
+      if (st === 'fail') return 'fail';
+      if (st === 'running') return 'running';
+      return 'pending';
+    };
+    const currentStepList = computed(() => {
+      if (!prog || !prog.bootstrapSteps || !prog.bootstrapSteps.length) return prog.deploySteps || [];
+      const phase = prog.phase || 'config';
+      // bootstrap/deploy 阶段按 phase 精确返回；config/done/error 阶段优先返回 deploy（若已启动），否则返回 bootstrap
+      if (phase === 'bootstrap') return prog.bootstrapSteps;
+      if (phase === 'deploy')    return prog.deploySteps;
+      if (prog.deploySteps && prog.deploySteps.length && prog.deploySteps.some(x => x.status !== 'pending')) return prog.deploySteps;
+      return prog.bootstrapSteps;
+    });
+    const currentStepById = computed(() => {
+      if (!prog.currentStepId) return null;
+      return (currentStepList.value || []).find(s => s.id === prog.currentStepId) || null;
+    });
+    const formatSeconds = (s) => {
+      s = Math.max(0, Number(s) || 0);
+      if (s < 60) return s + ' 秒';
+      const m = Math.floor(s / 60);
+      const r = s % 60;
+      if (m < 60) return `${m}分${r ? ' ' + r + '秒' : ''}`;
+      const h = Math.floor(m / 60);
+      return `${h}小时${m % 60}分`;
+    };
     const allErrors = ref([]);
     const canGoNext = computed(() => {
       return allErrors.value.filter(e => e.step <= step.value).length === 0;
     });
     const allDone = ref(false);
-    const deployState = reactive({ started:false, finished:false, hasError:false, poller:null });
+    const deployState = reactive({ started:false, finished:false, hasError:false, poller:null, progPoller:null });
     const deployLogLines = ref([]);
     const deployBadgeClass = computed(() => {
-      if (!deployState.started) return 'badge-pending';
-      if (!deployState.finished) return 'badge-running';
-      return deployState.hasError ? 'badge-fail' : 'badge-ok';
+      if (!deployState.started && prog.phase !== 'deploy') return 'badge-pending';
+      if (prog.phase === 'deploy' || (!deployState.finished && deployState.started)) return 'badge-running';
+      if (prog.phase === 'error' || deployState.hasError) return 'badge-fail';
+      if (prog.phase === 'done' || deployState.finished) return 'badge-ok';
+      return 'badge-pending';
     });
     const deployBadgeText = computed(() => {
+      if (prog.phase === 'bootstrap') return '准备运行环境中...';
+      if (prog.phase === 'config')    return '配置中（待一键部署）';
+      if (prog.phase === 'deploy')    return '构建 & 启动容器中...';
+      if (prog.phase === 'error')     return prog.lastError || '部署失败，请查看下方红色日志';
+      if (prog.phase === 'done')      return '部署成功';
       if (!deployState.started) return '待执行';
       if (!deployState.finished) return '构建 & 启动中...';
       return deployState.hasError ? '部署失败，请查看上方红色日志' : '部署成功';
@@ -403,6 +556,62 @@ createApp({
         return r.ok;
       } catch (e) { allErrors.value = [{step:step.value, msg:e.message||'校验失败'}]; return false; }
     };
+    // ---------- 轮询（/api/progress 结构化进度 + /api/deploy/log 原始日志）----------
+    const scrollLogToBottom = () => {
+      setTimeout(() => {
+        const el = logBoxRef && logBoxRef.value ? logBoxRef.value : document.querySelector('.log-box');
+        if (el) el.scrollTop = el.scrollHeight;
+      }, 30);
+    };
+    const fetchProgressOnce = async () => {
+      try {
+        const r = await api('/api/progress');
+        if (r && r.progress) {
+          const p = r.progress;
+          for (const k of Object.keys(p)) {
+            if (k === 'bootstrapSteps' || k === 'deploySteps' || k === 'notes') {
+              if (Array.isArray(p[k])) prog[k] = p[k];
+            } else if (k in prog) {
+              prog[k] = p[k];
+            }
+          }
+          // deploy 结束同步
+          if (p.phase === 'done' || p.phase === 'error') {
+            deployState.finished = true;
+            deployState.hasError = p.phase === 'error';
+          }
+        }
+        const d = new Date();
+        lastPollTime.value = d.getHours().toString().padStart(2,'0') + ':'
+                          + d.getMinutes().toString().padStart(2,'0') + ':'
+                          + d.getSeconds().toString().padStart(2,'0');
+      } catch (_) {}
+    };
+    const fetchLogOnce = async () => {
+      try {
+        const d = await api('/api/deploy/log');
+        const before = deployLogLines.value.length;
+        deployLogLines.value = d.lines || [];
+        if (deployLogLines.value.length !== before) scrollLogToBottom();
+        const last10 = deployLogLines.value.slice(-10).join('\n');
+        if (/DONE.*退出码/.test(last10)) {
+          deployState.finished = true;
+          deployState.hasError = /退出码 [1-9]/.test(last10);
+        }
+      } catch (_) {}
+    };
+    const startPollers = () => {
+      if (deployState.progPoller) return;
+      // 结构化进度 1.5s 一次
+      deployState.progPoller = setInterval(fetchProgressOnce, 1500);
+      // 原始日志 2s 一次
+      if (!deployState.poller) deployState.poller = setInterval(fetchLogOnce, 2000);
+    };
+    const stopPollers = () => {
+      if (deployState.progPoller) { clearInterval(deployState.progPoller); deployState.progPoller = null; }
+      if (deployState.poller)      { clearInterval(deployState.poller); deployState.poller = null; }
+    };
+
     const goNext = async () => {
       const ok = await validateNow();
       if (!ok) { return; }
@@ -413,30 +622,34 @@ createApp({
       deployState.started = true;
       deployState.finished = false;
       deployState.hasError = false;
+      // 提前切到 deploy 视图，让 8 张卡片在用户点完立刻可见
+      prog.phase = 'deploy';
+      prog.phaseText = '部署中：正在生成配置文件...';
       try {
         const r = await api('/api/deploy', { method:'POST', body: payload() });
         allDone.value = true;
-        // 每 2s 轮询日志
-        deployState.poller = setInterval(async () => {
-          try {
-            const d = await api('/api/deploy/log');
-            deployLogLines.value = d.lines || [];
-            const last10 = deployLogLines.value.slice(-10).join('\n');
-            if (/DONE.*退出码/.test(last10)) {
-              clearInterval(deployState.poller);
-              deployState.finished = true;
-              deployState.hasError = /退出码 [1-9]/.test(last10);
-            }
-          } catch (_) {}
-        }, 2000);
+        if (r && r.started) {
+          fetchProgressOnce();
+          fetchLogOnce();
+        }
+        startPollers();
       } catch (e) {
         deployLogLines.value = ['[FATAL] ' + (e.message || String(e))];
         deployState.finished = true;
         deployState.hasError = true;
+        prog.phase = 'error';
+        prog.lastError = e.message || String(e);
       }
     };
 
     onMounted(async () => {
+      // 先拉一次进度（如果 RUN_NATIVE=1 正在跑 bootstrap，立刻显示 6 个 step）
+      await fetchProgressOnce();
+      // 拉一次日志（避免用户刚打开页面看到空日志，立刻刷新出来部署/后台输出）
+      await fetchLogOnce();
+      scrollLogToBottom();
+      // 如果页面加载时已经处于 bootstrap 或 deploy 阶段，直接开轮询
+      if (prog.phase === 'bootstrap' || prog.phase === 'deploy') startPollers();
       // 拉 .env.example 默认值填充
       try {
         const r = await api('/api/env-defaults');
@@ -444,22 +657,42 @@ createApp({
           Object.assign(form.site, r.suggested.site || {});
           Object.assign(form.admin, r.suggested.admin || {});
           Object.assign(form.license, r.suggested.license || {});
-          // 如果已有 .env.production（旧文件），提示不要覆盖
           if (r.envOutputExists) {
             console.info('[wizard] 项目目录下已有 .env.production，将覆盖为向导新内容');
           }
         }
       } catch (_) {}
-      // 第一次就校验一下（默认值基本都过）
+      // 启动一个慢轮询：每 5s 检查一次阶段是否切换（防止用户停留在 bootstrap → config 阶段错过开 deploy 轮询）
+      deployState.phaseWatch = setInterval(async () => {
+        try {
+          const r = await api('/api/progress');
+          const p = r && r.progress;
+          if (p) {
+            if ((p.phase === 'deploy' || p.phase === 'bootstrap') && !deployState.progPoller) startPollers();
+            if (p.phase === 'config' && prog.phase !== 'config') {
+              // bootstrap → config：关闭轮询（省资源），只在需要 deploy 时再开
+              prog.phase = p.phase;
+              prog.phaseText = p.phaseText || prog.phaseText;
+              prog.overallPercent = p.overallPercent ?? prog.overallPercent;
+            }
+            if (p.phase === 'done' || p.phase === 'error') stopPollers();
+          }
+        } catch (_) {}
+      }, 5000);
       validateNow();
     });
-    onBeforeUnmount(() => deployState.poller && clearInterval(deployState.poller));
+    onBeforeUnmount(() => {
+      stopPollers();
+      if (deployState.phaseWatch) clearInterval(deployState.phaseWatch);
+    });
 
     return { step, steps, form, showAdminPassword, autoKeys,
              allErrors, errorsOf, canGoNext, randomPwd,
              goNext, startDeploy,
              deployState, deployLogLines, deployBadgeClass, deployBadgeText, lineClass,
-             inferred, allDone };
+             inferred, allDone,
+             prog, showStepLogs, toggleStepLog, lastPollTime, logBoxRef,
+             currentStepList, currentStepById, statusOfStep, formatSeconds };
   }
 }).mount('#app');
 </script>

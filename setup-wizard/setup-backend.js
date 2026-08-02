@@ -29,6 +29,8 @@ const PROJECT_ROOT = process.env.PROJECT_ROOT || path.resolve(__dirname, '..');
 const ENV_EXAMPLE  = path.join(PROJECT_ROOT, '.env.example');
 const ENV_OUTPUT   = path.join(PROJECT_ROOT, '.env.production');
 const DEPLOY_LOG   = '/tmp/sverhub-deploy.log';
+// 结构化进度文件（前端进度条 + 步骤明细从此文件读）
+const PROGRESS_FILE = process.env.SVERHUB_PROGRESS_FILE || '/tmp/sverhub-deploy-progress.json';
 // 原生模式（宿主机没 nginx 时）：把这个环境变量指向 public 目录，
 // Node 后端就同时承担托管静态 SPA 的任务，即使没 nginx 也能打开向导页面。
 const SERVE_STATIC_FROM = process.env.SERVE_STATIC_FROM || '';
@@ -64,6 +66,175 @@ const parseJsonBody = (req) => new Promise((resolve, reject) => {
   req.on('error', reject);
 });
 const fileExists = (p) => { try { return fs.statSync(p).isFile(); } catch (_) { return false; } };
+
+// -------- 结构化进度（给前端"安装明细 & 进度条"用）--------
+// 全局状态：共享 progress 对象，每一步变更都刷一份 JSON 到 PROGRESS_FILE
+// status 枚举：pending | running | ok | fail | skipped
+const DEFAULT_DEPLOY_STEPS = () => ([
+  { id:'write_env',     name:'生成配置文件',   desc:'写入 .env.production（含自动生成的密钥）', percent:6,  status:'pending', logs:[] },
+  { id:'stop_old',      name:'清理旧容器',     desc:'停止之前可能在跑的同名容器，避免端口冲突', percent:4,  status:'pending', logs:[] },
+  { id:'pull_base',     name:'拉取基础镜像',   desc:'拉 PostgreSQL 16 / Node 20 / Nginx Alpine 镜像',     percent:28, status:'pending', logs:[] },
+  { id:'build_backend', name:'构建后端镜像',   desc:'npm install + 打包 ServHub 后端服务',                  percent:20, status:'pending', logs:[] },
+  { id:'build_front',   name:'构建前端镜像',   desc:'npm build 打包 SPA 静态资源 + 注入 Nginx 配置',       percent:18, status:'pending', logs:[] },
+  { id:'start_db',      name:'启动数据库',     desc:'创建数据卷 + 启 PostgreSQL 容器 + 健康检查',          percent:10, status:'pending', logs:[] },
+  { id:'start_app',     name:'启动业务容器',   desc:'frontend / backend / embed_proxy 三个服务拉起',       percent:10, status:'pending', logs:[] },
+  { id:'final_check',   name:'健康检查 & 收尾', desc:'4 个服务全部 healthy + 打印对外访问地址',             percent:4,  status:'pending', logs:[] },
+]);
+function buildInitialProgress(phase = 'config') {
+  return {
+    version: 1,
+    // phase 枚举：
+    //   config   = 用户还在填 5 步表单（进度条不显示百分比，提示"准备中..."）
+    //   bootstrap= 原生 RUN_NATIVE=1 正在装依赖/启 Node/启 nginx/健康检查
+    //   deploy   = 点了一键部署正在跑 docker compose
+    //   done     = 全部完成
+    //   error    = 失败
+    phase,
+    phaseText: phase === 'config'    ? '准备中：请完成 5 步配置'
+             : phase === 'bootstrap' ? '启动向导：正在准备运行环境'
+             : phase === 'deploy'    ? '部署中：正在构建镜像并启动服务'
+             : phase === 'done'      ? '部署完成'
+             :                         '执行出错',
+    startedAt: null,
+    updatedAt: nowIso(),
+    finishedAt: null,
+    overallPercent: 0,
+    currentStepId: null,
+    estimatedSecondsLeft: null,
+    // bootstrap 阶段的 step（shell 脚本会写）；deploy 阶段用 deploySteps
+    bootstrapSteps: [
+      { id:'prepare_dir',    name:'准备安装目录',           status:'pending', desc:'检查 git / 创建 /opt/sverhub（或自定义目录）' },
+      { id:'clone_pull',     name:'拉取项目代码',           status:'pending', desc:'git clone（首次）或 git pull（更新）到 Gitee main 分支最新代码' },
+      { id:'install_deps',   name:'安装系统依赖（node/nginx）', status:'pending', desc:'apt/yum 安装 nodejs + 可选 nginx' },
+      { id:'start_backend',  name:'启动向导后端服务',       status:'pending', desc:'启动 Node setup-backend.js（端口 8787）' },
+      { id:'start_proxy',    name:'启动前端代理（可选）',   status:'pending', desc:'启临时 nginx 暴露 8088；如 NGINX_DISABLE=1 则跳过' },
+      { id:'health_check',   name:'健康检查',               status:'pending', desc:'curl 本地 /api/health 返回 200' },
+    ],
+    deploySteps: DEFAULT_DEPLOY_STEPS(),
+    notes: [],
+    lastError: null,
+  };
+}
+let progress = null;
+try {
+  // 允许同一个 /tmp 文件被多次运行复用：已存在就 load，否则新建一份
+  if (fileExists(PROGRESS_FILE)) {
+    progress = JSON.parse(fs.readFileSync(PROGRESS_FILE, 'utf8') || 'null');
+    if (!progress || !progress.deploySteps || !Array.isArray(progress.deploySteps)) progress = buildInitialProgress('config');
+  } else {
+    progress = buildInitialProgress('config');
+    fs.writeFileSync(PROGRESS_FILE, JSON.stringify(progress, null, 2), 'utf8');
+  }
+} catch (_) {
+  progress = buildInitialProgress('config');
+}
+function saveProgress() {
+  progress.updatedAt = nowIso();
+  try { fs.writeFileSync(PROGRESS_FILE, JSON.stringify(progress, null, 2), 'utf8'); } catch (_) {}
+}
+function setPhase(phase, phaseText) {
+  progress.phase = phase;
+  if (phaseText) progress.phaseText = phaseText;
+  if (phase === 'deploy' && !progress.startedAt) progress.startedAt = nowIso();
+  if ((phase === 'done' || phase === 'error') && !progress.finishedAt) progress.finishedAt = nowIso();
+  saveProgress();
+}
+function recalcOverallPercent() {
+  const arr = progress.phase === 'bootstrap' ? progress.bootstrapSteps : progress.deploySteps;
+  let sum = 0;
+  let doneWeights = 0;
+  for (const s of arr) {
+    const weight = typeof s.percent === 'number' ? s.percent : (progress.phase === 'bootstrap' ? 100 / (arr.length || 1) : 0);
+    sum += weight;
+    if (s.status === 'ok' || s.status === 'skipped') doneWeights += weight;
+    else if (s.status === 'running') doneWeights += weight * 0.5;
+    else if (s.status === 'fail') doneWeights += 0;
+  }
+  const pct = sum > 0 ? Math.round((doneWeights / sum) * 100) : 0;
+  progress.overallPercent = Math.max(0, Math.min(100, pct));
+}
+// --- bootstrap 阶段用（shell 脚本也会直接写这个 JSON 对应字段，Node 读回来就行）---
+function bootstrapStepStatus(id, status, extra) {
+  const step = progress.bootstrapSteps.find(s => s.id === id);
+  if (!step) return;
+  step.status = status;
+  if (extra && typeof extra === 'object') Object.assign(step, extra);
+  if (status === 'running') progress.currentStepId = id;
+  recalcOverallPercent();
+  saveProgress();
+}
+// --- deploy 阶段用 ---
+function deployStep(id) { return progress.deploySteps.find(s => s.id === id); }
+function deploySetStatus(id, status, extra) {
+  const step = deployStep(id);
+  if (!step) return;
+  step.status = status;
+  if (status === 'running') progress.currentStepId = id;
+  if (status === 'ok' && !step.finishedAt) step.finishedAt = nowIso();
+  if (status === 'fail' && !step.failedAt) step.failedAt = nowIso();
+  if (extra && typeof extra === 'object') Object.assign(step, extra);
+  // 推进到下一个步骤 running（如果后面还是 pending）
+  if ((status === 'ok' || status === 'skipped')) {
+    const idx = progress.deploySteps.findIndex(s => s.id === id);
+    for (let i = idx + 1; i < progress.deploySteps.length; i++) {
+      const nx = progress.deploySteps[i];
+      if (nx.status === 'pending') { nx.status = 'running'; progress.currentStepId = nx.id; break; }
+    }
+  }
+  recalcOverallPercent();
+  saveProgress();
+}
+function deployAppendLog(id, line) {
+  const step = deployStep(id);
+  if (!step) return;
+  step.logs = step.logs || [];
+  step.logs.push({ t: nowIso(), line });
+  if (step.logs.length > 120) step.logs = step.logs.slice(-120);
+  saveProgress();
+}
+// 解析 docker compose 的 stdout/stderr 关键字来推进步骤
+function deployDigestLine(rawLine, tag) {
+  const line = String(rawLine || '');
+  // 如果当前没有 running 的步骤，自动把第一个 pending 拉起来
+  let runningStep = progress.deploySteps.find(s => s.status === 'running');
+  if (!runningStep) {
+    const firstPending = progress.deploySteps.find(s => s.status === 'pending');
+    if (firstPending) { firstPending.status = 'running'; progress.currentStepId = firstPending.id; saveProgress(); runningStep = firstPending; }
+  }
+  if (!runningStep) return;
+  deployAppendLog(runningStep.id, `[${tag||'LOG'}] ${line}`);
+  // --- 阶段识别规则 ---
+  if (/Container servhub_db.*(Started|Running|Healthy|healthy)/i.test(line)) deploySetStatus('start_db', 'ok');
+  if (/Container servhub_backend.*Started/i.test(line)) deploySetStatus('start_app', 'running');
+  if (/Container servhub_frontend.*Started/i.test(line)) deploySetStatus('start_app', 'running');
+  if (/Container servhub_embed_proxy.*Started/i.test(line)) deploySetStatus('start_app', 'running');
+  if (/Building\s+backend/i.test(line))   { deploySetStatus('pull_base',  'ok',      { note: '基础镜像就绪（或本地已缓存）' }); deploySetStatus('build_backend','running'); }
+  if (/Building\s+frontend/i.test(line))  { deploySetStatus('build_backend','ok');   deploySetStatus('build_front','running'); }
+  if (/#\d+\s+DONE\s+\d+\.\d+s/i.test(line) || /Successfully built/i.test(line) || /naming to/i.test(line)) {
+    // 后端构建完的标志：先 build_backend running 时遇到 build 结束
+    if (deployStep('build_backend').status === 'running') deploySetStatus('build_backend', 'ok');
+    else if (deployStep('build_front').status === 'running') deploySetStatus('build_front', 'ok');
+  }
+  if (/Pulling\s+\(.*\)|Pull complete|Download complete|Downloaded newer image/i.test(line)) deploySetStatus('pull_base', 'running');
+}
+function markDeployFinished(exitCode) {
+  // 把还在 running 的收尾一下
+  for (const s of progress.deploySteps) {
+    if (s.status === 'running') {
+      if (exitCode === 0) deploySetStatus(s.id, 'ok');
+      else deploySetStatus(s.id, 'fail');
+    }
+  }
+  if (exitCode === 0) {
+    // docker compose up 0 退出码一般代表 up 完成了（容器会 detach），最后 final_check 人工标记为 ok
+    deploySetStatus('final_check', 'ok', { note: 'docker compose -d 完成，容器将继续在后台初始化' });
+    setPhase('done', '部署完成：请按下方访问地址打开系统');
+  } else {
+    progress.lastError = `docker compose 退出码 ${exitCode}，请查看日志中的 [STDERR] 段落`;
+    setPhase('error', `部署失败（退出码 ${exitCode}）`);
+  }
+  saveProgress();
+}
 
 // -------- 读 .env.example，抽出字段与默认值 --------
 function loadEnvExampleFields() {
@@ -183,6 +354,23 @@ function tryStatic(req, res) {
   let urlPath = req.url === '/' ? '/index.html' : req.url;
   // 去掉查询串
   urlPath = urlPath.split('?')[0];
+  // 【关键】/api/ 前缀一律不能走 SPA fallback 成 index.html，否则所有 API 都返回 HTML
+  if (/^\/api(\/|$)/i.test(urlPath)) {
+    let filePath = safeStaticPath(urlPath);
+    if (!filePath) return false;
+    let stat = null;
+    try { stat = fs.statSync(filePath); if (stat && stat.isDirectory()) return false; } catch (_) { return false; }
+    const ext = path.extname(filePath).toLowerCase();
+    const type = MIME[ext] || 'application/octet-stream';
+    const content = fs.readFileSync(filePath);
+    res.writeHead(200, {
+      'Content-Type': type,
+      'Content-Length': Buffer.byteLength(content),
+      'Cache-Control': 'no-cache'
+    });
+    res.end(req.method === 'HEAD' ? undefined : content);
+    return true;
+  }
   let filePath = safeStaticPath(urlPath);
   if (!filePath) return false;
   let stat = null;
@@ -280,14 +468,77 @@ const server = http.createServer(async (req, res) => {
       return sendJson(res, 200, { ok: true, lines: txt.split(/\r?\n/).slice(-200) });
     }
 
+    // 新接口：结构化进度（前端常驻安装明细 & 进度条主要从这个拿）
+    if (req.method === 'GET' && req.url === '/api/progress') {
+      // 读文件最新版本（因为 RUN_NATIVE=1 时 shell 会在 bootstrap 阶段写同一个 progress JSON）
+      try {
+        if (fileExists(PROGRESS_FILE)) {
+          const fresh = JSON.parse(fs.readFileSync(PROGRESS_FILE, 'utf8') || 'null');
+          if (fresh && Array.isArray(fresh.deploySteps)) progress = fresh;
+        }
+      } catch (_) {}
+      // 顺便估一下剩余时间（简单版：running 超过 2 步就线性外推）
+      if (progress.startedAt && (progress.phase === 'bootstrap' || progress.phase === 'deploy')) {
+        try {
+          const secs = Math.max(1, Math.round((Date.now() - new Date(progress.startedAt).getTime()) / 1000));
+          const pct  = Math.max(1, progress.overallPercent || 1);
+          progress.estimatedSecondsLeft = Math.max(3, Math.round(secs * (100 - pct) / pct));
+        } catch (_) {}
+      }
+      return sendJson(res, 200, { ok: true, progress });
+    }
+
+    // 新接口：允许外部（setup-wizard.sh）POST 过来更新 bootstrap 阶段的步骤状态
+    if (req.method === 'POST' && req.url === '/api/progress/bootstrap') {
+      const body = await parseJsonBody(req);
+      const steps = Array.isArray(body.steps) ? body.steps : [];
+      if (progress.phase !== 'bootstrap' && progress.phase === 'config') setPhase('bootstrap');
+      for (const s of steps) {
+        if (!s || !s.id) continue;
+        bootstrapStepStatus(s.id, s.status || 'running', s.extra || {});
+      }
+      if (body.phaseText) progress.phaseText = String(body.phaseText);
+      if (body.overallPercent != null) progress.overallPercent = Number(body.overallPercent) || 0;
+      saveProgress();
+      return sendJson(res, 200, { ok: true, progress });
+    }
+
     if (req.method === 'POST' && req.url === '/api/deploy') {
       const body = await parseJsonBody(req);
       // 1) 先写 env
       const errs = validateForm(body);
       if (errs.length) return sendJson(res, 400, { ok:false, errors:errs });
-      fs.writeFileSync(ENV_OUTPUT, buildEnvContent(body), 'utf8');
+
+      // 1.1) 重置 deploySteps 到全新状态（保留 bootstrap 的 history 也无所谓，只重置 deploy 部分）
+      progress.deploySteps = DEFAULT_DEPLOY_STEPS();
+      progress.startedAt = nowIso();
+      progress.finishedAt = null;
+      progress.lastError = null;
+      progress.overallPercent = 0;
+      progress.notes = progress.notes || [];
+      progress.notes.push(`一键部署开始：${nowIso()}`);
+      setPhase('deploy', '部署中：正在生成配置文件');
+      deploySetStatus('write_env', 'running');
+
+      const envContent = buildEnvContent(body);
+      fs.writeFileSync(ENV_OUTPUT, envContent, 'utf8');
+      deployAppendLog('write_env', `写入环境文件 ${ENV_OUTPUT}（${envContent.length} bytes）`);
+      // env 里含所有自动生成密钥，这一步对用户来说基本瞬时
+      deploySetStatus('write_env', 'ok', { note: `.env.production 已写入，长度 ${envContent.length} B` });
+
       fs.writeFileSync(DEPLOY_LOG, `[${nowIso()}] >> 开始执行 ServHub 一键部署 <<\n`, 'utf8');
-      // 2) 异步执行 docker compose up --build（可能跑 5~15 分钟，避免 HTTP 超时，启动完立即返回一个 "started"）
+      // 2) 可选：先 docker compose down 停旧容器（stop_old step）
+      deploySetStatus('stop_old', 'running');
+      try {
+        cp.execSync('docker compose --env-file .env.production down', { cwd: PROJECT_ROOT, stdio: 'ignore', timeout: 60000 });
+        deployAppendLog('stop_old', '已执行 docker compose --env-file .env.production down（停止旧容器）');
+        deploySetStatus('stop_old', 'ok');
+      } catch (e) {
+        deployAppendLog('stop_old', 'down 失败（允许跳过，可能是第一次部署没有容器）：' + (e && e.message || String(e)));
+        deploySetStatus('stop_old', 'skipped');
+      }
+
+      // 3) 异步执行 docker compose up --build（可能跑 5~15 分钟，避免 HTTP 超时，启动完立即返回一个 "started"）
       const useLowMem = Boolean(body.useLowMemory);
       const composeArgs = ['compose'];
       if (!useLowMem) composeArgs.push('--env-file', '.env.production');
@@ -300,14 +551,21 @@ const server = http.createServer(async (req, res) => {
       });
       const logStream = fs.createWriteStream(DEPLOY_LOG, { flags: 'a' });
       const appendLog = (tag, data) => {
-        const lines = String(data).split(/\r?\n/).filter(Boolean).map(l => `[${nowIso()}] [${tag}] ${l}`).join('\n') + '\n';
-        logStream.write(lines);
+        const lines = String(data).split(/\r?\n/).filter(Boolean);
+        for (const line of lines) {
+          const framed = `[${nowIso()}] [${tag}] ${line}` + '\n';
+          logStream.write(framed);
+          // 同时 feed 给结构化进度解析器
+          try { deployDigestLine(line, tag); } catch (_) {}
+        }
       };
       child.stdout.on('data', d => appendLog('STDOUT', d));
       child.stderr.on('data', d => appendLog('STDERR', d));
       child.on('close', code => {
         appendLog('DONE', `进程退出码 ${code}`);
-        logStream.end();
+        logStream.end(() => {
+          try { markDeployFinished(code); } catch (_) {}
+        });
       });
       return sendJson(res, 200, {
         ok: true,
@@ -316,7 +574,8 @@ const server = http.createServer(async (req, res) => {
         envFile: ENV_OUTPUT,
         useLowMemory: useLowMem,
         cmd: 'docker ' + composeArgs.join(' '),
-        logPollUrl: '/api/deploy/log'
+        logPollUrl: '/api/deploy/log',
+        progressPollUrl: '/api/progress',
       });
     }
 
