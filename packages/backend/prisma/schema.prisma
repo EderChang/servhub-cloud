@@ -793,6 +793,7 @@ model SystemLicense {
   seatsLimit      Int       @default(0)
   deviceId        String
   status          String    @default("active") // active / expired / revoked
+  integritySignature String?
   activatedAt     DateTime  @default(now())
   lastHeartbeatAt DateTime?
   createdAt       DateTime  @default(now())
