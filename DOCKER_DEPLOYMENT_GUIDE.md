@@ -550,3 +550,78 @@ docker compose --env-file .env.production logs -f --tail=20
 ```
 
 部署中遇到问题，把 `docker compose logs backend --tail=200` 的错误输出发给技术支持即可快速定位。
+
+
+## 十、网页可视化设置向导（推荐，服务器上不用手动 vi 任何文件）
+
+> 适用场景：不想在命令行里一个个填 `.env.production` 里的变量？直接跑下面一条命令，
+> 浏览器打开 8088 端口的向导页面，5 个步骤下一步→下一步→一键部署。
+
+### 10.1 一条命令启动向导
+
+```bash
+# ✅ 推荐：复制粘贴到服务器终端直接跑（全程不用输 Gitee 账号密码）
+bash <(curl -fsSL https://gitee.com/xelloss-zhanggangan/sverhub/raw/main/setup-wizard.sh)
+```
+
+可选环境变量（在 bash 前面加）：
+```bash
+# 自定义端口（默认 8088）、自定义安装目录（默认 /opt/sverhub）
+WIZARD_PORT=8089  INSTALL_DIR=/www/sverhub \
+  bash <(curl -fsSL https://gitee.com/xelloss-zhanggangan/sverhub/raw/main/setup-wizard.sh)
+```
+
+脚本会自动完成：
+1. 检测 Docker / docker compose，没有就报错提示先安装
+2. 目录不存在 → 用内置的 Gitee Token 自动拉源码（不用输账号密码）
+3. 目录存在且是 Git 仓库 → 自动把 remote 改成带 Token 的 HTTPS URL，以后 pull 也不用密码
+4. 构建并启动 **servhub-wizard** 独立容器（基于 `docker:27-cli + node20:alpine`，把 `/var/run/docker.sock` 挂进去，这样容器内能控制宿主机 Docker）
+5. 健康检查通过后，打印两个浏览器访问地址：
+   - 本机：`http://localhost:8088/`
+   - 公网：`http://<服务器公网IP>:8088/`
+
+### 10.2 向导页面 5 个步骤
+
+在浏览器打开后，按照下面的表单填（每一步都有实时校验，过不去不能下一步）：
+
+| 步骤 | 页面内容 | 是否必填 |
+|---|---|---|
+| ① 基础配置 | 主站 HTTP 端口、嵌入代理端口、对外域名/IP、是否已启用 HTTPS、是否低内存模式 | 端口必填，域名留空默认用 IP |
+| ② 管理员账号 | 初始管理员账号、邮箱、密码（密码留空会自动生成 12 位强密码并在部署日志里打印） | 账号/邮箱必填，密码可选 |
+| ③ 授权与密钥 | LICENSE_BASE_URL / KEY_ID / CLIENT_KEY，以及 5 个自动生成的随机密钥（PG 密码、JWT 访问/刷新、邮箱配置加密、嵌入代理签名） | 3 个 LICENSE 可选（留空=单机测试模式），5 个密钥留空自动生成 |
+| ④ 邮箱配置（可选） | 是否启用 SMTP、SMTP Host / 端口 / SSL / 账号密码、发件人信息 | 全部可选，后续可在后台再填 |
+| ⑤ 确认部署 | 上方「配置总览」表格（对外 URL、账号、密码、授权是否配置、邮箱、低内存模式）→ 点击「🚀 一键部署」按钮 | - |
+
+### 10.3 「一键部署」到底做了什么
+
+1. **后端生成完整 `.env.production`**：按 .env.example 顺序 + 分组注释，补齐用户未填的 6 组密钥，写回宿主机项目目录。
+2. **调用 `docker compose up -d --build`**：
+   - 普通模式：`--env-file .env.production` 标准编排
+   - 低内存模式：`-f docker-compose.low-memory.yml` 编排
+   - 输出日志实时写入 `/tmp/sverhub-deploy.log`，前端每 2 秒轮询一次显示黑色终端窗口。
+3. **日志检测到 "退出码 0"**：顶部徽章从「构建&启动中」→「部署成功」，下方出现对外 URL 蓝色超链接，直接点进去就是 ServHub。
+
+### 10.4 部署完成后：关闭向导容器（可选）
+
+向导容器只是用来第一次配 env 的，之后日常维护不再需要。可以直接停掉：
+```bash
+# 停掉向导（不影响主服务）
+cd /opt/sverhub/setup-wizard && docker compose down
+
+# 以后哪天想改端口 / 改授权，重新拉起向导再走一遍即可（会覆盖 .env.production）
+cd /opt/sverhub/setup-wizard && docker compose up -d
+```
+
+### 10.5 修改配置不用再手动 vi
+
+如果想改端口 / 授权 / 邮箱，两种方式任选：
+
+- 方式 A（推荐）：重新拉起向导 → 打开浏览器改值 → 再点一次「一键部署」
+  ```bash
+  cd /opt/sverhub/setup-wizard && docker compose up -d
+  # 打开 http://服务器IP:8088 修改后重新部署
+  ```
+- 方式 B（命令行老手）：编辑 `.env.production` → `docker compose --env-file .env.production restart`
+
+---
+

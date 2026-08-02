@@ -1,0 +1,467 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+<title>ServHub · 安装向导</title>
+<script src="https://unpkg.com/vue@3/dist/vue.global.prod.js"></script>
+<style>
+  :root {
+    --bg: #f5f7fb;
+    --card: #ffffff;
+    --border: #e5e7eb;
+    --text: #0f172a;
+    --muted: #64748b;
+    --brand: #4f46e5;   /* indigo */
+    --brand-weak: #eef2ff;
+    --danger: #dc2626;
+    --success: #16a34a;
+    --warning: #d97706;
+  }
+  * { box-sizing: border-box; }
+  html, body { margin: 0; padding: 0; background: var(--bg); color: var(--text);
+    font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei", Roboto, sans-serif; }
+  .wrap { min-height: 100vh; display: flex; align-items: center; justify-content: center; padding: 32px 16px; }
+  .card { width: 100%; max-width: 880px; background: var(--card); border: 1px solid var(--border);
+    border-radius: 12px; box-shadow: 0 10px 30px rgba(15,23,42,0.04); overflow: hidden; }
+  .header { padding: 20px 32px; border-bottom: 1px solid var(--border); display: flex; align-items: center; justify-content: space-between; }
+  .brand { display: flex; align-items: center; gap: 10px; font-weight: 600; font-size: 16px; }
+  .brand-dot { width: 28px; height: 28px; border-radius: 8px; background: var(--brand); display: flex; align-items: center; justify-content: center; color: #fff; font-weight: 700; }
+  .step-info { color: var(--muted); font-size: 13px; }
+  .progress { display: flex; justify-content: space-between; padding: 24px 32px 0; }
+  .step { flex: 1; position: relative; display: flex; flex-direction: column; align-items: center; gap: 6px; padding-bottom: 18px; }
+  .step:not(:last-child)::after { content: ''; position: absolute; top: 18px; left: 55%; width: 90%; height: 2px; background: var(--border); z-index: 0; }
+  .step.done:not(:last-child)::after { background: var(--brand); }
+  .step-circle { width: 36px; height: 36px; border-radius: 50%; border: 2px solid var(--border); display: flex; align-items: center; justify-content: center;
+    font-weight: 600; background: #fff; position: relative; z-index: 1; color: var(--muted); }
+  .step.active .step-circle { border-color: var(--brand); color: var(--brand); background: var(--brand-weak); }
+  .step.done .step-circle { border-color: var(--brand); color: #fff; background: var(--brand); }
+  .step-label { font-size: 13px; color: var(--muted); }
+  .step.active .step-label, .step.done .step-label { color: var(--text); font-weight: 500; }
+  .body { padding: 24px 32px 8px; }
+  .row { display: grid; grid-template-columns: 1fr 1fr; gap: 16px 20px; }
+  .row.single { grid-template-columns: 1fr; }
+  label { display: block; font-size: 13px; color: var(--text); margin-bottom: 6px; font-weight: 500; }
+  label .hint { color: var(--muted); font-weight: 400; margin-left: 4px; font-size: 12px; }
+  input[type=text], input[type=number], input[type=password], input[type=email], select, textarea {
+    width: 100%; padding: 10px 12px; border: 1px solid var(--border); border-radius: 8px; font-size: 14px;
+    background: #fff; color: var(--text); outline: none; transition: all .15s; font-family: inherit; }
+  input:focus, select:focus, textarea:focus { border-color: var(--brand); box-shadow: 0 0 0 3px var(--brand-weak); }
+  input.err, select.err { border-color: var(--danger); }
+  .err-msg { color: var(--danger); font-size: 12px; margin-top: 4px; }
+  .switch { display: inline-flex; align-items: center; gap: 8px; }
+  .switch input { width: 16px; height: 16px; }
+  .section-title { font-size: 15px; font-weight: 600; margin: 18px 0 12px; display: flex; align-items: center; gap: 8px; }
+  .section-title .tag { font-size: 11px; color: var(--muted); padding: 2px 8px; border: 1px solid var(--border); border-radius: 999px; font-weight: 400; }
+  .notice { padding: 12px 14px; border-radius: 8px; background: var(--brand-weak); color: #3730a3; font-size: 13px; line-height: 1.6; margin-bottom: 16px; }
+  .notice.warn { background: #fffbeb; color: #92400e; }
+  .notice.ok { background: #ecfdf5; color: #166534; }
+  .gen-btn { margin-top: 6px; display: inline-block; padding: 6px 10px; border: 1px dashed var(--brand); color: var(--brand); border-radius: 6px; font-size: 12px; cursor: pointer; background: #fff; }
+  .gen-btn:hover { background: var(--brand-weak); }
+  .footer { padding: 16px 32px 24px; display: flex; justify-content: space-between; border-top: 1px solid var(--border); margin-top: 20px; background: #fafafa; }
+  .btn { padding: 10px 18px; border-radius: 8px; border: 1px solid var(--border); background: #fff; font-size: 14px; cursor: pointer; font-weight: 500; }
+  .btn:disabled { opacity: 0.5; cursor: not-allowed; }
+  .btn-primary { background: var(--brand); border-color: var(--brand); color: #fff; }
+  .btn-primary:hover:not(:disabled) { filter: brightness(0.95); }
+  .log-box { background: #0f172a; color: #e2e8f0; padding: 16px; border-radius: 8px; height: 360px; overflow-y: auto; font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 12.5px; line-height: 1.55; }
+  .log-box .d-stdout { color: #e2e8f0; }
+  .log-box .d-stderr { color: #f87171; }
+  .log-box .d-done { color: #34d399; }
+  .badge { display: inline-block; padding: 3px 8px; border-radius: 6px; font-size: 12px; font-weight: 500; }
+  .badge-pending { background: #fef3c7; color: #92400e; }
+  .badge-running { background: var(--brand-weak); color: var(--brand); animation: pulse 1.5s infinite; }
+  .badge-ok { background: #dcfce7; color: var(--success); }
+  .badge-fail { background: #fee2e2; color: var(--danger); }
+  @keyframes pulse { 0%,100% { opacity: 1; } 50% { opacity: 0.6; } }
+  .kv { display: grid; grid-template-columns: 200px 1fr; gap: 6px 16px; font-size: 13.5px; }
+  .kv div.k { color: var(--muted); }
+  .kv div.v { color: var(--text); font-family: ui-monospace, monospace; word-break: break-all; }
+  .spinner { display: inline-block; width: 14px; height: 14px; border: 2px solid #fff; border-top-color: transparent; border-radius: 50%; animation: spin 0.7s linear infinite; vertical-align: -2px; margin-right: 8px; }
+  @keyframes spin { to { transform: rotate(360deg); } }
+  @media (max-width: 720px) { .row { grid-template-columns: 1fr; } .kv { grid-template-columns: 1fr; } }
+</style>
+</head>
+<body>
+<div id="app" class="wrap">
+  <div class="card">
+    <!-- Header -->
+    <div class="header">
+      <div class="brand">
+        <div class="brand-dot">S</div>
+        <div>客策 ServHub · 设置向导</div>
+      </div>
+      <div class="step-info">第 {{ step + 1 }} 步 / 共 5 步</div>
+    </div>
+
+    <!-- Progress -->
+    <div class="progress">
+      <div v-for="(s, i) in steps" :key="s.key" :class="['step', step===i?'active':'', step>i||allDone?'done':'']">
+        <div class="step-circle">{{ step > i ? '✓' : i+1 }}</div>
+        <div class="step-label">{{ s.label }}</div>
+      </div>
+    </div>
+
+    <div class="body">
+      <!-- STEP 0: 基础 -->
+      <div v-if="step===0">
+        <div class="notice">为了能在浏览器里直接访问系统，请先填写对外端口和访问域名。宝塔面板或云服务器<strong>安全组记得放行以下端口</strong>。</div>
+        <div class="row">
+          <div>
+            <label>主站 HTTP 端口<span class="hint">浏览器打开的端口，默认 8090</span></label>
+            <input type="number" v-model.number="form.site.httpPort" :class="{err: errorsOf('httpPort')}" />
+            <div v-if="errorsOf('httpPort')" class="err-msg">HTTP 端口与嵌入代理端口不能相同</div>
+          </div>
+          <div>
+            <label>嵌入代理端口<span class="hint">独立 origin 代理外部页面，默认 8091</span></label>
+            <input type="number" v-model.number="form.site.embedProxyPort" />
+          </div>
+          <div>
+            <label>对外域名 / IP<span class="hint">用户实际访问的地址，如 crm.xxx.com 或服务器公网 IP</span></label>
+            <input type="text" v-model="form.site.publicHost" placeholder="例如 crm.mycompany.com" />
+          </div>
+          <div>
+            <label class="switch">
+              <input type="checkbox" v-model="form.tls.enabled" />
+              已配置 HTTPS（宝塔反向代理或自有证书）
+            </label>
+            <div class="err-msg" style="margin-top:8px">若勾选，系统内部生成的链接会使用 https:// 开头</div>
+          </div>
+        </div>
+
+        <div class="section-title">内存优化 <span class="tag">可选</span></div>
+        <div class="row single">
+          <div>
+            <label class="switch">
+              <input type="checkbox" v-model="form.useLowMemory" />
+              启用低内存模式（服务器内存 ≤ 2GB 推荐勾选）
+            </label>
+            <div class="err-msg" style="margin-top:8px">勾选后将使用 docker-compose.low-memory.yml，数据库与后端内存限制在 256MB 以内，建议同时添加 2GB Swap。</div>
+          </div>
+        </div>
+      </div>
+
+      <!-- STEP 1: 管理员 -->
+      <div v-if="step===1">
+        <div class="notice ok">首次启动时系统会自动使用下方信息创建超级管理员。安装完成后请立刻在后台修改密码。</div>
+        <div class="row">
+          <div>
+            <label>管理员账号<span class="hint">默认 admin</span></label>
+            <input type="text" v-model="form.admin.username" :class="{err: errorsOf('username')}" />
+            <div v-if="errorsOf('username')" class="err-msg">账号至少 2 位</div>
+          </div>
+          <div>
+            <label>管理员邮箱<span class="hint">用于接收系统通知</span></label>
+            <input type="email" v-model="form.admin.email" :class="{err: errorsOf('email')}" />
+            <div v-if="errorsOf('email')" class="err-msg">邮箱格式不正确</div>
+          </div>
+          <div>
+            <label>初始密码<span class="hint">留空则自动生成 12 位强密码</span></label>
+            <input type="text" v-model="form.admin.password" placeholder="留空自动生成" :class="{err: errorsOf('password')}" />
+            <button type="button" class="gen-btn" @click="form.admin.password = randomPwd(12)">🎲 生成 12 位强密码</button>
+            <div v-if="errorsOf('password')" class="err-msg">密码至少 6 位</div>
+          </div>
+          <div>
+            <label class="switch" style="margin-top:28px">
+              <input type="checkbox" v-model="showAdminPassword" />
+              显示当前自动生成的管理员密码
+            </label>
+          </div>
+        </div>
+      </div>
+
+      <!-- STEP 2: 授权系统 -->
+      <div v-if="step===2">
+        <div class="notice warn">授权系统是 ServHub 运行的基础。如果暂时没有授权信息，可以先留空跑单机测试；生产环境必须填写，否则后端启动失败。</div>
+        <div class="row">
+          <div>
+            <label>授权服务地址<span class="hint">默认 https://cdkf.work/auth</span></label>
+            <input type="text" v-model="form.license.baseUrl" placeholder="https://cdkf.work/auth" />
+          </div>
+          <div>
+            <label>LICENSE_KEY_ID<span class="hint">授权后台 SDK 密钥页生成</span></label>
+            <input type="text" v-model="form.license.keyId" placeholder="例如 8244cd4c4bb7fb25" />
+          </div>
+          <div style="grid-column: 1 / -1">
+            <label>LICENSE_CLIENT_KEY<span class="hint">长 64 位十六进制，生成时只显示一次</span></label>
+            <input type="text" v-model="form.license.clientKey" placeholder="例如 d4ce365215ee9966e7520d9ada7219643d38fef6..." />
+            <div v-if="errorsOf('license')" class="err-msg">KEY_ID 和 CLIENT_KEY 必须同时填写或同时留空</div>
+          </div>
+        </div>
+        <div class="section-title">其他必填密钥 <span class="tag">一般不用改，留空自动生成</span></div>
+        <div class="notice">以下 5 项如果留空，向导会自动生成 64 位安全随机数。点击任意一项的「生成」按钮手动重生成。</div>
+        <div class="row single">
+          <div v-for="k in autoKeys" :key="k.key">
+            <label>{{ k.label }}<span class="hint">{{ k.desc }}</span></label>
+            <div style="display:flex; gap:8px">
+              <input type="text" v-model="form.env[k.key]" :placeholder="'留空自动生成 ' + (k.bytes*2) + ' 位随机数'" />
+              <button type="button" class="gen-btn" @click="form.env[k.key] = randomPwd(k.bytes*2)">🎲 生成</button>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <!-- STEP 3: 邮箱（可选） -->
+      <div v-if="step===3">
+        <div class="notice">邮箱用于「找回密码 / 邀请用户 / 系统告警」。暂时不填也可以，后续在后台邮件配置页再填。</div>
+        <div class="row single">
+          <div>
+            <label class="switch">
+              <input type="checkbox" v-model="form.mail.enabled" />
+              启用 SMTP 邮箱发送
+            </label>
+          </div>
+        </div>
+        <template v-if="form.mail.enabled">
+          <div class="row">
+            <div><label>SMTP 服务器</label><input v-model="form.mail.host" placeholder="smtp.exmail.qq.com / smtp.qq.com" /></div>
+            <div><label>端口</label><input type="number" v-model.number="form.mail.port" /></div>
+            <div><label class="switch" style="margin-top:28px"><input type="checkbox" v-model="form.mail.secure" />465 / SSL 加密（端口一般 465 则勾选）</label></div>
+            <div></div>
+            <div><label>SMTP 账号</label><input v-model="form.mail.user" placeholder="you@company.com" /></div>
+            <div><label>SMTP 密码 / 授权码</label><input type="password" v-model="form.mail.pass" /></div>
+            <div><label>发件人显示名称</label><input v-model="form.mail.fromName" placeholder="客策 ServHub" /></div>
+            <div><label>发件人邮箱</label><input v-model="form.mail.fromAddress" placeholder="no-reply@company.com" /></div>
+          </div>
+        </template>
+      </div>
+
+      <!-- STEP 4: 确认 & 部署 -->
+      <div v-if="step===4">
+        <div class="section-title">配置总览</div>
+        <div class="kv">
+          <div class="k">对外 URL</div><div class="v">{{ inferred.appPublicUrl }}</div>
+          <div class="k">主站端口</div><div class="v">{{ form.site.httpPort }}（宝塔/安全组记得放行）</div>
+          <div class="k">嵌入代理端口</div><div class="v">{{ form.site.embedProxyPort }}</div>
+          <div class="k">管理员账号</div><div class="v">{{ form.admin.username }} &lt;{{ form.admin.email }}&gt;</div>
+          <div class="k">管理员初始密码</div>
+          <div class="v">
+            <span v-if="form.admin.password">{{ form.admin.password }}</span>
+            <span v-else style="color: var(--warning)">（部署完成后将自动生成并在上方日志中打印，请务必复制保存）</span>
+          </div>
+          <div class="k">授权服务对接</div>
+          <div class="v">
+            <span v-if="form.license.keyId && form.license.clientKey">已配置（KEY_ID={{ form.license.keyId }}）</span>
+            <span v-else style="color: var(--warning)">未配置（仅用于本地测试，生产环境必须配置）</span>
+          </div>
+          <div class="k">邮箱 SMTP</div>
+          <div class="v">{{ form.mail.enabled ? ('启用 - ' + form.mail.host + ':' + form.mail.port) : '未启用（可后续在后台填）' }}</div>
+          <div class="k">低内存模式</div><div class="v">{{ form.useLowMemory ? '已启用' : '不启用' }}</div>
+          <div class="k">输出环境文件</div><div class="v">项目目录下的 .env.production（自动生成 5 个密钥 + 密码哈希）</div>
+        </div>
+
+        <div class="section-title">一键部署 <span class="tag">核心操作</span></div>
+        <div class="notice" v-if="!deployState.started">
+          点击下方按钮后，将执行：① 写入完整 .env.production → ② 拉取基础镜像（PostgreSQL 16、Node 20、Nginx Alpine）→ ③ 构建后端/前端镜像 → ④ docker compose up -d。
+          首次大约需要 5~15 分钟，取决于服务器网络。请<strong>不要关闭此页面</strong>，实时日志会显示在下方。
+        </div>
+        <div class="log-box" v-if="deployLogLines.length">
+          <div v-for="(l, i) in deployLogLines" :key="i" :class="lineClass(l)">{{ l }}</div>
+        </div>
+        <div v-if="!deployLogLines.length && !deployState.started" style="color:var(--muted); text-align:center; padding:24px 0; font-size:13px">点击下方按钮后日志会开始刷新...</div>
+        <div style="margin-top:12px; display:flex; align-items:center; gap:10px">
+          <span :class="['badge', deployBadgeClass]">{{ deployBadgeText }}</span>
+          <span style="color: var(--muted); font-size: 13px" v-if="deployState.started && !deployState.finished">正在构建镜像 & 启动容器，请耐心等待...</span>
+          <span style="color: var(--success); font-size: 13px" v-if="deployState.finished && !deployState.hasError">部署完成！可用以下地址登录：<a :href="inferred.appPublicUrl" target="_blank">{{ inferred.appPublicUrl }}</a></span>
+        </div>
+      </div>
+    </div>
+
+    <!-- Footer -->
+    <div class="footer">
+      <div>
+        <button class="btn" :disabled="step===0 || deployState.started" @click="step--">&larr; 上一步</button>
+      </div>
+      <div>
+        <button v-if="step===4" class="btn btn-primary" :disabled="deployState.started || !canGoNext" @click="startDeploy">
+          <span v-if="deployState.started"><span class="spinner"></span>部署中...</span>
+          <span v-else>🚀 一键部署（写入 env + 启动容器）</span>
+        </button>
+        <button v-else class="btn btn-primary" :disabled="!canGoNext" @click="goNext">{{ step===3 ? '确认配置并进入部署页' : '下一步 &rarr;' }}</button>
+      </div>
+    </div>
+  </div>
+</div>
+
+<script>
+const { createApp, reactive, ref, computed, onMounted, onBeforeUnmount } = Vue;
+createApp({
+  setup() {
+    const step = ref(0);
+    const steps = [
+      { key:'site',    label:'基础配置' },
+      { key:'admin',   label:'管理员账号' },
+      { key:'license', label:'授权与密钥' },
+      { key:'mail',    label:'邮箱(可选)' },
+      { key:'deploy',  label:'部署' },
+    ];
+    const defaults = {
+      site:{ httpPort:8090, embedProxyPort:8091, publicHost: location.hostname || '127.0.0.1' },
+      admin:{ username:'admin', email:'admin@example.com', password:'' },
+      license:{ baseUrl:'https://cdkf.work/auth', keyId:'', clientKey:'' },
+      mail:{ enabled:false, host:'', port:465, secure:true, user:'', pass:'', fromName:'客策 ServHub', fromAddress:'' },
+      env:{},
+      tls:{ enabled:false },
+      useLowMemory:false
+    };
+    const form = reactive(JSON.parse(JSON.stringify(defaults)));
+    const showAdminPassword = ref(true);
+    const autoKeys = [
+      { key:'POSTGRES_PASSWORD',  label:'PostgreSQL 密码',           desc:'连接数据库用', bytes:32 },
+      { key:'JWT_ACCESS_SECRET',  label:'JWT 访问令牌密钥',           desc:'登录 Session 签名', bytes:32 },
+      { key:'JWT_REFRESH_SECRET', label:'JWT 刷新令牌密钥',           desc:'需与上面不同', bytes:32 },
+      { key:'MAIL_CONFIG_SECRET', label:'邮箱配置加密密钥',           desc:'后台存储 SMTP 密码用', bytes:32 },
+      { key:'EMBED_PROXY_SECRET', label:'嵌入代理签名密钥',           desc:'代理外部页面时防篡改', bytes:32 },
+    ];
+
+    // ---------- 工具 ----------
+    const randomPwd = (n=16) => {
+      const chars = 'abcdefghijkmnpqrstuvwxyzABCDEFGHJKLMNPQRSTUVWXYZ23456789!@#$%^&';
+      const arr = new Uint8Array(n); crypto.getRandomValues(arr);
+      return Array.from(arr).map(b => chars.charCodeAt(b % chars.length)).map(c => String.fromCharCode(c)).join('');
+    };
+    const api = async (path, opts={}) => {
+      const r = await fetch(path, Object.assign({
+        headers: { 'Content-Type': 'application/json' },
+      }, opts, { body: opts.body != null ? JSON.stringify(opts.body) : undefined }));
+      const data = await r.json().catch(() => ({}));
+      if (!r.ok && !data.ok) throw Object.assign(new Error(data.error || ('HTTP ' + r.status)), data);
+      return data;
+    };
+    const errorsOf = (field) => allErrors.value.find(e => e.field === field);
+
+    // ---------- 状态 ----------
+    const allErrors = ref([]);
+    const canGoNext = computed(() => {
+      return allErrors.value.filter(e => e.step <= step.value).length === 0;
+    });
+    const allDone = ref(false);
+    const deployState = reactive({ started:false, finished:false, hasError:false, poller:null });
+    const deployLogLines = ref([]);
+    const deployBadgeClass = computed(() => {
+      if (!deployState.started) return 'badge-pending';
+      if (!deployState.finished) return 'badge-running';
+      return deployState.hasError ? 'badge-fail' : 'badge-ok';
+    });
+    const deployBadgeText = computed(() => {
+      if (!deployState.started) return '待执行';
+      if (!deployState.finished) return '构建 & 启动中...';
+      return deployState.hasError ? '部署失败，请查看上方红色日志' : '部署成功';
+    });
+    const lineClass = (l) => {
+      if (l.includes('[STDERR]')) return 'd-stderr';
+      if (l.includes('DONE') && l.includes('退出码')) {
+        return l.includes('退出码 0') ? 'd-done' : 'd-stderr';
+      }
+      return 'd-stdout';
+    };
+    const inferred = computed(() => {
+      const scheme = form.tls.enabled ? 'https' : 'http';
+      const host = form.site.publicHost || '127.0.0.1';
+      const port = Number(form.site.httpPort) || 8090;
+      const showPort = (scheme==='http' && port===80) || (scheme==='https' && port===443) ? '' : ':' + port;
+      return { appPublicUrl: `${scheme}://${host}${showPort}` };
+    });
+
+    // ---------- 方法 ----------
+    const syncMailToEnv = () => {
+      if (form.mail.enabled) {
+        Object.assign(form.env, {
+          MAIL_ENABLED: 'true',
+          SMTP_HOST: form.mail.host,
+          SMTP_PORT: String(form.mail.port),
+          SMTP_SECURE: form.mail.secure ? 'true' : 'false',
+          SMTP_USER: form.mail.user,
+          SMTP_PASS: form.mail.pass,
+          MAIL_FROM_NAME: form.mail.fromName,
+          MAIL_FROM_ADDRESS: form.mail.fromAddress,
+        });
+      } else {
+        Object.assign(form.env, {
+          MAIL_ENABLED: 'false'
+        });
+      }
+    };
+    const payload = () => {
+      // 把 admin / license 塞进 form.env，后端 buildEnvContent 会用 form.env.* 来合并
+      Object.assign(form.env, {
+        ADMIN_USERNAME: form.admin.username,
+        ADMIN_EMAIL: form.admin.email,
+      });
+      if (form.admin.password) form.env.ADMIN_PASSWORD = form.admin.password;
+      if (form.license.baseUrl)  form.env.LICENSE_BASE_URL  = form.license.baseUrl;
+      if (form.license.keyId)    form.env.LICENSE_KEY_ID    = form.license.keyId;
+      if (form.license.clientKey)form.env.LICENSE_CLIENT_KEY = form.license.clientKey;
+      form.env.SERVHUB_HTTP_PORT = String(form.site.httpPort);
+      form.env.SERVHUB_EMBED_PROXY_PORT = String(form.site.embedProxyPort);
+      syncMailToEnv();
+      return { site:form.site, admin:form.admin, license:form.license, mail:form.mail, env:form.env, tls:form.tls, useLowMemory:form.useLowMemory };
+    };
+    const validateNow = async () => {
+      try {
+        const r = await api('/api/validate', { method:'POST', body: payload() });
+        allErrors.value = r.errors || [];
+        return r.ok;
+      } catch (e) { allErrors.value = [{step:step.value, msg:e.message||'校验失败'}]; return false; }
+    };
+    const goNext = async () => {
+      const ok = await validateNow();
+      if (!ok) { return; }
+      if (step.value < steps.length - 1) step.value++;
+    };
+    const startDeploy = async () => {
+      if (!(await validateNow())) return;
+      deployState.started = true;
+      deployState.finished = false;
+      deployState.hasError = false;
+      try {
+        const r = await api('/api/deploy', { method:'POST', body: payload() });
+        allDone.value = true;
+        // 每 2s 轮询日志
+        deployState.poller = setInterval(async () => {
+          try {
+            const d = await api('/api/deploy/log');
+            deployLogLines.value = d.lines || [];
+            const last10 = deployLogLines.value.slice(-10).join('\n');
+            if (/DONE.*退出码/.test(last10)) {
+              clearInterval(deployState.poller);
+              deployState.finished = true;
+              deployState.hasError = /退出码 [1-9]/.test(last10);
+            }
+          } catch (_) {}
+        }, 2000);
+      } catch (e) {
+        deployLogLines.value = ['[FATAL] ' + (e.message || String(e))];
+        deployState.finished = true;
+        deployState.hasError = true;
+      }
+    };
+
+    onMounted(async () => {
+      // 拉 .env.example 默认值填充
+      try {
+        const r = await api('/api/env-defaults');
+        if (r && r.suggested) {
+          Object.assign(form.site, r.suggested.site || {});
+          Object.assign(form.admin, r.suggested.admin || {});
+          Object.assign(form.license, r.suggested.license || {});
+          // 如果已有 .env.production（旧文件），提示不要覆盖
+          if (r.envOutputExists) {
+            console.info('[wizard] 项目目录下已有 .env.production，将覆盖为向导新内容');
+          }
+        }
+      } catch (_) {}
+      // 第一次就校验一下（默认值基本都过）
+      validateNow();
+    });
+    onBeforeUnmount(() => deployState.poller && clearInterval(deployState.poller));
+
+    return { step, steps, form, showAdminPassword, autoKeys,
+             allErrors, errorsOf, canGoNext, randomPwd,
+             goNext, startDeploy,
+             deployState, deployLogLines, deployBadgeClass, deployBadgeText, lineClass,
+             inferred, allDone };
+  }
+}).mount('#app');
+</script>
+</body>
+</html>
