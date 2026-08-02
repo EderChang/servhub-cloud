@@ -152,11 +152,12 @@ export default function MainLayout() {
     loadNavigationSettings();
     window.addEventListener('bi-dashboard-definitions-changed', loadDashboardDefinitions);
     window.addEventListener('navigation-config-changed', loadNavigationSettings);
-    // 定期刷新实体列表（60秒），确保多用户间的实体变更能同步
-    const entityInterval = setInterval(() => loadEntities(true), 60_000);
-    // 定期刷新用户权限（60秒），管理员修改角色权限后无需重新登录即可生效
+    // 后台轮询保持保守频率，降低小内存主机数据库与网络压力；窗口重新聚焦时仍会立即刷新。
+    const backgroundRefreshMs = 180_000;
+    const entityInterval = setInterval(() => loadEntities(true), backgroundRefreshMs);
+    // 管理员修改角色权限后最多三分钟同步，重新聚焦窗口时立即同步。
     const { refreshPermissions } = useAuthStore.getState();
-    const permInterval = setInterval(() => void refreshPermissions(), 60_000);
+    const permInterval = setInterval(() => void refreshPermissions(), backgroundRefreshMs);
     // 窗口获得焦点时刷新实体列表 + 权限
     const handleFocus = () => {
       void loadEntities(true);

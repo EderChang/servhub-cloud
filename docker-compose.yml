@@ -1,6 +1,12 @@
 # Docker Compose - 客策ServHub客服一体化工作台系统生产环境部署
 # 使用: docker compose --env-file .env.production up -d --build
 
+x-logging: &servhub-logging
+  driver: local
+  options:
+    max-size: ${DOCKER_LOG_MAX_SIZE:-10m}
+    max-file: ${DOCKER_LOG_MAX_FILES:-2}
+
 services:
   # ============ PostgreSQL 数据库 ============
   db:
@@ -15,17 +21,22 @@ services:
       - db_data:/var/lib/postgresql/data
       - ./postgresql.conf:/etc/postgresql/postgresql.conf:ro
     command: postgres -c config_file=/etc/postgresql/postgresql.conf
+    shm_size: 64m
+    mem_limit: 384m
+    mem_reservation: 128m
+    pids_limit: 100
+    logging: *servhub-logging
     healthcheck:
       test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_USER:-servhub} -d ${POSTGRES_DB:-servhub_system}"]
-      interval: 10s
+      interval: 30s
       timeout: 5s
       retries: 5
     deploy:
       resources:
         limits:
-          memory: 512M
+          memory: 384M
         reservations:
-          memory: 256M
+          memory: 128M
     networks:
       - servhub_network
 
@@ -42,7 +53,8 @@ services:
         condition: service_healthy
     environment:
       NODE_ENV: production
-      DATABASE_URL: postgresql://${POSTGRES_USER:-servhub}:${POSTGRES_PASSWORD:-servhub_pass_2026}@db:5432/${POSTGRES_DB:-servhub_system}?schema=public&connection_limit=3&pool_timeout=10
+      DATABASE_URL: postgresql://${POSTGRES_USER:-servhub}:${POSTGRES_PASSWORD:-servhub_pass_2026}@db:5432/${POSTGRES_DB:-servhub_system}?schema=public&connection_limit=${DATABASE_CONNECTION_LIMIT:-3}&pool_timeout=10
+      PRISMA_SCHEMA_SYNC: ${PRISMA_SCHEMA_SYNC:-auto}
       JWT_ACCESS_SECRET: ${JWT_ACCESS_SECRET}
       JWT_REFRESH_SECRET: ${JWT_REFRESH_SECRET}
       JWT_ACCESS_EXPIRES_IN: 15m
@@ -64,24 +76,31 @@ services:
       EMBED_PROXY_SECRET: ${EMBED_PROXY_SECRET:-}
       UPLOAD_DIR: /app/uploads
       MAX_FILE_SIZE: 10485760
+      ATTENDANCE_SWEEP_INTERVAL_MS: ${ATTENDANCE_SWEEP_INTERVAL_MS:-60000}
+      OCR_TESSERACT_IDLE_MS: ${OCR_TESSERACT_IDLE_MS:-120000}
+      OCR_MAX_IMAGE_SIZE_BYTES: ${OCR_MAX_IMAGE_SIZE_BYTES:-10485760}
       # 限制 Node.js V8 堆内存上限 (MB)
-      NODE_OPTIONS: "--max-old-space-size=256"
+      NODE_OPTIONS: "--max-old-space-size=${BACKEND_NODE_MAX_OLD_SPACE_SIZE:-224} --max-semi-space-size=${BACKEND_NODE_MAX_SEMI_SPACE_SIZE:-8}"
     volumes:
       - uploads:/app/uploads
       - license_data:/app/data
+    mem_limit: 384m
+    mem_reservation: 192m
+    pids_limit: 200
+    logging: *servhub-logging
     healthcheck:
       test: ["CMD", "node", "-e", "fetch('http://127.0.0.1:4000/api/health').then(r=>{if(!r.ok)process.exit(1)}).catch(()=>process.exit(1))"]
-      interval: 15s
+      interval: 30s
       timeout: 5s
       start_period: 30s
       retries: 5
     deploy:
       resources:
         limits:
-          memory: 512M
+          memory: 384M
           cpus: '1.0'
         reservations:
-          memory: 256M
+          memory: 192M
     networks:
       - servhub_network
 
@@ -96,25 +115,33 @@ services:
     command: ["node", "packages/backend/dist/embed-proxy.main.js"]
     environment:
       NODE_ENV: production
+      PRISMA_SCHEMA_SYNC: "off"
       JWT_ACCESS_SECRET: ${JWT_ACCESS_SECRET}
       EMBED_PROXY_SECRET: ${EMBED_PROXY_SECRET:-}
       EMBED_PROXY_HOST: 0.0.0.0
       EMBED_PROXY_PORT: 4100
-      EMBED_PROXY_MAX_BODY_SIZE: ${EMBED_PROXY_MAX_BODY_SIZE:-20971520}
+      EMBED_PROXY_MAX_BODY_SIZE: ${EMBED_PROXY_MAX_BODY_SIZE:-8388608}
+      EMBED_PROXY_MAX_TEXT_SIZE: ${EMBED_PROXY_MAX_TEXT_SIZE:-8388608}
       EMBED_PROXY_ALLOW_PRIVATE_NETWORK: ${EMBED_PROXY_ALLOW_PRIVATE_NETWORK:-false}
-      NODE_OPTIONS: "--max-old-space-size=128"
+      EMBED_PROXY_MAX_SESSIONS: ${EMBED_PROXY_MAX_SESSIONS:-256}
+      EMBED_PROXY_SESSION_TTL_MS: ${EMBED_PROXY_SESSION_TTL_MS:-1800000}
+      NODE_OPTIONS: "--max-old-space-size=${EMBED_PROXY_NODE_MAX_OLD_SPACE_SIZE:-96} --max-semi-space-size=4"
     ports:
       - "8091:4100"
+    mem_limit: 192m
+    mem_reservation: 64m
+    pids_limit: 100
+    logging: *servhub-logging
     healthcheck:
       test: ["CMD", "node", "-e", "fetch('http://127.0.0.1:4100/health').then(r=>{if(!r.ok)process.exit(1)}).catch(()=>process.exit(1))"]
-      interval: 15s
+      interval: 30s
       timeout: 5s
       start_period: 10s
       retries: 5
     deploy:
       resources:
         limits:
-          memory: 256M
+          memory: 192M
           cpus: '0.5'
         reservations:
           memory: 64M
@@ -135,10 +162,14 @@ services:
       - "8090:80"
     volumes:
       - ./nginx-videos:/usr/share/nginx/html/videos:ro
+    mem_limit: 96m
+    mem_reservation: 32m
+    pids_limit: 64
+    logging: *servhub-logging
     deploy:
       resources:
         limits:
-          memory: 512M
+          memory: 96M
           cpus: '1.0'
         reservations:
           memory: 32M

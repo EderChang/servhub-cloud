@@ -24,7 +24,10 @@ import {
 
 const AWAY_AFTER_SECONDS = 3 * 60;
 const CHECKOUT_AFTER_SECONDS = 5 * 60;
-const SWEEP_INTERVAL_MS = 30 * 1000;
+const SWEEP_INTERVAL_MS = Math.max(
+  30_000,
+  Number.parseInt(process.env.ATTENDANCE_SWEEP_INTERVAL_MS || '60000', 10) || 60_000,
+);
 
 @Injectable()
 export class HrmsAttendanceService implements OnModuleInit, OnModuleDestroy {

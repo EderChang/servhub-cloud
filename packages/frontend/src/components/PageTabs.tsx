@@ -141,6 +141,7 @@ class TabStore {
   refreshTick: number = 0;
   refreshTargetKey: string | null = null;
   listeners: Set<() => void> = new Set();
+  pathLabels: Record<string, string> = {};
 
   setTabs(tabs: TabItem[]) {
     if (this.tabs === tabs) return;
@@ -155,6 +156,16 @@ class TabStore {
   setActiveKey(key: string) {
     this.activeKey = key;
     this.listeners.forEach((l) => l());
+  }
+  setPathLabel(path: string, label: string) {
+    const normalizedLabel = label.trim();
+    if (!normalizedLabel || this.pathLabels[path] === normalizedLabel) return;
+    this.pathLabels = { ...this.pathLabels, [path]: normalizedLabel };
+    this.tabs = this.tabs.map((tab) => tab.key === path ? { ...tab, label: normalizedLabel } : tab);
+    this.listeners.forEach((listener) => listener());
+  }
+  getPathLabel(path: string) {
+    return this.pathLabels[path];
   }
   triggerRefresh(key: string) {
     this.refreshKeys = { ...this.refreshKeys, [key]: (this.refreshKeys[key] ?? 0) + 1 };
@@ -256,9 +267,19 @@ export default function PageTabs() {
     tabStore.setRefreshKeys(refreshKeys);
   }, [refreshKeys]);
 
+  // 嵌入页面等异步页面可以在配置加载完成后更新当前页签名称。
+  useEffect(() => {
+    const listener = () => {
+      setTabsState(tabStore.tabs);
+      setRefreshKeysState(tabStore.refreshKeys);
+    };
+    tabStore.listeners.add(listener);
+    return () => { tabStore.listeners.delete(listener); };
+  }, []);
+
   // 当路由变化时，自动添加标签
   useEffect(() => {
-    const label = pathToLabel(currentPath);
+    const label = tabStore.getPathLabel(currentPath) || pathToLabel(currentPath);
     setTabs((prev) => {
       const existing = prev.find((t) => t.key === currentPath);
       if (existing) {

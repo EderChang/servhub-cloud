@@ -2,6 +2,7 @@ import { createServer, IncomingMessage, ServerResponse } from 'http';
 import { lookup } from 'dns/promises';
 import { isIP } from 'net';
 import { resolve } from 'path';
+import { Readable } from 'stream';
 import { config as loadDotEnv } from 'dotenv';
 import { verifyEmbedProxyToken, type EmbedProxyTokenPayload } from './modules/embed/embed-token';
 
@@ -17,10 +18,36 @@ interface StoredCookie {
   expiresAt?: number;
 }
 
-const cookieJars = new Map<string, Map<string, StoredCookie>>();
+interface CookieJarEntry {
+  cookies: Map<string, StoredCookie>;
+  lastAccessAt: number;
+}
+
+const cookieJars = new Map<string, CookieJarEntry>();
 const maxRequestBody = Number.parseInt(process.env.EMBED_PROXY_MAX_BODY_SIZE || '20971520', 10);
+const maxTextResponse = Number.parseInt(process.env.EMBED_PROXY_MAX_TEXT_SIZE || '8388608', 10);
+const maxSessions = Math.max(16, Number.parseInt(process.env.EMBED_PROXY_MAX_SESSIONS || '256', 10) || 256);
+const sessionTtlMs = Math.max(60_000, Number.parseInt(process.env.EMBED_PROXY_SESSION_TTL_MS || '1800000', 10) || 1_800_000);
 const allowPrivateNetwork = process.env.EMBED_PROXY_ALLOW_PRIVATE_NETWORK === 'true';
 const requestTimeout = Number.parseInt(process.env.EMBED_PROXY_REQUEST_TIMEOUT_MS || '30000', 10);
+
+function cleanupCookieJars(now = Date.now()) {
+  for (const [nonce, entry] of cookieJars) {
+    if (now - entry.lastAccessAt > sessionTtlMs) cookieJars.delete(nonce);
+  }
+  while (cookieJars.size > maxSessions) {
+    let oldestNonce: string | undefined;
+    let oldestAccess = Number.POSITIVE_INFINITY;
+    for (const [nonce, entry] of cookieJars) {
+      if (entry.lastAccessAt < oldestAccess) {
+        oldestNonce = nonce;
+        oldestAccess = entry.lastAccessAt;
+      }
+    }
+    if (!oldestNonce) break;
+    cookieJars.delete(oldestNonce);
+  }
+}
 
 function sendText(res: ServerResponse, status: number, message: string) {
   res.statusCode = status;
@@ -60,11 +87,15 @@ function getSetCookieHeaders(headers: Headers) {
 }
 
 function storeCookies(nonce: string, headers: Headers) {
-  let jar = cookieJars.get(nonce);
-  if (!jar) {
-    jar = new Map();
-    cookieJars.set(nonce, jar);
+  const now = Date.now();
+  let entry = cookieJars.get(nonce);
+  if (!entry) {
+    cleanupCookieJars(now);
+    entry = { cookies: new Map(), lastAccessAt: now };
+    cookieJars.set(nonce, entry);
   }
+  entry.lastAccessAt = now;
+  const jar = entry.cookies;
   for (const rawCookie of getSetCookieHeaders(headers)) {
     const parts = rawCookie.split(';').map((part) => part.trim());
     const separator = parts[0]?.indexOf('=') ?? -1;
@@ -90,8 +121,10 @@ function storeCookies(nonce: string, headers: Headers) {
 }
 
 function getCookieHeader(nonce: string, target: URL) {
-  const jar = cookieJars.get(nonce);
-  if (!jar) return '';
+  const entry = cookieJars.get(nonce);
+  if (!entry) return '';
+  entry.lastAccessAt = Date.now();
+  const jar = entry.cookies;
   const values: string[] = [];
   for (const [name, cookie] of jar) {
     if (cookie.expiresAt !== undefined && cookie.expiresAt <= Date.now()) {
@@ -103,6 +136,27 @@ function getCookieHeader(nonce: string, target: URL) {
     values.push(`${cookie.name}=${cookie.value}`);
   }
   return values.join('; ');
+}
+
+async function readTextResponse(response: Response) {
+  if (!response.body) return '';
+  const contentLength = Number.parseInt(response.headers.get('content-length') || '0', 10);
+  if (contentLength > maxTextResponse) throw new Error('目标文本响应超过嵌入代理限制');
+  const reader = response.body.getReader();
+  const decoder = new TextDecoder();
+  let size = 0;
+  let output = '';
+  while (true) {
+    const { done, value } = await reader.read();
+    if (done) break;
+    size += value.byteLength;
+    if (size > maxTextResponse) {
+      await reader.cancel();
+      throw new Error('目标文本响应超过嵌入代理限制');
+    }
+    output += decoder.decode(value, { stream: true });
+  }
+  return output + decoder.decode();
 }
 
 async function readBody(req: IncomingMessage) {
@@ -289,16 +343,22 @@ async function handleProxy(req: IncomingMessage, res: ServerResponse, token: str
     return;
   }
   if (/text\/html|application\/xhtml\+xml/i.test(contentType)) {
-    const html = await response.text();
+    const html = await readTextResponse(response);
     res.end(rewriteHtml(html, finalTarget.toString(), payload, token));
     return;
   }
   if (/text\/css/i.test(contentType)) {
-    const css = await response.text();
+    const css = await readTextResponse(response);
     res.end(rewriteCss(css, finalTarget.toString(), payload, token));
     return;
   }
-  res.end(Buffer.from(await response.arrayBuffer()));
+  if (!response.body) {
+    res.end();
+    return;
+  }
+  const stream = Readable.fromWeb(response.body as any);
+  stream.on('error', () => res.destroy());
+  stream.pipe(res);
 }
 
 const server = createServer(async (req, res) => {
@@ -329,11 +389,15 @@ const server = createServer(async (req, res) => {
 
 const port = Number.parseInt(process.env.EMBED_PROXY_PORT || '4100', 10);
 const host = process.env.EMBED_PROXY_HOST || '0.0.0.0';
+const cookieCleanupTimer = setInterval(() => cleanupCookieJars(), Math.min(300_000, sessionTtlMs));
+cookieCleanupTimer.unref();
 server.listen(port, host, () => {
   console.log(`ServHub 独立嵌入代理已启动：http://${host}:${port}`);
 });
 
 function shutdown() {
+  clearInterval(cookieCleanupTimer);
+  cookieJars.clear();
   server.close(() => process.exit(0));
 }
 process.on('SIGINT', shutdown);

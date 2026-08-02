@@ -1,0 +1,73 @@
+# ServHub 小内存主机覆盖配置（建议 1GB-2GB RAM 主机使用）
+# 使用方式：
+# docker compose -f docker-compose.yml -f docker-compose.low-memory.yml --env-file .env.production up -d --build
+
+services:
+  db:
+    shm_size: 48m
+    mem_limit: 256m
+    mem_reservation: 96m
+    command:
+      - postgres
+      - -c
+      - config_file=/etc/postgresql/postgresql.conf
+      - -c
+      - shared_buffers=48MB
+      - -c
+      - effective_cache_size=128MB
+      - -c
+      - maintenance_work_mem=24MB
+      - -c
+      - max_connections=12
+    deploy:
+      resources:
+        limits:
+          memory: 256M
+          cpus: '0.75'
+        reservations:
+          memory: 96M
+
+  backend:
+    mem_limit: 320m
+    mem_reservation: 160m
+    environment:
+      DATABASE_URL: postgresql://${POSTGRES_USER:-servhub}:${POSTGRES_PASSWORD:-servhub_pass_2026}@db:5432/${POSTGRES_DB:-servhub_system}?schema=public&connection_limit=2&pool_timeout=10
+      NODE_OPTIONS: "--max-old-space-size=192 --max-semi-space-size=8"
+      ATTENDANCE_SWEEP_INTERVAL_MS: 120000
+      OCR_TESSERACT_IDLE_MS: 30000
+      OCR_MAX_IMAGE_SIZE_BYTES: 5242880
+    deploy:
+      resources:
+        limits:
+          memory: 320M
+          cpus: '0.75'
+        reservations:
+          memory: 160M
+
+  embed-proxy:
+    mem_limit: 128m
+    mem_reservation: 48m
+    environment:
+      NODE_OPTIONS: "--max-old-space-size=64 --max-semi-space-size=4"
+      EMBED_PROXY_MAX_BODY_SIZE: 4194304
+      EMBED_PROXY_MAX_TEXT_SIZE: 4194304
+      EMBED_PROXY_MAX_SESSIONS: 128
+      EMBED_PROXY_SESSION_TTL_MS: 900000
+    deploy:
+      resources:
+        limits:
+          memory: 128M
+          cpus: '0.35'
+        reservations:
+          memory: 48M
+
+  frontend:
+    mem_limit: 64m
+    mem_reservation: 24m
+    deploy:
+      resources:
+        limits:
+          memory: 64M
+          cpus: '0.25'
+        reservations:
+          memory: 24M

@@ -59,22 +59,22 @@ COPY --from=builder /app/node_modules/.prisma ./node_modules/.prisma
 COPY --from=builder /app/node_modules/@prisma/client ./node_modules/@prisma/client
 
 # 创建上传目录
-RUN mkdir -p /app/uploads
+COPY docker/backend-entrypoint.sh /app/backend-entrypoint.sh
+RUN mkdir -p /app/uploads /app/data && chmod +x /app/backend-entrypoint.sh
 
 # 环境变量
 ENV NODE_ENV=production
 ENV BACKEND_HOST=0.0.0.0
 ENV BACKEND_PORT=4000
 # 限制 Node.js V8 堆内存上限 (docker-compose 也会注入, 此处作为兜底)
-ENV NODE_OPTIONS="--max-old-space-size=256"
+ENV NODE_OPTIONS="--max-old-space-size=224 --max-semi-space-size=8"
 
 EXPOSE 4000 4100
 
 HEALTHCHECK --interval=15s --timeout=5s --start-period=30s --retries=5 \
   CMD node -e "fetch('http://127.0.0.1:4000/api/health').then(r=>{if(!r.ok)process.exit(1)}).catch(()=>process.exit(1))"
 
-# 启动命令: 仅首次运行非破坏性的 db push (用标记文件判断), 之后直接启动
-# 遇到可能丢失数据的结构变更时终止部署，必须先人工迁移数据。
-CMD ["dumb-init", "sh", "-c", \
-  "if [ ! -f /app/.schema_pushed ]; then npx prisma db push --schema=packages/backend/prisma/schema.prisma && touch /app/.schema_pushed; fi && \
-   node packages/backend/dist/main.js"]
+# 仅在 Prisma schema 内容变化时执行 db push，校验值保存在持久化 /app/data 中。
+# embed-proxy 容器通过 PRISMA_SCHEMA_SYNC=off 跳过数据库同步，避免两个容器重复执行。
+ENTRYPOINT ["dumb-init", "--", "/app/backend-entrypoint.sh"]
+CMD ["node", "packages/backend/dist/main.js"]

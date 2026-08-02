@@ -242,6 +242,26 @@ function pickClosest(text: string, candidates: string[], labels: string[]): stri
 let tesseractWorker: any = null;
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 let tesseractLoadingPromise: Promise<any> | null = null;
+let tesseractIdleTimer: NodeJS.Timeout | null = null;
+let tesseractQueue: Promise<void> = Promise.resolve();
+
+function scheduleTesseractRelease(logger: Logger) {
+  if (tesseractIdleTimer) clearTimeout(tesseractIdleTimer);
+  const idleMs = Math.max(0, Number.parseInt(process.env.OCR_TESSERACT_IDLE_MS || '120000', 10) || 0);
+  if (!idleMs) return;
+  tesseractIdleTimer = setTimeout(() => {
+    const worker = tesseractWorker;
+    tesseractWorker = null;
+    tesseractLoadingPromise = null;
+    tesseractIdleTimer = null;
+    if (worker) {
+      void worker.terminate()
+        .then(() => logger.log('Tesseract OCR 空闲 worker 已释放'))
+        .catch(() => undefined);
+    }
+  }, idleMs);
+  tesseractIdleTimer.unref();
+}
 
 async function getTesseractWorker(logger: Logger) {
   if (tesseractWorker) return tesseractWorker;
@@ -579,9 +599,21 @@ export class TicketsService implements OnModuleDestroy {
   }
 
   private async runTesseractOcr(file: Express.Multer.File): Promise<string> {
-    const worker = await getTesseractWorker(this.logger);
-    const { data } = await worker.recognize(file.buffer);
-    return (data?.text ?? '').trim();
+    const task = tesseractQueue.then(async () => {
+      if (tesseractIdleTimer) {
+        clearTimeout(tesseractIdleTimer);
+        tesseractIdleTimer = null;
+      }
+      const worker = await getTesseractWorker(this.logger);
+      try {
+        const { data } = await worker.recognize(file.buffer);
+        return (data?.text ?? '').trim();
+      } finally {
+        scheduleTesseractRelease(this.logger);
+      }
+    });
+    tesseractQueue = task.then(() => undefined, () => undefined);
+    return task;
   }
 
   private async callExternalOcr(
@@ -613,6 +645,10 @@ export class TicketsService implements OnModuleDestroy {
   }
 
   async onModuleDestroy() {
+    if (tesseractIdleTimer) {
+      clearTimeout(tesseractIdleTimer);
+      tesseractIdleTimer = null;
+    }
     if (tesseractWorker) {
       try {
         await tesseractWorker.terminate();

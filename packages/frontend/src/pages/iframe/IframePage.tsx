@@ -23,6 +23,7 @@ import {
 import { normalizeNavigationSettings } from '../../navigation/config';
 import { useAuthStore } from '../../stores/auth';
 import { iframePermissionKey } from '../../permissions/catalog';
+import { tabStore } from '../../components/PageTabs';
 
 const SANDBOX_PERMISSIONS = [
   'allow-downloads',
@@ -74,6 +75,8 @@ export default function IframePage() {
         const matched = config.iframePages.find((item) => item.key === pageKey && item.enabled) ?? null;
         setPage(matched);
         if (!matched) return;
+        const configuredTitle = matched.name?.trim() || getHostname(matched.url) || '第三方页面';
+        tabStore.setPathLabel(`/iframe/${matched.key}`, configuredTitle);
         const session = await embedApi.createSession(matched.key);
         if (!active) return;
         setUsingProxy(session.proxied);

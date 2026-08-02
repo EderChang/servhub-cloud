@@ -25,7 +25,10 @@ import { ExtractTextDto, OcrResultDto } from './dto';
 
 const MEMORY_STORAGE = memoryStorage();
 
-const MAX_IMAGE_SIZE = 20 * 1024 * 1024; // 20MB
+const MAX_IMAGE_SIZE = Math.min(
+  20 * 1024 * 1024,
+  Math.max(1024 * 1024, Number.parseInt(process.env.OCR_MAX_IMAGE_SIZE_BYTES || '10485760', 10) || 10 * 1024 * 1024),
+);
 
 const IMAGE_MIMES = new Set([
   'image/png',
@@ -70,7 +73,7 @@ export class TicketsController {
         image: {
           type: 'string',
           format: 'binary',
-          description: '图片文件（支持 PNG/JPG/WebP/BMP/GIF，最大 20MB）',
+          description: '图片文件（支持 PNG/JPG/WebP/BMP/GIF，默认最大 10MB，可通过环境变量调整，上限20MB）',
         },
       },
       required: ['image'],
