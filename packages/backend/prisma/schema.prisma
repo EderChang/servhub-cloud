@@ -164,6 +164,7 @@ model LayoutDef {
   type      String // detail | edit | list | massUpdate
   name      String
   panels    String // JSON: 布局面板定义
+  sidebar   String? // JSON: 详情/编辑页侧边栏配置
   isDefault Boolean  @default(false)
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt

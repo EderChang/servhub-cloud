@@ -246,6 +246,10 @@ export default function RecordDetail() {
   const entityLabel = entity?.labelSingular || entity?.label || '记录';
   const detailLayout = getDefaultLayout(entity?.layouts, 'detail');
   const detailPanels = getLayoutPanels(detailLayout);
+  const sidebar = detailLayout?.sidebar;
+  const showSidebar = sidebar?.enabled ?? true;
+  const sidebarWidth = sidebar?.width ?? 8;
+  const showSystemFields = sidebar?.showSystemFields ?? true;
   const systemFieldLabels = {
     name: '名称',
     assignedTeam: '负责团队',
@@ -321,7 +325,7 @@ export default function RecordDetail() {
 
       <Row gutter={[16, 16]}>
         {}
-        <Col xs={24} md={16}>
+        <Col xs={24} md={showSidebar ? 24 - sidebarWidth : 24}>
           {detailPanels.length > 0 ? (
             <LayoutDetailRenderer
               panels={detailPanels}
@@ -336,7 +340,7 @@ export default function RecordDetail() {
               {fields.length === 0 ? (
                 <Empty description="无字段" />
               ) : (
-                <Descriptions column={1} bordered size="small">
+                <Descriptions column={1} size="small">
                   {fields.map((field) => (
                     <Descriptions.Item key={field.id} label={field.label}>
                       <FieldValue field={field} value={data[field.name]} mailContext={entity ? { entity, recordId: record.id, recordName: record.name, data } : undefined} />
@@ -352,8 +356,10 @@ export default function RecordDetail() {
         </Col>
 
         {}
-        <Col xs={24} md={8}>
+        {showSidebar && (
+        <Col xs={24} md={sidebarWidth}>
           {}
+          {showSystemFields && (
           <Card title="分配信息" size="small" style={{ marginBottom: 16 }}>
             <Descriptions column={1} size="small">
               <Descriptions.Item label="指派人员">
@@ -386,6 +392,7 @@ export default function RecordDetail() {
               </Descriptions.Item>
             </Descriptions>
           </Card>
+          )}
 
           {}
           <Card title="活动记录" size="small" style={{ marginBottom: 16 }}>
@@ -494,6 +501,7 @@ export default function RecordDetail() {
             </div>
           </Card>
         </Col>
+        )}
       </Row>
 
       {}

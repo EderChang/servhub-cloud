@@ -1,4 +1,5 @@
 import { Card, Col, Empty, Form, Row, Typography } from 'antd';
+import type { ReactNode } from 'react';
 import type { FormInstance } from 'antd';
 import type { FieldDef, LayoutCell, LayoutDef, LayoutPanel } from '@shared/types';
 import { DynamicField, FieldValue } from './DynamicField';
@@ -186,6 +187,7 @@ interface LayoutDetailRendererProps {
   systemValues?: Record<string, unknown>;
   systemFieldLabels?: Record<string, string>;
   mailContext?: MailFieldContext;
+  renderFieldValue?: (field: FieldDef, value: unknown) => ReactNode | undefined;
 }
 
 export function LayoutDetailRenderer({
@@ -195,6 +197,7 @@ export function LayoutDetailRenderer({
   systemValues = {},
   systemFieldLabels = {},
   mailContext,
+  renderFieldValue,
 }: LayoutDetailRendererProps) {
   const fieldMap = new Map(fields.map((field) => [field.name, field]));
 
@@ -205,6 +208,7 @@ export function LayoutDetailRenderer({
     if (field && !isFieldVisible(field, data)) return null;
     const span = Math.min(columns, Math.max(1, cell.colspan ?? 1));
     const label = cell.labelOverride || field?.label || systemFieldLabels[cell.field] || cell.field;
+    const customValue = field ? renderFieldValue?.(field, value) : undefined;
 
     return (
       <div
@@ -212,16 +216,17 @@ export function LayoutDetailRenderer({
         style={{
           gridColumn: `span ${span}`,
           minWidth: 0,
-          padding: '10px 12px',
-          border: '1px solid #f0f0f0',
-          borderRadius: 4,
-          background: '#fafafa',
+          padding: '6px 0',
           opacity: cell.isReadOnly ? 0.8 : 1,
         }}
       >
-        <div style={{ color: '#8c8c8c', fontSize: 12, marginBottom: 4 }}>{label}</div>
-        <div style={{ wordBreak: 'break-word' }}>
-          {field ? <FieldValue field={field} value={value} mailContext={mailContext} /> : String(value ?? '-')}
+        <div style={{ color: '#8c8c8c', fontSize: 14, lineHeight: 1.5, marginBottom: 4 }}>{label}</div>
+        <div style={{ wordBreak: 'break-word', fontSize: 14, lineHeight: 1.6 }}>
+          {field
+            ? customValue !== undefined
+              ? customValue
+              : <FieldValue field={field} value={value} mailContext={mailContext} />
+            : String(value ?? '-')}
         </div>
       </div>
     );

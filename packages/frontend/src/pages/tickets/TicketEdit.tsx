@@ -680,6 +680,61 @@ export default function TicketEdit() {
                 )}
               </Card>
             )}
+            {(!showSidebar || !showSystemFields) && (
+              <Card
+                title="分配与关联"
+                size="small"
+                style={{ marginTop: 16 }}
+                styles={{ body: { padding: '18px 18px 2px' } }}
+              >
+                <Row gutter={[16, 0]}>
+                  <Col xs={24} md={12}>
+                    <Form.Item
+                      name="assignedTeamId"
+                      label="负责团队"
+                      rules={[{ required: true, message: '请选择负责团队' }]}
+                    >
+                      <Select
+                        showSearch
+                        optionFilterProp="label"
+                        placeholder="选择负责团队"
+                        options={teams.map((team) => ({
+                          value: team.id,
+                          label: team.name,
+                        }))}
+                        onChange={(teamId) => {
+                          form.setFieldValue('assignedToId', undefined);
+                          loadTeamMembers(teamId);
+                        }}
+                      />
+                    </Form.Item>
+                  </Col>
+                  <Col xs={24} md={12}>
+                    <Form.Item name="assignedToId" label="指派人员（可选）">
+                      <Select
+                        allowClear
+                        showSearch
+                        optionFilterProp="label"
+                        placeholder={selectedTeamId ? '选择团队成员' : '请先选择负责团队'}
+                        disabled={!selectedTeamId}
+                        options={(selectedTeamId ? teamMembers : users).map((u) => ({
+                          value: u.id,
+                          label: fullName(u),
+                        }))}
+                      />
+                    </Form.Item>
+                  </Col>
+                </Row>
+                {!hasLayout && !showSidebar && additionalFields.length > 0 && (
+                  <>
+                    <Divider style={{ margin: '4px 0 18px' }} />
+                    <Row gutter={[16, 0]}>
+                      {additionalFields.map((field) => renderField(field))}
+                    </Row>
+                  </>
+                )}
+              </Card>
+            )}
             <Card size="small" style={{ marginTop: 16 }}>
               <AttachmentPanel
                 entityType="Ticket"
@@ -698,6 +753,8 @@ export default function TicketEdit() {
               style={{ position: 'sticky', top: 16 }}
               styles={{ body: { padding: '18px 18px 2px' } }}
             >
+              {showSystemFields && (
+              <>
               <Form.Item
                 name="assignedTeamId"
                 label="负责团队"
@@ -739,6 +796,8 @@ export default function TicketEdit() {
                   }))}
                 />
               </Form.Item>
+              </>
+              )}
               {additionalFields.length > 0 && (
                 <>
                   <Divider style={{ margin: '4px 0 18px' }} />

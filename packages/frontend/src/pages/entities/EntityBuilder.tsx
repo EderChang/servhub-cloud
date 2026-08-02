@@ -1186,7 +1186,7 @@ const getDetailPanels = (layout: LayoutDef) => {
         editingDetailLayout.id,
         {
           panels: detailPanels,
-          sidebar: sidebarConfig.enabled ? { ...sidebarConfig } : undefined,
+          sidebar: { ...sidebarConfig },
         } as Partial<LayoutDef>,
       );
       setLayouts((current) =>

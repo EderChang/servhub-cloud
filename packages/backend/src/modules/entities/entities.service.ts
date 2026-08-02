@@ -346,6 +346,7 @@ async findLayouts(entityId: string) {
           type: dto.type,
           name: dto.name,
           panels: toJsonString(dto.panels),
+          sidebar: dto.sidebar == null ? null : toJsonString(dto.sidebar),
           isDefault: dto.isDefault ?? false,
         },
       });
@@ -386,6 +387,9 @@ async findLayouts(entityId: string) {
       if (dto.type !== undefined) data.type = dto.type;
       if (dto.name !== undefined) data.name = dto.name;
       if (dto.panels !== undefined) data.panels = toJsonString(dto.panels);
+      if (dto.sidebar !== undefined) {
+        data.sidebar = dto.sidebar == null ? null : toJsonString(dto.sidebar);
+      }
       if (dto.isDefault !== undefined) data.isDefault = dto.isDefault;
       const updated = await tx.layoutDef.update({ where: { id: layoutId }, data });
       return this.transformLayout(updated as any);
@@ -450,6 +454,7 @@ async findLayouts(entityId: string) {
     type: string;
     name: string;
     panels: unknown;
+    sidebar: unknown;
     isDefault: boolean;
     createdAt: Date;
     updatedAt: Date;
@@ -457,6 +462,7 @@ async findLayouts(entityId: string) {
     return {
       ...layout,
       panels: fromJsonString<unknown>(layout.panels as string | null, []),
+      sidebar: fromJsonString<unknown>(layout.sidebar as string | null, undefined),
     };
   }
   private transformEntity(entity: {

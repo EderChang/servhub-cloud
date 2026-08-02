@@ -178,78 +178,103 @@ export default function RecordEdit() {
   const editLayout = entity ? getDefaultLayout(entity.layouts, 'edit') : undefined;
   const editPanels = getLayoutPanels(editLayout);
   const hasLayout = editPanels.length > 0;
+  const sidebar = editLayout?.sidebar;
+  const showSidebar = sidebar?.enabled ?? false;
+  const sidebarWidth = sidebar?.width ?? 8;
+  const showSystemFields = sidebar?.showSystemFields ?? true;
+
+  const assignmentField = (
+    <Form.Item name="assignedToId" label="分配给">
+      <Select
+        allowClear
+        showSearch
+        optionFilterProp="label"
+        placeholder="选择分配人"
+        options={users.map((u) => ({
+          value: u.id,
+          label: fullName(u),
+        }))}
+      />
+    </Form.Item>
+  );
+
+  const attachmentPanel = (
+    <AttachmentPanel
+      entityType={entityName ?? ''}
+      entityId={isEdit ? id : undefined}
+      pendingFiles={pendingFiles}
+      onPendingFilesChange={setPendingFiles}
+    />
+  );
 
   return (
     <div>
       <Card title={isEdit ? `编辑${entityLabel}` : `新建${entityLabel}`}>
         <Form form={form} layout="vertical">
-          {hasLayout ? (
-            <LayoutFormRenderer
-              panels={editPanels}
-              fields={fields}
-            />
-          ) : (
-            <Row gutter={16}>
-              {fields.map((field) => (
-                <Form.Item noStyle shouldUpdate key={field.id}>
-                  {({ getFieldsValue }) => {
-                    const currentValues = getFieldsValue(true) as Record<string, unknown>;
-                    if (!isFieldVisible(field, currentValues)) {
-                      return null;
-                    }
-                    const fullWidth =
-                      field.type === 'text' || field.type === 'json';
-                    return (
-                      <Col xs={24} md={fullWidth ? 24 : 12}>
-                        <Form.Item
-                          name={field.name}
-                          label={field.label}
-                          rules={
-                            field.isRequired && field.type !== 'bool'
-                              ? [
-                                  {
-                                    required: true,
-                                    message: `请填写${field.label}`,
-                                  },
-                                ]
-                              : []
-                          }
-                          tooltip={field.description ?? undefined}
-                        >
-                          <DynamicField field={field} formValues={currentValues} />
-                        </Form.Item>
-                      </Col>
-                    );
-                  }}
-                </Form.Item>
-              ))}
-            </Row>
-          )}
-          <Row gutter={16}>
-            <Col xs={24} md={12}>
-              <Form.Item name="assignedToId" label="分配给">
-                <Select
-                  allowClear
-                  showSearch
-                  optionFilterProp="label"
-                  placeholder="选择分配人"
-                  options={users.map((u) => ({
-                    value: u.id,
-                    label: fullName(u),
-                  }))}
+          <Row gutter={[16, 16]} align="top">
+            <Col xs={24} md={showSidebar ? 24 - sidebarWidth : 24}>
+              {hasLayout ? (
+                <LayoutFormRenderer
+                  panels={editPanels}
+                  fields={fields}
                 />
-              </Form.Item>
+              ) : (
+                <Row gutter={16}>
+                  {fields.map((field) => (
+                    <Form.Item noStyle shouldUpdate key={field.id}>
+                      {({ getFieldsValue }) => {
+                        const currentValues = getFieldsValue(true) as Record<string, unknown>;
+                        if (!isFieldVisible(field, currentValues)) {
+                          return null;
+                        }
+                        const fullWidth =
+                          field.type === 'text' || field.type === 'json';
+                        return (
+                          <Col xs={24} md={fullWidth ? 24 : 12}>
+                            <Form.Item
+                              name={field.name}
+                              label={field.label}
+                              rules={
+                                field.isRequired && field.type !== 'bool'
+                                  ? [
+                                      {
+                                        required: true,
+                                        message: `请填写${field.label}`,
+                                      },
+                                    ]
+                                  : []
+                              }
+                              tooltip={field.description ?? undefined}
+                            >
+                              <DynamicField field={field} formValues={currentValues} />
+                            </Form.Item>
+                          </Col>
+                        );
+                      }}
+                    </Form.Item>
+                  ))}
+                </Row>
+              )}
+              {(!showSidebar || !showSystemFields) && (
+                <Row gutter={16}>
+                  <Col xs={24} md={12}>{assignmentField}</Col>
+                </Row>
+              )}
+              {!showSidebar && (
+                <div style={{ marginTop: 8 }}>{attachmentPanel}</div>
+              )}
             </Col>
+
+            {showSidebar && (
+              <Col xs={24} md={sidebarWidth}>
+                <Card title="分配与附件" size="small" style={{ position: 'sticky', top: 16 }}>
+                  {showSystemFields && assignmentField}
+                  {attachmentPanel}
+                </Card>
+              </Col>
+            )}
           </Row>
         </Form>
-        <div style={{ marginTop: 8 }}>
-          <AttachmentPanel
-            entityType={entityName ?? ''}
-            entityId={isEdit ? id : undefined}
-            pendingFiles={pendingFiles}
-            onPendingFilesChange={setPendingFiles}
-          />
-        </div>
       </Card>
 
       <div style={{ textAlign: 'right', marginTop: 16 }}>

@@ -27,6 +27,10 @@ export class CreateLayoutDto {
   })
   panels!: unknown;
 
+  @ApiPropertyOptional({ description: '详情/编辑页侧边栏配置' })
+  @IsOptional()
+  sidebar?: unknown;
+
   @ApiPropertyOptional({ description: '是否设为默认', default: false })
   @IsOptional()
   @IsBoolean()

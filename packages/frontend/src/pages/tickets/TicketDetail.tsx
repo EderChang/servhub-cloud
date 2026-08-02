@@ -27,6 +27,7 @@ import {
   CopyOutlined,
   DeleteOutlined,
   EditOutlined,
+  SaveOutlined,
   SendOutlined,
   TeamOutlined,
   UserOutlined,
@@ -104,6 +105,8 @@ export default function TicketDetail() {
   const [remindReason, setRemindReason] = useState('');
   const [reminding, setReminding] = useState(false);
   const [savingStatus, setSavingStatus] = useState(false);
+  const [resolutionDraft, setResolutionDraft] = useState('');
+  const [savingResolution, setSavingResolution] = useState(false);
   
   const load = useCallback(async () => {
     if (!id) return;
@@ -133,6 +136,10 @@ export default function TicketDetail() {
   useEffect(() => {
     load();
   }, [load]);
+
+  useEffect(() => {
+    setResolutionDraft(String(ticket?.data?.resolution ?? ''));
+  }, [ticket]);
 
   const loadTeamMembers = useCallback(async (teamId?: string) => {
     if (!teamId) {
@@ -302,6 +309,24 @@ export default function TicketDetail() {
     }
   };
 
+  const handleSaveResolution = async () => {
+    if (!id || !ticket) return;
+    setSavingResolution(true);
+    try {
+      const updated = await recordsApi.update('Ticket', id, {
+        data: { resolution: resolutionDraft },
+      });
+      setTicket(updated);
+      setActivities(await recordsApi.activities('Ticket', id));
+      message.success('解决方案已保存');
+    } catch (e) {
+      const err = e as { message?: string };
+      message.error(err?.message ?? '保存解决方案失败');
+    } finally {
+      setSavingResolution(false);
+    }
+  };
+
   if (loading) {
     return (
       <div style={{ textAlign: 'center', padding: '80px 0' }}>
@@ -354,6 +379,10 @@ export default function TicketDetail() {
   );
   const detailLayout = getDefaultLayout(entity?.layouts, 'detail');
   const detailPanels = getLayoutPanels(detailLayout);
+  const resolutionField = fields.find((field) => field.name === 'resolution');
+  const resolutionInLayout = detailPanels.some((panel) =>
+    panel.rows.some((row) => row.cells.some((cell) => cell.field === 'resolution')),
+  );
   
   // 侧边栏配置
   const sidebar = (detailLayout as any)?.sidebar;
@@ -381,6 +410,34 @@ export default function TicketDetail() {
     createdAt: formatDateTime(ticket.createdAt),
     updatedAt: formatDateTime(ticket.updatedAt),
   };
+
+  const renderResolutionEditor = (value: unknown) => (
+    <div>
+      <Input.TextArea
+        value={resolutionDraft}
+        onChange={(event) => setResolutionDraft(event.target.value)}
+        placeholder="请输入解决方案"
+        autoSize={{ minRows: 4, maxRows: 12 }}
+        maxLength={resolutionField?.maxLength ?? undefined}
+        showCount={Boolean(resolutionField?.maxLength)}
+      />
+      <div style={{ display: 'flex', justifyContent: 'flex-end', marginTop: 8 }}>
+        <Button
+          type="primary"
+          size="small"
+          icon={<SaveOutlined />}
+          loading={savingResolution}
+          disabled={resolutionDraft === String(value ?? '')}
+          onClick={handleSaveResolution}
+        >
+          保存解决方案
+        </Button>
+      </div>
+    </div>
+  );
+
+  const renderTicketFieldValue = (field: FieldDef, value: unknown) =>
+    field.name === 'resolution' ? renderResolutionEditor(value) : undefined;
 
   return (
     <div className="ticket-page ticket-detail-page">
@@ -505,20 +562,28 @@ export default function TicketDetail() {
               systemValues={systemValues}
               systemFieldLabels={systemFieldLabels}
               mailContext={entity ? { entity, recordId: ticket.id, recordName: ticket.name, data } : undefined}
+              renderFieldValue={renderTicketFieldValue}
             />
           ) : (
             <Card title="工单详情" size="small" style={{ marginBottom: 16 }}>
               {fields.length === 0 ? (
                 <Empty description="无字段" />
               ) : (
-                <Descriptions column={1} bordered size="small">
+                <Descriptions column={1} size="small">
                   {fields.map((field) => (
                     <Descriptions.Item key={field.id} label={field.label}>
-                      <FieldValue field={field} value={data[field.name]} mailContext={entity ? { entity, recordId: ticket.id, recordName: ticket.name, data } : undefined} />
+                      {field.name === 'resolution'
+                        ? renderResolutionEditor(data[field.name])
+                        : <FieldValue field={field} value={data[field.name]} mailContext={entity ? { entity, recordId: ticket.id, recordName: ticket.name, data } : undefined} />}
                     </Descriptions.Item>
                   ))}
                 </Descriptions>
               )}
+            </Card>
+          )}
+          {detailPanels.length > 0 && resolutionField && !resolutionInLayout && (
+            <Card title={resolutionField.label || '解决方案'} size="small" style={{ marginBottom: 16 }}>
+              {renderResolutionEditor(data.resolution)}
             </Card>
           )}
           <Card size="small">
@@ -530,6 +595,7 @@ export default function TicketDetail() {
         {showSidebar && (
         <Col xs={24} md={sidebarWidth}>
           {}
+          {showSystemFields && (
           <Card title="分配信息" size="small" style={{ marginBottom: 16 }}>
             <Descriptions column={1} size="small">
               <Descriptions.Item label="负责团队">
@@ -572,6 +638,7 @@ export default function TicketDetail() {
               </Descriptions.Item>
             </Descriptions>
           </Card>
+          )}
 
           {}
           <Card title="活动记录" size="small" style={{ marginBottom: 16 }}>
