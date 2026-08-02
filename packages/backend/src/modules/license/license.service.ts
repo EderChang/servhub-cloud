@@ -1,4 +1,5 @@
 import {
+  BadRequestException,
   ConflictException,
   Injectable,
   Logger,
@@ -11,11 +12,8 @@ import * as crypto from 'crypto';
 import * as os from 'os';
 import * as fs from 'fs';
 import { LicenseConfigLockService } from './license-config-lock.service';
-import {
-  LicenseAccountListResult,
-  LicenseAccountResult,
-  LicenseSdkService,
-} from './license-sdk.service';
+import { LicenseAccountListResult, LicenseAccountResult, LicenseSdkService } from './license-sdk.service';
+import { TRUSTED_EMERGENCY_LICENSE_PUBLIC_KEYS } from './trusted-emergency-license-keys';
 
 interface LicenseData {
   token: string;
@@ -41,8 +39,30 @@ interface LicenseWithSignature {
   integritySignature?: string | null;
 }
 
+interface EmergencyLicensePayload {
+  schemaVersion: 1;
+  issuer: 'servhub-emergency-license';
+  signingKeyId: string;
+  licenseId: string;
+  installationId: string;
+  issuedAt: string;
+  redeemBy: string;
+  durationDays: 7;
+  seatsLimit: number;
+}
+
+interface EmergencyRequestInfo {
+  ipAddress?: string;
+  userAgent?: string;
+}
+
 const OFFLINE_GRACE_MS = 24 * 60 * 60 * 1000; // 24 小时离线宽限期
 const CLOCK_ROLLBACK_MS = 60 * 60 * 1000; // 1 小时容忍范围
+const EMERGENCY_CODE_TYPE = 'emergency_offline';
+const EMERGENCY_DOMAIN = 'servhub-emergency-license:v1\n';
+const EMERGENCY_DURATION_DAYS = 7;
+const EMERGENCY_MAX_REDEEM_WINDOW_MS = 24 * 60 * 60 * 1000;
+const EMERGENCY_FUTURE_SKEW_MS = 5 * 60 * 1000;
 
 @Injectable()
 export class LicenseService implements OnModuleInit {
@@ -55,6 +75,12 @@ export class LicenseService implements OnModuleInit {
     (process.env.NODE_ENV === 'production'
       ? '/app/data/license.json'
       : require('path').resolve(process.cwd(), '.local', 'license.json'));
+
+  private readonly installationIdPath =
+    process.env.LICENSE_INSTALLATION_ID_PATH ||
+    (process.env.NODE_ENV === 'production'
+      ? '/app/data/installation-id'
+      : require('path').resolve(process.cwd(), '.local', 'installation-id'));
 
   constructor(
     private readonly config: ConfigService,
@@ -73,7 +99,9 @@ export class LicenseService implements OnModuleInit {
         ...data,
         expiresAt: data.expiresAt instanceof Date ? data.expiresAt : new Date(data.expiresAt),
         lastHeartbeatAt: data.lastHeartbeatAt
-          ? (data.lastHeartbeatAt instanceof Date ? data.lastHeartbeatAt : new Date(data.lastHeartbeatAt))
+          ? data.lastHeartbeatAt instanceof Date
+            ? data.lastHeartbeatAt
+            : new Date(data.lastHeartbeatAt)
           : null,
       };
 
@@ -109,10 +137,14 @@ export class LicenseService implements OnModuleInit {
       }
       fs.writeFileSync(
         this.licenseFilePath,
-        JSON.stringify(license, (_, value) => {
-          if (value instanceof Date) return value.toISOString();
-          return value;
-        }, 2),
+        JSON.stringify(
+          license,
+          (_, value) => {
+            if (value instanceof Date) return value.toISOString();
+            return value;
+          },
+          2,
+        ),
         { mode: 0o600 },
       );
     } catch (err) {
@@ -134,13 +166,8 @@ export class LicenseService implements OnModuleInit {
     // 检查 License 配置
     try {
       this.getConfig();
-      if (
-        this.config.get<string>('NODE_ENV') === 'production' &&
-        !this.licenseConfig.isSignedMode()
-      ) {
-        this.logger.warn(
-          '生产环境正在使用环境变量授权配置；建议启用 LICENSE_CONFIG_LOCK_MODE=signed',
-        );
+      if (this.config.get<string>('NODE_ENV') === 'production' && !this.licenseConfig.isSignedMode()) {
+        this.logger.warn('生产环境正在使用环境变量授权配置；建议启用 LICENSE_CONFIG_LOCK_MODE=signed');
       }
     } catch (error) {
       const message = error instanceof Error ? error.message : String(error);
@@ -208,22 +235,245 @@ export class LicenseService implements OnModuleInit {
       }
     }
 
-    // 启动定时心跳（每5分钟）
+    // 普通授权启动远程心跳；应急授权在七天有效期内只做本地签名和安装绑定校验。
     const hasLicense = await this.isActive();
     if (hasLicense) {
-      this.startHeartbeat();
-      void this.reconcileAccounts().catch((error) => {
-        this.logger.warn(
-          `启动时同步授权账号失败，将在后续账号操作时继续校验: ${
-            error instanceof Error ? error.message : error
-          }`,
-        );
-      });
+      const activeLicense = await this.getLicenseWithSignature();
+      if (activeLicense && !this.isEmergencyLicense(activeLicense)) {
+        this.startHeartbeat();
+        void this.reconcileAccounts().catch((error) => {
+          this.logger.warn(
+            `启动时同步授权账号失败，将在后续账号操作时继续校验: ${error instanceof Error ? error.message : error}`,
+          );
+        });
+      } else {
+        this.stopHeartbeat();
+        this.logger.warn('系统正在使用七天应急离线授权，远程心跳与账号同步已停用');
+      }
     }
   }
 
   private getConfig() {
     return this.licenseConfig.resolve();
+  }
+
+  private isEmergencyLicense(license: Pick<LicenseWithSignature, 'codeType'>): boolean {
+    return license.codeType === EMERGENCY_CODE_TYPE;
+  }
+
+  private getInstallationId(): string {
+    const path = require('path');
+    try {
+      if (fs.existsSync(this.installationIdPath)) {
+        const existing = fs.readFileSync(this.installationIdPath, 'utf8').trim().toLowerCase();
+        if (!/^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/.test(existing)) {
+          throw new Error('安装实例标识文件格式无效，请恢复原文件后重试');
+        }
+        return existing;
+      }
+      fs.mkdirSync(path.dirname(this.installationIdPath), { recursive: true });
+      const installationId = crypto.randomUUID();
+      fs.writeFileSync(this.installationIdPath, `${installationId}\n`, {
+        encoding: 'utf8',
+        mode: 0o600,
+        flag: 'wx',
+      });
+      if (process.platform !== 'win32') fs.chmodSync(this.installationIdPath, 0o600);
+      return installationId;
+    } catch (error) {
+      if ((error as NodeJS.ErrnoException)?.code === 'EEXIST') {
+        return this.getInstallationId();
+      }
+      throw error;
+    }
+  }
+
+  async getEmergencyChallenge() {
+    return {
+      installationId: this.getInstallationId(),
+      durationDays: EMERGENCY_DURATION_DAYS,
+      redeemWindowHours: 24,
+      requiresServerUnreachable: true,
+    };
+  }
+
+  private canonicalEmergencyContent(payload: EmergencyLicensePayload): string {
+    return `${EMERGENCY_DOMAIN}${JSON.stringify({
+      schemaVersion: payload.schemaVersion,
+      issuer: payload.issuer,
+      signingKeyId: payload.signingKeyId,
+      licenseId: payload.licenseId,
+      installationId: payload.installationId,
+      issuedAt: payload.issuedAt,
+      redeemBy: payload.redeemBy,
+      durationDays: payload.durationDays,
+      seatsLimit: payload.seatsLimit,
+    })}`;
+  }
+
+  private decodeEmergencyCode(code: string): {
+    payload: EmergencyLicensePayload;
+    payloadHash: string;
+  } {
+    const parts = code.trim().split('.');
+    if (parts.length !== 3 || parts[0] !== 'EMG1') {
+      throw new BadRequestException({
+        code: 'EMERGENCY_LICENSE_INVALID',
+        message: '应急授权码格式无效',
+      });
+    }
+    if (!/^[A-Za-z0-9_-]+$/.test(parts[1]) || !/^[A-Za-z0-9_-]+$/.test(parts[2])) {
+      throw new BadRequestException({
+        code: 'EMERGENCY_LICENSE_INVALID',
+        message: '应急授权码编码无效',
+      });
+    }
+
+    let payload: EmergencyLicensePayload;
+    let signature: Buffer;
+    try {
+      const payloadBuffer = Buffer.from(parts[1], 'base64url');
+      signature = Buffer.from(parts[2], 'base64url');
+      if (
+        payloadBuffer.toString('base64url') !== parts[1] ||
+        signature.toString('base64url') !== parts[2] ||
+        payloadBuffer.length > 2048 ||
+        signature.length !== 64
+      ) {
+        throw new Error('non-canonical encoding');
+      }
+      payload = JSON.parse(payloadBuffer.toString('utf8')) as EmergencyLicensePayload;
+    } catch {
+      throw new BadRequestException({
+        code: 'EMERGENCY_LICENSE_INVALID',
+        message: '应急授权码内容无法解析',
+      });
+    }
+
+    const expectedKeys = [
+      'durationDays',
+      'installationId',
+      'issuedAt',
+      'issuer',
+      'licenseId',
+      'redeemBy',
+      'schemaVersion',
+      'seatsLimit',
+      'signingKeyId',
+    ];
+    if (
+      !payload ||
+      typeof payload !== 'object' ||
+      Object.keys(payload).sort().join('|') !== expectedKeys.join('|') ||
+      payload.schemaVersion !== 1 ||
+      payload.issuer !== 'servhub-emergency-license' ||
+      payload.durationDays !== EMERGENCY_DURATION_DAYS ||
+      !Number.isInteger(payload.seatsLimit) ||
+      payload.seatsLimit < 1 ||
+      payload.seatsLimit > 100000 ||
+      !/^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(payload.licenseId) ||
+      !/^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(payload.installationId)
+    ) {
+      throw new BadRequestException({
+        code: 'EMERGENCY_LICENSE_INVALID',
+        message: '应急授权码载荷不符合安全策略',
+      });
+    }
+
+    const issuedAt = new Date(payload.issuedAt);
+    const redeemBy = new Date(payload.redeemBy);
+    const now = Date.now();
+    if (
+      Number.isNaN(issuedAt.getTime()) ||
+      Number.isNaN(redeemBy.getTime()) ||
+      issuedAt.toISOString() !== payload.issuedAt ||
+      redeemBy.toISOString() !== payload.redeemBy ||
+      issuedAt.getTime() > now + EMERGENCY_FUTURE_SKEW_MS ||
+      redeemBy.getTime() <= now ||
+      redeemBy.getTime() <= issuedAt.getTime() ||
+      redeemBy.getTime() - issuedAt.getTime() > EMERGENCY_MAX_REDEEM_WINDOW_MS
+    ) {
+      throw new BadRequestException({
+        code: 'EMERGENCY_LICENSE_EXPIRED',
+        message: '应急授权码已过兑换期或时间信息无效',
+      });
+    }
+
+    const trustedKey = TRUSTED_EMERGENCY_LICENSE_PUBLIC_KEYS.find((candidate) => candidate.id === payload.signingKeyId);
+    if (!trustedKey) {
+      throw new BadRequestException({
+        code: 'EMERGENCY_LICENSE_INVALID',
+        message: '应急授权码使用了不受信任的签名密钥',
+      });
+    }
+    const content = this.canonicalEmergencyContent(payload);
+    if (!crypto.verify(null, Buffer.from(content, 'utf8'), trustedKey.publicKeyPem, signature)) {
+      throw new BadRequestException({
+        code: 'EMERGENCY_LICENSE_INVALID',
+        message: '应急授权码签名校验失败',
+      });
+    }
+
+    if (payload.installationId.toLowerCase() !== this.getInstallationId()) {
+      throw new BadRequestException({
+        code: 'EMERGENCY_LICENSE_INSTALLATION_MISMATCH',
+        message: '应急授权码与当前安装实例不匹配',
+      });
+    }
+
+    return {
+      payload,
+      payloadHash: crypto.createHash('sha256').update(content, 'utf8').digest('hex'),
+    };
+  }
+
+  private validateEmergencyBinding(license: LicenseWithSignature): boolean {
+    if (!this.isEmergencyLicense(license)) return true;
+    const installationId = this.getInstallationId();
+    return (
+      license.instanceId?.toLowerCase() === installationId &&
+      license.deviceId === `emergency:${installationId}` &&
+      license.token.startsWith('emergency:')
+    );
+  }
+
+  private exceptionMessage(error: unknown): string {
+    if (
+      error instanceof BadRequestException ||
+      error instanceof ConflictException ||
+      error instanceof ServiceUnavailableException
+    ) {
+      const response = error.getResponse();
+      if (typeof response === 'object' && response && 'message' in response) {
+        const value = (response as { message?: unknown }).message;
+        return Array.isArray(value) ? value.join('; ') : String(value ?? error.message);
+      }
+    }
+    return error instanceof Error ? error.message : String(error);
+  }
+
+  private async appendEmergencyAudit(
+    installationId: string,
+    outcome: 'success' | 'rejected',
+    reason: string | undefined,
+    requestInfo: EmergencyRequestInfo,
+    payload?: Pick<EmergencyLicensePayload, 'licenseId' | 'signingKeyId'>,
+  ): Promise<void> {
+    try {
+      await this.prisma.emergencyLicenseAudit.create({
+        data: {
+          installationId,
+          licenseId: payload?.licenseId,
+          signingKeyId: payload?.signingKeyId,
+          outcome,
+          reason: reason?.slice(0, 1000),
+          ipAddress: requestInfo.ipAddress?.slice(0, 128),
+          userAgent: requestInfo.userAgent?.slice(0, 500),
+        },
+      });
+    } catch (error) {
+      this.logger.warn(`写入应急授权审计失败: ${error instanceof Error ? error.message : error}`);
+    }
   }
 
   /**
@@ -251,17 +501,13 @@ export class LicenseService implements OnModuleInit {
   }): string {
     const payload = JSON.stringify({
       token: fields.token,
-      expiresAt:
-        fields.expiresAt instanceof Date ? fields.expiresAt.toISOString() : fields.expiresAt,
+      expiresAt: fields.expiresAt instanceof Date ? fields.expiresAt.toISOString() : fields.expiresAt,
       codeType: fields.codeType,
       seatsLimit: fields.seatsLimit,
       deviceId: fields.deviceId,
       status: fields.status,
     });
-    return crypto
-      .createHmac('sha256', this.getIntegrityKey())
-      .update(payload)
-      .digest('hex');
+    return crypto.createHmac('sha256', this.getIntegrityKey()).update(payload).digest('hex');
   }
 
   /**
@@ -375,7 +621,9 @@ export class LicenseService implements OnModuleInit {
         data: { status: 'revoked' },
       });
       // 重新计算被吊销状态下的签名，避免后续误报
-      const updated = await this.prisma.systemLicense.findUnique({ where: { id: 'default' } });
+      const updated = await this.prisma.systemLicense.findUnique({
+        where: { id: 'default' },
+      });
       if (updated) {
         await this.refreshIntegritySignature({
           ...updated,
@@ -403,12 +651,7 @@ export class LicenseService implements OnModuleInit {
     }
 
     const expiresAt = new Date(result.expireAt);
-    if (
-      !result.token ||
-      !result.instanceId ||
-      !result.expireAt ||
-      Number.isNaN(expiresAt.getTime())
-    ) {
+    if (!result.token || !result.instanceId || !result.expireAt || Number.isNaN(expiresAt.getTime())) {
       const err = new Error('授权服务响应异常：缺少有效的令牌、实例编号或到期时间');
       (err as any).statusCode = 502;
       throw err;
@@ -475,13 +718,137 @@ export class LicenseService implements OnModuleInit {
 
     this.logger.log(`系统已激活: ${licenseData.codeType}, 到期: ${licenseData.expiresAt.toISOString()}`);
     void this.reconcileAccounts().catch((error) => {
-      this.logger.warn(
-        `激活成功，但同步已有账号到授权服务器失败: ${
-          error instanceof Error ? error.message : error
-        }`,
-      );
+      this.logger.warn(`激活成功，但同步已有账号到授权服务器失败: ${error instanceof Error ? error.message : error}`);
     });
     return licenseData;
+  }
+
+  async activateEmergency(code: string, requestInfo: EmergencyRequestInfo = {}): Promise<LicenseData> {
+    const installationId = this.getInstallationId();
+    let decoded: { payload: EmergencyLicensePayload; payloadHash: string } | undefined;
+    try {
+      decoded = this.decodeEmergencyCode(code);
+
+      let availability: { reachable: boolean; error?: Error };
+      try {
+        availability = await this.licenseSdk.probeAvailability();
+      } catch (error) {
+        throw new ServiceUnavailableException({
+          code: 'EMERGENCY_LICENSE_CHECK_FAILED',
+          message: `无法安全确认授权服务器状态，拒绝应急激活：${error instanceof Error ? error.message : error}`,
+        });
+      }
+      if (availability.reachable) {
+        throw new ConflictException({
+          code: 'LICENSE_SERVICE_AVAILABLE',
+          message: '授权服务器当前可达，请使用正常激活码；应急授权仅用于网络不可达场景',
+        });
+      }
+
+      const now = new Date();
+      const expiresAt = new Date(now.getTime() + EMERGENCY_DURATION_DAYS * 24 * 60 * 60 * 1000);
+      const payload = decoded.payload;
+      const deviceId = `emergency:${installationId}`;
+      const token = `emergency:${payload.licenseId}:${decoded.payloadHash}`;
+      const integritySignature = this.computeIntegritySignature({
+        token,
+        expiresAt,
+        codeType: EMERGENCY_CODE_TYPE,
+        seatsLimit: payload.seatsLimit,
+        deviceId,
+        status: 'active',
+      });
+
+      try {
+        await this.prisma.$transaction(async (tx) => {
+          await tx.emergencyLicenseRedemption.create({
+            data: {
+              id: payload.licenseId,
+              installationId,
+              signingKeyId: payload.signingKeyId,
+              redeemedAt: now,
+              expiresAt,
+              payloadHash: decoded!.payloadHash,
+            },
+          });
+          await tx.systemLicense.upsert({
+            where: { id: 'default' },
+            create: {
+              id: 'default',
+              token,
+              publicKey: payload.signingKeyId,
+              instanceId: installationId,
+              expiresAt,
+              codeType: EMERGENCY_CODE_TYPE,
+              seatsLimit: payload.seatsLimit,
+              deviceId,
+              status: 'active',
+              integritySignature,
+              activatedAt: now,
+              lastHeartbeatAt: now,
+            },
+            update: {
+              token,
+              publicKey: payload.signingKeyId,
+              instanceId: installationId,
+              expiresAt,
+              codeType: EMERGENCY_CODE_TYPE,
+              seatsLimit: payload.seatsLimit,
+              deviceId,
+              status: 'active',
+              integritySignature,
+              activatedAt: now,
+              lastHeartbeatAt: now,
+            },
+          });
+          await tx.emergencyLicenseAudit.create({
+            data: {
+              installationId,
+              licenseId: payload.licenseId,
+              signingKeyId: payload.signingKeyId,
+              outcome: 'success',
+              reason: `授权服务器网络不可达，应急激活 ${EMERGENCY_DURATION_DAYS} 天`,
+              ipAddress: requestInfo.ipAddress?.slice(0, 128),
+              userAgent: requestInfo.userAgent?.slice(0, 500),
+            },
+          });
+        });
+      } catch (error) {
+        if ((error as { code?: string })?.code === 'P2002') {
+          throw new ConflictException({
+            code: 'EMERGENCY_LICENSE_ALREADY_REDEEMED',
+            message: '该应急授权码已经使用，不能重复兑换',
+          });
+        }
+        throw error;
+      }
+
+      const finalLicense = await this.getLicenseWithSignature();
+      if (!finalLicense) throw new Error('应急授权写入后无法读取');
+      this.saveLicenseToFile(finalLicense);
+      this.stopHeartbeat();
+      const quota = await this.getLocalQuota(payload.seatsLimit);
+      this.logger.warn(`应急离线授权已激活: licenseId=${payload.licenseId}, 到期=${expiresAt.toISOString()}`);
+      return {
+        token,
+        publicKey: payload.signingKeyId,
+        instanceId: installationId,
+        expiresAt,
+        codeType: EMERGENCY_CODE_TYPE,
+        seatsLimit: quota.seatLimit,
+        usedSeats: quota.usedSeats,
+        remainingSeats: quota.remainingSeats,
+      };
+    } catch (error) {
+      await this.appendEmergencyAudit(
+        installationId,
+        'rejected',
+        this.exceptionMessage(error),
+        requestInfo,
+        decoded?.payload,
+      );
+      throw error;
+    }
   }
 
   private async getActiveLicenseForAccountOperation(): Promise<LicenseWithSignature> {
@@ -498,12 +865,21 @@ export class LicenseService implements OnModuleInit {
         message: '授权完整性校验失败，无法变更用户账号',
       });
     }
+    if (!this.validateEmergencyBinding(license)) {
+      await this.revokeLicense();
+      throw new ConflictException({
+        code: 'LICENSE_REQUIRED',
+        message: '应急授权与当前安装实例不匹配，无法变更用户账号',
+      });
+    }
     return license;
   }
 
   async assertAccountCapacity(): Promise<void> {
     const license = await this.getActiveLicenseForAccountOperation();
-    const usedSeats = await this.prisma.user.count({ where: { deletedAt: null } });
+    const usedSeats = await this.prisma.user.count({
+      where: { deletedAt: null },
+    });
     if (license.seatsLimit <= 0 || usedSeats >= license.seatsLimit) {
       throw new ConflictException({
         code: 'LICENSE_SEAT_LIMIT_REACHED',
@@ -514,6 +890,16 @@ export class LicenseService implements OnModuleInit {
 
   async registerAccount(accountId: string, accountInfo?: string): Promise<LicenseAccountResult> {
     const license = await this.getActiveLicenseForAccountOperation();
+    if (this.isEmergencyLicense(license)) {
+      const quota = await this.getLocalQuota(license.seatsLimit);
+      if (quota.usedSeats > quota.seatLimit) {
+        throw new ConflictException({
+          code: 'LICENSE_SEAT_LIMIT_REACHED',
+          message: `应急授权账号数已超过上限（${quota.usedSeats}/${quota.seatLimit}）`,
+        });
+      }
+      return { success: true, accountId, ...quota };
+    }
     try {
       const result = await this.licenseSdk.registerAccount(license.token, accountId, accountInfo);
       if (!result.success) {
@@ -540,7 +926,10 @@ export class LicenseService implements OnModuleInit {
       const statusCode = Number((error as any)?.statusCode);
       const message = error instanceof Error ? error.message : '授权账号注册失败';
       if (statusCode >= 400 && statusCode < 500) {
-        throw new ConflictException({ code: 'LICENSE_ACCOUNT_REJECTED', message });
+        throw new ConflictException({
+          code: 'LICENSE_ACCOUNT_REJECTED',
+          message,
+        });
       }
       throw new ServiceUnavailableException({
         code: 'LICENSE_SERVICE_UNAVAILABLE',
@@ -551,6 +940,13 @@ export class LicenseService implements OnModuleInit {
 
   async unregisterAccount(accountId: string): Promise<LicenseAccountResult | null> {
     const license = await this.getActiveLicenseForAccountOperation();
+    if (this.isEmergencyLicense(license)) {
+      return {
+        success: true,
+        accountId,
+        ...(await this.getLocalQuota(license.seatsLimit)),
+      };
+    }
     try {
       const result = await this.licenseSdk.unregisterAccount(license.token, accountId);
       if (!result.success) {
@@ -578,16 +974,28 @@ export class LicenseService implements OnModuleInit {
 
   async listAccounts(): Promise<LicenseAccountListResult> {
     const license = await this.getActiveLicenseForAccountOperation();
+    if (this.isEmergencyLicense(license)) {
+      return this.getLocalAccountListResult(license.seatsLimit);
+    }
     return this.licenseSdk.listAccounts(license.token);
   }
 
   async reconcileAccounts(): Promise<LicenseAccountListResult> {
     const license = await this.getActiveLicenseForAccountOperation();
+    if (this.isEmergencyLicense(license)) {
+      return this.getLocalAccountListResult(license.seatsLimit);
+    }
     const [remote, localUsers] = await Promise.all([
       this.licenseSdk.listAccounts(license.token),
       this.prisma.user.findMany({
         where: { deletedAt: null },
-        select: { id: true, username: true, email: true, firstName: true, lastName: true },
+        select: {
+          id: true,
+          username: true,
+          email: true,
+          firstName: true,
+          lastName: true,
+        },
       }),
     ]);
     if (!remote.success) {
@@ -638,11 +1046,44 @@ export class LicenseService implements OnModuleInit {
     usedSeats: number;
     remainingSeats: number;
   }> {
-    const usedSeats = await this.prisma.user.count({ where: { deletedAt: null } });
+    const usedSeats = await this.prisma.user.count({
+      where: { deletedAt: null },
+    });
     return {
       seatLimit,
       usedSeats,
       remainingSeats: Math.max(0, seatLimit - usedSeats),
+    };
+  }
+
+  private async getLocalAccountListResult(seatLimit: number): Promise<LicenseAccountListResult> {
+    const users = await this.prisma.user.findMany({
+      where: { deletedAt: null },
+      select: {
+        id: true,
+        username: true,
+        email: true,
+        firstName: true,
+        lastName: true,
+        createdAt: true,
+      },
+      orderBy: { createdAt: 'asc' },
+    });
+    const quota = {
+      seatLimit,
+      usedSeats: users.length,
+      remainingSeats: Math.max(0, seatLimit - users.length),
+    };
+    return {
+      success: true,
+      ...quota,
+      accounts: users.map((user) => ({
+        account_id: user.id,
+        account_info: [user.username, `${user.firstName ?? ''}${user.lastName ?? ''}`.trim(), user.email]
+          .filter(Boolean)
+          .join(' / '),
+        created_at: user.createdAt.toISOString(),
+      })),
     };
   }
 
@@ -657,6 +1098,10 @@ export class LicenseService implements OnModuleInit {
     // 优先尝试从本地文件读取 License（Docker 重启后保持激活）
     const fileLicense = this.loadLicenseFromFile();
     if (fileLicense && fileLicense.status === 'active') {
+      if (!this.validateEmergencyBinding(fileLicense)) {
+        await this.revokeLicense();
+        return { valid: false, remainingSeconds: 0, needReactivate: true };
+      }
       if (this.detectClockRollback()) {
         await this.revokeLicense();
         return { valid: false, remainingSeconds: 0, needReactivate: true };
@@ -666,6 +1111,14 @@ export class LicenseService implements OnModuleInit {
       if (now > expiry) {
         await this.revokeLicense();
         return { valid: false, remainingSeconds: 0, needReactivate: true };
+      }
+      if (this.isEmergencyLicense(fileLicense)) {
+        return {
+          valid: true,
+          remainingSeconds: Math.floor((expiry - now) / 1000),
+          needReactivate: false,
+          ...(await this.getLocalQuota(fileLicense.seatsLimit)),
+        };
       }
       const lastHb = fileLicense.lastHeartbeatAt ? fileLicense.lastHeartbeatAt.getTime() : 0;
       if (!forceOnline && now - lastHb < OFFLINE_GRACE_MS) {
@@ -691,10 +1144,28 @@ export class LicenseService implements OnModuleInit {
       return { valid: false, remainingSeconds: 0, needReactivate: true };
     }
 
+    if (!this.validateEmergencyBinding(license)) {
+      await this.revokeLicense();
+      return { valid: false, remainingSeconds: 0, needReactivate: true };
+    }
+
     // 时钟回拨检测
     if (this.detectClockRollback()) {
       await this.revokeLicense();
       return { valid: false, remainingSeconds: 0, needReactivate: true };
+    }
+
+    if (license.expiresAt <= new Date()) {
+      await this.revokeLicense();
+      return { valid: false, remainingSeconds: 0, needReactivate: true };
+    }
+    if (this.isEmergencyLicense(license)) {
+      return {
+        valid: true,
+        remainingSeconds: Math.floor((license.expiresAt.getTime() - Date.now()) / 1000),
+        needReactivate: false,
+        ...(await this.getLocalQuota(license.seatsLimit)),
+      };
     }
 
     try {
@@ -735,10 +1206,7 @@ export class LicenseService implements OnModuleInit {
         if (signed) this.saveLicenseToFile(signed);
       }
 
-      const remainingSeconds = Math.max(
-        0,
-        Math.floor((verifiedExpiry.getTime() - Date.now()) / 1000),
-      );
+      const remainingSeconds = Math.max(0, Math.floor((verifiedExpiry.getTime() - Date.now()) / 1000));
 
       return {
         valid: true,
@@ -792,7 +1260,7 @@ export class LicenseService implements OnModuleInit {
         };
       }
       // 超离线宽限期：提示需要重新激活（否则 activated=false 但不跳激活页，系统进入死锁）
-        return { valid: false, remainingSeconds: 0, needReactivate: true };
+      return { valid: false, remainingSeconds: 0, needReactivate: true };
     }
   }
 
@@ -809,6 +1277,13 @@ export class LicenseService implements OnModuleInit {
 
     // 完整性签名校验
     if (!(await this.verifyStoredIntegrity(license))) {
+      return null;
+    }
+
+    if (this.isEmergencyLicense(license)) {
+      if (!this.validateEmergencyBinding(license) || license.expiresAt <= new Date()) {
+        await this.revokeLicense();
+      }
       return null;
     }
 
@@ -858,7 +1333,9 @@ export class LicenseService implements OnModuleInit {
         return null;
       }
 
-      this.logger.warn(`心跳网络失败 (${this.consecutiveFailures + 1} 次): ${error instanceof Error ? error.message : error}`);
+      this.logger.warn(
+        `心跳网络失败 (${this.consecutiveFailures + 1} 次): ${error instanceof Error ? error.message : error}`,
+      );
       this.consecutiveFailures++;
       // 网络中断不能直接吊销授权；verify/isActive 仍会执行到期时间和离线宽限校验。
       return null;
@@ -867,9 +1344,12 @@ export class LicenseService implements OnModuleInit {
 
   private startHeartbeat() {
     this.stopHeartbeat();
-    this.heartbeatTimer = setInterval(async () => {
-      await this.heartbeat();
-    }, 5 * 60 * 1000); // 每5分钟
+    this.heartbeatTimer = setInterval(
+      async () => {
+        await this.heartbeat();
+      },
+      5 * 60 * 1000,
+    ); // 每5分钟
     this.logger.log('心跳定时任务已启动');
   }
 
@@ -884,6 +1364,10 @@ export class LicenseService implements OnModuleInit {
     // 新策略仅验证授权令牌、完整性、状态和到期时间，不再绑定设备指纹。
     const fileLicense = this.loadLicenseFromFile();
     if (fileLicense && fileLicense.status === 'active') {
+      if (!this.validateEmergencyBinding(fileLicense)) {
+        await this.revokeLicense();
+        return false;
+      }
       if (this.detectClockRollback()) {
         await this.revokeLicense();
         return false;
@@ -903,6 +1387,11 @@ export class LicenseService implements OnModuleInit {
 
     // 完整性签名校验
     if (!(await this.verifyStoredIntegrity(license))) {
+      return false;
+    }
+
+    if (!this.validateEmergencyBinding(license)) {
+      await this.revokeLicense();
       return false;
     }
 
@@ -930,6 +1419,10 @@ export class LicenseService implements OnModuleInit {
     // 优先尝试从本地文件读取 License（Docker 重启后保持激活）
     const fileLicense = this.loadLicenseFromFile();
     if (fileLicense && fileLicense.status === 'active') {
+      if (!this.validateEmergencyBinding(fileLicense)) {
+        await this.revokeLicense();
+        return { activated: false, status: 'revoked' as const };
+      }
       if (this.detectClockRollback()) {
         await this.revokeLicense();
         return { activated: false, status: 'revoked' as const };
@@ -946,10 +1439,7 @@ export class LicenseService implements OnModuleInit {
         codeType: fileLicense.codeType,
         ...(await this.getLocalQuota(fileLicense.seatsLimit)),
         expiresAt: fileLicense.expiresAt.toISOString(),
-        expiresInDays: Math.max(
-          0,
-          Math.ceil((expiry - now) / (1000 * 60 * 60 * 24)),
-        ),
+        expiresInDays: Math.max(0, Math.ceil((expiry - now) / (1000 * 60 * 60 * 24))),
       };
     }
 
@@ -964,10 +1454,35 @@ export class LicenseService implements OnModuleInit {
       return { activated: false, status: 'revoked' as const };
     }
 
+    if (!this.validateEmergencyBinding(license)) {
+      await this.revokeLicense();
+      return { activated: false, status: 'revoked' as const };
+    }
+
+    if (license.status !== 'active') {
+      return { activated: false, status: license.status as string };
+    }
+
     // 时钟回拨检测
     if (this.detectClockRollback()) {
       await this.revokeLicense();
       return { activated: false, status: 'revoked' as const };
+    }
+
+    if (this.isEmergencyLicense(license)) {
+      const now = Date.now();
+      if (license.expiresAt.getTime() <= now) {
+        await this.revokeLicense();
+        return { activated: false, status: 'expired' as const };
+      }
+      return {
+        activated: true,
+        status: 'active' as const,
+        codeType: license.codeType,
+        ...(await this.getLocalQuota(license.seatsLimit)),
+        expiresAt: license.expiresAt.toISOString(),
+        expiresInDays: Math.max(0, Math.ceil((license.expiresAt.getTime() - now) / (1000 * 60 * 60 * 24))),
+      };
     }
 
     const twoMinutesAgo = Date.now() - 2 * 60 * 1000;
@@ -975,11 +1490,15 @@ export class LicenseService implements OnModuleInit {
     if (lastCheck < twoMinutesAgo) {
       const result = await this.verify(true);
       if (!result.valid) {
-        const afterVerify = await this.prisma.systemLicense.findUnique({ where: { id: 'default' } });
+        const afterVerify = await this.prisma.systemLicense.findUnique({
+          where: { id: 'default' },
+        });
         const s = afterVerify?.status || 'revoked';
         return { activated: false, status: s as string };
       }
-      const updated = await this.prisma.systemLicense.findUnique({ where: { id: 'default' } });
+      const updated = await this.prisma.systemLicense.findUnique({
+        where: { id: 'default' },
+      });
       if (!updated || updated.status !== 'active') {
         const s = updated?.status || 'revoked';
         return { activated: false, status: s as string };

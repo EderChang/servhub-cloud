@@ -5,6 +5,8 @@ import crypto from 'node:crypto';
 
 const ISSUER = 'servhub-license-config';
 const SCHEMA_VERSION = 1;
+const EMERGENCY_ISSUER = 'servhub-emergency-license';
+const EMERGENCY_DOMAIN = 'servhub-emergency-license:v1\n';
 
 function fail(message) {
   process.stderr.write(`${message}\n`);
@@ -63,6 +65,26 @@ function canonicalSignedContent(document) {
       issuedAt: document.payload.issuedAt,
     },
   });
+}
+
+function canonicalEmergencyContent(payload) {
+  return `${EMERGENCY_DOMAIN}${JSON.stringify({
+    schemaVersion: payload.schemaVersion,
+    issuer: payload.issuer,
+    signingKeyId: payload.signingKeyId,
+    licenseId: payload.licenseId,
+    installationId: payload.installationId,
+    issuedAt: payload.issuedAt,
+    redeemBy: payload.redeemBy,
+    durationDays: payload.durationDays,
+    seatsLimit: payload.seatsLimit,
+  })}`;
+}
+
+function assertUuid(value, name) {
+  if (!/^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(value)) {
+    throw new Error(`${name} 必须是 UUID v4`);
+  }
 }
 
 function readSecretFile(filePath) {
@@ -154,6 +176,77 @@ function verifyConfig(args) {
   process.stdout.write('签名配置验证通过\n');
 }
 
+function signEmergency(args) {
+  for (const required of ['private-key', 'installation-id', 'seats-limit', 'output']) {
+    if (!args[required]) throw new Error(`缺少参数 --${required}`);
+  }
+  const privatePem = fs.readFileSync(path.resolve(String(args['private-key'])), 'utf8');
+  const publicPem = crypto
+    .createPublicKey(privatePem)
+    .export({ type: 'spki', format: 'pem' })
+    .toString();
+  const installationId = String(args['installation-id']).trim().toLowerCase();
+  assertUuid(installationId, 'installation-id');
+  const seatsLimit = Number(args['seats-limit']);
+  if (!Number.isInteger(seatsLimit) || seatsLimit < 1 || seatsLimit > 100000) {
+    throw new Error('seats-limit 必须是 1 到 100000 之间的整数');
+  }
+  const redeemHours = Number(args['redeem-hours'] || 24);
+  if (!Number.isInteger(redeemHours) || redeemHours < 1 || redeemHours > 24) {
+    throw new Error('redeem-hours 必须是 1 到 24 之间的整数');
+  }
+  const licenseId = String(args['license-id'] || crypto.randomUUID()).trim().toLowerCase();
+  assertUuid(licenseId, 'license-id');
+  const issuedAt = new Date();
+  const payload = {
+    schemaVersion: 1,
+    issuer: EMERGENCY_ISSUER,
+    signingKeyId: publicKeyId(publicPem),
+    licenseId,
+    installationId,
+    issuedAt: issuedAt.toISOString(),
+    redeemBy: new Date(issuedAt.getTime() + redeemHours * 60 * 60 * 1000).toISOString(),
+    durationDays: 7,
+    seatsLimit,
+  };
+  const payloadSegment = Buffer.from(JSON.stringify(payload), 'utf8').toString('base64url');
+  const signatureSegment = crypto
+    .sign(null, Buffer.from(canonicalEmergencyContent(payload), 'utf8'), privatePem)
+    .toString('base64url');
+  const outputPath = path.resolve(String(args.output));
+  fs.mkdirSync(path.dirname(outputPath), { recursive: true });
+  fs.writeFileSync(outputPath, `EMG1.${payloadSegment}.${signatureSegment}\n`, { mode: 0o600 });
+  if (process.platform !== 'win32') fs.chmodSync(outputPath, 0o600);
+  process.stdout.write(`应急授权码已生成: ${outputPath}\n`);
+  process.stdout.write(`安装实例: ${installationId}\n`);
+  process.stdout.write(`授权码 ID: ${licenseId}\n`);
+  process.stdout.write(`兑换截止: ${payload.redeemBy}\n`);
+  process.stdout.write('兑换成功后有效期: 7 天\n');
+}
+
+function verifyEmergency(args) {
+  for (const required of ['public-key', 'code-file']) {
+    if (!args[required]) throw new Error(`缺少参数 --${required}`);
+  }
+  const publicPem = fs.readFileSync(path.resolve(String(args['public-key'])), 'utf8');
+  const code = fs.readFileSync(path.resolve(String(args['code-file'])), 'utf8').trim();
+  const parts = code.split('.');
+  if (parts.length !== 3 || parts[0] !== 'EMG1') throw new Error('应急授权码格式无效');
+  const payload = JSON.parse(Buffer.from(parts[1], 'base64url').toString('utf8'));
+  if (payload.signingKeyId !== publicKeyId(publicPem)) {
+    throw new Error('应急授权码签名公钥 ID 与提供的公钥不一致');
+  }
+  const valid = crypto.verify(
+    null,
+    Buffer.from(canonicalEmergencyContent(payload), 'utf8'),
+    publicPem,
+    Buffer.from(parts[2], 'base64url'),
+  );
+  if (!valid) throw new Error('应急授权码签名验证失败');
+  process.stdout.write('应急授权码签名验证通过\n');
+  process.stdout.write(`${JSON.stringify(payload, null, 2)}\n`);
+}
+
 function printHelp() {
   process.stdout.write(`ServHub 授权配置签名工具
 
@@ -167,6 +260,15 @@ function printHelp() {
 离线验证：
   npm run license:config -- verify --public-key <公钥.pem> --client-key-file <密钥文件> \\
     --config <配置.json>
+
+签发七天应急离线授权（私钥只在离线管理机保存）：
+  npm run license:config -- sign-emergency --private-key <私钥.pem> \\
+    --installation-id <激活页显示的安装实例ID> --seats-limit <账号数> \\
+    --redeem-hours <1-24> --output <应急码.txt>
+
+离线验证应急授权码：
+  npm run license:config -- verify-emergency --public-key <公钥.pem> \\
+    --code-file <应急码.txt>
 `);
 }
 
@@ -176,6 +278,8 @@ try {
   if (command === 'generate-keypair') generateKeypair(args);
   else if (command === 'sign') signConfig(args);
   else if (command === 'verify') verifyConfig(args);
+  else if (command === 'sign-emergency') signEmergency(args);
+  else if (command === 'verify-emergency') verifyEmergency(args);
   else printHelp();
 } catch (error) {
   fail(error instanceof Error ? error.message : String(error));

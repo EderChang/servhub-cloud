@@ -65,11 +65,7 @@ export class LicenseSdkService {
     });
   }
 
-  registerAccount(
-    token: string,
-    accountId: string,
-    accountInfo?: string,
-  ): Promise<LicenseAccountResult> {
+  registerAccount(token: string, accountId: string, accountInfo?: string): Promise<LicenseAccountResult> {
     return this.request('POST', '/accounts', {
       token,
       accountId,
@@ -93,6 +89,35 @@ export class LicenseSdkService {
     return this.request('POST', '/heartbeat', { token });
   }
 
+  /**
+   * 探测授权服务器是否真正可达。收到任何 HTTP 响应（包括 4xx/5xx）都表示可达；
+   * 只有 DNS、连接、路由或超时类错误才返回 false。
+   */
+  async probeAvailability(): Promise<{ reachable: boolean; error?: Error }> {
+    try {
+      await this.request('POST', '/verify', {
+        token: 'servhub-emergency-connectivity-probe',
+      });
+      return { reachable: true };
+    } catch (error) {
+      if (Number.isFinite(Number((error as any)?.statusCode))) {
+        return { reachable: true };
+      }
+      const code = (error as NodeJS.ErrnoException)?.code ?? '';
+      if (
+        ['ECONNREFUSED', 'ECONNRESET', 'ENOTFOUND', 'EAI_AGAIN', 'ETIMEDOUT', 'EHOSTUNREACH', 'ENETUNREACH'].includes(
+          code,
+        )
+      ) {
+        return {
+          reachable: false,
+          error: error instanceof Error ? error : new Error(String(error)),
+        };
+      }
+      throw error;
+    }
+  }
+
   private getHmacKey(clientKey: string): string {
     return crypto.createHash('sha256').update(clientKey, 'utf8').digest('hex');
   }
@@ -106,19 +131,14 @@ export class LicenseSdkService {
     clientKey: string,
   ): string {
     const data = `${method}\n${signedPath}\n${timestamp}\n${nonce}\n${rawBody}`;
-    return crypto
-      .createHmac('sha256', this.getHmacKey(clientKey))
-      .update(data, 'utf8')
-      .digest('hex');
+    return crypto.createHmac('sha256', this.getHmacKey(clientKey)).update(data, 'utf8').digest('hex');
   }
 
   private buildUrl(endpoint: string, query?: Record<string, string>): URL {
     const config = this.licenseConfig.resolve();
     const base = new URL(config.baseUrl);
     const currentPath = base.pathname.replace(/\/+$/, '');
-    const apiBasePath = currentPath.endsWith('/api/client')
-      ? currentPath
-      : `${currentPath}/api/client`;
+    const apiBasePath = currentPath.endsWith('/api/client') ? currentPath : `${currentPath}/api/client`;
     base.pathname = `${apiBasePath}${endpoint}`.replace(/\/{2,}/g, '/');
     base.search = '';
     base.hash = '';
@@ -147,14 +167,7 @@ export class LicenseSdkService {
     // 序列化为 `{}`。网络请求仍不发送 body，但签名串必须与服务端保持一致。
     const rawBody = data ? JSON.stringify(data) : method === 'GET' ? '{}' : '';
     const url = this.buildUrl(endpoint, query);
-    const signature = this.sign(
-      method,
-      this.signedPath(url),
-      timestamp,
-      nonce,
-      rawBody,
-      config.clientKey,
-    );
+    const signature = this.sign(method, this.signedPath(url), timestamp, nonce, rawBody, config.clientKey);
 
     return new Promise<T>((resolve, reject) => {
       const transport = url.protocol === 'http:' ? require('http') : require('https');
@@ -199,9 +212,7 @@ export class LicenseSdkService {
                 resolve(result as T);
                 return;
               }
-              const error = new Error(
-                result.error || result.message || `授权服务请求失败 (${res.statusCode})`,
-              );
+              const error = new Error(result.error || result.message || `授权服务请求失败 (${res.statusCode})`);
               (error as any).statusCode = res.statusCode;
               (error as any).body = result;
               reject(error);

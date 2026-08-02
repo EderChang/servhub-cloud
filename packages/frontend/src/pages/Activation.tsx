@@ -1,8 +1,8 @@
 import { useEffect, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
-import { Button, Card, Form, Input, Typography, Alert, Result, Spin, message } from 'antd';
+import { Button, Card, Form, Input, Typography, Alert, Result, Spin, message, Divider, Space } from 'antd';
 import { KeyOutlined, SafetyOutlined } from '@ant-design/icons';
-import { licenseApi, type LicenseStatus, settingsApi } from '../api';
+import { licenseApi, type EmergencyLicenseChallenge, type LicenseStatus, settingsApi } from '../api';
 import { DEFAULT_NAVIGATION_SETTINGS } from '../navigation/config';
 import BackgroundMedia from '../components/BackgroundMedia';
 
@@ -20,6 +20,11 @@ export default function Activation() {
   const [status, setStatus] = useState<LicenseStatus | null>(null);
   const [loading, setLoading] = useState(true);
   const [activating, setActivating] = useState(false);
+  const [emergencyAvailable, setEmergencyAvailable] = useState(false);
+  const [emergencyLoading, setEmergencyLoading] = useState(false);
+  const [emergencyActivating, setEmergencyActivating] = useState(false);
+  const [emergencyCode, setEmergencyCode] = useState('');
+  const [emergencyChallenge, setEmergencyChallenge] = useState<EmergencyLicenseChallenge | null>(null);
   const [brandingReady, setBrandingReady] = useState(false);
   const [backgroundReady, setBackgroundReady] = useState(false);
   const [branding, setBranding] = useState<Branding>({
@@ -27,7 +32,8 @@ export default function Activation() {
   });
 
   useEffect(() => {
-    void settingsApi.publicBranding()
+    void settingsApi
+      .publicBranding()
       .then((b) => setBranding((prev) => ({ ...prev, ...b })))
       .catch(() => undefined)
       .finally(() => setBrandingReady(true));
@@ -69,16 +75,49 @@ export default function Activation() {
       setTimeout(() => navigate('/login', { replace: true }), 1000);
     } catch (e: any) {
       const response = e?.response?.data;
+      const errorCode = response?.error?.code || response?.code;
+      if (errorCode === 'LICENSE_SERVICE_UNAVAILABLE') {
+        setEmergencyAvailable(true);
+        void loadEmergencyChallenge();
+      }
       const msg =
         response?.error?.message ||
         response?.message ||
-        (e?.response?.status >= 500
-          ? '激活服务暂时不可用，请确认后端服务已启动后重试'
-          : e?.message) ||
+        (e?.response?.status >= 500 ? '激活服务暂时不可用，请确认后端服务已启动后重试' : e?.message) ||
         '激活失败，请检查激活码是否正确';
       message.error(msg);
     } finally {
       setActivating(false);
+    }
+  };
+
+  const loadEmergencyChallenge = async () => {
+    setEmergencyLoading(true);
+    try {
+      setEmergencyChallenge(await licenseApi.getEmergencyChallenge());
+    } catch {
+      message.error('无法获取当前安装实例标识，请检查后端服务');
+    } finally {
+      setEmergencyLoading(false);
+    }
+  };
+
+  const handleEmergencyActivate = async () => {
+    const code = emergencyCode.trim();
+    if (!code) {
+      message.warning('请输入应急授权码');
+      return;
+    }
+    setEmergencyActivating(true);
+    try {
+      const result = await licenseApi.activateEmergency(code);
+      message.success(`应急授权已激活，有效期至 ${new Date(result.expiresAt).toLocaleString()}`);
+      setTimeout(() => navigate('/login', { replace: true }), 1000);
+    } catch (e: any) {
+      const response = e?.response?.data;
+      message.error(response?.error?.message || response?.message || e?.message || '应急授权激活失败');
+    } finally {
+      setEmergencyActivating(false);
     }
   };
 
@@ -106,7 +145,14 @@ export default function Activation() {
     <>
       <BackgroundMedia source={backgroundSource} onReady={() => setBackgroundReady(true)} />
       {backgroundSource && (
-        <div style={{ position: 'absolute', inset: 0, background: 'rgba(0,0,0,0.45)', zIndex: 1 }} />
+        <div
+          style={{
+            position: 'absolute',
+            inset: 0,
+            background: 'rgba(0,0,0,0.45)',
+            zIndex: 1,
+          }}
+        />
       )}
     </>
   );
@@ -114,11 +160,27 @@ export default function Activation() {
   // 授权已过期或撤销
   if (status?.activated && status?.status !== 'active') {
     return (
-      <div className="login-bg" style={{ position: 'relative', display: 'flex', flexDirection: 'column', justifyContent: 'center', alignItems: 'center', overflow: 'hidden', padding: '24px 16px 64px' }}>
+      <div
+        className="login-bg"
+        style={{
+          position: 'relative',
+          display: 'flex',
+          flexDirection: 'column',
+          justifyContent: 'center',
+          alignItems: 'center',
+          overflow: 'hidden',
+          padding: '24px 16px 64px',
+        }}
+      >
         {loadingMask}
         {backgroundLayer}
         <Card
-          style={{ width: 'min(440px, 100%)', boxShadow: '0 8px 32px rgba(0,0,0,0.22)', borderRadius: 12, zIndex: 2 }}
+          style={{
+            width: 'min(440px, 100%)',
+            boxShadow: '0 8px 32px rgba(0,0,0,0.22)',
+            borderRadius: 12,
+            zIndex: 2,
+          }}
           styles={{ body: { padding: 'clamp(24px, 6vw, 32px)' } }}
         >
           <Result
@@ -144,11 +206,27 @@ export default function Activation() {
   const copyrightText = branding.copyright || defaultCopyright;
 
   return (
-    <div className="login-bg" style={{ position: 'relative', display: 'flex', flexDirection: 'column', justifyContent: 'center', alignItems: 'center', overflow: 'hidden', padding: '24px 16px 64px' }}>
+    <div
+      className="login-bg"
+      style={{
+        position: 'relative',
+        display: 'flex',
+        flexDirection: 'column',
+        justifyContent: 'center',
+        alignItems: 'center',
+        overflow: 'hidden',
+        padding: '24px 16px 64px',
+      }}
+    >
       {loadingMask}
       {backgroundLayer}
       <Card
-        style={{ width: 'min(460px, 100%)', boxShadow: '0 8px 32px rgba(0,0,0,0.22)', borderRadius: 12, zIndex: 2 }}
+        style={{
+          width: 'min(460px, 100%)',
+          boxShadow: '0 8px 32px rgba(0,0,0,0.22)',
+          borderRadius: 12,
+          zIndex: 2,
+        }}
         styles={{ body: { padding: 'clamp(24px, 6vw, 34px)' } }}
       >
         <div style={{ textAlign: 'center', marginBottom: 24 }}>
@@ -165,16 +243,16 @@ export default function Activation() {
           type="info"
           showIcon
           message={<span style={{ whiteSpace: 'nowrap' }}>激活码格式：XXXX-XXXX-XXXX-XXXX</span>}
-          description={<span style={{ lineHeight: 1.7 }}>如未获取激活码，请联系系统管理员：<span style={{ whiteSpace: 'nowrap' }}>EderChang@outlook.com</span></span>}
+          description={
+            <span style={{ lineHeight: 1.7 }}>
+              如未获取激活码，请联系系统管理员：
+              <span style={{ whiteSpace: 'nowrap' }}>EderChang@outlook.com</span>
+            </span>
+          }
           style={{ marginBottom: 20 }}
         />
 
-        <Form
-          form={form}
-          layout="vertical"
-          onFinish={handleActivate}
-          autoComplete="off"
-        >
+        <Form form={form} layout="vertical" onFinish={handleActivate} autoComplete="off">
           <Form.Item
             name="code"
             label="激活码"
@@ -188,18 +266,16 @@ export default function Activation() {
               placeholder="如：ABCD-1234-EFGH-5678"
               size="large"
               maxLength={100}
-              style={{ textTransform: 'uppercase', letterSpacing: '0.04em', fontSize: 15 }}
+              style={{
+                textTransform: 'uppercase',
+                letterSpacing: '0.04em',
+                fontSize: 15,
+              }}
             />
           </Form.Item>
 
           <Form.Item style={{ marginBottom: 8 }}>
-            <Button
-              type="primary"
-              htmlType="submit"
-              size="large"
-              block
-              loading={activating}
-            >
+            <Button type="primary" htmlType="submit" size="large" block loading={activating}>
               激活系统
             </Button>
           </Form.Item>
@@ -207,10 +283,70 @@ export default function Activation() {
           <div style={{ textAlign: 'center' }}>
             <Typography.Text type="secondary" style={{ fontSize: 12, lineHeight: 1.6 }}>
               <span style={{ whiteSpace: 'nowrap' }}>已在管理后台激活？</span>{' '}
-              <a onClick={checkStatus} style={{ cursor: 'pointer', whiteSpace: 'nowrap' }}>刷新状态</a>
+              <a onClick={checkStatus} style={{ cursor: 'pointer', whiteSpace: 'nowrap' }}>
+                刷新状态
+              </a>
             </Typography.Text>
           </div>
         </Form>
+
+        {emergencyAvailable && (
+          <div>
+            <Divider plain style={{ margin: '20px 0 16px' }}>
+              应急离线授权
+            </Divider>
+            <Alert
+              type="warning"
+              showIcon
+              message="仅在授权服务器网络不可达时使用"
+              description="应急码绑定当前安装实例、只能兑换一次，兑换成功后有效 7 天。授权服务器可达时系统会拒绝兑换。"
+              style={{ marginBottom: 16 }}
+            />
+            <Space direction="vertical" size={12} style={{ width: '100%' }}>
+              <div>
+                <Typography.Text type="secondary" style={{ fontSize: 12 }}>
+                  当前安装实例 ID
+                </Typography.Text>
+                <div
+                  style={{
+                    marginTop: 4,
+                    padding: '8px 10px',
+                    background: '#f5f5f5',
+                    borderRadius: 6,
+                  }}
+                >
+                  {emergencyLoading ? (
+                    <Spin size="small" />
+                  ) : emergencyChallenge ? (
+                    <Typography.Text copyable={{ text: emergencyChallenge.installationId }} code>
+                      {emergencyChallenge.installationId}
+                    </Typography.Text>
+                  ) : (
+                    <Button type="link" size="small" onClick={loadEmergencyChallenge} style={{ padding: 0 }}>
+                      获取安装实例 ID
+                    </Button>
+                  )}
+                </div>
+              </div>
+              <Input.TextArea
+                value={emergencyCode}
+                onChange={(event) => setEmergencyCode(event.target.value)}
+                placeholder="粘贴以 EMG1. 开头的应急授权码"
+                autoSize={{ minRows: 3, maxRows: 6 }}
+                maxLength={4096}
+              />
+              <Button
+                block
+                danger
+                loading={emergencyActivating}
+                disabled={!emergencyChallenge}
+                onClick={handleEmergencyActivate}
+              >
+                激活 7 天应急授权
+              </Button>
+            </Space>
+          </div>
+        )}
       </Card>
       <footer
         style={{

@@ -61,7 +61,11 @@ export const authApi = {
     }),
   me: () => request<AuthUser>({ method: 'GET', url: '/auth/me' }),
   changePassword: (currentPassword: string, newPassword: string) =>
-    request({ method: 'POST', url: '/auth/change-password', data: { currentPassword, newPassword } }),
+    request({
+      method: 'POST',
+      url: '/auth/change-password',
+      data: { currentPassword, newPassword },
+    }),
 };
 export interface UserWithRelations extends Omit<User, 'roles' | 'teams'> {
   roles: Array<{ id: string; name: string; label: string; dataScope: string }>;
@@ -69,7 +73,11 @@ export interface UserWithRelations extends Omit<User, 'roles' | 'teams'> {
 }
 export const usersApi = {
   list: (params: QueryParams) =>
-    request<ServerListResponse<UserWithRelations>>({ method: 'GET', url: '/users', params }),
+    request<ServerListResponse<UserWithRelations>>({
+      method: 'GET',
+      url: '/users',
+      params,
+    }),
   get: (id: string) => request<UserWithRelations>({ method: 'GET', url: `/users/${id}` }),
   create: (data: Partial<UserWithRelations> & { password?: string }) =>
     request<UserWithRelations>({ method: 'POST', url: '/users', data }),
@@ -83,23 +91,38 @@ export const usersApi = {
     request({
       method: 'PATCH',
       url: `/users/${id}/teams`,
-      data: { teams: teamIds.map((tid) => ({ teamId: tid, role: 'member' as const })) },
+      data: {
+        teams: teamIds.map((tid) => ({ teamId: tid, role: 'member' as const })),
+      },
     }),
   remove: (id: string) => request({ method: 'DELETE', url: `/users/${id}` }),
 };
 export interface RoleWithPermissions extends Role {
-  permissions: Array<{ id: string; entity: string; action: string; scope: string }>;
+  permissions: Array<{
+    id: string;
+    entity: string;
+    action: string;
+    scope: string;
+  }>;
   userCount?: number;
   permissionCount?: number;
 }
 export const rolesApi = {
   list: (params: QueryParams) =>
-    request<ServerListResponse<RoleWithPermissions>>({ method: 'GET', url: '/roles', params }),
+    request<ServerListResponse<RoleWithPermissions>>({
+      method: 'GET',
+      url: '/roles',
+      params,
+    }),
   get: (id: string) => request<RoleWithPermissions>({ method: 'GET', url: `/roles/${id}` }),
   create: (data: { name: string; label: string; description?: string; dataScope?: string }) =>
     request<RoleWithPermissions>({ method: 'POST', url: '/roles', data }),
   update: (id: string, data: Partial<RoleWithPermissions>) =>
-    request<RoleWithPermissions>({ method: 'PATCH', url: `/roles/${id}`, data }),
+    request<RoleWithPermissions>({
+      method: 'PATCH',
+      url: `/roles/${id}`,
+      data,
+    }),
   setPermissions: (id: string, permissions: Array<{ entity: string; action: string; scope?: string }>) =>
     request<{ roleId: string; permissions: Permission[] }>({
       method: 'PUT',
@@ -107,31 +130,47 @@ export const rolesApi = {
       data: { permissions },
     }),
   users: (id: string, params: QueryParams) =>
-    request<ServerListResponse<User>>({ method: 'GET', url: `/roles/${id}/users`, params }),
+    request<ServerListResponse<User>>({
+      method: 'GET',
+      url: `/roles/${id}/users`,
+      params,
+    }),
   remove: (id: string) => request({ method: 'DELETE', url: `/roles/${id}` }),
 };
 export const teamsApi = {
   list: (params: QueryParams) =>
-    request<ServerListResponse<Team & { memberCount?: number }>>({ method: 'GET', url: '/teams', params }),
+    request<ServerListResponse<Team & { memberCount?: number }>>({
+      method: 'GET',
+      url: '/teams',
+      params,
+    }),
   get: (id: string) => request<Team>({ method: 'GET', url: `/teams/${id}` }),
-  create: (data: { name: string; description?: string }) =>
-    request<Team>({ method: 'POST', url: '/teams', data }),
-  update: (id: string, data: Partial<Team>) =>
-    request<Team>({ method: 'PATCH', url: `/teams/${id}`, data }),
+  create: (data: { name: string; description?: string }) => request<Team>({ method: 'POST', url: '/teams', data }),
+  update: (id: string, data: Partial<Team>) => request<Team>({ method: 'PATCH', url: `/teams/${id}`, data }),
   addMember: (id: string, userId: string, role: 'member' | 'leader' = 'member') =>
-    request({ method: 'POST', url: `/teams/${id}/members`, data: { userId, role } }),
+    request({
+      method: 'POST',
+      url: `/teams/${id}/members`,
+      data: { userId, role },
+    }),
   updateMember: (id: string, userId: string, role: 'member' | 'leader') =>
-    request({ method: 'PATCH', url: `/teams/${id}/members/${userId}`, data: { role } }),
-  removeMember: (id: string, userId: string) =>
-    request({ method: 'DELETE', url: `/teams/${id}/members/${userId}` }),
+    request({
+      method: 'PATCH',
+      url: `/teams/${id}/members/${userId}`,
+      data: { role },
+    }),
+  removeMember: (id: string, userId: string) => request({ method: 'DELETE', url: `/teams/${id}/members/${userId}` }),
   remove: (id: string) => request({ method: 'DELETE', url: `/teams/${id}` }),
 };
 export const entitiesApi = {
   list: (params?: QueryParams) =>
-    request<ServerListResponse<EntityDef>>({ method: 'GET', url: '/entities', params }),
+    request<ServerListResponse<EntityDef>>({
+      method: 'GET',
+      url: '/entities',
+      params,
+    }),
   get: (id: string) => request<EntityDef>({ method: 'GET', url: `/entities/${id}` }),
-  getByName: (name: string) =>
-    request<EntityDef>({ method: 'GET', url: `/entities/by-name/${name}` }),
+  getByName: (name: string) => request<EntityDef>({ method: 'GET', url: `/entities/by-name/${name}` }),
   create: (data: {
     name: string;
     label: string;
@@ -150,15 +189,26 @@ export const entitiesApi = {
   createField: (id: string, data: Partial<FieldDef> & { name: string; label: string; type: string }) =>
     request<FieldDef>({ method: 'POST', url: `/entities/${id}/fields`, data }),
   updateField: (id: string, fieldId: string, data: Partial<FieldDef>) =>
-    request<FieldDef>({ method: 'PATCH', url: `/entities/${id}/fields/${fieldId}`, data }),
-  removeField: (id: string, fieldId: string) =>
-    request({ method: 'DELETE', url: `/entities/${id}/fields/${fieldId}` }),
+    request<FieldDef>({
+      method: 'PATCH',
+      url: `/entities/${id}/fields/${fieldId}`,
+      data,
+    }),
+  removeField: (id: string, fieldId: string) => request({ method: 'DELETE', url: `/entities/${id}/fields/${fieldId}` }),
   reorderFields: (id: string, fieldIds: string[]) =>
-    request({ method: 'PATCH', url: `/entities/${id}/fields/reorder`, data: { fieldIds } }),
+    request({
+      method: 'PATCH',
+      url: `/entities/${id}/fields/reorder`,
+      data: { fieldIds },
+    }),
   // 布局
   listLayouts: (id: string) => request<LayoutDef[]>({ method: 'GET', url: `/entities/${id}/layouts` }),
   createLayout: (id: string, data: Partial<LayoutDef>) =>
-    request<LayoutDef>({ method: 'POST', url: `/entities/${id}/layouts`, data }),
+    request<LayoutDef>({
+      method: 'POST',
+      url: `/entities/${id}/layouts`,
+      data,
+    }),
   updateLayout: (id: string, layoutId: string, data: Partial<LayoutDef>) =>
     request<LayoutDef>({
       method: 'PATCH',
@@ -166,7 +216,10 @@ export const entitiesApi = {
       data,
     }),
   setDefaultLayout: (id: string, layoutId: string) =>
-    request({ method: 'PATCH', url: `/entities/${id}/layouts/${layoutId}/default` }),
+    request({
+      method: 'PATCH',
+      url: `/entities/${id}/layouts/${layoutId}/default`,
+    }),
   removeLayout: (id: string, layoutId: string) =>
     request({ method: 'DELETE', url: `/entities/${id}/layouts/${layoutId}` }),
 };
@@ -178,28 +231,49 @@ export const recordsApi = {
       params,
     }),
   get: (entityName: string, id: string) =>
-    request<DynamicRecord>({ method: 'GET', url: `/records/${entityName}/${id}` }),
+    request<DynamicRecord>({
+      method: 'GET',
+      url: `/records/${entityName}/${id}`,
+    }),
   create: (entityName: string, data: Record<string, unknown>) =>
-    request<DynamicRecord>({ method: 'POST', url: `/records/${entityName}`, data }),
+    request<DynamicRecord>({
+      method: 'POST',
+      url: `/records/${entityName}`,
+      data,
+    }),
   update: (entityName: string, id: string, data: Record<string, unknown>) =>
-    request<DynamicRecord>({ method: 'PATCH', url: `/records/${entityName}/${id}`, data }),
-  remove: (entityName: string, id: string) =>
-    request({ method: 'DELETE', url: `/records/${entityName}/${id}` }),
-  assign: (
-    entityName: string,
-    id: string,
-    assignedToId: string | null,
-    assignedTeamId?: string | null,
-  ) =>
+    request<DynamicRecord>({
+      method: 'PATCH',
+      url: `/records/${entityName}/${id}`,
+      data,
+    }),
+  remove: (entityName: string, id: string) => request({ method: 'DELETE', url: `/records/${entityName}/${id}` }),
+  assign: (entityName: string, id: string, assignedToId: string | null, assignedTeamId?: string | null) =>
     request({
       method: 'PATCH',
       url: `/records/${entityName}/${id}/assign`,
       data: { assignedToId, assignedTeamId },
     }),
   batchDelete: (entityName: string, ids: string[]) =>
-    request({ method: 'DELETE', url: `/records/${entityName}/batch`, data: { ids } }),
-  export: (entityName: string, params?: QueryParams & { scope?: 'self' | 'team' | 'all'; fields?: string; ids?: string }) =>
-    request<Blob>({ method: 'GET', url: `/records/${entityName}/export`, params, responseType: 'blob' }),
+    request({
+      method: 'DELETE',
+      url: `/records/${entityName}/batch`,
+      data: { ids },
+    }),
+  export: (
+    entityName: string,
+    params?: QueryParams & {
+      scope?: 'self' | 'team' | 'all';
+      fields?: string;
+      ids?: string;
+    },
+  ) =>
+    request<Blob>({
+      method: 'GET',
+      url: `/records/${entityName}/export`,
+      params,
+      responseType: 'blob',
+    }),
   importPreview: (entityName: string, file: File) => {
     const formData = new FormData();
     formData.append('file', file);
@@ -227,9 +301,15 @@ export const recordsApi = {
     });
   },
   activities: (entityName: string, id: string) =>
-    request<Activity[]>({ method: 'GET', url: `/records/${entityName}/${id}/activities` }),
+    request<Activity[]>({
+      method: 'GET',
+      url: `/records/${entityName}/${id}/activities`,
+    }),
   duplicate: (entityName: string, id: string) =>
-    request<DynamicRecord>({ method: 'POST', url: `/records/${entityName}/${id}/duplicate` }),
+    request<DynamicRecord>({
+      method: 'POST',
+      url: `/records/${entityName}/${id}/duplicate`,
+    }),
   syncedRecords: (entityName: string, id: string) =>
     request<{ entityName: string; entityLabel: string; count: number }[]>({
       method: 'GET',
@@ -250,29 +330,45 @@ export const recordsApi = {
 };
 export const workflowsApi = {
   list: (params: QueryParams) =>
-    request<ServerListResponse<Workflow>>({ method: 'GET', url: '/workflows', params }),
+    request<ServerListResponse<Workflow>>({
+      method: 'GET',
+      url: '/workflows',
+      params,
+    }),
   get: (id: string) => request<Workflow>({ method: 'GET', url: `/workflows/${id}` }),
-  create: (data: Partial<Workflow>) =>
-    request<Workflow>({ method: 'POST', url: '/workflows', data }),
+  create: (data: Partial<Workflow>) => request<Workflow>({ method: 'POST', url: '/workflows', data }),
   update: (id: string, data: Partial<Workflow>) =>
     request<Workflow>({ method: 'PATCH', url: `/workflows/${id}`, data }),
   toggle: (id: string) => request({ method: 'PATCH', url: `/workflows/${id}/toggle` }),
-  execute: (id: string, recordId: string) =>
-    request({ method: 'POST', url: `/workflows/${id}/execute/${recordId}` }),
+  execute: (id: string, recordId: string) => request({ method: 'POST', url: `/workflows/${id}/execute/${recordId}` }),
   logs: (id: string, params?: QueryParams) =>
-    request<ServerListResponse<WorkflowLog>>({ method: 'GET', url: `/workflows/${id}/logs`, params }),
+    request<ServerListResponse<WorkflowLog>>({
+      method: 'GET',
+      url: `/workflows/${id}/logs`,
+      params,
+    }),
   remove: (id: string) => request({ method: 'DELETE', url: `/workflows/${id}` }),
 };
 export const apiUsersApi = {
   list: (params: QueryParams) =>
-    request<ServerListResponse<ApiUser>>({ method: 'GET', url: '/api-users', params }),
+    request<ServerListResponse<ApiUser>>({
+      method: 'GET',
+      url: '/api-users',
+      params,
+    }),
   get: (id: string) => request<ApiUser>({ method: 'GET', url: `/api-users/${id}` }),
   create: (data: { name: string; description?: string; expiresAt?: string }) =>
-    request<ApiUser & { token: string }>({ method: 'POST', url: '/api-users', data }),
-  update: (id: string, data: Partial<ApiUser>) =>
-    request<ApiUser>({ method: 'PATCH', url: `/api-users/${id}`, data }),
+    request<ApiUser & { token: string }>({
+      method: 'POST',
+      url: '/api-users',
+      data,
+    }),
+  update: (id: string, data: Partial<ApiUser>) => request<ApiUser>({ method: 'PATCH', url: `/api-users/${id}`, data }),
   regenerate: (id: string) =>
-    request<{ token: string }>({ method: 'POST', url: `/api-users/${id}/regenerate` }),
+    request<{ token: string }>({
+      method: 'POST',
+      url: `/api-users/${id}/regenerate`,
+    }),
   toggle: (id: string) => request({ method: 'PATCH', url: `/api-users/${id}/toggle` }),
   setScopes: (id: string, scopes: Array<{ entity: string; actions: string[]; scope?: string }>) =>
     request({ method: 'PUT', url: `/api-users/${id}/scopes`, data: scopes }),
@@ -281,9 +377,16 @@ export const apiUsersApi = {
 };
 export const activitiesApi = {
   list: (params: QueryParams) =>
-    request<ServerListResponse<Activity>>({ method: 'GET', url: '/activities', params }),
+    request<ServerListResponse<Activity>>({
+      method: 'GET',
+      url: '/activities',
+      params,
+    }),
   byEntity: (entityType: string, entityId: string) =>
-    request<Activity[]>({ method: 'GET', url: `/activities/entity/${entityType}/${entityId}` }),
+    request<Activity[]>({
+      method: 'GET',
+      url: `/activities/entity/${entityType}/${entityId}`,
+    }),
 };
 
 export interface CommentItem {
@@ -313,22 +416,37 @@ export const commentsApi = {
       url: `/comments/${entityType}/${entityId}`,
     }),
   create: (entityType: string, entityId: string, body: string, isInternal = false) =>
-    request({ method: 'POST', url: `/comments/${entityType}/${entityId}`, data: { body, isInternal } }),
-  update: (id: string, body: string) =>
-    request({ method: 'PATCH', url: `/comments/${id}`, data: { body } }),
+    request({
+      method: 'POST',
+      url: `/comments/${entityType}/${entityId}`,
+      data: { body, isInternal },
+    }),
+  update: (id: string, body: string) => request({ method: 'PATCH', url: `/comments/${id}`, data: { body } }),
   reply: (id: string, body: string, isInternal = false) =>
-    request({ method: 'POST', url: `/comments/${id}/reply`, data: { body, isInternal } }),
+    request({
+      method: 'POST',
+      url: `/comments/${id}/reply`,
+      data: { body, isInternal },
+    }),
   remove: (id: string) => request({ method: 'DELETE', url: `/comments/${id}` }),
 };
 
 export const attachmentsApi = {
   getConfig: () =>
-    request<{ maxSizeMb: number; hardMaxSizeMb: number; maxFilesPerUpload: number }>({
+    request<{
+      maxSizeMb: number;
+      hardMaxSizeMb: number;
+      maxFilesPerUpload: number;
+    }>({
       method: 'GET',
       url: '/attachments/config',
     }),
   updateConfig: (maxSizeMb: number) =>
-    request<{ maxSizeMb: number; hardMaxSizeMb: number; maxFilesPerUpload: number }>({
+    request<{
+      maxSizeMb: number;
+      hardMaxSizeMb: number;
+      maxFilesPerUpload: number;
+    }>({
       method: 'PATCH',
       url: '/attachments/config',
       data: { maxSizeMb },
@@ -364,7 +482,11 @@ export const attachmentsApi = {
       uploadedById?: string;
     },
   ) =>
-    request<ServerListResponse<Attachment>>({ method: 'GET', url: '/attachments', params }),
+    request<ServerListResponse<Attachment>>({
+      method: 'GET',
+      url: '/attachments',
+      params,
+    }),
   download: (id: string) =>
     request<Blob>({
       method: 'GET',
@@ -471,7 +593,14 @@ export interface OnlineColleague {
 const silentHeaders = { 'X-Silent-Error': '1' };
 
 export const notificationsApi = {
-  list: (params: { page?: number; pageSize?: number; isRead?: boolean; type?: string } = {}) =>
+  list: (
+    params: {
+      page?: number;
+      pageSize?: number;
+      isRead?: boolean;
+      type?: string;
+    } = {},
+  ) =>
     request<ServerListResponse<NotificationItem>>({
       method: 'GET',
       url: '/notifications',
@@ -485,14 +614,16 @@ export const notificationsApi = {
       headers: silentHeaders,
     }),
   markRead: (id: string) =>
-    request<NotificationItem>({ method: 'PATCH', url: `/notifications/${id}/read` }),
+    request<NotificationItem>({
+      method: 'PATCH',
+      url: `/notifications/${id}/read`,
+    }),
   markAllRead: () =>
     request<{ success: true; updated: number }>({
       method: 'PATCH',
       url: '/notifications/read-all',
     }),
-  remove: (id: string) =>
-    request({ method: 'DELETE', url: `/notifications/${id}` }),
+  remove: (id: string) => request({ method: 'DELETE', url: `/notifications/${id}` }),
   reminderRules: () =>
     request<TicketReminderRule[]>({
       method: 'GET',
@@ -504,26 +635,26 @@ export const notificationsApi = {
       url: '/notifications/reminder-rules',
       data,
     }),
-  updateReminderRule: (
-    id: string,
-    data: Omit<TicketReminderRule, 'id' | 'eventType' | 'createdAt' | 'updatedAt'>,
-  ) =>
+  updateReminderRule: (id: string, data: Omit<TicketReminderRule, 'id' | 'eventType' | 'createdAt' | 'updatedAt'>) =>
     request<TicketReminderRule>({
       method: 'PATCH',
       url: `/notifications/reminder-rules/${id}`,
       data,
     }),
-  removeReminderRule: (id: string) =>
-    request({ method: 'DELETE', url: `/notifications/reminder-rules/${id}` }),
+  removeReminderRule: (id: string) => request({ method: 'DELETE', url: `/notifications/reminder-rules/${id}` }),
   reminderHistory: (params: { page?: number; pageSize?: number } = {}) =>
-    request<ServerListResponse<NotificationItem & {
-      user?: {
-        id: string;
-        username: string;
-        firstName: string;
-        lastName: string;
-      };
-    }>>({
+    request<
+      ServerListResponse<
+        NotificationItem & {
+          user?: {
+            id: string;
+            username: string;
+            firstName: string;
+            lastName: string;
+          };
+        }
+      >
+    >({
       method: 'GET',
       url: '/notifications/reminder-history',
       params,
@@ -541,11 +672,7 @@ export const notificationsApi = {
       url: '/notifications/presence/online',
       headers: silentHeaders,
     }),
-  sendHelp: (data: {
-    recipientUserId: string;
-    description: string;
-    sourcePage: string;
-  }) =>
+  sendHelp: (data: { recipientUserId: string; description: string; sourcePage: string }) =>
     request<NotificationItem>({
       method: 'POST',
       url: '/notifications/help',
@@ -562,13 +689,26 @@ export const dashboardApi = {
       byStatus: Array<{ name: string; value: number }>;
     }>({ method: 'GET', url: '/dashboard/stats' }),
   ticketsByStatus: () =>
-    request<Array<{ name: string; value: number }>>({ method: 'GET', url: '/dashboard/tickets-by-status' }),
+    request<Array<{ name: string; value: number }>>({
+      method: 'GET',
+      url: '/dashboard/tickets-by-status',
+    }),
   ticketsByPriority: () =>
-    request<Array<{ name: string; value: number }>>({ method: 'GET', url: '/dashboard/tickets-by-priority' }),
+    request<Array<{ name: string; value: number }>>({
+      method: 'GET',
+      url: '/dashboard/tickets-by-priority',
+    }),
   ticketsTrend: () =>
-    request<{ dates: string[]; values: number[] }>({ method: 'GET', url: '/dashboard/tickets-trend' }),
+    request<{ dates: string[]; values: number[] }>({
+      method: 'GET',
+      url: '/dashboard/tickets-trend',
+    }),
   recentActivities: (limit = 20) =>
-    request<Activity[]>({ method: 'GET', url: '/dashboard/recent-activities', params: { limit } }),
+    request<Activity[]>({
+      method: 'GET',
+      url: '/dashboard/recent-activities',
+      params: { limit },
+    }),
   myTasks: () => request<DynamicRecord[]>({ method: 'GET', url: '/dashboard/my-tasks' }),
   teamStats: () =>
     request<{
@@ -650,17 +790,49 @@ export interface SessionSecuritySettings {
 }
 
 export const settingsApi = {
-  public: () => request<Record<string, unknown>>({ method: 'GET', url: '/settings/public' }),
-  publicBranding: () => request<Pick<NavigationSettings, 'brandTitle' | 'browserTitle' | 'logoUrl' | 'logoDarkUrl' | 'faviconUrl' | 'loginSubtitle' | 'loginBackgroundUrl' | 'loginShowDefaultHint' | 'loginButtonText' | 'agreementVersion' | 'userAgreementContent' | 'privacyPolicyContent' | 'copyrightStatementContent' | 'copyright'>>({ method: 'GET', url: '/settings/branding' }),
+  public: () =>
+    request<Record<string, unknown>>({
+      method: 'GET',
+      url: '/settings/public',
+    }),
+  publicBranding: () =>
+    request<
+      Pick<
+        NavigationSettings,
+        | 'brandTitle'
+        | 'browserTitle'
+        | 'logoUrl'
+        | 'logoDarkUrl'
+        | 'faviconUrl'
+        | 'loginSubtitle'
+        | 'loginBackgroundUrl'
+        | 'loginShowDefaultHint'
+        | 'loginButtonText'
+        | 'agreementVersion'
+        | 'userAgreementContent'
+        | 'privacyPolicyContent'
+        | 'copyrightStatementContent'
+        | 'copyright'
+      >
+    >({ method: 'GET', url: '/settings/branding' }),
   list: () =>
-    request<Array<{ key: string; value: unknown; type: string }>>({ method: 'GET', url: '/settings' }),
+    request<Array<{ key: string; value: unknown; type: string }>>({
+      method: 'GET',
+      url: '/settings',
+    }),
   get: (key: string) =>
-    request<{ key: string; value: unknown; type: string }>({ method: 'GET', url: `/settings/${key}` }),
+    request<{ key: string; value: unknown; type: string }>({
+      method: 'GET',
+      url: `/settings/${key}`,
+    }),
   set: (key: string, value: string, type?: string) =>
     request({ method: 'PUT', url: `/settings/${key}`, data: { value, type } }),
   remove: (key: string) => request({ method: 'DELETE', url: `/settings/${key}` }),
   getNavigation: () =>
-    request<NavigationSettings>({ method: 'GET', url: '/settings/navigation/layout' }),
+    request<NavigationSettings>({
+      method: 'GET',
+      url: '/settings/navigation/layout',
+    }),
   updateNavigation: (data: NavigationSettings) =>
     request<NavigationSettings>({
       method: 'PUT',
@@ -668,7 +840,10 @@ export const settingsApi = {
       data,
     }),
   getSessionSecurity: () =>
-    request<SessionSecuritySettings>({ method: 'GET', url: '/settings/security/session' }),
+    request<SessionSecuritySettings>({
+      method: 'GET',
+      url: '/settings/security/session',
+    }),
   updateSessionSecurity: (data: SessionSecuritySettings) =>
     request<SessionSecuritySettings>({
       method: 'PUT',
@@ -679,7 +854,12 @@ export const settingsApi = {
 
 export const embedApi = {
   createSession: (pageKey: string) =>
-    request<{ url: string; proxied: boolean; reason: string; expiresAt?: string }>({
+    request<{
+      url: string;
+      proxied: boolean;
+      reason: string;
+      expiresAt?: string;
+    }>({
       method: 'POST',
       url: `/embed/${pageKey}/session`,
     }),
@@ -722,16 +902,51 @@ export const mailApi = {
     body: string;
     entityName?: string;
     recordId?: string;
-  }) => request<{ sent: boolean; messageId: string }>({ method: 'POST', url: '/mail/send', data }),
+  }) =>
+    request<{ sent: boolean; messageId: string }>({
+      method: 'POST',
+      url: '/mail/send',
+      data,
+    }),
 };
 // 清理
 export const cleanupApi = {
-  run: () => request<{ activities: { deleted: number }; notifications: { deleted: number }; tickets: { archived: number }; images: { deleted: number } }>({ method: 'POST', url: '/cleanup/run' }),
-  cleanActivities: (retentionDays?: number) => request<{ deleted: number }>({ method: 'POST', url: '/cleanup/activities', data: { retentionDays } }),
-  cleanNotifications: (retentionDays?: number) => request<{ deleted: number }>({ method: 'POST', url: '/cleanup/notifications', data: { retentionDays } }),
-  archiveTickets: (retentionDays?: number) => request<{ archived: number }>({ method: 'POST', url: '/cleanup/tickets', data: { retentionDays } }),
-  cleanImages: () => request<{ deleted: number }>({ method: 'POST', url: '/cleanup/attachments/images' }),
-  cleanByCategory: (category: string, olderThanDays?: number) => request<{ deleted: number }>({ method: 'POST', url: '/cleanup/attachments/category', data: { category, olderThanDays } }),
+  run: () =>
+    request<{
+      activities: { deleted: number };
+      notifications: { deleted: number };
+      tickets: { archived: number };
+      images: { deleted: number };
+    }>({ method: 'POST', url: '/cleanup/run' }),
+  cleanActivities: (retentionDays?: number) =>
+    request<{ deleted: number }>({
+      method: 'POST',
+      url: '/cleanup/activities',
+      data: { retentionDays },
+    }),
+  cleanNotifications: (retentionDays?: number) =>
+    request<{ deleted: number }>({
+      method: 'POST',
+      url: '/cleanup/notifications',
+      data: { retentionDays },
+    }),
+  archiveTickets: (retentionDays?: number) =>
+    request<{ archived: number }>({
+      method: 'POST',
+      url: '/cleanup/tickets',
+      data: { retentionDays },
+    }),
+  cleanImages: () =>
+    request<{ deleted: number }>({
+      method: 'POST',
+      url: '/cleanup/attachments/images',
+    }),
+  cleanByCategory: (category: string, olderThanDays?: number) =>
+    request<{ deleted: number }>({
+      method: 'POST',
+      url: '/cleanup/attachments/category',
+      data: { category, olderThanDays },
+    }),
 };
 // 店铺
 export interface BiShop {
@@ -858,20 +1073,23 @@ export interface BiKpiSummary {
   totalRows: number;
   currentPeriodRows: number;
   previousPeriodRows: number;
-  metrics: Record<string, {
-    sum: number;
-    avg: number;
-    max: number;
-    min: number;
-    count: number;
-    prevSum: number;
-    prevAvg: number;
-    prevMax: number;
-    prevMin: number;
-    prevCount: number;
-    changePercent: number | null;
-    changeStatus: 'up' | 'down' | 'no_data';
-  }>;
+  metrics: Record<
+    string,
+    {
+      sum: number;
+      avg: number;
+      max: number;
+      min: number;
+      count: number;
+      prevSum: number;
+      prevAvg: number;
+      prevMax: number;
+      prevMin: number;
+      prevCount: number;
+      changePercent: number | null;
+      changeStatus: 'up' | 'down' | 'no_data';
+    }
+  >;
 }
 
 // 趋势数据
@@ -924,13 +1142,7 @@ export interface BiApiSource {
   id: string;
   shopId: string;
   dashboardType: string;
-  sourceType:
-    | 'feishu_base'
-    | 'feishu_cn'
-    | 'lark_global'
-    | 'tencent_docs'
-    | 'dingtalk_docs'
-    | 'http_api';
+  sourceType: 'feishu_base' | 'feishu_cn' | 'lark_global' | 'tencent_docs' | 'dingtalk_docs' | 'http_api';
   name: string;
   config: Record<string, unknown>;
   syncField?: Array<{
@@ -1073,36 +1285,53 @@ export const biApi = {
       url: '/bi/shops',
       params,
     }),
-  getShop: (id: string) =>
-    request<BiShop>({ method: 'GET', url: `/bi/shops/${id}` }),
-  createShop: (data: any) =>
-    request<BiShop>({ method: 'POST', url: '/bi/shops', data }),
-  updateShop: (id: string, data: any) =>
-    request<BiShop>({ method: 'PATCH', url: `/bi/shops/${id}`, data }),
-  deleteShop: (id: string) =>
-    request({ method: 'DELETE', url: `/bi/shops/${id}` }),
+  getShop: (id: string) => request<BiShop>({ method: 'GET', url: `/bi/shops/${id}` }),
+  createShop: (data: any) => request<BiShop>({ method: 'POST', url: '/bi/shops', data }),
+  updateShop: (id: string, data: any) => request<BiShop>({ method: 'PATCH', url: `/bi/shops/${id}`, data }),
+  deleteShop: (id: string) => request({ method: 'DELETE', url: `/bi/shops/${id}` }),
 
   // 上传
   uploadPreview: (formData: FormData) =>
-    request<BiUploadPreviewResult>({ method: 'POST', url: '/bi/upload/preview', data: formData, headers: { 'Content-Type': 'multipart/form-data' } }),
+    request<BiUploadPreviewResult>({
+      method: 'POST',
+      url: '/bi/upload/preview',
+      data: formData,
+      headers: { 'Content-Type': 'multipart/form-data' },
+    }),
   uploadConfirm: (formData: FormData) =>
-    request<BiDataset>({ method: 'POST', url: '/bi/upload/confirm', data: formData, headers: { 'Content-Type': 'multipart/form-data' } }),
+    request<BiDataset>({
+      method: 'POST',
+      url: '/bi/upload/confirm',
+      data: formData,
+      headers: { 'Content-Type': 'multipart/form-data' },
+    }),
   getDatasets: (params: any) =>
-    request<{ items: BiDataset[]; total: number; limit: number; offset: number }>({ method: 'GET', url: '/bi/upload/datasets', params }),
-  getDataset: (id: string) =>
-    request<BiDataset>({ method: 'GET', url: `/bi/upload/datasets/${id}` }),
-  deleteDataset: (id: string) =>
-    request({ method: 'DELETE', url: `/bi/upload/datasets/${id}` }),
+    request<{
+      items: BiDataset[];
+      total: number;
+      limit: number;
+      offset: number;
+    }>({ method: 'GET', url: '/bi/upload/datasets', params }),
+  getDataset: (id: string) => request<BiDataset>({ method: 'GET', url: `/bi/upload/datasets/${id}` }),
+  deleteDataset: (id: string) => request({ method: 'DELETE', url: `/bi/upload/datasets/${id}` }),
   getDataRecords: (datasetId: string, params?: any) =>
-    request<{ items: BiDataRecord[]; total: number; limit: number; offset: number }>({
+    request<{
+      items: BiDataRecord[];
+      total: number;
+      limit: number;
+      offset: number;
+    }>({
       method: 'GET',
       url: `/bi/upload/datasets/${datasetId}/records`,
       params,
     }),
   updateDataRecord: (id: string, data: any) =>
-    request<BiDataRecord>({ method: 'PATCH', url: `/bi/upload/records/${id}`, data }),
-  deleteDataRecord: (id: string) =>
-    request({ method: 'DELETE', url: `/bi/upload/records/${id}` }),
+    request<BiDataRecord>({
+      method: 'PATCH',
+      url: `/bi/upload/records/${id}`,
+      data,
+    }),
+  deleteDataRecord: (id: string) => request({ method: 'DELETE', url: `/bi/upload/records/${id}` }),
 
   // 数据查询
   getKpi: (params: any) => {
@@ -1155,7 +1384,12 @@ export const biApi = {
   },
   getDetailRecords: (params: any) => {
     const { filters, datasetId, ...rest } = params;
-    return request<{ items: any[]; total: number; limit: number; offset: number }>({
+    return request<{
+      items: any[];
+      total: number;
+      limit: number;
+      offset: number;
+    }>({
       method: 'GET',
       url: '/bi/data/detail-records',
       params: {
@@ -1165,60 +1399,114 @@ export const biApi = {
       },
     });
   },
-  getMeta: (params: any) =>
-    request<BiDashboardMeta>({ method: 'GET', url: '/bi/data/meta', params }),
+  getMeta: (params: any) => request<BiDashboardMeta>({ method: 'GET', url: '/bi/data/meta', params }),
   exportData: (data: any) =>
-    request<Blob>({ method: 'POST', url: '/bi/export/data', data, responseType: 'blob' }),
+    request<Blob>({
+      method: 'POST',
+      url: '/bi/export/data',
+      data,
+      responseType: 'blob',
+    }),
   exportSnapshot: (data: any) =>
-    request<Blob>({ method: 'POST', url: '/bi/export/snapshot', data, responseType: 'blob' }),
+    request<Blob>({
+      method: 'POST',
+      url: '/bi/export/snapshot',
+      data,
+      responseType: 'blob',
+    }),
 
   // 布局
   getLayouts: (params: any) =>
-    request<{ items: BiDashboardLayout[]; total: number; limit: number; offset: number }>({ method: 'GET', url: '/bi/layouts', params }),
+    request<{
+      items: BiDashboardLayout[];
+      total: number;
+      limit: number;
+      offset: number;
+    }>({ method: 'GET', url: '/bi/layouts', params }),
   getDefaultLayout: (params: any) =>
-    request<BiDashboardLayout>({ method: 'GET', url: '/bi/layouts/default', params }),
-  getLayout: (id: string) =>
-    request<BiDashboardLayout>({ method: 'GET', url: `/bi/layouts/${id}` }),
-  createLayout: (data: any) =>
-    request<BiDashboardLayout>({ method: 'POST', url: '/bi/layouts', data }),
+    request<BiDashboardLayout>({
+      method: 'GET',
+      url: '/bi/layouts/default',
+      params,
+    }),
+  getLayout: (id: string) => request<BiDashboardLayout>({ method: 'GET', url: `/bi/layouts/${id}` }),
+  createLayout: (data: any) => request<BiDashboardLayout>({ method: 'POST', url: '/bi/layouts', data }),
   updateLayout: (id: string, data: any) =>
-    request<BiDashboardLayout>({ method: 'PATCH', url: `/bi/layouts/${id}`, data }),
-  deleteLayout: (id: string) =>
-    request({ method: 'DELETE', url: `/bi/layouts/${id}` }),
-  setDefaultLayout: (id: string) =>
-    request({ method: 'POST', url: `/bi/layouts/${id}/default` }),
+    request<BiDashboardLayout>({
+      method: 'PATCH',
+      url: `/bi/layouts/${id}`,
+      data,
+    }),
+  deleteLayout: (id: string) => request({ method: 'DELETE', url: `/bi/layouts/${id}` }),
+  setDefaultLayout: (id: string) => request({ method: 'POST', url: `/bi/layouts/${id}/default` }),
   getFieldMappings: (params: any) =>
-    request<BiFieldMapping[]>({ method: 'GET', url: '/bi/config/field-mappings', params }),
+    request<BiFieldMapping[]>({
+      method: 'GET',
+      url: '/bi/config/field-mappings',
+      params,
+    }),
   getDatasetFields: (params: any) =>
-    request<{ items: any[]; total: number }>({ method: 'GET', url: '/bi/config/field-mappings/by-dataset', params }),
+    request<{ items: any[]; total: number }>({
+      method: 'GET',
+      url: '/bi/config/field-mappings/by-dataset',
+      params,
+    }),
   createFieldMapping: (data: any) =>
-    request<BiFieldMapping>({ method: 'POST', url: '/bi/config/field-mappings', data }),
+    request<BiFieldMapping>({
+      method: 'POST',
+      url: '/bi/config/field-mappings',
+      data,
+    }),
   updateFieldMapping: (id: string, data: any) =>
-    request<BiFieldMapping>({ method: 'PATCH', url: `/bi/config/field-mappings/${id}`, data }),
-  deleteFieldMapping: (id: string) =>
-    request({ method: 'DELETE', url: `/bi/config/field-mappings/${id}` }),
+    request<BiFieldMapping>({
+      method: 'PATCH',
+      url: `/bi/config/field-mappings/${id}`,
+      data,
+    }),
+  deleteFieldMapping: (id: string) => request({ method: 'DELETE', url: `/bi/config/field-mappings/${id}` }),
   batchFieldMappings: (data: any) =>
-    request<BiFieldMapping[]>({ method: 'POST', url: '/bi/config/field-mappings/batch', data }),
+    request<BiFieldMapping[]>({
+      method: 'POST',
+      url: '/bi/config/field-mappings/batch',
+      data,
+    }),
   getAnomalyRules: (params: any) =>
-    request<BiAnomalyRule[]>({ method: 'GET', url: '/bi/config/anomaly-rules', params }),
+    request<BiAnomalyRule[]>({
+      method: 'GET',
+      url: '/bi/config/anomaly-rules',
+      params,
+    }),
   createAnomalyRule: (data: any) =>
-    request<BiAnomalyRule>({ method: 'POST', url: '/bi/config/anomaly-rules', data }),
+    request<BiAnomalyRule>({
+      method: 'POST',
+      url: '/bi/config/anomaly-rules',
+      data,
+    }),
   updateAnomalyRule: (id: string, data: any) =>
-    request<BiAnomalyRule>({ method: 'PATCH', url: `/bi/config/anomaly-rules/${id}`, data }),
-  deleteAnomalyRule: (id: string) =>
-    request({ method: 'DELETE', url: `/bi/config/anomaly-rules/${id}` }),
+    request<BiAnomalyRule>({
+      method: 'PATCH',
+      url: `/bi/config/anomaly-rules/${id}`,
+      data,
+    }),
+  deleteAnomalyRule: (id: string) => request({ method: 'DELETE', url: `/bi/config/anomaly-rules/${id}` }),
 
   // 外部数据源
   getApiSources: (params: any) =>
-    request<{ items: BiApiSource[]; total: number; limit: number; offset: number }>({ method: 'GET', url: '/bi/api-sources', params }),
-  getApiSource: (id: string) =>
-    request<BiApiSource>({ method: 'GET', url: `/bi/api-sources/${id}` }),
-  createApiSource: (data: any) =>
-    request<BiApiSource>({ method: 'POST', url: '/bi/api-sources', data }),
+    request<{
+      items: BiApiSource[];
+      total: number;
+      limit: number;
+      offset: number;
+    }>({ method: 'GET', url: '/bi/api-sources', params }),
+  getApiSource: (id: string) => request<BiApiSource>({ method: 'GET', url: `/bi/api-sources/${id}` }),
+  createApiSource: (data: any) => request<BiApiSource>({ method: 'POST', url: '/bi/api-sources', data }),
   updateApiSource: (id: string, data: any) =>
-    request<BiApiSource>({ method: 'PATCH', url: `/bi/api-sources/${id}`, data }),
-  deleteApiSource: (id: string) =>
-    request({ method: 'DELETE', url: `/bi/api-sources/${id}` }),
+    request<BiApiSource>({
+      method: 'PATCH',
+      url: `/bi/api-sources/${id}`,
+      data,
+    }),
+  deleteApiSource: (id: string) => request({ method: 'DELETE', url: `/bi/api-sources/${id}` }),
   syncApiSource: (id: string) =>
     request<{
       syncStatus: string;
@@ -1259,8 +1547,7 @@ export const biApi = {
       url: `/bi/dashboard-definitions/${id}`,
       data,
     }),
-  deleteDashboardDefinition: (id: string) =>
-    request({ method: 'DELETE', url: `/bi/dashboard-definitions/${id}` }),
+  deleteDashboardDefinition: (id: string) => request({ method: 'DELETE', url: `/bi/dashboard-definitions/${id}` }),
 
   // 数据纵览
   getOverviewSummary: (params?: any) =>
@@ -1270,7 +1557,12 @@ export const biApi = {
       params,
     }),
   getOverviewDatasets: (params?: any) =>
-    request<{ items: BiOverviewDataset[]; total: number; page: number; pageSize: number }>({
+    request<{
+      items: BiOverviewDataset[];
+      total: number;
+      page: number;
+      pageSize: number;
+    }>({
       method: 'GET',
       url: '/bi/overview/datasets',
       params,
@@ -1288,7 +1580,10 @@ export const biApi = {
       params,
     }),
   getOverviewLayout: () =>
-    request<{ widgets: BiOverviewLayoutWidget[] }>({ method: 'GET', url: '/bi/overview/layout' }),
+    request<{ widgets: BiOverviewLayoutWidget[] }>({
+      method: 'GET',
+      url: '/bi/overview/layout',
+    }),
   updateOverviewLayout: (widgets: BiOverviewLayoutWidget[]) =>
     request<{ widgets: BiOverviewLayoutWidget[] }>({
       method: 'PUT',
@@ -1296,7 +1591,12 @@ export const biApi = {
       data: { widgets },
     }),
   exportOverview: (data: any) =>
-    request<Blob>({ method: 'POST', url: '/bi/overview/export', data, responseType: 'blob' }),
+    request<Blob>({
+      method: 'POST',
+      url: '/bi/overview/export',
+      data,
+      responseType: 'blob',
+    }),
 };
 export type HrmsSourceKind = 'bi_dashboard' | 'external_api';
 export type HrmsMetricRole = 'business' | 'reception' | 'combined';
@@ -1568,12 +1868,7 @@ export interface HrmsAttendanceLog {
 }
 
 export type HrmsAuditAction =
-  | 'page_view'
-  | 'interaction'
-  | 'check_in'
-  | 'recheck_in'
-  | 'check_out'
-  | 'inactivity_checkout';
+  'page_view' | 'interaction' | 'check_in' | 'recheck_in' | 'check_out' | 'inactivity_checkout';
 
 export interface HrmsOperationAudit {
   id: string;
@@ -1596,8 +1891,7 @@ export interface HrmsAttendanceSetting {
 }
 
 export const hrmsApi = {
-  getBindings: () =>
-    request<HrmsDataBinding[]>({ method: 'GET', url: '/hrms/bindings' }),
+  getBindings: () => request<HrmsDataBinding[]>({ method: 'GET', url: '/hrms/bindings' }),
   createBinding: (data: Partial<HrmsDataBinding>) =>
     request<HrmsDataBinding>({ method: 'POST', url: '/hrms/bindings', data }),
   updateBinding: (id: string, data: Partial<HrmsDataBinding>) =>
@@ -1606,8 +1900,7 @@ export const hrmsApi = {
       url: `/hrms/bindings/${id}`,
       data,
     }),
-  deleteBinding: (id: string) =>
-    request({ method: 'DELETE', url: `/hrms/bindings/${id}` }),
+  deleteBinding: (id: string) => request({ method: 'DELETE', url: `/hrms/bindings/${id}` }),
   syncBinding: (id: string) =>
     request<{
       bindingId: string;
@@ -1730,12 +2023,7 @@ export const hrmsApi = {
     }),
   updateAttendanceEmployee: (
     id: string,
-    data: Partial<
-      Pick<
-        HrmsEmployee,
-        'name' | 'employeeNo' | 'department' | 'employmentType' | 'isActive'
-      >
-    >,
+    data: Partial<Pick<HrmsEmployee, 'name' | 'employeeNo' | 'department' | 'employmentType' | 'isActive'>>,
   ) =>
     request<HrmsEmployee>({
       method: 'PATCH',
@@ -1761,7 +2049,10 @@ export const hrmsApi = {
     actionType?: HrmsAuditAction;
     limit?: number;
   }) =>
-    request<{ range: { start: string; end: string }; items: HrmsOperationAudit[] }>({
+    request<{
+      range: { start: string; end: string };
+      items: HrmsOperationAudit[];
+    }>({
       method: 'GET',
       url: '/hrms/attendance/audits',
       params,
@@ -1777,23 +2068,16 @@ export const hrmsApi = {
       url: '/hrms/attendance/inactivity-settings',
       data: { inactivityMinutes },
     }),
-  getAttendanceLogs: (params?: {
-    startDate?: string;
-    endDate?: string;
-    userId?: string;
-    teamId?: string;
-  }) =>
-    request<{ range: { start: string; end: string }; items: HrmsAttendanceLog[] }>({
+  getAttendanceLogs: (params?: { startDate?: string; endDate?: string; userId?: string; teamId?: string }) =>
+    request<{
+      range: { start: string; end: string };
+      items: HrmsAttendanceLog[];
+    }>({
       method: 'GET',
       url: '/hrms/attendance/logs',
       params,
     }),
-  exportAttendanceLogs: (params?: {
-    startDate?: string;
-    endDate?: string;
-    userId?: string;
-    teamId?: string;
-  }) =>
+  exportAttendanceLogs: (params?: { startDate?: string; endDate?: string; userId?: string; teamId?: string }) =>
     request<Blob>({
       method: 'GET',
       url: '/hrms/attendance/export',
@@ -1817,15 +2101,8 @@ export const hrmsApi = {
       url: `/hrms/shift-templates/${id}`,
       data,
     }),
-  deleteShiftTemplate: (id: string) =>
-    request({ method: 'DELETE', url: `/hrms/shift-templates/${id}` }),
-  getSchedules: (params?: {
-    month?: string;
-    startDate?: string;
-    endDate?: string;
-    userId?: string;
-    teamId?: string;
-  }) =>
+  deleteShiftTemplate: (id: string) => request({ method: 'DELETE', url: `/hrms/shift-templates/${id}` }),
+  getSchedules: (params?: { month?: string; startDate?: string; endDate?: string; userId?: string; teamId?: string }) =>
     request<HrmsSchedule[]>({
       method: 'GET',
       url: '/hrms/schedules',
@@ -1849,8 +2126,7 @@ export const hrmsApi = {
       url: `/hrms/schedules/${id}`,
       data,
     }),
-  deleteSchedule: (id: string) =>
-    request({ method: 'DELETE', url: `/hrms/schedules/${id}` }),
+  deleteSchedule: (id: string) => request({ method: 'DELETE', url: `/hrms/schedules/${id}` }),
   importSchedules: (file: File) => {
     const data = new FormData();
     data.append('file', file);
@@ -1893,9 +2169,15 @@ export interface LicenseSyncResult {
   remainingSeats?: number;
 }
 
+export interface EmergencyLicenseChallenge {
+  installationId: string;
+  durationDays: number;
+  redeemWindowHours: number;
+  requiresServerUnreachable: boolean;
+}
+
 export const licenseApi = {
-  getStatus: () =>
-    request<LicenseStatus>({ method: 'GET', url: '/license/status' }),
+  getStatus: () => request<LicenseStatus>({ method: 'GET', url: '/license/status' }),
   activate: (code: string, deviceInfo?: string) =>
     request<{
       success: boolean;
@@ -1909,8 +2191,25 @@ export const licenseApi = {
       url: '/license/activate',
       data: { code, deviceInfo },
     }),
-  sync: () =>
-    request<LicenseSyncResult>({ method: 'POST', url: '/license/verify' }),
+  getEmergencyChallenge: () =>
+    request<EmergencyLicenseChallenge>({
+      method: 'GET',
+      url: '/license/emergency/challenge',
+    }),
+  activateEmergency: (code: string) =>
+    request<{
+      success: boolean;
+      codeType: string;
+      seatsLimit: number;
+      usedSeats: number;
+      remainingSeats: number;
+      expiresAt: string;
+    }>({
+      method: 'POST',
+      url: '/license/emergency/activate',
+      data: { code },
+    }),
+  sync: () => request<LicenseSyncResult>({ method: 'POST', url: '/license/verify' }),
 };
 
 // Re-export common types
@@ -2003,13 +2302,37 @@ export interface ApprovalInstance {
 export const approvalApi = {
   getFlows: () => request<ApprovalFlow[]>({ method: 'GET', url: '/approval/flows' }),
   saveFlow: (data: any) => request<ApprovalFlow>({ method: 'POST', url: '/approval/flows', data }),
-  submit: (data: any) => request<ApprovalInstance>({ method: 'POST', url: '/approval/submit', data }),
-  approve: (id: string, comment?: string) => request<ApprovalInstance>({ method: 'POST', url: `/approval/${id}/approve`, data: { comment } }),
-  reject: (id: string, comment?: string) => request<ApprovalInstance>({ method: 'POST', url: `/approval/${id}/reject`, data: { comment } }),
-  rollback: (id: string, comment?: string) => request<ApprovalInstance>({ method: 'POST', url: `/approval/${id}/rollback`, data: { comment } }),
+  submit: (data: any) =>
+    request<ApprovalInstance>({
+      method: 'POST',
+      url: '/approval/submit',
+      data,
+    }),
+  approve: (id: string, comment?: string) =>
+    request<ApprovalInstance>({
+      method: 'POST',
+      url: `/approval/${id}/approve`,
+      data: { comment },
+    }),
+  reject: (id: string, comment?: string) =>
+    request<ApprovalInstance>({
+      method: 'POST',
+      url: `/approval/${id}/reject`,
+      data: { comment },
+    }),
+  rollback: (id: string, comment?: string) =>
+    request<ApprovalInstance>({
+      method: 'POST',
+      url: `/approval/${id}/rollback`,
+      data: { comment },
+    }),
   pending: () => request<ApprovalInstance[]>({ method: 'GET', url: '/approval/pending' }),
   submitted: () => request<ApprovalInstance[]>({ method: 'GET', url: '/approval/submitted' }),
-  deleteFlow: (id: string) => request<{ success: true }>({ method: 'DELETE', url: `/approval/flows/${id}` }),
+  deleteFlow: (id: string) =>
+    request<{ success: true }>({
+      method: 'DELETE',
+      url: `/approval/flows/${id}`,
+    }),
 };
 
 export interface KnowledgeTreeNode {
@@ -2028,12 +2351,32 @@ export interface KnowledgeTreeNode {
 export const knowledgeApi = {
   tree: () => request<KnowledgeTreeNode[]>({ method: 'GET', url: '/knowledge/tree' }),
   list: (params?: { page?: number; pageSize?: number; search?: string; category?: string; parentId?: string | null }) =>
-    request<{ items: any[]; pagination: any }>({ method: 'GET', url: '/knowledge', params }),
+    request<{ items: any[]; pagination: any }>({
+      method: 'GET',
+      url: '/knowledge',
+      params,
+    }),
   get: (id: string) => request<any>({ method: 'GET', url: `/knowledge/${id}` }),
-  create: (data: { title: string; content?: string; category?: string; tags?: string[]; parentId?: string | null; type?: 'folder' | 'document' }) =>
-    request({ method: 'POST', url: '/knowledge', data }),
-  update: (id: string, data: Partial<{ title: string; content: string; category: string; tags: string[]; parentId: string | null; type: 'folder' | 'document'; sortOrder: number }>) =>
-    request({ method: 'PUT', url: `/knowledge/${id}`, data }),
+  create: (data: {
+    title: string;
+    content?: string;
+    category?: string;
+    tags?: string[];
+    parentId?: string | null;
+    type?: 'folder' | 'document';
+  }) => request({ method: 'POST', url: '/knowledge', data }),
+  update: (
+    id: string,
+    data: Partial<{
+      title: string;
+      content: string;
+      category: string;
+      tags: string[];
+      parentId: string | null;
+      type: 'folder' | 'document';
+      sortOrder: number;
+    }>,
+  ) => request({ method: 'PUT', url: `/knowledge/${id}`, data }),
   remove: (id: string) => request({ method: 'DELETE', url: `/knowledge/${id}` }),
   import: (text: string) => request({ method: 'POST', url: '/knowledge/import', data: { text } }),
   categories: () => request<string[]>({ method: 'GET', url: '/knowledge/categories' }),
@@ -2079,7 +2422,9 @@ export interface CostComparisonCustomCategory {
   items: CostComparisonCustomItem[];
 }
 
-export interface CostComparisonSetting extends Required<Omit<CostComparisonInput, 'customCategories' | 'calculationMode' | 'selfOperatedHeadcount'>> {
+export interface CostComparisonSetting extends Required<
+  Omit<CostComparisonInput, 'customCategories' | 'calculationMode' | 'selfOperatedHeadcount'>
+> {
   id: string;
   outsourcedServiceFee: number;
   customCategories: CostComparisonCustomCategory[];
@@ -2101,11 +2446,21 @@ export interface CostComparisonSideResult {
 }
 
 export interface CostComparisonResult {
-  params: Required<Pick<CostComparisonInput,
-    'calculationMode' | 'headcount' | 'selfOperatedHeadcount' | 'monthlyPayDays' |
-    'dailyWorkHours' | 'scheduleFactor' | 'annualAttritionRate' | 'outsourcedMonthlyFee'>> & {
-      outsourcedHeadcount: number;
-    };
+  params: Required<
+    Pick<
+      CostComparisonInput,
+      | 'calculationMode'
+      | 'headcount'
+      | 'selfOperatedHeadcount'
+      | 'monthlyPayDays'
+      | 'dailyWorkHours'
+      | 'scheduleFactor'
+      | 'annualAttritionRate'
+      | 'outsourcedMonthlyFee'
+    >
+  > & {
+    outsourcedHeadcount: number;
+  };
   selfOperated: CostComparisonSideResult;
   outsourced: CostComparisonSideResult;
   comparison: Array<{
@@ -2168,23 +2523,59 @@ export interface CostComparisonCompareResult {
 }
 
 export const costComparisonApi = {
-  getSettings: () => request<CostComparisonSetting>({ method: 'GET', url: '/cost-comparison/settings' }),
+  getSettings: () =>
+    request<CostComparisonSetting>({
+      method: 'GET',
+      url: '/cost-comparison/settings',
+    }),
   updateSettings: (data: CostComparisonInput) =>
-    request<CostComparisonSetting>({ method: 'PATCH', url: '/cost-comparison/settings', data }),
+    request<CostComparisonSetting>({
+      method: 'PATCH',
+      url: '/cost-comparison/settings',
+      data,
+    }),
   calc: (data: CostComparisonInput) =>
-    request<CostComparisonResult>({ method: 'POST', url: '/cost-comparison/calc', data }),
+    request<CostComparisonResult>({
+      method: 'POST',
+      url: '/cost-comparison/calc',
+      data,
+    }),
   exportCalculation: (data: CostComparisonInput) =>
-    request<Blob>({ method: 'POST', url: '/cost-comparison/export', data, responseType: 'blob' }),
-  createRun: (data: CostComparisonInput & { periodMonth: string; label?: string; notes?: string }) =>
-    request<CostComparisonRun>({ method: 'POST', url: '/cost-comparison/runs', data }),
+    request<Blob>({
+      method: 'POST',
+      url: '/cost-comparison/export',
+      data,
+      responseType: 'blob',
+    }),
+  createRun: (
+    data: CostComparisonInput & {
+      periodMonth: string;
+      label?: string;
+      notes?: string;
+    },
+  ) =>
+    request<CostComparisonRun>({
+      method: 'POST',
+      url: '/cost-comparison/runs',
+      data,
+    }),
   listRuns: (params?: { periodMonth?: string; periodYear?: number }) =>
-    request<CostComparisonRun[]>({ method: 'GET', url: '/cost-comparison/runs', params }),
+    request<CostComparisonRun[]>({
+      method: 'GET',
+      url: '/cost-comparison/runs',
+      params,
+    }),
   getRun: (id: string) =>
-    request<CostComparisonRun>({ method: 'GET', url: `/cost-comparison/runs/${id}` }),
+    request<CostComparisonRun>({
+      method: 'GET',
+      url: `/cost-comparison/runs/${id}`,
+    }),
   deleteRun: (id: string) =>
-    request<{ id: string; deleted: boolean }>({ method: 'DELETE', url: `/cost-comparison/runs/${id}` }),
-  listAvailableMonths: () =>
-    request<string[]>({ method: 'GET', url: '/cost-comparison/runs/months' }),
+    request<{ id: string; deleted: boolean }>({
+      method: 'DELETE',
+      url: `/cost-comparison/runs/${id}`,
+    }),
+  listAvailableMonths: () => request<string[]>({ method: 'GET', url: '/cost-comparison/runs/months' }),
   compare: (months: string[]) =>
     request<CostComparisonCompareResult>({
       method: 'GET',

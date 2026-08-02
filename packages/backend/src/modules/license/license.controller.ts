@@ -1,8 +1,9 @@
-import { Controller, Get, Post, Body, HttpException, HttpStatus, Logger } from '@nestjs/common';
+import { Controller, Get, Post, Body, HttpException, HttpStatus, Logger, Req } from '@nestjs/common';
 import { ApiTags, ApiOperation } from '@nestjs/swagger';
+import type { Request } from 'express';
 import { Public } from '../../common/decorators/public.decorator';
 import { LicenseService } from './license.service';
-import { ActivateLicenseDto } from './dto';
+import { ActivateEmergencyLicenseDto, ActivateLicenseDto } from './dto';
 
 @ApiTags('授权')
 @Controller('license')
@@ -54,6 +55,31 @@ export class LicenseController {
         unavailable ? HttpStatus.SERVICE_UNAVAILABLE : HttpStatus.BAD_REQUEST,
       );
     }
+  }
+
+  @Public()
+  @ApiOperation({ summary: '获取应急离线授权安装标识' })
+  @Get('emergency/challenge')
+  async getEmergencyChallenge() {
+    return this.licenseService.getEmergencyChallenge();
+  }
+
+  @Public()
+  @ApiOperation({ summary: '授权服务器不可达时兑换应急离线授权' })
+  @Post('emergency/activate')
+  async activateEmergency(@Body() dto: ActivateEmergencyLicenseDto, @Req() request: Request) {
+    const result = await this.licenseService.activateEmergency(dto.code, {
+      ipAddress: request.ip,
+      userAgent: request.get('user-agent')?.slice(0, 500),
+    });
+    return {
+      success: true,
+      codeType: result.codeType,
+      seatsLimit: result.seatsLimit,
+      usedSeats: result.usedSeats,
+      remainingSeats: result.remainingSeats,
+      expiresAt: result.expiresAt.toISOString(),
+    };
   }
 
   @ApiOperation({ summary: '手动验证授权（管理员）' })

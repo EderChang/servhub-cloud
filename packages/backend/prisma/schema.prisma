@@ -877,3 +877,30 @@ model SystemLicense {
   createdAt          DateTime  @default(now())
   updatedAt          DateTime  @updatedAt
 }
+
+model EmergencyLicenseRedemption {
+  id             String   @id
+  installationId String
+  signingKeyId   String
+  redeemedAt     DateTime @default(now())
+  expiresAt      DateTime
+  payloadHash    String
+  createdAt      DateTime @default(now())
+
+  @@index([installationId, redeemedAt])
+}
+
+model EmergencyLicenseAudit {
+  id             String   @id @default(cuid())
+  installationId String
+  licenseId      String?
+  signingKeyId   String?
+  outcome        String
+  reason         String?
+  ipAddress      String?
+  userAgent      String?
+  createdAt      DateTime @default(now())
+
+  @@index([installationId, createdAt])
+  @@index([outcome, createdAt])
+}
