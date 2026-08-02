@@ -54,6 +54,9 @@ WIZARD_PORT="${WIZARD_PORT:-8088}"
 GITEE_TOKEN="${GITEE_TOKEN:-26ef8d277ac1eabc85087e2f87d7776b}"
 GITEE_OWNER="${GITEE_OWNER:-xelloss-zhanggangan}"
 GITEE_REPO="${GITEE_REPO:-sverhub}"
+# RUN_NATIVE=1 时是否跳过 nginx（即使已安装也不用），=1 直接用 Node 8787 对外。
+# 任何时候遇到 nginx.conf 语法 / 权限 / 端口冲突，直接加 NGINX_DISABLE=1 就能跑通。
+NGINX_DISABLE="${NGINX_DISABLE:-0}"
 
 # RUN_NATIVE=1 时使用的临时路径（在宿主机上）
 NATIVE_RUN_DIR="${NATIVE_RUN_DIR:-/tmp/sverhub-wizard-native}"
@@ -187,11 +190,21 @@ if [[ "${RUN_NATIVE:-}" == "1" ]]; then
     warn "未检测到 apt-get / yum，假定 node/nginx 已手动安装"
   fi
   command -v node >/dev/null 2>&1 || fail "原生模式需要 nodejs，但 node 命令不可用。请手动 apt install -y nodejs npm / yum install -y nodejs"
-  command -v nginx >/dev/null 2>&1 || {
+  # 三种情况标记 NGINX_MISSING：没装 nginx / 用户显式 NGINX_DISABLE=1 / 端口 < 1024 且当前用户不是 root（非 root 绑 80/8080 这类特权端口会 permission denied，直接跳过 nginx 稳）
+  if ! command -v nginx >/dev/null 2>&1; then
     NGINX_MISSING=1
-    warn "未检测到 nginx。将使用 setup-backend 的端口 ${NATIVE_BACKEND_PORT} 直连向导页面（无静态资源 nginx 反代，用后端托管 SPA）"
-  }
-  ok "依赖就绪（node $(node -v 2>/dev/null)，nginx: ${NGINX_MISSING:-installed}）"
+    warn "未检测到 nginx。将使用 setup-backend 的端口 ${NATIVE_BACKEND_PORT} 直连向导页面（Node 托管 SPA 静态）"
+  elif [[ "${NGINX_DISABLE}" == "1" ]]; then
+    NGINX_MISSING=1
+    info "NGINX_DISABLE=1：跳过 nginx，直接使用 setup-backend 的 ${NATIVE_BACKEND_PORT} 端口打开向导"
+  else
+    # 非 root + 特权端口 -> 强制跳过 nginx，避免 bind 80 permission denied
+    if [[ ${WIZARD_PORT} -lt 1024 && $(id -u) -ne 0 ]]; then
+      NGINX_MISSING=1
+      warn "当前用户不是 root，WIZARD_PORT=${WIZARD_PORT} 是特权端口（<1024）。跳过 nginx，改用 Node ${NATIVE_BACKEND_PORT} 端口打开向导"
+    fi
+  fi
+  ok "依赖就绪（node $(node -v 2>/dev/null)，nginx: ${NGINX_MISSING:-installed，状态：${NGINX_DISABLE:-disabled-by-user}}）"
 
   # --- 2) 启动 setup-backend.js（Node，监听 0.0.0.0:8787） ---
   info "启动 setup-backend（Node 端口 $NATIVE_BACKEND_PORT）..."
@@ -214,31 +227,60 @@ if [[ "${RUN_NATIVE:-}" == "1" ]]; then
   # --- 3) 可选：启 nginx 暴露 WIZARD_PORT（8088）反代到 8787 + 托管静态 ---
   WIZARD_LISTEN_PORT="$NATIVE_BACKEND_PORT"
   if [[ -z "${NGINX_MISSING:-}" ]]; then
-    info "启动 nginx（端口 $WIZARD_PORT → 反代 setup-backend:8787）..."
-    # 生成一个临时 nginx.conf：独立 pid、独立 error/access log，不跟系统 nginx 冲突
+    info "启动 nginx（端口 $WIZARD_PORT → 反代 setup-backend:${NATIVE_BACKEND_PORT}）..."
     mkdir -p "$NATIVE_RUN_DIR/nginx/logs" "$NATIVE_RUN_DIR/nginx/tmp"
+
+    # 自动探测 mime.types 的真实路径（不同系统路径完全不一样）
+    MIME_TYPES=""
+    for p in \
+      /etc/nginx/mime.types \
+      /usr/share/nginx/mime.types \
+      /www/server/nginx/conf/mime.types \
+      /usr/local/nginx/conf/mime.types \
+      /etc/opt/remi/nginx/mime.types \
+      /opt/nginx/conf/mime.types; do
+      if [[ -f "$p" ]]; then MIME_TYPES="$p"; break; fi
+    done
+    # 如果所有路径都找不到，就写一个最小内联 types{} 兜底（只要能把 .html/.js/.css/.svg 发对 Content-Type 就够）
+    if [[ -z "$MIME_TYPES" ]]; then
+      INLINE_TYPES='
+  types {
+    text/html                             html htm shtml;
+    text/css                              css;
+    text/xml                              xml;
+    image/gif                             gif;
+    image/jpeg                            jpeg jpg;
+    application/javascript                js mjs;
+    application/json                      json;
+    image/png                             png;
+    image/svg+xml                         svg svgz;
+    image/webp                            webp;
+    image/x-icon                          ico;
+    font/woff                             woff;
+    font/woff2                            woff2;
+  }'
+      MIME_INCLUDE_LINE=""
+    else
+      INLINE_TYPES=""
+      MIME_INCLUDE_LINE="include       $MIME_TYPES;"
+    fi
+
     cat > "$NATIVE_RUN_DIR/nginx/nginx.conf" <<EOF
 pid $NATIVE_RUN_DIR/nginx/nginx.pid;
-worker_processes auto;
+worker_processes 1;
 error_log  $NATIVE_RUN_DIR/nginx/logs/error.log warn;
 events { worker_connections 1024; }
 http {
-  access_log $NATIVE_RUN_DIR/nginx/logs/access.log;
-  client_body_temp_path $NATIVE_RUN_DIR/nginx/tmp/client_body;
-  proxy_temp_path       $NATIVE_RUN_DIR/nginx/tmp/proxy;
-  fastcgi_temp_path     $NATIVE_RUN_DIR/nginx/tmp/fastcgi;
-  uwsgi_temp_path       $NATIVE_RUN_DIR/nginx/tmp/uwsgi;
-  scgi_temp_path        $NATIVE_RUN_DIR/nginx/tmp/scgi;
-  include       /etc/nginx/mime.types;
+  ${MIME_INCLUDE_LINE}
+${INLINE_TYPES}
   default_type  application/octet-stream;
   sendfile on;
   keepalive_timeout 65;
+  client_max_body_size 4M;
 
   server {
-    listen ${WIZARD_PORT} default_server;
-    listen [::]:${WIZARD_PORT} default_server;
+    listen ${WIZARD_PORT};
     server_name _;
-    client_max_body_size 4M;
     root $INSTALL_DIR/setup-wizard/public;
     index index.html;
 
@@ -261,21 +303,46 @@ http {
   }
 }
 EOF
-    # 停掉可能存在的系统 nginx（会占 80，不影响我们，但防止 nginx -t 读到系统配置报错）
-    nginx -c "$NATIVE_RUN_DIR/nginx/nginx.conf" -t >> "$NATIVE_LOG_FILE" 2>&1 \
-      || fail "临时 nginx.conf 语法错误，检查 $NATIVE_RUN_DIR/nginx/logs/error.log"
-    nginx -c "$NATIVE_RUN_DIR/nginx/nginx.conf" >> "$NATIVE_LOG_FILE" 2>&1
-    sleep 1
-    # 从 nginx.pid 读出来写入统一的 NATIVE_NGINX_PID_FILE，清理函数会 kill
-    if [[ -f "$NATIVE_RUN_DIR/nginx/nginx.pid" ]]; then
-      cp "$NATIVE_RUN_DIR/nginx/nginx.pid" "$NATIVE_NGINX_PID_FILE"
+    # nginx -t 语法检查；失败 -> 打印 error.log + 自动 fallback 到 Node 直连端口（不影响使用）
+    NGINX_CONF_OK=1
+    nginx -c "$NATIVE_RUN_DIR/nginx/nginx.conf" -t >> "$NATIVE_LOG_FILE" 2>&1 || NGINX_CONF_OK=0
+    if [[ "$NGINX_CONF_OK" != "1" ]]; then
+      echo ""
+      warn "nginx 配置语法检查失败（不会影响功能，自动 fallback 到 Node ${NATIVE_BACKEND_PORT} 端口直连）。可能原因："
+      echo "   · 系统 nginx 版本太旧，不认识某个指令"
+      echo "   · 临时目录权限不足"
+      echo "   · WIZARD_PORT=${WIZARD_PORT} 被其他进程占用"
+      echo "—— nginx 错误日志（$NATIVE_RUN_DIR/nginx/logs/error.log）——"
+      if [[ -f "$NATIVE_RUN_DIR/nginx/logs/error.log" ]]; then
+        tail -n 30 "$NATIVE_RUN_DIR/nginx/logs/error.log"
+      else
+        echo "(error.log 文件不存在，nginx 可能根本没读到这个配置)"
+        echo "—— 本次 nginx -t 的合并输出 ——"
+        tail -n 30 "$NATIVE_LOG_FILE" || true
+      fi
+      echo ""
+      echo "—— 你可以：下次重跑时加 NGINX_DISABLE=1 彻底跳过 nginx，完全使用 Node 端口 ——"
+      echo ""
+      NGINX_MISSING=1
+    else
+      nginx -c "$NATIVE_RUN_DIR/nginx/nginx.conf" >> "$NATIVE_LOG_FILE" 2>&1 || {
+        warn "nginx 启动失败（非致命），继续使用 Node ${NATIVE_BACKEND_PORT} 端口对外"
+        NGINX_MISSING=1
+      }
+      if [[ -z "${NGINX_MISSING:-}" ]]; then
+        sleep 1
+        if [[ -f "$NATIVE_RUN_DIR/nginx/nginx.pid" ]]; then
+          cp "$NATIVE_RUN_DIR/nginx/nginx.pid" "$NATIVE_NGINX_PID_FILE"
+        fi
+        WIZARD_LISTEN_PORT="$WIZARD_PORT"
+        ok "nginx 已启动，对外端口 ${WIZARD_PORT}"
+      fi
     fi
-    WIZARD_LISTEN_PORT="$WIZARD_PORT"
-    ok "nginx 已启动，对外端口 ${WIZARD_PORT}"
-  else
-    # 没 nginx，直接把 WIZARD_LISTEN_PORT 指到 Node 端口（Node 会托管静态 SPA）
+  fi
+  # 二次确认：如果最终 NGINX_MISSING=1（没装/禁用/失败），就走 Node 直连
+  if [[ -n "${NGINX_MISSING:-}" ]]; then
     WIZARD_LISTEN_PORT="$NATIVE_BACKEND_PORT"
-    warn "无 nginx，直接使用 Node ${NATIVE_BACKEND_PORT} 端口打开向导。宝塔/安全组放行 TCP ${NATIVE_BACKEND_PORT}"
+    info "最终使用 Node ${NATIVE_BACKEND_PORT} 端口直接打开向导（已托管前端静态 SPA）。宝塔/安全组请放行 TCP ${NATIVE_BACKEND_PORT}"
   fi
 
   # --- 4) 健康检查 ---
