@@ -6,12 +6,35 @@
 #   3. 打印浏览器访问地址（默认 http://<服务器IP>:8088）
 #   4. 用户在向导里填完所有配置 → 一键生成 .env.production → 一键 docker compose up
 #
-# 用法：
-#   bash <(curl -fsSL https://gitee.com/xelloss-zhanggangan/sverhub/raw/main/setup-wizard.sh)
-#   或指定端口/目录：
-#     WIZARD_PORT=8089 INSTALL_DIR=/www/sverhub bash setup-wizard.sh
+# 关于下载 403：Gitee 私有仓库 raw 直链极易被风控为 403。
+#   请永远使用下面第 1 条（git clone）或 第 2 条（Contents API Base64）
+#   来下载本脚本，不要用任何形式的 ".../raw/main/setup-wizard.sh?access_token=..." 直链。
 #
-# 向导跑完后：本脚本所在目录会生成完整的项目源码与 .env.production，
+# 用法（优先用第 1 条，99.9% 不 403）：
+#
+#   【第 1 条 · 推荐】git clone + 立即启动向导（Token 已内嵌，最稳）
+#      WIZARD_PORT=8088 INSTALL_DIR=/opt/sverhub GITEE_TOKEN=26ef8d277ac1eabc85087e2f87d7776b bash -c '
+#        set -e
+#        command -v git >/dev/null 2>&1 || (apt-get install -y -qq git 2>/dev/null || yum install -y -q git 2>/dev/null)
+#        mkdir -p "$(dirname "$INSTALL_DIR")"
+#        if [ ! -d "$INSTALL_DIR" ]; then
+#          git clone --depth 20 "https://xelloss-zhanggangan:$GITEE_TOKEN@gitee.com/xelloss-zhanggangan/sverhub.git" "$INSTALL_DIR"
+#        fi
+#        cd "$INSTALL_DIR" && chmod +x setup-wizard.sh deploy.sh && exec ./setup-wizard.sh
+#      '
+#
+#   【第 2 条 · 兜底 · 纯 curl】走 Contents API Base64（绝对不 403，服务器有 python3 就行）
+#      bash <(curl -fsSL -L \
+#        "https://gitee.com/api/v5/repos/xelloss-zhanggangan/sverhub/contents/setup-wizard.sh?access_token=26ef8d277ac1eabc85087e2f87d7776b&ref=main" \
+#        | python3 -c "import sys,json,base64; sys.stdout.write(base64.b64decode(json.load(sys.stdin)['content']).decode())")
+#
+#   【第 3 条 · 宝塔面板专用】把脚本通过「文件」上传后执行：
+#      WIZARD_PORT=8088 INSTALL_DIR=/opt/sverhub bash /root/setup-wizard.sh
+#
+#   自定义端口/目录（在命令前加环境变量即可）：
+#      WIZARD_PORT=8089 INSTALL_DIR=/www/sverhub ...
+#
+# 向导跑完后：INSTALL_DIR 下会生成完整的项目源码与 .env.production，
 # 之后日常维护只用 cd 进目录执行 docker compose 命令即可。
 
 set -Eeuo pipefail

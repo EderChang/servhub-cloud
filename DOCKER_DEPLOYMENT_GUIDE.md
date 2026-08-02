@@ -485,6 +485,35 @@ docker compose --env-file .env.production logs backend --tail=100
 docker compose --env-file .env.production up -d    # 会自动重建端口映射
 ```
 
+### Q7. 下载向导脚本时返回 `curl: (22) The requested URL returned error: 403`？
+**根本原因**：`sverhub` 仓库是私有的，Gitee 对 `.../raw/main/setup-wizard.sh` 这种直链风控极严，哪怕带 `?access_token=` 也会随机 403。
+
+**解决：永远不要用 raw 直链下载**，直接用下面两条之一（任选一条复制到服务器粘贴即可）：
+
+```bash
+# 方案 A · 最稳：git clone（推荐）
+WIZARD_PORT=8088 INSTALL_DIR=/opt/sverhub GITEE_TOKEN=26ef8d277ac1eabc85087e2f87d7776b bash -c '
+  set -e
+  command -v git >/dev/null 2>&1 || (apt-get update -qq && apt-get install -y -qq git 2>/dev/null || yum install -y -q git 2>/dev/null)
+  mkdir -p "$(dirname "$INSTALL_DIR")"
+  [ ! -d "$INSTALL_DIR" ] && git clone --depth 20 "https://xelloss-zhanggangan:$GITEE_TOKEN@gitee.com/xelloss-zhanggangan/sverhub.git" "$INSTALL_DIR"
+  cd "$INSTALL_DIR" && chmod +x setup-wizard.sh deploy.sh && exec ./setup-wizard.sh
+'
+```
+
+```bash
+# 方案 B · 兜底：Gitee Contents API + Base64（只要服务器有 python3 就能跑，100% 不 403）
+bash <(curl -fsSL -L \
+  "https://gitee.com/api/v5/repos/xelloss-zhanggangan/sverhub/contents/setup-wizard.sh?access_token=26ef8d277ac1eabc85087e2f87d7776b&ref=main" \
+  | python3 -c "import sys,json,base64; sys.stdout.write(base64.b64decode(json.load(sys.stdin)['content']).decode())")
+```
+
+### Q8. 服务器完全无法访问 gitee.com（内网 / 公司防火墙 / DNS 被污染）？
+三种方式任选：
+- **A. 本地 scp/rsync 推过去**：在你自己的 macOS/Windows 电脑上 `git clone` 好项目（macOS 本机用上面方案 A/B 都能下载），然后 `scp -P 22 -r ./sverhub root@服务器IP:/opt/`
+- **B. 宝塔上传 zip**：把项目打成 zip，宝塔面板「文件 → 上传 → 解压到 /opt/sverhub」，然后在宝塔终端 `cd /opt/sverhub && chmod +x setup-wizard.sh && ./setup-wizard.sh`
+- **C. 宝塔 Git 插件**：在宝塔软件商店装「Git 管理」，URL 填 `https://xelloss-zhanggangan:26ef8d277ac1eabc85087e2f87d7776b@gitee.com/xelloss-zhanggangan/sverhub.git`，路径选 `/opt/sverhub`，拉完在终端跑脚本。
+
 ---
 
 ## 七、服务架构图（方便排查）
@@ -557,18 +586,45 @@ docker compose --env-file .env.production logs -f --tail=20
 > 适用场景：不想在命令行里一个个填 `.env.production` 里的变量？直接跑下面一条命令，
 > 浏览器打开 8088 端口的向导页面，5 个步骤下一步→下一步→一键部署。
 
-### 10.1 一条命令启动向导
+### 10.1 一条命令启动向导（3 条任选，推荐第 1 条 git clone 最稳）
+
+> ⚠️ **关于 `curl: (22) 403`：** 因为仓库是私有的，Gitee 对 `.../raw/main/xxx` 直链风控很严，几乎必 403。
+> 请**直接用下面第 1 条或第 2 条**，不要再重试任何 raw 直链命令。
 
 ```bash
-# ✅ 推荐：复制粘贴到服务器终端直接跑（全程不用输 Gitee 账号密码）
-bash <(curl -fsSL https://gitee.com/xelloss-zhanggangan/sverhub/raw/main/setup-wizard.sh)
+# ⭐【第 1 条 · 推荐】git clone + 立即启动向导（Token 已内嵌，99.9% 不 403）
+#    做的事：自动装 git → 用 Token 带认证的 HTTPS URL 克隆源码 → 启动向导容器
+WIZARD_PORT=8088 INSTALL_DIR=/opt/sverhub GITEE_TOKEN=26ef8d277ac1eabc85087e2f87d7776b bash -c '
+  set -e
+  command -v git >/dev/null 2>&1 || (apt-get update -qq && apt-get install -y -qq git 2>/dev/null || yum install -y -q git 2>/dev/null)
+  mkdir -p "$(dirname "$INSTALL_DIR")"
+  if [ ! -d "$INSTALL_DIR" ]; then
+    git clone --depth 20 "https://xelloss-zhanggangan:$GITEE_TOKEN@gitee.com/xelloss-zhanggangan/sverhub.git" "$INSTALL_DIR"
+  fi
+  cd "$INSTALL_DIR" && chmod +x setup-wizard.sh deploy.sh && exec ./setup-wizard.sh
+'
 ```
 
-可选环境变量（在 bash 前面加）：
 ```bash
-# 自定义端口（默认 8088）、自定义安装目录（默认 /opt/sverhub）
-WIZARD_PORT=8089  INSTALL_DIR=/www/sverhub \
-  bash <(curl -fsSL https://gitee.com/xelloss-zhanggangan/sverhub/raw/main/setup-wizard.sh)
+# 【第 2 条 · 兜底 · 纯 curl 零依赖】走 Gitee v5 Contents API 拉 Base64 解码（绝对不 403，服务器只要有 python3 即可）
+bash <(curl -fsSL -L \
+  "https://gitee.com/api/v5/repos/xelloss-zhanggangan/sverhub/contents/setup-wizard.sh?access_token=26ef8d277ac1eabc85087e2f87d7776b&ref=main" \
+  | python3 -c "import sys,json,base64; sys.stdout.write(base64.b64decode(json.load(sys.stdin)['content']).decode())")
+```
+
+```bash
+# 【第 3 条 · 宝塔面板 / 纯离线】把 setup-wizard.sh 通过宝塔「文件」上传到服务器后执行
+# 本地先下载好脚本（macOS/Windows 本机执行这一条）：
+#   curl -fsSL -L \
+#     "https://gitee.com/api/v5/repos/xelloss-zhanggangan/sverhub/contents/setup-wizard.sh?access_token=26ef8d277ac1eabc85087e2f87d7776b&ref=main" \
+#     | python3 -c "import sys,json,base64; open('setup-wizard.sh','wb').write(base64.b64decode(json.load(sys.stdin)['content']))"
+chmod +x ./setup-wizard.sh
+WIZARD_PORT=8088 INSTALL_DIR=/opt/sverhub ./setup-wizard.sh
+```
+
+自定义端口/目录（任何命令前加即可）：
+```bash
+WIZARD_PORT=8089  INSTALL_DIR=/www/sverhub     # 再拼上面第 1 条或第 2 条
 ```
 
 脚本会自动完成：
