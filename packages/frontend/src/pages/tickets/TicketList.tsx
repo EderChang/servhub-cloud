@@ -38,6 +38,7 @@ import {
   type ListColumn,
 } from '../../api';
 import { FieldValue } from '../../components/DynamicField';
+import { useAuthStore } from '../../stores/auth';
 import {
   PRIORITY_COLORS,
   PRIORITY_LABELS,
@@ -114,6 +115,11 @@ function readListColumns(entity: EntityDef | null): ListColumn[] {
 
 export default function TicketList() {
   const navigate = useNavigate();
+  const hasPermission = useAuthStore((state) => state.hasPermission);
+  const canCreate = hasPermission('Ticket', 'create');
+  const canUpdate = hasPermission('Ticket', 'update');
+  const canDelete = hasPermission('Ticket', 'delete');
+  const canExport = hasPermission('Ticket', 'export');
   const [entity, setEntity] = useState<EntityDef | null>(null);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -522,14 +528,14 @@ export default function TicketList() {
       responsive: ['sm'],
       render: (_, record) => (
         <Space size={2}>
-          <Tooltip title="编辑">
+          {canUpdate && <Tooltip title="编辑">
             <Button
               type="text"
               size="small"
               icon={<EditOutlined />}
               onClick={() => navigate(`/tickets/${record.id}/edit`)}
             />
-          </Tooltip>
+          </Tooltip>}
           <Tooltip title="复制内容">
             <Button
               type="text"
@@ -538,7 +544,7 @@ export default function TicketList() {
               onClick={() => handleCopyContent(record)}
             />
           </Tooltip>
-          <Popconfirm
+          {canDelete && <Popconfirm
             title="删除工单"
             description="确定要删除此工单吗？此操作不可恢复。"
             okText="删除"
@@ -556,7 +562,7 @@ export default function TicketList() {
               aria-label="删除工单"
               title="删除"
             />
-          </Popconfirm>
+          </Popconfirm>}
         </Space>
       ),
     },
@@ -585,13 +591,13 @@ export default function TicketList() {
           </Text>
         </div>
         <Space>
-          <Button
+          {canCreate && <Button
             type="primary"
             icon={<PlusOutlined />}
             onClick={() => navigate('/tickets/new')}
           >
             创建工单
-          </Button>
+          </Button>}
         </Space>
       </div>
 
@@ -662,11 +668,11 @@ export default function TicketList() {
               loading={loading}
             />
           </Tooltip>
-          <Button icon={<DownloadOutlined />} onClick={handleExport}>
+          {canExport && <Button icon={<DownloadOutlined />} onClick={handleExport}>
             导出
-          </Button>
+          </Button>}
           <div style={{ flex: 1 }} />
-          {hasSelection && (
+          {canDelete && hasSelection && (
             <>
               <Text type="secondary">
                 已选择 {selectedRowKeys.length} 条
@@ -690,10 +696,10 @@ export default function TicketList() {
               columns={columns}
               dataSource={items}
               onChange={handleTableChange}
-              rowSelection={{
+              rowSelection={canDelete ? {
                 selectedRowKeys,
                 onChange: (keys) => setSelectedRowKeys(keys),
-              }}
+              } : undefined}
               pagination={{
                 current: page,
                 pageSize,

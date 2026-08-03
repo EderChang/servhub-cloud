@@ -42,6 +42,7 @@ import {
   type ListColumn,
 } from '../../api';
 import { FieldValue } from '../../components/DynamicField';
+import { useAuthStore } from '../../stores/auth';
 import { formatDateTime, fromNow } from '../../utils';
 
 const { Title } = Typography;
@@ -85,6 +86,11 @@ function readListColumns(entity: EntityDef | null): ListColumn[] {
 export default function RecordList() {
   const { entityName } = useParams<{ entityName: string }>();
   const navigate = useNavigate();
+  const hasPermission = useAuthStore((state) => state.hasPermission);
+  const canCreate = !!entityName && hasPermission(entityName, 'create');
+  const canUpdate = !!entityName && hasPermission(entityName, 'update');
+  const canDelete = !!entityName && hasPermission(entityName, 'delete');
+  const canExport = !!entityName && hasPermission(entityName, 'export');
 
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -406,24 +412,22 @@ export default function RecordList() {
     },
   );
 
-  const columns: TableColumnsType<DynamicRecord> = [
-    ...dataColumns,
-    {
+  const actionColumn: TableColumnsType<DynamicRecord>[number] = {
       title: '操作',
       key: 'actions',
       width: 140,
-      fixed: 'right',
-      render: (_, record) => (
+      fixed: 'right' as const,
+      render: (_: unknown, record: DynamicRecord) => (
         <Space size={2}>
-          <Tooltip title="编辑">
+          {canUpdate && <Tooltip title="编辑">
             <Button
               type="text"
               size="small"
               icon={<EditOutlined />}
               onClick={() => navigate(`/record/${entityName}/${record.id}/edit`)}
             />
-          </Tooltip>
-          <Tooltip title="复制">
+          </Tooltip>}
+          {canCreate && <Tooltip title="复制">
             <Button
               type="text"
               size="small"
@@ -431,8 +435,8 @@ export default function RecordList() {
               loading={duplicatingId === record.id}
               onClick={() => handleDuplicate(record)}
             />
-          </Tooltip>
-          <Popconfirm
+          </Tooltip>}
+          {canDelete && <Popconfirm
             title="删除记录"
             description="确定要删除此记录吗？此操作不可恢复。"
             okText="删除"
@@ -443,10 +447,13 @@ export default function RecordList() {
             <Tooltip title="删除">
               <Button type="text" size="small" danger icon={<DeleteOutlined />} />
             </Tooltip>
-          </Popconfirm>
+          </Popconfirm>}
         </Space>
       ),
-    },
+    };
+  const columns: TableColumnsType<DynamicRecord> = [
+    ...dataColumns,
+    ...(canUpdate || canCreate || canDelete ? [actionColumn] : []),
   ];
 
   const hasSelection = selectedRowKeys.length > 0;
@@ -494,15 +501,15 @@ export default function RecordList() {
           <Button icon={<ReloadOutlined />} onClick={load} loading={loading}>
             刷新
           </Button>
-          <Button icon={<DownloadOutlined />} onClick={handleExport}>
+          {canExport && <Button icon={<DownloadOutlined />} onClick={handleExport}>
             导出
-          </Button>
-          <Button
+          </Button>}
+          {canCreate && <Button
             icon={<UploadOutlined />}
             onClick={() => importInputRef.current?.click()}
           >
             导入
-          </Button>
+          </Button>}
           <input
             ref={importInputRef}
             type="file"
@@ -514,30 +521,30 @@ export default function RecordList() {
             }}
           />
           <div style={{ flex: 1 }} />
-          {hasSelection && (
+          {hasSelection && (canUpdate || canDelete) && (
             <>
-              <Button
+              {canUpdate && <Button
                 icon={<EditOutlined />}
                 onClick={() => { setBatchUpdateOpen(true); batchUpdateForm.resetFields(); setBatchUpdateField(''); }}
                 disabled={!entity || (entity?.fields || []).filter((f) => ['varchar','enum','text','number','integer','date','datetime','boolean','email','phone','url'].includes(f.type)).length === 0}
               >
                 批量更新
-              </Button>
-              <Button
+              </Button>}
+              {canDelete && <Button
                 danger
                 icon={<DeleteOutlined />}
                 onClick={handleBatchDelete}
                 loading={batchDeleting}
               >
                 批量删除 ({selectedRowKeys.length})
-              </Button>
+              </Button>}
             </>
           )}
-          <Link to={`/record/${entityName}/new`}>
+          {canCreate && <Link to={`/record/${entityName}/new`}>
             <Button type="primary" icon={<PlusOutlined />}>
               新建
             </Button>
-          </Link>
+          </Link>}
         </div>
       </Card>
 
@@ -561,10 +568,10 @@ export default function RecordList() {
               columns={columns}
               dataSource={items}
               onChange={handleTableChange}
-              rowSelection={{
+              rowSelection={canUpdate || canDelete || canExport ? {
                 selectedRowKeys,
                 onChange: (keys) => setSelectedRowKeys(keys),
-              }}
+              } : undefined}
               pagination={{
                 current: page,
                 pageSize,

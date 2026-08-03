@@ -125,7 +125,7 @@ async findRecords(entityName: string, query: QueryRecordsDto, user: Authenticate
     const conditions: RecordWhereInput[] = [];
 
     // 数据范围
-    await this.applyDataScope(conditions, user, entityName, 'read', query.scope);
+    await this.applyDataScope(conditions, user, entityName, 'export', query.scope);
 
     // 系统字段过滤器 + 数据字段过滤器
     const systemFilters: FilterRuleDto[] = [];
@@ -200,6 +200,80 @@ async findRecords(entityName: string, query: QueryRecordsDto, user: Authenticate
     return this.transformRecord(record);
   }
 
+  async getAssignmentOptions(entityName: string, user: AuthenticatedUser) {
+    await this.getEntityDef(entityName);
+    this.assertEntityActionPermission(user, entityName, 'assign');
+    const scope = this.getPermissionScope(user, entityName, 'assign');
+    const ownTeamIds = scope === 'all' || user.type !== 'user'
+      ? []
+      : await this.getUserTeamIds(user.id);
+
+    const teams = await this.prisma.team.findMany({
+      where: scope === 'all' ? {} : { id: { in: ownTeamIds } },
+      orderBy: { name: 'asc' },
+      include: {
+        members: {
+          where: {
+            user: { status: 'active', deletedAt: null },
+            ...(scope === 'self' && user.type === 'user'
+              ? { userId: user.id }
+              : {}),
+          },
+          include: {
+            user: {
+              select: {
+                id: true,
+                username: true,
+                firstName: true,
+                lastName: true,
+                avatar: true,
+                status: true,
+              },
+            },
+          },
+        },
+      },
+    });
+
+    const users = await this.prisma.user.findMany({
+      where: {
+        status: 'active',
+        deletedAt: null,
+        ...(scope === 'self'
+          ? { id: user.type === 'user' ? user.id : '__none__' }
+          : scope === 'team'
+            ? { teams: { some: { teamId: { in: ownTeamIds } } } }
+            : {}),
+      },
+      orderBy: [{ firstName: 'asc' }, { lastName: 'asc' }, { username: 'asc' }],
+      select: {
+        id: true,
+        username: true,
+        firstName: true,
+        lastName: true,
+        avatar: true,
+      },
+    });
+
+    return {
+      scope,
+      teams: teams.map((team) => ({
+        id: team.id,
+        name: team.name,
+        description: team.description,
+        createdAt: team.createdAt,
+        updatedAt: team.updatedAt,
+        members: team.members.map((membership) => ({
+          userId: membership.userId,
+          teamId: membership.teamId,
+          role: membership.role,
+          user: membership.user,
+        })),
+      })),
+      users,
+    };
+  }
+
   async assertRecordAccess(
     entityName: string,
     id: string,
@@ -225,10 +299,25 @@ async createRecord(entityName: string, dto: CreateRecordDto, user: Authenticated
       throw new BadRequestException('批量创建列表不能为空');
     }
 
+    if (
+      dto.items.some(
+        (item) => item.assignedTeamId !== undefined || item.assignedToId !== undefined,
+      )
+    ) {
+      this.assertEntityActionPermission(user, entityName, 'assign');
+    }
+
     const created = await this.prisma.$transaction(async (tx: any) => {
       const results: Array<Record<string, unknown>> = [];
       for (const item of dto.items) {
-        await this.validateAssignment(item.assignedTeamId, item.assignedToId);
+        if (item.assignedTeamId !== undefined || item.assignedToId !== undefined) {
+          await this.validateAssignmentForUser(
+            entityName,
+            item.assignedTeamId,
+            item.assignedToId,
+            user,
+          );
+        }
         // 校验与准备数据 (复用内部逻辑, 但使用 tx)
         const prepared = await this.prepareCreateData(entityDef, item, user);
         const record = await tx.record.create({
@@ -277,7 +366,7 @@ async createRecord(entityName: string, dto: CreateRecordDto, user: Authenticated
 
     return { items: created, count: created.length };
   }
-async updateRecord(
+  async updateRecord(
     entityName: string,
     id: string,
     dto: UpdateRecordDto,
@@ -285,6 +374,11 @@ async updateRecord(
   ) {
     const entityDef = await this.getEntityDef(entityName);
     const record = await this.getRecordForUser(entityDef, id, user, 'update');
+    const changesAssignment =
+      dto.assignedTeamId !== undefined || dto.assignedToId !== undefined;
+    if (changesAssignment) {
+      this.assertEntityActionPermission(user, entityName, 'assign');
+    }
     const effectiveTeamId =
       dto.assignedTeamId === undefined
         ? record.assignedTeamId
@@ -293,7 +387,14 @@ async updateRecord(
       dto.assignedToId === undefined
         ? record.assignedToId
         : dto.assignedToId ?? null;
-    await this.validateAssignment(effectiveTeamId, effectiveUserId);
+    if (changesAssignment) {
+      await this.validateAssignmentForUser(
+        entityName,
+        effectiveTeamId,
+        effectiveUserId,
+        user,
+      );
+    }
 
     // 合并 data (仅保留已定义字段, 不允许修改 autoNumber)
     const existingData = fromJsonString<Record<string, unknown>>(record.data as string, {});
@@ -499,7 +600,12 @@ async assignRecord(
       dto.assignedToId === undefined
         ? record.assignedToId
         : dto.assignedToId ?? null;
-    await this.validateAssignment(effectiveTeamId, effectiveUserId);
+    await this.validateAssignmentForUser(
+      entityName,
+      effectiveTeamId,
+      effectiveUserId,
+      user,
+    );
 
     const updated = await this.prisma.$transaction(async (tx: any) => {
       const result = await tx.record.update({
@@ -1186,7 +1292,15 @@ private async prepareCreateData(
     },
     user: AuthenticatedUser,
   ) {
-    await this.validateAssignment(dto.assignedTeamId, dto.assignedToId);
+    if (dto.assignedTeamId !== undefined || dto.assignedToId !== undefined) {
+      this.assertEntityActionPermission(user, entityDef.name, 'assign');
+      await this.validateAssignmentForUser(
+        entityDef.name,
+        dto.assignedTeamId,
+        dto.assignedToId,
+        user,
+      );
+    }
     const prepared = await this.prepareCreateData(entityDef, dto, user);
     const preparedSyncTargets = await this.prepareSyncTargets(
       entityDef.name,
@@ -1633,10 +1747,10 @@ private async generateAutoNumber(
     if (assignedToId) {
       const targetUser = await this.prisma.user.findUnique({
         where: { id: assignedToId },
-        select: { id: true },
+        select: { id: true, status: true, deletedAt: true },
       });
-      if (!targetUser) {
-        throw new BadRequestException('指派人员不存在');
+      if (!targetUser || targetUser.deletedAt || targetUser.status !== 'active') {
+        throw new BadRequestException('指派人员不存在或已停用');
       }
     }
 
@@ -1655,6 +1769,87 @@ private async generateAutoNumber(
       }
     }
   }
+
+  private async validateAssignmentForUser(
+    entityName: string,
+    assignedTeamId: string | null | undefined,
+    assignedToId: string | null | undefined,
+    user: AuthenticatedUser,
+  ): Promise<void> {
+    this.assertEntityActionPermission(user, entityName, 'assign');
+    await this.validateAssignment(assignedTeamId, assignedToId);
+
+    const scope = this.getPermissionScope(user, entityName, 'assign');
+    if (scope === 'all') return;
+    if (user.type !== 'user') {
+      throw new ForbiddenException('当前 API 用户的数据范围不能执行人员分配');
+    }
+
+    const ownTeamIds = await this.getUserTeamIds(user.id);
+    if (assignedTeamId && !ownTeamIds.includes(assignedTeamId)) {
+      throw new ForbiddenException('只能分配到当前用户所属团队');
+    }
+
+    if (assignedToId) {
+      if (scope === 'self' && assignedToId !== user.id) {
+        throw new ForbiddenException('仅本人范围只能分配给自己');
+      }
+      if (scope === 'team') {
+        const membership = await this.prisma.teamMember.findFirst({
+          where: {
+            userId: assignedToId,
+            teamId: { in: ownTeamIds },
+          },
+          select: { userId: true },
+        });
+        if (!membership) {
+          throw new ForbiddenException('只能分配给当前用户所属团队的成员');
+        }
+      }
+    }
+  }
+
+  private assertEntityActionPermission(
+    user: AuthenticatedUser,
+    entityName: string,
+    action: string,
+  ): void {
+    if (user.roles.includes('admin')) return;
+    const allowed = user.permissions.some(
+      (permission) =>
+        (permission.entity === entityName || permission.entity === '*')
+        && (permission.action === action || permission.action === '*'),
+    );
+    if (!allowed) {
+      throw new ForbiddenException(`权限不足，缺少 ${entityName}:${action} 权限`);
+    }
+  }
+
+  private getPermissionScope(
+    user: AuthenticatedUser,
+    entityName: string,
+    action: string,
+  ): 'self' | 'team' | 'all' {
+    if (user.roles.includes('admin')) return 'all';
+    const scopeRank = (scope: string | null | undefined): number =>
+      scope === 'all' ? 2 : scope === 'team' ? 1 : 0;
+    const matchingPermissions = user.permissions.filter(
+      (permission) =>
+        (permission.entity === entityName || permission.entity === '*')
+        && (permission.action === action || permission.action === '*'),
+    );
+    return matchingPermissions.reduce<'self' | 'team' | 'all'>(
+      (widest, permission) => {
+        const candidate = permission.scope === 'all'
+          ? 'all'
+          : permission.scope === 'team'
+            ? 'team'
+            : 'self';
+        return scopeRank(candidate) > scopeRank(widest) ? candidate : widest;
+      },
+      'self',
+    );
+  }
   private async applyDataScope(
     conditions: RecordWhereInput[],
     user: AuthenticatedUser,
@@ -1666,20 +1861,7 @@ private async generateAutoNumber(
       return;
     }
 
-    const matchingPermissions = user.permissions.filter(
-      (permission) =>
-        (permission.entity === entityName || permission.entity === '*') &&
-        (permission.action === action || permission.action === '*'),
-    );
-    const scopeRank = (scope: string | null | undefined): number =>
-      scope === 'all' ? 2 : scope === 'team' ? 1 : 0;
-    const permScope = matchingPermissions.reduce<string>(
-      (widest, permission) =>
-        scopeRank(permission.scope) > scopeRank(widest)
-          ? permission.scope ?? 'self'
-          : widest,
-      'self',
-    );
+    const permScope = this.getPermissionScope(user, entityName, action);
 
     // 请求的范围不能超过权限范围
     const scope = this.resolveScope(permScope, requestedScope);

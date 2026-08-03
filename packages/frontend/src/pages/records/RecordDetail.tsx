@@ -26,19 +26,21 @@ import {
   DeleteOutlined,
   EditOutlined,
   SendOutlined,
+  TeamOutlined,
   UserOutlined,
 } from '@ant-design/icons';
 import {
   commentsApi,
   entitiesApi,
   recordsApi,
-  usersApi,
   type Activity,
   type CommentItem as ApiCommentItem,
   type DynamicRecord,
   type EntityDef,
   type FieldDef,
+  type Team,
 } from '../../api';
+import { useAuthStore } from '../../stores/auth';
 import { FieldValue } from '../../components/DynamicField';
 import AttachmentPanel from '../../components/AttachmentPanel';
 import {
@@ -69,6 +71,11 @@ function readData(record: DynamicRecord): Record<string, unknown> {
 export default function RecordDetail() {
   const { entityName, id } = useParams<{ entityName: string; id: string }>();
   const navigate = useNavigate();
+  const hasPermission = useAuthStore((state) => state.hasPermission);
+  const canAssign = !!entityName && hasPermission(entityName, 'assign');
+  const canUpdate = !!entityName && hasPermission(entityName, 'update');
+  const canCreate = !!entityName && hasPermission(entityName, 'create');
+  const canDelete = !!entityName && hasPermission(entityName, 'delete');
 
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
@@ -79,8 +86,11 @@ export default function RecordDetail() {
   const [commentInput, setCommentInput] = useState('');
   const [submittingComment, setSubmittingComment] = useState(false);
   const [assignModalOpen, setAssignModalOpen] = useState(false);
+  const [assignTeamId, setAssignTeamId] = useState<string | undefined>();
   const [assignUserId, setAssignUserId] = useState<string | undefined>();
   const [users, setUsers] = useState<Assignee[]>([]);
+  const [teams, setTeams] = useState<Team[]>([]);
+  const [teamMembers, setTeamMembers] = useState<Assignee[]>([]);
   const [assigning, setAssigning] = useState(false);
   const [duplicating, setDuplicating] = useState(false);
 
@@ -99,6 +109,7 @@ export default function RecordDetail() {
       setEntity(ent);
       setActivities(acts);
       setComments(cmts);
+      setAssignTeamId(rec.assignedTeamId ?? undefined);
       setAssignUserId(rec.assignedToId ?? undefined);
     } catch (e) {
       const err = e as { message?: string };
@@ -114,27 +125,43 @@ export default function RecordDetail() {
 
   const loadUsers = useCallback(async () => {
     try {
-      const res = await usersApi.list({ pageSize: 100 });
-      setUsers(res.items as unknown as Assignee[]);
+      if (!entityName) return;
+      const res = await recordsApi.assignmentOptions(entityName);
+      setUsers(res.users);
+      setTeams(res.teams);
+      const selectedTeam = res.teams.find(
+        (team) => team.id === record?.assignedTeamId,
+      );
+      setTeamMembers(
+        (selectedTeam?.members ?? [])
+          .map((membership) => membership.user)
+          .filter(Boolean) as Assignee[],
+      );
     } catch {
       // 忽略用户列表加载失败
     }
-  }, []);
+  }, [entityName, record?.assignedTeamId]);
 
   const openAssignModal = () => {
     if (users.length === 0) loadUsers();
+    setAssignTeamId(record?.assignedTeamId ?? undefined);
     setAssignUserId(record?.assignedToId ?? undefined);
     setAssignModalOpen(true);
   };
 
   const handleAssign = async () => {
-    if (!id || !entityName || !assignUserId) {
-      message.warning('请选择分配人');
+    if (!id || !entityName || (!assignTeamId && !assignUserId)) {
+      message.warning('请选择负责团队或指派人员');
       return;
     }
     setAssigning(true);
     try {
-      await recordsApi.assign(entityName, id, assignUserId);
+      await recordsApi.assign(
+        entityName,
+        id,
+        assignUserId ?? null,
+        assignTeamId ?? null,
+      );
       message.success('分配成功');
       setAssignModalOpen(false);
       load();
@@ -291,23 +318,23 @@ export default function RecordDetail() {
             <h2 style={{ margin: 0 }}>{record.name || '(未命名)'}</h2>
           </div>
           <Space wrap>
-            <Button
+            {canUpdate && <Button
               icon={<EditOutlined />}
               onClick={() => navigate(`/record/${entityName}/${record.id}/edit`)}
             >
               编辑
-            </Button>
-            <Button icon={<UserOutlined />} onClick={openAssignModal}>
+            </Button>}
+            {canAssign && <Button icon={<UserOutlined />} onClick={openAssignModal}>
               分配
-            </Button>
-            <Button
+            </Button>}
+            {canCreate && <Button
               icon={<CopyOutlined />}
               loading={duplicating}
               onClick={handleDuplicate}
             >
               复制
-            </Button>
-            <Popconfirm
+            </Button>}
+            {canDelete && <Popconfirm
               title="删除记录"
               description="确定要删除此记录吗？此操作不可恢复。"
               okText="删除"
@@ -318,7 +345,7 @@ export default function RecordDetail() {
               <Button danger icon={<DeleteOutlined />}>
                 删除
               </Button>
-            </Popconfirm>
+            </Popconfirm>}
           </Space>
         </div>
       </Card>
@@ -362,6 +389,16 @@ export default function RecordDetail() {
           {showSystemFields && (
           <Card title="分配信息" size="small" style={{ marginBottom: 16 }}>
             <Descriptions column={1} size="small">
+              <Descriptions.Item label="负责团队">
+                {record.assignedTeam ? (
+                  <Space size={6}>
+                    <TeamOutlined style={{ color: '#1677ff' }} />
+                    {record.assignedTeam.name}
+                  </Space>
+                ) : (
+                  <span style={{ color: '#999' }}>未分配</span>
+                )}
+              </Descriptions.Item>
               <Descriptions.Item label="指派人员">
                 {record.assignedTo ? (
                   <Space size={6}>
@@ -514,16 +551,40 @@ export default function RecordDetail() {
         okText="分配"
         cancelText="取消"
       >
-        <Select
-          value={assignUserId}
-          onChange={setAssignUserId}
-          showSearch
-          optionFilterProp="label"
-          placeholder="选择分配人"
-          style={{ width: '100%' }}
-          allowClear
-          options={users.map((u) => ({ value: u.id, label: fullName(u) }))}
-        />
+        <Space direction="vertical" size={16} style={{ width: '100%' }}>
+          <Select
+            value={assignTeamId}
+            onChange={(teamId) => {
+              setAssignTeamId(teamId);
+              setAssignUserId(undefined);
+              const team = teams.find((item) => item.id === teamId);
+              setTeamMembers(
+                (team?.members ?? [])
+                  .map((membership) => membership.user)
+                  .filter(Boolean) as Assignee[],
+              );
+            }}
+            showSearch
+            optionFilterProp="label"
+            placeholder="选择负责团队"
+            style={{ width: '100%' }}
+            allowClear
+            options={teams.map((team) => ({ value: team.id, label: team.name }))}
+          />
+          <Select
+            value={assignUserId}
+            onChange={setAssignUserId}
+            showSearch
+            optionFilterProp="label"
+            placeholder={assignTeamId ? '选择团队成员' : '选择分配人'}
+            style={{ width: '100%' }}
+            allowClear
+            options={(assignTeamId ? teamMembers : users).map((u) => ({
+              value: u.id,
+              label: fullName(u),
+            }))}
+          />
+        </Space>
       </Modal>
     </div>
   );

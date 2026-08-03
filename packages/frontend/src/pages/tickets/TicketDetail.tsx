@@ -36,7 +36,6 @@ import {
   commentsApi,
   entitiesApi,
   recordsApi,
-  teamsApi,
   type Activity,
   type CommentItem as ApiCommentItem,
   type DynamicRecord,
@@ -44,6 +43,7 @@ import {
   type FieldDef,
   type Team,
 } from '../../api';
+import { useAuthStore } from '../../stores/auth';
 import { FieldValue } from '../../components/DynamicField';
 import AttachmentPanel from '../../components/AttachmentPanel';
 import {
@@ -84,6 +84,10 @@ function readData(record: DynamicRecord): Record<string, unknown> {
 export default function TicketDetail() {
   const { id } = useParams<{ id: string }>();
   const navigate = useNavigate();
+  const hasPermission = useAuthStore((state) => state.hasPermission);
+  const canAssign = hasPermission('Ticket', 'assign');
+  const canUpdate = hasPermission('Ticket', 'update');
+  const canDelete = hasPermission('Ticket', 'delete');
 
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
@@ -141,33 +145,30 @@ export default function TicketDetail() {
     setResolutionDraft(String(ticket?.data?.resolution ?? ''));
   }, [ticket]);
 
-  const loadTeamMembers = useCallback(async (teamId?: string) => {
-    if (!teamId) {
-      setTeamMembers([]);
-      return;
-    }
-    try {
-      const team = await teamsApi.get(teamId);
-      setTeamMembers(
-        (team.members ?? [])
-          .map((membership) => membership.user)
-          .filter(Boolean) as Assignee[],
-      );
-    } catch {
-      setTeamMembers([]);
-    }
-  }, []);
+  const loadTeamMembers = (teamId?: string, sourceTeams = teams) => {
+    const team = sourceTeams.find((item) => item.id === teamId);
+    setTeamMembers(
+      (team?.members ?? [])
+        .map((membership) => membership.user)
+        .filter(Boolean) as Assignee[],
+    );
+  };
 
-  const openAssignModal = () => {
-    if (teams.length === 0) {
-      teamsApi
-        .list({ pageSize: 100 })
-        .then((result) => setTeams(result.items))
-        .catch(() => setTeams([]));
+  const openAssignModal = async () => {
+    let availableTeams = teams;
+    if (availableTeams.length === 0) {
+      try {
+        const options = await recordsApi.assignmentOptions('Ticket');
+        availableTeams = options.teams;
+        setTeams(options.teams);
+      } catch {
+        availableTeams = [];
+        setTeams([]);
+      }
     }
     setAssignTeamId(ticket?.assignedTeamId ?? undefined);
     setAssignUserId(ticket?.assignedToId ?? undefined);
-    loadTeamMembers(ticket?.assignedTeamId ?? undefined);
+    loadTeamMembers(ticket?.assignedTeamId ?? undefined, availableTeams);
     setAssignModalOpen(true);
   };
 
@@ -420,8 +421,9 @@ export default function TicketDetail() {
         autoSize={{ minRows: 4, maxRows: 12 }}
         maxLength={resolutionField?.maxLength ?? undefined}
         showCount={Boolean(resolutionField?.maxLength)}
+        disabled={!canUpdate}
       />
-      <div style={{ display: 'flex', justifyContent: 'flex-end', marginTop: 8 }}>
+      {canUpdate && <div style={{ display: 'flex', justifyContent: 'flex-end', marginTop: 8 }}>
         <Button
           type="primary"
           size="small"
@@ -432,7 +434,7 @@ export default function TicketDetail() {
         >
           保存解决方案
         </Button>
-      </div>
+      </div>}
     </div>
   );
 
@@ -489,13 +491,13 @@ export default function TicketDetail() {
                 </Space>
               </Spin>
             ) : (
-              <Tooltip title="点击快速修改状态">
+              <Tooltip title={canUpdate ? '点击快速修改状态' : '当前角色仅可查看'}>
                 <Tag
                   color={STATUS_COLORS[status] ?? 'default'}
-                  style={{ cursor: 'pointer', userSelect: 'none' }}
+                  style={{ cursor: canUpdate ? 'pointer' : 'default', userSelect: 'none' }}
                   onClick={(e) => {
                     e.stopPropagation();
-                    setEditingStatus(true);
+                    if (canUpdate) setEditingStatus(true);
                   }}
                 >
                   {STATUS_LABELS[status] ?? status}
@@ -507,15 +509,15 @@ export default function TicketDetail() {
             </Tag>
           </div>
           <Space wrap>
-            <Button
+            {canUpdate && <Button
               icon={<EditOutlined />}
               onClick={() => navigate(`/tickets/${ticket.id}/edit`)}
             >
               编辑
-            </Button>
-            <Button icon={<UserOutlined />} onClick={openAssignModal}>
+            </Button>}
+            {canAssign && <Button icon={<UserOutlined />} onClick={openAssignModal}>
               分配
-            </Button>
+            </Button>}
             <Button
               icon={<CopyOutlined />}
               onClick={handleCopyContent}
@@ -535,7 +537,7 @@ export default function TicketDetail() {
             >
               催办
             </Button>
-            <Popconfirm
+            {canDelete && <Popconfirm
               title="删除工单"
               description="确定要删除此工单吗？此操作不可恢复。"
               okText="删除"
@@ -546,7 +548,7 @@ export default function TicketDetail() {
               <Button danger icon={<DeleteOutlined />}>
                 删除
               </Button>
-            </Popconfirm>
+            </Popconfirm>}
           </Space>
         </div>
       </Card>

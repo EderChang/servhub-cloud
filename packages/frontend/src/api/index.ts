@@ -44,6 +44,18 @@ export interface ServerListResponse<T> {
   items: T[];
   pagination: ServerPagination;
 }
+
+export interface AssignmentOptions {
+  scope: 'self' | 'team' | 'all';
+  teams: Team[];
+  users: Array<{
+    id: string;
+    username: string;
+    firstName?: string | null;
+    lastName?: string | null;
+    avatar?: string | null;
+  }>;
+}
 export const authApi = {
   login: (username: string, password: string) =>
     request<{
@@ -269,6 +281,11 @@ export const recordsApi = {
       method: 'PATCH',
       url: `/records/${entityName}/${id}/assign`,
       data: { assignedToId, assignedTeamId },
+    }),
+  assignmentOptions: (entityName: string) =>
+    request<AssignmentOptions>({
+      method: 'GET',
+      url: `/records/${entityName}/assignment-options`,
     }),
   batchDelete: (entityName: string, ids: string[]) =>
     request({

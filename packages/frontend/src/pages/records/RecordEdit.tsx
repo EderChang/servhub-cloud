@@ -20,11 +20,12 @@ import {
   attachmentsApi,
   entitiesApi,
   recordsApi,
-  usersApi,
   type DynamicRecord,
   type EntityDef,
   type FieldDef,
+  type Team,
 } from '../../api';
+import { useAuthStore } from '../../stores/auth';
 import { fullName } from '../../utils';
 import { isFieldVisible } from '../../utils/fieldVisibility';
 
@@ -35,17 +36,29 @@ interface Assignee {
   lastName?: string | null;
 }
 
+function getTeamMembers(teams: Team[], teamId?: string): Assignee[] {
+  if (!teamId) return [];
+  return (teams.find((team) => team.id === teamId)?.members ?? [])
+    .map((membership) => membership.user)
+    .filter(Boolean) as Assignee[];
+}
+
 export default function RecordEdit() {
   const { entityName, id } = useParams<{ entityName: string; id: string }>();
   const navigate = useNavigate();
   const isEdit = !!id && id !== 'new';
+  const hasPermission = useAuthStore((state) => state.hasPermission);
+  const canAssign = !!entityName && hasPermission(entityName, 'assign');
 
   const [form] = Form.useForm();
+  const selectedTeamId = Form.useWatch('assignedTeamId', form);
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [entity, setEntity] = useState<EntityDef | null>(null);
   const [users, setUsers] = useState<Assignee[]>([]);
+  const [teams, setTeams] = useState<Team[]>([]);
+  const [teamMembers, setTeamMembers] = useState<Assignee[]>([]);
   const [pendingFiles, setPendingFiles] = useState<File[]>([]);
   const [initialValues, setInitialValues] = useState<Record<string, unknown> | null>(null);
 
@@ -57,10 +70,13 @@ export default function RecordEdit() {
     try {
       const [ent, usersRes] = await Promise.all([
         entitiesApi.getByName(entityName),
-        usersApi.list({ pageSize: 100 }).catch(() => null),
+        canAssign
+          ? recordsApi.assignmentOptions(entityName)
+          : Promise.resolve(null),
       ]);
       setEntity(ent);
-      setUsers((usersRes?.items ?? []) as unknown as Assignee[]);
+      setUsers(usersRes?.users ?? []);
+      setTeams(usersRes?.teams ?? []);
       if (isEdit && id) {
         const rec = await recordsApi.get(entityName, id);
         const values: Record<string, unknown> = { ...rec.data };
@@ -72,8 +88,16 @@ export default function RecordEdit() {
         }
         setInitialValues({
           ...values,
-          assignedToId: rec.assignedToId ?? undefined,
+          ...(canAssign
+            ? {
+                assignedTeamId: rec.assignedTeamId ?? undefined,
+                assignedToId: rec.assignedToId ?? undefined,
+              }
+            : {}),
         });
+        setTeamMembers(
+          getTeamMembers(usersRes?.teams ?? [], rec.assignedTeamId ?? undefined),
+        );
       } else {
         setInitialValues(
           ent.fields.reduce<Record<string, unknown>>((values, field) => {
@@ -90,7 +114,7 @@ export default function RecordEdit() {
     } finally {
       setLoading(false);
     }
-  }, [entityName, id, isEdit, form]);
+  }, [entityName, id, isEdit, form, canAssign]);
 
   useEffect(() => {
     load();
@@ -112,12 +136,18 @@ export default function RecordEdit() {
     }
     setSaving(true);
     try {
-      const { assignedToId, ...fieldValues } = values as {
+      const { assignedTeamId, assignedToId, ...fieldValues } = values as {
+        assignedTeamId?: string;
         assignedToId?: string;
       } & Record<string, unknown>;
       const payload: Record<string, unknown> = {
         data: fieldValues,
-        assignedToId: assignedToId ?? null,
+        ...(canAssign
+          ? {
+              assignedTeamId: assignedTeamId ?? null,
+              assignedToId: assignedToId ?? null,
+            }
+          : {}),
       };
       const saved: DynamicRecord = isEdit && id
         ? await recordsApi.update(entityName, id, payload)
@@ -183,20 +213,35 @@ export default function RecordEdit() {
   const sidebarWidth = sidebar?.width ?? 8;
   const showSystemFields = sidebar?.showSystemFields ?? true;
 
-  const assignmentField = (
-    <Form.Item name="assignedToId" label="分配给">
-      <Select
-        allowClear
-        showSearch
-        optionFilterProp="label"
-        placeholder="选择分配人"
-        options={users.map((u) => ({
-          value: u.id,
-          label: fullName(u),
-        }))}
-      />
-    </Form.Item>
-  );
+  const assignmentField = canAssign ? (
+    <>
+      <Form.Item name="assignedTeamId" label="负责团队">
+        <Select
+          allowClear
+          showSearch
+          optionFilterProp="label"
+          placeholder="选择负责团队"
+          options={teams.map((team) => ({ value: team.id, label: team.name }))}
+          onChange={(teamId) => {
+            form.setFieldValue('assignedToId', undefined);
+            setTeamMembers(getTeamMembers(teams, teamId));
+          }}
+        />
+      </Form.Item>
+      <Form.Item name="assignedToId" label="指派人员">
+        <Select
+          allowClear
+          showSearch
+          optionFilterProp="label"
+          placeholder={selectedTeamId ? '选择团队成员' : '选择分配人'}
+          options={(selectedTeamId ? teamMembers : users).map((u) => ({
+            value: u.id,
+            label: fullName(u),
+          }))}
+        />
+      </Form.Item>
+    </>
+  ) : null;
 
   const attachmentPanel = (
     <AttachmentPanel

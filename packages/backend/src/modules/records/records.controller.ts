@@ -90,7 +90,7 @@ export class RecordsController {
   @Get(':entityName/export')
   @ApiOperation({ summary: '导出实体记录 Excel（支持自定义字段）' })
   @ApiQuery({ name: 'ids', required: false, description: '指定记录ID列表（逗号分隔），不指定则全部导出' })
-  @DynamicEntityPermission('read')
+  @DynamicEntityPermission('export')
   async exportRecords(
     @Param('entityName') entityName: string,
     @Query() query: QueryRecordsDto,
@@ -136,6 +136,17 @@ export class RecordsController {
     if (!file) throw new BadRequestException('请选择 Excel 文件');
     return this.recordsService.importRecords(entityName, file, user);
   }
+
+  @Get(':entityName/assignment-options')
+  @ApiOperation({ summary: '获取当前用户可分配的团队和人员' })
+  @DynamicEntityPermission('assign')
+  getAssignmentOptions(
+    @Param('entityName') entityName: string,
+    @CurrentUser() user: AuthenticatedUser,
+  ) {
+    return this.recordsService.getAssignmentOptions(entityName, user);
+  }
+
 @Get(':entityName/:id')
   @ApiOperation({ summary: '记录详情' })
   @DynamicEntityPermission('read')

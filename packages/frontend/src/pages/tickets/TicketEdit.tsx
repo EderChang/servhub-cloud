@@ -38,9 +38,7 @@ import {
   attachmentsApi,
   entitiesApi,
   recordsApi,
-  teamsApi,
   ticketsApi,
-  usersApi,
   type DynamicRecord,
   type EntityDef,
   type FieldDef,
@@ -56,6 +54,14 @@ interface Assignee {
   username: string;
   firstName?: string | null;
   lastName?: string | null;
+}
+
+function getTeamMembers(teams: Team[], teamId?: string): Assignee[] {
+  if (!teamId) return [];
+  const team = teams.find((item) => item.id === teamId);
+  return (team?.members ?? [])
+    .map((membership) => membership.user)
+    .filter(Boolean) as Assignee[];
 }
 
 const { Text, Title } = Typography;
@@ -99,6 +105,7 @@ export default function TicketEdit() {
   const watchedValues =
     (Form.useWatch([], form) as Record<string, unknown> | undefined) ?? {};
   const hasPermission = useAuthStore((state) => state.hasPermission);
+  const canAssign = hasPermission('Ticket', 'assign');
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -120,37 +127,21 @@ export default function TicketEdit() {
     { entityName: string; entityLabel: string; count: number }[]
   >([]);
 
-  const loadTeamMembers = useCallback(async (teamId?: string) => {
-    if (!teamId) {
-      setTeamMembers([]);
-      return;
-    }
-    try {
-      const team = await teamsApi.get(teamId);
-      setTeamMembers(
-        (team.members ?? [])
-          .map((membership) => membership.user)
-          .filter(Boolean) as Assignee[],
-      );
-    } catch {
-      setTeamMembers([]);
-    }
-  }, []);
-
   const load = useCallback(async () => {
     setLoading(true);
     setError(null);
     try {
-      const [ent, usersRes, teamsRes, entitiesRes] = await Promise.all([
+      const [ent, assignmentOptions, entitiesRes] = await Promise.all([
         entitiesApi.getByName('Ticket'),
-        usersApi.list({ pageSize: 100 }).catch(() => null),
-        teamsApi.list({ pageSize: 100 }).catch(() => null),
+        canAssign
+          ? recordsApi.assignmentOptions('Ticket')
+          : Promise.resolve(null),
         entitiesApi.accessible({ pageSize: 200 }),
       ]);
       setEntity(ent);
       setAllEntities(entitiesRes.items);
-      setUsers((usersRes?.items ?? []) as unknown as Assignee[]);
-      setTeams(teamsRes?.items ?? []);
+      setUsers(assignmentOptions?.users ?? []);
+      setTeams(assignmentOptions?.teams ?? []);
       if (id) {
         const [rec, synced] = await Promise.all([
           recordsApi.get('Ticket', id),
@@ -162,7 +153,9 @@ export default function TicketEdit() {
           assignedToId: rec.assignedToId ?? undefined,
         });
         setExistingSyncedEntities(synced);
-        await loadTeamMembers(rec.assignedTeamId ?? undefined);
+        setTeamMembers(
+          getTeamMembers(assignmentOptions?.teams ?? [], rec.assignedTeamId ?? undefined),
+        );
       } else {
         const defaults = ent.fields.reduce<Record<string, unknown>>(
           (result, field) => {
@@ -181,7 +174,7 @@ export default function TicketEdit() {
     } finally {
       setLoading(false);
     }
-  }, [id, form, loadTeamMembers]);
+  }, [id, form, canAssign]);
 
   useEffect(() => {
     load();
@@ -456,8 +449,12 @@ export default function TicketEdit() {
         : [];
       const payload: Record<string, unknown> = {
         data: fieldValues,
-        assignedTeamId: assignedTeamId ?? null,
-        assignedToId: assignedToId ?? null,
+        ...(canAssign
+          ? {
+              assignedTeamId: assignedTeamId ?? null,
+              assignedToId: assignedToId ?? null,
+            }
+          : {}),
         syncTargets,
       };
       const saved: DynamicRecord = id
@@ -689,7 +686,7 @@ export default function TicketEdit() {
               >
                 <Row gutter={[16, 0]}>
                   <Col xs={24} md={12}>
-                    <Form.Item
+                    {canAssign && <Form.Item
                       name="assignedTeamId"
                       label="负责团队"
                       rules={[{ required: true, message: '请选择负责团队' }]}
@@ -704,13 +701,13 @@ export default function TicketEdit() {
                         }))}
                         onChange={(teamId) => {
                           form.setFieldValue('assignedToId', undefined);
-                          loadTeamMembers(teamId);
+                          setTeamMembers(getTeamMembers(teams, teamId));
                         }}
                       />
-                    </Form.Item>
+                    </Form.Item>}
                   </Col>
                   <Col xs={24} md={12}>
-                    <Form.Item name="assignedToId" label="指派人员（可选）">
+                    {canAssign && <Form.Item name="assignedToId" label="指派人员（可选）">
                       <Select
                         allowClear
                         showSearch
@@ -722,7 +719,7 @@ export default function TicketEdit() {
                           label: fullName(u),
                         }))}
                       />
-                    </Form.Item>
+                    </Form.Item>}
                   </Col>
                 </Row>
                 {!hasLayout && !showSidebar && additionalFields.length > 0 && (
@@ -753,7 +750,7 @@ export default function TicketEdit() {
               style={{ position: 'sticky', top: 16 }}
               styles={{ body: { padding: '18px 18px 2px' } }}
             >
-              {showSystemFields && (
+              {showSystemFields && canAssign && (
               <>
               <Form.Item
                 name="assignedTeamId"
@@ -775,7 +772,7 @@ export default function TicketEdit() {
                   }))}
                   onChange={(teamId) => {
                     form.setFieldValue('assignedToId', undefined);
-                    loadTeamMembers(teamId);
+                    setTeamMembers(getTeamMembers(teams, teamId));
                   }}
                 />
               </Form.Item>
