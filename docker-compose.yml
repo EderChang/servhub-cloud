@@ -24,7 +24,6 @@ services:
     shm_size: 64m
     mem_limit: 384m
     mem_reservation: 128m
-    pids_limit: 100
     logging: *servhub-logging
     healthcheck:
       test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_USER:-servhub} -d ${POSTGRES_DB:-servhub_system}"]
@@ -35,6 +34,7 @@ services:
       resources:
         limits:
           memory: 384M
+          pids: 100
         reservations:
           memory: 128M
     networks:
@@ -86,7 +86,6 @@ services:
       - license_data:/app/data
     mem_limit: 384m
     mem_reservation: 192m
-    pids_limit: 200
     logging: *servhub-logging
     healthcheck:
       test: ["CMD", "node", "-e", "fetch('http://127.0.0.1:4000/api/health').then(r=>{if(!r.ok)process.exit(1)}).catch(()=>process.exit(1))"]
@@ -99,6 +98,7 @@ services:
         limits:
           memory: 384M
           cpus: '1.0'
+          pids: 200
         reservations:
           memory: 192M
     networks:
@@ -130,7 +130,6 @@ services:
       - "${SERVHUB_EMBED_PROXY_PORT:-8091}:4100"
     mem_limit: 192m
     mem_reservation: 64m
-    pids_limit: 100
     logging: *servhub-logging
     healthcheck:
       test: ["CMD", "node", "-e", "fetch('http://127.0.0.1:4100/health').then(r=>{if(!r.ok)process.exit(1)}).catch(()=>process.exit(1))"]
@@ -143,6 +142,7 @@ services:
         limits:
           memory: 192M
           cpus: '0.5'
+          pids: 100
         reservations:
           memory: 64M
     networks:
@@ -164,13 +164,13 @@ services:
       - ./nginx-videos:/usr/share/nginx/html/videos:ro
     mem_limit: 96m
     mem_reservation: 32m
-    pids_limit: 64
     logging: *servhub-logging
     deploy:
       resources:
         limits:
           memory: 96M
           cpus: '1.0'
+          pids: 64
         reservations:
           memory: 32M
     networks:
