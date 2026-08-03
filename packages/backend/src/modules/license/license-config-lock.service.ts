@@ -141,7 +141,7 @@ export class LicenseConfigLockService {
       );
     }
     const baseUrl = normalizeBaseUrl(
-      this.config.get<string>('LICENSE_BASE_URL') || 'https://cdkf.work',
+      this.config.get<string>('LICENSE_BASE_URL') || 'https://cdkf.work/auth',
       this.config.get<string>('NODE_ENV') === 'production',
     );
     return { baseUrl, keyId, clientKey };

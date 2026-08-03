@@ -442,7 +442,7 @@ const server = http.createServer(async (req, res) => {
         suggested: {
           admin: { username: 'admin', email: 'admin@example.com' },
           site:  { httpPort: 8090, embedProxyPort: 8091, publicHost: '127.0.0.1' },
-          license: { baseUrl: 'https://cdkf.work' },
+          license: { baseUrl: 'https://cdkf.work/auth' },
           tls: { enabled: false }
         }
       });

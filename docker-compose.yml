@@ -64,7 +64,7 @@ services:
       CORS_ORIGIN: ${CORS_ORIGIN:-http://localhost:8090}
       LICENSE_KEY_ID: ${LICENSE_KEY_ID:?LICENSE_KEY_ID is required}
       LICENSE_CLIENT_KEY: ${LICENSE_CLIENT_KEY:?LICENSE_CLIENT_KEY is required}
-      LICENSE_BASE_URL: ${LICENSE_BASE_URL:-https://cdkf.work}
+      LICENSE_BASE_URL: ${LICENSE_BASE_URL:-https://cdkf.work/auth}
       LICENSE_CONFIG_LOCK_MODE: ${LICENSE_CONFIG_LOCK_MODE:-env}
       LICENSE_CONFIG_FILE: ${LICENSE_CONFIG_FILE:-/app/data/license-config.json}
       LICENSE_CONFIG_AUDIT_FILE: ${LICENSE_CONFIG_AUDIT_FILE:-/app/data/license-config-audit.log}

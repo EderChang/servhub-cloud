@@ -135,7 +135,7 @@ EMBED_PROXY_SECRET=________________________________
 # 6. 授权系统的 3 个变量（找授权服务提供方获取）
 LICENSE_KEY_ID=________________________          # 例：8244cd4c4bb7fb25
 LICENSE_CLIENT_KEY=________________________      # 例：d4ce365215ee9966e...
-LICENSE_BASE_URL=https://cdkf.work
+LICENSE_BASE_URL=https://cdkf.work/auth
 
 # ===== 其他可选（保持默认即可） =====
 # 对外端口
@@ -747,3 +747,4 @@ cd /opt/sverhub/setup-wizard && docker compose up -d
 - 方式 B（命令行老手）：编辑 `.env.production` → `docker compose --env-file .env.production restart`
 
 ---
+
