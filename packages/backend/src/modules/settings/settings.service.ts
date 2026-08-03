@@ -10,6 +10,10 @@ import {
 const PUBLIC_PREFIXES = ['public.', 'site.', 'app.'];
 const NAVIGATION_SETTING_KEY = 'navigation.layout';
 const SESSION_SECURITY_SETTING_KEY = 'security.session';
+const PRODUCT_BRAND_TITLE = '客策 ServHub 客服一体化平台';
+const PRODUCT_COLLAPSED_TITLE = '客策 ServHub';
+const PRODUCT_LOGIN_SUBTITLE = '一站式客服与工单数字化管理平台';
+const PRODUCT_COPYRIGHT = `© ${new Date().getFullYear()} 客策 ServHub. 保留所有权利。`;
 
 export const DEFAULT_SESSION_SECURITY_SETTINGS: SessionSecuritySettingsDto = {
   accessTokenMinutes: 15,
@@ -21,12 +25,12 @@ export const DEFAULT_SESSION_SECURITY_SETTINGS: SessionSecuritySettingsDto = {
 };
 
 const DEFAULT_NAVIGATION_SETTINGS: NavigationSettingsDto = {
-  brandTitle: 'ServHub',
-  collapsedTitle: 'ServHub',
+  brandTitle: PRODUCT_BRAND_TITLE,
+  collapsedTitle: PRODUCT_COLLAPSED_TITLE,
   logoUrl: '',
   logoDarkUrl: '',
   logoSize: 38,
-  browserTitle: 'ServHub',
+  browserTitle: PRODUCT_BRAND_TITLE,
   faviconUrl: '',
   announcements: [],
   sidebarWidth: 220,
@@ -34,7 +38,7 @@ const DEFAULT_NAVIGATION_SETTINGS: NavigationSettingsDto = {
   defaultCollapsed: false,
   items: [],
   iframePages: [],
-  loginSubtitle: 'Internal workbench & ticketing platform',
+  loginSubtitle: PRODUCT_LOGIN_SUBTITLE,
   loginBackgroundUrl: '',
   loginShowDefaultHint: true,
   loginButtonText: '登录',
@@ -44,8 +48,24 @@ const DEFAULT_NAVIGATION_SETTINGS: NavigationSettingsDto = {
   copyrightStatementContent: '',
   helpNotificationSoundAttachmentId: '',
   ticketNotificationSoundAttachmentId: '',
-  copyright: '',
+  copyright: PRODUCT_COPYRIGHT,
 };
+
+function isLegacyBranding(value: unknown): boolean {
+  return typeof value === 'string' && /easy\s*gan\s*gan/i.test(value);
+}
+
+function normalizeBrandTitle(value: unknown, fallback: string): string {
+  if (typeof value !== 'string' || !value.trim() || isLegacyBranding(value)) {
+    return fallback;
+  }
+  return value.trim();
+}
+
+function normalizeLegacyText(value: unknown, fallback: string): string {
+  if (typeof value !== 'string' || isLegacyBranding(value)) return fallback;
+  return value;
+}
 
 function isPublicKey(key: string): boolean {
   return PUBLIC_PREFIXES.some((p) => key.startsWith(p));
@@ -203,20 +223,23 @@ export class SettingsService {
       NAVIGATION_SETTING_KEY,
       {},
     );
+    const savedObject = saved && typeof saved === 'object' ? saved : {};
     return {
       ...DEFAULT_NAVIGATION_SETTINGS,
-      ...(saved && typeof saved === 'object' ? saved : {}),
+      ...savedObject,
+      brandTitle: normalizeBrandTitle(savedObject.brandTitle, PRODUCT_BRAND_TITLE),
+      collapsedTitle: normalizeBrandTitle(savedObject.collapsedTitle, PRODUCT_COLLAPSED_TITLE),
       logoUrl: typeof saved?.logoUrl === 'string' ? saved.logoUrl : '',
       logoDarkUrl: typeof saved?.logoDarkUrl === 'string' ? saved.logoDarkUrl : '',
       logoSize: Number.isFinite(Number(saved?.logoSize))
         ? Math.min(80, Math.max(20, Number(saved?.logoSize)))
         : DEFAULT_NAVIGATION_SETTINGS.logoSize,
-      browserTitle: typeof saved?.browserTitle === 'string' ? saved.browserTitle : DEFAULT_NAVIGATION_SETTINGS.browserTitle,
+      browserTitle: normalizeBrandTitle(savedObject.browserTitle, PRODUCT_BRAND_TITLE),
       faviconUrl: typeof saved?.faviconUrl === 'string' ? saved.faviconUrl : '',
       announcements: Array.isArray(saved?.announcements) ? saved.announcements : [],
       items: Array.isArray(saved?.items) ? saved.items : [],
       iframePages: Array.isArray(saved?.iframePages) ? saved.iframePages : [],
-      loginSubtitle: typeof saved?.loginSubtitle === 'string' ? saved.loginSubtitle : DEFAULT_NAVIGATION_SETTINGS.loginSubtitle,
+      loginSubtitle: typeof savedObject.loginSubtitle === 'string' ? savedObject.loginSubtitle : PRODUCT_LOGIN_SUBTITLE,
       loginBackgroundUrl: typeof saved?.loginBackgroundUrl === 'string' ? saved.loginBackgroundUrl : '',
       loginShowDefaultHint: saved?.loginShowDefaultHint ?? true,
       loginButtonText: typeof saved?.loginButtonText === 'string' ? saved.loginButtonText : DEFAULT_NAVIGATION_SETTINGS.loginButtonText,
@@ -226,7 +249,7 @@ export class SettingsService {
       copyrightStatementContent: typeof saved?.copyrightStatementContent === 'string' ? saved.copyrightStatementContent : '',
       helpNotificationSoundAttachmentId: typeof saved?.helpNotificationSoundAttachmentId === 'string' ? saved.helpNotificationSoundAttachmentId : '',
       ticketNotificationSoundAttachmentId: typeof saved?.ticketNotificationSoundAttachmentId === 'string' ? saved.ticketNotificationSoundAttachmentId : '',
-      copyright: typeof saved?.copyright === 'string' ? saved.copyright : '',
+      copyright: normalizeLegacyText(savedObject.copyright, PRODUCT_COPYRIGHT),
     };
   }
 
@@ -235,14 +258,16 @@ export class SettingsService {
   ): Promise<NavigationSettingsDto> {
     const normalized: NavigationSettingsDto = {
       ...settings,
+      brandTitle: normalizeBrandTitle(settings.brandTitle, PRODUCT_BRAND_TITLE),
+      collapsedTitle: normalizeBrandTitle(settings.collapsedTitle, PRODUCT_COLLAPSED_TITLE),
       logoUrl: settings.logoUrl ?? '',
       logoSize: settings.logoSize ?? DEFAULT_NAVIGATION_SETTINGS.logoSize,
-      browserTitle: settings.browserTitle ?? DEFAULT_NAVIGATION_SETTINGS.browserTitle,
+      browserTitle: normalizeBrandTitle(settings.browserTitle, PRODUCT_BRAND_TITLE),
       faviconUrl: settings.faviconUrl ?? '',
       announcements: settings.announcements ?? [],
       items: settings.items ?? [],
       iframePages: settings.iframePages ?? [],
-      loginSubtitle: settings.loginSubtitle ?? DEFAULT_NAVIGATION_SETTINGS.loginSubtitle,
+      loginSubtitle: settings.loginSubtitle ?? PRODUCT_LOGIN_SUBTITLE,
       loginBackgroundUrl: settings.loginBackgroundUrl ?? '',
       loginShowDefaultHint: settings.loginShowDefaultHint ?? true,
       loginButtonText: settings.loginButtonText ?? DEFAULT_NAVIGATION_SETTINGS.loginButtonText,
@@ -252,7 +277,7 @@ export class SettingsService {
       copyrightStatementContent: settings.copyrightStatementContent ?? '',
       helpNotificationSoundAttachmentId: settings.helpNotificationSoundAttachmentId ?? '',
       ticketNotificationSoundAttachmentId: settings.ticketNotificationSoundAttachmentId ?? '',
-      copyright: settings.copyright ?? '',
+      copyright: normalizeLegacyText(settings.copyright, PRODUCT_COPYRIGHT),
     };
     await this.set(NAVIGATION_SETTING_KEY, normalized, 'json');
     return normalized;

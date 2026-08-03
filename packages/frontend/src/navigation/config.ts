@@ -38,12 +38,12 @@ export const BUILT_IN_NAVIGATION_ITEMS: BuiltInNavigationItem[] = [
 ];
 
 export const DEFAULT_NAVIGATION_SETTINGS: NavigationSettings = {
-  brandTitle: 'ServHub',
-  collapsedTitle: 'ServHub',
+  brandTitle: '客策 ServHub 客服一体化平台',
+  collapsedTitle: '客策 ServHub',
   logoUrl: '',
   logoDarkUrl: '',
   logoSize: 38,
-  browserTitle: 'ServHub',
+  browserTitle: '客策 ServHub 客服一体化平台',
   faviconUrl: '',
   announcements: [],
   sidebarWidth: 220,
@@ -66,7 +66,7 @@ export const DEFAULT_NAVIGATION_SETTINGS: NavigationSettings = {
   copyrightStatementContent: '',
   helpNotificationSoundAttachmentId: '',
   ticketNotificationSoundAttachmentId: '',
-  copyright: `© ${new Date().getFullYear()} ServHub. 保留所有权利。`,
+  copyright: `© ${new Date().getFullYear()} 客策 ServHub. 保留所有权利。`,
 };
 
 export function normalizeNavigationSettings(
@@ -157,6 +157,6 @@ export function normalizeNavigationSettings(
       typeof value?.ticketNotificationSoundAttachmentId === 'string'
         ? value.ticketNotificationSoundAttachmentId
         : '',
-    copyright: typeof value?.copyright === 'string' && value.copyright.trim() ? value.copyright : `© ${new Date().getFullYear()} ServHub. 保留所有权利。`,
+    copyright: typeof value?.copyright === 'string' && value.copyright.trim() ? value.copyright : `© ${new Date().getFullYear()} 客策 ServHub. 保留所有权利。`,
   };
 }

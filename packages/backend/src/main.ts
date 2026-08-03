@@ -34,7 +34,7 @@ async function bootstrap() {
   app.use(urlencoded({ extended: true, limit: maxBodySize }));
   if (process.env.NODE_ENV !== 'production') {
     const config = new DocumentBuilder()
-      .setTitle('ServHub API')
+      .setTitle('客策 ServHub 客服一体化平台 API')
       .setDescription('内部工单与数据管理平台接口文档')
       .setVersion('0.1.0')
       .addBearerAuth(

@@ -175,7 +175,7 @@ export default function MainLayout() {
 
   // Keep browser chrome in sync with the branding configured by the administrator.
   useEffect(() => {
-    const title = navigationSettings.browserTitle?.trim() || navigationSettings.brandTitle || 'ServHub';
+    const title = navigationSettings.browserTitle?.trim() || navigationSettings.brandTitle || '客策 ServHub 客服一体化平台';
     document.title = title;
     let link = document.querySelector<HTMLLinkElement>('link[rel="icon"]');
     if (!link) {
@@ -831,7 +831,7 @@ export default function MainLayout() {
               background: token.colorBgContainer,
             }}
           >
-            {navigationSettings.copyright || `© ${new Date().getFullYear()} ${navigationSettings.brandTitle || 'ServHub'}. 保留所有权利。`}
+            {navigationSettings.copyright || `© ${new Date().getFullYear()} ${navigationSettings.brandTitle || '客策 ServHub 客服一体化平台'}. 保留所有权利。`}
           </footer>
         </Layout>
       </Layout>
