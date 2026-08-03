@@ -22,8 +22,6 @@ services:
       - ./postgresql.conf:/etc/postgresql/postgresql.conf:ro
     command: postgres -c config_file=/etc/postgresql/postgresql.conf
     shm_size: 64m
-    mem_limit: 384m
-    mem_reservation: 128m
     logging: *servhub-logging
     healthcheck:
       test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_USER:-servhub} -d ${POSTGRES_DB:-servhub_system}"]
@@ -84,8 +82,6 @@ services:
     volumes:
       - uploads:/app/uploads
       - license_data:/app/data
-    mem_limit: 384m
-    mem_reservation: 192m
     logging: *servhub-logging
     healthcheck:
       test: ["CMD", "node", "-e", "fetch('http://127.0.0.1:4000/api/health').then(r=>{if(!r.ok)process.exit(1)}).catch(()=>process.exit(1))"]
@@ -128,8 +124,6 @@ services:
       NODE_OPTIONS: "--max-old-space-size=${EMBED_PROXY_NODE_MAX_OLD_SPACE_SIZE:-96} --max-semi-space-size=4"
     ports:
       - "${SERVHUB_EMBED_PROXY_PORT:-8091}:4100"
-    mem_limit: 192m
-    mem_reservation: 64m
     logging: *servhub-logging
     healthcheck:
       test: ["CMD", "node", "-e", "fetch('http://127.0.0.1:4100/health').then(r=>{if(!r.ok)process.exit(1)}).catch(()=>process.exit(1))"]
@@ -162,8 +156,6 @@ services:
       - "${SERVHUB_HTTP_PORT:-8090}:80"
     volumes:
       - ./nginx-videos:/usr/share/nginx/html/videos:ro
-    mem_limit: 96m
-    mem_reservation: 32m
     logging: *servhub-logging
     deploy:
       resources:
