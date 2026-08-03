@@ -168,9 +168,10 @@ export class LicenseSdkService {
   }
 
   private signedPath(url: URL): string {
-    // cdkf.work 的 /auth 是反向代理前缀，License Server 收到的 originalUrl
-    // 从 /api/client 开始。保留这项兼容，避免线上签名路径发生变化。
-    return url.pathname.replace(/^\/auth(?=\/)/, '');
+    // 仅兼容 cdkf.work 历史上的 /auth 反向代理前缀。
+    // 其他授权服务的自定义路径必须原样参与签名，避免通用部署验签失败。
+    const isCdkfHost = url.hostname === 'cdkf.work' || url.hostname.endsWith('.cdkf.work');
+    return isCdkfHost ? url.pathname.replace(/^\/auth(?=\/)/, '') : url.pathname;
   }
 
   private async request<T>(
