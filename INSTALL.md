@@ -196,14 +196,15 @@ systemctl restart docker
 
 ### Q：部署时报 "pids_limit" 或 "worker_processes" 错误
 
-代码已经修复了，拉最新代码重新部署：
+代码已经修复了，拉最新代码后重建 frontend 容器：
 
 ```bash
 cd /opt/sverhub
 git pull origin main
+docker compose --env-file .env.production up -d --build frontend
 ```
 
-然后回到向导页面重新点「一键部署」。
+然后回到向导页面重新点「一键部署」，或者用上面的命令直接单独重建 frontend。
 
 ### Q：8090 页面打不开但部署显示成功
 
@@ -220,7 +221,13 @@ docker compose --env-file .env.production ps
 docker logs servhub_frontend --tail 20
 ```
 
-把日志内容发给技术支持。
+如果是 nginx 配置报错，单独重建 frontend 容器：
+
+```bash
+cd /opt/sverhub
+git pull origin main
+docker compose --env-file .env.production up -d --build frontend
+```
 
 ### Q：想重新配置怎么办
 
@@ -240,6 +247,18 @@ cd /opt/sverhub
 git pull origin main
 docker compose --env-file .env.production up -d --build
 ```
+
+### Q：只想单独重建某个容器（比如 frontend）
+
+不需要全部重新构建，只重建需要更新的那个：
+
+```bash
+cd /opt/sverhub
+git pull origin main
+docker compose --env-file .env.production up -d --build frontend
+```
+
+> 把 `frontend` 换成 `backend`、`db`、`embed_proxy` 就能重建对应的服务。
 
 ---
 
