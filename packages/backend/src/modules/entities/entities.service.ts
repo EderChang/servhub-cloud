@@ -19,6 +19,7 @@ import {
 } from './dto';
 import { toJsonString, fromJsonString, calculatePagination } from '../../common/utils/index';
 import { PaginationDto } from '../../common/dto/pagination.dto';
+import { AuthenticatedUser } from '../../common/decorators/current-user.decorator';
 interface EntityOptions {
   copyTemplate?: {
     enabled: boolean;
@@ -71,6 +72,59 @@ async findEntities(query?: PaginationDto) {
     };
   }
 
+  async findAccessibleEntities(
+    query: PaginationDto | undefined,
+    user: AuthenticatedUser,
+  ) {
+    const page = query?.page ?? 1;
+    const pageSize = query?.pageSize ?? 50;
+    const search = query?.search?.trim();
+    const where: Record<string, unknown> = {};
+
+    if (!this.hasFullEntityMetadataAccess(user)) {
+      const accessibleNames = Array.from(
+        new Set(
+          user.permissions
+            .filter((permission) => permission.entity !== '*')
+            .map((permission) => permission.entity),
+        ),
+      );
+      if (accessibleNames.length === 0) {
+        return {
+          items: [],
+          pagination: calculatePagination(0, page, pageSize),
+        };
+      }
+      where.name = { in: accessibleNames };
+    }
+
+    if (search) {
+      where.OR = [
+        { name: { contains: search } },
+        { label: { contains: search } },
+      ];
+    }
+
+    const [total, items] = await Promise.all([
+      this.prisma.entityDef.count({ where }),
+      this.prisma.entityDef.findMany({
+        where,
+        orderBy: { createdAt: 'asc' },
+        skip: (page - 1) * pageSize,
+        take: pageSize,
+        include: {
+          fields: { orderBy: { order: 'asc' } },
+          layouts: { orderBy: [{ type: 'asc' }, { isDefault: 'desc' }] },
+        },
+      }),
+    ]);
+
+    return {
+      items: items.map((item) => this.transformEntity(item)),
+      pagination: calculatePagination(total, page, pageSize),
+    };
+  }
+
   async findEntityById(id: string) {
     const entity = await this.prisma.entityDef.findUnique({
       where: { id },
@@ -97,6 +151,13 @@ async findEntities(query?: PaginationDto) {
       throw new NotFoundException(`实体 '${name}' 不存在`);
     }
     return this.transformEntity(entity);
+  }
+
+  async findAccessibleEntityByName(name: string, user: AuthenticatedUser) {
+    if (!this.canAccessEntityMetadata(user, name)) {
+      throw new ForbiddenException('权限不足，无法读取该实体定义');
+    }
+    return this.findEntityByName(name);
   }
 
   async createEntity(dto: CreateEntityDto) {
@@ -488,6 +549,28 @@ async findLayouts(entityId: string) {
       fields: (entity.fields ?? []).map((f) => this.transformField(f as any)),
       layouts: (entity.layouts ?? []).map((l) => this.transformLayout(l as any)),
     };
+  }
+
+  private hasFullEntityMetadataAccess(user: AuthenticatedUser): boolean {
+    if (user.roles.includes('admin')) return true;
+    return user.permissions.some(
+      (permission) =>
+        permission.entity === '*'
+        || (
+          ['Entity', 'Role', 'Workflow'].includes(permission.entity)
+          && ['read', 'create', 'update', '*'].includes(permission.action)
+        ),
+    );
+  }
+
+  private canAccessEntityMetadata(
+    user: AuthenticatedUser,
+    entityName: string,
+  ): boolean {
+    if (this.hasFullEntityMetadataAccess(user)) return true;
+    return user.permissions.some(
+      (permission) => permission.entity === entityName,
+    );
   }
 
   private async getEntityOrThrow(id: string) {

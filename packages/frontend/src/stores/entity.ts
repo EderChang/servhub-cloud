@@ -21,7 +21,7 @@ export const useEntityStore = create<EntityState>((set, get) => ({
     if (loading) return;
     set({ loading: true });
     try {
-      const res = await entitiesApi.list({ pageSize: 100 });
+      const res = await entitiesApi.accessible({ pageSize: 200 });
       set({ entities: res.items, loaded: true, loading: false });
     } catch {
       set({ loading: false });

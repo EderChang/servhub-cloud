@@ -21,6 +21,10 @@ import {
 } from './dto';
 import { PaginationDto } from '../../common/dto/pagination.dto';
 import { RequirePermissions } from '../../common/decorators/permissions.decorator';
+import {
+  AuthenticatedUser,
+  CurrentUser,
+} from '../../common/decorators/current-user.decorator';
 
 @ApiTags('实体管理')
 @ApiBearerAuth('access-token')
@@ -33,15 +37,32 @@ export class EntitiesController {
   @RequirePermissions(
     { entity: 'Entity', action: 'read' },
     { entity: 'Role', action: 'read' },
+    { entity: 'Role', action: 'create' },
+    { entity: 'Role', action: 'update' },
+    { entity: 'Workflow', action: 'read' },
+    { entity: 'Workflow', action: 'create' },
+    { entity: 'Workflow', action: 'update' },
   )
   findEntities(@Query() query: PaginationDto) {
     return this.entitiesService.findEntities(query);
   }
+
+  @Get('catalog')
+  @ApiOperation({ summary: '当前用户可访问的实体目录 (含页面字段和布局)' })
+  findAccessibleEntities(
+    @Query() query: PaginationDto,
+    @CurrentUser() user: AuthenticatedUser,
+  ) {
+    return this.entitiesService.findAccessibleEntities(query, user);
+  }
+
   @Get('by-name/:name')
   @ApiOperation({ summary: '通过名称查询实体 (含字段和布局)' })
-  @RequirePermissions({ entity: 'Entity', action: 'read' })
-  findEntityByName(@Param('name') name: string) {
-    return this.entitiesService.findEntityByName(name);
+  findEntityByName(
+    @Param('name') name: string,
+    @CurrentUser() user: AuthenticatedUser,
+  ) {
+    return this.entitiesService.findAccessibleEntityByName(name, user);
   }
 
   @Get(':id')

@@ -57,10 +57,10 @@ export default function RecordEdit() {
     try {
       const [ent, usersRes] = await Promise.all([
         entitiesApi.getByName(entityName),
-        usersApi.list({ pageSize: 100 }),
+        usersApi.list({ pageSize: 100 }).catch(() => null),
       ]);
       setEntity(ent);
-      setUsers(usersRes.items as unknown as Assignee[]);
+      setUsers((usersRes?.items ?? []) as unknown as Assignee[]);
       if (isEdit && id) {
         const rec = await recordsApi.get(entityName, id);
         const values: Record<string, unknown> = { ...rec.data };

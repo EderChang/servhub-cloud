@@ -179,6 +179,12 @@ export const entitiesApi = {
       url: '/entities',
       params,
     }),
+  accessible: (params?: QueryParams) =>
+    request<ServerListResponse<EntityDef>>({
+      method: 'GET',
+      url: '/entities/catalog',
+      params,
+    }),
   get: (id: string) => request<EntityDef>({ method: 'GET', url: `/entities/${id}` }),
   getByName: (name: string) => request<EntityDef>({ method: 'GET', url: `/entities/by-name/${name}` }),
   create: (data: {

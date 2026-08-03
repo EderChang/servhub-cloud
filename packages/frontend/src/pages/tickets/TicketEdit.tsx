@@ -143,14 +143,14 @@ export default function TicketEdit() {
     try {
       const [ent, usersRes, teamsRes, entitiesRes] = await Promise.all([
         entitiesApi.getByName('Ticket'),
-        usersApi.list({ pageSize: 100 }),
-        teamsApi.list({ pageSize: 100 }),
-        entitiesApi.list({ pageSize: 200 }),
+        usersApi.list({ pageSize: 100 }).catch(() => null),
+        teamsApi.list({ pageSize: 100 }).catch(() => null),
+        entitiesApi.accessible({ pageSize: 200 }),
       ]);
       setEntity(ent);
       setAllEntities(entitiesRes.items);
-      setUsers(usersRes.items as unknown as Assignee[]);
-      setTeams(teamsRes.items);
+      setUsers((usersRes?.items ?? []) as unknown as Assignee[]);
+      setTeams(teamsRes?.items ?? []);
       if (id) {
         const [rec, synced] = await Promise.all([
           recordsApi.get('Ticket', id),
