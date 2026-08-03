@@ -1687,14 +1687,12 @@ private async generateAutoNumber(
     if (scope === 'all') return;
 
     if (scope === 'self') {
-      const teamIds = await this.getUserTeamIds(user.id);
+      // 「仅本人」范围：只能看指派给自己 / 自己创建的记录
+      // 注意：团队归属的数据属于 team 范围，这里不包含，与 team 范围明确区分
       conditions.push({
         OR: [
           { assignedToId: user.id },
           { createdById: user.id },
-          ...(teamIds.length > 0
-            ? [{ assignedTeamId: { in: teamIds } }]
-            : []),
         ],
       });
       return;

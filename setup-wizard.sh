@@ -1,20 +1,3 @@
-#!/usr/bin/env bash
-# 客策 ServHub · 可视化设置向导一键启动脚本
-# 作用：
-#   1. 自动下载最新代码（若目录不存在），全程不用输 Gitee 账号密码
-#   2. 拉起一个独立的 setup-wizard Docker 容器（前端Vue向导 + 轻量Node后端）
-#   3. 打印浏览器访问地址（默认 http://<服务器IP>:8088）
-#   4. 用户在向导里填完所有配置 → 一键生成 .env.production → 一键 docker compose up
-#
-# 用法：
-#   bash <(curl -fsSL https://gitee.com/xelloss-zhanggangan/sverhub/raw/main/setup-wizard.sh)
-#   或指定端口/目录：
-#     WIZARD_PORT=8089 INSTALL_DIR=/www/sverhub bash setup-wizard.sh
-#
-# 向导跑完后：本脚本所在目录会生成完整的项目源码与 .env.production，
-# 之后日常维护只用 cd 进目录执行 docker compose 命令即可。
-
-set -Eeuo pipefail
 
 INSTALL_DIR="${INSTALL_DIR:-/opt/sverhub}"
 WIZARD_PORT="${WIZARD_PORT:-8088}"

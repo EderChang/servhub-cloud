@@ -485,6 +485,25 @@ docker compose --env-file .env.production logs backend --tail=100
 docker compose --env-file .env.production up -d    # 会自动重建端口映射
 ```
 
+### Q7. 运行设置向导时报 curl 403（The requested URL returned error: 403）？
+因为仓库是私有的，Gitee 偶尔会对 raw 直链做风控。**不要重试同一条命令**，直接换下面两条之一：
+```bash
+# 方案 A：换 git clone（稳定版，Token 已内置）
+GITEE_TOKEN=26ef8d277ac1eabc85087e2f87d7776b bash -c '
+  set -e
+  git clone --depth 20 "https://xelloss-zhanggangan:$GITEE_TOKEN@gitee.com/xelloss-zhanggangan/sverhub.git" /opt/sverhub
+  cd /opt/sverhub && chmod +x setup-wizard.sh && ./setup-wizard.sh
+'
+```
+```bash
+# 方案 B：本地先下载好 setup-wizard.sh 文件，再 scp / 宝塔上传到服务器执行
+```
+
+### Q8. 服务器没法访问 gitee.com（公司内网屏蔽 / 国内 DNS 抽风）？
+- 方式 A：在本地 macOS / Windows 电脑 `git clone` 好整个项目，打成 zip 通过宝塔「文件」上传到服务器解压
+- 方式 B：用本地电脑已经配置好的 `scp` / rsync 把目录拷过去：`scp -P 22 -r ./sverhub root@服务器IP:/opt/`
+- 方式 C：如果您用的是宝塔面板，在宝塔「软件商店」装一个「Git 管理」插件，然后把 `https://xelloss-zhanggangan:26ef8d277ac1eabc85087e2f87d7776b@gitee.com/xelloss-zhanggangan/sverhub.git` 粘进去，拉到 `/opt/sverhub` 后手动执行 `./setup-wizard.sh`
+
 ---
 
 ## 七、服务架构图（方便排查）
@@ -560,15 +579,38 @@ docker compose --env-file .env.production logs -f --tail=20
 ### 10.1 一条命令启动向导
 
 ```bash
-# ✅ 推荐：复制粘贴到服务器终端直接跑（全程不用输 Gitee 账号密码）
-bash <(curl -fsSL https://gitee.com/xelloss-zhanggangan/sverhub/raw/main/setup-wizard.sh)
+# 【第 1 条 · 推荐】复制粘贴到服务器终端直接跑（私有仓库已内嵌 access_token，不用输 Gitee 账号密码）
+bash <(curl -fsSL "https://gitee.com/xelloss-zhanggangan/sverhub/raw/main/setup-wizard.sh?access_token=26ef8d277ac1eabc85087e2f87d7776b")
 ```
+
+> ⚠️ 如果出现 `curl: (22) The requested URL returned error: 403`（Gitee 私有 raw 偶发 403），立即切换到下面的第 2 条或第 3 条兜底方案。
 
 可选环境变量（在 bash 前面加）：
 ```bash
 # 自定义端口（默认 8088）、自定义安装目录（默认 /opt/sverhub）
 WIZARD_PORT=8089  INSTALL_DIR=/www/sverhub \
-  bash <(curl -fsSL https://gitee.com/xelloss-zhanggangan/sverhub/raw/main/setup-wizard.sh)
+  bash <(curl -fsSL "https://gitee.com/xelloss-zhanggangan/sverhub/raw/main/setup-wizard.sh?access_token=26ef8d277ac1eabc85087e2f87d7776b")
+```
+
+```bash
+# 【第 2 条 · 兜底】git clone 再执行（Token 已内嵌，比 raw 更稳定）
+GITEE_TOKEN=26ef8d277ac1eabc85087e2f87d7776b bash -c '
+  set -e
+  git clone --depth 20 "https://xelloss-zhanggangan:$GITEE_TOKEN@gitee.com/xelloss-zhanggangan/sverhub.git" /opt/sverhub
+  cd /opt/sverhub
+  chmod +x setup-wizard.sh deploy.sh
+  ./setup-wizard.sh
+'
+
+# 如果要改端口/目录：
+# WIZARD_PORT=8089 INSTALL_DIR=/www/sverhub GITEE_TOKEN=26ef8d277ac1eabc85087e2f87d7776b bash -c '...同上...'
+```
+
+```bash
+# 【第 3 条 · 宝塔面板/纯离线】在本地把 setup-wizard.sh 下载好，通过宝塔文件管理上传到服务器后执行：
+# （本地下载命令：curl -fsSL "https://gitee.com/xelloss-zhanggangan/sverhub/raw/main/setup-wizard.sh?access_token=26ef8d277ac1eabc85087e2f87d7776b" -o setup-wizard.sh）
+chmod +x ./setup-wizard.sh
+./setup-wizard.sh
 ```
 
 脚本会自动完成：

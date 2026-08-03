@@ -49,12 +49,13 @@ interface RowState {
 }
 type MatrixState = Record<string, RowState>;
 
-function emptyMatrix(resources: PermissionResource[], defaultScope: string): MatrixState {
+function emptyMatrix(resources: PermissionResource[]): MatrixState {
   const m: MatrixState = {};
   for (const resource of resources) {
     const actions: Record<string, boolean> = {};
     for (const a of ACTIONS) actions[a] = false;
-    m[resource.key] = { actions, scope: defaultScope };
+    // scope 留空：保存时和显示时都 fallback 到顶部「默认数据范围」(dataScope)
+    m[resource.key] = { actions, scope: '' };
   }
   return m;
 }
@@ -73,7 +74,7 @@ export default function RoleEdit() {
     SYSTEM_PERMISSION_RESOURCES,
   );
   const [matrix, setMatrix] = useState<MatrixState>(() =>
-    emptyMatrix(SYSTEM_PERMISSION_RESOURCES, 'all'),
+    emptyMatrix(SYSTEM_PERMISSION_RESOURCES),
   );
 
   const load = useCallback(async () => {
@@ -115,18 +116,30 @@ export default function RoleEdit() {
         }
         const completeResources = [...nextResources, ...missingResources];
         if (missingResources.length > 0) setResources(completeResources);
-        const m = emptyMatrix(completeResources, role.dataScope || 'all');
+        const m = emptyMatrix(completeResources);
+        // 统一记录每个 entity 的 scope（若有多个权限则取最宽范围，与后端 rank 逻辑一致）
+        const entityScopeMap = new Map<string, string>();
         for (const p of role.permissions ?? []) {
           if (!m[p.entity]) continue;
           if (ACTIONS.includes(p.action as PermissionAction)) {
             m[p.entity].actions[p.action] = true;
           }
-          if (p.scope) m[p.entity].scope = p.scope;
+          if (p.scope) {
+            const rank = (s: string) => (s === 'all' ? 2 : s === 'team' ? 1 : 0);
+            const prev = entityScopeMap.get(p.entity);
+            if (!prev || rank(p.scope) > rank(prev)) {
+              entityScopeMap.set(p.entity, p.scope);
+            }
+          }
+        }
+        // 写回 scope；只有数据库中明确有 scope 的才写入，否则留空跟随默认 dataScope
+        for (const [entity, scope] of entityScopeMap.entries()) {
+          if (m[entity]) m[entity].scope = scope;
         }
         setMatrix(m);
       } else {
         form.setFieldsValue({ dataScope: 'all' });
-        setMatrix(emptyMatrix(nextResources, 'all'));
+        setMatrix(emptyMatrix(nextResources));
       }
     } catch (e) {
       const err = e as { message?: string };
@@ -163,9 +176,10 @@ export default function RoleEdit() {
       for (const resource of resources) {
         const actions: Record<string, boolean> = {};
         for (const a of ACTIONS) actions[a] = resource.actions.includes(a);
+        // 保留已有的 scope 设定；未设置的保持空，跟随默认 dataScope
         next[resource.key] = {
           actions,
-          scope: prev[resource.key]?.scope || 'all',
+          scope: prev[resource.key]?.scope ?? '',
         };
       }
       return next;
@@ -184,7 +198,7 @@ export default function RoleEdit() {
         }
         next[resource.key] = {
           actions,
-          scope: prev[resource.key]?.scope || 'all',
+          scope: prev[resource.key]?.scope ?? '',
         };
       }
       return next;
@@ -316,10 +330,13 @@ export default function RoleEdit() {
         const hasAction = row
           ? resource.actions.some((a) => row.actions[a])
           : false;
+        const currentDefault = (form.getFieldValue('dataScope') as string) || 'all';
+        // 未显式设置 scope 的行，显示当前默认 dataScope，视觉上让用户看到「跟随默认」的效果
+        const displayValue = row?.scope || currentDefault;
         return (
           <Select
             size="small"
-            value={row?.scope}
+            value={displayValue}
             onChange={(v) => setRowScope(resource.key, v)}
             options={DATA_SCOPE_OPTIONS}
             disabled={!hasAction || !resource.usesDataScope}

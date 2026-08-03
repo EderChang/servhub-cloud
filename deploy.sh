@@ -107,6 +107,91 @@ random_hex() {
   openssl rand -hex 32
 }
 
+prompt_default() {
+  local message="$1"
+  local default_value="$2"
+  local answer=""
+  read -r -p "$message [$default_value]: " answer || true
+  printf '%s' "${answer:-$default_value}"
+}
+
+prompt_required() {
+  local message="$1"
+  local answer=""
+  while [[ -z "$answer" ]]; do
+    read -r -p "$message: " answer || true
+    [[ -n "$answer" ]] || echo "该项不能为空。" >&2
+  done
+  printf '%s' "$answer"
+}
+
+prompt_secret() {
+  local message="$1"
+  local answer=""
+  read -r -s -p "$message（输入不会回显）: " answer || true
+  printf '\n' >&2
+  printf '%s' "$answer"
+}
+
+run_setup_wizard() {
+  local generated_admin_password="$1"
+  if [[ ! -t 0 || ! -t 1 ]]; then
+    info "当前不是交互终端，已生成配置模板；请编辑 $ENV_FILE 后再次运行。"
+    SETUP_ONLY=true
+    return
+  fi
+
+  echo >&2
+  echo "ServHub 首次安装设置向导" >&2
+  echo "只需填写授权信息和管理员信息，其余密钥已自动生成。" >&2
+  echo >&2
+
+  local license_base_url license_key_id license_client_key
+  license_base_url="$(prompt_default '授权服务器地址' "$(get_env LICENSE_BASE_URL)")"
+  license_key_id="$(prompt_required '授权 Key ID')"
+  license_client_key="$(prompt_secret '授权客户端密钥')"
+  [[ -n "$license_client_key" ]] || die "授权客户端密钥不能为空"
+
+  local http_port embed_port public_url admin_username admin_password admin_email
+  http_port="$(prompt_default '主站端口' "$(get_env SERVHUB_HTTP_PORT)")"
+  embed_port="$(prompt_default '嵌入代理端口' "$(get_env SERVHUB_EMBED_PROXY_PORT)")"
+  public_url="$(prompt_default '主站访问地址（可填域名，直接 IP 访问可保持默认）' "http://localhost:${http_port}")"
+  admin_username="$(prompt_default '管理员账号' "$(get_env ADMIN_USERNAME)")"
+  admin_password="$(prompt_secret '管理员密码（留空将使用自动生成密码）')"
+  admin_password="${admin_password:-$generated_admin_password}"
+  admin_email="$(prompt_default '管理员邮箱' "$(get_env ADMIN_EMAIL)")"
+
+  local embed_enabled embed_url
+  embed_enabled="$(prompt_default '是否启用第三方嵌入代理？输入 y 启用' 'n')"
+  if [[ "$embed_enabled" =~ ^[Yy]$ ]]; then
+    embed_url="$(prompt_required '嵌入代理 HTTPS 地址，例如 https://embed.example.com')"
+  else
+    embed_url=""
+  fi
+
+  if [[ "$LOW_MEMORY" != true ]]; then
+    local memory_mode
+    memory_mode="$(prompt_default '服务器内存模式：1=小内存（推荐） 2=标准' '1')"
+    [[ "$memory_mode" == '2' ]] || LOW_MEMORY=true
+  fi
+
+  set_env LICENSE_BASE_URL "$license_base_url"
+  set_env LICENSE_KEY_ID "$license_key_id"
+  set_env LICENSE_CLIENT_KEY "$license_client_key"
+  set_env SERVHUB_HTTP_PORT "$http_port"
+  set_env SERVHUB_EMBED_PROXY_PORT "$embed_port"
+  set_env APP_PUBLIC_URL "$public_url"
+  set_env CORS_ORIGIN "$public_url"
+  set_env ADMIN_USERNAME "$admin_username"
+  set_env ADMIN_PASSWORD "$admin_password"
+  set_env ADMIN_EMAIL "$admin_email"
+  set_env EMBED_PROXY_PUBLIC_URL "$embed_url"
+
+  info "设置向导已完成。"
+  info "管理员账号：$admin_username"
+  info "管理员密码：$admin_password"
+}
+
 create_env_if_missing() {
   if [[ -f "$ENV_FILE" ]]; then
     chmod 600 "$ENV_FILE"
@@ -128,10 +213,7 @@ create_env_if_missing() {
   set_env EMBED_PROXY_SECRET "$(random_hex)"
   set_env ADMIN_PASSWORD "$generated_admin_password"
 
-  info "已创建 $ENV_FILE 并生成随机密钥。"
-  info "本次自动生成的管理员密码：$generated_admin_password"
-  info "请先编辑 $ENV_FILE 填写授权系统密钥和实际域名，再重新运行本脚本。"
-  SETUP_ONLY=true
+  run_setup_wizard "$generated_admin_password"
 }
 
 validate_env() {
