@@ -51,9 +51,7 @@ export default function Login() {
 
   useEffect(() => {
     setBackgroundReady(!backgroundSource);
-    if (!backgroundSource) return undefined;
-    const fallback = window.setTimeout(() => setBackgroundReady(true), 10_000);
-    return () => window.clearTimeout(fallback);
+    return undefined;
   }, [backgroundSource]);
 
   const defaultBgGradient = useMemo(

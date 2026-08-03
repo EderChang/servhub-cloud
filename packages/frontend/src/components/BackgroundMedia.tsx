@@ -87,7 +87,8 @@ export default function BackgroundMedia({ source, onReady }: BackgroundMediaProp
         loop
         playsInline
         preload="auto"
-        onCanPlay={() => onReadyRef.current?.()}
+        // 只有浏览器判断可以连续播放到结束时才解除页面遮罩，避免视频刚出首帧就露出登录表单。
+        onCanPlayThrough={() => onReadyRef.current?.()}
         onError={() => onReadyRef.current?.()}
         style={style}
       />
