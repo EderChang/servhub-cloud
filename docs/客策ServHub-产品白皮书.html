@@ -14,7 +14,8 @@
   }
   *{box-sizing:border-box}
   html,body{margin:0;padding:0}
-  body{font-family:"PingFang SC","Hiragino Sans GB","Microsoft YaHei","Segoe UI",-apple-system,sans-serif;color:var(--ink);font-size:10.5pt;line-height:1.78;-webkit-print-color-adjust:exact;print-color-adjust:exact}
+  body,body *{font-family:"PingFang SC","苹方","Hiragino Sans GB","Microsoft YaHei",sans-serif}
+  body{color:var(--ink);font-size:10.5pt;line-height:1.78;-webkit-print-color-adjust:exact;print-color-adjust:exact}
   .cover{page-break-after:always;width:210mm;height:297mm;position:relative;background:radial-gradient(900px 500px at 85% 12%, rgba(14,165,233,.35), transparent 60%),radial-gradient(700px 400px at 10% 90%, rgba(37,99,235,.30), transparent 55%),linear-gradient(160deg,#0B1B3A 0%, #142C5C 45%, #1E40AF 100%);color:#fff;overflow:hidden}
   .cover::before{content:"";position:absolute;inset:0;background-image:linear-gradient(rgba(255,255,255,.05) 1px, transparent 1px),linear-gradient(90deg, rgba(255,255,255,.05) 1px, transparent 1px);background-size:40px 40px;mask-image:linear-gradient(180deg, transparent, #000 30%, #000 70%, transparent);-webkit-mask-image:linear-gradient(180deg, transparent, #000 30%, #000 70%, transparent)}
   .cover-inner{position:relative;height:100%;padding:32mm 24mm;display:flex;flex-direction:column}
@@ -63,8 +64,8 @@
   li{margin:3px 0}
   strong{color:var(--ink);font-weight:700}
   a{color:var(--brand);text-decoration:none}
-  :not(pre)>code{background:var(--bg-2);color:var(--brand-deep);padding:1px 6px;border-radius:3px;font-size:9.5pt;border:1px solid var(--line);font-family:"SF Mono","Menlo",Consolas,monospace}
-  .code{background:#0F172A;color:#E2E8F0;border-radius:6px;padding:10px 14px;margin:10px 0;font-size:9pt;line-height:1.65;white-space:pre-wrap;word-break:break-all;border-left:3px solid var(--brand-2);page-break-inside:avoid;font-family:"SF Mono","Menlo",Consolas,monospace}
+  :not(pre)>code{background:var(--bg-2);color:var(--brand-deep);padding:1px 6px;border-radius:3px;font-size:9.5pt;border:1px solid var(--line);font-family:inherit}
+  .code{background:#0F172A;color:#E2E8F0;border-radius:6px;padding:10px 14px;margin:10px 0;font-size:9pt;line-height:1.65;white-space:pre-wrap;word-break:break-all;border-left:3px solid var(--brand-2);page-break-inside:avoid;font-family:inherit}
   .code .c{color:#64748B} .code .k{color:#7DD3FC} .code .s{color:#86EFAC} .code .v{color:#FCD34D} .code .cm{color:#94A3B8}
   .tbl{width:100%;border-collapse:collapse;margin:10px 0;font-size:9.5pt;page-break-inside:avoid}
   .tbl caption{font-size:9pt;color:var(--muted);text-align:left;margin-bottom:6px;font-style:italic}
@@ -95,6 +96,10 @@
   .doc-info td{padding:3px 8px;border:none;color:var(--ink-2);vertical-align:top}
   .doc-info td.k{font-weight:700;color:var(--ink);width:24%;white-space:nowrap}
   .hr-thin{border:none;border-top:1px solid var(--line);margin:14px 0}
+  /* Page numbers in the static contents list cannot stay accurate after a
+     customer-specific PDF export; keep the contents clean and unambiguous. */
+  .toc .l1 .d,.toc .l1 .p,.toc .l2 .d,.toc .l2 .p{display:none}
+  .toc .l1 .t,.toc .l2 .t{flex:none}
 </style>
 </head>
 <body>
@@ -115,11 +120,11 @@
     <div class="cover-mid">
       <span class="cover-eyebrow">Official Product Documentation</span>
       <h1>客策 <span class="grad">ServHub</span></h1>
-      <div style="font-size:20pt;font-weight:300;color:#E2E8F0;margin-bottom:18px;letter-spacing:2px">客服一体化工作台</div>
+      <div style="font-size:20pt;font-weight:300;color:#E2E8F0;margin-bottom:18px;letter-spacing:2px">客服一体化工作台 · 产品白皮书</div>
       <p class="tagline">一站式客服与工单数字化管理平台 —— 从工单流转、知识库到数据看板与人力测算，让每一次服务都更高效、更可衡量。</p>
       <div class="cover-meta">
         <div class="m"><div class="k">VERSION</div><div class="v">v0.1.0</div></div>
-        <div class="m"><div class="k">UPDATED</div><div class="v">2026-08-02</div></div>
+        <div class="m"><div class="k">UPDATED</div><div class="v">2026-08-03</div></div>
         <div class="m"><div class="k">CLASSIFICATION</div><div class="v">商业交付文档</div></div>
       </div>
     </div>
@@ -136,13 +141,13 @@
 <section style="page-break-after:always">
   <div class="doc-info">
     <table>
-      <tr><td class="k">文档名称</td><td>客策 ServHub 客服一体化工作台 · 官方产品文档</td></tr>
+      <tr><td class="k">文档名称</td><td>客策 ServHub 客服一体化工作台 · 产品白皮书与使用手册</td></tr>
       <tr><td class="k">当前版本</td><td>v0.1.0</td></tr>
-      <tr><td class="k">发布日期</td><td>2026 年 8 月 2 日</td></tr>
+      <tr><td class="k">发布日期</td><td>2026 年 8 月 3 日</td></tr>
       <tr><td class="k">文档密级</td><td>机密 · CONFIDENTIAL（仅供商业客户阅读）</td></tr>
       <tr><td class="k">适用范围</td><td>私有化部署形态的客户交付、运维与集成对接</td></tr>
-      <tr><td class="k">授权咨询</td><td>EderChang@outlook.com · 授权服务器 cdkf.work</td></tr>
-      <tr><td class="k">阅读说明</td><td>本手册采用章节编号体系（1 / 1.1 / 1.1.1），含部署、API、运维、故障排查四大模块。</td></tr>
+      <tr><td class="k">授权咨询</td><td>EderChang@outlook.com · 授权服务 cdkf.work/auth</td></tr>
+      <tr><td class="k">阅读说明</td><td>本白皮书采用章节编号体系（1 / 1.1 / 1.1.1），覆盖产品价值、功能介绍、使用方法、安装部署、API、运维与故障排查。</td></tr>
     </table>
   </div>
 </section>
@@ -160,6 +165,7 @@
     <li class="l2"><span class="t">3.1 首次登录与激活</span><span class="d">·························</span><span class="p">6</span></li>
     <li class="l2"><span class="t">3.2 权限体系</span><span class="d">·································</span><span class="p">7</span></li>
     <li class="l2"><span class="t">3.3 日常操作要点</span><span class="d">···························</span><span class="p">7</span></li>
+    <li class="l2"><span class="t">3.4 系统设置与声音提醒</span><span class="d">···················</span><span class="p">7</span></li>
     <li class="l1"><span class="n">4</span><span class="t">部署手册</span><span class="d">·····································</span><span class="p">8</span></li>
     <li class="l2"><span class="t">4.1 环境要求</span><span class="d">·································</span><span class="p">8</span></li>
     <li class="l2"><span class="t">4.2 首次部署</span><span class="d">·································</span><span class="p">8</span></li>
@@ -207,7 +213,7 @@
     <tr><td><strong>部署</strong></td><td>Docker Compose（Nginx + 后端 + PostgreSQL + 嵌入代理）</td></tr>
     <tr><td><strong>项目结构</strong></td><td>npm workspaces monorepo（shared / backend / frontend）</td></tr>
     <tr><td><strong>运行时</strong></td><td>Node.js ≥ 20</td></tr>
-    <tr><td><strong>授权</strong></td><td>基于激活码的授权系统（cdkf.work 授权服务器）</td></tr>
+    <tr><td><strong>授权</strong></td><td>基于激活码的授权系统（授权服务 cdkf.work/auth）</td></tr>
   </tbody>
 </table>
 
@@ -249,19 +255,30 @@
 
 <h2 class="sec"><span class="sn">2</span>功能模块一览</h2>
 <div class="mod-grid">
-  <div class="mod"><div class="mt">工单管理</div><p class="md">多状态流转、自定义字段、批量操作、催办通知，支持文本/图片智能识别订单号、运单号与快递公司。</p></div>
-  <div class="mod"><div class="mt">动态实体建模</div><p class="md">自定义实体、字段类型、表单布局，支持记录增删改查、批量、导入导出、分配、复制与活动追溯。</p></div>
-  <div class="mod"><div class="mt">数据看板（BI）</div><p class="md">ECharts 可视化看板、自定义布局、数据集上传、第三方 API 数据源、店铺管理、KPI 与异常规则、导出。</p></div>
-  <div class="mod"><div class="mt">人力测算（HRMS）</div><p class="md">考勤工时、在线状态、排班管理、员工档案、人力测算预测与操作审计日志。</p></div>
-  <div class="mod"><div class="mt">知识库</div><p class="md">FAQ / 话术工具，文档与文件夹分级管理，支持数据范围权限控制。</p></div>
-  <div class="mod"><div class="mt">审批中心</div><p class="md">分级审批流程发起与处理，支持数据范围权限，全流程可追溯。</p></div>
-  <div class="mod"><div class="mt">工作流自动化</div><p class="md">触发器与动作配置，实现工单分配、状态变更、通知等自动化流转。</p></div>
-  <div class="mod"><div class="mt">细粒度权限体系</div><p class="md">三级守卫（授权→认证→权限），7 种动作 + 数据范围，角色、团队、API 用户分层管控。</p></div>
-  <div class="mod"><div class="mt">通知中心</div><p class="md">站内通知、提醒规则、声音提醒，支持工单催办与到期提醒。</p></div>
-  <div class="mod"><div class="mt">附件管理</div><p class="md">文件上传、OCR 文字识别、图片预览，附件大小动态可配置。</p></div>
-  <div class="mod"><div class="mt">系统设置</div><p class="md">导航、品牌、附件、清理、邮件、提醒、授权、法律等全量配置。</p></div>
-  <div class="mod"><div class="mt">嵌入代理</div><p class="md">兼容拒绝 iframe 的第三方页面嵌入，独立 origin 保障安全。</p></div>
+  <div class="mod"><div class="mt">工单管理</div><p class="md">统一接收、分配、跟进、关闭与归档工单；支持状态、优先级、自定义字段、批量操作、催办和活动追溯。</p></div>
+  <div class="mod"><div class="mt">动态实体建模</div><p class="md">无需改代码即可创建客户、工单、发票等业务实体，配置字段、布局、校验、关联和数据范围。</p></div>
+  <div class="mod"><div class="mt">智能识别与附件</div><p class="md">支持文本提取和图片 OCR，识别订单号、运单号、快递公司等信息；附件大小、清理策略可配置。</p></div>
+  <div class="mod"><div class="mt">团队协作</div><p class="md">按团队分派工单，查看在线同事，发起在线求助；求助、工单提醒与催办均进入统一通知中心。</p></div>
+  <div class="mod"><div class="mt">通知与声音提醒</div><p class="md">支持按团队或指定人员推送新工单提醒，并分别配置求助、新工单和工单催办铃声。</p></div>
+  <div class="mod"><div class="mt">角色与权限</div><p class="md">按实体和动作授予 create/read/update/delete/export/assign/share 权限，数据范围可按业务自定义。</p></div>
+  <div class="mod"><div class="mt">工作流自动化</div><p class="md">通过触发条件和动作编排工单分配、状态变更、通知、评论等重复工作，减少人工操作。</p></div>
+  <div class="mod"><div class="mt">审批中心</div><p class="md">配置多级审批、指定用户或团队审批人，支持发起、处理、驳回和完整的审批轨迹。</p></div>
+  <div class="mod"><div class="mt">知识库</div><p class="md">以文件夹和文档组织 FAQ、话术与操作规范，支持搜索、维护和按权限访问。</p></div>
+  <div class="mod"><div class="mt">数据看板（BI）</div><p class="md">提供运营、服务、投放和自定义看板，支持数据集、API 数据源、KPI、异常规则和导出。</p></div>
+  <div class="mod"><div class="mt">人力测算（HRMS）</div><p class="md">覆盖考勤、在线状态、排班、员工档案、人力预测和审计日志，帮助管理服务产能。</p></div>
+  <div class="mod"><div class="mt">品牌与系统管理</div><p class="md">自定义品牌、Logo、导航、登录背景视频、协议、邮件、附件、清理、授权和嵌入代理设置。</p></div>
 </div>
+
+<h3 class="sub">2.1 产品工作流</h3>
+<div class="steps">
+  <div class="step"><b>采集</b><p>坐席通过表单、批量导入、API 或 OCR 录入客户与工单信息。</p></div>
+  <div class="step"><b>分派</b><p>管理员或工作流将记录分配给团队和负责人，权限系统同步控制可见范围。</p></div>
+  <div class="step"><b>处理</b><p>坐席在工单详情中更新状态、补充字段、添加评论、上传附件并引用知识库内容。</p></div>
+  <div class="step"><b>协同</b><p>通过在线求助、团队提醒、通知中心和催办铃声推动跨团队协作。</p></div>
+  <div class="step"><b>复盘</b><p>通过活动记录、审批轨迹、BI 看板和 HRMS 数据评估服务质量与资源投入。</p></div>
+</div>
+
+<div class="note ok"><span class="nt">适用场景</span>ServHub 适合电商售后、物流客服、平台运营、内部服务台、供应链协同等需要“工单 + 权限 + 自动化 + 数据分析”的团队。</div>
 
 <div class="chapter-cover">
   <div class="ch-num">03</div>
@@ -272,12 +289,12 @@
 
 <h2 class="sec"><span class="sn">3.1</span>首次登录与激活</h2>
 <ol class="steps">
-  <li class="step"><b>访问系统</b><p>部署完成后，浏览器访问前端地址 <code>http://&lt;服务器IP&gt;:8090</code>。</p></li>
-  <li class="step"><b>输入激活码</b><p>首次进入会跳转至激活页面，输入由授权服务器（cdkf.work）生成的激活码完成激活。激活成功后系统正式可用。</p></li>
-  <li class="step"><b>登录管理员账号</b><p>使用默认账号登录：用户名 <code>admin</code>，密码 <code>admin@123456</code>（可通过环境变量自定义）。</p></li>
-  <li class="step"><b>完成初始化配置</b><p>登录后在「个人中心」修改默认密码，并在「系统设置」中完成品牌、导航、邮件等基础配置。</p></li>
+  <li class="step"><b>访问系统</b><p>部署完成后，浏览器访问 <code>http://&lt;服务器IP&gt;:8090/</code>。登录页会先等待品牌资源和背景视频完整加载，再显示登录表单。</p></li>
+  <li class="step"><b>完成授权激活</b><p>首次使用按页面提示进入激活流程，授权服务地址填写 <code>https://cdkf.work/auth</code>，输入供应商提供的 Key ID、Client Key 和激活码。</p></li>
+  <li class="step"><b>登录管理员账号</b><p>使用安装向导中设置的管理员账号登录。若采用默认初始化配置，请立即修改默认密码并确认管理员邮箱可接收通知。</p></li>
+  <li class="step"><b>完成初始化配置</b><p>依次检查「系统设置 → 品牌与导航」「团队」「角色权限」「通知铃声」「邮件」和「附件设置」，再邀请坐席进入系统。</p></li>
 </ol>
-<div class="note warn"><span class="nt">重要提示</span>授权密钥（LICENSE_KEY_ID / LICENSE_CLIENT_KEY）需联系 EderChang@outlook.com 或在 https://cdkf.work 获取，未配置或未激活时系统拒绝所有业务请求。强烈建议首次登录后立即修改默认密码。</div>
+<div class="note warn"><span class="nt">重要提示</span>授权密钥（LICENSE_KEY_ID / LICENSE_CLIENT_KEY）只应通过安全渠道配置，不要写入前端代码、截图或公开仓库。未配置或未激活时系统会拒绝业务请求；授权数据保存在独立卷中，更新容器时不要删除该卷。</div>
 
 <h2 class="sec"><span class="sn">3.2</span>权限体系</h2>
 <p>系统通过三个全局守卫顺序校验：<strong>LicenseGuard → JwtAuthGuard → PermissionGuard</strong>。所有请求必须依次通过授权校验、身份认证、权限校验后方可到达业务逻辑。</p>
@@ -296,11 +313,21 @@
 
 <h2 class="sec"><span class="sn">3.3</span>日常操作要点</h2>
 <div class="mod-grid">
-  <div class="mod"><div class="mt">业务实体建模</div><p class="md">在「实体管理」中创建实体 → 定义字段 → 配置布局，即可生成对应的记录列表与表单，无需开发。</p></div>
-  <div class="mod"><div class="mt">工单处理</div><p class="md">支持文本/图片智能识别订单号运单号、批量操作、催办、分配、复制，全流程活动可追溯。</p></div>
-  <div class="mod"><div class="mt">数据导出</div><p class="md">记录列表支持按字段导出 Excel，BI 看板支持数据集与明细导出，满足报表与归档需求。</p></div>
-  <div class="mod"><div class="mt">自动化流转</div><p class="md">通过工作流配置触发器与动作，实现工单分配、状态变更、通知等自动化处理。</p></div>
+  <div class="mod"><div class="mt">工单创建与分配</div><p class="md">在「工单」中新建或导入记录，补充标题、优先级、客户信息后分配给团队和负责人；支持批量分配与复制。</p></div>
+  <div class="mod"><div class="mt">工单处理与关闭</div><p class="md">在详情页更新状态、评论、附件和自定义字段；处理完成后关闭工单，所有变更均可在活动记录中追溯。</p></div>
+  <div class="mod"><div class="mt">团队协作与求助</div><p class="md">点击顶部在线求助选择在线同事并描述问题；接收方在通知中心查看，点击查看后求助铃声立即停止。</p></div>
+  <div class="mod"><div class="mt">通知与催办</div><p class="md">新工单可按团队或指定人员推送；工单详情点击「催办」通知负责人和团队成员，通知中心支持查看、已读和删除。</p></div>
+  <div class="mod"><div class="mt">动态实体使用</div><p class="md">在「实体管理」创建实体后配置字段与布局，系统自动生成列表、表单、详情和权限入口。</p></div>
+  <div class="mod"><div class="mt">分析与导出</div><p class="md">通过 BI 看板查看趋势和 KPI，按权限导出记录或数据集；HRMS 用于考勤、排班、预测和审计。</p></div>
 </div>
+
+<h2 class="sec"><span class="sn">3.4</span>系统设置与声音提醒</h2>
+<ol class="steps">
+  <li class="step"><b>配置品牌和导航</b><p>在「系统设置 → 导航与品牌」上传 Logo、设置产品名称、登录副标题、登录背景图片或视频，并调整菜单顺序与可见性。</p></li>
+  <li class="step"><b>配置通知铃声</b><p>在「系统设置 → 通知铃声」分别上传在线求助、新工单默认和工单催办铃声；规则也可以单独指定提醒声音。</p></li>
+  <li class="step"><b>配置工单提醒规则</b><p>在「系统设置 → 工单提醒」选择按团队或指定人员推送，添加字段条件，设置通知标题、内容、声音和启用状态。</p></li>
+  <li class="step"><b>配置邮件与附件</b><p>按需填写 SMTP 信息，在附件设置中调整文件大小上限；清理设置用于定期归档历史通知、活动、图片和工单。</p></li>
+</ol>
 
 <div class="chapter-cover">
   <div class="ch-num">04</div>
@@ -314,34 +341,55 @@
   <caption>表 4-1 部署环境要求</caption>
   <thead><tr><th style="width:22%">项</th><th>要求</th></tr></thead>
   <tbody>
-    <tr><td><strong>操作系统</strong></td><td>Linux（推荐 CentOS 7+ / Ubuntu 20.04+）</td></tr>
-    <tr><td><strong>Docker</strong></td><td>≥ 20.10</td></tr>
-    <tr><td><strong>Docker Compose</strong></td><td>≥ 2.0（v2 插件形态）</td></tr>
-    <tr><td><strong>内存</strong></td><td>≥ 2GB（建议 4GB）</td></tr>
-    <tr><td><strong>磁盘</strong></td><td>≥ 20GB（含数据库与上传文件）</td></tr>
-    <tr><td><strong>端口</strong></td><td>8090（前端）、8091（嵌入代理，可选）</td></tr>
-    <tr><td><strong>Git</strong></td><td>已安装且可访问 Gitee 私有仓库</td></tr>
+    <tr><td><strong>操作系统</strong></td><td>Linux 服务器，建议 Ubuntu 20.04+、Debian 11+ 或 CentOS 7+。</td></tr>
+    <tr><td><strong>权限</strong></td><td>root 或具备 sudo 权限，并能使用宝塔终端或 SSH 登录。</td></tr>
+    <tr><td><strong>Docker</strong></td><td>建议 Docker 27.x 或更高版本，Docker Compose v2 可用。</td></tr>
+    <tr><td><strong>资源</strong></td><td>内存至少 2GB（建议 4GB），磁盘至少 20GB，并确保服务器可以访问 Gitee、Docker Hub 和授权服务。</td></tr>
+    <tr><td><strong>安装端口</strong></td><td>8787（安装向导，临时开放）。</td></tr>
+    <tr><td><strong>运行端口</strong></td><td>8090（主站）、8091（嵌入代理，可选）。</td></tr>
+    <tr><td><strong>仓库</strong></td><td>公开仓库可直接克隆；私有仓库需要准备 Gitee Token。</td></tr>
   </tbody>
 </table>
+<div class="note warn"><span class="nt">端口安全</span>8787 只用于安装向导，部署完成后建议关闭公网访问；8090 与 8091 是否公网开放取决于你的反向代理方案。生产环境优先通过 HTTPS 域名访问。</div>
 
 <h2 class="sec"><span class="sn">4.2</span>首次部署</h2>
-<p>在部署服务器上依次执行以下命令：</p>
-<h4>步骤一 · 克隆仓库</h4>
-<div class="code"><span class="c"># 进入站点根目录并克隆私有仓库</span>
-cd /www/wwwroot
-git clone https://oauth2:26ef8d277ac1eabc85087e2f87d7776b@gitee.com/xelloss-zhanggangan/servhubkefuyitihuapingtaitai.git servhub
-cd servhub</div>
-<h4>步骤二 · 配置生产环境变量</h4>
-<div class="code"><span class="c"># 创建生产环境配置文件并按 4.3 节说明填写</span>
-cp .env.example .env.production
-vim .env.production</div>
-<h4>步骤三 · 构建并启动服务</h4>
-<div class="code"><span class="c"># 构建镜像并后台启动全部服务</span>
-docker compose --project-name servhub --env-file .env.production up -d --build</div>
-<div class="note"><span class="nt">首次构建说明</span>首次构建会拉取镜像、编译前后端、执行 Prisma db push 初始化数据库表结构并创建默认管理员。构建完成后访问 http://&lt;服务器IP&gt;:8090 完成激活。</div>
+<p>以下流程使用项目内置的原生安装向导，适合新服务器首次安装。命令均在服务器终端执行，复制粘贴后按向导页面提示完成配置。</p>
+<h4>第一步 · 登录服务器</h4>
+<p>使用宝塔面板「终端」或 SSH 工具登录，确认终端提示符类似 <code>root@你的服务器名:~#</code>。</p>
+<h4>第二步 · 安装 Docker</h4>
+<div class="code">curl -fsSL https://get.docker.com | bash -s docker --mirror Aliyun
+systemctl enable docker
+systemctl start docker
+docker --version</div>
+<p>看到 Docker 版本号即表示安装成功；建议版本为 27.x 或更高。</p>
+<h4>第三步 · 拉取项目代码</h4>
+<div class="code">git clone https://gitee.com/xelloss-zhanggangan/sverhub.git /opt/sverhub
+cd /opt/sverhub</div>
+<div class="note warn"><span class="nt">私有仓库</span>如果仓库提示需要账号密码，请将 <code>你的Token</code> 替换为个人 Gitee Token：<br><code>git clone https://xelloss-zhanggangan:你的Token@gitee.com/xelloss-zhanggangan/sverhub.git /opt/sverhub</code>。不要把真实 Token 写入白皮书、截图或工单。</div>
+<h4>第四步 · 启动安装向导</h4>
+<div class="code">NGINX_DISABLE=1 RUN_NATIVE=1 WIZARD_PORT=8787 ./setup-wizard.sh</div>
+<p>看到向导就绪并显示 <code>http://你的服务器IP:8787/</code> 后，再进行下一步。</p>
+<h4>第五步 · 打开向导页面</h4>
+<p>浏览器打开 <code>http://你的服务器IP:8787/</code>。首次访问前，在云服务器安全组和宝塔「安全」中放行 TCP 8787。</p>
+<h4>第六步 · 完成 5 步配置</h4>
+<table class="tbl">
+  <caption>表 4-2 安装向导配置项</caption>
+  <thead><tr><th style="width:18%">步骤</th><th style="width:28%">配置项</th><th>填写说明</th></tr></thead>
+  <tbody>
+    <tr><td>1</td><td>基础设置</td><td>HTTP 端口填 <code>8090</code>，嵌入代理端口填 <code>8091</code>，域名填写实际域名或 <code>http://服务器IP:8090</code>。</td></tr>
+    <tr><td>2</td><td>管理员账号</td><td>设置管理员用户名、强密码和管理员邮箱。</td></tr>
+    <tr><td>3</td><td>授权服务</td><td>授权地址填 <code>https://cdkf.work/auth</code>，Key ID 与 Client Key 向供应商获取。</td></tr>
+    <tr><td>4</td><td>邮箱配置</td><td>需要邮件通知时填写 SMTP；暂时不使用邮件可跳过。</td></tr>
+    <tr><td>5</td><td>确认并部署</td><td>核对配置后点击「一键部署」。</td></tr>
+  </tbody>
+</table>
+<h4>第七步 · 等待部署完成</h4>
+<p>向导会显示顶部进度条、步骤卡片和实时日志。通常需要 5-15 分钟，看到全部步骤完成且进度到 100% 即表示部署成功。</p>
+<h4>第八步 · 访问系统</h4>
+<p>放行 8090（主站）和按需放行 8091（嵌入代理），浏览器访问 <code>http://你的服务器IP:8090/</code>，使用第六步设置的管理员账号登录。</p>
 
-<h2 class="sec"><span class="sn">4.3</span>生产环境变量配置</h2>
-<p>编辑 <code>.env.production</code>，<strong>必须修改</strong>以下项为高强度随机值：</p>
+<h2 class="sec"><span class="sn">4.3</span>向导配置与生产环境变量</h2>
+<p>安装向导会生成并维护生产配置。若需要手动复核 <code>.env.production</code>，至少确认下列项已设置为高强度随机值，授权服务地址保持为 <code>https://cdkf.work/auth</code>：</p>
 <div class="code"><span class="c"># ===== 数据库 =====</span>
 POSTGRES_DB=servhub_system
 POSTGRES_USER=servhub
@@ -360,7 +408,7 @@ ADMIN_PASSWORD=<span class="v">&lt;强密码&gt;</span>
 ADMIN_EMAIL=<span class="v">&lt;管理员邮箱&gt;</span>
 
 <span class="c"># ===== 授权系统（必配） =====</span>
-LICENSE_BASE_URL=https://cdkf.work
+LICENSE_BASE_URL=https://cdkf.work/auth
 LICENSE_KEY_ID=<span class="v">&lt;向系统提供方申请&gt;</span>
 LICENSE_CLIENT_KEY=<span class="v">&lt;向系统提供方申请&gt;</span>
 
@@ -370,12 +418,12 @@ EMBED_PROXY_SECRET=<span class="v">&lt;至少32位强随机值&gt;</span></div>
 <div class="note warn"><span class="nt">安全要求</span>所有标明「至少 32 位」的密钥请使用 <code>openssl rand -hex 32</code> 生成，切勿使用示例默认值。DATABASE_URL 由 docker-compose 根据 POSTGRES_* 自动拼接，通常无需手动设置。</div>
 
 <h2 class="sec"><span class="sn">4.4</span>版本更新</h2>
-<p>当仓库有新版本时，按以下流程滚动更新：</p>
-<div class="code">cd /www/wwwroot/servhub
-git pull --ff-only
-docker compose --project-name servhub --env-file .env.production up -d --build</div>
+<p>安装完成后建议使用以下命令更新到最新版本：</p>
+<div class="code">cd /opt/sverhub
+git pull origin main
+docker compose --env-file .env.production up -d --build</div>
 <div class="note"><span class="nt">更新说明</span>
-• <code>git pull --ff-only</code> 仅执行快进合并，避免意外合并提交；若无法快进，说明本地有改动，请先 <code>git stash</code>。<br>
+• 更新前先执行 <code>git status</code>，确认部署目录没有未提交改动。<br>
 • <code>--build</code> 会重新构建前后端镜像，确保代码更新生效。<br>
 • 后端容器通过标记文件 <code>.schema_pushed</code> 判断是否首次执行 <code>prisma db push</code>，常规更新不会触发改库结构。<br>
 • 数据卷（db_data / uploads / license_data）在更新中保留，数据不丢失。</div>
@@ -391,11 +439,11 @@ docker compose --project-name servhub --env-file .env.production up -d --build</
     <tr><td>frontend</td><td>servhub_frontend</td><td>8090 → 80</td><td>Nginx 静态文件 + /api 反向代理</td></tr>
   </tbody>
 </table>
-<p>请求链路：浏览器 → <code>:8090</code>（Nginx）→ 静态文件 / <code>/api/</code> 反代到 <code>backend:4000</code>。所有容器均配置健康检查与资源限制，<code>restart: unless-stopped</code> 保证异常自动拉起。</p>
+<p>安装向导临时使用 <code>:8787</code>，部署后的正式请求链路为：浏览器 → <code>:8090</code>（Nginx）→ 静态文件 / <code>/api/</code> 反代到 <code>backend:4000</code>。所有容器均配置健康检查与资源限制，<code>restart: unless-stopped</code> 保证异常自动拉起。</p>
 
 <h2 class="sec"><span class="sn">4.6</span>HTTPS 与嵌入代理</h2>
 <h4>HTTPS 配置</h4>
-<p>生产环境建议在前端 <code>:8090</code> 前再加一层 Nginx / 宝塔反向代理并配置 HTTPS 证书。需将实际访问域名加入 <code>CORS_ORIGIN</code>，否则前端调用 API 会被跨域策略拦截。docker-compose 默认 CORS_ORIGIN 已包含 ticket.cdkf.work、cdkf.work 与 8.210.199.238:8090，请按实际域名调整。</p>
+<p>生产环境建议在前端 <code>:8090</code> 前再加一层 Nginx / 宝塔反向代理并配置 HTTPS 证书。需将实际访问域名加入 <code>CORS_ORIGIN</code>，否则前端调用 API 会被跨域策略拦截。授权系统使用 <code>https://cdkf.work/auth</code>，主站域名与授权服务路径不要混用。</p>
 <h4>嵌入代理配置</h4>
 <p>当需嵌入「拒绝被 iframe 的第三方页面」时，必须配置与主站<strong>不同 origin</strong> 的 HTTPS 子域名：</p>
 <div class="code">EMBED_PROXY_PUBLIC_URL=https://embed.&lt;你的域名&gt;
@@ -505,7 +553,7 @@ EMBED_PROXY_SECRET=<span class="v">&lt;至少32位强随机值&gt;</span></div>
 <h4>1) 登录获取令牌</h4>
 <div class="code">curl -X POST http://&lt;服务器IP&gt;:8090/api/auth/login \
   -H <span class="s">"Content-Type: application/json"</span> \
-  -d <span class="s">'{"username":"admin","password":"admin@123456"}'</span></div>
+  -d <span class="s">'{"username":"admin","password":"&lt;adminPassword&gt;"}'</span></div>
 <h4>2) 携带 JWT 查询工单记录</h4>
 <div class="code">curl http://&lt;服务器IP&gt;:8090/api/records/Ticket?page=1&amp;pageSize=20 \
   -H <span class="s">"Authorization: Bearer &lt;accessToken&gt;"</span></div>
@@ -531,24 +579,25 @@ curl http://&lt;服务器IP&gt;:8090/api/health</div>
   <div class="ch-num">06</div>
   <div class="ch-eyebrow">Chapter Six</div>
   <h2>运维维护</h2>
-  <p class="ch-desc">保障系统稳定运行的日常运维、备份恢复、日志监控与升级流程。本章命令默认在项目目录 /www/wwwroot/servhub 下执行。</p>
+  <p class="ch-desc">保障系统稳定运行的日常运维、备份恢复、日志监控与升级流程。本章命令默认在项目目录 /opt/sverhub 下执行。</p>
 </div>
 
 <h2 class="sec"><span class="sn">6.1</span>日常运维命令</h2>
-<div class="note"><span class="nt">命令约定</span>以下命令均在项目目录 <code>/www/wwwroot/servhub</code> 下执行，并需带上 <code>--project-name servhub</code> 与 <code>--env-file .env.production</code>。</div>
+<div class="note"><span class="nt">命令约定</span>以下命令均在项目目录 <code>/opt/sverhub</code> 下执行，使用 Docker Compose v2 和 <code>.env.production</code>。</div>
 <div class="code"><span class="c"># 查看服务状态</span>
-docker compose --project-name servhub ps
+cd /opt/sverhub
+docker compose --env-file .env.production ps
 
 <span class="c"># 查看实时日志（全部 / 指定服务）</span>
-docker compose --project-name servhub logs -f
-docker compose --project-name servhub logs --tail=200 backend
+docker compose --env-file .env.production logs -f
+docker compose --env-file .env.production logs --tail=200 backend
 
 <span class="c"># 重启单个服务</span>
-docker compose --project-name servhub restart backend
+docker compose --env-file .env.production restart backend
 
 <span class="c"># 停止 / 启动</span>
-docker compose --project-name servhub down
-docker compose --project-name servhub --env-file .env.production up -d</div>
+docker compose --env-file .env.production down
+docker compose --env-file .env.production up -d</div>
 
 <h2 class="sec"><span class="sn">6.2</span>数据库维护</h2>
 <p>数据库为 PostgreSQL 16，容器名 <code>servhub_db</code>，数据持久化在 Docker 卷 <code>db_data</code>。</p>
@@ -573,7 +622,7 @@ docker exec -i servhub_db psql -U servhub -d servhub_system &lt; some.sql</div>
   </tbody>
 </table>
 <h4>备份脚本示例</h4>
-<div class="code">cd /www/wwwroot/servhub
+<div class="code">cd /opt/sverhub
 TS=$(date +%Y%m%d_%H%M%S)
 mkdir -p backup/$TS
 
@@ -614,10 +663,11 @@ docker run --rm -v servhub_license_data:/data -v $PWD/backup/$TS:/backup alpine 
 </div>
 
 <h2 class="sec"><span class="sn">7.1</span>部署阶段故障</h2>
-<div class="faq"><div class="q">docker compose 构建失败，提示 npm 安装超时</div><div class="a">镜像构建已配置淘宝镜像源（registry.npmmirror.com）。若仍超时，检查服务器网络出口；可尝试预置代理后重新构建，或分步执行 <code>npm -w @servhub/shared run build</code> 定位失败包。</div></div>
-<div class="faq"><div class="q">后端容器启动后立即退出，报 LicenseGuard 或数据库连接错误</div><div class="a">① 确认 .env.production 中 LICENSE_KEY_ID、LICENSE_CLIENT_KEY、JWT_ACCESS_SECRET、JWT_REFRESH_SECRET、POSTGRES_PASSWORD 已正确填写；② 确认 servhub_db 容器为 healthy，若 db 启动过慢可手动 <code>docker compose restart backend</code>。</div></div>
-<div class="faq"><div class="q">首次启动后访问 :8090 白屏或 502</div><div class="a">① <code>docker compose ps</code> 确认 frontend 与 backend 均为 healthy；② <code>docker compose logs backend</code> 查看是否迁移失败或端口未监听；③ Nginx 反代目标为 backend:4000，后端未就绪会 502，等待 30 秒启动期后再试。</div></div>
-<div class="faq"><div class="q">git pull --ff-only 提示无法快进</div><div class="a">说明本地有未提交改动。执行 <code>git stash</code> 暂存后重试，或 <code>git status</code> 检查改动内容。切勿使用 <code>git pull</code> 强制合并，以免污染部署目录。</div></div>
+<div class="faq"><div class="q">打开 8787 页面显示无法访问</div><div class="a">检查云服务器安全组和宝塔是否放行 TCP 8787，确认向导进程仍在运行；若向导已退出，回到项目目录重新执行 <code>NGINX_DISABLE=1 RUN_NATIVE=1 WIZARD_PORT=8787 ./setup-wizard.sh</code>。</div></div>
+<div class="faq"><div class="q">部署时报 unsupported shim version</div><div class="a">Docker 版本过旧。重新执行 Docker 安装命令并重启服务：<code>curl -fsSL https://get.docker.com | bash -s docker --mirror Aliyun</code>，然后执行 <code>systemctl restart docker</code>。</div></div>
+<div class="faq"><div class="q">部署时报 pids_limit 或 worker_processes 错误</div><div class="a">拉取最新代码后单独重建 frontend：<code>cd /opt/sverhub</code>、<code>git pull origin main</code>、<code>docker compose --env-file .env.production up -d --build frontend</code>，再回到向导重新点击「一键部署」。</div></div>
+<div class="faq"><div class="q">8090 页面打不开但部署显示成功</div><div class="a">执行 <code>docker compose --env-file .env.production ps</code>。若 <code>servhub_frontend</code> 为 Restarting，查看 <code>docker logs servhub_frontend --tail 20</code>，必要时单独重建 frontend。</div></div>
+<div class="faq"><div class="q">docker compose 构建失败，提示 npm 安装超时</div><div class="a">检查服务器网络出口和 Docker 镜像源；可先查看 <code>docker compose --env-file .env.production logs</code>，再重新执行构建。</div></div>
 
 <h2 class="sec"><span class="sn">7.2</span>运行阶段故障</h2>
 <div class="faq"><div class="q">前端登录提示 401「未授权访问」</div><div class="a">① 确认账号密码正确且账号未被禁用（status !== 'active'）；② Access Token 15 分钟过期，前端会自动用 Refresh Token 刷新，若 Refresh Token 也失效（7 天或已撤销）需重新登录；③ 检查 JWT_ACCESS_SECRET/JWT_REFRESH_SECRET 是否被改动——改动后已签发令牌全部失效。</div></div>
@@ -630,7 +680,7 @@ docker run --rm -v servhub_license_data:/data -v $PWD/backup/$TS:/backup alpine 
 
 <h2 class="sec"><span class="sn">7.3</span>授权相关故障</h2>
 <div class="faq"><div class="q">系统提示「授权未激活」或拒绝所有业务请求</div><div class="a">① 首次部署需在激活页面输入激活码完成激活；② 确认 LICENSE_KEY_ID/LICENSE_CLIENT_KEY 正确，LICENSE_BASE_URL 可达；③ 授权数据存在卷 license_data 中，若误删该卷需重新激活。</div></div>
-<div class="faq"><div class="q">激活返回 LICENSE_SERVICE_UNAVAILABLE</div><div class="a">授权服务器（cdkf.work）暂时不可达。排查服务器到 cdkf.work 的网络（DNS、防火墙、出网）。该错误为 503，可稍后重试；若持续失败请联系 EderChang@outlook.com。</div></div>
+<div class="faq"><div class="q">激活返回 LICENSE_SERVICE_UNAVAILABLE</div><div class="a">授权服务 <code>https://cdkf.work/auth</code> 暂时不可达。排查服务器到 cdkf.work 的 DNS、防火墙和出网策略；该错误为 503，可稍后重试。</div></div>
 <div class="faq"><div class="q">激活返回 LICENSE_ACTIVATION_FAILED</div><div class="a">激活码本身无效或已被占用/过期。请确认激活码状态，必要时重新获取。</div></div>
 
 <h2 class="sec"><span class="sn">7.4</span>诊断速查表</h2>
@@ -638,7 +688,7 @@ docker run --rm -v servhub_license_data:/data -v $PWD/backup/$TS:/backup alpine 
   <caption>表 7-1 故障诊断速查表</caption>
   <thead><tr><th style="width:22%">现象</th><th style="width:26%">首先检查</th><th>命令</th></tr></thead>
   <tbody>
-    <tr><td>服务无法访问</td><td>容器状态</td><td><code>docker compose --project-name servhub ps</code></td></tr>
+    <tr><td>服务无法访问</td><td>容器状态</td><td><code>docker compose --env-file .env.production ps</code></td></tr>
     <tr><td>502 / 504</td><td>backend 健康</td><td><code>docker compose logs --tail=100 backend</code></td></tr>
     <tr><td>白屏</td><td>frontend / Nginx</td><td><code>docker compose logs --tail=100 frontend</code></td></tr>
     <tr><td>数据库错误</td><td>db 健康</td><td><code>docker compose logs --tail=100 db</code></td></tr>
@@ -652,8 +702,8 @@ docker run --rm -v servhub_license_data:/data -v $PWD/backup/$TS:/backup alpine 
 <hr class="hr-thin">
 <p style="text-align:center;color:var(--muted);font-size:9pt;margin-top:20px">
 — 文档结束 —<br>
-© 2026 客策 ServHub · 客服一体化工作台 · 保留所有权利 · v0.1.0 · 2026-08-02<br>
-商业使用请联系 EderChang@outlook.com 获取授权 · 授权服务器 cdkf.work
+© 2026 客策 ServHub · 客服一体化工作台 · 保留所有权利 · v0.1.0 · 2026-08-03<br>
+商业使用请联系 EderChang@outlook.com 获取授权 · 授权服务 https://cdkf.work/auth
 </p>
 
 </body>
