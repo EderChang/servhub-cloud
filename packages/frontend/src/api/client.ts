@@ -176,9 +176,11 @@ client.interceptors.response.use(
         window.location.href = '/activate';
         return Promise.reject(err);
       }
+      // 403 权限不足：不弹 toast，由调用方自行处理（如 Promise.allSettled 捕获）
+      return Promise.reject(err);
     }
 
-    // 业务错误统一提示
+    // 业务错误统一提示 (401 除外，已在上方处理)
     const msg =
       envelope?.error?.message ??
       envelope?.message ??

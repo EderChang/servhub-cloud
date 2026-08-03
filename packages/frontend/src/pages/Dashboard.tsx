@@ -142,7 +142,7 @@ export default function Dashboard() {
     setLoading(true);
     setError(null);
     try {
-      const [s, status, priority, t, act, tasks] = await Promise.all([
+      const results = await Promise.allSettled([
         dashboardApi.stats(),
         dashboardApi.ticketsByStatus(),
         dashboardApi.ticketsByPriority(),
@@ -150,12 +150,18 @@ export default function Dashboard() {
         dashboardApi.recentActivities(10),
         dashboardApi.myTasks(),
       ]);
-      setStats(s);
-      setByStatus(status);
-      setByPriority(priority);
-      setTrend(t);
-      setActivities(act);
-      setMyTasks(tasks);
+      const [s, status, priority, t, act, tasks] = results;
+      if (s.status === 'fulfilled') setStats(s.value);
+      if (status.status === 'fulfilled') setByStatus(status.value);
+      if (priority.status === 'fulfilled') setByPriority(priority.value);
+      if (t.status === 'fulfilled') setTrend(t.value);
+      if (act.status === 'fulfilled') setActivities(act.value);
+      if (tasks.status === 'fulfilled') setMyTasks(tasks.value);
+      // 全部失败才报错，部分成功仍展示已有数据
+      if (results.every((r) => r.status === 'rejected')) {
+        const firstErr = results[0] as PromiseRejectedResult;
+        setError(firstErr.reason?.message ?? '加载失败');
+      }
     } catch (e: any) {
       setError(e?.message ?? '加载失败');
     } finally {
