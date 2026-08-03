@@ -127,7 +127,7 @@ http://你的服务器IP:8787/
 
 | 项目 | 填什么 |
 |------|--------|
-| 授权地址 | `https://cdkf.work/auth` |
+| 授权地址 | `https://cdkf.work` |
 | Key ID | 联系供应商获取 |
 | Client Key | 联系供应商获取 |
 

@@ -2,6 +2,25 @@ import { Injectable } from '@nestjs/common';
 import * as crypto from 'crypto';
 import { LicenseConfigLockService } from './license-config-lock.service';
 
+function readUpstreamMessage(value: unknown): string | undefined {
+  if (typeof value === 'string') {
+    const trimmed = value.trim();
+    return trimmed || undefined;
+  }
+  if (Array.isArray(value)) {
+    const messages = value.map(readUpstreamMessage).filter(Boolean) as string[];
+    return messages.length ? messages.join('; ') : undefined;
+  }
+  if (value && typeof value === 'object') {
+    const record = value as Record<string, unknown>;
+    for (const key of ['message', 'error', 'detail', 'details']) {
+      const nested = readUpstreamMessage(record[key]);
+      if (nested) return nested;
+    }
+  }
+  return undefined;
+}
+
 export interface LicenseQuotaResult {
   success: boolean;
   seatLimit: number;
@@ -206,21 +225,43 @@ export class LicenseSdkService {
           });
           res.on('end', () => {
             if (responseTooLarge) return;
+            const statusCode = res.statusCode || 502;
+            const contentType = String(res.headers?.['content-type'] ?? '');
+            const trimmedBody = chunks.trim();
+            let result: unknown;
             try {
-              const result = JSON.parse(chunks || '{}');
-              if (res.statusCode >= 200 && res.statusCode < 300) {
-                resolve(result as T);
-                return;
-              }
-              const error = new Error(result.error || result.message || `授权服务请求失败 (${res.statusCode})`);
-              (error as any).statusCode = res.statusCode;
-              (error as any).body = result;
-              reject(error);
+              result = JSON.parse(trimmedBody || '{}');
             } catch {
-              const error = new Error(`解析授权服务响应失败: ${chunks.slice(0, 200)}`);
-              (error as any).statusCode = res.statusCode || 502;
+              const looksLikeHtml = /text\/html/i.test(contentType) || /^<!doctype html|^<html[\s>]/i.test(trimmedBody);
+              const message = statusCode === 405
+                ? `授权服务接口返回 405 Method Not Allowed（${method} ${url.pathname}）。当前地址返回了网站页面，请检查 LICENSE_BASE_URL 是否指向授权服务 API，而不是前端页面入口。`
+                : `授权服务返回非 JSON 响应（HTTP ${statusCode}${looksLikeHtml ? '，当前地址可能落到了前端网页或 Nginx 默认站点' : ''}）${trimmedBody ? `：${trimmedBody.slice(0, 200)}` : ''}`;
+              const error = new Error(message);
+              (error as any).statusCode = statusCode;
+              (error as any).body = trimmedBody.slice(0, 200);
+              (error as any).contentType = contentType;
+              (error as any).urlPath = url.pathname;
               reject(error);
+              return;
             }
+            if (statusCode >= 200 && statusCode < 300) {
+              resolve(result as T);
+              return;
+            }
+            const resultRecord = result && typeof result === 'object'
+              ? result as Record<string, unknown>
+              : undefined;
+            const error = new Error(
+              readUpstreamMessage(result) || `授权服务请求失败 (${statusCode})`,
+            );
+            const upstreamCode = resultRecord?.code
+              ?? (resultRecord?.error && typeof resultRecord.error === 'object'
+                ? (resultRecord.error as Record<string, unknown>).code
+                : undefined);
+            if (typeof upstreamCode === 'string') (error as any).upstreamCode = upstreamCode;
+            (error as any).statusCode = statusCode;
+            (error as any).body = result;
+            reject(error);
           });
         },
       );

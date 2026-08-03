@@ -925,6 +925,12 @@ export class LicenseService implements OnModuleInit {
       if (error instanceof ConflictException) throw error;
       const statusCode = Number((error as any)?.statusCode);
       const message = error instanceof Error ? error.message : '授权账号注册失败';
+      if (statusCode === 405) {
+        throw new ConflictException({
+          code: 'LICENSE_SERVICE_MISCONFIGURED',
+          message: `授权服务接口路径配置错误：${message}`,
+        });
+      }
       if (statusCode >= 400 && statusCode < 500) {
         throw new ConflictException({
           code: 'LICENSE_ACCOUNT_REJECTED',

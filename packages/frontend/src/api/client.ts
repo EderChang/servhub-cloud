@@ -13,12 +13,76 @@ import qs from 'qs';
 export interface ApiEnvelope<T = unknown> {
   success: boolean;
   data?: T;
-  message?: string;
+  message?: unknown;
   error?: {
     code: string;
-    message: string;
+    message?: unknown;
     details?: unknown;
-  };
+  } | string;
+}
+
+type ApiErrorObject = Record<string, unknown>;
+
+function readErrorMessage(value: unknown): string | undefined {
+  if (typeof value === 'string') {
+    const trimmed = value.trim();
+    return trimmed || undefined;
+  }
+  if (Array.isArray(value)) {
+    const messages = value.map(readErrorMessage).filter(Boolean) as string[];
+    return messages.length ? messages.join('; ') : undefined;
+  }
+  if (value && typeof value === 'object') {
+    const record = value as ApiErrorObject;
+    for (const key of ['message', 'error', 'detail', 'details']) {
+      const nested = readErrorMessage(record[key]);
+      if (nested) return nested;
+    }
+  }
+  return undefined;
+}
+
+function extractApiErrorMessage(data: unknown, fallback?: unknown): string {
+  if (data && typeof data === 'object') {
+    const record = data as ApiErrorObject;
+    // Nest 的标准错误体是 { error: { code, message } }。
+    if (record.error && typeof record.error === 'object') {
+      const nested = readErrorMessage(record.error);
+      if (nested) return nested;
+    }
+    // 兼容 { message: { code, message } } 和普通字符串 message。
+    const messageValue = readErrorMessage(record.message);
+    if (messageValue) return messageValue;
+    const errorValue = readErrorMessage(record.error);
+    if (errorValue) return errorValue;
+    const detailValue = readErrorMessage(record.detail ?? record.details);
+    if (detailValue) return detailValue;
+  }
+  return readErrorMessage(fallback) ?? '网络错误';
+}
+
+function extractApiErrorCode(data: unknown): string | undefined {
+  if (!data || typeof data !== 'object') return undefined;
+  const record = data as ApiErrorObject;
+  const nested = record.error && typeof record.error === 'object'
+    ? (record.error as ApiErrorObject).code
+    : undefined;
+  const code = nested ?? record.code;
+  return typeof code === 'string' && code.trim() ? code : undefined;
+}
+
+function normalizeApiError(error: unknown, data: unknown, fallback?: unknown): Error {
+  const messageText = extractApiErrorMessage(data, fallback);
+  const code = extractApiErrorCode(data);
+  if (error instanceof Error) {
+    // 保留 AxiosError 的 response/config 等字段，同时让页面 catch 能拿到真实后端提示。
+    error.message = messageText;
+    if (code) (error as Error & { apiCode?: string }).apiCode = code;
+    return error;
+  }
+  const normalized = new Error(messageText) as Error & { apiCode?: string };
+  if (code) normalized.apiCode = code;
+  return normalized;
 }
 
 // 取消上一次未完成请求的 token (仅用于示例: 暂未启用)
@@ -63,9 +127,9 @@ client.interceptors.response.use(
     }
     // 业务错误
     if (envelope && envelope.success === false) {
-      const msg = envelope.error?.message ?? envelope.message ?? '请求失败';
+      const msg = extractApiErrorMessage(envelope, '请求失败');
       message.error(msg);
-      return Promise.reject(new Error(msg));
+      return Promise.reject(normalizeApiError(new Error(msg), envelope, msg));
     }
     return envelope.data as unknown as AxiosResponse;
   },
@@ -171,24 +235,19 @@ client.interceptors.response.use(
 
     // 403 LICENSE_REQUIRED - 授权未激活或过期，跳转激活页
     if (status === 403) {
-      const code = envelope?.error?.code ?? err.response?.data?.code;
+      const code = extractApiErrorCode(envelope) ?? err.response?.data?.code;
       if (code === 'LICENSE_REQUIRED' && !window.location.pathname.startsWith('/activate')) {
         window.location.href = '/activate';
-        return Promise.reject(err);
+        return Promise.reject(normalizeApiError(err, envelope, '系统授权无效'));
       }
       // 403 权限不足：不弹 toast，由调用方自行处理（如 Promise.allSettled 捕获）
-      return Promise.reject(err);
+      return Promise.reject(normalizeApiError(err, envelope, '没有访问此资源的权限'));
     }
 
     // 业务错误统一提示 (401 除外，已在上方处理)
-    const msg =
-      envelope?.error?.message ??
-      envelope?.message ??
-      err.response?.data?.message ??
-      err.message ??
-      '网络错误';
+    const msg = extractApiErrorMessage(err.response?.data, err.message ?? '网络错误');
     if (status !== 401 && !silentError) message.error(msg);
-    return Promise.reject(err);
+    return Promise.reject(normalizeApiError(err, err.response?.data, msg));
   },
 );
 export function request<T = unknown>(config: AxiosRequestConfig): Promise<T> {

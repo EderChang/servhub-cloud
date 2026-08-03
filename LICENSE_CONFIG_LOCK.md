@@ -41,7 +41,7 @@ docker cp ./license-config.json servhub_backend:/app/data/license-config.json
 LICENSE_CONFIG_LOCK_MODE=signed
 LICENSE_CONFIG_FILE=/app/data/license-config.json
 LICENSE_CONFIG_AUDIT_FILE=/app/data/license-config-audit.log
-LICENSE_BASE_URL=https://授权服务器地址/auth
+LICENSE_BASE_URL=https://授权服务器地址
 LICENSE_KEY_ID=新的SDK_KEY_ID
 LICENSE_CLIENT_KEY=新的客户端密钥
 ```

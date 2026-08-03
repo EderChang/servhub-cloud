@@ -279,8 +279,8 @@
         <div class="notice warn">授权系统是 ServHub 运行的基础。如果暂时没有授权信息，可以先留空跑单机测试；生产环境必须填写，否则后端启动失败。</div>
         <div class="row">
           <div>
-            <label>授权服务地址<span class="hint">默认 https://cdkf.work/auth</span></label>
-            <input type="text" v-model="form.license.baseUrl" placeholder="https://cdkf.work/auth" />
+            <label>授权服务地址<span class="hint">默认 https://cdkf.work</span></label>
+            <input type="text" v-model="form.license.baseUrl" placeholder="https://cdkf.work" />
           </div>
           <div>
             <label>LICENSE_KEY_ID<span class="hint">授权后台 SDK 密钥页生成</span></label>
@@ -402,7 +402,7 @@ createApp({
     const defaults = {
       site:{ httpPort:8090, embedProxyPort:8091, publicHost: location.hostname || '127.0.0.1' },
       admin:{ username:'admin', email:'admin@example.com', password:'' },
-      license:{ baseUrl:'https://cdkf.work/auth', keyId:'', clientKey:'' },
+      license:{ baseUrl:'https://cdkf.work', keyId:'', clientKey:'' },
       mail:{ enabled:false, host:'', port:465, secure:true, user:'', pass:'', fromName:'客策 ServHub', fromAddress:'' },
       env:{},
       tls:{ enabled:false },
