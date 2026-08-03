@@ -15,6 +15,7 @@ import {
 } from 'antd';
 import { CloseOutlined, SaveOutlined } from '@ant-design/icons';
 import { rolesApi, teamsApi, usersApi, type UserWithRelations } from '../../api';
+import { useAuthStore } from '../../stores/auth';
 
 const USER_STATUS_OPTIONS = [
   { value: 'active', label: '正常' },
@@ -105,6 +106,7 @@ export default function UserEdit() {
         await usersApi.update(id, payload);
         await usersApi.updateRoles(id, roleIds);
         await usersApi.updateTeams(id, teamIds);
+        await useAuthStore.getState().refreshPermissions();
         message.success('更新成功');
       } else {
         const created = await usersApi.create({

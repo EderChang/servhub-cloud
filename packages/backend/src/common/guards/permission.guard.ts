@@ -41,8 +41,8 @@ export class PermissionGuard implements CanActivate {
       const entityName = request.params?.entityName ?? request.params?.entityType;
       if (!entityName) return true;
 
-      // 管理员或数据管理员放行
-      if (user.roles.includes('admin') || user.roles.includes('data_admin')) {
+      // 只有超级管理员角色拥有全局绕过权限；其他角色必须显式授权。
+      if (user.roles.includes('admin')) {
         return true;
       }
 
@@ -61,8 +61,8 @@ export class PermissionGuard implements CanActivate {
       throw new ForbiddenException('未授权访问');
     }
 
-    // 管理员、数据管理员拥有所有权限
-    if (user.roles.includes('admin') || user.roles.includes('data_admin')) {
+    // 只有超级管理员角色拥有所有权限；避免隐藏的 data_admin 角色绕过自定义授权。
+    if (user.roles.includes('admin')) {
       return true;
     }
 

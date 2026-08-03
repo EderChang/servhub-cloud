@@ -27,9 +27,13 @@ import { RequirePermissions } from '../../common/decorators/permissions.decorato
 @Controller('entities')
 export class EntitiesController {
   constructor(private readonly entitiesService: EntitiesService) {}
-@Get()
+  @Get()
   @ApiOperation({ summary: '实体列表' })
-  @RequirePermissions({ entity: 'Entity', action: 'read' })
+  // 角色授权页需要读取实体目录，但不应因此获得实体编辑权限。
+  @RequirePermissions(
+    { entity: 'Entity', action: 'read' },
+    { entity: 'Role', action: 'read' },
+  )
   findEntities(@Query() query: PaginationDto) {
     return this.entitiesService.findEntities(query);
   }

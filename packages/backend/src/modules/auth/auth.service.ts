@@ -20,7 +20,8 @@ type UserWithRoles = {
   roles: Array<{
     role: {
       name: string;
-      permissions: Array<{ entity: string; action: string; scope: string }>;
+      dataScope: string | null;
+      permissions: Array<{ entity: string; action: string; scope: string | null }>;
     };
   }>;
 };
@@ -226,7 +227,7 @@ export class AuthService {
       ur.role.permissions.map((p) => ({
         entity: p.entity,
         action: p.action,
-        scope: p.scope,
+        scope: p.scope ?? ur.role.dataScope ?? null,
       })),
     );
 
@@ -262,7 +263,7 @@ export class AuthService {
       ur.role.permissions.map((p) => ({
         entity: p.entity,
         action: p.action,
-        scope: p.scope,
+        scope: p.scope ?? ur.role.dataScope ?? null,
       })),
     );
 

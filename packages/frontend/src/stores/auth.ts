@@ -146,8 +146,8 @@ export const useAuthStore = create<AuthState>((set, get) => ({
   hasPermission: (entity, action) => {
     const { user } = get();
     if (!user) return false;
-    // 管理员、数据管理员 拥有所有权限 (与后端 permission.guard.ts 保持一致)
-    if (user.roles?.includes('admin') || user.roles?.includes('data_admin')) return true;
+    // 只有超级管理员拥有全局权限；其他角色必须显式分配权限。
+    if (user.roles?.includes('admin')) return true;
     if (!user.permissions) return false;
     return user.permissions.some(
       (p) =>
@@ -179,8 +179,6 @@ export const useAuthStore = create<AuthState>((set, get) => ({
   hasRole: (roleName) => {
     const { user } = get();
     if (!user) return false;
-    // hasRole('admin') 同时匹配 data_admin 角色，保证 MainLayout 菜单过滤与后端一致
-    if (roleName === 'admin' && user.roles?.includes('data_admin')) return true;
     return user.roles?.includes(roleName) ?? false;
   },
 }));

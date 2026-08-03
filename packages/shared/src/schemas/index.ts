@@ -32,11 +32,11 @@ export const createRoleSchema = z.object({
   name: z.string().min(1, '角色名不能为空').max(50).regex(/^[a-zA-Z0-9_]+$/),
   label: z.string().min(1, '显示名不能为空').max(100),
   description: z.string().max(500).optional(),
-  dataScope: z.enum(['self', 'team', 'all']).default('self'),
+  dataScope: z.enum(['self', 'team', 'all']).nullable().optional(),
   permissions: z.array(z.object({
     entity: z.string(),
     action: z.enum(['create', 'read', 'update', 'delete', 'export', 'assign', 'share']),
-    scope: z.enum(['self', 'team', 'all']),
+    scope: z.enum(['self', 'team', 'all']).nullable().optional(),
   })).optional(),
 });
 

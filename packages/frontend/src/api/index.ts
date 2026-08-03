@@ -68,7 +68,12 @@ export const authApi = {
     }),
 };
 export interface UserWithRelations extends Omit<User, 'roles' | 'teams'> {
-  roles: Array<{ id: string; name: string; label: string; dataScope: string }>;
+  roles: Array<{
+    id: string;
+    name: string;
+    label: string;
+    dataScope?: string | null;
+  }>;
   teams: Array<{ id: string; name: string; role: string }>;
 }
 export const usersApi = {
@@ -102,7 +107,7 @@ export interface RoleWithPermissions extends Role {
     id: string;
     entity: string;
     action: string;
-    scope: string;
+    scope?: string | null;
   }>;
   userCount?: number;
   permissionCount?: number;
@@ -115,7 +120,12 @@ export const rolesApi = {
       params,
     }),
   get: (id: string) => request<RoleWithPermissions>({ method: 'GET', url: `/roles/${id}` }),
-  create: (data: { name: string; label: string; description?: string; dataScope?: string }) =>
+  create: (data: {
+    name: string;
+    label: string;
+    description?: string;
+    dataScope?: string | null;
+  }) =>
     request<RoleWithPermissions>({ method: 'POST', url: '/roles', data }),
   update: (id: string, data: Partial<RoleWithPermissions>) =>
     request<RoleWithPermissions>({

@@ -40,13 +40,14 @@ export class PermissionItemDto {
   action!: PermissionAction;
 
   @ApiPropertyOptional({
-    description: '作用范围',
+    description:
+      '可按实体和操作分别设置；留空时使用角色默认范围，角色默认也为空时按 self（最小权限）处理',
     enum: ['self', 'team', 'all'],
-    default: 'self',
+    nullable: true,
   })
   @IsOptional()
   @IsEnum(['self', 'team', 'all'], { message: '范围值无效' })
-  scope?: PermissionScope;
+  scope?: PermissionScope | null;
 }
 
 export class SetPermissionsDto {

@@ -48,7 +48,7 @@ export class RolesController {
   }
 
   @Patch(':id')
-  @ApiOperation({ summary: '更新角色 (系统预置角色 isSystem=true 不可修改 name)' })
+  @ApiOperation({ summary: '更新角色 (系统预置角色不可修改 name)' })
   @RequirePermissions({ entity: 'Role', action: 'update' })
   update(@Param('id') id: string, @Body() dto: UpdateRoleDto) {
     return this.rolesService.update(id, dto);
@@ -69,7 +69,7 @@ export class RolesController {
   }
 
   @Delete(':id')
-  @ApiOperation({ summary: '删除角色 (isSystem=true 不可删除)' })
+  @ApiOperation({ summary: '删除角色 (仅超级管理员角色不可删除)' })
   @RequirePermissions({ entity: 'Role', action: 'delete' })
   remove(@Param('id') id: string) {
     return this.rolesService.remove(id);

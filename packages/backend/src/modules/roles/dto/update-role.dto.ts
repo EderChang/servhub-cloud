@@ -26,10 +26,11 @@ export class UpdateRoleDto implements Partial<Omit<CreateRoleDto, 'isSystem'>> {
   @ApiPropertyOptional({
     description: '数据范围',
     enum: ['self', 'team', 'all'],
+    nullable: true,
   })
   @IsOptional()
   @IsEnum(['self', 'team', 'all'], { message: '数据范围值无效' })
-  dataScope?: DataScope;
+  dataScope?: DataScope | null;
 
   // name 字段: 系统预置角色不允许修改, 非 system 角色可修改
   @ApiPropertyOptional({ description: '角色唯一标识 (系统预置角色不可修改)' })

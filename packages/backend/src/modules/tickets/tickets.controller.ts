@@ -20,6 +20,7 @@ import {
 import { FileInterceptor } from '@nestjs/platform-express';
 import { memoryStorage } from 'multer';
 import { CurrentUser, AuthenticatedUser } from '../../common/decorators/current-user.decorator';
+import { RequirePermissions } from '../../common/decorators/permissions.decorator';
 import { TicketsService } from './tickets.service';
 import { ExtractTextDto, OcrResultDto } from './dto';
 
@@ -46,6 +47,7 @@ export class TicketsController {
   constructor(private readonly ticketsService: TicketsService) {}
 
   @Post('extract-text')
+  @RequirePermissions({ entity: 'Ticket', action: 'read' })
   @ApiOperation({
     summary: '从文本中提取订单号/运单号/快递公司',
     description:
@@ -57,6 +59,7 @@ export class TicketsController {
   }
 
   @Post('ocr')
+  @RequirePermissions({ entity: 'Ticket', action: 'read' })
   @ApiOperation({
     summary: '通过图片识别订单号/运单号/快递公司（图片不保存）',
     description:

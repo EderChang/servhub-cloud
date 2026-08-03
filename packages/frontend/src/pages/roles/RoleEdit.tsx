@@ -25,6 +25,7 @@ import {
   settingsApi,
   type RoleWithPermissions,
 } from '../../api';
+import { useAuthStore } from '../../stores/auth';
 import { ACTION_LABELS, DATA_SCOPE_LABELS } from '../../utils';
 import {
   buildPermissionResources,
@@ -38,14 +39,14 @@ const { Text } = Typography;
 
 const ACTIONS = PERMISSION_ACTIONS;
 
-const DATA_SCOPE_OPTIONS = Object.entries(DATA_SCOPE_LABELS).map(([value, label]) => ({
-  value,
-  label,
-}));
+const DATA_SCOPE_OPTIONS = [
+  { value: '', label: '不设默认（按权限项）' },
+  ...Object.entries(DATA_SCOPE_LABELS).map(([value, label]) => ({ value, label })),
+];
 
 interface RowState {
   actions: Record<string, boolean>;
-  scope: string;
+  scopes: Record<string, string>;
 }
 type MatrixState = Record<string, RowState>;
 
@@ -53,9 +54,12 @@ function emptyMatrix(resources: PermissionResource[]): MatrixState {
   const m: MatrixState = {};
   for (const resource of resources) {
     const actions: Record<string, boolean> = {};
-    for (const a of ACTIONS) actions[a] = false;
-    // scope 留空：保存时和显示时都 fallback 到顶部「默认数据范围」(dataScope)
-    m[resource.key] = { actions, scope: '' };
+    const scopes: Record<string, string> = {};
+    for (const a of ACTIONS) {
+      actions[a] = false;
+      scopes[a] = '';
+    }
+    m[resource.key] = { actions, scopes };
   }
   return m;
 }
@@ -66,6 +70,7 @@ export default function RoleEdit() {
   const isEdit = !!id;
 
   const [form] = Form.useForm();
+  const defaultDataScope = Form.useWatch('dataScope', form) as string | undefined;
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -98,7 +103,7 @@ export default function RoleEdit() {
           name: role.name,
           label: role.label,
           description: role.description ?? '',
-          dataScope: role.dataScope,
+          dataScope: role.dataScope ?? '',
         });
         const missingResources: PermissionResource[] = [];
         const knownResources = new Set(nextResources.map((item) => item.key));
@@ -117,28 +122,16 @@ export default function RoleEdit() {
         const completeResources = [...nextResources, ...missingResources];
         if (missingResources.length > 0) setResources(completeResources);
         const m = emptyMatrix(completeResources);
-        // 统一记录每个 entity 的 scope（若有多个权限则取最宽范围，与后端 rank 逻辑一致）
-        const entityScopeMap = new Map<string, string>();
         for (const p of role.permissions ?? []) {
           if (!m[p.entity]) continue;
           if (ACTIONS.includes(p.action as PermissionAction)) {
             m[p.entity].actions[p.action] = true;
+            m[p.entity].scopes[p.action] = p.scope ?? '';
           }
-          if (p.scope) {
-            const rank = (s: string) => (s === 'all' ? 2 : s === 'team' ? 1 : 0);
-            const prev = entityScopeMap.get(p.entity);
-            if (!prev || rank(p.scope) > rank(prev)) {
-              entityScopeMap.set(p.entity, p.scope);
-            }
-          }
-        }
-        // 写回 scope；只有数据库中明确有 scope 的才写入，否则留空跟随默认 dataScope
-        for (const [entity, scope] of entityScopeMap.entries()) {
-          if (m[entity]) m[entity].scope = scope;
         }
         setMatrix(m);
       } else {
-        form.setFieldsValue({ dataScope: 'all' });
+        form.setFieldsValue({ dataScope: '' });
         setMatrix(emptyMatrix(nextResources));
       }
     } catch (e) {
@@ -163,10 +156,17 @@ export default function RoleEdit() {
     }));
   };
 
-  const setRowScope = (entity: string, scope: string) => {
+  const setPermissionScope = (
+    entity: string,
+    action: PermissionAction,
+    scope: string,
+  ) => {
     setMatrix((prev) => ({
       ...prev,
-      [entity]: { ...prev[entity], scope },
+      [entity]: {
+        ...prev[entity],
+        scopes: { ...prev[entity].scopes, [action]: scope },
+      },
     }));
   };
 
@@ -176,10 +176,9 @@ export default function RoleEdit() {
       for (const resource of resources) {
         const actions: Record<string, boolean> = {};
         for (const a of ACTIONS) actions[a] = resource.actions.includes(a);
-        // 保留已有的 scope 设定；未设置的保持空，跟随默认 dataScope
         next[resource.key] = {
           actions,
-          scope: prev[resource.key]?.scope ?? '',
+          scopes: { ...(prev[resource.key]?.scopes ?? {}) },
         };
       }
       return next;
@@ -198,7 +197,7 @@ export default function RoleEdit() {
         }
         next[resource.key] = {
           actions,
-          scope: prev[resource.key]?.scope ?? '',
+          scopes: { ...(prev[resource.key]?.scopes ?? {}) },
         };
       }
       return next;
@@ -215,7 +214,10 @@ export default function RoleEdit() {
     }
     setSaving(true);
     try {
-      const dataScope = ((values.dataScope as string) || 'all') as 'self' | 'team' | 'all';
+      const dataScopeValue = (values.dataScope as string | undefined) || '';
+      const dataScope = dataScopeValue
+        ? (dataScopeValue as 'self' | 'team' | 'all')
+        : null;
       let roleId = id;
       if (id) {
         await rolesApi.update(id, {
@@ -232,16 +234,20 @@ export default function RoleEdit() {
         });
         roleId = created.id;
       }
-      const perms: Array<{ entity: string; action: string; scope: string }> = [];
+      const perms: Array<{ entity: string; action: string; scope?: string }> = [];
       for (const resource of resources) {
         const row = matrix[resource.key];
         if (!row) continue;
         for (const a of resource.actions) {
           if (row.actions[a]) {
+            const permissionScope = row.scopes[a] || '';
             perms.push({
               entity: resource.key,
               action: a,
-              scope: row.scope || dataScope,
+              // 操作级范围优先；没有设置时由后端继承角色默认范围。
+              ...(permissionScope
+                ? { scope: permissionScope }
+                : {}),
             });
           }
         }
@@ -249,6 +255,8 @@ export default function RoleEdit() {
       if (roleId) {
         await rolesApi.setPermissions(roleId, perms);
       }
+      // 角色可能刚好是当前账号所属角色，立即同步前端菜单和按钮权限。
+      await useAuthStore.getState().refreshPermissions();
       message.success(isEdit ? '更新成功' : '创建成功');
       navigate('/roles');
     } catch (e) {
@@ -324,24 +332,47 @@ export default function RoleEdit() {
     {
       title: '数据范围',
       key: 'scope',
-      width: 130,
+      width: 260,
       render: (_: unknown, resource: PermissionResource) => {
         const row = matrix[resource.key];
-        const hasAction = row
-          ? resource.actions.some((a) => row.actions[a])
-          : false;
-        const currentDefault = (form.getFieldValue('dataScope') as string) || 'all';
-        // 未显式设置 scope 的行，显示当前默认 dataScope，视觉上让用户看到「跟随默认」的效果
-        const displayValue = row?.scope || currentDefault;
+        const selectedActions = row
+          ? resource.actions.filter((action) => row.actions[action])
+          : [];
+        if (!resource.usesDataScope) {
+          return <Text type="secondary">不适用</Text>;
+        }
+        if (selectedActions.length === 0) {
+          return <Text type="secondary">-</Text>;
+        }
+        const inheritLabel = defaultDataScope
+          ? `跟随默认（${DATA_SCOPE_LABELS[defaultDataScope] ?? defaultDataScope}）`
+          : '未设置（按仅本人处理）';
+        const permissionScopeOptions = [
+          { value: '', label: inheritLabel },
+          ...Object.entries(DATA_SCOPE_LABELS).map(([value, label]) => ({
+            value,
+            label,
+          })),
+        ];
         return (
-          <Select
-            size="small"
-            value={displayValue}
-            onChange={(v) => setRowScope(resource.key, v)}
-            options={DATA_SCOPE_OPTIONS}
-            disabled={!hasAction || !resource.usesDataScope}
-            style={{ width: 110 }}
-          />
+          <Space direction="vertical" size={4} style={{ width: '100%' }}>
+            {selectedActions.map((action) => (
+              <Space key={action} size={6}>
+                <Text type="secondary" style={{ width: 44, fontSize: 12 }}>
+                  {ACTION_LABELS[action]}
+                </Text>
+                <Select
+                  size="small"
+                  value={row.scopes[action] || ''}
+                  onChange={(scope) =>
+                    setPermissionScope(resource.key, action, scope)
+                  }
+                  options={permissionScopeOptions}
+                  style={{ width: 180 }}
+                />
+              </Space>
+            ))}
+          </Space>
         );
       },
     },
@@ -372,8 +403,12 @@ export default function RoleEdit() {
               </Form.Item>
             </Col>
             <Col xs={24} md={8}>
-              <Form.Item name="dataScope" label="默认数据范围" rules={[{ required: true }]}>
-                <Select options={DATA_SCOPE_OPTIONS} placeholder="选择数据范围" />
+              <Form.Item
+                name="dataScope"
+                label="默认数据范围"
+                extra="可留空；留空后每个权限项单独设置，未设置项按最小权限处理"
+              >
+                <Select options={DATA_SCOPE_OPTIONS} placeholder="按权限项自定义" />
               </Form.Item>
             </Col>
             <Col xs={24}>
@@ -410,7 +445,7 @@ export default function RoleEdit() {
           dataSource={matrixRows}
           pagination={false}
           size="small"
-          scroll={{ x: 1020 }}
+          scroll={{ x: 1160 }}
         />
       </Card>
 

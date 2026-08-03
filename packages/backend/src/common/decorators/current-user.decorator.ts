@@ -10,7 +10,7 @@ export interface AuthenticatedUser {
   permissions: Array<{
     entity: string;
     action: string;
-    scope: string;
+    scope: string | null;
   }>;
   type: 'user' | 'api_user';
   apiUserId?: string;

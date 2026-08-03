@@ -1328,7 +1328,7 @@ private async prepareCreateData(
     user: AuthenticatedUser,
     entityName: string,
   ): void {
-    if (user.roles.includes('admin') || user.roles.includes('data_admin')) {
+    if (user.roles.includes('admin')) {
       return;
     }
     const allowed = user.permissions.some(
@@ -1662,7 +1662,7 @@ private async generateAutoNumber(
     action: string,
     requestedScope?: 'self' | 'team' | 'all',
   ): Promise<void> {
-    if (user.roles.includes('admin') || user.roles.includes('data_admin')) {
+    if (user.roles.includes('admin')) {
       return;
     }
 
@@ -1671,12 +1671,12 @@ private async generateAutoNumber(
         (permission.entity === entityName || permission.entity === '*') &&
         (permission.action === action || permission.action === '*'),
     );
-    const scopeRank = (scope: string): number =>
+    const scopeRank = (scope: string | null | undefined): number =>
       scope === 'all' ? 2 : scope === 'team' ? 1 : 0;
-    const permScope = matchingPermissions.reduce(
+    const permScope = matchingPermissions.reduce<string>(
       (widest, permission) =>
         scopeRank(permission.scope) > scopeRank(widest)
-          ? permission.scope
+          ? permission.scope ?? 'self'
           : widest,
       'self',
     );

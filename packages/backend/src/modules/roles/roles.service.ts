@@ -26,6 +26,7 @@ const ALLOWED_ORDER_FIELDS = new Set([
 
 // 列表搜索字段
 const SEARCH_FIELDS = ['name', 'label', 'description'];
+const SUPER_ADMIN_ROLE_NAME = 'admin';
 
 @Injectable()
 export class RolesService {
@@ -66,6 +67,7 @@ async findAll(query: PaginationDto) {
         description: r.description,
         dataScope: r.dataScope,
         isSystem: r.isSystem,
+        isProtected: r.name === SUPER_ADMIN_ROLE_NAME,
         createdAt: r.createdAt,
         updatedAt: r.updatedAt,
         userCount: r._count.users,
@@ -94,6 +96,7 @@ async findOne(id: string) {
       description: role.description,
       dataScope: role.dataScope,
       isSystem: role.isSystem,
+      isProtected: role.name === SUPER_ADMIN_ROLE_NAME,
       createdAt: role.createdAt,
       updatedAt: role.updatedAt,
       userCount: role._count.users,
@@ -120,8 +123,8 @@ async create(dto: CreateRoleDto) {
         name: dto.name,
         label: dto.label,
         description: dto.description ?? null,
-        dataScope: dto.dataScope ?? 'self',
-        // 创建时通常不允许直接设置 isSystem, 强制为 false
+        dataScope: dto.dataScope ?? null,
+        // 创建时不允许伪造系统角色，强制为 false
         isSystem: false,
       },
       include: { permissions: true },
@@ -139,8 +142,12 @@ async update(id: string, dto: UpdateRoleDto) {
       throw new NotFoundException('角色不存在');
     }
 
-    // 系统预置角色不可修改 name
-    if (role.isSystem && dto.name !== undefined && dto.name !== role.name) {
+    // 系统预置角色不可修改 name；超级管理员标识始终受保护
+    if (
+      (role.isSystem || role.name === SUPER_ADMIN_ROLE_NAME) &&
+      dto.name !== undefined &&
+      dto.name !== role.name
+    ) {
       throw new BadRequestException('系统预置角色不可修改标识名称');
     }
 
@@ -171,29 +178,45 @@ async update(id: string, dto: UpdateRoleDto) {
 async setPermissions(id: string, dto: SetPermissionsDto) {
     const role = await this.prisma.role.findUnique({
       where: { id },
-      select: { id: true, isSystem: true },
+      select: { id: true },
     });
 
     if (!role) {
       throw new NotFoundException('角色不存在');
     }
 
-    const perms = dto.permissions;
-    await this.prisma.$transaction([
-      this.prisma.rolePermission.deleteMany({ where: { roleId: id } }),
-      ...(perms.length > 0
-        ? [
-            this.prisma.rolePermission.createMany({
-              data: perms.map((p) => ({
-                roleId: id,
-                entity: p.entity,
-                action: p.action,
-                scope: p.scope ?? 'self',
-              })),
-            }),
-          ]
-        : []),
-    ]);
+    // 同一实体 + 操作只保留一条，避免重复提交触发唯一约束并确保整体替换幂等。
+    const uniquePermissions = new Map<
+      string,
+      { entity: string; action: string; scope: string | null }
+    >();
+    for (const permission of dto.permissions) {
+      const entity = permission.entity.trim();
+      if (!entity) {
+        throw new BadRequestException('权限实体不能为空');
+      }
+      uniquePermissions.set(`${entity}\u0000${permission.action}`, {
+        entity,
+        action: permission.action,
+        // null 表示运行时继承角色默认范围；保留 null 才能让后续默认范围变更自动生效。
+        scope: permission.scope ?? null,
+      });
+    }
+
+    await this.prisma.$transaction(async (tx) => {
+      await tx.rolePermission.deleteMany({ where: { roleId: id } });
+      const permissions = Array.from(uniquePermissions.values());
+      if (permissions.length > 0) {
+        await tx.rolePermission.createMany({
+          data: permissions.map((permission) => ({
+            roleId: id,
+            entity: permission.entity,
+            action: permission.action,
+            scope: permission.scope,
+          })),
+        });
+      }
+    });
 
     const roleWithPerms = await this.prisma.role.findUnique({
       where: { id },
@@ -271,21 +294,18 @@ async remove(id: string) {
       throw new NotFoundException('角色不存在');
     }
 
-    if (role.isSystem) {
-      throw new BadRequestException('系统预置角色不可删除');
+    if (role.name === SUPER_ADMIN_ROLE_NAME) {
+      throw new BadRequestException('超级管理员角色不可删除');
     }
 
-    // 检查是否仍有用户关联
     const userCount = await this.prisma.userRole.count({
       where: { roleId: id },
     });
-    if (userCount > 0) {
-      throw new BadRequestException(`该角色仍关联 ${userCount} 个用户, 无法删除`);
-    }
 
+    // UserRole 使用 onDelete: Cascade；删除角色时同步解除用户关联。
     await this.prisma.role.delete({ where: { id } });
 
-    return { id, deleted: true };
+    return { id, deleted: true, detachedUserCount: userCount };
   }
 private transformRole(role: Prisma.RoleGetPayload<{
     include: { permissions: true };
@@ -297,6 +317,7 @@ private transformRole(role: Prisma.RoleGetPayload<{
       description: role.description,
       dataScope: role.dataScope,
       isSystem: role.isSystem,
+      isProtected: role.name === SUPER_ADMIN_ROLE_NAME,
       createdAt: role.createdAt,
       updatedAt: role.updatedAt,
       permissions: role.permissions.map((p) => ({

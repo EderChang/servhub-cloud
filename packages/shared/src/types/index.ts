@@ -67,8 +67,9 @@ export interface Role extends BaseEntity {
   name: string;
   label: string;
   description?: string | null;
-  dataScope: DataScope;
+  dataScope?: DataScope | null;
   isSystem: boolean;
+  isProtected?: boolean;
 }
 
 export interface Team extends BaseEntity {
@@ -87,7 +88,7 @@ export interface TeamMember {
 export interface Permission {
   entity: string;
   action: PermissionAction;
-  scope: DataScope;
+  scope?: DataScope | null;
 }
 export interface CopyTemplateConfig {
   enabled: boolean;

@@ -194,7 +194,7 @@ export class CommentsService {
     user: AuthenticatedUser,
     action: string,
   ) {
-    if (user.roles.includes('admin') || user.roles.includes('data_admin')) {
+    if (user.roles.includes('admin')) {
       return;
     }
     const allowed = user.permissions.some(

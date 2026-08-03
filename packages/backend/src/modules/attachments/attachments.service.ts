@@ -18,6 +18,15 @@ import { SettingsService } from '../settings/settings.service';
 const ATTACHMENT_MAX_SIZE_KEY = 'attachment.maxSizeMb';
 const DEFAULT_MAX_SIZE_MB = 10;
 const HARD_MAX_SIZE_MB = 200;
+const SETTINGS_ATTACHMENT_TYPES = new Set([
+  'BrandingBackground',
+  'NotificationSound',
+  'TicketReminderSound',
+]);
+const AUTHENTICATED_READ_ATTACHMENT_TYPES = new Set([
+  'NotificationSound',
+  'TicketReminderSound',
+]);
 
 // 读取上传根目录 (优先环境变量)
 export function getUploadDir(): string {
@@ -114,11 +123,35 @@ export class AttachmentsService {
     if (!relatedEntityType || !relatedEntityId) {
       throw new BadRequestException('缺少关联实体类型或 ID');
     }
-    await this.assertFilesWithinLimit([file]);
+    try {
+      await this.assertRelatedEntityAccess(
+        user,
+        relatedEntityType,
+        relatedEntityId,
+        'create',
+        ['update'],
+      );
+      await this.assertFilesWithinLimit([file]);
+    } catch (error) {
+      await fs.unlink(file.path).catch(() => undefined);
+      throw error;
+    }
 
-    // 计算相对路径 (相对于 UPLOAD_DIR)
+    return this.createStoredFile(
+      file,
+      relatedEntityType,
+      relatedEntityId,
+      user,
+    );
+  }
+
+  private async createStoredFile(
+    file: Express.Multer.File,
+    relatedEntityType: string,
+    relatedEntityId: string,
+    user: AuthenticatedUser,
+  ) {
     const relativePath = path.relative(getUploadDir(), file.path);
-
     try {
       const attachment = await this.prisma.attachment.create({
         data: {
@@ -152,11 +185,32 @@ export class AttachmentsService {
     if (!relatedEntityType || !relatedEntityId) {
       throw new BadRequestException('缺少关联实体类型或 ID');
     }
-    await this.assertFilesWithinLimit(files);
+    try {
+      await this.assertRelatedEntityAccess(
+        user,
+        relatedEntityType,
+        relatedEntityId,
+        'create',
+        ['update'],
+      );
+      await this.assertFilesWithinLimit(files);
+    } catch (error) {
+      await Promise.all(
+        files.map((file) => fs.unlink(file.path).catch(() => undefined)),
+      );
+      throw error;
+    }
 
     const results: Awaited<ReturnType<AttachmentsService['create']>>[] = [];
     for (const file of files) {
-      results.push(await this.create(file, relatedEntityType, relatedEntityId, user));
+      results.push(
+        await this.createStoredFile(
+          file,
+          relatedEntityType,
+          relatedEntityId,
+          user,
+        ),
+      );
     }
     return results;
   }
@@ -174,7 +228,7 @@ export class AttachmentsService {
   }
 
   // 列表查询 (支持按 relatedEntityType + relatedEntityId 过滤)
-  async findAll(query: QueryAttachmentDto) {
+  async findAll(query: QueryAttachmentDto, user: AuthenticatedUser) {
     const {
       page = 1,
       pageSize = 20,
@@ -182,6 +236,18 @@ export class AttachmentsService {
       relatedEntityId,
       uploadedById,
     } = query;
+    if (relatedEntityType && relatedEntityId) {
+      await this.assertRelatedEntityAccess(
+        user,
+        relatedEntityType,
+        relatedEntityId,
+        'read',
+        ['read'],
+      );
+    } else {
+      this.assertGlobalAttachmentPermission(user, 'read');
+    }
+
     const where: Record<string, unknown> = {};
     if (relatedEntityType) where.relatedEntityType = relatedEntityType;
     if (relatedEntityId) where.relatedEntityId = relatedEntityId;
@@ -223,6 +289,18 @@ export class AttachmentsService {
     return { absolutePath, attachment };
   }
 
+  async getFilePathForUser(id: string, user: AuthenticatedUser) {
+    const result = await this.getFilePath(id);
+    await this.assertRelatedEntityAccess(
+      user,
+      result.attachment.relatedEntityType,
+      result.attachment.relatedEntityId,
+      'read',
+      ['read'],
+    );
+    return result;
+  }
+
   async getBrandingBackgroundPath(id: string) {
     const result = await this.getFilePath(id);
     if (result.attachment.relatedEntityType !== 'BrandingBackground') {
@@ -240,13 +318,13 @@ export class AttachmentsService {
   // 删除附件 (同时删除物理文件)
   async remove(id: string, user: AuthenticatedUser) {
     const attachment = await this.findOne(id);
-
-    // 仅上传者或管理员可删除
-    const isOwner = attachment.uploadedById === user.id;
-    const isAdmin = user.roles.includes('admin');
-    if (!isOwner && !isAdmin) {
-      throw new ForbiddenException('无权删除此附件');
-    }
+    await this.assertRelatedEntityAccess(
+      user,
+      attachment.relatedEntityType,
+      attachment.relatedEntityId,
+      'delete',
+      ['update', 'delete'],
+    );
 
     const absolutePath = resolveAbsolutePath(attachment.path);
     await fs.unlink(absolutePath).catch((err: NodeJS.ErrnoException) => {
@@ -258,5 +336,159 @@ export class AttachmentsService {
 
     await this.prisma.attachment.delete({ where: { id } });
     return { success: true, message: '附件已删除' };
+  }
+
+  private assertGlobalAttachmentPermission(
+    user: AuthenticatedUser,
+    action: string,
+  ) {
+    if (user.roles.includes('admin')) return;
+    const matching = this.getMatchingPermissions(user, 'Attachment', [action]);
+    if (
+      matching.length === 0 ||
+      !matching.some((permission) => permission.scope === 'all')
+    ) {
+      throw new ForbiddenException('权限不足，无法访问附件');
+    }
+  }
+
+  private async assertRelatedEntityAccess(
+    user: AuthenticatedUser,
+    relatedEntityType: string,
+    relatedEntityId: string,
+    attachmentAction: string,
+    entityActions: string[],
+  ) {
+    if (user.roles.includes('admin')) return;
+    if (
+      attachmentAction === 'read' &&
+      AUTHENTICATED_READ_ATTACHMENT_TYPES.has(relatedEntityType)
+    ) {
+      return;
+    }
+
+    const attachmentPermissions = this.getMatchingPermissions(
+      user,
+      'Attachment',
+      [attachmentAction],
+    );
+
+    if (SETTINGS_ATTACHMENT_TYPES.has(relatedEntityType)) {
+      const settingActions =
+        attachmentAction === 'read' ? ['read'] : ['update'];
+      const settingPermissions = this.getMatchingPermissions(
+        user,
+        'Setting',
+        settingActions,
+      );
+      if (
+        attachmentPermissions.length === 0 &&
+        settingPermissions.length === 0
+      ) {
+        throw new ForbiddenException('权限不足，无法访问系统附件');
+      }
+      return;
+    }
+
+    const entityPermissions = this.getMatchingPermissions(
+      user,
+      relatedEntityType,
+      entityActions,
+    );
+    const matchingPermissions = [
+      ...attachmentPermissions,
+      ...entityPermissions,
+    ];
+    if (matchingPermissions.length === 0) {
+      throw new ForbiddenException('权限不足，无法访问附件');
+    }
+
+    const effectiveScope = matchingPermissions.reduce<'self' | 'team' | 'all'>(
+      (widest, permission) =>
+        this.scopeRank(permission.scope) > this.scopeRank(widest)
+          ? (permission.scope as 'team' | 'all')
+          : widest,
+      'self',
+    );
+
+    const record = await this.prisma.record.findFirst({
+      where: {
+        id: relatedEntityId,
+        deletedAt: null,
+        entity: { name: relatedEntityType },
+      },
+      select: {
+        assignedTeamId: true,
+        assignedToId: true,
+        createdById: true,
+      },
+    });
+    if (!record) {
+      throw new NotFoundException('关联记录不存在');
+    }
+    if (effectiveScope === 'all') return;
+
+    if (
+      effectiveScope === 'self' &&
+      record.assignedToId !== user.id &&
+      record.createdById !== user.id
+    ) {
+      throw new ForbiddenException('无权访问此记录的附件');
+    }
+    if (effectiveScope === 'team') {
+      const teamIds = await this.getUserTeamIds(user.id);
+      const teamMemberIds = await this.getTeamMemberUserIds(teamIds, user.id);
+      const allowed =
+        (record.assignedTeamId != null &&
+          teamIds.includes(record.assignedTeamId)) ||
+        (record.assignedToId != null &&
+          teamMemberIds.includes(record.assignedToId)) ||
+        (record.createdById != null &&
+          teamMemberIds.includes(record.createdById));
+      if (!allowed) {
+        throw new ForbiddenException('无权访问此记录的附件');
+      }
+    }
+  }
+
+  private getMatchingPermissions(
+    user: AuthenticatedUser,
+    entity: string,
+    actions: string[],
+  ) {
+    return user.permissions.filter(
+      (permission) =>
+        (permission.entity === entity || permission.entity === '*') &&
+        (actions.includes(permission.action) || permission.action === '*'),
+    );
+  }
+
+  private scopeRank(scope: string | null | undefined) {
+    return scope === 'all' ? 2 : scope === 'team' ? 1 : 0;
+  }
+
+  private async getUserTeamIds(userId: string): Promise<string[]> {
+    const memberships = await this.prisma.teamMember.findMany({
+      where: { userId },
+      select: { teamId: true },
+    });
+    return memberships.map((membership) => membership.teamId);
+  }
+
+  private async getTeamMemberUserIds(
+    teamIds: string[],
+    currentUserId: string,
+  ): Promise<string[]> {
+    if (teamIds.length === 0) return [currentUserId];
+    const memberships = await this.prisma.teamMember.findMany({
+      where: { teamId: { in: teamIds } },
+      select: { userId: true },
+    });
+    return Array.from(
+      new Set([
+        currentUserId,
+        ...memberships.map((membership) => membership.userId),
+      ]),
+    );
   }
 }

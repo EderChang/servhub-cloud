@@ -161,7 +161,7 @@ export class NotificationsService {
   }
 
   async listReminderRules(user: AuthenticatedUser) {
-    this.assertAdmin(user);
+    this.assertPermission(user, 'Setting', 'read');
     const items = await this.prisma.ticketReminderRule.findMany({
       orderBy: { createdAt: 'desc' },
     });
@@ -169,7 +169,7 @@ export class NotificationsService {
   }
 
   async createReminderRule(dto: UpsertTicketReminderRuleDto, user: AuthenticatedUser) {
-    this.assertAdmin(user);
+    this.assertPermission(user, 'Setting', 'update');
     await this.validateReminderRule(dto);
     const item = await this.prisma.ticketReminderRule.create({
       data: this.ruleData(dto, user.id),
@@ -182,7 +182,7 @@ export class NotificationsService {
     dto: UpsertTicketReminderRuleDto,
     user: AuthenticatedUser,
   ) {
-    this.assertAdmin(user);
+    this.assertPermission(user, 'Setting', 'update');
     const existing = await this.prisma.ticketReminderRule.findUnique({ where: { id } });
     if (!existing) throw new NotFoundException('提醒规则不存在');
     await this.validateReminderRule(dto);
@@ -194,7 +194,7 @@ export class NotificationsService {
   }
 
   async removeReminderRule(id: string, user: AuthenticatedUser) {
-    this.assertAdmin(user);
+    this.assertPermission(user, 'Setting', 'update');
     const existing = await this.prisma.ticketReminderRule.findUnique({ where: { id } });
     if (!existing) throw new NotFoundException('提醒规则不存在');
     await this.prisma.ticketReminderRule.delete({ where: { id } });
@@ -202,7 +202,7 @@ export class NotificationsService {
   }
 
   async reminderHistory(user: AuthenticatedUser, page = 1, pageSize = 20) {
-    this.assertAdmin(user);
+    this.assertPermission(user, 'Setting', 'read');
     const safePage = Math.max(1, page);
     const safePageSize = Math.min(100, Math.max(1, pageSize));
     const where = { type: 'ticket_reminder' };
@@ -372,9 +372,19 @@ export class NotificationsService {
     };
   }
 
-  private assertAdmin(user: AuthenticatedUser) {
-    if (!user.roles.includes('admin')) {
-      throw new ForbiddenException('仅管理员可以管理工单提醒');
+  private assertPermission(
+    user: AuthenticatedUser,
+    entity: string,
+    action: string,
+  ) {
+    if (user.roles.includes('admin')) return;
+    const allowed = user.permissions.some(
+      (permission) =>
+        (permission.entity === entity || permission.entity === '*') &&
+        (permission.action === action || permission.action === '*'),
+    );
+    if (!allowed) {
+      throw new ForbiddenException('权限不足，无法管理工单提醒');
     }
   }
 

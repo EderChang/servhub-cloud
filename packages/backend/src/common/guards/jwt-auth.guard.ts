@@ -149,7 +149,7 @@ export class JwtAuthGuard {
         ur.role.permissions.map((p) => ({
           entity: p.entity,
           action: p.action,
-          scope: p.scope,
+          scope: p.scope ?? ur.role.dataScope ?? null,
         })),
       );
 

@@ -101,8 +101,10 @@ export default function RoleList() {
       dataIndex: 'dataScope',
       key: 'dataScope',
       width: 110,
-      render: (val: string) => (
-        <Tag color="geekblue">{DATA_SCOPE_LABELS[val] ?? val}</Tag>
+      render: (val?: string | null) => (
+        <Tag color="geekblue">
+          {val ? DATA_SCOPE_LABELS[val] ?? val : '按权限项'}
+        </Tag>
       ),
     },
     {
@@ -151,14 +153,18 @@ export default function RoleList() {
               onClick={() => navigate(`/roles/${record.id}/edit`)}
             />
           </Tooltip>
-          {record.isSystem ? (
-            <Tooltip title="系统预置角色不可删除">
+          {record.isProtected || record.name === 'admin' ? (
+            <Tooltip title="超级管理员角色不可删除">
               <Button type="text" size="small" disabled icon={<DeleteOutlined />} />
             </Tooltip>
           ) : (
             <Popconfirm
               title="删除角色"
-              description={`确定要删除角色 "${record.label || record.name}" 吗？`}
+              description={
+                record.userCount
+                  ? `确定删除角色“${record.label || record.name}”吗？将同时解除 ${record.userCount} 个用户的该角色关联。`
+                  : `确定要删除角色“${record.label || record.name}”吗？`
+              }
               okText="删除"
               okType="danger"
               cancelText="取消"

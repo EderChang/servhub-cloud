@@ -51,7 +51,8 @@ model Role {
   name        String   @unique
   label       String
   description String?
-  dataScope   String   @default("self") // self | team | all
+  // 可选的角色级默认范围；为空时完全按每个权限项的 scope 控制
+  dataScope   String? // self | team | all
   isSystem    Boolean  @default(false)
   createdAt   DateTime @default(now())
   updatedAt   DateTime @updatedAt
@@ -79,7 +80,8 @@ model RolePermission {
   roleId String
   entity String
   action String // create | read | update | delete | export | assign | share
-  scope  String // self | team | all
+  // 可按实体 + 操作分别设置；为空时按最小权限 self 处理
+  scope  String? // self | team | all
 
   role Role @relation(fields: [roleId], references: [id], onDelete: Cascade)
 

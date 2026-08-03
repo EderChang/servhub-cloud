@@ -128,14 +128,22 @@ export class AttachmentsController {
 
   @Get()
   @ApiOperation({ summary: '附件列表 (支持按关联实体过滤)' })
-  findAll(@Query() query: QueryAttachmentDto) {
-    return this.attachmentsService.findAll(query);
+  findAll(
+    @Query() query: QueryAttachmentDto,
+    @CurrentUser() user: AuthenticatedUser,
+  ) {
+    return this.attachmentsService.findAll(query, user);
   }
 
   @Get(':id/download')
   @ApiOperation({ summary: '下载文件' })
-  async download(@Param('id') id: string, @Res() res: Response) {
-    const { absolutePath, attachment } = await this.attachmentsService.getFilePath(id);
+  async download(
+    @Param('id') id: string,
+    @CurrentUser() user: AuthenticatedUser,
+    @Res() res: Response,
+  ) {
+    const { absolutePath, attachment } =
+      await this.attachmentsService.getFilePathForUser(id, user);
     // 使用数据库存储的原始文件名, 避免磁盘路径乱码影响下载文件名
     res.download(absolutePath, attachment.name, (err) => {
       if (err) {
@@ -149,8 +157,13 @@ export class AttachmentsController {
 
   @Get(':id/preview')
   @ApiOperation({ summary: '预览文件 (图片/PDF 直接返回, 其他触发下载)' })
-  async preview(@Param('id') id: string, @Res() res: Response) {
-    const { absolutePath, attachment } = await this.attachmentsService.getFilePath(id);
+  async preview(
+    @Param('id') id: string,
+    @CurrentUser() user: AuthenticatedUser,
+    @Res() res: Response,
+  ) {
+    const { absolutePath, attachment } =
+      await this.attachmentsService.getFilePathForUser(id, user);
     const inlineTypes = ['image/', 'application/pdf'];
     const isInline = inlineTypes.some((t) => attachment.mimeType.startsWith(t));
     if (isInline) {

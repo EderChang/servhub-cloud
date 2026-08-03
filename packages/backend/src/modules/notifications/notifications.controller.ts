@@ -17,6 +17,7 @@ import {
   UpsertTicketReminderRuleDto,
 } from './dto';
 import { CurrentUser, AuthenticatedUser } from '../../common/decorators/current-user.decorator';
+import { RequirePermissions } from '../../common/decorators/permissions.decorator';
 
 @ApiTags('通知')
 @ApiBearerAuth('access-token')
@@ -26,12 +27,14 @@ export class NotificationsController {
 
   @Get('reminder-rules')
   @ApiOperation({ summary: '工单提醒规则列表' })
+  @RequirePermissions({ entity: 'Setting', action: 'read' })
   listReminderRules(@CurrentUser() user: AuthenticatedUser) {
     return this.notificationsService.listReminderRules(user);
   }
 
   @Post('reminder-rules')
   @ApiOperation({ summary: '新增工单提醒规则' })
+  @RequirePermissions({ entity: 'Setting', action: 'update' })
   createReminderRule(
     @Body() dto: UpsertTicketReminderRuleDto,
     @CurrentUser() user: AuthenticatedUser,
@@ -41,6 +44,7 @@ export class NotificationsController {
 
   @Patch('reminder-rules/:id')
   @ApiOperation({ summary: '修改工单提醒规则' })
+  @RequirePermissions({ entity: 'Setting', action: 'update' })
   updateReminderRule(
     @Param('id') id: string,
     @Body() dto: UpsertTicketReminderRuleDto,
@@ -51,6 +55,7 @@ export class NotificationsController {
 
   @Delete('reminder-rules/:id')
   @ApiOperation({ summary: '删除工单提醒规则' })
+  @RequirePermissions({ entity: 'Setting', action: 'update' })
   removeReminderRule(
     @Param('id') id: string,
     @CurrentUser() user: AuthenticatedUser,
@@ -60,6 +65,7 @@ export class NotificationsController {
 
   @Get('reminder-history')
   @ApiOperation({ summary: '工单提醒发送记录' })
+  @RequirePermissions({ entity: 'Setting', action: 'read' })
   reminderHistory(
     @CurrentUser() user: AuthenticatedUser,
     @Query('page') page?: number,

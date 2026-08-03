@@ -30,13 +30,14 @@ export class CreateRoleDto {
   description?: string;
 
   @ApiPropertyOptional({
-    description: '数据范围',
+    description:
+      '角色级默认数据范围，可留空；留空后由每个权限项单独决定范围',
     enum: ['self', 'team', 'all'],
-    default: 'self',
+    nullable: true,
   })
   @IsOptional()
   @IsEnum(['self', 'team', 'all'], { message: '数据范围值无效' })
-  dataScope?: DataScope;
+  dataScope?: DataScope | null;
 
   @ApiPropertyOptional({
     description: '是否系统预置角色 (创建时通常为 false)',
