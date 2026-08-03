@@ -145,8 +145,8 @@ SVERHUB_PROGRESS_FILE="${SVERHUB_PROGRESS_FILE:-/tmp/sverhub-deploy-progress.jso
 mkdir -p "$(dirname -- "$SVERHUB_PROGRESS_FILE")" 2>/dev/null || true
 # 初始化一份进度文件（phase=bootstrap）。每次重跑重置 bootstrapSteps，保留 deploySteps 历史
 _progress_init_bootstrap() {
-  python3 - "$SVERHUB_PROGRESS_FILE" <<'PY' 2>/dev/null || \
-  python  - "$SVERHUB_PROGRESS_FILE" <<'PY' 2>/dev/null || true
+  if command -v python3 >/dev/null 2>&1; then
+    python3 - "$SVERHUB_PROGRESS_FILE" <<'PY' 2>/dev/null || true
 import json, os, sys, datetime
 p = sys.argv[1]
 now = datetime.datetime.utcnow().replace(microsecond=0).isoformat() + "Z"
@@ -163,7 +163,7 @@ base = {
   "bootstrapSteps": [
     {"id":"prepare_dir",   "name":"准备安装目录",            "status":"pending", "desc":"检查 git / 创建 INSTALL_DIR"},
     {"id":"clone_pull",    "name":"拉取项目代码",            "status":"pending", "desc":"git clone（首次）或 git pull 更新到 Gitee main 分支"},
-    {"id":"install_deps",  "name":"安装系统依赖（node/nginx）","status":"pending","desc":"apt/yum 装 nodejs + npm + 可选 nginx + curl"},
+    {"id":"install_deps",  "name":"安装系统依赖（node/nginx）","status":"pending", "desc":"apt/yum 装 nodejs + npm + 可选 nginx + curl"},
     {"id":"start_backend", "name":"启动向导后端服务",        "status":"pending", "desc":"启动 Node setup-backend.js（默认 8787）"},
     {"id":"start_proxy",   "name":"启动前端代理（可选）",    "status":"pending", "desc":"临时 nginx 暴露 8088；NGINX_DISABLE=1 则 skipped"},
     {"id":"health_check",  "name":"健康检查",                "status":"pending", "desc":"curl 本地 /api/health 返回 200"},
@@ -172,7 +172,6 @@ base = {
   "notes": [],
   "lastError": None
 }
-# 如果已存在 deploySteps，保留它们（避免覆盖上一次的 deploy 进度）
 try:
   with open(p, "r", encoding="utf-8") as f:
     old = json.load(f) or {}
@@ -184,6 +183,45 @@ os.makedirs(os.path.dirname(p) or ".", exist_ok=True)
 with open(p, "w", encoding="utf-8") as f:
   json.dump(base, f, ensure_ascii=False, indent=2)
 PY
+  else
+    python  - "$SVERHUB_PROGRESS_FILE" <<'PY' 2>/dev/null || true
+import json, os, sys, datetime
+p = sys.argv[1]
+now = datetime.datetime.utcnow().replace(microsecond=0).isoformat() + "Z"
+base = {
+  "version": 1,
+  "phase": "bootstrap",
+  "phaseText": "启动向导：正在准备运行环境",
+  "startedAt": now,
+  "updatedAt": now,
+  "finishedAt": None,
+  "overallPercent": 0,
+  "currentStepId": None,
+  "estimatedSecondsLeft": None,
+  "bootstrapSteps": [
+    {"id":"prepare_dir",   "name":"准备安装目录",            "status":"pending", "desc":"检查 git / 创建 INSTALL_DIR"},
+    {"id":"clone_pull",    "name":"拉取项目代码",            "status":"pending", "desc":"git clone（首次）或 git pull 更新到 Gitee main 分支"},
+    {"id":"install_deps",  "name":"安装系统依赖（node/nginx）","status":"pending", "desc":"apt/yum 装 nodejs + npm + 可选 nginx + curl"},
+    {"id":"start_backend", "name":"启动向导后端服务",        "status":"pending", "desc":"启动 Node setup-backend.js（默认 8787）"},
+    {"id":"start_proxy",   "name":"启动前端代理（可选）",    "status":"pending", "desc":"临时 nginx 暴露 8088；NGINX_DISABLE=1 则 skipped"},
+    {"id":"health_check",  "name":"健康检查",                "status":"pending", "desc":"curl 本地 /api/health 返回 200"},
+  ],
+  "deploySteps": [],
+  "notes": [],
+  "lastError": None
+}
+try:
+  with open(p, "r", encoding="utf-8") as f:
+    old = json.load(f) or {}
+  if isinstance(old.get("deploySteps"), list) and len(old["deploySteps"]) > 0:
+    base["deploySteps"] = old["deploySteps"]
+except Exception:
+  pass
+os.makedirs(os.path.dirname(p) or ".", exist_ok=True)
+with open(p, "w", encoding="utf-8") as f:
+  json.dump(base, f, ensure_ascii=False, indent=2)
+PY
+  fi
 }
 # 把一个或多个 step 写为 status；extra 可以省略
 _progress_set() {
@@ -234,9 +272,9 @@ _progress_set() {
          -H "Content-Type: application/json" \
          -d "$(printf '{"steps":%s,"extra":%s}' "$items" "$extra_json")" >/dev/null 2>&1 || true
   else
-    # 回退：python 直接写 JSON
-    python3 - "$SVERHUB_PROGRESS_FILE" "$items" "$extra_json" <<'PY' 2>/dev/null || \
-    python  - "$SVERHUB_PROGRESS_FILE" "$items" "$extra_json" <<'PY' 2>/dev/null || true
+    # 回退：python 直接写 JSON（拆成两个独立 heredoc，各自有自己的 PY 终结符，避免 bash 解析错乱）
+    if command -v python3 >/dev/null 2>&1; then
+      python3 - "$SVERHUB_PROGRESS_FILE" "$items" "$extra_json" <<'PY' 2>/dev/null || true
 import json, sys, datetime
 p, items_json, extra_json = sys.argv[1], sys.argv[2], sys.argv[3]
 try:
@@ -273,6 +311,44 @@ try:
 except Exception:
   pass
 PY
+    else
+      python  - "$SVERHUB_PROGRESS_FILE" "$items" "$extra_json" <<'PY' 2>/dev/null || true
+import json, sys, datetime
+p, items_json, extra_json = sys.argv[1], sys.argv[2], sys.argv[3]
+try:
+  with open(p, "r", encoding="utf-8") as f: data = json.load(f)
+except Exception:
+  sys.exit(0)
+try: items = json.loads(items_json)
+except Exception: items = []
+now = datetime.datetime.utcnow().replace(microsecond=0).isoformat() + "Z"
+data.setdefault("bootstrapSteps", [])
+by_id = {s["id"]: s for s in data["bootstrapSteps"] if isinstance(s, dict) and "id" in s}
+for it in items:
+  sid, sts = it.get("id"), it.get("status")
+  if not sid: continue
+  step = by_id.get(sid)
+  if not step:
+    step = {"id": sid, "name": sid, "status": "pending", "desc": ""}
+    data["bootstrapSteps"].append(step)
+  step["status"] = sts or "running"
+  if sts == "running": data["currentStepId"] = sid
+bs = data.get("bootstrapSteps") or []
+if len(bs) > 0:
+  w = 100.0 / len(bs); acc = 0.0
+  for s in bs:
+    st = s.get("status") or "pending"
+    if st in ("ok", "skipped"): acc += w
+    elif st == "running": acc += w * 0.5
+  data["overallPercent"] = max(0, min(100, int(round(acc))))
+data["updatedAt"] = now
+if data.get("phase") not in ("bootstrap","deploy","done","error"): data["phase"] = "bootstrap"
+try:
+  with open(p, "w", encoding="utf-8") as f: json.dump(data, f, ensure_ascii=False, indent=2)
+except Exception:
+  pass
+PY
+    fi
   fi
 }
 # 开始：初始化 bootstrap 进度文件
@@ -528,7 +604,8 @@ EOF
   _progress_set health_check ok overallPercent=100 note="/api/health 返回 200"
   ok "健康检查通过：/api/health → 200"
   # 收尾：phase 保持 bootstrap，phaseText 提示用户开始 5 步配置
-  python3 - "$SVERHUB_PROGRESS_FILE" <<'PY' 2>/dev/null || python - "$SVERHUB_PROGRESS_FILE" <<'PY' 2>/dev/null || true
+  if command -v python3 >/dev/null 2>&1; then
+    python3 - "$SVERHUB_PROGRESS_FILE" <<'PY' 2>/dev/null || true
 import json, sys, datetime
 p = sys.argv[1]
 try:
@@ -542,6 +619,22 @@ data["finishedAt"] = None
 with open(p, "w", encoding="utf-8") as f:
   json.dump(data, f, ensure_ascii=False, indent=2)
 PY
+  else
+    python  - "$SVERHUB_PROGRESS_FILE" <<'PY' 2>/dev/null || true
+import json, sys, datetime
+p = sys.argv[1]
+try:
+  with open(p, "r", encoding="utf-8") as f: data = json.load(f)
+except Exception: sys.exit(0)
+data["phase"] = "config"
+data["phaseText"] = "向导就绪：请完成 5 步配置，然后在第 5 页点【一键部署】"
+data["overallPercent"] = 0
+data["currentStepId"] = None
+data["finishedAt"] = None
+with open(p, "w", encoding="utf-8") as f:
+  json.dump(data, f, ensure_ascii=False, indent=2)
+PY
+  fi
 
   # --- 5) 打印访问地址 ---
   HOST_IPV4="$(hostname -I 2>/dev/null | awk '{print $1}')"
