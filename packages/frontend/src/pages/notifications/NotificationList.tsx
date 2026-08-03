@@ -48,6 +48,7 @@ export default function NotificationList() {
   }, [load]);
 
   const openItem = async (item: NotificationItem) => {
+    window.dispatchEvent(new Event('notification-viewed'));
     if (!item.isRead) await notificationsApi.markRead(item.id);
     setItems((current) =>
       current.map((value) => value.id === item.id ? { ...value, isRead: true } : value),

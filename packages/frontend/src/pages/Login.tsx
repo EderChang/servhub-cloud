@@ -1,12 +1,13 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useState } from 'react';
 import { Navigate, useNavigate } from 'react-router-dom';
-import { Button, Checkbox, Form, Input, Typography, Alert, Grid, Spin } from 'antd';
+import { Button, Checkbox, Form, Input, Typography, Alert, Grid } from 'antd';
 import { LockOutlined, UserOutlined } from '@ant-design/icons';
 import { useAuthStore } from '../stores/auth';
 import { settingsApi } from '../api';
 import { DEFAULT_NAVIGATION_SETTINGS } from '../navigation/config';
 import AgreementModal from '../components/AgreementModal';
 import BackgroundMedia from '../components/BackgroundMedia';
+import StartupLoadingMask from '../components/StartupLoadingMask';
 
 const { Title, Text, Paragraph } = Typography;
 const { useBreakpoint } = Grid;
@@ -23,6 +24,10 @@ export default function Login() {
   const [agreementOpen, setAgreementOpen] = useState(false);
   const [brandingReady, setBrandingReady] = useState(false);
   const [backgroundReady, setBackgroundReady] = useState(false);
+  const [documentReady, setDocumentReady] = useState(document.readyState === 'complete');
+  const [fontsReady, setFontsReady] = useState(false);
+  const [logoReady, setLogoReady] = useState(false);
+  const [minimumDelayDone, setMinimumDelayDone] = useState(false);
 
   useEffect(() => {
     void settingsApi.publicBranding()
@@ -47,12 +52,66 @@ export default function Login() {
   const subtitle = branding.loginSubtitle || '一站式客服与工单数字化管理平台';
   const buttonText = branding.loginButtonText || '登录';
   const backgroundSource = branding.loginBackgroundUrl || '';
-  const pageReady = brandingReady && backgroundReady;
+  const resourcesReady = documentReady && fontsReady && brandingReady && logoReady && backgroundReady;
+  const pageReady = resourcesReady && minimumDelayDone;
 
   useEffect(() => {
     setBackgroundReady(!backgroundSource);
     return undefined;
   }, [backgroundSource]);
+
+  useEffect(() => {
+    if (document.readyState === 'complete') {
+      setDocumentReady(true);
+      return undefined;
+    }
+    const handleLoad = () => setDocumentReady(true);
+    window.addEventListener('load', handleLoad, { once: true });
+    return () => window.removeEventListener('load', handleLoad);
+  }, []);
+
+  useEffect(() => {
+    let active = true;
+    const fontSet = document.fonts;
+    if (!fontSet) {
+      setFontsReady(true);
+      return undefined;
+    }
+    void fontSet.ready.finally(() => {
+      if (active) setFontsReady(true);
+    });
+    return () => {
+      active = false;
+    };
+  }, []);
+
+  useEffect(() => {
+    if (!brandingReady) return;
+    setLogoReady(!branding.logoUrl);
+  }, [branding.logoUrl, brandingReady]);
+
+  useEffect(() => {
+    const timer = window.setTimeout(() => setMinimumDelayDone(true), 900);
+    return () => window.clearTimeout(timer);
+  }, []);
+
+  const markLogoReady = useCallback(() => setLogoReady(true), []);
+
+  const readyCount = [documentReady, fontsReady, brandingReady, logoReady, backgroundReady]
+    .filter(Boolean).length;
+  const loadingProgress = pageReady ? 100 : Math.min(96, 11 + readyCount * 17);
+  const loadingStatus = !documentReady
+    ? '正在加载页面资源'
+    : !brandingReady
+      ? '正在同步企业品牌配置'
+      : !fontsReady || !logoReady
+        ? '正在准备工作台界面'
+        : !backgroundReady
+          ? '正在缓冲高清背景视频'
+          : '正在建立安全登录环境';
+  const loadingDetail = !backgroundReady && backgroundSource
+    ? '视频达到稳定播放状态后将自动进入登录页'
+    : '正在校验资源完整性，请稍候';
 
   const defaultBgGradient = useMemo(
     () => 'linear-gradient(135deg, #1677ff 0%, #0958d9 50%, #003eb3 100%)',
@@ -121,6 +180,8 @@ export default function Login() {
           <img
             src={branding.logoUrl}
             alt={branding.brandTitle}
+            onLoad={markLogoReady}
+            onError={markLogoReady}
             style={{
               height: 64,
               width: 'auto',
@@ -179,6 +240,8 @@ export default function Login() {
               <img
                 src={branding.logoUrl}
                 alt={branding.brandTitle}
+                onLoad={markLogoReady}
+                onError={markLogoReady}
                 style={{ height: 48, marginBottom: 12 }}
               />
             )}
@@ -281,7 +344,16 @@ export default function Login() {
   const copyrightText = branding.copyright || defaultCopyright;
 
   return (
-    <div
+    <>
+      <StartupLoadingMask
+        visible={!pageReady}
+        brandTitle={branding.brandTitle || '客策 ServHub'}
+        status={loadingStatus}
+        detail={loadingDetail}
+        progress={loadingProgress}
+      />
+      <div
+      className={`servhub-login-page ${pageReady ? 'is-ready' : 'is-preparing'}`}
       style={{
         display: 'flex',
         flexDirection: 'column',
@@ -296,24 +368,6 @@ export default function Login() {
           flex: 1,
         }}
       >
-        {!pageReady && (
-          <div
-            style={{
-              position: 'fixed',
-              inset: 0,
-              zIndex: 9999,
-              display: 'flex',
-              alignItems: 'center',
-              justifyContent: 'center',
-              background: '#0a0a0a',
-            }}
-          >
-            <div style={{ textAlign: 'center', color: '#fff' }}>
-              <Spin size="large" />
-              <div style={{ marginTop: 14, fontSize: 14 }}>页面加载中...</div>
-            </div>
-          </div>
-        )}
         <BrandPanel onBackgroundReady={() => setBackgroundReady(true)} />
         <LoginFormPanel />
       </div>
@@ -341,6 +395,7 @@ export default function Login() {
         privacyPolicyContent={branding.privacyPolicyContent}
         copyrightStatementContent={branding.copyrightStatementContent}
       />
-    </div>
+      </div>
+    </>
   );
 }

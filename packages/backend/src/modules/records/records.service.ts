@@ -880,23 +880,6 @@ async duplicateRecord(entityName: string, id: string, user: AuthenticatedUser) {
       ? `${userName}催办「${recordName}」：${reason}`
       : `${userName}催办「${recordName}」，请及时处理`;
     await this.prisma.$transaction(async (tx: any) => {
-      for (const uid of receiverIds) {
-        await tx.notification.create({
-          data: {
-            userId: uid,
-            type: 'reminder',
-            title: `工单催办：${recordName}`,
-            body: message,
-            data: toJsonString({
-              entity: entityName,
-              recordId: id,
-              by: user.id,
-              reason,
-            }),
-            read: false,
-          },
-        });
-      }
       await tx.activity.create({
         data: {
           entityType: entityName,
@@ -910,6 +893,15 @@ async duplicateRecord(entityName: string, id: string, user: AuthenticatedUser) {
           userId: this.getActorUserId(user),
         },
       });
+    });
+    await this.notificationsService.notifyRecordReminder({
+      userIds: Array.from(receiverIds),
+      entityName,
+      recordId: id,
+      recordName,
+      byUserId: user.id,
+      message,
+      reason,
     });
     return {
       notified: Array.from(receiverIds).length,

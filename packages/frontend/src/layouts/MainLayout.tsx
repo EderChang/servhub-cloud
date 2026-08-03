@@ -808,7 +808,8 @@ export default function MainLayout() {
               flex: 1,
               minHeight: 0,
               margin: 0,
-              padding: isNarrow ? '6px 4px 2px' : '6px 6px 2px',
+              // Keep the workspace visually separated from the navigation tabs.
+              padding: isNarrow ? '10px 6px 4px' : '12px 10px 4px',
               overflow: 'auto',
               background: token.colorBgLayout,
             }}

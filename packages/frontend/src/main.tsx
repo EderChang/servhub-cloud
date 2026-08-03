@@ -53,3 +53,14 @@ ReactDOM.createRoot(document.getElementById('root')!).render(
     <Root />
   </React.StrictMode>,
 );
+
+// React 首帧绘制后再移除 HTML 内联启动遮罩。登录页自己的资源遮罩会无缝接管，
+// 从而避免 JS/CSS 尚未执行时短暂露出默认背景。
+window.requestAnimationFrame(() => {
+  window.requestAnimationFrame(() => {
+    const bootSplash = document.getElementById('app-boot-splash');
+    if (!bootSplash) return;
+    bootSplash.classList.add('is-handing-off');
+    window.setTimeout(() => bootSplash.remove(), 480);
+  });
+});

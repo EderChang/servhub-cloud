@@ -66,6 +66,7 @@ export const DEFAULT_NAVIGATION_SETTINGS: NavigationSettings = {
   copyrightStatementContent: '',
   helpNotificationSoundAttachmentId: '',
   ticketNotificationSoundAttachmentId: '',
+  ticketReminderSoundAttachmentId: '',
   copyright: `© ${new Date().getFullYear()} 客策 ServHub. 保留所有权利。`,
 };
 
@@ -156,6 +157,10 @@ export function normalizeNavigationSettings(
     ticketNotificationSoundAttachmentId:
       typeof value?.ticketNotificationSoundAttachmentId === 'string'
         ? value.ticketNotificationSoundAttachmentId
+        : '',
+    ticketReminderSoundAttachmentId:
+      typeof value?.ticketReminderSoundAttachmentId === 'string'
+        ? value.ticketReminderSoundAttachmentId
         : '',
     copyright: typeof value?.copyright === 'string' && value.copyright.trim() ? value.copyright : `© ${new Date().getFullYear()} 客策 ServHub. 保留所有权利。`,
   };

@@ -6,7 +6,10 @@ import { normalizeNavigationSettings } from '../../navigation/config';
 
 const { Text, Title } = Typography;
 
-type SoundKey = 'helpNotificationSoundAttachmentId' | 'ticketNotificationSoundAttachmentId';
+type SoundKey =
+  | 'helpNotificationSoundAttachmentId'
+  | 'ticketNotificationSoundAttachmentId'
+  | 'ticketReminderSoundAttachmentId';
 
 const SOUND_ITEMS: Array<{ key: SoundKey; title: string; description: string }> = [
   {
@@ -18,6 +21,11 @@ const SOUND_ITEMS: Array<{ key: SoundKey; title: string; description: string }> 
     key: 'ticketNotificationSoundAttachmentId',
     title: '新工单默认铃声',
     description: '工单提醒规则没有单独指定铃声时播放。',
+  },
+  {
+    key: 'ticketReminderSoundAttachmentId',
+    title: '工单催办铃声',
+    description: '有人点击工单“催办”后，接收人收到提醒时播放。',
   },
 ];
 

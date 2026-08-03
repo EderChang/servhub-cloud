@@ -48,6 +48,7 @@ const DEFAULT_NAVIGATION_SETTINGS: NavigationSettingsDto = {
   copyrightStatementContent: '',
   helpNotificationSoundAttachmentId: '',
   ticketNotificationSoundAttachmentId: '',
+  ticketReminderSoundAttachmentId: '',
   copyright: PRODUCT_COPYRIGHT,
 };
 
@@ -249,6 +250,7 @@ export class SettingsService {
       copyrightStatementContent: typeof saved?.copyrightStatementContent === 'string' ? saved.copyrightStatementContent : '',
       helpNotificationSoundAttachmentId: typeof saved?.helpNotificationSoundAttachmentId === 'string' ? saved.helpNotificationSoundAttachmentId : '',
       ticketNotificationSoundAttachmentId: typeof saved?.ticketNotificationSoundAttachmentId === 'string' ? saved.ticketNotificationSoundAttachmentId : '',
+      ticketReminderSoundAttachmentId: typeof saved?.ticketReminderSoundAttachmentId === 'string' ? saved.ticketReminderSoundAttachmentId : '',
       copyright: normalizeLegacyText(savedObject.copyright, PRODUCT_COPYRIGHT),
     };
   }
@@ -277,6 +279,7 @@ export class SettingsService {
       copyrightStatementContent: settings.copyrightStatementContent ?? '',
       helpNotificationSoundAttachmentId: settings.helpNotificationSoundAttachmentId ?? '',
       ticketNotificationSoundAttachmentId: settings.ticketNotificationSoundAttachmentId ?? '',
+      ticketReminderSoundAttachmentId: settings.ticketReminderSoundAttachmentId ?? '',
       copyright: normalizeLegacyText(settings.copyright, PRODUCT_COPYRIGHT),
     };
     await this.set(NAVIGATION_SETTING_KEY, normalized, 'json');

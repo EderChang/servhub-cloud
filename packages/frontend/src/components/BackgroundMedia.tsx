@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 
 type BackgroundMediaKind = 'image' | 'video' | 'unknown';
 
@@ -22,9 +22,16 @@ interface BackgroundMediaProps {
 
 export default function BackgroundMedia({ source, onReady }: BackgroundMediaProps) {
   const onReadyRef = useRef(onReady);
+  const readySourceRef = useRef<string>();
   const [mediaKind, setMediaKind] = useState<BackgroundMediaKind>(() =>
     detectBackgroundMediaKind(source),
   );
+
+  const notifyReady = useCallback(() => {
+    if (readySourceRef.current === source) return;
+    readySourceRef.current = source;
+    onReadyRef.current?.();
+  }, [source]);
 
   useEffect(() => {
     onReadyRef.current = onReady;
@@ -35,12 +42,16 @@ export default function BackgroundMedia({ source, onReady }: BackgroundMediaProp
     setMediaKind(detected);
 
     if (!source) {
-      onReadyRef.current?.();
+      notifyReady();
       return undefined;
     }
     if (detected !== 'unknown') return undefined;
 
     const controller = new AbortController();
+    const fallbackTimer = window.setTimeout(() => {
+      controller.abort();
+      setMediaKind('image');
+    }, 6000);
     void fetch(source, {
       method: 'HEAD',
       credentials: 'same-origin',
@@ -60,10 +71,14 @@ export default function BackgroundMedia({ source, onReady }: BackgroundMediaProp
           // 图片加载失败后还会自动切换为视频。
           setMediaKind('image');
         }
-      });
+      })
+      .finally(() => window.clearTimeout(fallbackTimer));
 
-    return () => controller.abort();
-  }, [source]);
+    return () => {
+      window.clearTimeout(fallbackTimer);
+      controller.abort();
+    };
+  }, [notifyReady, source]);
 
   if (!source) return null;
 
@@ -81,6 +96,12 @@ export default function BackgroundMedia({ source, onReady }: BackgroundMediaProp
   if (mediaKind === 'video') {
     return (
       <video
+        key={`video:${source}`}
+        ref={(element) => {
+          if (element && element.readyState >= HTMLMediaElement.HAVE_ENOUGH_DATA) {
+            notifyReady();
+          }
+        }}
         src={source}
         autoPlay
         muted
@@ -88,8 +109,8 @@ export default function BackgroundMedia({ source, onReady }: BackgroundMediaProp
         playsInline
         preload="auto"
         // 只有浏览器判断可以连续播放到结束时才解除页面遮罩，避免视频刚出首帧就露出登录表单。
-        onCanPlayThrough={() => onReadyRef.current?.()}
-        onError={() => onReadyRef.current?.()}
+        onCanPlayThrough={notifyReady}
+        onError={notifyReady}
         style={style}
       />
     );
@@ -97,15 +118,16 @@ export default function BackgroundMedia({ source, onReady }: BackgroundMediaProp
 
   return (
     <img
+      key={`image:${source}`}
       src={source}
       alt=""
-      onLoad={() => onReadyRef.current?.()}
+      onLoad={notifyReady}
       onError={() => {
         if (detectBackgroundMediaKind(source) === 'unknown') {
           setMediaKind('video');
           return;
         }
-        onReadyRef.current?.();
+        notifyReady();
       }}
       style={style}
     />

@@ -233,6 +233,11 @@ export class NavigationSettingsDto {
   ticketNotificationSoundAttachmentId?: string;
 
   @IsOptional()
+  @IsString()
+  @MaxLength(100)
+  ticketReminderSoundAttachmentId?: string;
+
+  @IsOptional()
   @IsArray()
   @ArrayMaxSize(30)
   @ValidateNested({ each: true })

@@ -583,6 +583,10 @@ export interface NotificationItem {
     requesterName?: string;
     description?: string;
     sourcePage?: string;
+    entity?: string;
+    recordId?: string;
+    by?: string;
+    reason?: string;
     event?: string;
   } | null;
   isRead: boolean;
@@ -810,6 +814,7 @@ export interface NavigationSettings {
   copyrightStatementContent?: string;
   helpNotificationSoundAttachmentId?: string;
   ticketNotificationSoundAttachmentId?: string;
+  ticketReminderSoundAttachmentId?: string;
   copyright?: string;
 }
 

@@ -87,6 +87,40 @@ export class NotificationsService {
     }
   }
 
+  /**
+   * Send a direct “催办” notification. Keep this in the notification module so
+   * the same payload shape and configurable sound are used by every caller.
+   */
+  async notifyRecordReminder(params: {
+    userIds: string[];
+    entityName: string;
+    recordId: string;
+    recordName: string;
+    byUserId: string;
+    message: string;
+    reason?: string;
+  }): Promise<void> {
+    if (params.userIds.length === 0) return;
+    const navigation = await this.settingsService.getNavigationSettings();
+    await this.createMany({
+      userIds: params.userIds,
+      type: 'ticket_reminder',
+      title: `工单催办：${params.recordName}`,
+      message: params.message,
+      data: {
+        entity: params.entityName,
+        recordId: params.recordId,
+        by: params.byUserId,
+        reason: params.reason,
+        event: 'ticket_reminder',
+        soundAttachmentId: navigation.ticketReminderSoundAttachmentId || null,
+        ...(params.entityName === 'Ticket'
+          ? { route: `/tickets/${params.recordId}` }
+          : {}),
+      },
+    });
+  }
+
   // 当前用户通知列表 (分页)
   async findAll(userId: string, query: QueryNotificationDto) {
     const { page = 1, pageSize = 20, isRead, type } = query;
@@ -242,41 +276,55 @@ export class NotificationsService {
         where: { eventType: 'ticket_created', isEnabled: true },
       });
       for (const rule of rules) {
-        const conditions = fromJsonString<ReminderCondition[]>(rule.conditions, []);
-        if (!this.matchesConditions(ticket, conditions, rule.conditionMode)) continue;
+        try {
+          const conditions = fromJsonString<ReminderCondition[]>(rule.conditions, []);
+          if (!this.matchesConditions(ticket, conditions, rule.conditionMode)) continue;
 
-        const teamIds = fromJsonString<string[]>(rule.teamIds, []);
-        const configuredUserIds = fromJsonString<string[]>(rule.userIds, []);
-        let recipientIds = configuredUserIds;
-        if (rule.recipientType === 'teams' && teamIds.length > 0) {
-          const members = await this.prisma.teamMember.findMany({
-            where: { teamId: { in: teamIds }, user: { status: 'active' } },
-            select: { userId: true },
+          const teamIds = fromJsonString<string[]>(rule.teamIds, []);
+          const configuredUserIds = fromJsonString<string[]>(rule.userIds, []);
+          let recipientIds = configuredUserIds;
+          // Accept the legacy singular value as well, so rules created by an
+          // older build continue to deliver to their selected teams.
+          const isTeamRecipient = ['teams', 'team'].includes(rule.recipientType);
+          if (isTeamRecipient && teamIds.length > 0) {
+            const members = await this.prisma.teamMember.findMany({
+              where: {
+                teamId: { in: teamIds },
+                user: { status: 'active', deletedAt: null },
+              },
+              select: { userId: true },
+            });
+            recipientIds = members.map((item) => item.userId);
+          }
+          recipientIds = Array.from(new Set(recipientIds));
+          if (recipientIds.length === 0) continue;
+
+          const values = {
+            id: ticket.id,
+            name: ticket.name,
+            ...(ticket.data ?? {}),
+          };
+          await this.createMany({
+            userIds: recipientIds,
+            type: 'ticket_reminder',
+            title: this.renderTemplate(rule.toastTitle, values),
+            message: this.renderTemplate(rule.toastMessage, values),
+            data: {
+              ticketId: ticket.id,
+              ticketName: ticket.name,
+              route: `/tickets/${ticket.id}`,
+              ruleId: rule.id,
+              soundAttachmentId: rule.soundAttachmentId || defaultSoundAttachmentId,
+              event: 'ticket_created',
+            },
           });
-          recipientIds = members.map((item) => item.userId);
+        } catch (error) {
+          // One malformed rule must not prevent other team/user rules from
+          // delivering their notifications.
+          this.logger.error(
+            `工单提醒规则 ${rule.id} 处理失败: ${error instanceof Error ? error.message : String(error)}`,
+          );
         }
-        recipientIds = Array.from(new Set(recipientIds));
-        if (recipientIds.length === 0) continue;
-
-        const values = {
-          id: ticket.id,
-          name: ticket.name,
-          ...(ticket.data ?? {}),
-        };
-        await this.createMany({
-          userIds: recipientIds,
-          type: 'ticket_reminder',
-          title: this.renderTemplate(rule.toastTitle, values),
-          message: this.renderTemplate(rule.toastMessage, values),
-          data: {
-            ticketId: ticket.id,
-            ticketName: ticket.name,
-            route: `/tickets/${ticket.id}`,
-            ruleId: rule.id,
-            soundAttachmentId: rule.soundAttachmentId || defaultSoundAttachmentId,
-            event: 'ticket_created',
-          },
-        });
       }
     } catch (error) {
       this.logger.error(

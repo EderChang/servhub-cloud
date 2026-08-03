@@ -5,8 +5,31 @@
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
     <meta name="theme-color" content="#1677ff" />
     <title>客策 ServHub 客服一体化平台</title>
+    <style>
+      html,body{margin:0;min-height:100%;background:#06111f}
+      #app-boot-splash{position:fixed;inset:0;z-index:2147483647;display:grid;place-items:center;overflow:hidden;color:#f8fbff;background:radial-gradient(circle at 50% 28%,rgba(27,113,255,.25),transparent 34%),linear-gradient(145deg,#071426 0%,#081c34 48%,#050d18 100%);font-family:-apple-system,BlinkMacSystemFont,"PingFang SC","Microsoft YaHei",sans-serif;transition:opacity .42s ease,visibility .42s ease}
+      #app-boot-splash.is-handing-off{opacity:0;visibility:hidden;pointer-events:none}
+      .boot-grid{position:absolute;inset:-20%;opacity:.2;background-image:linear-gradient(rgba(106,164,255,.16) 1px,transparent 1px),linear-gradient(90deg,rgba(106,164,255,.16) 1px,transparent 1px);background-size:48px 48px;transform:perspective(540px) rotateX(62deg) translateY(33%);mask-image:linear-gradient(to bottom,transparent,#000 30%,transparent 88%);animation:boot-grid 12s linear infinite}
+      .boot-glow{position:absolute;width:38vw;height:38vw;border-radius:50%;background:rgba(25,113,255,.16);filter:blur(70px);animation:boot-glow 5s ease-in-out infinite alternate}
+      .boot-card{position:relative;width:min(390px,calc(100vw - 42px));padding:30px 30px 26px;border:1px solid rgba(151,193,255,.2);border-radius:24px;background:linear-gradient(145deg,rgba(15,39,69,.9),rgba(7,22,42,.76));box-shadow:0 28px 80px rgba(0,0,0,.38),inset 0 1px 0 rgba(255,255,255,.08);backdrop-filter:blur(24px);text-align:center}
+      .boot-brand{display:flex;align-items:center;justify-content:center;gap:11px;margin-bottom:26px;font-size:12px;letter-spacing:.18em;color:#a9c9f7}.boot-mark{display:grid;place-items:center;width:34px;height:34px;border-radius:10px;background:linear-gradient(145deg,#3b8cff,#0b5fd6);font-weight:800;font-size:12px;letter-spacing:0;color:#fff;box-shadow:0 8px 24px rgba(22,119,255,.35)}
+      .boot-engine{position:relative;width:142px;height:142px;margin:0 auto 24px}.boot-ring{position:absolute;inset:8px;border:1px solid rgba(109,176,255,.35);border-top-color:#6db0ff;border-radius:50%;animation:boot-spin 1.8s linear infinite}.boot-ring:after{content:"";position:absolute;inset:20px;border:1px dashed rgba(131,197,255,.42);border-radius:50%;animation:boot-spin 2.8s linear infinite reverse}.boot-core{position:absolute;inset:45px;display:grid;place-items:center;border-radius:16px;background:linear-gradient(145deg,#1c7dff,#0a4caf);box-shadow:0 0 0 10px rgba(30,126,255,.08),0 0 35px rgba(37,132,255,.45);font-weight:800;font-size:15px;animation:boot-core 1.8s ease-in-out infinite}
+      .boot-title{font-size:18px;font-weight:650;letter-spacing:.02em}.boot-desc{margin-top:8px;color:#8daacb;font-size:13px}.boot-progress{height:4px;margin-top:24px;border-radius:10px;background:rgba(155,195,241,.13);overflow:hidden}.boot-progress i{display:block;width:42%;height:100%;border-radius:inherit;background:linear-gradient(90deg,#28c7ff,#3478ff,#7d7cff);box-shadow:0 0 16px rgba(42,151,255,.8);animation:boot-progress 1.7s ease-in-out infinite}
+      @keyframes boot-spin{to{transform:rotate(360deg)}}@keyframes boot-core{50%{transform:scale(1.06);filter:brightness(1.12)}}@keyframes boot-progress{0%{transform:translateX(-115%)}100%{transform:translateX(290%)}}@keyframes boot-grid{to{background-position:0 48px,48px 0}}@keyframes boot-glow{to{transform:scale(1.18);opacity:.7}}
+      @media(prefers-reduced-motion:reduce){#app-boot-splash *{animation-duration:.01ms!important;animation-iteration-count:1!important}}
+    </style>
   </head>
   <body>
+    <div id="app-boot-splash" role="status" aria-live="polite" aria-label="正在加载客策 ServHub">
+      <div class="boot-grid"></div><div class="boot-glow"></div>
+      <div class="boot-card">
+        <div class="boot-brand"><span class="boot-mark">SH</span><span>客策 SERVHUB · ENTERPRISE CLOUD</span></div>
+        <div class="boot-engine"><span class="boot-ring"></span><span class="boot-core">SH</span></div>
+        <div class="boot-title">正在启动企业服务工作台</div>
+        <div class="boot-desc">正在加载安全组件与页面资源</div>
+        <div class="boot-progress"><i></i></div>
+      </div>
+    </div>
     <div id="root"></div>
     <script type="module" src="/src/main.tsx"></script>
   </body>

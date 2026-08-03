@@ -18,7 +18,7 @@ import {
   RightOutlined,
 } from '@ant-design/icons';
 import dayjs from 'dayjs';
-import { useNavigate } from 'react-router-dom';
+import { useLocation, useNavigate } from 'react-router-dom';
 import {
   attachmentsApi,
   notificationsApi,
@@ -32,11 +32,47 @@ export default function NotificationCenter() {
   const [unread, setUnread] = useState(0);
   const [loaded, setLoaded] = useState(false);
   const seen = useRef(new Set<string>());
+  const activeAudio = useRef<HTMLAudioElement | null>(null);
+  const activeAudioUrl = useRef<string | null>(null);
+  const activeAudioContext = useRef<AudioContext | null>(null);
+  const activeOscillator = useRef<OscillatorNode | null>(null);
+  const soundRequest = useRef(0);
   const navigate = useNavigate();
+  const location = useLocation();
   const { token } = theme.useToken();
+
+  const stopSound = useCallback(() => {
+    soundRequest.current += 1;
+
+    if (activeAudio.current) {
+      activeAudio.current.pause();
+      activeAudio.current.currentTime = 0;
+      activeAudio.current = null;
+    }
+    if (activeAudioUrl.current) {
+      URL.revokeObjectURL(activeAudioUrl.current);
+      activeAudioUrl.current = null;
+    }
+    if (activeOscillator.current) {
+      try {
+        activeOscillator.current.stop();
+      } catch {
+        // The oscillator may already have finished.
+      }
+      activeOscillator.current.disconnect();
+      activeOscillator.current = null;
+    }
+    if (activeAudioContext.current) {
+      void activeAudioContext.current.close().catch(() => undefined);
+      activeAudioContext.current = null;
+    }
+  }, []);
 
   const acknowledge = useCallback(
     async (item: NotificationItem, shouldNavigate = true) => {
+      // Acknowledge/viewing a notification is also the explicit stop action for
+      // any active help or reminder sound.
+      stopSound();
       if (!item.isRead) {
         await notificationsApi.markRead(item.id).catch(() => undefined);
         setItems((current) =>
@@ -48,10 +84,11 @@ export default function NotificationCenter() {
       }
       if (shouldNavigate && item.data?.route) navigate(item.data.route);
     },
-    [navigate],
+    [navigate, stopSound],
   );
 
   const playBeep = useCallback(() => {
+    stopSound();
     try {
       const AudioCtx = window.AudioContext || (window as unknown as { webkitAudioContext: typeof AudioContext }).webkitAudioContext;
       const ctx = new AudioCtx();
@@ -59,6 +96,8 @@ export default function NotificationCenter() {
       const gain = ctx.createGain();
       oscillator.connect(gain);
       gain.connect(ctx.destination);
+      activeAudioContext.current = ctx;
+      activeOscillator.current = oscillator;
       oscillator.frequency.setValueAtTime(880, ctx.currentTime);
       oscillator.frequency.setValueAtTime(1100, ctx.currentTime + 0.12);
       gain.gain.setValueAtTime(0.001, ctx.currentTime);
@@ -66,28 +105,56 @@ export default function NotificationCenter() {
       gain.gain.exponentialRampToValueAtTime(0.001, ctx.currentTime + 0.3);
       oscillator.start(ctx.currentTime);
       oscillator.stop(ctx.currentTime + 0.3);
-      oscillator.addEventListener('ended', () => ctx.close(), { once: true });
+      oscillator.addEventListener('ended', () => {
+        if (activeOscillator.current === oscillator) activeOscillator.current = null;
+        if (activeAudioContext.current === ctx) activeAudioContext.current = null;
+        void ctx.close().catch(() => undefined);
+      }, { once: true });
     } catch {
       // Browsers may block audio until the user has interacted with the page.
     }
-  }, []);
+  }, [stopSound]);
 
   const playSound = useCallback(async (attachmentId?: string | null) => {
+    stopSound();
+    const requestId = soundRequest.current;
     if (!attachmentId) {
       playBeep();
       return;
     }
     try {
       const blob = await attachmentsApi.previewBlob(attachmentId);
+      if (requestId !== soundRequest.current) return;
       const url = URL.createObjectURL(blob);
       const audio = new Audio(url);
-      audio.addEventListener('ended', () => URL.revokeObjectURL(url), { once: true });
+      activeAudio.current = audio;
+      activeAudioUrl.current = url;
+      audio.addEventListener('ended', () => {
+        if (activeAudio.current === audio) activeAudio.current = null;
+        if (activeAudioUrl.current === url) {
+          URL.revokeObjectURL(url);
+          activeAudioUrl.current = null;
+        }
+      }, { once: true });
       await audio.play();
     } catch {
       // Fallback to beep if attachment playback fails.
-      playBeep();
+      if (requestId === soundRequest.current) playBeep();
     }
-  }, [playBeep]);
+  }, [playBeep, stopSound]);
+
+  useEffect(() => {
+    // Navigating to the notification detail/list is an implicit “查看” action.
+    stopSound();
+  }, [location.pathname, stopSound]);
+
+  useEffect(() => {
+    const handleViewed = () => stopSound();
+    window.addEventListener('notification-viewed', handleViewed);
+    return () => window.removeEventListener('notification-viewed', handleViewed);
+  }, [stopSound]);
+
+  useEffect(() => () => stopSound(), [stopSound]);
 
   const refresh = useCallback(async () => {
     if (!navigator.onLine) return;
@@ -156,6 +223,7 @@ export default function NotificationCenter() {
           icon={<CheckOutlined />}
           disabled={unread === 0}
           onClick={async () => {
+            stopSound();
             await notificationsApi.markAllRead();
             setItems((current) => current.map((item) => ({ ...item, isRead: true })));
             setUnread(0);
@@ -206,7 +274,10 @@ export default function NotificationCenter() {
         type="link"
         block
         style={{ height: 42 }}
-        onClick={() => navigate('/notifications')}
+        onClick={() => {
+          stopSound();
+          navigate('/notifications');
+        }}
       >
         查看全部 <RightOutlined />
       </Button>
@@ -300,6 +371,7 @@ export default function NotificationCenter() {
                   style={{ padding: 0 }}
                   onClick={(event) => {
                     event.stopPropagation();
+                    void acknowledge(item, false);
                     navigate('/notifications');
                   }}
                 >
