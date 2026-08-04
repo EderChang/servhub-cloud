@@ -1,4 +1,4 @@
-import { Injectable, Logger, NotFoundException } from '@nestjs/common';
+import { BadRequestException, Injectable, Logger, NotFoundException } from '@nestjs/common';
 import { PrismaService } from '../../prisma/prisma.service';
 import {
   NavigationSettingsDto,
@@ -8,6 +8,7 @@ import {
 
 // 公开设置 key 前缀 (无需认证即可访问)
 const PUBLIC_PREFIXES = ['public.', 'site.', 'app.'];
+const PROTECTED_PREFIXES = ['webPush.vapid.'];
 const NAVIGATION_SETTING_KEY = 'navigation.layout';
 const SESSION_SECURITY_SETTING_KEY = 'security.session';
 const PRODUCT_BRAND_TITLE = '客策 ServHub 客服一体化平台';
@@ -71,6 +72,10 @@ function normalizeLegacyText(value: unknown, fallback: string): string {
 
 function isPublicKey(key: string): boolean {
   return PUBLIC_PREFIXES.some((p) => key.startsWith(p));
+}
+
+function isProtectedKey(key: string): boolean {
+  return PROTECTED_PREFIXES.some((prefix) => key.startsWith(prefix));
 }
 
 @Injectable()
@@ -142,13 +147,14 @@ export class SettingsService {
   }
   async getAll(): Promise<Array<{ key: string; value: unknown; type: string }>> {
     const settings = await this.prisma.setting.findMany();
-    return settings.map((s) => ({
+    return settings.filter((setting) => !isProtectedKey(setting.key)).map((s) => ({
       key: s.key,
       value: this.castValue(s.value, s.type),
       type: s.type,
     }));
   }
   async getOne(key: string) {
+    if (isProtectedKey(key)) throw new NotFoundException(`设置项 "${key}" 不存在`);
     const setting = await this.prisma.setting.findUnique({ where: { key } });
     if (!setting) {
       throw new NotFoundException(`设置项 "${key}" 不存在`);
@@ -160,6 +166,7 @@ export class SettingsService {
     };
   }
   async update(key: string, value: string, type?: SettingType) {
+    if (isProtectedKey(key)) throw new BadRequestException('该系统密钥不允许手动修改');
     // 若未指定 type, 沿用已存在记录的 type, 否则默认 string
     let finalType: SettingType;
     if (type) {
@@ -182,6 +189,7 @@ export class SettingsService {
     };
   }
   async remove(key: string) {
+    if (isProtectedKey(key)) throw new BadRequestException('该系统密钥不允许删除');
     const setting = await this.prisma.setting.findUnique({ where: { key } });
     if (!setting) {
       throw new NotFoundException(`设置项 "${key}" 不存在`);

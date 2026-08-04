@@ -24,7 +24,7 @@ export interface ApiEnvelope<T = unknown> {
 // 取消上一次未完成请求的 token (仅用于示例: 暂未启用)
 const client: AxiosInstance = axios.create({
   baseURL: '/api',
-  timeout: 30000,
+  timeout: 60000,
   headers: {
     'Content-Type': 'application/json',
   },
@@ -164,6 +164,16 @@ client.interceptors.response.use(
       } finally {
         isRefreshing = false;
       }
+    }
+
+    const timedOut = err.code === 'ECONNABORTED'
+      || String(err.message ?? '').toLowerCase().includes('timeout');
+    if (timedOut) {
+      const timeoutMs = Number(err.config?.timeout) || 60_000;
+      const timeoutSeconds = Math.max(1, Math.round(timeoutMs / 1000));
+      const timeoutMessage = `请求处理时间较长（已等待 ${timeoutSeconds} 秒），请稍后重试；导入或同步任务可缩小单次数据量`;
+      if (!silentError) message.error(timeoutMessage);
+      return Promise.reject(new Error(timeoutMessage));
     }
 
     // 解析错误响应体 (必须在 403 检查之前声明, 避免 TDZ 问题)

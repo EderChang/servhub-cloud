@@ -102,7 +102,10 @@ export default function MailSettingsPanel() {
     try {
       if (!(await save())) return;
       const result = await mailApi.test(protocol);
-      message.success(`${result.message}（${result.elapsedMs}ms）`);
+      if (!result) throw new Error('邮件测试接口未返回结果');
+      message.success(
+        `${result.message || `${protocol.toUpperCase()} 连接测试成功`}（${result.elapsedMs ?? 0}ms）`,
+      );
     } catch (error) {
       message.error((error as { message?: string }).message ?? `${protocol.toUpperCase()} 测试失败`);
     } finally { setTesting(undefined); }

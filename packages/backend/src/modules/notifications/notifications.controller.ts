@@ -13,6 +13,8 @@ import { NotificationsService } from './notifications.service';
 import {
   PresenceHeartbeatDto,
   QueryNotificationDto,
+  RemoveBrowserPushSubscriptionDto,
+  SaveBrowserPushSubscriptionDto,
   SendHelpRequestDto,
   UpsertTicketReminderRuleDto,
 } from './dto';
@@ -72,6 +74,30 @@ export class NotificationsController {
     @Query('pageSize') pageSize?: number,
   ) {
     return this.notificationsService.reminderHistory(user, page, pageSize);
+  }
+
+  @Get('push/config')
+  @ApiOperation({ summary: '获取浏览器推送订阅配置' })
+  browserPushConfig() {
+    return this.notificationsService.browserPushConfig();
+  }
+
+  @Post('push/subscribe')
+  @ApiOperation({ summary: '订阅当前浏览器的 Windows 桌面通知' })
+  subscribeBrowserPush(
+    @Body() dto: SaveBrowserPushSubscriptionDto,
+    @CurrentUser() user: AuthenticatedUser,
+  ) {
+    return this.notificationsService.subscribeBrowserPush(user.id, dto);
+  }
+
+  @Post('push/unsubscribe')
+  @ApiOperation({ summary: '取消当前浏览器的桌面通知订阅' })
+  unsubscribeBrowserPush(
+    @Body() dto: RemoveBrowserPushSubscriptionDto,
+    @CurrentUser() user: AuthenticatedUser,
+  ) {
+    return this.notificationsService.unsubscribeBrowserPush(user.id, dto.endpoint);
   }
 
   @Post('presence/heartbeat')

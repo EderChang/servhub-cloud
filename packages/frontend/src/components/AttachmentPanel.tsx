@@ -10,9 +10,11 @@ import {
 import {
   Button,
   Empty,
+  Image,
   List,
   Popconfirm,
   Space,
+  Spin,
   Tag,
   Typography,
   message,
@@ -21,6 +23,7 @@ import {
 import {
   DeleteOutlined,
   DownloadOutlined,
+  EyeOutlined,
   FileOutlined,
   PaperClipOutlined,
   PictureOutlined,
@@ -30,6 +33,105 @@ import { attachmentsApi, type Attachment } from '../api';
 import { extractClipboardImageFiles } from '../utils/clipboardFiles';
 
 const { Text } = Typography;
+
+type AttachmentItem = Attachment | File;
+
+function isExistingAttachment(item: AttachmentItem): item is Attachment {
+  return 'id' in item;
+}
+
+function isImageAttachment(item: AttachmentItem) {
+  const mimeType = isExistingAttachment(item) ? item.mimeType : item.type;
+  return mimeType.startsWith('image/')
+    || /\.(?:avif|bmp|gif|heic|heif|jpe?g|png|svg|webp)$/i.test(item.name);
+}
+
+function AttachmentThumbnail({ item }: { item: AttachmentItem }) {
+  const { token } = theme.useToken();
+  const [src, setSrc] = useState<string>();
+  const [failed, setFailed] = useState(false);
+  const isImage = isImageAttachment(item);
+
+  useEffect(() => {
+    if (!isImage) {
+      setSrc(undefined);
+      setFailed(false);
+      return undefined;
+    }
+
+    let active = true;
+    let objectUrl: string | undefined;
+    setSrc(undefined);
+    setFailed(false);
+
+    const loadPreview = async () => {
+      try {
+        const blob = isExistingAttachment(item)
+          ? await attachmentsApi.previewBlob(item.id)
+          : item;
+        if (!active) return;
+        objectUrl = URL.createObjectURL(blob);
+        setSrc(objectUrl);
+      } catch {
+        if (active) setFailed(true);
+      }
+    };
+
+    void loadPreview();
+    return () => {
+      active = false;
+      if (objectUrl) URL.revokeObjectURL(objectUrl);
+    };
+  }, [isImage, item]);
+
+  const fallback = (
+    <div
+      style={{
+        width: 52,
+        height: 52,
+        display: 'flex',
+        alignItems: 'center',
+        justifyContent: 'center',
+        borderRadius: 6,
+        color: token.colorPrimary,
+        background: token.colorFillAlter,
+      }}
+    >
+      <FileOutlined style={{ fontSize: 22 }} />
+    </div>
+  );
+
+  if (!isImage || failed) return fallback;
+  if (!src) {
+    return (
+      <div
+        style={{
+          width: 52,
+          height: 52,
+          display: 'flex',
+          alignItems: 'center',
+          justifyContent: 'center',
+          borderRadius: 6,
+          background: token.colorFillAlter,
+        }}
+      >
+        <Spin size="small" />
+      </div>
+    );
+  }
+
+  return (
+    <Image
+      src={src}
+      alt={item.name}
+      width={52}
+      height={52}
+      style={{ objectFit: 'cover', borderRadius: 6 }}
+      preview={{ mask: <EyeOutlined /> }}
+      onError={() => setFailed(true)}
+    />
+  );
+}
 
 function formatFileSize(bytes: number) {
   if (bytes < 1024) return `${bytes} B`;
@@ -166,7 +268,7 @@ const AttachmentPanel = forwardRef<AttachmentPanelHandle, AttachmentPanelProps>(
     await load();
   };
 
-  const dataSource: Array<Attachment | File> = entityId ? items : pendingFiles;
+  const dataSource: AttachmentItem[] = entityId ? items : pendingFiles;
 
   return (
     <div onPaste={handlePaste}>
@@ -291,7 +393,7 @@ const AttachmentPanel = forwardRef<AttachmentPanelHandle, AttachmentPanelProps>(
                 }
               >
                 <List.Item.Meta
-                  avatar={<FileOutlined style={{ color: token.colorPrimary }} />}
+                  avatar={<AttachmentThumbnail item={item} />}
                   title={item.name}
                   description={formatFileSize(item.size)}
                 />

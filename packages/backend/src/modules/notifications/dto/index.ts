@@ -3,6 +3,7 @@ import {
   IsArray,
   IsBoolean,
   IsIn,
+  MaxLength,
   IsOptional,
   IsString,
   ValidateNested,
@@ -102,4 +103,33 @@ export class SendHelpRequestDto {
 
   @IsString()
   sourcePage!: string;
+}
+
+export class BrowserPushKeysDto {
+  @IsString()
+  @MaxLength(1000)
+  p256dh!: string;
+
+  @IsString()
+  @MaxLength(1000)
+  auth!: string;
+}
+
+export class SaveBrowserPushSubscriptionDto {
+  @IsString()
+  @MaxLength(4000)
+  endpoint!: string;
+
+  @IsOptional()
+  expirationTime?: number | null;
+
+  @ValidateNested()
+  @Type(() => BrowserPushKeysDto)
+  keys!: BrowserPushKeysDto;
+}
+
+export class RemoveBrowserPushSubscriptionDto {
+  @IsString()
+  @MaxLength(4000)
+  endpoint!: string;
 }

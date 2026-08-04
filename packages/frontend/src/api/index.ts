@@ -21,6 +21,9 @@ import type {
   Permission,
   OcrFieldMappingConfig,
 } from '@shared/types';
+
+const LONG_REQUEST_TIMEOUT = 120_000;
+const BULK_REQUEST_TIMEOUT = 300_000;
 export interface QueryParams {
   page?: number;
   pageSize?: number;
@@ -306,6 +309,7 @@ export const recordsApi = {
       url: `/records/${entityName}/export`,
       params,
       responseType: 'blob',
+      timeout: LONG_REQUEST_TIMEOUT,
     }),
   importPreview: (entityName: string, file: File) => {
     const formData = new FormData();
@@ -321,6 +325,7 @@ export const recordsApi = {
       url: `/records/${entityName}/import/preview`,
       data: formData,
       headers: { 'Content-Type': 'multipart/form-data' },
+      timeout: BULK_REQUEST_TIMEOUT,
     });
   },
   import: (entityName: string, file: File) => {
@@ -331,6 +336,7 @@ export const recordsApi = {
       url: `/records/${entityName}/import`,
       data: formData,
       headers: { 'Content-Type': 'multipart/form-data' },
+      timeout: BULK_REQUEST_TIMEOUT,
     });
   },
   activities: (entityName: string, id: string) =>
@@ -494,6 +500,7 @@ export const attachmentsApi = {
       url: '/attachments/upload',
       data: formData,
       headers: { 'Content-Type': 'multipart/form-data' },
+      timeout: LONG_REQUEST_TIMEOUT,
     });
   },
   uploadMultiple: (files: File[], relatedEntityType: string, relatedEntityId: string) => {
@@ -506,6 +513,7 @@ export const attachmentsApi = {
       url: '/attachments/upload-multiple',
       data: formData,
       headers: { 'Content-Type': 'multipart/form-data' },
+      timeout: LONG_REQUEST_TIMEOUT,
     });
   },
   list: (
@@ -616,6 +624,12 @@ export interface TicketReminderRule {
   updatedAt: string;
 }
 
+export interface BrowserPushSubscriptionPayload {
+  endpoint: string;
+  expirationTime?: number | null;
+  keys: { p256dh: string; auth: string };
+}
+
 export interface OnlineColleague {
   id: string;
   username: string;
@@ -630,6 +644,23 @@ export interface OnlineColleague {
 const silentHeaders = { 'X-Silent-Error': '1' };
 
 export const notificationsApi = {
+  browserPushConfig: () =>
+    request<{ supported: boolean; publicKey: string }>({
+      method: 'GET',
+      url: '/notifications/push/config',
+    }),
+  subscribeBrowserPush: (data: BrowserPushSubscriptionPayload) =>
+    request<{ subscribed: true }>({
+      method: 'POST',
+      url: '/notifications/push/subscribe',
+      data,
+    }),
+  unsubscribeBrowserPush: (endpoint: string) =>
+    request<{ subscribed: false }>({
+      method: 'POST',
+      url: '/notifications/push/unsubscribe',
+      data: { endpoint },
+    }),
   list: (
     params: {
       page?: number;
@@ -717,6 +748,17 @@ export const notificationsApi = {
     }),
 };
 export const dashboardApi = {
+  getLayout: () =>
+    request<{ customized: boolean; widgets: BiOverviewLayoutWidget[] }>({
+      method: 'GET',
+      url: '/dashboard/layout',
+    }),
+  updateLayout: (widgets: BiOverviewLayoutWidget[]) =>
+    request<{ customized: boolean; widgets: BiOverviewLayoutWidget[] }>({
+      method: 'PUT',
+      url: '/dashboard/layout',
+      data: { widgets },
+    }),
   stats: () =>
     request<{
       total: number;
@@ -1336,6 +1378,7 @@ export const biApi = {
       url: '/bi/upload/preview',
       data: formData,
       headers: { 'Content-Type': 'multipart/form-data' },
+      timeout: BULK_REQUEST_TIMEOUT,
     }),
   uploadConfirm: (formData: FormData) =>
     request<BiDataset>({
@@ -1343,6 +1386,7 @@ export const biApi = {
       url: '/bi/upload/confirm',
       data: formData,
       headers: { 'Content-Type': 'multipart/form-data' },
+      timeout: BULK_REQUEST_TIMEOUT,
     }),
   getDatasets: (params: any) =>
     request<{
@@ -1445,6 +1489,7 @@ export const biApi = {
       url: '/bi/export/data',
       data,
       responseType: 'blob',
+      timeout: LONG_REQUEST_TIMEOUT,
     }),
   exportSnapshot: (data: any) =>
     request<Blob>({
@@ -1452,6 +1497,7 @@ export const biApi = {
       url: '/bi/export/snapshot',
       data,
       responseType: 'blob',
+      timeout: LONG_REQUEST_TIMEOUT,
     }),
 
   // 布局
@@ -1552,7 +1598,7 @@ export const biApi = {
       recordCount: number;
       skippedRows: number;
       message: string;
-    }>({ method: 'POST', url: `/bi/api-sources/${id}/sync` }),
+    }>({ method: 'POST', url: `/bi/api-sources/${id}/sync`, timeout: BULK_REQUEST_TIMEOUT }),
   testApiSource: (id: string) =>
     request<{
       success: boolean;
@@ -1560,7 +1606,7 @@ export const biApi = {
       recordCount: number;
       fields: string[];
       preview: Array<Record<string, unknown>>;
-    }>({ method: 'POST', url: `/bi/api-sources/${id}/test` }),
+    }>({ method: 'POST', url: `/bi/api-sources/${id}/test`, timeout: BULK_REQUEST_TIMEOUT }),
 
   // 看板实体
   getDashboardDefinitions: (params?: { includeInactive?: boolean }) =>
@@ -1635,6 +1681,7 @@ export const biApi = {
       url: '/bi/overview/export',
       data,
       responseType: 'blob',
+      timeout: LONG_REQUEST_TIMEOUT,
     }),
 };
 export type HrmsSourceKind = 'bi_dashboard' | 'external_api';
@@ -1947,7 +1994,7 @@ export const hrmsApi = {
       recordCount: number;
       skippedRows: number;
       message: string;
-    }>({ method: 'POST', url: `/hrms/bindings/${id}/sync` }),
+    }>({ method: 'POST', url: `/hrms/bindings/${id}/sync`, timeout: BULK_REQUEST_TIMEOUT }),
   getSourceFields: (params: {
     sourceKind: HrmsSourceKind;
     shopScope?: HrmsShopScope;
@@ -2179,6 +2226,7 @@ export const hrmsApi = {
       method: 'POST',
       url: '/hrms/schedules/import',
       data,
+      timeout: BULK_REQUEST_TIMEOUT,
     });
   },
   downloadScheduleImportTemplate: () =>
@@ -2417,7 +2465,12 @@ export const knowledgeApi = {
     }>,
   ) => request({ method: 'PUT', url: `/knowledge/${id}`, data }),
   remove: (id: string) => request({ method: 'DELETE', url: `/knowledge/${id}` }),
-  import: (text: string) => request({ method: 'POST', url: '/knowledge/import', data: { text } }),
+  import: (text: string) => request({
+    method: 'POST',
+    url: '/knowledge/import',
+    data: { text },
+    timeout: LONG_REQUEST_TIMEOUT,
+  }),
   categories: () => request<string[]>({ method: 'GET', url: '/knowledge/categories' }),
 };
 
@@ -2585,6 +2638,7 @@ export const costComparisonApi = {
       url: '/cost-comparison/export',
       data,
       responseType: 'blob',
+      timeout: LONG_REQUEST_TIMEOUT,
     }),
   createRun: (
     data: CostComparisonInput & {
@@ -2627,5 +2681,6 @@ export const costComparisonApi = {
       url: '/cost-comparison/compare/export',
       params: { months: months.join(',') },
       responseType: 'blob',
+      timeout: LONG_REQUEST_TIMEOUT,
     }),
 };

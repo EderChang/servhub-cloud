@@ -1,4 +1,4 @@
-import { Injectable, Logger } from '@nestjs/common';
+import { BadRequestException, Injectable, Logger } from '@nestjs/common';
 import { PrismaService } from '../../prisma/prisma.service';
 import { AuthenticatedUser } from '../../common/decorators/current-user.decorator';
 import { fromJsonString } from '../../common/utils/index';
@@ -22,6 +22,17 @@ function formatDate(date: Date): string {
 const CLOSED_STATUSES = ['closed', 'resolved'];
 // 待处理类状态 (用于统计 pending)
 const PENDING_STATUSES = ['open', 'inProgress', 'pending', 'reopened'];
+const HOME_DASHBOARD_WIDGET_TYPES: Record<string, string> = {
+  total: 'kpi',
+  todayNew: 'kpi',
+  pending: 'kpi',
+  assignedToMe: 'kpi',
+  status: 'pie',
+  priority: 'bar',
+  trend: 'line',
+  tasks: 'table',
+  activities: 'table',
+};
 
 // 工单记录行 (用于聚合统计的投影)
 interface TicketRecordRow {
@@ -342,5 +353,54 @@ export class DashboardService {
     );
 
     return { hasTeam: true, teams };
+  }
+
+  async getLayout(userId: string) {
+    const setting = await this.prisma.setting.findUnique({
+      where: { key: `dashboard.layout.${userId}` },
+    });
+    return {
+      customized: Boolean(setting),
+      widgets: setting
+        ? fromJsonString<Array<Record<string, unknown>>>(setting.value, [])
+        : [],
+    };
+  }
+
+  async saveLayout(userId: string, widgets: Array<Record<string, unknown>>) {
+    if (!Array.isArray(widgets) || widgets.length > 30) {
+      throw new BadRequestException('仪表盘组件配置无效');
+    }
+
+    const normalized = widgets.flatMap((widget, index) => {
+      const config = widget.config && typeof widget.config === 'object'
+        ? widget.config as Record<string, unknown>
+        : {};
+      const source = String(config.source ?? '');
+      const type = HOME_DASHBOARD_WIDGET_TYPES[source];
+      if (!type) return [];
+      const width = Math.min(48, Math.max(6, Number(widget.w) || 12));
+      return [{
+        id: String(widget.id || `widget-${source}-${index}`).slice(0, 120),
+        type,
+        title: String(widget.title || '未命名组件').slice(0, 100),
+        x: Math.min(48 - width, Math.max(0, Number(widget.x) || 0)),
+        y: Math.min(300, Math.max(0, Number(widget.y) || 0)),
+        w: width,
+        h: Math.min(60, Math.max(3, Number(widget.h) || 5)),
+        config: { source },
+      }];
+    });
+
+    await this.prisma.setting.upsert({
+      where: { key: `dashboard.layout.${userId}` },
+      create: {
+        key: `dashboard.layout.${userId}`,
+        value: JSON.stringify(normalized),
+        type: 'json',
+      },
+      update: { value: JSON.stringify(normalized), type: 'json' },
+    });
+    return { customized: true, widgets: normalized };
   }
 }

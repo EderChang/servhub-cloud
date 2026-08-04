@@ -1,4 +1,4 @@
-import { Controller, Get, Query } from '@nestjs/common';
+import { Body, Controller, Get, Put, Query } from '@nestjs/common';
 import { ApiTags, ApiBearerAuth, ApiOperation, ApiQuery } from '@nestjs/swagger';
 import { DashboardService } from './dashboard.service';
 import { CurrentUser, AuthenticatedUser } from '../../common/decorators/current-user.decorator';
@@ -58,5 +58,22 @@ export class DashboardController {
   @RequirePermissions({ entity: 'Dashboard', action: 'read' })
   getTeamStats(@CurrentUser() user: AuthenticatedUser) {
     return this.dashboardService.getTeamStats(user);
+  }
+
+  @Get('layout')
+  @ApiOperation({ summary: '获取当前用户的首页仪表盘布局' })
+  @RequirePermissions({ entity: 'Dashboard', action: 'read' })
+  getLayout(@CurrentUser() user: AuthenticatedUser) {
+    return this.dashboardService.getLayout(user.id);
+  }
+
+  @Put('layout')
+  @ApiOperation({ summary: '保存当前用户的首页仪表盘布局' })
+  @RequirePermissions({ entity: 'Dashboard', action: 'read' })
+  saveLayout(
+    @CurrentUser() user: AuthenticatedUser,
+    @Body() body: { widgets?: Array<Record<string, unknown>> },
+  ) {
+    return this.dashboardService.saveLayout(user.id, body.widgets ?? []);
   }
 }

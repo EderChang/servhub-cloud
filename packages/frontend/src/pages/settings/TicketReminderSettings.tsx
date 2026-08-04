@@ -45,6 +45,7 @@ const { Text, Title } = Typography;
 
 interface RuleFormValue {
   name: string;
+  triggerMode: 'all_new' | 'conditional';
   recipientType: 'teams' | 'users';
   teamIds: string[];
   userIds: string[];
@@ -67,6 +68,7 @@ const OPERATOR_OPTIONS = [
 
 const DEFAULT_VALUE: RuleFormValue = {
   name: '',
+  triggerMode: 'all_new',
   recipientType: 'teams',
   teamIds: [],
   userIds: [],
@@ -94,6 +96,7 @@ export default function TicketReminderSettings() {
   const [modalOpen, setModalOpen] = useState(false);
   const [form] = Form.useForm<RuleFormValue>();
   const recipientType = Form.useWatch('recipientType', form);
+  const triggerMode = Form.useWatch('triggerMode', form);
   const soundAttachmentId = Form.useWatch('soundAttachmentId', form);
 
   const loadRules = useCallback(async () => {
@@ -146,6 +149,7 @@ export default function TicketReminderSettings() {
     setEditing(rule);
     form.setFieldsValue({
       name: rule.name,
+      triggerMode: rule.conditions.length > 0 ? 'conditional' : 'all_new',
       recipientType: rule.recipientType,
       teamIds: rule.teamIds,
       userIds: rule.userIds,
@@ -161,12 +165,17 @@ export default function TicketReminderSettings() {
 
   const save = async () => {
     const values = await form.validateFields();
+    const { triggerMode: selectedTriggerMode, ...ruleValues } = values;
+    const payload = {
+      ...ruleValues,
+      conditions: selectedTriggerMode === 'all_new' ? [] : ruleValues.conditions,
+    };
     setSaving(true);
     try {
       if (editing) {
-        await notificationsApi.updateReminderRule(editing.id, values);
+        await notificationsApi.updateReminderRule(editing.id, payload);
       } else {
-        await notificationsApi.createReminderRule(values);
+        await notificationsApi.createReminderRule(payload);
       }
       message.success(editing ? '提醒规则已更新' : '提醒规则已创建');
       setModalOpen(false);
@@ -227,7 +236,7 @@ export default function TicketReminderSettings() {
       >
         <div>
           <Title level={5} style={{ margin: 0 }}>提醒规则</Title>
-          <Text type="secondary">新工单满足条件后，向选定团队或人员发送提醒。</Text>
+          <Text type="secondary">可提醒所有新工单，也可仅提醒满足字段条件的新工单。</Text>
         </div>
         <Button type="primary" icon={<PlusOutlined />} onClick={openCreate}>
           新建规则
@@ -254,9 +263,9 @@ export default function TicketReminderSettings() {
                 <Text strong>{value}</Text>
                 <div>
                   <Text type="secondary" style={{ fontSize: 12 }}>
-                    {rule.conditions.length
+                    新工单创建 · {rule.conditions.length
                       ? `${rule.conditionMode === 'all' ? '全部' : '任一'}条件匹配`
-                      : '所有新工单'}
+                      : '无条件提醒'}
                   </Text>
                 </div>
               </div>
@@ -443,76 +452,101 @@ export default function TicketReminderSettings() {
             </Form.Item>
           )}
 
-          <div
-            style={{
-              display: 'flex',
-              justifyContent: 'space-between',
-              alignItems: 'center',
-              marginBottom: 8,
-            }}
+          <Form.Item
+            name="triggerMode"
+            label="触发方式"
+            rules={[{ required: true, message: '请选择触发方式' }]}
           >
-            <Text strong>触发条件</Text>
-            <Form.Item name="conditionMode" noStyle>
-              <Radio.Group
-                size="small"
-                options={[
-                  { value: 'all', label: '全部满足' },
-                  { value: 'any', label: '任一满足' },
-                ]}
-              />
-            </Form.Item>
-          </div>
-          <Form.List name="conditions">
-            {(fields, { add, remove }) => (
-              <div>
-                {fields.map(({ key, name }) => (
-                  <Space
-                    key={key}
-                    align="start"
-                    style={{ display: 'flex', marginBottom: 8 }}
-                  >
-                    <Form.Item
-                      name={[name, 'field']}
-                      rules={[{ required: true, message: '选择字段' }]}
-                    >
-                      <AutoComplete
-                        style={{ width: 180 }}
-                        options={fieldOptions}
-                        placeholder="字段"
-                        filterOption={(input, option) =>
-                          String(option?.label ?? '').toLowerCase().includes(input.toLowerCase())
-                          || String(option?.value ?? '').toLowerCase().includes(input.toLowerCase())
-                        }
-                      />
-                    </Form.Item>
-                    <Form.Item
-                      name={[name, 'operator']}
-                      rules={[{ required: true, message: '选择条件' }]}
-                    >
-                      <Select style={{ width: 120 }} options={OPERATOR_OPTIONS} placeholder="条件" />
-                    </Form.Item>
-                    <Form.Item name={[name, 'value']}>
-                      <Input style={{ width: 190 }} placeholder="比较值（为空条件可不填）" />
-                    </Form.Item>
-                    <Button
-                      type="text"
-                      danger
-                      icon={<DeleteOutlined />}
-                      aria-label="删除条件"
-                      onClick={() => remove(name)}
-                    />
-                  </Space>
-                ))}
-                <Button
-                  type="dashed"
-                  icon={<PlusOutlined />}
-                  onClick={() => add({ field: '', operator: 'equals', value: '' })}
-                >
-                  添加条件
-                </Button>
+            <Radio.Group
+              optionType="button"
+              buttonStyle="solid"
+              options={[
+                { value: 'all_new', label: '每当有新工单创建' },
+                { value: 'conditional', label: '新工单满足字段条件' },
+              ]}
+            />
+          </Form.Item>
+
+          {triggerMode === 'conditional' ? (
+            <>
+              <div
+                style={{
+                  display: 'flex',
+                  justifyContent: 'space-between',
+                  alignItems: 'center',
+                  marginBottom: 8,
+                }}
+              >
+                <Text strong>字段条件</Text>
+                <Form.Item name="conditionMode" noStyle>
+                  <Radio.Group
+                    size="small"
+                    options={[
+                      { value: 'all', label: '全部满足' },
+                      { value: 'any', label: '任一满足' },
+                    ]}
+                  />
+                </Form.Item>
               </div>
-            )}
-          </Form.List>
+              <Form.List name="conditions">
+                {(fields, { add, remove }) => (
+                  <div>
+                    {fields.map(({ key, name }) => (
+                      <Space
+                        key={key}
+                        align="start"
+                        style={{ display: 'flex', marginBottom: 8 }}
+                      >
+                        <Form.Item
+                          name={[name, 'field']}
+                          rules={[{ required: true, message: '选择字段' }]}
+                        >
+                          <AutoComplete
+                            style={{ width: 180 }}
+                            options={fieldOptions}
+                            placeholder="字段"
+                            filterOption={(input, option) =>
+                              String(option?.label ?? '').toLowerCase().includes(input.toLowerCase())
+                              || String(option?.value ?? '').toLowerCase().includes(input.toLowerCase())
+                            }
+                          />
+                        </Form.Item>
+                        <Form.Item
+                          name={[name, 'operator']}
+                          rules={[{ required: true, message: '选择条件' }]}
+                        >
+                          <Select style={{ width: 120 }} options={OPERATOR_OPTIONS} placeholder="条件" />
+                        </Form.Item>
+                        <Form.Item name={[name, 'value']}>
+                          <Input style={{ width: 190 }} placeholder="比较值（为空条件可不填）" />
+                        </Form.Item>
+                        <Button
+                          type="text"
+                          danger
+                          icon={<DeleteOutlined />}
+                          aria-label="删除条件"
+                          onClick={() => remove(name)}
+                        />
+                      </Space>
+                    ))}
+                    <Button
+                      type="dashed"
+                      icon={<PlusOutlined />}
+                      onClick={() => add({ field: '', operator: 'equals', value: '' })}
+                    >
+                      添加条件
+                    </Button>
+                  </div>
+                )}
+              </Form.List>
+            </>
+          ) : (
+            <Alert
+              showIcon
+              type="success"
+              message="每次新建工单成功后只触发一次提醒，后续编辑不会重复触发。"
+            />
+          )}
 
           <Space size={16} wrap style={{ marginTop: 20, marginBottom: 8 }}>
             <Upload

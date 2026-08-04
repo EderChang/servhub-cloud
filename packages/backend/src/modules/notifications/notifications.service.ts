@@ -10,12 +10,14 @@ import { AuthenticatedUser } from '../../common/decorators/current-user.decorato
 import {
   PresenceHeartbeatDto,
   QueryNotificationDto,
+  SaveBrowserPushSubscriptionDto,
   SendHelpRequestDto,
   UpsertTicketReminderRuleDto,
 } from './dto';
 import { toJsonString, fromJsonString, calculatePagination } from '../../common/utils/index';
 import { AttachmentsService } from '../attachments/attachments.service';
 import { SettingsService } from '../settings/settings.service';
+import { WebPushService } from './web-push.service';
 
 interface TicketCreatedPayload {
   id: string;
@@ -39,6 +41,7 @@ export class NotificationsService {
     private readonly prisma: PrismaService,
     private readonly attachmentsService: AttachmentsService,
     private readonly settingsService: SettingsService,
+    private readonly webPushService: WebPushService,
   ) {}
   async create(params: {
     userId: string;
@@ -56,6 +59,12 @@ export class NotificationsService {
           message: params.message,
           data: params.data !== undefined ? toJsonString(params.data) : null,
         },
+      });
+      this.pushToBrowsers([params.userId], {
+        title: params.title,
+        message: params.message,
+        type: params.type,
+        data: params.data,
       });
     } catch (err) {
       // 通知创建失败不应阻断主流程, 仅记录日志
@@ -81,6 +90,12 @@ export class NotificationsService {
           message: params.message,
           data: params.data !== undefined ? toJsonString(params.data) : null,
         })),
+      });
+      this.pushToBrowsers(params.userIds, {
+        title: params.title,
+        message: params.message,
+        type: params.type,
+        data: params.data,
       });
     } catch (err) {
       this.logger.error(`批量创建通知失败: ${err instanceof Error ? err.message : String(err)}`);
@@ -268,6 +283,18 @@ export class NotificationsService {
     };
   }
 
+  browserPushConfig() {
+    return this.webPushService.getConfig();
+  }
+
+  subscribeBrowserPush(userId: string, dto: SaveBrowserPushSubscriptionDto) {
+    return this.webPushService.subscribe(userId, dto);
+  }
+
+  unsubscribeBrowserPush(userId: string, endpoint: string) {
+    return this.webPushService.unsubscribe(userId, endpoint);
+  }
+
   async notifyTicketCreated(ticket: TicketCreatedPayload): Promise<void> {
     try {
       const navigation = await this.settingsService.getNavigationSettings();
@@ -414,6 +441,12 @@ export class NotificationsService {
         }),
       },
     });
+    this.pushToBrowsers([recipient.id], {
+      title: notification.title,
+      message: notification.message,
+      type: notification.type,
+      data: fromJsonString<Record<string, unknown>>(notification.data, {}),
+    });
     return {
       ...notification,
       data: fromJsonString(notification.data, null),
@@ -434,6 +467,22 @@ export class NotificationsService {
     if (!allowed) {
       throw new ForbiddenException('权限不足，无法管理工单提醒');
     }
+  }
+
+  private pushToBrowsers(
+    userIds: string[],
+    payload: {
+      title: string;
+      message: string;
+      type: string;
+      data?: Record<string, unknown>;
+    },
+  ) {
+    void this.webPushService.sendToUsers(userIds, payload).catch((error) => {
+      this.logger.warn(
+        `浏览器推送任务失败: ${error instanceof Error ? error.message : String(error)}`,
+      );
+    });
   }
 
   private async validateReminderRule(dto: UpsertTicketReminderRuleDto) {

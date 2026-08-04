@@ -15,6 +15,7 @@ import {
   CheckOutlined,
   CustomerServiceOutlined,
   CloseOutlined,
+  DesktopOutlined,
   RightOutlined,
 } from '@ant-design/icons';
 import dayjs from 'dayjs';
@@ -24,6 +25,12 @@ import {
   notificationsApi,
   type NotificationItem,
 } from '../api';
+import {
+  disableBrowserPush,
+  enableBrowserPush,
+  getBrowserPushState,
+  type BrowserPushState,
+} from '../utils/browserPush';
 
 const { Text } = Typography;
 
@@ -31,6 +38,8 @@ export default function NotificationCenter() {
   const [items, setItems] = useState<NotificationItem[]>([]);
   const [unread, setUnread] = useState(0);
   const [loaded, setLoaded] = useState(false);
+  const [pushState, setPushState] = useState<BrowserPushState>('checking');
+  const [pushBusy, setPushBusy] = useState(false);
   const seen = useRef(new Set<string>());
   const activeAudio = useRef<HTMLAudioElement | null>(null);
   const activeAudioUrl = useRef<string | null>(null);
@@ -156,6 +165,24 @@ export default function NotificationCenter() {
 
   useEffect(() => () => stopSound(), [stopSound]);
 
+  useEffect(() => {
+    void getBrowserPushState()
+      .then(setPushState)
+      .catch(() => setPushState('default'));
+  }, []);
+
+  const toggleBrowserPush = useCallback(async () => {
+    setPushBusy(true);
+    try {
+      const nextState = pushState === 'enabled'
+        ? await disableBrowserPush()
+        : await enableBrowserPush();
+      setPushState(nextState);
+    } finally {
+      setPushBusy(false);
+    }
+  }, [pushState]);
+
   const refresh = useCallback(async () => {
     if (!navigator.onLine) return;
     try {
@@ -230,6 +257,42 @@ export default function NotificationCenter() {
           }}
         >
           全部已读
+        </Button>
+      </div>
+      <Divider style={{ margin: 0 }} />
+      <div
+        style={{
+          display: 'flex',
+          alignItems: 'center',
+          justifyContent: 'space-between',
+          gap: 12,
+          padding: '10px 16px',
+          background: token.colorFillAlter,
+        }}
+      >
+        <Space size={8}>
+          <DesktopOutlined style={{ color: token.colorPrimary }} />
+          <div>
+            <Text strong style={{ display: 'block', fontSize: 13 }}>Windows 桌面提醒</Text>
+            <Text type="secondary" style={{ fontSize: 12 }}>
+              {pushState === 'enabled'
+                ? '已订阅浏览器推送'
+                : pushState === 'denied'
+                  ? '浏览器已阻止通知，请在网站权限中开启'
+                  : pushState === 'unsupported'
+                    ? '需要 HTTPS 及支持推送的浏览器'
+                    : '订阅后可在桌面接收工单与求助消息'}
+            </Text>
+          </div>
+        </Space>
+        <Button
+          size="small"
+          type={pushState === 'enabled' ? 'default' : 'primary'}
+          loading={pushBusy || pushState === 'checking'}
+          disabled={pushState === 'denied' || pushState === 'unsupported'}
+          onClick={() => void toggleBrowserPush()}
+        >
+          {pushState === 'enabled' ? '关闭' : '订阅'}
         </Button>
       </div>
       <Divider style={{ margin: 0 }} />

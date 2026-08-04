@@ -22,6 +22,7 @@ export type MetricCalcType = 'sum' | 'count' | 'avg' | 'max' | 'min' | 'formula'
 export interface WidgetConfig {
   metricField?: string;
   groupField?: string;
+  source?: string;
   filters?: FilterCondition[];
   visibleFields?: string[];
   metricCalcType?: MetricCalcType;
@@ -40,6 +41,18 @@ export interface DashboardWidgetConfig {
   config?: WidgetConfig;
 }
 
+export interface DashboardWidgetTemplate {
+  key: string;
+  label: string;
+  icon?: React.ReactNode;
+  type: WidgetType;
+  title: string;
+  w: number;
+  h: number;
+  config?: WidgetConfig;
+  allowDuplicate?: boolean;
+}
+
 interface DashboardGridProps {
   widgets: DashboardWidgetConfig[];
   onChange?: (widgets: DashboardWidgetConfig[]) => void;
@@ -47,6 +60,8 @@ interface DashboardGridProps {
   renderWidget: (widget: DashboardWidgetConfig) => React.ReactNode;
   editable?: boolean;
   availableFields?: Array<{ value: string; label: string; type?: 'number' | 'string' }>;
+  widgetTemplates?: DashboardWidgetTemplate[];
+  showDataConfiguration?: boolean;
 }
 
 const WIDGET_TYPE_OPTIONS: Array<{
@@ -176,6 +191,8 @@ export default function DashboardGrid({
   renderWidget,
   editable = true,
   availableFields = [],
+  widgetTemplates,
+  showDataConfiguration = true,
 }: DashboardGridProps) {
   const [draggingId, setDraggingId] = useState<string | null>(null);
   const [dragStart, setDragStart] = useState<{
@@ -237,6 +254,24 @@ export default function DashboardGrid({
         config: {},
       };
 
+      commitChange([...localWidgetsRef.current, newWidget]);
+    },
+    [commitChange],
+  );
+
+  const addWidgetFromTemplate = useCallback(
+    (template: DashboardWidgetTemplate) => {
+      const maxY = localWidgetsRef.current.reduce((max, w) => Math.max(max, w.y + w.h), 0);
+      const newWidget: DashboardWidgetConfig = {
+        id: `widget-${template.key}-${Date.now()}`,
+        type: template.type,
+        title: template.title,
+        x: 0,
+        y: maxY,
+        w: template.w,
+        h: template.h,
+        config: { ...template.config },
+      };
       commitChange([...localWidgetsRef.current, newWidget]);
     },
     [commitChange],
@@ -469,16 +504,18 @@ export default function DashboardGrid({
                 y: candidate.y,
                 w: candidate.w,
                 h: candidate.h,
-                config: {
-                  ...w.config,
-                  metricField: values.metricField,
-                  groupField: values.groupField,
-                  visibleFields: values.visibleFields,
-                  metricCalcType: values.metricCalcType,
-                  formula: values.formula,
-                  color: values.color,
-                  filters: widgetFilters,
-                },
+                config: showDataConfiguration
+                  ? {
+                      ...w.config,
+                      metricField: values.metricField,
+                      groupField: values.groupField,
+                      visibleFields: values.visibleFields,
+                      metricCalcType: values.metricCalcType,
+                      formula: values.formula,
+                      color: values.color,
+                      filters: widgetFilters,
+                    }
+                  : w.config,
               }
             : w,
         );
@@ -491,14 +528,28 @@ export default function DashboardGrid({
     } catch {
       // 校验失败
     }
-  }, [editingWidget, commitChange, onEditWidget, editForm, widgetFilters]);
+  }, [editingWidget, commitChange, onEditWidget, editForm, showDataConfiguration, widgetFilters]);
 
-  const addMenuItems: MenuProps['items'] = WIDGET_TYPE_OPTIONS.map((opt) => ({
-    key: opt.type,
-    icon: opt.icon,
-    label: opt.label,
-    onClick: () => addWidget(opt.type),
-  }));
+  const addMenuItems: MenuProps['items'] = widgetTemplates?.length
+    ? widgetTemplates.map((template) => {
+        const source = template.config?.source;
+        const alreadyAdded = !template.allowDuplicate
+          && Boolean(source)
+          && localWidgets.some((widget) => widget.config?.source === source);
+        return {
+          key: template.key,
+          icon: template.icon,
+          label: alreadyAdded ? `${template.label}（已添加）` : template.label,
+          disabled: alreadyAdded,
+          onClick: () => addWidgetFromTemplate(template),
+        };
+      })
+    : WIDGET_TYPE_OPTIONS.map((opt) => ({
+        key: opt.type,
+        icon: opt.icon,
+        label: opt.label,
+        onClick: () => addWidget(opt.type),
+      }));
 
   const containerHeight = useMemo(() => {
     if (localWidgets.length === 0) return 300;
@@ -750,7 +801,7 @@ export default function DashboardGrid({
             />
           </Form.Item>
 
-          {editingWidget?.type === 'table' && (
+          {showDataConfiguration && editingWidget?.type === 'table' && (
             <Form.Item
               name="visibleFields"
               label="显示字段"
@@ -768,7 +819,7 @@ export default function DashboardGrid({
             </Form.Item>
           )}
 
-          {editingWidget?.type !== 'table' && (
+          {showDataConfiguration && editingWidget?.type !== 'table' && (
             <>
               <Form.Item
                 name="metricField"
@@ -976,12 +1027,16 @@ export default function DashboardGrid({
             </Col>
           </Row>
 
-          <Divider>数据筛选条件</Divider>
-          <FieldFilter
-            fields={availableFields}
-            value={widgetFilters}
-            onChange={setWidgetFilters}
-          />
+          {showDataConfiguration && (
+            <>
+              <Divider>数据筛选条件</Divider>
+              <FieldFilter
+                fields={availableFields}
+                value={widgetFilters}
+                onChange={setWidgetFilters}
+              />
+            </>
+          )}
         </Form>
       </Modal>
     </div>
