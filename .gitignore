@@ -61,10 +61,12 @@ pids/
 
 # Local development
 .local/
+.secrets/
 
 # SSH / Deploy keys
 ssh_deploy_key
 *.pem
 *.key
 license-config.json
+!config/license-config.json
 license-client-key.txt

@@ -63,10 +63,10 @@ services:
       ADMIN_NAME: 超级管理员
       CORS_ORIGIN: ${CORS_ORIGIN:-http://localhost:8090}
       LICENSE_KEY_ID: ${LICENSE_KEY_ID:?LICENSE_KEY_ID is required}
-      LICENSE_CLIENT_KEY: ${LICENSE_CLIENT_KEY:?LICENSE_CLIENT_KEY is required}
       LICENSE_BASE_URL: ${LICENSE_BASE_URL:-https://cdkf.work/auth}
-      LICENSE_CONFIG_LOCK_MODE: ${LICENSE_CONFIG_LOCK_MODE:-env}
-      LICENSE_CONFIG_FILE: ${LICENSE_CONFIG_FILE:-/app/data/license-config.json}
+      LICENSE_CLIENT_KEY_FILE: /run/secrets/servhub_license_client_key
+      LICENSE_CONFIG_LOCK_MODE: signed
+      LICENSE_CONFIG_FILE: /app/default-license-config.json
       LICENSE_CONFIG_AUDIT_FILE: ${LICENSE_CONFIG_AUDIT_FILE:-/app/data/license-config-audit.log}
       MAIL_CONFIG_SECRET: ${MAIL_CONFIG_SECRET:?MAIL_CONFIG_SECRET is required}
       # 生产环境必须显式填写浏览器可访问的独立 HTTPS 域名，不能回退到访问者自己的 localhost。
@@ -82,6 +82,8 @@ services:
     volumes:
       - uploads:/app/uploads
       - license_data:/app/data
+    secrets:
+      - servhub_license_client_key
     logging: *servhub-logging
     healthcheck:
       test: ["CMD", "node", "-e", "fetch('http://127.0.0.1:4000/api/health').then(r=>{if(!r.ok)process.exit(1)}).catch(()=>process.exit(1))"]
@@ -172,6 +174,10 @@ volumes:
   db_data:
   uploads:
   license_data:
+
+secrets:
+  servhub_license_client_key:
+    file: ./.secrets/license-client-key
 
 networks:
   servhub_network:

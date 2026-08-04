@@ -58,9 +58,12 @@ COPY --from=builder /app/packages/shared/dist ./packages/shared/dist
 COPY --from=builder /app/node_modules/.prisma ./node_modules/.prisma
 COPY --from=builder /app/node_modules/@prisma/client ./node_modules/@prisma/client
 
+# 官方授权配置只读打入镜像，由后端内置公钥进行 Ed25519 验签。
+COPY config/license-config.json /app/default-license-config.json
+
 # 创建上传目录
 COPY docker/backend-entrypoint.sh /app/backend-entrypoint.sh
-RUN mkdir -p /app/uploads /app/data && chmod +x /app/backend-entrypoint.sh
+RUN mkdir -p /app/uploads /app/data && chmod +x /app/backend-entrypoint.sh && chmod 0444 /app/default-license-config.json
 
 # 环境变量
 ENV NODE_ENV=production

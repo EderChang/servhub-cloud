@@ -11,6 +11,13 @@ export interface TrustedLicenseConfigPublicKey {
  */
 export const TRUSTED_LICENSE_CONFIG_PUBLIC_KEYS: TrustedLicenseConfigPublicKey[] = [
   {
+    id: 'sha256:cb6c1fd9f57973ca61e9340a6d1a96eabb15b8fc8621f7dbab6948fc7e25f0b1',
+    publicKeyPem: `-----BEGIN PUBLIC KEY-----
+MCowBQYDK2VwAyEAF5glkDuRW6OC9qZe0+ki4y49zwx5t4RAhWlFo5mj2AQ=
+-----END PUBLIC KEY-----
+`,
+  },
+  {
     id: 'sha256:6393bb00d263c985a5ec65ca9aa535056d5e7bc87dcb470a31287a75cb1f32e0',
     publicKeyPem: `-----BEGIN PUBLIC KEY-----
 MCowBQYDK2VwAyEATZ8D34J+mv8QctbxVIaOf7NROpVqTidc1syDpRWkMy4=

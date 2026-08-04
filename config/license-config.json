@@ -1,0 +1,14 @@
+{
+  "signatureAlgorithm": "Ed25519",
+  "signingKeyId": "sha256:cb6c1fd9f57973ca61e9340a6d1a96eabb15b8fc8621f7dbab6948fc7e25f0b1",
+  "payload": {
+    "schemaVersion": 1,
+    "issuer": "servhub-license-config",
+    "configVersion": 1,
+    "baseUrl": "https://cdkf.work/auth",
+    "sdkKeyId": "182b46ccd356f553",
+    "clientKeySha256": "7db1140da79971e1660f1e957ae4efff23a8c35306425eae7e56c5cf2e7d61e3",
+    "issuedAt": "2026-08-04T12:32:04.182Z"
+  },
+  "signature": "z9/HANUdyNugtBUxOfvqXrqi7GU8FO/MUkCSE93WwAR9ZmMNWIKdkqiWkY7Jb+GVA1lveCEpn1g9FUR6NdFOBA=="
+}

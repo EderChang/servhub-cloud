@@ -166,16 +166,20 @@ export class LicenseService implements OnModuleInit {
     // 检查 License 配置
     try {
       this.getConfig();
-      if (this.config.get<string>('NODE_ENV') === 'production' && !this.licenseConfig.isSignedMode()) {
-        this.logger.warn('生产环境正在使用环境变量授权配置；建议启用 LICENSE_CONFIG_LOCK_MODE=signed');
-      }
     } catch (error) {
       const message = error instanceof Error ? error.message : String(error);
-      if (this.licenseConfig.isSignedMode()) {
-        this.logger.error(`签名授权配置校验失败，拒绝启动: ${message}`);
-        throw error;
+      try {
+        const stored = await this.getLicenseWithSignature();
+        if (stored?.status === 'active') {
+          this.licenseConfig.lockForActivatedInstance(message);
+        }
+      } catch (stateError) {
+        this.logger.warn(
+          `授权配置异常时读取数据库授权状态失败: ${stateError instanceof Error ? stateError.message : stateError}`,
+        );
       }
-      this.logger.warn(`未配置 License 密钥，系统将以未激活状态运行: ${message}`);
+      // 后端继续启动，以便激活页显示锁定状态并接收维护口令；业务接口仍由 LicenseGuard 拒绝。
+      this.logger.error(`授权配置校验失败，系统仅开放激活与解锁接口: ${message}`);
       return;
     }
 
@@ -255,6 +259,30 @@ export class LicenseService implements OnModuleInit {
 
   private getConfig() {
     return this.licenseConfig.resolve();
+  }
+
+  private async assertLicenseConfigReady(): Promise<void> {
+    try {
+      this.getConfig();
+    } catch (error) {
+      try {
+        const stored = await this.getLicenseWithSignature();
+        if (stored?.status === 'active') {
+          this.licenseConfig.lockForActivatedInstance(
+            error instanceof Error ? error.message : String(error),
+          );
+        }
+      } catch (stateError) {
+        this.logger.warn(
+          `授权配置异常时读取数据库授权状态失败: ${stateError instanceof Error ? stateError.message : stateError}`,
+        );
+      }
+      throw error;
+    }
+  }
+
+  getConfigSecurityStatus() {
+    return this.licenseConfig.getSecurityStatus();
   }
 
   private isEmergencyLicense(license: Pick<LicenseWithSignature, 'codeType'>): boolean {
@@ -1361,6 +1389,7 @@ export class LicenseService implements OnModuleInit {
   }
 
   async isActive(): Promise<boolean> {
+    await this.assertLicenseConfigReady();
     // 新策略仅验证授权令牌、完整性、状态和到期时间，不再绑定设备指纹。
     const fileLicense = this.loadLicenseFromFile();
     if (fileLicense && fileLicense.status === 'active') {
@@ -1416,6 +1445,7 @@ export class LicenseService implements OnModuleInit {
   }
 
   async getStatus() {
+    await this.assertLicenseConfigReady();
     // 优先尝试从本地文件读取 License（Docker 重启后保持激活）
     const fileLicense = this.loadLicenseFromFile();
     if (fileLicense && fileLicense.status === 'active') {

@@ -176,6 +176,18 @@ function verifyConfig(args) {
   process.stdout.write('签名配置验证通过\n');
 }
 
+function hashMaintenancePassword(args) {
+  if (!args['password-file']) throw new Error('缺少参数 --password-file');
+  const password = readSecretFile(path.resolve(String(args['password-file'])));
+  if (password.length < 8 || password.length > 128) {
+    throw new Error('维护口令长度必须为 8-128 位');
+  }
+  const salt = crypto.randomBytes(32);
+  const hash = crypto.scryptSync(password, salt, 64);
+  process.stdout.write(`MAINTENANCE_PASSWORD_SALT_HEX=${salt.toString('hex')}\n`);
+  process.stdout.write(`MAINTENANCE_PASSWORD_HASH_HEX=${hash.toString('hex')}\n`);
+}
+
 function signEmergency(args) {
   for (const required of ['private-key', 'installation-id', 'seats-limit', 'output']) {
     if (!args[required]) throw new Error(`缺少参数 --${required}`);
@@ -261,6 +273,9 @@ function printHelp() {
   npm run license:config -- verify --public-key <公钥.pem> --client-key-file <密钥文件> \\
     --config <配置.json>
 
+生成维护口令 scrypt 盐与哈希（口令只从权限为 600 的文件读取）：
+  npm run license:config -- hash-maintenance-password --password-file <口令文件>
+
 签发七天应急离线授权（私钥只在离线管理机保存）：
   npm run license:config -- sign-emergency --private-key <私钥.pem> \\
     --installation-id <激活页显示的安装实例ID> --seats-limit <账号数> \\
@@ -278,6 +293,7 @@ try {
   if (command === 'generate-keypair') generateKeypair(args);
   else if (command === 'sign') signConfig(args);
   else if (command === 'verify') verifyConfig(args);
+  else if (command === 'hash-maintenance-password') hashMaintenancePassword(args);
   else if (command === 'sign-emergency') signEmergency(args);
   else if (command === 'verify-emergency') verifyEmergency(args);
   else printHelp();

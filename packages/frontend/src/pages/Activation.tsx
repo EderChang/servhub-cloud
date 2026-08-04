@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { Button, Card, Form, Input, Typography, Alert, Result, Spin, message, Divider, Space } from 'antd';
-import { KeyOutlined, SafetyOutlined } from '@ant-design/icons';
+import { KeyOutlined, LockOutlined, SafetyOutlined, UnlockOutlined } from '@ant-design/icons';
 import { licenseApi, type EmergencyLicenseChallenge, type LicenseStatus, settingsApi } from '../api';
 import { DEFAULT_NAVIGATION_SETTINGS } from '../navigation/config';
 import BackgroundMedia from '../components/BackgroundMedia';
@@ -17,9 +17,11 @@ interface Branding {
 export default function Activation() {
   const navigate = useNavigate();
   const [form] = Form.useForm<{ code: string }>();
+  const [unlockForm] = Form.useForm<{ maintenancePassword: string }>();
   const [status, setStatus] = useState<LicenseStatus | null>(null);
   const [loading, setLoading] = useState(true);
   const [activating, setActivating] = useState(false);
+  const [unlocking, setUnlocking] = useState(false);
   const [emergencyAvailable, setEmergencyAvailable] = useState(false);
   const [emergencyLoading, setEmergencyLoading] = useState(false);
   const [emergencyActivating, setEmergencyActivating] = useState(false);
@@ -89,6 +91,21 @@ export default function Activation() {
     }
   };
 
+  const handleUnlock = async (values: { maintenancePassword: string }) => {
+    setUnlocking(true);
+    try {
+      await licenseApi.unlockConfig(values.maintenancePassword);
+      unlockForm.resetFields();
+      message.success('授权配置锁已解除，正在重新校验系统授权');
+      await checkStatus();
+    } catch (error: any) {
+      const response = error?.response?.data;
+      message.error(response?.error?.message || response?.message || error?.message || '解锁失败');
+    } finally {
+      setUnlocking(false);
+    }
+  };
+
   const loadEmergencyChallenge = async () => {
     setEmergencyLoading(true);
     try {
@@ -154,6 +171,63 @@ export default function Activation() {
       )}
     </>
   );
+
+  if (status?.status === 'config_locked') {
+    return (
+      <div
+        className="login-bg"
+        style={{
+          position: 'relative',
+          display: 'flex',
+          flexDirection: 'column',
+          justifyContent: 'center',
+          alignItems: 'center',
+          overflow: 'hidden',
+          padding: '24px 16px 64px',
+        }}
+      >
+        {loadingMask}
+        {backgroundLayer}
+        <Card
+          style={{ width: 'min(460px, 100%)', boxShadow: '0 8px 32px rgba(0,0,0,0.22)', borderRadius: 12, zIndex: 2 }}
+          styles={{ body: { padding: 'clamp(24px, 6vw, 34px)' } }}
+        >
+          <div style={{ textAlign: 'center', marginBottom: 20 }}>
+            <LockOutlined style={{ fontSize: 48, color: '#cf1322', marginBottom: 12 }} />
+            <Typography.Title level={3} style={{ marginBottom: 6 }}>授权配置已锁定</Typography.Title>
+            <Typography.Text type="secondary">
+              系统检测到已激活实例的授权服务器配置完整性异常，业务功能已停止。
+            </Typography.Text>
+          </div>
+          <Alert
+            type="error"
+            showIcon
+            message="需要厂商维护授权"
+            description="请先恢复官方部署配置，再输入厂商维护口令解除锁定。连续输错会触发临时冷却。"
+            style={{ marginBottom: 20 }}
+          />
+          <Form form={unlockForm} layout="vertical" onFinish={handleUnlock} autoComplete="off">
+            <Form.Item
+              name="maintenancePassword"
+              label="厂商维护口令"
+              rules={[{ required: true, message: '请输入厂商维护口令' }, { min: 8, message: '维护口令格式不正确' }]}
+            >
+              <Input.Password
+                prefix={<UnlockOutlined />}
+                size="large"
+                maxLength={128}
+                autoComplete="new-password"
+                placeholder="请输入维护口令"
+              />
+            </Form.Item>
+            <Button type="primary" danger htmlType="submit" size="large" block loading={unlocking}>
+              验证并解除锁定
+            </Button>
+          </Form>
+        </Card>
+      </div>
+    );
+  }
 
   // 授权已过期或撤销
   if (status?.activated && status?.status !== 'active') {

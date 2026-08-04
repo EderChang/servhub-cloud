@@ -26,6 +26,10 @@ GITEE_REPO="${GITEE_REPO:-sverhub}"
 CLONE_MODE=""
 CLONE_TO_DIR=""
 SKIP_DEPLOY=false
+OFFICIAL_LICENSE_BASE_URL='https://cdkf.work/auth'
+OFFICIAL_LICENSE_KEY_ID='182b46ccd356f553'
+OFFICIAL_LICENSE_CLIENT_KEY_SHA256='7db1140da79971e1660f1e957ae4efff23a8c35306425eae7e56c5cf2e7d61e3'
+OFFICIAL_LICENSE_SECRET_FILE="$PROJECT_ROOT/.secrets/license-client-key"
 
 usage() {
   cat <<'USAGE'
@@ -49,7 +53,7 @@ usage() {
     ./deploy.sh --help
 
 首次运行会从 .env.example 创建 .env.production，并自动生成随机密钥。
-请在再次运行前填写 LICENSE_KEY_ID 和 LICENSE_CLIENT_KEY。
+官方授权服务器、Key ID 和 Client Key 由部署程序自动写入，安装人员无需配置。
 
 只要检测到 GITEE_TOKEN（环境变量或 --clone-with-token 参数），脚本会
 自动把本地 git remote origin 改写为带令牌的 HTTPS URL，后续 git pull
@@ -103,6 +107,15 @@ set_env() {
   mv "$tmp" "$ENV_FILE"
 }
 
+unset_env() {
+  local key="$1"
+  [[ -f "$ENV_FILE" ]] || return 0
+  local tmp="${ENV_FILE}.tmp.$$"
+  awk -v key="$key" '$0 !~ "^[[:space:]]*" key "=" { print }' "$ENV_FILE" > "$tmp"
+  chmod 600 "$tmp"
+  mv "$tmp" "$ENV_FILE"
+}
+
 random_hex() {
   openssl rand -hex 32
 }
@@ -143,14 +156,8 @@ run_setup_wizard() {
 
   echo >&2
   echo "ServHub 首次安装设置向导" >&2
-  echo "只需填写授权信息和管理员信息，其余密钥已自动生成。" >&2
+  echo "只需填写管理员和站点信息；官方授权服务已安全内置。" >&2
   echo >&2
-
-  local license_base_url license_key_id license_client_key
-  license_base_url="$(prompt_default '授权服务器地址' "$(get_env LICENSE_BASE_URL)")"
-  license_key_id="$(prompt_required '授权 Key ID')"
-  license_client_key="$(prompt_secret '授权客户端密钥')"
-  [[ -n "$license_client_key" ]] || die "授权客户端密钥不能为空"
 
   local http_port embed_port public_url admin_username admin_password admin_email
   http_port="$(prompt_default '主站端口' "$(get_env SERVHUB_HTTP_PORT)")"
@@ -175,9 +182,6 @@ run_setup_wizard() {
     [[ "$memory_mode" == '2' ]] || LOW_MEMORY=true
   fi
 
-  set_env LICENSE_BASE_URL "$license_base_url"
-  set_env LICENSE_KEY_ID "$license_key_id"
-  set_env LICENSE_CLIENT_KEY "$license_client_key"
   set_env SERVHUB_HTTP_PORT "$http_port"
   set_env SERVHUB_EMBED_PROXY_PORT "$embed_port"
   set_env APP_PUBLIC_URL "$public_url"
@@ -190,6 +194,23 @@ run_setup_wizard() {
   info "设置向导已完成。"
   info "管理员账号：$admin_username"
   info "管理员密码：$admin_password"
+}
+
+apply_official_license_config() {
+  [[ -f "$OFFICIAL_LICENSE_SECRET_FILE" ]] || die "缺少官方授权凭据包：$OFFICIAL_LICENSE_SECRET_FILE（请联系供应商获取）"
+  local actual_sha256
+  # 后端读取 Secret 时会 trim 首尾空白；部署前使用同样的规范化规则计算指纹，
+  # 避免 Secret 文件末尾换行导致安装向导、deploy.sh 与后端判断不一致。
+  actual_sha256="$(tr -d '\r\n' < "$OFFICIAL_LICENSE_SECRET_FILE" | openssl dgst -sha256 -r | awk '{print $1}')"
+  [[ "$actual_sha256" == "$OFFICIAL_LICENSE_CLIENT_KEY_SHA256" ]] || die "官方授权凭据包与当前签名配置不匹配"
+  chmod 600 "$OFFICIAL_LICENSE_SECRET_FILE"
+  set_env LICENSE_BASE_URL "$OFFICIAL_LICENSE_BASE_URL"
+  set_env LICENSE_KEY_ID "$OFFICIAL_LICENSE_KEY_ID"
+  unset_env LICENSE_CLIENT_KEY
+  set_env LICENSE_CLIENT_KEY_FILE "/run/secrets/servhub_license_client_key"
+  set_env LICENSE_CONFIG_LOCK_MODE "signed"
+  set_env LICENSE_CONFIG_FILE "/app/default-license-config.json"
+  set_env LICENSE_CONFIG_AUDIT_FILE "/app/data/license-config-audit.log"
 }
 
 create_env_if_missing() {
@@ -223,7 +244,7 @@ validate_env() {
     JWT_ACCESS_SECRET JWT_REFRESH_SECRET
     ADMIN_USERNAME ADMIN_PASSWORD ADMIN_EMAIL
     MAIL_CONFIG_SECRET EMBED_PROXY_SECRET
-    LICENSE_KEY_ID LICENSE_CLIENT_KEY LICENSE_BASE_URL
+    LICENSE_KEY_ID LICENSE_CLIENT_KEY_FILE LICENSE_BASE_URL
   )
 
   for key in "${required[@]}"; do
@@ -427,6 +448,7 @@ fi
 ensure_git_remote_with_token
 
 create_env_if_missing
+apply_official_license_config
 [[ "$SETUP_ONLY" == true ]] && exit 0
 check_tools
 validate_env

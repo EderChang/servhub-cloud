@@ -28,6 +28,8 @@ const PORT = Number(process.env.WIZARD_BACKEND_PORT || 8787);
 const PROJECT_ROOT = process.env.PROJECT_ROOT || path.resolve(__dirname, '..');
 const ENV_EXAMPLE  = path.join(PROJECT_ROOT, '.env.example');
 const ENV_OUTPUT   = path.join(PROJECT_ROOT, '.env.production');
+const SIGNED_LICENSE_CONFIG_FILE = path.join(PROJECT_ROOT, 'config', 'license-config.json');
+const OFFICIAL_LICENSE_SECRET_FILE = path.join(PROJECT_ROOT, '.secrets', 'license-client-key');
 const DEPLOY_LOG   = '/tmp/sverhub-deploy.log';
 // 结构化进度文件（前端进度条 + 步骤明细从此文件读）
 const PROGRESS_FILE = process.env.SVERHUB_PROGRESS_FILE || '/tmp/sverhub-deploy-progress.json';
@@ -40,6 +42,7 @@ const STATIC_ROOT = (() => {
   }
   return '';
 })();
+
 if (STATIC_ROOT) {
   console.log(`[setup-backend] SERVE_STATIC_FROM=$SERVE_STATIC_FROM 已设置，SPA 静态资源直接由 Node 托管（无 nginx 也能跑）`);
 }
@@ -66,6 +69,25 @@ const parseJsonBody = (req) => new Promise((resolve, reject) => {
   req.on('error', reject);
 });
 const fileExists = (p) => { try { return fs.statSync(p).isFile(); } catch (_) { return false; } };
+
+function officialLicenseStatus() {
+  try {
+    const document = JSON.parse(fs.readFileSync(SIGNED_LICENSE_CONFIG_FILE, 'utf8'));
+    const payload = document && document.payload;
+    if (!payload || !payload.baseUrl || !payload.sdkKeyId || !/^[a-f0-9]{64}$/i.test(payload.clientKeySha256 || '')) {
+      throw new Error('官方签名配置格式无效');
+    }
+    const clientKey = fs.readFileSync(OFFICIAL_LICENSE_SECRET_FILE, 'utf8').trim();
+    if (!clientKey) throw new Error('官方授权凭据文件为空');
+    const actualSha256 = crypto.createHash('sha256').update(clientKey, 'utf8').digest('hex');
+    if (actualSha256 !== String(payload.clientKeySha256).toLowerCase()) {
+      throw new Error('官方授权凭据与签名配置不匹配');
+    }
+    return { ready: true, baseUrl: String(payload.baseUrl), keyId: String(payload.sdkKeyId) };
+  } catch (error) {
+    return { ready: false, message: error instanceof Error ? error.message : String(error) };
+  }
+}
 
 // -------- 结构化进度（给前端"安装明细 & 进度条"用）--------
 // 全局状态：共享 progress 对象，每一步变更都刷一份 JSON 到 PROGRESS_FILE
@@ -288,13 +310,24 @@ function buildEnvContent(payload) {
   if (!merged.get('SERVHUB_HTTP_PORT')) merged.set('SERVHUB_HTTP_PORT', port);
   if (!merged.get('SERVHUB_EMBED_PROXY_PORT')) merged.set('SERVHUB_EMBED_PROXY_PORT', Number((payload.site || {}).embedProxyPort) || 8091);
 
+  // 授权元数据由签名文件固定；Client Key 只存在仓库外 Secret 文件，不写入 env。
+  const officialLicense = officialLicenseStatus();
+  if (!officialLicense.ready) throw new Error(officialLicense.message || '缺少官方授权凭据包');
+  merged.delete('LICENSE_CLIENT_KEY');
+  merged.set('LICENSE_BASE_URL', officialLicense.baseUrl);
+  merged.set('LICENSE_KEY_ID', officialLicense.keyId);
+  merged.set('LICENSE_CLIENT_KEY_FILE', '/run/secrets/servhub_license_client_key');
+  merged.set('LICENSE_CONFIG_LOCK_MODE', 'signed');
+  merged.set('LICENSE_CONFIG_FILE', '/app/default-license-config.json');
+  merged.set('LICENSE_CONFIG_AUDIT_FILE', '/app/data/license-config-audit.log');
+
   // 5) 按 "自动生成 + 用户填过的 + license + mail + 其它" 顺序排列，输出时加上分组注释
   const order = [
     { title: '------ 基础站点配置 ------', keys: ['COMPOSE_PROJECT_NAME','APP_ENV','APP_PUBLIC_URL','CORS_ORIGIN','SERVHUB_HTTP_PORT','SERVHUB_EMBED_PROXY_PORT','PORT'] },
     { title: '------ PostgreSQL ------',   keys: ['POSTGRES_HOST','POSTGRES_PORT','POSTGRES_USER','POSTGRES_PASSWORD','POSTGRES_DB'] },
     { title: '------ JWT / 密钥 ------',  keys: ['JWT_ACCESS_SECRET','JWT_REFRESH_SECRET','MAIL_CONFIG_SECRET','EMBED_PROXY_SECRET','ENCRYPTION_KEY'] },
     { title: '------ 初始管理员 ------',  keys: ['ADMIN_USERNAME','ADMIN_PASSWORD','ADMIN_EMAIL'] },
-    { title: '------ 授权系统对接 ------',keys: ['LICENSE_BASE_URL','LICENSE_KEY_ID','LICENSE_CLIENT_KEY'] },
+    { title: '------ 官方授权系统（自动写入，请勿手工修改）------',keys: ['LICENSE_BASE_URL','LICENSE_KEY_ID','LICENSE_CLIENT_KEY_FILE','LICENSE_CONFIG_LOCK_MODE','LICENSE_CONFIG_FILE','LICENSE_CONFIG_AUDIT_FILE'] },
     { title: '------ 邮箱（可选）------', keys: ['MAIL_ENABLED','SMTP_HOST','SMTP_PORT','SMTP_SECURE','SMTP_USER','SMTP_PASS','MAIL_FROM_NAME','MAIL_FROM_ADDRESS','MAIL_CONFIG_SECRET'] },
     { title: '------ 其它 / 兼容字段 ------' },
   ];
@@ -302,7 +335,7 @@ function buildEnvContent(payload) {
   const lines = [
     '# ==========================================',
     '# 由 ServHub 设置向导自动生成  ' + nowIso(),
-    '# 如需修改：直接改本文件后执行',
+    '# 常规配置可修改后重启；授权系统字段由签名配置保护，禁止直接修改',
     '#   docker compose --env-file .env.production restart',
     '# ==========================================',
     ''
@@ -405,7 +438,6 @@ function validateForm(payload) {
   const errs = [];
   const site = payload.site || {};
   const admin = payload.admin || {};
-  const lic = payload.license || {};
   // step 1 基础域名端口
   if (!site.httpPort || isNaN(Number(site.httpPort))) errs.push({step:1, field:'httpPort', msg:'HTTP 端口需为数字'});
   if (!site.embedProxyPort || isNaN(Number(site.embedProxyPort))) errs.push({step:1, field:'embedProxyPort', msg:'嵌入代理端口需为数字'});
@@ -414,9 +446,8 @@ function validateForm(payload) {
   if (!admin.username || admin.username.length < 2) errs.push({step:2, field:'username', msg:'管理员账号至少 2 位'});
   if (!admin.email || !/^\S+@\S+\.\S+$/.test(admin.email)) errs.push({step:2, field:'email', msg:'管理员邮箱格式不正确'});
   if (admin.password && admin.password.length < 6) errs.push({step:2, field:'password', msg:'管理员密码至少 6 位（留空则自动生成）'});
-  // step 3 授权（非必填，但填了 key_id 就要同时填 client_key）
-  if ((lic.keyId && !lic.clientKey) || (!lic.keyId && lic.clientKey)) errs.push({step:3, field:'license', msg:'LICENSE_KEY_ID 和 LICENSE_CLIENT_KEY 必须同时填写或同时留空'});
-  if (lic.baseUrl && !/^https?:\/\//.test(lic.baseUrl)) errs.push({step:3, field:'license', msg:'LICENSE_BASE_URL 需以 http(s):// 开头'});
+  const licenseStatus = officialLicenseStatus();
+  if (!licenseStatus.ready) errs.push({step:2, field:'licenseSecret', msg: licenseStatus.message || '缺少官方授权凭据包'});
   return errs;
 }
 
@@ -434,6 +465,7 @@ const server = http.createServer(async (req, res) => {
     }
 
     if (req.method === 'GET' && req.url === '/api/env-defaults') {
+      const licenseStatus = officialLicenseStatus();
       return sendJson(res, 200, {
         ok: true,
         projectRoot: PROJECT_ROOT,
@@ -442,7 +474,9 @@ const server = http.createServer(async (req, res) => {
         suggested: {
           admin: { username: 'admin', email: 'admin@example.com' },
           site:  { httpPort: 8090, embedProxyPort: 8091, publicHost: '127.0.0.1' },
-          license: { baseUrl: 'https://cdkf.work/auth' },
+          licenseManaged: true,
+          licenseSecretReady: licenseStatus.ready,
+          licenseSecretMessage: licenseStatus.ready ? '' : licenseStatus.message,
           tls: { enabled: false }
         }
       });

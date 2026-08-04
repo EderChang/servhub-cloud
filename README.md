@@ -29,7 +29,7 @@ cd JUGUANG-Customer-service-workdesk
 
 # 配置 License Key（必须，联系 EderChang@outlook.com 获取）
 cp .env.example .env
-# 编辑 .env 填入 LICENSE_KEY_ID 和 LICENSE_CLIENT_KEY
+# 官方授权配置由安装向导或 deploy.sh 自动写入，无需手工填写
 
 # 本地开发
 npm install

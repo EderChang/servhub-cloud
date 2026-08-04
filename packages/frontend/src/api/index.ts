@@ -2238,13 +2238,15 @@ export const hrmsApi = {
 };
 export interface LicenseStatus {
   activated: boolean;
-  status: 'active' | 'expired' | 'revoked' | 'none' | 'config_invalid';
+  status: 'active' | 'expired' | 'revoked' | 'none' | 'config_invalid' | 'config_locked';
   codeType?: string;
   seatsLimit?: number;
   usedSeats?: number;
   remainingSeats?: number;
   expiresAt?: string;
   expiresInDays?: number;
+  lockedAt?: string;
+  unlockRequired?: boolean;
 }
 
 export interface LicenseSyncResult {
@@ -2265,6 +2267,13 @@ export interface EmergencyLicenseChallenge {
 
 export const licenseApi = {
   getStatus: () => request<LicenseStatus>({ method: 'GET', url: '/license/status' }),
+  unlockConfig: (maintenancePassword: string) =>
+    request<{ success: boolean; unlocked: boolean }>({
+      method: 'POST',
+      url: '/license/config/unlock',
+      data: { maintenancePassword },
+      headers: { 'X-Silent-Error': '1' },
+    }),
   activate: (code: string, deviceInfo?: string) =>
     request<{
       success: boolean;

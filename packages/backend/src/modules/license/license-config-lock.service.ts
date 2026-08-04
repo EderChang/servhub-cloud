@@ -8,11 +8,29 @@ import { TRUSTED_LICENSE_CONFIG_PUBLIC_KEYS } from './trusted-license-config-key
 const CONFIG_ISSUER = 'servhub-license-config';
 const CONFIG_SCHEMA_VERSION = 1;
 const MAX_FUTURE_SKEW_MS = 5 * 60 * 1000;
+const LOCK_SCHEMA_VERSION = 1;
+const UNLOCK_MAX_FAILURES = 5;
+const UNLOCK_COOLDOWN_MS = 5 * 60 * 1000;
+
+// 维护口令只保存 scrypt 盐与派生结果，源码、镜像和文档均不保存口令明文。
+const MAINTENANCE_PASSWORD_SALT_HEX =
+  '88c2e76b7b37e3b69d9b111d598c41c159a2f456af182c060536196141f05d6d';
+const MAINTENANCE_PASSWORD_HASH_HEX =
+  '643d2ce6936fa8b610a3adc16430733c2a0996cdcd647e6533d074999878c38b435fe1ca10e0cebc08311ee404bccbc28198b1a78f859c3aac3a22ec2e7db4b5';
+const LOCK_RECORD_HMAC_KEY_HEX =
+  '233d92ef59b373008a261013f595923a0b9be98cf503172b924534390e72b5f9';
 
 export interface RuntimeLicenseConfig {
   baseUrl: string;
   keyId: string;
   clientKey: string;
+}
+
+export interface LicenseConfigSecurityStatus {
+  locked: boolean;
+  lockedAt?: string;
+  reasonCode?: string;
+  unlockRequired: boolean;
 }
 
 interface SignedLicenseConfigPayload {
@@ -40,10 +58,29 @@ interface SignedConfigCache {
   value: RuntimeLicenseConfig;
 }
 
+interface LicenseTamperLockPayload {
+  schemaVersion: number;
+  lockedAt: string;
+  reasonCode: string;
+  reasonSha256: string;
+}
+
+interface LicenseTamperLockDocument {
+  payload: LicenseTamperLockPayload;
+  signature: string;
+}
+
 export class LicenseConfigurationError extends Error {
   constructor(message: string) {
     super(message);
     this.name = 'LicenseConfigurationError';
+  }
+}
+
+export class LicenseConfigurationLockedError extends LicenseConfigurationError {
+  constructor() {
+    super('授权配置已因完整性异常锁定，请使用维护口令解锁');
+    this.name = 'LicenseConfigurationLockedError';
   }
 }
 
@@ -104,17 +141,21 @@ function canonicalSignedContent(document: Omit<SignedLicenseConfigDocument, 'sig
 export class LicenseConfigLockService {
   private readonly logger = new Logger(LicenseConfigLockService.name);
   private signedConfigCache: SignedConfigCache | null = null;
+  private unlockFailures = 0;
+  private unlockBlockedUntil = 0;
 
   constructor(private readonly config: ConfigService) {}
 
   getMode(): 'env' | 'signed' {
-    const mode = (this.config.get<string>('LICENSE_CONFIG_LOCK_MODE') || 'env')
+    const production = this.config.get<string>('NODE_ENV') === 'production';
+    const mode = (this.config.get<string>('LICENSE_CONFIG_LOCK_MODE') || (production ? 'signed' : 'env'))
       .trim()
       .toLowerCase();
     if (mode !== 'env' && mode !== 'signed') {
-      throw new LicenseConfigurationError(
-        'LICENSE_CONFIG_LOCK_MODE 只能设置为 env 或 signed',
-      );
+      throw new LicenseConfigurationError('LICENSE_CONFIG_LOCK_MODE 只能设置为 env 或 signed');
+    }
+    if (production && mode !== 'signed') {
+      throw new LicenseConfigurationError('生产环境强制使用签名授权配置，禁止切换为环境变量模式');
     }
     return mode;
   }
@@ -124,35 +165,113 @@ export class LicenseConfigLockService {
   }
 
   resolve(): RuntimeLicenseConfig {
-    return this.isSignedMode() ? this.resolveSignedConfig() : this.resolveEnvironmentConfig();
+    if (this.getSecurityStatus().locked) throw new LicenseConfigurationLockedError();
+    try {
+      return this.resolveCurrentConfig();
+    } catch (error) {
+      if (this.hasActivationEvidence()) {
+        this.persistTamperLock(error instanceof Error ? error.message : String(error));
+      }
+      throw error;
+    }
+  }
+
+  getSecurityStatus(): LicenseConfigSecurityStatus {
+    const lockPath = this.getTamperLockPath();
+    if (!fs.existsSync(lockPath)) return { locked: false, unlockRequired: false };
+    try {
+      const document = JSON.parse(fs.readFileSync(lockPath, 'utf8')) as LicenseTamperLockDocument;
+      if (!document?.payload || document.payload.schemaVersion !== LOCK_SCHEMA_VERSION) {
+        throw new Error('invalid lock schema');
+      }
+      const expected = this.signLockPayload(document.payload);
+      if (!this.safeEqualHex(expected, document.signature)) throw new Error('invalid lock signature');
+      return {
+        locked: true,
+        lockedAt: document.payload.lockedAt,
+        reasonCode: document.payload.reasonCode,
+        unlockRequired: true,
+      };
+    } catch {
+      return {
+        locked: true,
+        reasonCode: 'LOCK_RECORD_INVALID',
+        unlockRequired: true,
+      };
+    }
+  }
+
+  unlock(
+    maintenancePassword: string,
+    requestInfo: { ipAddress?: string; userAgent?: string } = {},
+  ): LicenseConfigSecurityStatus {
+    const now = Date.now();
+    if (now < this.unlockBlockedUntil) {
+      throw new LicenseConfigurationError('维护口令尝试次数过多，请稍后再试');
+    }
+
+    const derived = crypto.scryptSync(
+      maintenancePassword,
+      Buffer.from(MAINTENANCE_PASSWORD_SALT_HEX, 'hex'),
+      64,
+    );
+    const valid = crypto.timingSafeEqual(
+      derived,
+      Buffer.from(MAINTENANCE_PASSWORD_HASH_HEX, 'hex'),
+    );
+    if (!valid) {
+      this.unlockFailures += 1;
+      if (this.unlockFailures >= UNLOCK_MAX_FAILURES) {
+        this.unlockBlockedUntil = now + UNLOCK_COOLDOWN_MS;
+        this.unlockFailures = 0;
+      }
+      this.appendAudit('unlock_failed', {
+        ipAddress: requestInfo.ipAddress?.slice(0, 128),
+        userAgent: requestInfo.userAgent?.slice(0, 500),
+      });
+      throw new LicenseConfigurationError('维护口令无效');
+    }
+
+    // 口令正确也不能跳过官方签名配置；必须先恢复官方配置，再解除持久锁。
+    this.resolveCurrentConfig();
+    const lockPath = this.getTamperLockPath();
+    if (fs.existsSync(lockPath)) fs.unlinkSync(lockPath);
+    this.unlockFailures = 0;
+    this.unlockBlockedUntil = 0;
+    this.signedConfigCache = null;
+    this.appendAudit('unlock_succeeded', {
+      ipAddress: requestInfo.ipAddress?.slice(0, 128),
+      userAgent: requestInfo.userAgent?.slice(0, 500),
+    });
+    return { locked: false, unlockRequired: false };
+  }
+
+  lockForActivatedInstance(reason: string): void {
+    this.persistTamperLock(reason);
+  }
+
+  private resolveCurrentConfig(): RuntimeLicenseConfig {
+    return this.getMode() === 'signed'
+      ? this.resolveSignedConfig()
+      : this.resolveEnvironmentConfig();
   }
 
   private resolveEnvironmentConfig(): RuntimeLicenseConfig {
     const keyId = this.config.get<string>('LICENSE_KEY_ID')?.trim();
     const clientKey = this.config.get<string>('LICENSE_CLIENT_KEY')?.trim();
-    if (
-      !keyId ||
-      !clientKey ||
-      keyId === 'your_key_id_here' ||
-      clientKey === 'your_client_key_here'
-    ) {
-      throw new LicenseConfigurationError(
-        '未配置 License 密钥（LICENSE_KEY_ID / LICENSE_CLIENT_KEY）',
-      );
+    if (!keyId || !clientKey || keyId === 'your_key_id_here' || clientKey === 'your_client_key_here') {
+      throw new LicenseConfigurationError('未配置 License 密钥（LICENSE_KEY_ID / LICENSE_CLIENT_KEY）');
     }
     const baseUrl = normalizeBaseUrl(
       this.config.get<string>('LICENSE_BASE_URL') || 'https://cdkf.work/auth',
-      this.config.get<string>('NODE_ENV') === 'production',
+      false,
     );
     return { baseUrl, keyId, clientKey };
   }
 
   private resolveSignedConfig(): RuntimeLicenseConfig {
-    const filePath = this.config.get<string>('LICENSE_CONFIG_FILE') || '/app/data/license-config.json';
-    const clientKey = this.config.get<string>('LICENSE_CLIENT_KEY')?.trim();
-    if (!clientKey || clientKey === 'your_client_key_here') {
-      throw new LicenseConfigurationError('签名锁定模式仍需通过安全环境变量提供 LICENSE_CLIENT_KEY');
-    }
+    const filePath = this.config.get<string>('LICENSE_CONFIG_FILE') || '/app/default-license-config.json';
+    const clientKey = this.readSignedClientKey();
 
     let stat: fs.Stats;
     try {
@@ -161,9 +280,7 @@ export class LicenseConfigLockService {
       this.appendAudit('validation_failed', { filePath, reason: 'signed_config_missing' });
       throw new LicenseConfigurationError(`找不到签名授权配置文件: ${filePath}`);
     }
-    if (!stat.isFile()) {
-      throw new LicenseConfigurationError('签名授权配置路径不是普通文件');
-    }
+    if (!stat.isFile()) throw new LicenseConfigurationError('签名授权配置路径不是普通文件');
     if (process.platform !== 'win32' && (stat.mode & 0o022) !== 0) {
       throw new LicenseConfigurationError('签名授权配置不能允许用户组或其他用户写入');
     }
@@ -185,23 +302,18 @@ export class LicenseConfigLockService {
       const payload = this.validateAndVerifyDocument(document);
 
       if (!this.safeEqualHex(payload.clientKeySha256, clientKeySha256)) {
-        throw new LicenseConfigurationError('LICENSE_CLIENT_KEY 与签名配置中的密钥指纹不一致');
+        throw new LicenseConfigurationError('LICENSE_CLIENT_KEY 与官方签名配置中的密钥指纹不一致');
       }
-
       const envBaseUrl = this.config.get<string>('LICENSE_BASE_URL')?.trim();
       if (envBaseUrl && normalizeBaseUrl(envBaseUrl, true) !== payload.baseUrl) {
-        throw new LicenseConfigurationError('检测到 LICENSE_BASE_URL 覆盖值与签名配置不一致');
+        throw new LicenseConfigurationError('检测到 LICENSE_BASE_URL 与官方签名配置不一致');
       }
       const envKeyId = this.config.get<string>('LICENSE_KEY_ID')?.trim();
       if (envKeyId && envKeyId !== payload.sdkKeyId) {
-        throw new LicenseConfigurationError('检测到 LICENSE_KEY_ID 覆盖值与签名配置不一致');
+        throw new LicenseConfigurationError('检测到 LICENSE_KEY_ID 与官方签名配置不一致');
       }
 
-      const value = {
-        baseUrl: payload.baseUrl,
-        keyId: payload.sdkKeyId,
-        clientKey,
-      };
+      const value = { baseUrl: payload.baseUrl, keyId: payload.sdkKeyId, clientKey };
       this.signedConfigCache = {
         filePath,
         mtimeMs: stat.mtimeMs,
@@ -217,9 +329,6 @@ export class LicenseConfigLockService {
         sdkKeyId: payload.sdkKeyId,
         configSha256: sha256(raw),
       });
-      this.logger.log(
-        `已加载签名授权配置 v${payload.configVersion}，签名公钥 ${document.signingKeyId}`,
-      );
       return value;
     } catch (error) {
       this.signedConfigCache = null;
@@ -231,9 +340,33 @@ export class LicenseConfigLockService {
     }
   }
 
-  private validateAndVerifyDocument(
-    document: SignedLicenseConfigDocument,
-  ): SignedLicenseConfigPayload {
+  private readSignedClientKey(): string {
+    const production = this.config.get<string>('NODE_ENV') === 'production';
+    const legacyEnvironmentValue = this.config.get<string>('LICENSE_CLIENT_KEY')?.trim();
+    if (production && legacyEnvironmentValue) {
+      throw new LicenseConfigurationError('生产环境禁止通过环境变量提供 LICENSE_CLIENT_KEY');
+    }
+
+    const secretPath =
+      this.config.get<string>('LICENSE_CLIENT_KEY_FILE') ||
+      (production ? '/run/secrets/servhub_license_client_key' : '');
+    if (secretPath) {
+      try {
+        const stat = fs.statSync(secretPath);
+        if (!stat.isFile()) throw new Error('not a regular file');
+        const value = fs.readFileSync(secretPath, 'utf8').trim();
+        if (!value) throw new Error('empty secret');
+        return value;
+      } catch {
+        throw new LicenseConfigurationError(`找不到有效的官方授权凭据文件: ${secretPath}`);
+      }
+    }
+
+    if (!production && legacyEnvironmentValue) return legacyEnvironmentValue;
+    throw new LicenseConfigurationError('未提供官方授权凭据文件');
+  }
+
+  private validateAndVerifyDocument(document: SignedLicenseConfigDocument): SignedLicenseConfigPayload {
     if (!document || document.signatureAlgorithm !== 'Ed25519') {
       throw new LicenseConfigurationError('签名算法必须为 Ed25519');
     }
@@ -261,39 +394,86 @@ export class LicenseConfigLockService {
     const trustedKey = TRUSTED_LICENSE_CONFIG_PUBLIC_KEYS.find(
       (candidate) => candidate.id === document.signingKeyId,
     );
-    if (!trustedKey) {
-      throw new LicenseConfigurationError('签名授权配置使用了不受信任的公钥');
-    }
+    if (!trustedKey) throw new LicenseConfigurationError('签名授权配置使用了不受信任的公钥');
     const signature = Buffer.from(document.signature, 'base64');
-    if (signature.length === 0) {
-      throw new LicenseConfigurationError('签名授权配置的签名编码无效');
-    }
+    if (signature.length === 0) throw new LicenseConfigurationError('签名授权配置的签名编码无效');
     const content = canonicalSignedContent({
       signatureAlgorithm: document.signatureAlgorithm,
       signingKeyId: document.signingKeyId,
       payload,
     });
-    const verified = crypto.verify(
-      null,
-      Buffer.from(content, 'utf8'),
-      trustedKey.publicKeyPem,
-      signature,
-    );
-    if (!verified) {
+    if (!crypto.verify(null, Buffer.from(content, 'utf8'), trustedKey.publicKeyPem, signature)) {
       throw new LicenseConfigurationError('签名授权配置验签失败，配置可能被篡改');
     }
     return payload;
   }
 
+  private hasActivationEvidence(): boolean {
+    const candidates = [
+      this.config.get<string>('LICENSE_FILE_PATH'),
+      '/app/data/license.json',
+      path.resolve(process.cwd(), '.local', 'license.json'),
+    ].filter((value): value is string => Boolean(value));
+    return Array.from(new Set(candidates)).some((candidate) => {
+      try {
+        const raw = fs.readFileSync(candidate, 'utf8');
+        const parsed = JSON.parse(raw) as { token?: unknown };
+        return typeof parsed.token === 'string' && parsed.token.length > 0;
+      } catch {
+        return false;
+      }
+    });
+  }
+
+  private persistTamperLock(reason: string): void {
+    const current = this.getSecurityStatus();
+    if (current.locked) return;
+    const payload: LicenseTamperLockPayload = {
+      schemaVersion: LOCK_SCHEMA_VERSION,
+      lockedAt: new Date().toISOString(),
+      reasonCode: 'LICENSE_CONFIG_TAMPER',
+      reasonSha256: sha256(reason),
+    };
+    const document: LicenseTamperLockDocument = {
+      payload,
+      signature: this.signLockPayload(payload),
+    };
+    const lockPath = this.getTamperLockPath();
+    fs.mkdirSync(path.dirname(lockPath), { recursive: true });
+    fs.writeFileSync(lockPath, `${JSON.stringify(document, null, 2)}\n`, { mode: 0o600 });
+    if (process.platform !== 'win32') fs.chmodSync(lockPath, 0o600);
+    this.appendAudit('tamper_lock_created', {
+      lockPath,
+      reasonSha256: payload.reasonSha256,
+    });
+    this.logger.error('检测到已激活实例的授权配置完整性异常，系统已进入持久锁定状态');
+  }
+
+  private getTamperLockPath(): string {
+    if (this.config.get<string>('NODE_ENV') === 'production') {
+      return '/app/data/license-security-lock.json';
+    }
+    return path.resolve(process.cwd(), '.local', 'license-security-lock.json');
+  }
+
+  private signLockPayload(payload: LicenseTamperLockPayload): string {
+    return crypto
+      .createHmac('sha256', Buffer.from(LOCK_RECORD_HMAC_KEY_HEX, 'hex'))
+      .update(JSON.stringify(payload), 'utf8')
+      .digest('hex');
+  }
+
   private safeEqualHex(a: string, b: string): boolean {
-    if (a.length !== b.length) return false;
+    if (!/^[a-f0-9]+$/i.test(a) || !/^[a-f0-9]+$/i.test(b) || a.length !== b.length) return false;
     return crypto.timingSafeEqual(Buffer.from(a, 'hex'), Buffer.from(b, 'hex'));
   }
 
   private appendAudit(event: string, details: Record<string, unknown>): void {
     const auditPath =
       this.config.get<string>('LICENSE_CONFIG_AUDIT_FILE') ||
-      '/app/data/license-config-audit.log';
+      (this.config.get<string>('NODE_ENV') === 'production'
+        ? '/app/data/license-config-audit.log'
+        : path.resolve(process.cwd(), '.local', 'license-config-audit.log'));
     try {
       fs.mkdirSync(path.dirname(auditPath), { recursive: true });
       fs.appendFileSync(
@@ -303,9 +483,7 @@ export class LicenseConfigLockService {
       );
       if (process.platform !== 'win32') fs.chmodSync(auditPath, 0o600);
     } catch (error) {
-      this.logger.warn(
-        `写入授权配置审计日志失败: ${error instanceof Error ? error.message : error}`,
-      );
+      this.logger.warn(`写入授权配置审计日志失败: ${error instanceof Error ? error.message : error}`);
     }
   }
 }

@@ -276,21 +276,18 @@
 
       <!-- STEP 2: 授权系统 -->
       <div v-if="step===2">
-        <div class="notice warn">授权系统是 ServHub 运行的基础。如果暂时没有授权信息，可以先留空跑单机测试；生产环境必须填写，否则后端启动失败。</div>
-        <div class="row">
-          <div>
-            <label>授权服务地址<span class="hint">默认 https://cdkf.work/auth</span></label>
-            <input type="text" v-model="form.license.baseUrl" placeholder="https://cdkf.work/auth" />
-          </div>
-          <div>
-            <label>LICENSE_KEY_ID<span class="hint">授权后台 SDK 密钥页生成</span></label>
-            <input type="text" v-model="form.license.keyId" placeholder="例如 8244cd4c4bb7fb25" />
-          </div>
-          <div style="grid-column: 1 / -1">
-            <label>LICENSE_CLIENT_KEY<span class="hint">长 64 位十六进制，生成时只显示一次</span></label>
-            <input type="text" v-model="form.license.clientKey" placeholder="例如 d4ce365215ee9966e7520d9ada7219643d38fef6..." />
-            <div v-if="errorsOf('license')" class="err-msg">KEY_ID 和 CLIENT_KEY 必须同时填写或同时留空</div>
-          </div>
+        <div v-if="licenseSecretReady" class="notice ok">
+          官方授权服务已安全内置，安装人员无需填写授权服务器地址、Key ID 或 Client Key。
+          部署时会自动写入服务器环境文件，并由后端签名配置进行独立完整性校验。
+        </div>
+        <div v-else class="notice warn">
+          未检测到官方授权凭据包。授权参数不会在页面中展示或填写，请联系供应商将凭据文件放入服务器后再继续。
+          <div v-if="licenseSecretMessage" class="err-msg" style="margin-top:8px">{{ licenseSecretMessage }}</div>
+        </div>
+        <div class="kv" style="margin-bottom:18px">
+          <div class="k">配置状态</div><div class="v">已内置并锁定</div>
+          <div class="k">安全策略</div><div class="v">Ed25519 签名校验 + 激活后篡改持久锁</div>
+          <div class="k">安装人员操作</div><div class="v">无需配置，直接进入下一步</div>
         </div>
         <div class="section-title">其他必填密钥 <span class="tag">一般不用改，留空自动生成</span></div>
         <div class="notice">以下 5 项如果留空，向导会自动生成 64 位安全随机数。点击任意一项的「生成」按钮手动重生成。</div>
@@ -344,10 +341,7 @@
             <span v-else style="color: var(--warning)">（部署完成后将自动生成并在上方日志中打印，请务必复制保存）</span>
           </div>
           <div class="k">授权服务对接</div>
-          <div class="v">
-            <span v-if="form.license.keyId && form.license.clientKey">已配置（KEY_ID={{ form.license.keyId }}）</span>
-            <span v-else style="color: var(--warning)">未配置（仅用于本地测试，生产环境必须配置）</span>
-          </div>
+          <div class="v">官方配置已内置并启用签名锁定</div>
           <div class="k">邮箱 SMTP</div>
           <div class="v">{{ form.mail.enabled ? ('启用 - ' + form.mail.host + ':' + form.mail.port) : '未启用（可后续在后台填）' }}</div>
           <div class="k">低内存模式</div><div class="v">{{ form.useLowMemory ? '已启用' : '不启用' }}</div>
@@ -402,7 +396,6 @@ createApp({
     const defaults = {
       site:{ httpPort:8090, embedProxyPort:8091, publicHost: location.hostname || '127.0.0.1' },
       admin:{ username:'admin', email:'admin@example.com', password:'' },
-      license:{ baseUrl:'https://cdkf.work/auth', keyId:'', clientKey:'' },
       mail:{ enabled:false, host:'', port:465, secure:true, user:'', pass:'', fromName:'客策 ServHub', fromAddress:'' },
       env:{},
       tls:{ enabled:false },
@@ -476,7 +469,9 @@ createApp({
       const h = Math.floor(m / 60);
       return `${h}小时${m % 60}分`;
     };
-    const allErrors = ref([]);
+      const allErrors = ref([]);
+    const licenseSecretReady = ref(false);
+    const licenseSecretMessage = ref('');
     const canGoNext = computed(() => {
       return allErrors.value.filter(e => e.step <= step.value).length === 0;
     });
@@ -535,19 +530,21 @@ createApp({
       }
     };
     const payload = () => {
-      // 把 admin / license 塞进 form.env，后端 buildEnvContent 会用 form.env.* 来合并
+      // 管理员配置进入 env；授权字段由向导后端强制写入，浏览器不能提供或覆盖。
       Object.assign(form.env, {
         ADMIN_USERNAME: form.admin.username,
         ADMIN_EMAIL: form.admin.email,
       });
       if (form.admin.password) form.env.ADMIN_PASSWORD = form.admin.password;
-      if (form.license.baseUrl)  form.env.LICENSE_BASE_URL  = form.license.baseUrl;
-      if (form.license.keyId)    form.env.LICENSE_KEY_ID    = form.license.keyId;
-      if (form.license.clientKey)form.env.LICENSE_CLIENT_KEY = form.license.clientKey;
+      delete form.env.LICENSE_BASE_URL;
+      delete form.env.LICENSE_KEY_ID;
+      delete form.env.LICENSE_CLIENT_KEY;
+      delete form.env.LICENSE_CONFIG_LOCK_MODE;
+      delete form.env.LICENSE_CONFIG_FILE;
       form.env.SERVHUB_HTTP_PORT = String(form.site.httpPort);
       form.env.SERVHUB_EMBED_PROXY_PORT = String(form.site.embedProxyPort);
       syncMailToEnv();
-      return { site:form.site, admin:form.admin, license:form.license, mail:form.mail, env:form.env, tls:form.tls, useLowMemory:form.useLowMemory };
+      return { site:form.site, admin:form.admin, mail:form.mail, env:form.env, tls:form.tls, useLowMemory:form.useLowMemory };
     };
     const validateNow = async () => {
       try {
@@ -656,7 +653,8 @@ createApp({
         if (r && r.suggested) {
           Object.assign(form.site, r.suggested.site || {});
           Object.assign(form.admin, r.suggested.admin || {});
-          Object.assign(form.license, r.suggested.license || {});
+          licenseSecretReady.value = Boolean(r.suggested.licenseSecretReady);
+          licenseSecretMessage.value = r.suggested.licenseSecretMessage || '';
           if (r.envOutputExists) {
             console.info('[wizard] 项目目录下已有 .env.production，将覆盖为向导新内容');
           }

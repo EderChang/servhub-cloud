@@ -290,11 +290,11 @@
 <h2 class="sec"><span class="sn">3.1</span>首次登录与激活</h2>
 <ol class="steps">
   <li class="step"><b>访问系统</b><p>部署完成后，浏览器访问 <code>http://&lt;服务器IP&gt;:8090/</code>。登录页会先等待品牌资源和背景视频完整加载，再显示登录表单。</p></li>
-  <li class="step"><b>完成授权激活</b><p>首次使用按页面提示进入激活流程，授权服务地址填写 <code>https://cdkf.work/auth</code>，输入供应商提供的 Key ID、Client Key 和激活码。</p></li>
+  <li class="step"><b>完成授权激活</b><p>授权服务器、Key ID 和 Client Key 已由安装程序安全内置。首次使用只需在激活页面输入供应商提供的激活码。</p></li>
   <li class="step"><b>登录管理员账号</b><p>使用安装向导中设置的管理员账号登录。若采用默认初始化配置，请立即修改默认密码并确认管理员邮箱可接收通知。</p></li>
   <li class="step"><b>完成初始化配置</b><p>依次检查「系统设置 → 品牌与导航」「团队」「角色权限」「通知铃声」「邮件」和「附件设置」，再邀请坐席进入系统。</p></li>
 </ol>
-<div class="note warn"><span class="nt">重要提示</span>授权密钥（LICENSE_KEY_ID / LICENSE_CLIENT_KEY）只应通过安全渠道配置，不要写入前端代码、截图或公开仓库。未配置或未激活时系统会拒绝业务请求；授权数据保存在独立卷中，更新容器时不要删除该卷。</div>
+<div class="note warn"><span class="nt">重要提示</span>授权参数由服务端部署程序写入，安装页面不会展示密钥。后端同时校验镜像内 Ed25519 签名配置；已激活实例若发现授权配置被修改，会锁定登录和业务接口并要求厂商维护口令解锁。授权数据保存在独立卷中，更新容器时不要删除该卷。</div>
 
 <h2 class="sec"><span class="sn">3.2</span>权限体系</h2>
 <p>系统通过三个全局守卫顺序校验：<strong>LicenseGuard → JwtAuthGuard → PermissionGuard</strong>。所有请求必须依次通过授权校验、身份认证、权限校验后方可到达业务逻辑。</p>
@@ -378,7 +378,7 @@ cd /opt/sverhub</div>
   <tbody>
     <tr><td>1</td><td>基础设置</td><td>HTTP 端口填 <code>8090</code>，嵌入代理端口填 <code>8091</code>，域名填写实际域名或 <code>http://服务器IP:8090</code>。</td></tr>
     <tr><td>2</td><td>管理员账号</td><td>设置管理员用户名、强密码和管理员邮箱。</td></tr>
-    <tr><td>3</td><td>授权服务</td><td>授权地址填 <code>https://cdkf.work/auth</code>，Key ID 与 Client Key 向供应商获取。</td></tr>
+    <tr><td>3</td><td>授权服务</td><td>官方配置已内置并锁定，无需填写授权地址、Key ID 或 Client Key。</td></tr>
     <tr><td>4</td><td>邮箱配置</td><td>需要邮件通知时填写 SMTP；暂时不使用邮件可跳过。</td></tr>
     <tr><td>5</td><td>确认并部署</td><td>核对配置后点击「一键部署」。</td></tr>
   </tbody>
@@ -407,10 +407,9 @@ ADMIN_USERNAME=admin
 ADMIN_PASSWORD=<span class="v">&lt;强密码&gt;</span>
 ADMIN_EMAIL=<span class="v">&lt;管理员邮箱&gt;</span>
 
-<span class="c"># ===== 授权系统（必配） =====</span>
-LICENSE_BASE_URL=https://cdkf.work/auth
-LICENSE_KEY_ID=<span class="v">&lt;向系统提供方申请&gt;</span>
-LICENSE_CLIENT_KEY=<span class="v">&lt;向系统提供方申请&gt;</span>
+<span class="c"># ===== 官方授权系统（由向导自动写入，禁止手工修改） =====</span>
+LICENSE_CONFIG_LOCK_MODE=signed
+LICENSE_CONFIG_FILE=/app/default-license-config.json
 
 <span class="c"># ===== 嵌入代理（生产环境必须配置独立 HTTPS 子域名） =====</span>
 EMBED_PROXY_PUBLIC_URL=https://embed.<span class="v">&lt;你的域名&gt;</span>
@@ -679,7 +678,8 @@ docker run --rm -v servhub_license_data:/data -v $PWD/backup/$TS:/backup alpine 
 <div class="faq"><div class="q">容器频繁重启或 OOM Killed</div><div class="a">① <code>docker stats</code> 查看实时内存占用；② 后端 V8 堆上限 256M，若数据量大可能不足，调大 NODE_OPTIONS 的 --max-old-space-size 与容器内存 limits；③ 检查是否有异常的大查询或导出任务。</div></div>
 
 <h2 class="sec"><span class="sn">7.3</span>授权相关故障</h2>
-<div class="faq"><div class="q">系统提示「授权未激活」或拒绝所有业务请求</div><div class="a">① 首次部署需在激活页面输入激活码完成激活；② 确认 LICENSE_KEY_ID/LICENSE_CLIENT_KEY 正确，LICENSE_BASE_URL 可达；③ 授权数据存在卷 license_data 中，若误删该卷需重新激活。</div></div>
+<div class="faq"><div class="q">系统提示「授权未激活」或拒绝所有业务请求</div><div class="a">① 首次部署需在激活页面输入激活码；② 授权参数由安装程序自动写入，不应手工修改；③ 授权数据存在卷 license_data 中，误删后需重新激活。</div></div>
+<div class="faq"><div class="q">系统提示「授权配置已锁定」</div><div class="a">说明已激活实例检测到授权服务器配置与官方签名不一致。先恢复官方版本和环境配置、重建后端，再由厂商维护人员在激活页面输入维护口令解锁。不要直接删除 license-security-lock.json。</div></div>
 <div class="faq"><div class="q">激活返回 LICENSE_SERVICE_UNAVAILABLE</div><div class="a">授权服务 <code>https://cdkf.work/auth</code> 暂时不可达。排查服务器到 cdkf.work 的 DNS、防火墙和出网策略；该错误为 503，可稍后重试。</div></div>
 <div class="faq"><div class="q">激活返回 LICENSE_ACTIVATION_FAILED</div><div class="a">激活码本身无效或已被占用/过期。请确认激活码状态，必要时重新获取。</div></div>
 

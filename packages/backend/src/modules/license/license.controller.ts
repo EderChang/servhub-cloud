@@ -3,23 +3,64 @@ import { ApiTags, ApiOperation } from '@nestjs/swagger';
 import type { Request } from 'express';
 import { Public } from '../../common/decorators/public.decorator';
 import { LicenseService } from './license.service';
-import { ActivateEmergencyLicenseDto, ActivateLicenseDto } from './dto';
+import { ActivateEmergencyLicenseDto, ActivateLicenseDto, UnlockLicenseConfigDto } from './dto';
+import { LicenseConfigLockService } from './license-config-lock.service';
 
 @ApiTags('授权')
 @Controller('license')
 export class LicenseController {
   private readonly logger = new Logger(LicenseController.name);
 
-  constructor(private readonly licenseService: LicenseService) {}
+  constructor(
+    private readonly licenseService: LicenseService,
+    private readonly licenseConfig: LicenseConfigLockService,
+  ) {}
 
   @Public()
   @ApiOperation({ summary: '获取授权状态' })
   @Get('status')
   async getStatus() {
+    const security = this.licenseConfig.getSecurityStatus();
+    if (security.locked) {
+      return {
+        activated: false,
+        status: 'config_locked' as const,
+        lockedAt: security.lockedAt,
+        unlockRequired: true,
+      };
+    }
     try {
       return await this.licenseService.getStatus();
     } catch {
+      const afterFailure = this.licenseConfig.getSecurityStatus();
+      if (afterFailure.locked) {
+        return {
+          activated: false,
+          status: 'config_locked' as const,
+          lockedAt: afterFailure.lockedAt,
+          unlockRequired: true,
+        };
+      }
       return { activated: false, status: 'config_invalid' as const };
+    }
+  }
+
+  @Public()
+  @ApiOperation({ summary: '使用厂商维护口令解除授权配置篡改锁' })
+  @Post('config/unlock')
+  unlockConfig(@Body() dto: UnlockLicenseConfigDto, @Req() request: Request) {
+    try {
+      this.licenseConfig.unlock(dto.maintenancePassword, {
+        ipAddress: request.ip,
+        userAgent: request.get('user-agent'),
+      });
+      return { success: true, unlocked: true };
+    } catch (error) {
+      const message = error instanceof Error ? error.message : '授权配置解锁失败';
+      throw new HttpException(
+        { success: false, code: 'LICENSE_CONFIG_UNLOCK_FAILED', message },
+        /稍后再试/.test(message) ? HttpStatus.TOO_MANY_REQUESTS : HttpStatus.BAD_REQUEST,
+      );
     }
   }
 

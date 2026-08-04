@@ -132,10 +132,9 @@ MAIL_CONFIG_SECRET=________________________________
 # 5. 嵌入代理密钥（不用嵌入功能也要填）
 EMBED_PROXY_SECRET=________________________________
 
-# 6. 授权系统的 3 个变量（找授权服务提供方获取）
-LICENSE_KEY_ID=________________________          # 例：8244cd4c4bb7fb25
-LICENSE_CLIENT_KEY=________________________      # 例：d4ce365215ee9966e...
-LICENSE_BASE_URL=https://cdkf.work/auth
+# 6. 官方授权系统（由设置向导或 deploy.sh 自动写入，禁止手工修改）
+LICENSE_CONFIG_LOCK_MODE=signed
+LICENSE_CONFIG_FILE=/app/default-license-config.json
 
 # ===== 其他可选（保持默认即可） =====
 # 对外端口
@@ -436,9 +435,9 @@ docker compose --env-file .env.production logs backend --tail=100
   docker compose --env-file .env.production up -d --build
   ```
 
-**常见原因B：授权系统的 3 个 LICENSE 变量未填**
-- 报错关键字：`license`、`signature`、`401`、`unauthorized`
-- 解决：在授权管理后台 https://cdkf.work/auth/admin/ 生成 SDK 密钥，填入 `LICENSE_KEY_ID / LICENSE_CLIENT_KEY`
+**常见原因B：授权配置完整性校验失败或已锁定**
+- 报错关键字：`LICENSE_CONFIG_INVALID`、`LICENSE_CONFIG_LOCKED`、`signature`
+- 解决：不要自行更换授权地址或密钥。拉取官方版本、重新运行设置向导或 `deploy.sh --setup` 恢复官方配置，重建 backend；若已出现锁定页面，再由厂商维护人员输入维护口令解锁。
 
 **常见原因C：Prisma 数据库迁移失败**
 - 报错关键字：`PrismaClientInitializationError`、`migration`
@@ -711,7 +710,7 @@ WIZARD_PORT=8089  INSTALL_DIR=/www/sverhub     # 再拼上面第 1 条或第 2 �
 |---|---|---|
 | ① 基础配置 | 主站 HTTP 端口、嵌入代理端口、对外域名/IP、是否已启用 HTTPS、是否低内存模式 | 端口必填，域名留空默认用 IP |
 | ② 管理员账号 | 初始管理员账号、邮箱、密码（密码留空会自动生成 12 位强密码并在部署日志里打印） | 账号/邮箱必填，密码可选 |
-| ③ 授权与密钥 | LICENSE_BASE_URL / KEY_ID / CLIENT_KEY，以及 5 个自动生成的随机密钥（PG 密码、JWT 访问/刷新、邮箱配置加密、嵌入代理签名） | 3 个 LICENSE 可选（留空=单机测试模式），5 个密钥留空自动生成 |
+| ③ 授权与密钥 | 官方授权服务已内置并启用签名锁定；页面只保留 5 个自动生成的随机密钥（PG 密码、JWT 访问/刷新、邮箱配置加密、嵌入代理签名） | 授权参数无需填写，5 个随机密钥留空自动生成 |
 | ④ 邮箱配置（可选） | 是否启用 SMTP、SMTP Host / 端口 / SSL / 账号密码、发件人信息 | 全部可选，后续可在后台再填 |
 | ⑤ 确认部署 | 上方「配置总览」表格（对外 URL、账号、密码、授权是否配置、邮箱、低内存模式）→ 点击「🚀 一键部署」按钮 | - |
 
@@ -747,4 +746,3 @@ cd /opt/sverhub/setup-wizard && docker compose up -d
 - 方式 B（命令行老手）：编辑 `.env.production` → `docker compose --env-file .env.production restart`
 
 ---
-
