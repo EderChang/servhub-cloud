@@ -40,7 +40,7 @@ export class CreateEntityDto {
   @ApiPropertyOptional({ description: '描述' })
   @IsOptional()
   @IsString()
-  @MaxLength(500)
+  @MaxLength(50000)
   description?: string;
 
   @ApiPropertyOptional({ description: '图标标识', example: 'ticket' })

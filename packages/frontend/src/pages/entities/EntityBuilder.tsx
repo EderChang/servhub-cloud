@@ -51,6 +51,7 @@ import {
 import { FIELD_TYPE_LABELS, formatDateTime } from '../../utils';
 import { useEntityStore } from '../../stores/entity';
 import { pinyin } from 'pinyin-pro';
+import RichTextEditor from '../../components/RichTextEditor';
 
 const { Title, Text, Paragraph } = Typography;
 
@@ -1421,9 +1422,27 @@ if (loading) {
                 </Input.Group>
               </Form.Item>
             </Col>
-            <Col xs={24} md={12}>
-              <Form.Item name="description" label="描述">
-                <Input.TextArea rows={1} placeholder="实体描述" />
+            <Col xs={24}>
+              <Form.Item
+                name="description"
+                label="描述（支持粘贴图片）"
+                extra={isEdit ? '可直接从剪贴板粘贴图片，图片会自动上传并关联到当前实体。' : '请先保存实体，取得实体 ID 后即可粘贴图片。'}
+              >
+                <RichTextEditor
+                  minHeight={150}
+                  placeholder="输入实体描述，或直接粘贴剪贴板图片..."
+                  imageAttachmentContext={
+                    id
+                      ? {
+                          relatedEntityType: 'EntityDefinition',
+                          relatedEntityId: id,
+                        }
+                      : undefined
+                  }
+                  imagePasteDisabledMessage={
+                    id ? undefined : '请先保存实体，再粘贴图片'
+                  }
+                />
               </Form.Item>
             </Col>
           </Row>

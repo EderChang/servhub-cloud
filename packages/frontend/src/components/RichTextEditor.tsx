@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useRef } from 'react';
-import { Button, Space, Tooltip, Divider } from 'antd';
+import type { ClipboardEvent as ReactClipboardEvent } from 'react';
+import { Button, Tooltip, Divider, message } from 'antd';
 import {
   BoldOutlined,
   ItalicOutlined,
@@ -13,6 +14,12 @@ import {
   LinkOutlined,
   PictureOutlined,
 } from '@ant-design/icons';
+import { attachmentsApi } from '../api';
+
+interface ImageAttachmentContext {
+  relatedEntityType: string;
+  relatedEntityId: string;
+}
 
 interface RichTextEditorProps {
   value?: string;
@@ -20,6 +27,8 @@ interface RichTextEditorProps {
   placeholder?: string;
   minHeight?: number;
   readOnly?: boolean;
+  imageAttachmentContext?: ImageAttachmentContext;
+  imagePasteDisabledMessage?: string;
 }
 
 /**
@@ -32,9 +41,43 @@ export default function RichTextEditor({
   placeholder = '在此输入内容...',
   minHeight = 300,
   readOnly = false,
+  imageAttachmentContext,
+  imagePasteDisabledMessage,
 }: RichTextEditorProps) {
   const editorRef = useRef<HTMLDivElement>(null);
   const isInternalChange = useRef(false);
+  const blobUrlsRef = useRef<Set<string>>(new Set());
+
+  const rememberBlobUrl = useCallback((blob: Blob) => {
+    const url = URL.createObjectURL(blob);
+    blobUrlsRef.current.add(url);
+    return url;
+  }, []);
+
+  const hydrateAttachmentImages = useCallback(async () => {
+    const editor = editorRef.current;
+    if (!editor) return;
+    const images = Array.from(
+      editor.querySelectorAll<HTMLImageElement>('img[data-attachment-id]'),
+    );
+    await Promise.all(images.map(async (image) => {
+      const attachmentId = image.dataset.attachmentId;
+      const currentSrc = image.getAttribute('src') ?? '';
+      if (!attachmentId || currentSrc.startsWith('blob:') || image.dataset.attachmentLoading === 'true') {
+        return;
+      }
+      image.dataset.attachmentLoading = 'true';
+      try {
+        const blob = await attachmentsApi.previewBlob(attachmentId);
+        if (!image.isConnected) return;
+        image.src = rememberBlobUrl(blob);
+        image.removeAttribute('data-attachment-loading');
+      } catch {
+        image.alt = image.alt || '图片加载失败';
+        image.dataset.attachmentLoading = 'failed';
+      }
+    }));
+  }, [rememberBlobUrl]);
 
   // 初始化和外部 value 同步
   useEffect(() => {
@@ -46,7 +89,13 @@ export default function RichTextEditor({
     if (value !== editorRef.current.innerHTML) {
       editorRef.current.innerHTML = value || '';
     }
-  }, [value]);
+    void hydrateAttachmentImages();
+  }, [hydrateAttachmentImages, value]);
+
+  useEffect(() => () => {
+    for (const url of blobUrlsRef.current) URL.revokeObjectURL(url);
+    blobUrlsRef.current.clear();
+  }, []);
 
   const exec = useCallback((command: string, val?: string) => {
     if (readOnly) return;
@@ -58,8 +107,102 @@ export default function RichTextEditor({
   const handleInput = useCallback(() => {
     if (!editorRef.current || !onChange) return;
     isInternalChange.current = true;
-    onChange(editorRef.current.innerHTML);
+    const clone = editorRef.current.cloneNode(true) as HTMLDivElement;
+    clone.querySelectorAll<HTMLImageElement>('img[data-attachment-id]').forEach((image) => {
+      image.removeAttribute('src');
+      image.removeAttribute('data-attachment-loading');
+    });
+    clone.querySelectorAll('[data-image-upload-marker]').forEach((marker) => marker.remove());
+    onChange(clone.innerHTML);
   }, [onChange]);
+
+  const placeNodeAtSelection = useCallback((node: Node) => {
+    const editor = editorRef.current;
+    if (!editor) return;
+    editor.focus();
+    const selection = window.getSelection();
+    const activeRange =
+      selection?.rangeCount && editor.contains(selection.getRangeAt(0).commonAncestorContainer)
+        ? selection.getRangeAt(0)
+        : null;
+    const range = activeRange ?? document.createRange();
+    if (!activeRange) {
+      range.selectNodeContents(editor);
+      range.collapse(false);
+    }
+    range.deleteContents();
+    range.insertNode(node);
+    range.setStartAfter(node);
+    range.collapse(true);
+    selection?.removeAllRanges();
+    selection?.addRange(range);
+  }, []);
+
+  const uploadPastedImage = useCallback(async (file: File) => {
+    if (!imageAttachmentContext) return;
+    const marker = document.createElement('span');
+    marker.dataset.imageUploadMarker = 'true';
+    marker.textContent = '图片上传中…';
+    marker.style.color = '#8c8c8c';
+    marker.style.fontSize = '12px';
+    marker.style.padding = '2px 6px';
+    marker.style.background = '#f5f5f5';
+    marker.style.borderRadius = '4px';
+    placeNodeAtSelection(marker);
+    handleInput();
+
+    try {
+      const attachment = await attachmentsApi.upload(
+        file,
+        imageAttachmentContext.relatedEntityType,
+        imageAttachmentContext.relatedEntityId,
+      );
+      const image = document.createElement('img');
+      image.dataset.attachmentId = attachment.id;
+      image.alt = file.name || '粘贴图片';
+      image.src = rememberBlobUrl(file);
+      image.style.maxWidth = '100%';
+      image.style.height = 'auto';
+      image.style.display = 'block';
+      image.style.margin = '8px 0';
+      marker.replaceWith(image);
+      placeNodeAtSelection(document.createTextNode('\u00a0'));
+      handleInput();
+    } catch (error) {
+      marker.remove();
+      handleInput();
+      message.error(error instanceof Error ? error.message : '粘贴图片上传失败');
+    }
+  }, [handleInput, imageAttachmentContext, placeNodeAtSelection, rememberBlobUrl]);
+
+  const handlePaste = useCallback((event: ReactClipboardEvent<HTMLDivElement>) => {
+    if (readOnly) return;
+    const imageFiles = Array.from(event.clipboardData?.items ?? [])
+      .filter((item) => item.kind === 'file' && item.type.startsWith('image/'))
+      .map((item) => item.getAsFile())
+      .filter((file): file is File => Boolean(file));
+    if (imageFiles.length === 0) return;
+
+    if (!imageAttachmentContext) {
+      if (imagePasteDisabledMessage) {
+        event.preventDefault();
+        message.warning(imagePasteDisabledMessage);
+      }
+      return;
+    }
+
+    event.preventDefault();
+    void (async () => {
+      for (const file of imageFiles) {
+        await uploadPastedImage(file);
+      }
+    })();
+  }, [
+    imageAttachmentContext,
+    imagePasteDisabledMessage,
+    readOnly,
+    uploadPastedImage,
+  ]);
 
   const handleLink = useCallback(() => {
     if (readOnly) return;
@@ -88,6 +231,7 @@ export default function RichTextEditor({
   if (readOnly) {
     return (
       <div
+        ref={editorRef}
         className="rich-text-readonly"
         style={{
           minHeight,
@@ -156,6 +300,7 @@ export default function RichTextEditor({
         data-placeholder={placeholder}
         onInput={handleInput}
         onBlur={handleInput}
+        onPaste={handlePaste}
         style={{
           flex: 1,
           minHeight,

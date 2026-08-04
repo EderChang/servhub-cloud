@@ -27,6 +27,7 @@ const AUTHENTICATED_READ_ATTACHMENT_TYPES = new Set([
   'NotificationSound',
   'TicketReminderSound',
 ]);
+const ENTITY_DEFINITION_ATTACHMENT_TYPE = 'EntityDefinition';
 
 // 读取上传根目录 (优先环境变量)
 export function getUploadDir(): string {
@@ -372,6 +373,28 @@ export class AttachmentsService {
       'Attachment',
       [attachmentAction],
     );
+
+    if (relatedEntityType === ENTITY_DEFINITION_ATTACHMENT_TYPE) {
+      const entityPermissions = this.getMatchingPermissions(
+        user,
+        'Entity',
+        entityActions,
+      );
+      if (
+        attachmentPermissions.length === 0 &&
+        entityPermissions.length === 0
+      ) {
+        throw new ForbiddenException('权限不足，无法访问实体描述附件');
+      }
+      const entity = await this.prisma.entityDef.findUnique({
+        where: { id: relatedEntityId },
+        select: { id: true },
+      });
+      if (!entity) {
+        throw new NotFoundException('关联实体不存在');
+      }
+      return;
+    }
 
     if (SETTINGS_ATTACHMENT_TYPES.has(relatedEntityType)) {
       const settingActions =
