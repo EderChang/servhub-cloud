@@ -61,6 +61,18 @@ git clone https://gitee.com/xelloss-zhanggangan/sverhub.git /opt/sverhub
 cd /opt/sverhub
 ```
 
+### 授权 Secret（首次部署必须准备）
+
+授权 Client Key 不在 Git 仓库中，也不会由设置向导展示。请把供应商提供的密钥文件放到服务器项目目录，并限制权限：
+
+```bash
+mkdir -p /opt/sverhub/.secrets
+chmod 700 /opt/sverhub/.secrets
+install -m 600 /安全路径/license-client-key.txt /opt/sverhub/.secrets/license-client-key
+```
+
+不要创建空文件；空文件或路径不存在都会导致 Docker 报 `invalid mount config`。如果是旧版升级且 `.env.production` 里仍有 `LICENSE_CLIENT_KEY`，最新 `deploy.sh` 会在部署前自动迁移到该 Secret 文件并从 env 删除。
+
 ---
 
 ## 第四步：启动安装向导
@@ -204,6 +216,21 @@ docker compose --env-file .env.production up -d --build frontend
 
 然后回到向导页面重新点「一键部署」，或者用上面的命令直接单独重建 frontend。
 
+### Q：报 `invalid mount config`，找不到 `.secrets/license-client-key`
+
+说明宿主机授权 Secret 文件还没有准备好。执行：
+
+```bash
+cd /opt/sverhub
+mkdir -p .secrets
+chmod 700 .secrets
+install -m 600 /安全路径/license-client-key.txt .secrets/license-client-key
+./deploy.sh --setup
+docker compose --env-file .env.production up -d --build
+```
+
+如果没有供应商提供的 Client Key，不要用随机字符串或空文件替代，应先联系供应商获取对应授权凭据。
+
 ### Q：8090 页面打不开但部署显示成功
 
 检查 frontend 容器是否正常运行：
@@ -245,6 +272,8 @@ cd /opt/sverhub
 git pull origin main
 docker compose --env-file .env.production up -d --build
 ```
+
+更新代码不会删除 `db_data`、`uploads`、`license_data` Docker 卷；不要使用 `docker compose down -v`，否则会删除业务数据。
 
 ### Q：只想单独重建某个容器（比如 frontend）
 

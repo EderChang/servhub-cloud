@@ -53,7 +53,41 @@ docker exec servhub_backend sh -c 'test -f /app/data/license-security-lock.json 
 
 不要直接删除锁文件。正确流程是恢复官方配置，然后在激活页面输入维护口令解锁。
 
-## 四、更换激活服务器、Key ID 或 Client Key
+## 四、必须长期保存的材料
+
+| 材料 | 保存位置/方式 | 作用 | 是否可提交 Git |
+|---|---|---|---|
+| 离线 Ed25519 私钥 | 可信维护电脑的加密离线备份，至少两份 | 签发或轮换官方授权配置 | 否 |
+| Client Key 原始 Secret | 密钥管理器或加密离线备份 | 生成服务器上的 `.secrets/license-client-key` | 否 |
+| 生产 `.env.production` | 加密备份 | 数据库密码、JWT、管理员和站点配置 | 否 |
+| Docker `db_data` 卷 | 服务器备份 | PostgreSQL 业务数据 | 不适用 |
+| Docker `uploads` 卷 | 服务器备份 | 附件和上传文件 | 不适用 |
+| Docker `license_data` 卷 | 服务器备份 | 授权篡改锁和审计日志 | 不适用 |
+
+代码、Dockerfile、Compose、签名配置和文档已经在 Git 中；不要把 `.env`、`.env.production`、`.secrets/`、SSH 私钥或数据库文件加入仓库。
+
+## 五、从仓库更新或重新安装
+
+仓库保存的是源码和部署配置，不是包含生产数据和 Client Key 的完整镜像。新服务器不能只执行 `git clone` 就启动，至少需要：
+
+1. 安装 Docker 与 Compose 插件。
+2. 克隆仓库并进入项目目录。
+3. 准备 `.secrets/license-client-key`（权限 `600`）。
+4. 通过设置向导生成 `.env.production`，或从加密备份恢复它。
+5. 执行 `docker compose --env-file .env.production up -d --build`。
+
+已有服务器更新代码时：
+
+```bash
+cd /opt/sverhub
+git pull origin main
+test -s .secrets/license-client-key
+docker compose --env-file .env.production up -d --build
+```
+
+该流程不会删除 `db_data`、`uploads`、`license_data` 卷；不要使用 `docker compose down -v`。
+
+## 六、更换激活服务器、Key ID 或 Client Key
 
 此操作必须在可信维护电脑完成。
 
@@ -124,7 +158,7 @@ docker compose --env-file .env.production up -d --build --force-recreate backend
 
 如果旧配置已经触发篡改锁，先确认新签名配置、URL、Key ID 和 Secret 文件指纹一致，再打开激活页面输入维护口令解锁。
 
-## 五、轮换签名私钥
+## 七、轮换签名私钥
 
 生成新密钥对：
 
@@ -145,7 +179,7 @@ npm run license:config -- generate-keypair \
 
 私钥泄露时必须立即轮换，不能只修改 Key ID 或 Client Key。
 
-## 六、轮换维护口令
+## 八、轮换维护口令
 
 把新维护口令写入权限为 `600` 的临时文件，然后生成新的 scrypt 盐和哈希：
 
@@ -162,7 +196,7 @@ npm run license:config -- hash-maintenance-password \
 
 随后安全删除口令临时文件、重新构建后端。不得把维护口令本身写进提交信息、文档、截图或工单。
 
-## 七、故障恢复
+## 九、故障恢复
 
 出现“授权配置已锁定”时：
 
@@ -175,7 +209,7 @@ npm run license:config -- hash-maintenance-password \
 
 连续五次输入错误会进入五分钟冷却期。
 
-## 八、安全边界
+## 十、安全边界
 
 该机制可以阻止安装人员仅修改 `.env.production`、Compose 参数或签名配置来切换授权服务器，也能在已激活实例上形成持久锁。但拥有完整源码修改权、镜像重建权和服务器 root 权限的人，理论上仍可删除或重写程序校验逻辑。对此应配合：
 

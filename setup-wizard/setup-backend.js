@@ -70,6 +70,47 @@ const parseJsonBody = (req) => new Promise((resolve, reject) => {
 });
 const fileExists = (p) => { try { return fs.statSync(p).isFile(); } catch (_) { return false; } };
 
+function readEnvValue(filePath, key) {
+  if (!fileExists(filePath)) return '';
+  try {
+    const prefix = `${key}=`;
+    const line = fs.readFileSync(filePath, 'utf8').split(/\r?\n/).find((item) => item.trimStart().startsWith(prefix));
+    if (!line) return '';
+    let value = line.trim().slice(prefix.length).trim();
+    if ((value.startsWith('"') && value.endsWith('"')) || (value.startsWith("'") && value.endsWith("'"))) {
+      value = value.slice(1, -1);
+    }
+    return value.trim();
+  } catch (_) {
+    return '';
+  }
+}
+
+function ensureOfficialLicenseSecret() {
+  try {
+    if (fileExists(OFFICIAL_LICENSE_SECRET_FILE)) {
+      const existing = fs.readFileSync(OFFICIAL_LICENSE_SECRET_FILE, 'utf8').trim();
+      if (existing) return existing;
+    }
+
+    // 兼容旧版安装：旧 .env.production 可能仍有 LICENSE_CLIENT_KEY，
+    // 首次打开向导时迁移到本地 600 权限 Secret 文件。
+    const legacy = readEnvValue(ENV_OUTPUT, 'LICENSE_CLIENT_KEY');
+    if (!legacy || ['officially_managed', 'your_client_key_here', 'replace_with_license_client_key'].includes(legacy)) {
+      return '';
+    }
+    fs.mkdirSync(path.dirname(OFFICIAL_LICENSE_SECRET_FILE), { recursive: true, mode: 0o700 });
+    fs.writeFileSync(OFFICIAL_LICENSE_SECRET_FILE, `${legacy}\n`, { mode: 0o600 });
+    if (process.platform !== 'win32') {
+      fs.chmodSync(path.dirname(OFFICIAL_LICENSE_SECRET_FILE), 0o700);
+      fs.chmodSync(OFFICIAL_LICENSE_SECRET_FILE, 0o600);
+    }
+    return legacy.trim();
+  } catch (_) {
+    return '';
+  }
+}
+
 function officialLicenseStatus() {
   try {
     const document = JSON.parse(fs.readFileSync(SIGNED_LICENSE_CONFIG_FILE, 'utf8'));
@@ -77,8 +118,8 @@ function officialLicenseStatus() {
     if (!payload || !payload.baseUrl || !payload.sdkKeyId || !/^[a-f0-9]{64}$/i.test(payload.clientKeySha256 || '')) {
       throw new Error('官方签名配置格式无效');
     }
-    const clientKey = fs.readFileSync(OFFICIAL_LICENSE_SECRET_FILE, 'utf8').trim();
-    if (!clientKey) throw new Error('官方授权凭据文件为空');
+    const clientKey = ensureOfficialLicenseSecret();
+    if (!clientKey) throw new Error('官方授权凭据文件不存在，请先准备 .secrets/license-client-key');
     const actualSha256 = crypto.createHash('sha256').update(clientKey, 'utf8').digest('hex');
     if (actualSha256 !== String(payload.clientKeySha256).toLowerCase()) {
       throw new Error('官方授权凭据与签名配置不匹配');

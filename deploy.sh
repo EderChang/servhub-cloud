@@ -196,8 +196,33 @@ run_setup_wizard() {
   info "管理员密码：$admin_password"
 }
 
+prepare_official_license_secret() {
+  [[ -f "$OFFICIAL_LICENSE_SECRET_FILE" ]] && return 0
+
+  # 升级旧版实例：旧版本可能把 Client Key 留在 .env.production。
+  # 只在本地迁移到 600 权限的 Secret 文件，后续立即从 env 删除。
+  local legacy_client_key="${SERVHUB_LICENSE_CLIENT_KEY:-}"
+  if [[ -z "$legacy_client_key" ]]; then
+    legacy_client_key="$(get_env LICENSE_CLIENT_KEY)"
+  fi
+  case "$legacy_client_key" in
+    ''|officially_managed|your_client_key_here|replace_with_license_client_key)
+      legacy_client_key=""
+      ;;
+  esac
+
+  if [[ -n "$legacy_client_key" ]]; then
+    mkdir -p "$(dirname -- "$OFFICIAL_LICENSE_SECRET_FILE")"
+    chmod 700 "$(dirname -- "$OFFICIAL_LICENSE_SECRET_FILE")"
+    printf '%s\n' "$legacy_client_key" > "$OFFICIAL_LICENSE_SECRET_FILE"
+    chmod 600 "$OFFICIAL_LICENSE_SECRET_FILE"
+    info "已将旧版授权密钥迁移为 Docker Secret 文件（不会继续写入 env）"
+  fi
+}
+
 apply_official_license_config() {
-  [[ -f "$OFFICIAL_LICENSE_SECRET_FILE" ]] || die "缺少官方授权凭据包：$OFFICIAL_LICENSE_SECRET_FILE（请联系供应商获取）"
+  prepare_official_license_secret
+  [[ -f "$OFFICIAL_LICENSE_SECRET_FILE" ]] || die "缺少官方授权凭据包：$OFFICIAL_LICENSE_SECRET_FILE。请先放置供应商提供的 Secret 文件，或使用 SERVHUB_LICENSE_CLIENT_KEY 临时注入后重试"
   local actual_sha256
   # 后端读取 Secret 时会 trim 首尾空白；部署前使用同样的规范化规则计算指纹，
   # 避免 Secret 文件末尾换行导致安装向导、deploy.sh 与后端判断不一致。
