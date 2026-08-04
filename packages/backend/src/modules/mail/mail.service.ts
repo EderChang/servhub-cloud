@@ -89,8 +89,11 @@ export class MailService {
     const startedAt = Date.now();
     if (protocol === 'smtp') {
       const transporter = this.createTransport(settings);
-      await transporter.verify();
-      transporter.close();
+      try {
+        await transporter.verify();
+      } finally {
+        transporter.close();
+      }
     } else {
       await this.testIncoming(protocol, server);
     }

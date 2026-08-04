@@ -88,7 +88,10 @@ export default function EmailFieldValue({ email, context }: { email: string; con
       message.success('邮件已发送');
       setOpen(false);
     } catch (error) {
-      message.error((error as { message?: string }).message ?? '邮件发送失败');
+      const detail = error && typeof error === 'object'
+        ? (error as { message?: unknown }).message
+        : error;
+      message.error(typeof detail === 'string' && detail.trim() ? detail : '邮件发送失败');
     } finally { setSending(false); }
   };
 

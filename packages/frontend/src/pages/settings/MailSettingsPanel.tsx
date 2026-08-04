@@ -14,6 +14,15 @@ const DEFAULTS: SharedMailSettings = {
   pop3: { host: '', port: 995, secure: true, rejectUnauthorized: true, username: '', password: '' },
 };
 
+function errorMessage(error: unknown, fallback: string): string {
+  if (typeof error === 'string' && error.trim()) return error;
+  if (error && typeof error === 'object') {
+    const value = (error as { message?: unknown }).message;
+    if (typeof value === 'string' && value.trim()) return value;
+  }
+  return fallback;
+}
+
 function ServerForm({ name, passwordConfigured }: { name: 'smtp' | 'imap' | 'pop3'; passwordConfigured?: boolean }) {
   return (
     <Row gutter={16}>
@@ -66,6 +75,9 @@ export default function MailSettingsPanel() {
     setLoading(true);
     try {
       const settings = await mailApi.getSettings();
+      if (!settings?.smtp || !settings.imap || !settings.pop3) {
+        throw new Error('邮件设置接口返回数据不完整，请刷新页面后重试');
+      }
       form.setFieldsValue({ ...DEFAULTS, ...settings });
       setConfigured({
         smtp: Boolean(settings.smtp.passwordConfigured),
@@ -73,7 +85,7 @@ export default function MailSettingsPanel() {
         pop3: Boolean(settings.pop3.passwordConfigured),
       });
     } catch (error) {
-      message.error((error as { message?: string }).message ?? '邮件设置加载失败');
+      message.error(errorMessage(error, '邮件设置加载失败'));
     } finally {
       setLoading(false);
     }
@@ -87,12 +99,15 @@ export default function MailSettingsPanel() {
     setSaving(true);
     try {
       const saved = await mailApi.updateSettings(values);
+      if (!saved?.smtp || !saved.imap || !saved.pop3) {
+        throw new Error('邮件设置保存成功，但服务端返回数据不完整，请刷新页面确认');
+      }
       form.setFieldsValue(saved);
       setConfigured({ smtp: Boolean(saved.smtp.passwordConfigured), imap: Boolean(saved.imap.passwordConfigured), pop3: Boolean(saved.pop3.passwordConfigured) });
       message.success('共享邮件服务设置已保存');
       return true;
     } catch (error) {
-      message.error((error as { message?: string }).message ?? '保存失败');
+      message.error(errorMessage(error, '保存失败'));
       return false;
     } finally { setSaving(false); }
   };
@@ -102,12 +117,12 @@ export default function MailSettingsPanel() {
     try {
       if (!(await save())) return;
       const result = await mailApi.test(protocol);
-      if (!result) throw new Error('邮件测试接口未返回结果');
+      if (!result || typeof result !== 'object') throw new Error('邮件测试接口未返回有效结果');
       message.success(
         `${result.message || `${protocol.toUpperCase()} 连接测试成功`}（${result.elapsedMs ?? 0}ms）`,
       );
     } catch (error) {
-      message.error((error as { message?: string }).message ?? `${protocol.toUpperCase()} 测试失败`);
+      message.error(errorMessage(error, `${protocol.toUpperCase()} 测试失败`));
     } finally { setTesting(undefined); }
   };
 

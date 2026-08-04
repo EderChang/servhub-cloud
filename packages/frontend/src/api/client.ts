@@ -67,7 +67,15 @@ client.interceptors.response.use(
       message.error(msg);
       return Promise.reject(new Error(msg));
     }
-    return envelope.data as unknown as AxiosResponse;
+    // 兼容两类成功响应：
+    // 1. 新版统一响应信封 { success: true, data: ... }
+    // 2. 旧版或业务直出对象 { success: true, message: ... }
+    // 后者没有 data，若直接读取 envelope.data 会得到 undefined，随后页面访问
+    // result.message 时就会抛出 “Cannot read properties of undefined”。
+    if (envelope && typeof envelope === 'object' && Object.prototype.hasOwnProperty.call(envelope, 'data')) {
+      return envelope.data as unknown as AxiosResponse;
+    }
+    return envelope as unknown as AxiosResponse;
   },
   async (err) => {
     const originalRequest = err.config as InternalAxiosRequestConfig & {
@@ -198,7 +206,10 @@ client.interceptors.response.use(
       err.message ??
       '网络错误';
     if (status !== 401 && !silentError) message.error(msg);
-    return Promise.reject(err);
+    // 保留 AxiosError 上的 status/response 等上下文，供激活页等调用方判断；
+    // 同时把 message 归一成后端返回的可读错误。
+    if (err && typeof err === 'object') err.message = msg;
+    return Promise.reject(err instanceof Error ? err : new Error(msg));
   },
 );
 export function request<T = unknown>(config: AxiosRequestConfig): Promise<T> {
