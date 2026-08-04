@@ -625,8 +625,7 @@ export class BiUploadService {
     file: Express.Multer.File,
     fieldMappings: FieldInfo[],
   ): Promise<PreviewResult> {
-    const workbook = new Workbook();
-    await workbook.xlsx.load(file.buffer as unknown as ArrayBuffer);
+    const workbook = await this.loadXlsxWorkbook(file);
 
     const worksheet = workbook.worksheets[0];
     if (!worksheet) {
@@ -669,8 +668,7 @@ export class BiUploadService {
     file: Express.Multer.File,
     fieldMappings: FieldInfo[],
   ): Promise<{ records: ParsedRecord[]; skippedRows: number; fields: FieldInfo[] }> {
-    const workbook = new Workbook();
-    await workbook.xlsx.load(file.buffer as unknown as ArrayBuffer);
+    const workbook = await this.loadXlsxWorkbook(file);
 
     const worksheet = workbook.worksheets[0];
     if (!worksheet) {
@@ -704,6 +702,44 @@ export class BiUploadService {
     }
 
     return { records, skippedRows, fields: fieldInfoList };
+  }
+
+  /**
+   * ExcelJS 只支持 Office Open XML 的 .xlsx（本质是 ZIP），不支持旧版 .xls。
+   * 在进入 JSZip 之前校验文件签名，避免把原始 ZIP 异常直接返回给前端。
+   */
+  private async loadXlsxWorkbook(file: Express.Multer.File): Promise<Workbook> {
+    const fileName = file?.originalname || '上传文件';
+    const extension = fileName.toLowerCase().split('.').pop();
+    if (extension !== 'xlsx') {
+      throw new BadRequestException(
+        `文件「${fileName}」不是 .xlsx 格式。请在 Excel 中选择“另存为 → Excel 工作簿（*.xlsx）”后重新上传。`,
+      );
+    }
+
+    const buffer = file?.buffer;
+    const isZip = Boolean(
+      buffer &&
+      buffer.length >= 4 &&
+      buffer[0] === 0x50 &&
+      buffer[1] === 0x4b,
+    );
+    if (!isZip) {
+      throw new BadRequestException(
+        `文件「${fileName}」内容不是有效的 .xlsx 压缩包，可能是损坏、上传不完整，或只是修改了文件后缀。请重新导出为 .xlsx 后上传。`,
+      );
+    }
+
+    const workbook = new Workbook();
+    try {
+      await workbook.xlsx.load(buffer as unknown as ArrayBuffer);
+    } catch (error) {
+      this.logger.warn(`Excel 文件解析失败: ${fileName} (${(error as Error)?.message ?? 'unknown error'})`);
+      throw new BadRequestException(
+        `无法读取文件「${fileName}」。请确认文件未损坏且为 Excel .xlsx 格式，然后重新上传。`,
+      );
+    }
+    return workbook;
   }
 
   private extractHeaders(worksheet: any): string[] {
