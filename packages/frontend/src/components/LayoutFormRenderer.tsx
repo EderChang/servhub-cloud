@@ -15,6 +15,7 @@ interface LayoutFormRendererProps {
   linkOptionsByEntity?: Record<string, Array<{ label: string; value: string }>>;
   systemFieldLabels?: Record<string, string>;
   readOnlySystemFields?: boolean;
+  onPasteFiles?: (files: File[], field: FieldDef) => void;
 }
 
 export function LayoutFormRenderer({
@@ -22,6 +23,7 @@ export function LayoutFormRenderer({
   fields,
   linkOptionsByEntity,
   systemFieldLabels = {},
+  onPasteFiles,
 }: LayoutFormRendererProps) {
   const fieldMap = new Map<string, FieldDef>(
     fields.map((f) => [f.name, f]),
@@ -102,6 +104,7 @@ export function LayoutFormRenderer({
                       ? linkOptionsByEntity?.[fieldDef.options.linkEntity]
                       : undefined
                   }
+                  onPasteFiles={onPasteFiles}
                 />
               </Form.Item>
             </Col>
@@ -166,6 +169,7 @@ export function LayoutFormRenderer({
                               ? linkOptionsByEntity?.[fieldDef.options.linkEntity]
                               : undefined
                           }
+                          onPasteFiles={onPasteFiles}
                         />
                       </Form.Item>
                     </Col>

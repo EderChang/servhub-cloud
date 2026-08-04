@@ -9,8 +9,9 @@ import {
 } from 'antd';
 import type { FieldDef } from '@shared/types';
 import dayjs from 'dayjs';
-import { useEffect } from 'react';
+import { useEffect, type ClipboardEvent as ReactClipboardEvent } from 'react';
 import { getFilteredEnumOptions } from '../utils/fieldVisibility';
+import { extractClipboardImageFiles } from '../utils/clipboardFiles';
 import EmailFieldValue, { type MailFieldContext } from './EmailFieldValue';
 
 const { TextArea } = Input;
@@ -30,6 +31,8 @@ interface DynamicFieldProps {
   linkOptions?: Array<{ label: string; value: string }>;
   // 当前表单所有值 (用于条件筛选枚举选项)
   formValues?: Record<string, unknown>;
+  // 在文本字段粘贴图片时，将图片交给记录附件面板处理
+  onPasteFiles?: (files: File[], field: FieldDef) => void;
 }
 
 // 根据 FieldDef 渲染对应的输入控件
@@ -42,6 +45,7 @@ export function DynamicField({
   onBlur,
   linkOptions,
   formValues,
+  onPasteFiles,
 }: DynamicFieldProps) {
   const opts = field.options;
 
@@ -100,6 +104,13 @@ export function DynamicField({
     onChange: onChange as never,
     onBlur,
   };
+  const handleImagePaste = (event: ReactClipboardEvent<HTMLElement>) => {
+    if (!onPasteFiles || disabled) return;
+    const imageFiles = extractClipboardImageFiles(event.clipboardData);
+    if (imageFiles.length === 0) return;
+    event.preventDefault();
+    onPasteFiles(imageFiles, field);
+  };
 
   switch (field.type) {
     case 'varchar':
@@ -111,15 +122,22 @@ export function DynamicField({
         <Input
           {...formProps}
           maxLength={field.maxLength ?? undefined}
+          onPaste={handleImagePaste}
         />
       );
     case 'text':
       return (
         <TextArea
           {...formProps}
+          placeholder={
+            onPasteFiles
+              ? `${placeholder}，可直接粘贴图片添加到附件`
+              : placeholder
+          }
           autoSize={{ minRows: 3, maxRows: 8 }}
           maxLength={field.maxLength ?? undefined}
           showCount={!!field.maxLength}
+          onPaste={handleImagePaste}
         />
       );
     case 'int':
@@ -237,6 +255,7 @@ export function DynamicField({
         <Input
           {...formProps}
           maxLength={field.maxLength ?? undefined}
+          onPaste={handleImagePaste}
         />
       );
   }

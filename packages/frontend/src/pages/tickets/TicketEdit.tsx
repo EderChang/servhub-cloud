@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useNavigate, useParams } from 'react-router-dom';
 import {
   Button,
@@ -28,7 +28,9 @@ import {
 } from '@ant-design/icons';
 import { DynamicField } from '../../components/DynamicField';
 import { LayoutFormRenderer, getDefaultLayout, getLayoutPanels } from '../../components/LayoutFormRenderer';
-import AttachmentPanel from '../../components/AttachmentPanel';
+import AttachmentPanel, {
+  type AttachmentPanelHandle,
+} from '../../components/AttachmentPanel';
 import OcrRecognitionPanel, {
   type FieldPatch,
   EXPRESS_OPTIONS,
@@ -115,6 +117,10 @@ export default function TicketEdit() {
   const [teams, setTeams] = useState<Team[]>([]);
   const [teamMembers, setTeamMembers] = useState<Assignee[]>([]);
   const [pendingFiles, setPendingFiles] = useState<File[]>([]);
+  const attachmentPanelRef = useRef<AttachmentPanelHandle>(null);
+  const handlePastedFiles = useCallback((files: File[]) => {
+    void attachmentPanelRef.current?.addFiles(files);
+  }, []);
   const [syncEnabled, setSyncEnabled] = useState(false);
   const [syncEntityNames, setSyncEntityNames] = useState<string[]>([]);
   const [syncFieldSelections, setSyncFieldSelections] = useState<
@@ -575,6 +581,7 @@ export default function TicketEdit() {
                 <DynamicField
                   field={field}
                   formValues={currentValues}
+                  onPasteFiles={handlePastedFiles}
                   linkOptions={
                     field.options?.linkEntity
                       ? linkOptionsByEntity[field.options.linkEntity]
@@ -636,6 +643,7 @@ export default function TicketEdit() {
                 panels={editPanels}
                 fields={fields}
                 linkOptionsByEntity={linkOptionsByEntity}
+                onPasteFiles={handlePastedFiles}
               />
             ) : (
               <Card styles={{ body: { padding: '22px 24px 6px' } }}>
@@ -734,6 +742,7 @@ export default function TicketEdit() {
             )}
             <Card size="small" style={{ marginTop: 16 }}>
               <AttachmentPanel
+                ref={attachmentPanelRef}
                 entityType="Ticket"
                 entityId={isEdit ? id : undefined}
                 pendingFiles={pendingFiles}

@@ -1,4 +1,12 @@
-import { useCallback, useEffect, useRef, useState } from 'react';
+import {
+  forwardRef,
+  useCallback,
+  useEffect,
+  useImperativeHandle,
+  useRef,
+  useState,
+  type ClipboardEvent as ReactClipboardEvent,
+} from 'react';
 import {
   Button,
   Empty,
@@ -15,9 +23,11 @@ import {
   DownloadOutlined,
   FileOutlined,
   PaperClipOutlined,
+  PictureOutlined,
   UploadOutlined,
 } from '@ant-design/icons';
 import { attachmentsApi, type Attachment } from '../api';
+import { extractClipboardImageFiles } from '../utils/clipboardFiles';
 
 const { Text } = Typography;
 
@@ -27,17 +37,23 @@ function formatFileSize(bytes: number) {
   return `${(bytes / 1024 / 1024).toFixed(1)} MB`;
 }
 
-export default function AttachmentPanel({
-  entityType,
-  entityId,
-  pendingFiles = [],
-  onPendingFilesChange,
-}: {
+export interface AttachmentPanelHandle {
+  addFiles: (files: File[]) => Promise<void>;
+}
+
+interface AttachmentPanelProps {
   entityType: string;
   entityId?: string;
   pendingFiles?: File[];
   onPendingFilesChange?: (files: File[]) => void;
-}) {
+}
+
+const AttachmentPanel = forwardRef<AttachmentPanelHandle, AttachmentPanelProps>(function AttachmentPanel({
+  entityType,
+  entityId,
+  pendingFiles = [],
+  onPendingFilesChange,
+}, ref) {
   const { token } = theme.useToken();
   const inputRef = useRef<HTMLInputElement>(null);
   const [items, setItems] = useState<Attachment[]>([]);
@@ -73,7 +89,7 @@ export default function AttachmentPanel({
     void load();
   }, [load]);
 
-  const chooseFiles = async (files: File[]) => {
+  const chooseFiles = useCallback(async (files: File[]) => {
     if (files.length === 0) return;
     const limited = files.slice(0, maxFilesPerUpload);
     if (files.length > maxFilesPerUpload) {
@@ -88,12 +104,18 @@ export default function AttachmentPanel({
 
     if (!entityId) {
       const next = [...pendingFiles];
+      const beforeCount = next.length;
       limited.forEach((file) => {
         if (!next.some((item) => item.name === file.name && item.size === file.size)) {
           next.push(file);
         }
       });
-      onPendingFilesChange?.(next.slice(0, maxFilesPerUpload));
+      const limitedNext = next.slice(0, maxFilesPerUpload);
+      onPendingFilesChange?.(limitedNext);
+      const addedCount = Math.max(0, limitedNext.length - beforeCount);
+      if (addedCount > 0) {
+        message.success(`已添加 ${addedCount} 个待上传附件，保存记录后自动上传`);
+      }
       return;
     }
 
@@ -105,7 +127,26 @@ export default function AttachmentPanel({
     } finally {
       setUploading(false);
     }
-  };
+  }, [
+    entityId,
+    entityType,
+    load,
+    maxFilesPerUpload,
+    maxSizeMb,
+    onPendingFilesChange,
+    pendingFiles,
+  ]);
+
+  useImperativeHandle(ref, () => ({
+    addFiles: chooseFiles,
+  }), [chooseFiles]);
+
+  const handlePaste = useCallback((event: ReactClipboardEvent<HTMLElement>) => {
+    const imageFiles = extractClipboardImageFiles(event.clipboardData);
+    if (imageFiles.length === 0) return;
+    event.preventDefault();
+    void chooseFiles(imageFiles);
+  }, [chooseFiles]);
 
   const download = async (item: Attachment) => {
     const blob = await attachmentsApi.download(item.id);
@@ -128,7 +169,7 @@ export default function AttachmentPanel({
   const dataSource: Array<Attachment | File> = entityId ? items : pendingFiles;
 
   return (
-    <div>
+    <div onPaste={handlePaste}>
       <div
         style={{
           display: 'flex',
@@ -163,6 +204,30 @@ export default function AttachmentPanel({
             event.target.value = '';
           }}
         />
+      </div>
+
+      <div
+        tabIndex={0}
+        role="button"
+        aria-label="粘贴图片上传到附件"
+        style={{
+          display: 'flex',
+          alignItems: 'center',
+          justifyContent: 'center',
+          gap: 8,
+          minHeight: 44,
+          marginBottom: 10,
+          padding: '8px 12px',
+          border: `1px dashed ${token.colorBorder}`,
+          borderRadius: 6,
+          color: token.colorTextSecondary,
+          background: token.colorFillAlter,
+          cursor: 'text',
+          outline: 'none',
+        }}
+      >
+        <PictureOutlined />
+        <span>点击此区域后按 Ctrl+V / ⌘V，可直接粘贴截图或图片</span>
       </div>
 
       {dataSource.length === 0 ? (
@@ -237,4 +302,6 @@ export default function AttachmentPanel({
       )}
     </div>
   );
-}
+});
+
+export default AttachmentPanel;

@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { useNavigate, useParams } from 'react-router-dom';
 import {
   Button,
@@ -15,7 +15,9 @@ import {
 import { CloseOutlined, SaveOutlined } from '@ant-design/icons';
 import { DynamicField } from '../../components/DynamicField';
 import { LayoutFormRenderer, getDefaultLayout, getLayoutPanels } from '../../components/LayoutFormRenderer';
-import AttachmentPanel from '../../components/AttachmentPanel';
+import AttachmentPanel, {
+  type AttachmentPanelHandle,
+} from '../../components/AttachmentPanel';
 import {
   attachmentsApi,
   entitiesApi,
@@ -61,6 +63,10 @@ export default function RecordEdit() {
   const [teamMembers, setTeamMembers] = useState<Assignee[]>([]);
   const [pendingFiles, setPendingFiles] = useState<File[]>([]);
   const [initialValues, setInitialValues] = useState<Record<string, unknown> | null>(null);
+  const attachmentPanelRef = useRef<AttachmentPanelHandle>(null);
+  const handlePastedFiles = useCallback((files: File[]) => {
+    void attachmentPanelRef.current?.addFiles(files);
+  }, []);
 
   const load = useCallback(async () => {
     if (!entityName) return;
@@ -245,6 +251,7 @@ export default function RecordEdit() {
 
   const attachmentPanel = (
     <AttachmentPanel
+      ref={attachmentPanelRef}
       entityType={entityName ?? ''}
       entityId={isEdit ? id : undefined}
       pendingFiles={pendingFiles}
@@ -262,6 +269,7 @@ export default function RecordEdit() {
                 <LayoutFormRenderer
                   panels={editPanels}
                   fields={fields}
+                  onPasteFiles={handlePastedFiles}
                 />
               ) : (
                 <Row gutter={16}>
@@ -291,7 +299,11 @@ export default function RecordEdit() {
                               }
                               tooltip={field.description ?? undefined}
                             >
-                              <DynamicField field={field} formValues={currentValues} />
+                              <DynamicField
+                                field={field}
+                                formValues={currentValues}
+                                onPasteFiles={handlePastedFiles}
+                              />
                             </Form.Item>
                           </Col>
                         );
