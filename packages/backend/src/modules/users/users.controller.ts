@@ -56,7 +56,7 @@ export class UsersController {
   }
 
   @Patch(':id')
-  @ApiOperation({ summary: '更新用户 (不含密码)' })
+  @ApiOperation({ summary: '更新用户资料与密码' })
   @RequirePermissions({ entity: 'User', action: 'update' })
   update(@Param('id') id: string, @Body() dto: UpdateUserDto) {
     return this.usersService.update(id, dto);

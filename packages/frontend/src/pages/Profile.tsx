@@ -1,4 +1,5 @@
 import { useState } from 'react';
+import { useNavigate } from 'react-router-dom';
 import { Card, Form, Input, Button, Avatar, message, Descriptions, Modal } from 'antd';
 import { LockOutlined, UserOutlined, MailOutlined } from '@ant-design/icons';
 import { useAuthStore } from '../stores/auth';
@@ -6,7 +7,8 @@ import { authApi } from '../api';
 import { fullName, getAvatarColor, getAvatarText } from '../utils';
 
 export default function Profile() {
-  const { user, init } = useAuthStore();
+  const navigate = useNavigate();
+  const { user } = useAuthStore();
   const [pwdOpen, setPwdOpen] = useState(false);
   const [pwdForm] = Form.useForm();
   const [pwdLoading, setPwdLoading] = useState(false);
@@ -16,9 +18,17 @@ export default function Profile() {
       const values = await pwdForm.validateFields();
       setPwdLoading(true);
       await authApi.changePassword(values.currentPassword, values.newPassword);
-      message.success('密码修改成功');
+      message.success('密码修改成功，请使用新密码重新登录');
       setPwdOpen(false);
       pwdForm.resetFields();
+      // 后端已撤销旧刷新会话；同步清理前端缓存，避免旧令牌自动刷新失败。
+      sessionStorage.removeItem('accessToken');
+      sessionStorage.removeItem('refreshToken');
+      sessionStorage.removeItem('user');
+      sessionStorage.removeItem('sessionPolicy');
+      sessionStorage.removeItem('sessionExpiresAt');
+      useAuthStore.setState({ user: null, isAuthenticated: false, sessionPolicy: null });
+      navigate('/login', { replace: true });
     } catch {
       // ignore
     } finally {
@@ -73,7 +83,7 @@ export default function Profile() {
             label="新密码"
             rules={[
               { required: true, message: '请输入新密码' },
-              { min: 6, message: '密码至少 6 位' },
+              { min: 8, message: '密码至少 8 位' },
             ]}
           >
             <Input.Password prefix={<LockOutlined />} placeholder="新密码" />

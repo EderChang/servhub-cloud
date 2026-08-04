@@ -35,8 +35,9 @@ export class AuthService {
   ) {}
 
   async login(dto: LoginDto) {
+    const username = dto.username.trim();
     const user = await this.prisma.user.findUnique({
-      where: { username: dto.username },
+      where: { username },
       include: {
         roles: {
           include: {
@@ -55,7 +56,13 @@ export class AuthService {
       throw new UnauthorizedException('账号已被禁用');
     }
 
-    const passwordValid = await argon2.verify(user.passwordHash, dto.password);
+    let passwordValid = false;
+    try {
+      passwordValid = await argon2.verify(user.passwordHash, dto.password);
+    } catch {
+      // 避免历史异常哈希导致登录接口 500；统一按凭据错误处理。
+      passwordValid = false;
+    }
     if (!passwordValid) {
       throw new UnauthorizedException('用户名或密码错误');
     }
@@ -186,17 +193,24 @@ export class AuthService {
     const user = await this.prisma.user.findUnique({ where: { id: userId } });
     if (!user) throw new NotFoundException('用户不存在');
 
-    const valid = await argon2.verify(user.passwordHash, dto.currentPassword);
+    let valid = false;
+    try {
+      valid = await argon2.verify(user.passwordHash, dto.currentPassword);
+    } catch {
+      valid = false;
+    }
     if (!valid) throw new BadRequestException('当前密码不正确');
 
     const newHash = await argon2.hash(dto.newPassword);
-    await this.prisma.user.update({
-      where: { id: userId },
-      data: { passwordHash: newHash },
-    });
-    await this.prisma.refreshToken.updateMany({
-      where: { userId, revokedAt: null },
-      data: { revokedAt: new Date(), revokedReason: 'password_changed' },
+    await this.prisma.$transaction(async (tx) => {
+      await tx.user.update({
+        where: { id: userId },
+        data: { passwordHash: newHash },
+      });
+      await tx.refreshToken.updateMany({
+        where: { userId, revokedAt: null },
+        data: { revokedAt: new Date(), revokedReason: 'password_changed' },
+      });
     });
 
     return { success: true, message: '密码已更新，请重新登录' };

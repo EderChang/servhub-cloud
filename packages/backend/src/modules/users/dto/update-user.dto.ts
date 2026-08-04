@@ -9,7 +9,7 @@ import {
 } from 'class-validator';
 import { CreateUserDto, UserStatus } from './create-user.dto';
 
-export class UpdateUserDto implements Partial<Omit<CreateUserDto, 'password' | 'username' | 'email'>> {
+export class UpdateUserDto implements Partial<Omit<CreateUserDto, 'username' | 'email'>> {
   @ApiPropertyOptional({ description: '邮箱 (唯一)', example: 'admin@example.com' })
   @IsOptional()
   @IsEmail({}, { message: '邮箱格式不正确' })
@@ -35,6 +35,13 @@ export class UpdateUserDto implements Partial<Omit<CreateUserDto, 'password' | '
   @IsString()
   @MaxLength(500)
   avatar?: string;
+
+  @ApiPropertyOptional({ description: '新密码 (至少 8 位；留空表示不修改)' })
+  @IsOptional()
+  @IsString()
+  @MinLength(8, { message: '密码至少 8 位' })
+  @MaxLength(128)
+  password?: string;
 
   @ApiPropertyOptional({
     description: '状态',

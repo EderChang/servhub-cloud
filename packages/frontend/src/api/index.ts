@@ -98,7 +98,7 @@ export const usersApi = {
   get: (id: string) => request<UserWithRelations>({ method: 'GET', url: `/users/${id}` }),
   create: (data: Partial<UserWithRelations> & { password?: string }) =>
     request<UserWithRelations>({ method: 'POST', url: '/users', data }),
-  update: (id: string, data: Partial<UserWithRelations>) =>
+  update: (id: string, data: Partial<UserWithRelations> & { password?: string }) =>
     request<UserWithRelations>({ method: 'PATCH', url: `/users/${id}`, data }),
   updateStatus: (id: string, status: string) =>
     request({ method: 'PATCH', url: `/users/${id}/status`, data: { status } }),

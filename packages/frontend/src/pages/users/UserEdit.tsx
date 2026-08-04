@@ -197,7 +197,10 @@ export default function UserEdit() {
               <Form.Item
                 name="password"
                 label="密码"
-                rules={isEdit ? [] : [{ required: true, message: '请输入密码' }]}
+                rules={[
+                  ...(isEdit ? [] : [{ required: true, message: '请输入密码' }]),
+                  { min: 8, message: '密码至少 8 位' },
+                ]}
                 extra={isEdit ? '留空表示不修改密码' : undefined}
               >
                 <Input.Password

@@ -248,19 +248,36 @@ async update(id: string, dto: UpdateUserDto) {
       }
     }
 
-    const updated = await this.prisma.user.update({
-      where: { id },
-      data: {
-        ...(dto.email !== undefined && { email: dto.email }),
-        ...(dto.firstName !== undefined && { firstName: dto.firstName }),
-        ...(dto.lastName !== undefined && { lastName: dto.lastName }),
-        ...(dto.avatar !== undefined && { avatar: dto.avatar }),
-        ...(dto.status !== undefined && { status: dto.status }),
-      },
-      include: {
-        roles: { include: { role: true } },
-        teams: { include: { team: true } },
-      },
+    const passwordHash = dto.password !== undefined
+      ? await argon2.hash(dto.password)
+      : undefined;
+
+    const updated = await this.prisma.$transaction(async (tx) => {
+      const result = await tx.user.update({
+        where: { id },
+        data: {
+          ...(dto.email !== undefined && { email: dto.email }),
+          ...(dto.firstName !== undefined && { firstName: dto.firstName }),
+          ...(dto.lastName !== undefined && { lastName: dto.lastName }),
+          ...(dto.avatar !== undefined && { avatar: dto.avatar }),
+          ...(dto.status !== undefined && { status: dto.status }),
+          ...(passwordHash !== undefined && { passwordHash }),
+        },
+        include: {
+          roles: { include: { role: true } },
+          teams: { include: { team: true } },
+        },
+      });
+
+      // 密码变更后立即失效所有旧刷新会话，避免旧密码/旧会话继续使用。
+      if (passwordHash !== undefined) {
+        await tx.refreshToken.updateMany({
+          where: { userId: id, revokedAt: null },
+          data: { revokedAt: new Date(), revokedReason: 'password_changed' },
+        });
+      }
+
+      return result;
     });
 
     return this.transformUserDetail(updated);

@@ -104,7 +104,7 @@ export const useAuthStore = create<AuthState>((set, get) => ({
       }>({
         method: 'POST',
         url: '/auth/login',
-        data: { username, password, deviceId: getOrCreateDeviceId() },
+        data: { username: username.trim(), password, deviceId: getOrCreateDeviceId() },
       });
       sessionStorage.setItem('accessToken', data.accessToken);
       sessionStorage.setItem('refreshToken', data.refreshToken);
