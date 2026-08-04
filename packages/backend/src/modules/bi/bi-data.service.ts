@@ -413,14 +413,26 @@ export class BiDataService {
       ? dayjs(end).subtract(1, 'day').endOf('day').toDate()
       : prevEnd;
 
+    // 多个数据集可能分别提供同一业务行的不同字段。先合并再筛选，
+    // 避免同一日期在明细表中重复展示，也确保筛选器能访问合并后的字段。
     const records = this.applyFilters(
-      await this.fetchRecordsInRange(shopId, dashboardType, start, end, datasetId),
+      this.mergeDetailRecords(
+        await this.fetchRecordsInRange(shopId, dashboardType, start, end, datasetId),
+      ),
       filters,
     );
 
     const prevRecords = detailPrevStart && detailPrevEnd
       ? this.applyFilters(
-          await this.fetchRecordsInRange(shopId, dashboardType, detailPrevStart, detailPrevEnd, datasetId),
+          this.mergeDetailRecords(
+            await this.fetchRecordsInRange(
+              shopId,
+              dashboardType,
+              detailPrevStart,
+              detailPrevEnd,
+              datasetId,
+            ),
+          ),
           filters,
         )
       : [];
@@ -762,6 +774,153 @@ export class BiDataService {
         }
       });
     });
+  }
+
+  /**
+   * 合并不同数据集中代表同一业务行的记录。
+   *
+   * - 日期相同且主体/分组维度兼容时，把动态字段合并到同一行。
+   * - 没有主体维度的日汇总数据，在每个数据集当天只有一行时按日期合并。
+   * - 同一数据集中的记录永不互相合并，避免把源文件中的真实多行压成一行。
+   * - 字段冲突时使用较新记录中的非空值，空值不会覆盖已有数据。
+   */
+  private mergeDetailRecords(records: DataRecordWithData[]): DataRecordWithData[] {
+    if (records.length <= 1) return records;
+
+    type MergeGroup = {
+      record: DataRecordWithData;
+      datasetIds: Set<string>;
+    };
+
+    const recordsByDate = new Map<string, DataRecordWithData[]>();
+    for (const record of records) {
+      const dateKey = dayjs(record.recordDate).format('YYYY-MM-DD');
+      const dateRecords = recordsByDate.get(dateKey) ?? [];
+      dateRecords.push(record);
+      recordsByDate.set(dateKey, dateRecords);
+    }
+
+    const result: DataRecordWithData[] = [];
+    for (const dateRecords of recordsByDate.values()) {
+      const sortedRecords = [...dateRecords].sort((a, b) => {
+        const createdDiff = a.createdAt.getTime() - b.createdAt.getTime();
+        return createdDiff !== 0 ? createdDiff : a.id.localeCompare(b.id);
+      });
+      const dimensionedRecords = sortedRecords.filter((record) => this.hasDetailDimensions(record));
+      const dateOnlyRecords = sortedRecords.filter((record) => !this.hasDetailDimensions(record));
+      const groups: MergeGroup[] = [];
+
+      for (const record of dimensionedRecords) {
+        const matches = groups
+          .map((group, index) => ({
+            index,
+            score: group.datasetIds.has(record.datasetId)
+              ? -1
+              : this.getDetailIdentityMatchScore(group.record, record),
+          }))
+          .filter((candidate) => candidate.score > 0)
+          .sort((a, b) => b.score - a.score);
+
+        // 如果最高分同时匹配多个主体，无法可靠判断归属，保留为独立行。
+        const bestMatch = matches[0];
+        const hasAmbiguousMatch = Boolean(
+          bestMatch && matches[1] && matches[1].score === bestMatch.score,
+        );
+        if (!bestMatch || hasAmbiguousMatch) {
+          groups.push({ record, datasetIds: new Set([record.datasetId]) });
+          continue;
+        }
+
+        const group = groups[bestMatch.index];
+        group.record = this.mergeDetailRecordValues(group.record, record);
+        group.datasetIds.add(record.datasetId);
+      }
+
+      if (dateOnlyRecords.length > 0) {
+        const datasetCounts = new Map<string, number>();
+        for (const record of dateOnlyRecords) {
+          datasetCounts.set(record.datasetId, (datasetCounts.get(record.datasetId) ?? 0) + 1);
+        }
+        const canMergeDateOnly = Array.from(datasetCounts.values()).every((count) => count === 1);
+
+        if (canMergeDateOnly) {
+          const canAttachToOnlyDimensionedGroup =
+            groups.length === 1 &&
+            dateOnlyRecords.every((record) => !groups[0].datasetIds.has(record.datasetId));
+          const targetGroup = canAttachToOnlyDimensionedGroup
+            ? groups[0]
+            : { record: dateOnlyRecords[0], datasetIds: new Set([dateOnlyRecords[0].datasetId]) };
+          const recordsToMerge = canAttachToOnlyDimensionedGroup
+            ? dateOnlyRecords
+            : dateOnlyRecords.slice(1);
+
+          for (const record of recordsToMerge) {
+            targetGroup.record = this.mergeDetailRecordValues(targetGroup.record, record);
+            targetGroup.datasetIds.add(record.datasetId);
+          }
+          if (!canAttachToOnlyDimensionedGroup) groups.push(targetGroup);
+        } else {
+          // 同一数据集同一天存在多条无主体记录时无法安全配对，保持原始行。
+          for (const record of dateOnlyRecords) {
+            groups.push({ record, datasetIds: new Set([record.datasetId]) });
+          }
+        }
+      }
+
+      result.push(...groups.map((group) => group.record));
+    }
+
+    return result;
+  }
+
+  private hasDetailDimensions(record: DataRecordWithData): boolean {
+    return Boolean(record.subjectKey || record.subjectName || record.groupKey);
+  }
+
+  private getDetailIdentityMatchScore(
+    left: DataRecordWithData,
+    right: DataRecordWithData,
+  ): number {
+    const dimensions: Array<[string | null, string | null, number]> = [
+      [left.subjectKey, right.subjectKey, 4],
+      [left.subjectName, right.subjectName, 2],
+      [left.groupKey, right.groupKey, 1],
+    ];
+    let score = 0;
+
+    for (const [leftValue, rightValue, weight] of dimensions) {
+      if (!leftValue || !rightValue) continue;
+      if (leftValue.trim().toLowerCase() !== rightValue.trim().toLowerCase()) return -1;
+      score += weight;
+    }
+
+    return score;
+  }
+
+  private mergeDetailRecordValues(
+    older: DataRecordWithData,
+    newer: DataRecordWithData,
+  ): DataRecordWithData {
+    const mergedData = { ...older.parsedData };
+    for (const [field, value] of Object.entries(newer.parsedData)) {
+      const existing = mergedData[field];
+      const existingIsEmpty = existing == null || existing === '';
+      const valueIsEmpty = value == null || value === '';
+      if (!(field in mergedData) || existingIsEmpty || !valueIsEmpty) {
+        mergedData[field] = valueIsEmpty && !existingIsEmpty ? existing : value;
+      }
+    }
+
+    return {
+      ...older,
+      datasetId: newer.datasetId,
+      subjectKey: newer.subjectKey ?? older.subjectKey,
+      subjectName: newer.subjectName ?? older.subjectName,
+      groupKey: newer.groupKey ?? older.groupKey,
+      data: JSON.stringify(mergedData),
+      createdAt: newer.createdAt > older.createdAt ? newer.createdAt : older.createdAt,
+      parsedData: mergedData,
+    };
   }
 
   private async fetchRecordsInRange(
