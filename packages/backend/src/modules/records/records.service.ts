@@ -9,6 +9,8 @@ import { AuthenticatedUser } from '../../common/decorators/current-user.decorato
 import {
   buildWhereClause,
   calculatePagination,
+  evaluateCondition,
+  normalizeFilterOperator,
   validateFieldValue,
   toJsonString,
   fromJsonString,
@@ -148,11 +150,6 @@ async findRecords(entityName: string, query: QueryRecordsDto, user: Authenticate
       }
     }
 
-    // 数据字段过滤 (JSON path)
-    for (const f of dataFilters) {
-      const cond = this.buildDataJsonFilter(f.field, f.operator, f.value);
-      if (cond) conditions.push(cond);
-    }
     // SQLite 下 data 为 String 类型, 使用 contains 进行子串匹配
     if (query.search) {
       const orParts: RecordWhereInput[] = [{ name: { contains: query.search } }];
@@ -169,22 +166,40 @@ async findRecords(entityName: string, query: QueryRecordsDto, user: Authenticate
       ...(conditions.length > 0 ? { AND: conditions } : {}),
     };
     const orderBy = this.buildOrderBy(query.orderBy, query.orderDir ?? 'desc');
+    const include = {
+      assignedTeam: { select: { id: true, name: true, description: true } },
+      assignedTo: { select: { id: true, username: true, firstName: true, lastName: true, avatar: true } },
+      createdBy: { select: { id: true, username: true, firstName: true, lastName: true, avatar: true } },
+      updatedBy: { select: { id: true, username: true, firstName: true, lastName: true, avatar: true } },
+    } as const;
 
-    const [total, records] = await Promise.all([
-      this.prisma.record.count({ where }),
-      this.prisma.record.findMany({
+    let total: number;
+    let records: any[];
+    if (dataFilters.length > 0) {
+      // 自定义字段存储在 SQLite 的 JSON 字符串列中，数值/日期不能可靠地用
+      // Prisma contains 比较；先应用系统条件，再在应用层按真实值过滤并分页。
+      const candidates = await this.prisma.record.findMany({
         where,
         orderBy,
-        skip: (page - 1) * pageSize,
-        take: pageSize,
-        include: {
-          assignedTeam: { select: { id: true, name: true, description: true } },
-          assignedTo: { select: { id: true, username: true, firstName: true, lastName: true, avatar: true } },
-          createdBy: { select: { id: true, username: true, firstName: true, lastName: true, avatar: true } },
-          updatedBy: { select: { id: true, username: true, firstName: true, lastName: true, avatar: true } },
-        },
-      }),
-    ]);
+        include,
+      });
+      const filtered = candidates.filter((record: { data: unknown }) =>
+        dataFilters.every((filter) => this.matchesDataFilter(record.data, filter, entityDef.fields)),
+      );
+      total = filtered.length;
+      records = filtered.slice((page - 1) * pageSize, page * pageSize);
+    } else {
+      [total, records] = await Promise.all([
+        this.prisma.record.count({ where }),
+        this.prisma.record.findMany({
+          where,
+          orderBy,
+          skip: (page - 1) * pageSize,
+          take: pageSize,
+          include,
+        }),
+      ]);
+    }
 
     const pagination = calculatePagination(total, page, pageSize);
 
@@ -925,23 +940,17 @@ async duplicateRecord(entityName: string, id: string, user: AuthenticatedUser) {
         OR: [{ name: { contains: query.search } }, { data: { contains: query.search } }],
       });
     }
+    const dataFilters = (query.filters ?? []).filter((filter) => !SYSTEM_FIELDS.has(filter.field));
     for (const filter of query.filters ?? []) {
       if (SYSTEM_FIELDS.has(filter.field)) {
         conditions.push(buildWhereClause([filter]) as RecordWhereInput);
-      } else {
-        const jsonFilter = this.buildDataJsonFilter(
-          filter.field,
-          filter.operator,
-          filter.value,
-        );
-        if (jsonFilter) conditions.push(jsonFilter);
       }
     }
     if (ids && ids.length > 0) {
       conditions.push({ id: { in: ids } });
     }
 
-    const records = await this.prisma.record.findMany({
+    let records = await this.prisma.record.findMany({
       where: {
         entityId: entityDef.id,
         deletedAt: null,
@@ -949,6 +958,11 @@ async duplicateRecord(entityName: string, id: string, user: AuthenticatedUser) {
       },
       orderBy: { createdAt: 'desc' },
     });
+    if (dataFilters.length > 0) {
+      records = records.filter((record: { data: unknown }) =>
+        dataFilters.every((filter) => this.matchesDataFilter(record.data, filter, entityDef.fields)),
+      );
+    }
 
     const workbook = new Workbook();
     const sheet = workbook.addWorksheet(entityDef.labelPlural || entityDef.label);
@@ -1953,6 +1967,56 @@ private async getRecordForUser(
     }
     return record;
   }
+
+  private matchesDataFilter(
+    rawData: unknown,
+    filter: FilterRuleDto,
+    fields: FieldDef[],
+  ): boolean {
+    const data = typeof rawData === 'string'
+      ? fromJsonString<Record<string, unknown>>(rawData, {})
+      : (rawData && typeof rawData === 'object' ? rawData as Record<string, unknown> : {});
+    const field = fields.find((candidate) => candidate.name === filter.field);
+    const operator = normalizeFilterOperator(filter.operator);
+    const value = this.coerceDataFilterValue(field, operator, filter.value);
+    return evaluateCondition(data[filter.field], operator, value);
+  }
+
+  private coerceDataFilterValue(
+    field: FieldDef | undefined,
+    operator: string,
+    value: unknown,
+  ): unknown {
+    if (!field) return value;
+
+    const convert = (item: unknown): unknown => {
+      if (item === null || item === undefined || item === '') return item;
+      if (['int', 'integer', 'number', 'float', 'currency'].includes(field.type)) {
+        const number = Number(item);
+        return Number.isNaN(number) ? item : number;
+      }
+      if (['bool', 'boolean'].includes(field.type)) {
+        if (typeof item === 'boolean') return item;
+        return ['true', '1', 'yes', '是'].includes(String(item).toLowerCase());
+      }
+      return item;
+    };
+
+    if (operator === 'between' || operator === 'in' || operator === 'notIn') {
+      if (!Array.isArray(value)) return value;
+      const converted = value.map(convert);
+      if (operator === 'between' && ['date', 'datetime'].includes(field.type)) {
+        const end = converted[1];
+        if (typeof end === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(end)) {
+          const endOfDay = new Date(`${end}T23:59:59.999`);
+          if (!Number.isNaN(endOfDay.getTime())) converted[1] = endOfDay;
+        }
+      }
+      return converted;
+    }
+    return convert(value);
+  }
+
 // SQLite 下 data 为 String 类型 (JSON 字符串), 使用 contains 进行模式匹配
   // PostgreSQL 下可使用 path + string_contains 等 JSON 路径查询
 

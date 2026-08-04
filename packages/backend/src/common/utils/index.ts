@@ -48,39 +48,41 @@ export function buildWhereClause(
 }
 
 function buildFilterCondition(filter: { field: string; operator: string; value?: unknown }): Record<string, unknown> | null {
-  const { field, operator, value } = filter;
+  const { field, value } = filter;
+  const operator = normalizeFilterOperator(filter.operator);
+  const normalizedValue = normalizeFilterValue(field, value);
 
   switch (operator) {
     case 'equals':
-      return { [field]: value };
+      return { [field]: normalizedValue };
     case 'notEqual':
-      return { NOT: { [field]: value } };
+      return { NOT: { [field]: normalizedValue } };
     case 'contains':
-      return { [field]: { contains: value as string } };
+      return { [field]: { contains: normalizedValue as string } };
     case 'notContains':
-      return { NOT: { [field]: { contains: value as string } } };
+      return { NOT: { [field]: { contains: normalizedValue as string } } };
     case 'startsWith':
-      return { [field]: { startsWith: value as string } };
+      return { [field]: { startsWith: normalizedValue as string } };
     case 'endsWith':
-      return { [field]: { endsWith: value as string } };
+      return { [field]: { endsWith: normalizedValue as string } };
     case 'greaterThan':
-      return { [field]: { gt: value } };
+      return { [field]: { gt: normalizedValue } };
     case 'lessThan':
-      return { [field]: { lt: value } };
+      return { [field]: { lt: normalizedValue } };
     case 'greaterThanOrEqual':
-      return { [field]: { gte: value } };
+      return { [field]: { gte: normalizedValue } };
     case 'lessThanOrEqual':
-      return { [field]: { lte: value } };
+      return { [field]: { lte: normalizedValue } };
     case 'isEmpty':
       return { OR: [{ [field]: null }, { [field]: '' }] };
     case 'isNotEmpty':
       return { NOT: { OR: [{ [field]: null }, { [field]: '' }] } };
     case 'in':
-      return { [field]: { in: value as unknown[] } };
+      return { [field]: { in: normalizedValue as unknown[] } };
     case 'notIn':
-      return { NOT: { [field]: { in: value as unknown[] } } };
+      return { NOT: { [field]: { in: normalizedValue as unknown[] } } };
     case 'between': {
-      const arr = value as [unknown, unknown];
+      const arr = normalizedValue as [unknown, unknown];
       if (Array.isArray(arr) && arr.length === 2) {
         return { [field]: { gte: arr[0], lte: arr[1] } };
       }
@@ -90,52 +92,134 @@ function buildFilterCondition(filter: { field: string; operator: string; value?:
       return null;
   }
 }
+
+export function normalizeFilterOperator(operator: string): string {
+  return operator === 'notEquals' ? 'notEqual' : operator;
+}
+
+function normalizeFilterValue(field: string, value: unknown): unknown {
+  const dateFields = new Set(['createdAt', 'updatedAt', 'deletedAt']);
+  if (!dateFields.has(field)) return value;
+
+  const toDate = (item: unknown) => {
+    if (item instanceof Date || item === null || item === undefined || item === '') return item;
+    const date = new Date(String(item));
+    return Number.isNaN(date.getTime()) ? item : date;
+  };
+
+  if (Array.isArray(value)) {
+    const dates = value.map(toDate);
+    // 日期范围的结束日按当天 23:59:59.999 处理，避免漏掉结束日的记录。
+    if (
+      dates.length === 2 &&
+      typeof value[1] === 'string' &&
+      /^\d{4}-\d{2}-\d{2}$/.test(value[1])
+    ) {
+      dates[1] = new Date(`${value[1]}T23:59:59.999`);
+    }
+    return dates;
+  }
+  return toDate(value);
+}
+
+function isDateLike(value: unknown): boolean {
+  return value instanceof Date || (
+    typeof value === 'string' &&
+    /^\d{4}-\d{2}-\d{2}(?:[T ]\d{2}:\d{2}(?::\d{2}(?:\.\d{1,3})?)?(?:Z|[+-]\d{2}:?\d{2})?)?$/.test(value)
+  );
+}
+
+function toComparableNumber(value: unknown): number | null {
+  if (value instanceof Date) return value.getTime();
+  if (isDateLike(value)) {
+    const parsed = new Date(String(value).replace(' ', 'T')).getTime();
+    return Number.isNaN(parsed) ? null : parsed;
+  }
+  if (typeof value === 'number') return Number.isFinite(value) ? value : null;
+  if (typeof value === 'string' && value.trim() !== '') {
+    const parsed = Number(value);
+    return Number.isFinite(parsed) ? parsed : null;
+  }
+  return null;
+}
+
+function compareValues(left: unknown, right: unknown): number {
+  const leftNumber = toComparableNumber(left);
+  const rightNumber = toComparableNumber(right);
+  if (leftNumber !== null && rightNumber !== null) return leftNumber - rightNumber;
+  return String(left ?? '').localeCompare(String(right ?? ''));
+}
+
+function valuesEqual(left: unknown, right: unknown): boolean {
+  if (Array.isArray(left)) return left.some((item) => valuesEqual(item, right));
+  if (Array.isArray(right)) return right.some((item) => valuesEqual(left, item));
+  if (typeof left === 'boolean' || typeof right === 'boolean') {
+    return String(left) === String(right);
+  }
+  return compareValues(left, right) === 0;
+}
+
 export function evaluateCondition(
   fieldValue: unknown,
   operator: string,
   conditionValue: unknown,
 ): boolean {
+  operator = normalizeFilterOperator(operator);
   switch (operator) {
     case 'equals':
-      return fieldValue === conditionValue;
+      return valuesEqual(fieldValue, conditionValue);
     case 'notEqual':
-      return fieldValue !== conditionValue;
+      return !valuesEqual(fieldValue, conditionValue);
     case 'contains':
+      if (Array.isArray(fieldValue)) {
+        return fieldValue.some((item) => valuesEqual(item, conditionValue));
+      }
       return typeof fieldValue === 'string' && typeof conditionValue === 'string'
         ? fieldValue.includes(conditionValue)
         : false;
     case 'notContains':
+      if (Array.isArray(fieldValue)) {
+        return !fieldValue.some((item) => valuesEqual(item, conditionValue));
+      }
       return typeof fieldValue === 'string' && typeof conditionValue === 'string'
         ? !fieldValue.includes(conditionValue)
         : true;
     case 'startsWith':
-      return typeof fieldValue === 'string' && typeof conditionValue === 'string'
-        ? fieldValue.startsWith(conditionValue)
+      return fieldValue != null && conditionValue != null
+        ? String(fieldValue).startsWith(String(conditionValue))
         : false;
     case 'endsWith':
-      return typeof fieldValue === 'string' && typeof conditionValue === 'string'
-        ? fieldValue.endsWith(conditionValue)
+      return fieldValue != null && conditionValue != null
+        ? String(fieldValue).endsWith(String(conditionValue))
         : false;
     case 'greaterThan':
-      return Number(fieldValue) > Number(conditionValue);
+      return compareValues(fieldValue, conditionValue) > 0;
     case 'lessThan':
-      return Number(fieldValue) < Number(conditionValue);
+      return compareValues(fieldValue, conditionValue) < 0;
     case 'greaterThanOrEqual':
-      return Number(fieldValue) >= Number(conditionValue);
+      return compareValues(fieldValue, conditionValue) >= 0;
     case 'lessThanOrEqual':
-      return Number(fieldValue) <= Number(conditionValue);
+      return compareValues(fieldValue, conditionValue) <= 0;
     case 'isEmpty':
-      return fieldValue == null || fieldValue === '';
+      return fieldValue == null || fieldValue === '' || (Array.isArray(fieldValue) && fieldValue.length === 0);
     case 'isNotEmpty':
-      return fieldValue != null && fieldValue !== '';
+      return fieldValue != null && fieldValue !== '' && (!Array.isArray(fieldValue) || fieldValue.length > 0);
     case 'in':
-      return Array.isArray(conditionValue) && conditionValue.includes(fieldValue);
+      return Array.isArray(conditionValue) && (
+        Array.isArray(fieldValue)
+          ? fieldValue.some((item) => conditionValue.some((candidate) => valuesEqual(item, candidate)))
+          : conditionValue.some((candidate) => valuesEqual(fieldValue, candidate))
+      );
     case 'notIn':
-      return Array.isArray(conditionValue) && !conditionValue.includes(fieldValue);
+      return Array.isArray(conditionValue) && (
+        Array.isArray(fieldValue)
+          ? !fieldValue.some((item) => conditionValue.some((candidate) => valuesEqual(item, candidate)))
+          : !conditionValue.some((candidate) => valuesEqual(fieldValue, candidate))
+      );
     case 'between': {
       if (Array.isArray(conditionValue) && conditionValue.length === 2) {
-        const num = Number(fieldValue);
-        return num >= Number(conditionValue[0]) && num <= Number(conditionValue[1]);
+        return compareValues(fieldValue, conditionValue[0]) >= 0
+          && compareValues(fieldValue, conditionValue[1]) <= 0;
       }
       return false;
     }

@@ -23,11 +23,14 @@ import {
   message,
 } from 'antd';
 import type { TableColumnsType, TableProps } from 'antd';
+import dayjs from 'dayjs';
 import {
   CopyOutlined,
   DeleteOutlined,
   DownloadOutlined,
   EditOutlined,
+  FilterOutlined,
+  MinusCircleOutlined,
   PlusOutlined,
   ReloadOutlined,
   SearchOutlined,
@@ -52,6 +55,58 @@ function readData(record: DynamicRecord): Record<string, unknown> {
 }
 
 const SORTABLE_SYSTEM_FIELDS = new Set(['name', 'createdAt', 'updatedAt']);
+
+type EntityFilter = {
+  field: string;
+  operator: string;
+  value?: unknown;
+};
+
+type FilterDraft = EntityFilter & { key: number };
+type FilterField = {
+  name: string;
+  label: string;
+  type: string;
+  options?: FieldDef['options'];
+};
+
+const SYSTEM_FILTER_FIELDS: FilterField[] = [
+  { name: 'name', label: '名称', type: 'varchar' },
+  { name: 'id', label: '记录 ID', type: 'varchar' },
+  { name: 'assignedTeamId', label: '负责团队 ID', type: 'varchar' },
+  { name: 'assignedToId', label: '指派人员 ID', type: 'varchar' },
+  { name: 'createdAt', label: '创建日期', type: 'date' },
+  { name: 'updatedAt', label: '更新日期', type: 'date' },
+];
+
+const FILTER_OPERATOR_OPTIONS = [
+  { value: 'equals', label: '等于' },
+  { value: 'notEqual', label: '不等于' },
+  { value: 'contains', label: '包含' },
+  { value: 'notContains', label: '不包含' },
+  { value: 'startsWith', label: '开始于' },
+  { value: 'endsWith', label: '结束于' },
+  { value: 'greaterThan', label: '大于' },
+  { value: 'lessThan', label: '小于' },
+  { value: 'greaterThanOrEqual', label: '大于等于' },
+  { value: 'lessThanOrEqual', label: '小于等于' },
+  { value: 'isEmpty', label: '为空' },
+  { value: 'isNotEmpty', label: '不为空' },
+  { value: 'in', label: '属于任一' },
+  { value: 'notIn', label: '不属于' },
+  { value: 'between', label: '介于' },
+];
+
+const NO_VALUE_OPERATORS = new Set(['isEmpty', 'isNotEmpty']);
+
+function defaultFilterOperator(type: string): string {
+  if (type === 'date' || type === 'datetime') return 'between';
+  if (type === 'enum' || type === 'multiEnum') return 'in';
+  if (['int', 'integer', 'number', 'float', 'currency', 'bool', 'boolean'].includes(type)) {
+    return 'equals';
+  }
+  return 'contains';
+}
 
 function readListColumns(entity: EntityDef | null): ListColumn[] {
   const layout = entity?.layouts
@@ -101,6 +156,9 @@ export default function RecordList() {
   const [pageSize, setPageSize] = useState(10);
   const [searchInput, setSearchInput] = useState('');
   const [search, setSearch] = useState('');
+  const [filters, setFilters] = useState<EntityFilter[]>([]);
+  const [filterOpen, setFilterOpen] = useState(false);
+  const [filterDrafts, setFilterDrafts] = useState<FilterDraft[]>([]);
   const [orderBy, setOrderBy] = useState<string>('createdAt');
   const [orderDir, setOrderDir] = useState<'asc' | 'desc'>('desc');
   const [selectedRowKeys, setSelectedRowKeys] = useState<Key[]>([]);
@@ -144,6 +202,7 @@ export default function RecordList() {
         page,
         pageSize,
         search: search.trim() || undefined,
+        filters: filters.length > 0 ? filters : undefined,
         orderBy,
         orderDir,
       });
@@ -155,7 +214,7 @@ export default function RecordList() {
     } finally {
       setLoading(false);
     }
-  }, [entityName, page, pageSize, search, orderBy, orderDir]);
+  }, [entityName, page, pageSize, search, filters, orderBy, orderDir]);
 
   useEffect(() => {
     loadEntity();
@@ -170,6 +229,72 @@ export default function RecordList() {
   const handleSearch = (value: string) => {
     setSearch(value);
     setPage(1);
+  };
+
+  const filterFields: FilterField[] = [
+    ...SYSTEM_FILTER_FIELDS,
+    ...(entity?.fields ?? []).map((field) => ({
+      name: field.name,
+      label: field.label || field.name,
+      type: field.type,
+      options: field.options,
+    })),
+  ];
+
+  const getFilterField = (name: string) =>
+    filterFields.find((field) => field.name === name);
+
+  const openFilterEditor = () => {
+    setFilterDrafts(
+      filters.length > 0
+        ? filters.map((filter, index) => ({ ...filter, key: Date.now() + index }))
+        : [{ key: Date.now(), field: 'name', operator: 'contains', value: '' }],
+    );
+    setFilterOpen(true);
+  };
+
+  const updateFilterDraft = (index: number, patch: Partial<EntityFilter>) => {
+    setFilterDrafts((current) => current.map((item, itemIndex) => (
+      itemIndex === index ? { ...item, ...patch } : item
+    )));
+  };
+
+  const handleFilterFieldChange = (index: number, fieldName: string) => {
+    const field = getFilterField(fieldName);
+    updateFilterDraft(index, {
+      field: fieldName,
+      operator: defaultFilterOperator(field?.type ?? 'varchar'),
+      value: undefined,
+    });
+  };
+
+  const applyFilters = () => {
+    const nonEmpty = filterDrafts.filter((filter) => {
+      if (!filter.field) return false;
+      if (NO_VALUE_OPERATORS.has(filter.operator)) return true;
+      if (Array.isArray(filter.value)) return filter.value.length > 0 && filter.value.some(Boolean);
+      return filter.value !== undefined && filter.value !== null && filter.value !== '';
+    });
+    const hasIncomplete = filterDrafts.some((filter) => (
+      filter.field &&
+      !NO_VALUE_OPERATORS.has(filter.operator) &&
+      (filter.value === undefined || filter.value === null || filter.value === '' ||
+        (Array.isArray(filter.value) && filter.value.length === 0))
+    ));
+    if (hasIncomplete) {
+      message.warning('请完整填写筛选条件，或删除空白条件');
+      return;
+    }
+    setFilters(nonEmpty.map(({ key: _key, ...filter }) => filter));
+    setPage(1);
+    setFilterOpen(false);
+  };
+
+  const clearFilters = () => {
+    setFilters([]);
+    setFilterDrafts([{ key: Date.now(), field: 'name', operator: 'contains', value: '' }]);
+    setPage(1);
+    setFilterOpen(false);
   };
 
   const handleTableChange: TableProps<DynamicRecord>['onChange'] = (
@@ -263,6 +388,7 @@ export default function RecordList() {
         : undefined;
       const blob = await recordsApi.export(entityName, {
         search: search.trim() || undefined,
+        filters: filters.length > 0 ? filters : undefined,
         orderBy,
         orderDir,
         fields: fieldsParam,
@@ -498,6 +624,13 @@ export default function RecordList() {
             style={{ width: 260 }}
             prefix={<SearchOutlined style={{ color: '#999' }} />}
           />
+          <Button
+            icon={<FilterOutlined />}
+            type={filters.length > 0 ? 'primary' : 'default'}
+            onClick={openFilterEditor}
+          >
+            筛选{filters.length > 0 ? ` (${filters.length})` : ''}
+          </Button>
           <Button icon={<ReloadOutlined />} onClick={load} loading={loading}>
             刷新
           </Button>
@@ -585,6 +718,161 @@ export default function RecordList() {
           </Spin>
         </Card>
       )}
+      <Drawer
+        title="自定义筛选"
+        open={filterOpen}
+        onClose={() => setFilterOpen(false)}
+        width={640}
+        extra={
+          <Space>
+            <Button onClick={clearFilters}>清除筛选</Button>
+            <Button type="primary" onClick={applyFilters}>应用筛选</Button>
+          </Space>
+        }
+      >
+        <Space direction="vertical" size={12} style={{ width: '100%' }}>
+          <Typography.Text type="secondary">
+            可组合多个条件；日期字段支持单日比较或日期范围，条件之间按“同时满足”处理。
+          </Typography.Text>
+          {filterDrafts.map((filter, index) => {
+            const field = getFilterField(filter.field);
+            const fieldType = field?.type ?? 'varchar';
+            const dateField = fieldType === 'date' || fieldType === 'datetime';
+            const format = fieldType === 'date' ? 'YYYY-MM-DD' : 'YYYY-MM-DD HH:mm:ss';
+            const enumOptions = field?.options?.enumOptions ?? [];
+            const isNoValue = NO_VALUE_OPERATORS.has(filter.operator);
+            const isMultiValue = filter.operator === 'in' || filter.operator === 'notIn';
+            const isBetween = filter.operator === 'between';
+
+            let valueControl: React.ReactNode = (
+              <Input
+                value={isMultiValue && Array.isArray(filter.value)
+                  ? filter.value.join(', ')
+                  : typeof filter.value === 'string' ? filter.value : ''}
+                placeholder={isMultiValue ? '多个值用逗号分隔' : '输入筛选值'}
+                onChange={(event) => updateFilterDraft(index, {
+                  value: isMultiValue
+                    ? event.target.value.split(',').map((item) => item.trim()).filter(Boolean)
+                    : event.target.value,
+                })}
+              />
+            );
+            if (isNoValue) {
+              valueControl = <Typography.Text type="secondary">无需填写值</Typography.Text>;
+            } else if (dateField && isBetween) {
+              const range = Array.isArray(filter.value) && filter.value.length === 2
+                ? filter.value.map((item) => (item ? dayjs(String(item)) : null))
+                : null;
+              valueControl = (
+                <DatePicker.RangePicker
+                  value={range as never}
+                  showTime={fieldType === 'datetime'}
+                  format={format}
+                  onChange={(_, dateStrings) => updateFilterDraft(index, { value: dateStrings })}
+                />
+              );
+            } else if (dateField) {
+              valueControl = (
+                <DatePicker
+                  value={filter.value ? dayjs(String(filter.value)) : null}
+                  showTime={fieldType === 'datetime'}
+                  format={format}
+                  onChange={(_, dateString) => updateFilterDraft(index, { value: dateString || undefined })}
+                />
+              );
+            } else if (fieldType === 'enum' || fieldType === 'multiEnum') {
+              valueControl = (
+                <Select
+                  style={{ minWidth: 180 }}
+                  mode={isMultiValue || fieldType === 'multiEnum' ? 'multiple' : undefined}
+                  value={filter.value as never}
+                  options={enumOptions.map((option) => ({ value: option.value, label: option.label }))}
+                  placeholder="选择选项"
+                  allowClear
+                  onChange={(value) => updateFilterDraft(index, { value })}
+                />
+              );
+            } else if (fieldType === 'bool' || fieldType === 'boolean') {
+              valueControl = (
+                <Select
+                  style={{ minWidth: 120 }}
+                  value={filter.value as never}
+                  options={[{ value: true, label: '是' }, { value: false, label: '否' }]}
+                  placeholder="选择"
+                  allowClear
+                  onChange={(value) => updateFilterDraft(index, { value })}
+                />
+              );
+            } else if (['int', 'integer', 'number', 'float', 'currency'].includes(fieldType)) {
+              if (isBetween) {
+                const range = Array.isArray(filter.value) ? filter.value : [undefined, undefined];
+                valueControl = (
+                  <Space.Compact>
+                    <InputNumber value={range[0] as number | undefined} placeholder="最小值" onChange={(value) => updateFilterDraft(index, { value: [value, range[1]] })} />
+                    <InputNumber value={range[1] as number | undefined} placeholder="最大值" onChange={(value) => updateFilterDraft(index, { value: [range[0], value] })} />
+                  </Space.Compact>
+                );
+              } else {
+                valueControl = (
+                  <InputNumber
+                    style={{ width: 180 }}
+                    value={filter.value as number | undefined}
+                    placeholder="输入数值"
+                    onChange={(value) => updateFilterDraft(index, { value: value ?? undefined })}
+                  />
+                );
+              }
+            } else if (isBetween) {
+              const range = Array.isArray(filter.value) ? filter.value : ['', ''];
+              valueControl = (
+                <Space.Compact>
+                  <Input value={String(range[0] ?? '')} placeholder="起始值" onChange={(event) => updateFilterDraft(index, { value: [event.target.value, range[1]] })} />
+                  <Input value={String(range[1] ?? '')} placeholder="结束值" onChange={(event) => updateFilterDraft(index, { value: [range[0], event.target.value] })} />
+                </Space.Compact>
+              );
+            }
+
+            return (
+              <Space key={filter.key} align="start" style={{ width: '100%' }}>
+                <Select
+                  showSearch
+                  optionFilterProp="label"
+                  style={{ width: 170 }}
+                  value={filter.field || undefined}
+                  placeholder="选择字段"
+                  options={filterFields.map((item) => ({ value: item.name, label: item.label }))}
+                  onChange={(value) => handleFilterFieldChange(index, value)}
+                />
+                <Select
+                  style={{ width: 150 }}
+                  value={filter.operator}
+                  options={FILTER_OPERATOR_OPTIONS}
+                  onChange={(value) => updateFilterDraft(index, { operator: value, value: undefined })}
+                />
+                <div style={{ flex: 1, minWidth: 180 }}>{valueControl}</div>
+                <Button
+                  type="text"
+                  danger
+                  icon={<MinusCircleOutlined />}
+                  aria-label="删除筛选条件"
+                  onClick={() => setFilterDrafts((current) => current.filter((_, itemIndex) => itemIndex !== index))}
+                />
+              </Space>
+            );
+          })}
+          <Button
+            type="dashed"
+            block
+            icon={<PlusOutlined />}
+            onClick={() => setFilterDrafts((current) => [
+              ...current,
+              { key: Date.now() + current.length, field: 'name', operator: 'contains', value: '' },
+            ])}
+          >
+            添加筛选条件
+          </Button>
+        </Space>
+      </Drawer>
       <Modal
         open={exportModalOpen}
         title="导出字段选择"
