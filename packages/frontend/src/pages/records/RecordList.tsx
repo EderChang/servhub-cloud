@@ -410,8 +410,8 @@ export default function RecordList() {
   };
 
   const handleImportFile = async (file: File) => {
-    if (!/\.xlsx$/i.test(file.name)) {
-      message.warning('请上传 .xlsx 格式的 Excel 文件');
+    if (!/\.(xlsx|xls)$/i.test(file.name)) {
+      message.warning('请上传 .xlsx 或 .xls 格式的 Excel 文件');
       return;
     }
     setImportFile(file);
@@ -646,7 +646,7 @@ export default function RecordList() {
           <input
             ref={importInputRef}
             type="file"
-            accept=".xlsx"
+            accept=".xlsx,.xls"
             hidden
             onChange={(event) => {
               const file = event.target.files?.[0];

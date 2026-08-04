@@ -173,13 +173,13 @@ export default function UploadModal({
   const uploadProps: UploadProps = {
     fileList,
     multiple: true,
-    accept: '.xlsx',
+    accept: '.xlsx,.xls',
     beforeUpload: (file, allSelectedFiles) => {
       const invalidFile = allSelectedFiles.find(
-        (selected) => !selected.name.toLowerCase().endsWith('.xlsx'),
+        (selected) => !/\.(xlsx|xls)$/i.test(selected.name),
       );
       if (invalidFile) {
-        message.error(`文件「${invalidFile.name}」不是 .xlsx 格式，请先另存为 Excel 工作簿（*.xlsx）`);
+        message.error(`文件「${invalidFile.name}」不是 .xlsx 或 .xls 格式`);
         return Upload.LIST_IGNORE;
       }
       // Collect all valid File objects from the upload selection
@@ -338,7 +338,7 @@ export default function UploadModal({
             </p>
             <p className="ant-upload-text">点击或拖拽文件到此区域上传</p>
             <p className="ant-upload-hint">
-              仅支持 .xlsx 格式的 Excel 文件，单个文件不超过 50MB；旧版 .xls 请先另存为 .xlsx
+              支持 .xlsx、.xls 格式的 Excel 文件，单个文件不超过 50MB
             </p>
           </Dragger>
         </Form.Item>

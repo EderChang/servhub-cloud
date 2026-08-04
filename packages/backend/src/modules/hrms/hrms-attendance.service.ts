@@ -9,6 +9,7 @@ import {
 import { Workbook } from 'exceljs';
 import dayjs, { Dayjs } from 'dayjs';
 import { PrismaService } from '../../prisma/prisma.service';
+import { loadExcelWorkbook } from '../../common/utils/excel';
 import {
   AttendanceAuditQueryDto,
   AttendanceRangeQueryDto,
@@ -584,12 +585,7 @@ export class HrmsAttendanceService implements OnModuleInit, OnModuleDestroy {
 
   async importSchedules(file?: Express.Multer.File) {
     if (!file?.buffer) throw new BadRequestException('请选择 Excel 文件');
-    const workbook = new Workbook();
-    try {
-      await workbook.xlsx.load(file.buffer as any);
-    } catch {
-      throw new BadRequestException('无法读取文件，请上传有效的 .xlsx 文件');
-    }
+    const workbook = await loadExcelWorkbook(file);
     const worksheet = workbook.worksheets[0];
     if (!worksheet || worksheet.rowCount < 2) {
       throw new BadRequestException('导入文件没有可用的排班数据');

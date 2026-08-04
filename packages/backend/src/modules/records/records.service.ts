@@ -15,6 +15,7 @@ import {
   toJsonString,
   fromJsonString,
 } from '../../common/utils';
+import { loadExcelWorkbook } from '../../common/utils/excel';
 import type { FilterRuleDto } from '../../common/dto/pagination.dto';
 import {
   CreateRecordDto,
@@ -1125,12 +1126,7 @@ async duplicateRecord(entityName: string, id: string, user: AuthenticatedUser) {
     rows: Array<{ name?: string; data: Record<string, unknown> }>;
   }> {
     const entityDef = await this.getEntityDef(entityName);
-    const workbook = new Workbook();
-    try {
-      await workbook.xlsx.load(file.buffer as any);
-    } catch {
-      throw new BadRequestException('无法读取 Excel 文件，请使用 .xlsx 格式');
-    }
+    const workbook = await loadExcelWorkbook(file);
     const sheet = workbook.worksheets[0];
     if (!sheet) throw new BadRequestException('Excel 中没有工作表');
     const headerValues = (sheet.getRow(1).values as unknown[]).slice(1);

@@ -1171,14 +1171,14 @@ export default function HrmsAttendance() {
               下载 Excel 模板
             </Button>
           )}
-          <Text type="secondary">仅支持 .xlsx，最大 10MB</Text>
+          <Text type="secondary">支持 .xlsx、.xls，最大 10MB</Text>
         </Space>
         <Upload.Dragger
-          accept=".xlsx"
+          accept=".xlsx,.xls"
           maxCount={1}
           beforeUpload={(file) => {
-            if (!file.name.toLowerCase().endsWith('.xlsx')) {
-              message.error('请上传 .xlsx 格式的排班文件');
+            if (!/\.(xlsx|xls)$/i.test(file.name)) {
+              message.error('请上传 .xlsx 或 .xls 格式的排班文件');
               return Upload.LIST_IGNORE;
             }
             setImportFile(file);
