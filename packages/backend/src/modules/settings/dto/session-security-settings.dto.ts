@@ -1,4 +1,4 @@
-import { IsBoolean, IsInt, Max, Min } from 'class-validator';
+import { IsBoolean, IsInt, IsOptional, Max, Min } from 'class-validator';
 
 export class SessionSecuritySettingsDto {
   @IsInt()
@@ -24,4 +24,8 @@ export class SessionSecuritySettingsDto {
 
   @IsBoolean()
   singleDeviceLogin!: boolean;
+
+  @IsOptional()
+  @IsBoolean()
+  allowExternalPasswordLogin?: boolean;
 }

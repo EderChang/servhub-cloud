@@ -289,6 +289,10 @@ export default function Login() {
             rules={[{ required: true, message: '请输入用户名' }]}
           >
             <Input
+              name="servhub-login-username"
+              autoComplete="off"
+              data-lpignore="true"
+              data-1p-ignore="true"
               prefix={<UserOutlined style={{ color: '#bfbfbf' }} />}
               placeholder="用户名"
             />
@@ -299,6 +303,10 @@ export default function Login() {
             rules={[{ required: true, message: '请输入密码' }]}
           >
             <Input.Password
+              name="servhub-login-password"
+              autoComplete="new-password"
+              data-lpignore="true"
+              data-1p-ignore="true"
               prefix={<LockOutlined style={{ color: '#bfbfbf' }} />}
               placeholder="密码"
             />

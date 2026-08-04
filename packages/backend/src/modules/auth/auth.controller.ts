@@ -1,5 +1,6 @@
-import { Body, Controller, Get, HttpCode, Post } from '@nestjs/common';
+import { Body, Controller, Get, HttpCode, Post, Req } from '@nestjs/common';
 import { ApiTags, ApiOperation, ApiBearerAuth } from '@nestjs/swagger';
+import type { Request } from 'express';
 import { AuthService } from './auth.service';
 import { LoginDto, ChangePasswordDto, RefreshTokenDto } from './dto';
 import { Public } from '../../common/decorators/public.decorator';
@@ -14,8 +15,8 @@ export class AuthController {
   @Post('login')
   @HttpCode(200)
   @ApiOperation({ summary: '用户登录' })
-  async login(@Body() dto: LoginDto) {
-    return this.authService.login(dto);
+  async login(@Req() request: Request, @Body() dto: LoginDto) {
+    return this.authService.login(dto, request);
   }
 
   @Public()

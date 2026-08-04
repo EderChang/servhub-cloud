@@ -825,6 +825,7 @@ export interface SessionSecuritySettings {
   idleLogoutEnabled: boolean;
   idleTimeoutMinutes: number;
   singleDeviceLogin: boolean;
+  allowExternalPasswordLogin: boolean;
 }
 
 export const settingsApi = {

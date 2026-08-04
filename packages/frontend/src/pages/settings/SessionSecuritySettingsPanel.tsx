@@ -16,6 +16,7 @@ const DEFAULTS: SessionSecuritySettings = {
   idleLogoutEnabled: true,
   idleTimeoutMinutes: 30,
   singleDeviceLogin: true,
+  allowExternalPasswordLogin: false,
 };
 
 export default function SessionSecuritySettingsPanel() {
@@ -124,6 +125,15 @@ export default function SessionSecuritySettingsPanel() {
               extra="新设备登录成功后，旧设备在下一次请求时立即下线。"
             >
               <Switch checkedChildren="单设备" unCheckedChildren="允许多设备" />
+            </Form.Item>
+
+            <Form.Item
+              name="allowExternalPasswordLogin"
+              label="允许第三方调用账号密码登录接口"
+              valuePropName="checked"
+              extra="关闭后仅接受受信任前端来源的登录请求；第三方系统请使用 API Token。"
+            >
+              <Switch checkedChildren="允许" unCheckedChildren="拒绝" />
             </Form.Item>
           </Card>
 

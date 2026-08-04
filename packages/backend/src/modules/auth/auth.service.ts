@@ -1,9 +1,11 @@
 import {
   BadRequestException,
+  ForbiddenException,
   Injectable,
   NotFoundException,
   UnauthorizedException,
 } from '@nestjs/common';
+import type { Request } from 'express';
 import { JwtService } from '@nestjs/jwt';
 import { PrismaService } from '../../prisma/prisma.service';
 import { LoginDto, ChangePasswordDto } from './dto';
@@ -34,7 +36,10 @@ export class AuthService {
     private readonly settingsService: SettingsService,
   ) {}
 
-  async login(dto: LoginDto) {
+  async login(dto: LoginDto, request?: Request) {
+    const policy = await this.settingsService.getSessionSecuritySettings();
+    this.assertPasswordLoginRequest(request, policy.allowExternalPasswordLogin === true);
+
     const username = dto.username.trim();
     const user = await this.prisma.user.findUnique({
       where: { username },
@@ -67,7 +72,6 @@ export class AuthService {
       throw new UnauthorizedException('用户名或密码错误');
     }
 
-    const policy = await this.settingsService.getSessionSecuritySettings();
     const tokens = await this.generateTokens(user, {
       deviceId: dto.deviceId,
       sessionValidityDays: policy.sessionValidityDays,
@@ -94,6 +98,94 @@ export class AuthService {
     });
 
     return this.toPublicTokenResult(tokens, policy);
+  }
+
+  private assertPasswordLoginRequest(
+    request: Request | undefined,
+    allowExternalPasswordLogin: boolean,
+  ): void {
+    // 保留内部服务调用能力；HTTP 登录请求仍会经过来源校验。
+    if (!request || allowExternalPasswordLogin) return;
+
+    const getHeader = (name: string): string => {
+      const value = request.headers[name];
+      return Array.isArray(value) ? value[0] ?? '' : String(value ?? '');
+    };
+    const fetchSite = getHeader('sec-fetch-site').trim().toLowerCase();
+    const originHeader = getHeader('origin').trim();
+    const refererHeader = getHeader('referer').trim();
+    const suppliedOrigin = this.extractOrigin(originHeader || refererHeader);
+    const requestOrigin = this.getRequestOrigin(request);
+    const trustedOrigins = this.getTrustedLoginOrigins(requestOrigin);
+
+    if (fetchSite === 'cross-site') {
+      throw new ForbiddenException(
+        '已拒绝第三方账号密码登录，请从 ServHub 登录页面操作；系统集成请使用 API Token',
+      );
+    }
+
+    if (suppliedOrigin && trustedOrigins.has(suppliedOrigin)) return;
+
+    // 同源浏览器请求在部分代理环境下可能不带 Origin，但会带 Fetch Metadata。
+    if (fetchSite === 'same-origin' && requestOrigin) return;
+
+    // 本地开发时允许不同端口的前端开发服务器调用本地后端。
+    if (
+      process.env.NODE_ENV !== 'production' &&
+      suppliedOrigin &&
+      requestOrigin &&
+      this.isLoopbackOrigin(suppliedOrigin) &&
+      this.isLoopbackOrigin(requestOrigin)
+    ) {
+      return;
+    }
+
+    throw new ForbiddenException(
+      '已拒绝第三方账号密码登录，请从 ServHub 登录页面操作；系统集成请使用 API Token',
+    );
+  }
+
+  private extractOrigin(value: string): string | null {
+    if (!value || value.toLowerCase() === 'null') return null;
+    try {
+      return new URL(value).origin;
+    } catch {
+      return null;
+    }
+  }
+
+  private getRequestOrigin(request: Request): string | null {
+    const forwardedProto = String(request.headers['x-forwarded-proto'] ?? '')
+      .split(',')[0]
+      .trim();
+    const forwardedHost = String(request.headers['x-forwarded-host'] ?? '')
+      .split(',')[0]
+      .trim();
+    const protocol = forwardedProto || request.protocol;
+    const host = forwardedHost || request.get('host');
+    if (!protocol || !host) return null;
+    return this.extractOrigin(protocol + '://' + host);
+  }
+
+  private getTrustedLoginOrigins(requestOrigin: string | null): Set<string> {
+    const values = [
+      requestOrigin ?? '',
+      process.env.AUTH_TRUSTED_LOGIN_ORIGINS ?? '',
+      process.env.CORS_ORIGIN ?? '',
+    ]
+      .flatMap((value) => value.split(','))
+      .map((value) => this.extractOrigin(value.trim()))
+      .filter((value): value is string => Boolean(value));
+    return new Set(values);
+  }
+
+  private isLoopbackOrigin(origin: string): boolean {
+    try {
+      const hostname = new URL(origin).hostname.toLowerCase();
+      return hostname === 'localhost' || hostname === '127.0.0.1' || hostname === '[::1]';
+    } catch {
+      return false;
+    }
   }
 
   async refresh(refreshToken: string) {
