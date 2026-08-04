@@ -164,6 +164,41 @@ function normalizeChineseDate(str: string): string {
   return result;
 }
 
+const DATE_HEADER_WORDS = [
+  'date', 'datetime', 'timestamp', 'recorddate', 'record_date',
+  '日期', '年月日', '时间戳', '日期时间', '时间日期', '时间范围',
+  '记录日期', '统计日期', '数据日期', '报表日期', '交易日期', '投放日期',
+  '创建日期', '成交日期', '下单日期', '付费日期', '点击日期', '展现日期',
+  '业务日期', '生效日期', '失效日期', '结束日期', '开始日期', '起止日期',
+  '报告日期', '日期段', '数据日期段', '开始时间', '结束时间', '创建时间',
+  '更新时间', '交易时间', '下单时间', '支付时间', '成交时间', '发生时间',
+  '发布时间', '生效时间', '失效时间', '完成时间', '发货时间', '入库时间',
+  '出库时间', '登录时间',
+];
+
+const DURATION_HEADER_WORDS = [
+  '平均停留', '停留时间', '响应时间', '耗时', '时长', '用时',
+  'duration', 'elapsed', 'dwell', 'staytime', 'response_time',
+];
+
+function isDurationHeader(header: string): boolean {
+  const normalized = header.trim().toLowerCase();
+  return DURATION_HEADER_WORDS.some((word) => normalized.includes(word));
+}
+
+function isDateHeader(header: string): boolean {
+  const normalized = header.trim().toLowerCase();
+  if (!normalized || isDurationHeader(normalized)) return false;
+  if (normalized === '时间' || normalized === 'time') return true;
+  if (DATE_HEADER_WORDS.some((word) => {
+    if (/^[a-z_]+$/.test(word)) {
+      return new RegExp(`(^|[^a-z])${word}([^a-z]|$)`, 'i').test(normalized);
+    }
+    return normalized.includes(word);
+  })) return true;
+  return /(^|[^a-z])(date|datetime|timestamp|day|month|year)([^a-z]|$)/i.test(normalized);
+}
+
 const ALLOWED_DATASET_ORDER_FIELDS = new Set([
   'createdAt',
   'updatedAt',
@@ -799,7 +834,14 @@ export class BiUploadService {
       const dbMapping = mappingMap.get(lowerHeader);
 
       if (dbMapping) {
-        fields.push({ ...dbMapping });
+        const mappedField = { ...dbMapping };
+        // 历史映射可能曾把“平均停留时间”等时长字段误记成 date，按原始表头纠正。
+        if (mappedField.fieldType === 'date' && isDurationHeader(header)) {
+          mappedField.fieldType = this.inferFieldType(header);
+          mappedField.formatHint = undefined;
+          mappedField.isDateField = false;
+        }
+        fields.push(mappedField);
       } else {
         const fieldType = this.inferFieldType(header);
         const fieldInfo: FieldInfo = {
@@ -808,23 +850,17 @@ export class BiUploadService {
           fieldType,
         };
 
-        const lowerKey = header.toLowerCase();
-        if (['date', '日期', '时间', 'day', 'month', 'year', '记录日期', '统计日期',
-             '数据日期', '报表日期', '交易日期', '投放日期', '创建日期',
-             '成交日期', '下单日期', '付费日期', '点击日期', '展现日期',
-             '业务日期', '生效日期', '结束日期', '开始日期', '起止日期',
-             '报告日期', '数据日期段', '日期段', '时间范围',
-            ].some((k) => lowerKey.includes(k))) {
+        if (isDateHeader(header)) {
           fieldInfo.isDateField = true;
           fieldInfo.fieldType = 'date';
         }
-        if (['id', '编码', '编号', 'key', 'subject_key', 'subjectkey', '主体标识'].some((k) => lowerKey.includes(k))) {
+        if (['id', '编码', '编号', 'key', 'subject_key', 'subjectkey', '主体标识'].some((k) => lowerHeader.includes(k))) {
           fieldInfo.isSubjectKey = true;
         }
-        if (['name', '名称', '姓名', 'title', 'subject_name', 'subjectname', '主体名称'].some((k) => lowerKey.includes(k))) {
+        if (['name', '名称', '姓名', 'title', 'subject_name', 'subjectname', '主体名称'].some((k) => lowerHeader.includes(k))) {
           fieldInfo.isSubjectName = true;
         }
-        if (['group', '分组', '类别', 'category', 'type', '渠道', '产品线'].some((k) => lowerKey.includes(k))) {
+        if (['group', '分组', '类别', 'category', 'type', '渠道', '产品线'].some((k) => lowerHeader.includes(k))) {
           fieldInfo.isGroupKey = true;
         }
 
@@ -837,12 +873,13 @@ export class BiUploadService {
 
   private inferFieldType(header: string): 'string' | 'number' | 'date' | 'boolean' {
     const lower = header.toLowerCase();
-    if (['date', '日期', '时间'].some((k) => lower.includes(k))) return 'date';
+    if (isDurationHeader(header)) return 'number';
+    if (isDateHeader(header)) return 'date';
     if (
       [
         '金额', '价格', '数量', '销量', '销售额', 'amount', 'price', 'count', 'quantity', 'total', 'sum', 'avg',
         '花费', '佣金', '成本', '收入', '支出', '转化', 'UV', 'PV', 'GMV', '客单',
-        '率', '比', '单价', '费用', '买家', '卖家', '访客', '浏览', '点击',
+        '平均', '时长', '秒数', '分钟数', '率', '比', '单价', '费用', '买家', '卖家', '访客', '浏览', '点击',
         '下单', '支付', '订单', '商品', '件数', '包裹', '物流',
       ].some((k) => lower.includes(k.toLowerCase()))
     )
@@ -948,7 +985,8 @@ export class BiUploadService {
 
       if (field.isDateField || field.fieldType === 'date') {
         if (parsedValue && typeof parsedValue === 'string') {
-          const d = dayjs(parsedValue).toDate();
+          // 业务日期没有时分秒，使用本地中午保存，避免本地零点序列化为 UTC 后跨日。
+          const d = this.dateOnlyToStableDate(parsedValue);
           if (this.isValidDate(d)) recordDate = d;
         }
         data[field.targetField] = parsedValue;
@@ -1024,6 +1062,13 @@ export class BiUploadService {
     return year >= 2000 && year <= 2100;
   }
 
+  private dateOnlyToStableDate(value: string): Date {
+    const parsed = dayjs(value, 'YYYY-MM-DD', true);
+    return parsed.isValid()
+      ? parsed.hour(12).minute(0).second(0).millisecond(0).toDate()
+      : dayjs(value).toDate();
+  }
+
   private parseDate(value: string, formatHint?: string): Date | null {
     if (!value) return null;
 
@@ -1039,7 +1084,7 @@ export class BiUploadService {
     if (/^\d+(\.\d+)?$/.test(normalized)) {
       const num = Number(normalized);
       const parsedNumeric = this.parseNumericDate(num);
-      if (parsedNumeric) return parsedNumeric;
+      return parsedNumeric;
     }
 
     // 不含年份的日期格式，使用当前年份补全
@@ -1159,7 +1204,7 @@ export class BiUploadService {
       id: record.id,
       shopId: record.shopId,
       datasetId: record.datasetId,
-      recordDate: record.recordDate,
+      recordDate: dayjs(record.recordDate).format('YYYY-MM-DD'),
       subjectKey: record.subjectKey,
       subjectName: record.subjectName,
       groupKey: record.groupKey,
