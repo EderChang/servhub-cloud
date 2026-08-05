@@ -77,6 +77,60 @@ verlte() {
   [[  "$1" < "$2"  ]] && return 0 || return 1
 }
 
+node_major_version() {
+  if ! command -v node >/dev/null 2>&1; then
+    printf '0'
+    return 0
+  fi
+  node -p 'process.versions.node.split(".")[0]' 2>/dev/null | tr -cd '0-9' | head -c 3
+}
+
+ensure_native_node_runtime() {
+  local current_major
+  current_major="$(node_major_version)"
+  current_major="${current_major:-0}"
+  if [[ "$current_major" =~ ^[0-9]+$ ]] && (( current_major >= 20 )); then
+    return 0
+  fi
+
+  warn "检测到 Node.js ${current_major:-0}，向导需要 Node.js 20 或更高版本；正在安装 Node.js 22..."
+  if command -v apt-get >/dev/null 2>&1; then
+    DEBIAN_FRONTEND=noninteractive apt-get install -y -qq ca-certificates curl gnupg >> "$NATIVE_LOG_FILE" 2>&1 \
+      || fail "无法安装 Node.js 升级所需的 ca-certificates/curl/gnupg"
+    # Ubuntu/Debian 旧版经常残留 libnode-dev 12.x，它会占用 common.gypi，
+    # 导致 NodeSource 的 nodejs 22 包出现 "trying to overwrite"。只移除开发头文件包，
+    # 不使用 --force-overwrite，也不自动清理其他依赖。
+    if dpkg-query -W -f='${db:Status-Status}' libnode-dev 2>/dev/null | grep -qx 'installed'; then
+      warn "检测到旧版 libnode-dev，先移除冲突的开发头文件包"
+      DEBIAN_FRONTEND=noninteractive apt-get remove -y -qq libnode-dev >> "$NATIVE_LOG_FILE" 2>&1 \
+        || fail "无法移除冲突包 libnode-dev，请手动执行：apt-get remove -y libnode-dev"
+      dpkg --configure -a >> "$NATIVE_LOG_FILE" 2>&1 || true
+      DEBIAN_FRONTEND=noninteractive apt-get -f install -y -qq >> "$NATIVE_LOG_FILE" 2>&1 \
+        || fail "dpkg 状态修复失败，请查看 $NATIVE_LOG_FILE"
+    fi
+    curl -fsSL https://deb.nodesource.com/setup_22.x | bash - >> "$NATIVE_LOG_FILE" 2>&1 \
+      || fail "Node.js 22 软件源配置失败，请检查服务器网络后重试"
+    DEBIAN_FRONTEND=noninteractive apt-get install -y -qq nodejs >> "$NATIVE_LOG_FILE" 2>&1 \
+      || fail "Node.js 22 安装失败，请查看 $NATIVE_LOG_FILE"
+  elif command -v yum >/dev/null 2>&1; then
+    yum install -y -q ca-certificates curl gnupg2 >> "$NATIVE_LOG_FILE" 2>&1 \
+      || fail "无法安装 Node.js 升级所需的 ca-certificates/curl/gnupg2"
+    curl -fsSL https://rpm.nodesource.com/setup_22.x | bash - >> "$NATIVE_LOG_FILE" 2>&1 \
+      || fail "Node.js 22 软件源配置失败，请检查服务器网络后重试"
+    yum install -y -q nodejs >> "$NATIVE_LOG_FILE" 2>&1 \
+      || fail "Node.js 22 安装失败，请查看 $NATIVE_LOG_FILE"
+  else
+    fail "当前 Node.js 版本过旧（${current_major:-0}），且未检测到 apt-get/yum，无法自动升级。请先安装 Node.js 20+"
+  fi
+
+  current_major="$(node_major_version)"
+  current_major="${current_major:-0}"
+  if ! [[ "$current_major" =~ ^[0-9]+$ ]] || (( current_major < 20 )); then
+    fail "Node.js 升级后版本仍为 ${current_major:-0}，向导需要 Node.js 20+。请检查 PATH 后重试"
+  fi
+  ok "Node.js 已升级到 $(node -v)"
+}
+
 # ========== 基础检查 ==========
 command -v docker >/dev/null 2>&1 || fail "未检测到 docker，请先安装 Docker（Docker 手册第一章有一键安装脚本）"
 docker compose version >/dev/null 2>&1 || fail "未检测到 docker compose 插件，请先安装"
@@ -402,17 +456,26 @@ if [[ "${RUN_NATIVE:-}" == "1" ]]; then
   if command -v apt-get >/dev/null 2>&1; then
     DEBIAN_FRONTEND=noninteractive apt-get update -qq >> "$NATIVE_LOG_FILE" 2>&1 || true
     DEBIAN_FRONTEND=noninteractive apt-get install -y -qq \
-      nodejs npm nginx curl tini coreutils  >> "$NATIVE_LOG_FILE" 2>&1 \
+      nginx curl tini coreutils ca-certificates gnupg  >> "$NATIVE_LOG_FILE" 2>&1 \
       || warn "apt-get install 返回非 0，继续检测现有二进制是否可用"
+    ensure_native_node_runtime
+    DEBIAN_FRONTEND=noninteractive apt-get install -y -qq npm >> "$NATIVE_LOG_FILE" 2>&1 \
+      || warn "npm 安装返回非 0，继续检测现有二进制是否可用"
   elif command -v yum >/dev/null 2>&1; then
     # CentOS/RHEL：先装 epel 才会有 nginx，没 nginx 就跳过后续启 nginx 的步骤用 8787 直连
     ( yum install -y -q epel-release >> "$NATIVE_LOG_FILE" 2>&1 ) || true
-    ( yum install -y -q nodejs npm nginx curl >> "$NATIVE_LOG_FILE" 2>&1 ) \
+    ( yum install -y -q nginx curl ca-certificates gnupg2 >> "$NATIVE_LOG_FILE" 2>&1 ) \
       || warn "yum install 返回非 0，继续检测现有二进制是否可用"
+    ensure_native_node_runtime
   else
     warn "未检测到 apt-get / yum，假定 node/nginx 已手动安装"
   fi
   command -v node >/dev/null 2>&1 || { _progress_set install_deps fail desc="node 二进制不可用"; fail "原生模式需要 nodejs，但 node 命令不可用。请手动 apt install -y nodejs npm / yum install -y nodejs"; }
+  NODE_MAJOR="$(node_major_version)"
+  if ! [[ "$NODE_MAJOR" =~ ^[0-9]+$ ]] || (( NODE_MAJOR < 20 )); then
+    _progress_set install_deps fail desc="Node.js 版本过旧"
+    fail "原生模式需要 Node.js 20+，当前为 $(node -v 2>/dev/null || echo unknown)"
+  fi
   # 三种情况标记 NGINX_MISSING：没装 nginx / 用户显式 NGINX_DISABLE=1 / 端口 < 1024 且当前用户不是 root（非 root 绑 80/8080 这类特权端口会 permission denied，直接跳过 nginx 稳）
   PROXY_NOTE=""
   if ! command -v nginx >/dev/null 2>&1; then

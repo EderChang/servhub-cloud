@@ -56,6 +56,15 @@
   .notice { padding: 12px 14px; border-radius: 8px; background: var(--brand-weak); color: #3730a3; font-size: 13px; line-height: 1.6; margin-bottom: 16px; }
   .notice.warn { background: #fffbeb; color: #92400e; }
   .notice.ok { background: #ecfdf5; color: #166534; }
+  .security-backup { margin-top: 20px; border: 1px solid #c7d2fe; border-radius: 12px; padding: 16px; background: linear-gradient(135deg, #f8faff 0%, #eef2ff 100%); }
+  .security-backup h3 { margin: 0 0 6px; font-size: 15px; }
+  .security-backup p { margin: 4px 0 12px; color: #475569; font-size: 12.5px; line-height: 1.6; }
+  .security-backup .backup-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }
+  .security-backup .backup-actions { display: flex; align-items: center; gap: 10px; margin-top: 12px; flex-wrap: wrap; }
+  .security-backup .backup-state { font-size: 12.5px; color: #166534; }
+  .security-backup .backup-error { color: var(--danger); font-size: 12.5px; margin-top: 8px; }
+  .security-backup .backup-tip { margin-top: 10px; padding: 9px 10px; border-radius: 8px; background: rgba(255,255,255,.72); color: #475569; font-size: 12px; line-height: 1.55; }
+  @media (max-width: 720px) { .security-backup .backup-grid { grid-template-columns: 1fr; } }
   .gen-btn { margin-top: 6px; display: inline-block; padding: 6px 10px; border: 1px dashed var(--brand); color: var(--brand); border-radius: 6px; font-size: 12px; cursor: pointer; background: #fff; }
   .gen-btn:hover { background: var(--brand-weak); }
   .footer { padding: 16px 32px 24px; display: flex; justify-content: space-between; border-top: 1px solid var(--border); margin-top: 20px; background: #fafafa; }
@@ -362,6 +371,36 @@
           <span style="color: var(--muted); font-size: 13px" v-if="deployState.started && !deployState.finished">正在构建镜像 & 启动容器，请耐心等待...</span>
           <span style="color: var(--success); font-size: 13px" v-if="deployState.finished && !deployState.hasError">部署完成！可用以下地址登录：<a :href="inferred.appPublicUrl" target="_blank">{{ inferred.appPublicUrl }}</a></span>
         </div>
+
+        <div v-if="deployState.finished && !deployState.hasError" class="security-backup">
+          <h3>🔐 生成服务器安全备份</h3>
+          <p>部署已经完成。现在可以在浏览器中生成一份加密备份，保存安装所需的生产配置、授权 Client Key Secret 和签名配置元数据。</p>
+          <div class="backup-grid">
+            <div>
+              <label>独立备份口令<span class="hint">至少 12 位，只用于解密这份备份</span></label>
+              <input type="password" v-model="securityBackup.password" autocomplete="new-password" placeholder="请输入新的备份口令" />
+            </div>
+            <div>
+              <label>确认备份口令</label>
+              <input type="password" v-model="securityBackup.confirmPassword" autocomplete="new-password" placeholder="再次输入备份口令" />
+            </div>
+            <div>
+              <label>安装管理员密码<span class="hint">仅用于确认身份，不会作为额外字段写入备份</span></label>
+              <input type="password" v-model="securityBackup.authorizationPassword" autocomplete="current-password" placeholder="输入安装时设置的管理员密码" />
+            </div>
+          </div>
+          <div class="backup-actions">
+            <button type="button" class="btn btn-primary" :disabled="securityBackup.busy || !securityBackupCanSubmit" @click="createSecurityBackup">
+              <span v-if="securityBackup.busy"><span class="spinner"></span>正在加密...</span>
+              <span v-else>⬇️ 生成并下载加密备份</span>
+            </button>
+            <span v-if="securityBackup.downloaded" class="backup-state">已下载。请把文件和口令分别保存到安全位置。</span>
+          </div>
+          <div v-if="securityBackup.error" class="backup-error">{{ securityBackup.error }}</div>
+          <div class="backup-tip">
+            备份不会保存口令，也不会包含离线 Ed25519 私钥、SSH 私钥、Gitee Token、激活码、数据库数据卷或上传文件。建议至少保存一份到加密磁盘或密码管理器附件中。
+          </div>
+        </div>
       </div>
     </div>
 
@@ -469,15 +508,31 @@ createApp({
       const h = Math.floor(m / 60);
       return `${h}小时${m % 60}分`;
     };
-      const allErrors = ref([]);
+    const allErrors = ref([]);
     const licenseSecretReady = ref(false);
     const licenseSecretMessage = ref('');
+    // 后端校验步骤使用 1-based 编号，前端 step 使用 0-based 编号。
+    // 统一在这里转换，避免后续步骤（尤其授权 Secret）阻塞当前页面的“下一步”。
+    const uiStepOfError = (error) => Math.max(0, Number(error && error.step || 1) - 1);
     const canGoNext = computed(() => {
-      return allErrors.value.filter(e => e.step <= step.value).length === 0;
+      return !allErrors.value.some(e => uiStepOfError(e) <= step.value);
     });
     const allDone = ref(false);
     const deployState = reactive({ started:false, finished:false, hasError:false, poller:null, progPoller:null });
     const deployLogLines = ref([]);
+    const securityBackup = reactive({
+      password: '',
+      confirmPassword: '',
+      authorizationPassword: '',
+      busy: false,
+      downloaded: false,
+      error: '',
+    });
+    const securityBackupCanSubmit = computed(() => {
+      return securityBackup.password.length >= 12
+        && securityBackup.password === securityBackup.confirmPassword
+        && securityBackup.authorizationPassword.length > 0;
+    });
     const deployBadgeClass = computed(() => {
       if (!deployState.started && prog.phase !== 'deploy') return 'badge-pending';
       if (prog.phase === 'deploy' || (!deployState.finished && deployState.started)) return 'badge-running';
@@ -546,12 +601,17 @@ createApp({
       syncMailToEnv();
       return { site:form.site, admin:form.admin, mail:form.mail, env:form.env, tls:form.tls, useLowMemory:form.useLowMemory };
     };
-    const validateNow = async () => {
+    const validateNow = async (validateAll = false) => {
       try {
         const r = await api('/api/validate', { method:'POST', body: payload() });
         allErrors.value = r.errors || [];
-        return r.ok;
-      } catch (e) { allErrors.value = [{step:step.value, msg:e.message||'校验失败'}]; return false; }
+        return validateAll
+          ? allErrors.value.length === 0
+          : !allErrors.value.some(e => uiStepOfError(e) === step.value);
+      } catch (e) {
+        allErrors.value = [{step:step.value + 1, msg:e.message||'校验失败'}];
+        return false;
+      }
     };
     // ---------- 轮询（/api/progress 结构化进度 + /api/deploy/log 原始日志）----------
     const scrollLogToBottom = () => {
@@ -615,7 +675,11 @@ createApp({
       if (step.value < steps.length - 1) step.value++;
     };
     const startDeploy = async () => {
-      if (!(await validateNow())) return;
+      // 留空时在浏览器端先生成，确保用户能在配置总览中看到并保存真实初始密码；
+      // 同时复用为安全备份身份确认，避免后端随机生成后页面无法得知密码。
+      if (!form.admin.password) form.admin.password = randomPwd(12);
+      securityBackup.authorizationPassword = form.admin.password;
+      if (!(await validateNow(true))) return;
       deployState.started = true;
       deployState.finished = false;
       deployState.hasError = false;
@@ -636,6 +700,54 @@ createApp({
         deployState.hasError = true;
         prog.phase = 'error';
         prog.lastError = e.message || String(e);
+      }
+    };
+
+    const createSecurityBackup = async () => {
+      securityBackup.error = '';
+      securityBackup.downloaded = false;
+      if (!securityBackupCanSubmit.value) {
+        securityBackup.error = securityBackup.password.length < 12
+          ? '独立备份口令至少需要 12 位。'
+          : (securityBackup.password !== securityBackup.confirmPassword
+            ? '两次输入的备份口令不一致。'
+            : '请输入安装时设置的管理员密码以确认身份。');
+        return;
+      }
+      securityBackup.busy = true;
+      try {
+        const response = await fetch('/api/security-backup', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            password: securityBackup.password,
+            confirmPassword: securityBackup.confirmPassword,
+            authorizationPassword: securityBackup.authorizationPassword,
+          }),
+        });
+        if (!response.ok) {
+          const data = await response.json().catch(() => ({}));
+          throw new Error(data.error || ('HTTP ' + response.status));
+        }
+        const blob = await response.blob();
+        const objectUrl = URL.createObjectURL(blob);
+        const anchor = document.createElement('a');
+        anchor.href = objectUrl;
+        const disposition = response.headers.get('Content-Disposition') || '';
+        const match = disposition.match(/filename\*=UTF-8''([^;]+)/i);
+        anchor.download = match ? decodeURIComponent(match[1]) : 'ServHub-安全备份.enc';
+        document.body.appendChild(anchor);
+        anchor.click();
+        anchor.remove();
+        setTimeout(() => URL.revokeObjectURL(objectUrl), 1000);
+        securityBackup.downloaded = true;
+        securityBackup.password = '';
+        securityBackup.confirmPassword = '';
+        securityBackup.authorizationPassword = '';
+      } catch (error) {
+        securityBackup.error = error && error.message ? error.message : String(error);
+      } finally {
+        securityBackup.busy = false;
       }
     };
 
@@ -689,6 +801,7 @@ createApp({
              goNext, startDeploy,
              deployState, deployLogLines, deployBadgeClass, deployBadgeText, lineClass,
              inferred, allDone,
+             securityBackup, securityBackupCanSubmit, createSecurityBackup,
              prog, showStepLogs, toggleStepLog, lastPollTime, logBoxRef,
              currentStepList, currentStepById, statusOfStep, formatSeconds };
   }

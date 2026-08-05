@@ -4,13 +4,14 @@
  * 设计原则：零外部依赖（只用 Node 内置 http/fs/child_process/crypto），
  * 这样 Dockerfile 只要官方 node:20-alpine 镜像，不用 npm install，体积最小。
  *
- * 暴露 6 个接口：
+ * 主要接口：
  *   GET  /api/health                    健康检查（shell 脚本里的 curl 会用到）
  *   GET  /api/env-defaults              读取项目根 .env.example，回显给前端作为占位符 / 表单默认值
  *   POST /api/validate                  前端每一步实时校验必填项（返回 errors 数组）
  *   POST /api/write-env                 向导「保存配置」：生成完整 .env.production 落盘
  *   POST /api/deploy                    向导「一键部署」：write-env + 执行 docker compose up -d --build，返回流式事件
  *   GET  /api/deploy/log                轮询式读取部署日志尾（从 /tmp/sverhub-deploy.log 读）
+ *   POST /api/security-backup           部署成功后生成并下载加密安全备份（不落盘、不记录口令）
  *
  * 挂载约定（见 docker-compose.yml）：
  *   - 宿主 INSTALL_DIR  → 容器内 /app/project （只读不行，必须可写，因为要写 .env.production 还要 exec compose）
@@ -24,6 +25,7 @@ const cp   = require('child_process');
 const crypto = require('crypto');
 
 const PORT = Number(process.env.WIZARD_BACKEND_PORT || 8787);
+const HOST = process.env.WIZARD_BACKEND_HOST || '0.0.0.0';
 // 项目根目录（容器挂载点）
 const PROJECT_ROOT = process.env.PROJECT_ROOT || path.resolve(__dirname, '..');
 const ENV_EXAMPLE  = path.join(PROJECT_ROOT, '.env.example');
@@ -61,6 +63,20 @@ const sendJson = (res, code, data) => {
   });
   res.end(body);
 };
+const sendBinary = (res, code, body, headers = {}) => {
+  res.writeHead(code, {
+    'Content-Type': 'application/octet-stream',
+    'Content-Length': body.length,
+    'Cache-Control': 'no-store, no-cache, must-revalidate',
+    'Pragma': 'no-cache',
+    'Access-Control-Allow-Origin': '*',
+    'Access-Control-Allow-Headers': 'Content-Type',
+    'Access-Control-Allow-Methods': 'GET,POST,OPTIONS',
+    'Access-Control-Expose-Headers': 'Content-Disposition',
+    ...headers,
+  });
+  res.end(body);
+};
 const parseJsonBody = (req) => new Promise((resolve, reject) => {
   const chunks = [];
   let size = 0;
@@ -77,7 +93,9 @@ function readEnvValue(filePath, key) {
     const line = fs.readFileSync(filePath, 'utf8').split(/\r?\n/).find((item) => item.trimStart().startsWith(prefix));
     if (!line) return '';
     let value = line.trim().slice(prefix.length).trim();
-    if ((value.startsWith('"') && value.endsWith('"')) || (value.startsWith("'") && value.endsWith("'"))) {
+    if (value.startsWith('"') && value.endsWith('"')) {
+      value = value.slice(1, -1).replace(/\\"/g, '"');
+    } else if (value.startsWith("'") && value.endsWith("'")) {
       value = value.slice(1, -1);
     }
     return value.trim();
@@ -128,6 +146,111 @@ function officialLicenseStatus() {
   } catch (error) {
     return { ready: false, message: error instanceof Error ? error.message : String(error) };
   }
+}
+
+// -------- 部署后安全备份 --------
+// 备份只在请求处理期间存在于内存中，接口直接返回加密文件，不在项目目录或 /tmp 保存明文/密文。
+// 这样即使安装向导被中途关闭，也不会遗留一份可被服务器其他进程读取的备份。
+const SECURITY_BACKUP_MAGIC = 'servhub-security-backup-v1';
+const SECURITY_BACKUP_MAX_FILE_BYTES = 2 * 1024 * 1024;
+const SECURITY_BACKUP_FILES = [
+  { relativePath: '.env.production', absolutePath: ENV_OUTPUT, label: '生产环境配置' },
+  { relativePath: '.secrets/license-client-key', absolutePath: OFFICIAL_LICENSE_SECRET_FILE, label: '授权 Client Key Secret' },
+  { relativePath: 'config/license-config.json', absolutePath: SIGNED_LICENSE_CONFIG_FILE, label: '签名授权配置元数据' },
+];
+
+function backupError(statusCode, message) {
+  const error = new Error(message);
+  error.statusCode = statusCode;
+  return error;
+}
+
+function readBackupFile(file) {
+  if (!fileExists(file.absolutePath)) {
+    throw backupError(409, `无法生成安全备份：缺少${file.label}（${file.relativePath}）`);
+  }
+  const stat = fs.statSync(file.absolutePath);
+  if (!stat.isFile() || stat.size > SECURITY_BACKUP_MAX_FILE_BYTES) {
+    throw backupError(413, `无法生成安全备份：${file.relativePath} 文件过大或不是普通文件`);
+  }
+  const content = fs.readFileSync(file.absolutePath);
+  return {
+    path: file.relativePath,
+    label: file.label,
+    encoding: 'base64',
+    sha256: crypto.createHash('sha256').update(content).digest('hex'),
+    content: content.toString('base64'),
+  };
+}
+
+function assertBackupPassword(password, confirmPassword, authorizationPassword) {
+  if (typeof password !== 'string' || typeof confirmPassword !== 'string') {
+    throw backupError(400, '请输入独立的安全备份口令，并再次确认');
+  }
+  const length = Array.from(password).length;
+  if (length < 12) throw backupError(400, '安全备份口令至少需要 12 位');
+  if (length > 256) throw backupError(400, '安全备份口令不能超过 256 位');
+  if (password !== confirmPassword) throw backupError(400, '两次输入的安全备份口令不一致');
+  if (typeof authorizationPassword !== 'string' || !authorizationPassword) {
+    throw backupError(400, '请输入安装时设置的管理员密码以确认身份');
+  }
+  const expectedAuthorization = readEnvValue(ENV_OUTPUT, 'ADMIN_PASSWORD');
+  if (!expectedAuthorization) throw backupError(409, '生产环境配置中没有可用于确认身份的管理员密码');
+  const provided = Buffer.from(authorizationPassword, 'utf8');
+  const expected = Buffer.from(expectedAuthorization, 'utf8');
+  if (provided.length !== expected.length || !crypto.timingSafeEqual(provided, expected)) {
+    throw backupError(403, '管理员密码校验失败，未生成安全备份');
+  }
+}
+
+function buildSecurityBackup(password, confirmPassword, authorizationPassword) {
+  assertBackupPassword(password, confirmPassword, authorizationPassword);
+  const licenseStatus = officialLicenseStatus();
+  if (!licenseStatus.ready) {
+    throw backupError(409, licenseStatus.message || '官方授权凭据尚未准备完成，暂时不能生成备份');
+  }
+
+  const files = SECURITY_BACKUP_FILES.map(readBackupFile);
+  const bundle = {
+    format: SECURITY_BACKUP_MAGIC,
+    version: 1,
+    createdAt: nowIso(),
+    project: '客策 ServHub',
+    files,
+    excluded: [
+      'Ed25519 离线签名私钥（只保存在维护电脑，不上传服务器）',
+      'SSH 私钥、Gitee Token、激活码和数据库数据卷',
+      '项目 .env 开发环境文件、上传文件和日志',
+    ],
+    restoreHint: '解密后按 path 恢复文件，并保持 .secrets/license-client-key 权限为 600；恢复后重新运行 docker compose up -d。',
+  };
+  const plaintext = Buffer.from(JSON.stringify(bundle), 'utf8');
+  const compressed = require('zlib').gzipSync(plaintext, { level: 9 });
+  const salt = crypto.randomBytes(16);
+  const iv = crypto.randomBytes(12);
+  const key = crypto.scryptSync(password, salt, 32, { N: 32768, r: 8, p: 1, maxmem: 64 * 1024 * 1024 });
+  const cipher = crypto.createCipheriv('aes-256-gcm', key, iv);
+  cipher.setAAD(Buffer.from(SECURITY_BACKUP_MAGIC, 'utf8'));
+  const ciphertext = Buffer.concat([cipher.update(compressed), cipher.final()]);
+  const envelope = {
+    magic: SECURITY_BACKUP_MAGIC,
+    version: 1,
+    cipher: 'aes-256-gcm',
+    kdf: 'scrypt',
+    kdfParams: { N: 32768, r: 8, p: 1, keyLength: 32 },
+    compression: 'gzip',
+    salt: salt.toString('base64'),
+    iv: iv.toString('base64'),
+    authTag: cipher.getAuthTag().toString('base64'),
+    ciphertext: ciphertext.toString('base64'),
+  };
+  // 使用固定魔数 + JSON 信封，便于后续维护工具在不依赖第三方库的情况下恢复。
+  return Buffer.from(`${SECURITY_BACKUP_MAGIC}\n${JSON.stringify(envelope)}\n`, 'utf8');
+}
+
+function securityBackupFilename() {
+  const stamp = new Date().toISOString().replace(/[-:]/g, '').replace(/\.\d{3}Z$/, 'Z');
+  return `ServHub-安全备份-${stamp}.enc`;
 }
 
 // -------- 结构化进度（给前端"安装明细 & 进度条"用）--------
@@ -488,7 +611,7 @@ function validateForm(payload) {
   if (!admin.email || !/^\S+@\S+\.\S+$/.test(admin.email)) errs.push({step:2, field:'email', msg:'管理员邮箱格式不正确'});
   if (admin.password && admin.password.length < 6) errs.push({step:2, field:'password', msg:'管理员密码至少 6 位（留空则自动生成）'});
   const licenseStatus = officialLicenseStatus();
-  if (!licenseStatus.ready) errs.push({step:2, field:'licenseSecret', msg: licenseStatus.message || '缺少官方授权凭据包'});
+  if (!licenseStatus.ready) errs.push({step:3, field:'licenseSecret', msg: licenseStatus.message || '缺少官方授权凭据包'});
   return errs;
 }
 
@@ -541,6 +664,20 @@ const server = http.createServer(async (req, res) => {
     if (req.method === 'GET' && req.url === '/api/deploy/log') {
       const txt = fileExists(DEPLOY_LOG) ? fs.readFileSync(DEPLOY_LOG, 'utf8') : '';
       return sendJson(res, 200, { ok: true, lines: txt.split(/\r?\n/).slice(-200) });
+    }
+
+    // 部署成功后生成安全备份。调用者必须同时知道安装时的管理员密码和新建的独立备份口令。
+    // 明文文件不会写入磁盘，接口直接返回 AES-256-GCM 密文。
+    if (req.method === 'POST' && req.url === '/api/security-backup') {
+      const body = await parseJsonBody(req);
+      try {
+        const encrypted = buildSecurityBackup(body.password, body.confirmPassword, body.authorizationPassword);
+        return sendBinary(res, 200, encrypted, {
+          'Content-Disposition': `attachment; filename*=UTF-8''${encodeURIComponent(securityBackupFilename())}`,
+        });
+      } catch (error) {
+        return sendJson(res, Number(error && error.statusCode) || 400, { ok: false, error: error && error.message || String(error) });
+      }
     }
 
     // 新接口：结构化进度（前端常驻安装明细 & 进度条主要从这个拿）
@@ -661,6 +798,6 @@ const server = http.createServer(async (req, res) => {
   }
 });
 
-server.listen(PORT, '0.0.0.0', () => {
-  console.log(`[setup-backend] listening on 0.0.0.0:${PORT}, project root: ${PROJECT_ROOT}`);
+server.listen(PORT, HOST, () => {
+  console.log(`[setup-backend] listening on ${HOST}:${PORT}, project root: ${PROJECT_ROOT}`);
 });
