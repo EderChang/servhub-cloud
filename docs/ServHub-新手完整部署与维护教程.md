@@ -21,6 +21,31 @@
 
 以下内容不写入本教程：SSH 私钥、Gitee Token、Client Key 和维护口令。它们应该放在密码管理器或加密离线备份中。
 
+## 最简单的一键安装方式
+
+如果你只想完成安装，不想逐项处理 Docker、Git、Node.js 或残留目录，使用 root 登录服务器后，复制下面这一整行执行：
+
+```bash
+bash -c 'set -e; command -v curl >/dev/null 2>&1 || { if command -v apt-get >/dev/null 2>&1; then apt-get update && apt-get install -y curl; elif command -v dnf >/dev/null 2>&1; then dnf install -y curl; else yum install -y curl; fi; }; t=$(mktemp); curl -fL --retry 5 --retry-delay 2 https://gitee.com/xelloss-zhanggangan/sverhub/raw/main/install-servhub.sh -o "$t"; bash "$t"'
+```
+
+执行后只需要做一件事：按提示输入供应商提供的 Client Key。输入时终端不会显示字符，这是正常的安全保护。
+
+安装器会自动完成：
+
+1. 修复常见的 apt/dpkg 包状态问题，包括旧 Node.js 开发包覆盖冲突。
+2. 安装 Git、curl、证书、OpenSSL、Docker 和 Docker Compose v2。
+3. 使用匿名 HTTP/1.1 浅克隆仓库，下载中断会自动重试三次。
+4. 将不完整的 `/opt/sverhub` 改名保留，不会直接删除。
+5. 生成数据库密码、JWT 密钥、管理员初始密码和其他生产密钥。
+6. 把 Client Key 写入权限为 `600` 的 `.secrets/license-client-key`。
+7. 根据服务器内存自动选择标准或低内存 Compose 配置并开始部署。
+8. 在结束时打印访问地址、管理员账号和本次自动生成的初始密码。
+
+以后更新也可以重复执行同一条命令。已有的 `.env.production`、Client Key Secret 和 Docker 数据卷会继续保留；脚本不会执行 `down -v`，不会删除业务数据。
+
+下面的分步章节仍然保留，适合需要手动排错、了解每一步或一键安装失败时使用。
+
 ### 你实际要记住的目录
 
 ```text

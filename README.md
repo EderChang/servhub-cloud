@@ -22,21 +22,27 @@
 
 ## 快速开始
 
+全新 Linux 服务器使用 root 登录后，执行下面一条命令。安装器会自动检查并安装 Git、Docker、Docker Compose，匿名浅克隆最新版，修复不完整下载，并只要求输入一次 Client Key：
+
 ```bash
-# 克隆
-git clone git@github.com:EderChang/JUGUANG-Customer-service-workdesk.git
-cd JUGUANG-Customer-service-workdesk
+bash -c 'set -e; command -v curl >/dev/null 2>&1 || { if command -v apt-get >/dev/null 2>&1; then apt-get update && apt-get install -y curl; elif command -v dnf >/dev/null 2>&1; then dnf install -y curl; else yum install -y curl; fi; }; t=$(mktemp); curl -fL --retry 5 --retry-delay 2 https://gitee.com/xelloss-zhanggangan/sverhub/raw/main/install-servhub.sh -o "$t"; bash "$t"'
+```
 
-# 配置 License Key（必须，联系 EderChang@outlook.com 获取）
-cp .env.example .env
-# 官方授权配置由安装向导或 deploy.sh 自动写入，无需手工填写
+默认访问端口为 `8090`，管理员账号为 `admin`。首次安装自动生成的管理员密码会在结束时显示一次，请立即保存并在登录后修改。
 
-# 本地开发
-npm install
-npm run dev
+仓库公开可读，不需要 Gitee Token。Client Key 只写入服务器的 `.secrets/license-client-key`，不会写入仓库、Git remote 或终端日志。
 
-# Docker 部署
-docker compose --env-file .env.production up -d --build
+已有服务器更新时也可以重复执行同一条命令。安装器会保留 `.env.production`、授权 Secret 和 Docker 数据卷，不执行 `down -v`，也不会强制覆盖存在本地改动的源码。
+
+### 手动 Docker 部署
+
+```bash
+git clone --depth 1 https://gitee.com/xelloss-zhanggangan/sverhub.git /opt/sverhub
+cd /opt/sverhub
+chmod +x deploy.sh setup-wizard.sh
+
+# 准备 .secrets/license-client-key 后执行
+./deploy.sh
 ```
 
 ### 生产环境嵌入代理

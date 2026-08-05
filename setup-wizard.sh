@@ -10,9 +10,8 @@
 #   3. 打印浏览器访问地址（默认 http://<服务器IP>:8088）
 #   4. 用户在向导里填完所有配置 → 一键生成 .env.production → 一键 docker compose up
 #
-# 关于下载 403：Gitee 私有仓库 raw 直链极易被风控为 403。
-#   请永远使用下面第 1 条（git clone）或 第 2 条（Contents API Base64）
-#   来下载本脚本，不要用任何形式的 ".../raw/main/setup-wizard.sh?access_token=..." 直链。
+# 关于下载 403：公开仓库优先使用匿名 git clone；如果 raw 下载受限，
+#   请改用下面第 1 条，不要把任何凭据附加到下载地址。
 #
 # 关于 unsupported shim version (3)：服务器装的如果是 Ubuntu 自带的 docker.io
 #   20.10 或更早（containerd < 1.6），容器内 docker CLI 控宿主机 daemon 必炸。
@@ -21,21 +20,20 @@
 #
 # 用法（优先用第 1 条，99.9% 不 403；如果遇到 shim v3 错误，前面加 RUN_NATIVE=1）：
 #
-#   【第 1 条 · 推荐】git clone + 立即启动向导（Token 已内嵌，最稳）
-#      RUN_NATIVE=1 WIZARD_PORT=8088 INSTALL_DIR=/opt/sverhub GITEE_TOKEN=26ef8d277ac1eabc85087e2f87d7776b bash -c '
+#   【第 1 条 · 推荐】公开仓库匿名 clone + 立即启动向导
+#      RUN_NATIVE=1 WIZARD_PORT=8088 INSTALL_DIR=/opt/sverhub bash -c '
 #        set -e
 #        command -v git >/dev/null 2>&1 || (apt-get install -y -qq git 2>/dev/null || yum install -y -q git 2>/dev/null)
 #        mkdir -p "$(dirname "$INSTALL_DIR")"
 #        if [ ! -d "$INSTALL_DIR" ]; then
-#          git clone --depth 20 "https://xelloss-zhanggangan:$GITEE_TOKEN@gitee.com/xelloss-zhanggangan/sverhub.git" "$INSTALL_DIR"
+#          git clone --depth 20 "https://gitee.com/xelloss-zhanggangan/sverhub.git" "$INSTALL_DIR"
 #        fi
 #        cd "$INSTALL_DIR" && chmod +x setup-wizard.sh deploy.sh && exec ./setup-wizard.sh
 #      '
 #
-#   【第 2 条 · 兜底 · 纯 curl】走 Contents API Base64（绝对不 403，服务器有 python3 就行）
-#      RUN_NATIVE=1 bash <(curl -fsSL -L \
-#        "https://gitee.com/api/v5/repos/xelloss-zhanggangan/sverhub/contents/setup-wizard.sh?access_token=26ef8d277ac1eabc85087e2f87d7776b&ref=main" \
-#        | python3 -c "import sys,json,base64; sys.stdout.write(base64.b64decode(json.load(sys.stdin)['content']).decode())")
+#   【第 2 条 · 兜底 · 纯 curl】直接下载公开仓库脚本
+#      curl -fsSL "https://gitee.com/xelloss-zhanggangan/sverhub/raw/main/setup-wizard.sh" -o /tmp/setup-wizard.sh
+#      RUN_NATIVE=1 bash /tmp/setup-wizard.sh
 #
 #   【第 3 条 · 宝塔面板专用】把脚本通过「文件」上传后执行：
 #      RUN_NATIVE=1 WIZARD_PORT=8088 INSTALL_DIR=/opt/sverhub bash /root/setup-wizard.sh
@@ -51,7 +49,6 @@ set -Eeuo pipefail
 # ========== 可调环境变量 ==========
 INSTALL_DIR="${INSTALL_DIR:-/opt/sverhub}"
 WIZARD_PORT="${WIZARD_PORT:-8088}"
-GITEE_TOKEN="${GITEE_TOKEN:-26ef8d277ac1eabc85087e2f87d7776b}"
 GITEE_OWNER="${GITEE_OWNER:-xelloss-zhanggangan}"
 GITEE_REPO="${GITEE_REPO:-sverhub}"
 # RUN_NATIVE=1 时是否跳过 nginx（即使已安装也不用），=1 直接用 Node 8787 对外。
@@ -410,7 +407,7 @@ _progress_init_bootstrap
 _progress_set prepare_dir running note="检查目录与 git"
 
 if [[ ! -d "$INSTALL_DIR" ]]; then
-  info "目录 $INSTALL_DIR 不存在，正在用 Gitee Token 拉取源码（无需输账号密码）..."
+  info "目录 $INSTALL_DIR 不存在，正在从公开仓库匿名拉取源码..."
   PARENT_DIR="$(dirname -- "$INSTALL_DIR")"
   mkdir -p "$PARENT_DIR"
   command -v git >/dev/null 2>&1 || {
@@ -419,10 +416,10 @@ if [[ ! -d "$INSTALL_DIR" ]]; then
     elif command -v yum >/dev/null 2>&1; then yum install -y -q git >/dev/null 2>&1
     else fail "请先手动安装 git：apt-get install -y git 或 yum install -y git"; fi
   }
-  CLONE_URL="https://${GITEE_OWNER}:${GITEE_TOKEN}@gitee.com/${GITEE_OWNER}/${GITEE_REPO}.git"
+  CLONE_URL="https://gitee.com/${GITEE_OWNER}/${GITEE_REPO}.git"
   _progress_set prepare_dir ok clone_pull running note="首次 clone 中"
   git clone --depth 20 "$CLONE_URL" "$INSTALL_DIR" >> "$NATIVE_LOG_FILE" 2>&1 \
-    || fail "git clone 失败，请检查网络或 Token（进度可在 /tmp/sverhub-deploy-progress.json 查看）"
+    || fail "git clone 失败，请检查服务器网络（进度可在 /tmp/sverhub-deploy-progress.json 查看）"
   _progress_set clone_pull ok note="克隆完成"
   ok "源码已克隆到 $INSTALL_DIR"
 elif [[ ! -d "${INSTALL_DIR}/.git" ]]; then
@@ -430,9 +427,9 @@ elif [[ ! -d "${INSTALL_DIR}/.git" ]]; then
   warn "目录 $INSTALL_DIR 已存在但不是 Git 仓库，请手动清空后重试，或用 INSTALL_DIR=/其他目录"
 else
   cd "$INSTALL_DIR"
-  EXPECTED_REMOTE="https://${GITEE_OWNER}:${GITEE_TOKEN}@gitee.com/${GITEE_OWNER}/${GITEE_REPO}.git"
+  EXPECTED_REMOTE="https://gitee.com/${GITEE_OWNER}/${GITEE_REPO}.git"
   CUR="$(git remote get-url origin 2>/dev/null || true)"
-  if [[ "$CUR" != *"@gitee.com/${GITEE_OWNER}/${GITEE_REPO}.git"* ]]; then
+  if [[ "$CUR" != "$EXPECTED_REMOTE" ]]; then
     git remote set-url origin "$EXPECTED_REMOTE" >/dev/null 2>&1 || true
   fi
   _progress_set prepare_dir ok clone_pull running note="git pull 更新"

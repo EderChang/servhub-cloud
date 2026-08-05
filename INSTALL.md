@@ -50,10 +50,7 @@ docker --version
 git clone https://gitee.com/xelloss-zhanggangan/sverhub.git /opt/sverhub
 ```
 
-> 如果提示要输入账号密码，说明仓库是私有的。用这条命令代替（把 `你的Token` 换成你的 Gitee Token）：
-> ```bash
-> git clone https://xelloss-zhanggangan:你的Token@gitee.com/xelloss-zhanggangan/sverhub.git /opt/sverhub
-> ```
+> 仓库公开可读，不需要账号、密码或 Gitee Token。请始终使用上面的匿名地址，避免把凭据写入命令历史或 Git remote。
 
 进入项目目录：
 

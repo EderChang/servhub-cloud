@@ -81,10 +81,11 @@ sudo systemctl daemon-reload && sudo systemctl restart docker
 
 ### 2.1 拉取项目代码
 ```bash
-# 方式 A：从 Gitee 仓库克隆（推荐，推荐用下面的带 Token 一条命令，全程无需输入账号密码）
-# 一条命令：带 Gitee Token 拉取（服务器上全程不用输账号密码）\nGITEE_TOKEN=26ef8d277ac1eabc85087e2f87d7776b bash -c 'git clone https://xelloss-zhanggangan:$GITEE_TOKEN@gitee.com/xelloss-zhanggangan/sverhub.git sverhub && cd sverhub && chmod +x deploy.sh && ./deploy.sh --setup'\n
-# 普通克隆（之后 pull 需要账号密码，不推荐）
-git clone https://xelloss-zhanggangan:26ef8d277ac1eabc85087e2f87d7776b@gitee.com/xelloss-zhanggangan/sverhub.git
+# 方式 A：从 Gitee 公开仓库匿名克隆（推荐，无需账号密码或 Token）
+bash -c 'git clone https://gitee.com/xelloss-zhanggangan/sverhub.git sverhub && cd sverhub && chmod +x deploy.sh && ./deploy.sh --setup'
+
+# 或分步执行
+git clone https://gitee.com/xelloss-zhanggangan/sverhub.git
 cd sverhub
 
 # 方式 B：从本地上传（scp / rsync / 宝塔文件管理上传 zip）
@@ -353,7 +354,7 @@ ls -lh /opt/sverhub/backups/   # 记住最新的三个文件名
 # ========== 在新服务器上执行 ==========
 # 1. 按本文 "一、前置准备" 装好 Docker
 # 2. 克隆代码并配置 .env.production（密码等可以沿用旧的）
-git clone https://xelloss-zhanggangan:26ef8d277ac1eabc85087e2f87d7776b@gitee.com/xelloss-zhanggangan/sverhub.git
+git clone https://gitee.com/xelloss-zhanggangan/sverhub.git
 cd sverhub && cp .env.example .env.production
 # 编辑 .env.production 填入之前的配置（POSTGRES_PASSWORD 必须和旧库一致）
 # 3. 先只启动 db，准备恢复
@@ -485,17 +486,17 @@ docker compose --env-file .env.production up -d    # 会自动重建端口映射
 ```
 
 ### Q7. 下载向导脚本时返回 `curl: (22) The requested URL returned error: 403`？
-**根本原因**：`sverhub` 仓库是私有的，Gitee 对 `.../raw/main/setup-wizard.sh` 这种直链风控极严，哪怕带 `?access_token=` 也会随机 403。
+**可能原因**：Gitee 的 raw 直链偶尔会受到节点、区域网络或风控影响。仓库本身公开可读，不需要在 URL 中添加任何凭据。
 
 **解决：永远不要用 raw 直链下载**，直接用下面两条之一（任选一条复制到服务器粘贴即可）：
 
 ```bash
 # 方案 A · 最稳：git clone（推荐）
-WIZARD_PORT=8088 INSTALL_DIR=/opt/sverhub GITEE_TOKEN=26ef8d277ac1eabc85087e2f87d7776b bash -c '
+WIZARD_PORT=8088 INSTALL_DIR=/opt/sverhub bash -c '
   set -e
   command -v git >/dev/null 2>&1 || (apt-get update -qq && apt-get install -y -qq git 2>/dev/null || yum install -y -q git 2>/dev/null)
   mkdir -p "$(dirname "$INSTALL_DIR")"
-  [ ! -d "$INSTALL_DIR" ] && git clone --depth 20 "https://xelloss-zhanggangan:$GITEE_TOKEN@gitee.com/xelloss-zhanggangan/sverhub.git" "$INSTALL_DIR"
+  [ ! -d "$INSTALL_DIR" ] && git clone --depth 20 "https://gitee.com/xelloss-zhanggangan/sverhub.git" "$INSTALL_DIR"
   cd "$INSTALL_DIR" && chmod +x setup-wizard.sh deploy.sh && exec ./setup-wizard.sh
 '
 ```
@@ -503,7 +504,7 @@ WIZARD_PORT=8088 INSTALL_DIR=/opt/sverhub GITEE_TOKEN=26ef8d277ac1eabc85087e2f87
 ```bash
 # 方案 B · 兜底：Gitee Contents API + Base64（只要服务器有 python3 就能跑，100% 不 403）
 bash <(curl -fsSL -L \
-  "https://gitee.com/api/v5/repos/xelloss-zhanggangan/sverhub/contents/setup-wizard.sh?access_token=26ef8d277ac1eabc85087e2f87d7776b&ref=main" \
+  "https://gitee.com/api/v5/repos/xelloss-zhanggangan/sverhub/contents/setup-wizard.sh?ref=main" \
   | python3 -c "import sys,json,base64; sys.stdout.write(base64.b64decode(json.load(sys.stdin)['content']).decode())")
 ```
 
@@ -511,7 +512,7 @@ bash <(curl -fsSL -L \
 三种方式任选：
 - **A. 本地 scp/rsync 推过去**：在你自己的 macOS/Windows 电脑上 `git clone` 好项目（macOS 本机用上面方案 A/B 都能下载），然后 `scp -P 22 -r ./sverhub root@服务器IP:/opt/`
 - **B. 宝塔上传 zip**：把项目打成 zip，宝塔面板「文件 → 上传 → 解压到 /opt/sverhub」，然后在宝塔终端 `cd /opt/sverhub && chmod +x setup-wizard.sh && ./setup-wizard.sh`
-- **C. 宝塔 Git 插件**：在宝塔软件商店装「Git 管理」，URL 填 `https://xelloss-zhanggangan:26ef8d277ac1eabc85087e2f87d7776b@gitee.com/xelloss-zhanggangan/sverhub.git`，路径选 `/opt/sverhub`，拉完在终端跑脚本。
+- **C. 宝塔 Git 插件**：在宝塔软件商店装「Git 管理」，URL 填 `https://gitee.com/xelloss-zhanggangan/sverhub.git`，路径选 `/opt/sverhub`，拉完在终端跑脚本。
 
 ### Q9. 启动向导时报 `unsupported shim version (3): not implemented` / `failed to start shim`？
 **根因**：服务器上装的是 Ubuntu 自带的 `docker.io`（Docker 20.10 甚至更早），对应 containerd 1.5.x，不认识 containerd shim v3 API。setup-wizard 容器里的 docker CLI 会通过 `/var/run/docker.sock` 去控宿主机 daemon，宿主机旧 containerd 收到新 spec 直接报错。注意：仅把 setup-wizard 基础镜像从 docker:27→docker:20-cli 降级**不一定够**——即使向导容器能起来，当你在向导页面点"一键部署"的那一刻，容器内 docker CLI 调 `docker compose up` 拉 sverhub 的 4 个业务容器，还是会向宿主机旧 containerd 发 shim v3 请求，还是会炸。
@@ -522,15 +523,15 @@ bash <(curl -fsSL -L \
 
   如果你服务器上还没 clone 项目 → 直接跑 10.1 的第 1 条 + 一键命令（RUN_NATIVE 已加在最前面）：
   ```bash
-  RUN_NATIVE=1 WIZARD_PORT=8088 INSTALL_DIR=/opt/sverhub GITEE_TOKEN=26ef8d277ac1eabc85087e2f87d7776b bash -c '
+  RUN_NATIVE=1 WIZARD_PORT=8088 INSTALL_DIR=/opt/sverhub bash -c '
     set -e
     command -v git >/dev/null 2>&1 || (apt-get update -qq && apt-get install -y -qq git 2>/dev/null || yum install -y -q git 2>/dev/null)
     mkdir -p "$(dirname "$INSTALL_DIR")"
     if [ ! -d "$INSTALL_DIR" ]; then
-      git clone --depth 20 "https://xelloss-zhanggangan:$GITEE_TOKEN@gitee.com/xelloss-zhanggangan/sverhub.git" "$INSTALL_DIR"
+      git clone --depth 20 "https://gitee.com/xelloss-zhanggangan/sverhub.git" "$INSTALL_DIR"
     else
       cd "$INSTALL_DIR"
-      git remote set-url origin "https://xelloss-zhanggangan:26ef8d277ac1eabc85087e2f87d7776b@gitee.com/xelloss-zhanggangan/sverhub.git" 2>/dev/null || true
+      git remote set-url origin "https://gitee.com/xelloss-zhanggangan/sverhub.git" 2>/dev/null || true
       git pull origin main
     fi
     cd "$INSTALL_DIR" && chmod +x setup-wizard.sh deploy.sh && exec ./setup-wizard.sh
@@ -540,7 +541,7 @@ bash <(curl -fsSL -L \
   如果你服务器上 `/opt/sverhub` 已经有代码了 → 直接加 RUN_NATIVE=1 重跑：
   ```bash
   cd /opt/sverhub
-  git remote set-url origin "https://xelloss-zhanggangan:26ef8d277ac1eabc85087e2f87d7776b@gitee.com/xelloss-zhanggangan/sverhub.git"
+  git remote set-url origin "https://gitee.com/xelloss-zhanggangan/sverhub.git"
   git pull origin main
   # 关旧的 wizard 容器（开着也不影响，RUN_NATIVE=1就不会走容器）
   RUN_NATIVE=1 WIZARD_PORT=8088 ./setup-wizard.sh
@@ -555,7 +556,7 @@ bash <(curl -fsSL -L \
 - **方案 B · 临时绕过（有概率失败：已验证部分机器还会炸在"一键部署"阶段）**：setup-wizard 基础镜像已经从 docker:27-cli 降级为 docker:20-cli，而且脚本顶部还新增了 "一键部署"阶段的报错引导。如果 `RUN_NATIVE=1` 你不想用，至少做完整步骤：
   ```bash
   cd /opt/sverhub
-  git remote set-url origin "https://xelloss-zhanggangan:26ef8d277ac1eabc85087e2f87d7776b@gitee.com/xelloss-zhanggangan/sverhub.git"
+  git remote set-url origin "https://gitee.com/xelloss-zhanggangan/sverhub.git"
   git pull origin main
   docker rmi -f servhub-setup-wizard:local 2>/dev/null || true
   docker rm -f servhub-wizard 2>/dev/null || true
@@ -632,7 +633,7 @@ bash <(curl -fsSL -L \
 
 ```bash
 # 1. 克隆 + 配置（8 个必填变量）
-git clone https://xelloss-zhanggangan:26ef8d277ac1eabc85087e2f87d7776b@gitee.com/xelloss-zhanggangan/sverhub.git
+git clone https://gitee.com/xelloss-zhanggangan/sverhub.git
 cd sverhub && cp .env.example .env.production && vim .env.production
 
 # 2. 一键构建启动
@@ -654,18 +655,18 @@ docker compose --env-file .env.production logs -f --tail=20
 
 ### 10.1 一条命令启动向导（3 条任选，推荐第 1 条 git clone 最稳）
 
-> ⚠️ **关于 `curl: (22) 403`：** 因为仓库是私有的，Gitee 对 `.../raw/main/xxx` 直链风控很严，几乎必 403。
+> ⚠️ **关于 `curl: (22) 403`：** raw 直链可能受节点或区域网络影响，仓库本身公开可读。
 > 请**直接用下面第 1 条或第 2 条**，不要再重试任何 raw 直链命令。
 
 ```bash
-# ⭐【第 1 条 · 推荐】git clone + 立即启动向导（Token 已内嵌，99.9% 不 403）
-#    做的事：自动装 git → 用 Token 带认证的 HTTPS URL 克隆源码 → 启动向导容器
-WIZARD_PORT=8088 INSTALL_DIR=/opt/sverhub GITEE_TOKEN=26ef8d277ac1eabc85087e2f87d7776b bash -c '
+# ⭐【第 1 条 · 推荐】git clone + 立即启动向导（公开仓库匿名访问，99.9% 不 403）
+#    做的事：自动装 git → 匿名 HTTPS 克隆源码 → 启动向导容器
+WIZARD_PORT=8088 INSTALL_DIR=/opt/sverhub bash -c '
   set -e
   command -v git >/dev/null 2>&1 || (apt-get update -qq && apt-get install -y -qq git 2>/dev/null || yum install -y -q git 2>/dev/null)
   mkdir -p "$(dirname "$INSTALL_DIR")"
   if [ ! -d "$INSTALL_DIR" ]; then
-    git clone --depth 20 "https://xelloss-zhanggangan:$GITEE_TOKEN@gitee.com/xelloss-zhanggangan/sverhub.git" "$INSTALL_DIR"
+    git clone --depth 20 "https://gitee.com/xelloss-zhanggangan/sverhub.git" "$INSTALL_DIR"
   fi
   cd "$INSTALL_DIR" && chmod +x setup-wizard.sh deploy.sh && exec ./setup-wizard.sh
 '
@@ -674,7 +675,7 @@ WIZARD_PORT=8088 INSTALL_DIR=/opt/sverhub GITEE_TOKEN=26ef8d277ac1eabc85087e2f87
 ```bash
 # 【第 2 条 · 兜底 · 纯 curl 零依赖】走 Gitee v5 Contents API 拉 Base64 解码（绝对不 403，服务器只要有 python3 即可）
 bash <(curl -fsSL -L \
-  "https://gitee.com/api/v5/repos/xelloss-zhanggangan/sverhub/contents/setup-wizard.sh?access_token=26ef8d277ac1eabc85087e2f87d7776b&ref=main" \
+  "https://gitee.com/api/v5/repos/xelloss-zhanggangan/sverhub/contents/setup-wizard.sh?ref=main" \
   | python3 -c "import sys,json,base64; sys.stdout.write(base64.b64decode(json.load(sys.stdin)['content']).decode())")
 ```
 
@@ -682,7 +683,7 @@ bash <(curl -fsSL -L \
 # 【第 3 条 · 宝塔面板 / 纯离线】把 setup-wizard.sh 通过宝塔「文件」上传到服务器后执行
 # 本地先下载好脚本（macOS/Windows 本机执行这一条）：
 #   curl -fsSL -L \
-#     "https://gitee.com/api/v5/repos/xelloss-zhanggangan/sverhub/contents/setup-wizard.sh?access_token=26ef8d277ac1eabc85087e2f87d7776b&ref=main" \
+#     "https://gitee.com/api/v5/repos/xelloss-zhanggangan/sverhub/contents/setup-wizard.sh?ref=main" \
 #     | python3 -c "import sys,json,base64; open('setup-wizard.sh','wb').write(base64.b64decode(json.load(sys.stdin)['content']))"
 chmod +x ./setup-wizard.sh
 WIZARD_PORT=8088 INSTALL_DIR=/opt/sverhub ./setup-wizard.sh
@@ -695,8 +696,8 @@ WIZARD_PORT=8089  INSTALL_DIR=/www/sverhub     # 再拼上面第 1 条或第 2 �
 
 脚本会自动完成：
 1. 检测 Docker / docker compose，没有就报错提示先安装
-2. 目录不存在 → 用内置的 Gitee Token 自动拉源码（不用输账号密码）
-3. 目录存在且是 Git 仓库 → 自动把 remote 改成带 Token 的 HTTPS URL，以后 pull 也不用密码
+2. 目录不存在 → 从公开仓库匿名拉取源码（不用输账号密码）
+3. 目录存在且是 Git 仓库 → 自动把 remote 改成不含凭据的公开 HTTPS URL
 4. 构建并启动 **servhub-wizard** 独立容器（基于 `docker:27-cli + node20:alpine`，把 `/var/run/docker.sock` 挂进去，这样容器内能控制宿主机 Docker）
 5. 健康检查通过后，打印两个浏览器访问地址：
    - 本机：`http://localhost:8088/`

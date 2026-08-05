@@ -365,7 +365,7 @@ docker --version</div>
 <h4>第三步 · 拉取项目代码</h4>
 <div class="code">git clone https://gitee.com/xelloss-zhanggangan/sverhub.git /opt/sverhub
 cd /opt/sverhub</div>
-<div class="note warn"><span class="nt">私有仓库</span>如果仓库提示需要账号密码，请将 <code>你的Token</code> 替换为个人 Gitee Token：<br><code>git clone https://xelloss-zhanggangan:你的Token@gitee.com/xelloss-zhanggangan/sverhub.git /opt/sverhub</code>。不要把真实 Token 写入白皮书、截图或工单。</div>
+<div class="note"><span class="nt">公开仓库</span>项目支持匿名克隆，不需要账号、密码或 Gitee Token。请勿把任何凭据写入命令历史、截图、工单或 Git remote。</div>
 <h4>第四步 · 启动安装向导</h4>
 <div class="code">NGINX_DISABLE=1 RUN_NATIVE=1 WIZARD_PORT=8787 ./setup-wizard.sh</div>
 <p>看到向导就绪并显示 <code>http://你的服务器IP:8787/</code> 后，再进行下一步。</p>

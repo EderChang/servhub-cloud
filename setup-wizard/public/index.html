@@ -56,7 +56,7 @@
   .notice { padding: 12px 14px; border-radius: 8px; background: var(--brand-weak); color: #3730a3; font-size: 13px; line-height: 1.6; margin-bottom: 16px; }
   .notice.warn { background: #fffbeb; color: #92400e; }
   .notice.ok { background: #ecfdf5; color: #166534; }
-  .security-backup { margin-top: 20px; border: 1px solid #c7d2fe; border-radius: 12px; padding: 16px; background: linear-gradient(135deg, #f8faff 0%, #eef2ff 100%); }
+  .security-backup { margin-top: 20px; border: 1px solid #c7d2fe; border-radius: 12px; padding: 16px; background: #f8faff; }
   .security-backup h3 { margin: 0 0 6px; font-size: 15px; }
   .security-backup p { margin: 4px 0 12px; color: #475569; font-size: 12.5px; line-height: 1.6; }
   .security-backup .backup-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }
@@ -88,7 +88,7 @@
   .spinner { display: inline-block; width: 14px; height: 14px; border: 2px solid #fff; border-top-color: transparent; border-radius: 50%; animation: spin 0.7s linear infinite; vertical-align: -2px; margin-right: 8px; }
   @keyframes spin { to { transform: rotate(360deg); } }
   /* 安装进度条 / Step 明细（新增） */
-  .install-panel { padding: 18px 32px 0; border-bottom: 1px solid var(--border); background: linear-gradient(180deg,#f8faff 0%,#ffffff 100%); }
+  .install-panel { padding: 18px 32px 0; border-bottom: 1px solid var(--border); background: #fff; }
   .install-header { display: flex; align-items: center; justify-content: space-between; margin-bottom: 12px; }
   .install-phase { display: flex; align-items: center; gap: 10px; font-weight: 600; }
   .install-phase .dot { width: 8px; height: 8px; border-radius: 50%; background: var(--muted); }
@@ -100,9 +100,9 @@
   .install-percent { font-variant-numeric: tabular-nums; color: var(--muted); font-size: 13px; }
   .install-percent b { color: var(--text); font-size: 16px; }
   .overall-bar { position: relative; height: 8px; background: var(--border); border-radius: 999px; overflow: hidden; }
-  .overall-bar > i { display: block; height: 100%; background: linear-gradient(90deg,#6366f1,#4f46e5); transition: width .3s ease; width: 0; }
-  .overall-bar.done > i { background: linear-gradient(90deg,#22c55e,#16a34a); }
-  .overall-bar.error > i { background: linear-gradient(90deg,#ef4444,#dc2626); }
+  .overall-bar > i { display: block; height: 100%; background: #4f46e5; transition: width .3s ease; width: 0; }
+  .overall-bar.done > i { background: #16a34a; }
+  .overall-bar.error > i { background: #dc2626; }
   .install-sub { display: flex; justify-content: space-between; color: var(--muted); font-size: 12.5px; margin-top: 6px; }
   .steps-grid { margin-top: 12px; display: grid; grid-template-columns: repeat(2,1fr); gap: 10px 14px; }
   .step-card { border: 1px solid var(--border); background: #fff; border-radius: 10px; padding: 10px 12px; display: flex; align-items: flex-start; gap: 10px; transition: all .2s; }
@@ -129,6 +129,7 @@
   .steps-grid.running .show-when-runnning { display: block; }
   @media (max-width: 720px) { .steps-grid { grid-template-columns: 1fr; } }
 </style>
+<link rel="stylesheet" href="/apple.css" />
 </head>
 <body>
 <div id="app" class="wrap">
@@ -271,7 +272,7 @@
           <div>
             <label>初始密码<span class="hint">留空则自动生成 12 位强密码</span></label>
             <input type="text" v-model="form.admin.password" placeholder="留空自动生成" :class="{err: errorsOf('password')}" />
-            <button type="button" class="gen-btn" @click="form.admin.password = randomPwd(12)">🎲 生成 12 位强密码</button>
+            <button type="button" class="gen-btn" @click="form.admin.password = randomPwd(12)">生成 12 位强密码</button>
             <div v-if="errorsOf('password')" class="err-msg">密码至少 6 位</div>
           </div>
           <div>
@@ -305,7 +306,7 @@
             <label>{{ k.label }}<span class="hint">{{ k.desc }}</span></label>
             <div style="display:flex; gap:8px">
               <input type="text" v-model="form.env[k.key]" :placeholder="'留空自动生成 ' + (k.bytes*2) + ' 位随机数'" />
-              <button type="button" class="gen-btn" @click="form.env[k.key] = randomPwd(k.bytes*2)">🎲 生成</button>
+              <button type="button" class="gen-btn" @click="form.env[k.key] = randomPwd(k.bytes*2)">生成</button>
             </div>
           </div>
         </div>
@@ -373,7 +374,7 @@
         </div>
 
         <div v-if="deployState.finished && !deployState.hasError" class="security-backup">
-          <h3>🔐 生成服务器安全备份</h3>
+          <h3>生成服务器安全备份</h3>
           <p>部署已经完成。现在可以在浏览器中生成一份加密备份，保存安装所需的生产配置、授权 Client Key Secret 和签名配置元数据。</p>
           <div class="backup-grid">
             <div>
@@ -392,7 +393,7 @@
           <div class="backup-actions">
             <button type="button" class="btn btn-primary" :disabled="securityBackup.busy || !securityBackupCanSubmit" @click="createSecurityBackup">
               <span v-if="securityBackup.busy"><span class="spinner"></span>正在加密...</span>
-              <span v-else>⬇️ 生成并下载加密备份</span>
+              <span v-else>生成并下载加密备份</span>
             </button>
             <span v-if="securityBackup.downloaded" class="backup-state">已下载。请把文件和口令分别保存到安全位置。</span>
           </div>
@@ -412,7 +413,7 @@
       <div>
         <button v-if="step===4" class="btn btn-primary" :disabled="deployState.started || !canGoNext" @click="startDeploy">
           <span v-if="deployState.started"><span class="spinner"></span>部署中...</span>
-          <span v-else>🚀 一键部署（写入 env + 启动容器）</span>
+          <span v-else>一键部署</span>
         </button>
         <button v-else class="btn btn-primary" :disabled="!canGoNext" @click="goNext">{{ step===3 ? '确认配置并进入部署页' : '下一步 &rarr;' }}</button>
       </div>
