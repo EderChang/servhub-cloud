@@ -751,10 +751,26 @@ const server = http.createServer(async (req, res) => {
       }
 
       // 3) 异步执行 docker compose up --build（可能跑 5~15 分钟，避免 HTTP 超时，启动完立即返回一个 "started"）
-      const useLowMem = Boolean(body.useLowMemory);
+      // 兼容旧版/代理层把 checkbox 值序列化为字符串的情况；
+      // Boolean('false') 会得到 true，可能误走低内存 Compose 覆盖文件。
+      const useLowMem =
+        body.useLowMemory === true ||
+        body.useLowMemory === 1 ||
+        body.useLowMemory === '1' ||
+        String(body.useLowMemory ?? '').trim().toLowerCase() === 'true';
       const composeArgs = ['compose'];
-      if (!useLowMem) composeArgs.push('--env-file', '.env.production');
-      composeArgs.push(...(useLowMem ? ['-f', 'docker-compose.low-memory.yml', '--env-file', '.env.production'] : []));
+      if (useLowMem) {
+        // docker-compose.low-memory.yml 是覆盖文件，必须与基础文件一起传入。
+        // 单独使用覆盖文件会让 embed-proxy 缺少 image/build，Compose 直接报：
+        // "service \"embed-proxy\" has neither an image nor a build context"。
+        composeArgs.push(
+          '-f', 'docker-compose.yml',
+          '-f', 'docker-compose.low-memory.yml',
+          '--env-file', '.env.production',
+        );
+      } else {
+        composeArgs.push('--env-file', '.env.production');
+      }
       composeArgs.push('up', '-d', '--build');
       const child = cp.spawn('docker', composeArgs, {
         cwd: PROJECT_ROOT,
