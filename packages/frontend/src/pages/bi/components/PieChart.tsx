@@ -44,15 +44,35 @@ export default function PieChart({
     if (total === 0) return {};
 
     return {
+      animationDuration: 700,
+      animationEasing: 'cubicOut',
       tooltip: {
         trigger: 'item',
         formatter: '{b}: {c} ({d}%)',
+        backgroundColor: 'rgba(15, 23, 42, 0.94)',
+        borderWidth: 0,
+        textStyle: { color: '#fff' },
       },
       legend: {
         bottom: 0,
         type: 'scroll',
       },
       color: color || DEFAULT_COLORS,
+      graphic: radius[0] !== '0%'
+        ? [{
+            type: 'text',
+            left: 'center',
+            top: '38%',
+            style: {
+              text: `${total.toLocaleString('zh-CN')}\n总计`,
+              textAlign: 'center',
+              fill: '#334155',
+              fontSize: 18,
+              fontWeight: 700,
+              lineHeight: 25,
+            },
+          }]
+        : [],
       series: [
         {
           type: 'pie',
@@ -68,6 +88,8 @@ export default function PieChart({
             show: false,
           },
           emphasis: {
+            scale: true,
+            scaleSize: 8,
             label: {
               show: true,
               fontSize: 14,
@@ -84,6 +106,7 @@ export default function PieChart({
 
   return (
     <Card
+      className="bi-visual-card"
       title={title}
       size="small"
       loading={loading}
@@ -103,6 +126,9 @@ export default function PieChart({
       {hasData ? (
         <ReactECharts
           option={option}
+          opts={{ renderer: 'canvas' }}
+          notMerge
+          lazyUpdate
           style={{ width: '100%', height, minHeight: 0, flex: 1 }}
         />
       ) : (

@@ -46,8 +46,13 @@ export default function LineChart({
     }
 
     return {
+      animationDuration: 700,
+      animationEasing: 'cubicOut',
       tooltip: {
         trigger: 'axis',
+        backgroundColor: 'rgba(15, 23, 42, 0.94)',
+        borderWidth: 0,
+        textStyle: { color: '#fff' },
         axisPointer: {
           type: 'cross',
           label: {
@@ -58,6 +63,9 @@ export default function LineChart({
       legend: {
         top: 0,
         type: 'scroll',
+        icon: 'roundRect',
+        itemWidth: 14,
+        itemHeight: 7,
       },
       grid: {
         left: 50,
@@ -72,11 +80,17 @@ export default function LineChart({
         axisLabel: {
           rotate: xAxisLabelRotate,
           fontSize: 11,
+          color: '#64748b',
         },
+        axisTick: { show: false },
+        axisLine: { lineStyle: { color: '#e2e8f0' } },
       },
       yAxis: {
         type: 'value',
+        axisLine: { show: false },
+        axisTick: { show: false },
         axisLabel: {
+          color: '#64748b',
           formatter: yAxisFormatter || ((v: number) => (v >= 10000 ? `${(v / 10000).toFixed(1)}万` : v)),
         },
         splitLine: {
@@ -93,13 +107,15 @@ export default function LineChart({
           type: 'line',
           data: s.data,
           smooth,
+          showSymbol: false,
           symbol: 'circle',
-          symbolSize: 6,
+          symbolSize: 7,
           lineStyle: {
             width: 2.5,
             color,
           },
           itemStyle: { color },
+          emphasis: { focus: 'series', scale: true },
           areaStyle: showArea
             ? {
                 color: {
@@ -115,6 +131,7 @@ export default function LineChart({
                 },
               }
             : undefined,
+          animationDelay: i * 90,
         };
       }),
     };
@@ -124,6 +141,7 @@ export default function LineChart({
 
   return (
     <Card
+      className="bi-visual-card"
       title={title}
       size="small"
       loading={loading}
@@ -143,6 +161,9 @@ export default function LineChart({
       {hasData ? (
         <ReactECharts
           option={option}
+          opts={{ renderer: 'canvas' }}
+          notMerge
+          lazyUpdate
           style={{ width: '100%', height, minHeight: 0, flex: 1 }}
         />
       ) : (

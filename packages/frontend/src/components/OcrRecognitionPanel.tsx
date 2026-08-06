@@ -134,8 +134,8 @@ export default function OcrRecognitionPanel({
       try {
         const res = await ticketsApi.ocrImage(file);
         setResult(res);
-        // 识别有命中字段时自动应用（不强制，用户仍可以在预览区修改）
-        if (res.rawText && res.rawText !== 'OCR_PENDING') {
+        // 只有结果唯一且没有风险提示时自动应用，避免错误 OCR 覆盖已填写内容。
+        if (res.rawText && res.rawText !== 'OCR_PENDING' && !res.needsReview) {
           applyNow(res, false);
         }
         return true;
@@ -381,6 +381,23 @@ export default function OcrRecognitionPanel({
                     ? '（未匹配到）'
                     : ''}
                 </span>
+              }
+            />
+          ) : null}
+
+          {result.needsReview && result.rawText !== 'OCR_PENDING' ? (
+            <Alert
+              type="info"
+              showIcon
+              style={{ marginBottom: 12 }}
+              message="识别结果需要人工确认"
+              description={
+                <div>
+                  {(result.warnings?.length ? result.warnings : ['检测到易混淆字符或多个候选值']).map((warning) => (
+                    <div key={warning}>• {warning}</div>
+                  ))}
+                  <div style={{ marginTop: 4 }}>系统未自动覆盖表单，请核对下方字段后点击“应用到映射字段”。</div>
+                </div>
               }
             />
           ) : null}

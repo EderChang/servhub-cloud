@@ -44,8 +44,13 @@ export default function BarChart({
     }
 
     return {
+      animationDuration: 650,
+      animationEasing: 'cubicOut',
       tooltip: {
         trigger: 'axis',
+        backgroundColor: 'rgba(15, 23, 42, 0.94)',
+        borderWidth: 0,
+        textStyle: { color: '#fff' },
         axisPointer: {
           type: 'shadow',
         },
@@ -53,6 +58,9 @@ export default function BarChart({
       legend: {
         top: 0,
         type: 'scroll',
+        icon: 'roundRect',
+        itemWidth: 14,
+        itemHeight: 7,
       },
       grid: {
         left: 50,
@@ -64,6 +72,7 @@ export default function BarChart({
         ? {
             type: 'value',
             axisLabel: {
+              color: '#64748b',
               formatter: yAxisFormatter || ((v: number) => (v >= 10000 ? `${(v / 10000).toFixed(1)}万` : v)),
             },
             splitLine: {
@@ -79,7 +88,10 @@ export default function BarChart({
             axisLabel: {
               rotate: xAxisLabelRotate,
               fontSize: 11,
+              color: '#64748b',
             },
+            axisTick: { show: false },
+            axisLine: { lineStyle: { color: '#e2e8f0' } },
           },
       yAxis: horizontal
         ? {
@@ -87,11 +99,13 @@ export default function BarChart({
             data: categories,
             axisLabel: {
               fontSize: 11,
+              color: '#64748b',
             },
           }
         : {
             type: 'value',
             axisLabel: {
+              color: '#64748b',
               formatter: yAxisFormatter || ((v: number) => (v >= 10000 ? `${(v / 10000).toFixed(1)}万` : v)),
             },
             splitLine: {
@@ -108,10 +122,22 @@ export default function BarChart({
           type: 'bar',
           data: s.data,
           itemStyle: {
-            color,
+            color: {
+              type: 'linear',
+              x: horizontal ? 0 : 0,
+              y: horizontal ? 0 : 1,
+              x2: horizontal ? 1 : 0,
+              y2: horizontal ? 0 : 0,
+              colorStops: [
+                { offset: 0, color },
+                { offset: 1, color: `${color}99` },
+              ],
+            },
             borderRadius: horizontal ? [0, 4, 4, 0] : [4, 4, 0, 0],
           },
           barMaxWidth: 40,
+          emphasis: { focus: 'series' },
+          animationDelay: i * 80,
         };
       }),
     };
@@ -121,6 +147,7 @@ export default function BarChart({
 
   return (
     <Card
+      className="bi-visual-card"
       title={title}
       size="small"
       loading={loading}
@@ -140,6 +167,9 @@ export default function BarChart({
       {hasData ? (
         <ReactECharts
           option={option}
+          opts={{ renderer: 'canvas' }}
+          notMerge
+          lazyUpdate
           style={{ width: '100%', height, minHeight: 0, flex: 1 }}
         />
       ) : (

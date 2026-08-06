@@ -64,6 +64,7 @@ export default function FilterBar({
 
   return (
     <div
+      className="bi-filter-toolbar"
       style={{
         display: 'flex',
         alignItems: 'center',

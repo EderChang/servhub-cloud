@@ -1,4 +1,4 @@
-import { IsOptional, IsString, MaxLength } from 'class-validator';
+import { IsArray, IsBoolean, IsOptional, IsString, MaxLength } from 'class-validator';
 import { ApiProperty, ApiPropertyOptional } from '@nestjs/swagger';
 
 export class ExtractTextDto {
@@ -48,6 +48,17 @@ export class OcrResultDto {
   @IsOptional()
   @IsString()
   rawText?: string;
+
+  @ApiPropertyOptional({ description: '是否需要人工复核后再应用' })
+  @IsOptional()
+  @IsBoolean()
+  needsReview?: boolean;
+
+  @ApiPropertyOptional({ description: '识别风险提示', type: [String] })
+  @IsOptional()
+  @IsArray()
+  @IsString({ each: true })
+  warnings?: string[];
 
   @ApiPropertyOptional({
     description: '候选识别结果（多个可能的运单/订单号，前端可让用户选择）',

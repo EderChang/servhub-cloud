@@ -572,3 +572,222 @@ a {
   from { transform: translateX(100%); }
   to { transform: translateX(-100%); }
 }
+
+/* 全局交互动效：保持轻量，避免影响密集业务操作。 */
+.servhub-page-stage.is-active {
+  animation: servhub-page-enter 280ms cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+.servhub-sider,
+.ant-layout-header,
+.ant-layout-footer,
+.ant-card,
+.ant-btn,
+.ant-tag,
+.ant-tabs-tab,
+.ant-menu-item,
+.ant-menu-submenu-title,
+.ant-table-tbody > tr > td {
+  transition:
+    color 180ms ease,
+    background-color 180ms ease,
+    border-color 180ms ease,
+    box-shadow 220ms ease,
+    transform 220ms cubic-bezier(0.22, 1, 0.36, 1),
+    opacity 180ms ease;
+}
+
+.ant-btn:not(:disabled):active {
+  transform: scale(0.97);
+}
+
+.ant-card:not(.ant-card-bordered):hover,
+.dashboard-widget-shell > div > .ant-card:hover {
+  box-shadow: 0 12px 32px rgba(15, 23, 42, 0.09);
+}
+
+.ant-table-tbody > tr:hover > td {
+  transform: translateY(-1px);
+}
+
+.ant-modal,
+.ant-drawer-content,
+.ant-dropdown,
+.ant-popover {
+  animation: servhub-overlay-enter 190ms cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+/* 电商数据看板视觉体系 */
+.bi-dashboard-page {
+  --bi-ink: #0f172a;
+  --bi-muted: #64748b;
+  --bi-border: rgba(148, 163, 184, 0.2);
+  --bi-shadow: 0 12px 34px rgba(15, 23, 42, 0.075);
+  position: relative;
+}
+
+.bi-dashboard-page::before {
+  position: fixed;
+  inset: 82px 0 0;
+  z-index: 0;
+  pointer-events: none;
+  content: '';
+  background:
+    radial-gradient(circle at 74% 9%, rgba(22, 119, 255, 0.07), transparent 28%),
+    radial-gradient(circle at 24% 30%, rgba(19, 194, 194, 0.045), transparent 24%);
+}
+
+.bi-dashboard-page > * {
+  position: relative;
+  z-index: 1;
+}
+
+.bi-dashboard-hero {
+  position: relative;
+  overflow: hidden;
+  padding: 20px 22px;
+  border: 1px solid rgba(71, 124, 255, 0.16);
+  border-radius: 18px;
+  background:
+    linear-gradient(120deg, rgba(255, 255, 255, 0.96), rgba(242, 247, 255, 0.92)),
+    radial-gradient(circle at 80% 0, rgba(22, 119, 255, 0.12), transparent 34%);
+  box-shadow: 0 18px 42px rgba(30, 64, 175, 0.08);
+}
+
+.bi-dashboard-hero::after {
+  position: absolute;
+  top: -70px;
+  right: -20px;
+  width: 260px;
+  height: 180px;
+  border-radius: 50%;
+  content: '';
+  background: repeating-linear-gradient(135deg, rgba(22, 119, 255, 0.05) 0 1px, transparent 1px 13px);
+  transform: rotate(-8deg);
+}
+
+.bi-dashboard-hero-main,
+.bi-dashboard-meta {
+  position: relative;
+  z-index: 1;
+}
+
+.bi-dashboard-hero-icon {
+  box-shadow: 0 12px 26px rgba(22, 119, 255, 0.24);
+  animation: bi-icon-float 4.8s ease-in-out infinite;
+}
+
+.bi-dashboard-eyebrow {
+  color: #2563eb;
+  font-size: 10px;
+  font-weight: 750;
+  letter-spacing: 0.16em;
+  text-transform: uppercase;
+}
+
+.bi-dashboard-meta .ant-tag {
+  padding: 4px 9px;
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.72);
+  backdrop-filter: blur(8px);
+}
+
+.bi-filter-toolbar,
+.overview-edit-actions {
+  padding: 10px 12px;
+  border: 1px solid var(--bi-border);
+  border-radius: 14px;
+  background: rgba(255, 255, 255, 0.84);
+  box-shadow: 0 8px 24px rgba(15, 23, 42, 0.045);
+  backdrop-filter: blur(14px);
+}
+
+.bi-kpi-card,
+.bi-visual-card,
+.bi-dashboard-page .dashboard-widget-shell .ant-card {
+  border-color: var(--bi-border) !important;
+  border-radius: 14px !important;
+  box-shadow: 0 7px 22px rgba(15, 23, 42, 0.045);
+}
+
+.bi-kpi-card:hover,
+.bi-visual-card:hover {
+  border-color: rgba(22, 119, 255, 0.26) !important;
+  box-shadow: var(--bi-shadow);
+  transform: translateY(-2px);
+}
+
+.bi-visual-card .ant-card-head {
+  min-height: 43px;
+  border-bottom-color: rgba(148, 163, 184, 0.16);
+}
+
+.bi-visual-card .ant-card-head-title {
+  color: var(--bi-ink);
+  font-size: 14px;
+  font-weight: 650;
+}
+
+.dashboard-widget-shell {
+  animation: bi-widget-enter 420ms cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+.dashboard-widget-shell:nth-child(2n) { animation-delay: 45ms; }
+.dashboard-widget-shell:nth-child(3n) { animation-delay: 90ms; }
+.dashboard-widget-shell:nth-child(4n) { animation-delay: 135ms; }
+
+html[data-theme='dark'] .bi-dashboard-hero {
+  border-color: rgba(96, 165, 250, 0.18);
+  background: linear-gradient(120deg, rgba(17, 24, 39, 0.96), rgba(15, 35, 63, 0.94));
+  box-shadow: 0 18px 42px rgba(0, 0, 0, 0.26);
+}
+
+html[data-theme='dark'] .bi-filter-toolbar,
+html[data-theme='dark'] .overview-edit-actions {
+  border-color: rgba(148, 163, 184, 0.16);
+  background: rgba(20, 20, 20, 0.84);
+}
+
+@keyframes servhub-page-enter {
+  from { opacity: 0; transform: translateY(7px); }
+  to { opacity: 1; transform: translateY(0); }
+}
+
+@keyframes servhub-overlay-enter {
+  from { opacity: 0; transform: translateY(5px) scale(0.99); }
+  to { opacity: 1; transform: translateY(0) scale(1); }
+}
+
+@keyframes bi-widget-enter {
+  from { opacity: 0; transform: translateY(10px) scale(0.992); }
+  to { opacity: 1; transform: translateY(0) scale(1); }
+}
+
+@keyframes bi-icon-float {
+  50% { transform: translateY(-3px) rotate(1deg); }
+}
+
+@media (max-width: 768px) {
+  .bi-dashboard-hero { padding: 16px; border-radius: 14px; }
+  .bi-dashboard-meta { width: 100%; }
+  .bi-filter-toolbar { padding: 8px; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .servhub-page-stage,
+  .dashboard-widget-shell,
+  .bi-dashboard-hero-icon,
+  .ant-modal,
+  .ant-drawer-content,
+  .ant-dropdown,
+  .ant-popover {
+    animation: none !important;
+  }
+
+  *,
+  *::before,
+  *::after {
+    scroll-behavior: auto !important;
+    transition-duration: 0.01ms !important;
+  }
+}

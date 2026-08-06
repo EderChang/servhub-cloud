@@ -146,6 +146,64 @@ function extractAll(text: string, patterns: Array<{ name: string; regex: RegExp 
   return result;
 }
 
+function normalizeOcrText(text: string): string {
+  return text
+    .normalize('NFKC')
+    .replace(/[\u200B-\u200D\uFEFF]/g, '')
+    .replace(/[：﹕]/g, ':')
+    .replace(/[‐‑‒–—―]/g, '-')
+    .replace(/[  ]+/g, ' ')
+    .replace(/\r\n?/g, '\n')
+    .trim();
+}
+
+function repairOcrIdentifier(value: string): string {
+  const compact = value
+    .normalize('NFKC')
+    .toUpperCase()
+    .replace(/[^A-Z0-9]/g, '');
+  if (!compact || compact.length < 8) return compact;
+
+  const digitCount = (compact.match(/\d/g) ?? []).length;
+  if (digitCount / compact.length < 0.55) return compact;
+
+  const knownPrefixes = [
+    'PDD', 'EMS', 'SF', 'JD', 'YT', 'ZT', 'YD', 'ST', 'JT', 'DB',
+    'TB', 'DD', 'DY', 'TM', 'WX', 'MT', 'EM', 'KS',
+  ];
+  const prefix = knownPrefixes.find((item) => compact.startsWith(item)) ?? '';
+  const body = compact.slice(prefix.length);
+  const repairedBody = body
+    .replace(/[OQD]/g, '0')
+    .replace(/[IL|]/g, '1')
+    .replace(/Z/g, '2')
+    .replace(/S/g, '5')
+    .replace(/G/g, '6')
+    .replace(/B/g, '8');
+  return `${prefix}${repairedBody}`;
+}
+
+function extractLabeledIdentifiers(
+  text: string,
+  labels: string[],
+): string[] {
+  const results: string[] = [];
+  const seen = new Set<string>();
+  const escapedLabels = labels.map((label) => label.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'));
+  const pattern = new RegExp(
+    `(?:${escapedLabels.join('|')})\\s*[:#：]?\\s*([A-Z0-9OQDILZSBG|][A-Z0-9OQDILZSBG|\\s_-]{6,31})`,
+    'gi',
+  );
+  let match: RegExpExecArray | null;
+  while ((match = pattern.exec(text)) !== null) {
+    const repaired = repairOcrIdentifier(match[1]);
+    if (repaired.length < 8 || repaired.length > 24 || seen.has(repaired)) continue;
+    seen.add(repaired);
+    results.push(repaired);
+  }
+  return results;
+}
+
 function detectExpressCompany(text: string): string | undefined {
   const upper = text.toUpperCase();
   for (const entry of EXPRESS_MAP) {
@@ -278,6 +336,10 @@ async function getTesseractWorker(logger: Logger) {
           logger.log(`Tesseract: ${m.status} ${Math.round((m.progress ?? 0) * 100)}%`);
         }
       },
+    });
+    await worker.setParameters({
+      preserve_interword_spaces: '1',
+      user_defined_dpi: '300',
     });
     tesseractWorker = worker;
     logger.log('Tesseract OCR 引擎就绪');
@@ -445,16 +507,24 @@ export class TicketsService implements OnModuleDestroy {
   private readonly logger = new Logger(TicketsService.name);
 
   extractFromText(dto: ExtractTextDto) {
-    const text = (dto.text ?? '').trim();
+    const text = normalizeOcrText(dto.text ?? '');
     if (!text) {
       throw new BadRequestException('text 不能为空');
     }
 
+    const labeledTrackingCandidates = extractLabeledIdentifiers(text, [
+      '运单号', '物流单号', '快递单号', '快递号', '物流编号', '包裹单号',
+    ]);
+    const labeledOrderCandidates = extractLabeledIdentifiers(text, [
+      '订单号', '订单编号', '订单ID', '交易单号', '交易编号', '订单编码',
+    ]);
     const trackingCandidates = filterTrackingCandidates(
-      extractAll(text, TRACKING_PATTERNS),
+      [...new Set([...labeledTrackingCandidates, ...extractAll(text, TRACKING_PATTERNS)])],
       text,
     );
-    const orderCandidates = extractAll(text, ORDER_PATTERNS);
+    const orderCandidates = [
+      ...new Set([...labeledOrderCandidates, ...extractAll(text, ORDER_PATTERNS)]),
+    ];
     // 避免运单号候选重复出现在订单号候选中（因为订单号规则更宽泛）
     const trackingSet = new Set(trackingCandidates.map((s) => s.toUpperCase()));
     const orderFiltered = orderCandidates.filter(
@@ -462,11 +532,13 @@ export class TicketsService implements OnModuleDestroy {
     );
 
     // 1) 订单号：在「订单状态/已评价/售后完成」之前，卡片顶部
-    const orderNumber = pickClosest(text, orderFiltered, ['订单号', '订单编号', '订单ID', '订单', '订单状态', '已评价', '售后完成', '售后期', '订单总价']);
+    const orderNumber = labeledOrderCandidates.find((item) => orderFiltered.includes(item))
+      || pickClosest(text, orderFiltered, ['订单号', '订单编号', '订单ID', '交易单号', '订单', '订单状态', '已评价', '售后完成', '售后期', '订单总价']);
 
     // 2) 快递公司+运单号：优先用「物流动态」上下文规则
     const expressAndTracking = extractExpressAndTracking(text);
-    let trackingNumber = expressAndTracking.trackingNumber;
+    let trackingNumber = labeledTrackingCandidates.find((item) => trackingCandidates.includes(item))
+      || expressAndTracking.trackingNumber;
     let expressCompany = expressAndTracking.expressCompany;
 
     // 如果物流动态规则没匹配到，回退到通用匹配
@@ -478,7 +550,12 @@ export class TicketsService implements OnModuleDestroy {
     }
 
     // 3) SKU：「编号/款号/货号」后面的数字
-    const skuCandidates = extractSkuCandidates(text);
+    const knownIdentifiers = new Set(
+      [...orderFiltered, ...trackingCandidates].map(repairOcrIdentifier),
+    );
+    const skuCandidates = extractSkuCandidates(text).filter(
+      (candidate) => !knownIdentifiers.has(repairOcrIdentifier(candidate)),
+    );
     const sku = pickClosestSku(text, skuCandidates);
 
     // 4) 平台识别（订单号有字母前缀时直接推断，纯数字时加强上下文分析）
@@ -494,6 +571,17 @@ export class TicketsService implements OnModuleDestroy {
       else if (/京东|JD|京东物流|京东自营|京喜/.test(text)) platform = 'jd';
     }
 
+    const warnings: string[] = [];
+    if (orderFiltered.length > 1 && !labeledOrderCandidates.length) {
+      warnings.push('检测到多个订单号候选，请确认后再应用');
+    }
+    if (trackingCandidates.length > 1 && !labeledTrackingCandidates.length) {
+      warnings.push('检测到多个运单号候选，请确认后再应用');
+    }
+    if (orderNumber && trackingNumber && orderNumber === trackingNumber) {
+      warnings.push('订单号与运单号相同，可能存在识别混淆');
+    }
+
     return {
       orderNumber,
       trackingNumber,
@@ -501,6 +589,8 @@ export class TicketsService implements OnModuleDestroy {
       sku,
       platform,
       rawText: text.slice(0, 500),
+      needsReview: warnings.length > 0,
+      warnings,
       candidates: {
         orderNumbers: orderFiltered,
         trackingNumbers: trackingCandidates,
@@ -549,6 +639,10 @@ export class TicketsService implements OnModuleDestroy {
 
     if (ocrText && ocrText.trim()) {
       const fromOcr = this.extractFromText({ text: ocrText });
+      const warnings = [...(fromOcr.warnings ?? [])];
+      if (!fromOcr.orderNumber && !fromOcr.trackingNumber && !fromOcr.sku) {
+        warnings.push('OCR 已返回文字，但未可靠匹配到订单、物流或商品编号');
+      }
       return {
         orderNumber: fromOcr.orderNumber || fromFilename.orderNumber,
         trackingNumber: fromOcr.trackingNumber || fromFilename.trackingNumber,
@@ -556,6 +650,8 @@ export class TicketsService implements OnModuleDestroy {
         sku: fromOcr.sku || fromFilename.sku,
         platform: fromOcr.platform || fromFilename.platform,
         rawText: ocrText.slice(0, 500),
+        needsReview: warnings.length > 0,
+        warnings,
         candidates: {
           ...fromOcr.candidates,
           orderNumbers: [
@@ -594,6 +690,8 @@ export class TicketsService implements OnModuleDestroy {
       sku: fromFilename.sku,
       platform: fromFilename.platform,
       rawText: 'OCR_PENDING',
+      needsReview: true,
+      warnings: ['OCR 服务未返回可用文字，请改用文本提取或重新上传更清晰的图片'],
       candidates: fromFilename.candidates,
     };
   }

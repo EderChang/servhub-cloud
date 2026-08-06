@@ -1,5 +1,5 @@
 import { ApiProperty, ApiPropertyOptional } from '@nestjs/swagger';
-import { Type } from 'class-transformer';
+import { plainToInstance, Transform, Type } from 'class-transformer';
 import { IsInt, IsOptional, IsString, Max, Min, IsIn, IsArray, ValidateNested } from 'class-validator';
 
 export class FilterRuleDto {
@@ -51,6 +51,21 @@ export class PaginationDto {
 
   @ApiPropertyOptional({ description: '过滤器', type: [FilterRuleDto] })
   @IsOptional()
+  @Transform(({ value }) => {
+    let items: unknown = value;
+    if (value && typeof value === 'object' && !Array.isArray(value)) {
+      items = Object.values(value);
+    } else if (typeof value === 'string' && value.trim()) {
+      try {
+        items = JSON.parse(value);
+      } catch {
+        return value;
+      }
+    }
+    return Array.isArray(items)
+      ? plainToInstance(FilterRuleDto, items)
+      : items;
+  })
   @IsArray()
   @ValidateNested({ each: true })
   @Type(() => FilterRuleDto)

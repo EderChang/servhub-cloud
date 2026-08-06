@@ -608,6 +608,7 @@ export default function DashboardGrid({
         {localWidgets.map((widget) => (
           <div
             key={widget.id}
+            className="dashboard-widget-shell"
             style={getWidgetStyle(widget)}
             onMouseEnter={(e) => {
               if (!editable) return;

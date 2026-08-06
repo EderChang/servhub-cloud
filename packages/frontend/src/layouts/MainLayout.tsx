@@ -70,6 +70,26 @@ const { Header, Sider, Content } = Layout;
 
 type MenuItem = Required<MenuProps>['items'][number];
 
+const NAVIGATION_CACHE_KEY = 'servhub:navigation-settings';
+const DASHBOARD_DEFINITION_CACHE_KEY = 'servhub:dashboard-definitions';
+
+function readCachedNavigationSettings(): NavigationSettings {
+  try {
+    return normalizeNavigationSettings(JSON.parse(localStorage.getItem(NAVIGATION_CACHE_KEY) || 'null'));
+  } catch {
+    return DEFAULT_NAVIGATION_SETTINGS;
+  }
+}
+
+function readCachedDashboardDefinitions(): BiDashboardDefinition[] {
+  try {
+    const parsed = JSON.parse(sessionStorage.getItem(DASHBOARD_DEFINITION_CACHE_KEY) || '[]');
+    return Array.isArray(parsed) ? parsed : [];
+  } catch {
+    return [];
+  }
+}
+
 function getIframeIcon(icon: IframePageSetting['icon']) {
   switch (icon) {
     case 'global':
@@ -107,11 +127,15 @@ function getEntityIcon(icon?: string | null, color?: string | null) {
 
 export default function MainLayout() {
   const [isNarrow, setIsNarrow] = useState(() => window.innerWidth < 768);
-  const [collapsed, setCollapsed] = useState(false);
+  const cachedNavigationSettings = useMemo(readCachedNavigationSettings, []);
+  const [collapsed, setCollapsed] = useState(
+    () => window.innerWidth < 768 || (cachedNavigationSettings.defaultCollapsed ?? false),
+  );
   const [menuOpenKeys, setMenuOpenKeys] = useState<string[]>(['group-entities']);
-  const [dashboardDefinitions, setDashboardDefinitions] = useState<BiDashboardDefinition[]>([]);
+  const [dashboardDefinitions, setDashboardDefinitions] = useState<BiDashboardDefinition[]>(readCachedDashboardDefinitions);
   const [navigationSettings, setNavigationSettings] =
-    useState<NavigationSettings>(DEFAULT_NAVIGATION_SETTINGS);
+    useState<NavigationSettings>(cachedNavigationSettings);
+  const [menuReady, setMenuReady] = useState(false);
   const location = useLocation();
   const navigate = useNavigate();
   const { user, isAuthenticated, hasRole, hasPermission, logout } = useAuthStore();
@@ -131,25 +155,33 @@ export default function MainLayout() {
     const loadDashboardDefinitions = () => {
       // 传入 includeInactive=true 拉取全部看板 (含已停用),
       // 否则停用的内置看板不会返回, 前端无法据此隐藏导航菜单
-      void biApi
+      return biApi
         .getDashboardDefinitions({ includeInactive: true })
-        .then(setDashboardDefinitions)
-        .catch(() => setDashboardDefinitions([]));
+        .then((items) => {
+          sessionStorage.setItem(DASHBOARD_DEFINITION_CACHE_KEY, JSON.stringify(items));
+          setDashboardDefinitions(items);
+        })
+        .catch(() => undefined);
     };
     const loadNavigationSettings = () => {
-      void settingsApi
+      return settingsApi
         .getNavigation()
         .then((value) => {
           const normalized = normalizeNavigationSettings(value);
+          localStorage.setItem(NAVIGATION_CACHE_KEY, JSON.stringify(normalized));
           setNavigationSettings(normalized);
-          setCollapsed(normalized.defaultCollapsed ?? false);
+          setCollapsed(window.innerWidth < 768 || (normalized.defaultCollapsed ?? false));
         })
-        .catch(() => setNavigationSettings(DEFAULT_NAVIGATION_SETTINGS));
+        .catch(() => undefined);
     };
 
-    loadEntities(true);
-    loadDashboardDefinitions();
-    loadNavigationSettings();
+    const initialLoad = Promise.allSettled([
+      loadEntities(true),
+      loadDashboardDefinitions(),
+      loadNavigationSettings(),
+    ]).finally(() => setMenuReady(true));
+    const revealTimer = window.setTimeout(() => setMenuReady(true), 1600);
+    void initialLoad;
     window.addEventListener('bi-dashboard-definitions-changed', loadDashboardDefinitions);
     window.addEventListener('navigation-config-changed', loadNavigationSettings);
     // 后台轮询保持保守频率，降低小内存主机数据库与网络压力；窗口重新聚焦时仍会立即刷新。
@@ -169,6 +201,7 @@ export default function MainLayout() {
       window.removeEventListener('navigation-config-changed', loadNavigationSettings);
       clearInterval(entityInterval);
       clearInterval(permInterval);
+      window.clearTimeout(revealTimer);
       window.removeEventListener('focus', handleFocus);
     };
   }, [isAuthenticated, loadEntities]);
@@ -789,7 +822,16 @@ export default function MainLayout() {
           collapsedWidth={isNarrow ? 64 : navigationSettings.collapsedWidth}
           theme="dark"
           width={navigationSettings.sidebarWidth}
-          style={{ overflow: 'auto', height: '100%', position: 'relative', left: 0 }}
+          className="servhub-sider"
+          style={{
+            overflow: 'auto',
+            height: '100%',
+            position: 'relative',
+            left: 0,
+            opacity: menuReady ? 1 : 0,
+            visibility: menuReady ? 'visible' : 'hidden',
+            transition: 'width 180ms ease, min-width 180ms ease, max-width 180ms ease, opacity 160ms ease',
+          }}
         >
           <Menu
             theme="dark"

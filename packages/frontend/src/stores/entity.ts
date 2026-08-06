@@ -10,10 +10,24 @@ interface EntityState {
   getEntityByName: (name: string) => EntityDef | undefined;
 }
 
+const ENTITY_CACHE_KEY = 'servhub:accessible-entities';
+
+function readEntityCache(): EntityDef[] {
+  if (typeof window === 'undefined') return [];
+  try {
+    const parsed = JSON.parse(sessionStorage.getItem(ENTITY_CACHE_KEY) || '[]');
+    return Array.isArray(parsed) ? parsed : [];
+  } catch {
+    return [];
+  }
+}
+
+const cachedEntities = readEntityCache();
+
 export const useEntityStore = create<EntityState>((set, get) => ({
-  entities: [],
+  entities: cachedEntities,
   loading: false,
-  loaded: false,
+  loaded: cachedEntities.length > 0,
 
   loadEntities: async (force = false) => {
     const { loaded, loading } = get();
@@ -22,6 +36,7 @@ export const useEntityStore = create<EntityState>((set, get) => ({
     set({ loading: true });
     try {
       const res = await entitiesApi.accessible({ pageSize: 200 });
+      sessionStorage.setItem(ENTITY_CACHE_KEY, JSON.stringify(res.items));
       set({ entities: res.items, loaded: true, loading: false });
     } catch {
       set({ loading: false });

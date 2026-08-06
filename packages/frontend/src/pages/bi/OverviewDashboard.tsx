@@ -408,7 +408,7 @@ export default function OverviewDashboard() {
   };
 
   return (
-    <div style={{ minWidth: 0, minHeight: '100%', padding: '0 2px 2px' }}>
+    <div className="bi-dashboard-page" style={{ minWidth: 0, minHeight: '100%', padding: '0 2px 2px' }}>
       <div ref={snapshotRef} style={{ minWidth: 0 }}>
         <DashboardHeader
           dashboardType="overview"

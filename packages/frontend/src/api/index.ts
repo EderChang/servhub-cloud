@@ -255,12 +255,17 @@ export const entitiesApi = {
     request({ method: 'DELETE', url: `/entities/${id}/layouts/${layoutId}` }),
 };
 export const recordsApi = {
-  list: (entityName: string, params: QueryParams) =>
-    request<ServerListResponse<DynamicRecord>>({
+  list: (entityName: string, params: QueryParams) => {
+    const { filters, ...rest } = params;
+    return request<ServerListResponse<DynamicRecord>>({
       method: 'GET',
       url: `/records/${entityName}`,
-      params,
-    }),
+      params: {
+        ...rest,
+        ...(filters?.length ? { filters: JSON.stringify(filters) } : {}),
+      },
+    });
+  },
   get: (entityName: string, id: string) =>
     request<DynamicRecord>({
       method: 'GET',
@@ -303,14 +308,19 @@ export const recordsApi = {
       fields?: string;
       ids?: string;
     },
-  ) =>
-    request<Blob>({
+  ) => {
+    const { filters, ...rest } = params ?? {};
+    return request<Blob>({
       method: 'GET',
       url: `/records/${entityName}/export`,
-      params,
+      params: {
+        ...rest,
+        ...(filters?.length ? { filters: JSON.stringify(filters) } : {}),
+      },
       responseType: 'blob',
       timeout: LONG_REQUEST_TIMEOUT,
-    }),
+    });
+  },
   importPreview: (entityName: string, file: File) => {
     const formData = new FormData();
     formData.append('file', file);
@@ -549,6 +559,8 @@ export interface TicketsExtractResult {
   sku?: string;
   platform?: string;
   rawText?: string;
+  needsReview?: boolean;
+  warnings?: string[];
   candidates?: {
     orderNumbers?: string[];
     trackingNumbers?: string[];

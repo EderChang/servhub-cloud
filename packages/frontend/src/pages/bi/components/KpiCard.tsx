@@ -46,6 +46,7 @@ export default function KpiCard({
 
   return (
     <Card
+      className="bi-kpi-card"
       size="small"
       loading={loading}
       style={{
@@ -53,12 +54,13 @@ export default function KpiCard({
         minWidth: 0,
         overflow: 'hidden',
         borderTop: `3px solid ${color}`,
+        background: `linear-gradient(145deg, ${color}0b 0%, transparent 45%)`,
       }}
       styles={{
         body: {
           height: '100%',
           minWidth: 0,
-          padding: 14,
+          padding: 16,
           display: 'flex',
           flexDirection: 'column',
           boxSizing: 'border-box',
@@ -109,8 +111,8 @@ export default function KpiCard({
           display: 'block',
           overflow: 'hidden',
           color: '#1f1f1f',
-          fontSize: 27,
-          fontWeight: 600,
+          fontSize: 29,
+          fontWeight: 700,
           lineHeight: 1.2,
           textOverflow: 'ellipsis',
           whiteSpace: 'nowrap',

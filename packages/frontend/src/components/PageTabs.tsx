@@ -116,6 +116,7 @@ export function KeepAliveOutlet({
         return (
           <div
             key={rKey}
+            className={`servhub-page-stage${key === activeKey ? ' is-active' : ''}`}
             style={{ display: key === activeKey ? 'block' : 'none' }}
           >
             {element}
@@ -227,6 +228,7 @@ export function KeepAliveContent() {
         return (
           <div
             key={rKey}
+            className={`servhub-page-stage${key === activeKey ? ' is-active' : ''}`}
             aria-hidden={key !== activeKey}
             style={{
               display: key === activeKey ? 'block' : 'none',

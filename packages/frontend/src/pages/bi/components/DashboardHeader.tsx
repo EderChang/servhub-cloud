@@ -4,6 +4,8 @@ import {
   CustomerServiceOutlined,
   FundOutlined,
   InfoCircleOutlined,
+  RiseOutlined,
+  ShoppingCartOutlined,
 } from '@ant-design/icons';
 import dayjs from 'dayjs';
 
@@ -45,45 +47,48 @@ export default function DashboardHeader({
 
   return (
     <div
+      className="bi-dashboard-hero"
       style={{
         display: 'flex',
         alignItems: 'center',
         justifyContent: 'space-between',
-        marginBottom: 16,
+        marginBottom: 18,
         flexWrap: 'wrap',
         gap: 12,
       }}
     >
-      <div style={{ display: 'flex', alignItems: 'center', gap: 12 }}>
+      <div className="bi-dashboard-hero-main" style={{ display: 'flex', alignItems: 'center', gap: 14 }}>
         <div
+          className="bi-dashboard-hero-icon"
           style={{
-            width: 40,
-            height: 40,
-            borderRadius: 8,
-            background: `${config.color}15`,
+            width: 48,
+            height: 48,
+            borderRadius: 14,
+            background: `linear-gradient(145deg, ${config.color}, ${config.color}bb)`,
             color: config.color,
             display: 'flex',
             alignItems: 'center',
             justifyContent: 'center',
-            fontSize: 20,
+            fontSize: 22,
           }}
         >
-          {config.icon}
+          <span style={{ color: '#fff' }}>{config.icon}</span>
         </div>
         <div>
-          <Title level={4} style={{ margin: 0 }}>
+          <div className="bi-dashboard-eyebrow"><ShoppingCartOutlined /> 电商经营分析中心</div>
+          <Title level={3} style={{ margin: '2px 0 0' }}>
             {config.title}
           </Title>
-          <Text type="secondary" style={{ fontSize: 12 }}>
-            <InfoCircleOutlined style={{ marginRight: 4 }} />
-            实时数据分析与可视化
+          <Text type="secondary" style={{ fontSize: 12.5 }}>
+            <RiseOutlined style={{ marginRight: 5 }} />
+            经营指标、渠道趋势与转化效率的统一分析视图
           </Text>
         </div>
       </div>
 
-      <Space size="middle" wrap>
+      <Space className="bi-dashboard-meta" size={[8, 8]} wrap>
         {dateRange && (
-          <Tag color="blue" style={{ margin: 0 }}>
+          <Tag color="blue" style={{ margin: 0 }} icon={<InfoCircleOutlined />}>
             数据区间：{dateRange[0]} ~ {dateRange[1]}
           </Tag>
         )}

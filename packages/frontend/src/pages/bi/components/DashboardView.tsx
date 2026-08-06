@@ -1285,7 +1285,7 @@ th{background:#f8fafc;color:#4b5563;position:sticky;top:0}
     : '未选择';
 
   return (
-    <div style={{ padding: 16, minHeight: '100%' }}>
+    <div className="bi-dashboard-page" style={{ padding: 16, minHeight: '100%' }}>
       <DashboardHeader
         dashboardType={dashboardType}
         dashboardName={definition?.name ? `${definition.name}数据看板` : undefined}
