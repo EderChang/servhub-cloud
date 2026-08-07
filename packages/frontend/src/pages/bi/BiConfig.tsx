@@ -39,9 +39,11 @@ import {
 } from '@ant-design/icons';
 import {
   biApi,
+  entitiesApi,
   type BiDashboardDefinition,
   type BiFieldMapping,
   type BiDataset,
+  type EntityDef,
 } from '../../api';
 import UploadModal from './components/UploadModal';
 
@@ -136,6 +138,7 @@ export default function BiConfig() {
   const [dataSources, setDataSources] = useState<DataSource[]>([]);
   const [dashboardDefinitions, setDashboardDefinitions] = useState<BiDashboardDefinition[]>([]);
   const [datasets, setDatasets] = useState<BiDataset[]>([]);
+  const [internalEntities, setInternalEntities] = useState<EntityDef[]>([]);
   const [datasetsLoading, setDatasetsLoading] = useState(false);
   const [datasetUploadOpen, setDatasetUploadOpen] = useState(false);
 
@@ -157,6 +160,7 @@ export default function BiConfig() {
   const [editingDataSource, setEditingDataSource] = useState<DataSource | null>(null);
   const [dataSourceForm] = Form.useForm();
   const selectedSourceType = Form.useWatch('sourceType', dataSourceForm);
+  const selectedInternalEntityName = Form.useWatch(['config', 'entityName'], dataSourceForm);
   const [syncingSourceId, setSyncingSourceId] = useState('');
   const [testingSourceId, setTestingSourceId] = useState('');
 
@@ -175,6 +179,28 @@ export default function BiConfig() {
         }))
       : BUILTIN_DASHBOARD_TYPE_OPTIONS,
     [dashboardDefinitions],
+  );
+
+  const selectedInternalEntity = useMemo(
+    () => internalEntities.find((entity) => entity.name === selectedInternalEntityName),
+    [internalEntities, selectedInternalEntityName],
+  );
+  const internalEntityFieldOptions = useMemo(() => {
+    const options = [
+      { value: 'id', label: '记录 ID（系统）', type: 'varchar' },
+      { value: 'name', label: '记录名称（系统）', type: 'varchar' },
+      { value: 'createdAt', label: '创建时间（系统）', type: 'datetime' },
+      { value: 'updatedAt', label: '更新时间（系统）', type: 'datetime' },
+      ...(selectedInternalEntity?.fields ?? []).map((field) => ({
+        value: field.name,
+        label: `${field.label}（${field.name}）`,
+        type: field.type,
+      })),
+    ];
+    return Array.from(new Map(options.map((option) => [option.value, option])).values());
+  }, [selectedInternalEntity]);
+  const internalDateFieldOptions = internalEntityFieldOptions.filter((option) =>
+    option.type === 'date' || option.type === 'datetime',
   );
 
   const loadShops = useCallback(async () => {
@@ -280,11 +306,20 @@ export default function BiConfig() {
     }
   }, []);
 
+  const loadInternalEntities = useCallback(async () => {
+    try {
+      const result = await entitiesApi.accessible({ pageSize: 200 });
+      setInternalEntities(result.items ?? []);
+    } catch {
+      setInternalEntities([]);
+    }
+  }, []);
+
   useEffect(() => {
     setLoading(true);
-    Promise.all([loadShops(), loadLayouts(), loadDashboardDefinitions()])
+    Promise.all([loadShops(), loadLayouts(), loadDashboardDefinitions(), loadInternalEntities()])
       .finally(() => setLoading(false));
-  }, [loadShops, loadLayouts, loadDashboardDefinitions]);
+  }, [loadShops, loadLayouts, loadDashboardDefinitions, loadInternalEntities]);
 
   useEffect(() => {
     loadFieldMappings();
@@ -1023,6 +1058,7 @@ export default function BiConfig() {
     tencent_docs: { label: '腾讯文档', color: 'green' },
     dingtalk_docs: { label: '钉钉文档', color: 'geekblue' },
     http_api: { label: 'HTTP API', color: 'purple' },
+    internal_entity: { label: '内部实体', color: 'gold' },
   };
 
   const dataSourceColumns = [
@@ -1449,12 +1485,12 @@ export default function BiConfig() {
       key: 'data-source',
       label: (
         <span>
-          <LinkOutlined /> 外部数据源
+          <LinkOutlined /> 数据源
         </span>
       ),
       children: (
         <Card
-          title={`外部数据源 (${dataSources.length})`}
+          title={`数据源 (${dataSources.length})`}
           size="small"
           extra={
             <Button
@@ -1874,11 +1910,45 @@ export default function BiConfig() {
                     { value: 'tencent_docs', label: '腾讯文档 API' },
                     { value: 'dingtalk_docs', label: '钉钉文档 API' },
                     { value: 'http_api', label: '通用 HTTP API' },
+                    { value: 'internal_entity', label: 'ServHub 内部实体' },
                   ]}
                 />
               </Form.Item>
             </Col>
           </Row>
+
+          {selectedSourceType === 'internal_entity' && (
+            <>
+              <Alert
+                type="info"
+                showIcon
+                message="直接读取当前系统内已有实体记录，按当前账号的数据范围同步到数据看板。"
+                description="同步会生成独立的数据集，不会修改原实体记录。请为日期、主体和分组选择对应字段。"
+                style={{ marginBottom: 16 }}
+              />
+              <Form.Item
+                name={['config', 'entityName']}
+                label="内部实体"
+                rules={[{ required: true, message: '请选择内部实体' }]}
+              >
+                <Select
+                  showSearch
+                  optionFilterProp="label"
+                  placeholder="选择实体"
+                  options={internalEntities.map((entity) => ({
+                    value: entity.name,
+                    label: `${entity.label || entity.name}（${entity.name}）`,
+                  }))}
+                  onChange={() => {
+                    dataSourceForm.setFieldValue(['config', 'dateField'], 'createdAt');
+                    dataSourceForm.setFieldValue(['config', 'subjectNameField'], 'name');
+                    dataSourceForm.setFieldValue(['config', 'subjectKeyField'], 'id');
+                    dataSourceForm.setFieldValue(['config', 'groupField'], undefined);
+                  }}
+                />
+              </Form.Item>
+            </>
+          )}
 
           {(selectedSourceType === 'feishu_cn'
             || selectedSourceType === 'feishu_base'
@@ -2058,7 +2128,16 @@ export default function BiConfig() {
           <Row gutter={16}>
             <Col span={12}>
               <Form.Item name={['config', 'dateField']} label="日期字段" rules={[{ required: true }]}>
-                <Input placeholder="如：日期 / record_date" />
+                {selectedSourceType === 'internal_entity' ? (
+                  <Select
+                    showSearch
+                    optionFilterProp="label"
+                    placeholder="选择日期或日期时间字段"
+                    options={internalDateFieldOptions}
+                  />
+                ) : (
+                  <Input placeholder="如：日期 / record_date" />
+                )}
               </Form.Item>
             </Col>
             <Col span={12}>
@@ -2067,7 +2146,11 @@ export default function BiConfig() {
                   label="主体名称字段（可选）"
                   tooltip="用于主体排行、主体分布、搜索和分组，例如商品名称、客服姓名"
                 >
-                  <Input placeholder="如：商品名称 / 客服姓名" />
+                  {selectedSourceType === 'internal_entity' ? (
+                    <Select allowClear showSearch optionFilterProp="label" placeholder="选择主体名称字段" options={internalEntityFieldOptions} />
+                  ) : (
+                    <Input placeholder="如：商品名称 / 客服姓名" />
+                  )}
                 </Form.Item>
             </Col>
           </Row>
@@ -2078,12 +2161,20 @@ export default function BiConfig() {
                   label="主体标识字段（可选）"
                   tooltip="主体的唯一 ID，用于区分同名主体；没有唯一 ID 时可以留空"
                 >
-                  <Input placeholder="如：商品ID / employee_id" />
+                  {selectedSourceType === 'internal_entity' ? (
+                    <Select allowClear showSearch optionFilterProp="label" placeholder="选择主体标识字段" options={internalEntityFieldOptions} />
+                  ) : (
+                    <Input placeholder="如：商品ID / employee_id" />
+                  )}
                 </Form.Item>
             </Col>
             <Col span={12}>
               <Form.Item name={['config', 'groupField']} label="分组字段">
-                <Input placeholder="如：渠道 / 产品线" />
+                {selectedSourceType === 'internal_entity' ? (
+                  <Select allowClear showSearch optionFilterProp="label" placeholder="选择分组字段（可选）" options={internalEntityFieldOptions} />
+                ) : (
+                  <Input placeholder="如：渠道 / 产品线" />
+                )}
               </Form.Item>
             </Col>
           </Row>

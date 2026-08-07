@@ -173,6 +173,7 @@ export default function RecordList() {
   } | null>(null);
   const [importing, setImporting] = useState(false);
   const importInputRef = useRef<HTMLInputElement>(null);
+  const listRequestIdRef = useRef(0);
   const [exportModalOpen, setExportModalOpen] = useState(false);
   const [exportFields, setExportFields] = useState<string[]>([]);
   const [exportScope, setExportScope] = useState<'all' | 'selected'>('all');
@@ -195,6 +196,7 @@ export default function RecordList() {
 
   const load = useCallback(async () => {
     if (!entityName) return;
+    const requestId = ++listRequestIdRef.current;
     setLoading(true);
     setError(null);
     try {
@@ -206,13 +208,15 @@ export default function RecordList() {
         orderBy,
         orderDir,
       });
+      if (requestId !== listRequestIdRef.current) return;
       setItems(res.items);
       setTotal(res.pagination.total);
     } catch (e) {
+      if (requestId !== listRequestIdRef.current) return;
       const err = e as { message?: string };
       setError(err?.message ?? '加载列表失败');
     } finally {
-      setLoading(false);
+      if (requestId === listRequestIdRef.current) setLoading(false);
     }
   }, [entityName, page, pageSize, search, filters, orderBy, orderDir]);
 

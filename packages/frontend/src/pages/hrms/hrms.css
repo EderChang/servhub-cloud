@@ -27,6 +27,50 @@
   border-radius: 8px;
 }
 
+.hrms-slider-field .ant-form-item-label {
+  min-height: 46px;
+  padding-bottom: 6px;
+}
+
+.hrms-slider-field .ant-form-item-label > label {
+  width: 100%;
+  height: auto;
+  white-space: normal;
+}
+
+.hrms-slider-label {
+  display: flex;
+  width: 100%;
+  min-width: 0;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  line-height: 1.35;
+}
+
+.hrms-slider-label > span:first-child {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.hrms-slider-label .ant-tag {
+  flex: 0 0 auto;
+  margin-inline-end: 0;
+}
+
+.hrms-slider-field .ant-slider {
+  margin-inline: 10px;
+  margin-bottom: 16px;
+}
+
+.hrms-slider-field .ant-slider-mark-text:first-child {
+  transform: translateX(0);
+}
+
+.hrms-slider-field .ant-slider-mark-text:last-child {
+  transform: translateX(-100%);
+}
+
 .hrms-stat-grid {
   display: grid;
   grid-template-columns: repeat(4, minmax(0, 1fr));
@@ -41,6 +85,44 @@
 
 .hrms-stat-card .ant-statistic-content {
   overflow-wrap: anywhere;
+}
+
+.hrms-confidence-card {
+  margin-bottom: 18px;
+  border-radius: 8px !important;
+}
+
+.hrms-calculation-summary {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 10px;
+  margin-bottom: 14px;
+}
+
+.hrms-calculation-line {
+  display: flex;
+  min-width: 0;
+  flex-direction: column;
+  gap: 6px;
+  padding: 12px 14px;
+  background: color-mix(in srgb, currentColor 3%, transparent);
+  border: 1px solid color-mix(in srgb, currentColor 12%, transparent);
+  border-radius: 8px;
+}
+
+.hrms-calculation-line-highlight {
+  background: color-mix(in srgb, #1677ff 8%, transparent);
+  border-color: color-mix(in srgb, #1677ff 28%, transparent);
+}
+
+.hrms-calculation-line code {
+  display: block;
+  max-width: 100%;
+  color: inherit;
+  font-size: 12px;
+  line-height: 1.65;
+  overflow-wrap: anywhere;
+  white-space: normal;
 }
 
 .hrms-section {
@@ -249,7 +331,8 @@
   }
 
   .hrms-stat-grid,
-  .hrms-formula-grid {
+  .hrms-formula-grid,
+  .hrms-calculation-summary {
     grid-template-columns: 1fr;
   }
 

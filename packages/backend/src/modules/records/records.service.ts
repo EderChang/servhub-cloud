@@ -1974,8 +1974,33 @@ private async getRecordForUser(
       : (rawData && typeof rawData === 'object' ? rawData as Record<string, unknown> : {});
     const field = fields.find((candidate) => candidate.name === filter.field);
     const operator = normalizeFilterOperator(filter.operator);
-    const value = this.coerceDataFilterValue(field, operator, filter.value);
-    return evaluateCondition(data[filter.field], operator, value);
+    let fieldValue = data[filter.field];
+    let value = this.coerceDataFilterValue(field, operator, filter.value);
+    if (field && (field.type === 'enum' || field.type === 'multiEnum')) {
+      // 兼容历史记录保存中文标签、当前记录保存枚举值的混合数据。
+      // 筛选条件无论提交 label 还是 value，都统一映射为枚举 value 后比较。
+      fieldValue = this.normalizeEnumFilterValue(field, fieldValue);
+      value = this.normalizeEnumFilterValue(field, value);
+    }
+    return evaluateCondition(fieldValue, operator, value);
+  }
+
+  private normalizeEnumFilterValue(field: FieldDef, value: unknown): unknown {
+    const options = fromJsonString<FieldOptions>(field.options as string | null, {});
+    const enumOptions = options.enumOptions ?? [];
+    const normalize = (item: unknown): unknown => {
+      if (item === null || item === undefined) return item;
+      const text = String(item).trim();
+      const lower = text.toLocaleLowerCase();
+      const matched = enumOptions.find((option) =>
+        option.value === text
+        || option.label === text
+        || option.value.toLocaleLowerCase() === lower
+        || option.label.toLocaleLowerCase() === lower,
+      );
+      return matched?.value ?? item;
+    };
+    return Array.isArray(value) ? value.map(normalize) : normalize(value);
   }
 
   private coerceDataFilterValue(

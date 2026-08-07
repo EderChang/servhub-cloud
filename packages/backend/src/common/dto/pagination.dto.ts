@@ -1,6 +1,6 @@
 import { ApiProperty, ApiPropertyOptional } from '@nestjs/swagger';
 import { plainToInstance, Transform, Type } from 'class-transformer';
-import { IsInt, IsOptional, IsString, Max, Min, IsIn, IsArray, ValidateNested } from 'class-validator';
+import { Allow, IsInt, IsOptional, IsString, Max, Min, IsIn, IsArray, ValidateNested } from 'class-validator';
 
 export class FilterRuleDto {
   @ApiProperty({ description: '字段名' })
@@ -15,6 +15,7 @@ export class FilterRuleDto {
   operator!: string;
 
   @ApiProperty({ description: '值', required: false })
+  @Allow()
   value?: unknown;
 }
 

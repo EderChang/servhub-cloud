@@ -1,4 +1,4 @@
-import { useState, useEffect, useCallback, useMemo, useRef } from 'react';
+import { Component, useState, useEffect, useCallback, useMemo, useRef, type ErrorInfo, type ReactNode } from 'react';
 import { Alert, Spin, Empty, Row, Col, Button, Space, message, Modal, Table, Popconfirm, Select } from 'antd';
 import {
   WarningOutlined,
@@ -32,6 +32,51 @@ import {
 interface DashboardViewProps {
   dashboardType: DashboardType;
   definition?: BiDashboardDefinition;
+}
+
+class DashboardWidgetBoundary extends Component<
+  { children: ReactNode; resetKey: string },
+  { hasError: boolean }
+> {
+  state = { hasError: false };
+
+  static getDerivedStateFromError() {
+    return { hasError: true };
+  }
+
+  componentDidCatch(error: Error, info: ErrorInfo) {
+    console.error('数据看板组件渲染失败', error, info);
+  }
+
+  componentDidUpdate(previous: { resetKey: string }) {
+    if (this.state.hasError && previous.resetKey !== this.props.resetKey) {
+      this.setState({ hasError: false });
+    }
+  }
+
+  render() {
+    if (this.state.hasError) {
+      return (
+        <Alert
+          type="warning"
+          showIcon
+          message="该数据卡片暂时无法显示"
+          description="数据格式发生变化，请刷新看板或重新配置该卡片。其他卡片仍可继续使用。"
+        />
+      );
+    }
+    return this.props.children;
+  }
+}
+
+function DashboardWidgetRenderer({
+  widget,
+  renderContent,
+}: {
+  widget: DashboardWidgetConfig;
+  renderContent: (widget: DashboardWidgetConfig) => ReactNode;
+}) {
+  return <>{renderContent(widget)}</>;
 }
 
 // 后端 LayoutWidget -> 前端 DashboardWidgetConfig
@@ -838,7 +883,11 @@ export default function DashboardView({ dashboardType, definition }: DashboardVi
           const keys = Array.from(new Set(rows.flatMap((row: any) => Object.keys(row.data || {})))).slice(0, 12);
           content = `<div class="snapshot-table-wrap"><table><thead><tr><th>日期</th>${keys.map((key) => `<th>${snapshotEscape(key)}</th>`).join('')}</tr></thead><tbody>${rows.map((row: any) => `<tr><td>${snapshotEscape(row.recordDate)}</td>${keys.map((key) => `<td>${snapshotEscape(row.data?.[key])}</td>`).join('')}</tr>`).join('')}</tbody></table></div>`;
         }
-        return `<section class="snapshot-widget" style="grid-column:${widget.x + 1} / span ${widget.w}; grid-row:${widget.y + 1} / span ${widget.h}"><h2>${snapshotEscape(widget.title)}</h2><div class="snapshot-widget-body">${content}</div></section>`;
+        const gridX = Math.max(0, Math.round((Number(widget.x) || 0) * 2));
+        const gridY = Math.max(0, Math.round((Number(widget.y) || 0) * 2));
+        const gridWidth = Math.max(1, Math.round((Number(widget.w) || 1) * 2));
+        const gridHeight = Math.max(1, Math.round((Number(widget.h) || 1) * 2));
+        return `<section class="snapshot-widget" style="grid-column:${gridX + 1} / span ${gridWidth}; grid-row:${gridY + 1} / span ${gridHeight}"><h2>${snapshotEscape(widget.title)}</h2><div class="snapshot-widget-body">${content}</div></section>`;
       }).join('');
       const html = `<!doctype html>
 <html lang="zh-CN">
@@ -848,26 +897,26 @@ export default function DashboardView({ dashboardType, definition }: DashboardVi
 <title>${snapshotEscape(definition?.name || `${dashboardType} 数据看板`)}</title>
 <style>
 *{box-sizing:border-box}
-html,body{margin:0;padding:0;background:#f0f2f5;color:#1f2937;font-family:"PingFang SC","Microsoft YaHei",sans-serif}
-body{min-width:1100px}
-.snapshot-page{max-width:1400px;margin:0 auto;padding:24px}
-.snapshot-grid{display:grid;grid-template-columns:repeat(48,1fr);grid-auto-rows:36px;gap:0;width:100%}
-.snapshot-widget{padding:16px;background:#fff;border:1px solid #e5e7eb;border-radius:10px;display:flex;flex-direction:column;overflow:hidden;min-height:0}
+html,body{margin:0;padding:0;max-width:100%;overflow-x:hidden;background:#f0f2f5;color:#1f2937;font-family:"PingFang SC","Microsoft YaHei",sans-serif}
+.snapshot-page{width:100%;max-width:1400px;margin:0 auto;padding:24px;overflow:hidden}
+.snapshot-grid{display:grid;grid-template-columns:repeat(96,minmax(0,1fr));grid-auto-rows:18px;gap:4px;width:100%;min-width:0}
+.snapshot-widget{min-width:0;max-width:100%;padding:16px;background:#fff;border:1px solid #e5e7eb;border-radius:10px;display:flex;flex-direction:column;overflow:hidden;min-height:0}
 .snapshot-widget h2{flex-shrink:0;margin:0 0 12px;border-left:3px solid #1677ff;padding-left:10px;font-size:16px;color:#374151}
-.snapshot-widget-body{flex:1;min-height:0;overflow:hidden;position:relative}
+.snapshot-widget-body{flex:1;min-width:0;min-height:0;overflow:hidden;position:relative}
 .snapshot-chart{display:block;width:100%;height:100%}
 .snapshot-kpi-value{font-size:32px;font-weight:600;margin-top:28px}
 .snapshot-kpi-meta{margin-top:18px;color:#8c8c8c;font-size:13px}
 .snapshot-empty{padding:48px;text-align:center;color:#9ca3af}
 .snapshot-pie{display:flex;align-items:center;justify-content:center;width:100%;height:100%;gap:18px}
 .snapshot-pie svg{flex-shrink:1;max-width:52%;max-height:100%;width:auto;height:auto}
-.snapshot-legend{font-size:12px;line-height:2;overflow:hidden}
-.snapshot-legend div{white-space:nowrap}
+.snapshot-legend{min-width:0;font-size:12px;line-height:2;overflow:hidden}
+.snapshot-legend div{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .snapshot-legend i{display:inline-block;width:10px;height:10px;border-radius:2px;margin-right:6px}
-.snapshot-table-wrap{width:100%;height:100%;overflow:auto}
-table{width:100%;border-collapse:collapse;font-size:12px}
-th,td{padding:8px 10px;border-bottom:1px solid #edf0f2;text-align:center;white-space:nowrap}
+.snapshot-table-wrap{width:100%;max-width:100%;height:100%;overflow:auto}
+table{width:100%;max-width:100%;table-layout:fixed;border-collapse:collapse;font-size:12px}
+th,td{max-width:220px;padding:8px 10px;border-bottom:1px solid #edf0f2;text-align:center;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 th{background:#f8fafc;color:#4b5563;position:sticky;top:0}
+@media(max-width:900px){.snapshot-page{padding:12px}.snapshot-grid{display:block}.snapshot-widget{min-height:260px;margin-bottom:12px}.snapshot-widget[style]{grid-column:auto!important;grid-row:auto!important}}
 </style>
 </head>
 <body><main class="snapshot-page"><div class="snapshot-grid">${widgetsHtml}</div></main></body>
@@ -954,7 +1003,7 @@ th{background:#f8fafc;color:#4b5563;position:sticky;top:0}
     });
   };
 
-  const renderWidget = (widget: DashboardWidgetConfig) => {
+  const renderWidgetContent = (widget: DashboardWidgetConfig) => {
     const kpiConfigs = getKpiConfigs(dashboardType, definition);
     const globalKpiFields = new Set(kpiConfigs.flatMap((c) => [c.field, ...c.aliases]));
     const hasWidgetFilters = widget.config?.filters && widget.config.filters.length > 0;
@@ -1080,7 +1129,8 @@ th{background:#f8fafc;color:#4b5563;position:sticky;top:0}
         );
       }
       case 'pie': {
-        const subjectSource = widgetCache?.subjects ?? subjectList;
+        const rawSubjectSource = widgetCache?.subjects ?? subjectList;
+        const subjectSource = Array.isArray(rawSubjectSource) ? rawSubjectSource : [];
         const pieData = subjectSource.slice(0, 5).map((s: any) => ({
           name: s.subjectName || s.subjectKey || '未知',
           value: s.metrics
@@ -1090,7 +1140,8 @@ th{background:#f8fafc;color:#4b5563;position:sticky;top:0}
         return <PieChart title={widget.title} data={pieData} loading={widgetLoading || loading} />;
       }
       case 'table': {
-        const detailSource = widgetCache?.detail ?? detailRecords;
+        const rawDetailSource = widgetCache?.detail ?? detailRecords;
+        const detailSource = Array.isArray(rawDetailSource) ? rawDetailSource : [];
         const totalCount = widgetCache?.detailTotal ?? detailTotal;
         const tablePagination = usesWidgetCache
           ? (widgetTablePagination[widget.id] ?? { page: 1, pageSize: 20 })
@@ -1274,6 +1325,14 @@ th{background:#f8fafc;color:#4b5563;position:sticky;top:0}
         return <Empty description="未知组件类型" />;
     }
   };
+
+  const renderWidget = (widget: DashboardWidgetConfig) => (
+    <DashboardWidgetBoundary
+      resetKey={`${widget.id}:${widget.type}:${selectedShopId}:${selectedDatasetId}:${loading}`}
+    >
+      <DashboardWidgetRenderer widget={widget} renderContent={renderWidgetContent} />
+    </DashboardWidgetBoundary>
+  );
 
   const shopOptions = shops.map((s) => ({ value: s.id, label: s.name }));
   const currentShop = shops.find((s) => s.id === selectedShopId);

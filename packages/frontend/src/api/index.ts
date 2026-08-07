@@ -1235,7 +1235,7 @@ export interface BiApiSource {
   id: string;
   shopId: string;
   dashboardType: string;
-  sourceType: 'feishu_base' | 'feishu_cn' | 'lark_global' | 'tencent_docs' | 'dingtalk_docs' | 'http_api';
+  sourceType: 'feishu_base' | 'feishu_cn' | 'lark_global' | 'tencent_docs' | 'dingtalk_docs' | 'http_api' | 'internal_entity';
   name: string;
   config: Record<string, unknown>;
   syncField?: Array<{
@@ -1786,6 +1786,7 @@ export interface HrmsPredictionResult {
   historyWindowDays: number;
   historyDays: number;
   maxPerPerson: number;
+  capacityDays: number;
   priceWeight: number;
   receptionWeight: number;
   bufferRate: number;

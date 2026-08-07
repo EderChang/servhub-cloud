@@ -1,4 +1,4 @@
-import { Card, Statistic, Tag, Tooltip } from 'antd';
+import { Card, Statistic, Tag, Tooltip, theme } from 'antd';
 import {
   ArrowUpOutlined,
   ArrowDownOutlined,
@@ -37,6 +37,7 @@ export default function KpiCard({
   precision,
   subLabel,
 }: KpiCardProps) {
+  const { token } = theme.useToken();
   const safeValue = typeof value === 'number' || typeof value === 'string' ? value : '-';
   const safeChangePercent = typeof changePercent === 'number' && Number.isFinite(changePercent)
     ? changePercent
@@ -54,7 +55,7 @@ export default function KpiCard({
         minWidth: 0,
         overflow: 'hidden',
         borderTop: `3px solid ${color}`,
-        background: `linear-gradient(145deg, ${color}0b 0%, transparent 45%)`,
+        background: `linear-gradient(145deg, ${color}18 0%, transparent 48%), ${token.colorBgContainer}`,
       }}
       styles={{
         body: {
@@ -81,7 +82,7 @@ export default function KpiCard({
             style={{
               minWidth: 0,
               overflow: 'hidden',
-              color: '#595959',
+              color: token.colorTextSecondary,
               fontSize: 13,
               fontWeight: 500,
               textOverflow: 'ellipsis',
@@ -91,14 +92,14 @@ export default function KpiCard({
             {title}
           </span>
           {subLabel && (
-            <span style={{ flexShrink: 0, color: '#8c8c8c', fontSize: 11 }}>
+            <span style={{ flexShrink: 0, color: token.colorTextTertiary, fontSize: 11 }}>
               {subLabel}
             </span>
           )}
         </div>
         {description && (
           <Tooltip title={description}>
-            <InfoCircleOutlined style={{ flexShrink: 0, color: '#bfbfbf', fontSize: 12 }} />
+            <InfoCircleOutlined style={{ flexShrink: 0, color: token.colorTextQuaternary, fontSize: 12 }} />
           </Tooltip>
         )}
       </div>
@@ -110,7 +111,7 @@ export default function KpiCard({
         valueStyle={{
           display: 'block',
           overflow: 'hidden',
-          color: '#1f1f1f',
+          color: token.colorText,
           fontSize: 29,
           fontWeight: 700,
           lineHeight: 1.2,
@@ -127,7 +128,7 @@ export default function KpiCard({
             minHeight: 18,
             marginTop: 6,
             fontSize: 12,
-            color: '#8c8c8c',
+            color: token.colorTextTertiary,
             display: 'flex',
             gap: 12,
             overflow: 'hidden',
@@ -148,14 +149,14 @@ export default function KpiCard({
           minHeight: 30,
           marginTop: 'auto',
           paddingTop: 9,
-          borderTop: '1px solid #f0f0f0',
+          borderTop: `1px solid ${token.colorSplit}`,
           display: 'flex',
           alignItems: 'center',
           justifyContent: 'space-between',
           gap: 8,
         }}
       >
-        <span style={{ flexShrink: 0, color: '#8c8c8c', fontSize: 12 }}>较上期</span>
+        <span style={{ flexShrink: 0, color: token.colorTextTertiary, fontSize: 12 }}>较上期</span>
         {hasChange ? (
           isUp ? (
             <Tag color="green" icon={<ArrowUpOutlined />} style={{ margin: 0 }}>
@@ -167,7 +168,7 @@ export default function KpiCard({
             </Tag>
           )
         ) : (
-          <Tag icon={<MinusOutlined />} style={{ margin: 0, color: '#8c8c8c' }}>
+          <Tag icon={<MinusOutlined />} style={{ margin: 0, color: token.colorTextTertiary }}>
             暂无上期
           </Tag>
         )}

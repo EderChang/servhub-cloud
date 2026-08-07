@@ -1,6 +1,7 @@
 import {
   BadGatewayException,
   BadRequestException,
+  ForbiddenException,
   Injectable,
   NotFoundException,
 } from '@nestjs/common';
@@ -21,6 +22,7 @@ const SOURCE_TYPES = new Set([
   'tencent_docs',
   'dingtalk_docs',
   'http_api',
+  'internal_entity',
 ]);
 const SENSITIVE_KEYS = new Set([
   'appSecret',
@@ -53,6 +55,7 @@ export interface ApiSourceConfig {
   subjectKeyField?: string;
   subjectNameField?: string;
   groupField?: string;
+  entityName?: string;
   [key: string]: unknown;
 }
 
@@ -118,6 +121,9 @@ export class BiApiSourceService {
   ) {
     this.assertSourceType(dto.sourceType);
     this.validateConfig(dto.sourceType, dto.config);
+    if (dto.sourceType === 'internal_entity') {
+      await this.assertInternalEntityAccess(dto.config, user);
+    }
     await this.assertReferences(dto.shopId, dto.dashboardType);
 
     const source = await this.prisma.biApiSource.create({
@@ -144,6 +150,7 @@ export class BiApiSourceService {
       syncField?: SyncFieldMapping[] | string;
       isEnabled?: boolean;
     },
+    user: AuthenticatedUser,
   ) {
     const source = await this.prisma.biApiSource.findUnique({ where: { id } });
     if (!source) throw new NotFoundException('数据源不存在');
@@ -155,6 +162,9 @@ export class BiApiSourceService {
       ? this.mergeConfig(currentConfig, dto.config)
       : currentConfig;
     this.validateConfig(nextType, nextConfig);
+    if (nextType === 'internal_entity') {
+      await this.assertInternalEntityAccess(nextConfig, user);
+    }
 
     const updateData: Prisma.BiApiSourceUpdateInput = {
       ...(dto.name !== undefined ? { name: dto.name } : {}),
@@ -187,10 +197,10 @@ export class BiApiSourceService {
     return { id, deleted: true };
   }
 
-  async testSource(id: string) {
+  async testSource(id: string, user: AuthenticatedUser) {
     const source = await this.getRawSource(id);
     const config = fromJsonString<ApiSourceConfig>(source.config, {});
-    const result = await this.fetchRows(source.sourceType, config, 20);
+    const result = await this.fetchRows(source.sourceType, config, 20, user);
     return {
       success: true,
       provider: result.provider,
@@ -219,7 +229,7 @@ export class BiApiSourceService {
         source.syncField,
         [],
       );
-      const result = await this.fetchRows(source.sourceType, config, MAX_SYNC_ROWS);
+      const result = await this.fetchRows(source.sourceType, config, MAX_SYNC_ROWS, user);
       const imported = await this.uploadService.importExternalRows({
         apiSourceId: source.id,
         shopId: source.shopId,
@@ -289,8 +299,13 @@ export class BiApiSourceService {
     sourceType: string,
     config: ApiSourceConfig,
     limit: number,
+    user?: AuthenticatedUser,
   ): Promise<FetchRowsResult> {
     this.validateConfig(sourceType, config);
+    if (sourceType === 'internal_entity') {
+      if (!user) throw new ForbiddenException('内部实体数据源需要登录用户上下文');
+      return this.fetchInternalEntityRows(config, limit, user);
+    }
     if (sourceType === 'feishu_base' || sourceType === 'feishu_cn') {
       return this.fetchFeishuRows(config, 'https://open.feishu.cn', limit, '飞书中国版');
     }
@@ -314,6 +329,100 @@ export class BiApiSourceService {
       'HTTP API',
       this.bearerHeaders(config.accessToken),
     );
+  }
+
+  private async fetchInternalEntityRows(
+    config: ApiSourceConfig,
+    limit: number,
+    user: AuthenticatedUser,
+  ): Promise<FetchRowsResult> {
+    const entityName = this.stringValue(config.entityName);
+    const entity = await this.prisma.entityDef.findUnique({
+      where: { name: entityName },
+      select: { id: true, name: true, label: true, isActive: true },
+    });
+    if (!entity?.isActive) {
+      throw new BadRequestException('内部实体不存在或已停用');
+    }
+    const scopeWhere = await this.getInternalEntityScope(entity.name, user);
+    const records = await this.prisma.record.findMany({
+      where: {
+        entityId: entity.id,
+        deletedAt: null,
+        ...scopeWhere,
+      },
+      orderBy: { updatedAt: 'desc' },
+      take: Math.min(Math.max(limit, 1), MAX_SYNC_ROWS),
+    });
+    const rows = records.map((record) => ({
+      ...fromJsonString<Record<string, unknown>>(record.data, {}),
+      id: record.id,
+      name: record.name,
+      assignedTeamId: record.assignedTeamId,
+      assignedToId: record.assignedToId,
+      createdById: record.createdById,
+      updatedById: record.updatedById,
+      createdAt: record.createdAt.toISOString(),
+      updatedAt: record.updatedAt.toISOString(),
+    }));
+    return { rows, provider: `内部实体 · ${entity.label}` };
+  }
+
+  private async assertInternalEntityAccess(
+    config: ApiSourceConfig,
+    user: AuthenticatedUser,
+  ) {
+    const entityName = this.stringValue(config.entityName);
+    const entity = await this.prisma.entityDef.findUnique({
+      where: { name: entityName },
+      select: { id: true, isActive: true },
+    });
+    if (!entity?.isActive) throw new BadRequestException('内部实体不存在或已停用');
+    await this.getInternalEntityScope(entityName, user);
+  }
+
+  private async getInternalEntityScope(
+    entityName: string,
+    user: AuthenticatedUser,
+  ): Promise<Record<string, unknown>> {
+    if (user.roles.includes('admin')) return {};
+    const permissions = user.permissions.filter((permission) =>
+      (permission.entity === entityName || permission.entity === '*')
+      && (permission.action === 'read' || permission.action === '*'),
+    );
+    if (!permissions.length) {
+      throw new ForbiddenException(`缺少内部实体 ${entityName} 的读取权限`);
+    }
+    const rank = (scope: string | null) => scope === 'all' ? 2 : scope === 'team' ? 1 : 0;
+    const scope = permissions.reduce((current, permission) =>
+      rank(permission.scope) > rank(current) ? permission.scope : current,
+    'self' as string | null);
+    if (scope === 'all') return {};
+    if (user.type !== 'user') {
+      return { OR: [{ assignedToId: user.id }, { createdById: user.id }] };
+    }
+    if (scope === 'self') {
+      return { OR: [{ assignedToId: user.id }, { createdById: user.id }] };
+    }
+    const memberships = await this.prisma.teamMember.findMany({
+      where: { userId: user.id },
+      select: { teamId: true },
+    });
+    const teamIds = memberships.map((item) => item.teamId);
+    const members = teamIds.length
+      ? await this.prisma.teamMember.findMany({
+          where: { teamId: { in: teamIds } },
+          select: { userId: true },
+        })
+      : [];
+    const userIds = Array.from(new Set([user.id, ...members.map((item) => item.userId)]));
+    return {
+      OR: [
+        ...(teamIds.length ? [{ assignedTeamId: { in: teamIds } }] : []),
+        { assignedToId: { in: userIds } },
+        { createdById: { in: userIds } },
+      ],
+    };
   }
 
   private async fetchFeishuRows(
@@ -530,6 +639,7 @@ export class BiApiSourceService {
       tencent_docs: ['apiUrl', 'accessToken'],
       dingtalk_docs: ['appKey', 'appSecret', 'apiUrl'],
       http_api: [config.apiUrl ? 'apiUrl' : 'url'],
+      internal_entity: ['entityName', 'dateField'],
     };
     const missing = (required[sourceType] ?? []).filter(
       (key) => !this.stringValue(config[key]),

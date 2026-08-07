@@ -141,6 +141,7 @@ export default function TicketList() {
   const [editingStatusId, setEditingStatusId] = useState<string | null>(null);
   const [savingStatusId, setSavingStatusId] = useState<string | null>(null);
   const statusEditRef = useRef<HTMLDivElement | null>(null);
+  const listRequestIdRef = useRef(0);
 
   useEffect(() => {
     entitiesApi
@@ -150,6 +151,7 @@ export default function TicketList() {
   }, []);
 
   const load = useCallback(async () => {
+    const requestId = ++listRequestIdRef.current;
     setLoading(true);
     setError(null);
     try {
@@ -168,13 +170,15 @@ export default function TicketList() {
         orderBy,
         orderDir,
       });
+      if (requestId !== listRequestIdRef.current) return;
       setItems(res.items);
       setTotal(res.pagination.total);
     } catch (e) {
+      if (requestId !== listRequestIdRef.current) return;
       const err = e as { message?: string };
       setError(err?.message ?? '加载工单列表失败');
     } finally {
-      setLoading(false);
+      if (requestId === listRequestIdRef.current) setLoading(false);
     }
   }, [page, pageSize, search, statusFilter, priorityFilter, orderBy, orderDir]);
 
@@ -321,8 +325,12 @@ export default function TicketList() {
   const handleConfirmExport = async () => {
     try {
       const fieldsParam = exportFields.length > 0 ? exportFields.join(',') : undefined;
+      const filters: Array<{ field: string; operator: string; value: unknown }> = [];
+      if (statusFilter.length > 0) filters.push({ field: 'status', operator: 'in', value: statusFilter });
+      if (priorityFilter.length > 0) filters.push({ field: 'priority', operator: 'in', value: priorityFilter });
       const blob = await recordsApi.export('Ticket', {
         search: search.trim() || undefined,
+        filters: filters.length > 0 ? filters : undefined,
         orderBy,
         orderDir,
         fields: fieldsParam,
@@ -354,6 +362,12 @@ export default function TicketList() {
   const statusColorMap = new Map(statusOptions.map((o) => [o.value, o.color]));
   const priorityLabelMap = new Map(priorityOptions.map((o) => [o.value, o.label]));
   const priorityColorMap = new Map(priorityOptions.map((o) => [o.value, o.color]));
+  const statusFilterOptions = statusOptions.length > 0
+    ? statusOptions.map((option) => ({ value: option.value, label: option.label }))
+    : STATUS_OPTIONS;
+  const priorityFilterOptions = priorityOptions.length > 0
+    ? priorityOptions.map((option) => ({ value: option.value, label: option.label }))
+    : PRIORITY_OPTIONS;
   const configuredColumns = readListColumns(entity);
   const dataColumns: TableColumnsType<DynamicRecord> = configuredColumns.map(
     (column) => {
@@ -644,7 +658,7 @@ export default function TicketList() {
             mode="multiple"
             value={statusFilter}
             onChange={handleStatusChange}
-            options={STATUS_OPTIONS}
+            options={statusFilterOptions}
             placeholder="状态筛选"
             allowClear
             style={{ width: 180, maxWidth: '100%' }}
@@ -654,7 +668,7 @@ export default function TicketList() {
             mode="multiple"
             value={priorityFilter}
             onChange={handlePriorityChange}
-            options={PRIORITY_OPTIONS}
+            options={priorityFilterOptions}
             placeholder="优先级筛选"
             allowClear
             style={{ width: 170, maxWidth: '100%' }}

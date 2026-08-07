@@ -394,6 +394,9 @@ export default function HrmsPrediction() {
       .replace(/^第\d+步：/, '')
       .replace('最终结论', '结论'),
   }));
+  const confidenceStddev = result && result.capacityDays > 0
+    ? result.confidence95.margin / (1.96 * Math.sqrt(result.capacityDays))
+    : 0;
 
   return (
     <div className="hrms-page">
@@ -489,9 +492,10 @@ export default function HrmsPrediction() {
             </Col>
             <Col xs={24} md={12} xl={6}>
               <Form.Item
+                className="hrms-slider-field"
                 name="priceWeight"
                 label={
-                  <Space>
+                  <div className="hrms-slider-label">
                     <span>客单价法 / 接待比法 权重</span>
                     <Form.Item
                       noStyle
@@ -509,7 +513,7 @@ export default function HrmsPrediction() {
                         );
                       }}
                     </Form.Item>
-                  </Space>
+                  </div>
                 }
                 style={{ marginBottom: 0 }}
               >
@@ -519,9 +523,7 @@ export default function HrmsPrediction() {
                   step={5}
                   marks={{
                     0: '0%',
-                    25: '25%',
                     50: '50%',
-                    75: '75%',
                     100: '100%',
                   }}
                   tooltip={{
@@ -533,9 +535,10 @@ export default function HrmsPrediction() {
             </Col>
             <Col xs={24} md={12} xl={5}>
               <Form.Item
+                className="hrms-slider-field"
                 name="bufferRate"
                 label={
-                  <Space>
+                  <div className="hrms-slider-label">
                     <span>弹性缓冲</span>
                     <Form.Item
                       noStyle
@@ -549,7 +552,7 @@ export default function HrmsPrediction() {
                         </Tag>
                       )}
                     </Form.Item>
-                  </Space>
+                  </div>
                 }
                 style={{ marginBottom: 0 }}
               >
@@ -559,9 +562,7 @@ export default function HrmsPrediction() {
                   step={5}
                   marks={{
                     0: '0%',
-                    25: '25%',
                     50: '50%',
-                    75: '75%',
                     100: '100%',
                   }}
                   tooltip={{
@@ -621,6 +622,66 @@ export default function HrmsPrediction() {
               />
             </Card>
           </div>
+
+          <Card
+            className="hrms-confidence-card"
+            title="本次测算的实际计算逻辑与 95% 置信区间"
+          >
+            <div className="hrms-calculation-summary">
+              <div className="hrms-calculation-line">
+                <Text strong>路径 A · 客单价法</Text>
+                <code>{numberText(result.receptionByPrice)} 人次</code>
+                <Text type="secondary">预估销售额 ÷ 历史客单价 × 历史每单接待量</Text>
+              </div>
+              <div className="hrms-calculation-line">
+                <Text strong>路径 B · 接待比法</Text>
+                <code>{numberText(result.receptionByRatio)} 人次</code>
+                <Text type="secondary">预估销售额 × 历史接待量/销售额中位数</Text>
+              </div>
+              <div className="hrms-calculation-line hrms-calculation-line-highlight">
+                <Text strong>融合接待量</Text>
+                <code>
+                  {numberText(result.receptionByPrice)} × {numberText(result.priceWeight * 100)}%
+                  {' + '}
+                  {numberText(result.receptionByRatio)} × {numberText(result.receptionWeight * 100)}%
+                  {' = '}{numberText(result.estimatedReception)} 人次
+                </code>
+                <Text type="secondary">两条路径按当前滑块权重加权，避免单一方法偏差。</Text>
+              </div>
+              <div className="hrms-calculation-line">
+                <Text strong>95% 置信区间</Text>
+                <code>
+                  {numberText(result.estimatedReception)} ± 1.96 × {numberText(confidenceStddev, 2)} × √{result.capacityDays}
+                  {' = '}{numberText(result.confidence95.low)} ～ {numberText(result.confidence95.high)} 人次
+                </code>
+                <Text type="secondary">
+                  历史每日接待量标准差约 {numberText(confidenceStddev, 2)}；误差边界为 ±{numberText(result.confidence95.margin)} 人次。
+                </Text>
+              </div>
+              <div className="hrms-calculation-line">
+                <Text strong>人力换算</Text>
+                <code>
+                  ⌈{numberText(result.estimatedReception)} ÷ ({numberText(result.maxPerPerson)} × {result.capacityDays} 天)⌉
+                  {' = '}{result.baseManpower} 人；缓冲后 {result.bufferedManpower} 人；最终建议 {result.finalManpower} 人
+                </code>
+                <Text type="secondary">
+                  参考区间为 {result.manpowerRange.low} ～ {result.manpowerRange.high} 人；多周期场景最终取各周期需求峰值。
+                </Text>
+              </div>
+            </div>
+            <Alert
+              type="info"
+              showIcon
+              message="如何理解置信区间"
+              description={
+                <div>
+                  <div>该区间反映历史每日接待量波动对预测结果的影响，不代表业务结果必然落在区间内。</div>
+                  <div>历史数据越稳定、有效天数越多，区间通常越窄；大促、活动、渠道结构变化会使实际需求偏离历史区间。</div>
+                  <div>建议部署人数已叠加 {numberText(result.bufferRate * 100)}% 弹性缓冲，并保留最小覆盖规则，排班时仍需结合班次覆盖、休息与峰值时段。</div>
+                </div>
+              }
+            />
+          </Card>
 
           <div className="hrms-section">
             <div className="hrms-section-heading">

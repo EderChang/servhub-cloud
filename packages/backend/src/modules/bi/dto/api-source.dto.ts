@@ -18,6 +18,7 @@ const SOURCE_TYPES = [
   'tencent_docs',
   'dingtalk_docs',
   'http_api',
+  'internal_entity',
 ] as const;
 type SourceType = (typeof SOURCE_TYPES)[number];
 

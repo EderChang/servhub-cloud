@@ -15,7 +15,7 @@ import { CurrentUser, AuthenticatedUser } from '../../common/decorators/current-
 import { BiApiSourceService } from './bi-api-source.service';
 import { CreateApiSourceDto, UpdateApiSourceDto } from './dto/api-source.dto';
 
-@ApiTags('BI 外部数据源')
+@ApiTags('BI 数据源')
 @ApiBearerAuth('access-token')
 @Controller('bi/api-sources')
 export class BiApiSourceController {
@@ -61,8 +61,9 @@ export class BiApiSourceController {
   updateSource(
     @Param('id') id: string,
     @Body() dto: UpdateApiSourceDto,
+    @CurrentUser() user: AuthenticatedUser,
   ) {
-    return this.biApiSourceService.updateSource(id, dto as any);
+    return this.biApiSourceService.updateSource(id, dto as any, user);
   }
 
   @Delete(':id')
@@ -85,8 +86,11 @@ export class BiApiSourceController {
   @Post(':id/test')
   @ApiOperation({ summary: '测试连接并预览字段' })
   @RequirePermissions({ entity: 'BiApiSource', action: 'update' })
-  testSource(@Param('id') id: string) {
-    return this.biApiSourceService.testSource(id);
+  testSource(
+    @Param('id') id: string,
+    @CurrentUser() user: AuthenticatedUser,
+  ) {
+    return this.biApiSourceService.testSource(id, user);
   }
 
   @Get(':id/sync-history')
