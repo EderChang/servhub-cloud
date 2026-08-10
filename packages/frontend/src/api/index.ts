@@ -1668,6 +1668,7 @@ export const biApi = {
     request<{
       items: BiOverviewRecord[];
       fields: string[];
+      fieldTypes: Record<string, 'string' | 'number' | 'date' | 'boolean'>;
       total: number;
       page: number;
       pageSize: number;
@@ -1676,16 +1677,20 @@ export const biApi = {
       url: '/bi/overview/records',
       params,
     }),
-  getOverviewLayout: () =>
-    request<{ widgets: BiOverviewLayoutWidget[] }>({
+  getOverviewLayout: (params?: { shopId?: string; dashboardType?: string }) =>
+    request<{ widgets: BiOverviewLayoutWidget[]; scoped: boolean }>({
       method: 'GET',
       url: '/bi/overview/layout',
+      params,
     }),
-  updateOverviewLayout: (widgets: BiOverviewLayoutWidget[]) =>
-    request<{ widgets: BiOverviewLayoutWidget[] }>({
+  updateOverviewLayout: (
+    widgets: BiOverviewLayoutWidget[],
+    scope: { shopId: string; dashboardType: string },
+  ) =>
+    request<{ widgets: BiOverviewLayoutWidget[]; scoped: boolean }>({
       method: 'PUT',
       url: '/bi/overview/layout',
-      data: { widgets },
+      data: { ...scope, widgets },
     }),
   exportOverview: (data: any) =>
     request<Blob>({

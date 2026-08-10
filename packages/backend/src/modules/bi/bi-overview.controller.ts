@@ -42,10 +42,14 @@ export class BiOverviewController {
   }
 
   @Get('layout')
-  @ApiOperation({ summary: '获取当前用户的数据纵览布局' })
+  @ApiOperation({ summary: '获取当前用户按店铺和看板区分的数据纵览布局' })
   @RequirePermissions({ entity: 'BiDashboard', action: 'read' })
-  getLayout(@CurrentUser() user: AuthenticatedUser) {
-    return this.service.getLayout(user.id);
+  getLayout(
+    @CurrentUser() user: AuthenticatedUser,
+    @Query('shopId') shopId?: string,
+    @Query('dashboardType') dashboardType?: string,
+  ) {
+    return this.service.getLayout(user.id, shopId, dashboardType);
   }
 
   @Put('layout')
@@ -53,9 +57,18 @@ export class BiOverviewController {
   @RequirePermissions({ entity: 'BiDashboard', action: 'update' })
   saveLayout(
     @CurrentUser() user: AuthenticatedUser,
-    @Body() body: { widgets?: Array<Record<string, unknown>> },
+    @Body() body: {
+      shopId?: string;
+      dashboardType?: string;
+      widgets?: Array<Record<string, unknown>>;
+    },
   ) {
-    return this.service.saveLayout(user.id, body.widgets ?? []);
+    return this.service.saveLayout(
+      user.id,
+      body.shopId,
+      body.dashboardType,
+      body.widgets ?? [],
+    );
   }
 
   @Post('export')

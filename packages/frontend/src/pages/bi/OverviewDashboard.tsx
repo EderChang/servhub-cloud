@@ -137,6 +137,7 @@ export default function OverviewDashboard() {
   const [summary, setSummary] = useState<BiOverviewSummary>(EMPTY_SUMMARY);
   const [records, setRecords] = useState<BiOverviewRecord[]>([]);
   const [recordFields, setRecordFields] = useState<string[]>([]);
+  const [recordFieldTypes, setRecordFieldTypes] = useState<Record<string, 'string' | 'number' | 'date' | 'boolean'>>({});
   const [recordTotal, setRecordTotal] = useState(0);
   const [recordPage, setRecordPage] = useState(1);
   const [recordPageSize, setRecordPageSize] = useState(20);
@@ -147,9 +148,15 @@ export default function OverviewDashboard() {
   const snapshotRef = useRef<HTMLDivElement>(null);
   const saveTimerRef = useRef<number>();
   const recordRequestIdRef = useRef(0);
+  const layoutRequestIdRef = useRef(0);
   const hasPermission = useAuthStore((state) => state.hasPermission);
   const canCustomize = hasPermission('BiDashboard', 'update');
   const canExport = hasPermission('BiDashboard', 'export');
+  const layoutScope = useMemo(() => (
+    shopId && dashboardType !== 'all'
+      ? { shopId, dashboardType }
+      : null
+  ), [dashboardType, shopId]);
 
   const baseParams = useMemo(() => ({
     dashboardType,
@@ -196,6 +203,7 @@ export default function OverviewDashboard() {
       if (requestId !== recordRequestIdRef.current) return;
       setRecords(result.items ?? []);
       setRecordFields(result.fields ?? []);
+      setRecordFieldTypes(result.fieldTypes ?? {});
       setRecordTotal(result.total ?? 0);
     } catch (error) {
       console.error('加载纵览明细失败', error);
@@ -218,12 +226,27 @@ export default function OverviewDashboard() {
   }, [recordPage, recordPageSize, recordTotal]);
 
   useEffect(() => {
-    void biApi.getOverviewLayout().then((result) => {
-      if (Array.isArray(result.widgets) && result.widgets.length) {
-        setWidgets(result.widgets as DashboardWidgetConfig[]);
-      }
-    }).catch(() => undefined).finally(() => setLayoutLoaded(true));
-  }, []);
+    const requestId = ++layoutRequestIdRef.current;
+    if (saveTimerRef.current) window.clearTimeout(saveTimerRef.current);
+    setLayoutLoaded(false);
+    if (!layoutScope) {
+      setWidgets(DEFAULT_WIDGETS);
+      setLayoutLoaded(true);
+      return;
+    }
+    void biApi.getOverviewLayout(layoutScope).then((result) => {
+      if (requestId !== layoutRequestIdRef.current) return;
+      setWidgets(
+        Array.isArray(result.widgets) && result.widgets.length
+          ? result.widgets as DashboardWidgetConfig[]
+          : DEFAULT_WIDGETS,
+      );
+    }).catch(() => {
+      if (requestId === layoutRequestIdRef.current) setWidgets(DEFAULT_WIDGETS);
+    }).finally(() => {
+      if (requestId === layoutRequestIdRef.current) setLayoutLoaded(true);
+    });
+  }, [layoutScope]);
 
   useEffect(() => () => {
     if (saveTimerRef.current) window.clearTimeout(saveTimerRef.current);
@@ -231,12 +254,13 @@ export default function OverviewDashboard() {
 
   const handleWidgetsChange = useCallback((next: DashboardWidgetConfig[]) => {
     setWidgets(next);
-    if (!layoutLoaded || !canCustomize) return;
+    if (!layoutLoaded || !canCustomize || !layoutScope) return;
     if (saveTimerRef.current) window.clearTimeout(saveTimerRef.current);
     saveTimerRef.current = window.setTimeout(() => {
-      void biApi.updateOverviewLayout(next).catch(() => message.error('数据纵览布局保存失败'));
+      void biApi.updateOverviewLayout(next, layoutScope)
+        .catch(() => message.error('数据纵览布局保存失败'));
     }, 400);
-  }, [canCustomize, layoutLoaded]);
+  }, [canCustomize, layoutLoaded, layoutScope]);
 
   const metricOptions = useMemo(() => {
     const options = Object.entries(TOTAL_LABELS).map(([value, label]) => ({ value, label, type: 'number' as const }));
@@ -257,8 +281,12 @@ export default function OverviewDashboard() {
     { value: 'dashboardName', label: '看板', type: 'string' as const },
     { value: 'shopName', label: '店铺', type: 'string' as const },
     { value: 'subjectName', label: '主体', type: 'string' as const },
-    ...recordFields.map((field) => ({ value: field, label: field, type: 'string' as const })),
-  ], [metricOptions, recordFields]);
+    ...recordFields.map((field) => ({
+      value: field,
+      label: field,
+      type: recordFieldTypes[field] === 'number' ? 'number' as const : 'string' as const,
+    })),
+  ], [metricOptions, recordFieldTypes, recordFields]);
 
   const getMetric = useCallback((field?: string) => {
     if (!field) return { value: summary.totals.recordCount, avg: undefined, count: summary.totals.recordCount, changePercent: null, changeStatus: 'no_data' as const };
@@ -266,12 +294,26 @@ export default function OverviewDashboard() {
       const value = summary.totals[field as keyof BiOverviewSummary['totals']];
       return { value, avg: undefined, count: value, changePercent: null, changeStatus: 'no_data' as const };
     }
+    if (!field.startsWith('card:') && dashboardType !== 'all') {
+      const card = summary.dashboardCards
+        .find((item) => item.key === dashboardType)
+        ?.cards.find((item) => item.field === field);
+      if (card) {
+        return {
+          value: card.value,
+          avg: card.avg,
+          count: card.count,
+          changePercent: card.changePercent,
+          changeStatus: card.changeStatus,
+        };
+      }
+    }
     const [, dashboardKey, metricField] = field.split(':');
     const card = summary.dashboardCards.find((item) => item.key === dashboardKey)?.cards.find((item) => item.field === metricField);
     return card
       ? { value: card.value, avg: card.avg, count: card.count, changePercent: card.changePercent, changeStatus: card.changeStatus }
       : { value: 0, avg: undefined, count: 0, changePercent: null, changeStatus: 'no_data' as const };
-  }, [summary]);
+  }, [dashboardType, summary]);
 
   const getDistribution = useCallback((metricField?: string) => {
     if (metricField?.startsWith('card:')) {
@@ -478,7 +520,7 @@ export default function OverviewDashboard() {
             onChange={handleWidgetsChange}
             renderWidget={renderWidget}
             availableFields={availableFields}
-            editable={canCustomize}
+            editable={canCustomize && Boolean(layoutScope)}
           />
         )}
       </div>

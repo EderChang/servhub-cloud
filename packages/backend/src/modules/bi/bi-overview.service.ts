@@ -23,6 +23,19 @@ interface OverviewMetricConfig {
   showInOverview?: boolean;
 }
 
+interface OverviewDataRecord {
+  id: string;
+  datasetId: string;
+  shopId: string;
+  recordDate: Date;
+  subjectKey: string | null;
+  subjectName: string | null;
+  groupKey: string | null;
+  data: string;
+  createdAt: Date;
+  dataset: { dashboardType: string };
+}
+
 const BUILTIN_DASHBOARD_DEFINITIONS = [
   {
     key: 'operation',
@@ -62,7 +75,7 @@ export class BiOverviewService {
     const recordWhere = this.buildRecordWhere(filters);
 
     const previousFilters = this.getPreviousFilters(filters);
-    const [definitions, shops, datasets, recordGroups, subjects, dateRange, recordCount, currentMetricRecords, previousMetricRecords] = await Promise.all([
+    const [definitions, shops, datasets, dateRange, currentRawRecords, previousRawRecords] = await Promise.all([
       this.prisma.biDashboardDefinition.findMany({
         where: { isActive: true, key: { notIn: ['overview', 'ad'] } },
         orderBy: [{ isSystem: 'desc' }, { createdAt: 'asc' }],
@@ -80,39 +93,54 @@ export class BiOverviewService {
         where: datasetWhere,
         select: { id: true, dashboardType: true, shopId: true },
       }),
-      this.prisma.biDataRecord.groupBy({
-        by: ['datasetId'],
-        where: recordWhere,
-        _count: { _all: true },
-      }),
-      this.prisma.biDataRecord.groupBy({
-        by: ['subjectKey', 'subjectName'],
-        where: recordWhere,
-        _count: { _all: true },
-      }),
       this.prisma.biDataRecord.aggregate({
         where: recordWhere,
         _min: { recordDate: true },
         _max: { recordDate: true },
       }),
-      this.prisma.biDataRecord.count({ where: recordWhere }),
       this.prisma.biDataRecord.findMany({
         where: recordWhere,
-        select: { recordDate: true, data: true, dataset: { select: { dashboardType: true } } },
+        select: {
+          id: true,
+          datasetId: true,
+          shopId: true,
+          recordDate: true,
+          subjectKey: true,
+          subjectName: true,
+          groupKey: true,
+          data: true,
+          createdAt: true,
+          dataset: { select: { dashboardType: true } },
+        },
       }),
       previousFilters
         ? this.prisma.biDataRecord.findMany({
             where: this.buildRecordWhere(previousFilters),
-            select: { recordDate: true, data: true, dataset: { select: { dashboardType: true } } },
+            select: {
+              id: true,
+              datasetId: true,
+              shopId: true,
+              recordDate: true,
+              subjectKey: true,
+              subjectName: true,
+              groupKey: true,
+              data: true,
+              createdAt: true,
+              dataset: { select: { dashboardType: true } },
+            },
           })
         : Promise.resolve([]),
     ]);
 
     const effectiveDefinitions = this.withBuiltinDefinitions(definitions);
     const definitionMap = new Map(effectiveDefinitions.map((item) => [item.key, item]));
-    const recordCountByDataset = new Map(
-      recordGroups.map((item) => [item.datasetId, item._count._all]),
-    );
+    const currentMetricRecords = this.mergeMetricRecords(currentRawRecords);
+    const previousMetricRecords = this.mergeMetricRecords(previousRawRecords);
+    const recordCountByDashboard = new Map<string, number>();
+    for (const record of currentMetricRecords) {
+      const key = record.dataset.dashboardType;
+      recordCountByDashboard.set(key, (recordCountByDashboard.get(key) ?? 0) + 1);
+    }
     const distributionMap = new Map<string, {
       key: string;
       name: string;
@@ -131,16 +159,29 @@ export class BiOverviewService {
         recordCount: 0,
       };
       current.datasetCount += 1;
-      current.recordCount += recordCountByDataset.get(dataset.id) ?? 0;
       distributionMap.set(dataset.dashboardType, current);
+    }
+
+    for (const [key, count] of recordCountByDashboard) {
+      const definition = definitionMap.get(key);
+      const current = distributionMap.get(key) ?? {
+        key,
+        name: definition?.name ?? key,
+        color: definition?.color ?? '#1677ff',
+        datasetCount: 0,
+        recordCount: 0,
+      };
+      current.recordCount = count;
+      distributionMap.set(key, current);
     }
 
     const dashboardDistribution = Array.from(distributionMap.values())
       .sort((left, right) => right.recordCount - left.recordCount);
     const shopCount = new Set(datasets.map((item) => item.shopId)).size;
-    const subjectCount = subjects.filter(
-      (item) => item.subjectKey !== null || item.subjectName !== null,
-    ).length;
+    const subjectCount = new Set(currentMetricRecords
+      .filter((item) => item.subjectKey !== null || item.subjectName !== null)
+      .map((item) => `${item.shopId}\u0000${item.subjectKey ?? ''}\u0000${item.subjectName ?? ''}`))
+      .size;
     const dashboardCards = this.buildDashboardCards(
       effectiveDefinitions,
       currentMetricRecords,
@@ -150,7 +191,7 @@ export class BiOverviewService {
     return {
       totals: {
         datasetCount: datasets.length,
-        recordCount,
+        recordCount: currentMetricRecords.length,
         subjectCount,
         dashboardCount: dashboardDistribution.length,
         shopCount,
@@ -204,16 +245,36 @@ export class BiOverviewService {
     };
   }
 
-  async getLayout(userId: string) {
-    const setting = await this.prisma.setting.findUnique({
-      where: { key: `bi.overview.layout.${userId}` },
-    });
+  async getLayout(userId: string, shopId?: string, dashboardType?: string) {
+    const scope = this.normalizeLayoutScope(shopId, dashboardType);
+    const scopedKey = scope
+      ? this.buildLayoutSettingKey(userId, scope.shopId, scope.dashboardType)
+      : null;
+    const [setting, legacySetting] = await Promise.all([
+      scopedKey
+        ? this.prisma.setting.findUnique({ where: { key: scopedKey } })
+        : Promise.resolve(null),
+      this.prisma.setting.findUnique({ where: { key: `bi.overview.layout.${userId}` } }),
+    ]);
+    const effectiveSetting = setting ?? legacySetting;
     return {
-      widgets: setting ? fromJsonString<Array<Record<string, unknown>>>(setting.value, []) : [],
+      widgets: effectiveSetting
+        ? fromJsonString<Array<Record<string, unknown>>>(effectiveSetting.value, [])
+        : [],
+      scoped: Boolean(scope),
     };
   }
 
-  async saveLayout(userId: string, widgets: Array<Record<string, unknown>>) {
+  async saveLayout(
+    userId: string,
+    shopId: string | undefined,
+    dashboardType: string | undefined,
+    widgets: Array<Record<string, unknown>>,
+  ) {
+    const scope = this.normalizeLayoutScope(shopId, dashboardType);
+    if (!scope) {
+      throw new BadRequestException('请先选择店铺和看板后再保存数据卡片');
+    }
     if (!Array.isArray(widgets) || widgets.length > 100) {
       throw new BadRequestException('数据纵览组件配置无效');
     }
@@ -227,13 +288,13 @@ export class BiOverviewService {
       h: Number(widget.h) || 5,
       config: widget.config && typeof widget.config === 'object' ? widget.config : {},
     })).filter((widget) => ['kpi', 'line', 'bar', 'pie', 'table'].includes(widget.type));
-    const key = `bi.overview.layout.${userId}`;
+    const key = this.buildLayoutSettingKey(userId, scope.shopId, scope.dashboardType);
     await this.prisma.setting.upsert({
       where: { key },
       create: { key, value: JSON.stringify(normalized), type: 'json' },
       update: { value: JSON.stringify(normalized), type: 'json' },
     });
-    return { widgets: normalized };
+    return { widgets: normalized, scoped: true };
   }
 
   async exportRecords(query: BiOverviewQuery) {
@@ -325,9 +386,14 @@ export class BiOverviewService {
       const current = currentByDashboard.get(definition.key) ?? [];
       const previous = previousByDashboard.get(definition.key) ?? [];
       const configuredMetrics = fromJsonString<OverviewMetricConfig[]>(definition.metrics, []);
-      const metricConfigs = definition.metrics !== null
-        ? configuredMetrics
-        : this.inferMetricConfigs(current, definition.primaryMetric);
+      const inferredMetrics = this.inferMetricConfigs(current, definition.primaryMetric);
+      const configuredFields = new Set(configuredMetrics.map((metric) =>
+        this.resolveMetricField(current, metric).toLowerCase()
+      ));
+      const metricConfigs = [
+        ...configuredMetrics,
+        ...inferredMetrics.filter((metric) => !configuredFields.has(metric.field.toLowerCase())),
+      ];
 
       return {
         key: definition.key,
@@ -335,7 +401,7 @@ export class BiOverviewService {
         color: definition.color,
         cards: metricConfigs
           .filter((metric) => metric.showInOverview !== false)
-          .slice(0, 12)
+          .slice(0, 100)
           .map((metric, index) => {
           const field = this.resolveMetricField(current, metric);
           const values = this.numericValues(current, field);
@@ -462,6 +528,121 @@ export class BiOverviewService {
     return Number.isFinite(parsed) ? parsed : null;
   }
 
+  private normalizeLayoutScope(shopId?: string, dashboardType?: string) {
+    const normalizedShopId = shopId?.trim();
+    const normalizedDashboardType = dashboardType?.trim();
+    if (!normalizedShopId || !normalizedDashboardType || normalizedDashboardType === 'all') {
+      return null;
+    }
+    if (normalizedDashboardType === 'overview' || normalizedDashboardType === 'ad') {
+      throw new BadRequestException('看板类型不支持数据纵览卡片配置');
+    }
+    return { shopId: normalizedShopId, dashboardType: normalizedDashboardType };
+  }
+
+  private buildLayoutSettingKey(userId: string, shopId: string, dashboardType: string) {
+    const scope = Buffer.from(JSON.stringify([userId, shopId, dashboardType]))
+      .toString('base64url');
+    return `bi.overview.layout.v2.${scope}`;
+  }
+
+  private mergeMetricRecords(records: OverviewDataRecord[]): OverviewDataRecord[] {
+    if (records.length <= 1) return records;
+
+    type MergeGroup = { record: OverviewDataRecord; datasetIds: Set<string> };
+    const recordsByScope = new Map<string, OverviewDataRecord[]>();
+    for (const record of records) {
+      const scopeKey = [
+        record.shopId,
+        record.dataset.dashboardType,
+        dayjs(record.recordDate).format('YYYY-MM-DD'),
+      ].join('\u0000');
+      const scopedRecords = recordsByScope.get(scopeKey) ?? [];
+      scopedRecords.push(record);
+      recordsByScope.set(scopeKey, scopedRecords);
+    }
+
+    const result: OverviewDataRecord[] = [];
+    for (const scopedRecords of recordsByScope.values()) {
+      const sortedRecords = [...scopedRecords].sort((left, right) => {
+        const createdDiff = left.createdAt.getTime() - right.createdAt.getTime();
+        return createdDiff !== 0 ? createdDiff : left.id.localeCompare(right.id);
+      });
+      const groups: MergeGroup[] = [];
+
+      for (const record of sortedRecords) {
+        const matches = groups
+          .map((group, index) => ({
+            index,
+            score: group.datasetIds.has(record.datasetId)
+              ? -1
+              : this.getMetricIdentityScore(group.record, record),
+          }))
+          .filter((candidate) => candidate.score >= 0)
+          .sort((left, right) => right.score - left.score);
+        const bestMatch = matches[0];
+        const ambiguous = Boolean(
+          bestMatch && matches[1] && matches[1].score === bestMatch.score,
+        );
+        if (!bestMatch || ambiguous) {
+          groups.push({ record, datasetIds: new Set([record.datasetId]) });
+          continue;
+        }
+        const group = groups[bestMatch.index];
+        group.record = this.mergeMetricRecordValues(group.record, record);
+        group.datasetIds.add(record.datasetId);
+      }
+      result.push(...groups.map((group) => group.record));
+    }
+    return result;
+  }
+
+  private getMetricIdentityScore(left: OverviewDataRecord, right: OverviewDataRecord) {
+    const dimensions: Array<[string | null, string | null, number]> = [
+      [left.subjectKey, right.subjectKey, 4],
+      [left.subjectName, right.subjectName, 2],
+      [left.groupKey, right.groupKey, 1],
+    ];
+    let score = 0;
+    const leftHasDimension = Boolean(left.subjectKey || left.subjectName || left.groupKey);
+    const rightHasDimension = Boolean(right.subjectKey || right.subjectName || right.groupKey);
+    for (const [leftValue, rightValue, weight] of dimensions) {
+      if (!leftValue || !rightValue) continue;
+      if (leftValue.trim().toLowerCase() !== rightValue.trim().toLowerCase()) return -1;
+      score += weight;
+    }
+    if (!leftHasDimension && !rightHasDimension) return 0;
+    return score > 0 ? score : -1;
+  }
+
+  private mergeMetricRecordValues(
+    older: OverviewDataRecord,
+    newer: OverviewDataRecord,
+  ): OverviewDataRecord {
+    const olderData = fromJsonString<Record<string, unknown>>(older.data, {});
+    const newerData = fromJsonString<Record<string, unknown>>(newer.data, {});
+    const mergedData = { ...olderData };
+    for (const [field, value] of Object.entries(newerData)) {
+      const existing = mergedData[field];
+      const existingIsEmpty = existing == null || existing === '';
+      const valueIsEmpty = value == null || value === '';
+      if (!(field in mergedData) || existingIsEmpty || !valueIsEmpty) {
+        mergedData[field] = valueIsEmpty && !existingIsEmpty ? existing : value;
+      }
+    }
+    return {
+      ...older,
+      id: newer.id,
+      datasetId: newer.datasetId,
+      subjectKey: newer.subjectKey ?? older.subjectKey,
+      subjectName: newer.subjectName ?? older.subjectName,
+      groupKey: newer.groupKey ?? older.groupKey,
+      data: JSON.stringify(mergedData),
+      createdAt: newer.createdAt > older.createdAt ? newer.createdAt : older.createdAt,
+      dataset: newer.dataset,
+    };
+  }
+
   private getPreviousFilters(
     filters: ReturnType<BiOverviewService['normalizeQuery']>,
   ) {
@@ -520,7 +701,7 @@ export class BiOverviewService {
     const filters = this.normalizeQuery(query);
     const where = this.buildRecordWhere(filters);
     const pagination = this.normalizePagination(page, pageSize, 100);
-    const [items, total, definitions] = await Promise.all([
+    const [items, total, definitions, fieldMappings] = await Promise.all([
       this.prisma.biDataRecord.findMany({
         where,
         orderBy: [{ recordDate: 'desc' }, { createdAt: 'desc' }],
@@ -541,6 +722,14 @@ export class BiOverviewService {
       }),
       this.prisma.biDataRecord.count({ where }),
       this.getDashboardNameMap(),
+      this.prisma.biFieldMapping.findMany({
+        where: {
+          ...(filters.shopId ? { shopId: filters.shopId } : {}),
+          ...(filters.dashboardType ? { dashboardType: filters.dashboardType } : {}),
+        },
+        orderBy: { sortOrder: 'asc' },
+        select: { targetField: true, fieldType: true },
+      }),
     ]);
 
     const parsedItems = items.map((item) => ({
@@ -560,13 +749,18 @@ export class BiOverviewService {
       groupKey: item.groupKey,
       data: fromJsonString<Record<string, unknown>>(item.data, {}),
     }));
-    const fields = Array.from(
-      new Set(parsedItems.flatMap((item) => Object.keys(item.data))),
+    const fields = Array.from(new Set([
+      ...fieldMappings.map((item) => item.targetField),
+      ...parsedItems.flatMap((item) => Object.keys(item.data)),
+    ]));
+    const fieldTypes = Object.fromEntries(
+      fieldMappings.map((item) => [item.targetField, item.fieldType]),
     );
 
     return {
       items: parsedItems,
       fields,
+      fieldTypes,
       total,
       page: pagination.page,
       pageSize: pagination.pageSize,
