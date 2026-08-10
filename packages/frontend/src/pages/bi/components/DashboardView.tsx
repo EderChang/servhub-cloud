@@ -1,8 +1,6 @@
 import { Component, useState, useEffect, useCallback, useMemo, useRef, type ErrorInfo, type ReactNode } from 'react';
-import { Alert, Spin, Empty, Row, Col, Button, Space, message, Modal, Table, Popconfirm, Select } from 'antd';
+import { Alert, Spin, Empty, Row, Col, Button, Space, message, Modal, Table, Popconfirm, Select, Dropdown } from 'antd';
 import {
-  WarningOutlined,
-  InfoCircleOutlined,
   DownloadOutlined,
   PictureOutlined,
   DatabaseOutlined,
@@ -14,7 +12,11 @@ import dayjs, { Dayjs } from 'dayjs';
 import DashboardHeader, { DashboardType } from './DashboardHeader';
 import FilterBar, { PeriodType } from './FilterBar';
 import UploadModal from './UploadModal';
-import DashboardGrid, { DashboardWidgetConfig } from './DashboardGrid';
+import DashboardGrid, {
+  appendDashboardWidget,
+  WIDGET_TYPE_OPTIONS,
+  type DashboardWidgetConfig,
+} from './DashboardGrid';
 import KpiCard from './KpiCard';
 import LineChart from './LineChart';
 import BarChart from './BarChart';
@@ -32,6 +34,7 @@ import {
 interface DashboardViewProps {
   dashboardType: DashboardType;
   definition?: BiDashboardDefinition;
+  headerExtra?: ReactNode;
 }
 
 class DashboardWidgetBoundary extends Component<
@@ -143,7 +146,24 @@ function isValidDateRange(value: [Dayjs, Dayjs] | null): value is [Dayjs, Dayjs]
 
 function formatTableValue(value: unknown): string | number {
   if (value == null || value === '') return '-';
-  if (typeof value === 'string' || typeof value === 'number') return value;
+  if (typeof value === 'number') {
+    if (!Number.isFinite(value)) return '-';
+    return Number.isInteger(value) ? value : Number(value.toFixed(4));
+  }
+  if (typeof value === 'string') {
+    const trimmed = value.trim();
+    const isPercent = trimmed.endsWith('%');
+    const normalized = trimmed.replace(/[,，\s]/g, '').replace(/%$/, '');
+    if (/[.eE]/.test(normalized) && /^[-+]?(?:\d+\.?\d*|\.\d+)(?:[eE][-+]?\d+)?$/.test(normalized)) {
+      const parsed = Number(normalized);
+      if (Number.isFinite(parsed)) {
+        const rounded = Number(parsed.toFixed(4));
+        return isPercent ? `${rounded}%` : rounded;
+      }
+      return '-';
+    }
+    return value;
+  }
   if (typeof value === 'boolean') return value ? '是' : '否';
   if (value instanceof Date) return dayjs(value).format('YYYY-MM-DD HH:mm:ss');
 
@@ -188,76 +208,6 @@ function snapshotEscape(value: unknown): string {
   }[char] || char));
 }
 
-const SNAPSHOT_COLORS = ['#1677ff', '#52c41a', '#faad14', '#722ed1', '#13c2c2'];
-
-function snapshotChartSvg(
-  type: 'line' | 'bar',
-  categories: string[],
-  series: Array<{ name: string; data: number[] }>,
-): string {
-  const width = 900;
-  const height = 300;
-  const left = 52;
-  const right = 20;
-  const top = 34;
-  const bottom = 42;
-  const plotWidth = width - left - right;
-  const plotHeight = height - top - bottom;
-  const values = series.flatMap((item) => item.data.map(Number)).filter(Number.isFinite);
-  const max = Math.max(1, ...values);
-  const x = (index: number) => left + (categories.length <= 1 ? plotWidth / 2 : (index / (categories.length - 1)) * plotWidth);
-  const y = (value: number) => top + plotHeight - (Math.max(0, value) / max) * plotHeight;
-  const grid = [0, 0.25, 0.5, 0.75, 1].map((ratio) => {
-    const lineY = top + plotHeight * (1 - ratio);
-    return `<line x1="${left}" y1="${lineY}" x2="${width - right}" y2="${lineY}" stroke="#e5e7eb"/><text x="${left - 8}" y="${lineY + 4}" text-anchor="end" fill="#8c8c8c" font-size="11">${Math.round(max * ratio).toLocaleString()}</text>`;
-  }).join('');
-  const labels = categories.map((label, index) => {
-    const show = categories.length <= 12 || index % Math.ceil(categories.length / 12) === 0 || index === categories.length - 1;
-    return show ? `<text x="${x(index)}" y="${height - 14}" text-anchor="middle" fill="#8c8c8c" font-size="10">${snapshotEscape(label)}</text>` : '';
-  }).join('');
-  const legends = series.map((item, index) => `<g transform="translate(${left + index * 150},12)"><rect width="10" height="10" fill="${SNAPSHOT_COLORS[index % SNAPSHOT_COLORS.length]}"/><text x="16" y="10" fill="#595959" font-size="11">${snapshotEscape(item.name)}</text></g>`).join('');
-  let marks = '';
-  if (type === 'line') {
-    marks = series.map((item, seriesIndex) => {
-      const points = item.data.map((value, index) => `${x(index)},${y(Number(value))}`).join(' ');
-      const dots = item.data.map((value, index) => `<circle cx="${x(index)}" cy="${y(Number(value))}" r="2.5" fill="${SNAPSHOT_COLORS[seriesIndex % SNAPSHOT_COLORS.length]}"/>`).join('');
-      return `<polyline fill="none" stroke="${SNAPSHOT_COLORS[seriesIndex % SNAPSHOT_COLORS.length]}" stroke-width="2.5" points="${points}"/>${dots}`;
-    }).join('');
-  } else {
-    const groupWidth = categories.length ? plotWidth / categories.length : plotWidth;
-    const barWidth = Math.max(2, Math.min(24, groupWidth / Math.max(1, series.length) - 4));
-    marks = series.map((item, seriesIndex) => item.data.map((value, index) => {
-      const barX = left + index * groupWidth + 3 + seriesIndex * (barWidth + 2);
-      const barY = y(Number(value));
-      return `<rect x="${barX}" y="${barY}" width="${barWidth}" height="${top + plotHeight - barY}" rx="3" fill="${SNAPSHOT_COLORS[seriesIndex % SNAPSHOT_COLORS.length]}"/>`;
-    }).join('')).join('');
-  }
-  return `<svg class="snapshot-chart" viewBox="0 0 ${width} ${height}" preserveAspectRatio="xMidYMid meet" role="img">${grid}${marks}${labels}${legends}</svg>`;
-}
-
-function snapshotPieSvg(items: Array<{ name: string; value: number }>): string {
-  const total = items.reduce((sum, item) => sum + Math.max(0, Number(item.value) || 0), 0);
-  if (!total) return '<div class="snapshot-empty">暂无数据</div>';
-  const cx = 150;
-  const cy = 140;
-  const radius = 92;
-  let angle = -Math.PI / 2;
-  const paths = items.slice(0, 8).map((item, index) => {
-    const value = Math.max(0, Number(item.value) || 0);
-    const next = angle + (value / total) * Math.PI * 2;
-    const largeArc = next - angle > Math.PI ? 1 : 0;
-    const x1 = cx + radius * Math.cos(angle);
-    const y1 = cy + radius * Math.sin(angle);
-    const x2 = cx + radius * Math.cos(next);
-    const y2 = cy + radius * Math.sin(next);
-    const path = `<path d="M ${cx} ${cy} L ${x1} ${y1} A ${radius} ${radius} 0 ${largeArc} 1 ${x2} ${y2} Z" fill="${SNAPSHOT_COLORS[index % SNAPSHOT_COLORS.length]}" stroke="#fff" stroke-width="2"><title>${snapshotEscape(item.name)}: ${value}</title></path>`;
-    angle = next;
-    return path;
-  }).join('');
-  const legend = items.slice(0, 8).map((item, index) => `<div><i style="background:${SNAPSHOT_COLORS[index % SNAPSHOT_COLORS.length]}"></i>${snapshotEscape(item.name)}：${Number(item.value || 0).toLocaleString()}</div>`).join('');
-  return `<div class="snapshot-pie"><svg viewBox="0 0 300 280" preserveAspectRatio="xMidYMid meet">${paths}</svg><div class="snapshot-legend">${legend}</div></div>`;
-}
-
 interface KpiConfig {
   title: string;
   field: string;
@@ -278,12 +228,6 @@ const KPI_CONFIGS: Record<string, KpiConfig[]> = {
     { title: '总成交金额', field: 'gmv', aliases: ['销售额', '成交金额', '支付金额', '净销售额'], color: '#1677ff' },
     { title: '转化数', field: 'conversions', aliases: ['转化数', '销售人数', '支付买家数'], color: '#722ed1' },
     { title: '点击量', field: 'clicks', aliases: ['点击量', '访客数', '咨询人数'], color: '#fa8c16' },
-  ],
-  ad: [
-    { title: '总花费', field: 'spend', aliases: ['花费', '消耗', '推广花费', '全站推广花费'], color: '#722ed1' },
-    { title: '总成交金额', field: 'gmv', aliases: ['成交金额', '销售额', '支付金额'], color: '#1677ff' },
-    { title: '点击量', field: 'clicks', aliases: ['点击量', '点击数', '访客数'], color: '#fa8c16' },
-    { title: '展现量', field: 'impressions', aliases: ['展现量', '曝光量', '浏览量'], color: '#52c41a' },
   ],
 };
 
@@ -312,7 +256,6 @@ function resolveKpiMetricField(
 const PRIMARY_METRIC: Record<string, string> = {
   operation: 'gmv',
   service: 'orders',
-  ad: 'spend',
 };
 
 function getKpiConfigs(
@@ -375,7 +318,8 @@ function buildDefaultWidgets(
   return widgets;
 }
 
-export default function DashboardView({ dashboardType, definition }: DashboardViewProps) {
+export default function DashboardView({ dashboardType, definition, headerExtra }: DashboardViewProps) {
+  const dashboardPageRef = useRef<HTMLDivElement>(null);
   const [loading, setLoading] = useState(false);
   const [uploadModalOpen, setUploadModalOpen] = useState(false);
   const [uploadContextLocked, setUploadContextLocked] = useState(false);
@@ -392,7 +336,6 @@ export default function DashboardView({ dashboardType, definition }: DashboardVi
   const [kpiData, setKpiData] = useState<BiKpiSummary | null>(null);
   const [trendData, setTrendData] = useState<BiTrendData | null>(null);
   const [subjectList, setSubjectList] = useState<any[]>([]);
-  const [hasWarning, setHasWarning] = useState(false);
   const [metaInfo, setMetaInfo] = useState<any>(null);
   const [activeFilters, setActiveFilters] = useState<FilterCondition[]>([]);
   const [availableFields, setAvailableFields] = useState<
@@ -581,7 +524,7 @@ export default function DashboardView({ dashboardType, definition }: DashboardVi
 
     // 尝试从缓存恢复（非手动刷新时）
     if (!skipCache) {
-      const cached = readCache<{ kpi: BiKpiSummary | null; trend: BiTrendData | null; subjects: any[]; detail: any[]; detailTotal: number; meta: any; hasWarning: boolean }>(buildCacheKey('main'));
+      const cached = readCache<{ kpi: BiKpiSummary | null; trend: BiTrendData | null; subjects: any[]; detail: any[]; detailTotal: number; meta: any }>(buildCacheKey('main'));
       if (cached) {
         if (requestId !== dataRequestIdRef.current) return;
         setKpiData(cached.data.kpi);
@@ -590,7 +533,6 @@ export default function DashboardView({ dashboardType, definition }: DashboardVi
         setDetailRecords(cached.data.detail);
         setDetailTotal(cached.data.detailTotal);
         if (cached.data.meta) setMetaInfo(cached.data.meta);
-        setHasWarning(cached.data.hasWarning);
         setLoading(false);
         // 后台静默刷新
         setTimeout(() => loadData({ skipCache: true }), 100);
@@ -647,10 +589,9 @@ export default function DashboardView({ dashboardType, definition }: DashboardVi
         ? resolveKpiMetricField(kpiRes.metrics ?? {}, primaryConfig)
         : getPrimaryMetric(dashboardType, definition);
 
-      const [trendRes, subjectRes, anomalyRes, detailRes] = await Promise.all([
+      const [trendRes, subjectRes, detailRes] = await Promise.all([
         biApi.getTrend({ ...params, metricField }).catch(() => null),
         biApi.getSubjectList({ ...params, limit: 10, offset: 0 }).catch(() => null),
-        biApi.getAnomalies(params).catch(() => null),
         biApi.getDetailRecords({
           ...params,
           limit: detailPageSize,
@@ -662,8 +603,6 @@ export default function DashboardView({ dashboardType, definition }: DashboardVi
       if (kpiRes) setKpiData(kpiRes as BiKpiSummary);
       if (trendRes) setTrendData(trendRes as BiTrendData);
       if (subjectRes) setSubjectList(subjectRes?.items || []);
-      // 真实判断是否存在花费>0无成交的异常
-      if (anomalyRes) setHasWarning((anomalyRes as any)?.hasSpendNoConversion ?? false);
       if (detailRes) {
         setDetailRecords(detailRes?.items || []);
         setDetailTotal(detailRes?.total || 0);
@@ -676,7 +615,6 @@ export default function DashboardView({ dashboardType, definition }: DashboardVi
         detail: detailRes?.items || [],
         detailTotal: detailRes?.total || 0,
         meta: metaRes ?? null,
-        hasWarning: (anomalyRes as any)?.hasSpendNoConversion ?? false,
       });
     } catch (e) {
       console.error('加载数据失败', e);
@@ -866,60 +804,66 @@ export default function DashboardView({ dashboardType, definition }: DashboardVi
       return;
     }
     try {
-      const widgetsHtml = widgets.map((widget) => {
-        let content = '<div class="snapshot-empty">暂无数据</div>';
-        if (widget.type === 'kpi') {
-          const config = getKpiConfigs(dashboardType, definition)[widgets.findIndex((item) => item.id === widget.id)] || getKpiConfigs(dashboardType, definition)[0];
-          const metric = (kpiData?.metrics || {})[resolveKpiMetricField(kpiData?.metrics || {}, config)] as any;
-          content = `<div class="snapshot-kpi-value">${snapshotEscape(metric?.sum ?? 0)}</div><div class="snapshot-kpi-meta">较上期：${metric?.changePercent == null ? '—' : `${metric.changePercent >= 0 ? '+' : ''}${Number(metric.changePercent).toFixed(1)}%`}</div>`;
-        } else if (widget.type === 'line' || widget.type === 'bar') {
-          const trend = widgetDataCache[widget.id]?.trend || trendData;
-          content = snapshotChartSvg(widget.type, trend?.categories || [], trend?.series || []);
-        } else if (widget.type === 'pie') {
-          const source = widgetDataCache[widget.id]?.subjects || subjectList;
-          content = snapshotPieSvg(source.slice(0, 8).map((item: any) => ({ name: item.subjectName || item.subjectKey || '未知', value: Number(item.totalCount || Object.values(item.metrics || {})[0] || 0) })));
-        } else if (widget.type === 'table') {
-          const rows = detailRecords.slice(0, 100);
-          const keys = Array.from(new Set(rows.flatMap((row: any) => Object.keys(row.data || {})))).slice(0, 12);
-          content = `<div class="snapshot-table-wrap"><table><thead><tr><th>日期</th>${keys.map((key) => `<th>${snapshotEscape(key)}</th>`).join('')}</tr></thead><tbody>${rows.map((row: any) => `<tr><td>${snapshotEscape(row.recordDate)}</td>${keys.map((key) => `<td>${snapshotEscape(row.data?.[key])}</td>`).join('')}</tr>`).join('')}</tbody></table></div>`;
+      const source = dashboardPageRef.current;
+      if (!source) throw new Error('看板页面尚未渲染');
+      const clone = source.cloneNode(true) as HTMLElement;
+
+      const sourceCanvases = Array.from(source.querySelectorAll('canvas'));
+      const clonedCanvases = Array.from(clone.querySelectorAll('canvas'));
+      sourceCanvases.forEach((canvas, index) => {
+        const clonedCanvas = clonedCanvases[index];
+        if (!clonedCanvas) return;
+        try {
+          const image = document.createElement('img');
+          image.src = canvas.toDataURL('image/png');
+          image.alt = '数据图表';
+          image.style.cssText = clonedCanvas.getAttribute('style') || 'width:100%;height:100%;object-fit:contain;';
+          image.style.maxWidth = '100%';
+          clonedCanvas.replaceWith(image);
+        } catch {
+          clonedCanvas.remove();
         }
-        const gridX = Math.max(0, Math.round((Number(widget.x) || 0) * 2));
-        const gridY = Math.max(0, Math.round((Number(widget.y) || 0) * 2));
-        const gridWidth = Math.max(1, Math.round((Number(widget.w) || 1) * 2));
-        const gridHeight = Math.max(1, Math.round((Number(widget.h) || 1) * 2));
-        return `<section class="snapshot-widget" style="grid-column:${gridX + 1} / span ${gridWidth}; grid-row:${gridY + 1} / span ${gridHeight}"><h2>${snapshotEscape(widget.title)}</h2><div class="snapshot-widget-body">${content}</div></section>`;
-      }).join('');
+      });
+
+      const sourceInputs = Array.from(source.querySelectorAll<HTMLInputElement | HTMLTextAreaElement>('input, textarea'));
+      const clonedInputs = Array.from(clone.querySelectorAll<HTMLInputElement | HTMLTextAreaElement>('input, textarea'));
+      sourceInputs.forEach((input, index) => {
+        const clonedInput = clonedInputs[index];
+        if (clonedInput) {
+          clonedInput.value = input.value;
+          clonedInput.setAttribute('value', input.value);
+        }
+      });
+      clone.querySelectorAll('.widget-actions, .widget-drag-handle, .widget-resize-handle')
+        .forEach((element) => element.remove());
+      clone.setAttribute('data-snapshot', 'true');
+      clone.style.width = `${Math.ceil(source.getBoundingClientRect().width)}px`;
+
+      const documentStyles = Array.from(document.styleSheets).map((sheet) => {
+        try {
+          return Array.from(sheet.cssRules).map((rule) => rule.cssText).join('\n');
+        } catch {
+          return '';
+        }
+      }).join('\n');
+      const theme = document.documentElement.getAttribute('data-theme') || 'light';
       const html = `<!doctype html>
-<html lang="zh-CN">
+<html lang="zh-CN" data-theme="${snapshotEscape(theme)}">
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>${snapshotEscape(definition?.name || `${dashboardType} 数据看板`)}</title>
+<title>${snapshotEscape(definition?.name || (dashboardType === 'service' ? '客服数据看板' : '运营数据看板'))}</title>
 <style>
-*{box-sizing:border-box}
-html,body{margin:0;padding:0;max-width:100%;overflow-x:hidden;background:#f0f2f5;color:#1f2937;font-family:"PingFang SC","Microsoft YaHei",sans-serif}
-.snapshot-page{width:100%;max-width:1400px;margin:0 auto;padding:24px;overflow:hidden}
-.snapshot-grid{display:grid;grid-template-columns:repeat(96,minmax(0,1fr));grid-auto-rows:18px;gap:4px;width:100%;min-width:0}
-.snapshot-widget{min-width:0;max-width:100%;padding:16px;background:#fff;border:1px solid #e5e7eb;border-radius:10px;display:flex;flex-direction:column;overflow:hidden;min-height:0}
-.snapshot-widget h2{flex-shrink:0;margin:0 0 12px;border-left:3px solid #1677ff;padding-left:10px;font-size:16px;color:#374151}
-.snapshot-widget-body{flex:1;min-width:0;min-height:0;overflow:hidden;position:relative}
-.snapshot-chart{display:block;width:100%;height:100%}
-.snapshot-kpi-value{font-size:32px;font-weight:600;margin-top:28px}
-.snapshot-kpi-meta{margin-top:18px;color:#8c8c8c;font-size:13px}
-.snapshot-empty{padding:48px;text-align:center;color:#9ca3af}
-.snapshot-pie{display:flex;align-items:center;justify-content:center;width:100%;height:100%;gap:18px}
-.snapshot-pie svg{flex-shrink:1;max-width:52%;max-height:100%;width:auto;height:auto}
-.snapshot-legend{min-width:0;font-size:12px;line-height:2;overflow:hidden}
-.snapshot-legend div{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
-.snapshot-legend i{display:inline-block;width:10px;height:10px;border-radius:2px;margin-right:6px}
-.snapshot-table-wrap{width:100%;max-width:100%;height:100%;overflow:auto}
-table{width:100%;max-width:100%;table-layout:fixed;border-collapse:collapse;font-size:12px}
-th,td{max-width:220px;padding:8px 10px;border-bottom:1px solid #edf0f2;text-align:center;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
-th{background:#f8fafc;color:#4b5563;position:sticky;top:0}
-@media(max-width:900px){.snapshot-page{padding:12px}.snapshot-grid{display:block}.snapshot-widget{min-height:260px;margin-bottom:12px}.snapshot-widget[style]{grid-column:auto!important;grid-row:auto!important}}
+${documentStyles}
+html,body{margin:0;min-width:${Math.ceil(source.getBoundingClientRect().width)}px;background:#f0f2f5;overflow:auto}
+body{padding:16px;font-family:-apple-system,BlinkMacSystemFont,"Segoe UI","PingFang SC","Microsoft YaHei",sans-serif}
+.bi-dashboard-page{min-height:0!important;margin:0 auto;animation:none!important}
+.bi-dashboard-page::before{display:none!important}
+.dashboard-widget-shell{animation:none!important}
+button,.ant-segmented,.ant-select,.ant-picker,.ant-radio-group{pointer-events:none!important}
 </style>
 </head>
-<body><main class="snapshot-page"><div class="snapshot-grid">${widgetsHtml}</div></main></body>
+<body>${clone.outerHTML}</body>
 </html>`;
       const blob = new Blob([html], { type: 'text/html;charset=utf-8' });
       const url = window.URL.createObjectURL(blob as unknown as Blob);
@@ -931,7 +875,8 @@ th{background:#f8fafc;color:#4b5563;position:sticky;top:0}
       a.remove();
       window.setTimeout(() => window.URL.revokeObjectURL(url), 1000);
       message.success('看板快照已导出');
-    } catch {
+    } catch (error) {
+      console.error('导出看板快照失败', error);
       message.error('导出快照失败');
     }
   };
@@ -1339,16 +1284,29 @@ th{background:#f8fafc;color:#4b5563;position:sticky;top:0}
   const allowCustomLayout = currentShop?.config?.allowCustomDashboardLayout !== false;
 
   const validDateRange = isValidDateRange(dateRange) ? dateRange : null;
-  const dateRangeStr = validDateRange
-    ? `${validDateRange[0].format('YYYY-MM-DD')} ~ ${validDateRange[1].format('YYYY-MM-DD')}`
-    : '未选择';
+  const addWidgetAction = allowCustomLayout ? (
+    <Dropdown
+      menu={{
+        items: WIDGET_TYPE_OPTIONS.map((option) => ({
+          key: option.type,
+          icon: option.icon,
+          label: option.label,
+          onClick: () => handleWidgetsChange(appendDashboardWidget(widgets, option.type)),
+        })),
+      }}
+      placement="bottomRight"
+    >
+      <Button icon={<PlusOutlined />}>添加组件</Button>
+    </Dropdown>
+  ) : null;
 
   return (
-    <div className="bi-dashboard-page" style={{ padding: 16, minHeight: '100%' }}>
+    <div ref={dashboardPageRef} className="bi-dashboard-page" style={{ padding: 16, minHeight: '100%' }}>
       <DashboardHeader
         dashboardType={dashboardType}
         dashboardName={definition?.name ? `${definition.name}数据看板` : undefined}
         dashboardColor={definition?.color}
+        extra={headerExtra}
         dateRange={
           validDateRange
             ? [validDateRange[0].format('YYYY-MM-DD'), validDateRange[1].format('YYYY-MM-DD')]
@@ -1363,27 +1321,7 @@ th{background:#f8fafc;color:#4b5563;position:sticky;top:0}
         generateTime={metaInfo?.generatedAt}
       />
 
-      {dashboardType === 'ad' && hasWarning && (
-        <Alert
-          icon={<WarningOutlined />}
-          message="存在花费 > 0 但无成交的投放数据，请检查异常投放计划"
-          type="warning"
-          showIcon
-          style={{ marginBottom: 16 }}
-        />
-      )}
-
-      <Alert
-        icon={<InfoCircleOutlined />}
-        message="环比：日比前日（区间汇总比上一等长区间） · 周比上一自然周 · 月比上一自然月"
-        description={`当前数据范围：${dateRangeStr}`}
-        type="info"
-        showIcon
-        style={{ marginBottom: 16 }}
-      />
-
-      {}
-        {datasets.length > 0 && (
+      {datasets.length > 0 && (
           <div style={{ marginBottom: 8, display: 'flex', alignItems: 'center', gap: 8 }}>
             <span style={{ color: '#595959', fontSize: 12 }}>数据集：</span>
             <Select
@@ -1453,6 +1391,7 @@ th{background:#f8fafc;color:#4b5563;position:sticky;top:0}
             </Button>
           </Space>
         }
+        trailingAction={addWidgetAction}
       />
 
       {shops.length === 0 ? (
@@ -1475,6 +1414,7 @@ th{background:#f8fafc;color:#4b5563;position:sticky;top:0}
                 renderWidget={renderWidget}
                 availableFields={availableFields}
                 editable={allowCustomLayout}
+                showAddButton={false}
               />
             </Col>
           </Row>
@@ -1492,8 +1432,7 @@ th{background:#f8fafc;color:#4b5563;position:sticky;top:0}
         dashboardOptions={[
           { value: 'operation', label: '运营看板' },
           { value: 'service', label: '客服看板' },
-          { value: 'ad', label: '投放看板' },
-          ...(definition && !['operation', 'service', 'ad'].includes(definition.key)
+          ...(definition && !['operation', 'service'].includes(definition.key)
             ? [{ value: definition.key, label: definition.name }]
             : []),
         ]}

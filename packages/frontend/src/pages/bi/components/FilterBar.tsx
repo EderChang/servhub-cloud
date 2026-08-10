@@ -1,6 +1,6 @@
 import { Button, Select, DatePicker, Space, Radio } from 'antd';
-import { ReloadOutlined, CloudUploadOutlined, SettingOutlined } from '@ant-design/icons';
-import { useNavigate } from 'react-router-dom';
+import { ReloadOutlined, CloudUploadOutlined } from '@ant-design/icons';
+import type { ReactNode } from 'react';
 import dayjs, { Dayjs } from 'dayjs';
 import FieldFilter, { type FilterCondition } from './FieldFilter';
 
@@ -23,6 +23,7 @@ interface FilterBarProps {
   activeFilters?: FilterCondition[];
   onFiltersChange?: (filters: FilterCondition[]) => void;
   extraActions?: React.ReactNode;
+  trailingAction?: ReactNode;
 }
 
 const PERIOD_OPTIONS = [
@@ -59,9 +60,8 @@ export default function FilterBar({
   activeFilters = [],
   onFiltersChange,
   extraActions,
+  trailingAction,
 }: FilterBarProps) {
-  const navigate = useNavigate();
-
   return (
     <div
       className="bi-filter-toolbar"
@@ -124,9 +124,7 @@ export default function FilterBar({
         <Button icon={<CloudUploadOutlined />} type="primary" onClick={onUploadClick}>
           上传数据
         </Button>
-        <Button icon={<SettingOutlined />} onClick={() => navigate('/bi/config')}>
-          配置
-        </Button>
+        {trailingAction}
       </Space>
     </div>
   );

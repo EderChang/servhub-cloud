@@ -512,7 +512,7 @@ model BiShop {
 model BiFieldMapping {
   id            String   @id @default(cuid())
   shopId        String
-  dashboardType String // operation | service | ad
+  dashboardType String // operation | service | custom key
   sourceField   String // 源字段名（Excel列名）
   targetField   String // 目标字段名（系统标准字段）
   fieldType     String // string | number | date | boolean
@@ -533,7 +533,7 @@ model BiDataset {
   id            String   @id @default(cuid())
   shopId        String
   apiSourceId   String?
-  dashboardType String // operation | service | ad
+  dashboardType String // operation | service | custom key
   name          String // 数据集名称
   sourceType    String // excel | feishu_base | api
   sourceName    String? // 来源名称（文件名/多维表格名等）
@@ -580,7 +580,7 @@ model BiDashboardLayout {
   id            String   @id @default(cuid())
   shopId        String
   userId        String?
-  dashboardType String // operation | service | ad
+  dashboardType String // operation | service | custom key
   name          String // 布局名称
   isDefault     Boolean  @default(false)
   layout        String? // JSON: 整体布局配置（列数、间距等）
@@ -597,7 +597,7 @@ model BiDashboardLayout {
 model BiAnomalyRule {
   id            String   @id @default(cuid())
   shopId        String
-  dashboardType String // operation | service | ad
+  dashboardType String // operation | service | custom key
   fieldKey      String // 检测的字段
   ruleName      String // 规则名称
   conditionType String   @default("change_percent") // change_percent | absolute | threshold
@@ -618,7 +618,7 @@ model BiAnomalyRule {
 model BiApiSource {
   id            String    @id @default(cuid())
   shopId        String
-  dashboardType String // operation | service | ad
+  dashboardType String // operation | service | custom key
   sourceType    String // feishu_base | http_api
   name          String // 数据源名称
   config        String // JSON: 连接配置（app_id、table_id、url、headers等）

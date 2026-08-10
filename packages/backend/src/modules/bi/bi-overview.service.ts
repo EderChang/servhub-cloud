@@ -50,19 +50,6 @@ const BUILTIN_DASHBOARD_DEFINITIONS = [
       { field: 'clicks', title: '点击量', color: '#fa8c16', aliases: ['点击量', '访客数', '咨询人数'] },
     ]),
   },
-  {
-    key: 'ad',
-    name: '投放看板',
-    color: '#722ed1',
-    isSystem: true,
-    primaryMetric: 'spend',
-    metrics: JSON.stringify([
-      { field: 'spend', title: '总花费', color: '#722ed1', aliases: ['花费', '消耗', '推广花费', '全站推广花费'] },
-      { field: 'gmv', title: '总成交金额', color: '#1677ff', aliases: ['成交金额', '销售额', '支付金额'] },
-      { field: 'clicks', title: '点击量', color: '#fa8c16', aliases: ['点击量', '点击数', '访客数'] },
-      { field: 'impressions', title: '展现量', color: '#52c41a', aliases: ['展现量', '曝光量', '浏览量'] },
-    ]),
-  },
 ];
 
 @Injectable()
@@ -77,14 +64,14 @@ export class BiOverviewService {
     const previousFilters = this.getPreviousFilters(filters);
     const [definitions, shops, datasets, recordGroups, subjects, dateRange, recordCount, currentMetricRecords, previousMetricRecords] = await Promise.all([
       this.prisma.biDashboardDefinition.findMany({
-        where: { isActive: true, key: { not: 'overview' } },
+        where: { isActive: true, key: { notIn: ['overview', 'ad'] } },
         orderBy: [{ isSystem: 'desc' }, { createdAt: 'asc' }],
         select: { key: true, name: true, color: true, isSystem: true, primaryMetric: true, metrics: true },
       }),
       this.prisma.biShop.findMany({
         where: {
           status: 'active',
-          datasets: { some: { status: 'completed', dashboardType: { not: 'overview' } } },
+          datasets: { some: { status: 'completed', dashboardType: { notIn: ['overview', 'ad'] } } },
         },
         orderBy: { createdAt: 'asc' },
         select: { id: true, name: true, platform: true },
@@ -603,6 +590,9 @@ export class BiOverviewService {
     if (dashboardType === 'overview') {
       throw new BadRequestException('数据纵览不是业务数据来源');
     }
+    if (dashboardType === 'ad') {
+      throw new BadRequestException('投放看板已停用');
+    }
 
     return {
       dashboardType,
@@ -638,7 +628,7 @@ export class BiOverviewService {
       status: 'completed',
       dashboardType: filters.dashboardType
         ? filters.dashboardType
-        : { not: 'overview' },
+        : { notIn: ['overview', 'ad'] },
       ...(filters.shopId ? { shopId: filters.shopId } : {}),
       ...(and.length ? { AND: and } : {}),
     };
@@ -655,7 +645,7 @@ export class BiOverviewService {
           status: 'completed',
           dashboardType: filters.dashboardType
             ? filters.dashboardType
-            : { not: 'overview' },
+            : { notIn: ['overview', 'ad'] },
           ...(filters.shopId ? { shopId: filters.shopId } : {}),
         },
       },
@@ -705,6 +695,7 @@ export class BiOverviewService {
 
   private async getDashboardNameMap() {
     const definitions = await this.prisma.biDashboardDefinition.findMany({
+      where: { key: { not: 'ad' } },
       select: { key: true, name: true },
     });
     return new Map(definitions.map((item) => [item.key, item.name]));

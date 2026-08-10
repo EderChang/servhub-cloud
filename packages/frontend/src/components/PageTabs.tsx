@@ -32,9 +32,9 @@ const PATH_LABELS: Record<string, string> = {
 
 const BI_LABELS: Record<string, string> = {
   overview: '数据纵览',
+  commerce: '电商 BI 中心',
   operation: '运营看板',
   service: '客服看板',
-  ad: '投放看板',
   config: '数据配置',
 };
 

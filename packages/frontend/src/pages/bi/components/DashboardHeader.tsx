@@ -4,10 +4,10 @@ import {
   CustomerServiceOutlined,
   FundOutlined,
   InfoCircleOutlined,
-  RiseOutlined,
   ShoppingCartOutlined,
 } from '@ant-design/icons';
 import dayjs from 'dayjs';
+import type { ReactNode } from 'react';
 
 const { Title, Text } = Typography;
 
@@ -21,12 +21,12 @@ interface DashboardHeaderProps {
   generateTime?: string;
   dashboardName?: string;
   dashboardColor?: string;
+  extra?: ReactNode;
 }
 
 const TYPE_CONFIG: Record<string, { title: string; icon: React.ReactNode; color: string }> = {
   operation: { title: '运营数据看板', icon: <FundOutlined />, color: '#1677ff' },
   service: { title: '客服数据看板', icon: <CustomerServiceOutlined />, color: '#52c41a' },
-  ad: { title: '投放数据看板', icon: <BarChartOutlined />, color: '#722ed1' },
 };
 
 export default function DashboardHeader({
@@ -37,6 +37,7 @@ export default function DashboardHeader({
   generateTime,
   dashboardName,
   dashboardColor,
+  extra,
 }: DashboardHeaderProps) {
   const preset = TYPE_CONFIG[dashboardType];
   const config = preset ?? {
@@ -52,41 +53,40 @@ export default function DashboardHeader({
         display: 'flex',
         alignItems: 'center',
         justifyContent: 'space-between',
-        marginBottom: 18,
+        marginBottom: 12,
         flexWrap: 'wrap',
-        gap: 12,
+        gap: 10,
       }}
     >
-      <div className="bi-dashboard-hero-main" style={{ display: 'flex', alignItems: 'center', gap: 14 }}>
+      <div className="bi-dashboard-hero-main" style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
         <div
           className="bi-dashboard-hero-icon"
           style={{
-            width: 48,
-            height: 48,
-            borderRadius: 14,
-            background: `linear-gradient(145deg, ${config.color}, ${config.color}bb)`,
-            color: config.color,
+            width: 40,
+            height: 40,
+            borderRadius: 8,
+            background: config.color,
+            color: '#fff',
             display: 'flex',
             alignItems: 'center',
             justifyContent: 'center',
-            fontSize: 22,
+            fontSize: 18,
           }}
         >
-          <span style={{ color: '#fff' }}>{config.icon}</span>
+          <span>{config.icon}</span>
         </div>
-        <div>
+        <div className="bi-dashboard-hero-copy">
           <div className="bi-dashboard-eyebrow"><ShoppingCartOutlined /> 电商经营分析中心</div>
-          <Title level={3} style={{ margin: '2px 0 0' }}>
-            {config.title}
-          </Title>
-          <Text type="secondary" style={{ fontSize: 12.5 }}>
-            <RiseOutlined style={{ marginRight: 5 }} />
-            经营指标、渠道趋势与转化效率的统一分析视图
-          </Text>
+          <div className="bi-dashboard-title-row">
+            <Title level={4} style={{ margin: 0, lineHeight: 1.25 }}>
+              {config.title}
+            </Title>
+            {extra}
+          </div>
         </div>
       </div>
 
-      <Space className="bi-dashboard-meta" size={[8, 8]} wrap>
+      <Space className="bi-dashboard-meta" size={[6, 6]} wrap>
         {dateRange && (
           <Tag color="blue" style={{ margin: 0 }} icon={<InfoCircleOutlined />}>
             数据区间：{dateRange[0]} ~ {dateRange[1]}

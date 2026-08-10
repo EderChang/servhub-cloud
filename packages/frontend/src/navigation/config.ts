@@ -17,9 +17,7 @@ export const BUILT_IN_NAVIGATION_ITEMS: BuiltInNavigationItem[] = [
   { key: 'group-collab', label: '工作协作', location: '一级导航', sortOrder: 150 },
   { key: 'group-bi', label: '数据看板', location: '一级导航', sortOrder: 200 },
   { key: '/bi/overview', label: '数据纵览', location: '数据看板', sortOrder: -10 },
-  { key: '/bi/operation', label: '运营看板', location: '数据看板', sortOrder: 0 },
-  { key: '/bi/service', label: '客服看板', location: '数据看板', sortOrder: 10 },
-  { key: '/bi/ad', label: '投放看板', location: '数据看板', sortOrder: 20 },
+  { key: '/bi/commerce', label: '电商 BI 中心', location: '数据看板', sortOrder: 0 },
   { key: '/bi/config', label: '数据配置', location: '数据看板', sortOrder: 900 },
   { key: 'group-hrms', label: 'HRMS', location: '一级导航', sortOrder: 250 },
   { key: '/hrms/prediction', label: '人力测算', location: 'HRMS', sortOrder: 0 },
@@ -76,14 +74,20 @@ export function normalizeNavigationSettings(
   const savedItems = new Map(
     (Array.isArray(value?.items) ? value.items : []).map((item) => [item.key, item]),
   );
-  const items: NavigationItemSetting[] = BUILT_IN_NAVIGATION_ITEMS.map((item) => ({
-    key: item.key,
-    label: savedItems.get(item.key)?.label || item.label,
-    visible: savedItems.get(item.key)?.visible ?? true,
-    sortOrder: savedItems.get(item.key)?.sortOrder ?? item.sortOrder,
-  }));
+  const legacyCommerceSetting = savedItems.get('/bi/operation') || savedItems.get('/bi/service');
+  const items: NavigationItemSetting[] = BUILT_IN_NAVIGATION_ITEMS.map((item) => {
+    const saved = savedItems.get(item.key)
+      || (item.key === '/bi/commerce' ? legacyCommerceSetting : undefined);
+    return {
+      key: item.key,
+      label: savedItems.get(item.key)?.label || item.label,
+      visible: saved?.visible ?? true,
+      sortOrder: saved?.sortOrder ?? item.sortOrder,
+    };
+  });
 
   for (const item of savedItems.values()) {
+    if (item.key === '/bi/operation' || item.key === '/bi/service' || item.key === '/bi/ad') continue;
     if (!items.some((known) => known.key === item.key)) items.push(item);
   }
 

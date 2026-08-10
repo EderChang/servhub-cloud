@@ -67,7 +67,7 @@ const DEFAULT_WIDGETS: DashboardWidgetConfig[] = [
     y: 15,
     w: 48,
     h: 14,
-    config: { visibleFields: ['spend', 'gmv', 'orders', 'clicks', 'impressions', 'conversions'] },
+    config: { visibleFields: ['gmv', 'orders', 'clicks', 'impressions', 'conversions'] },
   },
 ];
 

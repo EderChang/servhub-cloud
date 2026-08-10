@@ -311,7 +311,6 @@ export default function UploadModal({
             options={dashboardOptions || [
               { value: 'operation', label: '运营版' },
               { value: 'service', label: '客服版' },
-              { value: 'ad', label: '投放版' },
             ]}
             disabled={lockContext}
           />

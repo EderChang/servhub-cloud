@@ -62,9 +62,10 @@ interface DashboardGridProps {
   availableFields?: Array<{ value: string; label: string; type?: 'number' | 'string' }>;
   widgetTemplates?: DashboardWidgetTemplate[];
   showDataConfiguration?: boolean;
+  showAddButton?: boolean;
 }
 
-const WIDGET_TYPE_OPTIONS: Array<{
+export const WIDGET_TYPE_OPTIONS: Array<{
   type: WidgetType;
   label: string;
   icon: React.ReactNode;
@@ -76,6 +77,28 @@ const WIDGET_TYPE_OPTIONS: Array<{
   { type: 'pie', label: '饼图', icon: <PieChartOutlined />, defaultSize: { w: 16, h: 10 } },
   { type: 'table', label: '数据表格', icon: <TableOutlined />, defaultSize: { w: 24, h: 14 } },
 ];
+
+export function appendDashboardWidget(
+  widgets: DashboardWidgetConfig[],
+  type: WidgetType,
+): DashboardWidgetConfig[] {
+  const typeConfig = WIDGET_TYPE_OPTIONS.find((item) => item.type === type);
+  if (!typeConfig) return widgets;
+  const maxY = widgets.reduce((max, widget) => Math.max(max, widget.y + widget.h), 0);
+  return [
+    ...widgets,
+    {
+      id: `widget-${Date.now()}`,
+      type,
+      title: typeConfig.label,
+      x: 0,
+      y: maxY,
+      w: typeConfig.defaultSize.w,
+      h: typeConfig.defaultSize.h,
+      config: {},
+    },
+  ];
+}
 
 const GRID_COLS = 48;
 const WIDGET_HEIGHT = 40;
@@ -193,6 +216,7 @@ export default function DashboardGrid({
   availableFields = [],
   widgetTemplates,
   showDataConfiguration = true,
+  showAddButton = true,
 }: DashboardGridProps) {
   const [draggingId, setDraggingId] = useState<string | null>(null);
   const [dragStart, setDragStart] = useState<{
@@ -239,22 +263,7 @@ export default function DashboardGrid({
 
   const addWidget = useCallback(
     (type: WidgetType) => {
-      const typeConfig = WIDGET_TYPE_OPTIONS.find((t) => t.type === type);
-      if (!typeConfig) return;
-
-      const maxY = localWidgetsRef.current.reduce((max, w) => Math.max(max, w.y + w.h), 0);
-      const newWidget: DashboardWidgetConfig = {
-        id: `widget-${Date.now()}`,
-        type,
-        title: typeConfig.label,
-        x: 0,
-        y: maxY,
-        w: typeConfig.defaultSize.w,
-        h: typeConfig.defaultSize.h,
-        config: {},
-      };
-
-      commitChange([...localWidgetsRef.current, newWidget]);
+      commitChange(appendDashboardWidget(localWidgetsRef.current, type));
     },
     [commitChange],
   );
@@ -580,7 +589,7 @@ export default function DashboardGrid({
 
   return (
     <div>
-      {editable && (
+      {editable && showAddButton && (
         <div style={{ marginBottom: 12, textAlign: 'right' }}>
           <Dropdown menu={{ items: addMenuItems }} placement="bottomRight">
             <Button type="primary" icon={<PlusOutlined />}>
@@ -765,8 +774,8 @@ export default function DashboardGrid({
             } }}
           >
             <AppstoreOutlined style={{ fontSize: 48, color: '#d9d9d9', marginBottom: 16 }} />
-            <p style={{ color: '#999', marginBottom: 16 }}>暂无组件，点击右上角添加</p>
-            {editable && (
+            <p style={{ color: '#999', marginBottom: 16 }}>暂无组件，请使用上方“添加组件”按钮</p>
+            {editable && showAddButton && (
               <Dropdown menu={{ items: addMenuItems }} placement="bottom">
                 <Button type="primary" icon={<PlusOutlined />}>
                   添加组件
@@ -825,7 +834,7 @@ export default function DashboardGrid({
               <Form.Item
                 name="metricField"
                 label="指标字段"
-                tooltip="图表展示的数值字段，如花费、GMV、点击量等"
+                tooltip="图表展示的数值字段，如 GMV、订单量、点击量等"
               >
                 <Select
                   allowClear

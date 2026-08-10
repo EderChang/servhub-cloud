@@ -103,7 +103,6 @@ interface DataSource {
 const BUILTIN_DASHBOARD_TYPE_OPTIONS = [
   { value: 'operation', label: '运营看板' },
   { value: 'service', label: '客服看板' },
-  { value: 'ad', label: '投放看板' },
 ];
 
 const PLATFORM_OPTIONS = [

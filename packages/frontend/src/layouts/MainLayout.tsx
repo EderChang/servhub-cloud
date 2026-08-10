@@ -434,11 +434,11 @@ export default function MainLayout() {
       return !inactiveDashboards.has(key);
     };
     if (isBuiltinDashboardActive('/bi/overview')) addBiItem('/bi/overview', '数据纵览', -10, <DashboardOutlined />);
-    if (isBuiltinDashboardActive('/bi/operation')) addBiItem('/bi/operation', '运营看板', 0, <FundOutlined />);
-    if (isBuiltinDashboardActive('/bi/service')) addBiItem('/bi/service', '客服看板', 10, <CustomerServiceOutlined />);
-    if (isBuiltinDashboardActive('/bi/ad')) addBiItem('/bi/ad', '投放看板', 20, <BarChartOutlined />);
+    if (isBuiltinDashboardActive('/bi/operation') || isBuiltinDashboardActive('/bi/service')) {
+      addBiItem('/bi/commerce', '电商 BI 中心', 0, <FundOutlined />);
+    }
     dashboardDefinitions
-      .filter((item) => item.isActive && !item.isSystem)
+      .filter((item) => item.isActive && !item.isSystem && item.key !== 'ad')
       .forEach((dashboard, index) => {
         const key = `/bi/custom/${dashboard.key}`;
         const itemSetting = setting(key, dashboard.name, 100 + index);

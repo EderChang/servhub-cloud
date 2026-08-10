@@ -493,11 +493,10 @@ async runBiV2Seed(): Promise<void> {
       createdShops.push({ id: created.id, name: created.name, shopKey: created.shopKey });
     }
 
-    // 2. 创建字段映射（每个店铺 × 3 个看板类型）
-    const dashboardTypes = ['operation', 'service', 'ad'];
+    // 2. 创建字段映射（每个店铺 × 2 个看板类型）
+    const dashboardTypes = ['operation', 'service'];
     const fieldMappings = [
       { sourceField: '日期', targetField: 'date', fieldType: 'date', formatHint: 'YYYY-MM-DD', isRequired: true },
-      { sourceField: '花费', targetField: 'spend', fieldType: 'number', isRequired: true },
       { sourceField: '展现量', targetField: 'impressions', fieldType: 'number' },
       { sourceField: '点击量', targetField: 'clicks', fieldType: 'number' },
       { sourceField: '成交金额', targetField: 'gmv', fieldType: 'number' },
@@ -533,14 +532,14 @@ async runBiV2Seed(): Promise<void> {
       }
     }
 
-    // 3. 创建数据集和示例数据记录（仅天猫旗舰店 × 投放看板）
+    // 3. 创建天猫旗舰店的运营和客服示例数据
     const tmallShop = createdShops.find((s) => s.shopKey === 'tmall_flagship');
     if (!tmallShop) return;
 
     const subjects = [
-      { subjectKey: 'plan_001', subjectName: '主推款推广计划' },
-      { subjectKey: 'plan_002', subjectName: '新品测款计划' },
-      { subjectKey: 'plan_003', subjectName: '品牌词计划' },
+      { subjectKey: 'product_001', subjectName: '主推商品' },
+      { subjectKey: 'product_002', subjectName: '新品商品' },
+      { subjectKey: 'product_003', subjectName: '常销商品' },
     ];
 
     for (const dt of dashboardTypes) {
@@ -570,12 +569,11 @@ async runBiV2Seed(): Promise<void> {
 
         for (const subject of subjects) {
           // 生成有波动但合理的随机数据
-          const baseSpend = 500 + Math.random() * 1500;
-          const baseImpressions = baseSpend * (15 + Math.random() * 10);
+          const baseImpressions = 7500 + Math.random() * 30000;
           const baseClicks = baseImpressions * (0.02 + Math.random() * 0.03);
-          const baseGmv = baseSpend * (1.5 + Math.random() * 3);
           const baseOrders = Math.floor(baseClicks * (0.03 + Math.random() * 0.04));
           const baseConversions = Math.floor(baseOrders * 0.8);
+          const baseGmv = baseOrders * (80 + Math.random() * 240);
 
           await tx.biDataRecord.create({
             data: {
@@ -586,7 +584,6 @@ async runBiV2Seed(): Promise<void> {
               subjectName: subject.subjectName,
               groupKey: dt,
               data: JSON.stringify({
-                spend: Math.round(baseSpend * 100) / 100,
                 impressions: Math.round(baseImpressions),
                 clicks: Math.round(baseClicks),
                 gmv: Math.round(baseGmv * 100) / 100,

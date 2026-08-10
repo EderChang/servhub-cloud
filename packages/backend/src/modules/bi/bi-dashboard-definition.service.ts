@@ -43,20 +43,6 @@ const BUILTIN_DASHBOARD_DEFINITIONS = [
       { field: 'clicks', title: '点击量', color: '#fa8c16', aliases: ['点击量', '访客数', '咨询人数'], aggregation: 'sum', showInOverview: true },
     ],
   },
-  {
-    key: 'ad',
-    name: '投放看板',
-    description: '广告投放与转化指标',
-    icon: 'bar-chart',
-    color: '#722ed1',
-    primaryMetric: 'spend',
-    metrics: [
-      { field: 'spend', title: '总花费', color: '#722ed1', aliases: ['花费', '消耗', '推广花费', '全站推广花费'], aggregation: 'sum', showInOverview: true },
-      { field: 'gmv', title: '总成交金额', color: '#1677ff', aliases: ['成交金额', '销售额', '支付金额'], aggregation: 'sum', showInOverview: true },
-      { field: 'clicks', title: '点击量', color: '#fa8c16', aliases: ['点击量', '点击数', '访客数'], aggregation: 'sum', showInOverview: true },
-      { field: 'impressions', title: '展现量', color: '#52c41a', aliases: ['展现量', '曝光量', '浏览量'], aggregation: 'sum', showInOverview: true },
-    ],
-  },
 ] as const;
 
 @Injectable()
@@ -66,13 +52,18 @@ export class BiDashboardDefinitionService {
   async list(includeInactive = false) {
     await this.ensureBuiltinDefinitions();
     const items = await this.prisma.biDashboardDefinition.findMany({
-      where: includeInactive ? undefined : { isActive: true },
+      where: includeInactive
+        ? { key: { not: 'ad' } }
+        : { isActive: true, key: { not: 'ad' } },
       orderBy: [{ isSystem: 'desc' }, { createdAt: 'asc' }],
     });
     return items.map((item) => this.transform(item));
   }
 
   async getByKey(key: string) {
+    if (key === 'ad') {
+      throw new NotFoundException('看板实体不存在');
+    }
     await this.ensureBuiltinDefinitions();
     const item = await this.prisma.biDashboardDefinition.findUnique({
       where: { key },
@@ -84,6 +75,9 @@ export class BiDashboardDefinitionService {
   }
 
   async create(dto: CreateDashboardDefinitionDto, user: AuthenticatedUser) {
+    if (dto.key === 'ad') {
+      throw new BadRequestException('该看板标识已停用');
+    }
     const exists = await this.prisma.biDashboardDefinition.findUnique({
       where: { key: dto.key },
       select: { id: true },
@@ -160,6 +154,13 @@ export class BiDashboardDefinitionService {
   }
 
   private async ensureBuiltinDefinitions() {
+    await this.prisma.$transaction([
+      this.prisma.biDashboardDefinition.deleteMany({ where: { key: 'ad' } }),
+      this.prisma.biDashboardLayout.deleteMany({ where: { dashboardType: 'ad' } }),
+      this.prisma.biFieldMapping.deleteMany({ where: { dashboardType: 'ad' } }),
+      this.prisma.biAnomalyRule.deleteMany({ where: { dashboardType: 'ad' } }),
+      this.prisma.biApiSource.deleteMany({ where: { dashboardType: 'ad' } }),
+    ]);
     await Promise.all(BUILTIN_DASHBOARD_DEFINITIONS.map((definition) =>
       this.prisma.biDashboardDefinition.upsert({
         where: { key: definition.key },

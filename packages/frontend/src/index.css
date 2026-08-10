@@ -626,17 +626,6 @@ a {
   position: relative;
 }
 
-.bi-dashboard-page::before {
-  position: fixed;
-  inset: 82px 0 0;
-  z-index: 0;
-  pointer-events: none;
-  content: '';
-  background:
-    radial-gradient(circle at 74% 9%, rgba(22, 119, 255, 0.07), transparent 28%),
-    radial-gradient(circle at 24% 30%, rgba(19, 194, 194, 0.045), transparent 24%);
-}
-
 .bi-dashboard-page > * {
   position: relative;
   z-index: 1;
@@ -645,7 +634,7 @@ a {
 .bi-dashboard-hero {
   position: relative;
   overflow: visible;
-  padding: 0 0 14px;
+  padding: 0 0 10px;
   border: 0;
   border-bottom: 1px solid var(--bi-border);
   border-radius: 0;
@@ -663,9 +652,54 @@ a {
   z-index: 1;
 }
 
+.bi-dashboard-hero-copy {
+  min-width: 0;
+}
+
+.bi-dashboard-title-row {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  flex-wrap: wrap;
+}
+
+.bi-dashboard-switcher {
+  width: 230px;
+  max-width: 100%;
+}
+
+.bi-dashboard-switcher .ant-segmented {
+  padding: 3px;
+  border-radius: 8px;
+  background: rgba(226, 232, 240, 0.62);
+}
+
+.bi-dashboard-switcher .ant-segmented-thumb {
+  transition: transform 220ms cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+.bi-dashboard-switcher .ant-segmented-item {
+  min-height: 30px;
+  border-radius: 6px;
+}
+
+.bi-dashboard-switcher .ant-segmented-item-label {
+  display: flex;
+  height: 100%;
+  align-items: center;
+  justify-content: center;
+}
+
+.bi-dashboard-switcher-label {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  font-weight: 650;
+}
+
 .bi-dashboard-hero-icon {
-  box-shadow: 0 12px 26px rgba(22, 119, 255, 0.24);
-  animation: bi-icon-float 4.8s ease-in-out infinite;
+  flex: 0 0 auto;
+  box-shadow: 0 7px 18px rgba(22, 119, 255, 0.2);
 }
 
 .bi-dashboard-eyebrow {
@@ -677,8 +711,8 @@ a {
 }
 
 .bi-dashboard-meta .ant-tag {
-  padding: 4px 9px;
-  border-radius: 999px;
+  padding: 2px 7px;
+  border-radius: 6px;
   background: rgba(255, 255, 255, 0.72);
   backdrop-filter: blur(8px);
 }
@@ -687,7 +721,7 @@ a {
 .overview-edit-actions {
   padding: 10px 12px;
   border: 1px solid var(--bi-border);
-  border-radius: 14px;
+  border-radius: 8px;
   background: rgba(255, 255, 255, 0.84);
   box-shadow: 0 8px 24px rgba(15, 23, 42, 0.045);
   backdrop-filter: blur(14px);
@@ -697,7 +731,7 @@ a {
 .bi-visual-card,
 .bi-dashboard-page .dashboard-widget-shell .ant-card {
   border-color: var(--bi-border) !important;
-  border-radius: 14px !important;
+  border-radius: 8px !important;
   box-shadow: 0 7px 22px rgba(15, 23, 42, 0.045);
 }
 
@@ -740,12 +774,6 @@ html[data-theme='dark'] .bi-dashboard-page {
   --bi-shadow: 0 12px 34px rgba(0, 0, 0, 0.28);
 }
 
-html[data-theme='dark'] .bi-dashboard-page::before {
-  background:
-    radial-gradient(circle at 74% 9%, rgba(59, 130, 246, 0.09), transparent 28%),
-    radial-gradient(circle at 24% 30%, rgba(45, 212, 191, 0.05), transparent 24%);
-}
-
 html[data-theme='dark'] .bi-filter-toolbar,
 html[data-theme='dark'] .overview-edit-actions {
   border-color: rgba(148, 163, 184, 0.16);
@@ -767,12 +795,10 @@ html[data-theme='dark'] .overview-edit-actions {
   to { opacity: 1; transform: translateY(0) scale(1); }
 }
 
-@keyframes bi-icon-float {
-  50% { transform: translateY(-3px) rotate(1deg); }
-}
-
 @media (max-width: 768px) {
-  .bi-dashboard-hero { padding: 16px; border-radius: 14px; }
+  .bi-dashboard-hero { padding: 0 0 10px; border-radius: 0; }
+  .bi-dashboard-title-row { gap: 8px; }
+  .bi-dashboard-switcher { width: min(100%, 230px); }
   .bi-dashboard-meta { width: 100%; }
   .bi-filter-toolbar { padding: 8px; }
 }
@@ -780,7 +806,6 @@ html[data-theme='dark'] .overview-edit-actions {
 @media (prefers-reduced-motion: reduce) {
   .servhub-page-stage,
   .dashboard-widget-shell,
-  .bi-dashboard-hero-icon,
   .ant-modal,
   .ant-drawer-content,
   .ant-dropdown,

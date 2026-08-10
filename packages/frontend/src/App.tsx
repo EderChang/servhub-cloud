@@ -36,9 +36,7 @@ const NotFound = lazy(() => import('./pages/NotFound'));
 const RecordList = lazy(() => import('./pages/records/RecordList'));
 const RecordDetail = lazy(() => import('./pages/records/RecordDetail'));
 const RecordEdit = lazy(() => import('./pages/records/RecordEdit'));
-const OperationDashboard = lazy(() => import('./pages/bi/OperationDashboard'));
-const ServiceDashboard = lazy(() => import('./pages/bi/ServiceDashboard'));
-const AdDashboard = lazy(() => import('./pages/bi/AdDashboard'));
+const CommerceDashboard = lazy(() => import('./pages/bi/CommerceDashboard'));
 const BiConfig = lazy(() => import('./pages/bi/BiConfig'));
 const CustomDashboard = lazy(() => import('./pages/bi/CustomDashboard'));
 const OverviewDashboard = lazy(() => import('./pages/bi/OverviewDashboard'));
@@ -260,9 +258,10 @@ export default function App() {
               <Route path="record/:entityName/:id/edit" element={<RequireRecordPermission action="update"><RecordEdit /></RequireRecordPermission>} />
               {}
               <Route path="bi/overview" element={<RequirePermission entity="BiDashboard" action="read"><OverviewDashboard /></RequirePermission>} />
-              <Route path="bi/operation" element={<RequirePermission entity="BiDashboard" action="read"><OperationDashboard /></RequirePermission>} />
-              <Route path="bi/service" element={<RequirePermission entity="BiDashboard" action="read"><ServiceDashboard /></RequirePermission>} />
-              <Route path="bi/ad" element={<RequirePermission entity="BiDashboard" action="read"><AdDashboard /></RequirePermission>} />
+              <Route path="bi/commerce" element={<RequirePermission entity="BiDashboard" action="read"><CommerceDashboard /></RequirePermission>} />
+              <Route path="bi/operation" element={<RequirePermission entity="BiDashboard" action="read"><Navigate to="/bi/commerce?view=operation" replace /></RequirePermission>} />
+              <Route path="bi/service" element={<RequirePermission entity="BiDashboard" action="read"><Navigate to="/bi/commerce?view=service" replace /></RequirePermission>} />
+              <Route path="bi/ad" element={<Navigate to="/bi/commerce" replace />} />
               <Route path="bi/custom/:dashboardType" element={<RequirePermission entity="BiDashboard" action="read"><CustomDashboard /></RequirePermission>} />
               <Route path="bi/config" element={<RequirePermission entity="BiConfig" action="read"><BiConfig /></RequirePermission>} />
               {}
