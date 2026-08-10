@@ -246,7 +246,7 @@ export class BiUploadService {
       throw new BadRequestException('缺少 dashboardType 参数');
     }
     if (dashboardType === 'overview') {
-      throw new BadRequestException('数据纵览为只读看板，不能上传数据');
+      throw new BadRequestException('保留看板标识 overview 不可上传数据');
     }
 
     const shop = await this.prisma.biShop.findUnique({
@@ -296,7 +296,7 @@ export class BiUploadService {
       throw new BadRequestException('缺少 dashboardType 参数');
     }
     if (dashboardType === 'overview') {
-      throw new BadRequestException('数据纵览为只读看板，不能上传数据');
+      throw new BadRequestException('保留看板标识 overview 不可上传数据');
     }
     if (!datasetName) {
       throw new BadRequestException('缺少数据集名称');

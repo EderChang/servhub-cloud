@@ -551,7 +551,6 @@ export default function BiConfig() {
             metrics: dashboard.metrics.map((metric, index) => ({
               ...metric,
               aggregation: metric.aggregation ?? 'sum',
-              showInOverview: metric.showInOverview !== false,
               color: metric.color ?? ['#1677ff', '#52c41a', '#722ed1', '#fa8c16'][index % 4],
             })),
           }
@@ -581,7 +580,6 @@ export default function BiConfig() {
             color: metric.color || ['#1677ff', '#52c41a', '#722ed1', '#fa8c16'][index % 4],
             aliases: metric.aliases ?? existingMetric?.aliases ?? [],
             aggregation: metric.aggregation || 'sum',
-            showInOverview: metric.showInOverview !== false,
           };
         })
         .filter((metric: any) => metric.field);
@@ -1002,7 +1000,6 @@ export default function BiConfig() {
       key: 'metrics',
       render: (_: unknown, record: BiDashboardDefinition) =>
         record.metrics
-          ?.filter((metric) => metric.showInOverview !== false)
           .map((metric) => `${metric.title}（${AGGREGATION_LABELS[metric.aggregation ?? 'sum']}）`)
           .join('、') || '-',
     },
@@ -1778,8 +1775,8 @@ export default function BiConfig() {
                 <Alert
                   type="info"
                   showIcon
-                  message="纵览卡片配置"
-                  description="选择要在数据纵览展示的指标，并为每张卡片设置计算方式。最多配置 12 张卡片。"
+                  message="看板默认指标"
+                  description="配置该看板默认显示的 KPI 指标、计算方式和颜色。最多配置 12 项。"
                   style={{ marginBottom: 16 }}
                 />
                 {fields.map((formField, index) => (
@@ -1793,7 +1790,7 @@ export default function BiConfig() {
                     }}
                   >
                     <Row gutter={12} align="middle">
-                      <Col span={5}>
+                      <Col span={6}>
                         <Form.Item
                           {...formField}
                           name={[formField.name, 'field']}
@@ -1803,7 +1800,7 @@ export default function BiConfig() {
                           <Input placeholder="如：销售额" />
                         </Form.Item>
                       </Col>
-                      <Col span={5}>
+                      <Col span={6}>
                         <Form.Item
                           {...formField}
                           name={[formField.name, 'title']}
@@ -1822,7 +1819,7 @@ export default function BiConfig() {
                           <Select options={AGGREGATION_OPTIONS} />
                         </Form.Item>
                       </Col>
-                      <Col span={3}>
+                      <Col span={4}>
                         <Form.Item
                           {...formField}
                           name={[formField.name, 'color']}
@@ -1832,16 +1829,6 @@ export default function BiConfig() {
                         </Form.Item>
                       </Col>
                       <Col span={4}>
-                        <Form.Item
-                          {...formField}
-                          name={[formField.name, 'showInOverview']}
-                          label="纵览显示"
-                          valuePropName="checked"
-                        >
-                          <Switch />
-                        </Form.Item>
-                      </Col>
-                      <Col span={3}>
                         <Form.Item label="操作">
                           <Tooltip title="删除卡片">
                             <Button
@@ -1864,11 +1851,10 @@ export default function BiConfig() {
                   disabled={fields.length >= 12}
                   onClick={() => add({
                     aggregation: 'sum',
-                    showInOverview: true,
                     color: ['#1677ff', '#52c41a', '#722ed1', '#fa8c16'][fields.length % 4],
                   })}
                 >
-                  新增卡片
+                  新增指标
                 </Button>
               </>
             )}

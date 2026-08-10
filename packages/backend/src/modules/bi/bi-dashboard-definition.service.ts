@@ -23,10 +23,10 @@ const BUILTIN_DASHBOARD_DEFINITIONS = [
     color: '#1677ff',
     primaryMetric: 'gmv',
     metrics: [
-      { field: 'gmv', title: '总成交金额', color: '#1677ff', aliases: ['销售额', '成交金额', '支付金额', '净销售额', '下单金额'], aggregation: 'sum', showInOverview: true },
-      { field: 'orders', title: '成交订单', color: '#52c41a', aliases: ['订单数', '成交订单数', '支付子订单数', '支付父订单数', '销售量'], aggregation: 'sum', showInOverview: true },
-      { field: 'impressions', title: '展现量', color: '#722ed1', aliases: ['展现量', '浏览量', '商品浏览量'], aggregation: 'sum', showInOverview: true },
-      { field: 'clicks', title: '点击量', color: '#fa8c16', aliases: ['点击量', '访客数', '商品访客数'], aggregation: 'sum', showInOverview: true },
+      { field: 'gmv', title: '总成交金额', color: '#1677ff', aliases: ['销售额', '成交金额', '支付金额', '净销售额', '下单金额'], aggregation: 'sum' },
+      { field: 'orders', title: '成交订单', color: '#52c41a', aliases: ['订单数', '成交订单数', '支付子订单数', '支付父订单数', '销售量'], aggregation: 'sum' },
+      { field: 'impressions', title: '展现量', color: '#722ed1', aliases: ['展现量', '浏览量', '商品浏览量'], aggregation: 'sum' },
+      { field: 'clicks', title: '点击量', color: '#fa8c16', aliases: ['点击量', '访客数', '商品访客数'], aggregation: 'sum' },
     ],
   },
   {
@@ -37,10 +37,10 @@ const BUILTIN_DASHBOARD_DEFINITIONS = [
     color: '#52c41a',
     primaryMetric: 'orders',
     metrics: [
-      { field: 'orders', title: '成交订单', color: '#52c41a', aliases: ['订单数', '成交订单数', '支付子订单数', '支付父订单数'], aggregation: 'sum', showInOverview: true },
-      { field: 'gmv', title: '总成交金额', color: '#1677ff', aliases: ['销售额', '成交金额', '支付金额', '净销售额'], aggregation: 'sum', showInOverview: true },
-      { field: 'conversions', title: '转化数', color: '#722ed1', aliases: ['转化数', '销售人数', '支付买家数'], aggregation: 'sum', showInOverview: true },
-      { field: 'clicks', title: '点击量', color: '#fa8c16', aliases: ['点击量', '访客数', '咨询人数'], aggregation: 'sum', showInOverview: true },
+      { field: 'orders', title: '成交订单', color: '#52c41a', aliases: ['订单数', '成交订单数', '支付子订单数', '支付父订单数'], aggregation: 'sum' },
+      { field: 'gmv', title: '总成交金额', color: '#1677ff', aliases: ['销售额', '成交金额', '支付金额', '净销售额'], aggregation: 'sum' },
+      { field: 'conversions', title: '转化数', color: '#722ed1', aliases: ['转化数', '销售人数', '支付买家数'], aggregation: 'sum' },
+      { field: 'clicks', title: '点击量', color: '#fa8c16', aliases: ['点击量', '访客数', '咨询人数'], aggregation: 'sum' },
     ],
   },
 ] as const;

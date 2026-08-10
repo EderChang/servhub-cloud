@@ -15,8 +15,6 @@ import { BiApiSourceController } from './bi-api-source.controller';
 import { BiApiSourceService } from './bi-api-source.service';
 import { BiDashboardDefinitionController } from './bi-dashboard-definition.controller';
 import { BiDashboardDefinitionService } from './bi-dashboard-definition.service';
-import { BiOverviewController } from './bi-overview.controller';
-import { BiOverviewService } from './bi-overview.service';
 
 @Module({
   controllers: [
@@ -28,7 +26,6 @@ import { BiOverviewService } from './bi-overview.service';
     BiConfigController,
     BiApiSourceController,
     BiDashboardDefinitionController,
-    BiOverviewController,
   ],
   providers: [
     BiShopService,
@@ -39,7 +36,6 @@ import { BiOverviewService } from './bi-overview.service';
     BiConfigService,
     BiApiSourceService,
     BiDashboardDefinitionService,
-    BiOverviewService,
   ],
   exports: [
     BiShopService,
@@ -50,7 +46,6 @@ import { BiOverviewService } from './bi-overview.service';
     BiConfigService,
     BiApiSourceService,
     BiDashboardDefinitionService,
-    BiOverviewService,
   ],
 })
 export class BiModule {}

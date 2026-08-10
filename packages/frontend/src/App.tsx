@@ -39,7 +39,6 @@ const RecordEdit = lazy(() => import('./pages/records/RecordEdit'));
 const CommerceDashboard = lazy(() => import('./pages/bi/CommerceDashboard'));
 const BiConfig = lazy(() => import('./pages/bi/BiConfig'));
 const CustomDashboard = lazy(() => import('./pages/bi/CustomDashboard'));
-const OverviewDashboard = lazy(() => import('./pages/bi/OverviewDashboard'));
 const IframePage = lazy(() => import('./pages/iframe/IframePage'));
 const HrmsPrediction = lazy(() => import('./pages/hrms/HrmsPrediction'));
 const HrmsDataSources = lazy(() => import('./pages/hrms/HrmsDataSources'));
@@ -120,7 +119,7 @@ function AuthenticatedHome() {
     ['Ticket', '/tickets'],
     ['Approval', '/approval'],
     ['KnowledgeBase', '/knowledge'],
-    ['BiDashboard', '/bi/overview'],
+    ['BiDashboard', '/bi/commerce'],
     ['HrmsPrediction', '/hrms/prediction'],
     ['HrmsDataSource', '/hrms/data-sources'],
     ['HrmsAttendance', '/hrms/attendance'],
@@ -257,7 +256,6 @@ export default function App() {
               <Route path="record/:entityName/:id" element={<RequireRecordPermission action="read"><RecordDetail /></RequireRecordPermission>} />
               <Route path="record/:entityName/:id/edit" element={<RequireRecordPermission action="update"><RecordEdit /></RequireRecordPermission>} />
               {}
-              <Route path="bi/overview" element={<RequirePermission entity="BiDashboard" action="read"><OverviewDashboard /></RequirePermission>} />
               <Route path="bi/commerce" element={<RequirePermission entity="BiDashboard" action="read"><CommerceDashboard /></RequirePermission>} />
               <Route path="bi/operation" element={<RequirePermission entity="BiDashboard" action="read"><Navigate to="/bi/commerce?view=operation" replace /></RequirePermission>} />
               <Route path="bi/service" element={<RequirePermission entity="BiDashboard" action="read"><Navigate to="/bi/commerce?view=service" replace /></RequirePermission>} />

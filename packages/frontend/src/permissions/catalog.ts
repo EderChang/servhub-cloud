@@ -41,7 +41,7 @@ export const SYSTEM_PERMISSION_RESOURCES: PermissionResource[] = [
   { key: 'Comment', label: '评论与协作', group: '实体与工单', description: '查看、添加、编辑和删除记录评论', actions: MANAGE },
   { key: 'Activity', label: '活动记录', group: '实体与工单', description: '查看实体和工单的操作活动', actions: READ },
   { key: 'Workflow', label: '工作流', group: '自动化', description: '配置、启停和删除工作流', actions: MANAGE },
-  { key: 'BiDashboard', label: '数据看板', group: '数据看板', description: '查看和维护数据纵览及各类看板', actions: [...MANAGE, 'export', 'share'] },
+  { key: 'BiDashboard', label: '数据看板', group: '数据看板', description: '查看和维护运营、客服及自定义看板', actions: [...MANAGE, 'export', 'share'] },
   { key: 'BiDashboardLayout', label: '看板实体与布局', group: '数据看板', description: '维护自定义看板入口、布局和默认配置', actions: MANAGE },
   { key: 'BiShop', label: '店铺管理', group: '数据看板', description: '维护看板使用的店铺和平台信息', actions: MANAGE },
   { key: 'BiDataset', label: '数据集管理', group: '数据看板', description: '上传、查看、导出和删除看板数据集', actions: [...MANAGE, 'export'] },

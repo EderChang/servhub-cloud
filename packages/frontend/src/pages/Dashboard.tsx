@@ -29,12 +29,10 @@ import {
   UnorderedListOutlined,
   UndoOutlined,
   UserOutlined,
-  DatabaseOutlined,
-  ShopOutlined,
 } from '@ant-design/icons';
 import ReactECharts from 'echarts-for-react';
-import { biApi, dashboardApi } from '../api';
-import type { Activity, BiOverviewSummary, DynamicRecord } from '../api';
+import { dashboardApi } from '../api';
+import type { Activity, DynamicRecord } from '../api';
 import DashboardGrid, {
   type DashboardWidgetConfig,
   type DashboardWidgetTemplate,
@@ -49,7 +47,6 @@ import {
   STATUS_COLORS,
   STATUS_LABELS,
 } from '../utils';
-import { useAuthStore } from '../stores/auth';
 
 interface Stats {
   total: number;
@@ -68,13 +65,7 @@ type HomeWidgetSource =
   | 'priority'
   | 'trend'
   | 'tasks'
-  | 'activities'
-  | 'biRecords'
-  | 'biSubjects'
-  | 'biShops'
-  | 'biDashboards'
-  | 'biTrend'
-  | 'biDistribution';
+  | 'activities';
 
 const { Text, Title } = Typography;
 
@@ -86,14 +77,8 @@ const DEFAULT_WIDGETS: DashboardWidgetConfig[] = [
   { id: 'home-status', type: 'pie', title: '工单状态分布', x: 0, y: 5, w: 24, h: 10, config: { source: 'status' } },
   { id: 'home-priority', type: 'bar', title: '工单优先级', x: 24, y: 5, w: 24, h: 10, config: { source: 'priority' } },
   { id: 'home-trend', type: 'line', title: '近 30 天创建趋势', x: 0, y: 15, w: 48, h: 9, config: { source: 'trend' } },
-  { id: 'home-bi-records', type: 'kpi', title: '看板数据记录', x: 0, y: 24, w: 12, h: 5, config: { source: 'biRecords' } },
-  { id: 'home-bi-subjects', type: 'kpi', title: '业务主体', x: 12, y: 24, w: 12, h: 5, config: { source: 'biSubjects' } },
-  { id: 'home-bi-shops', type: 'kpi', title: '经营店铺', x: 24, y: 24, w: 12, h: 5, config: { source: 'biShops' } },
-  { id: 'home-bi-dashboards', type: 'kpi', title: '数据看板', x: 36, y: 24, w: 12, h: 5, config: { source: 'biDashboards' } },
-  { id: 'home-bi-trend', type: 'line', title: '电商数据记录趋势', x: 0, y: 29, w: 30, h: 10, config: { source: 'biTrend' } },
-  { id: 'home-bi-distribution', type: 'pie', title: '看板数据分布', x: 30, y: 29, w: 18, h: 10, config: { source: 'biDistribution' } },
-  { id: 'home-tasks', type: 'table', title: '我的待办', x: 0, y: 39, w: 24, h: 12, config: { source: 'tasks' } },
-  { id: 'home-activities', type: 'table', title: '最近活动', x: 24, y: 39, w: 24, h: 12, config: { source: 'activities' } },
+  { id: 'home-tasks', type: 'table', title: '我的待办', x: 0, y: 24, w: 24, h: 12, config: { source: 'tasks' } },
+  { id: 'home-activities', type: 'table', title: '最近活动', x: 24, y: 24, w: 24, h: 12, config: { source: 'activities' } },
 ];
 
 const WIDGET_TEMPLATES: DashboardWidgetTemplate[] = [
@@ -106,28 +91,20 @@ const WIDGET_TEMPLATES: DashboardWidgetTemplate[] = [
   { key: 'trend', label: '创建趋势', icon: <FundOutlined />, type: 'line', title: '近 30 天创建趋势', w: 48, h: 9, config: { source: 'trend' } },
   { key: 'tasks', label: '我的待办', icon: <UnorderedListOutlined />, type: 'table', title: '我的待办', w: 24, h: 12, config: { source: 'tasks' } },
   { key: 'activities', label: '最近活动', icon: <HistoryOutlined />, type: 'table', title: '最近活动', w: 24, h: 12, config: { source: 'activities' } },
-  { key: 'biRecords', label: '看板数据记录', icon: <DatabaseOutlined />, type: 'kpi', title: '看板数据记录', w: 12, h: 5, config: { source: 'biRecords' } },
-  { key: 'biSubjects', label: '业务主体', icon: <FundOutlined />, type: 'kpi', title: '业务主体', w: 12, h: 5, config: { source: 'biSubjects' } },
-  { key: 'biShops', label: '经营店铺', icon: <ShopOutlined />, type: 'kpi', title: '经营店铺', w: 12, h: 5, config: { source: 'biShops' } },
-  { key: 'biDashboards', label: '数据看板数量', icon: <BarChartOutlined />, type: 'kpi', title: '数据看板', w: 12, h: 5, config: { source: 'biDashboards' } },
-  { key: 'biTrend', label: '电商数据趋势', icon: <FundOutlined />, type: 'line', title: '电商数据记录趋势', w: 30, h: 10, config: { source: 'biTrend' } },
-  { key: 'biDistribution', label: '看板数据分布', icon: <PieChartOutlined />, type: 'pie', title: '看板数据分布', w: 18, h: 10, config: { source: 'biDistribution' } },
 ];
 
 function isBiWidget(widget: DashboardWidgetConfig) {
   return String(widget.config?.source ?? '').startsWith('bi');
 }
 
-function cloneDefaultWidgets(includeBi = true) {
-  return DEFAULT_WIDGETS.filter((widget) => includeBi || !isBiWidget(widget)).map((widget) => ({
+function cloneDefaultWidgets() {
+  return DEFAULT_WIDGETS.map((widget) => ({
     ...widget,
     config: { ...widget.config },
   }));
 }
 
 export default function Dashboard() {
-  const hasPermission = useAuthStore((state) => state.hasPermission);
-  const canReadBi = hasPermission('BiDashboard', 'read');
   const [loading, setLoading] = useState(true);
   const [layoutLoaded, setLayoutLoaded] = useState(false);
   const [savingLayout, setSavingLayout] = useState(false);
@@ -139,8 +116,7 @@ export default function Dashboard() {
   const [trend, setTrend] = useState<{ dates: string[]; values: number[] } | null>(null);
   const [activities, setActivities] = useState<Activity[]>([]);
   const [myTasks, setMyTasks] = useState<DynamicRecord[]>([]);
-  const [biSummary, setBiSummary] = useState<BiOverviewSummary | null>(null);
-  const [widgets, setWidgets] = useState<DashboardWidgetConfig[]>(() => cloneDefaultWidgets(canReadBi));
+  const [widgets, setWidgets] = useState<DashboardWidgetConfig[]>(cloneDefaultWidgets);
 
   const load = useCallback(async () => {
     setLoading(true);
@@ -154,9 +130,8 @@ export default function Dashboard() {
         dashboardApi.recentActivities(10),
         dashboardApi.myTasks(),
         dashboardApi.getLayout(),
-        canReadBi ? biApi.getOverviewSummary() : Promise.resolve(null),
       ]);
-      const [statsResult, statusResult, priorityResult, trendResult, activityResult, taskResult, layoutResult, biResult] = results;
+      const [statsResult, statusResult, priorityResult, trendResult, activityResult, taskResult, layoutResult] = results;
       if (statsResult.status === 'fulfilled') setStats(statsResult.value);
       if (statusResult.status === 'fulfilled') setByStatus(statusResult.value);
       if (priorityResult.status === 'fulfilled') setByPriority(priorityResult.value);
@@ -166,14 +141,13 @@ export default function Dashboard() {
       if (layoutResult.status === 'fulfilled') {
         setWidgets(
           layoutResult.value.customized
-            ? layoutResult.value.widgets as DashboardWidgetConfig[]
-            : cloneDefaultWidgets(canReadBi),
+            ? (layoutResult.value.widgets as DashboardWidgetConfig[]).filter((widget) => !isBiWidget(widget))
+            : cloneDefaultWidgets(),
         );
       } else {
-        setWidgets(cloneDefaultWidgets(canReadBi));
+        setWidgets(cloneDefaultWidgets());
       }
       setLayoutLoaded(true);
-      if (biResult.status === 'fulfilled') setBiSummary(biResult.value);
 
       if (results.slice(0, 6).every((result) => result.status === 'rejected')) {
         const firstError = results[0] as PromiseRejectedResult;
@@ -185,7 +159,7 @@ export default function Dashboard() {
     } finally {
       setLoading(false);
     }
-  }, [canReadBi]);
+  }, []);
 
   useEffect(() => {
     void load();
@@ -248,46 +222,6 @@ export default function Dashboard() {
     }],
   }), [trend]);
 
-  const biTrendOption = useMemo(() => ({
-    color: biSummary?.recordTrend.series.map((item) => item.color) ?? ['#1677ff'],
-    tooltip: { trigger: 'axis', axisPointer: { type: 'line' } },
-    legend: { top: 0, type: 'scroll' },
-    grid: { left: 42, right: 18, top: 42, bottom: 30 },
-    xAxis: {
-      type: 'category',
-      boundaryGap: false,
-      data: biSummary?.recordTrend.categories ?? [],
-      axisLine: { lineStyle: { color: '#d9d9d9' } },
-    },
-    yAxis: { type: 'value', minInterval: 1, splitLine: { lineStyle: { type: 'dashed', color: '#eef2f7' } } },
-    series: (biSummary?.recordTrend.series ?? []).map((item) => ({
-      name: item.name,
-      type: 'line',
-      data: item.data,
-      smooth: true,
-      symbol: 'none',
-      lineStyle: { width: 2.5 },
-      areaStyle: { opacity: 0.08 },
-    })),
-  }), [biSummary]);
-
-  const biDistributionOption = useMemo(() => ({
-    tooltip: { trigger: 'item', formatter: '{b}<br/>{c} 条 · {d}%' },
-    legend: { bottom: 0, type: 'scroll' },
-    series: [{
-      type: 'pie',
-      radius: ['48%', '72%'],
-      center: ['50%', '43%'],
-      label: { show: false },
-      itemStyle: { borderColor: '#fff', borderWidth: 3, borderRadius: 8 },
-      data: (biSummary?.dashboardDistribution ?? []).map((item) => ({
-        name: item.name,
-        value: item.recordCount,
-        itemStyle: { color: item.color },
-      })),
-    }],
-  }), [biSummary]);
-
   const saveWidgets = useCallback(async (nextWidgets: DashboardWidgetConfig[]) => {
     setWidgets(nextWidgets);
     setSavingLayout(true);
@@ -306,9 +240,9 @@ export default function Dashboard() {
       content: '当前的组件顺序、大小和显示设置将恢复为系统默认。',
       okText: '恢复默认',
       cancelText: '取消',
-      onOk: () => saveWidgets(cloneDefaultWidgets(canReadBi)),
+      onOk: () => saveWidgets(cloneDefaultWidgets()),
     });
-  }, [canReadBi, saveWidgets]);
+  }, [saveWidgets]);
 
   const renderWidget = useCallback((widget: DashboardWidgetConfig) => {
     const source = widget.config?.source as HomeWidgetSource | undefined;
@@ -321,10 +255,6 @@ export default function Dashboard() {
       todayNew: { value: stats?.todayNew ?? 0, icon: <PlusOutlined />, color: '#52c41a' },
       pending: { value: stats?.pending ?? 0, icon: <ClockCircleOutlined />, color: '#faad14' },
       assignedToMe: { value: stats?.assignedToMe ?? 0, icon: <UserOutlined />, color: '#722ed1' },
-      biRecords: { value: biSummary?.totals.recordCount ?? 0, icon: <DatabaseOutlined />, color: '#13c2c2' },
-      biSubjects: { value: biSummary?.totals.subjectCount ?? 0, icon: <FundOutlined />, color: '#2f54eb' },
-      biShops: { value: biSummary?.totals.shopCount ?? 0, icon: <ShopOutlined />, color: '#fa8c16' },
-      biDashboards: { value: biSummary?.totals.dashboardCount ?? 0, icon: <BarChartOutlined />, color: '#eb2f96' },
     };
     const kpi = source ? kpiConfig[source] : undefined;
     if (kpi) {
@@ -364,31 +294,6 @@ export default function Dashboard() {
             <Empty description="暂无数据" style={{ paddingTop: 30 }} />
           ) : (
             <ReactECharts option={option} style={{ height: '100%', minHeight: 160 }} />
-          )}
-        </Card>
-      );
-    }
-
-    if (source === 'biTrend' || source === 'biDistribution') {
-      const empty = source === 'biTrend'
-        ? !(biSummary?.recordTrend.categories.length && biSummary.recordTrend.series.length)
-        : !(biSummary?.dashboardDistribution.some((item) => item.recordCount > 0));
-      return (
-        <Card
-          className="bi-visual-card"
-          title={widget.title}
-          size="small"
-          style={{ height: '100%' }}
-          extra={<Link to="/bi/overview">进入数据纵览</Link>}
-          styles={{ body: { height: 'calc(100% - 39px)', padding: 10 } }}
-        >
-          {empty ? (
-            <Empty description={canReadBi ? '暂无数据看板数据' : '暂无数据看板访问权限'} style={{ paddingTop: 30 }} />
-          ) : (
-            <ReactECharts
-              option={source === 'biTrend' ? biTrendOption : biDistributionOption}
-              style={{ height: '100%', minHeight: 160 }}
-            />
           )}
         </Card>
       );
@@ -463,7 +368,7 @@ export default function Dashboard() {
     }
 
     return <Card style={{ height: '100%' }}><Empty description="未知组件" /></Card>;
-  }, [activities, biDistributionOption, biSummary, biTrendOption, byPriority.length, byStatus.length, canReadBi, myTasks, priorityBarOption, stats, statusPieOption, trend, trendLineOption]);
+  }, [activities, byPriority.length, byStatus.length, myTasks, priorityBarOption, stats, statusPieOption, trend, trendLineOption]);
 
   if (loading) {
     return <div style={{ textAlign: 'center', padding: '60px 0' }}><Spin size="large" tip="加载仪表盘..." /></div>;
@@ -486,7 +391,7 @@ export default function Dashboard() {
         <div>
           <Title level={3} style={{ margin: 0 }}>仪表盘</Title>
           <Text type="secondary">
-            {customizing ? '可拖拽组件、调整大小、修改标题或增删模块' : '工单运营、个人待办与电商数据看板综合概览'}
+            {customizing ? '可拖拽组件、调整大小、修改标题或增删模块' : '工单运营与个人待办概览'}
           </Text>
         </div>
         <Space wrap>
@@ -511,7 +416,7 @@ export default function Dashboard() {
           onChange={(nextWidgets) => void saveWidgets(nextWidgets)}
           renderWidget={renderWidget}
           editable={customizing}
-          widgetTemplates={canReadBi ? WIDGET_TEMPLATES : WIDGET_TEMPLATES.filter((template) => !String(template.config?.source ?? '').startsWith('bi'))}
+          widgetTemplates={WIDGET_TEMPLATES}
           showDataConfiguration={false}
         />
       )}

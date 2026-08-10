@@ -659,7 +659,7 @@ export class BiApiSourceService {
 
   private async assertReferences(shopId: string, dashboardType: string) {
     if (dashboardType === 'overview') {
-      throw new BadRequestException('数据纵览为只读看板，不能绑定数据源');
+      throw new BadRequestException('保留看板标识 overview 不可绑定数据源');
     }
     const [shop, dashboard] = await Promise.all([
       this.prisma.biShop.findUnique({ where: { id: shopId }, select: { id: true } }),

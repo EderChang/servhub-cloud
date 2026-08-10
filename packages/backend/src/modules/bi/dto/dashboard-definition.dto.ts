@@ -40,7 +40,7 @@ export class DashboardMetricDto {
   aliases?: string[];
 
   @ApiPropertyOptional({
-    description: '纵览卡片计算方式',
+    description: '看板指标计算方式',
     enum: ['sum', 'avg', 'count', 'max', 'min'],
     default: 'sum',
   })
@@ -48,10 +48,6 @@ export class DashboardMetricDto {
   @IsIn(['sum', 'avg', 'count', 'max', 'min'])
   aggregation?: 'sum' | 'avg' | 'count' | 'max' | 'min';
 
-  @ApiPropertyOptional({ description: '是否在数据纵览中显示', default: true })
-  @IsOptional()
-  @IsBoolean()
-  showInOverview?: boolean;
 }
 
 export class CreateDashboardDefinitionDto {

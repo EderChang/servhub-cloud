@@ -127,7 +127,7 @@ export class BiLayoutService {
     isDefault?: boolean;
   }, userId?: string) {
     if (dto.dashboardType === 'overview') {
-      throw new BadRequestException('数据纵览使用固定布局，不能保存自定义布局');
+      throw new BadRequestException('保留看板标识 overview 不可保存布局');
     }
     if (dto.isDefault) {
       await this.clearDefault(dto.shopId, dto.dashboardType, userId);

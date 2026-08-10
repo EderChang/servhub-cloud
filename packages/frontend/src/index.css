@@ -717,8 +717,7 @@ a {
   backdrop-filter: blur(8px);
 }
 
-.bi-filter-toolbar,
-.overview-edit-actions {
+.bi-filter-toolbar {
   padding: 10px 12px;
   border: 1px solid var(--bi-border);
   border-radius: 8px;
@@ -774,8 +773,7 @@ html[data-theme='dark'] .bi-dashboard-page {
   --bi-shadow: 0 12px 34px rgba(0, 0, 0, 0.28);
 }
 
-html[data-theme='dark'] .bi-filter-toolbar,
-html[data-theme='dark'] .overview-edit-actions {
+html[data-theme='dark'] .bi-filter-toolbar {
   border-color: rgba(148, 163, 184, 0.16);
   background: rgba(20, 20, 20, 0.84);
 }

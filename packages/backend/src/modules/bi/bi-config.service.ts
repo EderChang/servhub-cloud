@@ -173,7 +173,7 @@ export class BiConfigService {
 
   async createFieldMapping(dto: FieldMappingDto) {
     if (dto.dashboardType === 'overview') {
-      throw new BadRequestException('数据纵览为只读看板，不能配置字段映射');
+      throw new BadRequestException('保留看板标识 overview 不可配置字段映射');
     }
     const exists = await this.prisma.biFieldMapping.findUnique({
       where: {
@@ -290,7 +290,7 @@ export class BiConfigService {
     }>,
   ) {
     if (dashboardType === 'overview') {
-      throw new BadRequestException('数据纵览为只读看板，不能配置字段映射');
+      throw new BadRequestException('保留看板标识 overview 不可配置字段映射');
     }
     const results = [];
 
@@ -351,7 +351,7 @@ export class BiConfigService {
 
   async createAnomalyRule(dto: AnomalyRuleDto) {
     if (dto.dashboardType === 'overview') {
-      throw new BadRequestException('数据纵览为只读看板，不能配置异常规则');
+      throw new BadRequestException('保留看板标识 overview 不可配置异常规则');
     }
     const rule = await this.prisma.biAnomalyRule.create({
       data: {

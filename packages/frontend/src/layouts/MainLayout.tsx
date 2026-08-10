@@ -433,7 +433,6 @@ export default function MainLayout() {
       const key = path.replace('/bi/', '');
       return !inactiveDashboards.has(key);
     };
-    if (isBuiltinDashboardActive('/bi/overview')) addBiItem('/bi/overview', '数据纵览', -10, <DashboardOutlined />);
     if (isBuiltinDashboardActive('/bi/operation') || isBuiltinDashboardActive('/bi/service')) {
       addBiItem('/bi/commerce', '电商 BI 中心', 0, <FundOutlined />);
     }
