@@ -65,6 +65,12 @@ interface PreviewResult {
   skippedRows: number;
 }
 
+interface ExcelHeaderInfo {
+  headers: string[];
+  dataStartRow: number;
+  headerRowCount: number;
+}
+
 type ExcelCellPrimitive = string | number | boolean | Date | null;
 
 const SUMMARY_KEYWORDS = [
@@ -667,15 +673,15 @@ export class BiUploadService {
       throw new BadRequestException(`文件 ${file.originalname} 中没有工作表`);
     }
 
-    const headers = this.extractHeaders(worksheet);
+    const { headers, dataStartRow, headerRowCount } = this.extractHeaderInfo(worksheet);
     const fieldInfoList = this.buildFieldInfo(headers, fieldMappings);
     const dateField = fieldInfoList.find((f) => f.isDateField || f.fieldType === 'date')?.sourceField;
 
     const allRows: Array<Record<string, unknown>> = [];
     let skippedRows = 0;
 
-    const previewLimit = Math.min(worksheet.rowCount - 1, 100);
-    for (let i = 2; i <= 1 + previewLimit; i++) {
+    const previewLimit = Math.min(worksheet.rowCount - headerRowCount, 100);
+    for (let i = dataStartRow; i < dataStartRow + previewLimit; i++) {
       const row = worksheet.getRow(i);
       const rowData = this.extractRowData(row, headers, fieldInfoList);
 
@@ -692,7 +698,7 @@ export class BiUploadService {
 
     return {
       fileName: file.originalname,
-      totalRows: Math.max(0, worksheet.rowCount - 1 - skippedRows),
+      totalRows: Math.max(0, worksheet.rowCount - headerRowCount - skippedRows),
       previewRows: allRows.slice(0, 20),
       fields: fieldInfoList,
       skippedRows,
@@ -710,14 +716,14 @@ export class BiUploadService {
       throw new BadRequestException(`文件 ${file.originalname} 中没有工作表`);
     }
 
-    const headers = this.extractHeaders(worksheet);
+    const { headers, dataStartRow } = this.extractHeaderInfo(worksheet);
     const fieldInfoList = this.buildFieldInfo(headers, fieldMappings);
     const dateField = fieldInfoList.find((f) => f.isDateField || f.fieldType === 'date')?.sourceField;
 
     const records: ParsedRecord[] = [];
     let skippedRows = 0;
 
-    for (let i = 2; i <= worksheet.rowCount; i++) {
+    for (let i = dataStartRow; i <= worksheet.rowCount; i++) {
       const row = worksheet.getRow(i);
       const rowData = this.extractRowData(row, headers, fieldInfoList);
 
@@ -739,14 +745,122 @@ export class BiUploadService {
     return { records, skippedRows, fields: fieldInfoList };
   }
 
-  private extractHeaders(worksheet: any): string[] {
-    const headerRow = worksheet.getRow(1);
-    const headers: string[] = [];
-    headerRow.eachCell((cell: any, colNumber: number) => {
-      const value = this.normalizeExcelCellValue(cell.value, cell.text);
-      headers[colNumber - 1] = value != null ? String(value).trim() : `col_${colNumber}`;
+  private extractHeaderInfo(worksheet: any): ExcelHeaderInfo {
+    const headerRowCount = this.detectHeaderRowCount(worksheet);
+    const columnCount = Math.max(
+      Number(worksheet.columnCount) || 0,
+      Number(worksheet.actualColumnCount) || 0,
+    );
+    const headerRows: string[][] = [];
+
+    for (let rowNumber = 1; rowNumber <= headerRowCount; rowNumber++) {
+      const row = worksheet.getRow(rowNumber);
+      const values: string[] = [];
+      for (let colNumber = 1; colNumber <= columnCount; colNumber++) {
+        const cell = row.getCell(colNumber);
+        const value = this.normalizeExcelCellValue(cell.value, cell.text);
+        values[colNumber - 1] = value == null ? '' : String(value).trim();
+      }
+      headerRows.push(values);
+    }
+
+    const leafHeaders = Array.from({ length: columnCount }, (_, colIndex) => {
+      for (let rowIndex = headerRows.length - 1; rowIndex >= 0; rowIndex--) {
+        if (headerRows[rowIndex][colIndex]) return headerRows[rowIndex][colIndex];
+      }
+      return `col_${colIndex + 1}`;
     });
-    return headers;
+    const leafCounts = new Map<string, number>();
+    for (const header of leafHeaders) {
+      const key = header.toLowerCase();
+      leafCounts.set(key, (leafCounts.get(key) ?? 0) + 1);
+    }
+
+    const seenHeaders = new Map<string, number>();
+    const headers = leafHeaders.map((leafHeader, colIndex) => {
+      let header = leafHeader;
+      if ((leafCounts.get(leafHeader.toLowerCase()) ?? 0) > 1 && headerRows.length > 1) {
+        const parentParts: string[] = [];
+        for (let rowIndex = 0; rowIndex < headerRows.length - 1; rowIndex++) {
+          const part = headerRows[rowIndex][colIndex];
+          if (
+            part &&
+            part.toLowerCase() !== leafHeader.toLowerCase() &&
+            parentParts[parentParts.length - 1]?.toLowerCase() !== part.toLowerCase()
+          ) {
+            parentParts.push(part);
+          }
+        }
+        if (parentParts.length) header = `${parentParts.join('/')}/${leafHeader}`;
+      }
+
+      const normalized = header.toLowerCase();
+      const occurrence = (seenHeaders.get(normalized) ?? 0) + 1;
+      seenHeaders.set(normalized, occurrence);
+      return occurrence === 1 ? header : `${header} (${occurrence})`;
+    });
+
+    return {
+      headers,
+      dataStartRow: headerRowCount + 1,
+      headerRowCount,
+    };
+  }
+
+  private detectHeaderRowCount(worksheet: any): number {
+    if (worksheet.rowCount <= 1) return 1;
+
+    const columnCount = Math.max(
+      Number(worksheet.columnCount) || 0,
+      Number(worksheet.actualColumnCount) || 0,
+    );
+    const maxHeaderRows = Math.min(5, worksheet.rowCount - 1);
+    const previousHeaderRows: string[][] = [];
+    let headerRowCount = 1;
+
+    for (let rowNumber = 1; rowNumber <= maxHeaderRows + 1; rowNumber++) {
+      const row = worksheet.getRow(rowNumber);
+      const values: ExcelCellPrimitive[] = [];
+      for (let colNumber = 1; colNumber <= columnCount; colNumber++) {
+        const cell = row.getCell(colNumber);
+        values[colNumber - 1] = this.normalizeExcelCellValue(cell.value, cell.text);
+      }
+
+      if (rowNumber === 1) {
+        previousHeaderRows.push(values.map((value) => value == null ? '' : String(value).trim()));
+        continue;
+      }
+      if (this.looksLikeDataRow(values, previousHeaderRows)) break;
+
+      headerRowCount = rowNumber;
+      previousHeaderRows.push(values.map((value) => value == null ? '' : String(value).trim()));
+      if (rowNumber >= maxHeaderRows) break;
+    }
+
+    return headerRowCount;
+  }
+
+  private looksLikeDataRow(
+    values: ExcelCellPrimitive[],
+    previousHeaderRows: string[][],
+  ): boolean {
+    for (let colIndex = 0; colIndex < values.length; colIndex++) {
+      const hasDateHeader = previousHeaderRows.some((row) => isDateHeader(row[colIndex] || ''));
+      if (!hasDateHeader) continue;
+      const value = values[colIndex];
+      if (value instanceof Date && this.isValidDate(value)) return true;
+      if (typeof value === 'number' && this.isValidDate(this.parseNumericDate(value))) return true;
+      if (typeof value === 'string' && this.isValidDate(this.parseDate(value))) return true;
+    }
+
+    const nonEmptyValues = values.filter(
+      (value) => value != null && value !== '' && !(typeof value === 'string' && value.trim() === ''),
+    );
+    if (nonEmptyValues.length < 2) return false;
+    const numericValues = nonEmptyValues.filter(
+      (value) => value instanceof Date || typeof value === 'number',
+    );
+    return numericValues.length / nonEmptyValues.length > 0.5;
   }
 
   private extractRowData(

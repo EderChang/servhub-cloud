@@ -139,12 +139,14 @@ export class BiDataService {
 
     // 没有日期范围时查全部数据
     const allRecords = this.applyFilters(
-      await this.fetchRecordsInRange(
-        shopId,
-        dashboardType,
-        previousStart || currentStart,
-        currentEnd,
-        datasetId,
+      this.mergeDetailRecords(
+        await this.fetchRecordsInRange(
+          shopId,
+          dashboardType,
+          previousStart || currentStart,
+          currentEnd,
+          datasetId,
+        ),
       ),
       filters,
     );
@@ -233,7 +235,9 @@ export class BiDataService {
     );
 
     const records = this.applyFilters(
-      await this.fetchRecordsInRange(shopId, dashboardType, currentStart, currentEnd, datasetId),
+      this.mergeDetailRecords(
+        await this.fetchRecordsInRange(shopId, dashboardType, currentStart, currentEnd, datasetId),
+      ),
       filters,
     );
 
@@ -310,7 +314,9 @@ export class BiDataService {
     const end = endDate ? dayjs(endDate).endOf('day').toDate() : dayjs().endOf('day').toDate();
 
     const records = this.applyFilters(
-      await this.fetchRecordsInRange(shopId, dashboardType, start, end, datasetId),
+      this.mergeDetailRecords(
+        await this.fetchRecordsInRange(shopId, dashboardType, start, end, datasetId),
+      ),
       filters,
     );
 
@@ -564,12 +570,14 @@ export class BiDataService {
     const extendedStart = start.subtract(1, 'day').startOf('day');
 
     const records = this.applyFilters(
-      await this.fetchRecordsInRange(
-        shopId,
-        dashboardType,
-        extendedStart.toDate(),
-        end.toDate(),
-        datasetId,
+      this.mergeDetailRecords(
+        await this.fetchRecordsInRange(
+          shopId,
+          dashboardType,
+          extendedStart.toDate(),
+          end.toDate(),
+          datasetId,
+        ),
       ),
       filters,
     );
