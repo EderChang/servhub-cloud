@@ -28,6 +28,7 @@ export default function Login() {
   const [fontsReady, setFontsReady] = useState(false);
   const [logoReady, setLogoReady] = useState(false);
   const [minimumDelayDone, setMinimumDelayDone] = useState(false);
+  const [fallbackDelayDone, setFallbackDelayDone] = useState(false);
 
   useEffect(() => {
     void settingsApi.publicBranding()
@@ -53,7 +54,7 @@ export default function Login() {
   const buttonText = branding.loginButtonText || '登录';
   const backgroundSource = branding.loginBackgroundUrl || '';
   const resourcesReady = documentReady && fontsReady && brandingReady && logoReady && backgroundReady;
-  const pageReady = resourcesReady && minimumDelayDone;
+  const pageReady = minimumDelayDone && (resourcesReady || fallbackDelayDone);
 
   useEffect(() => {
     setBackgroundReady(!backgroundSource);
@@ -92,6 +93,13 @@ export default function Login() {
 
   useEffect(() => {
     const timer = window.setTimeout(() => setMinimumDelayDone(true), 900);
+    return () => window.clearTimeout(timer);
+  }, []);
+
+  useEffect(() => {
+    // Slow or unsupported media must never leave the full-screen startup mask
+    // blocking the login form indefinitely.
+    const timer = window.setTimeout(() => setFallbackDelayDone(true), 5_000);
     return () => window.clearTimeout(timer);
   }, []);
 
@@ -146,7 +154,7 @@ export default function Login() {
       style={{
         position: 'relative',
         flex: isMobile ? '0 0 auto' : '1 1 50%',
-        minHeight: isMobile ? 220 : '100vh',
+        minHeight: isMobile ? 220 : 0,
         display: 'flex',
         flexDirection: 'column',
         alignItems: 'center',
@@ -230,7 +238,8 @@ export default function Login() {
         justifyContent: 'center',
         padding: isMobile ? '32px 24px' : '48px',
         background: '#fff',
-        minHeight: isMobile ? 0 : '100vh',
+        minHeight: 0,
+        overflowY: isMobile ? 'visible' : 'auto',
       }}
     >
       <div style={{ width: '100%', maxWidth: 400 }}>
@@ -365,7 +374,9 @@ export default function Login() {
       style={{
         display: 'flex',
         flexDirection: 'column',
-        minHeight: '100vh',
+        height: isMobile ? 'auto' : '100vh',
+        minHeight: isMobile ? '100vh' : 0,
+        overflow: isMobile ? 'visible' : 'hidden',
         background: '#fff',
       }}
     >
@@ -374,6 +385,8 @@ export default function Login() {
           display: 'flex',
           flexDirection: isMobile ? 'column' : 'row',
           flex: 1,
+          minHeight: 0,
+          overflow: isMobile ? 'visible' : 'hidden',
         }}
       >
         <BrandPanel onBackgroundReady={() => setBackgroundReady(true)} />
@@ -387,6 +400,7 @@ export default function Login() {
           color: 'rgba(0, 0, 0, 0.45)',
           background: '#fafafa',
           borderTop: '1px solid #f0f0f0',
+          flexShrink: 0,
         }}
       >
         {copyrightText}

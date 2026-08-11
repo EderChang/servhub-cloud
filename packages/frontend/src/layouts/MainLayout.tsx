@@ -824,6 +824,7 @@ export default function MainLayout() {
           className="servhub-sider"
           style={{
             overflow: 'auto',
+            scrollbarGutter: 'stable',
             height: '100%',
             position: 'relative',
             left: 0,
@@ -852,6 +853,7 @@ export default function MainLayout() {
               // Keep the workspace visually separated from the navigation tabs.
               padding: isNarrow ? '10px 6px 4px' : '12px 10px 4px',
               overflow: 'auto',
+              scrollbarGutter: 'stable',
               background: token.colorBgLayout,
             }}
           >
