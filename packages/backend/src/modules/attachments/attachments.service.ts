@@ -367,6 +367,24 @@ export class AttachmentsService {
       return;
     }
 
+    if (relatedEntityType === 'Comment') {
+      const comment = await this.prisma.comment.findUnique({
+        where: { id: relatedEntityId },
+        select: { entityType: true, entityId: true },
+      });
+      if (!comment) {
+        throw new NotFoundException('关联处理动态不存在');
+      }
+      await this.assertRelatedEntityAccess(
+        user,
+        comment.entityType,
+        comment.entityId,
+        attachmentAction,
+        entityActions,
+      );
+      return;
+    }
+
     const attachmentPermissions = this.getMatchingPermissions(
       user,
       'Attachment',

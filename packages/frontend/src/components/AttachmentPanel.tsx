@@ -46,7 +46,7 @@ function isImageAttachment(item: AttachmentItem) {
     || /\.(?:avif|bmp|gif|heic|heif|jpe?g|png|svg|webp)$/i.test(item.name);
 }
 
-function AttachmentThumbnail({ item }: { item: AttachmentItem }) {
+export function AttachmentThumbnail({ item }: { item: AttachmentItem }) {
   const { token } = theme.useToken();
   const [src, setSrc] = useState<string>();
   const [failed, setFailed] = useState(false);
@@ -148,6 +148,7 @@ interface AttachmentPanelProps {
   entityId?: string;
   pendingFiles?: File[];
   onPendingFilesChange?: (files: File[]) => void;
+  showTitle?: boolean;
 }
 
 const AttachmentPanel = forwardRef<AttachmentPanelHandle, AttachmentPanelProps>(function AttachmentPanel({
@@ -155,6 +156,7 @@ const AttachmentPanel = forwardRef<AttachmentPanelHandle, AttachmentPanelProps>(
   entityId,
   pendingFiles = [],
   onPendingFilesChange,
+  showTitle = true,
 }, ref) {
   const { token } = theme.useToken();
   const inputRef = useRef<HTMLInputElement>(null);
@@ -276,19 +278,19 @@ const AttachmentPanel = forwardRef<AttachmentPanelHandle, AttachmentPanelProps>(
         style={{
           display: 'flex',
           alignItems: 'center',
-          justifyContent: 'space-between',
+          justifyContent: showTitle ? 'space-between' : 'flex-end',
           gap: 12,
           marginBottom: 10,
         }}
       >
-        <Space size={6}>
+        {showTitle && <Space size={6}>
           <PaperClipOutlined />
           <Text strong>附件</Text>
           <Tag>{dataSource.length}</Tag>
           <Text type="secondary" style={{ fontSize: 12 }}>
             单个文件不超过 {maxSizeMb}MB
           </Text>
-        </Space>
+        </Space>}
         <Button
           icon={<UploadOutlined />}
           loading={uploading}

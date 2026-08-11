@@ -23,7 +23,7 @@ export class CommentsService {
   ) {
     await this.recordsService.assertRecordAccess(entityType, entityId, user);
     // 仅返回顶级评论, replies 通过关系嵌套返回
-    return this.prisma.comment.findMany({
+    const comments = await this.prisma.comment.findMany({
       where: {
         entityType,
         entityId,
@@ -57,6 +57,35 @@ export class CommentsService {
       },
       orderBy: { createdAt: 'asc' },
     });
+
+    const commentIds = comments.flatMap((comment) => [
+      comment.id,
+      ...comment.replies.map((reply) => reply.id),
+    ]);
+    const attachments = commentIds.length > 0
+      ? await this.prisma.attachment.findMany({
+          where: {
+            relatedEntityType: 'Comment',
+            relatedEntityId: { in: commentIds },
+          },
+          orderBy: { createdAt: 'asc' },
+        })
+      : [];
+    const attachmentsByComment = new Map<string, typeof attachments>();
+    attachments.forEach((attachment) => {
+      const items = attachmentsByComment.get(attachment.relatedEntityId) ?? [];
+      items.push(attachment);
+      attachmentsByComment.set(attachment.relatedEntityId, items);
+    });
+
+    return comments.map((comment) => ({
+      ...comment,
+      attachments: attachmentsByComment.get(comment.id) ?? [],
+      replies: comment.replies.map((reply) => ({
+        ...reply,
+        attachments: attachmentsByComment.get(reply.id) ?? [],
+      })),
+    }));
   }
 
   // 创建评论

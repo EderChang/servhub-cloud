@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useState, type ClipboardEvent as ReactClipboardEvent } from 'react';
 import { Link, useNavigate, useParams } from 'react-router-dom';
 import {
   Alert,
@@ -27,12 +27,12 @@ import {
   CopyOutlined,
   DeleteOutlined,
   EditOutlined,
-  SaveOutlined,
   SendOutlined,
   TeamOutlined,
   UserOutlined,
 } from '@ant-design/icons';
 import {
+  attachmentsApi,
   commentsApi,
   entitiesApi,
   recordsApi,
@@ -45,13 +45,18 @@ import {
 } from '../../api';
 import { useAuthStore } from '../../stores/auth';
 import { FieldValue } from '../../components/DynamicField';
-import AttachmentPanel from '../../components/AttachmentPanel';
+import AttachmentPanel, { AttachmentThumbnail } from '../../components/AttachmentPanel';
 import {
   getDefaultLayout,
   getLayoutPanels,
   LayoutDetailRenderer,
 } from '../../components/LayoutFormRenderer';
 import { isFieldVisible } from '../../utils/fieldVisibility';
+import { extractClipboardImageFiles } from '../../utils/clipboardFiles';
+import {
+  TICKET_DETAIL_BLOCK_LABELS,
+  TICKET_DETAIL_BLOCKS,
+} from '../../utils/ticketLayoutBlocks';
 import {
   PRIORITY_COLORS,
   PRIORITY_LABELS,
@@ -96,6 +101,8 @@ export default function TicketDetail() {
   const [activities, setActivities] = useState<Activity[]>([]);
   const [comments, setComments] = useState<ApiCommentItem[]>([]);
   const [commentInput, setCommentInput] = useState('');
+  const [pendingDynamicImages, setPendingDynamicImages] = useState<File[]>([]);
+  const [maxDynamicImageSizeMb, setMaxDynamicImageSizeMb] = useState(10);
   const [submittingComment, setSubmittingComment] = useState(false);
   const [assignModalOpen, setAssignModalOpen] = useState(false);
   const [assignTeamId, setAssignTeamId] = useState<string | undefined>();
@@ -103,14 +110,11 @@ export default function TicketDetail() {
   const [teams, setTeams] = useState<Team[]>([]);
   const [teamMembers, setTeamMembers] = useState<Assignee[]>([]);
   const [assigning, setAssigning] = useState(false);
-  const [duplicating, setDuplicating] = useState(false);
   const [editingStatus, setEditingStatus] = useState(false);
   const [remindModalOpen, setRemindModalOpen] = useState(false);
   const [remindReason, setRemindReason] = useState('');
   const [reminding, setReminding] = useState(false);
   const [savingStatus, setSavingStatus] = useState(false);
-  const [resolutionDraft, setResolutionDraft] = useState('');
-  const [savingResolution, setSavingResolution] = useState(false);
   
   const load = useCallback(async () => {
     if (!id) return;
@@ -142,8 +146,10 @@ export default function TicketDetail() {
   }, [load]);
 
   useEffect(() => {
-    setResolutionDraft(String(ticket?.data?.resolution ?? ''));
-  }, [ticket]);
+    void attachmentsApi.getConfig().then((config) => {
+      setMaxDynamicImageSizeMb(config.maxSizeMb);
+    });
+  }, []);
 
   const loadTeamMembers = (teamId?: string, sourceTeams = teams) => {
     const team = sourceTeams.find((item) => item.id === teamId);
@@ -266,14 +272,22 @@ export default function TicketDetail() {
   const handleAddComment = async () => {
     if (!id) return;
     const body = commentInput.trim();
-    if (!body) {
-      message.warning('请输入处理动态');
+    if (!body && pendingDynamicImages.length === 0) {
+      message.warning('请输入处理动态或粘贴图片');
       return;
     }
     setSubmittingComment(true);
     try {
-      await commentsApi.create('Ticket', id, body);
+      const created = await commentsApi.create('Ticket', id, body || '图片');
+      if (pendingDynamicImages.length > 0) {
+        await attachmentsApi.uploadMultiple(
+          pendingDynamicImages,
+          'Comment',
+          created.id,
+        );
+      }
       setCommentInput('');
+      setPendingDynamicImages([]);
       message.success('处理动态已发布');
       const [cmts, acts] = await Promise.all([
         commentsApi.list('Ticket', id),
@@ -287,6 +301,32 @@ export default function TicketDetail() {
     } finally {
       setSubmittingComment(false);
     }
+  };
+
+  const handleDynamicPaste = (event: ReactClipboardEvent<HTMLTextAreaElement>) => {
+    const imageFiles = extractClipboardImageFiles(event.clipboardData);
+    if (imageFiles.length === 0) return;
+    event.preventDefault();
+
+    const maxBytes = maxDynamicImageSizeMb * 1024 * 1024;
+    const oversized = imageFiles.find((file) => file.size > maxBytes);
+    if (oversized) {
+      message.error(`图片“${oversized.name}”超过 ${maxDynamicImageSizeMb}MB 的上传限制`);
+      return;
+    }
+
+    setPendingDynamicImages((current) => {
+      const next = [...current];
+      imageFiles.forEach((file) => {
+        if (!next.some((item) => item.name === file.name && item.size === file.size)) {
+          next.push(file);
+        }
+      });
+      if (next.length > 10) {
+        message.warning('单条处理动态最多添加 10 张图片');
+      }
+      return next.slice(0, 10);
+    });
   };
 
   const handleStatusQuickChange = async (newStatus: string) => {
@@ -307,24 +347,6 @@ export default function TicketDetail() {
       message.error(err?.message ?? '更新状态失败');
     } finally {
       setSavingStatus(false);
-    }
-  };
-
-  const handleSaveResolution = async () => {
-    if (!id || !ticket) return;
-    setSavingResolution(true);
-    try {
-      const updated = await recordsApi.update('Ticket', id, {
-        data: { resolution: resolutionDraft },
-      });
-      setTicket(updated);
-      setActivities(await recordsApi.activities('Ticket', id));
-      message.success('解决方案已保存');
-    } catch (e) {
-      const err = e as { message?: string };
-      message.error(err?.message ?? '保存解决方案失败');
-    } finally {
-      setSavingResolution(false);
     }
   };
 
@@ -395,7 +417,11 @@ export default function TicketDetail() {
         .filter((row) => row.cells.length > 0),
     }))
     .filter((panel) => panel.rows.length > 0);
-  const resolutionField = (entity?.fields ?? []).find((field) => field.name === 'resolution');
+  const configuredDetailBlocks = new Set(
+    detailPanels.flatMap((panel) =>
+      panel.rows.flatMap((row) => row.cells.map((cell) => cell.field)),
+    ),
+  );
   
   // 侧边栏配置
   const sidebar = (detailLayout as any)?.sidebar;
@@ -412,6 +438,7 @@ export default function TicketDetail() {
     createdBy: '创建人',
     createdAt: '创建时间',
     updatedAt: '更新时间',
+    ...TICKET_DETAIL_BLOCK_LABELS,
   };
   const systemValues = {
     name: ticket.name,
@@ -424,29 +451,93 @@ export default function TicketDetail() {
     updatedAt: formatDateTime(ticket.updatedAt),
   };
 
-  const renderResolutionEditor = (value: unknown) => (
+  const renderAttachments = (showTitle = true) => (
+    <AttachmentPanel entityType="Ticket" entityId={ticket.id} showTitle={showTitle} />
+  );
+
+  const renderActivityFeed = () => (
     <div>
-      <Input.TextArea
-        value={resolutionDraft}
-        onChange={(event) => setResolutionDraft(event.target.value)}
-        placeholder="请输入解决方案"
-        autoSize={{ minRows: 4, maxRows: 12 }}
-        maxLength={resolutionField?.maxLength ?? undefined}
-        showCount={Boolean(resolutionField?.maxLength)}
-        disabled={!canUpdate}
-      />
-      {canUpdate && <div style={{ display: 'flex', justifyContent: 'flex-end', marginTop: 8 }}>
-        <Button
-          type="primary"
-          size="small"
-          icon={<SaveOutlined />}
-          loading={savingResolution}
-          disabled={resolutionDraft === String(value ?? '')}
-          onClick={handleSaveResolution}
-        >
-          保存解决方案
-        </Button>
-      </div>}
+      {comments.length === 0 ? (
+        <Empty image={Empty.PRESENTED_IMAGE_SIMPLE} description="暂无处理动态" />
+      ) : (
+        <List
+          dataSource={[...comments].reverse()}
+          renderItem={(item) => (
+            <List.Item>
+              <List.Item.Meta
+                avatar={
+                  <Avatar
+                    size="small"
+                    style={{ backgroundColor: getAvatarColor(item.createdBy?.id) }}
+                  >
+                    {getAvatarText(fullName(item.createdBy))}
+                  </Avatar>
+                }
+                title={
+                  <Space size={8} wrap>
+                    <span>{fullName(item.createdBy)}</span>
+                    <span style={{ fontSize: 12, color: '#999', fontWeight: 400 }}>
+                      {fromNow(item.createdAt)}
+                    </span>
+                  </Space>
+                }
+                description={
+                  <div>
+                    <div style={{ whiteSpace: 'pre-wrap' }}>{item.body}</div>
+                    {(item.attachments?.length ?? 0) > 0 && (
+                      <div style={{ display: 'flex', flexWrap: 'wrap', gap: 8, marginTop: 10 }}>
+                        {item.attachments?.map((attachment) => (
+                          <AttachmentThumbnail key={attachment.id} item={attachment} />
+                        ))}
+                      </div>
+                    )}
+                  </div>
+                }
+              />
+            </List.Item>
+          )}
+        />
+      )}
+      <div style={{ marginTop: 12 }}>
+        <Input.TextArea
+          value={commentInput}
+          onChange={(event) => setCommentInput(event.target.value)}
+          onPaste={handleDynamicPaste}
+          placeholder="输入处理进展，可直接粘贴图片..."
+          autoSize={{ minRows: 2, maxRows: 5 }}
+        />
+        {pendingDynamicImages.length > 0 && (
+          <div style={{ display: 'flex', flexWrap: 'wrap', gap: 10, marginTop: 10 }}>
+            {pendingDynamicImages.map((file, index) => (
+              <div key={`${file.name}-${file.size}-${index}`} style={{ position: 'relative' }}>
+                <AttachmentThumbnail item={file} />
+                <Button
+                  type="primary"
+                  danger
+                  shape="circle"
+                  size="small"
+                  icon={<DeleteOutlined />}
+                  aria-label={`移除图片 ${file.name}`}
+                  onClick={() => setPendingDynamicImages((current) =>
+                    current.filter((_item, itemIndex) => itemIndex !== index))}
+                  style={{ position: 'absolute', top: -7, right: -7, transform: 'scale(0.78)' }}
+                />
+              </div>
+            ))}
+          </div>
+        )}
+        <div style={{ display: 'flex', justifyContent: 'flex-end', marginTop: 8 }}>
+          <Button
+            type="primary"
+            icon={<SendOutlined />}
+            loading={submittingComment}
+            disabled={!commentInput.trim() && pendingDynamicImages.length === 0}
+            onClick={handleAddComment}
+          >
+            发布动态
+          </Button>
+        </div>
+      </div>
     </div>
   );
 
@@ -573,6 +664,15 @@ export default function TicketDetail() {
               systemValues={systemValues}
               systemFieldLabels={systemFieldLabels}
               mailContext={entity ? { entity, recordId: ticket.id, recordName: ticket.name, data } : undefined}
+              renderCellValue={(cell) => {
+                if (cell.field === TICKET_DETAIL_BLOCKS.attachments) {
+                  return renderAttachments(false);
+                }
+                if (cell.field === TICKET_DETAIL_BLOCKS.activityFeed) {
+                  return renderActivityFeed();
+                }
+                return undefined;
+              }}
             />
           ) : (
             <Card title="工单详情" size="small" style={{ marginBottom: 16 }}>
@@ -589,69 +689,16 @@ export default function TicketDetail() {
               )}
             </Card>
           )}
-          <Card title="解决方案与处理动态" size="small">
-            <div style={{ paddingBottom: 16 }}>
-              <div style={{ marginBottom: 10, fontWeight: 600 }}>
-                {resolutionField?.label || '当前解决方案'}
-              </div>
-              {renderResolutionEditor(data.resolution)}
-              <div style={{ marginTop: 16 }}>
-                <AttachmentPanel entityType="Ticket" entityId={ticket.id} />
-              </div>
-            </div>
-
-            <div style={{ borderTop: '1px solid #f0f0f0', paddingTop: 16 }}>
-              <div style={{ marginBottom: 10, fontWeight: 600 }}>处理动态</div>
-              {comments.length === 0 ? (
-                <Empty image={Empty.PRESENTED_IMAGE_SIMPLE} description="暂无处理动态" />
-              ) : (
-                <List
-                  dataSource={[...comments].reverse()}
-                  renderItem={(item) => (
-                    <List.Item>
-                      <List.Item.Meta
-                        avatar={
-                          <Avatar
-                            size="small"
-                            style={{ backgroundColor: getAvatarColor(item.createdBy?.id) }}
-                          >
-                            {getAvatarText(fullName(item.createdBy))}
-                          </Avatar>
-                        }
-                        title={
-                          <Space size={8}>
-                            <span>{fullName(item.createdBy)}</span>
-                            <span style={{ fontSize: 12, color: '#999', fontWeight: 400 }}>
-                              {fromNow(item.createdAt)}
-                            </span>
-                          </Space>
-                        }
-                        description={<div style={{ whiteSpace: 'pre-wrap' }}>{item.body}</div>}
-                      />
-                    </List.Item>
-                  )}
-                />
-              )}
-              <div style={{ marginTop: 12 }}>
-                <Input.TextArea
-                  value={commentInput}
-                  onChange={(event) => setCommentInput(event.target.value)}
-                  placeholder="补充解决方案、处理进展或说明..."
-                  autoSize={{ minRows: 2, maxRows: 5 }}
-                />
-                <div style={{ display: 'flex', justifyContent: 'flex-end', marginTop: 8 }}>
-                  <Button
-                    type="primary"
-                    icon={<SendOutlined />}
-                    loading={submittingComment}
-                    onClick={handleAddComment}
-                  >
-                    发布动态
-                  </Button>
-                </div>
-              </div>
-            </div>
-          </Card>
+          {!configuredDetailBlocks.has(TICKET_DETAIL_BLOCKS.attachments) && (
+            <Card size="small" style={{ marginBottom: 16 }}>
+              {renderAttachments()}
+            </Card>
+          )}
+          {!configuredDetailBlocks.has(TICKET_DETAIL_BLOCKS.activityFeed) && (
+            <Card title="处理动态" size="small">
+              {renderActivityFeed()}
+            </Card>
+          )}
         </Col>
 
         {}

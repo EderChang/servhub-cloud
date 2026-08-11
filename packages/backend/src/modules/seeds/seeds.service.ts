@@ -227,7 +227,6 @@ private async seedTicketEntity(tx: any) {
         { value: 'complaint', label: '投诉' },
       ] } },
       { name: 'description', label: '描述', type: 'text', isRequired: false, order: 4, options: { isSystem: true } },
-      { name: 'resolution', label: '解决方案', type: 'text', isRequired: false, order: 5, options: { isSystem: true } },
       { name: 'dueDate', label: '截止时间', type: 'datetime', isRequired: false, isAudited: true, order: 6, options: { isSystem: true } },
       { name: 'ticketNumber', label: '工单编号', type: 'autoNumber', isUnique: true, isSearchable: true, order: 7, options: { isSystem: true, autoNumberPrefix: 'TKT', autoNumberPadding: 6 } },
       { name: 'source', label: '来源', type: 'enum', isRequired: false, isSearchable: true, order: 8, options: { isSystem: true, enumOptions: [
@@ -298,9 +297,14 @@ private async seedTicketEntity(tx: any) {
             rows: [{ cells: [{ field: 'description' }] }],
           },
           {
-            label: '解决方案',
+            label: '附件',
             columns: 1,
-            rows: [{ cells: [{ field: 'resolution' }] }],
+            rows: [{ cells: [{ field: '__ticket_attachments' }] }],
+          },
+          {
+            label: '处理动态',
+            columns: 1,
+            rows: [{ cells: [{ field: '__ticket_activity_feed' }] }],
           },
         ]),
         isDefault: true,
@@ -323,7 +327,6 @@ private async seedTicketEntity(tx: any) {
               { cells: [{ field: 'type' }, { field: 'source' }] },
               { cells: [{ field: 'dueDate' }, { field: 'customerId' }] },
               { cells: [{ field: 'description', colspan: 2 }] },
-              { cells: [{ field: 'resolution', colspan: 2 }] },
             ],
           },
         ]),

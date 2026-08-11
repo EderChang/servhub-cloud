@@ -456,6 +456,7 @@ export interface CommentItem {
     avatar: string | null;
   } | null;
   replies?: CommentItem[];
+  attachments?: Attachment[];
 }
 
 export const commentsApi = {
@@ -465,7 +466,7 @@ export const commentsApi = {
       url: `/comments/${entityType}/${entityId}`,
     }),
   create: (entityType: string, entityId: string, body: string, isInternal = false) =>
-    request({
+    request<CommentItem>({
       method: 'POST',
       url: `/comments/${entityType}/${entityId}`,
       data: { body, isInternal },

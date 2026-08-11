@@ -51,6 +51,11 @@ import {
 import { FIELD_TYPE_LABELS, formatDateTime } from '../../utils';
 import { useEntityStore } from '../../stores/entity';
 import { pinyin } from 'pinyin-pro';
+import {
+  isTicketDetailBlock,
+  TICKET_DETAIL_BLOCK_LABELS,
+  TICKET_DETAIL_BLOCKS,
+} from '../../utils/ticketLayoutBlocks';
 
 const { Title, Text, Paragraph } = Typography;
 
@@ -984,7 +989,20 @@ const getDetailPanels = (layout: LayoutDef) => {
 
   const openDetailLayoutEditor = (layout: LayoutDef) => {
     setEditingDetailLayout(layout);
-    setDetailPanels(getDetailPanels(layout));
+    const panels = getDetailPanels(layout);
+    setDetailPanels(
+      entity?.name === 'Ticket'
+        ? panels.map((panel) => ({
+            ...panel,
+            rows: panel.rows
+              .map((row) => ({
+                ...row,
+                cells: row.cells.filter((cell) => cell.field !== 'resolution'),
+              }))
+              .filter((row) => row.cells.length > 0),
+          }))
+        : panels,
+    );
     setDetailFieldToAdd(undefined);
     setDraggedDetailField(null);
     setDraggedPanelIndex(null);
@@ -1025,7 +1043,6 @@ const getDetailPanels = (layout: LayoutDef) => {
           row.cells.some((cell) => cell.field === fieldName),
         );
         if (exists) return panel;
-        const field = fields.find((f) => f.name === fieldName);
         return {
           ...panel,
           rows: [
@@ -1261,14 +1278,18 @@ const getDetailPanels = (layout: LayoutDef) => {
                         }}
                       >
                         <Text type="secondary" style={{ fontSize: 12 }}>
-                          {cell.labelOverride || field?.label || cell.field}
+                          {cell.labelOverride || TICKET_DETAIL_BLOCK_LABELS[cell.field] || field?.label || cell.field}
                           {cell.isReadOnly && (
                             <Tag style={{ marginLeft: 4 }}>只读</Tag>
                           )}
                         </Text>
                         <div style={{ marginTop: 4 }}>
                           <Text strong>
-                            {field?.name ? (
+                            {isTicketDetailBlock(cell.field) ? (
+                              <Text type="secondary" style={{ fontSize: 12 }}>
+                                布局区块
+                              </Text>
+                            ) : field?.name ? (
                               <Text code style={{ fontSize: 12 }}>
                                 {field.name}
                               </Text>
@@ -2762,15 +2783,35 @@ if (loading) {
                   { value: 'assignedTo', label: '指派人员' },
                   { value: 'createdAt', label: '创建时间' },
                   { value: 'updatedAt', label: '更新时间' },
-                  ...fields.map((field) => ({
-                    value: field.name,
-                    label: field.label,
-                  })),
+                  ...(entity?.name === 'Ticket' && editingDetailLayout?.type === 'detail'
+                    ? [
+                        {
+                          value: TICKET_DETAIL_BLOCKS.attachments,
+                          label: TICKET_DETAIL_BLOCK_LABELS[TICKET_DETAIL_BLOCKS.attachments],
+                        },
+                        {
+                          value: TICKET_DETAIL_BLOCKS.activityFeed,
+                          label: TICKET_DETAIL_BLOCK_LABELS[TICKET_DETAIL_BLOCKS.activityFeed],
+                        },
+                      ]
+                    : []),
+                  ...fields
+                    .filter((field) => entity?.name !== 'Ticket' || field.name !== 'resolution')
+                    .map((field) => ({
+                      value: field.name,
+                      label: field.label,
+                    })),
                 ].filter(
                   (option) =>
                     !panel.rows.some(
                       (row) => row.cells.some((cell) => cell.field === option.value),
-                    ),
+                    ) &&
+                    (!isTicketDetailBlock(option.value) ||
+                      !detailPanels.some((detailPanel) =>
+                        detailPanel.rows.some((row) =>
+                          row.cells.some((cell) => cell.field === option.value),
+                        ),
+                      )),
                 )}
               />
             </div>
@@ -2787,6 +2828,7 @@ if (loading) {
                         assignedTo: '指派人员',
                         createdAt: '创建时间',
                         updatedAt: '更新时间',
+                        ...TICKET_DETAIL_BLOCK_LABELS,
                       } as Record<string, string>)[cell.field] ||
                       fields.find((f) => f.name === cell.field)?.label ||
                       cell.field;

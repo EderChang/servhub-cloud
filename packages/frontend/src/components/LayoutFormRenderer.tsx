@@ -192,6 +192,11 @@ interface LayoutDetailRendererProps {
   systemFieldLabels?: Record<string, string>;
   mailContext?: MailFieldContext;
   renderFieldValue?: (field: FieldDef, value: unknown) => ReactNode | undefined;
+  renderCellValue?: (
+    cell: LayoutCell,
+    field: FieldDef | undefined,
+    value: unknown,
+  ) => ReactNode | undefined;
 }
 
 export function LayoutDetailRenderer({
@@ -202,6 +207,7 @@ export function LayoutDetailRenderer({
   systemFieldLabels = {},
   mailContext,
   renderFieldValue,
+  renderCellValue,
 }: LayoutDetailRendererProps) {
   const fieldMap = new Map(fields.map((field) => [field.name, field]));
 
@@ -212,7 +218,9 @@ export function LayoutDetailRenderer({
     if (field && !isFieldVisible(field, data)) return null;
     const span = Math.min(columns, Math.max(1, cell.colspan ?? 1));
     const label = cell.labelOverride || field?.label || systemFieldLabels[cell.field] || cell.field;
-    const customValue = field ? renderFieldValue?.(field, value) : undefined;
+    const customValue =
+      renderCellValue?.(cell, field, value) ??
+      (field ? renderFieldValue?.(field, value) : undefined);
 
     return (
       <div
@@ -226,11 +234,11 @@ export function LayoutDetailRenderer({
       >
         <div style={{ color: '#8c8c8c', fontSize: 14, lineHeight: 1.5, marginBottom: 4 }}>{label}</div>
         <div style={{ wordBreak: 'break-word', fontSize: 14, lineHeight: 1.6 }}>
-          {field
-            ? customValue !== undefined
-              ? customValue
-              : <FieldValue field={field} value={value} mailContext={mailContext} />
-            : String(value ?? '-')}
+          {customValue !== undefined
+            ? customValue
+            : field
+              ? <FieldValue field={field} value={value} mailContext={mailContext} />
+              : String(value ?? '-')}
         </div>
       </div>
     );

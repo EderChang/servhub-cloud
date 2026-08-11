@@ -523,12 +523,22 @@ export default function TicketEdit() {
   }
 
   const fields: FieldDef[] = [...(entity?.fields ?? [])]
-    .filter((f) => f.name !== 'name')
+    .filter((f) => f.name !== 'name' && f.name !== 'resolution')
     .sort((a, b) => a.order - b.order);
 
   // Check for default edit layout
   const editLayout = entity ? getDefaultLayout(entity.layouts, 'edit') : undefined;
-  const editPanels = getLayoutPanels(editLayout);
+  const editPanels = getLayoutPanels(editLayout)
+    .map((panel) => ({
+      ...panel,
+      rows: panel.rows
+        .map((row) => ({
+          ...row,
+          cells: row.cells.filter((cell) => cell.field !== 'resolution'),
+        }))
+        .filter((row) => row.cells.length > 0),
+    }))
+    .filter((panel) => panel.rows.length > 0);
   const hasLayout = editPanels.length > 0;
   
   // 侧边栏配置
@@ -537,7 +547,7 @@ export default function TicketEdit() {
   const sidebarWidth = sidebar?.width ?? 8;
   const showSystemFields = sidebar?.showSystemFields ?? true;
   const basicFieldNames = new Set(['subject', 'status', 'priority', 'type']);
-  const contentFieldNames = new Set(['description', 'resolution']);
+  const contentFieldNames = new Set(['description']);
   const basicFields = fields.filter((field) => basicFieldNames.has(field.name));
   const contentFields = fields.filter((field) =>
     contentFieldNames.has(field.name),
@@ -673,7 +683,7 @@ export default function TicketEdit() {
                       </Text>
                       <br />
                       <Text type="secondary">
-                        问题描述及对应解决方案
+                        问题描述与处理所需信息
                       </Text>
                     </div>
                     <Row gutter={[24, 0]}>
