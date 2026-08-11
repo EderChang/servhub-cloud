@@ -267,14 +267,14 @@ export default function TicketDetail() {
     if (!id) return;
     const body = commentInput.trim();
     if (!body) {
-      message.warning('请输入评论内容');
+      message.warning('请输入处理动态');
       return;
     }
     setSubmittingComment(true);
     try {
       await commentsApi.create('Ticket', id, body);
       setCommentInput('');
-      message.success('评论已发送');
+      message.success('处理动态已发布');
       const [cmts, acts] = await Promise.all([
         commentsApi.list('Ticket', id),
         recordsApi.activities('Ticket', id),
@@ -283,7 +283,7 @@ export default function TicketDetail() {
       setActivities(acts);
     } catch (e) {
       const err = e as { message?: string };
-      message.error(err?.message ?? '评论失败');
+      message.error(err?.message ?? '发布处理动态失败');
     } finally {
       setSubmittingComment(false);
     }
@@ -373,17 +373,29 @@ export default function TicketDetail() {
       f.name !== 'name' &&
       f.name !== 'status' &&
       f.name !== 'priority' &&
+      f.name !== 'resolution' &&
       isFieldVisible(f, data),
   );
   const layoutFields: FieldDef[] = (entity?.fields ?? []).filter(
-    (f) => f.name !== 'name' && f.name !== 'status' && f.name !== 'priority',
+    (f) =>
+      f.name !== 'name' &&
+      f.name !== 'status' &&
+      f.name !== 'priority' &&
+      f.name !== 'resolution',
   );
   const detailLayout = getDefaultLayout(entity?.layouts, 'detail');
-  const detailPanels = getLayoutPanels(detailLayout);
-  const resolutionField = fields.find((field) => field.name === 'resolution');
-  const resolutionInLayout = detailPanels.some((panel) =>
-    panel.rows.some((row) => row.cells.some((cell) => cell.field === 'resolution')),
-  );
+  const detailPanels = getLayoutPanels(detailLayout)
+    .map((panel) => ({
+      ...panel,
+      rows: panel.rows
+        .map((row) => ({
+          ...row,
+          cells: row.cells.filter((cell) => cell.field !== 'resolution'),
+        }))
+        .filter((row) => row.cells.length > 0),
+    }))
+    .filter((panel) => panel.rows.length > 0);
+  const resolutionField = (entity?.fields ?? []).find((field) => field.name === 'resolution');
   
   // 侧边栏配置
   const sidebar = (detailLayout as any)?.sidebar;
@@ -437,9 +449,6 @@ export default function TicketDetail() {
       </div>}
     </div>
   );
-
-  const renderTicketFieldValue = (field: FieldDef, value: unknown) =>
-    field.name === 'resolution' ? renderResolutionEditor(value) : undefined;
 
   return (
     <div className="ticket-page ticket-detail-page">
@@ -564,7 +573,6 @@ export default function TicketDetail() {
               systemValues={systemValues}
               systemFieldLabels={systemFieldLabels}
               mailContext={entity ? { entity, recordId: ticket.id, recordName: ticket.name, data } : undefined}
-              renderFieldValue={renderTicketFieldValue}
             />
           ) : (
             <Card title="工单详情" size="small" style={{ marginBottom: 16 }}>
@@ -574,22 +582,75 @@ export default function TicketDetail() {
                 <Descriptions column={1} size="small">
                   {fields.map((field) => (
                     <Descriptions.Item key={field.id} label={field.label}>
-                      {field.name === 'resolution'
-                        ? renderResolutionEditor(data[field.name])
-                        : <FieldValue field={field} value={data[field.name]} mailContext={entity ? { entity, recordId: ticket.id, recordName: ticket.name, data } : undefined} />}
+                      <FieldValue field={field} value={data[field.name]} mailContext={entity ? { entity, recordId: ticket.id, recordName: ticket.name, data } : undefined} />
                     </Descriptions.Item>
                   ))}
                 </Descriptions>
               )}
             </Card>
           )}
-          {detailPanels.length > 0 && resolutionField && !resolutionInLayout && (
-            <Card title={resolutionField.label || '解决方案'} size="small" style={{ marginBottom: 16 }}>
+          <Card title="解决方案与处理动态" size="small">
+            <div style={{ paddingBottom: 16 }}>
+              <div style={{ marginBottom: 10, fontWeight: 600 }}>
+                {resolutionField?.label || '当前解决方案'}
+              </div>
               {renderResolutionEditor(data.resolution)}
-            </Card>
-          )}
-          <Card size="small">
-            <AttachmentPanel entityType="Ticket" entityId={ticket.id} />
+              <div style={{ marginTop: 16 }}>
+                <AttachmentPanel entityType="Ticket" entityId={ticket.id} />
+              </div>
+            </div>
+
+            <div style={{ borderTop: '1px solid #f0f0f0', paddingTop: 16 }}>
+              <div style={{ marginBottom: 10, fontWeight: 600 }}>处理动态</div>
+              {comments.length === 0 ? (
+                <Empty image={Empty.PRESENTED_IMAGE_SIMPLE} description="暂无处理动态" />
+              ) : (
+                <List
+                  dataSource={[...comments].reverse()}
+                  renderItem={(item) => (
+                    <List.Item>
+                      <List.Item.Meta
+                        avatar={
+                          <Avatar
+                            size="small"
+                            style={{ backgroundColor: getAvatarColor(item.createdBy?.id) }}
+                          >
+                            {getAvatarText(fullName(item.createdBy))}
+                          </Avatar>
+                        }
+                        title={
+                          <Space size={8}>
+                            <span>{fullName(item.createdBy)}</span>
+                            <span style={{ fontSize: 12, color: '#999', fontWeight: 400 }}>
+                              {fromNow(item.createdAt)}
+                            </span>
+                          </Space>
+                        }
+                        description={<div style={{ whiteSpace: 'pre-wrap' }}>{item.body}</div>}
+                      />
+                    </List.Item>
+                  )}
+                />
+              )}
+              <div style={{ marginTop: 12 }}>
+                <Input.TextArea
+                  value={commentInput}
+                  onChange={(event) => setCommentInput(event.target.value)}
+                  placeholder="补充解决方案、处理进展或说明..."
+                  autoSize={{ minRows: 2, maxRows: 5 }}
+                />
+                <div style={{ display: 'flex', justifyContent: 'flex-end', marginTop: 8 }}>
+                  <Button
+                    type="primary"
+                    icon={<SendOutlined />}
+                    loading={submittingComment}
+                    onClick={handleAddComment}
+                  >
+                    发布动态
+                  </Button>
+                </div>
+              </div>
+            </div>
           </Card>
         </Col>
 
@@ -661,62 +722,6 @@ export default function TicketDetail() {
                 }))}
               />
             )}
-          </Card>
-
-          {}
-          <Card title="评论" size="small">
-            {comments.length === 0 ? (
-              <Empty description="暂无评论" />
-            ) : (
-              <List
-                dataSource={comments}
-                renderItem={(c) => (
-                  <List.Item>
-                    <List.Item.Meta
-                      avatar={
-                        <Avatar
-                          size="small"
-                          style={{
-                            backgroundColor: getAvatarColor(c.createdBy?.id),
-                          }}
-                        >
-                          {getAvatarText(fullName(c.createdBy))}
-                        </Avatar>
-                      }
-                      title={fullName(c.createdBy)}
-                      description={
-                        <div>
-                          <div style={{ whiteSpace: 'pre-wrap' }}>
-                            {c.body}
-                          </div>
-                          <span style={{ fontSize: 12, color: '#999' }}>
-                            {fromNow(c.createdAt)}
-                          </span>
-                        </div>
-                      }
-                    />
-                  </List.Item>
-                )}
-              />
-            )}
-            <div style={{ marginTop: 12 }}>
-              <Input.TextArea
-                value={commentInput}
-                onChange={(e) => setCommentInput(e.target.value)}
-                placeholder="输入评论..."
-                autoSize={{ minRows: 2, maxRows: 5 }}
-              />
-              <div style={{ textAlign: 'right', marginTop: 8 }}>
-                <Button
-                  type="primary"
-                  icon={<SendOutlined />}
-                  loading={submittingComment}
-                  onClick={handleAddComment}
-                >
-                  发送
-                </Button>
-              </div>
-            </div>
           </Card>
         </Col>
         )}
