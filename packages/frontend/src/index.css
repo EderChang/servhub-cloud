@@ -6,30 +6,6 @@ body,
   padding: 0;
 }
 
-/*
- * The application scrolls inside its layout content areas. Keeping the outer
- * viewport fixed prevents portaled Select dropdowns from repeatedly toggling
- * Windows' width-consuming page scrollbar while rc-trigger recalculates their
- * placement.
- */
-html,
-body {
-  overflow: hidden;
-}
-
-@media (max-width: 768px) {
-  html,
-  body {
-    height: auto;
-    min-height: 100%;
-    overflow: auto;
-  }
-
-  #root {
-    min-height: 100vh;
-  }
-}
-
 body {
   font-family:
     'PingFang SC', 'Microsoft YaHei', sans-serif;

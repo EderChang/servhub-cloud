@@ -19,6 +19,10 @@ const { TextArea } = Input;
 // Select 类型的字段
 const SELECT_TYPES = new Set(['enum', 'multiEnum', 'link']);
 
+function getSelectPopupContainer(triggerNode: HTMLElement) {
+  return triggerNode.parentElement ?? document.body;
+}
+
 interface DynamicFieldProps {
   field: FieldDef;
   // Form.Item 注入的 props (透传给内部控件)
@@ -192,6 +196,7 @@ export function DynamicField({
       return (
         <Select
           {...formProps}
+          getPopupContainer={getSelectPopupContainer}
           listHeight={256}
           options={filteredOptions.map((o) => ({
             label: o.label,
@@ -206,6 +211,7 @@ export function DynamicField({
         <Select
           {...formProps}
           mode="multiple"
+          getPopupContainer={getSelectPopupContainer}
           listHeight={256}
           options={filteredOptions.map((o) => ({
             label: o.label,
