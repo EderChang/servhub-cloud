@@ -1,6 +1,7 @@
 // 动态字段渲染器
 // 根据 FieldDef 生成对应的表单控件
 import {
+  Checkbox,
   DatePicker,
   Input,
   InputNumber,
@@ -9,7 +10,7 @@ import {
 } from 'antd';
 import type { FieldDef } from '@shared/types';
 import dayjs from 'dayjs';
-import { useEffect, useMemo, type ClipboardEvent as ReactClipboardEvent } from 'react';
+import { useEffect, useMemo, useRef, type ClipboardEvent as ReactClipboardEvent } from 'react';
 import { getFilteredEnumOptions, isFieldVisible } from '../utils/fieldVisibility';
 import { extractClipboardImageFiles } from '../utils/clipboardFiles';
 import { getServhubPopupContainer } from '../utils/popupContainer';
@@ -69,25 +70,68 @@ export function DynamicField({
     () => isFieldVisible(field, formValues ?? {}),
     [field, formValues],
   );
+  // [Windows 兼容] 枚举/多选枚举值清理必须延迟 300ms 再执行。
+  // LayoutFormRenderer 的 Form.Item shouldUpdate 会在点击 Select、聚焦/失焦等时刻
+  // 高频触发渲染，期间 visibilityRule / optionFilterRule 可能出现瞬态 false，
+  // 导致 useEffect 立即把用户当前选中值清掉，进而出现：
+  //   "点了之后边框闪一下 → 下拉不出来 / 选中又被清空 / 弹层收不回去"
+  // 300ms 延迟确保是"用户真的改了控制字段导致条件变了"，而不是瞬态抖动。
+  // 同时加了 meaningfulChange 守卫：如果可见性/选项集没变就直接 skip。
+  const clearTimerRef = useRef<number | null>(null);
+  const lastFieldVisibleRef = useRef(fieldVisible);
+  const lastAllowedKeyRef = useRef(allowedKey);
   useEffect(() => {
     if (!isEnumType || !onChange) return;
 
-    if (field.type === 'enum') {
-      const currentValue = value as string | undefined;
-      const shouldClear =
-        !fieldVisible || (currentValue && !allowedValueSet.has(currentValue));
-      if (currentValue && shouldClear) {
-        onChange(undefined);
+    const meaningfulChange =
+      lastFieldVisibleRef.current !== fieldVisible ||
+      lastAllowedKeyRef.current !== allowedKey;
+    lastFieldVisibleRef.current = fieldVisible;
+    lastAllowedKeyRef.current = allowedKey;
+
+    if (!meaningfulChange) return;
+
+    if (clearTimerRef.current != null) {
+      window.clearTimeout(clearTimerRef.current);
+      clearTimerRef.current = null;
+    }
+
+    const runClear = () => {
+      if (field.type === 'enum') {
+        const currentValue = value as string | undefined;
+        const shouldClear =
+          !fieldVisible || (currentValue && !allowedValueSet.has(currentValue));
+        if (currentValue && shouldClear) {
+          onChange(undefined);
+        }
+      } else if (field.type === 'multiEnum') {
+        const currentValues = Array.isArray(value) ? (value as string[]) : [];
+        const validValues = fieldVisible
+          ? currentValues.filter((v) => allowedValueSet.has(v))
+          : [];
+        if (validValues.length !== currentValues.length) {
+          onChange(validValues);
+        }
       }
-    } else if (field.type === 'multiEnum') {
-      const currentValues = Array.isArray(value) ? (value as string[]) : [];
-      const validValues = fieldVisible
-        ? currentValues.filter((v) => allowedValueSet.has(v))
-        : [];
-      if (validValues.length !== currentValues.length) {
-        onChange(validValues);
+    };
+    // 字段仍可见 & 当前值都合法 → 不需要任何清理，直接跳过
+    if (fieldVisible) {
+      if (field.type === 'enum') {
+        const cv = value as string | undefined;
+        if (!cv || allowedValueSet.has(cv)) return;
+      } else if (field.type === 'multiEnum') {
+        const cvs = Array.isArray(value) ? (value as string[]) : [];
+        if (cvs.every((v) => allowedValueSet.has(v))) return;
       }
     }
+    clearTimerRef.current = window.setTimeout(runClear, 300);
+
+    return () => {
+      if (clearTimerRef.current != null) {
+        window.clearTimeout(clearTimerRef.current);
+        clearTimerRef.current = null;
+      }
+    };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [allowedKey, value, fieldVisible]);
   let displayValue = value;
@@ -199,32 +243,50 @@ export function DynamicField({
         />
       );
     case 'enum': {
+      // [兼容性] 用原生 <select> 替代 Ant Design Select，
+      // 彻底解决部分 Windows/国产浏览器中下拉面板打不开、选项点不上、
+      // 弹层收不回去等问题。原生 select 的下拉由浏览器渲染，不依赖任何 JS/CSS。
       return (
-        <Select
-          {...formProps}
-          getPopupContainer={getServhubPopupContainer}
-          listHeight={256}
-          options={filteredOptions.map((o) => ({
-            label: o.label,
-            value: o.value,
-          }))}
-          allowClear={!field.isRequired}
-        />
+        <select
+          id={id}
+          disabled={disabled}
+          value={(displayValue as string) ?? ''}
+          onChange={(e) => onChange?.(e.target.value || undefined)}
+          onBlur={onBlur}
+          className="servhub-native-select"
+        >
+          <option value="" disabled={field.isRequired}>
+            {placeholder}
+          </option>
+          {filteredOptions.map((o) => (
+            <option key={o.value} value={o.value}>
+              {o.label}
+            </option>
+          ))}
+        </select>
       );
     }
     case 'multiEnum': {
+      // [兼容性] 用 Checkbox.Group 替代 Ant Design Select multiple，
+      // 不需要弹层，彻底避免下拉面板兼容性问题。
+      const currentValues = Array.isArray(displayValue)
+        ? (displayValue as string[])
+        : [];
       return (
-        <Select
-          {...formProps}
-          mode="multiple"
-          getPopupContainer={getServhubPopupContainer}
-          listHeight={256}
-          options={filteredOptions.map((o) => ({
-            label: o.label,
-            value: o.value,
-          }))}
-          allowClear={!field.isRequired}
-        />
+        <Checkbox.Group
+          value={currentValues}
+          onChange={(checkedValues) => onChange?.(checkedValues as string[])}
+          disabled={disabled}
+          className="servhub-multienum-group"
+        >
+          <div className="servhub-multienum-options">
+            {filteredOptions.map((o) => (
+              <Checkbox key={o.value} value={o.value}>
+                {o.label}
+              </Checkbox>
+            ))}
+          </div>
+        </Checkbox.Group>
       );
     }
     case 'link':
@@ -232,7 +294,9 @@ export function DynamicField({
         <Select
           {...formProps}
           getPopupContainer={getServhubPopupContainer}
+          dropdownClassName="servhub-dropdown"
           listHeight={256}
+          virtual={false}
           options={linkOptions ?? []}
           showSearch
           optionFilterProp="label"

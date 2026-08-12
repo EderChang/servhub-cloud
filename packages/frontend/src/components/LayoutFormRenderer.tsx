@@ -79,15 +79,24 @@ export function LayoutFormRenderer({
       <Form.Item noStyle shouldUpdate key={fieldDef.id}>
         {({ getFieldsValue }) => {
           const currentValues = getFieldsValue(true) as Record<string, unknown>;
-          if (!isFieldVisible(fieldDef, currentValues)) return null;
+          // [Windows 兼容] 禁止 return null + preserve=false，
+          // Ant Design Form shouldUpdate 触发瞬态渲染时字段会被瞬间从 DOM 卸载，
+          // 造成 body 高度变化→滚动条闪烁→Select open state 丢失→"枚举点不开"。
+          // 改用 preserve=true + display:none 让 DOM 始终挂载，只是不可见。
+          const cellFieldVisible = isFieldVisible(fieldDef, currentValues);
 
           return (
-            <Col xs={24} md={colSpan}>
+            <Col
+              xs={24}
+              md={colSpan}
+              style={cellFieldVisible ? undefined : { display: 'none' }}
+            >
               <Form.Item
                 name={fieldDef.name}
                 label={cell.labelOverride || fieldDef.label}
-                preserve={false}
+                preserve={true}
                 rules={
+                  cellFieldVisible &&
                   (cell.isRequiredOverride ?? fieldDef.isRequired) &&
                   fieldDef.type !== 'bool'
                     ? [{ required: true, message: `请填写${fieldDef.label}` }]
@@ -145,16 +154,22 @@ export function LayoutFormRenderer({
               <Form.Item noStyle shouldUpdate key={fieldDef.id}>
                 {({ getFieldsValue }) => {
                   const currentValues = getFieldsValue(true) as Record<string, unknown>;
-                  if (!isFieldVisible(fieldDef, currentValues)) return null;
+                  // [Windows 兼容] 同上：禁止 return null + preserve=false 的瞬态卸载
+                  const unusedFieldVisible = isFieldVisible(fieldDef, currentValues);
                   const fullWidth =
                     fieldDef.type === 'text' || fieldDef.type === 'json';
                   return (
-                    <Col xs={24} md={fullWidth ? 24 : 12}>
+                    <Col
+                      xs={24}
+                      md={fullWidth ? 24 : 12}
+                      style={unusedFieldVisible ? undefined : { display: 'none' }}
+                    >
                       <Form.Item
                         name={fieldDef.name}
                         label={fieldDef.label}
-                        preserve={false}
+                        preserve={true}
                         rules={
+                          unusedFieldVisible &&
                           fieldDef.isRequired && fieldDef.type !== 'bool'
                             ? [{ required: true, message: `请填写${fieldDef.label}` }]
                             : []

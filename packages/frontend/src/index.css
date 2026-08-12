@@ -6,18 +6,72 @@ body,
   padding: 0;
 }
 
-/* Popups are rendered in a fixed layer so they never change a scroll area's
-   dimensions while Ant Design recalculates their position. */
-#servhub-popup-root {
-  position: fixed;
-  inset: 0;
-  z-index: 1050;
-  overflow: visible;
-  pointer-events: none;
+/* [Windows 兼容] 固定垂直滚动条，避免字段瞬态挂载/卸载时
+   body 高度变化 → 滚动条出现/消失 → 布局抖动（右边框/下边框闪烁）。
+   所有主流浏览器都会显示灰色的占位滚动条，不影响视觉。 */
+html {
+  overflow-y: scroll;
+  scrollbar-gutter: stable;
 }
 
-#servhub-popup-root > * {
-  pointer-events: auto;
+/* 弹层全局规则（Ant Design 弹层渲染到 document.body）
+   ⚠️ 不要使用 display:block !important 或 visibility:visible !important，
+   这些会覆盖 Ant Design 的 ant-select-dropdown-hidden（display:none），
+   导致下拉面板永远无法关闭 → 选项无法选中 + 页面底部闪烁。
+   只保留 z-index 提升和 cursor 修正。 */
+.servhub-dropdown {
+  z-index: 2147480000 !important;
+}
+.servhub-dropdown .ant-select-item-option {
+  cursor: pointer !important;
+}
+
+/* [兼容性] 原生 select 样式 — 模拟 Ant Design Input 外观 */
+.servhub-native-select {
+  width: 100%;
+  height: 32px;
+  padding: 4px 11px;
+  border: 1px solid #d9d9d9;
+  border-radius: 6px;
+  font-size: 14px;
+  line-height: 1.5;
+  color: rgba(0, 0, 0, 0.88);
+  background-color: #ffffff;
+  cursor: pointer;
+  transition: border-color 0.2s, box-shadow 0.2s;
+  -webkit-appearance: none;
+  -moz-appearance: none;
+  appearance: none;
+  background-image: url("data:image/svg+xml;charset=utf-8,%3Csvg xmlns='http://www.w3.org/2000/svg' width='12' height='12' viewBox='0 0 12 12'%3E%3Cpath fill='rgba(0,0,0,0.25)' d='M6 8L2 4h8z'/%3E%3C/svg%3E");
+  background-repeat: no-repeat;
+  background-position: right 11px center;
+  padding-right: 30px;
+}
+.servhub-native-select:hover {
+  border-color: #4096ff;
+}
+.servhub-native-select:focus {
+  border-color: #4096ff;
+  box-shadow: 0 0 0 2px rgba(5, 145, 255, 0.1);
+  outline: 0;
+}
+.servhub-native-select:disabled {
+  background-color: rgba(0, 0, 0, 0.04);
+  color: rgba(0, 0, 0, 0.25);
+  cursor: not-allowed;
+}
+
+/* [兼容性] multiEnum Checkbox.Group 样式 */
+.servhub-multienum-group {
+  width: 100%;
+}
+.servhub-multienum-options {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  max-height: 200px;
+  overflow-y: auto;
+  padding: 4px 0;
 }
 
 body {

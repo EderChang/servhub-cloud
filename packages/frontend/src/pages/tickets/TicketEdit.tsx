@@ -27,6 +27,7 @@ import {
   SyncOutlined,
 } from '@ant-design/icons';
 import { DynamicField } from '../../components/DynamicField';
+import { getServhubPopupContainer } from '../../utils/popupContainer';
 import { LayoutFormRenderer, getDefaultLayout, getLayoutPanels } from '../../components/LayoutFormRenderer';
 import AttachmentPanel, {
   type AttachmentPanelHandle,
@@ -713,6 +714,9 @@ export default function TicketEdit() {
                         showSearch
                         optionFilterProp="label"
                         placeholder="选择负责团队"
+                        getPopupContainer={getServhubPopupContainer}
+                        dropdownClassName="servhub-dropdown"
+                        virtual={false}
                         options={teams.map((team) => ({
                           value: team.id,
                           label: team.name,
@@ -732,6 +736,9 @@ export default function TicketEdit() {
                         optionFilterProp="label"
                         placeholder={selectedTeamId ? '选择团队成员' : '请先选择负责团队'}
                         disabled={!selectedTeamId}
+                        getPopupContainer={getServhubPopupContainer}
+                        dropdownClassName="servhub-dropdown"
+                        virtual={false}
                         options={(selectedTeamId ? teamMembers : users).map((u) => ({
                           value: u.id,
                           label: fullName(u),
@@ -785,6 +792,9 @@ export default function TicketEdit() {
                   showSearch
                   optionFilterProp="label"
                   placeholder="选择负责团队"
+                  getPopupContainer={getServhubPopupContainer}
+                  dropdownClassName="servhub-dropdown"
+                  virtual={false}
                   options={teams.map((team) => ({
                     value: team.id,
                     label: team.name,
@@ -806,6 +816,9 @@ export default function TicketEdit() {
                       : '请先选择负责团队'
                   }
                   disabled={!selectedTeamId}
+                  getPopupContainer={getServhubPopupContainer}
+                  dropdownClassName="servhub-dropdown"
+                  virtual={false}
                   options={(selectedTeamId ? teamMembers : users).map((u) => ({
                     value: u.id,
                     label: fullName(u),
@@ -888,6 +901,9 @@ export default function TicketEdit() {
                       onChange={handleSyncEntitiesChange}
                       placeholder="选择要同步创建记录的实体"
                       style={{ width: '100%', marginTop: 8 }}
+                      getPopupContainer={getServhubPopupContainer}
+                      dropdownClassName="servhub-dropdown"
+                      virtual={false}
                       options={availableSyncEntities.map((item) => ({
                         value: item.name,
                         label: item.labelSingular || item.label,
