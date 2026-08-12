@@ -15,6 +15,7 @@ import Login from './pages/Login';
 import Activation from './pages/Activation';
 import MainLayout from './layouts/MainLayout';
 import SessionSecurityGuard from './components/SessionSecurityGuard';
+import { getServhubPopupContainer } from './utils/popupContainer';
 const Dashboard = lazy(() => import('./pages/Dashboard'));
 const TicketList = lazy(() => import('./pages/tickets/TicketList'));
 const TicketDetail = lazy(() => import('./pages/tickets/TicketDetail'));
@@ -193,7 +194,7 @@ export default function App() {
   return (
     <ConfigProvider
       locale={zhCN}
-      getPopupContainer={() => document.body}
+      getPopupContainer={getServhubPopupContainer}
     >
       <BrowserRouter>
         <Suspense fallback={<div style={{ textAlign: 'center', padding: '80px 0' }}><Spin size="large" /></div>}>

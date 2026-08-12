@@ -12,16 +12,13 @@ import dayjs from 'dayjs';
 import { useEffect, type ClipboardEvent as ReactClipboardEvent } from 'react';
 import { getFilteredEnumOptions } from '../utils/fieldVisibility';
 import { extractClipboardImageFiles } from '../utils/clipboardFiles';
+import { getServhubPopupContainer } from '../utils/popupContainer';
 import EmailFieldValue, { type MailFieldContext } from './EmailFieldValue';
 
 const { TextArea } = Input;
 
 // Select 类型的字段
 const SELECT_TYPES = new Set(['enum', 'multiEnum', 'link']);
-
-function getSelectPopupContainer(triggerNode: HTMLElement) {
-  return triggerNode.parentElement ?? document.body;
-}
 
 interface DynamicFieldProps {
   field: FieldDef;
@@ -196,7 +193,7 @@ export function DynamicField({
       return (
         <Select
           {...formProps}
-          getPopupContainer={getSelectPopupContainer}
+          getPopupContainer={getServhubPopupContainer}
           listHeight={256}
           options={filteredOptions.map((o) => ({
             label: o.label,
@@ -211,7 +208,7 @@ export function DynamicField({
         <Select
           {...formProps}
           mode="multiple"
-          getPopupContainer={getSelectPopupContainer}
+          getPopupContainer={getServhubPopupContainer}
           listHeight={256}
           options={filteredOptions.map((o) => ({
             label: o.label,
