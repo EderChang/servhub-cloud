@@ -814,7 +814,7 @@ export default function TicketEdit() {
               </Form.Item>
               </>
               )}
-              {additionalFields.length > 0 && (
+              {!hasLayout && additionalFields.length > 0 && (
                 <>
                   <Divider style={{ margin: '4px 0 18px' }} />
                   <Row gutter={[16, 0]}>
