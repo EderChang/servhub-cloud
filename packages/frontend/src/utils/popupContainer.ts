@@ -13,12 +13,15 @@ export function getServhubPopupContainer(): HTMLElement {
   root = document.createElement('div');
   root.id = POPUP_ROOT_ID;
   // 确保全局容器始终位于 body 最顶层，不受祖先 overflow / sticky / z-index 栈影响
+  // 不能设 pointerEvents:none — Ant Design 的 .ant-select-dropdown 未显式设
+  // pointerEvents:auto，部分 Windows 浏览器会因此阻止下拉菜单接收点击
   Object.assign(root.style, {
     position: 'fixed',
-    inset: '0',
+    top: '0',
+    left: '0',
     width: '0',
     height: '0',
-    pointerEvents: 'none',
+    overflow: 'visible',
     zIndex: '9999',
   });
   document.body.appendChild(root);
