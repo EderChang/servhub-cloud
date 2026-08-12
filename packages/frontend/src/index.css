@@ -6,14 +6,6 @@ body,
   padding: 0;
 }
 
-/* [Windows 兼容] 固定垂直滚动条，避免字段瞬态挂载/卸载时
-   body 高度变化 → 滚动条出现/消失 → 布局抖动（右边框/下边框闪烁）。
-   所有主流浏览器都会显示灰色的占位滚动条，不影响视觉。 */
-html {
-  overflow-y: scroll;
-  scrollbar-gutter: stable;
-}
-
 /* 弹层全局规则（Ant Design 弹层渲染到 document.body）
    ⚠️ 不要使用 display:block !important 或 visibility:visible !important，
    这些会覆盖 Ant Design 的 ant-select-dropdown-hidden（display:none），

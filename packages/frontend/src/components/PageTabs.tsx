@@ -99,11 +99,16 @@ export function KeepAliveOutlet({
   // 清理已关闭标签的缓存
   useEffect(() => {
     setCache((prev) => {
+      let changed = false;
       const next: Record<string, React.ReactNode> = {};
       for (const [k, v] of Object.entries(prev)) {
-        if (tabKeys.has(k)) next[k] = v;
+        if (tabKeys.has(k)) {
+          next[k] = v;
+        } else {
+          changed = true;
+        }
       }
-      return next;
+      return changed ? next : prev;
     });
   }, [tabKeys]);
 
@@ -211,11 +216,16 @@ export function KeepAliveContent() {
 
   useEffect(() => {
     setCache((prev) => {
+      let changed = false;
       const next: Record<string, React.ReactNode> = {};
       for (const [k, v] of Object.entries(prev)) {
-        if (tabKeys.has(k)) next[k] = v;
+        if (tabKeys.has(k)) {
+          next[k] = v;
+        } else {
+          changed = true;
+        }
       }
-      return next;
+      return changed ? next : prev;
     });
   }, [tabKeys]);
 
