@@ -431,6 +431,10 @@ async createRecord(entityName: string, dto: CreateRecordDto, user: Authenticated
       if (errors.length > 0) {
         throw new BadRequestException({ message: '字段校验失败', errors });
       }
+      const uniqueErrors = await this.validateUniqueFields(entityDef, mergedData, id);
+      if (uniqueErrors.length > 0) {
+        throw new BadRequestException({ message: '字段校验失败', errors: uniqueErrors });
+      }
     }
 
     const preparedSyncTargets = await this.prepareSyncTargets(
@@ -809,6 +813,11 @@ async duplicateRecord(entityName: string, id: string, user: AuthenticatedUser) {
         const errors = this.validateDataFields(entityDef, mergedData, false);
         if (errors.length > 0) {
           results.push({ id, success: false, error: errors.map((e) => e.message).join(', ') });
+          continue;
+        }
+        const uniqueErrors = await this.validateUniqueFields(entityDef, mergedData, id);
+        if (uniqueErrors.length > 0) {
+          results.push({ id, success: false, error: uniqueErrors.map((e) => e.message).join('; ') });
           continue;
         }
         const changes: Record<string, { from: unknown; to: unknown }> = {};
@@ -1232,6 +1241,7 @@ private async prepareCreateData(
       assignedToId?: string;
     },
     user: AuthenticatedUser,
+    opts?: { excludeRecordId?: string },
   ): Promise<{ name: string; namePending: boolean; data: Record<string, unknown> }> {
     const fieldMap = this.buildFieldMap(entityDef);
     const data: Record<string, unknown> = {};
@@ -1251,10 +1261,20 @@ private async prepareCreateData(
       }
     }
 
-    // 校验
+    // 字段基础校验
     const errors = this.validateDataFields(entityDef, data, false);
     if (errors.length > 0) {
       throw new BadRequestException({ message: '字段校验失败', errors });
+    }
+
+    // 唯一性校验 (isUnique=true 的字段，先可见性过滤，再查库比较)
+    const uniqueErrors = await this.validateUniqueFields(
+      entityDef,
+      data,
+      opts?.excludeRecordId ?? null,
+    );
+    if (uniqueErrors.length > 0) {
+      throw new BadRequestException({ message: '字段校验失败', errors: uniqueErrors });
     }
 
     // 推导 name
@@ -1276,6 +1296,84 @@ private async prepareCreateData(
     }
 
     return { name, namePending, data };
+  }
+
+  /**
+   * 对所有 isUnique=true 且当前可见的字段执行唯一性查库校验。
+   * 自定义字段值统一存在 Record.data JSON 中，SQLite/PostgreSQL 都用 contains + 应用层
+   * 二次校验保证不被 JSON 序列化顺序/空格差异绕过。
+   */
+  private async validateUniqueFields(
+    entityDef: { id: string; fields: FieldDef[] },
+    data: Record<string, unknown>,
+    excludeRecordId: string | null,
+  ): Promise<Array<{ field: string; message: string }>> {
+    const errors: Array<{ field: string; message: string }> = [];
+
+    const uniqueFields = entityDef.fields.filter((f) => f.isUnique);
+    if (uniqueFields.length === 0) return errors;
+
+    for (const field of uniqueFields) {
+      const options = fromJsonString<FieldOptions | null>(field.options as string | null, null);
+      // 字段不可见时跳过唯一性约束 (与 validateDataFields 保持一致)
+      if (!this.isFieldVisible(options?.visibilityRule, data)) continue;
+
+      const value = data[field.name];
+      // 空值不做唯一性校验 (多数业务场景允许空值重复)
+      if (
+        value === undefined ||
+        value === null ||
+        value === '' ||
+        (Array.isArray(value) && value.length === 0)
+      ) {
+        continue;
+      }
+
+      // 作为 JSON 字符串的键值片段进行子串预过滤，再在应用层做精确值比较
+      const valueFragment =
+        JSON.stringify({ [field.name]: value }).slice(1, -1); // 去掉首尾 {}
+      const baseWhere: any = {
+        entityId: entityDef.id,
+        deletedAt: null,
+        data: { contains: valueFragment },
+      };
+      if (excludeRecordId) baseWhere.id = { not: excludeRecordId };
+
+      const candidates = await this.prisma.record.findMany({
+        where: baseWhere,
+        select: { id: true, data: true },
+      });
+
+      for (const candidate of candidates) {
+        const existingData = fromJsonString<Record<string, unknown>>(
+          candidate.data as string,
+          {},
+        );
+        if (this.valuesEqualForUnique(value, existingData[field.name])) {
+          errors.push({
+            field: field.name,
+            message: `「${field.label}」已被使用，不能重复`,
+          });
+          break;
+        }
+      }
+    }
+
+    return errors;
+  }
+
+  private valuesEqualForUnique(left: unknown, right: unknown): boolean {
+    if (left === right) return true;
+    if (left == null || right == null) return false;
+    // 字符串忽略前后空白
+    if (typeof left === 'string' && typeof right === 'string') {
+      return left.trim() === right.trim();
+    }
+    try {
+      return JSON.stringify(left) === JSON.stringify(right);
+    } catch {
+      return String(left) === String(right);
+    }
   }
 
   private async createRecordInternal(

@@ -37,19 +37,22 @@ inserted AS (
     candidate.occurred_at
   FROM candidates AS candidate
   ON CONFLICT ("id") DO NOTHING
-  RETURNING "entityId"
+  RETURNING "id", "entityId"
 ),
 cleared AS (
   UPDATE "Record" AS record
   SET "data" = (record."data"::jsonb - 'resolution')::text
   FROM candidates AS candidate
   WHERE record."id" = candidate."id"
-    AND EXISTS (
-      SELECT 1
-      FROM "Comment" AS comment
-      WHERE comment."id" = candidate.comment_id
-        AND comment."entityType" = 'Ticket'
-        AND comment."entityId" = candidate."id"
+    AND (
+      candidate.comment_id IN (SELECT inserted."id" FROM inserted)
+      OR EXISTS (
+        SELECT 1
+        FROM "Comment" AS comment
+        WHERE comment."id" = candidate.comment_id
+          AND comment."entityType" = 'Ticket'
+          AND comment."entityId" = candidate."id"
+      )
     )
   RETURNING record."id"
 )

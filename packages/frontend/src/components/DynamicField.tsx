@@ -9,8 +9,8 @@ import {
 } from 'antd';
 import type { FieldDef } from '@shared/types';
 import dayjs from 'dayjs';
-import { useEffect, type ClipboardEvent as ReactClipboardEvent } from 'react';
-import { getFilteredEnumOptions } from '../utils/fieldVisibility';
+import { useEffect, useMemo, type ClipboardEvent as ReactClipboardEvent } from 'react';
+import { getFilteredEnumOptions, isFieldVisible } from '../utils/fieldVisibility';
 import { extractClipboardImageFiles } from '../utils/clipboardFiles';
 import { getServhubPopupContainer } from '../utils/popupContainer';
 import EmailFieldValue, { type MailFieldContext } from './EmailFieldValue';
@@ -63,24 +63,33 @@ export function DynamicField({
   // 用于 useEffect 依赖比较的稳定字符串
   const allowedKey = [...allowedValueSet].sort().join(',');
 
-  // 当选项筛选变化时，自动清理不在允许范围内的已选值
+  // 字段不可见 (visibilityRule) 或选项被过滤 (optionFilterRule) 时，
+  // 自动清理不在允许范围内的已选值，避免前后端校验不一致
+  const fieldVisible = useMemo(
+    () => isFieldVisible(field, formValues ?? {}),
+    [field, formValues],
+  );
   useEffect(() => {
     if (!isEnumType || !onChange) return;
 
     if (field.type === 'enum') {
       const currentValue = value as string | undefined;
-      if (currentValue && !allowedValueSet.has(currentValue)) {
+      const shouldClear =
+        !fieldVisible || (currentValue && !allowedValueSet.has(currentValue));
+      if (currentValue && shouldClear) {
         onChange(undefined);
       }
     } else if (field.type === 'multiEnum') {
       const currentValues = Array.isArray(value) ? (value as string[]) : [];
-      const validValues = currentValues.filter((v) => allowedValueSet.has(v));
+      const validValues = fieldVisible
+        ? currentValues.filter((v) => allowedValueSet.has(v))
+        : [];
       if (validValues.length !== currentValues.length) {
         onChange(validValues);
       }
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [allowedKey, value]);
+  }, [allowedKey, value, fieldVisible]);
   let displayValue = value;
   if (isEnumType) {
     if (field.type === 'enum') {
@@ -222,6 +231,8 @@ export function DynamicField({
       return (
         <Select
           {...formProps}
+          getPopupContainer={getServhubPopupContainer}
+          listHeight={256}
           options={linkOptions ?? []}
           showSearch
           optionFilterProp="label"

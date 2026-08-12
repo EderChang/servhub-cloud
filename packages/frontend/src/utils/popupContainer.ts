@@ -12,6 +12,15 @@ export function getServhubPopupContainer(): HTMLElement {
 
   root = document.createElement('div');
   root.id = POPUP_ROOT_ID;
+  // 确保全局容器始终位于 body 最顶层，不受祖先 overflow / sticky / z-index 栈影响
+  Object.assign(root.style, {
+    position: 'fixed',
+    inset: '0',
+    width: '0',
+    height: '0',
+    pointerEvents: 'none',
+    zIndex: '9999',
+  });
   document.body.appendChild(root);
   return root;
 }
