@@ -1,5 +1,6 @@
-import React, { useMemo, useState } from 'react';
+import React, { useMemo } from 'react';
 import { Select as AntSelect } from 'antd';
+import { getServhubPopupContainer } from '../utils/popupContainer';
 
 interface OptionItem {
   label: React.ReactNode;
@@ -19,10 +20,11 @@ function extractOptionsFromChildren(children: React.ReactNode): OptionItem[] {
 }
 
 /**
- * ServhubSelect — 全部使用原生 <select>，彻底解决所有浏览器兼容性问题。
- * - 简单单选 → 原生 <select>
- * - 多选（mode="multiple" 或 mode="tags"）→ 原生 <select multiple>
- * - showSearch → 原生 <select>（不支持搜索，但保证能打开）
+ * ServhubSelect — 单选用原生 <select>，多选用 Ant Design Select
+ *
+ * 单选：浏览器原生下拉，零兼容性问题
+ * 多选：Ant Design Select + getPopupContainer + virtual=false
+ *       保留标签式多选交互，不用原生 <select multiple>（会展开挤在一起）
  */
 const ServhubSelect = ((props: any) => {
   const {
@@ -39,38 +41,19 @@ const ServhubSelect = ((props: any) => {
     return [];
   }, [options, children]);
 
-  // ── 多选：原生 <select multiple> ──
+  // ── 多选：Ant Design Select（保留下拉标签式交互）──
   if (isMultiple) {
-    const currentValues: string[] = Array.isArray(value)
-      ? value.map((v: any) => String(v))
-      : [];
-
     return (
-      <select
-        multiple
-        id={rest.id}
-        name={rest.name}
-        className="servhub-native-select servhub-native-select-multi"
-        style={rest.style}
-        disabled={disabled || loading}
-        value={currentValues}
-        onChange={(e) => {
-          const selected = Array.from(e.target.selectedOptions).map((o) => o.value);
-          onChange?.(selected, undefined);
-        }}
-        onBlur={rest.onBlur}
-        onFocus={rest.onFocus}
-        size={Math.min(resolvedOptions.length + 1, 6)}
-      >
-        {allowClear && (
-          <option value="">{placeholder || '清除选择'}</option>
-        )}
-        {resolvedOptions.map((o) => (
-          <option key={o.value} value={o.value as string | number} disabled={o.disabled}>
-            {o.label}
-          </option>
-        ))}
-      </select>
+      <AntSelect
+        {...props}
+        getPopupContainer={getServhubPopupContainer}
+        virtual={false}
+        dropdownClassName={
+          props.dropdownClassName
+            ? `${props.dropdownClassName} servhub-dropdown`
+            : 'servhub-dropdown'
+        }
+      />
     );
   }
 
