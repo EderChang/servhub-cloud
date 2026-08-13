@@ -607,12 +607,7 @@ export default function DashboardGrid({
           position: 'relative',
           height: containerHeight,
           minHeight: 300,
-          backgroundImage: editable
-            ? `linear-gradient(to right, #f0f0f0 1px, transparent 1px),
-               linear-gradient(to bottom, #f0f0f0 1px, transparent 1px)`
-            : 'none',
-          backgroundSize: `${100 / GRID_COLS}% ${WIDGET_HEIGHT + GAP}px`,
-          backgroundPosition: `${GAP / 2}px ${GAP / 2}px`,
+          backgroundImage: 'none',
         }}
       >
         {localWidgets.map((widget) => (

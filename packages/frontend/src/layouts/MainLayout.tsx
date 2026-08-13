@@ -858,7 +858,7 @@ export default function MainLayout() {
               flex: 1,
               minHeight: 0,
               margin: 0,
-              padding: isNarrow ? '10px 6px 4px' : '12px 10px 4px',
+              padding: isNarrow ? '16px 10px 8px' : '20px 20px 12px',
               overflow: 'auto',
               scrollbarGutter: 'stable',
               background: token.colorBgLayout,

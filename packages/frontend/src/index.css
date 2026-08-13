@@ -853,6 +853,29 @@ html[data-theme='dark'] .bi-dashboard-page {
   --bi-muted: #94a3b8;
   --bi-border: rgba(148, 163, 184, 0.18);
   --bi-shadow: 0 12px 34px rgba(0, 0, 0, 0.28);
+  background-image: none !important;
+}
+
+/* BI 数据看板：深浅色模式下均隐藏网格背景线 */
+.dashboard-grid-container,
+.bi-dashboard-page,
+html[data-theme='dark'] .dashboard-grid-container {
+  background-image: none !important;
+  background: transparent !important;
+}
+
+/* 导航区：展开二级后，一级 SubMenu 标题颜色强制可见，避免变白色看不清 */
+.ant-menu-dark .ant-menu-submenu-title,
+.ant-menu-dark .ant-menu-submenu-open > .ant-menu-submenu-title,
+.ant-menu-dark .ant-menu-submenu-active > .ant-menu-submenu-title,
+.ant-menu-dark .ant-menu-submenu-selected > .ant-menu-submenu-title {
+  color: #d6d6d6 !important;
+}
+
+.ant-menu-dark .ant-menu-submenu-title > .ant-menu-title-content,
+.ant-menu-dark .ant-menu-submenu-open > .ant-menu-submenu-title > .ant-menu-title-content,
+.ant-menu-dark .ant-menu-submenu-active > .ant-menu-submenu-title > .ant-menu-title-content {
+  color: inherit !important;
 }
 
 html[data-theme='dark'] .bi-filter-toolbar {
