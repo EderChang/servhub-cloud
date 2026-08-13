@@ -594,7 +594,9 @@ export class AnalysisService {
       ticketId: string;
       ticketName: string;
       priority: string;
+      priorityLabel: string;
       type: string;
+      typeLabel: string;
       createdAt: string;
       dueDate?: string;
       responseMins?: number;
@@ -602,6 +604,7 @@ export class AnalysisService {
       responseTarget: number;
       resolveTarget: number;
       status: string;
+      statusLabel: string;
     }> = [];
     const byPriorityMap = new Map<string, { total: number; compliant: number }>();
     const byTypeMap = new Map<string, { total: number; compliant: number }>();
@@ -856,11 +859,11 @@ export class AnalysisService {
     // 标签解析: 状态/优先级/类型 中文化; 团队/用户名解析
     const labelMap = new Map<string, string>();
     if (groupBy === 'status') {
-      for (const k of groupsMap.keys()) labelMap.set(k, statusLabel(k));
+      for (const k of groupsMap.keys()) labelMap.set(k, resolver.status(k));
     } else if (groupBy === 'priority') {
-      for (const k of groupsMap.keys()) labelMap.set(k, priorityLabel(k));
+      for (const k of groupsMap.keys()) labelMap.set(k, resolver.priority(k));
     } else if (groupBy === 'type') {
-      for (const k of groupsMap.keys()) labelMap.set(k, typeLabel(k));
+      for (const k of groupsMap.keys()) labelMap.set(k, resolver.type(k));
     } else if (groupBy === 'assignedTeamId') {
       const teamIds = Array.from(groupsMap.keys()).filter(Boolean);
       if (teamIds.length > 0) {
