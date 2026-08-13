@@ -35,6 +35,18 @@ const SANDBOX_PERMISSIONS = [
   'allow-scripts',
 ].join(' ');
 
+// embed-proxy 代理时不给 allow-same-origin：iframe URL 与主站同域，
+// 若同时允许 same-origin + scripts，第三方页面可访问主站 localStorage，
+// 干扰主站登录态。embed-proxy 在服务端维护 Cookie，不需要浏览器同域。
+const SANDBOX_PROXY_PERMISSIONS = [
+  'allow-downloads',
+  'allow-forms',
+  'allow-modals',
+  'allow-popups',
+  'allow-popups-to-escape-sandbox',
+  'allow-scripts',
+].join(' ');
+
 function getHostname(url: string) {
   try {
     return new URL(url).hostname;
@@ -224,7 +236,7 @@ export default function IframePage() {
             key={`${page.key}-${frameVersion}`}
             title={page.name}
             src={frameSrc}
-            sandbox={usingProxy ? SANDBOX_PERMISSIONS : page.sandbox ? SANDBOX_PERMISSIONS : undefined}
+            sandbox={usingProxy ? SANDBOX_PROXY_PERMISSIONS : page.sandbox ? SANDBOX_PERMISSIONS : undefined}
             allowFullScreen={page.allowFullscreen}
             allow="clipboard-read; clipboard-write; fullscreen"
             tabIndex={0}

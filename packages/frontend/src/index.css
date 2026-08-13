@@ -864,12 +864,13 @@ html[data-theme='dark'] .dashboard-grid-container {
   background: transparent !important;
 }
 
-/* 导航区：展开二级后，一级 SubMenu 标题颜色强制可见，避免变白色看不清 */
+/* 导航区：一级 SubMenu 标题颜色跟随主题切换
+   亮色模式 = 黑色（#0e1115），深色模式 = 白色（#eff1f4） */
 .ant-menu-dark .ant-menu-submenu-title,
 .ant-menu-dark .ant-menu-submenu-open > .ant-menu-submenu-title,
 .ant-menu-dark .ant-menu-submenu-active > .ant-menu-submenu-title,
 .ant-menu-dark .ant-menu-submenu-selected > .ant-menu-submenu-title {
-  color: #d6d6d6 !important;
+  color: var(--servhub-sidebar-foreground) !important;
 }
 
 .ant-menu-dark .ant-menu-submenu-title > .ant-menu-title-content,

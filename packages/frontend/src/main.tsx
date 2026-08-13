@@ -61,7 +61,7 @@ function getThemeTokens(scheme: ThemeScheme, mode: 'light' | 'dark') {
           darkItemColor: isDark ? '#e5e5e5' : '#0e1115',
           darkSubMenuItemSelectedColor: '#ffffff',
           darkSubMenuItemSelectedBg: isDark ? '#0065fd' : '#4285f4',
-          darkSubMenuItemColor: isDark ? '#d6d6d6' : '#14213d',
+          darkSubMenuItemColor: isDark ? '#eff1f4' : '#0e1115',
           darkSubMenuItemHoverColor: isDark ? '#eff1f4' : '#003e8f',
           darkSubMenuItemHoverBg: isDark ? '#2a2a2a' : '#dbeafe',
           darkItemActiveBg: isDark ? '#1a3c7e' : '#2563eb',

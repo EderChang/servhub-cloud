@@ -126,30 +126,8 @@ export default function Login() {
     [],
   );
 
-  if (isAuthenticated) {
-    return <Navigate to="/dashboard" replace />;
-  }
-
-  const handleSubmit = async (values: { username: string; password: string }) => {
-    if (!agreed) {
-      setAgreementOpen(true);
-      return;
-    }
-    setLoginError(null);
-    try {
-      await login(values.username, values.password);
-      navigate('/');
-    } catch (err: any) {
-      const msg = err?.message || '';
-      if (msg.includes('401') || msg.includes('status code 401')) {
-        setLoginError('用户名或密码错误');
-      } else {
-        setLoginError('登录失败，请检查用户名和密码');
-      }
-    }
-  };
-
-  const BrandPanel = ({ onBackgroundReady }: { onBackgroundReady: () => void }) => (
+  // 缓存 BrandPanel JSX：setAgreed 等状态变化不会触发 BackgroundMedia 重挂
+  const brandPanel = useMemo(() => (
     <div
       style={{
         position: 'relative',
@@ -164,7 +142,7 @@ export default function Login() {
         overflow: 'hidden',
       }}
     >
-      <BackgroundMedia source={backgroundSource} onReady={onBackgroundReady} />
+      <BackgroundMedia source={backgroundSource} onReady={() => setBackgroundReady(true)} />
 
       <div
         style={{
@@ -227,7 +205,30 @@ export default function Login() {
         )}
       </div>
     </div>
-  );
+  ), [isMobile, defaultBgGradient, backgroundSource, branding.logoUrl, branding.brandTitle, subtitle, markLogoReady]);
+
+  if (isAuthenticated) {
+    return <Navigate to="/dashboard" replace />;
+  }
+
+  const handleSubmit = async (values: { username: string; password: string }) => {
+    if (!agreed) {
+      setAgreementOpen(true);
+      return;
+    }
+    setLoginError(null);
+    try {
+      await login(values.username, values.password);
+      navigate('/');
+    } catch (err: any) {
+      const msg = err?.message || '';
+      if (msg.includes('401') || msg.includes('status code 401')) {
+        setLoginError('用户名或密码错误');
+      } else {
+        setLoginError('登录失败，请检查用户名和密码');
+      }
+    }
+  };
 
   const LoginFormPanel = () => (
     <div
@@ -389,7 +390,7 @@ export default function Login() {
           overflow: isMobile ? 'visible' : 'hidden',
         }}
       >
-        <BrandPanel onBackgroundReady={() => setBackgroundReady(true)} />
+        {brandPanel}
         <LoginFormPanel />
       </div>
       <footer
