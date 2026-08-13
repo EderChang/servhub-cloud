@@ -318,6 +318,8 @@ export class AnalysisService {
           if (to === 'inProgress' && !firstResponseAt) firstResponseAt = act.createdAt;
           if (to === 'resolved' && !resolvedAt) resolvedAt = act.createdAt;
           if (to === 'closed' && !closedAt) closedAt = act.createdAt;
+          // closed 也视为已解决（问题已处理完毕）
+          if (to === 'closed' && !resolvedAt) resolvedAt = act.createdAt;
         }
       }
     }
@@ -654,7 +656,7 @@ export class AnalysisService {
 
       if (isOverdue) {
         overdueTickets.push({
-          ticketId: row.id,
+          ticketId: row.name,
           ticketName: row.name,
           priority,
           priorityLabel: resolver.priority(priority),

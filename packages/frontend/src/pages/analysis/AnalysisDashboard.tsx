@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { useSearchParams, useNavigate } from 'react-router-dom';
+import { useSearchParams } from 'react-router-dom';
 import {
   Button,
   DatePicker,
@@ -52,7 +52,6 @@ function snapshotEscape(value: unknown): string {
 
 export default function AnalysisDashboard() {
   const [searchParams, setSearchParams] = useSearchParams();
-  const navigate = useNavigate();
   const initialTab = (() => {
     const t = searchParams.get('tab');
     if (t && TAB_LABELS[t]) return t;
@@ -294,11 +293,21 @@ body{padding:16px;font-family:-apple-system,BlinkMacSystemFont,"Segoe UI","PingF
           </Button>
         </Space>
       </Row>
-      <Tabs
-        activeKey={activeTab}
-        onChange={onTabChange}
-        items={tabItems}
-        destroyInactiveTabPane={false}
+      <div ref={contentRef}>
+        <Tabs
+          activeKey={activeTab}
+          onChange={onTabChange}
+          items={tabItems}
+          destroyInactiveTabPane={false}
+        />
+      </div>
+      <WorkHoursSettingsModal
+        open={workHoursOpen}
+        onClose={closeWorkHoursSettings}
+        onSaved={() => {
+          closeWorkHoursSettings();
+          handleRefresh();
+        }}
       />
     </div>
   );

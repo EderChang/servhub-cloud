@@ -117,42 +117,56 @@ export default function SlaPanel({ queryParams, refreshKey }: SlaPanelProps) {
   }
 
   const overdueColumns = [
-    { title: '工单号', dataIndex: 'ticketId', width: 140 },
-    { title: '工单名称', dataIndex: 'ticketName', ellipsis: true },
+    { title: '工单号', dataIndex: 'ticketId', width: 120, ellipsis: true },
+    { title: '工单名称', dataIndex: 'ticketName', ellipsis: true, minWidth: 120 },
     {
       title: '优先级',
       dataIndex: 'priority',
-      width: 90,
-      render: (v: string) => (
-        <Tag color={PRIORITY_COLORS[v] ?? 'default'}>{priorityLabel(v)}</Tag>
+      width: 80,
+      render: (v: string, row: SlaAnalysisResult['overdueTickets'][number]) => (
+        <Tag color={PRIORITY_COLORS[v] ?? 'default'}>{row.priorityLabel ?? priorityLabel(v)}</Tag>
       ),
     },
-    { title: '类型', dataIndex: 'type', width: 90, render: (v: string) => typeLabel(v) },
-    { title: '创建时间', dataIndex: 'createdAt', width: 160 },
-    { title: '截止时间', dataIndex: 'dueDate', width: 160, render: (v?: string) => v ?? '-' },
+    {
+      title: '类型',
+      dataIndex: 'type',
+      width: 90,
+      ellipsis: true,
+      render: (v: string, row: SlaAnalysisResult['overdueTickets'][number]) =>
+        row.typeLabel ?? typeLabel(v),
+    },
+    { title: '创建时间', dataIndex: 'createdAt', width: 145, ellipsis: true },
+    {
+      title: '截止时间',
+      dataIndex: 'dueDate',
+      width: 145,
+      ellipsis: true,
+      render: (v?: string) => v ?? '-',
+    },
     {
       title: '响应时长',
       dataIndex: 'responseMins',
-      width: 110,
+      width: 90,
       render: (v?: number) => formatMinutes(v),
     },
     {
       title: '解决时长',
       dataIndex: 'resolveMins',
-      width: 110,
+      width: 90,
       render: (v?: number) => formatMinutes(v),
     },
     {
       title: 'SLA 目标',
-      width: 130,
+      width: 120,
       render: (_: unknown, row: SlaAnalysisResult['overdueTickets'][number]) =>
-        `响应 ${row.responseTarget}m / 解决 ${row.resolveTarget}m`,
+        `响应${row.responseTarget}m/解决${row.resolveTarget}m`,
     },
     {
       title: '状态',
       dataIndex: 'status',
-      width: 100,
-      render: (v: string) => statusLabel(v),
+      width: 80,
+      render: (v: string, row: SlaAnalysisResult['overdueTickets'][number]) =>
+        row.statusLabel ?? statusLabel(v),
     },
   ];
 

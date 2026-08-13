@@ -243,6 +243,7 @@ export default function MainLayout() {
 
   const selectedKeys = useMemo(() => {
     const path = location.pathname;
+    const search = location.search;
     const segs = path.split('/').filter(Boolean);
     if (segs.length === 0) return ['/dashboard'];
     if (segs[0] === 'record' && segs[1]) {
@@ -260,8 +261,12 @@ export default function MainLayout() {
     if (segs[0] === 'iframe' && segs[1]) {
       return [`/iframe/${segs[1]}`];
     }
+    // analysis 路由：菜单 key 包含 ?tab= query，需要完整匹配
+    if (segs[0] === 'analysis' && search) {
+      return [`${path}${search}`];
+    }
     return [`/${segs[0]}`];
-  }, [location.pathname]);
+  }, [location.pathname, location.search]);
 
   useEffect(() => {
     const segs = location.pathname.split('/').filter(Boolean);
