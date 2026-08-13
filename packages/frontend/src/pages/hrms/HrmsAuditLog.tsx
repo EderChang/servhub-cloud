@@ -1,16 +1,13 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
-import {
-  Button,
+import { Button,
   DatePicker,
   InputNumber,
-  Select,
   Space,
   Table,
   Tag,
   Typography,
   message,
-  type TableColumnsType,
-} from 'antd';
+  type TableColumnsType, } from 'antd';
 import {
   ReloadOutlined,
   SafetyCertificateOutlined,
@@ -25,6 +22,7 @@ import {
 } from '../../api';
 import { useAuthStore } from '../../stores/auth';
 import './hrms.css';
+import ServhubSelect from '../../components/ServhubSelect';
 
 const { RangePicker } = DatePicker;
 const { Text, Title } = Typography;
@@ -229,7 +227,7 @@ export default function HrmsAuditLog() {
             value={range}
             onChange={(value) => value && setRange([value[0]!, value[1]!])}
           />
-          <Select
+          <ServhubSelect
             allowClear
             placeholder="全部团队"
             value={teamId}
@@ -240,7 +238,7 @@ export default function HrmsAuditLog() {
               setUserId(undefined);
             }}
           />
-          <Select
+          <ServhubSelect
             allowClear
             showSearch
             optionFilterProp="label"
@@ -250,7 +248,7 @@ export default function HrmsAuditLog() {
             options={employeeOptions}
             onChange={setUserId}
           />
-          <Select
+          <ServhubSelect
             allowClear
             placeholder="全部操作"
             value={actionType}

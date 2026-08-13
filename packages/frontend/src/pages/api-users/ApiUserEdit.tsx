@@ -1,7 +1,6 @@
 import { useCallback, useEffect, useState } from 'react';
 import { useLocation, useNavigate, useParams } from 'react-router-dom';
-import {
-  Alert,
+import { Alert,
   Button,
   Card,
   Checkbox,
@@ -12,18 +11,17 @@ import {
   Modal,
   Result,
   Row,
-  Select,
   Space,
   Spin,
   Table,
   Typography,
-  message,
-} from 'antd';
+  message, } from 'antd';
 import type { TableColumnsType } from 'antd';
 import { CloseOutlined, CopyOutlined, PlusOutlined, SaveOutlined } from '@ant-design/icons';
 import dayjs from 'dayjs';
 import { apiUsersApi, type ApiUser } from '../../api';
 import { ACTION_LABELS, DATA_SCOPE_LABELS, copyToClipboard } from '../../utils';
+import ServhubSelect from '../../components/ServhubSelect';
 
 const { Text } = Typography;
 
@@ -268,7 +266,7 @@ export default function ApiUserEdit() {
       key: 'scope',
       width: 140,
       render: (_: unknown, record: ScopeRow) => (
-        <Select
+        <ServhubSelect
           size="small"
           value={record.scope}
           options={DATA_SCOPE_OPTIONS}

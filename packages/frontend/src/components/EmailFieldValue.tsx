@@ -1,8 +1,9 @@
 import { useMemo, useState } from 'react';
-import { Button, Form, Input, Modal, Select, Space, Tooltip, Typography, message } from 'antd';
+import { Button, Form, Input, Modal, Space, Tooltip, Typography, message } from 'antd';
 import { MailOutlined, SendOutlined } from '@ant-design/icons';
 import type { EmailTemplateConfig, EntityDef } from '@shared/types';
 import { mailApi } from '../api';
+import ServhubSelect from './ServhubSelect';
 
 export interface MailFieldContext {
   entity: EntityDef;
@@ -106,7 +107,7 @@ export default function EmailFieldValue({ email, context }: { email: string; con
         <Form form={form} layout="vertical">
           {templates.length > 0 && (
             <Form.Item name="templateId" label="实体邮件模板">
-              <Select allowClear placeholder="选择模板" options={templates.map((item) => ({ value: item.id, label: item.name }))} onChange={(value) => applyTemplate(value)} />
+              <ServhubSelect allowClear placeholder="选择模板" options={templates.map((item) => ({ value: item.id, label: item.name }))} onChange={(value) => applyTemplate(value)} />
             </Form.Item>
           )}
           <Form.Item name="to" label="收件人" rules={[{ required: true, message: '请输入收件人' }]}><Input /></Form.Item>

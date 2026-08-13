@@ -1,21 +1,19 @@
 import { useCallback, useEffect, useState } from 'react';
 import { useNavigate, useParams } from 'react-router-dom';
-import {
-  Button,
+import { Button,
   Card,
   Col,
   Form,
   Input,
   Result,
   Row,
-  Select,
   Space,
   Spin,
-  message,
-} from 'antd';
+  message, } from 'antd';
 import { CloseOutlined, SaveOutlined } from '@ant-design/icons';
 import { rolesApi, teamsApi, usersApi, type UserWithRelations } from '../../api';
 import { useAuthStore } from '../../stores/auth';
+import ServhubSelect from '../../components/ServhubSelect';
 
 const USER_STATUS_OPTIONS = [
   { value: 'active', label: '正常' },
@@ -211,12 +209,12 @@ export default function UserEdit() {
             </Col>
             <Col xs={24} md={12}>
               <Form.Item name="status" label="状态" rules={[{ required: true }]}>
-                <Select options={USER_STATUS_OPTIONS} placeholder="选择状态" />
+                <ServhubSelect options={USER_STATUS_OPTIONS} placeholder="选择状态" />
               </Form.Item>
             </Col>
             <Col xs={24} md={12}>
               <Form.Item name="roleIds" label="角色">
-                <Select
+                <ServhubSelect
                   mode="multiple"
                   showSearch
                   optionFilterProp="label"
@@ -228,7 +226,7 @@ export default function UserEdit() {
             </Col>
             <Col xs={24} md={12}>
               <Form.Item name="teamIds" label="团队">
-                <Select
+                <ServhubSelect
                   mode="multiple"
                   showSearch
                   optionFilterProp="label"

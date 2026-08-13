@@ -1,7 +1,6 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { useNavigate, useParams } from 'react-router-dom';
-import {
-  Alert,
+import { Alert,
   Button,
   Card,
   Checkbox,
@@ -17,7 +16,6 @@ import {
   Popconfirm,
   Row,
   Segmented,
-  Select,
   Space,
   Spin,
   Table,
@@ -25,8 +23,7 @@ import {
   Tag,
   Tooltip,
   Typography,
-  message,
-} from 'antd';
+  message, } from 'antd';
 import type { TableColumnsType } from 'antd';
 import {
   ArrowDownOutlined,
@@ -56,6 +53,7 @@ import {
   TICKET_DETAIL_BLOCK_LABELS,
   TICKET_DETAIL_BLOCKS,
 } from '../../utils/ticketLayoutBlocks';
+import ServhubSelect from '../../components/ServhubSelect';
 
 const { Title, Text, Paragraph } = Typography;
 
@@ -1480,7 +1478,7 @@ if (loading) {
                         label={item.label}
                         extra={item.description}
                       >
-                        <Select
+                        <ServhubSelect
                           allowClear
                           showSearch
                           optionFilterProp="label"
@@ -1544,7 +1542,7 @@ if (loading) {
                       label="要复制的字段"
                       extra="选择要包含在复制内容中的字段"
                     >
-                      <Select
+                      <ServhubSelect
                         mode="multiple"
                         placeholder="选择字段"
                         options={fields.map((f) => ({ value: f.name, label: f.label }))}
@@ -1586,7 +1584,7 @@ if (loading) {
                       </Col>
                       <Col xs={24} md={12}>
                         <Form.Item {...restField} name={[templateIndex, 'toField']} label="默认收件人字段">
-                          <Select allowClear placeholder="选择邮件字段" options={fields.filter((field) => field.type === 'email').map((field) => ({ value: field.name, label: field.label }))} />
+                          <ServhubSelect allowClear placeholder="选择邮件字段" options={fields.filter((field) => field.type === 'email').map((field) => ({ value: field.name, label: field.label }))} />
                         </Form.Item>
                       </Col>
                       <Col xs={24} md={12}>
@@ -1899,7 +1897,7 @@ if (loading) {
             label="字段类型"
             rules={[{ required: true, message: '请选择字段类型' }]}
           >
-            <Select
+            <ServhubSelect
               options={FIELD_TYPE_OPTIONS}
               placeholder="选择字段类型"
               onChange={(val) => setWatchedType(val)}
@@ -2196,7 +2194,7 @@ if (loading) {
                                   },
                                 ]}
                               >
-                                <Select
+                                <ServhubSelect
                                   placeholder="条件字段"
                                   options={fields
                                     .filter(
@@ -2220,7 +2218,7 @@ if (loading) {
                                   },
                                 ]}
                               >
-                                <Select
+                                <ServhubSelect
                                   placeholder="关系"
                                   options={[
                                     { value: 'equals', label: '等于' },
@@ -2298,7 +2296,7 @@ if (loading) {
                                       ]}
                                     >
                                       {enumOptions.length > 0 ? (
-                                        <Select
+                                        <ServhubSelect
                                           placeholder="条件值"
                                           options={enumOptions.map(
                                             (option) => ({
@@ -2364,7 +2362,7 @@ if (loading) {
                       },
                     ]}
                   >
-                    <Select
+                    <ServhubSelect
                       placeholder="选择控制字段"
                       options={fields
                         .filter(
@@ -2447,7 +2445,7 @@ if (loading) {
                                           },
                                         ]}
                                       >
-                                        <Select
+                                        <ServhubSelect
                                           placeholder="选择值"
                                           allowClear
                                           options={controlOptions.map(
@@ -2470,7 +2468,7 @@ if (loading) {
                                           },
                                         ]}
                                       >
-                                        <Select
+                                        <ServhubSelect
                                           mode="multiple"
                                           placeholder="选择要显示的选项"
                                           allowClear
@@ -2539,7 +2537,7 @@ if (loading) {
               label="面板列数"
               rules={[{ required: true, message: '请选择列数' }]}
             >
-              <Select
+              <ServhubSelect
                 options={[
                   { value: 1, label: '1 列' },
                   { value: 2, label: '2 列' },
@@ -2577,7 +2575,7 @@ if (loading) {
             marginBottom: 16,
           }}
         >
-          <Select
+          <ServhubSelect
             value={listFieldToAdd}
             onChange={(fieldName) => {
               setListFieldToAdd(fieldName);
@@ -2741,7 +2739,7 @@ if (loading) {
                 </Col>
                 <Col>
                   <Text type="secondary" style={{ fontSize: 12 }}>列数:</Text>
-                  <Select
+                  <ServhubSelect
                     value={panel.columns}
                     size="small"
                     style={{ width: 70, marginLeft: 4 }}
@@ -2769,7 +2767,7 @@ if (loading) {
             }
           >
             <div style={{ marginBottom: 8 }}>
-              <Select
+              <ServhubSelect
                 value={detailFieldToAdd}
                 onChange={(fieldName) => {
                   if (fieldName) addDetailField(fieldName, panelIndex);
@@ -2875,7 +2873,7 @@ if (loading) {
                           })
                         }
                       />
-                      <Select
+                      <ServhubSelect
                         value={cell.colspan ?? 1}
                         size="small"
                         options={[1, 2, 3].map((value) => ({ value, label: `${value}列` }))}
@@ -2940,7 +2938,7 @@ if (loading) {
             </Col>
             <Col span={8}>
               <Form.Item label="侧边栏宽度" style={{ marginBottom: 0 }}>
-                <Select
+                <ServhubSelect
                   value={sidebarConfig.width}
                   size="small"
                   disabled={!sidebarConfig.enabled}
@@ -2971,7 +2969,7 @@ if (loading) {
               <Text type="secondary" style={{ fontSize: 12 }}>
                 选择要在侧边栏中显示的面板（可选）：
               </Text>
-              <Select
+              <ServhubSelect
                 mode="multiple"
                 value={sidebarConfig.panelLabels}
                 onChange={(labels) => setSidebarConfig((c) => ({ ...c, panelLabels: labels }))}

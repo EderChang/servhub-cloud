@@ -1,17 +1,14 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { useNavigate, useParams } from 'react-router-dom';
-import {
-  Button,
+import { Button,
   Card,
   Col,
   Form,
   Result,
   Row,
-  Select,
   Space,
   Spin,
-  message,
-} from 'antd';
+  message, } from 'antd';
 import { CloseOutlined, SaveOutlined } from '@ant-design/icons';
 import { DynamicField } from '../../components/DynamicField';
 import { LayoutFormRenderer, getDefaultLayout, getLayoutPanels } from '../../components/LayoutFormRenderer';
@@ -30,6 +27,7 @@ import {
 import { useAuthStore } from '../../stores/auth';
 import { fullName } from '../../utils';
 import { isFieldVisible } from '../../utils/fieldVisibility';
+import ServhubSelect from '../../components/ServhubSelect';
 
 interface Assignee {
   id: string;
@@ -222,7 +220,7 @@ export default function RecordEdit() {
   const assignmentField = canAssign ? (
     <>
       <Form.Item name="assignedTeamId" label="负责团队">
-        <Select
+        <ServhubSelect
           allowClear
           showSearch
           optionFilterProp="label"
@@ -235,7 +233,7 @@ export default function RecordEdit() {
         />
       </Form.Item>
       <Form.Item name="assignedToId" label="指派人员">
-        <Select
+        <ServhubSelect
           allowClear
           showSearch
           optionFilterProp="label"

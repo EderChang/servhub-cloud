@@ -73,13 +73,12 @@ export class EmbedService {
 
   private getProxyPublicUrl() {
     const configured = process.env.EMBED_PROXY_PUBLIC_URL?.trim();
-    if (!configured && process.env.NODE_ENV === 'production') {
-      throw new ServiceUnavailableException('生产环境未配置 EMBED_PROXY_PUBLIC_URL，无法安全启动兼容嵌入');
-    }
-    const value = configured || 'http://localhost:4100';
+    // 未配置时返回空字符串，前端通过相对路径 /embed/ 访问，
+    // 由 nginx 反代到 embed-proxy 容器，无需独立域名。
+    if (!configured) return '';
     let url: URL;
     try {
-      url = new URL(value);
+      url = new URL(configured);
     } catch {
       throw new ServiceUnavailableException('EMBED_PROXY_PUBLIC_URL 配置无效');
     }

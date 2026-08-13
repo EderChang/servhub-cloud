@@ -1,7 +1,6 @@
 import { useCallback, useEffect, useState } from 'react';
 import { useNavigate, useParams } from 'react-router-dom';
-import {
-  Button,
+import { Button,
   Card,
   Checkbox,
   Col,
@@ -9,14 +8,12 @@ import {
   Input,
   Result,
   Row,
-  Select,
   Space,
   Spin,
   Table,
   Tag,
   Typography,
-  message,
-} from 'antd';
+  message, } from 'antd';
 import type { TableColumnsType } from 'antd';
 import { CloseOutlined, SaveOutlined } from '@ant-design/icons';
 import {
@@ -34,6 +31,7 @@ import {
   type PermissionAction,
   type PermissionResource,
 } from '../../permissions/catalog';
+import ServhubSelect from '../../components/ServhubSelect';
 
 const { Text } = Typography;
 
@@ -361,7 +359,7 @@ export default function RoleEdit() {
                 <Text type="secondary" style={{ width: 44, fontSize: 12 }}>
                   {ACTION_LABELS[action]}
                 </Text>
-                <Select
+                <ServhubSelect
                   size="small"
                   value={row.scopes[action] || ''}
                   onChange={(scope) =>
@@ -408,7 +406,7 @@ export default function RoleEdit() {
                 label="默认数据范围"
                 extra="可留空；留空后每个权限项单独设置，未设置项按最小权限处理"
               >
-                <Select options={DATA_SCOPE_OPTIONS} placeholder="按权限项自定义" />
+                <ServhubSelect options={DATA_SCOPE_OPTIONS} placeholder="按权限项自定义" />
               </Form.Item>
             </Col>
             <Col xs={24}>

@@ -77,10 +77,17 @@ export default function IframePage() {
         if (!matched) return;
         const configuredTitle = matched.name?.trim() || getHostname(matched.url) || '第三方页面';
         tabStore.setPathLabel(`/iframe/${matched.key}`, configuredTitle);
-        const session = await embedApi.createSession(matched.key);
-        if (!active) return;
-        setUsingProxy(session.proxied);
-        setFrameSrc(session.url);
+        try {
+          const session = await embedApi.createSession(matched.key);
+          if (!active) return;
+          setUsingProxy(session.proxied);
+          setFrameSrc(session.url);
+        } catch {
+          // createSession 失败时回退到直接嵌入
+          if (!active) return;
+          setUsingProxy(false);
+          setFrameSrc(matched.url);
+        }
       } catch {
         if (!active) return;
         setLoadFailed(true);
@@ -123,11 +130,11 @@ export default function IframePage() {
       const session = await embedApi.createSession(page.key);
       setUsingProxy(session.proxied);
       setFrameSrc(session.url);
-      setFrameVersion((version) => version + 1);
     } catch {
-      setLoadingFrame(false);
-      setLoadFailed(true);
+      setUsingProxy(false);
+      setFrameSrc(page.url);
     }
+    setFrameVersion((version) => version + 1);
   };
 
   const requestFullscreen = async () => {

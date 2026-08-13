@@ -1,6 +1,5 @@
 import { useState, useEffect, useCallback, useMemo } from 'react';
-import {
-  Tabs,
+import { Tabs,
   Card,
   Table,
   Button,
@@ -8,7 +7,6 @@ import {
   Modal,
   Form,
   Input,
-  Select,
   Switch,
   Popconfirm,
   message,
@@ -20,8 +18,7 @@ import {
   Alert,
   Spin,
   Tooltip,
-  Divider,
-} from 'antd';
+  Divider, } from 'antd';
 import {
   PlusOutlined,
   EditOutlined,
@@ -46,6 +43,7 @@ import {
   type EntityDef,
 } from '../../api';
 import UploadModal from './components/UploadModal';
+import ServhubSelect from '../../components/ServhubSelect';
 
 const { Title, Text } = Typography;
 
@@ -1290,7 +1288,7 @@ export default function BiConfig() {
           <Row gutter={[16, 12]} style={{ marginBottom: 16 }}>
             <Col>
               <Text strong>店铺：</Text>
-              <Select
+              <ServhubSelect
                 value={mappingShopId}
                 onChange={setMappingShopId}
                 style={{ width: 180 }}
@@ -1300,7 +1298,7 @@ export default function BiConfig() {
             </Col>
             <Col>
               <Text strong>看板：</Text>
-              <Select
+              <ServhubSelect
                 value={mappingDashboardType}
                 onChange={setMappingDashboardType}
                 style={{ width: 180 }}
@@ -1339,7 +1337,7 @@ export default function BiConfig() {
           <Row gutter={[16, 12]} style={{ marginBottom: 16 }}>
             <Col>
               <Text strong>店铺：</Text>
-              <Select
+              <ServhubSelect
                 value={mappingShopId}
                 onChange={setMappingShopId}
                 style={{ width: 180 }}
@@ -1349,7 +1347,7 @@ export default function BiConfig() {
             </Col>
             <Col>
               <Text strong>看板类型：</Text>
-              <Select
+              <ServhubSelect
                 value={mappingDashboardType}
                 onChange={setMappingDashboardType}
                 style={{ width: 140 }}
@@ -1442,7 +1440,7 @@ export default function BiConfig() {
           <Row gutter={[16, 12]} style={{ marginBottom: 16 }}>
             <Col>
               <Text strong>店铺：</Text>
-              <Select
+              <ServhubSelect
                 value={mappingShopId}
                 onChange={setMappingShopId}
                 style={{ width: 180 }}
@@ -1452,7 +1450,7 @@ export default function BiConfig() {
             </Col>
             <Col>
               <Text strong>看板：</Text>
-              <Select
+              <ServhubSelect
                 value={mappingDashboardType}
                 onChange={setMappingDashboardType}
                 style={{ width: 180 }}
@@ -1502,7 +1500,7 @@ export default function BiConfig() {
           <Row gutter={[16, 12]} style={{ marginBottom: 16 }}>
             <Col>
               <Text strong>店铺：</Text>
-              <Select
+              <ServhubSelect
                 value={mappingShopId}
                 onChange={setMappingShopId}
                 style={{ width: 180 }}
@@ -1512,7 +1510,7 @@ export default function BiConfig() {
             </Col>
             <Col>
               <Text strong>看板：</Text>
-              <Select
+              <ServhubSelect
                 value={mappingDashboardType}
                 onChange={setMappingDashboardType}
                 style={{ width: 180 }}
@@ -1580,10 +1578,10 @@ export default function BiConfig() {
             <Input placeholder="请输入店铺唯一标识" />
           </Form.Item>
           <Form.Item name="platform" label="平台" rules={[{ required: true }]}>
-            <Select options={PLATFORM_OPTIONS} />
+            <ServhubSelect options={PLATFORM_OPTIONS} />
           </Form.Item>
           <Form.Item name="status" label="状态" rules={[{ required: true }]}>
-            <Select
+            <ServhubSelect
               options={[
                 { value: 'active', label: '启用' },
                 { value: 'inactive', label: '停用' },
@@ -1626,7 +1624,7 @@ export default function BiConfig() {
             <Input placeholder="如：成交金额" />
           </Form.Item>
           <Form.Item name="fieldType" label="字段类型" rules={[{ required: true }]}>
-            <Select
+            <ServhubSelect
               options={[
                 { value: 'number', label: '数值' },
                 { value: 'string', label: '字符串' },
@@ -1670,7 +1668,7 @@ export default function BiConfig() {
             <Input placeholder="如：gmv" />
           </Form.Item>
           <Form.Item name="conditionType" label="检测类型" rules={[{ required: true }]}>
-            <Select
+            <ServhubSelect
               options={[
                 { value: 'change_percent', label: '环比变化 (%)' },
                 { value: 'absolute', label: '绝对值' },
@@ -1686,7 +1684,7 @@ export default function BiConfig() {
             </Col>
             <Col span={12}>
               <Form.Item name="direction" label="检测方向" rules={[{ required: true }]}>
-                <Select
+                <ServhubSelect
                   options={[
                     { value: 'up', label: '上升异常' },
                     { value: 'down', label: '下降异常' },
@@ -1816,7 +1814,7 @@ export default function BiConfig() {
                           name={[formField.name, 'aggregation']}
                           label="计算方式"
                         >
-                          <Select options={AGGREGATION_OPTIONS} />
+                          <ServhubSelect options={AGGREGATION_OPTIONS} />
                         </Form.Item>
                       </Col>
                       <Col span={4}>
@@ -1888,7 +1886,7 @@ export default function BiConfig() {
             </Col>
             <Col span={12}>
               <Form.Item name="sourceType" label="数据源类型" rules={[{ required: true }]}>
-                <Select
+                <ServhubSelect
                   options={[
                     { value: 'feishu_cn', label: '飞书中国版 · 多维表格' },
                     { value: 'lark_global', label: 'Lark 国际版 · Base' },
@@ -1916,7 +1914,7 @@ export default function BiConfig() {
                 label="内部实体"
                 rules={[{ required: true, message: '请选择内部实体' }]}
               >
-                <Select
+                <ServhubSelect
                   showSearch
                   optionFilterProp="label"
                   placeholder="选择实体"
@@ -2081,7 +2079,7 @@ export default function BiConfig() {
                 </Col>
                 <Col span={6}>
                   <Form.Item name={['config', 'method']} label="请求方法">
-                    <Select options={[{ value: 'GET', label: 'GET' }]} />
+                    <ServhubSelect options={[{ value: 'GET', label: 'GET' }]} />
                   </Form.Item>
                 </Col>
               </Row>
@@ -2114,7 +2112,7 @@ export default function BiConfig() {
             <Col span={12}>
               <Form.Item name={['config', 'dateField']} label="日期字段" rules={[{ required: true }]}>
                 {selectedSourceType === 'internal_entity' ? (
-                  <Select
+                  <ServhubSelect
                     showSearch
                     optionFilterProp="label"
                     placeholder="选择日期或日期时间字段"
@@ -2132,7 +2130,7 @@ export default function BiConfig() {
                   tooltip="用于主体排行、主体分布、搜索和分组，例如商品名称、客服姓名"
                 >
                   {selectedSourceType === 'internal_entity' ? (
-                    <Select allowClear showSearch optionFilterProp="label" placeholder="选择主体名称字段" options={internalEntityFieldOptions} />
+                    <ServhubSelect allowClear showSearch optionFilterProp="label" placeholder="选择主体名称字段" options={internalEntityFieldOptions} />
                   ) : (
                     <Input placeholder="如：商品名称 / 客服姓名" />
                   )}
@@ -2147,7 +2145,7 @@ export default function BiConfig() {
                   tooltip="主体的唯一 ID，用于区分同名主体；没有唯一 ID 时可以留空"
                 >
                   {selectedSourceType === 'internal_entity' ? (
-                    <Select allowClear showSearch optionFilterProp="label" placeholder="选择主体标识字段" options={internalEntityFieldOptions} />
+                    <ServhubSelect allowClear showSearch optionFilterProp="label" placeholder="选择主体标识字段" options={internalEntityFieldOptions} />
                   ) : (
                     <Input placeholder="如：商品ID / employee_id" />
                   )}
@@ -2156,7 +2154,7 @@ export default function BiConfig() {
             <Col span={12}>
               <Form.Item name={['config', 'groupField']} label="分组字段">
                 {selectedSourceType === 'internal_entity' ? (
-                  <Select allowClear showSearch optionFilterProp="label" placeholder="选择分组字段（可选）" options={internalEntityFieldOptions} />
+                  <ServhubSelect allowClear showSearch optionFilterProp="label" placeholder="选择分组字段（可选）" options={internalEntityFieldOptions} />
                 ) : (
                   <Input placeholder="如：渠道 / 产品线" />
                 )}

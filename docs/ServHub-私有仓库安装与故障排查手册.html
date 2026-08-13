@@ -1,0 +1,554 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>客策 ServHub 私有仓库安装与故障排查手册</title>
+<style>
+:root{--bg:#f5f5f7;--paper:#fff;--text:#1d1d1f;--muted:#6e6e73;--border:#d2d2d7;--soft:#e8e8ed;--blue:#0071e3;--blue-soft:#f0f7ff;--green:#16803c;--green-soft:#eef8f1;--orange:#9a6700;--orange-soft:#fff8e6;--red:#d70015;--red-soft:#fff1f2}
+*{box-sizing:border-box}
+html{scroll-behavior:smooth;background:var(--bg)}
+body{margin:0;color:var(--text);background:var(--bg);font-family:-apple-system,BlinkMacSystemFont,"SF Pro Text","PingFang SC","Helvetica Neue",Arial,sans-serif;-webkit-font-smoothing:antialiased}
+a{color:var(--blue);text-decoration:none} a:hover{text-decoration:underline}
+.toolbar{position:fixed;right:24px;bottom:24px;z-index:20;display:flex;gap:8px}
+.toolbar button{border:1px solid var(--border);border-radius:10px;background:#fff;color:var(--text);padding:10px 14px;box-shadow:0 8px 24px rgba(0,0,0,.08);cursor:pointer}
+.layout{width:min(1480px,100%);margin:0 auto;display:grid;grid-template-columns:260px minmax(0,1fr);gap:28px;padding:28px}
+.sidebar{position:sticky;top:28px;height:calc(100vh - 56px);overflow:auto;border:1px solid rgba(0,0,0,.08);border-radius:18px;background:#fff;padding:22px}
+.sidebar .logo{width:36px;height:36px;display:grid;place-items:center;border-radius:10px;background:#1d1d1f;color:#fff;font-weight:700;margin-bottom:18px}
+.sidebar h2{font-size:15px;margin:0 0 6px} .sidebar p{font-size:12px;color:var(--muted);line-height:1.6;margin:0 0 18px}
+.toc{display:flex;flex-direction:column;gap:3px} .toc a{display:block;padding:7px 9px;border-radius:8px;color:var(--muted);font-size:12px;line-height:1.35}
+.toc a:hover{background:var(--bg);color:var(--text);text-decoration:none} .toc-l3{padding-left:20px!important;font-size:11px!important}
+.content{min-width:0}
+.quick-guide{width:1120px;max-width:100%;min-height:1480px;margin:0 auto 28px;background:#fff;border:1px solid rgba(0,0,0,.08);border-radius:26px;padding:58px;box-shadow:0 18px 50px rgba(0,0,0,.08)}
+.q-brand{display:flex;align-items:center;justify-content:space-between;border-bottom:1px solid var(--soft);padding-bottom:28px;margin-bottom:36px}
+.q-brand-left{display:flex;align-items:center;gap:14px} .q-mark{width:46px;height:46px;border-radius:13px;display:grid;place-items:center;background:#1d1d1f;color:#fff;font-size:20px;font-weight:700}
+.q-brand h1{font-size:22px;margin:0;letter-spacing:-.02em} .q-version{font-size:12px;color:var(--muted)}
+.q-kicker{color:var(--blue);font-size:14px;font-weight:600;margin-bottom:10px}
+.q-title{font-size:48px;line-height:1.08;letter-spacing:-.045em;margin:0 0 16px;max-width:850px}
+.q-lead{font-size:17px;color:var(--muted);line-height:1.7;max-width:850px;margin:0 0 36px}
+.q-grid{display:grid;grid-template-columns:1.12fr .88fr;gap:18px;margin-bottom:18px}
+.q-card{border:1px solid var(--soft);border-radius:18px;padding:24px;background:#fff} .q-card.soft{background:#fbfbfd}
+.q-card h3{font-size:17px;margin:0 0 16px} .q-steps{display:grid;grid-template-columns:1fr 1fr;gap:12px}
+.q-step{display:flex;gap:11px;align-items:flex-start;padding:13px;border-radius:12px;background:var(--bg)} .q-num{width:25px;height:25px;flex:0 0 auto;display:grid;place-items:center;border-radius:50%;background:var(--blue);color:#fff;font-size:12px;font-weight:650}
+.q-step b{display:block;font-size:13px;margin-bottom:3px} .q-step span{font-size:11px;color:var(--muted);line-height:1.45}
+.q-files{display:grid;gap:8px} .q-file{font-family:"SFMono-Regular",Consolas,monospace;font-size:11px;padding:10px;border:1px solid var(--soft);border-radius:9px;background:#fff;word-break:break-all}
+.q-errors{display:grid;grid-template-columns:repeat(2,1fr);gap:10px} .q-error{padding:14px;border:1px solid var(--soft);border-radius:12px;background:#fff}
+.q-error code{display:block;color:var(--red);font-size:11px;margin-bottom:6px} .q-error span{font-size:11px;color:var(--muted);line-height:1.45}
+.q-danger{border-color:#efc7cb;background:var(--red-soft)} .q-danger ul{margin:0;padding-left:18px;columns:2;column-gap:30px} .q-danger li{font-size:12px;margin:8px 0;break-inside:avoid}
+.q-footer{display:flex;justify-content:space-between;align-items:center;margin-top:26px;padding-top:20px;border-top:1px solid var(--soft);color:var(--muted);font-size:11px}
+.manual{background:#fff;border:1px solid rgba(0,0,0,.08);border-radius:22px;padding:54px 64px;box-shadow:0 18px 50px rgba(0,0,0,.06)}
+.manual h1{font-size:38px;line-height:1.15;letter-spacing:-.035em;margin:0 0 20px}
+.manual h2{font-size:27px;letter-spacing:-.025em;margin:58px 0 20px;padding-top:18px;border-top:1px solid var(--soft)}
+.manual h3{font-size:20px;margin:36px 0 14px} .manual h4{font-size:16px;margin:26px 0 12px}
+.manual p,.manual li{font-size:14px;line-height:1.8} .manual p{margin:12px 0} .manual ul,.manual ol{padding-left:24px;margin:12px 0 20px}
+.manual li{margin:5px 0}
+.manual blockquote{margin:18px 0;padding:14px 16px;border-left:3px solid var(--blue);border-radius:0 10px 10px 0;background:var(--blue-soft);color:#315b80;font-size:13px;line-height:1.7}
+.manual hr{border:0;border-top:1px solid var(--soft);margin:50px 0}
+.manual code{font-family:"SFMono-Regular",Consolas,monospace;background:#f2f2f7;border-radius:5px;padding:2px 5px;font-size:.9em}
+.code-wrap{position:relative;margin:14px 0 22px} pre{margin:0;padding:18px;overflow:auto;border:1px solid #303034;border-radius:12px;background:#1d1d1f;color:#e8e8ed;font:12px/1.65 "SFMono-Regular",Consolas,monospace;white-space:pre-wrap;word-break:break-word}
+.manual pre code{display:block;padding:0;background:transparent;color:#e8e8ed;border-radius:0;font-size:inherit} .copy-button{position:absolute;right:9px;top:9px;border:1px solid #4b4b50;border-radius:7px;background:#2c2c2e;color:#d2d2d7;padding:5px 9px;font-size:11px;cursor:pointer}
+.table-scroll{overflow:auto;margin:16px 0 24px;border:1px solid var(--soft);border-radius:12px} table{width:100%;border-collapse:collapse;font-size:13px} th,td{padding:12px 14px;text-align:left;border-bottom:1px solid var(--soft);vertical-align:top;line-height:1.55} th{background:#f5f5f7;font-weight:600} tr:last-child td{border-bottom:0}
+@media(max-width:980px){.layout{display:block;padding:0}.sidebar{display:none}.quick-guide{border-radius:0;min-height:auto;padding:28px}.q-title{font-size:34px}.q-grid,.q-steps,.q-errors{grid-template-columns:1fr}.manual{border-radius:0;padding:32px 22px}.toolbar{right:12px;bottom:12px}}
+@media print{body{background:#fff}.toolbar,.sidebar{display:none!important}.layout{display:block;padding:0;width:100%}.quick-guide,.manual{box-shadow:none;border:0;border-radius:0}.quick-guide{page-break-after:always;min-height:auto}.manual{padding:20px 36px}.copy-button{display:none}}
+html.export-quick,html.export-quick body{width:1120px!important;min-width:1120px!important;margin:0!important;padding:0!important;overflow:visible!important;background:#fff!important;scrollbar-width:none!important;scroll-behavior:auto!important}
+html.export-quick::-webkit-scrollbar,html.export-quick body::-webkit-scrollbar{display:none!important;width:0!important;height:0!important}
+.export-quick .toolbar,.export-quick .sidebar,.export-quick .manual{display:none!important}
+.export-quick .layout{display:block!important;width:1120px!important;margin:0!important;padding:0!important}
+.export-quick .content{width:1120px!important}
+.export-quick .quick-guide{width:1120px!important;max-width:none!important;margin:0!important;border:0!important;border-radius:0!important;box-shadow:none!important;zoom:.84}
+</style>
+</head>
+<body>
+<div class="toolbar"><button onclick="window.print()">打印 / 保存 PDF</button><button onclick="window.scrollTo({top:0,behavior:'smooth'})">回到顶部</button></div>
+<div class="layout">
+  <aside class="sidebar"><div class="logo">S</div><h2>客策 ServHub</h2><p>私有仓库安装与故障排查手册<br>2026-08-05</p><nav class="toc"><a class="toc-l2" href="#1-安装前必须知道的事情">1. 安装前必须知道的事情</a>
+<a class="toc-l3" href="#1-1-严禁使用已经泄露的令牌">1.1 严禁使用已经泄露的令牌</a>
+<a class="toc-l3" href="#1-2-需要放行的端口">1.2 需要放行的端口</a>
+<a class="toc-l3" href="#1-3-必须永久保存的文件">1.3 必须永久保存的文件</a>
+<a class="toc-l2" href="#2-全新服务器推荐安装流程">2. 全新服务器推荐安装流程</a>
+<a class="toc-l3" href="#第一步-使用-root-登录">第一步：使用 root 登录</a>
+<a class="toc-l3" href="#第二步-安装-Git-和证书">第二步：安装 Git 和证书</a>
+<a class="toc-l3" href="#第三步-启用临时凭据缓存">第三步：启用临时凭据缓存</a>
+<a class="toc-l3" href="#第四步-克隆临时安装程序">第四步：克隆临时安装程序</a>
+<a class="toc-l3" href="#第五步-启动一键安装器">第五步：启动一键安装器</a>
+<a class="toc-l3" href="#第六步-输入-Client-Key">第六步：输入 Client Key</a>
+<a class="toc-l3" href="#第七步-保存管理员密码">第七步：保存管理员密码</a>
+<a class="toc-l3" href="#第八步-清除-Gitee-凭据缓存">第八步：清除 Gitee 凭据缓存</a>
+<a class="toc-l3" href="#第九步-检查容器">第九步：检查容器</a>
+<a class="toc-l3" href="#第十步-访问系统">第十步：访问系统</a>
+<a class="toc-l2" href="#3-已有服务器安全更新">3. 已有服务器安全更新</a>
+<a class="toc-l3" href="#3-1-先备份关键配置">3.1 先备份关键配置</a>
+<a class="toc-l3" href="#3-2-临时启用-Gitee-凭据缓存">3.2 临时启用 Gitee 凭据缓存</a>
+<a class="toc-l3" href="#3-3-拉取最新版">3.3 拉取最新版</a>
+<a class="toc-l3" href="#3-4-重新运行安装器">3.4 重新运行安装器</a>
+<a class="toc-l3" href="#3-5-清除凭据缓存">3.5 清除凭据缓存</a>
+<a class="toc-l2" href="#4-常用维护命令">4. 常用维护命令</a>
+<a class="toc-l3" href="#查看容器状态">查看容器状态</a>
+<a class="toc-l3" href="#查看后端日志">查看后端日志</a>
+<a class="toc-l3" href="#查看前端日志">查看前端日志</a>
+<a class="toc-l3" href="#查看数据库日志">查看数据库日志</a>
+<a class="toc-l3" href="#重启服务">重启服务</a>
+<a class="toc-l3" href="#低内存服务器重新部署">低内存服务器重新部署</a>
+<a class="toc-l3" href="#标准服务器重新部署">标准服务器重新部署</a>
+<a class="toc-l2" href="#5-常见错误与处理方法">5. 常见错误与处理方法</a>
+<a class="toc-l3" href="#错误-1-curl-22-The-requested-URL-returned-error-403">错误 1：`curl: (22) The requested URL returned error: 403`</a>
+<a class="toc-l3" href="#错误-2-Incorrect-username-or-password-access-token">错误 2：`Incorrect username or password (access token)`</a>
+<a class="toc-l3" href="#错误-3-destination-path-opt-sverhub-already-exists-and-is-not-an-empty-directory">错误 3：`destination path &#x27;/opt/sverhub&#x27; already exists and is not an empty directory`</a>
+<a class="toc-l3" href="#错误-4-GnuTLS-recv-error-110-early-EOF-invalid-index-pack-output">错误 4：`GnuTLS recv error (-110)`、`early EOF`、`invalid index-pack output`</a>
+<a class="toc-l3" href="#错误-5-SyntaxError-Unexpected-token">错误 5：`SyntaxError: Unexpected token &#x27;?&#x27;`</a>
+<a class="toc-l3" href="#错误-6-trying-to-overwrite-usr-include-node-common-gypi">错误 6：`trying to overwrite &#x27;/usr/include/node/common.gypi&#x27;`</a>
+<a class="toc-l3" href="#错误-7-安装向导-下一步-没有反应">错误 7：安装向导“下一步”没有反应</a>
+<a class="toc-l3" href="#错误-8-unsupported-shim-version-3">错误 8：`unsupported shim version (3)`</a>
+<a class="toc-l3" href="#错误-9-service-embed-proxy-has-neither-an-image-nor-a-build-context-specified">错误 9：`service &quot;embed-proxy&quot; has neither an image nor a build context specified`</a>
+<a class="toc-l3" href="#错误-10-bind-source-path-does-not-exist-opt-sverhub-secrets-license-client-key">错误 10：`bind source path does not exist: /opt/sverhub/.secrets/license-client-key`</a>
+<a class="toc-l3" href="#错误-11-failed-to-decode-referrers-index-invalid-character">错误 11：`failed to decode referrers index: invalid character &#x27;&lt;&#x27;`</a>
+<a class="toc-l3" href="#错误-12-安装过程被系统杀死或内存不足">错误 12：安装过程被系统杀死或内存不足</a>
+<a class="toc-l3" href="#错误-13-部署成功但-8090-打不开">错误 13：部署成功但 `8090` 打不开</a>
+<a class="toc-l3" href="#错误-14-前端容器显示-Restarting">错误 14：前端容器显示 `Restarting`</a>
+<a class="toc-l3" href="#错误-15-授权接口返回-405-Method-Not-Allowed">错误 15：授权接口返回 `405 Method Not Allowed`</a>
+<a class="toc-l3" href="#错误-16-授权地址-auth-返回-404-或-502">错误 16：授权地址 `/auth` 返回 404 或 502</a>
+<a class="toc-l3" href="#错误-17-创建用户时返回-HTTP-409">错误 17：创建用户时返回 HTTP 409</a>
+<a class="toc-l3" href="#错误-18-timeout-of-30000ms-exceeded">错误 18：`timeout of 30000ms exceeded`</a>
+<a class="toc-l3" href="#错误-19-磁盘空间不足">错误 19：磁盘空间不足</a>
+<a class="toc-l2" href="#6-故障信息收集模板">6. 故障信息收集模板</a>
+<a class="toc-l2" href="#7-安全底线">7. 安全底线</a></nav></aside>
+  <main class="content">
+    <section class="quick-guide" id="quick-guide">
+      <div class="q-brand"><div class="q-brand-left"><div class="q-mark">S</div><h1>客策 ServHub</h1></div><div class="q-version">安装速查 · 2026-08-05</div></div>
+      <div class="q-kicker">PRIVATE REPOSITORY DEPLOYMENT</div>
+      <h2 class="q-title">私有仓库安装与<br>故障排查速查图</h2>
+      <p class="q-lead">先用 Git HTTPS 临时认证克隆，再运行一键安装器。Token 不进入 URL，Client Key 只保存为权限 600 的 Docker Secret。</p>
+      <div class="q-grid">
+        <div class="q-card"><h3>新服务器安装 · 6 步</h3><div class="q-steps">
+          <div class="q-step"><div class="q-num">1</div><div><b>root 登录</b><span>确认服务器系统和 SSH 端口</span></div></div>
+          <div class="q-step"><div class="q-num">2</div><div><b>安装 Git</b><span>安装 git、curl、证书和 OpenSSL</span></div></div>
+          <div class="q-step"><div class="q-num">3</div><div><b>临时认证</b><span>credential cache 仅在内存保留 30 分钟</span></div></div>
+          <div class="q-step"><div class="q-num">4</div><div><b>浅克隆</b><span>HTTP/1.1 + depth 1，减少 TLS 中断</span></div></div>
+          <div class="q-step"><div class="q-num">5</div><div><b>运行安装器</b><span>自动安装 Docker、生成生产配置</span></div></div>
+          <div class="q-step"><div class="q-num">6</div><div><b>输入 Client Key</b><span>保存管理员密码，访问 8090</span></div></div>
+        </div></div>
+        <div class="q-card soft"><h3>必须永久保存</h3><div class="q-files">
+          <div class="q-file">/opt/sverhub/.env.production</div>
+          <div class="q-file">/opt/sverhub/.secrets/license-client-key</div>
+          <div class="q-file">/opt/sverhub/config/license-config.json</div>
+          <div class="q-file">PostgreSQL 与上传文件 Docker 数据卷</div>
+        </div><h3 style="margin-top:22px">默认访问</h3><div class="q-files"><div class="q-file">http://服务器IP:8090/</div><div class="q-file">管理员账号：admin</div></div></div>
+      </div>
+      <div class="q-card" style="margin-bottom:18px"><h3>高频错误速查</h3><div class="q-errors">
+        <div class="q-error"><code>curl 403</code><span>私有仓库 raw 未认证；改用 Git HTTPS 提示输入 Token。</span></div>
+        <div class="q-error"><code>GnuTLS / early EOF</code><span>使用 HTTP/1.1、depth 1，并换新临时目录重试。</span></div>
+        <div class="q-error"><code>invalid character '&lt;'</code><span>镜像源返回 HTML；备份 daemon.json 后移除失效 mirror。</span></div>
+        <div class="q-error"><code>license-client-key missing</code><span>重新运行安装器输入 Client Key，确保 Secret 权限为 600。</span></div>
+        <div class="q-error"><code>embed-proxy no build context</code><span>低内存覆盖文件必须与基础 Compose 文件一起加载。</span></div>
+        <div class="q-error"><code>405 /auth · 404 · 502</code><span>/auth 必须转发授权系统，主站 / 才转发 ServHub 8090。</span></div>
+      </div></div>
+      <div class="q-card q-danger"><h3>禁止操作</h3><ul><li>Token 拼进仓库 URL</li><li>credential.helper store</li><li>docker compose down -v</li><li>删除 /var/lib/docker</li><li>git reset --hard</li><li>覆盖 .env.production</li><li>把 Client Key 提交到 Git</li><li>把 SSH 私钥发送到聊天</li></ul></div>
+      <div class="q-footer"><span>完整命令、备份、更新和 19 类错误处理请查看下方正文</span><span>客策 ServHub 客服一体化平台</span></div>
+    </section>
+    <article class="manual"><h1 id="客策-ServHub-私有仓库安装与故障排查手册">客策 ServHub 私有仓库安装与故障排查手册</h1>
+<blockquote>版本日期：2026-08-05<br>适用对象：第一次使用 Linux、Docker、Gitee 私有仓库的安装人员<br>默认项目目录：<code>/opt/sverhub</code><br>默认主站端口：<code>8090</code><br>默认嵌入代理端口：<code>8091</code></blockquote>
+<h2 id="1-安装前必须知道的事情">1. 安装前必须知道的事情</h2>
+<p>ServHub 源码存放在 Gitee 私有仓库：</p>
+<div class="code-wrap"><button class="copy-button" type="button">复制</button><pre><code class="language-text">https://gitee.com/xelloss-zhanggangan/sverhub.git</code></pre></div>
+<p>私有仓库不能匿名下载。安装时需要：</p>
+<ol>
+<li>Gitee 用户名。</li>
+<li>一个新的 Gitee 私人令牌，且该账号能够读取此私有仓库。</li>
+<li>ServHub 授权 Client Key。</li>
+</ol>
+<h3 id="1-1-严禁使用已经泄露的令牌">1.1 严禁使用已经泄露的令牌</h3>
+<p>如果 Gitee Token 曾经出现在聊天、截图、工单、文档、Shell 历史或 Git 提交中，必须立即在 Gitee 撤销，然后重新生成。</p>
+<p>不要把用户名和 Token 直接拼进仓库 URL。这种写法会把 Token 留在：</p>
+<ul>
+<li>Shell 命令历史。</li>
+<li><code>git remote -v</code>。</li>
+<li>日志、截图和复制记录。</li>
+</ul>
+<p>本手册使用 Git 内存凭据缓存，Token 不写入仓库地址。</p>
+<h3 id="1-2-需要放行的端口">1.2 需要放行的端口</h3>
+<div class="table-scroll"><table><thead><tr>
+<th>端口</th>
+<th>用途</th>
+<th>是否必须</th>
+</tr></thead><tbody>
+<tr>
+<td><code>22</code> 或自定义 SSH 端口</td>
+<td>登录服务器</td>
+<td>必须</td>
+</tr>
+<tr>
+<td><code>8090</code></td>
+<td>ServHub 主站</td>
+<td>必须</td>
+</tr>
+<tr>
+<td><code>8091</code></td>
+<td>嵌入代理</td>
+<td>使用嵌入功能时</td>
+</tr>
+<tr>
+<td><code>8787</code></td>
+<td>可视化设置向导</td>
+<td>只有使用设置向导时临时放行</td>
+</tr>
+</tbody></table></div>
+<p>端口需要同时在云服务器安全组和宝塔防火墙中放行。</p>
+<h3 id="1-3-必须永久保存的文件">1.3 必须永久保存的文件</h3>
+<div class="code-wrap"><button class="copy-button" type="button">复制</button><pre><code class="language-text">/opt/sverhub/.env.production
+/opt/sverhub/.secrets/license-client-key
+/opt/sverhub/config/license-config.json
+Docker PostgreSQL 数据卷
+上传文件数据卷</code></pre></div>
+<p>不要只备份源码。源码可以重新克隆，但生产配置、授权 Secret 和业务数据无法从源码恢复。</p>
+<hr>
+<h2 id="2-全新服务器推荐安装流程">2. 全新服务器推荐安装流程</h2>
+<h3 id="第一步-使用-root-登录">第一步：使用 root 登录</h3>
+<div class="code-wrap"><button class="copy-button" type="button">复制</button><pre><code class="language-bash">ssh root@服务器IP -p SSH端口</code></pre></div>
+<p>登录成功后应看到类似：</p>
+<div class="code-wrap"><button class="copy-button" type="button">复制</button><pre><code class="language-text">root@服务器名称:~#</code></pre></div>
+<h3 id="第二步-安装-Git-和证书">第二步：安装 Git 和证书</h3>
+<p>Ubuntu、Debian 执行：</p>
+<div class="code-wrap"><button class="copy-button" type="button">复制</button><pre><code class="language-bash">apt-get update
+apt-get install -y git ca-certificates curl openssl</code></pre></div>
+<p>CentOS、Rocky、AlmaLinux 执行：</p>
+<div class="code-wrap"><button class="copy-button" type="button">复制</button><pre><code class="language-bash">dnf install -y git ca-certificates curl openssl || yum install -y git ca-certificates curl openssl</code></pre></div>
+<h3 id="第三步-启用临时凭据缓存">第三步：启用临时凭据缓存</h3>
+<div class="code-wrap"><button class="copy-button" type="button">复制</button><pre><code class="language-bash">git config --global credential.helper &#x27;cache --timeout=1800&#x27;</code></pre></div>
+<p>这只把凭据临时放在内存中，默认保留 30 分钟。不要使用：</p>
+<div class="code-wrap"><button class="copy-button" type="button">复制</button><pre><code class="language-bash">git config --global credential.helper store</code></pre></div>
+<p><code>store</code> 会把凭据明文写入磁盘。</p>
+<h3 id="第四步-克隆临时安装程序">第四步：克隆临时安装程序</h3>
+<div class="code-wrap"><button class="copy-button" type="button">复制</button><pre><code class="language-bash">BOOTSTRAP_DIR=&quot;$(mktemp -d)&quot;
+
+git -c http.version=HTTP/1.1 clone \
+  --depth 1 \
+  --single-branch \
+  --branch main \
+  --no-tags \
+  https://gitee.com/xelloss-zhanggangan/sverhub.git \
+  &quot;$BOOTSTRAP_DIR/sverhub&quot;</code></pre></div>
+<p>出现下面提示时：</p>
+<div class="code-wrap"><button class="copy-button" type="button">复制</button><pre><code class="language-text">Username for &#x27;https://gitee.com&#x27;:</code></pre></div>
+<p>输入 Gitee 用户名：</p>
+<div class="code-wrap"><button class="copy-button" type="button">复制</button><pre><code class="language-text">xelloss-zhanggangan</code></pre></div>
+<p>随后出现：</p>
+<div class="code-wrap"><button class="copy-button" type="button">复制</button><pre><code class="language-text">Password for &#x27;https://xelloss-zhanggangan@gitee.com&#x27;:</code></pre></div>
+<p>这里粘贴新生成的 Gitee 私人令牌，不是 Gitee 登录密码。输入时终端不会显示字符，直接按回车即可。</p>
+<h3 id="第五步-启动一键安装器">第五步：启动一键安装器</h3>
+<div class="code-wrap"><button class="copy-button" type="button">复制</button><pre><code class="language-bash">bash &quot;$BOOTSTRAP_DIR/sverhub/install-servhub.sh&quot;</code></pre></div>
+<p>安装器会自动完成：</p>
+<ol>
+<li>检查并修复常见 apt/dpkg 状态问题。</li>
+<li>安装 Docker 与 Docker Compose v2。</li>
+<li>将最新版项目安装到 <code>/opt/sverhub</code>。</li>
+<li>对下载中断自动重试。</li>
+<li>将不完整目录改名保留，而不是直接删除。</li>
+<li>生成数据库密码、JWT 密钥、管理员密码等生产配置。</li>
+<li>根据服务器内存自动选择标准或低内存 Compose 配置。</li>
+<li>构建并启动 ServHub。</li>
+</ol>
+<h3 id="第六步-输入-Client-Key">第六步：输入 Client Key</h3>
+<p>安装过程中会出现：</p>
+<div class="code-wrap"><button class="copy-button" type="button">复制</button><pre><code class="language-text">请输入 Client Key（输入不会显示）：</code></pre></div>
+<p>粘贴供应商提供的 Client Key，然后按回车。输入没有任何回显属于正常安全行为。</p>
+<p>Client Key 只会写入：</p>
+<div class="code-wrap"><button class="copy-button" type="button">复制</button><pre><code class="language-text">/opt/sverhub/.secrets/license-client-key</code></pre></div>
+<p>文件权限应为 <code>600</code>，不会写入 Git 仓库或 <code>.env.production</code>。</p>
+<h3 id="第七步-保存管理员密码">第七步：保存管理员密码</h3>
+<p>首次安装结束时会显示：</p>
+<div class="code-wrap"><button class="copy-button" type="button">复制</button><pre><code class="language-text">访问地址：http://服务器IP:8090
+管理员账号：admin
+管理员初始密码：自动生成的密码</code></pre></div>
+<p>立即保存初始密码，首次登录后修改。</p>
+<h3 id="第八步-清除-Gitee-凭据缓存">第八步：清除 Gitee 凭据缓存</h3>
+<div class="code-wrap"><button class="copy-button" type="button">复制</button><pre><code class="language-bash">git credential-cache exit</code></pre></div>
+<h3 id="第九步-检查容器">第九步：检查容器</h3>
+<div class="code-wrap"><button class="copy-button" type="button">复制</button><pre><code class="language-bash">cd /opt/sverhub
+docker compose --env-file .env.production ps</code></pre></div>
+<p>正常情况下应看到以下容器为 <code>Up</code> 或 <code>running</code>：</p>
+<div class="code-wrap"><button class="copy-button" type="button">复制</button><pre><code class="language-text">servhub_db
+servhub_backend
+servhub_frontend
+servhub_embed_proxy</code></pre></div>
+<h3 id="第十步-访问系统">第十步：访问系统</h3>
+<div class="code-wrap"><button class="copy-button" type="button">复制</button><pre><code class="language-text">http://服务器IP:8090/</code></pre></div>
+<p>先使用 IP 和端口确认系统正常，再配置域名和 HTTPS 反向代理。</p>
+<hr>
+<h2 id="3-已有服务器安全更新">3. 已有服务器安全更新</h2>
+<p>更新前不要删除 <code>/opt/sverhub</code>，不要执行 <code>docker compose down -v</code>。</p>
+<h3 id="3-1-先备份关键配置">3.1 先备份关键配置</h3>
+<div class="code-wrap"><button class="copy-button" type="button">复制</button><pre><code class="language-bash">BACKUP_DIR=&quot;/opt/servhub-backups/$(date +%Y%m%d-%H%M%S)&quot;
+mkdir -p &quot;$BACKUP_DIR&quot;
+
+cp -a /opt/sverhub/.env.production &quot;$BACKUP_DIR/&quot;
+cp -a /opt/sverhub/.secrets &quot;$BACKUP_DIR/&quot;
+cp -a /opt/sverhub/config/license-config.json &quot;$BACKUP_DIR/&quot;
+
+chmod -R go-rwx &quot;$BACKUP_DIR&quot;
+echo &quot;备份位置：$BACKUP_DIR&quot;</code></pre></div>
+<h3 id="3-2-临时启用-Gitee-凭据缓存">3.2 临时启用 Gitee 凭据缓存</h3>
+<div class="code-wrap"><button class="copy-button" type="button">复制</button><pre><code class="language-bash">git config --global credential.helper &#x27;cache --timeout=1800&#x27;</code></pre></div>
+<h3 id="3-3-拉取最新版">3.3 拉取最新版</h3>
+<div class="code-wrap"><button class="copy-button" type="button">复制</button><pre><code class="language-bash">cd /opt/sverhub
+git remote set-url origin https://gitee.com/xelloss-zhanggangan/sverhub.git
+git -c http.version=HTTP/1.1 pull --ff-only origin main</code></pre></div>
+<p>输入 Gitee 用户名和新私人令牌。</p>
+<p>如果出现本地代码冲突，不要执行 <code>git reset --hard</code>，先执行：</p>
+<div class="code-wrap"><button class="copy-button" type="button">复制</button><pre><code class="language-bash">git status</code></pre></div>
+<p>把输出交给维护人员处理。</p>
+<h3 id="3-4-重新运行安装器">3.4 重新运行安装器</h3>
+<div class="code-wrap"><button class="copy-button" type="button">复制</button><pre><code class="language-bash">cd /opt/sverhub
+bash install-servhub.sh</code></pre></div>
+<p>安装器会沿用已有 <code>.env.production</code>、Client Key Secret 和 Docker 数据卷。</p>
+<h3 id="3-5-清除凭据缓存">3.5 清除凭据缓存</h3>
+<div class="code-wrap"><button class="copy-button" type="button">复制</button><pre><code class="language-bash">git credential-cache exit</code></pre></div>
+<hr>
+<h2 id="4-常用维护命令">4. 常用维护命令</h2>
+<h3 id="查看容器状态">查看容器状态</h3>
+<div class="code-wrap"><button class="copy-button" type="button">复制</button><pre><code class="language-bash">cd /opt/sverhub
+docker compose --env-file .env.production ps</code></pre></div>
+<h3 id="查看后端日志">查看后端日志</h3>
+<div class="code-wrap"><button class="copy-button" type="button">复制</button><pre><code class="language-bash">docker logs servhub_backend --tail 100 -f</code></pre></div>
+<h3 id="查看前端日志">查看前端日志</h3>
+<div class="code-wrap"><button class="copy-button" type="button">复制</button><pre><code class="language-bash">docker logs servhub_frontend --tail 100 -f</code></pre></div>
+<h3 id="查看数据库日志">查看数据库日志</h3>
+<div class="code-wrap"><button class="copy-button" type="button">复制</button><pre><code class="language-bash">docker logs servhub_db --tail 100 -f</code></pre></div>
+<h3 id="重启服务">重启服务</h3>
+<div class="code-wrap"><button class="copy-button" type="button">复制</button><pre><code class="language-bash">cd /opt/sverhub
+docker compose --env-file .env.production restart</code></pre></div>
+<h3 id="低内存服务器重新部署">低内存服务器重新部署</h3>
+<div class="code-wrap"><button class="copy-button" type="button">复制</button><pre><code class="language-bash">cd /opt/sverhub
+./deploy.sh --low-memory</code></pre></div>
+<h3 id="标准服务器重新部署">标准服务器重新部署</h3>
+<div class="code-wrap"><button class="copy-button" type="button">复制</button><pre><code class="language-bash">cd /opt/sverhub
+./deploy.sh</code></pre></div>
+<hr>
+<h2 id="5-常见错误与处理方法">5. 常见错误与处理方法</h2>
+<h3 id="错误-1-curl-22-The-requested-URL-returned-error-403">错误 1：<code>curl: (22) The requested URL returned error: 403</code></h3>
+<p>原因：项目是私有仓库，未认证的 Gitee raw 地址不能直接下载。</p>
+<p>处理：不要继续重试 raw 地址，也不要把 Token 拼进 URL。使用本手册第 2 章的 Git HTTPS 克隆方式，在提示中输入用户名和私人令牌。</p>
+<h3 id="错误-2-Incorrect-username-or-password-access-token">错误 2：<code>Incorrect username or password (access token)</code></h3>
+<p>常见原因：</p>
+<ul>
+<li>把一整条 Shell 命令粘贴到了 Username 提示中。</li>
+<li>把 Gitee 登录密码当成私人令牌。</li>
+<li>Token 已撤销、过期或没有仓库读取权限。</li>
+</ul>
+<p>处理：按 <code>Ctrl+C</code> 取消，重新执行克隆。Username 只输入用户名，Password 位置只粘贴新的私人令牌。</p>
+<h3 id="错误-3-destination-path-opt-sverhub-already-exists-and-is-not-an-empty-directory">错误 3：<code>destination path '/opt/sverhub' already exists and is not an empty directory</code></h3>
+<p>不要直接删除目录。先检查：</p>
+<div class="code-wrap"><button class="copy-button" type="button">复制</button><pre><code class="language-bash">ls -la /opt/sverhub</code></pre></div>
+<p>如果是失败下载形成的不完整目录，可以保留改名：</p>
+<div class="code-wrap"><button class="copy-button" type="button">复制</button><pre><code class="language-bash">mv /opt/sverhub &quot;/opt/sverhub.incomplete-$(date +%Y%m%d-%H%M%S)&quot;</code></pre></div>
+<p>然后重新执行安装流程。一键安装器也会自动完成这项操作。</p>
+<h3 id="错误-4-GnuTLS-recv-error-110-early-EOF-invalid-index-pack-output">错误 4：<code>GnuTLS recv error (-110)</code>、<code>early EOF</code>、<code>invalid index-pack output</code></h3>
+<p>原因：服务器到 Gitee 的 TLS 连接中途断开。</p>
+<p>使用浅克隆和 HTTP/1.1：</p>
+<div class="code-wrap"><button class="copy-button" type="button">复制</button><pre><code class="language-bash">git -c http.version=HTTP/1.1 clone \
+  --depth 1 \
+  --single-branch \
+  --branch main \
+  --no-tags \
+  https://gitee.com/xelloss-zhanggangan/sverhub.git \
+  /opt/sverhub</code></pre></div>
+<p>失败后不要在不完整目录上重复 clone，应先改名保留或使用临时目录。</p>
+<h3 id="错误-5-SyntaxError-Unexpected-token">错误 5：<code>SyntaxError: Unexpected token '?'</code></h3>
+<p>原因：使用 Node.js 12 运行了需要新语法的设置向导后端。</p>
+<p>推荐直接使用 <code>install-servhub.sh</code>，Docker 部署不依赖宿主机 Node.js。必须使用原生向导时，应升级到 Node.js 20 或 22。</p>
+<h3 id="错误-6-trying-to-overwrite-usr-include-node-common-gypi">错误 6：<code>trying to overwrite '/usr/include/node/common.gypi'</code></h3>
+<p>原因：旧版 <code>libnode-dev</code> 与 NodeSource 新版 Node.js 包冲突。</p>
+<p>执行：</p>
+<div class="code-wrap"><button class="copy-button" type="button">复制</button><pre><code class="language-bash">apt-get -f install -y || \
+apt-get -o Dpkg::Options::=&quot;--force-overwrite&quot; -f install -y
+
+dpkg --configure -a</code></pre></div>
+<p>完成后重新运行安装器。不要手动删除 <code>/usr/include/node</code>。</p>
+<h3 id="错误-7-安装向导-下一步-没有反应">错误 7：安装向导“下一步”没有反应</h3>
+<p>原因通常是只打开了静态 HTML，没有启动设置向导后端，导致 <code>/api/validate</code> 返回 404、405 或 HTML。</p>
+<p>正确启动：</p>
+<div class="code-wrap"><button class="copy-button" type="button">复制</button><pre><code class="language-bash">cd /opt/sverhub
+NGINX_DISABLE=1 RUN_NATIVE=1 WIZARD_PORT=8787 ./setup-wizard.sh</code></pre></div>
+<p>检查接口：</p>
+<div class="code-wrap"><button class="copy-button" type="button">复制</button><pre><code class="language-bash">curl http://127.0.0.1:8787/api/health</code></pre></div>
+<p>应返回包含 <code>"ok":true</code> 的 JSON。</p>
+<h3 id="错误-8-unsupported-shim-version-3">错误 8：<code>unsupported shim version (3)</code></h3>
+<p>原因：宿主机 Docker/containerd 版本过旧。</p>
+<p>重新安装官方 Docker：</p>
+<div class="code-wrap"><button class="copy-button" type="button">复制</button><pre><code class="language-bash">curl -fsSL https://get.docker.com -o /tmp/get-docker.sh
+sh /tmp/get-docker.sh
+systemctl enable docker
+systemctl restart docker
+docker version
+docker compose version</code></pre></div>
+<p>然后重新运行安装器。</p>
+<h3 id="错误-9-service-embed-proxy-has-neither-an-image-nor-a-build-context-specified">错误 9：<code>service "embed-proxy" has neither an image nor a build context specified</code></h3>
+<p>原因：只加载了低内存覆盖文件，没有同时加载基础 Compose 文件。</p>
+<p>正确命令：</p>
+<div class="code-wrap"><button class="copy-button" type="button">复制</button><pre><code class="language-bash">cd /opt/sverhub
+docker compose \
+  -f docker-compose.yml \
+  -f docker-compose.low-memory.yml \
+  --env-file .env.production \
+  up -d --build</code></pre></div>
+<p>最新版 <code>deploy.sh --low-memory</code> 已自动使用两个 Compose 文件。</p>
+<h3 id="错误-10-bind-source-path-does-not-exist-opt-sverhub-secrets-license-client-key">错误 10：<code>bind source path does not exist: /opt/sverhub/.secrets/license-client-key</code></h3>
+<p>原因：Client Key Secret 文件不存在。</p>
+<p>检查：</p>
+<div class="code-wrap"><button class="copy-button" type="button">复制</button><pre><code class="language-bash">cd /opt/sverhub
+test -s .secrets/license-client-key &amp;&amp; echo &quot;Secret 正常&quot; || echo &quot;Secret 缺失&quot;</code></pre></div>
+<p>如果缺失，重新运行：</p>
+<div class="code-wrap"><button class="copy-button" type="button">复制</button><pre><code class="language-bash">bash install-servhub.sh</code></pre></div>
+<p>按提示输入 Client Key。不要把 Client Key 直接写进 <code>docker-compose.yml</code> 或 Git 仓库。</p>
+<h3 id="错误-11-failed-to-decode-referrers-index-invalid-character">错误 11：<code>failed to decode referrers index: invalid character '&lt;'</code></h3>
+<p>原因：Docker 镜像加速器或代理返回了 HTML 页面，Docker 将其误当作 OCI JSON 解析。</p>
+<p>先查看镜像源：</p>
+<div class="code-wrap"><button class="copy-button" type="button">复制</button><pre><code class="language-bash">docker info --format &#x27;当前镜像源：{{json .RegistryConfig.Mirrors}}&#x27;</code></pre></div>
+<p>安全移除失效镜像源：</p>
+<div class="code-wrap"><button class="copy-button" type="button">复制</button><pre><code class="language-bash">apt-get update
+apt-get install -y jq
+mkdir -p /etc/docker
+
+BACKUP_TIME=&quot;$(date +%Y%m%d-%H%M%S)&quot;
+
+if [ -s /etc/docker/daemon.json ]; then
+  cp -a /etc/docker/daemon.json &quot;/etc/docker/daemon.json.backup-${BACKUP_TIME}&quot;
+  jq &#x27;del(.&quot;registry-mirrors&quot;)&#x27; \
+    /etc/docker/daemon.json \
+    &gt; /etc/docker/daemon.json.servhub.tmp
+else
+  printf &#x27;{}\n&#x27; &gt; /etc/docker/daemon.json.servhub.tmp
+fi
+
+dockerd --validate --config-file=/etc/docker/daemon.json.servhub.tmp
+mv /etc/docker/daemon.json.servhub.tmp /etc/docker/daemon.json
+systemctl daemon-reload
+systemctl restart docker</code></pre></div>
+<p>测试：</p>
+<div class="code-wrap"><button class="copy-button" type="button">复制</button><pre><code class="language-bash">docker pull docker.io/library/postgres:16-alpine</code></pre></div>
+<p>成功后继续：</p>
+<div class="code-wrap"><button class="copy-button" type="button">复制</button><pre><code class="language-bash">cd /opt/sverhub
+./deploy.sh --low-memory</code></pre></div>
+<p>此操作不会删除 Docker 数据卷。</p>
+<h3 id="错误-12-安装过程被系统杀死或内存不足">错误 12：安装过程被系统杀死或内存不足</h3>
+<p>2GB 左右的服务器应使用：</p>
+<div class="code-wrap"><button class="copy-button" type="button">复制</button><pre><code class="language-bash">cd /opt/sverhub
+./deploy.sh --low-memory</code></pre></div>
+<p>没有 Swap 时可以增加 2GB Swap：</p>
+<div class="code-wrap"><button class="copy-button" type="button">复制</button><pre><code class="language-bash">fallocate -l 2G /swapfile
+chmod 600 /swapfile
+mkswap /swapfile
+swapon /swapfile
+
+grep -q &#x27;^/swapfile &#x27; /etc/fstab || \
+  echo &#x27;/swapfile none swap sw 0 0&#x27; &gt;&gt; /etc/fstab
+
+free -h</code></pre></div>
+<h3 id="错误-13-部署成功但-8090-打不开">错误 13：部署成功但 <code>8090</code> 打不开</h3>
+<p>依次检查：</p>
+<div class="code-wrap"><button class="copy-button" type="button">复制</button><pre><code class="language-bash">cd /opt/sverhub
+docker compose --env-file .env.production ps
+docker logs servhub_frontend --tail 100
+docker logs servhub_backend --tail 100
+ss -lntp | grep -E &#x27;:8090|:8091&#x27;</code></pre></div>
+<p>然后确认云安全组和宝塔防火墙已放行 TCP <code>8090</code>。</p>
+<h3 id="错误-14-前端容器显示-Restarting">错误 14：前端容器显示 <code>Restarting</code></h3>
+<p>查看日志：</p>
+<div class="code-wrap"><button class="copy-button" type="button">复制</button><pre><code class="language-bash">docker logs servhub_frontend --tail 100</code></pre></div>
+<p>拉取最新版并单独重建前端：</p>
+<div class="code-wrap"><button class="copy-button" type="button">复制</button><pre><code class="language-bash">cd /opt/sverhub
+git -c http.version=HTTP/1.1 pull --ff-only origin main
+docker compose --env-file .env.production up -d --build frontend</code></pre></div>
+<p>私有仓库会要求输入 Gitee 用户名和私人令牌。</p>
+<h3 id="错误-15-授权接口返回-405-Method-Not-Allowed">错误 15：授权接口返回 <code>405 Method Not Allowed</code></h3>
+<p>原因：<code>LICENSE_BASE_URL</code> 指向了网站前端入口，而不是授权 API，或者反向代理把 <code>/auth</code> 请求转给了 ServHub。</p>
+<p>ServHub 使用的授权地址应为：</p>
+<div class="code-wrap"><button class="copy-button" type="button">复制</button><pre><code class="language-text">https://cdkf.work/auth</code></pre></div>
+<p>不要改成：</p>
+<div class="code-wrap"><button class="copy-button" type="button">复制</button><pre><code class="language-text">https://cdkf.work</code></pre></div>
+<h3 id="错误-16-授权地址-auth-返回-404-或-502">错误 16：授权地址 <code>/auth</code> 返回 404 或 502</h3>
+<p>同一个域名同时承载 ServHub 和授权系统时，Nginx 必须先匹配 <code>/auth/</code>，再匹配主站 <code>/</code>：</p>
+<div class="code-wrap"><button class="copy-button" type="button">复制</button><pre><code class="language-nginx">location ^~ /auth/ {
+    proxy_pass http://127.0.0.1:授权服务实际端口/;
+    proxy_set_header Host $host;
+    proxy_set_header X-Real-IP $remote_addr;
+    proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
+    proxy_set_header X-Forwarded-Proto $scheme;
+}
+
+location / {
+    proxy_pass http://127.0.0.1:8090;
+    proxy_set_header Host $host;
+    proxy_set_header X-Real-IP $remote_addr;
+    proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
+    proxy_set_header X-Forwarded-Proto $scheme;
+}</code></pre></div>
+<p>将“授权服务实际端口”替换为授权系统真正监听的端口。修改后执行：</p>
+<div class="code-wrap"><button class="copy-button" type="button">复制</button><pre><code class="language-bash">nginx -t
+systemctl reload nginx</code></pre></div>
+<h3 id="错误-17-创建用户时返回-HTTP-409">错误 17：创建用户时返回 HTTP 409</h3>
+<p>HTTP 409 通常表示用户名、邮箱或授权系统账号已经存在，不是 Docker 安装失败。</p>
+<p>处理：</p>
+<ol>
+<li>检查 ServHub 中是否已经存在相同用户名或邮箱。</li>
+<li>检查授权系统是否已经创建相同账号。</li>
+<li>不要连续重复点击“创建用户”。</li>
+<li>查看后端日志中的具体冲突字段：</li>
+</ol>
+<div class="code-wrap"><button class="copy-button" type="button">复制</button><pre><code class="language-bash">docker logs servhub_backend --tail 200</code></pre></div>
+<h3 id="错误-18-timeout-of-30000ms-exceeded">错误 18：<code>timeout of 30000ms exceeded</code></h3>
+<p>常见原因：镜像下载、授权服务、邮件服务或外部接口在 30 秒内没有响应。</p>
+<p>先检查：</p>
+<div class="code-wrap"><button class="copy-button" type="button">复制</button><pre><code class="language-bash">docker logs servhub_backend --tail 200
+docker stats --no-stream
+curl -I --max-time 10 https://cdkf.work/auth</code></pre></div>
+<p>安装器和部署脚本可以重复执行，不要为了重试而删除数据卷。</p>
+<h3 id="错误-19-磁盘空间不足">错误 19：磁盘空间不足</h3>
+<p>检查：</p>
+<div class="code-wrap"><button class="copy-button" type="button">复制</button><pre><code class="language-bash">df -h
+docker system df</code></pre></div>
+<p>不要直接执行：</p>
+<div class="code-wrap"><button class="copy-button" type="button">复制</button><pre><code class="language-bash">docker system prune -a --volumes</code></pre></div>
+<p>该命令可能删除仍需要的镜像、缓存和数据卷。先确认具体占用内容，再由维护人员处理。</p>
+<hr>
+<h2 id="6-故障信息收集模板">6. 故障信息收集模板</h2>
+<p>遇到无法解决的问题，发送以下信息即可，不要发送 Client Key、Gitee Token、SSH 私钥或 <code>.env.production</code> 全文：</p>
+<div class="code-wrap"><button class="copy-button" type="button">复制</button><pre><code class="language-bash">cd /opt/sverhub
+
+docker version
+docker compose version
+docker compose --env-file .env.production ps
+docker logs servhub_backend --tail 100
+docker logs servhub_frontend --tail 100
+docker info --format &#x27;镜像源={{json .RegistryConfig.Mirrors}}&#x27;
+free -h
+df -h</code></pre></div>
+<p>同时说明：</p>
+<ol>
+<li>执行到了哪一步。</li>
+<li>最后一条成功命令。</li>
+<li>完整报错文字。</li>
+<li>服务器系统版本。</li>
+<li>是否使用宝塔、反向代理和域名。</li>
+</ol>
+<hr>
+<h2 id="7-安全底线">7. 安全底线</h2>
+<p>任何情况下都不要：</p>
+<ul>
+<li>把 Gitee Token 写入仓库 URL。</li>
+<li>把 Client Key 写入 Git 仓库。</li>
+<li>把 SSH 私钥发送到聊天或工单。</li>
+<li>执行来源不明的 <code>curl | bash</code>。</li>
+<li>使用 <code>git reset --hard</code> 覆盖生产服务器本地改动。</li>
+<li>执行 <code>docker compose down -v</code>。</li>
+<li>删除 <code>/var/lib/docker</code>。</li>
+<li>在没有备份时覆盖 <code>.env.production</code> 或 <code>.secrets</code>。</li>
+</ul>
+<p>更新、重装或排错前，始终先确认生产配置、授权 Secret 和数据库数据卷仍然存在。</p></article>
+  </main>
+</div>
+<script>
+if(new URLSearchParams(window.location.search).get('export')==='quick'){document.documentElement.classList.add('export-quick')}
+document.querySelectorAll('.copy-button').forEach(function(button){button.addEventListener('click',function(){var code=button.parentElement.querySelector('code').innerText;navigator.clipboard.writeText(code).then(function(){button.textContent='已复制';setTimeout(function(){button.textContent='复制'},1200)})})});
+</script>
+</body>
+</html>

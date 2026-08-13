@@ -26,7 +26,7 @@ body,
   border: 1px solid #d9d9d9;
   border-radius: 6px;
   font-size: 14px;
-  line-height: 1.5;
+  line-height: 22px;
   color: rgba(0, 0, 0, 0.88);
   background-color: #ffffff;
   cursor: pointer;
@@ -38,6 +38,8 @@ body,
   background-repeat: no-repeat;
   background-position: right 11px center;
   padding-right: 30px;
+  box-sizing: border-box;
+  display: block;
 }
 .servhub-native-select:hover {
   border-color: #4096ff;
@@ -51,6 +53,33 @@ body,
   background-color: rgba(0, 0, 0, 0.04);
   color: rgba(0, 0, 0, 0.25);
   cursor: not-allowed;
+}
+/* 多选原生 select */
+.servhub-native-select-multi {
+  height: auto;
+  min-height: 32px;
+  padding: 4px 8px;
+  padding-right: 8px;
+  background-image: none;
+  line-height: 22px;
+  overflow-y: auto;
+}
+.servhub-native-select-multi option {
+  padding: 4px 8px;
+  line-height: 22px;
+  font-size: 14px;
+  margin: 2px 0;
+  border-radius: 4px;
+}
+/* 暗色主题适配 */
+[data-theme='dark'] .servhub-native-select {
+  background-color: #141414;
+  border-color: #424242;
+  color: rgba(255, 255, 255, 0.85);
+}
+[data-theme='dark'] .servhub-native-select option {
+  background-color: #1f1f1f;
+  color: rgba(255, 255, 255, 0.85);
 }
 
 /* [兼容性] multiEnum Checkbox.Group 样式 */
@@ -666,16 +695,9 @@ a {
   box-shadow: 0 12px 32px rgba(15, 23, 42, 0.09);
 }
 
-.ant-table-tbody > tr:hover > td {
-  transform: translateY(-1px);
-}
+/* table hover transform 已移除：translateY 会导致行抖动闪烁 */
 
-.ant-modal,
-.ant-drawer-content,
-.ant-dropdown,
-.ant-popover {
-  animation: servhub-overlay-enter 190ms cubic-bezier(0.22, 1, 0.36, 1) both;
-}
+/* 弹层入场动画已移除：transform+opacity 动画在某些 Windows 浏览器上会导致弹窗闪烁 */
 
 /* 电商数据看板视觉体系 */
 .bi-dashboard-page {

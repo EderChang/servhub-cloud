@@ -1,18 +1,15 @@
 import { useCallback, useRef, useState } from 'react';
-import {
-  Alert,
+import { Alert,
   Button,
   Card,
   Col,
   Input,
   Row,
-  Select,
   Space,
   Tag,
   Typography,
   Upload,
-  message,
-} from 'antd';
+  message, } from 'antd';
 import {
   CameraOutlined,
   FileTextOutlined,
@@ -21,6 +18,7 @@ import {
 } from '@ant-design/icons';
 import type { UploadFile, UploadProps } from 'antd';
 import { ticketsApi, type TicketsExtractResult } from '../api';
+import ServhubSelect from './ServhubSelect';
 
 const { Text, Paragraph } = Typography;
 const { TextArea } = Input;
@@ -463,7 +461,7 @@ export default function OcrRecognitionPanel({
               <div style={{ fontSize: 12, color: '#888', marginBottom: 4 }}>
                 快递公司
               </div>
-              <Select
+              <ServhubSelect
                 value={merged.expressCompany || undefined}
                 onChange={(v) => setResult({ ...result, expressCompany: v })}
                 options={EXPRESS_OPTIONS}
@@ -503,7 +501,7 @@ export default function OcrRecognitionPanel({
             <div style={{ fontSize: 12, color: '#888', marginBottom: 4 }}>
               订单来源平台
             </div>
-            <Select
+            <ServhubSelect
               value={merged.platform || undefined}
               onChange={(v) => setResult({ ...result, platform: v })}
               options={PLATFORM_OPTIONS}

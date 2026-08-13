@@ -10,8 +10,8 @@
 #   3. 打印浏览器访问地址（默认 http://<服务器IP>:8088）
 #   4. 用户在向导里填完所有配置 → 一键生成 .env.production → 一键 docker compose up
 #
-# 关于下载 403：公开仓库优先使用匿名 git clone；如果 raw 下载受限，
-#   请改用下面第 1 条，不要把任何凭据附加到下载地址。
+# 关于下载 403：仓库是私有仓库，未认证 raw 地址会返回 403。
+#   请使用 Git HTTPS 凭据提示或临时内存缓存，不要把 Token 拼进下载地址。
 #
 # 关于 unsupported shim version (3)：服务器装的如果是 Ubuntu 自带的 docker.io
 #   20.10 或更早（containerd < 1.6），容器内 docker CLI 控宿主机 daemon 必炸。
@@ -20,7 +20,7 @@
 #
 # 用法（优先用第 1 条，99.9% 不 403；如果遇到 shim v3 错误，前面加 RUN_NATIVE=1）：
 #
-#   【第 1 条 · 推荐】公开仓库匿名 clone + 立即启动向导
+#   【第 1 条 · 推荐】先完成 Git 私有仓库认证，再 clone + 启动向导
 #      RUN_NATIVE=1 WIZARD_PORT=8088 INSTALL_DIR=/opt/sverhub bash -c '
 #        set -e
 #        command -v git >/dev/null 2>&1 || (apt-get install -y -qq git 2>/dev/null || yum install -y -q git 2>/dev/null)
@@ -31,9 +31,8 @@
 #        cd "$INSTALL_DIR" && chmod +x setup-wizard.sh deploy.sh && exec ./setup-wizard.sh
 #      '
 #
-#   【第 2 条 · 兜底 · 纯 curl】直接下载公开仓库脚本
-#      curl -fsSL "https://gitee.com/xelloss-zhanggangan/sverhub/raw/main/setup-wizard.sh" -o /tmp/setup-wizard.sh
-#      RUN_NATIVE=1 bash /tmp/setup-wizard.sh
+#   私有仓库不推荐使用未认证 raw 下载；完整认证步骤见：
+#      docs/ServHub-私有仓库安装与故障排查手册.md
 #
 #   【第 3 条 · 宝塔面板专用】把脚本通过「文件」上传后执行：
 #      RUN_NATIVE=1 WIZARD_PORT=8088 INSTALL_DIR=/opt/sverhub bash /root/setup-wizard.sh
@@ -407,7 +406,7 @@ _progress_init_bootstrap
 _progress_set prepare_dir running note="检查目录与 git"
 
 if [[ ! -d "$INSTALL_DIR" ]]; then
-  info "目录 $INSTALL_DIR 不存在，正在从公开仓库匿名拉取源码..."
+  info "目录 $INSTALL_DIR 不存在，正在从 Gitee 私有仓库拉取源码..."
   PARENT_DIR="$(dirname -- "$INSTALL_DIR")"
   mkdir -p "$PARENT_DIR"
   command -v git >/dev/null 2>&1 || {

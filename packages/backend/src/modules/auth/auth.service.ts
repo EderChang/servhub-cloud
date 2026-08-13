@@ -79,11 +79,22 @@ export class AuthService {
     });
 
     if (policy.singleDeviceLogin) {
+      // 仅吊销「同一 deviceId 下的旧会话」以及「没有 deviceId 的历史旧会话」。
+      // 不再清空其他 deviceId 的会话，避免：
+      //   用户在同一浏览器不同 tab 登录第三方嵌入页 -> 共享 localStorage deviceId ->
+      //   重新登录 ServHub -> 把主站 deviceId 的会话全部踢掉线。
+      const currentDeviceId = dto.deviceId?.trim() || null;
+      const orWhere: Array<Record<string, unknown>> = [];
+      if (currentDeviceId) {
+        orWhere.push({ deviceId: currentDeviceId });
+      }
+      orWhere.push({ deviceId: null });
       await this.prisma.refreshToken.updateMany({
         where: {
           userId: user.id,
           id: { not: tokens.sessionId },
           revokedAt: null,
+          OR: orWhere,
         },
         data: {
           revokedAt: new Date(),
@@ -254,10 +265,19 @@ export class AuthService {
       accessTokenMinutes: policy.accessTokenMinutes,
     });
 
+    // refresh 时：单设备登录场景下，仅吊销「同 deviceId + 空 deviceId」的旧会话。
+    // 避免用户在其他 tab/嵌入页中重新登录导致主站被踢。
+    const refreshOrWhere: Array<Record<string, unknown>> = [];
+    if (token.deviceId) {
+      refreshOrWhere.push({ deviceId: token.deviceId });
+    }
+    refreshOrWhere.push({ deviceId: null });
     await this.prisma.refreshToken.updateMany({
       where: {
         userId: token.userId,
-        ...(policy.singleDeviceLogin ? { id: { not: tokens.sessionId } } : { id: token.id }),
+        ...(policy.singleDeviceLogin
+          ? { id: { not: tokens.sessionId }, OR: refreshOrWhere }
+          : { id: token.id }),
         revokedAt: null,
       },
       data: {

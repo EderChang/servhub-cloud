@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { Link, useLocation, useNavigate } from 'react-router-dom';
 import {
   Avatar,
@@ -127,6 +127,7 @@ function getEntityIcon(icon?: string | null, color?: string | null) {
 
 export default function MainLayout() {
   const [isNarrow, setIsNarrow] = useState(() => window.innerWidth < 768);
+  const contentRef = useRef<HTMLDivElement>(null);
   const cachedNavigationSettings = useMemo(readCachedNavigationSettings, []);
   const [collapsed, setCollapsed] = useState(
     () => window.innerWidth < 768 || (cachedNavigationSettings.defaultCollapsed ?? false),
@@ -138,6 +139,11 @@ export default function MainLayout() {
   const [menuReady, setMenuReady] = useState(false);
   const location = useLocation();
   const navigate = useNavigate();
+
+  // 路由切换时滚动到顶部
+  useEffect(() => {
+    contentRef.current?.scrollTo(0, 0);
+  }, [location.pathname]);
   const { user, isAuthenticated, hasRole, hasPermission, logout } = useAuthStore();
   const { entities, loadEntities } = useEntityStore();
   const { mode, toggle: toggleTheme } = useThemeStore();
@@ -831,6 +837,7 @@ export default function MainLayout() {
             opacity: menuReady ? 1 : 0,
             visibility: menuReady ? 'visible' : 'hidden',
             transition: 'width 180ms ease, min-width 180ms ease, max-width 180ms ease, opacity 160ms ease',
+            contain: 'layout style paint',
           }}
         >
           <Menu
@@ -846,15 +853,16 @@ export default function MainLayout() {
         <Layout style={{ minWidth: 0, minHeight: 0, overflow: 'hidden' }}>
           <PageTabs />
           <Content
+            ref={contentRef}
             style={{
               flex: 1,
               minHeight: 0,
               margin: 0,
-              // Keep the workspace visually separated from the navigation tabs.
               padding: isNarrow ? '10px 6px 4px' : '12px 10px 4px',
               overflow: 'auto',
               scrollbarGutter: 'stable',
               background: token.colorBgLayout,
+              contain: 'layout style',  // 隔离布局重算，减少导航闪烁
             }}
           >
             <KeepAliveContent />

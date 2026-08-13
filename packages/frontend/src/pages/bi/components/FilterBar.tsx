@@ -1,8 +1,9 @@
-import { Button, Select, DatePicker, Space, Radio } from 'antd';
+import { Button, DatePicker, Space, Radio } from 'antd';
 import { ReloadOutlined, CloudUploadOutlined } from '@ant-design/icons';
 import type { ReactNode } from 'react';
 import dayjs, { Dayjs } from 'dayjs';
 import FieldFilter, { type FilterCondition } from './FieldFilter';
+import ServhubSelect from '../../../components/ServhubSelect';
 
 const { RangePicker } = DatePicker;
 
@@ -94,7 +95,7 @@ export default function FilterBar({
           presets={DATE_PRESETS}
         />
 
-        <Select
+        <ServhubSelect
           value={selectedShop}
           onChange={onShopChange}
           style={{ width: 180 }}

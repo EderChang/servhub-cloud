@@ -1,7 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { useNavigate, useParams } from 'react-router-dom';
-import {
-  Button,
+import { Button,
   Card,
   Col,
   Empty,
@@ -10,12 +9,10 @@ import {
   InputNumber,
   Result,
   Row,
-  Select,
   Space,
   Spin,
   Switch,
-  message,
-} from 'antd';
+  message, } from 'antd';
 import type { FormInstance } from 'antd';
 import {
   CloseOutlined,
@@ -34,6 +31,7 @@ import {
   WORKFLOW_ACTION_LABELS,
   WORKFLOW_TRIGGER_LABELS,
 } from '../../utils';
+import ServhubSelect from '../../components/ServhubSelect';
 
 const TRIGGER_OPTIONS = Object.entries(WORKFLOW_TRIGGER_LABELS).map(
   ([value, label]) => ({ value, label }),
@@ -207,7 +205,7 @@ function ConditionList({
               </Col>
               <Col flex="180px">
                 <Form.Item name={[name, 'operator']} noStyle>
-                  <Select
+                  <ServhubSelect
                     options={OPERATOR_OPTIONS}
                     placeholder="操作符"
                     allowClear
@@ -221,7 +219,7 @@ function ConditionList({
               </Col>
               <Col flex="120px">
                 <Form.Item name={[name, 'logic']} noStyle>
-                  <Select
+                  <ServhubSelect
                     options={LOGIC_OPTIONS}
                     placeholder="逻辑"
                     allowClear
@@ -373,7 +371,7 @@ function ActionConfigFields({
           </Col>
           <Col flex="120px">
             <Form.Item name={[index, 'config', 'method']} label="方法">
-              <Select options={WEBHOOK_METHOD_OPTIONS} placeholder="POST" />
+              <ServhubSelect options={WEBHOOK_METHOD_OPTIONS} placeholder="POST" />
             </Form.Item>
           </Col>
         </Row>
@@ -616,7 +614,7 @@ export default function WorkflowEdit() {
                 label="关联实体"
                 rules={[{ required: true, message: '请选择实体' }]}
               >
-                <Select
+                <ServhubSelect
                   options={entityOptions}
                   placeholder="选择实体"
                   showSearch
@@ -654,7 +652,7 @@ export default function WorkflowEdit() {
             label="触发类型"
             rules={[{ required: true, message: '请选择触发类型' }]}
           >
-            <Select
+            <ServhubSelect
               options={TRIGGER_OPTIONS}
               placeholder="选择触发类型"
             />
@@ -720,7 +718,7 @@ export default function WorkflowEdit() {
                             { required: true, message: '请选择动作类型' },
                           ]}
                         >
-                          <Select
+                          <ServhubSelect
                             options={ACTION_OPTIONS}
                             placeholder="选择动作类型"
                             onChange={() => {

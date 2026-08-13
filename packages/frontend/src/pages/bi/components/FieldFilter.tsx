@@ -1,6 +1,7 @@
 import { useState, useEffect } from 'react';
-import { Select, Input, Button, Space, Tag, Popover, Empty, InputNumber } from 'antd';
+import { Input, Button, Space, Tag, Popover, Empty, InputNumber } from 'antd';
 import { FilterOutlined, PlusOutlined, CloseOutlined, DownOutlined } from '@ant-design/icons';
+import ServhubSelect from '../../../components/ServhubSelect';
 
 export interface FilterCondition {
   field: string;
@@ -92,7 +93,7 @@ function FilterEditor({
               alignItems: 'center',
             }}
           >
-            <Select
+            <ServhubSelect
               size="small"
               value={filter.field}
               onChange={(v) => updateFilter(index, { field: v })}
@@ -102,7 +103,7 @@ function FilterEditor({
               options={fields}
               placeholder="选择字段"
             />
-            <Select
+            <ServhubSelect
               size="small"
               value={filter.operator}
               onChange={(v) => updateFilter(index, { operator: v })}

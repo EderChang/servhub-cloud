@@ -1,13 +1,10 @@
 // 动态字段渲染器
 // 根据 FieldDef 生成对应的表单控件
-import {
-  Checkbox,
+import { Checkbox,
   DatePicker,
   Input,
   InputNumber,
-  Select,
-  Switch,
-} from 'antd';
+  Switch, } from 'antd';
 import type { FieldDef } from '@shared/types';
 import dayjs from 'dayjs';
 import { useEffect, useMemo, useRef, type ClipboardEvent as ReactClipboardEvent } from 'react';
@@ -15,6 +12,7 @@ import { getFilteredEnumOptions, isFieldVisible } from '../utils/fieldVisibility
 import { extractClipboardImageFiles } from '../utils/clipboardFiles';
 import { getServhubPopupContainer } from '../utils/popupContainer';
 import EmailFieldValue, { type MailFieldContext } from './EmailFieldValue';
+import ServhubSelect from './ServhubSelect';
 
 const { TextArea } = Input;
 
@@ -291,7 +289,7 @@ export function DynamicField({
     }
     case 'link':
       return (
-        <Select
+        <ServhubSelect
           {...formProps}
           getPopupContainer={getServhubPopupContainer}
           dropdownClassName="servhub-dropdown"

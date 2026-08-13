@@ -1,18 +1,15 @@
 import { useEffect, useMemo, useState } from 'react';
 import { useNavigate, useSearchParams } from 'react-router-dom';
-import {
-  Alert,
+import { Alert,
   Button,
   Card,
   Empty,
-  Select,
   Space,
   Spin,
   Table,
   Typography,
   message,
-  type TableColumnsType,
-} from 'antd';
+  type TableColumnsType, } from 'antd';
 import {
   ArrowLeftOutlined,
   ClearOutlined,
@@ -25,6 +22,7 @@ import {
   type CostComparisonCompareResult,
 } from '../../api';
 import { useAuthStore } from '../../stores/auth';
+import ServhubSelect from '../../components/ServhubSelect';
 
 const { Title, Paragraph, Text } = Typography;
 
@@ -138,7 +136,7 @@ export default function CostComparisonTrend() {
 
         <Card>
           <Space wrap style={{ width: '100%' }}>
-            <Select
+            <ServhubSelect
               mode="multiple"
               value={selected}
               onChange={setSelected}

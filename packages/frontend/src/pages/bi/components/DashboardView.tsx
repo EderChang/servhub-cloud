@@ -1,5 +1,5 @@
 import { Component, useState, useEffect, useCallback, useMemo, useRef, type ErrorInfo, type ReactNode } from 'react';
-import { Alert, Spin, Empty, Row, Col, Button, Space, message, Modal, Table, Popconfirm, Select, Dropdown } from 'antd';
+import { Alert, Spin, Empty, Row, Col, Button, Space, message, Modal, Table, Popconfirm, Dropdown } from 'antd';
 import {
   DownloadOutlined,
   PictureOutlined,
@@ -30,6 +30,7 @@ import {
   type BiTrendData,
   type BiShop,
 } from '../../../api';
+import ServhubSelect from '../../../components/ServhubSelect';
 
 interface DashboardViewProps {
   dashboardType: DashboardType;
@@ -1324,7 +1325,7 @@ button,.ant-segmented,.ant-select,.ant-picker,.ant-radio-group{pointer-events:no
       {datasets.length > 0 && (
           <div style={{ marginBottom: 8, display: 'flex', alignItems: 'center', gap: 8 }}>
             <span style={{ color: '#595959', fontSize: 12 }}>数据集：</span>
-            <Select
+            <ServhubSelect
               allowClear
               style={{ minWidth: 220 }}
               placeholder="全部数据集（汇总）"

@@ -1,7 +1,6 @@
 import { useCallback, useEffect, useState, type ClipboardEvent as ReactClipboardEvent } from 'react';
 import { Link, useNavigate, useParams } from 'react-router-dom';
-import {
-  Alert,
+import { Alert,
   Avatar,
   Button,
   Card,
@@ -14,14 +13,12 @@ import {
   Popconfirm,
   Result,
   Row,
-  Select,
   Space,
   Spin,
   Tag,
   Timeline,
   Tooltip,
-  message,
-} from 'antd';
+  message, } from 'antd';
 import {
   BellOutlined,
   CopyOutlined,
@@ -69,6 +66,7 @@ import {
   getAvatarColor,
   getAvatarText,
 } from '../../utils';
+import ServhubSelect from '../../components/ServhubSelect';
 
 const STATUS_OPTIONS = Object.entries(STATUS_LABELS).map(([value, label]) => ({
   value,
@@ -787,7 +785,7 @@ export default function TicketDetail() {
         <Space direction="vertical" size={16} style={{ width: '100%' }}>
           <div>
             <div style={{ marginBottom: 8 }}>负责团队</div>
-            <Select
+            <ServhubSelect
               value={assignTeamId}
               onChange={(teamId) => {
                 setAssignTeamId(teamId);
@@ -806,7 +804,7 @@ export default function TicketDetail() {
           </div>
           <div>
             <div style={{ marginBottom: 8 }}>指派人员（可选）</div>
-            <Select
+            <ServhubSelect
               value={assignUserId}
               onChange={setAssignUserId}
               showSearch

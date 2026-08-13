@@ -1,6 +1,5 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
-import {
-  Alert,
+import { Alert,
   AutoComplete,
   Button,
   Form,
@@ -8,7 +7,6 @@ import {
   Modal,
   Popconfirm,
   Radio,
-  Select,
   Space,
   Switch,
   Table,
@@ -17,8 +15,7 @@ import {
   Typography,
   Upload,
   message,
-  type UploadProps,
-} from 'antd';
+  type UploadProps, } from 'antd';
 import {
   BellOutlined,
   DeleteOutlined,
@@ -40,6 +37,7 @@ import {
   type UserWithRelations,
 } from '../../api';
 import type { Team } from '@shared/types';
+import ServhubSelect from '../../components/ServhubSelect';
 
 const { Text, Title } = Typography;
 
@@ -440,7 +438,7 @@ export default function TicketReminderSettings() {
               label="接收人员"
               rules={[{ required: true, message: '请选择接收人员' }]}
             >
-              <Select mode="multiple" showSearch optionFilterProp="label" options={userOptions} />
+              <ServhubSelect mode="multiple" showSearch optionFilterProp="label" options={userOptions} />
             </Form.Item>
           ) : (
             <Form.Item
@@ -448,7 +446,7 @@ export default function TicketReminderSettings() {
               label="接收团队"
               rules={[{ required: true, message: '请选择接收团队' }]}
             >
-              <Select mode="multiple" showSearch optionFilterProp="label" options={teamOptions} />
+              <ServhubSelect mode="multiple" showSearch optionFilterProp="label" options={teamOptions} />
             </Form.Item>
           )}
 
@@ -515,7 +513,7 @@ export default function TicketReminderSettings() {
                           name={[name, 'operator']}
                           rules={[{ required: true, message: '选择条件' }]}
                         >
-                          <Select style={{ width: 120 }} options={OPERATOR_OPTIONS} placeholder="条件" />
+                          <ServhubSelect style={{ width: 120 }} options={OPERATOR_OPTIONS} placeholder="条件" />
                         </Form.Item>
                         <Form.Item name={[name, 'value']}>
                           <Input style={{ width: 190 }} placeholder="比较值（为空条件可不填）" />

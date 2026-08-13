@@ -4,7 +4,8 @@
 # 设计目标：在宝塔、普通 Linux 或云服务器上使用同一套命令完成配置校验和部署。
 # 脚本只会创建/更新 .env.production，不会删除 Docker 卷，也不会执行 down -v。
 #
-# 仓库公开可读，克隆和更新均使用匿名 HTTPS，不保存任何 Gitee 凭据。
+# 仓库为私有仓库。克隆和更新使用不含凭据的 HTTPS URL，认证交给 Git
+# 凭据提示或临时内存凭据缓存，禁止把 Token 写入 remote。
 
 set -Eeuo pipefail
 
@@ -29,7 +30,7 @@ OFFICIAL_LICENSE_SECRET_FILE="$PROJECT_ROOT/.secrets/license-client-key"
 usage() {
   cat <<'USAGE'
 用法：
-  【新服务器首次：公开仓库匿名克隆 + 生成密钥 + 部署】
+  【新服务器首次：先准备 Git 临时凭据缓存，再克隆 + 生成密钥 + 部署】
     ./deploy.sh --clone
     ./deploy.sh --clone --clone-to /opt/sverhub
     ./deploy.sh --clone --low-memory
@@ -46,7 +47,8 @@ usage() {
 首次运行会从 .env.example 创建 .env.production，并自动生成随机密钥。
 官方授权服务器、Key ID 和 Client Key 由部署程序自动写入，安装人员无需配置。
 
-仓库使用匿名 HTTPS 地址，不会把令牌写进 git remote、~/.netrc 或凭据存储。
+仓库 URL 不包含凭据。私有仓库认证请使用 Git 提示或临时内存缓存，
+不要把令牌写进 git remote、~/.netrc 或明文凭据存储。
 USAGE
 }
 
@@ -373,7 +375,7 @@ do_clone_and_exec() {
     local parent
     parent="$(dirname -- "$target_dir")"
     mkdir -p "$parent"
-    info "从公开仓库匿名克隆源码到 $target_dir ..."
+    info "从 Gitee 私有仓库克隆源码到 $target_dir（凭据由 Git 安全提示或内存缓存提供）..."
     git clone --depth 20 "$clone_url" "$target_dir" \
       || die "git clone 失败，请检查服务器网络（错误码 $?）"
   # 目录存在且是 git 仓库 -> 切换为匿名 remote 后安全快进更新
@@ -422,7 +424,7 @@ while [[ $# -gt 0 ]]; do
       ;;
     --clone-with-token)
       [[ $# -ge 2 ]] || die "--clone-with-token 需要令牌"
-      info "--clone-with-token 已弃用：公开仓库将匿名克隆，传入的令牌不会保存或使用"
+      info "--clone-with-token 已弃用：传入的令牌不会保存或使用，请改用 Git 凭据提示或内存缓存"
       CLONE_MODE="clone"
       shift 2
       ;;
