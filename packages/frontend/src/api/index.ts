@@ -883,6 +883,12 @@ export interface SessionSecuritySettings {
   allowExternalPasswordLogin: boolean;
 }
 
+export type ThemeScheme = 'original' | 'current';
+
+export interface ThemeSettings {
+  scheme: ThemeScheme;
+}
+
 export const settingsApi = {
   public: () =>
     request<Record<string, unknown>>({
@@ -942,6 +948,17 @@ export const settingsApi = {
     request<SessionSecuritySettings>({
       method: 'PUT',
       url: '/settings/security/session',
+      data,
+    }),
+  getTheme: () =>
+    request<ThemeSettings>({
+      method: 'GET',
+      url: '/settings/theme',
+    }),
+  updateTheme: (data: ThemeSettings) =>
+    request<ThemeSettings>({
+      method: 'PUT',
+      url: '/settings/theme',
       data,
     }),
 };
@@ -1259,6 +1276,7 @@ export interface BiDashboardMetric {
   color?: string;
   aliases?: string[];
   aggregation?: 'sum' | 'avg' | 'count' | 'max' | 'min';
+  showInOverview?: boolean;
 }
 
 export interface BiDashboardDefinition {
@@ -1274,6 +1292,100 @@ export interface BiDashboardDefinition {
   isSystem: boolean;
   createdAt: string;
   updatedAt: string;
+}
+
+export interface BiOverviewSummary {
+  totals: {
+    datasetCount: number;
+    recordCount: number;
+    subjectCount: number;
+    dashboardCount: number;
+    shopCount: number;
+  };
+  dateRange: { start: string | null; end: string | null };
+  dashboardDistribution: Array<{
+    key: string;
+    name: string;
+    color: string;
+    datasetCount: number;
+    recordCount: number;
+  }>;
+  dashboardCards: Array<{
+    key: string;
+    name: string;
+    color: string;
+    cards: Array<{
+      field: string;
+      title: string;
+      color: string;
+      value: number;
+      avg: number;
+      count: number;
+      aggregation: 'sum' | 'avg' | 'count' | 'max' | 'min';
+      changePercent: number | null;
+      changeStatus: 'up' | 'down' | 'no_data';
+    }>;
+  }>;
+  recordTrend: {
+    categories: string[];
+    series: Array<{ key: string; name: string; color: string; data: number[] }>;
+  };
+  options: {
+    dashboards: Array<{
+      key: string;
+      name: string;
+      color: string;
+      isSystem: boolean;
+    }>;
+    shops: Array<{ id: string; name: string; platform: string }>;
+  };
+  generatedAt: string;
+}
+
+export interface BiOverviewDataset {
+  id: string;
+  name: string;
+  dashboardType: string;
+  dashboardName: string;
+  shopId: string;
+  shopName: string;
+  platform: string;
+  sourceType: string;
+  sourceName?: string | null;
+  apiSourceName?: string | null;
+  rowCount: number;
+  status: string;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface BiOverviewRecord {
+  id: string;
+  dashboardType: string;
+  dashboardName: string;
+  shopId: string;
+  shopName: string;
+  platform: string;
+  datasetId: string;
+  datasetName: string;
+  sourceType: string;
+  sourceName?: string | null;
+  recordDate: string;
+  subjectKey?: string | null;
+  subjectName?: string | null;
+  groupKey?: string | null;
+  data: Record<string, unknown>;
+}
+
+export interface BiOverviewLayoutWidget {
+  id: string;
+  type: 'kpi' | 'line' | 'bar' | 'pie' | 'table';
+  title: string;
+  x: number;
+  y: number;
+  w: number;
+  h: number;
+  config?: unknown;
 }
 
 export interface DashboardLayoutWidget {
@@ -1563,6 +1675,54 @@ export const biApi = {
     }),
   deleteDashboardDefinition: (id: string) => request({ method: 'DELETE', url: `/bi/dashboard-definitions/${id}` }),
 
+  // 数据纵览
+  getOverviewSummary: (params?: any) =>
+    request<BiOverviewSummary>({
+      method: 'GET',
+      url: '/bi/overview/summary',
+      params,
+    }),
+  getOverviewDatasets: (params?: any) =>
+    request<{
+      items: BiOverviewDataset[];
+      total: number;
+      page: number;
+      pageSize: number;
+    }>({
+      method: 'GET',
+      url: '/bi/overview/datasets',
+      params,
+    }),
+  getOverviewRecords: (params?: any) =>
+    request<{
+      items: BiOverviewRecord[];
+      fields: string[];
+      total: number;
+      page: number;
+      pageSize: number;
+    }>({
+      method: 'GET',
+      url: '/bi/overview/records',
+      params,
+    }),
+  getOverviewLayout: () =>
+    request<{ widgets: BiOverviewLayoutWidget[] }>({
+      method: 'GET',
+      url: '/bi/overview/layout',
+    }),
+  updateOverviewLayout: (widgets: BiOverviewLayoutWidget[]) =>
+    request<{ widgets: BiOverviewLayoutWidget[] }>({
+      method: 'PUT',
+      url: '/bi/overview/layout',
+      data: { widgets },
+    }),
+  exportOverview: (data: any) =>
+    request<Blob>({
+      method: 'POST',
+      url: '/bi/overview/export',
+      data,
+      responseType: 'blob',
+    }),
 };
 export type HrmsSourceKind = 'bi_dashboard' | 'external_api';
 export type HrmsMetricRole = 'business' | 'reception' | 'combined';

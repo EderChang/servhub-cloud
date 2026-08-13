@@ -2,6 +2,7 @@ import { useCallback, useEffect, useState } from 'react';
 import {
   Alert,
   Button,
+  Card,
   Collapse,
   Empty,
   Form,
@@ -30,6 +31,7 @@ import {
   MailOutlined,
   ClearOutlined,
   SafetyCertificateOutlined,
+  BgColorsOutlined,
 } from '@ant-design/icons';
 
 import { settingsApi } from '../../api';
@@ -42,6 +44,8 @@ import LegalSettingsPanel from './LegalSettingsPanel';
 import NotificationSoundSettingsPanel from './NotificationSoundSettingsPanel';
 import MailSettingsPanel from './MailSettingsPanel';
 import SessionSecuritySettingsPanel from './SessionSecuritySettingsPanel';
+import ThemeSettingsPanel from './ThemeSettingsPanel';
+import './settings.css';
 
 const { Title, Text } = Typography;
 
@@ -87,7 +91,8 @@ export default function Settings() {
         (item) =>
           item.key !== 'navigation.layout' &&
           item.key !== 'attachment.maxSizeMb' &&
-          item.key !== 'security.session',
+          item.key !== 'security.session' &&
+          item.key !== 'site.theme',
       );
       setSettings(items);
       setValues(
@@ -401,6 +406,16 @@ export default function Settings() {
               </Space>
             ),
             children: <SessionSecuritySettingsPanel />,
+          },
+          {
+            key: 'theme',
+            label: (
+              <Space size={6}>
+                <BgColorsOutlined />
+                主题外观
+              </Space>
+            ),
+            children: <ThemeSettingsPanel />,
           },
           {
             key: 'license',

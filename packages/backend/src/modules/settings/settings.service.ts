@@ -4,6 +4,9 @@ import {
   NavigationSettingsDto,
   SessionSecuritySettingsDto,
   SettingType,
+  ThemeSettingsDto,
+  THEME_SCHEME_VALUES,
+  type ThemeScheme,
 } from './dto';
 
 // 公开设置 key 前缀 (无需认证即可访问)
@@ -11,6 +14,7 @@ const PUBLIC_PREFIXES = ['public.', 'site.', 'app.'];
 const PROTECTED_PREFIXES = ['webPush.vapid.'];
 const NAVIGATION_SETTING_KEY = 'navigation.layout';
 const SESSION_SECURITY_SETTING_KEY = 'security.session';
+const THEME_SETTING_KEY = 'site.theme';
 const PRODUCT_BRAND_TITLE = '客策 ServHub 客服一体化平台';
 const PRODUCT_COLLAPSED_TITLE = '客策 ServHub';
 const PRODUCT_LOGIN_SUBTITLE = '一站式客服与工单数字化管理平台';
@@ -52,6 +56,10 @@ const DEFAULT_NAVIGATION_SETTINGS: NavigationSettingsDto = {
   ticketNotificationSoundAttachmentId: '',
   ticketReminderSoundAttachmentId: '',
   copyright: PRODUCT_COPYRIGHT,
+};
+
+export const DEFAULT_THEME_SETTINGS: ThemeSettingsDto = {
+  scheme: 'current',
 };
 
 function isLegacyBranding(value: unknown): boolean {
@@ -357,6 +365,24 @@ export class SettingsService {
     };
     await this.set(SESSION_SECURITY_SETTING_KEY, normalized, 'json');
     this.sessionSecurityCache = { value: normalized, expiresAt: Date.now() + 5_000 };
+    return normalized;
+  }
+
+  async getThemeSettings(): Promise<ThemeSettingsDto> {
+    const saved = await this.get<Partial<ThemeSettingsDto>>(THEME_SETTING_KEY, {});
+    const scheme = THEME_SCHEME_VALUES.includes(saved?.scheme as ThemeScheme)
+      ? (saved?.scheme as ThemeScheme)
+      : DEFAULT_THEME_SETTINGS.scheme;
+    return { scheme };
+  }
+
+  async updateThemeSettings(settings: ThemeSettingsDto): Promise<ThemeSettingsDto> {
+    const normalized: ThemeSettingsDto = {
+      scheme: THEME_SCHEME_VALUES.includes(settings?.scheme as ThemeScheme)
+        ? (settings.scheme as ThemeScheme)
+        : DEFAULT_THEME_SETTINGS.scheme,
+    };
+    await this.set(THEME_SETTING_KEY, normalized, 'json');
     return normalized;
   }
 

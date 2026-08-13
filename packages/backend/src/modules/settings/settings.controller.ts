@@ -11,6 +11,7 @@ import { SettingsService } from './settings.service';
 import {
   NavigationSettingsDto,
   SessionSecuritySettingsDto,
+  ThemeSettingsDto,
   UpdateSettingDto,
 } from './dto';
 import { Public } from '../../common/decorators/public.decorator';
@@ -34,6 +35,13 @@ export class SettingsController {
   @ApiOperation({ summary: '公开品牌设置 (登录页和浏览器标签页)' })
   getPublicBranding() {
     return this.settingsService.getPublicBranding();
+  }
+
+  @Public()
+  @Get('theme')
+  @ApiOperation({ summary: '公开主题方案设置 (登录页与全局生效)' })
+  getThemeSettings() {
+    return this.settingsService.getThemeSettings();
   }
 
   @Get()
@@ -68,6 +76,13 @@ export class SettingsController {
   @RequirePermissions({ entity: 'Setting', action: 'update' })
   updateSessionSecuritySettings(@Body() dto: SessionSecuritySettingsDto) {
     return this.settingsService.updateSessionSecuritySettings(dto);
+  }
+
+  @Put('theme')
+  @ApiOperation({ summary: '更新主题方案设置 (管理员设置, 全员生效)' })
+  @RequirePermissions({ entity: 'Setting', action: 'update' })
+  updateThemeSettings(@Body() dto: ThemeSettingsDto) {
+    return this.settingsService.updateThemeSettings(dto);
   }
 
   @Get(':key')
