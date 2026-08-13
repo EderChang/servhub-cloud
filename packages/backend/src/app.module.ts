@@ -29,6 +29,7 @@ import { MailModule } from './modules/mail/mail.module';
 import { EmbedModule } from './modules/embed/embed.module';
 import { HealthModule } from './modules/health/health.module';
 import { CostComparisonModule } from './modules/cost-comparison/cost-comparison.module';
+import { AnalysisModule } from './modules/analysis/analysis.module';
 
 import { LicenseGuard } from './modules/license/license.guard';
 import { JwtAuthGuard } from './common/guards/jwt-auth.guard';
@@ -58,6 +59,7 @@ import { PermissionGuard } from './common/guards/permission.guard';
     BiModule,
     HrmsModule,
     CostComparisonModule,
+    AnalysisModule,
     TicketsModule,
     SettingsModule,
     SeedsModule,

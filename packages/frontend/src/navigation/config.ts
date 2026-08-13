@@ -18,6 +18,8 @@ export const BUILT_IN_NAVIGATION_ITEMS: BuiltInNavigationItem[] = [
   { key: 'group-bi', label: '数据看板', location: '一级导航', sortOrder: 200 },
   { key: '/bi/commerce', label: '电商 BI 中心', location: '数据看板', sortOrder: 0 },
   { key: '/bi/config', label: '数据配置', location: '数据看板', sortOrder: 900 },
+  { key: 'group-analysis', label: '效能分析', location: '一级导航', sortOrder: 220 },
+  { key: '/analysis', label: '客服效能看板', location: '效能分析', sortOrder: 0 },
   { key: 'group-hrms', label: 'HRMS', location: '一级导航', sortOrder: 250 },
   { key: '/hrms/prediction', label: '人力测算', location: 'HRMS', sortOrder: 0 },
   { key: '/hrms/attendance', label: '考勤排班', location: 'HRMS', sortOrder: 5 },

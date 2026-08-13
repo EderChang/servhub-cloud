@@ -1,0 +1,217 @@
+import { useEffect, useMemo, useState } from 'react';
+import { Alert, Card, Col, Empty, Row, Spin, Table, Tag } from 'antd';
+import ReactECharts from 'echarts-for-react';
+import { analysisApi, type AnalysisQueryParams, type SlaAnalysisResult } from '../../../api/analysis';
+import { useThemeStore } from '../../../stores/theme';
+import { formatMinutes, percent, priorityLabel, typeLabel } from '../utils';
+
+interface SlaPanelProps {
+  queryParams: AnalysisQueryParams;
+  refreshKey?: number;
+}
+
+const PRIORITY_COLORS: Record<string, string> = {
+  low: '#52c41a',
+  medium: '#1677ff',
+  high: '#faad14',
+  urgent: '#f5222d',
+};
+
+export default function SlaPanel({ queryParams, refreshKey }: SlaPanelProps) {
+  const themeMode = useThemeStore((state) => state.mode);
+  const chartTheme = themeMode === 'dark' ? 'servhub-dark' : 'servhub-light';
+  const [data, setData] = useState<SlaAnalysisResult | null>(null);
+  const [loading, setLoading] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+
+  useEffect(() => {
+    let active = true;
+    setLoading(true);
+    setError(null);
+    analysisApi
+      .getSla(queryParams)
+      .then((res) => {
+        if (active) setData(res);
+      })
+      .catch((e: unknown) => {
+        if (active) setError(e instanceof Error ? e.message : '加载失败');
+      })
+      .finally(() => {
+        if (active) setLoading(false);
+      });
+    return () => {
+      active = false;
+    };
+  }, [queryParams, refreshKey]);
+
+  const priorityBarOption = useMemo(() => {
+    const rows = data?.byPriority ?? [];
+    return {
+      tooltip: { trigger: 'axis', axisPointer: { type: 'shadow' } },
+      legend: { data: ['达标', '超时'], top: 0 },
+      grid: { left: 48, right: 16, top: 36, bottom: 32 },
+      xAxis: {
+        type: 'category',
+        data: rows.map((r) => priorityLabel(r.priority)),
+        axisLabel: { fontSize: 11 },
+      },
+      yAxis: { type: 'value', name: '工单数' },
+      series: [
+        {
+          name: '达标',
+          type: 'bar',
+          stack: 'total',
+          itemStyle: { color: '#52c41a' },
+          data: rows.map((r) => r.compliant),
+        },
+        {
+          name: '超时',
+          type: 'bar',
+          stack: 'total',
+          itemStyle: { color: '#f5222d' },
+          data: rows.map((r) => r.total - r.compliant),
+        },
+        {
+          name: '达标率',
+          type: 'line',
+          yAxisIndex: 0,
+          symbolSize: 8,
+          lineStyle: { type: 'dashed', color: '#722ed1' },
+          itemStyle: { color: '#722ed1' },
+          data: rows.map((r) => r.rate),
+        },
+      ],
+    };
+  }, [data]);
+
+  const typePieOption = useMemo(() => {
+    const rows = data?.byType ?? [];
+    return {
+      tooltip: { trigger: 'item', formatter: '{b}: {c} ({d}%)' },
+      legend: { bottom: 0, type: 'scroll' },
+      series: [
+        {
+          type: 'pie',
+          radius: ['40%', '70%'],
+          itemStyle: { borderRadius: 6, borderColor: '#fff', borderWidth: 2 },
+          label: { show: false },
+          emphasis: { label: { show: true, fontWeight: 'bold' } },
+          data: rows.map((r) => ({ name: typeLabel(r.type), value: r.total })),
+        },
+      ],
+    };
+  }, [data]);
+
+  if (loading) {
+    return (
+      <div style={{ padding: 48, textAlign: 'center' }}>
+        <Spin />
+      </div>
+    );
+  }
+  if (error) {
+    return <Alert type="error" message={error} showIcon style={{ margin: 16 }} />;
+  }
+  if (!data) {
+    return <Empty description="暂无数据" style={{ padding: 48 }} />;
+  }
+
+  const overdueColumns = [
+    { title: '工单号', dataIndex: 'ticketId', width: 140 },
+    { title: '工单名称', dataIndex: 'ticketName', ellipsis: true },
+    {
+      title: '优先级',
+      dataIndex: 'priority',
+      width: 90,
+      render: (v: string) => (
+        <Tag color={PRIORITY_COLORS[v] ?? 'default'}>{priorityLabel(v)}</Tag>
+      ),
+    },
+    { title: '类型', dataIndex: 'type', width: 90, render: (v: string) => typeLabel(v) },
+    { title: '创建时间', dataIndex: 'createdAt', width: 160 },
+    { title: '截止时间', dataIndex: 'dueDate', width: 160, render: (v?: string) => v ?? '-' },
+    {
+      title: '响应时长',
+      dataIndex: 'responseMins',
+      width: 110,
+      render: (v?: number) => formatMinutes(v),
+    },
+    {
+      title: '解决时长',
+      dataIndex: 'resolveMins',
+      width: 110,
+      render: (v?: number) => formatMinutes(v),
+    },
+    {
+      title: 'SLA 目标',
+      width: 130,
+      render: (_: unknown, row: SlaAnalysisResult['overdueTickets'][number]) =>
+        `响应 ${row.responseTarget}m / 解决 ${row.resolveTarget}m`,
+    },
+    { title: '状态', dataIndex: 'status', width: 100 },
+  ];
+
+  const kpiCards = [
+    { title: '总工单数', value: data.total, color: '#1677ff' },
+    { title: '达标数', value: data.compliant, color: '#52c41a' },
+    { title: '超时数', value: data.overdue, color: '#f5222d' },
+    {
+      title: '达标率',
+      value: percent(data.complianceRate),
+      color: '#722ed1',
+    },
+  ];
+
+  return (
+    <div style={{ paddingTop: 12 }}>
+      <Row gutter={[12, 12]}>
+        {kpiCards.map((kpi) => (
+          <Col xs={12} md={6} key={kpi.title}>
+            <Card size="small" style={{ borderTop: `3px solid ${kpi.color}` }}>
+              <div style={{ color: 'var(--ant-color-text-secondary)', fontSize: 13 }}>
+                {kpi.title}
+              </div>
+              <div style={{ fontSize: 26, fontWeight: 700, marginTop: 4 }}>{kpi.value}</div>
+            </Card>
+          </Col>
+        ))}
+      </Row>
+
+      <Row gutter={[12, 12]} style={{ marginTop: 12 }}>
+        <Col xs={24} lg={14}>
+          <Card title="按优先级达标分布" size="small" styles={{ body: { padding: 8, height: 320 } }}>
+            <ReactECharts
+              option={priorityBarOption}
+              theme={chartTheme}
+              notMerge
+              lazyUpdate
+              style={{ width: '100%', height: 300 }}
+            />
+          </Card>
+        </Col>
+        <Col xs={24} lg={10}>
+          <Card title="按类型工单占比" size="small" styles={{ body: { padding: 8, height: 320 } }}>
+            <ReactECharts
+              option={typePieOption}
+              theme={chartTheme}
+              notMerge
+              lazyUpdate
+              style={{ width: '100%', height: 300 }}
+            />
+          </Card>
+        </Col>
+      </Row>
+
+      <Card title={`超时工单列表 (${data.overdueTickets.length})`} size="small" style={{ marginTop: 12 }}>
+        <Table
+          rowKey="ticketId"
+          size="small"
+          columns={overdueColumns}
+          dataSource={data.overdueTickets}
+          pagination={{ pageSize: 10, showSizeChanger: true }}
+          scroll={{ x: 'max-content' }}
+        />
+      </Card>
+    </div>
+  );
+}

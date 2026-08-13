@@ -1,0 +1,121 @@
+import {
+  IsBoolean,
+  IsEnum,
+  IsOptional,
+  IsString,
+  MaxLength,
+} from 'class-validator';
+import { ApiProperty, ApiPropertyOptional } from '@nestjs/swagger';
+
+export class AnalysisQueryDto {
+  @ApiPropertyOptional({ description: '开始日期 (YYYY-MM-DD 或 ISO8601)' })
+  @IsOptional()
+  @IsString()
+  startDate?: string;
+
+  @ApiPropertyOptional({ description: '结束日期 (YYYY-MM-DD 或 ISO8601)' })
+  @IsOptional()
+  @IsString()
+  endDate?: string;
+
+  @ApiPropertyOptional({ description: '团队 ID' })
+  @IsOptional()
+  @IsString()
+  teamId?: string;
+}
+
+export class SliceQueryDto extends AnalysisQueryDto {
+  @ApiPropertyOptional({
+    description: '分组字段: status / priority / type / assignedTeamId / assignedToId',
+  })
+  @IsOptional()
+  @IsString()
+  groupBy?: string;
+
+  @ApiPropertyOptional({
+    description: '指标字段: count / responseMins / resolveMins 或自定义字段名',
+  })
+  @IsOptional()
+  @IsString()
+  metricField?: string;
+
+  @ApiPropertyOptional({
+    description: '聚合方式: sum / count / avg / max / min',
+    enum: ['sum', 'count', 'avg', 'max', 'min'],
+  })
+  @IsOptional()
+  @IsEnum(['sum', 'count', 'avg', 'max', 'min'])
+  metricCalcType?: 'sum' | 'count' | 'avg' | 'max' | 'min';
+
+  @ApiPropertyOptional({ description: '自定义计算字段 ID' })
+  @IsOptional()
+  @IsString()
+  customFieldId?: string;
+}
+
+export class TimeSeriesQueryDto extends AnalysisQueryDto {
+  @ApiProperty({
+    description: '时间粒度: hourly / daily / weekly / monthly',
+    enum: ['hourly', 'daily', 'weekly', 'monthly'],
+  })
+  @IsEnum(['hourly', 'daily', 'weekly', 'monthly'])
+  granularity!: 'hourly' | 'daily' | 'weekly' | 'monthly';
+}
+
+export class CreateCustomFieldDto {
+  @ApiProperty({ description: '字段名 (唯一标识)' })
+  @IsString()
+  @MaxLength(100)
+  name!: string;
+
+  @ApiProperty({ description: '显示标签' })
+  @IsString()
+  @MaxLength(200)
+  label!: string;
+
+  @ApiProperty({ description: '表达式公式，如 [responseMins] + [resolveMins]' })
+  @IsString()
+  @MaxLength(2000)
+  expression!: string;
+
+  @ApiPropertyOptional({
+    description: '返回类型: number / string / boolean',
+    enum: ['number', 'string', 'boolean'],
+  })
+  @IsOptional()
+  @IsEnum(['number', 'string', 'boolean'])
+  returnType?: string;
+}
+
+export class UpdateCustomFieldDto {
+  @ApiPropertyOptional({ description: '字段名' })
+  @IsOptional()
+  @IsString()
+  @MaxLength(100)
+  name?: string;
+
+  @ApiPropertyOptional({ description: '显示标签' })
+  @IsOptional()
+  @IsString()
+  @MaxLength(200)
+  label?: string;
+
+  @ApiPropertyOptional({ description: '表达式公式' })
+  @IsOptional()
+  @IsString()
+  @MaxLength(2000)
+  expression?: string;
+
+  @ApiPropertyOptional({
+    description: '返回类型: number / string / boolean',
+    enum: ['number', 'string', 'boolean'],
+  })
+  @IsOptional()
+  @IsEnum(['number', 'string', 'boolean'])
+  returnType?: string;
+
+  @ApiPropertyOptional({ description: '是否启用' })
+  @IsOptional()
+  @IsBoolean()
+  isActive?: boolean;
+}

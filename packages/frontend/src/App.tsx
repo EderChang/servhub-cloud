@@ -50,6 +50,7 @@ const ApprovalCenter = lazy(() => import('./pages/approval/ApprovalCenter'));
 const KnowledgeBase = lazy(() => import('./pages/knowledge/KnowledgeBase'));
 const CostComparison = lazy(() => import('./pages/cost-comparison/CostComparison'));
 const CostComparisonTrend = lazy(() => import('./pages/cost-comparison/CostComparisonTrend'));
+const AnalysisDashboard = lazy(() => import('./pages/analysis/AnalysisDashboard'));
 function ProtectedRoute({ children }: { children: React.ReactNode }) {
   const { isAuthenticated, loading } = useAuthStore();
   if (loading) {
@@ -271,6 +272,7 @@ export default function App() {
               <Route path="hrms/audits" element={<RequirePermission entity="HrmsAudit" action="read"><HrmsAuditLog /></RequirePermission>} />
               <Route path="cost-comparison" element={<RequirePermission entity="CostComparison" action="read"><CostComparison /></RequirePermission>} />
               <Route path="cost-comparison/trend" element={<RequirePermission entity="CostComparison" action="read"><CostComparisonTrend /></RequirePermission>} />
+              <Route path="analysis" element={<RequirePermission entity="Analysis" action="read"><AnalysisDashboard /></RequirePermission>} />
               {}
               <Route path="iframe/:pageKey" element={<RequireIframePermission><IframePage /></RequireIframePermission>} />
             </Route>

@@ -922,3 +922,50 @@ model EmergencyLicenseAudit {
   @@index([installationId, createdAt])
   @@index([outcome, createdAt])
 }
+
+
+// ============================================================
+// 客服效能分析仪表盘
+// ============================================================
+
+/// SLA 策略：按工单类型/优先级配置响应和解决时限
+model SlaPolicy {
+  id                  String   @id @default(cuid())
+  name                String
+  ticketType          String?  // question/incident/problem/change/complaint，null=全部
+  priority            String?  // low/medium/high/urgent，null=全部
+  teamId              String?  // 关联团队，null=全局
+  responseTargetMins  Int      // 响应时限（分钟）
+  resolveTargetMins   Int      // 解决时限（分钟）
+  useWorkHours        Boolean  @default(true) // 是否按工作时间计时
+  isActive            Boolean  @default(true)
+  createdAt           DateTime @default(now())
+  updatedAt           DateTime @updatedAt
+
+  @@index([teamId])
+  @@index([ticketType, priority])
+}
+
+/// 分析看板自定义计算字段（后端持久化公式）
+model AnalysisCustomField {
+  id          String   @id @default(cuid())
+  name        String   @unique
+  label       String
+  expression  String   // 表达式公式，如: [responseMins] + [resolveMins]
+  returnType  String   @default("number") // number | string | boolean
+  isActive    Boolean  @default(true)
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+}
+
+/// 分析看板布局（每个用户每个视图独立保存）
+model AnalysisDashboardLayout {
+  id          String   @id @default(cuid())
+  userId      String
+  viewKey     String   // sla / duration / slice / flow / timeseries / overview
+  widgets     String   // JSON: 布局配置
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+
+  @@unique([userId, viewKey])
+}

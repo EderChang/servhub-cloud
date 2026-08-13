@@ -1,0 +1,130 @@
+import { request } from './client';
+
+export interface SlaAnalysisResult {
+  total: number;
+  compliant: number;
+  overdue: number;
+  complianceRate: number;
+  avgResponseMins: number;
+  avgResolveMins: number;
+  overdueTickets: Array<{
+    ticketId: string;
+    ticketName: string;
+    priority: string;
+    type: string;
+    createdAt: string;
+    dueDate?: string;
+    responseMins?: number;
+    resolveMins?: number;
+    responseTarget: number;
+    resolveTarget: number;
+    status: string;
+  }>;
+  byPriority: Array<{ priority: string; total: number; compliant: number; rate: number }>;
+  byType: Array<{ type: string; total: number; compliant: number; rate: number }>;
+}
+
+export interface DurationAnalysisResult {
+  avgResponseMins: number;
+  avgProcessingMins: number;
+  avgClosureMins: number;
+  medianResponseMins: number;
+  medianProcessingMins: number;
+  medianClosureMins: number;
+  byPriority: Array<{
+    priority: string;
+    avgResponseMins: number;
+    avgProcessingMins: number;
+    avgClosureMins: number;
+  }>;
+  distribution: Array<{ range: string; responseCount: number; resolveCount: number }>;
+}
+
+export interface SliceAnalysisResult {
+  groups: Array<{ key: string; label: string; value: number; count: number }>;
+  total: number;
+}
+
+export interface FlowAnalysisResult {
+  agentEfficiency: Array<{
+    userId: string;
+    userName: string;
+    assigned: number;
+    resolved: number;
+    avgResponseMins: number;
+    avgResolveMins: number;
+    utilization: number;
+  }>;
+  crossTeamTransfers: Array<{
+    fromTeam: string;
+    toTeam: string;
+    count: number;
+    avgStayMins: number;
+  }>;
+  stageDwell: Array<{ stage: string; avgMins: number; maxMins: number; count: number }>;
+}
+
+export interface TimeSeriesResult {
+  series: Array<{
+    timestamp: string;
+    created: number;
+    resolved: number;
+    backlog: number;
+    avgResponseMins: number;
+  }>;
+  peakHours: Array<{ hour: number; count: number }>;
+  congestionTrend: Array<{
+    date: string;
+    incoming: number;
+    throughput: number;
+    ratio: number;
+  }>;
+}
+
+export interface CustomField {
+  id: string;
+  name: string;
+  label: string;
+  expression: string;
+  returnType: string;
+  isActive: boolean;
+}
+
+export interface AnalysisQueryParams {
+  startDate?: string;
+  endDate?: string;
+  teamId?: string;
+}
+
+export const analysisApi = {
+  getSla: (params?: AnalysisQueryParams) =>
+    request<SlaAnalysisResult>({ method: 'GET', url: '/analysis/sla', params }),
+  getDuration: (params?: AnalysisQueryParams) =>
+    request<DurationAnalysisResult>({ method: 'GET', url: '/analysis/duration', params }),
+  getSlice: (params?: Record<string, string>) =>
+    request<SliceAnalysisResult>({ method: 'GET', url: '/analysis/slice', params }),
+  getFlow: (params?: AnalysisQueryParams) =>
+    request<FlowAnalysisResult>({ method: 'GET', url: '/analysis/flow', params }),
+  getTimeSeries: (params?: AnalysisQueryParams & { granularity: string }) =>
+    request<TimeSeriesResult>({ method: 'GET', url: '/analysis/timeseries', params }),
+  listCustomFields: () =>
+    request<CustomField[]>({ method: 'GET', url: '/analysis/custom-fields' }),
+  createCustomField: (data: {
+    name: string;
+    label: string;
+    expression: string;
+    returnType?: string;
+  }) => request<CustomField>({ method: 'POST', url: '/analysis/custom-fields', data }),
+  updateCustomField: (id: string, data: Partial<CustomField>) =>
+    request<CustomField>({ method: 'PUT', url: `/analysis/custom-fields/${id}`, data }),
+  deleteCustomField: (id: string) =>
+    request<void>({ method: 'DELETE', url: `/analysis/custom-fields/${id}` }),
+  getDashboardLayout: (viewKey: string) =>
+    request<string | null>({ method: 'GET', url: `/analysis/dashboard/${viewKey}` }),
+  saveDashboardLayout: (viewKey: string, widgets: string) =>
+    request<void>({
+      method: 'PUT',
+      url: `/analysis/dashboard/${viewKey}`,
+      data: { widgets },
+    }),
+};
