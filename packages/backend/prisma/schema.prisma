@@ -946,6 +946,19 @@ model SlaPolicy {
   @@index([ticketType, priority])
 }
 
+/// 工作时间设置：SLA 工作时间计时依据 (不再依赖班表)
+model WorkHoursSetting {
+  id              String   @id @default("default")
+  workdays        String   @default("[1,2,3,4,5]") // JSON 数组，工作日 0=周日..6=周六
+  dailyStartTime  String   @default("09:00")       // 每日上班时间 HH:mm
+  dailyEndTime    String   @default("18:00")       // 每日下班时间 HH:mm
+  breakMinutes    Int      @default(0)             // 每日扣减休息时长（分钟），仅在工单覆盖完整工作日时扣减
+  holidays        String   @default("[]")          // JSON 数组，法定假日 "YYYY-MM-DD"
+  extraWorkdays   String   @default("[]")          // JSON 数组，调休工作日 "YYYY-MM-DD"
+  timezone        String   @default("Asia/Shanghai")
+  updatedAt       DateTime @updatedAt
+}
+
 /// 分析看板自定义计算字段（后端持久化公式）
 model AnalysisCustomField {
   id          String   @id @default(cuid())

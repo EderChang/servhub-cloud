@@ -90,6 +90,16 @@ export interface CustomField {
   isActive: boolean;
 }
 
+export interface WorkHoursSetting {
+  workdays: number[]; // 0=周日..6=周六
+  dailyStartTime: string; // HH:mm
+  dailyEndTime: string; // HH:mm
+  breakMinutes: number;
+  holidays: string[]; // YYYY-MM-DD
+  extraWorkdays: string[]; // YYYY-MM-DD
+  timezone: string;
+}
+
 export interface AnalysisQueryParams {
   startDate?: string;
   endDate?: string;
@@ -127,4 +137,8 @@ export const analysisApi = {
       url: `/analysis/dashboard/${viewKey}`,
       data: { widgets },
     }),
+  getWorkHours: () =>
+    request<WorkHoursSetting>({ method: 'GET', url: '/analysis/work-hours' }),
+  saveWorkHours: (data: Partial<WorkHoursSetting>) =>
+    request<WorkHoursSetting>({ method: 'PUT', url: '/analysis/work-hours', data }),
 };

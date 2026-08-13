@@ -3,7 +3,7 @@ import { Alert, Card, Col, Empty, Row, Spin, Table, Tabs } from 'antd';
 import ReactECharts from 'echarts-for-react';
 import { analysisApi, type AnalysisQueryParams, type FlowAnalysisResult } from '../../../api/analysis';
 import { useThemeStore } from '../../../stores/theme';
-import { formatMinutes, percent } from '../utils';
+import { formatMinutes, percent, statusLabel } from '../utils';
 
 interface FlowPanelProps {
   queryParams: AnalysisQueryParams;
@@ -40,13 +40,18 @@ export default function FlowPanel({ queryParams, refreshKey }: FlowPanelProps) {
 
   const stageOption = useMemo(() => {
     const rows = data?.stageDwell ?? [];
+    const stageText = (stage: string) =>
+      stage
+        .split('->')
+        .map((s) => statusLabel(s))
+        .join(' → ');
     return {
       tooltip: { trigger: 'axis', axisPointer: { type: 'shadow' } },
-      grid: { left: 60, right: 16, top: 16, bottom: 32 },
+      grid: { left: 60, right: 16, top: 16, bottom: 60 },
       xAxis: {
         type: 'category',
-        data: rows.map((r) => r.stage),
-        axisLabel: { fontSize: 11 },
+        data: rows.map((r) => stageText(r.stage)),
+        axisLabel: { fontSize: 11, rotate: 30, interval: 0 },
       },
       yAxis: { type: 'value', name: '分钟' },
       series: [
@@ -111,7 +116,15 @@ export default function FlowPanel({ queryParams, refreshKey }: FlowPanelProps) {
   ];
 
   const stageColumns = [
-    { title: '环节', dataIndex: 'stage' },
+    {
+      title: '环节',
+      dataIndex: 'stage',
+      render: (v: string) =>
+        v
+          .split('->')
+          .map((s) => statusLabel(s))
+          .join(' → '),
+    },
     {
       title: '平均停留',
       dataIndex: 'avgMins',

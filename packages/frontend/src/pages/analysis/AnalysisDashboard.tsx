@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import {
   Button,
   DatePicker,
@@ -7,8 +7,13 @@ import {
   Space,
   Tabs,
   Typography,
+  message,
 } from 'antd';
-import { ReloadOutlined } from '@ant-design/icons';
+import {
+  CameraOutlined,
+  ReloadOutlined,
+  SettingOutlined,
+} from '@ant-design/icons';
 import dayjs from 'dayjs';
 import { teamsApi } from '../../api';
 import type { AnalysisQueryParams } from '../../api/analysis';
@@ -18,6 +23,7 @@ import DurationPanel from './components/DurationPanel';
 import SlicePanel from './components/SlicePanel';
 import FlowPanel from './components/FlowPanel';
 import TimeSeriesPanel from './components/TimeSeriesPanel';
+import WorkHoursSettingsModal from './components/WorkHoursSettingsModal';
 
 const { RangePicker } = DatePicker;
 const { Title } = Typography;
@@ -25,6 +31,21 @@ const { Title } = Typography;
 interface TeamOption {
   id: string;
   name: string;
+}
+
+const TAB_LABELS: Record<string, string> = {
+  overview: '概览',
+  sla: 'SLA 达标',
+  duration: '全链路时长',
+  slice: '工单切片',
+  flow: '流转效率',
+  timeseries: '时序负载',
+};
+
+function snapshotEscape(value: unknown): string {
+  return String(value ?? '').replace(/[&<>"']/g, (char) => ({
+    '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;',
+  }[char] || char));
 }
 
 export default function AnalysisDashboard() {
@@ -36,12 +57,14 @@ export default function AnalysisDashboard() {
   const [teams, setTeams] = useState<TeamOption[]>([]);
   const [activeTab, setActiveTab] = useState('overview');
   const [refreshKey, setRefreshKey] = useState(0);
+  const [workHoursOpen, setWorkHoursOpen] = useState(false);
+  const contentRef = useRef<HTMLDivElement>(null);
 
   // 加载团队列表
   useEffect(() => {
     let active = true;
     teamsApi
-      .list({ page: 1, pageSize: 1000 })
+      .list({ page: 1, pageSize: 200 })
       .then((res) => {
         if (!active) return;
         setTeams(
@@ -66,6 +89,93 @@ export default function AnalysisDashboard() {
   );
 
   const handleRefresh = () => setRefreshKey((k) => k + 1);
+
+  const handleExportSnapshot = () => {
+    const source = contentRef.current;
+    if (!source) {
+      message.warning('看板尚未渲染完成');
+      return;
+    }
+    try {
+      const clone = source.cloneNode(true) as HTMLElement;
+
+      // 将 ECharts canvas 转为静态图片，保证快照所见即所得
+      const sourceCanvases = Array.from(source.querySelectorAll('canvas'));
+      const clonedCanvases = Array.from(clone.querySelectorAll('canvas'));
+      sourceCanvases.forEach((canvas, index) => {
+        const clonedCanvas = clonedCanvases[index];
+        if (!clonedCanvas) return;
+        try {
+          const image = document.createElement('img');
+          image.src = canvas.toDataURL('image/png');
+          image.alt = '数据图表';
+          image.style.cssText =
+            clonedCanvas.getAttribute('style') ||
+            'width:100%;height:100%;object-fit:contain;';
+          image.style.maxWidth = '100%';
+          clonedCanvas.replaceWith(image);
+        } catch {
+          clonedCanvas.remove();
+        }
+      });
+
+      // 移除交互元素
+      clone
+        .querySelectorAll('button, .ant-tabs-nav-operations, .ant-spin-container')
+        .forEach((el) => {
+          if (el.tagName.toLowerCase() === 'button') el.remove();
+        });
+
+      const width = Math.ceil(source.getBoundingClientRect().width);
+      const documentStyles = Array.from(document.styleSheets)
+        .map((sheet) => {
+          try {
+            return Array.from(sheet.cssRules).map((rule) => rule.cssText).join('\n');
+          } catch {
+            return '';
+          }
+        })
+        .join('\n');
+      const theme = document.documentElement.getAttribute('data-theme') || 'light';
+      const tabLabel = TAB_LABELS[activeTab] ?? '客服效能分析';
+      const rangeText = `${dateRange?.[0]?.format('YYYY-MM-DD')} ~ ${dateRange?.[1]?.format('YYYY-MM-DD')}`;
+      const teamName = teams.find((t) => t.id === teamId)?.name ?? '全部团队';
+      const header = `<div style="padding:0 4px 12px;border-bottom:1px solid #f0f0f0;margin-bottom:12px">
+        <div style="font-size:18px;font-weight:600">${snapshotEscape(tabLabel)} - 客服效能分析</div>
+        <div style="color:#8c8c8c;font-size:12px;margin-top:4px">统计区间：${snapshotEscape(rangeText)} ｜ 团队：${snapshotEscape(teamName)} ｜ 生成时间：${dayjs().format('YYYY-MM-DD HH:mm:ss')}</div>
+      </div>`;
+      const html = `<!doctype html>
+<html lang="zh-CN" data-theme="${snapshotEscape(theme)}">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>${snapshotEscape(tabLabel)} - 客服效能分析快照</title>
+<style>
+${documentStyles}
+html,body{margin:0;min-width:${width}px;background:#f0f2f5;overflow:auto}
+body{padding:16px;font-family:-apple-system,BlinkMacSystemFont,"Segoe UI","PingFang SC","Microsoft YaHei",sans-serif}
+.ant-tabs-nav{pointer-events:none!important}
+.ant-tabs-tab{pointer-events:none!important}
+.ant-table-cell{pointer-events:none!important}
+</style>
+</head>
+<body>${header}${clone.outerHTML}</body>
+</html>`;
+      const blob = new Blob([html], { type: 'text/html;charset=utf-8' });
+      const url = window.URL.createObjectURL(blob as unknown as Blob);
+      const a = document.createElement('a');
+      a.href = url;
+      a.download = `analysis_${activeTab}_snapshot_${dayjs().format('YYYYMMDD_HHmmss')}.html`;
+      document.body.appendChild(a);
+      a.click();
+      a.remove();
+      window.setTimeout(() => window.URL.revokeObjectURL(url), 1000);
+      message.success('看板快照已导出');
+    } catch (error) {
+      console.error('导出看板快照失败', error);
+      message.error('导出快照失败');
+    }
+  };
 
   const tabItems = [
     {

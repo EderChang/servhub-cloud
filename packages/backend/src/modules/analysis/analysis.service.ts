@@ -59,6 +59,39 @@ function bucketMins(m: number): string {
 const RESOLVED_STATUSES = ['resolved', 'closed'];
 const DURATION_BUCKETS = ['0-15min', '15-30min', '30-60min', '60min+'];
 
+// 优先级 / 状态 / 类型 的中文标签映射 (与前端 utils 保持一致)
+const PRIORITY_LABELS: Record<string, string> = {
+  low: '低',
+  medium: '中',
+  high: '高',
+  urgent: '紧急',
+};
+const STATUS_LABELS: Record<string, string> = {
+  open: '待处理',
+  inProgress: '处理中',
+  pending: '挂起',
+  resolved: '已解决',
+  closed: '已关闭',
+  reopened: '已重开',
+};
+const TYPE_LABELS: Record<string, string> = {
+  question: '咨询',
+  incident: '故障',
+  problem: '问题',
+  change: '变更',
+  complaint: '投诉',
+};
+
+function priorityLabel(key: string): string {
+  return PRIORITY_LABELS[key] ?? key;
+}
+function statusLabel(key: string): string {
+  return STATUS_LABELS[key] ?? key;
+}
+function typeLabel(key: string): string {
+  return TYPE_LABELS[key] ?? key;
+}
+
 // ====== 类型定义 ======
 
 interface TicketRow {
@@ -102,6 +135,43 @@ interface EnrichedTicket {
 interface WorkInterval {
   start: Date;
   end: Date;
+}
+
+interface WorkHoursConfig {
+  workdays: number[]; // 0=周日..6=周六
+  dailyStartTime: string; // HH:mm
+  dailyEndTime: string; // HH:mm
+  breakMinutes: number;
+  holidays: string[]; // YYYY-MM-DD
+  extraWorkdays: string[]; // YYYY-MM-DD
+  timezone: string;
+}
+
+const DEFAULT_WORK_HOURS: WorkHoursConfig = {
+  workdays: [1, 2, 3, 4, 5],
+  dailyStartTime: '09:00',
+  dailyEndTime: '18:00',
+  breakMinutes: 0,
+  holidays: [],
+  extraWorkdays: [],
+  timezone: 'Asia/Shanghai',
+};
+
+function parseJsonArray<T>(raw: string | null | undefined, def: T[]): T[] {
+  if (!raw) return def;
+  try {
+    const parsed = JSON.parse(raw);
+    return Array.isArray(parsed) ? (parsed as T[]) : def;
+  } catch {
+    return def;
+  }
+}
+
+function parseTimeParts(time: string): [number, number] {
+  const [h, m] = (time || '00:00')
+    .split(':')
+    .map((n) => Number(n) || 0);
+  return [h, m];
 }
 
 type SlaPolicyRow = {
@@ -279,44 +349,92 @@ export class AnalysisService {
     return { actMap, enriched };
   }
 
-  // ====== 工作时间计算 ======
+  // ====== 工作时间设置与计算 (基于配置，不再依赖班表) ======
 
+  async getWorkHoursSetting(): Promise<WorkHoursConfig> {
+    try {
+      const row = await this.prisma.workHoursSetting.findUnique({
+        where: { id: 'default' },
+      });
+      if (row) {
+        return {
+          workdays: parseJsonArray<number>(row.workdays, DEFAULT_WORK_HOURS.workdays),
+          dailyStartTime: row.dailyStartTime,
+          dailyEndTime: row.dailyEndTime,
+          breakMinutes: row.breakMinutes,
+          holidays: parseJsonArray<string>(row.holidays, []),
+          extraWorkdays: parseJsonArray<string>(row.extraWorkdays, []),
+          timezone: row.timezone,
+        };
+      }
+    } catch {
+      // 表尚未迁移时回退到默认配置
+    }
+    return { ...DEFAULT_WORK_HOURS };
+  }
+
+  async saveWorkHoursSetting(config: Partial<WorkHoursConfig>): Promise<WorkHoursConfig> {
+    const current = await this.getWorkHoursSetting();
+    const merged: WorkHoursConfig = { ...current, ...config };
+    const data = {
+      workdays: JSON.stringify(merged.workdays),
+      dailyStartTime: merged.dailyStartTime,
+      dailyEndTime: merged.dailyEndTime,
+      breakMinutes: merged.breakMinutes,
+      holidays: JSON.stringify(merged.holidays),
+      extraWorkdays: JSON.stringify(merged.extraWorkdays),
+      timezone: merged.timezone,
+    };
+    await this.prisma.workHoursSetting.upsert({
+      where: { id: 'default' },
+      create: { id: 'default', ...data },
+      update: data,
+    });
+    return merged;
+  }
+
+  // 根据工作时间配置生成 [start, end] 区间内每天的工作时段
   private async buildWorkIntervals(
     start: Date,
     end: Date,
-    teamId?: string,
-  ): Promise<Map<string, WorkInterval[]>> {
+  ): Promise<{ intervals: Map<string, WorkInterval[]>; breakMinutes: number }> {
+    const config = await this.getWorkHoursSetting();
     const intervals = new Map<string, WorkInterval[]>();
-    if (teamId) {
-      const members = await this.prisma.teamMember.findMany({
-        where: { teamId },
-        select: { userId: true },
-      });
-      const userIds = members.map((m) => m.userId);
-      if (userIds.length > 0) {
-        const schedules = await this.prisma.hrmsSchedule.findMany({
-          where: {
-            userId: { in: userIds },
-            workDate: { gte: start, lte: end },
-            status: { not: 'cancelled' },
-          },
-          select: { startAt: true, endAt: true, workDate: true },
-        });
-        for (const s of schedules) {
-          const key = formatDate(s.workDate);
-          const arr = intervals.get(key) ?? [];
-          arr.push({ start: s.startAt, end: s.endAt });
-          intervals.set(key, arr);
+    const holidays = new Set(config.holidays);
+    const extraWorkdays = new Set(config.extraWorkdays);
+    const workdays = new Set(config.workdays);
+    const [sh, sm] = parseTimeParts(config.dailyStartTime);
+    const [eh, em] = parseTimeParts(config.dailyEndTime);
+
+    const cursor = new Date(start);
+    cursor.setHours(0, 0, 0, 0);
+    const endDay = new Date(end);
+    endDay.setHours(23, 59, 59, 999);
+    while (cursor.getTime() <= endDay.getTime()) {
+      const key = formatDate(cursor);
+      const isHoliday = holidays.has(key);
+      const isExtra = extraWorkdays.has(key);
+      const dow = cursor.getDay();
+      const isWorkday = isExtra || (!isHoliday && workdays.has(dow));
+      if (isWorkday) {
+        const ds = new Date(cursor);
+        ds.setHours(sh, sm, 0, 0);
+        const de = new Date(cursor);
+        de.setHours(eh, em, 0, 0);
+        if (de.getTime() > ds.getTime()) {
+          intervals.set(key, [{ start: ds, end: de }]);
         }
       }
+      cursor.setDate(cursor.getDate() + 1);
     }
-    return intervals;
+    return { intervals, breakMinutes: config.breakMinutes };
   }
 
   private workMinutesWithIntervals(
     start: Date,
     end: Date,
     intervals: Map<string, WorkInterval[]>,
+    breakMinutes = 0,
   ): number {
     if (start.getTime() >= end.getTime()) return 0;
     const startMs = start.getTime();
@@ -329,23 +447,18 @@ export class AnalysisService {
 
     while (cursor.getTime() <= endDay.getTime()) {
       const key = formatDate(cursor);
-      let dayIntervals = intervals.get(key);
-      if (!dayIntervals || dayIntervals.length === 0) {
-        const dow = cursor.getDay();
-        if (dow >= 1 && dow <= 5) {
-          const ds = new Date(cursor);
-          ds.setHours(9, 0, 0, 0);
-          const de = new Date(cursor);
-          de.setHours(18, 0, 0, 0);
-          dayIntervals = [{ start: ds, end: de }];
-        } else {
-          dayIntervals = [];
-        }
-      }
+      const dayIntervals = intervals.get(key) ?? [];
       for (const iv of dayIntervals) {
         const lo = Math.max(iv.start.getTime(), startMs);
         const hi = Math.min(iv.end.getTime(), endMs);
-        if (lo < hi) total += (hi - lo) / 60000;
+        if (lo < hi) {
+          const overlap = (hi - lo) / 60000;
+          // 工单覆盖完整工作日时扣减当日休息时长
+          const fullDay = lo <= iv.start.getTime() && hi >= iv.end.getTime();
+          total += fullDay && breakMinutes > 0
+            ? Math.max(0, overlap - breakMinutes)
+            : overlap;
+        }
       }
       cursor.setDate(cursor.getDate() + 1);
     }
@@ -355,10 +468,9 @@ export class AnalysisService {
   private async calculateWorkMinutes(
     start: Date,
     end: Date,
-    teamId?: string,
   ): Promise<number> {
-    const intervals = await this.buildWorkIntervals(start, end, teamId);
-    return this.workMinutesWithIntervals(start, end, intervals);
+    const { intervals, breakMinutes } = await this.buildWorkIntervals(start, end);
+    return this.workMinutesWithIntervals(start, end, intervals, breakMinutes);
   }
 
   // ====== SLA 达标分析 ======
@@ -424,8 +536,9 @@ export class AnalysisService {
     })) as SlaPolicyRow[];
     const now = new Date();
 
-    // 预加载团队工作时间区间 (避免逐单查询)
+    // 预加载工作时间区间 (基于工作时间配置，避免逐单查询)
     let workIntervals: Map<string, WorkInterval[]> | undefined;
+    let workBreakMinutes = 0;
     const ensureIntervals = async (): Promise<Map<string, WorkInterval[]>> => {
       if (!workIntervals) {
         const rangeStart =
@@ -434,7 +547,9 @@ export class AnalysisService {
             ? new Date(Math.min(...rows.map((r) => r.createdAt.getTime())))
             : new Date(now.getTime() - 30 * 86400000));
         const rangeEnd = endDate ?? now;
-        workIntervals = await this.buildWorkIntervals(rangeStart, rangeEnd, teamId);
+        const built = await this.buildWorkIntervals(rangeStart, rangeEnd);
+        workIntervals = built.intervals;
+        workBreakMinutes = built.breakMinutes;
       }
       return workIntervals;
     };
@@ -476,12 +591,12 @@ export class AnalysisService {
 
       const respEnd = lc.firstResponseAt ?? now;
       const responseMins = useWorkHours
-        ? this.workMinutesWithIntervals(row.createdAt, respEnd, intervals)
+        ? this.workMinutesWithIntervals(row.createdAt, respEnd, intervals, workBreakMinutes)
         : Math.round((respEnd.getTime() - row.createdAt.getTime()) / 60000);
 
       const resolveEnd = lc.resolvedAt ?? now;
       const resolveMins = useWorkHours
-        ? this.workMinutesWithIntervals(row.createdAt, resolveEnd, intervals)
+        ? this.workMinutesWithIntervals(row.createdAt, resolveEnd, intervals, workBreakMinutes)
         : Math.round((resolveEnd.getTime() - row.createdAt.getTime()) / 60000);
 
       if (lc.firstResponseAt) responseMinsList.push(responseMins);
@@ -698,9 +813,15 @@ export class AnalysisService {
       groupsMap.set(k, arr);
     }
 
-    // 标签解析: 团队/用户名
+    // 标签解析: 状态/优先级/类型 中文化; 团队/用户名解析
     const labelMap = new Map<string, string>();
-    if (groupBy === 'assignedTeamId') {
+    if (groupBy === 'status') {
+      for (const k of groupsMap.keys()) labelMap.set(k, statusLabel(k));
+    } else if (groupBy === 'priority') {
+      for (const k of groupsMap.keys()) labelMap.set(k, priorityLabel(k));
+    } else if (groupBy === 'type') {
+      for (const k of groupsMap.keys()) labelMap.set(k, typeLabel(k));
+    } else if (groupBy === 'assignedTeamId') {
       const teamIds = Array.from(groupsMap.keys()).filter(Boolean);
       if (teamIds.length > 0) {
         const teams = await this.prisma.team.findMany({

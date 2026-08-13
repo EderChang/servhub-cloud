@@ -3,7 +3,7 @@ import { Alert, Card, Col, Empty, Row, Spin, Table, Tag } from 'antd';
 import ReactECharts from 'echarts-for-react';
 import { analysisApi, type AnalysisQueryParams, type SlaAnalysisResult } from '../../../api/analysis';
 import { useThemeStore } from '../../../stores/theme';
-import { formatMinutes, percent, priorityLabel, typeLabel } from '../utils';
+import { formatMinutes, percent, priorityLabel, statusLabel, typeLabel } from '../utils';
 
 interface SlaPanelProps {
   queryParams: AnalysisQueryParams;
@@ -148,7 +148,12 @@ export default function SlaPanel({ queryParams, refreshKey }: SlaPanelProps) {
       render: (_: unknown, row: SlaAnalysisResult['overdueTickets'][number]) =>
         `响应 ${row.responseTarget}m / 解决 ${row.resolveTarget}m`,
     },
-    { title: '状态', dataIndex: 'status', width: 100 },
+    {
+      title: '状态',
+      dataIndex: 'status',
+      width: 100,
+      render: (v: string) => statusLabel(v),
+    },
   ];
 
   const kpiCards = [

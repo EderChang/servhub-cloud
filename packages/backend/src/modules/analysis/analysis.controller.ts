@@ -20,6 +20,7 @@ import {
   TimeSeriesQueryDto,
   CreateCustomFieldDto,
   UpdateCustomFieldDto,
+  WorkHoursSettingDto,
 } from './dto';
 
 @ApiTags('客服效能分析')
@@ -92,6 +93,18 @@ export class AnalysisController {
     @CurrentUser() user: AuthenticatedUser,
   ) {
     return this.analysisService.getDashboardLayout(user.id, viewKey);
+  }
+
+  @Get('work-hours')
+  @ApiOperation({ summary: '获取工作时间设置' })
+  getWorkHoursSetting() {
+    return this.analysisService.getWorkHoursSetting();
+  }
+
+  @Put('work-hours')
+  @ApiOperation({ summary: '保存工作时间设置' })
+  saveWorkHoursSetting(@Body() body: WorkHoursSettingDto) {
+    return this.analysisService.saveWorkHoursSetting(body);
   }
 
   @Put('dashboard/:viewKey')

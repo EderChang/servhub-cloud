@@ -1,9 +1,14 @@
 import {
+  IsArray,
   IsBoolean,
   IsEnum,
+  IsInt,
   IsOptional,
   IsString,
+  Matches,
+  Max,
   MaxLength,
+  Min,
 } from 'class-validator';
 import { ApiProperty, ApiPropertyOptional } from '@nestjs/swagger';
 
@@ -118,4 +123,49 @@ export class UpdateCustomFieldDto {
   @IsOptional()
   @IsBoolean()
   isActive?: boolean;
+}
+
+export class WorkHoursSettingDto {
+  @ApiPropertyOptional({ description: '工作日 (0=周日..6=周六)', type: [Number] })
+  @IsOptional()
+  @IsArray()
+  @IsInt({ each: true })
+  @Min(0, { each: true })
+  @Max(6, { each: true })
+  workdays?: number[];
+
+  @ApiPropertyOptional({ description: '每日上班时间 HH:mm' })
+  @IsOptional()
+  @IsString()
+  @Matches(/^\d{2}:\d{2}$/, { message: '时间格式必须为 HH:mm' })
+  dailyStartTime?: string;
+
+  @ApiPropertyOptional({ description: '每日下班时间 HH:mm' })
+  @IsOptional()
+  @IsString()
+  @Matches(/^\d{2}:\d{2}$/, { message: '时间格式必须为 HH:mm' })
+  dailyEndTime?: string;
+
+  @ApiPropertyOptional({ description: '每日扣减休息时长（分钟）' })
+  @IsOptional()
+  @IsInt()
+  @Min(0)
+  breakMinutes?: number;
+
+  @ApiPropertyOptional({ description: '法定假日 (YYYY-MM-DD)', type: [String] })
+  @IsOptional()
+  @IsArray()
+  @IsString({ each: true })
+  holidays?: string[];
+
+  @ApiPropertyOptional({ description: '调休工作日 (YYYY-MM-DD)', type: [String] })
+  @IsOptional()
+  @IsArray()
+  @IsString({ each: true })
+  extraWorkdays?: string[];
+
+  @ApiPropertyOptional({ description: '时区' })
+  @IsOptional()
+  @IsString()
+  timezone?: string;
 }
