@@ -52,7 +52,7 @@ export default function SlaPanel({ queryParams, refreshKey }: SlaPanelProps) {
       grid: { left: 48, right: 16, top: 36, bottom: 32 },
       xAxis: {
         type: 'category',
-        data: rows.map((r) => priorityLabel(r.priority)),
+        data: rows.map((r) => r.priorityLabel ?? priorityLabel(r.priority)),
         axisLabel: { fontSize: 11 },
       },
       yAxis: { type: 'value', name: '工单数' },
@@ -96,7 +96,7 @@ export default function SlaPanel({ queryParams, refreshKey }: SlaPanelProps) {
           itemStyle: { borderRadius: 6, borderColor: '#fff', borderWidth: 2 },
           label: { show: false },
           emphasis: { label: { show: true, fontWeight: 'bold' } },
-          data: rows.map((r) => ({ name: typeLabel(r.type), value: r.total })),
+          data: rows.map((r) => ({ name: r.typeLabel ?? typeLabel(r.type), value: r.total })),
         },
       ],
     };

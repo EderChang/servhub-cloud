@@ -8,9 +8,10 @@ import { formatMinutes, percent, statusLabel } from '../utils';
 interface FlowPanelProps {
   queryParams: AnalysisQueryParams;
   refreshKey?: number;
+  viewMode?: "all" | "employee";
 }
 
-export default function FlowPanel({ queryParams, refreshKey }: FlowPanelProps) {
+export default function FlowPanel({ queryParams, refreshKey, viewMode = "all" }: FlowPanelProps) {
   const themeMode = useThemeStore((state) => state.mode);
   const chartTheme = themeMode === 'dark' ? 'servhub-dark' : 'servhub-light';
   const [data, setData] = useState<FlowAnalysisResult | null>(null);
@@ -138,6 +139,44 @@ export default function FlowPanel({ queryParams, refreshKey }: FlowPanelProps) {
     { title: '工单数', dataIndex: 'count' },
   ];
 
+  if (viewMode === "employee" && data) {
+    const topAgents = [...data.agentEfficiency].sort((a, b) => b.resolved - a.resolved).slice(0, 3);
+    const avgResolve =
+      data.agentEfficiency.length > 0
+        ? data.agentEfficiency.reduce((sum, a) => sum + a.avgResolveMins, 0) / data.agentEfficiency.length
+        : 0;
+    const kpiCards = [
+      { title: "在岗人数", value: data.agentEfficiency.length, color: "#1677ff" },
+      { title: "累计已解决", value: data.agentEfficiency.reduce((s, a) => s + a.resolved, 0), color: "#52c41a" },
+      { title: "人均解决时长", value: formatMinutes(avgResolve), color: "#722ed1" },
+      { title: "优秀员工", value: topAgents.map((a) => a.userName).filter(Boolean).join(" / ") || "-", color: "#fa8c16" },
+    ];
+    return (
+      <div style={{ paddingTop: 12 }}>
+        <Row gutter={[12, 12]} style={{ marginBottom: 12 }}>
+          {kpiCards.map((kpi) => (
+            <Col xs={12} md={6} key={kpi.title}>
+              <Card size="small" style={{ borderTop: `3px solid ${kpi.color}` }}>
+                <div style={{ color: "var(--ant-color-text-secondary)", fontSize: 13 }}>{kpi.title}</div>
+                <div style={{ fontSize: 22, fontWeight: 700, marginTop: 4, wordBreak: "break-all" }}>
+                  {kpi.value}
+                </div>
+              </Card>
+            </Col>
+          ))}
+        </Row>
+        <Card title="全员效率排行" size="small">
+          <Table
+            rowKey="userId"
+            size="small"
+            columns={agentColumns}
+            dataSource={data.agentEfficiency}
+            pagination={{ pageSize: 12 }}
+          />
+        </Card>
+      </div>
+    );
+  }
   return (
     <div style={{ paddingTop: 12 }}>
       <Tabs

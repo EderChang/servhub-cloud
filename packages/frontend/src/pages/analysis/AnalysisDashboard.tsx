@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
+import { useSearchParams, useNavigate } from 'react-router-dom';
 import {
   Button,
   DatePicker,
@@ -40,6 +41,7 @@ const TAB_LABELS: Record<string, string> = {
   slice: '工单切片',
   flow: '流转效率',
   timeseries: '时序负载',
+  employee: '员工能效',
 };
 
 function snapshotEscape(value: unknown): string {
@@ -49,16 +51,59 @@ function snapshotEscape(value: unknown): string {
 }
 
 export default function AnalysisDashboard() {
+  const [searchParams, setSearchParams] = useSearchParams();
+  const navigate = useNavigate();
+  const initialTab = (() => {
+    const t = searchParams.get('tab');
+    if (t && TAB_LABELS[t]) return t;
+    if (t === 'settings') return 'overview';
+    return 'overview';
+  })();
   const [dateRange, setDateRange] = useState<[dayjs.Dayjs, dayjs.Dayjs]>([
     dayjs().subtract(30, 'day'),
     dayjs(),
   ]);
   const [teamId, setTeamId] = useState<string | undefined>();
   const [teams, setTeams] = useState<TeamOption[]>([]);
-  const [activeTab, setActiveTab] = useState('overview');
+  const [activeTab, setActiveTab] = useState<string>(initialTab);
   const [refreshKey, setRefreshKey] = useState(0);
-  const [workHoursOpen, setWorkHoursOpen] = useState(false);
+  const [workHoursOpen, setWorkHoursOpen] = useState(searchParams.get('tab') === 'settings');
   const contentRef = useRef<HTMLDivElement>(null);
+
+  // 监听 tab URL 参数变化
+  useEffect(() => {
+    const t = searchParams.get('tab');
+    if (!t) return;
+    if (t === 'settings') {
+      setWorkHoursOpen(true);
+    } else if (TAB_LABELS[t]) {
+      setActiveTab(t);
+    }
+  }, [searchParams]);
+
+  const onTabChange = (key: string) => {
+    setActiveTab(key);
+    const next = new URLSearchParams(searchParams.toString());
+    if (key) next.set('tab', key);
+    else next.delete('tab');
+    setSearchParams(next, { replace: true });
+  };
+
+  const openWorkHoursSettings = () => {
+    setWorkHoursOpen(true);
+    const next = new URLSearchParams(searchParams.toString());
+    next.set('tab', 'settings');
+    setSearchParams(next, { replace: true });
+  };
+
+  const closeWorkHoursSettings = () => {
+    setWorkHoursOpen(false);
+    const next = new URLSearchParams(searchParams.toString());
+    if (next.get('tab') === 'settings') {
+      next.delete('tab');
+      setSearchParams(next, { replace: true });
+    }
+  };
 
   // 加载团队列表
   useEffect(() => {
@@ -208,6 +253,11 @@ body{padding:16px;font-family:-apple-system,BlinkMacSystemFont,"Segoe UI","PingF
       label: '时序负载',
       children: <TimeSeriesPanel queryParams={queryParams} refreshKey={refreshKey} />,
     },
+    {
+      key: 'employee',
+      label: '员工能效',
+      children: <FlowPanel queryParams={queryParams} refreshKey={refreshKey} viewMode="employee" />,
+    },
   ];
 
   return (
@@ -236,11 +286,17 @@ body{padding:16px;font-family:-apple-system,BlinkMacSystemFont,"Segoe UI","PingF
           <Button icon={<ReloadOutlined />} onClick={handleRefresh}>
             刷新
           </Button>
+          <Button icon={<CameraOutlined />} onClick={handleExportSnapshot}>
+            导出快照
+          </Button>
+          <Button icon={<SettingOutlined />} onClick={openWorkHoursSettings}>
+            工作时间设置
+          </Button>
         </Space>
       </Row>
       <Tabs
         activeKey={activeTab}
-        onChange={setActiveTab}
+        onChange={onTabChange}
         items={tabItems}
         destroyInactiveTabPane={false}
       />

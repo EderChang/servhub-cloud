@@ -168,7 +168,7 @@ export default function OverviewPanel({ queryParams, refreshKey }: OverviewPanel
   const priorityOption = useMemo(() => {
     const groups = sla?.byPriority ?? [];
     const data = groups.map((g) => ({
-      name: priorityLabel(g.priority),
+      name: g.priorityLabel ?? priorityLabel(g.priority),
       value: g.total,
       itemStyle: { color: PRIORITY_COLORS[g.priority] },
     }));
@@ -193,7 +193,7 @@ export default function OverviewPanel({ queryParams, refreshKey }: OverviewPanel
   const typeOption = useMemo(() => {
     const groups = sla?.byType ?? [];
     const data = groups.map((g, i) => ({
-      name: typeLabel(g.type),
+      name: g.typeLabel ?? typeLabel(g.type),
       value: g.total,
       itemStyle: { color: TYPE_COLORS[i % TYPE_COLORS.length] },
     }));
@@ -289,7 +289,7 @@ export default function OverviewPanel({ queryParams, refreshKey }: OverviewPanel
       grid: { left: 48, right: 16, top: 16, bottom: 32 },
       xAxis: {
         type: 'category',
-        data: groups.map((g) => priorityLabel(g.priority)),
+        data: groups.map((g) => g.priorityLabel ?? priorityLabel(g.priority)),
         axisLabel: { fontSize: 11 },
       },
       yAxis: {

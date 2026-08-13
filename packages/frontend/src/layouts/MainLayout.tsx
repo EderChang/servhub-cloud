@@ -558,7 +558,7 @@ export default function MainLayout() {
       });
     }
 
-    // 效能分析分组：客服效能看板
+    // 效能分析分组：客服效能看板 / 员工能效看板 / 工作时间设置
     const analysisChildren: OrderedMenuItem[] = [];
     const addAnalysisItem = (
       key: string,
@@ -566,20 +566,38 @@ export default function MainLayout() {
       defaultOrder: number,
       icon: React.ReactNode,
       permission: string,
+      to?: string,
     ) => {
       const itemSetting = setting(key, defaultLabel, defaultOrder);
       if (!itemSetting.visible || !hasPermission(permission, 'read')) return;
+      const target = to ?? key;
       analysisChildren.push({
         key,
         order: itemSetting.order,
         item: {
           key,
           icon,
-          label: <Link to={key}>{itemSetting.label}</Link>,
+          label: <Link to={target}>{itemSetting.label}</Link>,
         },
       });
     };
     addAnalysisItem('/analysis', '客服效能看板', 0, <LineChartOutlined />, 'Analysis');
+    addAnalysisItem(
+      '/analysis?tab=employee',
+      '员工能效看板',
+      10,
+      <CustomerServiceOutlined />,
+      'Analysis',
+      '/analysis?tab=employee',
+    );
+    addAnalysisItem(
+      '/analysis?tab=settings',
+      '工作时间设置',
+      20,
+      <SettingOutlined />,
+      'Analysis',
+      '/analysis?tab=settings',
+    );
     analysisChildren.push(...iframeItems('analysis'));
     const analysisGroupSetting = setting('group-analysis', '效能分析', 220);
     if (analysisGroupSetting.visible && analysisChildren.length > 0) {
