@@ -59,37 +59,19 @@ function bucketMins(m: number): string {
 const RESOLVED_STATUSES = ['resolved', 'closed'];
 const DURATION_BUCKETS = ['0-15min', '15-30min', '30-60min', '60min+'];
 
-// 优先级 / 状态 / 类型 的中文标签映射 (与前端 utils 保持一致)
-const PRIORITY_LABELS: Record<string, string> = {
-  low: '低',
-  medium: '中',
-  high: '高',
-  urgent: '紧急',
+// 内置枚举回退标签（当 FieldDef 中未配置时使用）
+const FALLBACK_PRIORITY_LABELS: Record<string, string> = {
+  low: '低', medium: '中', high: '高', urgent: '紧急',
 };
-const STATUS_LABELS: Record<string, string> = {
-  open: '待处理',
-  inProgress: '处理中',
-  pending: '挂起',
-  resolved: '已解决',
-  closed: '已关闭',
-  reopened: '已重开',
-};
-const TYPE_LABELS: Record<string, string> = {
-  question: '咨询',
-  incident: '故障',
-  problem: '问题',
-  change: '变更',
-  complaint: '投诉',
+const FALLBACK_STATUS_LABELS: Record<string, string> = {
+  open: '待处理', inProgress: '处理中', pending: '挂起',
+  resolved: '已解决', closed: '已关闭', reopened: '已重开',
 };
 
-function priorityLabel(key: string): string {
-  return PRIORITY_LABELS[key] ?? key;
-}
-function statusLabel(key: string): string {
-  return STATUS_LABELS[key] ?? key;
-}
-function typeLabel(key: string): string {
-  return TYPE_LABELS[key] ?? key;
+interface EnumLabelResolver {
+  priority: (key: string) => string;
+  status: (key: string) => string;
+  type: (key: string) => string;
 }
 
 // ====== 类型定义 ======
@@ -191,6 +173,51 @@ export class AnalysisService {
   constructor(private readonly prisma: PrismaService) {}
 
   // ====== 基础数据加载 ======
+
+  /**
+   * 从 FieldDef 动态读取 Ticket 实体 status/priority/type 的 enumOptions 作为标签映射
+   * 回退到内置常量，避免硬编码与业务配置不一致（如 type 为拼音值时无法显示中文）
+   */
+  private async loadEnumLabelResolver(): Promise<EnumLabelResolver> {
+    const entityId = await this.getTicketEntityId();
+    const empty = (k: string) => k;
+    if (!entityId) {
+      return {
+        priority: (k) => FALLBACK_PRIORITY_LABELS[k] ?? k,
+        status: (k) => FALLBACK_STATUS_LABELS[k] ?? k,
+        type: empty,
+      };
+    }
+    const fields = await this.prisma.fieldDef.findMany({
+      where: { entityId, name: { in: ['status', 'priority', 'type'] } },
+      select: { name: true, options: true },
+    });
+    const build = (name: string, fallback: Record<string, string>): ((k: string) => string) => {
+      const field = fields.find((f) => f.name === name);
+      if (!field?.options) return (k: string) => fallback[k] ?? k;
+      try {
+        const opts = (field.options as unknown as { enumOptions?: Array<{ value: string; label: string }> })
+          .enumOptions;
+        if (!Array.isArray(opts)) return (k: string) => fallback[k] ?? k;
+        const map = new Map<string, string>();
+        for (const opt of opts) {
+          if (opt?.value != null) map.set(String(opt.value), opt.label ?? String(opt.value));
+        }
+        return (k: string) => {
+          if (map.has(k)) return map.get(k)!;
+          if (fallback[k]) return fallback[k];
+          return k;
+        };
+      } catch {
+        return (k: string) => fallback[k] ?? k;
+      }
+    };
+    return {
+      priority: build('priority', FALLBACK_PRIORITY_LABELS),
+      status: build('status', FALLBACK_STATUS_LABELS),
+      type: build('type', {}),
+    };
+  }
 
   private async getTicketEntityId(): Promise<string | null> {
     const entity = await this.prisma.entityDef.findUnique({
@@ -514,7 +541,9 @@ export class AnalysisService {
       ticketId: string;
       ticketName: string;
       priority: string;
+      priorityLabel: string;
       type: string;
+      typeLabel: string;
       createdAt: string;
       dueDate?: string;
       responseMins?: number;
@@ -522,13 +551,15 @@ export class AnalysisService {
       responseTarget: number;
       resolveTarget: number;
       status: string;
+      statusLabel: string;
     }>;
-    byPriority: Array<{ priority: string; total: number; compliant: number; rate: number }>;
-    byType: Array<{ type: string; total: number; compliant: number; rate: number }>;
+    byPriority: Array<{ priority: string; priorityLabel: string; total: number; compliant: number; rate: number }>;
+    byType: Array<{ type: string; typeLabel: string; total: number; compliant: number; rate: number }>;
   }> {
     const startDate = params.startDate ? new Date(params.startDate) : undefined;
     const endDate = params.endDate ? new Date(params.endDate) : undefined;
     const teamId = params.teamId;
+    const resolver = await this.loadEnumLabelResolver();
     const rows = await this.getTicketRecords(startDate, endDate, teamId);
     const actMap = await this.getTicketActivities(rows.map((r) => r.id));
     const policies = (await this.prisma.slaPolicy.findMany({
@@ -623,7 +654,9 @@ export class AnalysisService {
           ticketId: row.id,
           ticketName: row.name,
           priority,
+          priorityLabel: resolver.priority(priority),
           type,
+          typeLabel: resolver.type(type),
           createdAt: row.createdAt.toISOString(),
           dueDate: lc.resolvedAt
             ? undefined
@@ -633,6 +666,7 @@ export class AnalysisService {
           responseTarget,
           resolveTarget,
           status,
+          statusLabel: resolver.status(status),
         });
       }
     }
@@ -647,12 +681,14 @@ export class AnalysisService {
       overdueTickets,
       byPriority: Array.from(byPriorityMap.entries()).map(([priority, v]) => ({
         priority,
+        priorityLabel: resolver.priority(priority),
         total: v.total,
         compliant: v.compliant,
         rate: v.total > 0 ? round1((v.compliant / v.total) * 100) : 0,
       })),
       byType: Array.from(byTypeMap.entries()).map(([type, v]) => ({
         type,
+        typeLabel: resolver.type(type),
         total: v.total,
         compliant: v.compliant,
         rate: v.total > 0 ? round1((v.compliant / v.total) * 100) : 0,
@@ -675,6 +711,7 @@ export class AnalysisService {
     medianClosureMins: number;
     byPriority: Array<{
       priority: string;
+      priorityLabel: string;
       avgResponseMins: number;
       avgProcessingMins: number;
       avgClosureMins: number;
@@ -687,6 +724,7 @@ export class AnalysisService {
   }> {
     const startDate = params.startDate ? new Date(params.startDate) : undefined;
     const endDate = params.endDate ? new Date(params.endDate) : undefined;
+    const resolver = await this.loadEnumLabelResolver();
     const rows = await this.getTicketRecords(startDate, endDate, params.teamId);
     const { enriched } = await this.loadContext(rows);
 
@@ -731,6 +769,7 @@ export class AnalysisService {
       medianClosureMins: Math.round(median(closureMins)),
       byPriority: Array.from(byPriorityMap.entries()).map(([priority, m]) => ({
         priority,
+        priorityLabel: resolver.priority(priority),
         avgResponseMins: Math.round(avg(m.response)),
         avgProcessingMins: Math.round(avg(m.processing)),
         avgClosureMins: Math.round(avg(m.closure)),
@@ -755,6 +794,7 @@ export class AnalysisService {
   }> {
     const startDate = params.startDate ? new Date(params.startDate) : undefined;
     const endDate = params.endDate ? new Date(params.endDate) : undefined;
+    const resolver = await this.loadEnumLabelResolver();
     const rows = await this.getTicketRecords(startDate, endDate, params.teamId);
     const { enriched } = await this.loadContext(rows);
 
@@ -903,6 +943,7 @@ export class AnalysisService {
     }>;
     stageDwell: Array<{
       stage: string;
+      stageLabel: string;
       avgMins: number;
       maxMins: number;
       count: number;
@@ -910,6 +951,7 @@ export class AnalysisService {
   }> {
     const startDate = params.startDate ? new Date(params.startDate) : undefined;
     const endDate = params.endDate ? new Date(params.endDate) : undefined;
+    const resolver = await this.loadEnumLabelResolver();
     const rows = await this.getTicketRecords(startDate, endDate, params.teamId);
     const { actMap, enriched } = await this.loadContext(rows);
     const now = new Date();
@@ -1036,12 +1078,17 @@ export class AnalysisService {
         prevTime = s.createdAt;
       }
     }
-    const stageDwell = Array.from(stageMap.entries()).map(([stage, arr]) => ({
-      stage,
-      avgMins: Math.round(avg(arr)),
-      maxMins: Math.round(arr.length > 0 ? Math.max(...arr) : 0),
-      count: arr.length,
-    }));
+    const stageDwell = Array.from(stageMap.entries()).map(([stage, arr]) => {
+      const [from, to] = stage.split("->");
+      const stageLabel = `${resolver.status(from)} → ${resolver.status(to)}`;
+      return {
+        stage,
+        stageLabel,
+        avgMins: Math.round(avg(arr)),
+        maxMins: Math.round(arr.length > 0 ? Math.max(...arr) : 0),
+        count: arr.length,
+      };
+    });
 
     return { agentEfficiency, crossTeamTransfers, stageDwell };
   }

@@ -11,7 +11,9 @@ export interface SlaAnalysisResult {
     ticketId: string;
     ticketName: string;
     priority: string;
+    priorityLabel: string;
     type: string;
+    typeLabel: string;
     createdAt: string;
     dueDate?: string;
     responseMins?: number;
@@ -19,9 +21,10 @@ export interface SlaAnalysisResult {
     responseTarget: number;
     resolveTarget: number;
     status: string;
+    statusLabel: string;
   }>;
-  byPriority: Array<{ priority: string; total: number; compliant: number; rate: number }>;
-  byType: Array<{ type: string; total: number; compliant: number; rate: number }>;
+  byPriority: Array<{ priority: string; priorityLabel: string; total: number; compliant: number; rate: number }>;
+  byType: Array<{ type: string; typeLabel: string; total: number; compliant: number; rate: number }>;
 }
 
 export interface DurationAnalysisResult {
@@ -33,6 +36,7 @@ export interface DurationAnalysisResult {
   medianClosureMins: number;
   byPriority: Array<{
     priority: string;
+    priorityLabel: string;
     avgResponseMins: number;
     avgProcessingMins: number;
     avgClosureMins: number;
@@ -61,7 +65,7 @@ export interface FlowAnalysisResult {
     count: number;
     avgStayMins: number;
   }>;
-  stageDwell: Array<{ stage: string; avgMins: number; maxMins: number; count: number }>;
+  stageDwell: Array<{ stage: string; stageLabel: string; avgMins: number; maxMins: number; count: number }>;
 }
 
 export interface TimeSeriesResult {
