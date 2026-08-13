@@ -4,6 +4,19 @@ import { PrismaService } from '../../prisma/prisma.service';
 import { toJsonString } from '../../common/utils';
 import * as argon2 from 'argon2';
 
+// admin 角色拥有的全部权限实体（新增模块时在此补充，增量同步逻辑会自动补权）
+const ADMIN_PERMISSION_ENTITIES = [
+  'Ticket', 'Customer', 'User', 'Role', 'Team', 'Entity', 'Workflow',
+  'ApiUser', 'Activity', 'Attachment', 'Notification', 'Comment', 'Setting',
+  'Dashboard',
+  'BiDashboard', 'BiDashboardLayout', 'BiConfig',
+  'Analysis',
+  'HrmsPrediction', 'HrmsAttendance', 'HrmsAudit', 'HrmsDataSource', 'HrmsSchedule',
+  'CostComparison',
+  'Approval', 'KnowledgeBase',
+];
+const ADMIN_PERMISSION_ACTIONS = ['create', 'read', 'update', 'delete', 'export', 'assign', 'share'];
+
 @Injectable()
 export class SeedsService implements OnModuleInit {
   private readonly logger = new Logger(SeedsService.name);
@@ -16,6 +29,8 @@ export class SeedsService implements OnModuleInit {
   async onModuleInit() {
     await this.run();
     await this.runBiV2Seed();
+    // 无论是否首次启动，都增量同步 admin 权限，确保新增模块不会被遗漏
+    await this.syncAdminPermissions();
   }
 
   async run(): Promise<void> {
@@ -85,8 +100,8 @@ private async seedRoles(tx: any) {
     const adminRole = await tx.role.findUnique({ where: { name: 'admin' } });
     if (!adminRole) return;
 
-    const entities = ['Ticket', 'Customer', 'User', 'Role', 'Team', 'Entity', 'Workflow', 'ApiUser', 'Activity', 'Attachment', 'Notification', 'Comment', 'Setting'];
-    const actions = ['create', 'read', 'update', 'delete', 'export', 'assign', 'share'];
+    const entities = ADMIN_PERMISSION_ENTITIES;
+    const actions = ADMIN_PERMISSION_ACTIONS;
 
     for (const entity of entities) {
       for (const action of actions) {
@@ -446,7 +461,52 @@ private async seedCustomerEntity(tx: any) {
       },
     });
   }
-async runBiV2Seed(): Promise<void> {
+/**
+   * 增量同步 admin 权限：每次启动时检查 admin 角色是否拥有所有内置实体的权限，
+   * 缺失的自动补充。解决新增模块后老库 admin 缺权限导致导航菜单不显示的问题。
+   */
+  private async syncAdminPermissions(): Promise<void> {
+    try {
+      const adminRole = await this.prisma.role.findUnique({ where: { name: 'admin' } });
+      if (!adminRole) return;
+
+      // 查询 admin 已有的权限实体
+      const existing = await this.prisma.rolePermission.findMany({
+        where: { roleId: adminRole.id },
+        select: { entity: true, action: true },
+      });
+      const existingSet = new Set(existing.map((p) => `${p.entity}\u0000${p.action}`));
+
+      // 找出缺失的权限
+      const missing: Array<{ entity: string; action: string }> = [];
+      for (const entity of ADMIN_PERMISSION_ENTITIES) {
+        for (const action of ADMIN_PERMISSION_ACTIONS) {
+          if (!existingSet.has(`${entity}\u0000${action}`)) {
+            missing.push({ entity, action });
+          }
+        }
+      }
+
+      if (missing.length === 0) return;
+
+      this.logger.log(`🔧 增量同步 admin 权限: 补充 ${missing.length} 条缺失权限 (${[...new Set(missing.map((m) => m.entity))].join(', ')})`);
+
+      for (const { entity, action } of missing) {
+        await this.prisma.rolePermission.upsert({
+          where: {
+            roleId_entity_action: { roleId: adminRole.id, entity, action },
+          },
+          create: { roleId: adminRole.id, entity, action, scope: 'all' },
+          update: { scope: 'all' },
+        });
+      }
+      this.logger.log('✅ admin 权限增量同步完成');
+    } catch (err) {
+      this.logger.error(`admin 权限增量同步失败: ${err}`);
+    }
+  }
+
+  async runBiV2Seed(): Promise<void> {
     const flag = await this.prisma.setting.findUnique({
       where: { key: 'seed.bi.v2.completed' },
     });
