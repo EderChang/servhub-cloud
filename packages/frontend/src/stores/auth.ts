@@ -24,12 +24,20 @@ interface AuthState {
 }
 
 function getOrCreateDeviceId(): string {
-  const key = 'servhubDeviceId';
-  const existing = localStorage.getItem(key);
+  // 改为 sessionStorage：每个浏览器 tab 独立，避免同浏览器不同站点登录时互踢。
+  // 如果 localStorage 有旧值（跨站点共享的老 id），立即迁移为当前 tab 的 sessionStorage id。
+  const LEGACY_KEY = 'servhubDeviceId';
+  const SESSION_KEY = 'servhubDeviceId';
+  const existing = sessionStorage.getItem(SESSION_KEY);
   if (existing) return existing;
-  const value = globalThis.crypto?.randomUUID?.()
-    ?? `device-${Date.now()}-${Math.random().toString(36).slice(2)}`;
-  localStorage.setItem(key, value);
+  const legacy = localStorage.getItem(LEGACY_KEY);
+  // 旧值迁移：原封不动挪到 sessionStorage（这样现有登录不会因为 id 变了而立即被清）
+  // 但在下一次发生登录时会覆盖为新值。
+  const value = legacy
+    || (globalThis.crypto?.randomUUID?.()
+      ?? `device-${Date.now()}-${Math.random().toString(36).slice(2)}`);
+  try { localStorage.removeItem(LEGACY_KEY); } catch { /* ignore */ }
+  sessionStorage.setItem(SESSION_KEY, value);
   return value;
 }
 

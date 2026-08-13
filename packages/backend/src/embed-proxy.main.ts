@@ -338,6 +338,9 @@ async function handleProxy(req: IncomingMessage, res: ServerResponse, token: str
   const { response, target: finalTarget } = await fetchTarget(target, payload, req, body);
   const contentType = response.headers.get('content-type') || 'application/octet-stream';
   setResponseHeaders(res, response, contentType);
+  // 目标页面的 Cookie 保存在服务器端 cookieJars 里，绝对不能把 Set-Cookie 回写给浏览器。
+  // 否则第三方站点会把 Cookie 写到 ServHub 的域下，可能覆盖登录态或污染浏览器存储。
+  res.removeHeader('Set-Cookie');
   if (req.method === 'HEAD') {
     res.end();
     return;
