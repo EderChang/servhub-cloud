@@ -666,16 +666,9 @@ a {
   box-shadow: 0 12px 32px rgba(15, 23, 42, 0.09);
 }
 
-.ant-table-tbody > tr:hover > td {
-  transform: translateY(-1px);
-}
+/* table hover transform 已移除：translateY 会导致行抖动闪烁 */
 
-.ant-modal,
-.ant-drawer-content,
-.ant-dropdown,
-.ant-popover {
-  animation: servhub-overlay-enter 190ms cubic-bezier(0.22, 1, 0.36, 1) both;
-}
+/* 弹层入场动画已移除：transform+opacity 动画在某些 Windows 浏览器上会导致弹窗闪烁 */
 
 /* 电商数据看板视觉体系 */
 .bi-dashboard-page {

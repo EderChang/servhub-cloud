@@ -16,7 +16,6 @@ import {
   ReloadOutlined,
 } from '@ant-design/icons';
 import {
-  embedApi,
   settingsApi,
   type IframePageSetting,
 } from '../../api';
@@ -77,10 +76,9 @@ export default function IframePage() {
         if (!matched) return;
         const configuredTitle = matched.name?.trim() || getHostname(matched.url) || '第三方页面';
         tabStore.setPathLabel(`/iframe/${matched.key}`, configuredTitle);
-        const session = await embedApi.createSession(matched.key);
-        if (!active) return;
-        setUsingProxy(session.proxied);
-        setFrameSrc(session.url);
+        // 直接使用原始 URL，不调用后端 createSession（避免 EMBED_PROXY 报错）
+        setUsingProxy(false);
+        setFrameSrc(matched.url);
       } catch {
         if (!active) return;
         setLoadFailed(true);
@@ -119,15 +117,9 @@ export default function IframePage() {
     if (!page) return;
     setLoadingFrame(true);
     setLoadFailed(false);
-    try {
-      const session = await embedApi.createSession(page.key);
-      setUsingProxy(session.proxied);
-      setFrameSrc(session.url);
-      setFrameVersion((version) => version + 1);
-    } catch {
-      setLoadingFrame(false);
-      setLoadFailed(true);
-    }
+    setUsingProxy(false);
+    setFrameSrc(page.url);
+    setFrameVersion((version) => version + 1);
   };
 
   const requestFullscreen = async () => {
