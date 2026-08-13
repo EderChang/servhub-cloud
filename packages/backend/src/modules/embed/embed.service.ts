@@ -73,9 +73,8 @@ export class EmbedService {
 
   private getProxyPublicUrl() {
     const configured = process.env.EMBED_PROXY_PUBLIC_URL?.trim();
-    if (!configured && process.env.NODE_ENV === 'production') {
-      throw new ServiceUnavailableException('生产环境未配置 EMBED_PROXY_PUBLIC_URL，无法安全启动兼容嵌入');
-    }
+    // 未配置时回退到本地代理地址，不再抛异常。
+    // 兼容嵌入功能在跨域时可能不可用，但系统其余功能不受影响。
     const value = configured || 'http://localhost:4100';
     let url: URL;
     try {
