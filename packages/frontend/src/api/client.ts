@@ -25,14 +25,20 @@ export interface ApiEnvelope<T = unknown> {
 const client: AxiosInstance = axios.create({
   baseURL: '/api',
   timeout: 60000,
-  headers: {
-    'Content-Type': 'application/json',
-  },
   paramsSerializer: (params) =>
     qs.stringify(params, { arrayFormat: 'indices', allowDots: false, skipNulls: true }),
 });
 client.interceptors.request.use(
   (config: InternalAxiosRequestConfig) => {
+    // 仅在非 FormData 上传时才设置 Content-Type: application/json；
+    // 上传 FormData 时必须交给浏览器自动生成 multipart/form-data; boundary=...
+    // 否则 multer 无法解析 body，@UploadedFile() 会拿到 undefined，报「请选择 Excel 文件」。
+    if (!(config.data instanceof FormData)) {
+      const ct = config.headers?.get?.('Content-Type');
+      if (!ct) {
+        config.headers.set('Content-Type', 'application/json');
+      }
+    }
     const token = sessionStorage.getItem('accessToken');
     if (token) {
       config.headers.set('Authorization', `Bearer ${token}`);
