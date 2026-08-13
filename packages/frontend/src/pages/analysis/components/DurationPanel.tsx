@@ -105,7 +105,8 @@ export default function DurationPanel({ queryParams, refreshKey }: DurationPanel
     {
       title: '优先级',
       dataIndex: 'priority',
-      render: (v: string) => priorityLabel(v),
+      render: (v: string, row: DurationAnalysisResult['byPriority'][number]) =>
+        row.priorityLabel ?? priorityLabel(v),
     },
     { title: '平均响应时长', dataIndex: 'avgResponseMins', render: (v: number) => formatMinutes(v) },
     { title: '平均处理时长', dataIndex: 'avgProcessingMins', render: (v: number) => formatMinutes(v) },

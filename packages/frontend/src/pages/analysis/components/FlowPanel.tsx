@@ -41,17 +41,14 @@ export default function FlowPanel({ queryParams, refreshKey, viewMode = "all" }:
 
   const stageOption = useMemo(() => {
     const rows = data?.stageDwell ?? [];
-    const stageText = (stage: string) =>
-      stage
-        .split('->')
-        .map((s) => statusLabel(s))
-        .join(' → ');
+    const stageText = (stage: string, label?: string) =>
+      label ?? stage.split('->').map((s) => statusLabel(s)).join(' → ');
     return {
       tooltip: { trigger: 'axis', axisPointer: { type: 'shadow' } },
       grid: { left: 60, right: 16, top: 16, bottom: 60 },
       xAxis: {
         type: 'category',
-        data: rows.map((r) => stageText(r.stage)),
+        data: rows.map((r) => stageText(r.stage, r.stageLabel)),
         axisLabel: { fontSize: 11, rotate: 30, interval: 0 },
       },
       yAxis: { type: 'value', name: '分钟' },
@@ -120,11 +117,8 @@ export default function FlowPanel({ queryParams, refreshKey, viewMode = "all" }:
     {
       title: '环节',
       dataIndex: 'stage',
-      render: (v: string) =>
-        v
-          .split('->')
-          .map((s) => statusLabel(s))
-          .join(' → '),
+      render: (v: string, row: FlowAnalysisResult['stageDwell'][number]) =>
+        row.stageLabel ?? v.split('->').map((s) => statusLabel(s)).join(' → '),
     },
     {
       title: '平均停留',
@@ -140,14 +134,15 @@ export default function FlowPanel({ queryParams, refreshKey, viewMode = "all" }:
   ];
 
   if (viewMode === "employee" && data) {
-    const topAgents = [...data.agentEfficiency].sort((a, b) => b.resolved - a.resolved).slice(0, 3);
+    const agentList = Array.isArray(data.agentEfficiency) ? data.agentEfficiency : [];
+    const topAgents = [...agentList].sort((a, b) => b.resolved - a.resolved).slice(0, 3);
     const avgResolve =
-      data.agentEfficiency.length > 0
-        ? data.agentEfficiency.reduce((sum, a) => sum + a.avgResolveMins, 0) / data.agentEfficiency.length
+      agentList.length > 0
+        ? agentList.reduce((sum, a) => sum + a.avgResolveMins, 0) / agentList.length
         : 0;
     const kpiCards = [
-      { title: "在岗人数", value: data.agentEfficiency.length, color: "#1677ff" },
-      { title: "累计已解决", value: data.agentEfficiency.reduce((s, a) => s + a.resolved, 0), color: "#52c41a" },
+      { title: "在岗人数", value: agentList.length, color: "#1677ff" },
+      { title: "累计已解决", value: agentList.reduce((s, a) => s + a.resolved, 0), color: "#52c41a" },
       { title: "人均解决时长", value: formatMinutes(avgResolve), color: "#722ed1" },
       { title: "优秀员工", value: topAgents.map((a) => a.userName).filter(Boolean).join(" / ") || "-", color: "#fa8c16" },
     ];
@@ -170,13 +165,17 @@ export default function FlowPanel({ queryParams, refreshKey, viewMode = "all" }:
             rowKey="userId"
             size="small"
             columns={agentColumns}
-            dataSource={data.agentEfficiency}
+            dataSource={agentList}
             pagination={{ pageSize: 12 }}
           />
         </Card>
       </div>
     );
   }
+  const agentList = Array.isArray(data.agentEfficiency) ? data.agentEfficiency : [];
+  const transferList = Array.isArray(data.crossTeamTransfers) ? data.crossTeamTransfers : [];
+  const stageList = Array.isArray(data.stageDwell) ? data.stageDwell : [];
+
   return (
     <div style={{ paddingTop: 12 }}>
       <Tabs
@@ -192,7 +191,7 @@ export default function FlowPanel({ queryParams, refreshKey, viewMode = "all" }:
                   rowKey="userId"
                   size="small"
                   columns={agentColumns}
-                  dataSource={data.agentEfficiency}
+                  dataSource={agentList}
                   pagination={{ pageSize: 10 }}
                 />
               </Card>
@@ -207,7 +206,7 @@ export default function FlowPanel({ queryParams, refreshKey, viewMode = "all" }:
                   rowKey={(r) => `${r.fromTeam}-${r.toTeam}`}
                   size="small"
                   columns={transferColumns}
-                  dataSource={data.crossTeamTransfers}
+                  dataSource={transferList}
                   pagination={{ pageSize: 10 }}
                 />
               </Card>
@@ -235,7 +234,7 @@ export default function FlowPanel({ queryParams, refreshKey, viewMode = "all" }:
                       rowKey="stage"
                       size="small"
                       columns={stageColumns}
-                      dataSource={data.stageDwell}
+                      dataSource={stageList}
                       pagination={false}
                     />
                   </Card>

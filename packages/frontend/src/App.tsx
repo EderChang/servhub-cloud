@@ -15,6 +15,7 @@ import Login from './pages/Login';
 import Activation from './pages/Activation';
 import MainLayout from './layouts/MainLayout';
 import SessionSecurityGuard from './components/SessionSecurityGuard';
+import ErrorBoundary from './components/ErrorBoundary';
 import { getServhubPopupContainer } from './utils/popupContainer';
 const Dashboard = lazy(() => import('./pages/Dashboard'));
 const TicketList = lazy(() => import('./pages/tickets/TicketList'));
@@ -198,6 +199,7 @@ export default function App() {
       getPopupContainer={getServhubPopupContainer}
     >
       <BrowserRouter>
+        <ErrorBoundary>
         <Suspense fallback={<div style={{ textAlign: 'center', padding: '80px 0' }}><Spin size="large" /></div>}>
           <Routes>
             <Route path="/activate" element={<Activation />} />
@@ -279,6 +281,7 @@ export default function App() {
             <Route path="*" element={<NotFound />} />
           </Routes>
         </Suspense>
+        </ErrorBoundary>
       </BrowserRouter>
     </ConfigProvider>
   );

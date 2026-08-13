@@ -196,8 +196,11 @@ export class AnalysisService {
       const field = fields.find((f) => f.name === name);
       if (!field?.options) return (k: string) => fallback[k] ?? k;
       try {
-        const opts = (field.options as unknown as { enumOptions?: Array<{ value: string; label: string }> })
-          .enumOptions;
+        const parsed = fromJsonString<{ enumOptions?: Array<{ value: string; label: string }> }>(
+          field.options as string | null,
+          {},
+        );
+        const opts = parsed?.enumOptions;
         if (!Array.isArray(opts)) return (k: string) => fallback[k] ?? k;
         const map = new Map<string, string>();
         for (const opt of opts) {
