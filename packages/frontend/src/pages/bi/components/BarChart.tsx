@@ -12,6 +12,7 @@ interface BarChartProps {
   }>;
   xAxisLabelRotate?: number;
   horizontal?: boolean;
+  stacked?: boolean;
   height?: number | string;
   loading?: boolean;
   yAxisFormatter?: (value: number) => string;
@@ -34,6 +35,7 @@ export default function BarChart({
   series,
   xAxisLabelRotate = 0,
   horizontal = false,
+  stacked = false,
   height = '100%',
   loading = false,
   yAxisFormatter,
@@ -120,6 +122,7 @@ export default function BarChart({
         return {
           name: s.name,
           type: 'bar',
+          stack: stacked ? 'total' : undefined,
           data: s.data,
           itemStyle: {
             color: {
@@ -141,7 +144,7 @@ export default function BarChart({
         };
       }),
     };
-  }, [categories, series, xAxisLabelRotate, horizontal, yAxisFormatter]);
+  }, [categories, series, xAxisLabelRotate, horizontal, stacked, yAxisFormatter]);
 
   const hasData = categories.length > 0 && series.length > 0 && series.some((s) => s.data.length > 0);
 

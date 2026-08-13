@@ -270,7 +270,7 @@ export default function HrmsAuditLog() {
         columns={columns}
         dataSource={items}
         loading={loading}
-        pagination={{ pageSize: 30, showSizeChanger: true }}
+        pagination={{ pageSize: 30, showSizeChanger: true, pageSizeOptions: ['10', '20', '30', '50', '100'], showTotal: (total) => `共 ${total} 条` }}
         scroll={{ x: 1240 }}
       />
     </div>

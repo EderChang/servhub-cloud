@@ -1168,7 +1168,7 @@ export interface BiDashboardLayout {
 export interface BiWidgetConfig {
   id: string;
   title: string;
-  widgetType: 'kpi' | 'line' | 'bar' | 'pie' | 'table' | 'number';
+  widgetType: 'kpi' | 'line' | 'bar' | 'pie' | 'table' | 'horizontalBar' | 'area' | 'stackedBar' | 'number';
   position: { x: number; y: number; w: number; h: number };
   config: {
     metricField?: string;
@@ -1379,7 +1379,7 @@ export interface BiOverviewRecord {
 
 export interface BiOverviewLayoutWidget {
   id: string;
-  type: 'kpi' | 'line' | 'bar' | 'pie' | 'table';
+  type: 'kpi' | 'line' | 'bar' | 'pie' | 'table' | 'horizontalBar' | 'area' | 'stackedBar';
   title: string;
   x: number;
   y: number;
@@ -1390,7 +1390,7 @@ export interface BiOverviewLayoutWidget {
 
 export interface DashboardLayoutWidget {
   id: string;
-  type: 'kpi' | 'line' | 'bar' | 'pie' | 'table';
+  type: 'kpi' | 'line' | 'bar' | 'pie' | 'table' | 'horizontalBar' | 'area' | 'stackedBar';
   title: string;
   x: number;
   y: number;

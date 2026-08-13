@@ -665,7 +665,7 @@ export default function DashboardView({ dashboardType, definition, headerExtra }
     const widgetsNeedData = widgets.filter(
       (w) =>
         (w.config?.filters && w.config.filters.length > 0) ||
-        ((w.type === 'kpi' || w.type === 'line' || w.type === 'bar') &&
+        ((w.type === 'kpi' || w.type === 'line' || w.type === 'bar' || w.type === 'horizontalBar' || w.type === 'area' || w.type === 'stackedBar') &&
           w.config?.metricField &&
           !globalKpiFields.has(w.config.metricField)),
     );
@@ -707,7 +707,7 @@ export default function DashboardView({ dashboardType, definition, headerExtra }
                   : [kpiConfig.field, ...kpiConfig.aliases],
               });
               cache[widget.id] = { kpi: res };
-            } else if (widget.type === 'line' || widget.type === 'bar') {
+            } else if (widget.type === 'line' || widget.type === 'bar' || widget.type === 'horizontalBar' || widget.type === 'area' || widget.type === 'stackedBar') {
               const metricFieldOverride = widget.config?.metricField || metricField;
               const groupField = widget.config?.groupField;
               const res = await biApi.getTrend({
@@ -954,7 +954,7 @@ button,.ant-segmented,.ant-select,.ant-picker,.ant-radio-group{pointer-events:no
     const globalKpiFields = new Set(kpiConfigs.flatMap((c) => [c.field, ...c.aliases]));
     const hasWidgetFilters = widget.config?.filters && widget.config.filters.length > 0;
     // 只有 metricField 不在预设字段中时才算"自定义"，否则使用全局 kpiData
-    const hasCustomMetric = (widget.type === 'kpi' || widget.type === 'line' || widget.type === 'bar')
+    const hasCustomMetric = (widget.type === 'kpi' || widget.type === 'line' || widget.type === 'bar' || widget.type === 'horizontalBar' || widget.type === 'area' || widget.type === 'stackedBar')
       && widget.config?.metricField
       && !globalKpiFields.has(widget.config.metricField);
     const usesWidgetCache = hasWidgetFilters || hasCustomMetric;
@@ -1070,6 +1070,42 @@ button,.ant-segmented,.ant-select,.ant-picker,.ant-radio-group{pointer-events:no
             title={widget.title}
             categories={trendSource?.categories || []}
             series={trendSource?.series || []}
+            loading={widgetLoading || loading}
+          />
+        );
+      }
+      case 'horizontalBar': {
+        const trendSource = widgetCache?.trend ?? trendData;
+        return (
+          <BarChart
+            title={widget.title}
+            categories={trendSource?.categories || []}
+            series={trendSource?.series || []}
+            horizontal={true}
+            loading={widgetLoading || loading}
+          />
+        );
+      }
+      case 'area': {
+        const trendSource = widgetCache?.trend ?? trendData;
+        return (
+          <LineChart
+            title={widget.title}
+            categories={trendSource?.categories || []}
+            series={trendSource?.series || []}
+            area={true}
+            loading={widgetLoading || loading}
+          />
+        );
+      }
+      case 'stackedBar': {
+        const trendSource = widgetCache?.trend ?? trendData;
+        return (
+          <BarChart
+            title={widget.title}
+            categories={trendSource?.categories || []}
+            series={trendSource?.series || []}
+            stacked={true}
             loading={widgetLoading || loading}
           />
         );
@@ -1322,26 +1358,6 @@ button,.ant-segmented,.ant-select,.ant-picker,.ant-radio-group{pointer-events:no
         generateTime={metaInfo?.generatedAt}
       />
 
-      {datasets.length > 0 && (
-          <div style={{ marginBottom: 8, display: 'flex', alignItems: 'center', gap: 8 }}>
-            <span style={{ color: '#595959', fontSize: 12 }}>数据集：</span>
-            <ServhubSelect
-              allowClear
-              style={{ minWidth: 220 }}
-              placeholder="全部数据集（汇总）"
-              showSearch
-              optionFilterProp="label"
-              value={selectedDatasetId || undefined}
-              onChange={(val) => {
-                setSelectedDatasetId(val || '');
-              }}
-              options={datasets.map((d) => ({
-                value: d.id,
-                label: `${d.name || d.id} (${d.rowCount ?? 0} 条)`,
-              }))}
-            />
-          </div>
-        )}
       <FilterBar
         periodType={periodType}
         onPeriodTypeChange={handlePeriodTypeChange}
@@ -1350,6 +1366,9 @@ button,.ant-segmented,.ant-select,.ant-picker,.ant-radio-group{pointer-events:no
         shops={shopOptions}
         selectedShop={selectedShopId}
         onShopChange={setSelectedShopId}
+        datasetOptions={datasets.map((d) => ({ value: d.id, label: `${d.name || d.id} (${d.rowCount ?? 0} 条)` }))}
+        selectedDataset={selectedDatasetId || ''}
+        onDatasetChange={(val) => setSelectedDatasetId(val || '')}
         onUploadClick={() => {
           setUploadContextLocked(false);
           setUploadModalOpen(true);

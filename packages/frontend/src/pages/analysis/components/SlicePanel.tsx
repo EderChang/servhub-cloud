@@ -188,7 +188,7 @@ export default function SlicePanel({ queryParams, refreshKey }: SlicePanelProps)
   ];
 
   return (
-    <div style={{ paddingTop: 12 }}>
+    <div className="analysis-slice-panel" style={{ paddingTop: 12 }}>
       <Row gutter={[12, 12]}>
         <Col xs={24} lg={8}>
           <Card title="切片维度" size="small">
@@ -232,7 +232,7 @@ export default function SlicePanel({ queryParams, refreshKey }: SlicePanelProps)
             <div style={{ marginTop: 12, borderTop: '1px solid var(--ant-color-border-secondary)', paddingTop: 12 }}>
               <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 8 }}>
                 <span style={{ fontSize: 13, color: 'var(--ant-color-text-secondary)' }}>自定义计算字段</span>
-                <Button type="link" size="small" icon={<PlusOutlined />} onClick={openCreate}>
+                <Button type="primary" size="small" icon={<PlusOutlined />} onClick={openCreate}>
                   新建
                 </Button>
               </div>
@@ -252,13 +252,13 @@ export default function SlicePanel({ queryParams, refreshKey }: SlicePanelProps)
                       render: (_: unknown, row: CustomField) => (
                         <>
                           <Button
-                            type="link"
+                            type="link" style={{ color: 'var(--servhub-primary)' }}
                             size="small"
                             icon={<EditOutlined />}
                             onClick={() => openEdit(row)}
                           />
                           <Popconfirm title="确认删除?" onConfirm={() => handleDelete(row.id)}>
-                            <Button type="link" size="small" danger icon={<DeleteOutlined />} />
+                            <Button type="link" size="small" danger style={{ color: 'var(--servhub-error)' }} icon={<DeleteOutlined />} />
                           </Popconfirm>
                         </>
                       ),

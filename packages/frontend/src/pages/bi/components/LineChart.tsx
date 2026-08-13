@@ -13,6 +13,7 @@ interface LineChartProps {
   xAxisLabelRotate?: number;
   smooth?: boolean;
   showArea?: boolean;
+  area?: boolean;
   height?: number | string;
   loading?: boolean;
   yAxisFormatter?: (value: number) => string;
@@ -36,6 +37,7 @@ export default function LineChart({
   xAxisLabelRotate = 0,
   smooth = true,
   showArea = true,
+  area,
   height = '100%',
   loading = false,
   yAxisFormatter,
@@ -116,7 +118,7 @@ export default function LineChart({
           },
           itemStyle: { color },
           emphasis: { focus: 'series', scale: true },
-          areaStyle: showArea
+          areaStyle: (area ?? showArea)
             ? {
                 color: {
                   type: 'linear',
@@ -135,7 +137,7 @@ export default function LineChart({
         };
       }),
     };
-  }, [categories, series, xAxisLabelRotate, smooth, showArea, yAxisFormatter]);
+  }, [categories, series, xAxisLabelRotate, smooth, showArea, area, yAxisFormatter]);
 
   const hasData = categories.length > 0 && series.length > 0 && series.some((s) => s.data.length > 0);
 

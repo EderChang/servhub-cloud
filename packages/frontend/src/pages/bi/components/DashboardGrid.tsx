@@ -16,7 +16,7 @@ import type { MenuProps } from 'antd';
 import FieldFilter, { type FilterCondition } from './FieldFilter';
 import ServhubSelect from '../../../components/ServhubSelect';
 
-export type WidgetType = 'kpi' | 'line' | 'bar' | 'pie' | 'table';
+export type WidgetType = 'kpi' | 'line' | 'bar' | 'pie' | 'table' | 'horizontalBar' | 'area' | 'stackedBar';
 
 export type MetricCalcType = 'sum' | 'count' | 'avg' | 'max' | 'min' | 'formula';
 
@@ -75,6 +75,9 @@ export const WIDGET_TYPE_OPTIONS: Array<{
   { type: 'kpi', label: 'KPI 卡片', icon: <AppstoreOutlined />, defaultSize: { w: 12, h: 5 } },
   { type: 'line', label: '折线图', icon: <FundOutlined />, defaultSize: { w: 24, h: 10 } },
   { type: 'bar', label: '柱状图', icon: <BarChartOutlined />, defaultSize: { w: 24, h: 10 } },
+  { type: 'horizontalBar', label: '横向柱状图', icon: <BarChartOutlined />, defaultSize: { w: 24, h: 10 } },
+  { type: 'area', label: '面积图', icon: <FundOutlined />, defaultSize: { w: 24, h: 10 } },
+  { type: 'stackedBar', label: '堆叠柱状图', icon: <BarChartOutlined />, defaultSize: { w: 24, h: 10 } },
   { type: 'pie', label: '饼图', icon: <PieChartOutlined />, defaultSize: { w: 16, h: 10 } },
   { type: 'table', label: '数据表格', icon: <TableOutlined />, defaultSize: { w: 24, h: 14 } },
 ];
@@ -116,6 +119,9 @@ const WIDGET_MIN_SIZE: Record<WidgetType, { w: number; h: number }> = {
   kpi: { w: 8, h: 5 },
   line: { w: 12, h: 6 },
   bar: { w: 12, h: 6 },
+  horizontalBar: { w: 12, h: 6 },
+  area: { w: 12, h: 6 },
+  stackedBar: { w: 12, h: 6 },
   pie: { w: 10, h: 6 },
   table: { w: 16, h: 8 },
 };
@@ -893,7 +899,10 @@ export default function DashboardGrid({
 
               {(editingWidget?.type === 'line' ||
                 editingWidget?.type === 'bar' ||
-                editingWidget?.type === 'pie') && (
+                editingWidget?.type === 'pie' ||
+                editingWidget?.type === 'horizontalBar' ||
+                editingWidget?.type === 'area' ||
+                editingWidget?.type === 'stackedBar') && (
                 <Form.Item
                   name="groupField"
                   label="分组字段"

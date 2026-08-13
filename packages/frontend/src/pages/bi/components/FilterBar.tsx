@@ -17,6 +17,9 @@ interface FilterBarProps {
   shops: Array<{ value: string; label: string }>;
   selectedShop: string;
   onShopChange: (shop: string) => void;
+  datasetOptions: Array<{ value: string; label: string }>;
+  selectedDataset: string;
+  onDatasetChange: (dataset: string) => void;
   onUploadClick: () => void;
   onRefresh?: () => void;
   loading?: boolean;
@@ -54,6 +57,9 @@ export default function FilterBar({
   shops,
   selectedShop,
   onShopChange,
+  datasetOptions,
+  selectedDataset,
+  onDatasetChange,
   onUploadClick,
   onRefresh,
   loading = false,
@@ -70,12 +76,12 @@ export default function FilterBar({
         display: 'flex',
         alignItems: 'center',
         justifyContent: 'space-between',
-        flexWrap: 'wrap',
+        flexWrap: 'nowrap',
         gap: 12,
         marginBottom: 16,
       }}
     >
-      <Space size="middle" wrap>
+      <Space size="middle" wrap={false} style={{ flexWrap: 'nowrap' }}>
         <Radio.Group
           value={periodType}
           onChange={(e) => onPeriodTypeChange(e.target.value)}
@@ -98,11 +104,22 @@ export default function FilterBar({
         <ServhubSelect
           value={selectedShop}
           onChange={onShopChange}
-          style={{ width: 180 }}
+          style={{ minWidth: 180 }}
           showSearch
           optionFilterProp="label"
           placeholder="选择店铺"
           options={shops}
+        />
+
+        <ServhubSelect
+          value={selectedDataset}
+          onChange={onDatasetChange}
+          style={{ minWidth: 180 }}
+          showSearch
+          optionFilterProp="label"
+          allowClear
+          placeholder="全部数据集（汇总）"
+          options={datasetOptions}
         />
 
         {filterFields.length > 0 && (
@@ -115,7 +132,7 @@ export default function FilterBar({
         )}
       </Space>
 
-      <Space size="small">
+      <Space size="small" style={{ flexShrink: 0 }}>
         {extraActions}
         {onRefresh && (
           <Button icon={<ReloadOutlined />} onClick={onRefresh} loading={loading}>

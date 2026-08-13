@@ -924,3 +924,50 @@ html[data-theme='dark'] .bi-filter-toolbar {
     transition-duration: 0.01ms !important;
   }
 }
+
+/* 效能分析面板：按钮文字颜色跟随主题，避免纯白 */
+.analysis-slice-panel .ant-btn-link,
+.analysis-slice-panel .ant-btn-link:hover,
+.analysis-slice-panel .ant-btn-link:focus {
+  color: var(--servhub-primary) !important;
+}
+.analysis-slice-panel .ant-btn-link.ant-btn-dangerous {
+  color: var(--servhub-error) !important;
+}
+
+/* 侧边栏收起时弹出菜单主题适配 — 亮色模式下弹窗使用亮色背景 */
+html[data-theme='light'] .ant-menu-inline-collapsed-popup .ant-menu.ant-menu-sub {
+  background: #ffffff !important;
+  color: rgba(0, 0, 0, 0.88) !important;
+  box-shadow: 0 6px 16px rgba(0, 0, 0, 0.12) !important;
+}
+html[data-theme='light'] .ant-menu-inline-collapsed-popup .ant-menu-item,
+html[data-theme='light'] .ant-menu-inline-collapsed-popup .ant-menu-submenu-title {
+  color: rgba(0, 0, 0, 0.88) !important;
+}
+html[data-theme='light'] .ant-menu-inline-collapsed-popup .ant-menu-item:hover,
+html[data-theme='light'] .ant-menu-inline-collapsed-popup .ant-menu-submenu-title:hover {
+  background: #f5f5f5 !important;
+}
+html[data-theme='light'] .ant-menu-inline-collapsed-popup .ant-menu-item-selected {
+  background: var(--servhub-primary) !important;
+  color: #ffffff !important;
+}
+/* 深色模式下弹窗保持暗色 */
+html[data-theme='dark'] .ant-menu-inline-collapsed-popup .ant-menu.ant-menu-sub {
+  background: #1f1f1f !important;
+  color: rgba(255, 255, 255, 0.85) !important;
+  box-shadow: 0 6px 16px rgba(0, 0, 0, 0.48) !important;
+}
+html[data-theme='dark'] .ant-menu-inline-collapsed-popup .ant-menu-item,
+html[data-theme='dark'] .ant-menu-inline-collapsed-popup .ant-menu-submenu-title {
+  color: rgba(255, 255, 255, 0.85) !important;
+}
+html[data-theme='dark'] .ant-menu-inline-collapsed-popup .ant-menu-item:hover,
+html[data-theme='dark'] .ant-menu-inline-collapsed-popup .ant-menu-submenu-title:hover {
+  background: #2a2a2a !important;
+}
+html[data-theme='dark'] .ant-menu-inline-collapsed-popup .ant-menu-item-selected {
+  background: var(--servhub-primary) !important;
+  color: #ffffff !important;
+}

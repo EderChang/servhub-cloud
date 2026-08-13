@@ -278,6 +278,10 @@ export default function MainLayout() {
     if (segs[0] === 'bi') {
       out.push('group-bi');
     }
+    // 效能分析页面展开效能分析分组
+    if (segs[0] === 'analysis') {
+      out.push('group-analysis');
+    }
     if (segs[0] === 'hrms') {
       out.push('group-hrms');
     }
@@ -554,6 +558,43 @@ export default function MainLayout() {
       });
     }
 
+    // 效能分析分组：客服效能看板
+    const analysisChildren: OrderedMenuItem[] = [];
+    const addAnalysisItem = (
+      key: string,
+      defaultLabel: string,
+      defaultOrder: number,
+      icon: React.ReactNode,
+      permission: string,
+    ) => {
+      const itemSetting = setting(key, defaultLabel, defaultOrder);
+      if (!itemSetting.visible || !hasPermission(permission, 'read')) return;
+      analysisChildren.push({
+        key,
+        order: itemSetting.order,
+        item: {
+          key,
+          icon,
+          label: <Link to={key}>{itemSetting.label}</Link>,
+        },
+      });
+    };
+    addAnalysisItem('/analysis', '客服效能看板', 0, <LineChartOutlined />, 'Analysis');
+    analysisChildren.push(...iframeItems('analysis'));
+    const analysisGroupSetting = setting('group-analysis', '效能分析', 220);
+    if (analysisGroupSetting.visible && analysisChildren.length > 0) {
+      topLevelItems.push({
+        key: 'group-analysis',
+        order: analysisGroupSetting.order,
+        item: {
+          key: 'group-analysis',
+          icon: <LineChartOutlined />,
+          label: analysisGroupSetting.label,
+          children: sortItems(analysisChildren),
+        },
+      });
+    }
+
     const adminItems: OrderedMenuItem[] = [];
     const addAdminItem = (
       key: string,
@@ -633,7 +674,7 @@ export default function MainLayout() {
     }
 
     // 渲染自定义分组。管理员可看到空分组，普通用户只看到有权访问页面的分组。
-    const systemGroups = new Set(['group-entities', 'group-bi', 'group-hrms', 'group-admin', 'group-collab']);
+    const systemGroups = new Set(['group-entities', 'group-bi', 'group-hrms', 'group-admin', 'group-collab', 'group-analysis']);
     const allGroupSettings = navigationSettings.items.filter((item) => item.key.startsWith('group-'));
     allGroupSettings.forEach((groupSetting) => {
       if (systemGroups.has(groupSetting.key)) return;
