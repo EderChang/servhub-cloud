@@ -1,7 +1,6 @@
 import { useCallback, useEffect, useState } from 'react';
 import type { Key } from 'react';
-import {
-  Alert,
+import { Alert,
   Avatar,
   Button,
   Card,
@@ -10,15 +9,13 @@ import {
   Input,
   Modal,
   Popconfirm,
-  Select,
   Space,
   Spin,
   Table,
   Tag,
   Tooltip,
   Typography,
-  message,
-} from 'antd';
+  message, } from 'antd';
 import type { TableColumnsType } from 'antd';
 import {
   DeleteOutlined,
@@ -42,6 +39,7 @@ import {
   getAvatarColor,
   getAvatarText,
 } from '../../utils';
+import ServhubSelect from '../../components/ServhubSelect';
 
 const { Title, Text } = Typography;
 
@@ -429,7 +427,7 @@ const openAddMember = async (teamId: string) => {
                 <Tag color={ROLE_COLORS[m.role] ?? 'blue'}>
                   {ROLE_LABELS[m.role] ?? m.role}
                 </Tag>
-                <Select
+                <ServhubSelect
                   size="small"
                   value={m.role}
                   options={ROLE_OPTIONS}
@@ -621,7 +619,7 @@ const openAddMember = async (teamId: string) => {
             label="用户"
             rules={[{ required: true, message: '请选择用户' }]}
           >
-            <Select
+            <ServhubSelect
               showSearch
               optionFilterProp="label"
               placeholder="选择用户"
@@ -633,7 +631,7 @@ const openAddMember = async (teamId: string) => {
             />
           </Form.Item>
           <Form.Item name="role" label="角色" rules={[{ required: true }]}>
-            <Select options={ROLE_OPTIONS} placeholder="选择角色" />
+            <ServhubSelect options={ROLE_OPTIONS} placeholder="选择角色" />
           </Form.Item>
         </Form>
       </Modal>

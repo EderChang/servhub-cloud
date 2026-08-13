@@ -1,7 +1,6 @@
 import { useCallback, useEffect, useRef, useState, type Key } from 'react';
 import { Link, useNavigate, useParams } from 'react-router-dom';
-import {
-  Alert,
+import { Alert,
   Button,
   Card,
   Checkbox,
@@ -13,15 +12,13 @@ import {
   Modal,
   Popconfirm,
   Radio,
-  Select,
   Space,
   Spin,
   Switch,
   Table,
   Tooltip,
   Typography,
-  message,
-} from 'antd';
+  message, } from 'antd';
 import type { TableColumnsType, TableProps } from 'antd';
 import dayjs from 'dayjs';
 import {
@@ -47,6 +44,7 @@ import {
 import { FieldValue } from '../../components/DynamicField';
 import { useAuthStore } from '../../stores/auth';
 import { formatDateTime, fromNow } from '../../utils';
+import ServhubSelect from '../../components/ServhubSelect';
 
 const { Title } = Typography;
 
@@ -786,7 +784,7 @@ export default function RecordList() {
               );
             } else if (fieldType === 'enum' || fieldType === 'multiEnum') {
               valueControl = (
-                <Select
+                <ServhubSelect
                   style={{ minWidth: 180 }}
                   mode={isMultiValue || fieldType === 'multiEnum' ? 'multiple' : undefined}
                   value={filter.value as never}
@@ -798,7 +796,7 @@ export default function RecordList() {
               );
             } else if (fieldType === 'bool' || fieldType === 'boolean') {
               valueControl = (
-                <Select
+                <ServhubSelect
                   style={{ minWidth: 120 }}
                   value={filter.value as never}
                   options={[{ value: true, label: '是' }, { value: false, label: '否' }]}
@@ -838,7 +836,7 @@ export default function RecordList() {
 
             return (
               <Space key={filter.key} align="start" style={{ width: '100%' }}>
-                <Select
+                <ServhubSelect
                   showSearch
                   optionFilterProp="label"
                   style={{ width: 170 }}
@@ -847,7 +845,7 @@ export default function RecordList() {
                   options={filterFields.map((item) => ({ value: item.name, label: item.label }))}
                   onChange={(value) => handleFilterFieldChange(index, value)}
                 />
-                <Select
+                <ServhubSelect
                   style={{ width: 150 }}
                   value={filter.operator}
                   options={FILTER_OPERATOR_OPTIONS}
@@ -969,7 +967,7 @@ export default function RecordList() {
       >
         <Form form={batchUpdateForm} layout="vertical">
           <Form.Item label="选择字段" name="field" rules={[{ required: true, message: '请选择要更新的字段' }]}>
-            <Select
+            <ServhubSelect
               placeholder="选择要批量更新的字段"
               options={(entity?.fields || [])
                 .filter((f) => ['varchar','enum','text','number','integer','date','datetime','boolean'].includes(f.type))
@@ -982,7 +980,7 @@ export default function RecordList() {
             if (fd?.type === 'enum') {
               return (
                 <Form.Item label="值" name="value" rules={[{ required: true, message: '请选择值' }]}>
-                  <Select
+                  <ServhubSelect
                     placeholder="选择目标值"
                     options={(fd.options?.enumOptions ?? []).map((o) => ({ value: o.value, label: o.label }))}
                   />

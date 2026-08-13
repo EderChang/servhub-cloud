@@ -1,8 +1,9 @@
 #!/usr/bin/env bash
 # 客策 ServHub · 一键自检安装器
 #
-# 新服务器执行（仓库公开可读，不需要 Gitee Token）：
-#   bash -c 'set -e; command -v curl >/dev/null 2>&1 || { if command -v apt-get >/dev/null 2>&1; then apt-get update && apt-get install -y curl; elif command -v dnf >/dev/null 2>&1; then dnf install -y curl; else yum install -y curl; fi; }; t=$(mktemp); curl -fL --retry 5 --retry-delay 2 https://gitee.com/xelloss-zhanggangan/sverhub/raw/main/install-servhub.sh -o "$t"; bash "$t"'
+# 新服务器先通过 Git HTTPS 克隆私有仓库，再运行本脚本。
+# Token 只在 Git 凭据提示中输入，禁止拼进 URL；详见：
+# docs/ServHub-私有仓库安装与故障排查手册.md
 #
 # 安装器只要求输入授权 Client Key。其余端口、管理员账号、管理员密码、
 # 数据库密码与系统密钥均自动生成或使用安全默认值。
@@ -133,7 +134,7 @@ clone_fresh() {
     fi
     sleep $((attempt * 2))
   done
-  die "源码连续 3 次下载失败。请检查服务器到 gitee.com 的网络后重新运行同一条命令"
+  die "源码连续 3 次下载失败。请检查服务器网络、Gitee 私有仓库权限和临时凭据缓存后重试"
 }
 
 prepare_source() {
@@ -145,10 +146,10 @@ prepare_source() {
       if retry 3 3 anonymous_git fetch --depth 1 origin "$REPO_BRANCH"; then
         git checkout "$REPO_BRANCH" >/dev/null 2>&1 || true
         if ! git merge --ff-only "origin/${REPO_BRANCH}"; then
-          warn "当前项目有本地代码改动，已保留现状，未强制覆盖；本次继续使用现有源码"
+        warn "当前项目有本地代码改动，已保留现状，未强制覆盖；本次继续使用现有源码"
         fi
       else
-        warn "更新代码失败，本次继续使用服务器已有源码"
+        warn "更新代码失败，本次继续使用服务器已有源码；请检查 Gitee 私有仓库凭据或网络"
       fi
     )
   elif [[ -e "$INSTALL_DIR" ]]; then

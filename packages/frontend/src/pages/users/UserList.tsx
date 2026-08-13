@@ -1,21 +1,18 @@
 import { useCallback, useEffect, useState } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
-import {
-  Alert,
+import { Alert,
   Avatar,
   Button,
   Card,
   Input,
   Popconfirm,
-  Select,
   Space,
   Spin,
   Table,
   Tag,
   Tooltip,
   Typography,
-  message,
-} from 'antd';
+  message, } from 'antd';
 import type { TableColumnsType } from 'antd';
 import {
   DeleteOutlined,
@@ -36,6 +33,7 @@ import {
   getAvatarColor,
   getAvatarText,
 } from '../../utils';
+import ServhubSelect from '../../components/ServhubSelect';
 
 const { Title } = Typography;
 
@@ -276,7 +274,7 @@ export default function UserList() {
             style={{ width: 280 }}
             prefix={<SearchOutlined style={{ color: '#999' }} />}
           />
-          <Select
+          <ServhubSelect
             value={statusFilter}
             onChange={(v) => {
               setStatusFilter(v);

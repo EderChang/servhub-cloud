@@ -1,6 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import {
-  Alert,
+import { Alert,
   Button,
   Col,
   Form,
@@ -9,7 +8,6 @@ import {
   Modal,
   Popconfirm,
   Row,
-  Select,
   Space,
   Spin,
   Switch,
@@ -19,8 +17,7 @@ import {
   Typography,
   Upload,
   message,
-  type TableColumnsType,
-} from 'antd';
+  type TableColumnsType, } from 'antd';
 import {
   AppstoreOutlined,
   DashboardOutlined,
@@ -50,6 +47,7 @@ import {
   normalizeNavigationSettings,
 } from '../../navigation/config';
 import GroupManagementPanel from './GroupManagementPanel';
+import ServhubSelect from '../../components/ServhubSelect';
 
 const { Text, Title } = Typography;
 
@@ -1148,7 +1146,7 @@ export default function NavigationSettingsPanel() {
           <Row gutter={16}>
             <Col span={6}>
               <Form.Item name="icon" label="图标" rules={[{ required: true }]}>
-                <Select
+                <ServhubSelect
                   options={ICON_OPTIONS.map((item) => ({
                     value: item.value,
                     label: (
@@ -1163,7 +1161,7 @@ export default function NavigationSettingsPanel() {
             </Col>
             <Col span={6}>
               <Form.Item name="group" label="导航位置" rules={[{ required: true }]}>
-                <Select options={groupOptions} />
+                <ServhubSelect options={groupOptions} />
               </Form.Item>
             </Col>
             <Col span={6}>
@@ -1173,7 +1171,7 @@ export default function NavigationSettingsPanel() {
                 tooltip="保存后会自动加入角色权限；此处可在角色权限之外继续收紧访问范围"
                 rules={[{ required: true }]}
               >
-                <Select
+                <ServhubSelect
                   options={[
                     { value: 'all', label: '仅按角色权限' },
                     { value: 'admin', label: '仅管理员' },
@@ -1199,7 +1197,7 @@ export default function NavigationSettingsPanel() {
               label="允许访问的角色"
               rules={[{ required: true, message: '请至少选择一个角色' }]}
             >
-              <Select
+              <ServhubSelect
                 mode="multiple"
                 placeholder="选择角色"
                 options={roleOptions}

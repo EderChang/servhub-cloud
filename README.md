@@ -22,15 +22,13 @@
 
 ## 快速开始
 
-全新 Linux 服务器使用 root 登录后，执行下面一条命令。安装器会自动检查并安装 Git、Docker、Docker Compose，匿名浅克隆最新版，修复不完整下载，并只要求输入一次 Client Key：
+本项目使用 Gitee 私有仓库。全新服务器请先使用 Git HTTPS 和临时内存凭据缓存克隆安装程序，再运行一键安装器。不要使用未认证的 raw 地址，也不要把 Token 拼进仓库 URL。
 
-```bash
-bash -c 'set -e; command -v curl >/dev/null 2>&1 || { if command -v apt-get >/dev/null 2>&1; then apt-get update && apt-get install -y curl; elif command -v dnf >/dev/null 2>&1; then dnf install -y curl; else yum install -y curl; fi; }; t=$(mktemp); curl -fL --retry 5 --retry-delay 2 https://gitee.com/xelloss-zhanggangan/sverhub/raw/main/install-servhub.sh -o "$t"; bash "$t"'
-```
+完整命令、更新步骤和常见错误见：[ServHub 私有仓库安装与故障排查手册](docs/ServHub-私有仓库安装与故障排查手册.md)。
 
 默认访问端口为 `8090`，管理员账号为 `admin`。首次安装自动生成的管理员密码会在结束时显示一次，请立即保存并在登录后修改。
 
-仓库公开可读，不需要 Gitee Token。Client Key 只写入服务器的 `.secrets/license-client-key`，不会写入仓库、Git remote 或终端日志。
+Gitee Token 只在 Git 凭据提示中输入，Client Key 只写入服务器的 `.secrets/license-client-key`。两者都不应写入 Git remote、命令历史或项目文件。
 
 已有服务器更新时也可以重复执行同一条命令。安装器会保留 `.env.production`、授权 Secret 和 Docker 数据卷，不执行 `down -v`，也不会强制覆盖存在本地改动的源码。
 

@@ -1,8 +1,6 @@
 import { useState, useCallback, useEffect } from 'react';
-import {
-  Modal,
+import { Modal,
   Form,
-  Select,
   Upload,
   Progress,
   Table,
@@ -11,8 +9,7 @@ import {
   Button,
   Alert,
   Typography,
-  message,
-} from 'antd';
+  message, } from 'antd';
 import {
   InboxOutlined,
   FileExcelOutlined,
@@ -22,6 +19,7 @@ import {
 } from '@ant-design/icons';
 import type { UploadFile, UploadProps } from 'antd/es/upload/interface';
 import { biApi, type BiUploadPreviewResult } from '../../../api';
+import ServhubSelect from '../../../components/ServhubSelect';
 
 const { Title, Text } = Typography;
 const { Dragger } = Upload;
@@ -292,7 +290,7 @@ export default function UploadModal({
           label="店铺选择"
           rules={[{ required: true, message: '请选择店铺' }]}
         >
-          <Select
+          <ServhubSelect
             placeholder="请选择店铺"
             options={shops}
             showSearch
@@ -306,7 +304,7 @@ export default function UploadModal({
           label="看板类型"
           rules={[{ required: true, message: '请选择看板类型' }]}
         >
-          <Select
+          <ServhubSelect
             placeholder="请选择看板类型"
             options={dashboardOptions || [
               { value: 'operation', label: '运营版' },
@@ -317,7 +315,7 @@ export default function UploadModal({
         </Form.Item>
 
         <Form.Item name="datasetName" label="数据集名称">
-          <Select
+          <ServhubSelect
             placeholder="选择数据集名称（可选，留空自动生成）"
             showSearch
             allowClear

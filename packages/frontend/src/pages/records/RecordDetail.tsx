@@ -1,7 +1,6 @@
 import { useCallback, useEffect, useState } from 'react';
 import { Link, useNavigate, useParams } from 'react-router-dom';
-import {
-  Avatar,
+import { Avatar,
   Button,
   Card,
   Col,
@@ -13,14 +12,12 @@ import {
   Popconfirm,
   Result,
   Row,
-  Select,
   Space,
   Spin,
   Tag,
   Timeline,
   Tooltip,
-  message,
-} from 'antd';
+  message, } from 'antd';
 import {
   CopyOutlined,
   DeleteOutlined,
@@ -56,6 +53,7 @@ import {
   getAvatarColor,
   getAvatarText,
 } from '../../utils';
+import ServhubSelect from '../../components/ServhubSelect';
 
 interface Assignee {
   id: string;
@@ -552,7 +550,7 @@ export default function RecordDetail() {
         cancelText="取消"
       >
         <Space direction="vertical" size={16} style={{ width: '100%' }}>
-          <Select
+          <ServhubSelect
             value={assignTeamId}
             onChange={(teamId) => {
               setAssignTeamId(teamId);
@@ -571,7 +569,7 @@ export default function RecordDetail() {
             allowClear
             options={teams.map((team) => ({ value: team.id, label: team.name }))}
           />
-          <Select
+          <ServhubSelect
             value={assignUserId}
             onChange={setAssignUserId}
             showSearch

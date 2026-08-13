@@ -347,7 +347,7 @@
     <tr><td><strong>资源</strong></td><td>内存至少 2GB（建议 4GB），磁盘至少 20GB，并确保服务器可以访问 Gitee、Docker Hub 和授权服务。</td></tr>
     <tr><td><strong>安装端口</strong></td><td>8787（安装向导，临时开放）。</td></tr>
     <tr><td><strong>运行端口</strong></td><td>8090（主站）、8091（嵌入代理，可选）。</td></tr>
-    <tr><td><strong>仓库</strong></td><td>公开仓库可直接克隆；私有仓库需要准备 Gitee Token。</td></tr>
+    <tr><td><strong>仓库</strong></td><td>Gitee 私有仓库，需要使用 Git HTTPS 提示或临时内存凭据缓存完成认证。</td></tr>
   </tbody>
 </table>
 <div class="note warn"><span class="nt">端口安全</span>8787 只用于安装向导，部署完成后建议关闭公网访问；8090 与 8091 是否公网开放取决于你的反向代理方案。生产环境优先通过 HTTPS 域名访问。</div>
@@ -365,7 +365,7 @@ docker --version</div>
 <h4>第三步 · 拉取项目代码</h4>
 <div class="code">git clone https://gitee.com/xelloss-zhanggangan/sverhub.git /opt/sverhub
 cd /opt/sverhub</div>
-<div class="note"><span class="nt">公开仓库</span>项目支持匿名克隆，不需要账号、密码或 Gitee Token。请勿把任何凭据写入命令历史、截图、工单或 Git remote。</div>
+<div class="note"><span class="nt">私有仓库</span>克隆时在 Git 提示中输入用户名和新的私人令牌。不要把 Token 拼进 URL，也不要写入命令历史、截图、工单或 Git remote。</div>
 <h4>第四步 · 启动安装向导</h4>
 <div class="code">NGINX_DISABLE=1 RUN_NATIVE=1 WIZARD_PORT=8787 ./setup-wizard.sh</div>
 <p>看到向导就绪并显示 <code>http://你的服务器IP:8787/</code> 后，再进行下一步。</p>

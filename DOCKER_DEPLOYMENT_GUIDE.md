@@ -81,7 +81,7 @@ sudo systemctl daemon-reload && sudo systemctl restart docker
 
 ### 2.1 拉取项目代码
 ```bash
-# 方式 A：从 Gitee 公开仓库匿名克隆（推荐，无需账号密码或 Token）
+# 方式 A：从 Gitee 私有仓库克隆（在 Git 提示中输入用户名和私人令牌）
 bash -c 'git clone https://gitee.com/xelloss-zhanggangan/sverhub.git sverhub && cd sverhub && chmod +x deploy.sh && ./deploy.sh --setup'
 
 # 或分步执行
@@ -486,7 +486,7 @@ docker compose --env-file .env.production up -d    # 会自动重建端口映射
 ```
 
 ### Q7. 下载向导脚本时返回 `curl: (22) The requested URL returned error: 403`？
-**可能原因**：Gitee 的 raw 直链偶尔会受到节点、区域网络或风控影响。仓库本身公开可读，不需要在 URL 中添加任何凭据。
+**原因**：仓库是私有仓库，未认证的 raw 地址会返回 403。不要把 Token 拼进 URL。
 
 **解决：永远不要用 raw 直链下载**，直接用下面两条之一（任选一条复制到服务器粘贴即可）：
 
@@ -502,10 +502,8 @@ WIZARD_PORT=8088 INSTALL_DIR=/opt/sverhub bash -c '
 ```
 
 ```bash
-# 方案 B · 兜底：Gitee Contents API + Base64（只要服务器有 python3 就能跑，100% 不 403）
-bash <(curl -fsSL -L \
-  "https://gitee.com/api/v5/repos/xelloss-zhanggangan/sverhub/contents/setup-wizard.sh?ref=main" \
-  | python3 -c "import sys,json,base64; sys.stdout.write(base64.b64decode(json.load(sys.stdin)['content']).decode())")
+# 私有仓库不要使用未认证 Contents API。完整安全认证流程见：
+# docs/ServHub-私有仓库安装与故障排查手册.md
 ```
 
 ### Q8. 服务器完全无法访问 gitee.com（内网 / 公司防火墙 / DNS 被污染）？
@@ -655,12 +653,12 @@ docker compose --env-file .env.production logs -f --tail=20
 
 ### 10.1 一条命令启动向导（3 条任选，推荐第 1 条 git clone 最稳）
 
-> ⚠️ **关于 `curl: (22) 403`：** raw 直链可能受节点或区域网络影响，仓库本身公开可读。
-> 请**直接用下面第 1 条或第 2 条**，不要再重试任何 raw 直链命令。
+> ⚠️ **关于 `curl: (22) 403`：** 仓库是私有仓库，未认证 raw 地址会返回 403。
+> 请使用 Git HTTPS 凭据提示或临时内存缓存，不要把 Token 拼进 URL。
 
 ```bash
-# ⭐【第 1 条 · 推荐】git clone + 立即启动向导（公开仓库匿名访问，99.9% 不 403）
-#    做的事：自动装 git → 匿名 HTTPS 克隆源码 → 启动向导容器
+# ⭐【第 1 条 · 推荐】完成 Git 私有仓库认证后 clone + 启动向导
+#    做的事：自动装 git → HTTPS 克隆私有仓库 → 启动向导容器
 WIZARD_PORT=8088 INSTALL_DIR=/opt/sverhub bash -c '
   set -e
   command -v git >/dev/null 2>&1 || (apt-get update -qq && apt-get install -y -qq git 2>/dev/null || yum install -y -q git 2>/dev/null)
@@ -673,10 +671,8 @@ WIZARD_PORT=8088 INSTALL_DIR=/opt/sverhub bash -c '
 ```
 
 ```bash
-# 【第 2 条 · 兜底 · 纯 curl 零依赖】走 Gitee v5 Contents API 拉 Base64 解码（绝对不 403，服务器只要有 python3 即可）
-bash <(curl -fsSL -L \
-  "https://gitee.com/api/v5/repos/xelloss-zhanggangan/sverhub/contents/setup-wizard.sh?ref=main" \
-  | python3 -c "import sys,json,base64; sys.stdout.write(base64.b64decode(json.load(sys.stdin)['content']).decode())")
+# 私有仓库不提供未认证纯 curl 安装方式。
+# 请使用 docs/ServHub-私有仓库安装与故障排查手册.md 中的临时凭据缓存方案。
 ```
 
 ```bash
@@ -696,8 +692,8 @@ WIZARD_PORT=8089  INSTALL_DIR=/www/sverhub     # 再拼上面第 1 条或第 2 �
 
 脚本会自动完成：
 1. 检测 Docker / docker compose，没有就报错提示先安装
-2. 目录不存在 → 从公开仓库匿名拉取源码（不用输账号密码）
-3. 目录存在且是 Git 仓库 → 自动把 remote 改成不含凭据的公开 HTTPS URL
+2. 目录不存在 → 从 Gitee 私有仓库拉取源码，认证由 Git 提示或内存缓存提供
+3. 目录存在且是 Git 仓库 → 自动把 remote 改成不含凭据的 HTTPS URL
 4. 构建并启动 **servhub-wizard** 独立容器（基于 `docker:27-cli + node20:alpine`，把 `/var/run/docker.sock` 挂进去，这样容器内能控制宿主机 Docker）
 5. 健康检查通过后，打印两个浏览器访问地址：
    - 本机：`http://localhost:8088/`

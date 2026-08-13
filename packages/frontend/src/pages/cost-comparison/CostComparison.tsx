@@ -1,8 +1,7 @@
 import { useEffect, useMemo, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import dayjs, { type Dayjs } from 'dayjs';
-import {
-  Alert,
+import { Alert,
   Button,
   Card,
   Col,
@@ -16,7 +15,6 @@ import {
   Popconfirm,
   Row,
   Segmented,
-  Select,
   Slider,
   Space,
   Spin,
@@ -25,8 +23,7 @@ import {
   Tag,
   Typography,
   message,
-  type TableColumnsType,
-} from 'antd';
+  type TableColumnsType, } from 'antd';
 import {
   BarChartOutlined,
   DeleteOutlined,
@@ -50,6 +47,7 @@ import {
   type CostComparisonSideResult,
 } from '../../api';
 import { useAuthStore } from '../../stores/auth';
+import ServhubSelect from '../../components/ServhubSelect';
 
 const { Title, Text, Paragraph } = Typography;
 
@@ -695,7 +693,7 @@ export default function CostComparison() {
               title={
                 <Space wrap>
                   <Input value={category.label} onChange={(event) => patchDraftCategory(category.key, { label: event.target.value })} style={{ width: 250 }} />
-                  <Select
+                  <ServhubSelect
                     value={category.side}
                     onChange={(side) => patchDraftCategory(category.key, { side })}
                     options={[{ value: 'self', label: '自营客服成本' }, { value: 'outsourced', label: '外包客服成本' }]}

@@ -1,7 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useNavigate, useParams } from 'react-router-dom';
-import {
-  Button,
+import { Button,
   Card,
   Checkbox,
   Col,
@@ -11,15 +10,13 @@ import {
   Modal,
   Result,
   Row,
-  Select,
   Space,
   Spin,
   Switch,
   Tag,
   Tooltip,
   Typography,
-  message,
-} from 'antd';
+  message, } from 'antd';
 import {
   ArrowLeftOutlined,
   CloseOutlined,
@@ -51,6 +48,7 @@ import {
 import { useAuthStore } from '../../stores/auth';
 import { fullName } from '../../utils';
 import { isFieldVisible } from '../../utils/fieldVisibility';
+import ServhubSelect from '../../components/ServhubSelect';
 
 interface Assignee {
   id: string;
@@ -710,7 +708,7 @@ export default function TicketEdit() {
                       label="负责团队"
                       rules={[{ required: true, message: '请选择负责团队' }]}
                     >
-                      <Select
+                      <ServhubSelect
                         showSearch
                         optionFilterProp="label"
                         placeholder="选择负责团队"
@@ -730,7 +728,7 @@ export default function TicketEdit() {
                   </Col>
                   <Col xs={24} md={12}>
                     {canAssign && <Form.Item name="assignedToId" label="指派人员（可选）">
-                      <Select
+                      <ServhubSelect
                         allowClear
                         showSearch
                         optionFilterProp="label"
@@ -788,7 +786,7 @@ export default function TicketEdit() {
                   },
                 ]}
               >
-                <Select
+                <ServhubSelect
                   showSearch
                   optionFilterProp="label"
                   placeholder="选择负责团队"
@@ -806,7 +804,7 @@ export default function TicketEdit() {
                 />
               </Form.Item>
               <Form.Item name="assignedToId" label="指派人员（可选）">
-                <Select
+                <ServhubSelect
                   allowClear
                   showSearch
                   optionFilterProp="label"
@@ -895,7 +893,7 @@ export default function TicketEdit() {
                 <>
                   <div style={{ marginBottom: 18 }}>
                     <Text strong>目标实体</Text>
-                    <Select
+                    <ServhubSelect
                       mode="multiple"
                       value={syncEntityNames}
                       onChange={handleSyncEntitiesChange}

@@ -1,7 +1,6 @@
 import { useCallback, useEffect, useRef, useState, type Key } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
-import {
-  Alert,
+import { Alert,
   Avatar,
   Button,
   Card,
@@ -9,15 +8,13 @@ import {
   Input,
   Modal,
   Popconfirm,
-  Select,
   Space,
   Spin,
   Table,
   Tag,
   Tooltip,
   Typography,
-  message,
-} from 'antd';
+  message, } from 'antd';
 import type { TableColumnsType, TableProps } from 'antd';
 import {
   CopyOutlined,
@@ -51,6 +48,7 @@ import {
   getAvatarColor,
   getAvatarText,
 } from '../../utils';
+import ServhubSelect from '../../components/ServhubSelect';
 
 const STATUS_OPTIONS = Object.entries(STATUS_LABELS).map(([value, label]) => ({
   value,
@@ -654,7 +652,7 @@ export default function TicketList() {
             style={{ width: 300, maxWidth: '100%' }}
             prefix={<SearchOutlined style={{ color: '#999' }} />}
           />
-          <Select
+          <ServhubSelect
             mode="multiple"
             value={statusFilter}
             onChange={handleStatusChange}
@@ -664,7 +662,7 @@ export default function TicketList() {
             style={{ width: 180, maxWidth: '100%' }}
             maxTagCount="responsive"
           />
-          <Select
+          <ServhubSelect
             mode="multiple"
             value={priorityFilter}
             onChange={handlePriorityChange}

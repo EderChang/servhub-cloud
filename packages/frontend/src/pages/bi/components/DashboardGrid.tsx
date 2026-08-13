@@ -1,5 +1,5 @@
 import { useState, useCallback, useEffect, useMemo, useRef } from 'react';
-import { Button, Dropdown, Card, Space, Tooltip, Modal, Form, Select, Input, Divider, Row, Col, InputNumber, ColorPicker } from 'antd';
+import { Button, Dropdown, Card, Space, Tooltip, Modal, Form, Input, Divider, Row, Col, InputNumber, ColorPicker } from 'antd';
 import {
   PlusOutlined,
   SettingOutlined,
@@ -14,6 +14,7 @@ import {
 } from '@ant-design/icons';
 import type { MenuProps } from 'antd';
 import FieldFilter, { type FilterCondition } from './FieldFilter';
+import ServhubSelect from '../../../components/ServhubSelect';
 
 export type WidgetType = 'kpi' | 'line' | 'bar' | 'pie' | 'table';
 
@@ -804,7 +805,7 @@ export default function DashboardGrid({
             <Input placeholder="请输入组件标题" />
           </Form.Item>
           <Form.Item label="组件类型">
-            <Select
+            <ServhubSelect
               disabled
               value={editingWidget?.type}
               options={WIDGET_TYPE_OPTIONS.map((o) => ({ value: o.type, label: o.label }))}
@@ -817,7 +818,7 @@ export default function DashboardGrid({
               label="显示字段"
               tooltip="选择表格中要展示的字段，不选则显示全部"
             >
-              <Select
+              <ServhubSelect
                 mode="multiple"
                 allowClear
                 placeholder="选择要显示的字段（留空显示全部）"
@@ -836,7 +837,7 @@ export default function DashboardGrid({
                 label="指标字段"
                 tooltip="图表展示的数值字段，如 GMV、订单量、点击量等"
               >
-                <Select
+                <ServhubSelect
                   allowClear
                   placeholder="选择指标字段（仅显示数值类型字段）"
                   showSearch
@@ -853,7 +854,7 @@ export default function DashboardGrid({
                     tooltip="选择指标的计算方式"
                     rules={[{ required: true, message: '请选择计算方式' }]}
                   >
-                    <Select
+                    <ServhubSelect
                       placeholder="选择计算方式"
                       options={[
                         { label: '求和 (SUM)', value: 'sum' },
@@ -903,7 +904,7 @@ export default function DashboardGrid({
                   label="分组字段"
                   tooltip="按此字段分组展示，如主体名称、渠道等"
                 >
-                  <Select
+                  <ServhubSelect
                     allowClear
                     placeholder="选择分组字段（仅显示文本类型字段）"
                     showSearch

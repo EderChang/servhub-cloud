@@ -1,6 +1,5 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
-import {
-  Alert,
+import { Alert,
   Button,
   Divider,
   Form,
@@ -9,15 +8,13 @@ import {
   Modal,
   Popconfirm,
   Segmented,
-  Select,
   Space,
   Switch,
   Table,
   Tabs,
   Tag,
   Typography,
-  message,
-} from 'antd';
+  message, } from 'antd';
 import {
   ApiOutlined,
   CloudSyncOutlined,
@@ -42,6 +39,7 @@ import {
   type HrmsSourceKind,
 } from '../../api';
 import './hrms.css';
+import ServhubSelect from '../../components/ServhubSelect';
 
 const { Title, Text } = Typography;
 
@@ -700,14 +698,14 @@ export default function HrmsDataSources() {
       />
       <div className="hrms-section-heading">
         <Space wrap>
-          <Select
+          <ServhubSelect
             value={apiFilterShopId || undefined}
             placeholder="选择店铺"
             style={{ width: 180 }}
             options={shops.map((item) => ({ value: item.id, label: item.name }))}
             onChange={setApiFilterShopId}
           />
-          <Select
+          <ServhubSelect
             value={apiFilterDashboard || undefined}
             placeholder="选择数据看板"
             style={{ width: 180 }}
@@ -854,7 +852,7 @@ export default function HrmsDataSources() {
                   rules={[{ required: true, message: '请选择数据看板' }]}
                   style={{ width: 260 }}
                 >
-                  <Select
+                  <ServhubSelect
                     options={dashboards.map((item) => ({
                       value: item.key,
                       label: item.name,
@@ -885,7 +883,7 @@ export default function HrmsDataSources() {
                       rules={[{ required: true, message: '请选择店铺' }]}
                       style={{ width: 240 }}
                     >
-                      <Select
+                      <ServhubSelect
                         options={shops.map((item) => ({
                           value: item.id,
                           label: item.name,
@@ -911,7 +909,7 @@ export default function HrmsDataSources() {
               label="选择第三方 API"
               rules={[{ required: true, message: '请选择第三方 API' }]}
             >
-              <Select
+              <ServhubSelect
                 options={matchingApiSources.map((item) => ({
                   value: item.id,
                   label: `${item.name}（${apiTypeLabels[item.sourceType] || item.sourceType}）`,
@@ -948,7 +946,7 @@ export default function HrmsDataSources() {
           <Divider orientation="left">指标字段配置</Divider>
           <Space size={12} align="start" wrap>
             <Form.Item name="dateField" label="日期字段" style={{ width: 220 }}>
-              <Select showSearch options={fieldOptions} placeholder="默认记录日期" />
+              <ServhubSelect showSearch options={fieldOptions} placeholder="默认记录日期" />
             </Form.Item>
             {selectedMetricRole !== 'reception' && (
               <>
@@ -957,7 +955,7 @@ export default function HrmsDataSources() {
                   label="品牌/业务线字段"
                   style={{ width: 220 }}
                 >
-                  <Select
+                  <ServhubSelect
                     showSearch
                     allowClear
                     options={fieldOptions}
@@ -970,10 +968,10 @@ export default function HrmsDataSources() {
                   rules={[{ required: true, message: '请选择销售额字段' }]}
                   style={{ width: 220 }}
                 >
-                  <Select showSearch options={numericFieldOptions} placeholder="必填" />
+                  <ServhubSelect showSearch options={numericFieldOptions} placeholder="必填" />
                 </Form.Item>
                 <Form.Item name="ordersField" label="订单量字段" style={{ width: 220 }}>
-                  <Select
+                  <ServhubSelect
                     showSearch
                     allowClear
                     options={numericFieldOptions}
@@ -989,7 +987,7 @@ export default function HrmsDataSources() {
                 rules={[{ required: true, message: '请选择接待量字段' }]}
                 style={{ width: 220 }}
               >
-                <Select showSearch options={numericFieldOptions} placeholder="必填" />
+                <ServhubSelect showSearch options={numericFieldOptions} placeholder="必填" />
               </Form.Item>
             )}
             <Form.Item name="isEnabled" label="参与测算" valuePropName="checked">
@@ -1025,7 +1023,7 @@ export default function HrmsDataSources() {
               rules={[{ required: true }]}
               style={{ width: 220 }}
             >
-              <Select
+              <ServhubSelect
                 disabled={Boolean(editingApiSource)}
                 options={[
                   { value: 'feishu_base', label: '飞书多维表格（兼容）' },
@@ -1045,7 +1043,7 @@ export default function HrmsDataSources() {
               rules={[{ required: true }]}
               style={{ width: 260 }}
             >
-              <Select
+              <ServhubSelect
                 disabled={Boolean(editingApiSource)}
                 options={shops.map((item) => ({ value: item.id, label: item.name }))}
               />
@@ -1056,7 +1054,7 @@ export default function HrmsDataSources() {
               rules={[{ required: true }]}
               style={{ width: 260 }}
             >
-              <Select
+              <ServhubSelect
                 disabled={Boolean(editingApiSource)}
                 options={dashboards.map((item) => ({
                   value: item.key,
@@ -1135,7 +1133,7 @@ export default function HrmsDataSources() {
               </Form.Item>
               <Space size={12} align="start">
                 <Form.Item name="method" label="请求方式">
-                  <Select
+                  <ServhubSelect
                     style={{ width: 160 }}
                     options={['GET', 'POST'].map((value) => ({ value, label: value }))}
                   />

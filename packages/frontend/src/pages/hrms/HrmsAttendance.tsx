@@ -1,6 +1,5 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
-import {
-  Alert,
+import { Alert,
   Avatar,
   Button,
   Card,
@@ -16,7 +15,6 @@ import {
   Popconfirm,
   Progress,
   Row,
-  Select,
   Space,
   Statistic,
   Switch,
@@ -27,8 +25,7 @@ import {
   Tooltip,
   Typography,
   Upload,
-  type TableColumnsType,
-} from 'antd';
+  type TableColumnsType, } from 'antd';
 import {
   CalendarOutlined,
   ClockCircleOutlined,
@@ -60,6 +57,7 @@ import {
 } from '../../api';
 import { useAuthStore } from '../../stores/auth';
 import './hrms.css';
+import ServhubSelect from '../../components/ServhubSelect';
 
 const { Title, Text } = Typography;
 const { RangePicker } = DatePicker;
@@ -782,7 +780,7 @@ export default function HrmsAttendance() {
 
   const filterBar = (
     <Space wrap>
-      <Select
+      <ServhubSelect
         allowClear
         placeholder="全部团队"
         value={teamId}
@@ -793,7 +791,7 @@ export default function HrmsAttendance() {
           setUserId(undefined);
         }}
       />
-      <Select
+      <ServhubSelect
         allowClear
         showSearch
         optionFilterProp="label"
@@ -973,7 +971,7 @@ export default function HrmsAttendance() {
             onChange={(value) => value && setAuditRange([value[0]!, value[1]!])}
           />
           {filterBar}
-          <Select
+          <ServhubSelect
             allowClear
             placeholder="全部操作"
             value={auditAction}
@@ -1070,7 +1068,7 @@ export default function HrmsAttendance() {
             </Col>
             <Col xs={12} md={4}>
               <Form.Item name="employmentType" label="人员类型">
-                <Select
+                <ServhubSelect
                   options={[
                     { value: 'outsourced', label: '外包员工' },
                     { value: 'internal', label: '内部员工' },
@@ -1225,7 +1223,7 @@ export default function HrmsAttendance() {
           <Row gutter={12}>
             <Col span={12}>
               <Form.Item name="employeeId" label="员工" rules={[{ required: true }]}>
-                <Select showSearch optionFilterProp="label" options={employeeOptions} />
+                <ServhubSelect showSearch optionFilterProp="label" options={employeeOptions} />
               </Form.Item>
             </Col>
             <Col span={12}>
@@ -1237,7 +1235,7 @@ export default function HrmsAttendance() {
           <Row gutter={12}>
             <Col span={12}>
               <Form.Item name="shiftTemplateId" label="班次" rules={[{ required: true }]}>
-                <Select
+                <ServhubSelect
                   options={shifts.filter((item) => item.isActive).map((item) => ({
                     value: item.id,
                     label: `${item.name} ${item.startTime}-${item.endTime}`,
@@ -1253,7 +1251,7 @@ export default function HrmsAttendance() {
           </Row>
           {editingSchedule && (
             <Form.Item name="status" label="状态">
-              <Select options={[
+              <ServhubSelect options={[
                 { value: 'scheduled', label: '已排班' },
                 { value: 'completed', label: '已完成' },
                 { value: 'cancelled', label: '已取消' },

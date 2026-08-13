@@ -50,7 +50,7 @@ docker --version
 git clone https://gitee.com/xelloss-zhanggangan/sverhub.git /opt/sverhub
 ```
 
-> 仓库公开可读，不需要账号、密码或 Gitee Token。请始终使用上面的匿名地址，避免把凭据写入命令历史或 Git remote。
+> 这是私有仓库。克隆时在 Git 提示中输入 Gitee 用户名和新的私人令牌；不要把 Token 拼进 URL。完整安全流程见 `docs/ServHub-私有仓库安装与故障排查手册.md`。
 
 进入项目目录：
 

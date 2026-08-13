@@ -1,7 +1,6 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
-import {
-  Alert,
+import { Alert,
   Button,
   Card,
   Drawer,
@@ -9,7 +8,6 @@ import {
   Input,
   Modal,
   Popconfirm,
-  Select,
   Space,
   Spin,
   Table,
@@ -17,8 +15,7 @@ import {
   Tag,
   Timeline,
   Tooltip,
-  message,
-} from 'antd';
+  message, } from 'antd';
 import type { TableColumnsType } from 'antd';
 import {
   DeleteOutlined,
@@ -36,6 +33,7 @@ import {
   type ApprovalLevel,
 } from '../../api';
 import { formatDateTime, fromNow } from '../../utils';
+import ServhubSelect from '../../components/ServhubSelect';
 
 const STATUS_COLORS: Record<string, string> = {
   pending: 'processing',
@@ -836,7 +834,7 @@ export default function ApprovalCenter() {
                         rules={[{ required: true, message: '请选择类型' }]}
                         style={{ marginBottom: 0, width: 130 }}
                       >
-                        <Select
+                        <ServhubSelect
                           placeholder="审批人类型"
                           options={[
                             { value: 'user', label: '指定用户' },
@@ -861,7 +859,7 @@ export default function ApprovalCenter() {
                               rules={[{ required: true, message: '请选择审批人' }]}
                               style={{ marginBottom: 0, minWidth: 260, flex: 1 }}
                             >
-                              <Select
+                              <ServhubSelect
                                 mode="multiple"
                                 placeholder={type === 'team' ? '选择团队' : '选择用户'}
                                 options={options.map((o) => ({ value: o.id, label: o.label }))}
@@ -910,7 +908,7 @@ export default function ApprovalCenter() {
             label="审批流程"
             rules={[{ required: true, message: '请选择审批流程' }]}
           >
-            <Select
+            <ServhubSelect
               placeholder="选择审批流程"
               options={flows.map((f) => ({ value: f.id, label: f.name }))}
             />

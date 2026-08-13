@@ -1,6 +1,5 @@
 import { useCallback, useEffect, useState } from 'react';
-import {
-  Alert,
+import { Alert,
   Button,
   Collapse,
   Empty,
@@ -8,13 +7,11 @@ import {
   Input,
   Modal,
   Popconfirm,
-  Select,
   Space,
   Spin,
   Tabs,
   Typography,
-  message,
-} from 'antd';
+  message, } from 'antd';
 import {
   CloudSyncOutlined,
   DeleteOutlined,
@@ -42,6 +39,7 @@ import LegalSettingsPanel from './LegalSettingsPanel';
 import NotificationSoundSettingsPanel from './NotificationSoundSettingsPanel';
 import MailSettingsPanel from './MailSettingsPanel';
 import SessionSecuritySettingsPanel from './SessionSecuritySettingsPanel';
+import ServhubSelect from '../../components/ServhubSelect';
 
 const { Title, Text } = Typography;
 
@@ -445,7 +443,7 @@ export default function Settings() {
             <Input placeholder="如 site.title" />
           </Form.Item>
           <Form.Item name="type" label="参数类型" rules={[{ required: true }]}>
-            <Select options={TYPE_OPTIONS} />
+            <ServhubSelect options={TYPE_OPTIONS} />
           </Form.Item>
           <Form.Item name="value" label="参数值">
             <Input.TextArea rows={3} placeholder="输入参数值" />
