@@ -1,0 +1,26 @@
+/* 设置页面专用样式 */
+.servhub-settings-collapse > .ant-collapse-item > .ant-collapse-header {
+  align-items: center;
+}
+
+.servhub-settings-collapse .ant-collapse-content-box {
+  padding: 16px;
+}
+
+/* 设置项表单 */
+.settings-form .ant-form-item {
+  margin-bottom: 16px;
+}
+
+.settings-form .ant-form-item-label > label {
+  font-weight: 500;
+}
+
+/* 设置卡片 */
+.settings-card {
+  margin-bottom: 16px;
+}
+
+.settings-card .ant-card-head-title {
+  font-weight: 600;
+}
