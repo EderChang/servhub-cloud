@@ -70,3 +70,6 @@ ssh_deploy_key
 license-config.json
 !config/license-config.json
 license-client-key.txt
+.ssh_key
+ssh_key
+/.ssh_*
