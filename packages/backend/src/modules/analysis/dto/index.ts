@@ -195,3 +195,93 @@ export class SaveKpiSettingsDto {
   @IsOptional()
   thresholds?: Record<string, unknown>;
 }
+
+const SLA_TICKET_TYPES = ['question', 'incident', 'problem', 'change', 'complaint'] as const;
+const SLA_PRIORITIES = ['low', 'medium', 'high', 'urgent'] as const;
+
+export class CreateSlaPolicyDto {
+  @ApiProperty({ description: '策略名称' })
+  @IsString()
+  @MaxLength(100)
+  name!: string;
+
+  @ApiPropertyOptional({ description: '工单类型: question/incident/problem/change/complaint，留空=全部', enum: SLA_TICKET_TYPES })
+  @IsOptional()
+  @IsEnum(SLA_TICKET_TYPES)
+  ticketType?: string;
+
+  @ApiPropertyOptional({ description: '优先级: low/medium/high/urgent，留空=全部', enum: SLA_PRIORITIES })
+  @IsOptional()
+  @IsEnum(SLA_PRIORITIES)
+  priority?: string;
+
+  @ApiPropertyOptional({ description: '团队 ID，留空=全局' })
+  @IsOptional()
+  @IsString()
+  teamId?: string;
+
+  @ApiProperty({ description: '响应时限（分钟）' })
+  @IsInt()
+  @Min(1)
+  responseTargetMins!: number;
+
+  @ApiProperty({ description: '解决时限（分钟）' })
+  @IsInt()
+  @Min(1)
+  resolveTargetMins!: number;
+
+  @ApiPropertyOptional({ description: '是否按工作时间计时', default: true })
+  @IsOptional()
+  @IsBoolean()
+  useWorkHours?: boolean;
+
+  @ApiPropertyOptional({ description: '是否启用', default: true })
+  @IsOptional()
+  @IsBoolean()
+  isActive?: boolean;
+}
+
+export class UpdateSlaPolicyDto {
+  @ApiPropertyOptional({ description: '策略名称' })
+  @IsOptional()
+  @IsString()
+  @MaxLength(100)
+  name?: string;
+
+  @ApiPropertyOptional({ description: '工单类型', enum: SLA_TICKET_TYPES })
+  @IsOptional()
+  @IsEnum(SLA_TICKET_TYPES)
+  ticketType?: string;
+
+  @ApiPropertyOptional({ description: '优先级', enum: SLA_PRIORITIES })
+  @IsOptional()
+  @IsEnum(SLA_PRIORITIES)
+  priority?: string;
+
+  @ApiPropertyOptional({ description: '团队 ID' })
+  @IsOptional()
+  @IsString()
+  teamId?: string;
+
+  @ApiPropertyOptional({ description: '响应时限（分钟）' })
+  @IsOptional()
+  @IsInt()
+  @Min(1)
+  responseTargetMins?: number;
+
+  @ApiPropertyOptional({ description: '解决时限（分钟）' })
+  @IsOptional()
+  @IsInt()
+  @Min(1)
+  resolveTargetMins?: number;
+
+  @ApiPropertyOptional({ description: '是否按工作时间计时' })
+  @IsOptional()
+  @IsBoolean()
+  useWorkHours?: boolean;
+
+  @ApiPropertyOptional({ description: '是否启用' })
+  @IsOptional()
+  @IsBoolean()
+  isActive?: boolean;
+}

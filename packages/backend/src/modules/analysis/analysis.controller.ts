@@ -22,6 +22,8 @@ import {
   UpdateCustomFieldDto,
   WorkHoursSettingDto,
   SaveKpiSettingsDto,
+  CreateSlaPolicyDto,
+  UpdateSlaPolicyDto,
 } from './dto';
 
 @ApiTags('客服效能分析')
@@ -138,5 +140,32 @@ export class AnalysisController {
     @CurrentUser() user: AuthenticatedUser,
   ) {
     return this.analysisService.saveKpiSettings(user.id, body);
+  }
+
+  @Get('sla-policies')
+  @ApiOperation({ summary: 'SLA 策略列表' })
+  listSlaPolicies() {
+    return this.analysisService.listSlaPolicies();
+  }
+
+  @Post('sla-policies')
+  @ApiOperation({ summary: '创建 SLA 策略' })
+  createSlaPolicy(@Body() body: CreateSlaPolicyDto) {
+    return this.analysisService.createSlaPolicy(body);
+  }
+
+  @Put('sla-policies/:id')
+  @ApiOperation({ summary: '更新 SLA 策略' })
+  updateSlaPolicy(
+    @Param('id') id: string,
+    @Body() body: UpdateSlaPolicyDto,
+  ) {
+    return this.analysisService.updateSlaPolicy(id, body);
+  }
+
+  @Delete('sla-policies/:id')
+  @ApiOperation({ summary: '删除 SLA 策略' })
+  deleteSlaPolicy(@Param('id') id: string) {
+    return this.analysisService.deleteSlaPolicy(id);
   }
 }

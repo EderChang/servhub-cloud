@@ -14,6 +14,7 @@ import {
   CameraOutlined,
   LineChartOutlined,
   ReloadOutlined,
+  SafetyCertificateOutlined,
   SettingOutlined,
 } from '@ant-design/icons';
 import dayjs from 'dayjs';
@@ -28,6 +29,7 @@ import TimeSeriesPanel from './components/TimeSeriesPanel';
 import EmployeePanel from './components/EmployeePanel';
 import WorkHoursSettingsModal from './components/WorkHoursSettingsModal';
 import KpiSettingsModal from './components/KpiSettingsModal';
+import SlaPolicySettingsModal from './components/SlaPolicySettingsModal';
 import type { ViewKey } from './kpiCatalog';
 
 const { RangePicker } = DatePicker;
@@ -72,6 +74,7 @@ export default function AnalysisDashboard() {
   const [refreshKey, setRefreshKey] = useState(0);
   const [workHoursOpen, setWorkHoursOpen] = useState(searchParams.get('tab') === 'settings');
   const [kpiSettingsOpen, setKpiSettingsOpen] = useState(false);
+  const [slaPolicyOpen, setSlaPolicyOpen] = useState(false);
   const contentRef = useRef<HTMLDivElement>(null);
 
   // 监听 tab URL 参数变化
@@ -304,6 +307,9 @@ body{padding:16px;font-family:-apple-system,BlinkMacSystemFont,"Segoe UI","PingF
           <Button icon={<SettingOutlined />} onClick={openWorkHoursSettings}>
             工作时间设置
           </Button>
+          <Button icon={<SafetyCertificateOutlined />} onClick={() => setSlaPolicyOpen(true)}>
+            SLA 策略设置
+          </Button>
           <Button icon={<LineChartOutlined />} onClick={openKpiSettings}>
             指标设置
           </Button>
@@ -333,6 +339,12 @@ body{padding:16px;font-family:-apple-system,BlinkMacSystemFont,"Segoe UI","PingF
           closeKpiSettings();
           handleRefresh();
         }}
+      />
+      <SlaPolicySettingsModal
+        open={slaPolicyOpen}
+        onClose={() => setSlaPolicyOpen(false)}
+        teams={teams}
+        onSaved={() => handleRefresh()}
       />
     </div>
   );

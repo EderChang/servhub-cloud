@@ -1442,4 +1442,68 @@ export class AnalysisService {
       thresholds: nextThresholds,
     };
   }
+
+  // ====== SLA 策略 CRUD ======
+
+  async listSlaPolicies(): Promise<SlaPolicyRow[]> {
+    return (await this.prisma.slaPolicy.findMany({
+      orderBy: { createdAt: 'asc' },
+    })) as SlaPolicyRow[];
+  }
+
+  async createSlaPolicy(dto: {
+    name: string;
+    ticketType?: string;
+    priority?: string;
+    teamId?: string;
+    responseTargetMins: number;
+    resolveTargetMins: number;
+    useWorkHours?: boolean;
+    isActive?: boolean;
+  }): Promise<SlaPolicyRow> {
+    return (await this.prisma.slaPolicy.create({
+      data: {
+        name: dto.name,
+        ticketType: dto.ticketType ?? null,
+        priority: dto.priority ?? null,
+        teamId: dto.teamId ?? null,
+        responseTargetMins: dto.responseTargetMins,
+        resolveTargetMins: dto.resolveTargetMins,
+        useWorkHours: dto.useWorkHours ?? true,
+        isActive: dto.isActive ?? true,
+      },
+    })) as SlaPolicyRow;
+  }
+
+  async updateSlaPolicy(
+    id: string,
+    dto: {
+      name?: string;
+      ticketType?: string;
+      priority?: string;
+      teamId?: string;
+      responseTargetMins?: number;
+      resolveTargetMins?: number;
+      useWorkHours?: boolean;
+      isActive?: boolean;
+    },
+  ): Promise<SlaPolicyRow> {
+    const data: Record<string, unknown> = {};
+    if (dto.name !== undefined) data.name = dto.name;
+    if (dto.ticketType !== undefined) data.ticketType = dto.ticketType || null;
+    if (dto.priority !== undefined) data.priority = dto.priority || null;
+    if (dto.teamId !== undefined) data.teamId = dto.teamId || null;
+    if (dto.responseTargetMins !== undefined) data.responseTargetMins = dto.responseTargetMins;
+    if (dto.resolveTargetMins !== undefined) data.resolveTargetMins = dto.resolveTargetMins;
+    if (dto.useWorkHours !== undefined) data.useWorkHours = dto.useWorkHours;
+    if (dto.isActive !== undefined) data.isActive = dto.isActive;
+    return (await this.prisma.slaPolicy.update({
+      where: { id },
+      data,
+    })) as SlaPolicyRow;
+  }
+
+  async deleteSlaPolicy(id: string): Promise<void> {
+    await this.prisma.slaPolicy.delete({ where: { id } });
+  }
 }

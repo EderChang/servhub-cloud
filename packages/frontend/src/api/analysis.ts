@@ -119,6 +119,31 @@ export interface KpiSettingsResult {
   thresholds: Record<string, KpiThreshold>;
 }
 
+export interface SlaPolicy {
+  id: string;
+  name: string;
+  ticketType: string | null;
+  priority: string | null;
+  teamId: string | null;
+  responseTargetMins: number;
+  resolveTargetMins: number;
+  useWorkHours: boolean;
+  isActive: boolean;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface SlaPolicyInput {
+  name: string;
+  ticketType?: string;
+  priority?: string;
+  teamId?: string;
+  responseTargetMins: number;
+  resolveTargetMins: number;
+  useWorkHours?: boolean;
+  isActive?: boolean;
+}
+
 export interface AnalysisQueryParams {
   startDate?: string;
   endDate?: string;
@@ -169,4 +194,12 @@ export const analysisApi = {
     thresholds?: Record<string, KpiThreshold>;
   }) =>
     request<KpiSettingsResult>({ method: 'PUT', url: '/analysis/kpi-settings', data }),
+  listSlaPolicies: () =>
+    request<SlaPolicy[]>({ method: 'GET', url: '/analysis/sla-policies' }),
+  createSlaPolicy: (data: SlaPolicyInput) =>
+    request<SlaPolicy>({ method: 'POST', url: '/analysis/sla-policies', data }),
+  updateSlaPolicy: (id: string, data: Partial<SlaPolicyInput>) =>
+    request<SlaPolicy>({ method: 'PUT', url: `/analysis/sla-policies/${id}`, data }),
+  deleteSlaPolicy: (id: string) =>
+    request<void>({ method: 'DELETE', url: `/analysis/sla-policies/${id}` }),
 };
