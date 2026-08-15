@@ -40,6 +40,17 @@ const DEFAULT_SETTING: WorkHoursSetting = {
   timezone: 'Asia/Shanghai',
 };
 
+// 字符串时间 <-> dayjs 的转换辅助
+const parseTimeStr = (s?: string | null): dayjs.Dayjs | null => {
+  if (!s) return null;
+  const d = dayjs(s, 'HH:mm');
+  return d.isValid() ? d : null;
+};
+const formatTime = (d: dayjs.Dayjs | null | undefined, fallback: string): string => {
+  if (!d || !d.isValid()) return fallback;
+  return d.format('HH:mm');
+};
+
 function DateListEditor({
   value,
   onChange,
@@ -100,10 +111,21 @@ export default function WorkHoursSettingsModal({
       .getWorkHours()
       .then((res) => {
         if (!active) return;
-        form.setFieldsValue({ ...DEFAULT_SETTING, ...res });
+        const merged = { ...DEFAULT_SETTING, ...res };
+        form.setFieldsValue({
+          ...merged,
+          dailyStartTime: (parseTimeStr(merged.dailyStartTime) ?? parseTimeStr(DEFAULT_SETTING.dailyStartTime)) as unknown as string,
+          dailyEndTime: (parseTimeStr(merged.dailyEndTime) ?? parseTimeStr(DEFAULT_SETTING.dailyEndTime)) as unknown as string,
+        });
       })
       .catch(() => {
-        if (active) form.setFieldsValue(DEFAULT_SETTING);
+        if (active) {
+          form.setFieldsValue({
+            ...DEFAULT_SETTING,
+            dailyStartTime: parseTimeStr(DEFAULT_SETTING.dailyStartTime) as unknown as string,
+            dailyEndTime: parseTimeStr(DEFAULT_SETTING.dailyEndTime) as unknown as string,
+          });
+        }
       })
       .finally(() => {
         if (active) setLoading(false);
@@ -117,7 +139,13 @@ export default function WorkHoursSettingsModal({
     try {
       const values = await form.validateFields();
       setSaving(true);
-      await analysisApi.saveWorkHours(values);
+      // 将 dayjs 时间转为字符串后提交
+      const payload: Partial<WorkHoursSetting> = {
+        ...values,
+        dailyStartTime: formatTime(values.dailyStartTime as unknown as dayjs.Dayjs, DEFAULT_SETTING.dailyStartTime),
+        dailyEndTime: formatTime(values.dailyEndTime as unknown as dayjs.Dayjs, DEFAULT_SETTING.dailyEndTime),
+      };
+      await analysisApi.saveWorkHours(payload);
       message.success('工作时间设置已保存');
       onSaved?.();
       onClose();
@@ -141,7 +169,11 @@ export default function WorkHoursSettingsModal({
       <Form
         form={form}
         layout="vertical"
-        initialValues={DEFAULT_SETTING}
+        initialValues={{
+          ...DEFAULT_SETTING,
+          dailyStartTime: parseTimeStr(DEFAULT_SETTING.dailyStartTime) as unknown as string,
+          dailyEndTime: parseTimeStr(DEFAULT_SETTING.dailyEndTime) as unknown as string,
+        }}
         disabled={loading}
       >
         <Form.Item

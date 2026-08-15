@@ -104,6 +104,21 @@ export interface WorkHoursSetting {
   timezone: string;
 }
 
+export interface KpiThreshold {
+  good?: number;
+  warn?: number;
+  goodColor?: string;
+  warnColor?: string;
+  badColor?: string;
+}
+
+export interface KpiSettingsResult {
+  viewKey: string;
+  selectedKpis: string[];
+  kpiOrder: string[];
+  thresholds: Record<string, KpiThreshold>;
+}
+
 export interface AnalysisQueryParams {
   startDate?: string;
   endDate?: string;
@@ -145,4 +160,13 @@ export const analysisApi = {
     request<WorkHoursSetting>({ method: 'GET', url: '/analysis/work-hours' }),
   saveWorkHours: (data: Partial<WorkHoursSetting>) =>
     request<WorkHoursSetting>({ method: 'PUT', url: '/analysis/work-hours', data }),
+  getKpiSettings: (viewKey: string) =>
+    request<KpiSettingsResult>({ method: 'GET', url: `/analysis/kpi-settings/${viewKey}` }),
+  saveKpiSettings: (data: {
+    viewKey: string;
+    selectedKpis?: string[];
+    kpiOrder?: string[];
+    thresholds?: Record<string, KpiThreshold>;
+  }) =>
+    request<KpiSettingsResult>({ method: 'PUT', url: '/analysis/kpi-settings', data }),
 };

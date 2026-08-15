@@ -3,6 +3,7 @@ import ReactDOM from 'react-dom/client';
 import { ConfigProvider, App as AntdApp, theme } from 'antd';
 import zhCN from 'antd/locale/zh_CN';
 import dayjs from 'dayjs';
+import customParseFormat from 'dayjs/plugin/customParseFormat';
 import 'dayjs/locale/zh-cn';
 import App from './App';
 import './styles/design-tokens.css';
@@ -12,6 +13,7 @@ import { settingsApi } from './api';
 import { echartsLightTheme, echartsDarkTheme } from './styles/echarts-theme';
 import * as echarts from 'echarts';
 
+dayjs.extend(customParseFormat);
 dayjs.locale('zh-cn');
 
 // 注册 ECharts 自定义主题

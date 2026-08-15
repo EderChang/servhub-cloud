@@ -4,6 +4,7 @@ import ReactECharts from 'echarts-for-react';
 import { analysisApi, type AnalysisQueryParams, type FlowAnalysisResult } from '../../../api/analysis';
 import { useThemeStore } from '../../../stores/theme';
 import { formatMinutes, percent, statusLabel } from '../utils';
+import ErrorBoundary from '../../../components/ErrorBoundary';
 
 interface FlowPanelProps {
   queryParams: AnalysisQueryParams;
@@ -65,16 +66,26 @@ export default function FlowPanel({ queryParams, refreshKey, viewMode = "all" }:
 
   if (loading) {
     return (
-      <div style={{ padding: 48, textAlign: 'center' }}>
-        <Spin />
-      </div>
+      <ErrorBoundary>
+        <div style={{ padding: 48, textAlign: 'center' }}>
+          <Spin />
+        </div>
+      </ErrorBoundary>
     );
   }
   if (error) {
-    return <Alert type="error" message={error} showIcon style={{ margin: 16 }} />;
+    return (
+      <ErrorBoundary>
+        <Alert type="error" message={error} showIcon style={{ margin: 16 }} />
+      </ErrorBoundary>
+    );
   }
   if (!data) {
-    return <Empty description="暂无数据" style={{ padding: 48 }} />;
+    return (
+      <ErrorBoundary>
+        <Empty description="暂无数据" style={{ padding: 48 }} />
+      </ErrorBoundary>
+    );
   }
 
   const agentColumns = [
@@ -118,7 +129,7 @@ export default function FlowPanel({ queryParams, refreshKey, viewMode = "all" }:
       title: '环节',
       dataIndex: 'stage',
       render: (v: string, row: FlowAnalysisResult['stageDwell'][number]) =>
-        row.stageLabel ?? v.split('->').map((s) => statusLabel(s)).join(' → '),
+        row?.stageLabel ?? (v ?? '').split('->').map((s) => statusLabel(s)).join(' → '),
     },
     {
       title: '平均停留',
@@ -147,29 +158,31 @@ export default function FlowPanel({ queryParams, refreshKey, viewMode = "all" }:
       { title: "优秀员工", value: topAgents.map((a) => a.userName).filter(Boolean).join(" / ") || "-", color: "#fa8c16" },
     ];
     return (
-      <div style={{ paddingTop: 12 }}>
-        <Row gutter={[12, 12]} style={{ marginBottom: 12 }}>
-          {kpiCards.map((kpi) => (
-            <Col xs={12} md={6} key={kpi.title}>
-              <Card size="small" style={{ borderTop: `3px solid ${kpi.color}` }}>
-                <div style={{ color: "var(--ant-color-text-secondary)", fontSize: 13 }}>{kpi.title}</div>
-                <div style={{ fontSize: 22, fontWeight: 700, marginTop: 4, wordBreak: "break-all" }}>
-                  {kpi.value}
-                </div>
-              </Card>
-            </Col>
-          ))}
-        </Row>
-        <Card title="全员效率排行" size="small">
-          <Table
-            rowKey="userId"
-            size="small"
-            columns={agentColumns}
-            dataSource={agentList}
-            pagination={{ pageSize: 12 }}
-          />
-        </Card>
-      </div>
+      <ErrorBoundary>
+        <div style={{ paddingTop: 12 }}>
+          <Row gutter={[12, 12]} style={{ marginBottom: 12 }}>
+            {kpiCards.map((kpi) => (
+              <Col xs={12} md={6} key={kpi.title}>
+                <Card size="small" style={{ borderTop: `3px solid ${kpi.color}` }}>
+                  <div style={{ color: "var(--ant-color-text-secondary)", fontSize: 13 }}>{kpi.title}</div>
+                  <div style={{ fontSize: 22, fontWeight: 700, marginTop: 4, wordBreak: "break-all" }}>
+                    {kpi.value}
+                  </div>
+                </Card>
+              </Col>
+            ))}
+          </Row>
+          <Card title="全员效率排行" size="small">
+            <Table
+              rowKey="userId"
+              size="small"
+              columns={agentColumns}
+              dataSource={agentList}
+              pagination={{ pageSize: 12 }}
+            />
+          </Card>
+        </div>
+      </ErrorBoundary>
     );
   }
   const agentList = Array.isArray(data.agentEfficiency) ? data.agentEfficiency : [];
@@ -177,73 +190,75 @@ export default function FlowPanel({ queryParams, refreshKey, viewMode = "all" }:
   const stageList = Array.isArray(data.stageDwell) ? data.stageDwell : [];
 
   return (
-    <div style={{ paddingTop: 12 }}>
-      <Tabs
-        activeKey={activeSub}
-        onChange={setActiveSub}
-        items={[
-          {
-            key: 'agent',
-            label: '人员效率',
-            children: (
-              <Card title="客服人员效率" size="small">
-                <Table
-                  rowKey="userId"
-                  size="small"
-                  columns={agentColumns}
-                  dataSource={agentList}
-                  pagination={{ pageSize: 10 }}
-                />
-              </Card>
-            ),
-          },
-          {
-            key: 'transfer',
-            label: '跨部门流转',
-            children: (
-              <Card title="跨部门流转记录" size="small">
-                <Table
-                  rowKey={(r) => `${r.fromTeam}-${r.toTeam}`}
-                  size="small"
-                  columns={transferColumns}
-                  dataSource={transferList}
-                  pagination={{ pageSize: 10 }}
-                />
-              </Card>
-            ),
-          },
-          {
-            key: 'stage',
-            label: '环节停留',
-            children: (
-              <Row gutter={[12, 12]}>
-                <Col xs={24} lg={14}>
-                  <Card title="各环节平均停留时长" size="small" styles={{ body: { padding: 8 } }}>
-                    <ReactECharts
-                      option={stageOption}
-                      theme={chartTheme}
-                      notMerge
-                      lazyUpdate
-                      style={{ width: '100%', height: 320 }}
-                    />
-                  </Card>
-                </Col>
-                <Col xs={24} lg={10}>
-                  <Card title="环节停留明细" size="small">
-                    <Table
-                      rowKey="stage"
-                      size="small"
-                      columns={stageColumns}
-                      dataSource={stageList}
-                      pagination={false}
-                    />
-                  </Card>
-                </Col>
-              </Row>
-            ),
-          },
-        ]}
-      />
-    </div>
+    <ErrorBoundary>
+      <div style={{ paddingTop: 12 }}>
+        <Tabs
+          activeKey={activeSub}
+          onChange={setActiveSub}
+          items={[
+            {
+              key: 'agent',
+              label: '人员效率',
+              children: (
+                <Card title="客服人员效率" size="small">
+                  <Table
+                    rowKey="userId"
+                    size="small"
+                    columns={agentColumns}
+                    dataSource={agentList}
+                    pagination={{ pageSize: 10 }}
+                  />
+                </Card>
+              ),
+            },
+            {
+              key: 'transfer',
+              label: '跨部门流转',
+              children: (
+                <Card title="跨部门流转记录" size="small">
+                  <Table
+                    rowKey={(r) => `${r.fromTeam}-${r.toTeam}`}
+                    size="small"
+                    columns={transferColumns}
+                    dataSource={transferList}
+                    pagination={{ pageSize: 10 }}
+                  />
+                </Card>
+              ),
+            },
+            {
+              key: 'stage',
+              label: '环节停留',
+              children: (
+                <Row gutter={[12, 12]}>
+                  <Col xs={24} lg={14}>
+                    <Card title="各环节平均停留时长" size="small" styles={{ body: { padding: 8 } }}>
+                      <ReactECharts
+                        option={stageOption}
+                        theme={chartTheme}
+                        notMerge
+                        lazyUpdate
+                        style={{ width: '100%', height: 320 }}
+                      />
+                    </Card>
+                  </Col>
+                  <Col xs={24} lg={10}>
+                    <Card title="环节停留明细" size="small">
+                      <Table
+                        rowKey="stage"
+                        size="small"
+                        columns={stageColumns}
+                        dataSource={stageList}
+                        pagination={false}
+                      />
+                    </Card>
+                  </Col>
+                </Row>
+              ),
+            },
+          ]}
+        />
+      </div>
+    </ErrorBoundary>
   );
 }

@@ -5,7 +5,7 @@ import {
 } from '@nestjs/common';
 import { Prisma } from '@prisma/client';
 import { PrismaService } from '../../prisma/prisma.service';
-import { fromJsonString } from '../../common/utils/index';
+import { fromJsonString, toJsonString } from '../../common/utils/index';
 
 // ====== 通用工具函数 ======
 
@@ -1370,5 +1370,76 @@ export class AnalysisService {
       create: { userId, viewKey, widgets },
       update: { widgets },
     });
+  }
+
+  // ====== 关键指标自定义设置 (KPI) ======
+
+  async getKpiSettings(
+    userId: string,
+    viewKey: string,
+  ): Promise<{
+    viewKey: string;
+    selectedKpis: string[];
+    kpiOrder: string[];
+    thresholds: Record<string, { good?: number; warn?: number; goodColor?: string; warnColor?: string; badColor?: string }>;
+  }> {
+    try {
+      const row = await this.prisma.analysisKpiSetting.findUnique({
+        where: { userId_viewKey: { userId, viewKey } },
+      });
+      if (row) {
+        return {
+          viewKey,
+          selectedKpis: parseJsonArray<string>(row.selectedKpis, []),
+          kpiOrder: parseJsonArray<string>(row.kpiOrder, []),
+          thresholds: fromJsonString<Record<string, { good?: number; warn?: number; goodColor?: string; warnColor?: string; badColor?: string }>>(
+            row.thresholds,
+            {},
+          ),
+        };
+      }
+    } catch (error) {
+      this.logger.warn(`getKpiSettings failed, fallback to defaults: ${error instanceof Error ? error.message : String(error)}`);
+    }
+    return { viewKey, selectedKpis: [], kpiOrder: [], thresholds: {} };
+  }
+
+  async saveKpiSettings(
+    userId: string,
+    dto: {
+      viewKey: string;
+      selectedKpis?: string[];
+      kpiOrder?: string[];
+      thresholds?: Record<string, unknown>;
+    },
+  ): Promise<{
+    viewKey: string;
+    selectedKpis: string[];
+    kpiOrder: string[];
+    thresholds: Record<string, unknown>;
+  }> {
+    const current = await this.getKpiSettings(userId, dto.viewKey);
+    const nextSelected = Array.isArray(dto.selectedKpis) ? dto.selectedKpis : current.selectedKpis;
+    const nextOrder = Array.isArray(dto.kpiOrder) ? dto.kpiOrder : current.kpiOrder;
+    const nextThresholds =
+      dto.thresholds && typeof dto.thresholds === 'object' ? dto.thresholds : current.thresholds;
+    const payload = {
+      userId,
+      viewKey: dto.viewKey,
+      selectedKpis: JSON.stringify(nextSelected),
+      kpiOrder: JSON.stringify(nextOrder),
+      thresholds: toJsonString(nextThresholds),
+    };
+    await this.prisma.analysisKpiSetting.upsert({
+      where: { userId_viewKey: { userId, viewKey: dto.viewKey } },
+      create: payload,
+      update: payload,
+    });
+    return {
+      viewKey: dto.viewKey,
+      selectedKpis: nextSelected,
+      kpiOrder: nextOrder,
+      thresholds: nextThresholds,
+    };
   }
 }

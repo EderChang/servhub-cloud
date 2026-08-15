@@ -12,6 +12,7 @@ import {
 } from 'antd';
 import {
   CameraOutlined,
+  LineChartOutlined,
   ReloadOutlined,
   SettingOutlined,
 } from '@ant-design/icons';
@@ -24,7 +25,10 @@ import DurationPanel from './components/DurationPanel';
 import SlicePanel from './components/SlicePanel';
 import FlowPanel from './components/FlowPanel';
 import TimeSeriesPanel from './components/TimeSeriesPanel';
+import EmployeePanel from './components/EmployeePanel';
 import WorkHoursSettingsModal from './components/WorkHoursSettingsModal';
+import KpiSettingsModal from './components/KpiSettingsModal';
+import type { ViewKey } from './kpiCatalog';
 
 const { RangePicker } = DatePicker;
 const { Title } = Typography;
@@ -67,6 +71,7 @@ export default function AnalysisDashboard() {
   const [activeTab, setActiveTab] = useState<string>(initialTab);
   const [refreshKey, setRefreshKey] = useState(0);
   const [workHoursOpen, setWorkHoursOpen] = useState(searchParams.get('tab') === 'settings');
+  const [kpiSettingsOpen, setKpiSettingsOpen] = useState(false);
   const contentRef = useRef<HTMLDivElement>(null);
 
   // 监听 tab URL 参数变化
@@ -102,6 +107,14 @@ export default function AnalysisDashboard() {
       next.delete('tab');
       setSearchParams(next, { replace: true });
     }
+  };
+
+  const openKpiSettings = () => {
+    setKpiSettingsOpen(true);
+  };
+
+  const closeKpiSettings = () => {
+    setKpiSettingsOpen(false);
   };
 
   // 加载团队列表
@@ -255,7 +268,7 @@ body{padding:16px;font-family:-apple-system,BlinkMacSystemFont,"Segoe UI","PingF
     {
       key: 'employee',
       label: '员工能效',
-      children: <FlowPanel queryParams={queryParams} refreshKey={refreshKey} viewMode="employee" />,
+      children: <EmployeePanel queryParams={queryParams} refreshKey={refreshKey} />,
     },
   ];
 
@@ -291,6 +304,9 @@ body{padding:16px;font-family:-apple-system,BlinkMacSystemFont,"Segoe UI","PingF
           <Button icon={<SettingOutlined />} onClick={openWorkHoursSettings}>
             工作时间设置
           </Button>
+          <Button icon={<LineChartOutlined />} onClick={openKpiSettings}>
+            指标设置
+          </Button>
         </Space>
       </Row>
       <div ref={contentRef}>
@@ -306,6 +322,15 @@ body{padding:16px;font-family:-apple-system,BlinkMacSystemFont,"Segoe UI","PingF
         onClose={closeWorkHoursSettings}
         onSaved={() => {
           closeWorkHoursSettings();
+          handleRefresh();
+        }}
+      />
+      <KpiSettingsModal
+        open={kpiSettingsOpen}
+        viewKey={(activeTab as ViewKey) ?? 'overview'}
+        onClose={closeKpiSettings}
+        onSaved={() => {
+          closeKpiSettings();
           handleRefresh();
         }}
       />

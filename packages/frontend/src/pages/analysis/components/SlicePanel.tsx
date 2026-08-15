@@ -24,6 +24,7 @@ import {
   type SliceAnalysisResult,
 } from '../../../api/analysis';
 import { useThemeStore } from '../../../stores/theme';
+import ErrorBoundary from '../../../components/ErrorBoundary';
 
 interface SlicePanelProps {
   queryParams: AnalysisQueryParams;
@@ -187,20 +188,23 @@ export default function SlicePanel({ queryParams, refreshKey }: SlicePanelProps)
     { title: '工单数', dataIndex: 'count' },
   ];
 
+  const groupsSafe = Array.isArray(data?.groups) ? data.groups : [];
+
   return (
-    <div className="analysis-slice-panel" style={{ paddingTop: 12 }}>
-      <Row gutter={[12, 12]}>
-        <Col xs={24} lg={8}>
-          <Card title="切片维度" size="small">
-            <Row gutter={[8, 8]}>
-              <Col span={24}>
-                <Select
-                  style={{ width: '100%' }}
-                  value={groupBy}
-                  onChange={setGroupBy}
-                  options={GROUP_OPTIONS}
-                />
-              </Col>
+    <ErrorBoundary>
+      <div className="analysis-slice-panel" style={{ paddingTop: 12 }}>
+        <Row gutter={[12, 12]}>
+          <Col xs={24} lg={8}>
+            <Card title="切片维度" size="small">
+              <Row gutter={[8, 8]}>
+                <Col span={24}>
+                  <Select
+                    style={{ width: '100%' }}
+                    value={groupBy}
+                    onChange={setGroupBy}
+                    options={GROUP_OPTIONS}
+                  />
+                </Col>
               <Col span={12}>
                 <Select
                   style={{ width: '100%' }}
@@ -277,7 +281,7 @@ export default function SlicePanel({ queryParams, refreshKey }: SlicePanelProps)
             </div>
           ) : error ? (
             <Alert type="error" message={error} showIcon />
-          ) : !data || data.groups.length === 0 ? (
+          ) : !data || groupsSafe.length === 0 ? (
             <Empty description="暂无数据" style={{ padding: 48 }} />
           ) : (
             <Card title="分组柱状图" size="small" styles={{ body: { padding: 8 } }}>
@@ -293,7 +297,7 @@ export default function SlicePanel({ queryParams, refreshKey }: SlicePanelProps)
                 size="small"
                 style={{ marginTop: 8 }}
                 columns={columns}
-                dataSource={data.groups}
+                dataSource={groupsSafe}
                 pagination={false}
               />
             </Card>
@@ -343,6 +347,7 @@ export default function SlicePanel({ queryParams, refreshKey }: SlicePanelProps)
           </Form.Item>
         </Form>
       </Modal>
-    </div>
+      </div>
+    </ErrorBoundary>
   );
 }

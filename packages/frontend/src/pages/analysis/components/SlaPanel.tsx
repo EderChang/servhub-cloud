@@ -4,6 +4,11 @@ import ReactECharts from 'echarts-for-react';
 import { analysisApi, type AnalysisQueryParams, type SlaAnalysisResult } from '../../../api/analysis';
 import { useThemeStore } from '../../../stores/theme';
 import { formatMinutes, percent, priorityLabel, statusLabel, typeLabel } from '../utils';
+import {
+  resolveKpiDisplayColor,
+  useKpiSettings,
+  type KpiCatalogItem,
+} from '../kpiCatalog';
 
 interface SlaPanelProps {
   queryParams: AnalysisQueryParams;
@@ -24,6 +29,8 @@ export default function SlaPanel({ queryParams, refreshKey }: SlaPanelProps) {
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
+  const kpiSettings = useKpiSettings('sla', refreshKey);
+
   useEffect(() => {
     let active = true;
     setLoading(true);
@@ -43,6 +50,71 @@ export default function SlaPanel({ queryParams, refreshKey }: SlaPanelProps) {
       active = false;
     };
   }, [queryParams, refreshKey]);
+
+  const kpiNumericValues = useMemo<Record<string, number | null>>(() => {
+    return {
+      total: data?.total ?? null,
+      compliant: data?.compliant ?? null,
+      overdue: data?.overdue ?? null,
+      'compliance-rate': data?.complianceRate ?? null,
+      'avg-response-mins': data?.avgResponseMins ?? null,
+      'avg-resolve-mins': data?.avgResolveMins ?? null,
+    };
+  }, [data]);
+
+  const formatKpiValue = (item: KpiCatalogItem): { value: string | number; sub?: string } => {
+    switch (item.id) {
+      case 'total':
+        return { value: data?.total ?? 0, sub: 'SLA 覆盖工单总数' };
+      case 'compliant':
+        return { value: data?.compliant ?? 0, sub: '全阶段均达标的工单' };
+      case 'overdue':
+        return { value: data?.overdue ?? 0, sub: '任一阶段超时的工单' };
+      case 'compliance-rate':
+        return {
+          value: percent(data?.complianceRate ?? 0),
+          sub: `达标 ${data?.compliant ?? 0} / 总计 ${data?.total ?? 0}`,
+        };
+      case 'avg-response-mins':
+        return {
+          value: formatMinutes(data?.avgResponseMins),
+          sub: 'SLA 响应阶段平均时长',
+        };
+      case 'avg-resolve-mins':
+        return {
+          value: formatMinutes(data?.avgResolveMins),
+          sub: 'SLA 解决阶段平均时长',
+        };
+      default:
+        return { value: '-' };
+    }
+  };
+
+  const displayKpis = useMemo(() => {
+    const list: Array<{
+      id: string;
+      title: string;
+      value: string | number;
+      sub?: string;
+      color: string;
+    }> = [];
+    kpiSettings.kpiOrder.forEach((id) => {
+      if (!kpiSettings.selectedKpis.includes(id)) return;
+      const item = kpiSettings.catalogMap[id];
+      if (!item) return;
+      const numeric = kpiNumericValues[id];
+      const threshold = kpiSettings.thresholds[id];
+      const color = resolveKpiDisplayColor(
+        numeric,
+        threshold,
+        item.direction,
+        item.defaultColor,
+      );
+      const { value, sub } = formatKpiValue(item);
+      list.push({ id, title: item.title, value, sub, color });
+    });
+    return list;
+  }, [kpiSettings, kpiNumericValues, data]);
 
   const priorityBarOption = useMemo(() => {
     const rows = data?.byPriority ?? [];
@@ -170,27 +242,21 @@ export default function SlaPanel({ queryParams, refreshKey }: SlaPanelProps) {
     },
   ];
 
-  const kpiCards = [
-    { title: '总工单数', value: data.total, color: '#1677ff' },
-    { title: '达标数', value: data.compliant, color: '#52c41a' },
-    { title: '超时数', value: data.overdue, color: '#f5222d' },
-    {
-      title: '达标率',
-      value: percent(data.complianceRate),
-      color: '#722ed1',
-    },
-  ];
-
   return (
     <div style={{ paddingTop: 12 }}>
       <Row gutter={[12, 12]}>
-        {kpiCards.map((kpi) => (
-          <Col xs={12} md={6} key={kpi.title}>
+        {displayKpis.map((kpi) => (
+          <Col xs={12} md={6} key={kpi.id}>
             <Card size="small" style={{ borderTop: `3px solid ${kpi.color}` }}>
               <div style={{ color: 'var(--ant-color-text-secondary)', fontSize: 13 }}>
                 {kpi.title}
               </div>
               <div style={{ fontSize: 26, fontWeight: 700, marginTop: 4 }}>{kpi.value}</div>
+              {kpi.sub && (
+                <div style={{ fontSize: 12, color: 'var(--ant-color-text-tertiary)', marginTop: 4 }}>
+                  {kpi.sub}
+                </div>
+              )}
             </Card>
           </Col>
         ))}

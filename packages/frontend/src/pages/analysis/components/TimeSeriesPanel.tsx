@@ -3,6 +3,7 @@ import { Alert, Card, Col, Empty, Row, Segmented, Spin } from 'antd';
 import ReactECharts from 'echarts-for-react';
 import { analysisApi, type AnalysisQueryParams, type TimeSeriesResult } from '../../../api/analysis';
 import { useThemeStore } from '../../../stores/theme';
+import ErrorBoundary from '../../../components/ErrorBoundary';
 
 interface TimeSeriesPanelProps {
   queryParams: AnalysisQueryParams;
@@ -153,58 +154,62 @@ export default function TimeSeriesPanel({ queryParams, refreshKey }: TimeSeriesP
     };
   }, [data]);
 
+  const seriesSafe = Array.isArray(data?.series) ? data.series : [];
+
   return (
-    <div style={{ paddingTop: 12 }}>
-      <Row justify="space-between" align="middle" style={{ marginBottom: 12 }}>
-        <Segmented options={GRANULARITY_OPTIONS} value={granularity} onChange={(v) => setGranularity(v as Granularity)} />
-      </Row>
+    <ErrorBoundary>
+      <div style={{ paddingTop: 12 }}>
+        <Row justify="space-between" align="middle" style={{ marginBottom: 12 }}>
+          <Segmented options={GRANULARITY_OPTIONS} value={granularity} onChange={(v) => setGranularity(v as Granularity)} />
+        </Row>
 
-      {loading ? (
-        <div style={{ padding: 48, textAlign: 'center' }}>
-          <Spin />
-        </div>
-      ) : error ? (
-        <Alert type="error" message={error} showIcon />
-      ) : !data || data.series.length === 0 ? (
-        <Empty description="暂无数据" style={{ padding: 48 }} />
-      ) : (
-        <>
-          <Card title="时序趋势" size="small" styles={{ body: { padding: 8 } }}>
-            <ReactECharts
-              option={seriesOption}
-              theme={chartTheme}
-              notMerge
-              lazyUpdate
-              style={{ width: '100%', height: 320 }}
-            />
-          </Card>
+        {loading ? (
+          <div style={{ padding: 48, textAlign: 'center' }}>
+            <Spin />
+          </div>
+        ) : error ? (
+          <Alert type="error" message={error} showIcon />
+        ) : !data || seriesSafe.length === 0 ? (
+          <Empty description="暂无数据" style={{ padding: 48 }} />
+        ) : (
+          <>
+            <Card title="时序趋势" size="small" styles={{ body: { padding: 8 } }}>
+              <ReactECharts
+                option={seriesOption}
+                theme={chartTheme}
+                notMerge
+                lazyUpdate
+                style={{ width: '100%', height: 320 }}
+              />
+            </Card>
 
-          <Row gutter={[12, 12]} style={{ marginTop: 12 }}>
-            <Col xs={24} lg={12}>
-              <Card title="高峰时段" size="small" styles={{ body: { padding: 8 } }}>
-                <ReactECharts
-                  option={peakOption}
-                  theme={chartTheme}
-                  notMerge
-                  lazyUpdate
-                  style={{ width: '100%', height: 280 }}
-                />
-              </Card>
-            </Col>
-            <Col xs={24} lg={12}>
-              <Card title="拥堵趋势" size="small" styles={{ body: { padding: 8 } }}>
-                <ReactECharts
-                  option={congestionOption}
-                  theme={chartTheme}
-                  notMerge
-                  lazyUpdate
-                  style={{ width: '100%', height: 280 }}
-                />
-              </Card>
-            </Col>
-          </Row>
-        </>
-      )}
-    </div>
+            <Row gutter={[12, 12]} style={{ marginTop: 12 }}>
+              <Col xs={24} lg={12}>
+                <Card title="高峰时段" size="small" styles={{ body: { padding: 8 } }}>
+                  <ReactECharts
+                    option={peakOption}
+                    theme={chartTheme}
+                    notMerge
+                    lazyUpdate
+                    style={{ width: '100%', height: 280 }}
+                  />
+                </Card>
+              </Col>
+              <Col xs={24} lg={12}>
+                <Card title="拥堵趋势" size="small" styles={{ body: { padding: 8 } }}>
+                  <ReactECharts
+                    option={congestionOption}
+                    theme={chartTheme}
+                    notMerge
+                    lazyUpdate
+                    style={{ width: '100%', height: 280 }}
+                  />
+                </Card>
+              </Col>
+            </Row>
+          </>
+        )}
+      </div>
+    </ErrorBoundary>
   );
 }

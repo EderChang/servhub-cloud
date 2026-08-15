@@ -4,6 +4,11 @@ import ReactECharts from 'echarts-for-react';
 import { analysisApi, type AnalysisQueryParams, type DurationAnalysisResult } from '../../../api/analysis';
 import { useThemeStore } from '../../../stores/theme';
 import { formatMinutes, priorityLabel } from '../utils';
+import {
+  resolveKpiDisplayColor,
+  useKpiSettings,
+  type KpiCatalogItem,
+} from '../kpiCatalog';
 
 interface DurationPanelProps {
   queryParams: AnalysisQueryParams;
@@ -16,6 +21,8 @@ export default function DurationPanel({ queryParams, refreshKey }: DurationPanel
   const [data, setData] = useState<DurationAnalysisResult | null>(null);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
+
+  const kpiSettings = useKpiSettings('duration', refreshKey);
 
   useEffect(() => {
     let active = true;
@@ -36,6 +43,80 @@ export default function DurationPanel({ queryParams, refreshKey }: DurationPanel
       active = false;
     };
   }, [queryParams, refreshKey]);
+
+  const kpiNumericValues = useMemo<Record<string, number | null>>(() => {
+    return {
+      'avg-response': data?.avgResponseMins ?? null,
+      'avg-processing': data?.avgProcessingMins ?? null,
+      'avg-closure': data?.avgClosureMins ?? null,
+      'median-response': data?.medianResponseMins ?? null,
+      'median-processing': data?.medianProcessingMins ?? null,
+      'median-closure': data?.medianClosureMins ?? null,
+    };
+  }, [data]);
+
+  const formatKpiValue = (item: KpiCatalogItem): { value: string | number; sub?: string } => {
+    switch (item.id) {
+      case 'avg-response':
+        return {
+          value: formatMinutes(data?.avgResponseMins),
+          sub: `中位数 ${formatMinutes(data?.medianResponseMins)}`,
+        };
+      case 'avg-processing':
+        return {
+          value: formatMinutes(data?.avgProcessingMins),
+          sub: `中位数 ${formatMinutes(data?.medianProcessingMins)}`,
+        };
+      case 'avg-closure':
+        return {
+          value: formatMinutes(data?.avgClosureMins),
+          sub: `中位数 ${formatMinutes(data?.medianClosureMins)}`,
+        };
+      case 'median-response':
+        return {
+          value: formatMinutes(data?.medianResponseMins),
+          sub: `均值 ${formatMinutes(data?.avgResponseMins)}`,
+        };
+      case 'median-processing':
+        return {
+          value: formatMinutes(data?.medianProcessingMins),
+          sub: `均值 ${formatMinutes(data?.avgProcessingMins)}`,
+        };
+      case 'median-closure':
+        return {
+          value: formatMinutes(data?.medianClosureMins),
+          sub: `均值 ${formatMinutes(data?.avgClosureMins)}`,
+        };
+      default:
+        return { value: '-' };
+    }
+  };
+
+  const displayKpis = useMemo(() => {
+    const list: Array<{
+      id: string;
+      title: string;
+      value: string | number;
+      sub?: string;
+      color: string;
+    }> = [];
+    kpiSettings.kpiOrder.forEach((id) => {
+      if (!kpiSettings.selectedKpis.includes(id)) return;
+      const item = kpiSettings.catalogMap[id];
+      if (!item) return;
+      const numeric = kpiNumericValues[id];
+      const threshold = kpiSettings.thresholds[id];
+      const color = resolveKpiDisplayColor(
+        numeric,
+        threshold,
+        item.direction,
+        item.defaultColor,
+      );
+      const { value, sub } = formatKpiValue(item);
+      list.push({ id, title: item.title, value, sub, color });
+    });
+    return list;
+  }, [kpiSettings, kpiNumericValues, data]);
 
   const distributionOption = useMemo(() => {
     const rows = data?.distribution ?? [];
@@ -80,27 +161,6 @@ export default function DurationPanel({ queryParams, refreshKey }: DurationPanel
     return <Empty description="暂无数据" style={{ padding: 48 }} />;
   }
 
-  const kpiCards = [
-    {
-      title: '平均响应时长',
-      value: formatMinutes(data.avgResponseMins),
-      sub: `中位数 ${formatMinutes(data.medianResponseMins)}`,
-      color: '#1677ff',
-    },
-    {
-      title: '平均处理时长',
-      value: formatMinutes(data.avgProcessingMins),
-      sub: `中位数 ${formatMinutes(data.medianProcessingMins)}`,
-      color: '#13c2c2',
-    },
-    {
-      title: '平均闭环时长',
-      value: formatMinutes(data.avgClosureMins),
-      sub: `中位数 ${formatMinutes(data.medianClosureMins)}`,
-      color: '#722ed1',
-    },
-  ];
-
   const columns = [
     {
       title: '优先级',
@@ -116,16 +176,18 @@ export default function DurationPanel({ queryParams, refreshKey }: DurationPanel
   return (
     <div style={{ paddingTop: 12 }}>
       <Row gutter={[12, 12]}>
-        {kpiCards.map((kpi) => (
-          <Col xs={24} md={8} key={kpi.title}>
+        {displayKpis.map((kpi) => (
+          <Col xs={12} md={8} key={kpi.id}>
             <Card size="small" style={{ borderTop: `3px solid ${kpi.color}` }}>
               <div style={{ color: 'var(--ant-color-text-secondary)', fontSize: 13 }}>
                 {kpi.title}
               </div>
               <div style={{ fontSize: 26, fontWeight: 700, marginTop: 4 }}>{kpi.value}</div>
-              <div style={{ fontSize: 12, color: 'var(--ant-color-text-tertiary)', marginTop: 4 }}>
-                {kpi.sub}
-              </div>
+              {kpi.sub && (
+                <div style={{ fontSize: 12, color: 'var(--ant-color-text-tertiary)', marginTop: 4 }}>
+                  {kpi.sub}
+                </div>
+              )}
             </Card>
           </Col>
         ))}

@@ -975,10 +975,26 @@ model AnalysisCustomField {
 model AnalysisDashboardLayout {
   id          String   @id @default(cuid())
   userId      String
-  viewKey     String   // sla / duration / slice / flow / timeseries / overview
+  viewKey     String   // sla / duration / slice / flow / timeseries / overview / employee
   widgets     String   // JSON: 布局配置
   createdAt   DateTime @default(now())
   updatedAt   DateTime @updatedAt
 
   @@unique([userId, viewKey])
 }
+
+/// 效能分析 - 关键指标自定义设置（按用户+视图粒度）
+model AnalysisKpiSetting {
+  id            String   @id @default(cuid())
+  userId        String
+  viewKey       String   // overview / sla / duration / employee / flow / timeseries / slice
+  selectedKpis  String   // JSON string[] : 勾选展示的指标 ID
+  kpiOrder      String   // JSON string[] : 指标展示顺序
+  thresholds    String   // JSON { [kpiId]: { good: number, warn: number, goodColor?: string, warnColor?: string, badColor?: string } }
+  createdAt     DateTime @default(now())
+  updatedAt     DateTime @updatedAt
+
+  @@unique([userId, viewKey])
+  @@index([userId])
+}
+

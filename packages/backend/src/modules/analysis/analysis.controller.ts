@@ -21,6 +21,7 @@ import {
   CreateCustomFieldDto,
   UpdateCustomFieldDto,
   WorkHoursSettingDto,
+  SaveKpiSettingsDto,
 } from './dto';
 
 @ApiTags('客服效能分析')
@@ -95,18 +96,6 @@ export class AnalysisController {
     return this.analysisService.getDashboardLayout(user.id, viewKey);
   }
 
-  @Get('work-hours')
-  @ApiOperation({ summary: '获取工作时间设置' })
-  getWorkHoursSetting() {
-    return this.analysisService.getWorkHoursSetting();
-  }
-
-  @Put('work-hours')
-  @ApiOperation({ summary: '保存工作时间设置' })
-  saveWorkHoursSetting(@Body() body: WorkHoursSettingDto) {
-    return this.analysisService.saveWorkHoursSetting(body);
-  }
-
   @Put('dashboard/:viewKey')
   @ApiOperation({ summary: '保存看板布局' })
   saveDashboardLayout(
@@ -119,5 +108,35 @@ export class AnalysisController {
       viewKey,
       body.widgets,
     );
+  }
+
+  @Get('work-hours')
+  @ApiOperation({ summary: '获取工作时间设置' })
+  getWorkHoursSetting() {
+    return this.analysisService.getWorkHoursSetting();
+  }
+
+  @Put('work-hours')
+  @ApiOperation({ summary: '保存工作时间设置' })
+  saveWorkHoursSetting(@Body() body: WorkHoursSettingDto) {
+    return this.analysisService.saveWorkHoursSetting(body);
+  }
+
+  @Get('kpi-settings/:viewKey')
+  @ApiOperation({ summary: '获取效能分析关键指标自定义设置' })
+  getKpiSettings(
+    @Param('viewKey') viewKey: string,
+    @CurrentUser() user: AuthenticatedUser,
+  ) {
+    return this.analysisService.getKpiSettings(user.id, viewKey);
+  }
+
+  @Put('kpi-settings')
+  @ApiOperation({ summary: '保存效能分析关键指标设置' })
+  saveKpiSettings(
+    @Body() body: SaveKpiSettingsDto,
+    @CurrentUser() user: AuthenticatedUser,
+  ) {
+    return this.analysisService.saveKpiSettings(user.id, body);
   }
 }

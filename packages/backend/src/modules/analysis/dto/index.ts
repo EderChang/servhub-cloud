@@ -169,3 +169,29 @@ export class WorkHoursSettingDto {
   @IsString()
   timezone?: string;
 }
+
+export class SaveKpiSettingsDto {
+  @ApiProperty({ description: '视图标识: overview / sla / duration / employee / flow / timeseries / slice' })
+  @IsString()
+  @MaxLength(50)
+  viewKey!: string;
+
+  @ApiPropertyOptional({ description: '勾选的关键指标 ID 列表', type: [String] })
+  @IsOptional()
+  @IsArray()
+  @IsString({ each: true })
+  selectedKpis?: string[];
+
+  @ApiPropertyOptional({ description: '指标展示顺序 (ID 列表)', type: [String] })
+  @IsOptional()
+  @IsArray()
+  @IsString({ each: true })
+  kpiOrder?: string[];
+
+  @ApiPropertyOptional({
+    description:
+      '每个指标的阈值与颜色：{ [kpiId]: { good: number, warn: number, goodColor?: string, warnColor?: string, badColor?: string } }',
+  })
+  @IsOptional()
+  thresholds?: Record<string, unknown>;
+}

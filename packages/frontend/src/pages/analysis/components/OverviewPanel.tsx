@@ -16,17 +16,16 @@ import {
   priorityLabel,
   typeLabel,
 } from '../utils';
+import {
+  resolveKpiDisplayColor,
+  useKpiSettings,
+  type KpiCatalogItem,
+} from '../kpiCatalog';
+import ErrorBoundary from '../../../components/ErrorBoundary';
 
 interface OverviewPanelProps {
   queryParams: AnalysisQueryParams;
   refreshKey?: number;
-}
-
-interface KpiItem {
-  title: string;
-  value: string | number;
-  sub?: string;
-  color: string;
 }
 
 const PRIORITY_COLORS: Record<string, string> = {
@@ -48,6 +47,8 @@ export default function OverviewPanel({ queryParams, refreshKey }: OverviewPanel
   const [statusSlice, setStatusSlice] = useState<SliceAnalysisResult | null>(null);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
+
+  const kpiSettings = useKpiSettings('overview', refreshKey);
 
   useEffect(() => {
     let active = true;
@@ -86,38 +87,117 @@ export default function OverviewPanel({ queryParams, refreshKey }: OverviewPanel
     };
   }, [queryParams, refreshKey]);
 
-  // ====== KPI 卡片 ======
-  const backlog = timeSeries?.series?.[timeSeries.series.length - 1]?.backlog ?? 0;
-  const totalCreated = timeSeries?.series?.reduce((s, r) => s + r.created, 0) ?? 0;
-  const totalResolved = timeSeries?.series?.reduce((s, r) => s + r.resolved, 0) ?? 0;
-  const resolveRate = totalCreated > 0 ? (totalResolved / totalCreated) * 100 : 0;
+  // Derived values from existing state
+  const derived = useMemo(() => {
+    const seriesSafe = Array.isArray(timeSeries?.series) ? timeSeries.series : [];
+    const backlog = seriesSafe.length > 0 ? seriesSafe[seriesSafe.length - 1]?.backlog ?? 0 : 0;
+    const totalCreated = seriesSafe.reduce((s, r) => s + r.created, 0);
+    const totalResolved = seriesSafe.reduce((s, r) => s + r.resolved, 0);
+    const resolveRate = totalCreated > 0 ? (totalResolved / totalCreated) * 100 : 0;
+    return {
+      backlog,
+      totalCreated,
+      totalResolved,
+      resolveRate,
+    };
+  }, [timeSeries]);
 
-  const kpis: KpiItem[] = [
-    {
-      title: 'SLA 达标率',
-      value: percent(sla?.complianceRate ?? 0),
-      sub: `达标 ${sla?.compliant ?? 0} / 超时 ${sla?.overdue ?? 0} / 总计 ${sla?.total ?? 0}`,
-      color: '#52c41a',
-    },
-    {
-      title: '平均响应时长',
-      value: formatMinutes(duration?.avgResponseMins),
-      sub: `中位数 ${formatMinutes(duration?.medianResponseMins)}`,
-      color: '#1677ff',
-    },
-    {
-      title: '平均闭环时长',
-      value: formatMinutes(duration?.avgClosureMins),
-      sub: `中位数 ${formatMinutes(duration?.medianClosureMins)}`,
-      color: '#722ed1',
-    },
-    {
-      title: '当前积压量',
-      value: backlog,
-      sub: `新增 ${totalCreated} / 解决 ${totalResolved} · 解决率 ${percent(resolveRate)}`,
-      color: '#faad14',
-    },
-  ];
+  // KPI numeric values map (for threshold-based coloring)
+  const kpiNumericValues = useMemo<Record<string, number | null>>(() => {
+    return {
+      'sla-compliance': sla?.complianceRate ?? null,
+      'avg-response': duration?.avgResponseMins ?? null,
+      'avg-closure': duration?.avgClosureMins ?? null,
+      backlog: derived.backlog,
+      'resolve-rate': derived.resolveRate,
+      'avg-processing': duration?.avgProcessingMins ?? null,
+      'total-created': derived.totalCreated,
+      'total-resolved': derived.totalResolved,
+    };
+  }, [sla, duration, derived]);
+
+  // Format function for display value
+  const formatKpiValue = (item: KpiCatalogItem): { value: string | number; sub?: string } => {
+    switch (item.id) {
+      case 'sla-compliance': {
+        const v = sla?.complianceRate ?? 0;
+        return {
+          value: percent(v),
+          sub: `达标 ${sla?.compliant ?? 0} / 超时 ${sla?.overdue ?? 0} / 总计 ${sla?.total ?? 0}`,
+        };
+      }
+      case 'avg-response': {
+        return {
+          value: formatMinutes(duration?.avgResponseMins),
+          sub: `中位数 ${formatMinutes(duration?.medianResponseMins)}`,
+        };
+      }
+      case 'avg-closure': {
+        return {
+          value: formatMinutes(duration?.avgClosureMins),
+          sub: `中位数 ${formatMinutes(duration?.medianClosureMins)}`,
+        };
+      }
+      case 'backlog': {
+        return {
+          value: derived.backlog,
+          sub: `新增 ${derived.totalCreated} / 解决 ${derived.totalResolved} · 解决率 ${percent(derived.resolveRate)}`,
+        };
+      }
+      case 'resolve-rate': {
+        return {
+          value: percent(derived.resolveRate),
+          sub: `新增 ${derived.totalCreated} / 解决 ${derived.totalResolved}`,
+        };
+      }
+      case 'avg-processing': {
+        return {
+          value: formatMinutes(duration?.avgProcessingMins),
+          sub: `中位数 ${formatMinutes(duration?.medianProcessingMins)}`,
+        };
+      }
+      case 'total-created': {
+        return {
+          value: derived.totalCreated,
+          sub: `统计区间新增工单总数`,
+        };
+      }
+      case 'total-resolved': {
+        return {
+          value: derived.totalResolved,
+          sub: `统计区间已解决工单总数`,
+        };
+      }
+      default:
+        return { value: '-' };
+    }
+  };
+
+  const displayKpis = useMemo(() => {
+    const list: Array<{
+      id: string;
+      title: string;
+      value: string | number;
+      sub?: string;
+      color: string;
+    }> = [];
+    kpiSettings.kpiOrder.forEach((id) => {
+      if (!kpiSettings.selectedKpis.includes(id)) return;
+      const item = kpiSettings.catalogMap[id];
+      if (!item) return;
+      const numeric = kpiNumericValues[id];
+      const threshold = kpiSettings.thresholds[id];
+      const color = resolveKpiDisplayColor(
+        numeric,
+        threshold,
+        item.direction,
+        item.defaultColor,
+      );
+      const { value, sub } = formatKpiValue(item);
+      list.push({ id, title: item.title, value, sub, color });
+    });
+    return list;
+  }, [kpiSettings, kpiNumericValues, sla, duration, derived]);
 
   // ====== 趋势图 ======
   const trendOption = useMemo(() => {
@@ -166,11 +246,11 @@ export default function OverviewPanel({ queryParams, refreshKey }: OverviewPanel
 
   // ====== 优先级分布饼图 ======
   const priorityOption = useMemo(() => {
-    const groups = sla?.byPriority ?? [];
+    const groups = Array.isArray(sla?.byPriority) ? sla.byPriority : [];
     const data = groups.map((g) => ({
-      name: g.priorityLabel ?? priorityLabel(g.priority),
+      name: g?.priorityLabel ?? priorityLabel(g?.priority ?? ''),
       value: g.total,
-      itemStyle: { color: PRIORITY_COLORS[g.priority] },
+      itemStyle: { color: PRIORITY_COLORS[g?.priority ?? ''] },
     }));
     return {
       tooltip: { trigger: 'item', formatter: '{b}: {c} ({d}%)' },
@@ -191,9 +271,9 @@ export default function OverviewPanel({ queryParams, refreshKey }: OverviewPanel
 
   // ====== 工单类型分布饼图 ======
   const typeOption = useMemo(() => {
-    const groups = sla?.byType ?? [];
+    const groups = Array.isArray(sla?.byType) ? sla.byType : [];
     const data = groups.map((g, i) => ({
-      name: g.typeLabel ?? typeLabel(g.type),
+      name: g?.typeLabel ?? typeLabel(g?.type ?? ''),
       value: g.total,
       itemStyle: { color: TYPE_COLORS[i % TYPE_COLORS.length] },
     }));
@@ -216,7 +296,7 @@ export default function OverviewPanel({ queryParams, refreshKey }: OverviewPanel
 
   // ====== 状态分布饼图 ======
   const statusOption = useMemo(() => {
-    const groups = statusSlice?.groups ?? [];
+    const groups = Array.isArray(statusSlice?.groups) ? statusSlice.groups : [];
     const data = groups.map((g, i) => ({
       name: g.label,
       value: g.count,
@@ -241,7 +321,7 @@ export default function OverviewPanel({ queryParams, refreshKey }: OverviewPanel
 
   // ====== 时长分布柱状图 ======
   const durationDistOption = useMemo(() => {
-    const rows = duration?.distribution ?? [];
+    const rows = Array.isArray(duration?.distribution) ? duration.distribution : [];
     return {
       tooltip: { trigger: 'axis', axisPointer: { type: 'shadow' } },
       legend: { data: ['响应工单数', '解决工单数'], top: 0 },
@@ -273,7 +353,7 @@ export default function OverviewPanel({ queryParams, refreshKey }: OverviewPanel
 
   // ====== SLA 各优先级达标率 ======
   const slaByPriorityOption = useMemo(() => {
-    const groups = sla?.byPriority ?? [];
+    const groups = Array.isArray(sla?.byPriority) ? sla.byPriority : [];
     return {
       tooltip: {
         trigger: 'axis',
@@ -281,7 +361,7 @@ export default function OverviewPanel({ queryParams, refreshKey }: OverviewPanel
         formatter: (params: Array<{ name: string; value: number; seriesName: string }>) => {
           const p = params[0];
           if (!p) return '';
-          const g = groups.find((x) => priorityLabel(x.priority) === p.name);
+          const g = groups.find((x) => priorityLabel(x?.priority ?? '') === p.name);
           if (!g) return `${p.name}: ${p.value}%`;
           return `${p.name}<br/>达标率: ${p.value}%<br/>达标: ${g.compliant} / 总计: ${g.total}`;
         },
@@ -289,7 +369,7 @@ export default function OverviewPanel({ queryParams, refreshKey }: OverviewPanel
       grid: { left: 48, right: 16, top: 16, bottom: 32 },
       xAxis: {
         type: 'category',
-        data: groups.map((g) => g.priorityLabel ?? priorityLabel(g.priority)),
+        data: groups.map((g) => g?.priorityLabel ?? priorityLabel(g?.priority ?? '')),
         axisLabel: { fontSize: 11 },
       },
       yAxis: {
@@ -304,7 +384,7 @@ export default function OverviewPanel({ queryParams, refreshKey }: OverviewPanel
           barMaxWidth: 48,
           data: groups.map((g) => ({
             value: Number((g.rate ?? 0).toFixed(1)),
-            itemStyle: { color: PRIORITY_COLORS[g.priority] ?? '#1677ff', borderRadius: [4, 4, 0, 0] },
+            itemStyle: { color: PRIORITY_COLORS[g?.priority ?? ''] ?? '#1677ff', borderRadius: [4, 4, 0, 0] },
           })),
           label: { show: true, position: 'top', formatter: '{c}%', fontSize: 11 },
         },
@@ -314,31 +394,42 @@ export default function OverviewPanel({ queryParams, refreshKey }: OverviewPanel
 
   if (loading) {
     return (
-      <div style={{ padding: 48, textAlign: 'center' }}>
-        <Spin />
-      </div>
+      <ErrorBoundary>
+        <div style={{ padding: 48, textAlign: 'center' }}>
+          <Spin />
+        </div>
+      </ErrorBoundary>
     );
   }
   if (error) {
-    return <Alert type="error" message={error} showIcon style={{ margin: 16 }} />;
+    return (
+      <ErrorBoundary>
+        <Alert type="error" message={error} showIcon style={{ margin: 16 }} />
+      </ErrorBoundary>
+    );
   }
   if (!sla && !duration && !timeSeries) {
-    return <Empty description="暂无数据" style={{ padding: 48 }} />;
+    return (
+      <ErrorBoundary>
+        <Empty description="暂无数据" style={{ padding: 48 }} />
+      </ErrorBoundary>
+    );
   }
 
   const chartHeight = 260;
-  const hasTrend = (timeSeries?.series?.length ?? 0) > 0;
-  const hasPriority = (sla?.byPriority?.length ?? 0) > 0;
-  const hasType = (sla?.byType?.length ?? 0) > 0;
-  const hasStatus = (statusSlice?.groups?.length ?? 0) > 0;
-  const hasDurationDist = (duration?.distribution?.length ?? 0) > 0;
+  const hasTrend = Array.isArray(timeSeries?.series) && timeSeries.series.length > 0;
+  const hasPriority = Array.isArray(sla?.byPriority) && sla.byPriority.length > 0;
+  const hasType = Array.isArray(sla?.byType) && sla.byType.length > 0;
+  const hasStatus = Array.isArray(statusSlice?.groups) && statusSlice.groups.length > 0;
+  const hasDurationDist = Array.isArray(duration?.distribution) && duration.distribution.length > 0;
 
   return (
-    <div style={{ paddingTop: 12 }}>
+    <ErrorBoundary>
+      <div style={{ paddingTop: 12 }}>
       {/* KPI 卡片 */}
       <Row gutter={[12, 12]}>
-        {kpis.map((kpi) => (
-          <Col xs={12} md={6} key={kpi.title}>
+        {displayKpis.map((kpi) => (
+          <Col xs={12} md={6} key={kpi.id}>
             <Card size="small" style={{ borderTop: `3px solid ${kpi.color}` }}>
               <div style={{ color: 'var(--ant-color-text-secondary)', fontSize: 13 }}>{kpi.title}</div>
               <div style={{ fontSize: 26, fontWeight: 700, marginTop: 4 }}>{kpi.value}</div>
@@ -449,6 +540,7 @@ export default function OverviewPanel({ queryParams, refreshKey }: OverviewPanel
           </Card>
         </Col>
       </Row>
-    </div>
+      </div>
+    </ErrorBoundary>
   );
 }
