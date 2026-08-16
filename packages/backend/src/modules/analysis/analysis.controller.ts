@@ -148,6 +148,12 @@ export class AnalysisController {
     return this.analysisService.listSlaPolicies();
   }
 
+  @Get('sla-enum-options')
+  @ApiOperation({ summary: '获取 Ticket 实体 type/priority 枚举选项（用于 SLA 策略配置）' })
+  getSlaEnumOptions() {
+    return this.analysisService.getSlaEnumOptions();
+  }
+
   @Post('sla-policies')
   @ApiOperation({ summary: '创建 SLA 策略' })
   createSlaPolicy(@Body() body: CreateSlaPolicyDto) {

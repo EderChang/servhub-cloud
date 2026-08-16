@@ -1,4 +1,4 @@
-import { useEffect, useState, useCallback } from 'react';
+import { useEffect, useState, useCallback, useMemo } from 'react';
 import {
   Button,
   Form,
@@ -28,33 +28,6 @@ interface SlaPolicySettingsModalProps {
   teams?: Array<{ id: string; name: string }>;
 }
 
-const TICKET_TYPE_OPTIONS = [
-  { label: '全部', value: '' },
-  { label: '咨询', value: 'question' },
-  { label: '事件', value: 'incident' },
-  { label: '问题', value: 'problem' },
-  { label: '变更', value: 'change' },
-  { label: '投诉', value: 'complaint' },
-];
-
-const PRIORITY_OPTIONS = [
-  { label: '全部', value: '' },
-  { label: '低', value: 'low' },
-  { label: '中', value: 'medium' },
-  { label: '高', value: 'high' },
-  { label: '紧急', value: 'urgent' },
-];
-
-const TYPE_LABELS: Record<string, string> = {
-  question: '咨询', incident: '事件', problem: '问题', change: '变更', complaint: '投诉',
-};
-const PRIORITY_LABELS: Record<string, string> = {
-  low: '低', medium: '中', high: '高', urgent: '紧急',
-};
-const PRIORITY_COLORS: Record<string, string> = {
-  low: 'default', medium: 'blue', high: 'orange', urgent: 'red',
-};
-
 function formatMinutes(mins: number): string {
   if (mins < 60) return `${mins} 分钟`;
   const h = Math.floor(mins / 60);
@@ -70,10 +43,27 @@ export default function SlaPolicySettingsModal({
 }: SlaPolicySettingsModalProps) {
   const [policies, setPolicies] = useState<SlaPolicy[]>([]);
   const [loading, setLoading] = useState(false);
+  const [enumLoading, setEnumLoading] = useState(false);
   const [editing, setEditing] = useState<SlaPolicy | null>(null);
   const [formOpen, setFormOpen] = useState(false);
   const [saving, setSaving] = useState(false);
   const [form] = Form.useForm<SlaPolicyInput>();
+  const [typeOptions, setTypeOptions] = useState<Array<{ value: string; label: string }>>([]);
+  const [priorityOptions, setPriorityOptions] = useState<Array<{ value: string; label: string }>>([]);
+
+  const loadEnumOptions = useCallback(async () => {
+    setEnumLoading(true);
+    try {
+      const res = await analysisApi.getSlaEnumOptions();
+      setTypeOptions(Array.isArray(res?.typeOptions) ? res.typeOptions : []);
+      setPriorityOptions(Array.isArray(res?.priorityOptions) ? res.priorityOptions : []);
+    } catch {
+      setTypeOptions([]);
+      setPriorityOptions([]);
+    } finally {
+      setEnumLoading(false);
+    }
+  }, []);
 
   const loadPolicies = useCallback(async () => {
     setLoading(true);
@@ -88,8 +78,32 @@ export default function SlaPolicySettingsModal({
   }, []);
 
   useEffect(() => {
-    if (open) loadPolicies();
-  }, [open, loadPolicies]);
+    if (open) {
+      loadEnumOptions();
+      loadPolicies();
+    }
+  }, [open, loadEnumOptions, loadPolicies]);
+
+  // 动态构建标签映射（用于表格显示）
+  const typeLabelMap = useMemo(() => {
+    const m: Record<string, string> = {};
+    for (const o of typeOptions) m[o.value] = o.label;
+    return m;
+  }, [typeOptions]);
+  const priorityLabelMap = useMemo(() => {
+    const m: Record<string, string> = {};
+    for (const o of priorityOptions) m[o.value] = o.label;
+    return m;
+  }, [priorityOptions]);
+
+  const typeSelectOptions = useMemo(
+    () => [{ label: '全部', value: '' }, ...typeOptions],
+    [typeOptions],
+  );
+  const prioritySelectOptions = useMemo(
+    () => [{ label: '全部', value: '' }, ...priorityOptions],
+    [priorityOptions],
+  );
 
   const openAdd = () => {
     setEditing(null);
@@ -180,16 +194,24 @@ export default function SlaPolicySettingsModal({
     {
       title: '工单类型',
       dataIndex: 'ticketType',
-      width: 80,
+      width: 100,
       render: (v: string | null) =>
-        v ? <Tag>{TYPE_LABELS[v] ?? v}</Tag> : <Typography.Text type="secondary">全部</Typography.Text>,
+        v ? (
+          <Tag>{typeLabelMap[v] ?? v}</Tag>
+        ) : (
+          <Typography.Text type="secondary">全部</Typography.Text>
+        ),
     },
     {
       title: '优先级',
       dataIndex: 'priority',
-      width: 70,
+      width: 80,
       render: (v: string | null) =>
-        v ? <Tag color={PRIORITY_COLORS[v] ?? 'default'}>{PRIORITY_LABELS[v] ?? v}</Tag> : <Typography.Text type="secondary">全部</Typography.Text>,
+        v ? (
+          <Tag color="blue">{priorityLabelMap[v] ?? v}</Tag>
+        ) : (
+          <Typography.Text type="secondary">全部</Typography.Text>
+        ),
     },
     {
       title: '团队',
@@ -197,7 +219,11 @@ export default function SlaPolicySettingsModal({
       width: 100,
       ellipsis: true,
       render: (v: string | null) =>
-        v ? (teams.find((t) => t.id === v)?.name ?? v) : <Typography.Text type="secondary">全局</Typography.Text>,
+        v ? (
+          teams.find((t) => t.id === v)?.name ?? v
+        ) : (
+          <Typography.Text type="secondary">全局</Typography.Text>
+        ),
     },
     {
       title: '响应时限',
@@ -215,7 +241,8 @@ export default function SlaPolicySettingsModal({
       title: '工作时间',
       dataIndex: 'useWorkHours',
       width: 80,
-      render: (v: boolean) => (v ? <Tag color="green">是</Tag> : <Tag>否</Tag>),
+      render: (v: boolean) =>
+        v ? <Tag color="green">是</Tag> : <Tag>否</Tag>,
     },
     {
       title: '启用',
@@ -234,7 +261,12 @@ export default function SlaPolicySettingsModal({
       width: 100,
       render: (_: unknown, record: SlaPolicy) => (
         <Space size={4}>
-          <Button type="link" size="small" icon={<EditOutlined />} onClick={() => openEdit(record)} />
+          <Button
+            type="link"
+            size="small"
+            icon={<EditOutlined />}
+            onClick={() => openEdit(record)}
+          />
           <Popconfirm
             title="确认删除该策略？"
             onConfirm={() => handleDelete(record.id)}
@@ -254,17 +286,20 @@ export default function SlaPolicySettingsModal({
         title="SLA 策略设置"
         open={open}
         onCancel={onClose}
-        footer={
-          <Button onClick={onClose}>关闭</Button>
-        }
+        footer={<Button onClick={onClose}>关闭</Button>}
         destroyOnHidden
         width={900}
       >
         <Space
           style={{ marginBottom: 12, width: '100%', justifyContent: 'space-between' }}
         >
-          <Typography.Paragraph type="secondary" style={{ margin: 0, fontSize: 12 }}>
-            按工单类型 / 优先级 / 团队组合配置响应和解决时限。匹配越精确优先级越高；未匹配时默认 响应 60 分钟 / 解决 24 小时。
+          <Typography.Paragraph
+            type="secondary"
+            style={{ margin: 0, fontSize: 12 }}
+          >
+            按工单类型 / 优先级 / 团队组合配置响应和解决时限。匹配越精确优先级越高；未匹配时默认
+            响应 60 分钟 / 解决 24 小时。工单类型与优先级选项来自 Ticket
+            实体字段配置，确保与实际工单数据一致。
           </Typography.Paragraph>
           <Button type="primary" icon={<PlusOutlined />} onClick={openAdd}>
             新增策略
@@ -274,7 +309,7 @@ export default function SlaPolicySettingsModal({
           dataSource={policies}
           columns={columns}
           rowKey="id"
-          loading={loading}
+          loading={loading || enumLoading}
           size="small"
           pagination={false}
           scroll={{ y: 400 }}
@@ -296,18 +331,28 @@ export default function SlaPolicySettingsModal({
             label="策略名称"
             rules={[{ required: true, message: '请输入策略名称' }]}
           >
-            <Input placeholder="如：紧急事件-15分钟响应" maxLength={100} />
+            <Input placeholder="如：紧急投诉-15分钟响应" maxLength={100} />
           </Form.Item>
           <Space style={{ display: 'flex' }} size="middle">
             <Form.Item name="ticketType" label="工单类型" style={{ flex: 1 }}>
-              <Select options={TICKET_TYPE_OPTIONS} placeholder="选择类型" />
+              <Select
+                options={typeSelectOptions}
+                placeholder="选择类型"
+                loading={enumLoading}
+                allowClear
+              />
             </Form.Item>
             <Form.Item name="priority" label="优先级" style={{ flex: 1 }}>
-              <Select options={PRIORITY_OPTIONS} placeholder="选择优先级" />
+              <Select
+                options={prioritySelectOptions}
+                placeholder="选择优先级"
+                loading={enumLoading}
+                allowClear
+              />
             </Form.Item>
           </Space>
           <Form.Item name="teamId" label="团队">
-            <Select options={teamOptions} placeholder="选择团队" />
+            <Select options={teamOptions} placeholder="选择团队" allowClear />
           </Form.Item>
           <Space style={{ display: 'flex' }} size="middle">
             <Form.Item
@@ -326,7 +371,11 @@ export default function SlaPolicySettingsModal({
             </Form.Item>
           </Space>
           <Space style={{ display: 'flex' }} size="large">
-            <Form.Item name="useWorkHours" label="按工作时间计时" valuePropName="checked">
+            <Form.Item
+              name="useWorkHours"
+              label="按工作时间计时"
+              valuePropName="checked"
+            >
               <Switch />
             </Form.Item>
             <Form.Item name="isActive" label="启用" valuePropName="checked">
@@ -334,8 +383,8 @@ export default function SlaPolicySettingsModal({
             </Form.Item>
           </Space>
           <Typography.Paragraph type="secondary" style={{ fontSize: 12, marginTop: -8 }}>
-            提示：响应/解决时限单位为分钟。如 15 分钟=0.25 小时，480 分钟=8 小时，1440 分钟=24 小时。
-            开启「按工作时间计时」后将依据工作时间设置跳过下班/周末/假日。
+            提示：响应/解决时限单位为分钟。如 15 分钟=0.25 小时，480 分钟=8 小时，1440 分钟=24
+            小时。开启「按工作时间计时」后将依据工作时间设置跳过下班/周末/假日。
           </Typography.Paragraph>
         </Form>
       </Modal>

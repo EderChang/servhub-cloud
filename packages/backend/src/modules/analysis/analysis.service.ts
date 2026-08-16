@@ -1506,4 +1506,42 @@ export class AnalysisService {
   async deleteSlaPolicy(id: string): Promise<void> {
     await this.prisma.slaPolicy.delete({ where: { id } });
   }
+
+  /**
+   * 从 FieldDef 动态读取 Ticket 实体 type/priority 枚举选项
+   * 供前端 SLA 策略表单使用，避免硬编码 value 与实际工单数据不一致导致匹配失败
+   */
+  async getSlaEnumOptions(): Promise<{
+    typeOptions: Array<{ value: string; label: string }>;
+    priorityOptions: Array<{ value: string; label: string }>;
+  }> {
+    const entityId = await this.getTicketEntityId();
+    const empty: Array<{ value: string; label: string }> = [];
+    if (!entityId) return { typeOptions: empty, priorityOptions: empty };
+    const fields = await this.prisma.fieldDef.findMany({
+      where: { entityId, name: { in: ['type', 'priority'] } },
+      select: { name: true, options: true },
+    });
+    const parse = (name: string): Array<{ value: string; label: string }> => {
+      const field = fields.find((f) => f.name === name);
+      if (!field?.options) return empty;
+      try {
+        const parsed = fromJsonString<{ enumOptions?: Array<{ value?: string; label?: string }> }>(
+          field.options as string | null,
+          {},
+        );
+        const opts = parsed?.enumOptions;
+        if (!Array.isArray(opts)) return empty;
+        return opts
+          .filter((o) => o?.value != null)
+          .map((o) => ({ value: String(o.value), label: o.label ?? String(o.value) }));
+      } catch {
+        return empty;
+      }
+    };
+    return {
+      typeOptions: parse('type'),
+      priorityOptions: parse('priority'),
+    };
+  }
 }

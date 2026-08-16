@@ -196,23 +196,22 @@ export class SaveKpiSettingsDto {
   thresholds?: Record<string, unknown>;
 }
 
-const SLA_TICKET_TYPES = ['question', 'incident', 'problem', 'change', 'complaint'] as const;
-const SLA_PRIORITIES = ['low', 'medium', 'high', 'urgent'] as const;
-
 export class CreateSlaPolicyDto {
   @ApiProperty({ description: '策略名称' })
   @IsString()
   @MaxLength(100)
   name!: string;
 
-  @ApiPropertyOptional({ description: '工单类型: question/incident/problem/change/complaint，留空=全部', enum: SLA_TICKET_TYPES })
+  @ApiPropertyOptional({ description: '工单类型（匹配 Ticket 实体 type 字段的 value，留空=全部）' })
   @IsOptional()
-  @IsEnum(SLA_TICKET_TYPES)
+  @IsString()
+  @MaxLength(100)
   ticketType?: string;
 
-  @ApiPropertyOptional({ description: '优先级: low/medium/high/urgent，留空=全部', enum: SLA_PRIORITIES })
+  @ApiPropertyOptional({ description: '优先级（匹配 Ticket 实体 priority 字段的 value，留空=全部）' })
   @IsOptional()
-  @IsEnum(SLA_PRIORITIES)
+  @IsString()
+  @MaxLength(100)
   priority?: string;
 
   @ApiPropertyOptional({ description: '团队 ID，留空=全局' })
@@ -248,14 +247,16 @@ export class UpdateSlaPolicyDto {
   @MaxLength(100)
   name?: string;
 
-  @ApiPropertyOptional({ description: '工单类型', enum: SLA_TICKET_TYPES })
+  @ApiPropertyOptional({ description: '工单类型（匹配 Ticket 实体 type 字段的 value，留空=全部）' })
   @IsOptional()
-  @IsEnum(SLA_TICKET_TYPES)
+  @IsString()
+  @MaxLength(100)
   ticketType?: string;
 
-  @ApiPropertyOptional({ description: '优先级', enum: SLA_PRIORITIES })
+  @ApiPropertyOptional({ description: '优先级（匹配 Ticket 实体 priority 字段的 value，留空=全部）' })
   @IsOptional()
-  @IsEnum(SLA_PRIORITIES)
+  @IsString()
+  @MaxLength(100)
   priority?: string;
 
   @ApiPropertyOptional({ description: '团队 ID' })

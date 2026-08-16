@@ -196,6 +196,11 @@ export const analysisApi = {
     request<KpiSettingsResult>({ method: 'PUT', url: '/analysis/kpi-settings', data }),
   listSlaPolicies: () =>
     request<SlaPolicy[]>({ method: 'GET', url: '/analysis/sla-policies' }),
+  getSlaEnumOptions: () =>
+    request<{
+      typeOptions: Array<{ value: string; label: string }>;
+      priorityOptions: Array<{ value: string; label: string }>;
+    }>({ method: 'GET', url: '/analysis/sla-enum-options' }),
   createSlaPolicy: (data: SlaPolicyInput) =>
     request<SlaPolicy>({ method: 'POST', url: '/analysis/sla-policies', data }),
   updateSlaPolicy: (id: string, data: Partial<SlaPolicyInput>) =>
