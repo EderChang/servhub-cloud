@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { Alert, Card, Col, Empty, Row, Spin, Table, Tag } from 'antd';
 import ReactECharts from 'echarts-for-react';
 import { analysisApi, type AnalysisQueryParams, type SlaAnalysisResult } from '../../../api/analysis';
@@ -28,6 +28,23 @@ export default function SlaPanel({ queryParams, refreshKey }: SlaPanelProps) {
   const [data, setData] = useState<SlaAnalysisResult | null>(null);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  // 分页受控状态（保证每页条数生效）
+  const [page, setPage] = useState(1);
+  const [pageSize, setPageSize] = useState(10);
+  // 列宽管理（用于拖拽调整）
+  const [colWidths, setColWidths] = useState<Record<string, number>>({
+    ticketId: 130,
+    ticketName: 220,
+    priority: 88,
+    type: 96,
+    createdAt: 158,
+    dueDate: 158,
+    responseMins: 100,
+    resolveMins: 100,
+    slaTarget: 132,
+    status: 92,
+  });
+  const draggingRef = useRef<{ key: string; startX: number; startWidth: number } | null>(null);
 
   const kpiSettings = useKpiSettings('sla', refreshKey);
 
@@ -188,18 +205,86 @@ export default function SlaPanel({ queryParams, refreshKey }: SlaPanelProps) {
     return <Empty description="暂无数据" style={{ padding: 48 }} />;
   }
 
+  // 列宽拖拽：鼠标按下、移动、抬起事件监听
+  useEffect(() => {
+    const handleMouseMove = (e: MouseEvent) => {
+      if (!draggingRef.current) return;
+      const delta = e.clientX - draggingRef.current.startX;
+      const nextWidth = Math.max(60, draggingRef.current.startWidth + delta);
+      setColWidths((prev) => ({ ...prev, [draggingRef.current!.key]: nextWidth }));
+    };
+    const handleMouseUp = () => {
+      draggingRef.current = null;
+      document.body.style.cursor = '';
+      document.body.style.userSelect = '';
+    };
+    window.addEventListener('mousemove', handleMouseMove);
+    window.addEventListener('mouseup', handleMouseUp);
+    return () => {
+      window.removeEventListener('mousemove', handleMouseMove);
+      window.removeEventListener('mouseup', handleMouseUp);
+    };
+  }, []);
+
+  const handleResizeStart = (key: string, e: React.MouseEvent) => {
+    e.preventDefault();
+    e.stopPropagation();
+    const startX = e.clientX;
+    const startWidth = colWidths[key] ?? 120;
+    draggingRef.current = { key, startX, startWidth };
+    document.body.style.cursor = 'col-resize';
+    document.body.style.userSelect = 'none';
+  };
+
+  const ResizeHandle = ({ colKey }: { colKey: string }) => (
+    <div
+      onMouseDown={(e) => handleResizeStart(colKey, e)}
+      title="拖拽调整列宽"
+      style={{
+        position: 'absolute',
+        right: -4,
+        top: 0,
+        bottom: 0,
+        width: 8,
+        cursor: 'col-resize',
+        zIndex: 2,
+        userSelect: 'none',
+      }}
+    />
+  );
+
   const overdueColumns = [
-    { title: '工单号', dataIndex: 'ticketId', width: 130, ellipsis: { showTitle: true } },
     {
-      title: '工单名称',
-      dataIndex: 'ticketName',
+      title: (
+        <span style={{ position: 'relative', paddingRight: 8 }}>
+          工单号
+          <ResizeHandle colKey="ticketId" />
+        </span>
+      ),
+      dataIndex: 'ticketId',
+      width: colWidths.ticketId,
       ellipsis: { showTitle: true },
-      minWidth: 180,
     },
     {
-      title: '优先级',
+      title: (
+        <span style={{ position: 'relative', paddingRight: 8 }}>
+          工单名称
+          <ResizeHandle colKey="ticketName" />
+        </span>
+      ),
+      dataIndex: 'ticketName',
+      width: colWidths.ticketName,
+      ellipsis: { showTitle: true },
+    },
+    {
+      title: (
+        <span style={{ position: 'relative', paddingRight: 8 }}>
+          优先级
+          <ResizeHandle colKey="priority" />
+        </span>
+      ),
       dataIndex: 'priority',
-      width: 88,
+      width: colWidths.priority,
       render: (v: string, row: SlaAnalysisResult['overdueTickets'][number]) => (
         <span style={{ display: 'inline-block', maxWidth: '100%', whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>
           <Tag color={PRIORITY_COLORS[v] ?? 'default'} style={{ margin: 0 }}>{row.priorityLabel ?? priorityLabel(v)}</Tag>
@@ -207,46 +292,86 @@ export default function SlaPanel({ queryParams, refreshKey }: SlaPanelProps) {
       ),
     },
     {
-      title: '类型',
+      title: (
+        <span style={{ position: 'relative', paddingRight: 8 }}>
+          类型
+          <ResizeHandle colKey="type" />
+        </span>
+      ),
       dataIndex: 'type',
-      width: 96,
+      width: colWidths.type,
       ellipsis: { showTitle: true },
       render: (v: string, row: SlaAnalysisResult['overdueTickets'][number]) =>
         row.typeLabel ?? typeLabel(v),
     },
-    { title: '创建时间', dataIndex: 'createdAt', width: 158, ellipsis: { showTitle: true } },
     {
-      title: '截止时间',
+      title: (
+        <span style={{ position: 'relative', paddingRight: 8 }}>
+          创建时间
+          <ResizeHandle colKey="createdAt" />
+        </span>
+      ),
+      dataIndex: 'createdAt',
+      width: colWidths.createdAt,
+      ellipsis: { showTitle: true },
+    },
+    {
+      title: (
+        <span style={{ position: 'relative', paddingRight: 8 }}>
+          截止时间
+          <ResizeHandle colKey="dueDate" />
+        </span>
+      ),
       dataIndex: 'dueDate',
-      width: 158,
+      width: colWidths.dueDate,
       ellipsis: { showTitle: true },
       render: (v?: string) => v ?? '-',
     },
     {
-      title: '响应时长',
+      title: (
+        <span style={{ position: 'relative', paddingRight: 8 }}>
+          响应时长
+          <ResizeHandle colKey="responseMins" />
+        </span>
+      ),
       dataIndex: 'responseMins',
-      width: 100,
+      width: colWidths.responseMins,
       ellipsis: { showTitle: true },
       render: (v?: number) => formatMinutes(v),
     },
     {
-      title: '解决时长',
+      title: (
+        <span style={{ position: 'relative', paddingRight: 8 }}>
+          解决时长
+          <ResizeHandle colKey="resolveMins" />
+        </span>
+      ),
       dataIndex: 'resolveMins',
-      width: 100,
+      width: colWidths.resolveMins,
       ellipsis: { showTitle: true },
       render: (v?: number) => formatMinutes(v),
     },
     {
-      title: 'SLA 目标',
-      width: 132,
+      title: (
+        <span style={{ position: 'relative', paddingRight: 8 }}>
+          SLA 目标
+          <ResizeHandle colKey="slaTarget" />
+        </span>
+      ),
+      width: colWidths.slaTarget,
       ellipsis: { showTitle: true },
       render: (_: unknown, row: SlaAnalysisResult['overdueTickets'][number]) =>
         `响应${row.responseTarget}m / 解决${row.resolveTarget}m`,
     },
     {
-      title: '状态',
+      title: (
+        <span style={{ position: 'relative', paddingRight: 8 }}>
+          状态
+          <ResizeHandle colKey="status" />
+        </span>
+      ),
       dataIndex: 'status',
-      width: 92,
+      width: colWidths.status,
       ellipsis: { showTitle: true },
       render: (v: string, row: SlaAnalysisResult['overdueTickets'][number]) =>
         row.statusLabel ?? statusLabel(v),
@@ -360,8 +485,18 @@ export default function SlaPanel({ queryParams, refreshKey }: SlaPanelProps) {
           size="small"
           columns={overdueColumns}
           dataSource={data.overdueTickets}
-          pagination={{ pageSize: 10, showSizeChanger: true }}
-          scroll={{ x: 1200 }}
+          pagination={{
+            current: page,
+            pageSize,
+            showSizeChanger: true,
+            pageSizeOptions: ['5', '10', '20', '50', '100'],
+            showTotal: (total) => `共 ${total} 条`,
+            onChange: (p, ps) => {
+              setPage(p);
+              setPageSize(ps);
+            },
+          }}
+          scroll={{ x: Object.values(colWidths).reduce((s, w) => s + w, 0) + 80 }}
           tableLayout="fixed"
         />
       </Card>

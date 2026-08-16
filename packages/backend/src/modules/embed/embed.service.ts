@@ -37,7 +37,9 @@ export class EmbedService {
     if (!['http:', 'https:'].includes(target.protocol) || target.username || target.password) {
       throw new ForbiddenException('嵌入页面仅支持不含账号信息的 HTTP/HTTPS 地址');
     }
-    const proxyRequired = page.compatibilityMode || await this.requiresCompatibilityProxy(target);
+    // 包含 # 哈希路由（如 /#/login）的页面，客户端路由常与 iframe 直连冲突，强制走代理
+    const hasHashRoute = page.url.includes('/#/');
+    const proxyRequired = page.compatibilityMode || hasHashRoute || await this.requiresCompatibilityProxy(target);
     if (!proxyRequired) {
       return {
         url: target.toString(),
@@ -93,14 +95,31 @@ export class EmbedService {
     const cached = this.framePolicyCache.get(cacheKey);
     if (cached && cached.expiresAt > Date.now()) return cached.proxyRequired;
 
-    let proxyRequired = false;
+    let proxyRequired = true; // 无法检测时默认走代理更安全
     try {
-      const response = await fetch(target, {
-        method: 'HEAD',
-        redirect: 'follow',
-        signal: AbortSignal.timeout(8000),
-        headers: { 'User-Agent': 'Mozilla/5.0 ServHub-Embed-Policy/1.0' },
-      });
+      // 先尝试 HEAD 请求；若站点拒绝 HEAD（返回 405/403），再用 GET 检测
+      let response: Response | null = null;
+      try {
+        response = await fetch(target, {
+          method: 'HEAD',
+          redirect: 'follow',
+          signal: AbortSignal.timeout(8000),
+          headers: { 'User-Agent': 'Mozilla/5.0 ServHub-Embed-Policy/1.0' },
+        });
+        if (!response.ok && response.status !== 301 && response.status !== 302) {
+          response = null;
+        }
+      } catch {
+        response = null;
+      }
+      if (!response) {
+        response = await fetch(target, {
+          method: 'GET',
+          redirect: 'follow',
+          signal: AbortSignal.timeout(8000),
+          headers: { 'User-Agent': 'Mozilla/5.0 ServHub-Embed-Policy/1.0' },
+        });
+      }
       const xFrameOptions = response.headers.get('x-frame-options')?.toLowerCase() || '';
       const csp = response.headers.get('content-security-policy')?.toLowerCase() || '';
       const frameAncestors = csp
@@ -111,8 +130,8 @@ export class EmbedService {
         || Boolean(frameAncestors && !/(^|\s)\*(\s|$)/.test(frameAncestors));
       await response.body?.cancel().catch(() => undefined);
     } catch {
-      // 无法检测时保留普通模式，管理员仍可手动开启“兼容嵌入”。
-      proxyRequired = false;
+      // 网络/目标站异常时默认走代理（直连一定会白屏）
+      proxyRequired = true;
     }
 
     this.framePolicyCache.set(cacheKey, {

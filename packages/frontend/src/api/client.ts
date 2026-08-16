@@ -205,12 +205,36 @@ client.interceptors.response.use(
     }
 
     // 业务错误统一提示 (401 除外，已在上方处理)
-    const msg =
+    let msg =
       envelope?.error?.message ??
       envelope?.message ??
       err.response?.data?.message ??
       err.message ??
       '网络错误';
+
+    // 若包含字段级错误 details [{field,message}]，拼接成可读信息
+    const fieldErrors = (envelope?.error as { details?: unknown })?.details as unknown;
+    if (
+      Array.isArray(fieldErrors)
+      && fieldErrors.length > 0
+      && fieldErrors.every((item) => typeof item === 'object' && item !== null && 'message' in item)
+    ) {
+      const lines = fieldErrors
+        .map((item) => {
+          const f = item as { field?: string; message: string; row?: number };
+          if (f.row != null) return `第${f.row}行: ${f.message}`;
+          if (f.field) return `${f.field}: ${f.message}`;
+          return f.message;
+        })
+        .slice(0, 6);
+      const tail = fieldErrors.length > lines.length ? `（另有${fieldErrors.length - lines.length}项错误）` : '';
+      msg = `${msg}：${lines.join('；')}${tail}`;
+      // 将原始字段错误挂到 err 上，供页面回填到表单
+      if (err && typeof err === 'object') {
+        (err as unknown as { fieldErrors?: unknown[] }).fieldErrors = fieldErrors;
+      }
+    }
+
     if (status !== 401 && !silentError) message.error(msg);
     // 保留 AxiosError 上的 status/response 等上下文，供激活页等调用方判断；
     // 同时把 message 归一成后端返回的可读错误。

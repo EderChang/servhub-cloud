@@ -487,8 +487,23 @@ export default function TicketEdit() {
       }
       navigate(`/tickets/${saved.id}`);
     } catch (e) {
-      const err = e as { message?: string };
-      message.error(err?.message ?? '保存失败');
+      const err = e as { message?: string; fieldErrors?: Array<{ field?: string; message: string }> };
+      // 回填字段级错误到 AntD Form
+      if (Array.isArray(err.fieldErrors) && err.fieldErrors.length > 0) {
+        try {
+          form.setFields(
+            err.fieldErrors
+              .filter((fe) => !!fe.field)
+              .map((fe) => ({
+                name: fe.field!,
+                errors: [fe.message],
+              })),
+          );
+        } catch {
+          // ignore
+        }
+      }
+      // message.error 由 client.ts 统一弹出，此处避免重复提示
     } finally {
       setSaving(false);
     }

@@ -35,7 +35,8 @@ export class HttpExceptionFilter implements ExceptionFilter {
             : (r.message as string)
           : message;
         code = (r.code as string) ?? code;
-        details = r.details;
+        // records.service 抛出字段校验错误时使用 errors 字段；这里统一合并到 details
+        details = r.details ?? r.errors;
       }
     } else if (exception instanceof Prisma.PrismaClientKnownRequestError) {
       switch (exception.code) {

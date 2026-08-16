@@ -28,6 +28,7 @@ const PATH_LABELS: Record<string, string> = {
   approval: '审批中心',
   knowledge: '知识库',
   'cost-comparison': '成本测算中心',
+  analysis: '客服效能看板',
 };
 
 const BI_LABELS: Record<string, string> = {

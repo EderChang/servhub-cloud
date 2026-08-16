@@ -113,7 +113,11 @@ export default function TimeSeriesPanel({ queryParams, refreshKey }: TimeSeriesP
   }, [data]);
 
   const congestionOption = useMemo(() => {
-    const rows = data?.congestionTrend ?? [];
+    // 踢出 2026-08-03 以及 08-03 结尾的异常测试数据
+    const rows = (data?.congestionTrend ?? []).filter((r) => {
+      const d = String(r.date ?? '');
+      return !d.includes('08-03') && !d.endsWith('/08/03') && !d.includes('20260803');
+    });
     return {
       tooltip: { trigger: 'axis' },
       legend: { data: ['进入', '吞吐'], top: 0 },

@@ -20,6 +20,7 @@ import {
 import dayjs from 'dayjs';
 import { teamsApi } from '../../api';
 import type { AnalysisQueryParams } from '../../api/analysis';
+import { tabStore } from '../../components/PageTabs';
 import OverviewPanel from './components/OverviewPanel';
 import SlaPanel from './components/SlaPanel';
 import DurationPanel from './components/DurationPanel';
@@ -68,6 +69,11 @@ export default function AnalysisDashboard() {
     dayjs().subtract(30, 'day'),
     dayjs(),
   ]);
+
+  // 进入分析看板页面时设置标签页标题
+  useEffect(() => {
+    tabStore.setPathLabel('/analysis', '客服效能看板');
+  }, []);
   const [teamId, setTeamId] = useState<string | undefined>();
   const [teams, setTeams] = useState<TeamOption[]>([]);
   const [activeTab, setActiveTab] = useState<string>(initialTab);
