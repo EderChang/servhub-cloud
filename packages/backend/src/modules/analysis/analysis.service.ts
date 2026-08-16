@@ -156,6 +156,92 @@ function parseTimeParts(time: string): [number, number] {
   return [h, m];
 }
 
+// 获取指定时区在某时刻的 UTC 偏移量（分钟）
+// 例如 Asia/Shanghai 在任意时刻返回 480（UTC+8）
+function getTzOffsetMinutes(timezone: string, date: Date): number {
+  try {
+    const dtf = new Intl.DateTimeFormat('en-US', {
+      timeZone: timezone,
+      hour12: false,
+      year: 'numeric',
+      month: '2-digit',
+      day: '2-digit',
+      hour: '2-digit',
+      minute: '2-digit',
+    });
+    const parts = dtf.formatToParts(date);
+    const map: Record<string, string> = {};
+    for (const p of parts) map[p.type] = p.value;
+    const tzAsUTC = Date.UTC(
+      parseInt(map.year),
+      parseInt(map.month) - 1,
+      parseInt(map.day),
+      parseInt(map.hour === '24' ? '0' : map.hour),
+      parseInt(map.minute),
+    );
+    return Math.round((tzAsUTC - date.getTime()) / 60000);
+  } catch {
+    // 时区无效时回退到服务器本地偏移
+    return -date.getTimezoneOffset();
+  }
+}
+
+// 在指定时区中，获取 date 对应的日期 key (YYYY-MM-DD)
+function getTzDateKey(date: Date, timezone: string): string {
+  try {
+    return new Intl.DateTimeFormat('en-CA', {
+      timeZone: timezone,
+      year: 'numeric',
+      month: '2-digit',
+      day: '2-digit',
+    }).format(date);
+  } catch {
+    return formatDate(date);
+  }
+}
+
+// 在指定时区中，获取 date 对应的星期几 (0=周日..6=周六)
+function getTzDayOfWeek(date: Date, timezone: string): number {
+  try {
+    const weekday = new Intl.DateTimeFormat('en-US', {
+      timeZone: timezone,
+      weekday: 'short',
+    }).format(date);
+    const map: Record<string, number> = {
+      Sun: 0, Mon: 1, Tue: 2, Wed: 3, Thu: 4, Fri: 5, Sat: 6,
+    };
+    return map[weekday] ?? 0;
+  } catch {
+    return date.getDay();
+  }
+}
+
+// 在指定时区中，构造 "某天 HH:mm" 对应的 UTC Date
+function createTzDateTime(
+  date: Date,
+  timezone: string,
+  hours: number,
+  minutes: number,
+): Date {
+  // 先获取该 date 在目标时区中的年月日
+  const parts = new Intl.DateTimeFormat('en-US', {
+    timeZone: timezone,
+    year: 'numeric',
+    month: '2-digit',
+    day: '2-digit',
+  }).formatToParts(date);
+  const map: Record<string, string> = {};
+  for (const p of parts) map[p.type] = p.value;
+  const year = parseInt(map.year);
+  const month = parseInt(map.month) - 1;
+  const day = parseInt(map.day);
+  // 构造一个"假装是 UTC"的时间戳来探测偏移量
+  const tentative = new Date(Date.UTC(year, month, day, hours, minutes, 0));
+  const offset = getTzOffsetMinutes(timezone, tentative);
+  // 实际 UTC 时间 = 假装 UTC - 偏移量
+  return new Date(tentative.getTime() - offset * 60000);
+}
+
 type SlaPolicyRow = {
   id: string;
   ticketType: string | null;
@@ -426,11 +512,17 @@ export class AnalysisService {
   }
 
   // 根据工作时间配置生成 [start, end] 区间内每天的工作时段
+  // 使用配置时区（如 Asia/Shanghai）计算工作日和工作时段，避免服务器本地时区偏差
   private async buildWorkIntervals(
     start: Date,
     end: Date,
-  ): Promise<{ intervals: Map<string, WorkInterval[]>; breakMinutes: number }> {
+  ): Promise<{
+    intervals: Map<string, WorkInterval[]>;
+    breakMinutes: number;
+    timezone: string;
+  }> {
     const config = await this.getWorkHoursSetting();
+    const tz = config.timezone || 'Asia/Shanghai';
     const intervals = new Map<string, WorkInterval[]>();
     const holidays = new Set(config.holidays);
     const extraWorkdays = new Set(config.extraWorkdays);
@@ -438,47 +530,51 @@ export class AnalysisService {
     const [sh, sm] = parseTimeParts(config.dailyStartTime);
     const [eh, em] = parseTimeParts(config.dailyEndTime);
 
-    const cursor = new Date(start);
-    cursor.setHours(0, 0, 0, 0);
-    const endDay = new Date(end);
-    endDay.setHours(23, 59, 59, 999);
-    while (cursor.getTime() <= endDay.getTime()) {
-      const key = formatDate(cursor);
+    // 以目标时区日期为基准逐天推进
+    // cursor 使用 UTC 时间戳迭代，但日期 key / 星期几 / 工作时段均按目标时区计算
+    const cursor = new Date(start.getTime());
+    const endMs = end.getTime();
+    // 最多迭代 366 天，防止极端区间导致死循环
+    let guard = 0;
+    while (cursor.getTime() <= endMs && guard < 400) {
+      guard++;
+      const key = getTzDateKey(cursor, tz);
       const isHoliday = holidays.has(key);
       const isExtra = extraWorkdays.has(key);
-      const dow = cursor.getDay();
+      const dow = getTzDayOfWeek(cursor, tz);
       const isWorkday = isExtra || (!isHoliday && workdays.has(dow));
       if (isWorkday) {
-        const ds = new Date(cursor);
-        ds.setHours(sh, sm, 0, 0);
-        const de = new Date(cursor);
-        de.setHours(eh, em, 0, 0);
+        // 在目标时区构造当天 sh:sm ~ eh:em 对应的 UTC 时间
+        const ds = createTzDateTime(cursor, tz, sh, sm);
+        const de = createTzDateTime(cursor, tz, eh, em);
         if (de.getTime() > ds.getTime()) {
           intervals.set(key, [{ start: ds, end: de }]);
         }
       }
-      cursor.setDate(cursor.getDate() + 1);
+      // 推进到下一天（UTC 层面 +24h，目标时区日期也会随之 +1）
+      cursor.setUTCDate(cursor.getUTCDate() + 1);
     }
-    return { intervals, breakMinutes: config.breakMinutes };
+    return { intervals, breakMinutes: config.breakMinutes, timezone: tz };
   }
 
+  // 计算两个时间点之间的有效工作分钟数
+  // 使用与 buildWorkIntervals 相同的时区日期 key 来查找工作时段
   private workMinutesWithIntervals(
     start: Date,
     end: Date,
     intervals: Map<string, WorkInterval[]>,
     breakMinutes = 0,
+    timezone = 'Asia/Shanghai',
   ): number {
     if (start.getTime() >= end.getTime()) return 0;
     const startMs = start.getTime();
     const endMs = end.getTime();
     let total = 0;
-    const cursor = new Date(start);
-    cursor.setHours(0, 0, 0, 0);
-    const endDay = new Date(end);
-    endDay.setHours(23, 59, 59, 999);
-
-    while (cursor.getTime() <= endDay.getTime()) {
-      const key = formatDate(cursor);
+    const cursor = new Date(start.getTime());
+    let guard = 0;
+    while (cursor.getTime() <= endMs && guard < 400) {
+      guard++;
+      const key = getTzDateKey(cursor, timezone);
       const dayIntervals = intervals.get(key) ?? [];
       for (const iv of dayIntervals) {
         const lo = Math.max(iv.start.getTime(), startMs);
@@ -492,7 +588,7 @@ export class AnalysisService {
             : overlap;
         }
       }
-      cursor.setDate(cursor.getDate() + 1);
+      cursor.setUTCDate(cursor.getUTCDate() + 1);
     }
     return Math.round(total);
   }
@@ -501,8 +597,8 @@ export class AnalysisService {
     start: Date,
     end: Date,
   ): Promise<number> {
-    const { intervals, breakMinutes } = await this.buildWorkIntervals(start, end);
-    return this.workMinutesWithIntervals(start, end, intervals, breakMinutes);
+    const { intervals, breakMinutes, timezone } = await this.buildWorkIntervals(start, end);
+    return this.workMinutesWithIntervals(start, end, intervals, breakMinutes, timezone);
   }
 
   // ====== SLA 达标分析 ======
@@ -573,19 +669,27 @@ export class AnalysisService {
     const now = new Date();
 
     // 预加载工作时间区间 (基于工作时间配置，避免逐单查询)
+    // 注意：rangeStart 必须覆盖所有工单的创建日期，否则早于 startDate 创建的工单
+    //       在计算工作时间时找不到对应日期的工作时段，导致计时为 0
     let workIntervals: Map<string, WorkInterval[]> | undefined;
     let workBreakMinutes = 0;
+    let workTimezone = 'Asia/Shanghai';
     const ensureIntervals = async (): Promise<Map<string, WorkInterval[]>> => {
       if (!workIntervals) {
-        const rangeStart =
-          startDate ??
-          (rows.length > 0
-            ? new Date(Math.min(...rows.map((r) => r.createdAt.getTime())))
-            : new Date(now.getTime() - 30 * 86400000));
+        const earliestTicket = rows.length > 0
+          ? new Date(Math.min(...rows.map((r) => r.createdAt.getTime())))
+          : undefined;
+        // 取 startDate 和最早工单创建时间的较小值，确保覆盖所有工单
+        const rangeStart = earliestTicket
+          ? (startDate
+            ? new Date(Math.min(startDate.getTime(), earliestTicket.getTime()))
+            : earliestTicket)
+          : (startDate ?? new Date(now.getTime() - 30 * 86400000));
         const rangeEnd = endDate ?? now;
         const built = await this.buildWorkIntervals(rangeStart, rangeEnd);
         workIntervals = built.intervals;
         workBreakMinutes = built.breakMinutes;
+        workTimezone = built.timezone;
       }
       return workIntervals;
     };
@@ -630,12 +734,12 @@ export class AnalysisService {
 
       const respEnd = lc.firstResponseAt ?? now;
       const responseMins = useWorkHours
-        ? this.workMinutesWithIntervals(row.createdAt, respEnd, intervals, workBreakMinutes)
+        ? this.workMinutesWithIntervals(row.createdAt, respEnd, intervals, workBreakMinutes, workTimezone)
         : Math.round((respEnd.getTime() - row.createdAt.getTime()) / 60000);
 
       const resolveEnd = lc.resolvedAt ?? now;
       const resolveMins = useWorkHours
-        ? this.workMinutesWithIntervals(row.createdAt, resolveEnd, intervals, workBreakMinutes)
+        ? this.workMinutesWithIntervals(row.createdAt, resolveEnd, intervals, workBreakMinutes, workTimezone)
         : Math.round((resolveEnd.getTime() - row.createdAt.getTime()) / 60000);
 
       if (lc.firstResponseAt) responseMinsList.push(responseMins);
