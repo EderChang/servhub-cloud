@@ -279,7 +279,7 @@ export default function HrmsAttendance() {
     return () => window.removeEventListener('hrms-attendance-changed', refresh);
   }, [loadLogs, loadPresence, loadStats]);
 
-  const openScheduleModal = (schedule?: HrmsSchedule) => {
+  const openScheduleModal = (schedule?: HrmsSchedule | null, preset?: { employeeId?: string; workDate?: string }) => {
     setEditingSchedule(schedule ?? null);
     if (schedule) {
       scheduleForm.setFieldsValue({
@@ -293,7 +293,8 @@ export default function HrmsAttendance() {
     } else {
       scheduleForm.resetFields();
       scheduleForm.setFieldsValue({
-        workDate: dayjs(),
+        employeeId: preset?.employeeId,
+        workDate: preset?.workDate ? dayjs(preset.workDate) : dayjs(),
         shiftTemplateId: shifts.find((item) => item.isActive)?.id,
         status: 'scheduled',
       });
@@ -567,16 +568,45 @@ export default function HrmsAttendance() {
         align: 'center' as const,
         onCell: (row: any) => ({
           onClick: () => {
-            const sch = row.days?.[dateStr];
-            if (sch && (canUpdateSchedule || canDeleteSchedule)) {
-              openScheduleModal(sch);
+            if (!canCreateSchedule && !canUpdateSchedule && !canDeleteSchedule) return;
+            const sch: HrmsSchedule | null = row.days?.[dateStr] ?? null;
+            if (sch) {
+              if (canUpdateSchedule || canDeleteSchedule) openScheduleModal(sch);
+            } else if (canCreateSchedule && row.employee?.id) {
+              openScheduleModal(null, { employeeId: row.employee.id, workDate: dateStr });
             }
           },
-          style: { cursor: row.days?.[dateStr] ? 'pointer' : 'default', padding: '4px 2px' },
+          style: {
+            cursor:
+              canCreateSchedule || canUpdateSchedule || canDeleteSchedule
+                ? 'pointer'
+                : 'default',
+            padding: '4px 2px',
+          },
         }),
         render: (_: any, row: any) => {
           const sch: HrmsSchedule | null = row.days?.[dateStr] ?? null;
-          if (!sch) return <span style={{ color: '#f0f0f0' }}>-</span>;
+          const canEdit = canCreateSchedule || canUpdateSchedule || canDeleteSchedule;
+          if (!sch) {
+            return (
+              <Tooltip
+                title={
+                  canCreateSchedule && row.employee?.id
+                    ? `点击新增 ${row.employee.name} ${dateStr} 的排班`
+                    : undefined
+                }
+              >
+                <span
+                  style={{
+                    color: 'var(--servhub-border, #d9d9d9)',
+                    fontSize: 11,
+                  }}
+                >
+                  {canCreateSchedule && row.employee?.id ? '＋' : '—'}
+                </span>
+              </Tooltip>
+            );
+          }
           const color = sch.shiftTemplate?.color ?? '#98a2b3';
           const isCancelled = sch.status === 'cancelled';
           const startTime = dayjs(sch.startAt).format('HH:mm');
@@ -590,14 +620,14 @@ export default function HrmsAttendance() {
                   <div>{startTime} - {endTime}</div>
                   <div>排班: {Math.floor(sch.scheduledMinutes / 60)}h{sch.scheduledMinutes % 60 > 0 ? `${sch.scheduledMinutes % 60}m` : ''}</div>
                   {sch.note && <div>备注: {sch.note}</div>}
-                  {canUpdateSchedule && <div style={{ marginTop: 4, color: '#69b1ff' }}>点击编辑</div>}
+                  {(canUpdateSchedule || canDeleteSchedule) && <div style={{ marginTop: 4, color: '#69b1ff' }}>点击编辑 / 右键删除</div>}
                 </div>
               }
             >
               <div
                 style={{
                   background: isCancelled ? 'transparent' : color + '22',
-                  border: `1px solid ${isCancelled ? '#d9d9d9' : color + '88'}`,
+                  border: `1px solid ${isCancelled ? 'var(--servhub-border, #d9d9d9)' : color + '88'}`,
                   borderRadius: 4,
                   padding: '2px 0',
                   fontSize: 11,

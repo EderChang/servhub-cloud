@@ -423,7 +423,7 @@ export default function KpiSettingsModal({
             maxHeight: 560,
             overflowY: 'auto',
             paddingRight: 4,
-            border: '1px solid var(--ant-color-border)',
+            border: '1px solid var(--servhub-border, #ebebeb)',
             borderRadius: 8,
             padding: 8,
           }}

@@ -20,6 +20,15 @@ export default defineConfig({
         target: process.env.VITE_API_PROXY ?? 'http://localhost:4000',
         changeOrigin: true,
       },
+      // 兼容嵌入反代：与 Nest 主服务同端口挂载 /embed/:token，
+      // 前端 iframe 直接用同域相对路径即可；未配置独立 embed-proxy
+      // 容器/端口时仍能零配置跑通 X-Frame-Options/CSP 限制站点嵌入。
+      '/embed': {
+        target: process.env.VITE_API_PROXY ?? 'http://localhost:4000',
+        changeOrigin: true,
+        // 代理流：不要让 vite 提前按 content-length 截断（chunked 转发）
+        selfHandleResponse: false,
+      },
     },
   },
   build: {

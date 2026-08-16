@@ -233,9 +233,9 @@ export default function SlicePanel({ queryParams, refreshKey }: SlicePanelProps)
               </Col>
             </Row>
 
-            <div style={{ marginTop: 12, borderTop: '1px solid var(--ant-color-border-secondary)', paddingTop: 12 }}>
+            <div style={{ marginTop: 12, borderTop: '1px solid var(--servhub-border, #ebebeb)', paddingTop: 12 }}>
               <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 8 }}>
-                <span style={{ fontSize: 13, color: 'var(--ant-color-text-secondary)' }}>自定义计算字段</span>
+                <span style={{ fontSize: 13, color: 'var(--servhub-muted-foreground, #7f8d9f)' }}>自定义计算字段</span>
                 <Button type="primary" size="small" icon={<PlusOutlined />} onClick={openCreate}>
                   新建
                 </Button>

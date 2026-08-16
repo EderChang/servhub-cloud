@@ -6,10 +6,21 @@ import { AppModule } from './app.module';
 import { HttpExceptionFilter } from './common/filters/http-exception.filter';
 import { RequestLoggerInterceptor } from './common/interceptors/request-logger.interceptor';
 import { TransformInterceptor } from './common/interceptors/transform.interceptor';
+import { createEmbedProxyMiddleware } from './modules/embed/embed-proxy.runtime';
 
 async function bootstrap() {
   const logger = new Logger('Bootstrap');
   const app = await NestFactory.create(AppModule, { bodyParser: false });
+
+  // /embed/:token 兼容嵌入反代挂载点：
+  // 1. 与主服务共用同一端口/进程，部署无需额外容器；未配置
+  //    EMBED_PROXY_PUBLIC_URL 时也能通过同域相对路径访问。
+  // 2. 必须在 setGlobalPrefix('api') 之前挂载，才能保持 /embed/*
+  //    不在 /api/* 前缀下，与前端 createSession 返回的路径一致。
+  // 3. 必须在全局 JwtAuthGuard 生效前挂载（JwtAuthGuard 为 APP_GUARD
+  //    走 AppModule，而 app.use() 在 bootstrap 阶段直接挂到根 Express）。
+  app.use('/embed', createEmbedProxyMiddleware());
+
   app.setGlobalPrefix('api');
   app.enableCors({
     origin: process.env.CORS_ORIGIN?.split(',') ?? true,

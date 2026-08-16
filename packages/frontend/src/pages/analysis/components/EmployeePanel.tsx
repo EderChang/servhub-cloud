@@ -198,20 +198,76 @@ export default function EmployeePanel({ queryParams, refreshKey }: EmployeePanel
 
   return (
     <div style={{ paddingTop: 12 }}>
+      {/* KPI 卡片：单行紧凑布局，统一固定高度 52px，行与行 100% 对齐 */}
       <Row gutter={[12, 12]} style={{ marginBottom: 12 }}>
         {displayKpis.map((kpi) => (
           <Col xs={12} md={6} key={kpi.id}>
-            <Card size="small" style={{ borderTop: `3px solid ${kpi.color}` }}>
-              <div style={{ color: 'var(--ant-color-text-secondary)', fontSize: 13 }}>{kpi.title}</div>
-              <div style={{ fontSize: 22, fontWeight: 700, marginTop: 4, wordBreak: 'break-all' }}>
+            <div
+              style={{
+                display: 'flex',
+                alignItems: 'center',
+                height: 52,
+                padding: '0 12px',
+                background: 'var(--servhub-card, #fff)',
+                border: '1px solid var(--servhub-border, #ebebeb)',
+                borderRadius: 8,
+                borderLeft: `4px solid ${kpi.color}`,
+                minWidth: 0,
+              }}
+            >
+              <div
+                style={{
+                  flex: '0 0 auto',
+                  minWidth: 0,
+                  maxWidth: '36%',
+                  color: 'var(--servhub-muted-foreground, #7f8d9f)',
+                  fontSize: 13,
+                  overflow: 'hidden',
+                  textOverflow: 'ellipsis',
+                  whiteSpace: 'nowrap',
+                  marginRight: 10,
+                }}
+                title={kpi.title}
+              >
+                {kpi.title}
+              </div>
+              <div
+                style={{
+                  flex: '1 1 auto',
+                  minWidth: 0,
+                  fontSize: 20,
+                  fontWeight: 700,
+                  lineHeight: '26px',
+                  color: 'var(--servhub-foreground, rgba(0,0,0,0.88))',
+                  overflow: 'hidden',
+                  textOverflow: 'ellipsis',
+                  whiteSpace: 'nowrap',
+                  letterSpacing: 0.2,
+                }}
+                title={String(kpi.value)}
+              >
                 {kpi.value}
               </div>
               {kpi.sub && (
-                <div style={{ fontSize: 12, color: 'var(--ant-color-text-tertiary)', marginTop: 4 }}>
+                <div
+                  style={{
+                    flex: '0 0 auto',
+                    minWidth: 0,
+                    maxWidth: '38%',
+                    marginLeft: 10,
+                    fontSize: 12,
+                    lineHeight: '18px',
+                    color: 'var(--servhub-muted-foreground, #949494)',
+                    overflow: 'hidden',
+                    textOverflow: 'ellipsis',
+                    whiteSpace: 'nowrap',
+                  }}
+                  title={kpi.sub}
+                >
                   {kpi.sub}
                 </div>
               )}
-            </Card>
+            </div>
           </Col>
         ))}
       </Row>

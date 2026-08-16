@@ -189,54 +189,65 @@ export default function SlaPanel({ queryParams, refreshKey }: SlaPanelProps) {
   }
 
   const overdueColumns = [
-    { title: '工单号', dataIndex: 'ticketId', width: 120, ellipsis: true },
-    { title: '工单名称', dataIndex: 'ticketName', ellipsis: true, minWidth: 120 },
+    { title: '工单号', dataIndex: 'ticketId', width: 130, ellipsis: { showTitle: true } },
+    {
+      title: '工单名称',
+      dataIndex: 'ticketName',
+      ellipsis: { showTitle: true },
+      minWidth: 180,
+    },
     {
       title: '优先级',
       dataIndex: 'priority',
-      width: 80,
+      width: 88,
       render: (v: string, row: SlaAnalysisResult['overdueTickets'][number]) => (
-        <Tag color={PRIORITY_COLORS[v] ?? 'default'}>{row.priorityLabel ?? priorityLabel(v)}</Tag>
+        <span style={{ display: 'inline-block', maxWidth: '100%', whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>
+          <Tag color={PRIORITY_COLORS[v] ?? 'default'} style={{ margin: 0 }}>{row.priorityLabel ?? priorityLabel(v)}</Tag>
+        </span>
       ),
     },
     {
       title: '类型',
       dataIndex: 'type',
-      width: 90,
-      ellipsis: true,
+      width: 96,
+      ellipsis: { showTitle: true },
       render: (v: string, row: SlaAnalysisResult['overdueTickets'][number]) =>
         row.typeLabel ?? typeLabel(v),
     },
-    { title: '创建时间', dataIndex: 'createdAt', width: 145, ellipsis: true },
+    { title: '创建时间', dataIndex: 'createdAt', width: 158, ellipsis: { showTitle: true } },
     {
       title: '截止时间',
       dataIndex: 'dueDate',
-      width: 145,
-      ellipsis: true,
+      width: 158,
+      ellipsis: { showTitle: true },
       render: (v?: string) => v ?? '-',
     },
     {
       title: '响应时长',
       dataIndex: 'responseMins',
-      width: 90,
+      width: 100,
+      ellipsis: { showTitle: true },
       render: (v?: number) => formatMinutes(v),
     },
     {
       title: '解决时长',
       dataIndex: 'resolveMins',
-      width: 90,
+      width: 100,
+      ellipsis: { showTitle: true },
       render: (v?: number) => formatMinutes(v),
     },
     {
       title: 'SLA 目标',
-      width: 120,
+      width: 132,
+      ellipsis: { showTitle: true },
       render: (_: unknown, row: SlaAnalysisResult['overdueTickets'][number]) =>
-        `响应${row.responseTarget}m/解决${row.resolveTarget}m`,
+        `响应${row.responseTarget}m / 解决${row.resolveTarget}m`,
     },
     {
       title: '状态',
       dataIndex: 'status',
-      width: 80,
+      width: 92,
+      ellipsis: { showTitle: true },
       render: (v: string, row: SlaAnalysisResult['overdueTickets'][number]) =>
         row.statusLabel ?? statusLabel(v),
     },
@@ -244,20 +255,76 @@ export default function SlaPanel({ queryParams, refreshKey }: SlaPanelProps) {
 
   return (
     <div style={{ paddingTop: 12 }}>
+      {/* KPI 卡片：单行紧凑布局，统一固定高度 52px，行与行 100% 对齐 */}
       <Row gutter={[12, 12]}>
         {displayKpis.map((kpi) => (
           <Col xs={12} md={6} key={kpi.id}>
-            <Card size="small" style={{ borderTop: `3px solid ${kpi.color}` }}>
-              <div style={{ color: 'var(--ant-color-text-secondary)', fontSize: 13 }}>
+            <div
+              style={{
+                display: 'flex',
+                alignItems: 'center',
+                height: 52,
+                padding: '0 12px',
+                background: 'var(--servhub-card, #fff)',
+                border: '1px solid var(--servhub-border, #ebebeb)',
+                borderRadius: 8,
+                borderLeft: `4px solid ${kpi.color}`,
+                minWidth: 0,
+              }}
+            >
+              <div
+                style={{
+                  flex: '0 0 auto',
+                  minWidth: 0,
+                  maxWidth: '36%',
+                  color: 'var(--servhub-muted-foreground, #7f8d9f)',
+                  fontSize: 13,
+                  overflow: 'hidden',
+                  textOverflow: 'ellipsis',
+                  whiteSpace: 'nowrap',
+                  marginRight: 10,
+                }}
+                title={kpi.title}
+              >
                 {kpi.title}
               </div>
-              <div style={{ fontSize: 26, fontWeight: 700, marginTop: 4 }}>{kpi.value}</div>
+              <div
+                style={{
+                  flex: '1 1 auto',
+                  minWidth: 0,
+                  fontSize: 22,
+                  fontWeight: 700,
+                  lineHeight: '28px',
+                  color: 'var(--servhub-foreground, rgba(0,0,0,0.88))',
+                  overflow: 'hidden',
+                  textOverflow: 'ellipsis',
+                  whiteSpace: 'nowrap',
+                  letterSpacing: 0.2,
+                }}
+                title={String(kpi.value)}
+              >
+                {kpi.value}
+              </div>
               {kpi.sub && (
-                <div style={{ fontSize: 12, color: 'var(--ant-color-text-tertiary)', marginTop: 4 }}>
+                <div
+                  style={{
+                    flex: '0 0 auto',
+                    minWidth: 0,
+                    maxWidth: '38%',
+                    marginLeft: 10,
+                    fontSize: 12,
+                    lineHeight: '18px',
+                    color: 'var(--servhub-muted-foreground, #949494)',
+                    overflow: 'hidden',
+                    textOverflow: 'ellipsis',
+                    whiteSpace: 'nowrap',
+                  }}
+                  title={kpi.sub}
+                >
                   {kpi.sub}
                 </div>
               )}
-            </Card>
+            </div>
           </Col>
         ))}
       </Row>
@@ -294,7 +361,8 @@ export default function SlaPanel({ queryParams, refreshKey }: SlaPanelProps) {
           columns={overdueColumns}
           dataSource={data.overdueTickets}
           pagination={{ pageSize: 10, showSizeChanger: true }}
-          scroll={{ x: 'max-content' }}
+          scroll={{ x: 1200 }}
+          tableLayout="fixed"
         />
       </Card>
     </div>

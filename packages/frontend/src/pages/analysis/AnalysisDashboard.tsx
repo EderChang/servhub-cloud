@@ -238,41 +238,13 @@ body{padding:16px;font-family:-apple-system,BlinkMacSystemFont,"Segoe UI","PingF
   };
 
   const tabItems = [
-    {
-      key: 'overview',
-      label: '概览',
-      children: <OverviewPanel queryParams={queryParams} refreshKey={refreshKey} />,
-    },
-    {
-      key: 'sla',
-      label: 'SLA 达标',
-      children: <SlaPanel queryParams={queryParams} refreshKey={refreshKey} />,
-    },
-    {
-      key: 'duration',
-      label: '全链路时长',
-      children: <DurationPanel queryParams={queryParams} refreshKey={refreshKey} />,
-    },
-    {
-      key: 'slice',
-      label: '工单切片',
-      children: <SlicePanel queryParams={queryParams} refreshKey={refreshKey} />,
-    },
-    {
-      key: 'flow',
-      label: '流转效率',
-      children: <FlowPanel queryParams={queryParams} refreshKey={refreshKey} />,
-    },
-    {
-      key: 'timeseries',
-      label: '时序负载',
-      children: <TimeSeriesPanel queryParams={queryParams} refreshKey={refreshKey} />,
-    },
-    {
-      key: 'employee',
-      label: '员工能效',
-      children: <EmployeePanel queryParams={queryParams} refreshKey={refreshKey} />,
-    },
+    { key: 'overview', label: TAB_LABELS.overview, children: <OverviewPanel queryParams={queryParams} refreshKey={refreshKey} /> },
+    { key: 'sla', label: TAB_LABELS.sla, children: <SlaPanel queryParams={queryParams} refreshKey={refreshKey} /> },
+    { key: 'duration', label: TAB_LABELS.duration, children: <DurationPanel queryParams={queryParams} refreshKey={refreshKey} /> },
+    { key: 'slice', label: TAB_LABELS.slice, children: <SlicePanel queryParams={queryParams} refreshKey={refreshKey} /> },
+    { key: 'flow', label: TAB_LABELS.flow, children: <FlowPanel queryParams={queryParams} refreshKey={refreshKey} /> },
+    { key: 'timeseries', label: TAB_LABELS.timeseries, children: <TimeSeriesPanel queryParams={queryParams} refreshKey={refreshKey} /> },
+    { key: 'employee', label: TAB_LABELS.employee, children: <EmployeePanel queryParams={queryParams} refreshKey={refreshKey} /> },
   ];
 
   return (

@@ -563,46 +563,20 @@ export default function MainLayout() {
       });
     }
 
-    // 效能分析分组：客服效能看板 / 员工能效看板 / 工作时间设置
+    // 效能分析分组：仅保留「客服效能看板」，员工能效 / 工作时间 / SLA策略 均在页面内通过按钮进入
     const analysisChildren: OrderedMenuItem[] = [];
-    const addAnalysisItem = (
-      key: string,
-      defaultLabel: string,
-      defaultOrder: number,
-      icon: React.ReactNode,
-      permission: string,
-      to?: string,
-    ) => {
-      const itemSetting = setting(key, defaultLabel, defaultOrder);
-      if (!itemSetting.visible || !hasPermission(permission, 'read')) return;
-      const target = to ?? key;
+    const itemSetting = setting('/analysis', '客服效能看板', 0);
+    if (itemSetting.visible && hasPermission('Analysis', 'read')) {
       analysisChildren.push({
-        key,
+        key: '/analysis',
         order: itemSetting.order,
         item: {
-          key,
-          icon,
-          label: <Link to={target}>{itemSetting.label}</Link>,
+          key: '/analysis',
+          icon: <LineChartOutlined />,
+          label: <Link to="/analysis">{itemSetting.label}</Link>,
         },
       });
-    };
-    addAnalysisItem('/analysis', '客服效能看板', 0, <LineChartOutlined />, 'Analysis');
-    addAnalysisItem(
-      '/analysis?tab=employee',
-      '员工能效看板',
-      10,
-      <CustomerServiceOutlined />,
-      'Analysis',
-      '/analysis?tab=employee',
-    );
-    addAnalysisItem(
-      '/analysis?tab=settings',
-      '工作时间设置',
-      20,
-      <SettingOutlined />,
-      'Analysis',
-      '/analysis?tab=settings',
-    );
+    }
     analysisChildren.push(...iframeItems('analysis'));
     const analysisGroupSetting = setting('group-analysis', '效能分析', 220);
     if (analysisGroupSetting.visible && analysisChildren.length > 0) {

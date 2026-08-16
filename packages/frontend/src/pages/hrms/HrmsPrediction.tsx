@@ -64,7 +64,7 @@ function CalculationStepCard({
   const containerStyle: React.CSSProperties = {
     padding: level === 0 ? 0 : 12,
     marginLeft: level === 0 ? 0 : 16,
-    borderLeft: level === 0 ? 'none' : '2px dashed #e5e7eb',
+    borderLeft: level === 0 ? 'none' : '2px dashed var(--servhub-border, #e5e7eb)',
     marginBottom: 4,
   };
 
@@ -75,7 +75,6 @@ function CalculationStepCard({
           strong
           style={{
             fontSize: level === 0 ? 15 : 13,
-            color: level === 0 ? '#1f2937' : '#4b5563',
           }}
         >
           {step.title}
@@ -90,15 +89,15 @@ function CalculationStepCard({
         <div
           style={{
             padding: '8px 12px',
-            background: '#f0f5ff',
+            background: 'var(--servhub-primary-light, #f0f5ff)',
             borderRadius: 6,
             marginBottom: 10,
-            border: '1px solid #d6e4ff',
+            border: '1px solid var(--servhub-border, #d6e4ff)',
             fontSize: 12,
             fontFamily: 'ui-monospace, SFMono-Regular, Menlo, monospace',
           }}
         >
-          <Text style={{ color: '#1d4ed8' }}>{step.formula}</Text>
+          <Text style={{ color: 'var(--servhub-primary, #1d4ed8)' }}>{step.formula}</Text>
         </div>
       )}
       {step.values && step.values.length > 0 && (
@@ -111,9 +110,9 @@ function CalculationStepCard({
           }}
         >
           {step.values.map((v, i) => {
-            const cardBg = v.highlight ? '#f0fdf4' : '#fafafa';
-            const cardBorder = v.highlight ? '1px solid #bbf7d0' : '1px solid #f0f0f0';
-            const valueColor = v.highlight ? '#15803d' : '#111827';
+            const cardBg = v.highlight ? 'var(--servhub-primary-light, #f0fdf4)' : 'var(--servhub-muted, #fafafa)';
+            const cardBorder = v.highlight ? '1px solid var(--servhub-border, #bbf7d0)' : '1px solid var(--servhub-border, #f0f0f0)';
+            const valueColor = v.highlight ? 'var(--servhub-success, #15803d)' : 'var(--servhub-foreground, #111827)';
             return (
               <div
                 key={i}
@@ -127,7 +126,7 @@ function CalculationStepCard({
                 <div
                   style={{
                     fontSize: 11,
-                    color: '#6b7280',
+                    color: 'var(--servhub-muted-foreground, #6b7280)',
                     marginBottom: 2,
                   }}
                 >
@@ -708,7 +707,7 @@ export default function HrmsPrediction() {
                     style={{
                       marginBottom: 20,
                       padding: '16px 24px',
-                      background: '#fafafa',
+                      background: 'var(--servhub-muted, #fafafa)',
                       borderRadius: 8,
                     }}
                   >

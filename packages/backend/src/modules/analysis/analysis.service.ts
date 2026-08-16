@@ -625,7 +625,7 @@ export class AnalysisService {
       const policy = this.matchSlaPolicy(policies, type, priority, effectiveTeamId);
       const responseTarget = policy?.responseTargetMins ?? 60;
       const resolveTarget = policy?.resolveTargetMins ?? 1440;
-      const useWorkHours = policy?.useWorkHours ?? false;
+      const useWorkHours = policy?.useWorkHours ?? true;
       const intervals = await ensureIntervals();
 
       const respEnd = lc.firstResponseAt ?? now;

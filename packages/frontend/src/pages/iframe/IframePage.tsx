@@ -265,8 +265,12 @@ export default function IframePage() {
             zIndex: 3,
             padding: 6,
             borderRadius: 10,
-            background: 'rgba(255,255,255,0.92)',
-            boxShadow: '0 6px 24px rgba(0,0,0,0.18)',
+            background: 'var(--servhub-card, #fff)',
+            color: 'var(--servhub-foreground, rgba(0,0,0,0.88))',
+            border: '1px solid var(--servhub-border, rgba(0,0,0,0.08))',
+            boxShadow:
+              '0 6px 24px rgba(0,0,0,0.18)',
+            backdropFilter: 'blur(6px)',
           }}
         >
           <Badge status={loadingFrame ? 'processing' : loadFailed ? 'error' : 'success'} />

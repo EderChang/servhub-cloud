@@ -82,18 +82,6 @@ export default function FilterBar({
       }}
     >
       <Space size="middle" wrap={false} style={{ flexWrap: 'nowrap' }}>
-        <Radio.Group
-          value={periodType}
-          onChange={(e) => onPeriodTypeChange(e.target.value)}
-          buttonStyle="solid"
-        >
-          {PERIOD_OPTIONS.map((opt) => (
-            <Radio.Button key={opt.value} value={opt.value}>
-              {opt.label}
-            </Radio.Button>
-          ))}
-        </Radio.Group>
-
         <RangePicker
           value={dateRange}
           onChange={(v) => onDateRangeChange(v as [Dayjs, Dayjs] | null)}
