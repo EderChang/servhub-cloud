@@ -738,7 +738,9 @@ export class AnalysisService {
       const useWorkHours = policy?.useWorkHours ?? true;
       const intervals = await ensureIntervals();
 
-      const respEnd = lc.firstResponseAt ?? now;
+      // 无首次响应记录时用解决时间兜底：已解决的工单最迟在解决时已响应，
+      // 避免「创建→现在」把快速解决的工单误判为响应超时；仍未解决的才回退到当前时间
+      const respEnd = lc.firstResponseAt ?? lc.resolvedAt ?? now;
       const responseMins = useWorkHours
         ? this.workMinutesWithIntervals(row.createdAt, respEnd, intervals, workBreakMinutes, workTimezone)
         : Math.round((respEnd.getTime() - row.createdAt.getTime()) / 60000);
