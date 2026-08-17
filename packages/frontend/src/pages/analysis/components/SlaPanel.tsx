@@ -3,7 +3,7 @@ import { Alert, Card, Col, Empty, Row, Spin, Table, Tag } from 'antd';
 import ReactECharts from 'echarts-for-react';
 import { analysisApi, type AnalysisQueryParams, type SlaAnalysisResult } from '../../../api/analysis';
 import { useThemeStore } from '../../../stores/theme';
-import { formatMinutes, percent, priorityLabel, statusLabel, typeLabel } from '../utils';
+import { formatMinutes, percent, priorityLabel, safeText, statusLabel, typeLabel } from '../utils';
 import {
   resolveKpiDisplayColor,
   useKpiSettings,
@@ -191,21 +191,9 @@ export default function SlaPanel({ queryParams, refreshKey }: SlaPanelProps) {
     };
   }, [data]);
 
-  if (loading) {
-    return (
-      <div style={{ padding: 48, textAlign: 'center' }}>
-        <Spin />
-      </div>
-    );
-  }
-  if (error) {
-    return <Alert type="error" message={error} showIcon style={{ margin: 16 }} />;
-  }
-  if (!data) {
-    return <Empty description="暂无数据" style={{ padding: 48 }} />;
-  }
-
-  // 列宽拖拽：鼠标按下、移动、抬起事件监听
+  // ==============================================
+  // 列宽拖拽相关（必须放在所有条件 return 之前，否则违反 Hooks 规则 → React #310）
+  // ==============================================
   useEffect(() => {
     const handleMouseMove = (e: MouseEvent) => {
       if (!draggingRef.current) return;
@@ -253,6 +241,20 @@ export default function SlaPanel({ queryParams, refreshKey }: SlaPanelProps) {
     />
   );
 
+  if (loading) {
+    return (
+      <div style={{ padding: 48, textAlign: 'center' }}>
+        <Spin />
+      </div>
+    );
+  }
+  if (error) {
+    return <Alert type="error" message={error} showIcon style={{ margin: 16 }} />;
+  }
+  if (!data) {
+    return <Empty description="暂无数据" style={{ padding: 48 }} />;
+  }
+
   const overdueColumns = [
     {
       title: (
@@ -264,6 +266,7 @@ export default function SlaPanel({ queryParams, refreshKey }: SlaPanelProps) {
       dataIndex: 'ticketId',
       width: colWidths.ticketId,
       ellipsis: { showTitle: true },
+      render: (v: unknown) => safeText(v),
     },
     {
       title: (
@@ -275,6 +278,7 @@ export default function SlaPanel({ queryParams, refreshKey }: SlaPanelProps) {
       dataIndex: 'ticketName',
       width: colWidths.ticketName,
       ellipsis: { showTitle: true },
+      render: (v: unknown) => safeText(v),
     },
     {
       title: (
@@ -287,7 +291,9 @@ export default function SlaPanel({ queryParams, refreshKey }: SlaPanelProps) {
       width: colWidths.priority,
       render: (v: string, row: SlaAnalysisResult['overdueTickets'][number]) => (
         <span style={{ display: 'inline-block', maxWidth: '100%', whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>
-          <Tag color={PRIORITY_COLORS[v] ?? 'default'} style={{ margin: 0 }}>{row.priorityLabel ?? priorityLabel(v)}</Tag>
+          <Tag color={PRIORITY_COLORS[v] ?? 'default'} style={{ margin: 0 }}>
+            {safeText(row.priorityLabel ?? priorityLabel(v))}
+          </Tag>
         </span>
       ),
     },
@@ -302,7 +308,7 @@ export default function SlaPanel({ queryParams, refreshKey }: SlaPanelProps) {
       width: colWidths.type,
       ellipsis: { showTitle: true },
       render: (v: string, row: SlaAnalysisResult['overdueTickets'][number]) =>
-        row.typeLabel ?? typeLabel(v),
+        safeText(row.typeLabel ?? typeLabel(v)),
     },
     {
       title: (
@@ -314,6 +320,7 @@ export default function SlaPanel({ queryParams, refreshKey }: SlaPanelProps) {
       dataIndex: 'createdAt',
       width: colWidths.createdAt,
       ellipsis: { showTitle: true },
+      render: (v: unknown) => safeText(v),
     },
     {
       title: (
@@ -325,7 +332,7 @@ export default function SlaPanel({ queryParams, refreshKey }: SlaPanelProps) {
       dataIndex: 'dueDate',
       width: colWidths.dueDate,
       ellipsis: { showTitle: true },
-      render: (v?: string) => v ?? '-',
+      render: (v?: string) => safeText(v ?? '-'),
     },
     {
       title: (
@@ -337,7 +344,7 @@ export default function SlaPanel({ queryParams, refreshKey }: SlaPanelProps) {
       dataIndex: 'responseMins',
       width: colWidths.responseMins,
       ellipsis: { showTitle: true },
-      render: (v?: number) => formatMinutes(v),
+      render: (v?: number) => safeText(formatMinutes(v)),
     },
     {
       title: (
@@ -349,7 +356,7 @@ export default function SlaPanel({ queryParams, refreshKey }: SlaPanelProps) {
       dataIndex: 'resolveMins',
       width: colWidths.resolveMins,
       ellipsis: { showTitle: true },
-      render: (v?: number) => formatMinutes(v),
+      render: (v?: number) => safeText(formatMinutes(v)),
     },
     {
       title: (
@@ -361,7 +368,7 @@ export default function SlaPanel({ queryParams, refreshKey }: SlaPanelProps) {
       width: colWidths.slaTarget,
       ellipsis: { showTitle: true },
       render: (_: unknown, row: SlaAnalysisResult['overdueTickets'][number]) =>
-        `响应${row.responseTarget}m / 解决${row.resolveTarget}m`,
+        safeText(`响应${row.responseTarget}m / 解决${row.resolveTarget}m`),
     },
     {
       title: (
@@ -374,7 +381,7 @@ export default function SlaPanel({ queryParams, refreshKey }: SlaPanelProps) {
       width: colWidths.status,
       ellipsis: { showTitle: true },
       render: (v: string, row: SlaAnalysisResult['overdueTickets'][number]) =>
-        row.statusLabel ?? statusLabel(v),
+        safeText(row.statusLabel ?? statusLabel(v)),
     },
   ];
 

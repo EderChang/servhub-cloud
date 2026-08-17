@@ -3,7 +3,7 @@ import { Alert, Card, Col, Empty, Row, Spin, Table } from 'antd';
 import ReactECharts from 'echarts-for-react';
 import { analysisApi, type AnalysisQueryParams, type DurationAnalysisResult } from '../../../api/analysis';
 import { useThemeStore } from '../../../stores/theme';
-import { formatMinutes, priorityLabel } from '../utils';
+import { formatMinutes, priorityLabel, safeText } from '../utils';
 import {
   resolveKpiDisplayColor,
   useKpiSettings,
@@ -166,11 +166,23 @@ export default function DurationPanel({ queryParams, refreshKey }: DurationPanel
       title: '优先级',
       dataIndex: 'priority',
       render: (v: string, row: DurationAnalysisResult['byPriority'][number]) =>
-        row.priorityLabel ?? priorityLabel(v),
+        safeText(row.priorityLabel ?? priorityLabel(v)),
     },
-    { title: '平均响应时长', dataIndex: 'avgResponseMins', render: (v: number) => formatMinutes(v) },
-    { title: '平均处理时长', dataIndex: 'avgProcessingMins', render: (v: number) => formatMinutes(v) },
-    { title: '平均闭环时长', dataIndex: 'avgClosureMins', render: (v: number) => formatMinutes(v) },
+    {
+      title: '平均响应时长',
+      dataIndex: 'avgResponseMins',
+      render: (v: number) => safeText(formatMinutes(v)),
+    },
+    {
+      title: '平均处理时长',
+      dataIndex: 'avgProcessingMins',
+      render: (v: number) => safeText(formatMinutes(v)),
+    },
+    {
+      title: '平均闭环时长',
+      dataIndex: 'avgClosureMins',
+      render: (v: number) => safeText(formatMinutes(v)),
+    },
   ];
 
   return (

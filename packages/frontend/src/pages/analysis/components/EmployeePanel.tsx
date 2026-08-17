@@ -5,7 +5,7 @@ import {
   type AnalysisQueryParams,
   type FlowAnalysisResult,
 } from '../../../api/analysis';
-import { formatMinutes, percent } from '../utils';
+import { formatMinutes, percent, safeText } from '../utils';
 import {
   resolveKpiDisplayColor,
   useKpiSettings,
@@ -173,26 +173,40 @@ export default function EmployeePanel({ queryParams, refreshKey }: EmployeePanel
   }
 
   const agentColumns = [
-    { title: '处理人', dataIndex: 'userName' },
-    { title: '分配数', dataIndex: 'assigned', width: 90 },
-    { title: '解决数', dataIndex: 'resolved', width: 90 },
+    {
+      title: '处理人',
+      dataIndex: 'userName',
+      render: (v: unknown) => safeText(v),
+    },
+    {
+      title: '分配数',
+      dataIndex: 'assigned',
+      width: 90,
+      render: (v: unknown) => safeText(v),
+    },
+    {
+      title: '解决数',
+      dataIndex: 'resolved',
+      width: 90,
+      render: (v: unknown) => safeText(v),
+    },
     {
       title: '平均响应',
       dataIndex: 'avgResponseMins',
       width: 110,
-      render: (v: number) => formatMinutes(v),
+      render: (v: number) => safeText(formatMinutes(v)),
     },
     {
       title: '平均解决',
       dataIndex: 'avgResolveMins',
       width: 110,
-      render: (v: number) => formatMinutes(v),
+      render: (v: number) => safeText(formatMinutes(v)),
     },
     {
       title: '利用率',
       dataIndex: 'utilization',
       width: 100,
-      render: (v: number) => percent(v),
+      render: (v: number) => safeText(percent(v)),
     },
   ];
 
