@@ -88,8 +88,7 @@ html.export-quick::-webkit-scrollbar,html.export-quick body::-webkit-scrollbar{d
 <a class="toc-l3" href="#查看前端日志">查看前端日志</a>
 <a class="toc-l3" href="#查看数据库日志">查看数据库日志</a>
 <a class="toc-l3" href="#重启服务">重启服务</a>
-<a class="toc-l3" href="#低内存服务器重新部署">低内存服务器重新部署</a>
-<a class="toc-l3" href="#标准服务器重新部署">标准服务器重新部署</a>
+<a class="toc-l3" href="#服务器重新部署">服务器重新部署</a>
 <a class="toc-l2" href="#5-常见错误与处理方法">5. 常见错误与处理方法</a>
 <a class="toc-l3" href="#错误-1-curl-22-The-requested-URL-returned-error-403">错误 1：`curl: (22) The requested URL returned error: 403`</a>
 <a class="toc-l3" href="#错误-2-Incorrect-username-or-password-access-token">错误 2：`Incorrect username or password (access token)`</a>
@@ -139,7 +138,6 @@ html.export-quick::-webkit-scrollbar,html.export-quick body::-webkit-scrollbar{d
         <div class="q-error"><code>GnuTLS / early EOF</code><span>使用 HTTP/1.1、depth 1，并换新临时目录重试。</span></div>
         <div class="q-error"><code>invalid character '&lt;'</code><span>镜像源返回 HTML；备份 daemon.json 后移除失效 mirror。</span></div>
         <div class="q-error"><code>license-client-key missing</code><span>重新运行安装器输入 Client Key，确保 Secret 权限为 600。</span></div>
-        <div class="q-error"><code>embed-proxy no build context</code><span>低内存覆盖文件必须与基础 Compose 文件一起加载。</span></div>
         <div class="q-error"><code>405 /auth · 404 · 502</code><span>/auth 必须转发授权系统，主站 / 才转发 ServHub 8090。</span></div>
       </div></div>
       <div class="q-card q-danger"><h3>禁止操作</h3><ul><li>Token 拼进仓库 URL</li><li>credential.helper store</li><li>docker compose down -v</li><li>删除 /var/lib/docker</li><li>git reset --hard</li><li>覆盖 .env.production</li><li>把 Client Key 提交到 Git</li><li>把 SSH 私钥发送到聊天</li></ul></div>
@@ -244,7 +242,7 @@ git -c http.version=HTTP/1.1 clone \
 <li>对下载中断自动重试。</li>
 <li>将不完整目录改名保留，而不是直接删除。</li>
 <li>生成数据库密码、JWT 密钥、管理员密码等生产配置。</li>
-<li>根据服务器内存自动选择标准或低内存 Compose 配置。</li>
+<li>生成标准 Compose 配置并构建启动。</li>
 <li>构建并启动 ServHub。</li>
 </ol>
 <h3 id="第六步-输入-Client-Key">第六步：输入 Client Key</h3>
@@ -316,10 +314,7 @@ docker compose --env-file .env.production ps</code></pre></div>
 <h3 id="重启服务">重启服务</h3>
 <div class="code-wrap"><button class="copy-button" type="button">复制</button><pre><code class="language-bash">cd /opt/sverhub
 docker compose --env-file .env.production restart</code></pre></div>
-<h3 id="低内存服务器重新部署">低内存服务器重新部署</h3>
-<div class="code-wrap"><button class="copy-button" type="button">复制</button><pre><code class="language-bash">cd /opt/sverhub
-./deploy.sh --low-memory</code></pre></div>
-<h3 id="标准服务器重新部署">标准服务器重新部署</h3>
+<h3 id="服务器重新部署">服务器重新部署</h3>
 <div class="code-wrap"><button class="copy-button" type="button">复制</button><pre><code class="language-bash">cd /opt/sverhub
 ./deploy.sh</code></pre></div>
 <hr>
@@ -381,17 +376,7 @@ systemctl restart docker
 docker version
 docker compose version</code></pre></div>
 <p>然后重新运行安装器。</p>
-<h3 id="错误-9-service-embed-proxy-has-neither-an-image-nor-a-build-context-specified">错误 9：<code>service "embed-proxy" has neither an image nor a build context specified</code></h3>
-<p>原因：只加载了低内存覆盖文件，没有同时加载基础 Compose 文件。</p>
-<p>正确命令：</p>
-<div class="code-wrap"><button class="copy-button" type="button">复制</button><pre><code class="language-bash">cd /opt/sverhub
-docker compose \
-  -f docker-compose.yml \
-  -f docker-compose.low-memory.yml \
-  --env-file .env.production \
-  up -d --build</code></pre></div>
-<p>最新版 <code>deploy.sh --low-memory</code> 已自动使用两个 Compose 文件。</p>
-<h3 id="错误-10-bind-source-path-does-not-exist-opt-sverhub-secrets-license-client-key">错误 10：<code>bind source path does not exist: /opt/sverhub/.secrets/license-client-key</code></h3>
+<h3 id="错误-9-bind-source-path-does-not-exist-opt-sverhub-secrets-license-client-key">错误 9：<code>bind source path does not exist: /opt/sverhub/.secrets/license-client-key</code></h3>
 <p>原因：Client Key Secret 文件不存在。</p>
 <p>检查：</p>
 <div class="code-wrap"><button class="copy-button" type="button">复制</button><pre><code class="language-bash">cd /opt/sverhub
@@ -427,13 +412,10 @@ systemctl restart docker</code></pre></div>
 <div class="code-wrap"><button class="copy-button" type="button">复制</button><pre><code class="language-bash">docker pull docker.io/library/postgres:16-alpine</code></pre></div>
 <p>成功后继续：</p>
 <div class="code-wrap"><button class="copy-button" type="button">复制</button><pre><code class="language-bash">cd /opt/sverhub
-./deploy.sh --low-memory</code></pre></div>
+./deploy.sh</code></pre></div>
 <p>此操作不会删除 Docker 数据卷。</p>
-<h3 id="错误-12-安装过程被系统杀死或内存不足">错误 12：安装过程被系统杀死或内存不足</h3>
-<p>2GB 左右的服务器应使用：</p>
-<div class="code-wrap"><button class="copy-button" type="button">复制</button><pre><code class="language-bash">cd /opt/sverhub
-./deploy.sh --low-memory</code></pre></div>
-<p>没有 Swap 时可以增加 2GB Swap：</p>
+<h3 id="错误-11-安装过程被系统杀死或内存不足">错误 11：安装过程被系统杀死或内存不足</h3>
+<p>标准编排不设后端内存硬限制（分析接口并发查询峰值 RSS 可达 500MB+，硬墙过矮会触发 cgroup OOM），代码层内置 5 分钟数据缓存控制峰值。若仍出现内存不足，先确认系统未耗尽内存，并建议添加 Swap：</p>
 <div class="code-wrap"><button class="copy-button" type="button">复制</button><pre><code class="language-bash">fallocate -l 2G /swapfile
 chmod 600 /swapfile
 mkswap /swapfile
@@ -443,7 +425,7 @@ grep -q &#x27;^/swapfile &#x27; /etc/fstab || \
   echo &#x27;/swapfile none swap sw 0 0&#x27; &gt;&gt; /etc/fstab
 
 free -h</code></pre></div>
-<h3 id="错误-13-部署成功但-8090-打不开">错误 13：部署成功但 <code>8090</code> 打不开</h3>
+<h3 id="错误-12-部署成功但-8090-打不开">错误 12：部署成功但 <code>8090</code> 打不开</h3>
 <p>依次检查：</p>
 <div class="code-wrap"><button class="copy-button" type="button">复制</button><pre><code class="language-bash">cd /opt/sverhub
 docker compose --env-file .env.production ps
@@ -451,7 +433,7 @@ docker logs servhub_frontend --tail 100
 docker logs servhub_backend --tail 100
 ss -lntp | grep -E &#x27;:8090|:8091&#x27;</code></pre></div>
 <p>然后确认云安全组和宝塔防火墙已放行 TCP <code>8090</code>。</p>
-<h3 id="错误-14-前端容器显示-Restarting">错误 14：前端容器显示 <code>Restarting</code></h3>
+<h3 id="错误-13-前端容器显示-Restarting">错误 13：前端容器显示 <code>Restarting</code></h3>
 <p>查看日志：</p>
 <div class="code-wrap"><button class="copy-button" type="button">复制</button><pre><code class="language-bash">docker logs servhub_frontend --tail 100</code></pre></div>
 <p>拉取最新版并单独重建前端：</p>
@@ -459,13 +441,13 @@ ss -lntp | grep -E &#x27;:8090|:8091&#x27;</code></pre></div>
 git -c http.version=HTTP/1.1 pull --ff-only origin main
 docker compose --env-file .env.production up -d --build frontend</code></pre></div>
 <p>私有仓库会要求输入 Gitee 用户名和私人令牌。</p>
-<h3 id="错误-15-授权接口返回-405-Method-Not-Allowed">错误 15：授权接口返回 <code>405 Method Not Allowed</code></h3>
+<h3 id="错误-14-授权接口返回-405-Method-Not-Allowed">错误 14：授权接口返回 <code>405 Method Not Allowed</code></h3>
 <p>原因：<code>LICENSE_BASE_URL</code> 指向了网站前端入口，而不是授权 API，或者反向代理把 <code>/auth</code> 请求转给了 ServHub。</p>
 <p>ServHub 使用的授权地址应为：</p>
 <div class="code-wrap"><button class="copy-button" type="button">复制</button><pre><code class="language-text">https://cdkf.work/auth</code></pre></div>
 <p>不要改成：</p>
 <div class="code-wrap"><button class="copy-button" type="button">复制</button><pre><code class="language-text">https://cdkf.work</code></pre></div>
-<h3 id="错误-16-授权地址-auth-返回-404-或-502">错误 16：授权地址 <code>/auth</code> 返回 404 或 502</h3>
+<h3 id="错误-15-授权地址-auth-返回-404-或-502">错误 15：授权地址 <code>/auth</code> 返回 404 或 502</h3>
 <p>同一个域名同时承载 ServHub 和授权系统时，Nginx 必须先匹配 <code>/auth/</code>，再匹配主站 <code>/</code>：</p>
 <div class="code-wrap"><button class="copy-button" type="button">复制</button><pre><code class="language-nginx">location ^~ /auth/ {
     proxy_pass http://127.0.0.1:授权服务实际端口/;
@@ -485,7 +467,7 @@ location / {
 <p>将“授权服务实际端口”替换为授权系统真正监听的端口。修改后执行：</p>
 <div class="code-wrap"><button class="copy-button" type="button">复制</button><pre><code class="language-bash">nginx -t
 systemctl reload nginx</code></pre></div>
-<h3 id="错误-17-创建用户时返回-HTTP-409">错误 17：创建用户时返回 HTTP 409</h3>
+<h3 id="错误-16-创建用户时返回-HTTP-409">错误 16：创建用户时返回 HTTP 409</h3>
 <p>HTTP 409 通常表示用户名、邮箱或授权系统账号已经存在，不是 Docker 安装失败。</p>
 <p>处理：</p>
 <ol>
@@ -495,14 +477,14 @@ systemctl reload nginx</code></pre></div>
 <li>查看后端日志中的具体冲突字段：</li>
 </ol>
 <div class="code-wrap"><button class="copy-button" type="button">复制</button><pre><code class="language-bash">docker logs servhub_backend --tail 200</code></pre></div>
-<h3 id="错误-18-timeout-of-30000ms-exceeded">错误 18：<code>timeout of 30000ms exceeded</code></h3>
+<h3 id="错误-17-timeout-of-30000ms-exceeded">错误 17：<code>timeout of 30000ms exceeded</code></h3>
 <p>常见原因：镜像下载、授权服务、邮件服务或外部接口在 30 秒内没有响应。</p>
 <p>先检查：</p>
 <div class="code-wrap"><button class="copy-button" type="button">复制</button><pre><code class="language-bash">docker logs servhub_backend --tail 200
 docker stats --no-stream
 curl -I --max-time 10 https://cdkf.work/auth</code></pre></div>
 <p>安装器和部署脚本可以重复执行，不要为了重试而删除数据卷。</p>
-<h3 id="错误-19-磁盘空间不足">错误 19：磁盘空间不足</h3>
+<h3 id="错误-18-磁盘空间不足">错误 18：磁盘空间不足</h3>
 <p>检查：</p>
 <div class="code-wrap"><button class="copy-button" type="button">复制</button><pre><code class="language-bash">df -h
 docker system df</code></pre></div>

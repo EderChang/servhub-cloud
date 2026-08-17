@@ -12,7 +12,6 @@
 | 部署模式 | CPU | 内存 | 磁盘 | 系统 |
 |---|---|---|---|---|
 | 标准生产环境 | 2 核 | 2 GB | 40 GB SSD | Ubuntu 22.04 / Debian 12 / CentOS 7+ |
-| 低内存优化版 | 1 核 | 1 GB | 20 GB SSD | 同上 |
 | 推荐生产环境 | 4 核 | 4 GB+ | 100 GB SSD+ | 同上 |
 
 ### 1.2 安装 Docker 与 Docker Compose（一键脚本）
@@ -164,17 +163,6 @@ docker compose --env-file .env.production up -d --build
 
 # 查看构建与启动日志（实时）
 docker compose --env-file .env.production logs -f --tail=50
-```
-
-#### 低内存服务器（内存 1 GB 左右）：
-```bash
-# 使用专门的低内存编排文件，数据库/后端内存上限会下调到 256MB
-docker compose -f docker-compose.low-memory.yml \
-  --env-file .env.production up -d --build
-
-# 查看日志
-docker compose -f docker-compose.low-memory.yml \
-  --env-file .env.production logs -f --tail=50
 ```
 
 ### 2.4 验证启动是否成功
@@ -460,9 +448,9 @@ docker compose --env-file .env.production logs backend --tail=100
   ```
 - 应该有 `index.html` + `assets/` 目录，没有就是构建失败，需要看构建阶段的 npm install / npm run build 输出。
 
-### Q4. 小内存服务器（1GB）OOM（内存溢出）自动杀死容器？
-- 必须使用低内存编排文件：`docker-compose.low-memory.yml`
-- 再加一个 Linux Swap 交换分区（虚拟内存）：
+### Q4. 服务器内存不足 / 曾经 OOM 杀容器？
+- 标准编排不设后端内存硬限制（分析查询峰值 RSS 可达 500MB+，硬墙过矮会触发 cgroup OOM）；分析接口内置 5 分钟数据缓存控制峰值。
+- 仍建议给低内存主机配一个 Linux Swap 交换分区（虚拟内存）作为系统级兜底：
   ```bash
   # 创建 2GB swap
   sudo fallocate -l 2G /swapfile && sudo chmod 600 /swapfile
@@ -705,18 +693,17 @@ WIZARD_PORT=8089  INSTALL_DIR=/www/sverhub     # 再拼上面第 1 条或第 2 �
 
 | 步骤 | 页面内容 | 是否必填 |
 |---|---|---|
-| ① 基础配置 | 主站 HTTP 端口、嵌入代理端口、对外域名/IP、是否已启用 HTTPS、是否低内存模式 | 端口必填，域名留空默认用 IP |
+| ① 基础配置 | 主站 HTTP 端口、嵌入代理端口、对外域名/IP、是否已启用 HTTPS | 端口必填，域名留空默认用 IP |
 | ② 管理员账号 | 初始管理员账号、邮箱、密码（密码留空会自动生成 12 位强密码并在部署日志里打印） | 账号/邮箱必填，密码可选 |
 | ③ 授权与密钥 | 官方授权服务已内置并启用签名锁定；页面只保留 5 个自动生成的随机密钥（PG 密码、JWT 访问/刷新、邮箱配置加密、嵌入代理签名） | 授权参数无需填写，5 个随机密钥留空自动生成 |
 | ④ 邮箱配置（可选） | 是否启用 SMTP、SMTP Host / 端口 / SSL / 账号密码、发件人信息 | 全部可选，后续可在后台再填 |
-| ⑤ 确认部署 | 上方「配置总览」表格（对外 URL、账号、密码、授权是否配置、邮箱、低内存模式）→ 点击「🚀 一键部署」按钮 | - |
+| ⑤ 确认部署 | 上方「配置总览」表格（对外 URL、账号、密码、授权是否配置、邮箱）→ 点击「🚀 一键部署」按钮 | - |
 
 ### 10.3 「一键部署」到底做了什么
 
 1. **后端生成完整 `.env.production`**：按 .env.example 顺序 + 分组注释，补齐用户未填的 6 组密钥，写回宿主机项目目录。
 2. **调用 `docker compose up -d --build`**：
-   - 普通模式：`--env-file .env.production` 标准编排
-   - 低内存模式：`-f docker-compose.low-memory.yml` 编排
+   - `--env-file .env.production` 标准编排
    - 输出日志实时写入 `/tmp/sverhub-deploy.log`，前端每 2 秒轮询一次显示黑色终端窗口。
 3. **日志检测到 "退出码 0"**：顶部徽章从「构建&启动中」→「部署成功」，下方出现对外 URL 蓝色超链接，直接点进去就是 ServHub。
 

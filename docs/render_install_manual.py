@@ -260,7 +260,6 @@ html.export-quick::-webkit-scrollbar,html.export-quick body::-webkit-scrollbar{{
         <div class="q-error"><code>GnuTLS / early EOF</code><span>使用 HTTP/1.1、depth 1，并换新临时目录重试。</span></div>
         <div class="q-error"><code>invalid character '&lt;'</code><span>镜像源返回 HTML；备份 daemon.json 后移除失效 mirror。</span></div>
         <div class="q-error"><code>license-client-key missing</code><span>重新运行安装器输入 Client Key，确保 Secret 权限为 600。</span></div>
-        <div class="q-error"><code>embed-proxy no build context</code><span>低内存覆盖文件必须与基础 Compose 文件一起加载。</span></div>
         <div class="q-error"><code>405 /auth · 404 · 502</code><span>/auth 必须转发授权系统，主站 / 才转发 ServHub 8090。</span></div>
       </div></div>
       <div class="q-card q-danger"><h3>禁止操作</h3><ul><li>Token 拼进仓库 URL</li><li>credential.helper store</li><li>docker compose down -v</li><li>删除 /var/lib/docker</li><li>git reset --hard</li><li>覆盖 .env.production</li><li>把 Client Key 提交到 Git</li><li>把 SSH 私钥发送到聊天</li></ul></div>

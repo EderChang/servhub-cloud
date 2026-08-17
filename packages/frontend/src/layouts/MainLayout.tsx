@@ -190,7 +190,7 @@ export default function MainLayout() {
     void initialLoad;
     window.addEventListener('bi-dashboard-definitions-changed', loadDashboardDefinitions);
     window.addEventListener('navigation-config-changed', loadNavigationSettings);
-    // 后台轮询保持保守频率，降低小内存主机数据库与网络压力；窗口重新聚焦时仍会立即刷新。
+    // 后台轮询保持保守频率，降低数据库与网络压力；窗口重新聚焦时仍会立即刷新。
     const backgroundRefreshMs = 180_000;
     const entityInterval = setInterval(() => loadEntities(true), backgroundRefreshMs);
     // 管理员修改角色权限后最多三分钟同步，重新聚焦窗口时立即同步。

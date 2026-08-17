@@ -21,7 +21,6 @@ EXPECTED_LICENSE_SHA256="7db1140da79971e1660f1e957ae4efff23a8c35306425eae7e56c5c
 OFFICIAL_LICENSE_BASE_URL="https://cdkf.work/auth"
 OFFICIAL_LICENSE_KEY_ID="182b46ccd356f553"
 GENERATED_ADMIN_PASSWORD=""
-LOW_MEMORY=false
 
 info() { printf '\n[ServHub] %s\n' "$*"; }
 ok() { printf '[完成] %s\n' "$*"; }
@@ -341,26 +340,11 @@ prepare_environment() {
   ok "生产配置已保存：${ENV_FILE}（权限 600）"
 }
 
-detect_memory_mode() {
-  local memory_kb=0
-  if [[ -r /proc/meminfo ]]; then
-    memory_kb="$(awk '/^MemTotal:/ {print $2}' /proc/meminfo)"
-  fi
-  if [[ "$memory_kb" =~ ^[0-9]+$ ]] && (( memory_kb > 0 && memory_kb <= 2359296 )); then
-    LOW_MEMORY=true
-    warn "检测到内存不高于约 2.25GB，将自动启用低内存 Compose 配置"
-  fi
-}
-
 deploy_servhub() {
   info "校验 Compose 并部署 ServHub"
   cd "$INSTALL_DIR"
   chmod +x deploy.sh setup-wizard.sh 2>/dev/null || true
-  if [[ "$LOW_MEMORY" == true ]]; then
-    ./deploy.sh --low-memory
-  else
-    ./deploy.sh
-  fi
+  ./deploy.sh
 }
 
 print_summary() {
@@ -394,7 +378,6 @@ main() {
   prepare_source
   prepare_license_secret
   prepare_environment
-  detect_memory_mode
   deploy_servhub
   print_summary
 }

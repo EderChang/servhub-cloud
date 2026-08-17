@@ -45,7 +45,7 @@ Git 认证完成后，安装器只要求输入供应商提供的 Client Key。�
 4. 将不完整的 `/opt/sverhub` 改名保留，不会直接删除。
 5. 生成数据库密码、JWT 密钥、管理员初始密码和其他生产密钥。
 6. 把 Client Key 写入权限为 `600` 的 `.secrets/license-client-key`。
-7. 根据服务器内存自动选择标准或低内存 Compose 配置并开始部署。
+7. 生成标准 Compose 配置并开始部署。
 8. 在结束时打印访问地址、管理员账号和本次自动生成的初始密码。
 
 以后更新可以重新完成 Git 临时认证后运行 `bash install-servhub.sh`。已有的 `.env.production`、Client Key Secret 和 Docker 数据卷会继续保留；脚本不会执行 `down -v`，不会删除业务数据。

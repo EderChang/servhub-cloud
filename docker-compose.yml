@@ -77,8 +77,9 @@ services:
       ATTENDANCE_SWEEP_INTERVAL_MS: ${ATTENDANCE_SWEEP_INTERVAL_MS:-60000}
       OCR_TESSERACT_IDLE_MS: ${OCR_TESSERACT_IDLE_MS:-120000}
       OCR_MAX_IMAGE_SIZE_BYTES: ${OCR_MAX_IMAGE_SIZE_BYTES:-10485760}
-      # 限制 Node.js V8 堆内存上限 (MB)
-      NODE_OPTIONS: "--max-old-space-size=${BACKEND_NODE_MAX_OLD_SPACE_SIZE:-224} --max-semi-space-size=${BACKEND_NODE_MAX_SEMI_SPACE_SIZE:-8}"
+      # Node.js V8 堆内存上限 (MB)。分析接口并发查询峰值 RSS 可达 500MB+，
+      # 堆上限给足余量，避免 V8 频繁 GC 影响吞吐。
+      NODE_OPTIONS: "--max-old-space-size=${BACKEND_NODE_MAX_OLD_SPACE_SIZE:-1024} --max-semi-space-size=${BACKEND_NODE_MAX_SEMI_SPACE_SIZE:-8}"
     volumes:
       - uploads:/app/uploads
       - license_data:/app/data
@@ -94,7 +95,9 @@ services:
     deploy:
       resources:
         limits:
-          memory: 384M
+          # 不设内存硬限制：分析接口并发查询峰值 RSS 可达 500MB+，硬墙过矮会
+          # 触发 cgroup OOM 被 SIGKILL 导致 502。由系统内存 + swap 兜底，
+          # 代码层已有分析数据缓存（5 分钟 TTL）控制峰值。
           cpus: '1.0'
           pids: 200
         reservations:

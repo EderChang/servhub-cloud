@@ -243,14 +243,14 @@
           </div>
         </div>
 
-        <div class="section-title">内存优化 <span class="tag">可选</span></div>
+        <div class="section-title">HTTPS <span class="tag">可选</span></div>
         <div class="row single">
           <div>
             <label class="switch">
-              <input type="checkbox" v-model="form.useLowMemory" />
-              启用低内存模式（服务器内存 ≤ 2GB 推荐勾选）
+              <input type="checkbox" v-model="form.tls.enabled" />
+              已配置 HTTPS（宝塔反向代理或自有证书）
             </label>
-            <div class="err-msg" style="margin-top:8px">勾选后将使用 docker-compose.low-memory.yml，数据库与后端内存限制在 256MB 以内，建议同时添加 2GB Swap。</div>
+            <div class="err-msg" style="margin-top:8px">若勾选，系统内部生成的链接会使用 https:// 开头</div>
           </div>
         </div>
       </div>
@@ -354,7 +354,6 @@
           <div class="v">官方配置已内置并启用签名锁定</div>
           <div class="k">邮箱 SMTP</div>
           <div class="v">{{ form.mail.enabled ? ('启用 - ' + form.mail.host + ':' + form.mail.port) : '未启用（可后续在后台填）' }}</div>
-          <div class="k">低内存模式</div><div class="v">{{ form.useLowMemory ? '已启用' : '不启用' }}</div>
           <div class="k">输出环境文件</div><div class="v">项目目录下的 .env.production（自动生成 5 个密钥 + 密码哈希）</div>
         </div>
 
@@ -438,8 +437,7 @@ createApp({
       admin:{ username:'admin', email:'admin@example.com', password:'' },
       mail:{ enabled:false, host:'', port:465, secure:true, user:'', pass:'', fromName:'客策 ServHub', fromAddress:'' },
       env:{},
-      tls:{ enabled:false },
-      useLowMemory:false
+      tls:{ enabled:false }
     };
     const form = reactive(JSON.parse(JSON.stringify(defaults)));
     const showAdminPassword = ref(true);
@@ -600,7 +598,7 @@ createApp({
       form.env.SERVHUB_HTTP_PORT = String(form.site.httpPort);
       form.env.SERVHUB_EMBED_PROXY_PORT = String(form.site.embedProxyPort);
       syncMailToEnv();
-      return { site:form.site, admin:form.admin, mail:form.mail, env:form.env, tls:form.tls, useLowMemory:form.useLowMemory };
+      return { site:form.site, admin:form.admin, mail:form.mail, env:form.env, tls:form.tls };
     };
     const validateNow = async (validateAll = false) => {
       try {

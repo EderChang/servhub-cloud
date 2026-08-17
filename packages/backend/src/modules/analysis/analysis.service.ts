@@ -257,8 +257,8 @@ export class AnalysisService {
   private readonly logger = new Logger(AnalysisService.name);
 
   // ====== 分析数据缓存 ======
-  // 看板多个分析接口并发时各自全量查询工单+活动，低内存服务器上内存峰值
-  // 可超 500MB 触发 cgroup OOM（SIGKILL 137，nginx 502）。这里按日期范围
+  // 看板多个分析接口并发时各自全量查询工单+活动，内存峰值可超 500MB
+  // 触发 cgroup OOM（SIGKILL 137，nginx 502）。这里按日期范围
   // 缓存原始数据（TTL 5 分钟），并发请求复用同一份数据，内存与 DB 压力数倍下降。
   private static readonly ANALYSIS_CACHE_TTL_MS = 5 * 60 * 1000;
   private readonly analysisCache = new Map<string, { value: unknown; expiresAt: number }>();

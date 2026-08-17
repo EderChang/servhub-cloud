@@ -14,7 +14,6 @@ cd "$PROJECT_ROOT"
 
 ENV_FILE="${ENV_FILE:-.env.production}"
 PROJECT_NAME="${COMPOSE_PROJECT_NAME:-servhub}"
-LOW_MEMORY=false
 BUILD=true
 SETUP_ONLY=false
 GITEE_OWNER="${GITEE_OWNER:-xelloss-zhanggangan}"
@@ -33,11 +32,9 @@ usage() {
   【新服务器首次：先准备 Git 临时凭据缓存，再克隆 + 生成密钥 + 部署】
     ./deploy.sh --clone
     ./deploy.sh --clone --clone-to /opt/sverhub
-    ./deploy.sh --clone --low-memory
 
   【已进入项目目录（已 clone 过），仅部署】
     ./deploy.sh                         首次生成配置并部署
-    ./deploy.sh --low-memory            1GB-2GB 内存主机部署
     ./deploy.sh --setup                 只生成 .env.production，不启动容器
     ./deploy.sh --no-build              使用现有镜像重启（更新代码通常不要用此选项）
     ./deploy.sh --env-file FILE         使用指定环境文件
@@ -165,12 +162,6 @@ run_setup_wizard() {
     embed_url="$(prompt_required '嵌入代理 HTTPS 地址，例如 https://embed.example.com')"
   else
     embed_url=""
-  fi
-
-  if [[ "$LOW_MEMORY" != true ]]; then
-    local memory_mode
-    memory_mode="$(prompt_default '服务器内存模式：1=小内存（推荐） 2=标准' '1')"
-    [[ "$memory_mode" == '2' ]] || LOW_MEMORY=true
   fi
 
   set_env SERVHUB_HTTP_PORT "$http_port"
@@ -306,9 +297,6 @@ compose_args() {
     --env-file "$ENV_FILE"
     -f docker-compose.yml
   )
-  if [[ "$LOW_MEMORY" == true ]]; then
-    COMPOSE_ARGS+=( -f docker-compose.low-memory.yml )
-  fi
 }
 
 preflight() {
@@ -409,7 +397,6 @@ do_clone_and_exec() {
 
 while [[ $# -gt 0 ]]; do
   case "$1" in
-    --low-memory) LOW_MEMORY=true; shift ;;
     --setup) SETUP_ONLY=true; shift ;;
     --no-build) BUILD=false; shift ;;
     --env-file)

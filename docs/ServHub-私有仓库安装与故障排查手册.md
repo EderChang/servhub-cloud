@@ -148,7 +148,7 @@ bash "$BOOTSTRAP_DIR/sverhub/install-servhub.sh"
 4. 对下载中断自动重试。
 5. 将不完整目录改名保留，而不是直接删除。
 6. 生成数据库密码、JWT 密钥、管理员密码等生产配置。
-7. 根据服务器内存自动选择标准或低内存 Compose 配置。
+7. 生成标准 Compose 配置并构建启动。
 8. 构建并启动 ServHub。
 
 ### 第六步：输入 Client Key
@@ -306,11 +306,11 @@ cd /opt/sverhub
 docker compose --env-file .env.production restart
 ```
 
-### 低内存服务器重新部署
+### 服务器重新部署
 
 ```bash
 cd /opt/sverhub
-./deploy.sh --low-memory
+./deploy.sh
 ```
 
 ### 标准服务器重新部署
@@ -431,24 +431,7 @@ docker compose version
 
 然后重新运行安装器。
 
-### 错误 9：`service "embed-proxy" has neither an image nor a build context specified`
-
-原因：只加载了低内存覆盖文件，没有同时加载基础 Compose 文件。
-
-正确命令：
-
-```bash
-cd /opt/sverhub
-docker compose \
-  -f docker-compose.yml \
-  -f docker-compose.low-memory.yml \
-  --env-file .env.production \
-  up -d --build
-```
-
-最新版 `deploy.sh --low-memory` 已自动使用两个 Compose 文件。
-
-### 错误 10：`bind source path does not exist: /opt/sverhub/.secrets/license-client-key`
+### 错误 9：`bind source path does not exist: /opt/sverhub/.secrets/license-client-key`
 
 原因：Client Key Secret 文件不存在。
 
@@ -467,7 +450,7 @@ bash install-servhub.sh
 
 按提示输入 Client Key。不要把 Client Key 直接写进 `docker-compose.yml` 或 Git 仓库。
 
-### 错误 11：`failed to decode referrers index: invalid character '<'`
+### 错误 10：`failed to decode referrers index: invalid character '<'`
 
 原因：Docker 镜像加速器或代理返回了 HTML 页面，Docker 将其误当作 OCI JSON 解析。
 
@@ -511,21 +494,14 @@ docker pull docker.io/library/postgres:16-alpine
 
 ```bash
 cd /opt/sverhub
-./deploy.sh --low-memory
+./deploy.sh
 ```
 
 此操作不会删除 Docker 数据卷。
 
-### 错误 12：安装过程被系统杀死或内存不足
+### 错误 11：安装过程被系统杀死或内存不足
 
-2GB 左右的服务器应使用：
-
-```bash
-cd /opt/sverhub
-./deploy.sh --low-memory
-```
-
-没有 Swap 时可以增加 2GB Swap：
+标准编排不设后端内存硬限制，分析接口并发查询峰值 RSS 可达 500MB+（硬墙过矮会触发 cgroup OOM），代码层内置 5 分钟数据缓存控制峰值。若仍出现内存不足，先确认系统未耗尽内存，并建议添加 Swap：
 
 ```bash
 fallocate -l 2G /swapfile
@@ -539,7 +515,7 @@ grep -q '^/swapfile ' /etc/fstab || \
 free -h
 ```
 
-### 错误 13：部署成功但 `8090` 打不开
+### 错误 12：部署成功但 `8090` 打不开
 
 依次检查：
 
@@ -553,7 +529,7 @@ ss -lntp | grep -E ':8090|:8091'
 
 然后确认云安全组和宝塔防火墙已放行 TCP `8090`。
 
-### 错误 14：前端容器显示 `Restarting`
+### 错误 13：前端容器显示 `Restarting`
 
 查看日志：
 
@@ -571,7 +547,7 @@ docker compose --env-file .env.production up -d --build frontend
 
 私有仓库会要求输入 Gitee 用户名和私人令牌。
 
-### 错误 15：授权接口返回 `405 Method Not Allowed`
+### 错误 14：授权接口返回 `405 Method Not Allowed`
 
 原因：`LICENSE_BASE_URL` 指向了网站前端入口，而不是授权 API，或者反向代理把 `/auth` 请求转给了 ServHub。
 
@@ -587,7 +563,7 @@ https://cdkf.work/auth
 https://cdkf.work
 ```
 
-### 错误 16：授权地址 `/auth` 返回 404 或 502
+### 错误 15：授权地址 `/auth` 返回 404 或 502
 
 同一个域名同时承载 ServHub 和授权系统时，Nginx 必须先匹配 `/auth/`，再匹配主站 `/`：
 
@@ -616,7 +592,7 @@ nginx -t
 systemctl reload nginx
 ```
 
-### 错误 17：创建用户时返回 HTTP 409
+### 错误 16：创建用户时返回 HTTP 409
 
 HTTP 409 通常表示用户名、邮箱或授权系统账号已经存在，不是 Docker 安装失败。
 
@@ -631,7 +607,7 @@ HTTP 409 通常表示用户名、邮箱或授权系统账号已经存在，不�
 docker logs servhub_backend --tail 200
 ```
 
-### 错误 18：`timeout of 30000ms exceeded`
+### 错误 17：`timeout of 30000ms exceeded`
 
 常见原因：镜像下载、授权服务、邮件服务或外部接口在 30 秒内没有响应。
 
@@ -645,7 +621,7 @@ curl -I --max-time 10 https://cdkf.work/auth
 
 安装器和部署脚本可以重复执行，不要为了重试而删除数据卷。
 
-### 错误 19：磁盘空间不足
+### 错误 18：磁盘空间不足
 
 检查：
 
