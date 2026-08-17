@@ -415,34 +415,47 @@ export class AnalysisService {
     return { firstResponseAt, resolvedAt, closedAt, assignedAt };
   }
 
-  private enrichOne(row: TicketRow, activities: ActivityRow[]): EnrichedTicket {
+  private enrichOne(
+    row: TicketRow,
+    activities: ActivityRow[],
+    workCtx?: {
+      intervals: Map<string, WorkInterval[]>;
+      breakMinutes: number;
+      timezone: string;
+    },
+  ): EnrichedTicket {
     const lifecycle = this.deriveLifecycleTimestamps(activities);
     const status = toStr(extractField(row.data, 'status'), 'open');
     const priority = toStr(extractField(row.data, 'priority'), 'medium');
     const type = toStr(extractField(row.data, 'type'), 'question');
 
+    // 提供工作时段上下文时按配置的工作时间计算时长（与 SLA 口径一致），
+    // 未提供时回退为自然时间（保持旧行为）
+    const minutesBetween = (from: Date, to: Date): number => {
+      if (!workCtx) {
+        return Math.round((to.getTime() - from.getTime()) / 60000);
+      }
+      return this.workMinutesWithIntervals(
+        from,
+        to,
+        workCtx.intervals,
+        workCtx.breakMinutes,
+        workCtx.timezone,
+      );
+    };
+
     const responseMins = lifecycle.firstResponseAt
-      ? Math.round(
-          (lifecycle.firstResponseAt.getTime() - row.createdAt.getTime()) / 60000,
-        )
+      ? minutesBetween(row.createdAt, lifecycle.firstResponseAt)
       : undefined;
     const resolveMins = lifecycle.resolvedAt
-      ? Math.round(
-          (lifecycle.resolvedAt.getTime() - row.createdAt.getTime()) / 60000,
-        )
+      ? minutesBetween(row.createdAt, lifecycle.resolvedAt)
       : undefined;
     const processingMins =
       lifecycle.firstResponseAt && lifecycle.resolvedAt
-        ? Math.round(
-            (lifecycle.resolvedAt.getTime() -
-              lifecycle.firstResponseAt.getTime()) /
-              60000,
-          )
+        ? minutesBetween(lifecycle.firstResponseAt, lifecycle.resolvedAt)
         : undefined;
     const closureMins = lifecycle.closedAt
-      ? Math.round(
-          (lifecycle.closedAt.getTime() - row.createdAt.getTime()) / 60000,
-        )
+      ? minutesBetween(row.createdAt, lifecycle.closedAt)
       : undefined;
 
     return {
@@ -463,7 +476,27 @@ export class AnalysisService {
     enriched: EnrichedTicket[];
   }> {
     const actMap = await this.getTicketActivities(rows.map((r) => r.id));
-    const enriched = rows.map((r) => this.enrichOne(r, actMap.get(r.id) ?? []));
+    // 预加载工作时间区间：让全链路时长、切片、流转效率、时序负载等指标
+    // 统一按配置的工作时间计算（与 SLA 口径一致），避免逐单查询。
+    // 范围必须覆盖最早工单创建时间，否则早于查询起点创建的工单
+    // 在计算工作时间时找不到对应日期的工作时段。
+    let workCtx:
+      | {
+          intervals: Map<string, WorkInterval[]>;
+          breakMinutes: number;
+          timezone: string;
+        }
+      | undefined;
+    if (rows.length > 0) {
+      const earliest = new Date(Math.min(...rows.map((r) => r.createdAt.getTime())));
+      const built = await this.buildWorkIntervals(earliest, new Date());
+      workCtx = {
+        intervals: built.intervals,
+        breakMinutes: built.breakMinutes,
+        timezone: built.timezone,
+      };
+    }
+    const enriched = rows.map((r) => this.enrichOne(r, actMap.get(r.id) ?? [], workCtx));
     return { actMap, enriched };
   }
 
