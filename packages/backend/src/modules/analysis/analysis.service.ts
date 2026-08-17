@@ -530,15 +530,17 @@ export class AnalysisService {
     const [sh, sm] = parseTimeParts(config.dailyStartTime);
     const [eh, em] = parseTimeParts(config.dailyEndTime);
 
-    // 以目标时区日期为基准逐天推进
-    // cursor 使用 UTC 时间戳迭代，但日期 key / 星期几 / 工作时段均按目标时区计算
-    const cursor = new Date(start.getTime());
-    const endMs = end.getTime();
-    // 最多迭代 366 天，防止极端区间导致死循环
+    // 以目标时区日期为基准逐天推进（用日期 key 字符串比较，防止 UTC 跨天正负偏移漏最后一天）
+    const startKey = getTzDateKey(start, tz);
+    const endKey = getTzDateKey(end, tz);
+    // 从 startKey 当天 00:00 UTC 开始，保证 cursor 推进时能完整覆盖目标时区的日期范围
+    const cursor = new Date(Date.parse(startKey + 'T00:00:00Z'));
+    // 最多迭代 400 天，防止极端区间导致死循环
     let guard = 0;
-    while (cursor.getTime() <= endMs && guard < 400) {
+    while (guard < 400) {
       guard++;
       const key = getTzDateKey(cursor, tz);
+      if (key > endKey) break;
       const isHoliday = holidays.has(key);
       const isExtra = extraWorkdays.has(key);
       const dow = getTzDayOfWeek(cursor, tz);
@@ -551,7 +553,7 @@ export class AnalysisService {
           intervals.set(key, [{ start: ds, end: de }]);
         }
       }
-      // 推进到下一天（UTC 层面 +24h，目标时区日期也会随之 +1）
+      // 推进到下一天（UTC +24h）
       cursor.setUTCDate(cursor.getUTCDate() + 1);
     }
     return { intervals, breakMinutes: config.breakMinutes, timezone: tz };
@@ -570,11 +572,15 @@ export class AnalysisService {
     const startMs = start.getTime();
     const endMs = end.getTime();
     let total = 0;
-    const cursor = new Date(start.getTime());
+    // 同样使用目标时区日期迭代，保证不跨天漏算
+    const startKey = getTzDateKey(start, timezone);
+    const endKey = getTzDateKey(end, timezone);
+    const cursor = new Date(Date.parse(startKey + 'T00:00:00Z'));
     let guard = 0;
-    while (cursor.getTime() <= endMs && guard < 400) {
+    while (guard < 400) {
       guard++;
       const key = getTzDateKey(cursor, timezone);
+      if (key > endKey) break;
       const dayIntervals = intervals.get(key) ?? [];
       for (const iv of dayIntervals) {
         const lo = Math.max(iv.start.getTime(), startMs);

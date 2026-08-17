@@ -468,39 +468,39 @@ export default function OverviewPanel({ queryParams, refreshKey }: OverviewPanel
                 }}
               >
                 <div
+                style={{
+                  fontSize: 24,
+                  fontWeight: 700,
+                  lineHeight: '32px',
+                  color: 'var(--servhub-foreground, rgba(0,0,0,0.88))',
+                  overflow: 'hidden',
+                  textOverflow: 'ellipsis',
+                  whiteSpace: 'nowrap',
+                  flex: '0 1 auto',
+                  minWidth: 0,
+                }}
+                title={kpi.value == null ? '' : String(kpi.value)}
+              >
+                {kpi.value == null ? '-' : typeof kpi.value === 'object' ? JSON.stringify(kpi.value) : kpi.value}
+              </div>
+              {kpi.sub && (
+                <div
                   style={{
-                    fontSize: 24,
-                    fontWeight: 700,
-                    lineHeight: '32px',
-                    color: 'var(--servhub-foreground, rgba(0,0,0,0.88))',
+                    fontSize: 12,
+                    lineHeight: '18px',
+                    color: 'var(--servhub-muted-foreground, #949494)',
                     overflow: 'hidden',
                     textOverflow: 'ellipsis',
                     whiteSpace: 'nowrap',
-                    flex: '0 1 auto',
+                    flex: '1 1 auto',
                     minWidth: 0,
+                    textAlign: 'right',
                   }}
-                  title={String(kpi.value)}
+                  title={typeof kpi.sub === 'object' ? JSON.stringify(kpi.sub) : String(kpi.sub)}
                 >
-                  {kpi.value}
+                  {typeof kpi.sub === 'object' ? JSON.stringify(kpi.sub) : kpi.sub}
                 </div>
-                {kpi.sub && (
-                  <div
-                    style={{
-                      fontSize: 12,
-                      lineHeight: '18px',
-                      color: 'var(--servhub-muted-foreground, #949494)',
-                      overflow: 'hidden',
-                      textOverflow: 'ellipsis',
-                      whiteSpace: 'nowrap',
-                      flex: '1 1 auto',
-                      minWidth: 0,
-                      textAlign: 'right',
-                    }}
-                    title={kpi.sub}
-                  >
-                    {kpi.sub}
-                  </div>
-                )}
+              )}
               </div>
             </div>
           </Col>

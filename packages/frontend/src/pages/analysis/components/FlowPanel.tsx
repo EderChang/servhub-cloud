@@ -160,16 +160,17 @@ export default function FlowPanel({ queryParams, refreshKey, viewMode = "all" }:
     return (
       <ErrorBoundary>
         <div style={{ paddingTop: 12 }}>
-          {/* KPI 卡片：单行紧凑布局，统一固定高度 52px，行与行 100% 对齐 */}
+          {/* KPI 卡片：两行布局（标题在上、数值在下），避免内容截断 */}
           <Row gutter={[12, 12]} style={{ marginBottom: 12 }}>
             {kpiCards.map((kpi) => (
-              <Col xs={12} md={6} key={kpi.title}>
+              <Col xs={12} sm={8} md={6} key={kpi.title}>
                 <div
                   style={{
                     display: 'flex',
-                    alignItems: 'center',
-                    height: 52,
-                    padding: '0 12px',
+                    flexDirection: 'column',
+                    justifyContent: 'space-between',
+                    minHeight: 72,
+                    padding: '10px 14px',
                     background: 'var(--servhub-card, #fff)',
                     border: '1px solid var(--servhub-border, #ebebeb)',
                     borderRadius: 8,
@@ -179,15 +180,12 @@ export default function FlowPanel({ queryParams, refreshKey, viewMode = "all" }:
                 >
                   <div
                     style={{
-                      flex: '0 0 auto',
-                      minWidth: 0,
-                      maxWidth: '40%',
-                      color: 'var(--servhub-muted-foreground, #7f8d9f)',
                       fontSize: 13,
+                      color: 'var(--servhub-muted-foreground, #7f8d9f)',
                       overflow: 'hidden',
                       textOverflow: 'ellipsis',
                       whiteSpace: 'nowrap',
-                      marginRight: 10,
+                      lineHeight: '20px',
                     }}
                     title={kpi.title}
                   >
@@ -195,20 +193,19 @@ export default function FlowPanel({ queryParams, refreshKey, viewMode = "all" }:
                   </div>
                   <div
                     style={{
-                      flex: '1 1 auto',
-                      minWidth: 0,
-                      fontSize: 22,
+                      fontSize: 24,
                       fontWeight: 700,
-                      lineHeight: '28px',
+                      lineHeight: '32px',
                       color: 'var(--servhub-foreground, rgba(0,0,0,0.88))',
                       overflow: 'hidden',
                       textOverflow: 'ellipsis',
                       whiteSpace: 'nowrap',
-                      letterSpacing: 0.2,
+                      flex: '0 1 auto',
+                      minWidth: 0,
                     }}
-                    title={String(kpi.value)}
+                    title={kpi.value == null ? '' : String(kpi.value)}
                   >
-                    {kpi.value}
+                    {kpi.value == null ? '-' : typeof kpi.value === 'object' ? JSON.stringify(kpi.value) : kpi.value}
                   </div>
                 </div>
               </Col>
