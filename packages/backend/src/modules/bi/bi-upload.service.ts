@@ -86,6 +86,7 @@ const SUMMARY_KEYWORDS = [
   '本页合计', '本页总计', '本页小计',
   '整体合计', '整体总计', '整体平均',
   '汇总：', '总计', '小计', '合计', '共',
+  '总值', '均值', '总额', '总数', '总体', '整月', '全月', '当月',
 ];
 
 const DATE_FORMATS = [
@@ -840,35 +841,70 @@ export class BiUploadService {
     return headerRowCount;
   }
 
+  /**
+   * 判断某行是否已进入"数据区"（明细行或汇总行），用于划定表头边界。
+   *
+   * 电商平台（京东/京麦等）导出报表常在表头下紧跟汇总行，日期列的值五花八门：
+   *   交易概况：'2026年第01月'（含数字的非标准日期）
+   *   京麦接待：'总值' / '均值'（纯汇总关键词，不含数字）
+   * 若把这类汇总行误判为"第二行表头"，真实表头会被汇总值覆盖，日期字段识别失败，
+   * 整表 0 有效行 → 报"未解析到有效数据行"。因此这里做语义识别，而非固定剔除某一行：
+   *   1) 候选日期列上是可解析的标准日期 → 明细行
+   *   2) 任意列含汇总关键词（总值/均值/合计/总计/小计/平均/累计…）→ 汇总行
+   *   3) 候选日期列是"日期样式的非标准值"（含数字/数值/年月周期词）→ 汇总行
+   *   4) 兜底：数值单元格占比 > 50% → 数据行
+   */
   private looksLikeDataRow(
     values: ExcelCellPrimitive[],
     previousHeaderRows: string[][],
   ): boolean {
-    const nonEmptyCount = values.filter(
+    const nonEmptyValues = values.filter(
       (value) => value != null && value !== '' && !(typeof value === 'string' && value.trim() === ''),
-    ).length;
+    );
+    const nonEmptyCount = nonEmptyValues.length;
 
+    const dateColIndexes: number[] = [];
     for (let colIndex = 0; colIndex < values.length; colIndex++) {
-      const hasDateHeader = previousHeaderRows.some((row) => isDateHeader(row[colIndex] || ''));
-      if (!hasDateHeader) continue;
+      if (previousHeaderRows.some((row) => isDateHeader(row[colIndex] || ''))) {
+        dateColIndexes.push(colIndex);
+      }
+    }
+
+    // 1) 候选日期列上是可解析的标准日期 → 明细行
+    for (const colIndex of dateColIndexes) {
       const value = values[colIndex];
       if (value instanceof Date && this.isValidDate(value)) return true;
       if (typeof value === 'number' && this.isValidDate(this.parseNumericDate(value))) return true;
       if (typeof value === 'string' && this.isValidDate(this.parseDate(value))) return true;
-
-      // 日期列有值但解析失败（如京东导出报表月度汇总行 "2026年第01月"）：
-      // 只要该值像日期数据（含数字 / 数值）且该行还有其他非空列，就视为数据行
-      // 而非第二行表头，避免真实表头被汇总行的值覆盖，导致日期字段识别失败、整表 0 有效行。
-      const looksDateLike =
-        (typeof value === 'string' && value.trim() !== '' && /\d/.test(value)) ||
-        typeof value === 'number';
-      if (looksDateLike && nonEmptyCount >= 3) return true;
     }
 
-    const nonEmptyValues = values.filter(
-      (value) => value != null && value !== '' && !(typeof value === 'string' && value.trim() === ''),
-    );
-    if (nonEmptyValues.length < 2) return false;
+    // 2) 任意列含汇总关键词 → 汇总行（总值/均值/合计/总计/小计/平均/累计…）
+    if (nonEmptyCount >= 2) {
+      for (const value of values) {
+        if (typeof value !== 'string') continue;
+        const lowerVal = value.trim().toLowerCase();
+        if (lowerVal && SUMMARY_KEYWORDS.some((kw) => lowerVal.includes(kw.toLowerCase()))) {
+          return true;
+        }
+      }
+    }
+
+    // 3) 候选日期列是"日期样式的非标准值"（含数字 / 数值 / 年月周期词）→ 汇总行
+    //    如京东交易概况的 '2026年第01月' 无法解析为标准日期，但明显是日期数据而非表头标签。
+    if (nonEmptyCount >= 3) {
+      for (const colIndex of dateColIndexes) {
+        const value = values[colIndex];
+        const looksDateLike =
+          typeof value === 'number' ||
+          (typeof value === 'string' &&
+            value.trim() !== '' &&
+            (/\d/.test(value) || /[年周季度]|Q[1-4]/i.test(value)));
+        if (looksDateLike) return true;
+      }
+    }
+
+    // 4) 兜底：数值单元格占比 > 50% → 数据行
+    if (nonEmptyCount < 2) return false;
     const numericValues = nonEmptyValues.filter(
       (value) => value instanceof Date || typeof value === 'number',
     );
