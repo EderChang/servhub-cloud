@@ -256,6 +256,28 @@ type SlaPolicyRow = {
 export class AnalysisService {
   private readonly logger = new Logger(AnalysisService.name);
 
+  // ====== 分析数据缓存 ======
+  // 看板多个分析接口并发时各自全量查询工单+活动，低内存服务器上内存峰值
+  // 可超 500MB 触发 cgroup OOM（SIGKILL 137，nginx 502）。这里按日期范围
+  // 缓存原始数据（TTL 5 分钟），并发请求复用同一份数据，内存与 DB 压力数倍下降。
+  private static readonly ANALYSIS_CACHE_TTL_MS = 5 * 60 * 1000;
+  private readonly analysisCache = new Map<string, { value: unknown; expiresAt: number }>();
+
+  private async cachedAnalysis<T>(key: string, producer: () => Promise<T>): Promise<T> {
+    const now = Date.now();
+    const hit = this.analysisCache.get(key);
+    if (hit && hit.expiresAt > now) return hit.value as T;
+    const value = await producer();
+    this.analysisCache.set(key, { value, expiresAt: now + AnalysisService.ANALYSIS_CACHE_TTL_MS });
+    // 条目过多时顺手清掉已过期条目，防止缓存无限增长
+    if (this.analysisCache.size > 64) {
+      for (const [k, entry] of this.analysisCache) {
+        if (entry.expiresAt <= now) this.analysisCache.delete(k);
+      }
+    }
+    return value;
+  }
+
   constructor(private readonly prisma: PrismaService) {}
 
   // ====== 基础数据加载 ======
@@ -321,65 +343,71 @@ export class AnalysisService {
     endDate?: Date,
     teamId?: string,
   ): Promise<TicketRow[]> {
-    const entityId = await this.getTicketEntityId();
-    if (!entityId) return [];
+    const key = `records:${startDate?.toISOString() ?? 'all'}:${endDate?.toISOString() ?? 'all'}:${teamId ?? 'all'}`;
+    return this.cachedAnalysis(key, async () => {
+      const entityId = await this.getTicketEntityId();
+      if (!entityId) return [];
 
-    const where: Prisma.RecordWhereInput = { entityId, deletedAt: null };
-    if (startDate || endDate) {
-      where.createdAt = {};
-      if (startDate) where.createdAt.gte = startDate;
-      if (endDate) where.createdAt.lte = endDate;
-    }
-    if (teamId) where.assignedTeamId = teamId;
+      const where: Prisma.RecordWhereInput = { entityId, deletedAt: null };
+      if (startDate || endDate) {
+        where.createdAt = {};
+        if (startDate) where.createdAt.gte = startDate;
+        if (endDate) where.createdAt.lte = endDate;
+      }
+      if (teamId) where.assignedTeamId = teamId;
 
-    const records = await this.prisma.record.findMany({
-      where,
-      select: {
-        id: true,
-        name: true,
-        data: true,
-        assignedTeamId: true,
-        assignedToId: true,
-        createdById: true,
-        createdAt: true,
-        updatedAt: true,
-      },
+      const records = await this.prisma.record.findMany({
+        where,
+        select: {
+          id: true,
+          name: true,
+          data: true,
+          assignedTeamId: true,
+          assignedToId: true,
+          createdById: true,
+          createdAt: true,
+          updatedAt: true,
+        },
+      });
+
+      return records.map((r) => ({
+        id: r.id,
+        name: r.name,
+        data: fromJsonString<Record<string, unknown>>(r.data as string | null, {}),
+        assignedTeamId: r.assignedTeamId,
+        assignedToId: r.assignedToId,
+        createdById: r.createdById,
+        createdAt: r.createdAt,
+        updatedAt: r.updatedAt,
+      }));
     });
-
-    return records.map((r) => ({
-      id: r.id,
-      name: r.name,
-      data: fromJsonString<Record<string, unknown>>(r.data as string | null, {}),
-      assignedTeamId: r.assignedTeamId,
-      assignedToId: r.assignedToId,
-      createdById: r.createdById,
-      createdAt: r.createdAt,
-      updatedAt: r.updatedAt,
-    }));
   }
 
   private async getTicketActivities(
     ticketIds: string[],
   ): Promise<Map<string, ActivityRow[]>> {
-    const map = new Map<string, ActivityRow[]>();
-    if (ticketIds.length === 0) return map;
-    const acts = await this.prisma.activity.findMany({
-      where: { entityType: 'Ticket', entityId: { in: ticketIds } },
-      select: { id: true, entityId: true, type: true, data: true, createdAt: true },
-      orderBy: { createdAt: 'asc' },
-    });
-    for (const a of acts) {
-      const arr = map.get(a.entityId) ?? [];
-      arr.push({
-        id: a.id,
-        entityId: a.entityId,
-        type: a.type,
-        data: a.data,
-        createdAt: a.createdAt,
+    const key = `activities:${ticketIds.length}:${ticketIds.slice().sort().join(',')}`;
+    return this.cachedAnalysis(key, async () => {
+      const map = new Map<string, ActivityRow[]>();
+      if (ticketIds.length === 0) return map;
+      const acts = await this.prisma.activity.findMany({
+        where: { entityType: 'Ticket', entityId: { in: ticketIds } },
+        select: { id: true, entityId: true, type: true, data: true, createdAt: true },
+        orderBy: { createdAt: 'asc' },
       });
-      map.set(a.entityId, arr);
-    }
-    return map;
+      for (const a of acts) {
+        const arr = map.get(a.entityId) ?? [];
+        arr.push({
+          id: a.id,
+          entityId: a.entityId,
+          type: a.type,
+          data: a.data,
+          createdAt: a.createdAt,
+        });
+        map.set(a.entityId, arr);
+      }
+      return map;
+    });
   }
 
   private deriveLifecycleTimestamps(
