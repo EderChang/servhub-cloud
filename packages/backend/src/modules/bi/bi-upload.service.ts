@@ -172,13 +172,13 @@ function normalizeChineseDate(str: string): string {
 }
 
 const DATE_HEADER_WORDS = [
-  'date', 'datetime', 'timestamp', 'recorddate', 'record_date',
+  'date', 'datetime', 'timestamp', 'recorddate', 'record_date', 'time',
   '日期', '年月日', '时间戳', '日期时间', '时间日期', '时间范围',
   '记录日期', '统计日期', '数据日期', '报表日期', '交易日期', '投放日期',
-  '创建日期', '成交日期', '下单日期', '付费日期', '点击日期', '展现日期',
+  '创建日期', '成交日期', '下单日期', '订单日期', '付费日期', '点击日期', '展现日期',
   '业务日期', '生效日期', '失效日期', '结束日期', '开始日期', '起止日期',
   '报告日期', '日期段', '数据日期段', '开始时间', '结束时间', '创建时间',
-  '更新时间', '交易时间', '下单时间', '支付时间', '成交时间', '发生时间',
+  '更新时间', '交易时间', '下单时间', '支付时间', '成交时间', '发生时间', '退款时间',
   '发布时间', '生效时间', '失效时间', '完成时间', '发货时间', '入库时间',
   '出库时间', '登录时间',
 ];
@@ -188,14 +188,38 @@ const DURATION_HEADER_WORDS = [
   'duration', 'elapsed', 'dwell', 'staytime', 'response_time',
 ];
 
+// 业务指标词：电商导出报表常见“指标(时间口径)”列名（如 成交金额(支付时间)、
+// 退款订单数(支付时间)、发货用户支付金额(发货时间)），其中“时间/日期”只是统计
+// 口径后缀，整列仍是指标，不能被误判为日期字段。
+const METRIC_HEADER_WORDS = [
+  '金额', '价格', '单价', '数量', '销量', '销售额', '件数',
+  '花费', '佣金', '成本', '收入', '支出', '费用', '买家', '卖家',
+  '率', '比', '占比', '总额', '总数', '总量', '余额', '客单', '均值', '平均',
+  'amount', 'price', 'count', 'quantity', 'qty', 'total', 'sum',
+  'fee', 'cost', 'income', 'revenue', 'expense', 'refund', 'rate', 'ratio',
+  'avg', 'average', 'gmv', 'uv', 'pv',
+];
+
 function isDurationHeader(header: string): boolean {
   const normalized = header.trim().toLowerCase();
   return DURATION_HEADER_WORDS.some((word) => normalized.includes(word));
 }
 
+function isMetricHeader(header: string): boolean {
+  const normalized = header.trim().toLowerCase();
+  // “指标(时间口径)”写法必然带括号（如 成交金额(支付时间)、退款订单数(支付时间)），
+  // 括号内的 时间/日期 只是统计口径后缀，整列仍是指标。
+  if (normalized.includes('(') || normalized.includes('（')) return true;
+  return METRIC_HEADER_WORDS.some((word) => normalized.includes(word));
+}
+
 function isDateHeader(header: string): boolean {
   const normalized = header.trim().toLowerCase();
   if (!normalized || isDurationHeader(normalized)) return false;
+  // 指标列（金额/数量/率/订单等业务口径）即使带“时间/日期”后缀
+  // （如 成交金额(支付时间)、发货用户支付金额(发货时间)）也不是日期字段，
+  // 必须优先于 DATE_HEADER_WORDS 的子串匹配，否则会被“发货时间”等词误判。
+  if (isMetricHeader(normalized)) return false;
   if (normalized === '时间' || normalized === 'time') return true;
   if (DATE_HEADER_WORDS.some((word) => {
     if (/^[a-z_]+$/.test(word)) {
@@ -997,8 +1021,12 @@ export class BiUploadService {
 
       if (dbMapping) {
         const mappedField = { ...dbMapping };
-        // 历史映射可能曾把“平均停留时间”等时长字段误记成 date，按原始表头纠正。
-        if (mappedField.fieldType === 'date' && isDurationHeader(header)) {
+        // 历史映射可能曾把“平均停留时间”等时长字段、或“指标(时间口径)”列
+        // （如 成交金额(支付时间)）误记成 date，按原始表头纠正。
+        if (
+          mappedField.fieldType === 'date' &&
+          (isDurationHeader(header) || isMetricHeader(header))
+        ) {
           mappedField.fieldType = this.inferFieldType(header);
           mappedField.formatHint = undefined;
           mappedField.isDateField = false;
@@ -1149,7 +1177,9 @@ export class BiUploadService {
         if (parsedValue && typeof parsedValue === 'string') {
           // 业务日期没有时分秒，使用本地中午保存，避免本地零点序列化为 UTC 后跨日。
           const d = this.dateOnlyToStableDate(parsedValue);
-          if (this.isValidDate(d)) recordDate = d;
+          // 多个日期字段时取第一个解析成功的（如“日期”列通常排在最前），
+          // 避免后面的日期字段覆盖真正的记录日期。
+          if (recordDate === null && this.isValidDate(d)) recordDate = d;
         }
         data[field.targetField] = parsedValue;
       } else if (field.isSubjectKey) {
