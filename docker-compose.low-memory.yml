@@ -28,21 +28,21 @@ services:
           memory: 96M
 
   backend:
-    # 320m 会在并发分析查询时触发 cgroup OOM（swap 无法缓解 cgroup 硬限制），
-    # 曾导致 node 被 SIGKILL(137)、容器反复重启、页面 502。提升到 512m。
-    mem_limit: 512m
+    # 实测：看板并发分析查询峰值 anon-rss 可达 519MB（320m 与 512m 都被 cgroup OOM 杀过），
+    # swap 无法缓解 cgroup 硬限制。提升到 1024m 止血；根治需分析接口缓存（见 analysis.service）。
+    mem_limit: 1024m
     mem_reservation: 256m
     environment:
       DATABASE_URL: postgresql://${POSTGRES_USER:-servhub}:${POSTGRES_PASSWORD:?POSTGRES_PASSWORD is required}@db:5432/${POSTGRES_DB:-servhub_system}?schema=public&connection_limit=2&pool_timeout=10
       # heap 上限约 mem_limit 的 2/3，给 JIT/buffers/Prisma 留足余量，避免 V8 来不及 GC 就撞 cgroup 墙
-      NODE_OPTIONS: "--max-old-space-size=320 --max-semi-space-size=8"
+      NODE_OPTIONS: "--max-old-space-size=640 --max-semi-space-size=8"
       ATTENDANCE_SWEEP_INTERVAL_MS: 120000
       OCR_TESSERACT_IDLE_MS: 30000
       OCR_MAX_IMAGE_SIZE_BYTES: 5242880
     deploy:
       resources:
         limits:
-          memory: 512M
+          memory: 1024M
           cpus: '0.75'
         reservations:
           memory: 256M
