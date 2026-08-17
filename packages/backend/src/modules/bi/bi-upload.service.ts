@@ -844,6 +844,10 @@ export class BiUploadService {
     values: ExcelCellPrimitive[],
     previousHeaderRows: string[][],
   ): boolean {
+    const nonEmptyCount = values.filter(
+      (value) => value != null && value !== '' && !(typeof value === 'string' && value.trim() === ''),
+    ).length;
+
     for (let colIndex = 0; colIndex < values.length; colIndex++) {
       const hasDateHeader = previousHeaderRows.some((row) => isDateHeader(row[colIndex] || ''));
       if (!hasDateHeader) continue;
@@ -851,6 +855,14 @@ export class BiUploadService {
       if (value instanceof Date && this.isValidDate(value)) return true;
       if (typeof value === 'number' && this.isValidDate(this.parseNumericDate(value))) return true;
       if (typeof value === 'string' && this.isValidDate(this.parseDate(value))) return true;
+
+      // 日期列有值但解析失败（如京东导出报表月度汇总行 "2026年第01月"）：
+      // 只要该值像日期数据（含数字 / 数值）且该行还有其他非空列，就视为数据行
+      // 而非第二行表头，避免真实表头被汇总行的值覆盖，导致日期字段识别失败、整表 0 有效行。
+      const looksDateLike =
+        (typeof value === 'string' && value.trim() !== '' && /\d/.test(value)) ||
+        typeof value === 'number';
+      if (looksDateLike && nonEmptyCount >= 3) return true;
     }
 
     const nonEmptyValues = values.filter(
