@@ -29,8 +29,10 @@ export class SeedsService implements OnModuleInit {
   async onModuleInit() {
     await this.run();
     await this.runBiV2Seed();
-    // 无论是否首次启动，都增量同步 admin 权限，确保新增模块不会被遗漏
+    // 无论是否首次启动，都增量同步 admin 权限 + 必需基准数据，确保新增模块不会被遗漏
     await this.syncAdminPermissions();
+    await this.ensureWorkHoursSetting();
+    await this.ensureNavigationDefaults();
   }
 
   async run(): Promise<void> {
@@ -56,8 +58,10 @@ export class SeedsService implements OnModuleInit {
           update: { value: '1' },
         });
       });
+      const finalUsername = this.config.get<string>('ADMIN_USERNAME', 'admin');
+      const finalPassword = this.config.get<string>('ADMIN_PASSWORD', 'admin@123456');
       this.logger.log('✅ 种子数据初始化完成');
-      this.logger.log('   默认管理员: admin / admin@123456');
+      this.logger.log(`   默认管理员: ${finalUsername} / ${finalPassword}`);
     } catch (err) {
       this.logger.error(`种子数据初始化失败: ${err}`);
       throw err;
@@ -657,6 +661,114 @@ private async seedCustomerEntity(tx: any) {
           });
         }
       }
+    }
+  }
+
+  /**
+   * 确保 WorkHoursSetting 基准行存在（SLA 工作时间计算的基础）。
+   * Prisma 模型里的 @default("default") 只在 create 时作为字段默认值生效，
+   * 数据库层不会自动插入 id='default' 的那一行，所以必须手动 upsert。
+   * 老库升级场景也会在此处被一次性修复。
+   */
+  private async ensureWorkHoursSetting(): Promise<void> {
+    try {
+      const defaultRow = {
+        id: 'default',
+        workdays: '[1,2,3,4,5]',
+        dailyStartTime: '09:00',
+        dailyEndTime: '18:00',
+        breakMinutes: 0,
+        holidays: '[]',
+        extraWorkdays: '[]',
+        timezone: 'Asia/Shanghai',
+      };
+      const existed = await this.prisma.workHoursSetting.findUnique({ where: { id: 'default' } });
+      if (!existed) {
+        await this.prisma.workHoursSetting.create({ data: defaultRow as any });
+        this.logger.log('🔧 已初始化 SLA 工作时间默认配置 (WorkHoursSetting id=default)');
+      }
+    } catch (err) {
+      // 缺表等错误不影响主流程启动，记录日志供用户排查
+      this.logger.warn(`初始化 SLA 工作时间配置失败（通常是数据库尚未执行 schema sync，后续会自动恢复）: ${err instanceof Error ? err.message : String(err)}`);
+    }
+  }
+
+  /**
+   * 确保导航菜单项不丢失：若用户保存过导航配置，可能把后续新增的"效能分析/系统设置"等
+   * 菜单项漏掉，导致 admin 明明有权限但找不到入口，误以为"功能没了"。
+   * 这里每次启动都做一次并集：把 DEFAULT 导航项中存在但用户配置里缺的 key 自动补齐到末尾。
+   */
+  private async ensureNavigationDefaults(): Promise<void> {
+    try {
+      const NAV_KEY = 'navigation.layout';
+      const saved = await this.prisma.setting.findUnique({ where: { key: NAV_KEY } });
+      if (!saved) return; // 没自定义就用前端默认，无需补齐
+
+      let parsed: any = null;
+      try {
+        parsed = typeof saved.value === 'string' ? JSON.parse(saved.value) : saved.value;
+      } catch {
+        return;
+      }
+      if (!parsed || !Array.isArray(parsed.items)) return;
+
+      // 当前内置标准菜单项 key（与 navigation/config.ts 保持一致；只列关键不重复项）
+      const requiredKeys = [
+        '/tickets',
+        '/customers',
+        '/records',
+        '/entities',
+        '/workflows',
+        '/roles',
+        '/users',
+        '/teams',
+        '/api-users',
+        '/analysis',       // 客服效能看板 (SLA 在里面)
+        '/dashboards',
+        '/bi',
+        '/hrms-prediction',
+        '/hrms-data-sources',
+        '/hrms-attendance',
+        '/hrms-schedule',
+        '/cost-comparison',
+        '/settings',       // 系统设置 (主题外观在里面)
+      ];
+
+      const existingKeys = new Set((parsed.items || []).map((it: any) => it.key));
+      let patchList: any[] = [];
+      // 用一个占位性的 label/sortOrder；前端 navigation config 会 merge 默认 item 的其他字段
+      for (const k of requiredKeys) {
+        if (existingKeys.has(k)) continue;
+        const labels: Record<string, string> = {
+          '/tickets': '工单', '/customers': '客户', '/records': '服务记录',
+          '/entities': '实体管理', '/workflows': '工作流', '/roles': '角色',
+          '/users': '用户', '/teams': '团队', '/api-users': 'API 用户',
+          '/analysis': '客服效能看板', '/dashboards': '仪表盘', '/bi': 'BI 分析',
+          '/hrms-prediction': '排班预测', '/hrms-data-sources': '人力数据',
+          '/hrms-attendance': '考勤', '/hrms-schedule': '排班',
+          '/cost-comparison': '成本对比', '/settings': '系统设置',
+        };
+        patchList.push({
+          key: k,
+          label: labels[k] || k,
+          location: '一级导航',
+          visible: true,
+          sortOrder: existingKeys.size + patchList.length,
+        });
+      }
+
+      if (patchList.length === 0) return;
+
+      this.logger.log(`🔧 补齐导航菜单项: 补充 ${patchList.length} 个 (${patchList.map(p => p.key).join(', ')})`);
+      const mergedItems = [...(parsed.items || []), ...patchList];
+      const newValue = JSON.stringify({ ...parsed, items: mergedItems });
+      await this.prisma.setting.update({
+        where: { key: NAV_KEY },
+        data: { value: newValue, type: saved.type || 'json' },
+      });
+      this.logger.log('✅ 导航菜单项补齐完成');
+    } catch (err) {
+      this.logger.warn(`导航菜单项补齐失败（不影响主流程）: ${err instanceof Error ? err.message : String(err)}`);
     }
   }
 }

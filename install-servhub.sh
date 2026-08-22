@@ -348,9 +348,10 @@ deploy_servhub() {
 }
 
 print_summary() {
-  local app_url admin_username
+  local app_url admin_username admin_password
   app_url="$(get_env APP_PUBLIC_URL)"
   admin_username="$(get_env ADMIN_USERNAME)"
+  admin_password="$(get_env ADMIN_PASSWORD)"
   printf '\n============================================================\n'
   printf ' ServHub 安装/更新完成\n'
   printf '------------------------------------------------------------\n'
@@ -358,9 +359,12 @@ print_summary() {
   printf ' 管理员账号：%s\n' "$admin_username"
   if [[ -n "$GENERATED_ADMIN_PASSWORD" ]]; then
     printf ' 管理员初始密码：%s\n' "$GENERATED_ADMIN_PASSWORD"
-    printf ' 请立即保存密码，首次登录后修改。\n'
+    printf ' （本次安装新生成，请立即保存并在首次登录后修改）\n'
+  elif [[ -n "$admin_password" ]]; then
+    printf ' 管理员初始密码：%s\n' "$admin_password"
+    printf ' （沿用服务器现有配置，请妥善保存；首次登录后建议修改）\n'
   else
-    printf ' 管理员密码：沿用服务器现有配置（不会在终端回显）\n'
+    printf ' 管理员密码：（未能从 %s 读取，请手动打开该文件查看 ADMIN_PASSWORD 字段）\n' "$ENV_FILE"
   fi
   printf ' 配置文件：%s\n' "$ENV_FILE"
   printf ' 授权 Secret：%s\n' "$LICENSE_SECRET_FILE"
