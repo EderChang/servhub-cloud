@@ -1,0 +1,369 @@
+import { PartialType } from '@nestjs/swagger';
+import {
+  IsArray,
+  IsBoolean,
+  IsDateString,
+  IsIn,
+  IsNumber,
+  IsObject,
+  IsOptional,
+  IsString,
+  Matches,
+  Max,
+  MaxLength,
+  Min,
+} from 'class-validator';
+
+const MONTH_PATTERN = /^\d{4}-(0[1-9]|1[0-2])$/;
+const QUALITY_STATUSES = ['draft', 'completed', 'appealed'] as const;
+const PROJECT_STATUSES = ['planning', 'active', 'on_hold', 'completed'] as const;
+const CONTRACT_STATUSES = ['draft', 'active', 'expiring', 'expired', 'terminated'] as const;
+const PERFORMANCE_METRICS = [
+  'quality_pass_rate',
+  'quality_avg_score',
+  'resolved_tickets',
+  'avg_response_mins',
+  'satisfaction_rate',
+  'attendance_rate',
+  'work_hours',
+] as const;
+const RISK_SOURCE_TYPES = ['ticket_sla', 'bi_field', 'quality', 'contract', 'performance'] as const;
+
+export class OperationsOverviewQueryDto {
+  @IsOptional()
+  @IsString()
+  shopId?: string;
+
+  @IsOptional()
+  @Matches(MONTH_PATTERN)
+  period?: string;
+
+  @IsOptional()
+  @IsDateString()
+  startDate?: string;
+
+  @IsOptional()
+  @IsDateString()
+  endDate?: string;
+
+  @IsOptional()
+  @IsString()
+  teamId?: string;
+}
+
+export class QualityCriteriaDto {
+  @IsString()
+  @MaxLength(80)
+  key!: string;
+
+  @IsString()
+  @MaxLength(120)
+  name!: string;
+
+  @IsNumber()
+  @Min(0)
+  @Max(1000)
+  maxScore!: number;
+
+  @IsOptional()
+  @IsString()
+  @MaxLength(500)
+  description?: string;
+}
+
+export class CreateQualityTemplateDto {
+  @IsString()
+  @MaxLength(120)
+  name!: string;
+
+  @IsOptional()
+  @IsString()
+  @MaxLength(1000)
+  description?: string;
+
+  @IsNumber()
+  @Min(0)
+  @Max(100)
+  passingScore!: number;
+
+  @IsArray()
+  criteria!: QualityCriteriaDto[];
+
+  @IsOptional()
+  @IsBoolean()
+  isActive?: boolean;
+}
+
+export class UpdateQualityTemplateDto extends PartialType(CreateQualityTemplateDto) {}
+
+export class CreateQualityInspectionDto {
+  @IsString()
+  templateId!: string;
+
+  @IsString()
+  agentId!: string;
+
+  @IsOptional()
+  @IsString()
+  ticketId?: string;
+
+  @IsOptional()
+  @Matches(MONTH_PATTERN)
+  period?: string;
+
+  @IsOptional()
+  @IsDateString()
+  inspectedAt?: string;
+
+  @IsObject()
+  scores!: Record<string, number>;
+
+  @IsOptional()
+  @IsIn(QUALITY_STATUSES)
+  status?: (typeof QUALITY_STATUSES)[number];
+
+  @IsOptional()
+  @IsString()
+  @MaxLength(3000)
+  findings?: string;
+
+  @IsOptional()
+  @IsString()
+  @MaxLength(3000)
+  improvementAction?: string;
+}
+
+export class UpdateQualityInspectionDto extends PartialType(CreateQualityInspectionDto) {}
+
+export class QualityInspectionQueryDto {
+  @IsOptional()
+  @Matches(MONTH_PATTERN)
+  period?: string;
+
+  @IsOptional()
+  @IsString()
+  agentId?: string;
+
+  @IsOptional()
+  @IsString()
+  templateId?: string;
+}
+
+export class CreateServiceProjectDto {
+  @IsString()
+  @MaxLength(80)
+  code!: string;
+
+  @IsString()
+  @MaxLength(160)
+  name!: string;
+
+  @IsString()
+  @MaxLength(160)
+  customerName!: string;
+
+  @IsOptional()
+  @IsString()
+  ownerId?: string;
+
+  @IsOptional()
+  @IsIn(PROJECT_STATUSES)
+  status?: (typeof PROJECT_STATUSES)[number];
+
+  @IsOptional()
+  @IsNumber()
+  @Min(0)
+  budget?: number;
+
+  @IsOptional()
+  @IsDateString()
+  startDate?: string;
+
+  @IsOptional()
+  @IsDateString()
+  endDate?: string;
+
+  @IsOptional()
+  @IsString()
+  @MaxLength(3000)
+  description?: string;
+}
+
+export class UpdateServiceProjectDto extends PartialType(CreateServiceProjectDto) {}
+
+export class CreateServiceContractDto {
+  @IsOptional()
+  @IsString()
+  projectId?: string;
+
+  @IsString()
+  @MaxLength(100)
+  contractNo!: string;
+
+  @IsString()
+  @MaxLength(200)
+  title!: string;
+
+  @IsString()
+  @MaxLength(160)
+  customerName!: string;
+
+  @IsOptional()
+  @IsNumber()
+  @Min(0)
+  amount?: number;
+
+  @IsOptional()
+  @IsIn(CONTRACT_STATUSES)
+  status?: (typeof CONTRACT_STATUSES)[number];
+
+  @IsOptional()
+  @IsDateString()
+  signedAt?: string;
+
+  @IsOptional()
+  @IsDateString()
+  startDate?: string;
+
+  @IsOptional()
+  @IsDateString()
+  endDate?: string;
+
+  @IsOptional()
+  @IsNumber()
+  @Min(0)
+  @Max(3650)
+  renewalNoticeDays?: number;
+
+  @IsOptional()
+  @IsString()
+  @MaxLength(3000)
+  notes?: string;
+}
+
+export class UpdateServiceContractDto extends PartialType(CreateServiceContractDto) {}
+
+export class CreatePerformanceRuleDto {
+  @IsString()
+  @MaxLength(160)
+  name!: string;
+
+  @IsIn(PERFORMANCE_METRICS)
+  metricKey!: (typeof PERFORMANCE_METRICS)[number];
+
+  @IsIn(['gte', 'lte'])
+  comparator!: 'gte' | 'lte';
+
+  @IsNumber()
+  targetValue!: number;
+
+  @IsOptional()
+  @IsNumber()
+  @Min(0.0001)
+  unitValue?: number;
+
+  @IsOptional()
+  @IsNumber()
+  @Min(0)
+  deductionPoints?: number;
+
+  @IsOptional()
+  @IsNumber()
+  @Min(0)
+  deductionAmount?: number;
+
+  @IsOptional()
+  @IsNumber()
+  @Min(0)
+  maxDeductionPoints?: number;
+
+  @IsOptional()
+  @IsNumber()
+  @Min(0)
+  maxDeductionAmount?: number;
+
+  @IsOptional()
+  @IsBoolean()
+  isEnabled?: boolean;
+
+  @IsOptional()
+  @IsNumber()
+  sortOrder?: number;
+}
+
+export class UpdatePerformanceRuleDto extends PartialType(CreatePerformanceRuleDto) {}
+
+export class GeneratePerformanceSettlementsDto {
+  @Matches(MONTH_PATTERN)
+  period!: string;
+
+  @IsOptional()
+  @IsArray()
+  agentIds?: string[];
+
+  @IsOptional()
+  @IsNumber()
+  @Min(0)
+  baseAmount?: number;
+
+  @IsOptional()
+  @IsNumber()
+  bonusAmount?: number;
+}
+
+export class UpdatePerformanceSettlementDto {
+  @IsOptional()
+  @IsIn(['draft', 'confirmed', 'paid'])
+  status?: 'draft' | 'confirmed' | 'paid';
+
+  @IsOptional()
+  @IsNumber()
+  @Min(0)
+  baseAmount?: number;
+
+  @IsOptional()
+  @IsNumber()
+  bonusAmount?: number;
+}
+
+export class CreateRiskRuleDto {
+  @IsString()
+  @MaxLength(160)
+  name!: string;
+
+  @IsIn(RISK_SOURCE_TYPES)
+  sourceType!: (typeof RISK_SOURCE_TYPES)[number];
+
+  @IsObject()
+  sourceConfig!: Record<string, unknown>;
+
+  @IsIn(['gt', 'gte', 'lt', 'lte', 'eq'])
+  operator!: 'gt' | 'gte' | 'lt' | 'lte' | 'eq';
+
+  @IsNumber()
+  threshold!: number;
+
+  @IsOptional()
+  @IsIn(['low', 'medium', 'high', 'critical'])
+  severity?: 'low' | 'medium' | 'high' | 'critical';
+
+  @IsOptional()
+  @IsString()
+  @MaxLength(1000)
+  messageTemplate?: string;
+
+  @IsOptional()
+  @IsBoolean()
+  isEnabled?: boolean;
+
+  @IsOptional()
+  @IsNumber()
+  sortOrder?: number;
+}
+
+export class UpdateRiskRuleDto extends PartialType(CreateRiskRuleDto) {}
+
+export class UpdateRiskEventDto {
+  @IsIn(['open', 'acknowledged', 'resolved'])
+  status!: 'open' | 'acknowledged' | 'resolved';
+}

@@ -26,6 +26,10 @@ const crypto = require('crypto');
 
 const PORT = Number(process.env.WIZARD_BACKEND_PORT || 8787);
 const HOST = process.env.WIZARD_BACKEND_HOST || '0.0.0.0';
+const WIZARD_ACCESS_TOKEN = String(process.env.WIZARD_ACCESS_TOKEN || '');
+if (WIZARD_ACCESS_TOKEN.length < 32) {
+  throw new Error('WIZARD_ACCESS_TOKEN 未设置或长度不足 32 位，拒绝启动高权限安装向导');
+}
 // 项目根目录（容器挂载点）
 const PROJECT_ROOT = process.env.PROJECT_ROOT || path.resolve(__dirname, '..');
 const ENV_EXAMPLE  = path.join(PROJECT_ROOT, '.env.example');
@@ -57,9 +61,7 @@ const sendJson = (res, code, data) => {
   res.writeHead(code, {
     'Content-Type': 'application/json; charset=utf-8',
     'Content-Length': Buffer.byteLength(body),
-    'Access-Control-Allow-Origin': '*',
-    'Access-Control-Allow-Headers': 'Content-Type',
-    'Access-Control-Allow-Methods': 'GET,POST,OPTIONS'
+    'Cache-Control': 'no-store',
   });
   res.end(body);
 };
@@ -69,10 +71,6 @@ const sendBinary = (res, code, body, headers = {}) => {
     'Content-Length': body.length,
     'Cache-Control': 'no-store, no-cache, must-revalidate',
     'Pragma': 'no-cache',
-    'Access-Control-Allow-Origin': '*',
-    'Access-Control-Allow-Headers': 'Content-Type',
-    'Access-Control-Allow-Methods': 'GET,POST,OPTIONS',
-    'Access-Control-Expose-Headers': 'Content-Disposition',
     ...headers,
   });
   res.end(body);
@@ -85,6 +83,13 @@ const parseJsonBody = (req) => new Promise((resolve, reject) => {
   req.on('error', reject);
 });
 const fileExists = (p) => { try { return fs.statSync(p).isFile(); } catch (_) { return false; } };
+
+function hasValidWizardToken(req) {
+  const providedValue = req.headers['x-servhub-setup-token'];
+  const provided = Buffer.from(typeof providedValue === 'string' ? providedValue : '', 'utf8');
+  const expected = Buffer.from(WIZARD_ACCESS_TOKEN, 'utf8');
+  return provided.length === expected.length && crypto.timingSafeEqual(provided, expected);
+}
 
 function readEnvValue(filePath, key) {
   if (!fileExists(filePath)) return '';
@@ -258,7 +263,7 @@ function securityBackupFilename() {
 // status 枚举：pending | running | ok | fail | skipped
 const DEFAULT_DEPLOY_STEPS = () => ([
   { id:'write_env',     name:'生成配置文件',   desc:'写入 .env.production（含自动生成的密钥）', percent:6,  status:'pending', logs:[] },
-  { id:'stop_old',      name:'清理旧容器',     desc:'停止之前可能在跑的同名容器，避免端口冲突', percent:4,  status:'pending', logs:[] },
+  { id:'stop_old',      name:'准备平滑替换',   desc:'保留当前服务，构建完成后由 Compose 原地替换容器', percent:4,  status:'pending', logs:[] },
   { id:'pull_base',     name:'拉取基础镜像',   desc:'拉 PostgreSQL 16 / Node 20 / Nginx Alpine 镜像',     percent:28, status:'pending', logs:[] },
   { id:'build_backend', name:'构建后端镜像',   desc:'npm install + 打包 ServHub 后端服务',                  percent:20, status:'pending', logs:[] },
   { id:'build_front',   name:'构建前端镜像',   desc:'npm build 打包 SPA 静态资源 + 注入 Nginx 配置',       percent:18, status:'pending', logs:[] },
@@ -414,6 +419,19 @@ function markDeployFinished(exitCode) {
   if (exitCode === 0) {
     // docker compose up 0 退出码一般代表 up 完成了（容器会 detach），最后 final_check 人工标记为 ok
     deploySetStatus('final_check', 'ok', { note: 'docker compose -d 完成，容器将继续在后台初始化' });
+    // 进度文件可能被服务器上的其他进程读取，只记录非敏感部署摘要。
+    try {
+      const adminUser = readEnvValue(ENV_OUTPUT, 'ADMIN_USERNAME') || 'admin';
+      const appUrl    = readEnvValue(ENV_OUTPUT, 'APP_PUBLIC_URL')   || '';
+      progress.notes = progress.notes || [];
+      progress.notes.push(`部署完成时间：${nowIso()}`);
+      progress.notes.push(`访问地址：${appUrl}`);
+      progress.notes.push(`管理员账号：${adminUser}`);
+      const oldNote = (deployStep('final_check').note || '');
+      deploySetStatus('final_check', 'ok', {
+        note: (oldNote ? oldNote + '；' : '') + `管理员账号 ${adminUser}（密码仅在当前向导页面显示）`
+      });
+    } catch (_) {}
     setPhase('done', '部署完成：请按下方访问地址打开系统');
   } else {
     progress.lastError = `docker compose 退出码 ${exitCode}，请查看日志中的 [STDERR] 段落`;
@@ -464,15 +482,23 @@ function buildEnvContent(payload) {
   // 管理员密码兜底
   if (!merged.get('ADMIN_PASSWORD')) merged.set('ADMIN_PASSWORD', randHex(6));
 
-  // 4) 域名 / URL 自动补全（如果用户没显式填）
+  // 4) 域名 / URL 以站点表单为准，不能沿用 .env.example 中的 localhost。
   const scheme = (payload.tls || {}).enabled ? 'https' : 'http';
-  const host   = (payload.site || {}).publicHost || '127.0.0.1';
+  const rawHost = String((payload.site || {}).publicHost || '127.0.0.1').trim();
   const port   = Number((payload.site || {}).httpPort) || 8090;
-  if (!merged.get('APP_PUBLIC_URL')) merged.set('APP_PUBLIC_URL', `${scheme}://${host}${port===80||port===443?'':':'+port}`);
-  if (!merged.get('CORS_ORIGIN'))    merged.set('CORS_ORIGIN',    merged.get('APP_PUBLIC_URL'));
+  let host = rawHost;
+  try {
+    const parsed = new URL(/^https?:\/\//i.test(rawHost) ? rawHost : `${scheme}://${rawHost}`);
+    host = parsed.hostname || '127.0.0.1';
+  } catch (_) {
+    host = rawHost.replace(/^https?:\/\//i, '').split('/')[0].replace(/:\d+$/, '') || '127.0.0.1';
+  }
+  const appPublicUrl = `${scheme}://${host}${port===80||port===443?'':':'+port}`;
+  merged.set('APP_PUBLIC_URL', appPublicUrl);
+  merged.set('CORS_ORIGIN', appPublicUrl);
   if (!merged.get('PORT'))            merged.set('PORT', 4000);
-  if (!merged.get('SERVHUB_HTTP_PORT')) merged.set('SERVHUB_HTTP_PORT', port);
-  if (!merged.get('SERVHUB_EMBED_PROXY_PORT')) merged.set('SERVHUB_EMBED_PROXY_PORT', Number((payload.site || {}).embedProxyPort) || 8091);
+  merged.set('SERVHUB_HTTP_PORT', port);
+  merged.set('SERVHUB_EMBED_PROXY_PORT', Number((payload.site || {}).embedProxyPort) || 8091);
 
   // 授权元数据由签名文件固定；Client Key 只存在仓库外 Secret 文件，不写入 env。
   const officialLicense = officialLicenseStatus();
@@ -542,7 +568,7 @@ function safeStaticPath(urlPath) {
   let p = decodeURIComponent(urlPath.split('?')[0]);
   p = p.replace(/\/+/g, '/');
   const abs = path.resolve(STATIC_ROOT, '.' + p);
-  if (!abs.startsWith(STATIC_ROOT)) return null;
+  if (abs !== STATIC_ROOT && !abs.startsWith(STATIC_ROOT + path.sep)) return null;
   return abs;
 }
 function tryStatic(req, res) {
@@ -617,18 +643,24 @@ function validateForm(payload) {
 
 // -------- 路由 --------
 const server = http.createServer(async (req, res) => {
-  // CORS 预检
-  if (req.method === 'OPTIONS') return sendJson(res, 204, null);
-
   try {
-    // 静态文件（原生模式没 nginx 时，先尝试静态，命中就直接返回不走下面 API 路由）
-    if (tryStatic(req, res)) return;
+    const pathname = new URL(req.url || '/', 'http://127.0.0.1').pathname;
 
-    if (req.method === 'GET' && req.url === '/api/health') {
+    if (req.method === 'GET' && pathname === '/api/health') {
       return sendJson(res, 200, { ok: true, time: nowIso(), projectRoot: PROJECT_ROOT, hasEnvExample: fileExists(ENV_EXAMPLE) });
     }
 
-    if (req.method === 'GET' && req.url === '/api/env-defaults') {
+    // API 鉴权必须先于静态文件处理，避免 public/api 下意外出现文件时绕过令牌。
+    if (/^\/api(?:\/|$)/i.test(pathname) && !hasValidWizardToken(req)) {
+      return sendJson(res, 401, { ok: false, error: '安装向导访问令牌无效，请使用启动脚本打印的完整地址重新打开' });
+    }
+
+    if (req.method === 'OPTIONS') return sendJson(res, 405, { ok: false, error: 'method not allowed' });
+
+    // 静态文件（原生模式没 nginx 时，Node 同时托管 SPA）。
+    if (tryStatic(req, res)) return;
+
+    if (req.method === 'GET' && pathname === '/api/env-defaults') {
       const licenseStatus = officialLicenseStatus();
       return sendJson(res, 200, {
         ok: true,
@@ -646,13 +678,13 @@ const server = http.createServer(async (req, res) => {
       });
     }
 
-    if (req.method === 'POST' && req.url === '/api/validate') {
+    if (req.method === 'POST' && pathname === '/api/validate') {
       const body = await parseJsonBody(req);
       const errs = validateForm(body);
       return sendJson(res, 200, { ok: errs.length === 0, errors: errs });
     }
 
-    if (req.method === 'POST' && req.url === '/api/write-env') {
+    if (req.method === 'POST' && pathname === '/api/write-env') {
       const body = await parseJsonBody(req);
       const errs = validateForm(body);
       if (errs.length) return sendJson(res, 400, { ok:false, errors:errs });
@@ -661,14 +693,14 @@ const server = http.createServer(async (req, res) => {
       return sendJson(res, 200, { ok: true, file: ENV_OUTPUT, bytes: content.length });
     }
 
-    if (req.method === 'GET' && req.url === '/api/deploy/log') {
+    if (req.method === 'GET' && pathname === '/api/deploy/log') {
       const txt = fileExists(DEPLOY_LOG) ? fs.readFileSync(DEPLOY_LOG, 'utf8') : '';
       return sendJson(res, 200, { ok: true, lines: txt.split(/\r?\n/).slice(-200) });
     }
 
     // 部署成功后生成安全备份。调用者必须同时知道安装时的管理员密码和新建的独立备份口令。
     // 明文文件不会写入磁盘，接口直接返回 AES-256-GCM 密文。
-    if (req.method === 'POST' && req.url === '/api/security-backup') {
+    if (req.method === 'POST' && pathname === '/api/security-backup') {
       const body = await parseJsonBody(req);
       try {
         const encrypted = buildSecurityBackup(body.password, body.confirmPassword, body.authorizationPassword);
@@ -681,7 +713,7 @@ const server = http.createServer(async (req, res) => {
     }
 
     // 新接口：结构化进度（前端常驻安装明细 & 进度条主要从这个拿）
-    if (req.method === 'GET' && req.url === '/api/progress') {
+    if (req.method === 'GET' && pathname === '/api/progress') {
       // 读文件最新版本（因为 RUN_NATIVE=1 时 shell 会在 bootstrap 阶段写同一个 progress JSON）
       try {
         if (fileExists(PROGRESS_FILE)) {
@@ -701,7 +733,7 @@ const server = http.createServer(async (req, res) => {
     }
 
     // 新接口：允许外部（setup-wizard.sh）POST 过来更新 bootstrap 阶段的步骤状态
-    if (req.method === 'POST' && req.url === '/api/progress/bootstrap') {
+    if (req.method === 'POST' && pathname === '/api/progress/bootstrap') {
       const body = await parseJsonBody(req);
       const steps = Array.isArray(body.steps) ? body.steps : [];
       if (progress.phase !== 'bootstrap' && progress.phase === 'config') setPhase('bootstrap');
@@ -715,7 +747,7 @@ const server = http.createServer(async (req, res) => {
       return sendJson(res, 200, { ok: true, progress });
     }
 
-    if (req.method === 'POST' && req.url === '/api/deploy') {
+    if (req.method === 'POST' && pathname === '/api/deploy') {
       const body = await parseJsonBody(req);
       // 1) 先写 env
       const errs = validateForm(body);
@@ -739,20 +771,13 @@ const server = http.createServer(async (req, res) => {
       deploySetStatus('write_env', 'ok', { note: `.env.production 已写入，长度 ${envContent.length} B` });
 
       fs.writeFileSync(DEPLOY_LOG, `[${nowIso()}] >> 开始执行 ServHub 一键部署 <<\n`, 'utf8');
-      // 2) 可选：先 docker compose down 停旧容器（stop_old step）
-      deploySetStatus('stop_old', 'running');
-      try {
-        cp.execSync('docker compose --env-file .env.production down', { cwd: PROJECT_ROOT, stdio: 'ignore', timeout: 60000 });
-        deployAppendLog('stop_old', '已执行 docker compose --env-file .env.production down（停止旧容器）');
-        deploySetStatus('stop_old', 'ok');
-      } catch (e) {
-        deployAppendLog('stop_old', 'down 失败（允许跳过，可能是第一次部署没有容器）：' + (e && e.message || String(e)));
-        deploySetStatus('stop_old', 'skipped');
-      }
+      // 2) 保留当前容器继续服务。Compose 会在新镜像构建完成后原地替换。
+      deployAppendLog('stop_old', '跳过 docker compose down，保留当前服务直到新容器可替换');
+      deploySetStatus('stop_old', 'skipped', { note: '未提前停机，将由 Compose 原地替换' });
 
       // 3) 异步执行 docker compose up --build（可能跑 5~15 分钟，避免 HTTP 超时，启动完立即返回一个 "started"）
       const composeArgs = ['compose', '--env-file', '.env.production'];
-      composeArgs.push('up', '-d', '--build');
+      composeArgs.push('up', '-d', '--build', '--remove-orphans');
       const child = cp.spawn('docker', composeArgs, {
         cwd: PROJECT_ROOT,
         stdio: ['ignore', 'pipe', 'pipe'],
@@ -790,7 +815,7 @@ const server = http.createServer(async (req, res) => {
     // 未命中路由 → 404
     return sendJson(res, 404, { ok:false, error:'not found', url: req.url });
   } catch (e) {
-    return sendJson(res, 500, { ok:false, error: e && e.message || String(e), stack: e && e.stack });
+    return sendJson(res, 500, { ok:false, error: e && e.message || String(e) });
   }
 });
 

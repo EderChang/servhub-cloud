@@ -5,3 +5,4 @@ allowBuilds:
   '@scarf/scarf': set this to true or false
   argon2: set this to true or false
   prisma: set this to true or false
+  tesseract.js: set this to true or false

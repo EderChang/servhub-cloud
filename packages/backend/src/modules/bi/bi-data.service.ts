@@ -8,7 +8,11 @@ import { PrismaService } from '../../prisma/prisma.service';
 import { fromJsonString } from '../../common/utils';
 import dayjs from 'dayjs';
 import isBetween from 'dayjs/plugin/isBetween';
-import type { FieldFilter } from './dto';
+import type {
+  AnalyzeBiDataDto,
+  BiAnalysisAggregation,
+  FieldFilter,
+} from './dto';
 
 dayjs.extend(isBetween);
 
@@ -95,6 +99,33 @@ interface DashboardMetaResult {
   generatedAt: string;
 }
 
+interface AnalysisAccumulator {
+  sum: number;
+  count: number;
+  numericCount: number;
+  min: number;
+  max: number;
+  distinct: Set<string>;
+}
+
+export interface CustomerServiceOverviewMetrics {
+  recordCount: number;
+  response: {
+    avgResponseMins: number;
+    medianResponseMins: number;
+    slaComplianceRate: number;
+    sampleCount: number;
+    dataAvailable: boolean;
+    sourceFields: string[];
+  };
+  satisfaction: {
+    rate: number;
+    responseCount: number;
+    dataAvailable: boolean;
+    sourceFields: string[];
+  };
+}
+
 interface DataRecordWithData {
   id: string;
   shopId: string;
@@ -113,6 +144,139 @@ export class BiDataService {
   private readonly logger = new Logger(BiDataService.name);
 
   constructor(private readonly prisma: PrismaService) {}
+
+  async getCustomerServiceOverviewMetrics(
+    shopId: string,
+    start: Date,
+    end: Date,
+  ): Promise<CustomerServiceOverviewMetrics> {
+    const records = this.mergeDetailRecords(
+      await this.fetchRecordsInRange(shopId, 'service', start, end),
+    );
+    const responseMetrics = this.collectOverviewMetric(records, [
+      'avg_response_mins',
+      'avgResponseMins',
+      'averageResponseMins',
+      'firstResponseMins',
+      'responseMins',
+      'responseTime',
+      '平均响应时长',
+      '平均响应时效',
+      '首次响应时长',
+      '客服响应时效',
+      '响应时长',
+    ], 'duration');
+    const slaMetrics = this.collectOverviewMetric(records, [
+      'sla_compliance_rate',
+      'slaComplianceRate',
+      'responseSlaRate',
+      'responseComplianceRate',
+      '响应SLA达成率',
+      '客服响应达成率',
+      'SLA达成率',
+      '响应达成率',
+    ], 'percent');
+    const satisfactionMetrics = this.collectOverviewMetric(records, [
+      'satisfaction_rate',
+      'satisfactionRate',
+      'customerSatisfaction',
+      'satisfactionScore',
+      '客服满意度',
+      '客户满意度',
+      '满意度',
+      '满意率',
+    ], 'satisfaction');
+    const sortedResponse = [...responseMetrics.values].sort((left, right) => left - right);
+    const middle = Math.floor(sortedResponse.length / 2);
+    const medianResponseMins = sortedResponse.length === 0
+      ? 0
+      : sortedResponse.length % 2 === 0
+        ? (sortedResponse[middle - 1] + sortedResponse[middle]) / 2
+        : sortedResponse[middle];
+    const average = (values: number[]) => values.length
+      ? values.reduce((sum, value) => sum + value, 0) / values.length
+      : 0;
+
+    return {
+      recordCount: records.length,
+      response: {
+        avgResponseMins: this.roundOverviewMetric(average(responseMetrics.values), 1),
+        medianResponseMins: this.roundOverviewMetric(medianResponseMins, 1),
+        slaComplianceRate: this.roundOverviewMetric(average(slaMetrics.values), 1),
+        sampleCount: responseMetrics.values.length,
+        dataAvailable: responseMetrics.values.length > 0,
+        sourceFields: Array.from(new Set([...responseMetrics.fields, ...slaMetrics.fields])),
+      },
+      satisfaction: {
+        rate: this.roundOverviewMetric(average(satisfactionMetrics.values), 1),
+        responseCount: satisfactionMetrics.values.length,
+        dataAvailable: satisfactionMetrics.values.length > 0,
+        sourceFields: Array.from(new Set(satisfactionMetrics.fields)),
+      },
+    };
+  }
+
+  private roundOverviewMetric(value: number, digits = 2) {
+    const scale = 10 ** digits;
+    return Math.round((Number.isFinite(value) ? value : 0) * scale) / scale;
+  }
+
+  private normalizeOverviewFieldKey(value: string) {
+    return value.toLowerCase().replace(/[\s_\-()（）]/g, '');
+  }
+
+  private collectOverviewMetric(
+    records: DataRecordWithData[],
+    aliases: string[],
+    kind: 'duration' | 'percent' | 'satisfaction',
+  ) {
+    const normalizedAliases = aliases.map((alias) => this.normalizeOverviewFieldKey(alias));
+    const values: number[] = [];
+    const fields: string[] = [];
+    for (const record of records) {
+      const entries = Object.entries(record.parsedData);
+      const matched = entries.find(([field]) => {
+        const normalizedField = this.normalizeOverviewFieldKey(field);
+        return normalizedAliases.some((alias) => normalizedField === alias);
+      }) ?? entries.find(([field]) => {
+        const normalizedField = this.normalizeOverviewFieldKey(field);
+        return normalizedAliases.some((alias) => alias.length >= 4 && normalizedField.includes(alias));
+      });
+      if (!matched) continue;
+      const [field, rawValue] = matched;
+      let numeric = this.parseOverviewNumber(rawValue);
+      if (numeric === null) continue;
+      if (kind === 'duration') {
+        const unitHint = `${field} ${String(rawValue ?? '')}`;
+        if (/秒|second|sec/i.test(unitHint)) numeric /= 60;
+        if (/小时|hour/i.test(unitHint)) numeric *= 60;
+      } else if (kind === 'percent') {
+        if (numeric >= 0 && numeric <= 1) numeric *= 100;
+      } else if (kind === 'satisfaction') {
+        if (numeric >= 0 && numeric <= 1) numeric *= 100;
+        else if (numeric > 1 && numeric <= 5) numeric *= 20;
+      }
+      if (!Number.isFinite(numeric) || numeric < 0) continue;
+      values.push(numeric);
+      fields.push(field);
+    }
+    return { values, fields };
+  }
+
+  private parseOverviewNumber(value: unknown): number | null {
+    if (typeof value === 'number') return Number.isFinite(value) ? value : null;
+    if (typeof value !== 'string') return this.tryGetNumericValue(value);
+    const text = value.trim();
+    if (!text) return null;
+    const isPercent = text.endsWith('%');
+    const cleaned = text
+      .replace(/[,，\s]/g, '')
+      .replace(/(分钟|分|秒钟|秒|小时|时|minutes?|mins?|seconds?|secs?|hours?|hrs?)$/i, '')
+      .replace(/%$/, '');
+    const numeric = Number(cleaned);
+    if (!Number.isFinite(numeric)) return null;
+    return isPercent ? numeric : numeric;
+  }
 
   async getKpiSummary(
     shopId: string,
@@ -736,6 +900,362 @@ export class BiDataService {
     };
   }
 
+  async getAnalysisSchema(
+    shopId: string,
+    dashboardType: string,
+    datasetId?: string,
+  ) {
+    const shop = await this.prisma.biShop.findUnique({
+      where: { id: shopId },
+      select: { id: true, name: true },
+    });
+    if (!shop) throw new NotFoundException('店铺不存在');
+
+    const datasets = await this.prisma.biDataset.findMany({
+      where: { shopId, dashboardType, status: 'completed' },
+      select: {
+        id: true,
+        name: true,
+        sourceType: true,
+        sourceName: true,
+        rowCount: true,
+        updatedAt: true,
+        apiSource: { select: { id: true, name: true, sourceType: true } },
+      },
+      orderBy: { updatedAt: 'desc' },
+    });
+    const records = this.mergeDetailRecords(
+      await this.fetchRecordsInRange(shopId, dashboardType, undefined, undefined, datasetId),
+    );
+    const mappings = await this.prisma.biFieldMapping.findMany({
+      where: { shopId, dashboardType },
+      orderBy: { sortOrder: 'asc' },
+    });
+    const mappingByTarget = new Map(mappings.map((item) => [item.targetField, item]));
+    const profileMap = new Map<string, {
+      nonNullCount: number;
+      numericCount: number;
+      booleanCount: number;
+      dateCount: number;
+      distinct: Set<string>;
+      samples: unknown[];
+      numericMin: number;
+      numericMax: number;
+      numericSum: number;
+    }>();
+    const ensureProfile = (field: string) => {
+      let profile = profileMap.get(field);
+      if (!profile) {
+        profile = {
+          nonNullCount: 0,
+          numericCount: 0,
+          booleanCount: 0,
+          dateCount: 0,
+          distinct: new Set<string>(),
+          samples: [],
+          numericMin: Infinity,
+          numericMax: -Infinity,
+          numericSum: 0,
+        };
+        profileMap.set(field, profile);
+      }
+      return profile;
+    };
+    const addValue = (field: string, value: unknown) => {
+      const profile = ensureProfile(field);
+      if (value == null || value === '') return;
+      profile.nonNullCount += 1;
+      const distinctKey = typeof value === 'object' ? JSON.stringify(value) : String(value);
+      if (profile.distinct.size < 10_000) profile.distinct.add(distinctKey);
+      if (profile.samples.length < 5 && !profile.samples.some((item) => String(item) === String(value))) {
+        profile.samples.push(value);
+      }
+      if (typeof value === 'boolean') profile.booleanCount += 1;
+      const numeric = this.tryGetNumericValue(value);
+      if (numeric !== null) {
+        profile.numericCount += 1;
+        profile.numericMin = Math.min(profile.numericMin, numeric);
+        profile.numericMax = Math.max(profile.numericMax, numeric);
+        profile.numericSum += numeric;
+      }
+      if (typeof value === 'string' && value.trim() && dayjs(value).isValid()) {
+        profile.dateCount += 1;
+      }
+    };
+
+    for (const record of records) {
+      addValue('recordDate', dayjs(record.recordDate).format('YYYY-MM-DD'));
+      addValue('subjectKey', record.subjectKey);
+      addValue('subjectName', record.subjectName);
+      addValue('groupKey', record.groupKey);
+      for (const [field, value] of Object.entries(record.parsedData)) addValue(field, value);
+    }
+
+    const systemLabels: Record<string, string> = {
+      recordDate: '记录日期',
+      subjectKey: '主体标识',
+      subjectName: '主体名称',
+      groupKey: '分组',
+    };
+    const fieldNames = Array.from(new Set([
+      'recordDate',
+      'subjectKey',
+      'subjectName',
+      'groupKey',
+      ...mappings.map((item) => item.targetField),
+      ...profileMap.keys(),
+    ]));
+    const totalRows = records.length;
+    const fields = fieldNames.map((field) => {
+      const profile = ensureProfile(field);
+      const mapping = mappingByTarget.get(field);
+      const inferredType = field === 'recordDate'
+        ? 'date'
+        : mapping?.fieldType
+          ?? (profile.nonNullCount > 0 && profile.booleanCount === profile.nonNullCount
+            ? 'boolean'
+            : profile.nonNullCount > 0 && profile.numericCount / profile.nonNullCount >= 0.8
+              ? 'number'
+              : profile.nonNullCount > 0 && profile.dateCount / profile.nonNullCount >= 0.8
+                ? 'date'
+                : 'string');
+      const nullRate = totalRows > 0
+        ? Math.round((1 - profile.nonNullCount / totalRows) * 10_000) / 100
+        : 0;
+      return {
+        field,
+        label: systemLabels[field] || mapping?.sourceField || field,
+        type: inferredType,
+        role: inferredType === 'number' ? 'metric' : 'dimension',
+        nonNullCount: profile.nonNullCount,
+        nullRate,
+        distinctCount: profile.distinct.size,
+        samples: profile.samples,
+        numericStats: inferredType === 'number' && profile.numericCount > 0
+          ? {
+              min: profile.numericMin,
+              max: profile.numericMax,
+              avg: profile.numericSum / profile.numericCount,
+            }
+          : null,
+        sourceField: mapping?.sourceField ?? null,
+        required: mapping?.isRequired ?? false,
+      };
+    });
+
+    const totalCells = totalRows * fields.length;
+    const populatedCells = fields.reduce((sum, field) => sum + field.nonNullCount, 0);
+    const completeness = totalCells > 0
+      ? Math.round((populatedCells / totalCells) * 10_000) / 100
+      : 0;
+    const identitySet = new Set<string>();
+    let duplicateRows = 0;
+    for (const record of records) {
+      const identity = JSON.stringify([
+        dayjs(record.recordDate).format('YYYY-MM-DD'),
+        record.subjectKey,
+        record.subjectName,
+        record.groupKey,
+        record.parsedData,
+      ]);
+      if (identitySet.has(identity)) duplicateRows += 1;
+      else identitySet.add(identity);
+    }
+    const newestRecordAt = records.length > 0
+      ? records.reduce((latest, record) => record.recordDate > latest ? record.recordDate : latest, records[0].recordDate)
+      : null;
+    const freshnessDays = newestRecordAt
+      ? Math.max(0, dayjs().startOf('day').diff(dayjs(newestRecordAt).startOf('day'), 'day'))
+      : null;
+    const warnings: string[] = [];
+    if (totalRows === 0) warnings.push('当前范围没有可分析数据');
+    if (completeness < 80 && totalRows > 0) warnings.push(`字段完整率仅 ${completeness}%`);
+    if (duplicateRows > 0) warnings.push(`检测到 ${duplicateRows} 条完全重复记录`);
+    if (freshnessDays !== null && freshnessDays > 7) warnings.push(`最新业务数据距今 ${freshnessDays} 天`);
+    const sparseFields = fields.filter((field) => field.nullRate >= 50).length;
+    if (sparseFields > 0) warnings.push(`${sparseFields} 个字段的空值率不低于 50%`);
+
+    return {
+      shop,
+      dashboardType,
+      datasetId: datasetId ?? null,
+      fields,
+      datasets: datasets.map((item) => ({
+        id: item.id,
+        name: item.name,
+        sourceType: item.sourceType,
+        sourceName: item.sourceName,
+        rowCount: item.rowCount,
+        updatedAt: item.updatedAt,
+        apiSource: item.apiSource,
+      })),
+      quality: {
+        totalRows,
+        fieldCount: fields.length,
+        completeness,
+        duplicateRows,
+        newestRecordAt: newestRecordAt ? dayjs(newestRecordAt).format('YYYY-MM-DD') : null,
+        freshnessDays,
+        warningCount: warnings.length,
+        warnings,
+      },
+      generatedAt: dayjs().format('YYYY-MM-DD HH:mm:ss'),
+    };
+  }
+
+  async analyze(dto: AnalyzeBiDataDto) {
+    const start = dto.startDate ? dayjs(dto.startDate).startOf('day').toDate() : undefined;
+    const end = dto.endDate ? dayjs(dto.endDate).endOf('day').toDate() : undefined;
+    const records = this.applyFilters(
+      this.mergeDetailRecords(
+        await this.fetchRecordsInRange(
+          dto.shopId,
+          dto.dashboardType,
+          start,
+          end,
+          dto.datasetId,
+        ),
+      ),
+      dto.filters,
+    );
+    const dimensions = Array.from(new Set(dto.dimensions ?? [])).slice(0, 3);
+    const metrics = dto.metrics.slice(0, 8).map((metric, index) => ({
+      ...metric,
+      alias: metric.alias?.trim() || `${metric.aggregation}_${metric.field}_${index + 1}`,
+    }));
+    const groups = new Map<string, {
+      dimensions: Record<string, unknown>;
+      metrics: Map<string, AnalysisAccumulator>;
+      rowCount: number;
+    }>();
+    const globalMetrics = new Map<string, AnalysisAccumulator>();
+    const createAccumulator = (): AnalysisAccumulator => ({
+      sum: 0,
+      count: 0,
+      numericCount: 0,
+      min: Infinity,
+      max: -Infinity,
+      distinct: new Set<string>(),
+    });
+    const getFieldValue = (record: DataRecordWithData, field: string) => {
+      if (field === 'recordDate') {
+        return this.getPeriodKey(record.recordDate, dto.dateGranularity ?? 'daily');
+      }
+      if (field === 'subjectKey') return record.subjectKey;
+      if (field === 'subjectName') return record.subjectName;
+      if (field === 'groupKey') return record.groupKey;
+      return record.parsedData[field];
+    };
+    const applyMetric = (
+      accumulator: AnalysisAccumulator,
+      rawValue: unknown,
+      field: string,
+    ) => {
+      if (field === '__rows') {
+        accumulator.count += 1;
+        accumulator.numericCount += 1;
+        accumulator.sum += 1;
+        accumulator.min = Math.min(accumulator.min, 1);
+        accumulator.max = Math.max(accumulator.max, 1);
+        return;
+      }
+      if (rawValue == null || rawValue === '') return;
+      accumulator.count += 1;
+      const distinctKey = typeof rawValue === 'object' ? JSON.stringify(rawValue) : String(rawValue);
+      if (accumulator.distinct.size < 100_000) accumulator.distinct.add(distinctKey);
+      const numeric = this.tryGetNumericValue(rawValue);
+      if (numeric !== null) {
+        accumulator.numericCount += 1;
+        accumulator.sum += numeric;
+        accumulator.min = Math.min(accumulator.min, numeric);
+        accumulator.max = Math.max(accumulator.max, numeric);
+      }
+    };
+    const finishMetric = (accumulator: AnalysisAccumulator, aggregation: BiAnalysisAggregation) => {
+      if (aggregation === 'count') return accumulator.count;
+      if (aggregation === 'distinct_count') return accumulator.distinct.size;
+      if (accumulator.numericCount === 0) return null;
+      if (aggregation === 'avg') return accumulator.sum / accumulator.numericCount;
+      if (aggregation === 'max') return accumulator.max === -Infinity ? null : accumulator.max;
+      if (aggregation === 'min') return accumulator.min === Infinity ? null : accumulator.min;
+      return accumulator.sum;
+    };
+
+    for (const record of records) {
+      const dimensionValues = Object.fromEntries(
+        dimensions.map((dimension) => [dimension, getFieldValue(record, dimension) ?? '未填写']),
+      );
+      const groupKey = JSON.stringify(dimensions.map((dimension) => dimensionValues[dimension]));
+      let group = groups.get(groupKey);
+      if (!group) {
+        group = { dimensions: dimensionValues, metrics: new Map(), rowCount: 0 };
+        groups.set(groupKey, group);
+      }
+      group.rowCount += 1;
+      for (const metric of metrics) {
+        const groupAccumulator = group.metrics.get(metric.alias) ?? createAccumulator();
+        const globalAccumulator = globalMetrics.get(metric.alias) ?? createAccumulator();
+        const rawValue = getFieldValue(record, metric.field);
+        applyMetric(groupAccumulator, rawValue, metric.field);
+        applyMetric(globalAccumulator, rawValue, metric.field);
+        group.metrics.set(metric.alias, groupAccumulator);
+        globalMetrics.set(metric.alias, globalAccumulator);
+      }
+    }
+
+    let rows = Array.from(groups.values()).map((group) => ({
+      ...group.dimensions,
+      ...Object.fromEntries(metrics.map((metric) => [
+        metric.alias,
+        finishMetric(group.metrics.get(metric.alias) ?? createAccumulator(), metric.aggregation),
+      ])),
+      __rowCount: group.rowCount,
+    }));
+    const orderBy = dto.orderBy && (dimensions.includes(dto.orderBy) || metrics.some((metric) => metric.alias === dto.orderBy))
+      ? dto.orderBy
+      : metrics[0]?.alias;
+    if (orderBy) {
+      rows.sort((left, right) => {
+        const leftValue = left[orderBy as keyof typeof left];
+        const rightValue = right[orderBy as keyof typeof right];
+        const leftNumber = Number(leftValue);
+        const rightNumber = Number(rightValue);
+        const comparison = Number.isFinite(leftNumber) && Number.isFinite(rightNumber)
+          ? leftNumber - rightNumber
+          : String(leftValue ?? '').localeCompare(String(rightValue ?? ''), 'zh-CN');
+        return dto.orderDir === 'asc' ? comparison : -comparison;
+      });
+    }
+    const totalGroups = rows.length;
+    rows = rows.slice(0, dto.limit ?? 200);
+
+    return {
+      columns: [
+        ...dimensions.map((field) => ({ key: field, field, kind: 'dimension' as const })),
+        ...metrics.map((metric) => ({
+          key: metric.alias,
+          field: metric.field,
+          aggregation: metric.aggregation,
+          kind: 'metric' as const,
+        })),
+      ],
+      rows,
+      totals: Object.fromEntries(metrics.map((metric) => [
+        metric.alias,
+        finishMetric(globalMetrics.get(metric.alias) ?? createAccumulator(), metric.aggregation),
+      ])),
+      meta: {
+        sourceRowCount: records.length,
+        totalGroups,
+        returnedRows: rows.length,
+        truncated: rows.length < totalGroups,
+        dimensions,
+        dateGranularity: dto.dateGranularity ?? 'daily',
+        generatedAt: dayjs().format('YYYY-MM-DD HH:mm:ss'),
+      },
+    };
+  }
+
   private applyFilters(
     records: DataRecordWithData[],
     filters?: FieldFilterItem[],
@@ -747,6 +1267,7 @@ export class BiDataService {
         const { field, operator, value } = filter;
         // 支持 subjectKey/subjectName/groupKey 等内置字段，也支持 data 中的自定义字段
         const recordVal =
+          field === 'recordDate' ? dayjs(record.recordDate).format('YYYY-MM-DD') :
           field === 'subjectKey' ? record.subjectKey :
           field === 'subjectName' ? record.subjectName :
           field === 'groupKey' ? record.groupKey :
@@ -1049,10 +1570,10 @@ export class BiDataService {
         break;
       }
       case 'weekly': {
-        let current = startD.startOf('week');
-        const endWeek = endD.endOf('week');
-        while (current.isBefore(endWeek) || current.isSame(endWeek, 'week')) {
-          categories.push(current.format('YYYY年第WW周'));
+        let current = this.getIsoWeekStart(startD);
+        const endWeek = this.getIsoWeekStart(endD);
+        while (current.isBefore(endWeek) || current.isSame(endWeek, 'day')) {
+          categories.push(this.getPeriodKey(current.toDate(), 'weekly'));
           current = current.add(1, 'week');
         }
         break;
@@ -1077,12 +1598,26 @@ export class BiDataService {
       case 'daily':
         return d.format('YYYY-MM-DD');
       case 'weekly':
-        return d.format('YYYY年第WW周');
+        return this.getIsoWeekKey(d);
       case 'monthly':
         return d.format('YYYY-MM');
       default:
         return d.format('YYYY-MM-DD');
     }
+  }
+
+  private getIsoWeekStart(value: dayjs.Dayjs): dayjs.Dayjs {
+    const daysSinceMonday = (value.day() + 6) % 7;
+    return value.subtract(daysSinceMonday, 'day').startOf('day');
+  }
+
+  private getIsoWeekKey(value: dayjs.Dayjs): string {
+    const weekStart = this.getIsoWeekStart(value);
+    const weekYear = weekStart.add(3, 'day').year();
+    const januaryFourth = dayjs(`${weekYear}-01-04`).startOf('day');
+    const firstWeekStart = this.getIsoWeekStart(januaryFourth);
+    const weekNumber = Math.floor(weekStart.diff(firstWeekStart, 'day') / 7) + 1;
+    return `${weekYear}年第${String(weekNumber).padStart(2, '0')}周`;
   }
 
   private extractNumericValues(

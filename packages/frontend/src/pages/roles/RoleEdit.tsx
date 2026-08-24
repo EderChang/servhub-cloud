@@ -270,7 +270,7 @@ export default function RoleEdit() {
   if (loading) {
     return (
       <div style={{ textAlign: 'center', padding: '80px 0' }}>
-        <Spin size="large" tip={isEdit ? '加载角色...' : '加载表单...'} />
+        <Spin size="large" tip={isEdit ? '加载角色...' : '加载表单...'}><span /></Spin>
       </div>
     );
   }

@@ -282,7 +282,7 @@ export default function UploadModal({
       onCancel={handleCancel}
       width={800}
       footer={null}
-      destroyOnClose
+      destroyOnHidden
     >
       <Form form={form} layout="vertical" initialValues={{ shopId: undefined, dashboardType: defaultDashboardType }}>
         <Form.Item

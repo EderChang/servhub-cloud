@@ -34,7 +34,6 @@ const RECORDS: PermissionAction[] = [
 ];
 
 export const SYSTEM_PERMISSION_RESOURCES: PermissionResource[] = [
-  { key: 'Dashboard', label: '仪表盘', group: '工作台', description: '访问首页仪表盘和个人待办', actions: READ },
   { key: 'Notification', label: '通知中心', group: '工作台', description: '查看和处理系统通知', actions: ['read', 'update'] },
   { key: 'Entity', label: '实体管理', group: '实体与工单', description: '创建实体、字段、布局及实体配置', actions: MANAGE },
   { key: 'Attachment', label: '附件', group: '实体与工单', description: '上传、查看和删除实体附件', actions: ['create', 'read', 'delete'] },
@@ -54,6 +53,11 @@ export const SYSTEM_PERMISSION_RESOURCES: PermissionResource[] = [
   { key: 'HrmsSchedule', label: '排班管理', group: 'HRMS', description: '维护员工档案、班次和排班导入', actions: [...MANAGE, 'export'] },
   { key: 'HrmsAudit', label: '员工操作日志', group: 'HRMS', description: '查看员工页面访问、操作和签到签退审计', actions: ['read'] },
   { key: 'CostComparison', label: '成本测算中心', group: 'HRMS', description: '配置参数及自定义成本结构，测算自营与外包客服成本，支持按月保存、对比和快照', actions: ['read', 'update', 'create', 'export'] },
+  { key: 'CustomerOperationsDashboard', label: '客服运营总览', group: '客服运营', description: '查看质检、响应、工单、满意度、风险、人力、工时综合看板', actions: ['read'] },
+  { key: 'QualityInspection', label: '客服质检考核', group: '客服运营', description: '维护质检模板、客服评分和质检达成数据', actions: MANAGE },
+  { key: 'ProjectContract', label: '项目与合同', group: '客服运营', description: '维护客服项目、合同金额和续约提醒', actions: MANAGE },
+  { key: 'PerformanceSettlement', label: '绩效与结算', group: '客服运营', description: '配置绩效扣分扣款规则、计算绩效并完成结算', actions: MANAGE },
+  { key: 'RiskControl', label: '数据风控', group: '客服运营', description: '配置 BI 字段、工单 SLA 等风险规则并处理风险待办', actions: MANAGE },
   { key: 'User', label: '用户管理', group: '系统管理', description: '维护系统账号及角色分配', actions: [...MANAGE, 'assign'] },
   { key: 'Role', label: '角色权限', group: '系统管理', description: '维护角色及其功能、数据权限', actions: MANAGE },
   { key: 'Team', label: '团队管理', group: '系统管理', description: '维护团队及团队成员', actions: [...MANAGE, 'assign'] },

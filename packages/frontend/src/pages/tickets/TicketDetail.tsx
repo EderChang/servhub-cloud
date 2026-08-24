@@ -351,7 +351,7 @@ export default function TicketDetail() {
   if (loading) {
     return (
       <div style={{ textAlign: 'center', padding: '80px 0' }}>
-        <Spin size="large" tip="加载工单..." />
+        <Spin size="large" tip="加载工单..."><span /></Spin>
       </div>
     );
   }

@@ -6,3 +6,4 @@ export * from './layout.dto';
 export * from './config.dto';
 export * from './api-source.dto';
 export * from './dashboard-definition.dto';
+export * from './analysis.dto';

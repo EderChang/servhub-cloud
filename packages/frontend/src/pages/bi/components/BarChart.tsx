@@ -1,6 +1,6 @@
 import { useMemo } from 'react';
-import { Card, Empty } from 'antd';
-import ReactECharts from 'echarts-for-react';
+import { Card, Empty, theme } from 'antd';
+import VisibleEChart from './VisibleEChart';
 
 interface BarChartProps {
   title?: string;
@@ -40,6 +40,7 @@ export default function BarChart({
   loading = false,
   yAxisFormatter,
 }: BarChartProps) {
+  const { token } = theme.useToken();
   const option = useMemo(() => {
     if (!categories || categories.length === 0 || !series || series.length === 0) {
       return {};
@@ -63,6 +64,7 @@ export default function BarChart({
         icon: 'roundRect',
         itemWidth: 14,
         itemHeight: 7,
+        textStyle: { color: token.colorTextSecondary },
       },
       grid: {
         left: 50,
@@ -74,13 +76,13 @@ export default function BarChart({
         ? {
             type: 'value',
             axisLabel: {
-              color: '#64748b',
+              color: token.colorTextSecondary,
               formatter: yAxisFormatter || ((v: number) => (v >= 10000 ? `${(v / 10000).toFixed(1)}万` : v)),
             },
             splitLine: {
               lineStyle: {
                 type: 'dashed',
-                color: '#f0f0f0',
+                color: token.colorSplit,
               },
             },
           }
@@ -90,10 +92,10 @@ export default function BarChart({
             axisLabel: {
               rotate: xAxisLabelRotate,
               fontSize: 11,
-              color: '#64748b',
+              color: token.colorTextSecondary,
             },
             axisTick: { show: false },
-            axisLine: { lineStyle: { color: '#e2e8f0' } },
+            axisLine: { lineStyle: { color: token.colorBorderSecondary } },
           },
       yAxis: horizontal
         ? {
@@ -101,19 +103,19 @@ export default function BarChart({
             data: categories,
             axisLabel: {
               fontSize: 11,
-              color: '#64748b',
+              color: token.colorTextSecondary,
             },
           }
         : {
             type: 'value',
             axisLabel: {
-              color: '#64748b',
+              color: token.colorTextSecondary,
               formatter: yAxisFormatter || ((v: number) => (v >= 10000 ? `${(v / 10000).toFixed(1)}万` : v)),
             },
             splitLine: {
               lineStyle: {
                 type: 'dashed',
-                color: '#f0f0f0',
+                color: token.colorSplit,
               },
             },
           },
@@ -144,7 +146,7 @@ export default function BarChart({
         };
       }),
     };
-  }, [categories, series, xAxisLabelRotate, horizontal, stacked, yAxisFormatter]);
+  }, [categories, series, xAxisLabelRotate, horizontal, stacked, yAxisFormatter, token]);
 
   const hasData = categories.length > 0 && series.length > 0 && series.some((s) => s.data.length > 0);
 
@@ -168,7 +170,7 @@ export default function BarChart({
       }}
     >
       {hasData ? (
-        <ReactECharts
+        <VisibleEChart
           option={option}
           opts={{ renderer: 'canvas' }}
           notMerge

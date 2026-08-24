@@ -215,7 +215,7 @@ export default function ApiUserEdit() {
   if (loading) {
     return (
       <div style={{ textAlign: 'center', padding: '80px 0' }}>
-        <Spin size="large" tip={isEdit ? '加载 API 用户...' : '加载表单...'} />
+        <Spin size="large" tip={isEdit ? '加载 API 用户...' : '加载表单...'}><span /></Spin>
       </div>
     );
   }

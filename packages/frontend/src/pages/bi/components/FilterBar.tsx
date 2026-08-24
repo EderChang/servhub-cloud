@@ -1,5 +1,11 @@
-import { Button, DatePicker, Space, Radio } from 'antd';
-import { ReloadOutlined, CloudUploadOutlined } from '@ant-design/icons';
+import { Button, DatePicker, Radio } from 'antd';
+import {
+  CalendarOutlined,
+  CloudUploadOutlined,
+  DatabaseOutlined,
+  ReloadOutlined,
+  ShopOutlined,
+} from '@ant-design/icons';
 import type { ReactNode } from 'react';
 import dayjs, { Dayjs } from 'dayjs';
 import FieldFilter, { type FilterCondition } from './FieldFilter';
@@ -70,68 +76,91 @@ export default function FilterBar({
   trailingAction,
 }: FilterBarProps) {
   return (
-    <div
-      className="bi-filter-toolbar"
-      style={{
-        display: 'flex',
-        alignItems: 'center',
-        justifyContent: 'space-between',
-        flexWrap: 'nowrap',
-        gap: 12,
-        marginBottom: 16,
-      }}
-    >
-      <Space size="middle" wrap={false} style={{ flexWrap: 'nowrap' }}>
-        <RangePicker
-          value={dateRange}
-          onChange={(v) => onDateRangeChange(v as [Dayjs, Dayjs] | null)}
-          allowClear
-          presets={DATE_PRESETS}
-        />
-
-        <ServhubSelect
-          value={selectedShop}
-          onChange={onShopChange}
-          style={{ minWidth: 180 }}
-          showSearch
-          optionFilterProp="label"
-          placeholder="选择店铺"
-          options={shops}
-        />
-
-        <ServhubSelect
-          value={selectedDataset}
-          onChange={onDatasetChange}
-          style={{ minWidth: 180 }}
-          showSearch
-          optionFilterProp="label"
-          allowClear
-          placeholder="全部数据集（汇总）"
-          options={datasetOptions}
-        />
-
-        {filterFields.length > 0 && (
-          <FieldFilter
-            fields={filterFields}
-            value={activeFilters}
-            onChange={onFiltersChange}
-            compact
-          />
+    <section className="bi-filter-toolbar" aria-label="分析条件与看板操作">
+      <div className="bi-filter-toolbar-heading">
+        <div>
+          <strong>分析条件</strong>
+          <span>调整范围后，全部指标和图表会同步更新</span>
+        </div>
+        {activeFilters.length > 0 && (
+          <span className="bi-filter-active-count">已启用 {activeFilters.length} 个字段筛选</span>
         )}
-      </Space>
+      </div>
 
-      <Space size="small" style={{ flexShrink: 0 }}>
-        {extraActions}
-        {onRefresh && (
-          <Button icon={<ReloadOutlined />} onClick={onRefresh} loading={loading}>
-            刷新
+      <div className="bi-filter-toolbar-content">
+        <div className="bi-filter-fields">
+          <label className="bi-filter-field bi-filter-field-period">
+            <span className="bi-filter-label">统计粒度</span>
+            <Radio.Group
+              value={periodType}
+              onChange={(event) => onPeriodTypeChange(event.target.value as PeriodType)}
+              optionType="button"
+              buttonStyle="solid"
+              options={PERIOD_OPTIONS}
+            />
+          </label>
+
+          <label className="bi-filter-field bi-filter-field-date">
+            <span className="bi-filter-label"><CalendarOutlined /> 日期范围</span>
+            <RangePicker
+              value={dateRange}
+              onChange={(value) => onDateRangeChange(value as [Dayjs, Dayjs] | null)}
+              allowClear
+              presets={DATE_PRESETS}
+            />
+          </label>
+
+          <label className="bi-filter-field bi-filter-field-shop">
+            <span className="bi-filter-label"><ShopOutlined /> 分析店铺</span>
+            <ServhubSelect
+              value={selectedShop}
+              onChange={onShopChange}
+              showSearch
+              optionFilterProp="label"
+              placeholder="选择店铺"
+              options={shops}
+            />
+          </label>
+
+          <label className="bi-filter-field bi-filter-field-dataset">
+            <span className="bi-filter-label"><DatabaseOutlined /> 数据集</span>
+            <ServhubSelect
+              value={selectedDataset}
+              onChange={onDatasetChange}
+              showSearch
+              optionFilterProp="label"
+              allowClear
+              placeholder="全部数据集（汇总）"
+              options={datasetOptions}
+            />
+          </label>
+
+          {filterFields.length > 0 && (
+            <div className="bi-filter-field bi-filter-field-advanced">
+              <span className="bi-filter-label">高级条件</span>
+              <FieldFilter
+                fields={filterFields}
+                value={activeFilters}
+                onChange={onFiltersChange}
+                compact
+              />
+            </div>
+          )}
+        </div>
+
+        <div className="bi-filter-actions">
+          {extraActions}
+          {trailingAction}
+          {onRefresh && (
+            <Button icon={<ReloadOutlined />} onClick={onRefresh} loading={loading}>
+              刷新
+            </Button>
+          )}
+          <Button icon={<CloudUploadOutlined />} type="primary" onClick={onUploadClick}>
+            上传数据
           </Button>
-        )}
-        <Button icon={<CloudUploadOutlined />} type="primary" onClick={onUploadClick}>
-          上传数据
-        </Button>
-        {trailingAction}
-      </Space>
-    </div>
+        </div>
+      </div>
+    </section>
   );
 }

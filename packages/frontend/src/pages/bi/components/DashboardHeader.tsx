@@ -1,15 +1,18 @@
-import { Typography, Tag, Space } from 'antd';
+import { Typography, Tag } from 'antd';
 import {
   BarChartOutlined,
+  CalendarOutlined,
+  ClockCircleOutlined,
   CustomerServiceOutlined,
+  DatabaseOutlined,
   FundOutlined,
-  InfoCircleOutlined,
   ShoppingCartOutlined,
+  TeamOutlined,
 } from '@ant-design/icons';
 import dayjs from 'dayjs';
 import type { ReactNode } from 'react';
 
-const { Title, Text } = Typography;
+const { Title, Paragraph } = Typography;
 
 export type DashboardType = string;
 
@@ -45,63 +48,71 @@ export default function DashboardHeader({
     icon: <BarChartOutlined />,
     color: dashboardColor || '#1677ff',
   };
+  const updatedAt = generateTime && dayjs(generateTime).isValid()
+    ? dayjs(generateTime).format('YYYY-MM-DD HH:mm')
+    : '等待数据更新';
+  const rangeLabel = dateRange ? `${dateRange[0]} 至 ${dateRange[1]}` : '全部可用数据';
+  const hasData = entityCount > 0 || dataSource !== '暂无数据';
 
   return (
-    <div
-      className="bi-dashboard-hero"
-      style={{
-        display: 'flex',
-        alignItems: 'center',
-        justifyContent: 'space-between',
-        marginBottom: 12,
-        flexWrap: 'wrap',
-        gap: 10,
-      }}
-    >
-      <div className="bi-dashboard-hero-main" style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
+    <section className="bi-dashboard-hero">
+      <div className="bi-dashboard-hero-main">
         <div
           className="bi-dashboard-hero-icon"
-          style={{
-            width: 40,
-            height: 40,
-            borderRadius: 8,
-            background: config.color,
-            color: '#fff',
-            display: 'flex',
-            alignItems: 'center',
-            justifyContent: 'center',
-            fontSize: 18,
-          }}
+          style={{ '--bi-accent': config.color } as React.CSSProperties}
         >
           <span>{config.icon}</span>
         </div>
         <div className="bi-dashboard-hero-copy">
-          <div className="bi-dashboard-eyebrow"><ShoppingCartOutlined /> 电商经营分析中心</div>
+          <div className="bi-dashboard-eyebrow">
+            <ShoppingCartOutlined /> SERVHUB BUSINESS INTELLIGENCE
+          </div>
           <div className="bi-dashboard-title-row">
-            <Title level={4} style={{ margin: 0, lineHeight: 1.25 }}>
+            <Title level={2}>
               {config.title}
             </Title>
             {extra}
           </div>
+          <Paragraph className="bi-dashboard-description">
+            聚合业务数据、核心指标与趋势洞察，为运营决策提供统一分析视图。
+          </Paragraph>
         </div>
+        <Tag className="bi-dashboard-status" color={hasData ? 'success' : 'default'}>
+          <span className={`bi-dashboard-status-dot${hasData ? ' is-ready' : ''}`} />
+          {hasData ? '数据已就绪' : '等待数据接入'}
+        </Tag>
       </div>
 
-      <Space className="bi-dashboard-meta" size={[6, 6]} wrap>
-        {dateRange && (
-          <Tag color="blue" style={{ margin: 0 }} icon={<InfoCircleOutlined />}>
-            数据区间：{dateRange[0]} ~ {dateRange[1]}
-          </Tag>
-        )}
-        <Tag color="green" style={{ margin: 0 }}>
-          主体数量：{entityCount.toLocaleString()}
-        </Tag>
-        <Tag color="purple" style={{ margin: 0 }}>
-          数据源：{dataSource}
-        </Tag>
-        <Tag style={{ margin: 0 }}>
-          生成时间：{generateTime || dayjs().format('YYYY-MM-DD HH:mm:ss')}
-        </Tag>
-      </Space>
-    </div>
+      <div className="bi-dashboard-meta" aria-label="看板数据概况">
+        <div className="bi-dashboard-meta-item">
+          <span className="bi-dashboard-meta-icon"><TeamOutlined /></span>
+          <span className="bi-dashboard-meta-copy">
+            <span>分析主体</span>
+            <strong>{entityCount.toLocaleString()}</strong>
+          </span>
+        </div>
+        <div className="bi-dashboard-meta-item">
+          <span className="bi-dashboard-meta-icon"><DatabaseOutlined /></span>
+          <span className="bi-dashboard-meta-copy">
+            <span>数据集</span>
+            <strong title={dataSource}>{dataSource}</strong>
+          </span>
+        </div>
+        <div className="bi-dashboard-meta-item bi-dashboard-meta-item-wide">
+          <span className="bi-dashboard-meta-icon"><CalendarOutlined /></span>
+          <span className="bi-dashboard-meta-copy">
+            <span>统计区间</span>
+            <strong title={rangeLabel}>{rangeLabel}</strong>
+          </span>
+        </div>
+        <div className="bi-dashboard-meta-item bi-dashboard-meta-item-wide">
+          <span className="bi-dashboard-meta-icon"><ClockCircleOutlined /></span>
+          <span className="bi-dashboard-meta-copy">
+            <span>最近更新</span>
+            <strong>{updatedAt}</strong>
+          </span>
+        </div>
+      </div>
+    </section>
   );
 }

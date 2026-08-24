@@ -371,7 +371,7 @@ export default function Dashboard() {
   }, [activities, byPriority.length, byStatus.length, myTasks, priorityBarOption, stats, statusPieOption, trend, trendLineOption]);
 
   if (loading) {
-    return <div style={{ textAlign: 'center', padding: '60px 0' }}><Spin size="large" tip="加载仪表盘..." /></div>;
+    return <div style={{ textAlign: 'center', padding: '60px 0' }}><Spin size="large" tip="加载仪表盘..."><span /></Spin></div>;
   }
 
   if (error) {

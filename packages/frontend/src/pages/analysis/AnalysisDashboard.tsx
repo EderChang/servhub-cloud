@@ -298,7 +298,7 @@ body{padding:16px;font-family:-apple-system,BlinkMacSystemFont,"Segoe UI","PingF
           activeKey={activeTab}
           onChange={onTabChange}
           items={tabItems}
-          destroyInactiveTabPane={false}
+          destroyOnHidden={false}
         />
       </div>
       <WorkHoursSettingsModal

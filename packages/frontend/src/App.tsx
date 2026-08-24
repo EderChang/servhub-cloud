@@ -17,7 +17,6 @@ import MainLayout from './layouts/MainLayout';
 import SessionSecurityGuard from './components/SessionSecurityGuard';
 import ErrorBoundary from './components/ErrorBoundary';
 import { getServhubPopupContainer } from './utils/popupContainer';
-const Dashboard = lazy(() => import('./pages/Dashboard'));
 const TicketList = lazy(() => import('./pages/tickets/TicketList'));
 const TicketDetail = lazy(() => import('./pages/tickets/TicketDetail'));
 const TicketEdit = lazy(() => import('./pages/tickets/TicketEdit'));
@@ -39,6 +38,7 @@ const RecordList = lazy(() => import('./pages/records/RecordList'));
 const RecordDetail = lazy(() => import('./pages/records/RecordDetail'));
 const RecordEdit = lazy(() => import('./pages/records/RecordEdit'));
 const CommerceDashboard = lazy(() => import('./pages/bi/CommerceDashboard'));
+const SelfServiceAnalysis = lazy(() => import('./pages/bi/SelfServiceAnalysis'));
 const BiConfig = lazy(() => import('./pages/bi/BiConfig'));
 const CustomDashboard = lazy(() => import('./pages/bi/CustomDashboard'));
 const IframePage = lazy(() => import('./pages/iframe/IframePage'));
@@ -52,6 +52,8 @@ const KnowledgeBase = lazy(() => import('./pages/knowledge/KnowledgeBase'));
 const CostComparison = lazy(() => import('./pages/cost-comparison/CostComparison'));
 const CostComparisonTrend = lazy(() => import('./pages/cost-comparison/CostComparisonTrend'));
 const AnalysisDashboard = lazy(() => import('./pages/analysis/AnalysisDashboard'));
+const CustomerOperations = lazy(() => import('./pages/customer-operations/CustomerOperations'));
+const CustomerOperationsManagement = lazy(() => import('./pages/customer-operations/CustomerOperationsManagement'));
 function ProtectedRoute({ children }: { children: React.ReactNode }) {
   const { isAuthenticated, loading } = useAuthStore();
   if (loading) {
@@ -89,6 +91,26 @@ function RequirePermission({
   return <>{children}</>;
 }
 
+function RequireAnyPermission({
+  entities,
+  children,
+}: {
+  entities: string[];
+  children: React.ReactNode;
+}) {
+  const { hasPermission, hasRole } = useAuthStore();
+  if (hasRole('admin') || entities.some((entity) => hasPermission(entity, 'read'))) {
+    return <>{children}</>;
+  }
+  return (
+    <Result
+      status="403"
+      title="无权访问"
+      subTitle="当前角色未获得此功能权限，请联系管理员在角色权限中授权。"
+    />
+  );
+}
+
 function RequireRecordPermission({
   action,
   children,
@@ -97,7 +119,7 @@ function RequireRecordPermission({
   children: React.ReactNode;
 }) {
   const { entityName } = useParams<{ entityName: string }>();
-  if (!entityName) return <Navigate to="/dashboard" replace />;
+  if (!entityName) return <Navigate to="/operations" replace />;
   return (
     <RequirePermission entity={entityName} action={action}>
       {children}
@@ -118,7 +140,11 @@ function RequireIframePermission({ children }: { children: React.ReactNode }) {
 function AuthenticatedHome() {
   const { hasPermission } = useAuthStore();
   const candidates: Array<[string, string]> = [
-    ['Dashboard', '/dashboard'],
+    ['CustomerOperationsDashboard', '/operations'],
+    ['QualityInspection', '/operations/manage'],
+    ['ProjectContract', '/operations/manage'],
+    ['PerformanceSettlement', '/operations/manage'],
+    ['RiskControl', '/operations/manage'],
     ['Ticket', '/tickets'],
     ['Approval', '/approval'],
     ['KnowledgeBase', '/knowledge'],
@@ -198,7 +224,7 @@ export default function App() {
       locale={zhCN}
       getPopupContainer={getServhubPopupContainer}
     >
-      <BrowserRouter>
+      <BrowserRouter future={{ v7_startTransition: true, v7_relativeSplatPath: true }}>
         <ErrorBoundary>
         <Suspense fallback={<div style={{ textAlign: 'center', padding: '80px 0' }}><Spin size="large" /></div>}>
           <Routes>
@@ -217,7 +243,7 @@ export default function App() {
               }
             >
               <Route index element={<AuthenticatedHome />} />
-              <Route path="dashboard" element={<RequirePermission entity="Dashboard" action="read"><Dashboard /></RequirePermission>} />
+              <Route path="dashboard" element={<Navigate to="/operations" replace />} />
               {}
               <Route path="tickets" element={<RequirePermission entity="Ticket" action="read"><TicketList /></RequirePermission>} />
               <Route path="tickets/new" element={<RequirePermission entity="Ticket" action="create"><TicketEdit /></RequirePermission>} />
@@ -261,9 +287,9 @@ export default function App() {
               <Route path="record/:entityName/:id/edit" element={<RequireRecordPermission action="update"><RecordEdit /></RequireRecordPermission>} />
               {}
               <Route path="bi/commerce" element={<RequirePermission entity="BiDashboard" action="read"><CommerceDashboard /></RequirePermission>} />
+              <Route path="bi/analysis" element={<RequirePermission entity="BiDashboard" action="read"><SelfServiceAnalysis /></RequirePermission>} />
               <Route path="bi/operation" element={<RequirePermission entity="BiDashboard" action="read"><Navigate to="/bi/commerce?view=operation" replace /></RequirePermission>} />
               <Route path="bi/service" element={<RequirePermission entity="BiDashboard" action="read"><Navigate to="/bi/commerce?view=service" replace /></RequirePermission>} />
-              <Route path="bi/ad" element={<Navigate to="/bi/commerce" replace />} />
               <Route path="bi/custom/:dashboardType" element={<RequirePermission entity="BiDashboard" action="read"><CustomDashboard /></RequirePermission>} />
               <Route path="bi/config" element={<RequirePermission entity="BiConfig" action="read"><BiConfig /></RequirePermission>} />
               {}
@@ -275,6 +301,32 @@ export default function App() {
               <Route path="cost-comparison" element={<RequirePermission entity="CostComparison" action="read"><CostComparison /></RequirePermission>} />
               <Route path="cost-comparison/trend" element={<RequirePermission entity="CostComparison" action="read"><CostComparisonTrend /></RequirePermission>} />
               <Route path="analysis" element={<RequirePermission entity="Analysis" action="read"><AnalysisDashboard /></RequirePermission>} />
+              <Route
+                path="operations"
+                element={(
+                  <RequirePermission entity="CustomerOperationsDashboard" action="read">
+                    <CustomerOperations />
+                  </RequirePermission>
+                )}
+              />
+              <Route
+                path="operations/manage"
+                element={(
+                  <RequireAnyPermission entities={[
+                    'QualityInspection',
+                    'ProjectContract',
+                    'PerformanceSettlement',
+                    'RiskControl',
+                  ]}>
+                    <CustomerOperationsManagement />
+                  </RequireAnyPermission>
+                )}
+              />
+              <Route path="operations/overview" element={<Navigate to="/operations" replace />} />
+              <Route path="operations/quality" element={<Navigate to="/operations/manage?page=quality" replace />} />
+              <Route path="operations/projects" element={<Navigate to="/operations/manage?page=projects" replace />} />
+              <Route path="operations/performance" element={<Navigate to="/operations/manage?page=performance" replace />} />
+              <Route path="operations/risk" element={<Navigate to="/operations/manage?page=risk" replace />} />
               {}
               <Route path="iframe/:pageKey" element={<RequireIframePermission><IframePage /></RequireIframePermission>} />
             </Route>

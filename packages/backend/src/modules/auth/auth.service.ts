@@ -1,8 +1,12 @@
 import {
   BadRequestException,
   ForbiddenException,
+  HttpException,
+  HttpStatus,
   Injectable,
+  Logger,
   NotFoundException,
+  OnModuleInit,
   UnauthorizedException,
 } from '@nestjs/common';
 import type { Request } from 'express';
@@ -10,7 +14,7 @@ import { JwtService } from '@nestjs/jwt';
 import { PrismaService } from '../../prisma/prisma.service';
 import { LoginDto, ChangePasswordDto } from './dto';
 import * as argon2 from 'argon2';
-import { randomBytes } from 'crypto';
+import { createHash, randomBytes } from 'crypto';
 import { SettingsService } from '../settings/settings.service';
 
 type UserWithRoles = {
@@ -28,19 +32,53 @@ type UserWithRoles = {
   }>;
 };
 
+type LoginFailureState = {
+  failures: number;
+  resetAt: number;
+};
+
 @Injectable()
-export class AuthService {
+export class AuthService implements OnModuleInit {
+  private readonly logger = new Logger(AuthService.name);
+  private readonly loginFailureWindowMs = 15 * 60_000;
+  private readonly usernameLoginFailureLimit = 10;
+  private readonly ipLoginFailureLimit = 100;
+  private readonly usernameLoginFailures = new Map<string, LoginFailureState>();
+  private readonly ipLoginFailures = new Map<string, LoginFailureState>();
+  private loginAttemptChecks = 0;
+
   constructor(
     private readonly prisma: PrismaService,
     private readonly jwtService: JwtService,
     private readonly settingsService: SettingsService,
   ) {}
 
+  async onModuleInit(): Promise<void> {
+    const legacyTokens = await this.prisma.refreshToken.findMany({
+      where: { token: { not: '' } },
+      select: { id: true, token: true },
+    });
+    let migrated = 0;
+    for (const item of legacyTokens) {
+      if (!/^[a-f0-9]{80}$/i.test(item.token)) continue;
+      await this.prisma.refreshToken.update({
+        where: { id: item.id },
+        data: { token: this.hashRefreshToken(item.token) },
+      });
+      migrated += 1;
+    }
+    if (migrated > 0) {
+      this.logger.log(`已将 ${migrated} 个旧版 Refresh Token 迁移为不可逆摘要`);
+    }
+  }
+
   async login(dto: LoginDto, request?: Request) {
     const policy = await this.settingsService.getSessionSecuritySettings();
     this.assertPasswordLoginRequest(request, policy.allowExternalPasswordLogin === true);
 
     const username = dto.username.trim();
+    const loginIp = this.getLoginClientIp(request);
+    this.assertLoginRateLimit(username, loginIp);
     const user = await this.prisma.user.findUnique({
       where: { username },
       include: {
@@ -55,9 +93,11 @@ export class AuthService {
     });
 
     if (!user || user.deletedAt) {
+      this.recordLoginFailure(username, loginIp);
       throw new UnauthorizedException('用户名或密码错误');
     }
     if (user.status !== 'active') {
+      this.recordLoginFailure(username, loginIp);
       throw new UnauthorizedException('账号已被禁用');
     }
 
@@ -69,8 +109,10 @@ export class AuthService {
       passwordValid = false;
     }
     if (!passwordValid) {
+      this.recordLoginFailure(username, loginIp);
       throw new UnauthorizedException('用户名或密码错误');
     }
+    this.usernameLoginFailures.delete(this.normalizeLoginKey(username));
 
     const tokens = await this.generateTokens(user, {
       deviceId: dto.deviceId,
@@ -199,9 +241,110 @@ export class AuthService {
     }
   }
 
+  private normalizeLoginKey(value: string): string {
+    return value.trim().toLocaleLowerCase('en-US') || '<empty>';
+  }
+
+  private getLoginClientIp(request?: Request): string {
+    if (!request) return '<internal>';
+    const directIp = String(request.socket.remoteAddress || request.ip || '<unknown>')
+      .replace(/^::ffff:/, '')
+      .trim();
+    const forwardedIp = String(request.headers['x-forwarded-for'] || '')
+      .split(',')[0]
+      .replace(/^::ffff:/, '')
+      .trim();
+    return forwardedIp && this.isTrustedProxyAddress(directIp) ? forwardedIp : directIp;
+  }
+
+  private isTrustedProxyAddress(ip: string): boolean {
+    if (ip === '::1' || ip === '127.0.0.1') return true;
+    if (/^10\./.test(ip) || /^192\.168\./.test(ip)) return true;
+    const match = ip.match(/^172\.(\d{1,3})\./);
+    return Boolean(match && Number(match[1]) >= 16 && Number(match[1]) <= 31);
+  }
+
+  private assertLoginRateLimit(username: string, ip: string): void {
+    const now = Date.now();
+    this.loginAttemptChecks += 1;
+    if (this.loginAttemptChecks % 100 === 0) this.pruneLoginFailures(now);
+
+    const usernameRetryMs = this.retryAfterMs(
+      this.usernameLoginFailures,
+      this.normalizeLoginKey(username),
+      this.usernameLoginFailureLimit,
+      now,
+    );
+    const ipRetryMs = this.retryAfterMs(
+      this.ipLoginFailures,
+      ip,
+      this.ipLoginFailureLimit,
+      now,
+    );
+    const retryMs = Math.max(usernameRetryMs, ipRetryMs);
+    if (retryMs > 0) {
+      const retryAfterSeconds = Math.max(1, Math.ceil(retryMs / 1000));
+      throw new HttpException(
+        {
+          code: 'LOGIN_RATE_LIMITED',
+          message: '登录失败次数过多，请稍后再试',
+          details: { retryAfterSeconds },
+        },
+        HttpStatus.TOO_MANY_REQUESTS,
+      );
+    }
+  }
+
+  private retryAfterMs(
+    store: Map<string, LoginFailureState>,
+    key: string,
+    limit: number,
+    now: number,
+  ): number {
+    const state = store.get(key);
+    if (!state) return 0;
+    if (state.resetAt <= now) {
+      store.delete(key);
+      return 0;
+    }
+    return state.failures >= limit ? state.resetAt - now : 0;
+  }
+
+  private recordLoginFailure(username: string, ip: string): void {
+    const now = Date.now();
+    this.incrementLoginFailure(this.usernameLoginFailures, this.normalizeLoginKey(username), now);
+    this.incrementLoginFailure(this.ipLoginFailures, ip, now);
+  }
+
+  private incrementLoginFailure(
+    store: Map<string, LoginFailureState>,
+    key: string,
+    now: number,
+  ): void {
+    const previous = store.get(key);
+    if (!previous || previous.resetAt <= now) {
+      store.set(key, { failures: 1, resetAt: now + this.loginFailureWindowMs });
+    } else {
+      previous.failures += 1;
+    }
+    if (store.size > 10_000) {
+      this.pruneLoginFailures(now);
+      if (store.size > 10_000) store.delete(store.keys().next().value as string);
+    }
+  }
+
+  private pruneLoginFailures(now: number): void {
+    for (const store of [this.usernameLoginFailures, this.ipLoginFailures]) {
+      for (const [key, value] of store) {
+        if (value.resetAt <= now) store.delete(key);
+      }
+    }
+  }
+
   async refresh(refreshToken: string) {
-    const token = await this.prisma.refreshToken.findUnique({
-      where: { token: refreshToken },
+    const tokenHash = this.hashRefreshToken(refreshToken);
+    let token = await this.prisma.refreshToken.findUnique({
+      where: { token: tokenHash },
       include: {
         user: {
           include: {
@@ -214,6 +357,31 @@ export class AuthService {
         },
       },
     });
+
+    // 升级期间兼容尚未完成启动迁移的旧会话；命中后立即替换为摘要。
+    if (!token && /^[a-f0-9]{80}$/i.test(refreshToken)) {
+      const legacyToken = await this.prisma.refreshToken.findUnique({
+        where: { token: refreshToken },
+        include: {
+          user: {
+            include: {
+              roles: {
+                include: {
+                  role: { include: { permissions: true } },
+                },
+              },
+            },
+          },
+        },
+      });
+      if (legacyToken) {
+        await this.prisma.refreshToken.update({
+          where: { id: legacyToken.id },
+          data: { token: tokenHash },
+        });
+        token = { ...legacyToken, token: tokenHash };
+      }
+    }
 
     if (!token) {
       throw new UnauthorizedException({
@@ -293,10 +461,26 @@ export class AuthService {
     if (sessionId) {
       await this.revokeSession(sessionId, 'manual_logout');
     } else if (refreshToken) {
-      await this.prisma.refreshToken.updateMany({
-        where: { token: refreshToken, revokedAt: null },
-        data: { revokedAt: new Date(), revokedReason: 'manual_logout' },
+      const tokenHash = this.hashRefreshToken(refreshToken);
+      const session = await this.prisma.refreshToken.findFirst({
+        where: {
+          revokedAt: null,
+          OR: [
+            { token: tokenHash },
+            ...(/^[a-f0-9]{80}$/i.test(refreshToken) ? [{ token: refreshToken }] : []),
+          ],
+        },
+        select: { id: true, token: true },
       });
+      if (session) {
+        if (session.token !== tokenHash) {
+          await this.prisma.refreshToken.update({
+            where: { id: session.id },
+            data: { token: tokenHash },
+          });
+        }
+        await this.revokeSession(session.id, 'manual_logout');
+      }
     }
     return { success: true, message: '已退出登录' };
   }
@@ -400,7 +584,7 @@ export class AuthService {
     const session = await this.prisma.refreshToken.create({
       data: {
         userId: user.id,
-        token: refreshToken,
+        token: this.hashRefreshToken(refreshToken),
         expiresAt,
         lastActivityAt: new Date(),
         deviceId: options.deviceId?.trim() || null,
@@ -451,5 +635,9 @@ export class AuthService {
       where: { id: sessionId, revokedAt: null },
       data: { revokedAt: new Date(), revokedReason: reason },
     });
+  }
+
+  private hashRefreshToken(token: string): string {
+    return createHash('sha256').update(token, 'utf8').digest('hex');
   }
 }

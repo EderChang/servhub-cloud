@@ -11,6 +11,7 @@ services:
     environment:
       PROJECT_ROOT: /app/project
       WIZARD_BACKEND_PORT: 8787
+      WIZARD_ACCESS_TOKEN: ${WIZARD_ACCESS_TOKEN:?WIZARD_ACCESS_TOKEN is required}
     ports:
       - "${WIZARD_PORT:-8088}:80"
     volumes:

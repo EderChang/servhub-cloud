@@ -9,6 +9,8 @@
 
 set -Eeuo pipefail
 
+ORIGINAL_ARGS=("$@")
+
 PROJECT_ROOT="$(CDPATH= cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)"
 cd "$PROJECT_ROOT"
 
@@ -21,6 +23,7 @@ GITEE_REPO="${GITEE_REPO:-sverhub}"
 CLONE_MODE=""
 CLONE_TO_DIR=""
 SKIP_DEPLOY=false
+GENERATED_ADMIN_PASSWORD=""
 OFFICIAL_LICENSE_BASE_URL='https://cdkf.work/auth'
 OFFICIAL_LICENSE_KEY_ID='182b46ccd356f553'
 OFFICIAL_LICENSE_CLIENT_KEY_SHA256='7db1140da79971e1660f1e957ae4efff23a8c35306425eae7e56c5cf2e7d61e3'
@@ -172,10 +175,11 @@ run_setup_wizard() {
   set_env ADMIN_PASSWORD "$admin_password"
   set_env ADMIN_EMAIL "$admin_email"
   set_env EMBED_PROXY_PUBLIC_URL "$embed_url"
+  GENERATED_ADMIN_PASSWORD="$admin_password"
 
   info "设置向导已完成。"
   info "管理员账号：$admin_username"
-  info "管理员密码：$admin_password"
+  info "管理员密码已写入 $ENV_FILE，本次部署摘要会显示一次"
 }
 
 prepare_official_license_secret() {
@@ -234,6 +238,7 @@ create_env_if_missing() {
 
   local generated_admin_password
   generated_admin_password="$(openssl rand -hex 12)"
+  GENERATED_ADMIN_PASSWORD="$generated_admin_password"
   set_env POSTGRES_PASSWORD "$(random_hex)"
   set_env JWT_ACCESS_SECRET "$(random_hex)"
   set_env JWT_REFRESH_SECRET "$(random_hex)"
@@ -285,6 +290,35 @@ validate_env() {
 check_tools() {
   command -v docker >/dev/null 2>&1 || die "未找到 Docker，请先在宝塔软件商店安装 Docker"
   docker compose version >/dev/null 2>&1 || die "未找到 Docker Compose，请安装 Docker Compose 插件"
+}
+
+print_summary() {
+  local app_url admin_username
+  app_url="$(get_env APP_PUBLIC_URL)"
+  admin_username="$(get_env ADMIN_USERNAME)"
+  local http_port="${SERVHUB_HTTP_PORT:-$(get_env SERVHUB_HTTP_PORT)}"
+  local embed_port="${SERVHUB_EMBED_PROXY_PORT:-$(get_env SERVHUB_EMBED_PROXY_PORT)}"
+  echo ""
+  echo "============================================================"
+  echo " ServHub 部署完成"
+  echo "------------------------------------------------------------"
+  echo " 访问地址：${app_url}"
+  echo " 管理员账号：${admin_username}"
+  if [[ -n "$GENERATED_ADMIN_PASSWORD" ]]; then
+    echo " 管理员初始密码：${GENERATED_ADMIN_PASSWORD}"
+    echo " ⚠️  本次首次安装新生成，仅显示这一次；请立即保存并尽快修改。"
+  else
+    echo " 管理员密码：沿用现有配置（为安全起见不在更新日志中显示）"
+  fi
+  echo " 配置文件：${ENV_FILE}"
+  echo "------------------------------------------------------------"
+  echo " 宝塔面板/云安全组请放行以下 TCP 端口："
+  echo "   · 主站：${http_port:-8090}"
+  echo "   · 嵌入代理：${embed_port:-8091}（未使用可忽略）"
+  echo " 查看状态：cd ${PROJECT_ROOT} && docker compose --env-file ${ENV_FILE} ps"
+  echo " 查看日志：docker logs ${PROJECT_NAME:-servhub}_backend --tail 100 -f"
+  echo "============================================================"
+  echo ""
 }
 
 compose_args() {
@@ -383,14 +417,19 @@ do_clone_and_exec() {
   info "代码已就绪：$target_dir"
   export GITEE_OWNER GITEE_REPO
   # 不再执行后续当前目录的流程，切换到新目录重新执行 deploy.sh（去掉 clone 参数）
-  shift_vars=()
+  local shift_vars=()
+  local skip_next=0
   for arg in "$@"; do
+    if [[ "$skip_next" == "1" ]]; then
+      skip_next=0
+      continue
+    fi
     case "$arg" in
-      --clone|--clone-with-token|--clone-to) ;;
+      --clone) ;;
+      --clone-with-token|--clone-to|--gitee-token) skip_next=1 ;;
       *) shift_vars+=("$arg") ;;
     esac
   done
-  # 去掉 clone 相关参数对应的值
   exec bash "${target_dir}/deploy.sh" "${shift_vars[@]}"
 }
 
@@ -436,7 +475,7 @@ done
 
 # ---- CLONE 模式：先拉代码再跳到新目录里执行 deploy，剩余逻辑不再执行 ----
 if [[ "$CLONE_MODE" == "clone" ]]; then
-  do_clone_and_exec "${CLONE_TO_DIR:-/opt/sverhub}" "$@"
+  do_clone_and_exec "${CLONE_TO_DIR:-/opt/sverhub}" "${ORIGINAL_ARGS[@]}"
   # 正常情况下 do_clone_and_exec 里已经 exec 不会到这里；防止意外
   exit 0
 fi
@@ -446,9 +485,13 @@ ensure_git_remote_anonymous
 
 create_env_if_missing
 apply_official_license_config
-[[ "$SETUP_ONLY" == true ]] && exit 0
+if [[ "$SETUP_ONLY" == true ]]; then
+  print_summary
+  exit 0
+fi
 check_tools
 validate_env
 preflight
 start_services
 wait_for_health
+print_summary

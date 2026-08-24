@@ -8,11 +8,12 @@ import * as argon2 from 'argon2';
 const ADMIN_PERMISSION_ENTITIES = [
   'Ticket', 'Customer', 'User', 'Role', 'Team', 'Entity', 'Workflow',
   'ApiUser', 'Activity', 'Attachment', 'Notification', 'Comment', 'Setting',
-  'Dashboard',
   'BiDashboard', 'BiDashboardLayout', 'BiConfig',
   'Analysis',
   'HrmsPrediction', 'HrmsAttendance', 'HrmsAudit', 'HrmsDataSource', 'HrmsSchedule',
   'CostComparison',
+  'CustomerOperationsDashboard', 'QualityInspection', 'ProjectContract',
+  'PerformanceSettlement', 'RiskControl',
   'Approval', 'KnowledgeBase',
 ];
 const ADMIN_PERMISSION_ACTIONS = ['create', 'read', 'update', 'delete', 'export', 'assign', 'share'];
@@ -712,55 +713,88 @@ private async seedCustomerEntity(tx: any) {
       }
       if (!parsed || !Array.isArray(parsed.items)) return;
 
-      // 当前内置标准菜单项 key（与 navigation/config.ts 保持一致；只列关键不重复项）
-      const requiredKeys = [
-        '/tickets',
-        '/customers',
-        '/records',
-        '/entities',
-        '/workflows',
-        '/roles',
-        '/users',
-        '/teams',
-        '/api-users',
-        '/analysis',       // 客服效能看板 (SLA 在里面)
+      const removedKeys = new Set([
+        '/dashboard',
         '/dashboards',
         '/bi',
+        '/bi/overview',
+        '/bi/ad',
         '/hrms-prediction',
         '/hrms-data-sources',
         '/hrms-attendance',
         '/hrms-schedule',
-        '/cost-comparison',
-        '/settings',       // 系统设置 (主题外观在里面)
+        'group-operations',
+        '/operations/overview',
+        '/operations/quality',
+        '/operations/projects',
+        '/operations/performance',
+        '/operations/risk',
+      ]);
+      const cleanedItems = parsed.items.filter((item: any) => !removedKeys.has(item.key));
+      const removedCount = parsed.items.length - cleanedItems.length;
+
+      // 当前内置标准菜单项 key（与 navigation/config.ts 保持一致；只列关键不重复项）
+      const requiredItems = [
+        { key: '/operations', label: '运营总览', sortOrder: 0 },
+        { key: '/operations/manage', label: '运营管理', sortOrder: 10 },
+        { key: 'group-entities', label: '实体', sortOrder: 100 },
+        { key: '/entities', label: '实体管理', sortOrder: 0 },
+        { key: 'group-collab', label: '工作协作', sortOrder: 150 },
+        { key: 'group-bi', label: '数据看板', sortOrder: 200 },
+        { key: '/bi/commerce', label: '电商 BI 中心', sortOrder: 0 },
+        { key: '/bi/analysis', label: '自助分析', sortOrder: 100 },
+        { key: '/bi/config', label: '数据配置', sortOrder: 900 },
+        { key: 'group-analysis', label: '效能分析', sortOrder: 220 },
+        { key: '/analysis', label: '客服效能看板', sortOrder: 0 },
+        { key: 'group-hrms', label: 'HRMS', sortOrder: 250 },
+        { key: '/hrms/prediction', label: '人力测算', sortOrder: 0 },
+        { key: '/hrms/attendance', label: '考勤排班', sortOrder: 5 },
+        { key: '/hrms/audits', label: '员工操作日志', sortOrder: 8 },
+        { key: '/hrms/data-sources', label: '数据接入', sortOrder: 10 },
+        { key: '/cost-comparison', label: '成本测算中心', sortOrder: 12 },
+        { key: '/cost-comparison/trend', label: '月份成本对比', sortOrder: 13 },
+        { key: 'group-admin', label: '管理', sortOrder: 300 },
+        { key: '/workflows', label: '工作流', sortOrder: 0 },
+        { key: '/users', label: '用户管理', sortOrder: 10 },
+        { key: '/roles', label: '角色权限', sortOrder: 20 },
+        { key: '/teams', label: '团队', sortOrder: 30 },
+        { key: '/api-users', label: 'API 用户', sortOrder: 40 },
+        { key: '/settings', label: '系统设置', sortOrder: 900 },
       ];
 
-      const existingKeys = new Set((parsed.items || []).map((it: any) => it.key));
+      const existingKeys = new Set(cleanedItems.map((it: any) => it.key));
       let patchList: any[] = [];
       // 用一个占位性的 label/sortOrder；前端 navigation config 会 merge 默认 item 的其他字段
-      for (const k of requiredKeys) {
+      for (const requiredItem of requiredItems) {
+        const k = requiredItem.key;
         if (existingKeys.has(k)) continue;
-        const labels: Record<string, string> = {
-          '/tickets': '工单', '/customers': '客户', '/records': '服务记录',
-          '/entities': '实体管理', '/workflows': '工作流', '/roles': '角色',
-          '/users': '用户', '/teams': '团队', '/api-users': 'API 用户',
-          '/analysis': '客服效能看板', '/dashboards': '仪表盘', '/bi': 'BI 分析',
-          '/hrms-prediction': '排班预测', '/hrms-data-sources': '人力数据',
-          '/hrms-attendance': '考勤', '/hrms-schedule': '排班',
-          '/cost-comparison': '成本对比', '/settings': '系统设置',
-        };
         patchList.push({
           key: k,
-          label: labels[k] || k,
-          location: '一级导航',
+          label: requiredItem.label,
           visible: true,
-          sortOrder: existingKeys.size + patchList.length,
+          sortOrder: requiredItem.sortOrder,
         });
       }
 
-      if (patchList.length === 0) return;
+      const operationsItem = cleanedItems.find((item: any) => item.key === '/operations');
+      let renamedOperations = false;
+      if (operationsItem && operationsItem.label === '客服运营工作台') {
+        operationsItem.label = '运营总览';
+        renamedOperations = true;
+      }
 
-      this.logger.log(`🔧 补齐导航菜单项: 补充 ${patchList.length} 个 (${patchList.map(p => p.key).join(', ')})`);
-      const mergedItems = [...(parsed.items || []), ...patchList];
+      const costComparisonItem = cleanedItems.find((item: any) => item.key === '/cost-comparison');
+      let renamedCostComparison = false;
+      if (costComparisonItem && ['成本对比', '月份成本对比'].includes(costComparisonItem.label)) {
+        costComparisonItem.label = '成本测算中心';
+        costComparisonItem.sortOrder = 12;
+        renamedCostComparison = true;
+      }
+
+      if (patchList.length === 0 && removedCount === 0 && !renamedOperations && !renamedCostComparison) return;
+
+      this.logger.log(`🔧 更新导航菜单项: 补充 ${patchList.length} 个，移除旧入口 ${removedCount} 个`);
+      const mergedItems = [...cleanedItems, ...patchList];
       const newValue = JSON.stringify({ ...parsed, items: mergedItems });
       await this.prisma.setting.update({
         where: { key: NAV_KEY },

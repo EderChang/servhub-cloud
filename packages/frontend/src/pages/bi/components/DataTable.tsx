@@ -26,6 +26,7 @@ export default function DataTable<
 }: DataTableProps<RecordType>) {
   return (
     <Card
+      className="bi-visual-card bi-data-table-card"
       title={title}
       size="small"
       loading={loading}

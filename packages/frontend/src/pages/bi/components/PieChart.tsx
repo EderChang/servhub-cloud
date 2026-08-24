@@ -1,6 +1,6 @@
 import { useMemo } from 'react';
-import { Card, Empty } from 'antd';
-import ReactECharts from 'echarts-for-react';
+import { Card, Empty, theme } from 'antd';
+import VisibleEChart from './VisibleEChart';
 
 interface PieChartProps {
   title?: string;
@@ -35,6 +35,7 @@ export default function PieChart({
   loading = false,
   color,
 }: PieChartProps) {
+  const { token } = theme.useToken();
   const option = useMemo(() => {
     if (!data || data.length === 0) {
       return {};
@@ -56,6 +57,7 @@ export default function PieChart({
       legend: {
         bottom: 0,
         type: 'scroll',
+        textStyle: { color: token.colorTextSecondary },
       },
       color: color || DEFAULT_COLORS,
       graphic: radius[0] !== '0%'
@@ -66,7 +68,7 @@ export default function PieChart({
             style: {
               text: `${total.toLocaleString('zh-CN')}\n总计`,
               textAlign: 'center',
-              fill: '#334155',
+              fill: token.colorText,
               fontSize: 18,
               fontWeight: 700,
               lineHeight: 25,
@@ -81,7 +83,7 @@ export default function PieChart({
           avoidLabelOverlap: false,
           itemStyle: {
             borderRadius: 6,
-            borderColor: '#fff',
+            borderColor: token.colorBgContainer,
             borderWidth: 2,
           },
           label: {
@@ -100,7 +102,7 @@ export default function PieChart({
         },
       ],
     };
-  }, [data, radius, roseType, color]);
+  }, [data, radius, roseType, color, token]);
 
   const hasData = data.length > 0 && data.some((item) => item.value > 0);
 
@@ -124,7 +126,7 @@ export default function PieChart({
       }}
     >
       {hasData ? (
-        <ReactECharts
+        <VisibleEChart
           option={option}
           opts={{ renderer: 'canvas' }}
           notMerge

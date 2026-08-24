@@ -14,7 +14,7 @@
     "dev:backend": "npm -w @servhub/backend run start:dev",
     "dev:embed-proxy": "npm -w @servhub/backend run start:embed-proxy:dev",
     "dev:frontend": "npm -w @servhub/frontend run dev",
-    "build": "npm run build:shared && npm run build:backend && npm run build:frontend",
+    "build": "npm run db:generate && npm run build:shared && npm run build:backend && npm run build:frontend",
     "build:shared": "npm -w @servhub/shared run build",
     "build:backend": "npm -w @servhub/backend run build",
     "build:frontend": "npm -w @servhub/frontend run build",
@@ -23,7 +23,7 @@
     "db:seed": "npm -w @servhub/backend run prisma:seed",
     "db:studio": "npm -w @servhub/backend run prisma:studio",
     "start": "npm -w @servhub/backend run start:prod",
-    "lint": "echo 'TODO: eslint'",
+    "lint": "npm run db:generate && npm -w @servhub/shared run lint && npm -w @servhub/backend run lint && npm -w @servhub/frontend run lint",
     "format": "prettier --write \"packages/*/src/**/*.{ts,tsx}\""
   },
   "devDependencies": {

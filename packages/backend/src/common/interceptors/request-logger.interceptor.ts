@@ -27,7 +27,7 @@ export class RequestLoggerInterceptor implements NestInterceptor {
           if (!this.isProduction || duration > this.SLOW_THRESHOLD_MS) {
             const response = context.switchToHttp().getResponse<Response>();
             const { statusCode } = response;
-            this.logger.warn(
+            this.logger.log(
               `${method} ${url} ${statusCode} ${duration}ms - ${ip} ${userAgent}`,
             );
           }

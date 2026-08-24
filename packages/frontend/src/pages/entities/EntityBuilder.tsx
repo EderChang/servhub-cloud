@@ -1319,7 +1319,7 @@ if (loading) {
           minHeight: 300,
         }}
       >
-        <Spin size="large" tip="加载中..." />
+        <Spin size="large" tip="加载中..."><span /></Spin>
       </div>
     );
   }
@@ -1856,7 +1856,7 @@ if (loading) {
         width={480}
         open={fieldDrawerOpen}
         onClose={() => setFieldDrawerOpen(false)}
-        destroyOnClose
+        destroyOnHidden
         extra={
           <Space>
             <Button onClick={() => setFieldDrawerOpen(false)}>取消</Button>

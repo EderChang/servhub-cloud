@@ -1,11 +1,15 @@
 import { Component, useState, useEffect, useCallback, useMemo, useRef, type ErrorInfo, type ReactNode } from 'react';
-import { Alert, Spin, Empty, Row, Col, Button, Space, message, Modal, Table, Popconfirm, Dropdown } from 'antd';
+import { Alert, Spin, Empty, Button, Space, message, Modal, Table, Popconfirm, Dropdown } from 'antd';
 import {
+  AppstoreOutlined,
+  CheckCircleFilled,
   DownloadOutlined,
+  DownOutlined,
   PictureOutlined,
   DatabaseOutlined,
   DeleteOutlined,
   ExclamationCircleOutlined,
+  MoreOutlined,
   PlusOutlined,
 } from '@ant-design/icons';
 import dayjs, { Dayjs } from 'dayjs';
@@ -214,21 +218,22 @@ interface KpiConfig {
   field: string;
   aliases: string[];
   color: string;
+  aggregation: 'sum' | 'avg' | 'count' | 'max' | 'min';
 }
 
 // 同一业务指标在不同平台导出文件里经常使用不同字段名。
 const KPI_CONFIGS: Record<string, KpiConfig[]> = {
   operation: [
-    { title: '总成交金额', field: 'gmv', aliases: ['销售额', '成交金额', '支付金额', '净销售额', '下单金额'], color: '#1677ff' },
-    { title: '成交订单', field: 'orders', aliases: ['订单数', '成交订单数', '支付子订单数', '支付父订单数', '销售量'], color: '#52c41a' },
-    { title: '展现量', field: 'impressions', aliases: ['展现量', '浏览量', '商品浏览量'], color: '#722ed1' },
-    { title: '点击量', field: 'clicks', aliases: ['点击量', '访客数', '商品访客数'], color: '#fa8c16' },
+    { title: '总成交金额', field: 'gmv', aliases: ['销售额', '成交金额', '支付金额', '净销售额', '下单金额'], color: '#1677ff', aggregation: 'sum' },
+    { title: '成交订单', field: 'orders', aliases: ['订单数', '成交订单数', '支付子订单数', '支付父订单数', '销售量'], color: '#52c41a', aggregation: 'sum' },
+    { title: '展现量', field: 'impressions', aliases: ['展现量', '浏览量', '商品浏览量'], color: '#722ed1', aggregation: 'sum' },
+    { title: '点击量', field: 'clicks', aliases: ['点击量', '访客数', '商品访客数'], color: '#fa8c16', aggregation: 'sum' },
   ],
   service: [
-    { title: '成交订单', field: 'orders', aliases: ['订单数', '成交订单数', '支付子订单数', '支付父订单数'], color: '#52c41a' },
-    { title: '总成交金额', field: 'gmv', aliases: ['销售额', '成交金额', '支付金额', '净销售额'], color: '#1677ff' },
-    { title: '转化数', field: 'conversions', aliases: ['转化数', '销售人数', '支付买家数'], color: '#722ed1' },
-    { title: '点击量', field: 'clicks', aliases: ['点击量', '访客数', '咨询人数'], color: '#fa8c16' },
+    { title: '成交订单', field: 'orders', aliases: ['订单数', '成交订单数', '支付子订单数', '支付父订单数'], color: '#52c41a', aggregation: 'sum' },
+    { title: '总成交金额', field: 'gmv', aliases: ['销售额', '成交金额', '支付金额', '净销售额'], color: '#1677ff', aggregation: 'sum' },
+    { title: '转化数', field: 'conversions', aliases: ['转化数', '销售人数', '支付买家数'], color: '#722ed1', aggregation: 'sum' },
+    { title: '点击量', field: 'clicks', aliases: ['点击量', '访客数', '咨询人数'], color: '#fa8c16', aggregation: 'sum' },
   ],
 };
 
@@ -270,6 +275,7 @@ function getKpiConfigs(
     field: metric.field,
     aliases: metric.aliases ?? [],
     color: metric.color || ['#1677ff', '#52c41a', '#722ed1', '#fa8c16'][index % 4],
+    aggregation: metric.aggregation ?? 'sum',
   }));
   if (configured.length) return configured.slice(0, 4);
   return [{
@@ -277,6 +283,7 @@ function getKpiConfigs(
     field: definition?.primaryMetric || 'value',
     aliases: [],
     color: definition?.color || '#1677ff',
+    aggregation: 'sum',
   }];
 }
 
@@ -306,6 +313,10 @@ function buildDefaultWidgets(
       y: 0,
       w: 12,
       h: 5,
+      config: {
+        metricCalcType: kpi.aggregation,
+        color: kpi.color,
+      },
     });
   });
 
@@ -973,7 +984,7 @@ button,.ant-segmented,.ant-select,.ant-picker,.ant-radio-group{pointer-events:no
           widget.config?.metricField,
         );
         const metric = metricsSource[metricField] as any;
-        const calcType = widget.config?.metricCalcType || 'sum';
+        const calcType = widget.config?.metricCalcType || config?.aggregation || 'sum';
         const formula = widget.config?.formula;
 
         let displayValue: number = 0;
@@ -990,10 +1001,15 @@ button,.ant-segmented,.ant-select,.ant-picker,.ant-radio-group{pointer-events:no
             });
             const evaluateFormula = (valueKey: 'sum' | 'prevSum') => {
               let expr = formula.replace(/^=/, '').trim();
-              for (const [field, stats] of Object.entries(metricsSource)) {
-                const re = new RegExp(`\\b${field.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}\\b`, 'g');
+              const metricEntries = Object.entries(metricsSource)
+                .sort(([left], [right]) => right.length - left.length);
+              for (const [field, stats] of metricEntries) {
+                const re = new RegExp(field.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'), 'g');
                 const value = (stats as any)?.[valueKey] ?? 0;
                 expr = expr.replace(re, `(${value})`);
+              }
+              if (!/^[\d+\-*/().\s]+$/.test(expr)) {
+                throw new Error('公式包含不支持的字符或未知字段');
               }
               return Number(Function(`"use strict"; return (${expr})`)());
             };
@@ -1336,9 +1352,55 @@ button,.ant-segmented,.ant-select,.ant-picker,.ant-radio-group{pointer-events:no
       <Button icon={<PlusOutlined />}>添加组件</Button>
     </Dropdown>
   ) : null;
+  const selectedDataset = datasets.find((dataset) => dataset.id === selectedDatasetId);
+  const periodLabel = periodType === 'daily' ? '按日' : periodType === 'weekly' ? '按周' : '按月';
+  const dataOperationAction = (
+    <Dropdown
+      menu={{
+        items: [
+          {
+            key: 'datasets',
+            icon: <DatabaseOutlined />,
+            label: '数据集管理',
+            disabled: !selectedShopId,
+            onClick: handleOpenDatasetManager,
+          },
+          { type: 'divider' as const },
+          {
+            key: 'snapshot',
+            icon: <PictureOutlined />,
+            label: '导出看板快照',
+            disabled: !selectedShopId,
+            onClick: handleExportSnapshot,
+          },
+          {
+            key: 'export',
+            icon: <DownloadOutlined />,
+            label: '导出明细数据',
+            disabled: !selectedShopId,
+            onClick: handleExport,
+          },
+          { type: 'divider' as const },
+          {
+            key: 'clear',
+            icon: <DeleteOutlined />,
+            label: '清空当前店铺数据',
+            danger: true,
+            disabled: !selectedShopId,
+            onClick: handleClearAllData,
+          },
+        ],
+      }}
+      placement="bottomRight"
+    >
+      <Button icon={<MoreOutlined />}>
+        数据操作 <DownOutlined className="bi-action-chevron" />
+      </Button>
+    </Dropdown>
+  );
 
   return (
-    <div ref={dashboardPageRef} className="bi-dashboard-page" style={{ padding: 16, minHeight: '100%' }}>
+    <div ref={dashboardPageRef} className="bi-dashboard-page">
       <DashboardHeader
         dashboardType={dashboardType}
         dashboardName={definition?.name ? `${definition.name}数据看板` : undefined}
@@ -1378,68 +1440,52 @@ button,.ant-segmented,.ant-select,.ant-picker,.ant-radio-group{pointer-events:no
         filterFields={availableFields}
         activeFilters={activeFilters}
         onFiltersChange={setActiveFilters}
-        extraActions={
-          <Space size="small">
-            <Button
-              icon={<DeleteOutlined />}
-              onClick={handleOpenDatasetManager}
-              disabled={!selectedShopId}
-            >
-              数据管理
-            </Button>
-            <Button
-              danger
-              icon={<ExclamationCircleOutlined />}
-              onClick={handleClearAllData}
-              disabled={!selectedShopId}
-            >
-              清空数据
-            </Button>
-            <Button
-              icon={<PictureOutlined />}
-              onClick={handleExportSnapshot}
-              disabled={!selectedShopId}
-            >
-              看板快照
-            </Button>
-            <Button
-              icon={<DownloadOutlined />}
-              onClick={handleExport}
-              disabled={!selectedShopId}
-            >
-              导出数据
-            </Button>
-          </Space>
-        }
+        extraActions={dataOperationAction}
         trailingAction={addWidgetAction}
       />
 
-      {shops.length === 0 ? (
-        <Empty
-          description="暂无店铺数据，请先在配置页面创建店铺"
-          style={{ marginTop: 80 }}
-        />
-      ) : !selectedShopId ? (
-        <Empty
-          description="请选择一个店铺查看数据"
-          style={{ marginTop: 80 }}
-        />
-      ) : (
-        <Spin spinning={loading}>
-          <Row gutter={[16, 16]}>
-            <Col span={24}>
-              <DashboardGrid
-                widgets={widgets}
-                onChange={handleWidgetsChange}
-                renderWidget={renderWidget}
-                availableFields={availableFields}
-                editable={allowCustomLayout}
-                showAddButton={false}
-              />
-            </Col>
-          </Row>
-        </Spin>
-      )}
+      <section className="bi-analysis-workspace" aria-label="可视化分析画布">
+        <div className="bi-analysis-heading">
+          <div className="bi-analysis-heading-copy">
+            <span className="bi-analysis-eyebrow">VISUAL ANALYSIS</span>
+            <h2>经营概览</h2>
+            <p>
+              {currentShop?.name || '未选择店铺'} · {selectedDataset?.name || '全部数据集汇总'} · {periodLabel}分析
+              {activeFilters.length > 0 ? ` · ${activeFilters.length} 个筛选条件` : ''}
+            </p>
+          </div>
+          <div className="bi-analysis-statuses">
+            <span className="bi-analysis-status">
+              <CheckCircleFilled />
+              {allowCustomLayout ? (saving ? '正在保存布局' : '布局已同步') : '标准布局'}
+            </span>
+            <span className="bi-analysis-widget-count">
+              <AppstoreOutlined /> {widgets.length} 个分析组件
+            </span>
+          </div>
+        </div>
+
+        {shops.length === 0 ? (
+          <div className="bi-dashboard-empty">
+            <Empty description="暂无店铺数据，请先在配置页面创建店铺" />
+          </div>
+        ) : !selectedShopId ? (
+          <div className="bi-dashboard-empty">
+            <Empty description="请选择一个店铺查看数据" />
+          </div>
+        ) : (
+          <Spin spinning={loading}>
+            <DashboardGrid
+              widgets={widgets}
+              onChange={handleWidgetsChange}
+              renderWidget={renderWidget}
+              availableFields={availableFields}
+              editable={allowCustomLayout}
+              showAddButton={false}
+            />
+          </Spin>
+        )}
+      </section>
 
       <UploadModal
         open={uploadModalOpen}
@@ -1459,6 +1505,7 @@ button,.ant-segmented,.ant-select,.ant-picker,.ant-radio-group{pointer-events:no
       />
 
       <Modal
+        className="bi-dataset-modal"
         title={
           <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 16 }}>
             <Space>

@@ -42,13 +42,20 @@ echo -e "${BLUE}Node 版本: $(node -v)${NC}"
 echo -e "${BLUE}npm 版本: $(npm -v)${NC}"
 echo ""
 
-# 加载 .env
-if [ -f .env ]; then
-  echo -e "${YELLOW}加载 .env 配置...${NC}"
-  set -a
-  source .env
-  set +a
+# 创建并加载本地开发配置。生产模板包含容器路径和占位密钥，不能直接用于本地 SQLite。
+if [ ! -f .env ]; then
+  if [ ! -f .env.development.example ]; then
+    echo -e "${RED}错误: 缺少 .env.development.example${NC}"
+    exit 1
+  fi
+  cp .env.development.example .env
+  chmod 600 .env 2>/dev/null || true
+  echo -e "${YELLOW}已从 .env.development.example 创建本地 .env${NC}"
 fi
+echo -e "${YELLOW}加载 .env 配置...${NC}"
+set -a
+source .env
+set +a
 
 # 安装依赖 (如果 node_modules 不存在)
 if [ ! -d "node_modules" ]; then
@@ -56,23 +63,17 @@ if [ ! -d "node_modules" ]; then
   npm install --no-audit --no-fund
 fi
 
-# 生成 Prisma Client (如果不存在)
-if [ ! -d "packages/backend/node_modules/.prisma/client" ]; then
-  echo -e "${YELLOW}生成 Prisma Client...${NC}"
-  npm -w @servhub/backend run prisma:generate
-fi
+# Prisma Client 位于 npm workspace 提升后的 node_modules 中；每次幂等生成可避免路径误判和 schema 变更遗漏。
+echo -e "${YELLOW}生成 Prisma Client...${NC}"
+npm -w @servhub/backend run prisma:generate
 
-# 数据库迁移 (如果数据库不存在)
-if [ ! -f "packages/backend/prisma/dev.db" ]; then
-  echo -e "${YELLOW}首次启动, 创建数据库 + 迁移...${NC}"
-  npm -w @servhub/backend run prisma:migrate
-fi
+# db push 是幂等操作；每次执行以确保现有 dev.db 也同步到最新 schema。
+echo -e "${YELLOW}同步本地数据库结构...${NC}"
+npm -w @servhub/backend run prisma:migrate
 
-# 构建共享包
-if [ ! -d "packages/shared/dist" ]; then
-  echo -e "${YELLOW}构建共享包 @servhub/shared...${NC}"
-  npm -w @servhub/shared run build
-fi
+# shared 的声明文件可能因源码变化而过期，每次启动前重建。
+echo -e "${YELLOW}构建共享包 @servhub/shared...${NC}"
+npm -w @servhub/shared run build
 
 echo ""
 echo -e "${GREEN}启动服务...${NC}"

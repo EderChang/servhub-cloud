@@ -169,7 +169,7 @@ docker compose --env-file .env.production logs -f --tail=50
 
 所有容器状态为 `healthy` 即代表成功：
 ```bash
-$ docker compose ps
+$ docker compose --env-file .env.production ps
 
 NAME                  IMAGE                    STATUS   ...   PORTS
 servhub_db            postgres:16-alpine       healthy  ...

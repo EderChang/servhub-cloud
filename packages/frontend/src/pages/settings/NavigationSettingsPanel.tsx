@@ -55,6 +55,7 @@ const BUILTIN_GROUP_OPTIONS = [
   { value: 'root', label: '一级导航' },
   { value: 'entities', label: '实体分组' },
   { value: 'bi', label: '数据看板分组' },
+  { value: 'analysis', label: '效能分析分组' },
   { value: 'hrms', label: 'HRMS 分组' },
   { value: 'collab', label: '工作协作分组' },
   { value: 'admin', label: '管理分组' },

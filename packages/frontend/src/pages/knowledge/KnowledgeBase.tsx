@@ -466,7 +466,7 @@ export default function KnowledgeBase() {
         confirmLoading={saving}
         okText="保存"
         cancelText="取消"
-        destroyOnClose
+        destroyOnHidden
         width={modalType === 'folder' ? 480 : 640}
       >
         <div style={{ marginBottom: 12 }}>

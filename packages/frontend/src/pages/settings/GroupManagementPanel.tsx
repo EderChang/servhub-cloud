@@ -35,7 +35,14 @@ interface GroupItem {
 }
 
 function isSystemGroup(key: string): boolean {
-  return ['group-entities', 'group-collab', 'group-bi', 'group-hrms', 'group-admin'].includes(key);
+  return [
+    'group-entities',
+    'group-collab',
+    'group-bi',
+    'group-analysis',
+    'group-hrms',
+    'group-admin',
+  ].includes(key);
 }
 
 export default function GroupManagementPanel({
@@ -61,6 +68,11 @@ export default function GroupManagementPanel({
   const handleAddGroup = async () => {
     try {
       const values = await form.validateFields();
+      const normalizedLabel = String(values.label || '').trim();
+      if (groupItems.some((item) => item.label.trim() === normalizedLabel)) {
+        form.setFields([{ name: 'label', errors: ['分组名称已存在'] }]);
+        return;
+      }
       const newKey = `group-${Date.now()}`;
       const nextConfig: NavigationSettings = {
         ...config,
@@ -68,7 +80,7 @@ export default function GroupManagementPanel({
           ...config.items,
           {
             key: newKey,
-            label: values.label,
+            label: normalizedLabel,
             sortOrder: values.sortOrder ?? 500,
             visible: true,
           },
@@ -108,6 +120,10 @@ export default function GroupManagementPanel({
   };
 
   const handleDeleteGroup = async (key: string) => {
+    if (isSystemGroup(key)) {
+      message.warning('系统分组不可删除，可在导航布局中关闭显示');
+      return;
+    }
     const nextConfig: NavigationSettings = {
       ...config,
       items: config.items.filter((item) => item.key !== key),

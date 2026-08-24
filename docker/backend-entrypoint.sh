@@ -24,7 +24,8 @@ if [ "$sync_mode" != "off" ]; then
       mv "$state_tmp" "$state_path"
       echo "[prisma-sync] done."
     else
-      echo "[prisma-sync][WARN] prisma db push failed; startup continues but features depending on missing tables will fail." >&2
+      echo "[prisma-sync][ERROR] prisma db push failed; refusing to start with an unknown database schema." >&2
+      exit 1
     fi
   else
     echo "[prisma-sync] schema hash unchanged and sync_mode != always; skip."

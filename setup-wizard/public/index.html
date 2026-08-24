@@ -3,8 +3,14 @@
 <head>
 <meta charset="UTF-8" />
 <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+<meta name="referrer" content="no-referrer" />
 <title>ServHub · 安装向导</title>
-<script src="https://unpkg.com/vue@3/dist/vue.global.prod.js"></script>
+<script
+  src="https://unpkg.com/vue@3.5.21/dist/vue.global.prod.js"
+  integrity="sha384-zetqE2Wv1xmpVIoc/oWxmF4pC91pSoacyCVJtf7sAta7jtjkUJXgM5M0+pBMDRsA"
+  crossorigin="anonymous"
+  referrerpolicy="no-referrer"
+></script>
 <style>
   :root {
     --bg: #f5f7fb;
@@ -219,7 +225,7 @@
     <div class="body">
       <!-- STEP 0: 基础 -->
       <div v-if="step===0">
-        <div class="notice">为了能在浏览器里直接访问系统，请先填写对外端口和访问域名。宝塔面板或云服务器<strong>安全组记得放行以下端口</strong>。</div>
+        <div class="notice">请填写访问端口和对外域名。远程安装时，宝塔面板或云安全组应<strong>只临时放行给管理电脑的公网 IP</strong>，部署完成后关闭向导端口。</div>
         <div class="row">
           <div>
             <label>主站 HTTP 端口<span class="hint">浏览器打开的端口，默认 8090</span></label>
@@ -233,13 +239,6 @@
           <div>
             <label>对外域名 / IP<span class="hint">用户实际访问的地址，如 crm.xxx.com 或服务器公网 IP</span></label>
             <input type="text" v-model="form.site.publicHost" placeholder="例如 crm.mycompany.com" />
-          </div>
-          <div>
-            <label class="switch">
-              <input type="checkbox" v-model="form.tls.enabled" />
-              已配置 HTTPS（宝塔反向代理或自有证书）
-            </label>
-            <div class="err-msg" style="margin-top:8px">若勾选，系统内部生成的链接会使用 https:// 开头</div>
           </div>
         </div>
 
@@ -369,7 +368,25 @@
         <div style="margin-top:12px; display:flex; align-items:center; gap:10px">
           <span :class="['badge', deployBadgeClass]">{{ deployBadgeText }}</span>
           <span style="color: var(--muted); font-size: 13px" v-if="deployState.started && !deployState.finished">正在构建镜像 & 启动容器，请耐心等待...</span>
-          <span style="color: var(--success); font-size: 13px" v-if="deployState.finished && !deployState.hasError">部署完成！可用以下地址登录：<a :href="inferred.appPublicUrl" target="_blank">{{ inferred.appPublicUrl }}</a></span>
+        </div>
+
+        <!-- 部署完成信息卡片：突出显示账号密码，醒目不易错过 -->
+        <div v-if="deployState.finished && !deployState.hasError" style="margin-top:18px; border:2px solid #16a34a; border-radius:14px; padding:18px 20px; background:#f0fdf4;">
+          <div style="display:flex; align-items:center; gap:10px; margin-bottom:12px;">
+            <div style="width:32px; height:32px; border-radius:50%; background:#16a34a; color:#fff; display:flex; align-items:center; justify-content:center; font-weight:700;">✓</div>
+            <div style="font-size:17px; font-weight:700; color:#166534;">部署成功！以下信息请立即截图或复制保存</div>
+          </div>
+          <div class="kv" style="grid-template-columns: 180px 1fr; font-size:14.5px;">
+            <div class="k" style="color:#475569;">访问地址</div>
+            <div class="v"><a :href="finalAppPublicUrl" target="_blank" style="color:#4f46e5; font-weight:600;">{{ finalAppPublicUrl }}</a></div>
+            <div class="k" style="color:#475569;">管理员账号</div>
+            <div class="v" style="font-weight:700; color:#0f172a;">{{ finalAdminUsername }}</div>
+            <div class="k" style="color:#475569;">管理员初始密码</div>
+            <div class="v" style="font-weight:700; color:#dc2626; letter-spacing:0.5px;">{{ finalAdminPassword }}</div>
+          </div>
+          <div style="margin-top:12px; padding:10px 12px; background:#fffbeb; border-radius:8px; color:#92400e; font-size:13px; line-height:1.6;">
+            ⚠️  <b>安全提醒</b>：密码仅在此页面展示一次，关闭页面后无法再次获取。请务必保存密码，首次登录后立即在「个人设置」中修改为您自定义的强密码。
+          </div>
         </div>
 
         <div v-if="deployState.finished && !deployState.hasError" class="security-backup">
@@ -424,6 +441,17 @@
 const { createApp, reactive, ref, computed, onMounted, onBeforeUnmount } = Vue;
 createApp({
   setup() {
+    const tokenStorageKey = 'servhub_setup_access_token';
+    const currentUrl = new URL(window.location.href);
+    const hashParams = new URLSearchParams(currentUrl.hash.replace(/^#/, ''));
+    const suppliedToken = hashParams.get('token') || currentUrl.searchParams.get('token') || '';
+    if (suppliedToken) {
+      sessionStorage.setItem(tokenStorageKey, suppliedToken);
+      currentUrl.searchParams.delete('token');
+      currentUrl.hash = '';
+      history.replaceState(null, '', currentUrl.pathname + currentUrl.search + currentUrl.hash);
+    }
+    const wizardAccessToken = suppliedToken || sessionStorage.getItem(tokenStorageKey) || '';
     const step = ref(0);
     const steps = [
       { key:'site',    label:'基础配置' },
@@ -456,9 +484,15 @@ createApp({
       return Array.from(arr).map(b => chars.charCodeAt(b % chars.length)).map(c => String.fromCharCode(c)).join('');
     };
     const api = async (path, opts={}) => {
-      const r = await fetch(path, Object.assign({
-        headers: { 'Content-Type': 'application/json' },
-      }, opts, { body: opts.body != null ? JSON.stringify(opts.body) : undefined }));
+      if (!wizardAccessToken) throw new Error('缺少安装向导访问令牌，请使用启动脚本打印的完整地址重新打开');
+      const headers = Object.assign({}, opts.headers || {}, {
+        'Content-Type': 'application/json',
+        'X-ServHub-Setup-Token': wizardAccessToken,
+      });
+      const r = await fetch(path, Object.assign({}, opts, {
+        headers,
+        body: opts.body != null ? JSON.stringify(opts.body) : undefined,
+      }));
       const data = await r.json().catch(() => ({}));
       if (!r.ok && !data.ok) throw Object.assign(new Error(data.error || ('HTTP ' + r.status)), data);
       return data;
@@ -562,6 +596,23 @@ createApp({
       const port = Number(form.site.httpPort) || 8090;
       const showPort = (scheme==='http' && port===80) || (scheme==='https' && port===443) ? '' : ':' + port;
       return { appPublicUrl: `${scheme}://${host}${showPort}` };
+    });
+
+    // 从进度 notes 中只解析非敏感部署信息；密码仅保留在当前页面内存中。
+    const parseNoteField = (prefix) => {
+      const notes = Array.isArray(prog.notes) ? prog.notes : [];
+      const line = notes.find(n => typeof n === 'string' && n.startsWith(prefix));
+      if (!line) return '';
+      return line.slice(prefix.length).trim();
+    };
+    const finalAppPublicUrl = computed(() => {
+      return parseNoteField('访问地址：') || inferred.value.appPublicUrl;
+    });
+    const finalAdminUsername = computed(() => {
+      return parseNoteField('管理员账号：') || form.admin.username || 'admin';
+    });
+    const finalAdminPassword = computed(() => {
+      return form.admin.password || '';
     });
 
     // ---------- 方法 ----------
@@ -717,7 +768,10 @@ createApp({
       try {
         const response = await fetch('/api/security-backup', {
           method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
+          headers: {
+            'Content-Type': 'application/json',
+            'X-ServHub-Setup-Token': wizardAccessToken,
+          },
           body: JSON.stringify({
             password: securityBackup.password,
             confirmPassword: securityBackup.confirmPassword,
@@ -800,6 +854,7 @@ createApp({
              goNext, startDeploy,
              deployState, deployLogLines, deployBadgeClass, deployBadgeText, lineClass,
              inferred, allDone,
+             finalAppPublicUrl, finalAdminUsername, finalAdminPassword,
              securityBackup, securityBackupCanSubmit, createSecurityBackup,
              prog, showStepLogs, toggleStepLog, lastPollTime, logBoxRef,
              currentStepList, currentStepById, statusOfStep, formatSeconds };

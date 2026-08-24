@@ -11,7 +11,7 @@ export interface TabItem {
 }
 
 const PATH_LABELS: Record<string, string> = {
-  dashboard: '仪表盘',
+  operations: '运营总览',
   tickets: '工单',
   entities: '实体管理',
   workflows: '工作流',
@@ -35,6 +35,7 @@ const BI_LABELS: Record<string, string> = {
   commerce: '电商 BI 中心',
   operation: '运营看板',
   service: '客服看板',
+  analysis: 'BI 自助分析',
   config: '数据配置',
 };
 
@@ -47,7 +48,10 @@ const HRMS_LABELS: Record<string, string> = {
 
 function pathToLabel(pathname: string): string {
   const segs = pathname.split('/').filter(Boolean);
-  if (segs.length === 0) return '仪表盘';
+  if (segs.length === 0) return '运营总览';
+  if (segs[0] === 'operations') {
+    return segs[1] === 'manage' ? '运营管理' : '运营总览';
+  }
   if (segs[0] === 'record' && segs[1]) {
     // 尝试从实体 store 中查找中文标签（延迟读取避免循环依赖）
     try {
@@ -76,7 +80,7 @@ function pathToLabel(pathname: string): string {
   return PATH_LABELS[segs[0]] || segs[0];
 }
 
-const HOME_PATH = '/dashboard';
+const HOME_PATH = '/operations';
 
 export function KeepAliveOutlet({
   activeKey,
@@ -141,7 +145,7 @@ export function PageTabsContent() {
 }
 
 class TabStore {
-  tabs: TabItem[] = [{ key: HOME_PATH, label: '仪表盘', path: HOME_PATH, closable: false }];
+  tabs: TabItem[] = [{ key: HOME_PATH, label: '运营总览', path: HOME_PATH, closable: false }];
   refreshKeys: Record<string, number> = {};
   activeKey: string = HOME_PATH;
   refreshTick: number = 0;
@@ -188,9 +192,9 @@ export function KeepAliveContent() {
   const location = useLocation();
   const [, forceUpdate] = useState(0);
   const { tabs, refreshKeys } = tabStore;
-  // 内容缓存必须使用真实路由。若把根路由 `/` 提前归一化为 `/dashboard`，
-  // 首次登录时会把仅负责跳转的 <Navigate> 缓存到仪表盘 key 下；跳转完成后
-  // 因 key 没有变化，真实仪表盘 outlet 永远不会写入，表现为只有导航、内容空白。
+  // 内容缓存必须使用真实路由。若把根路由 `/` 提前归一化为首页路由，
+  // 首次登录时会把仅负责跳转的 <Navigate> 缓存到首页 key 下；跳转完成后
+  // 因 key 没有变化，真实页面 outlet 永远不会写入，表现为只有导航、内容空白。
   const activeKey = location.pathname;
 
   useEffect(() => {

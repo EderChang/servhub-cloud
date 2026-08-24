@@ -53,6 +53,8 @@ GITEE_REPO="${GITEE_REPO:-sverhub}"
 # RUN_NATIVE=1 时是否跳过 nginx（即使已安装也不用），=1 直接用 Node 8787 对外。
 # 任何时候遇到 nginx.conf 语法 / 权限 / 端口冲突，直接加 NGINX_DISABLE=1 就能跑通。
 NGINX_DISABLE="${NGINX_DISABLE:-0}"
+WIZARD_ACCESS_TOKEN="${WIZARD_ACCESS_TOKEN:-$(od -An -N32 -tx1 /dev/urandom | tr -d ' \n')}"
+export WIZARD_ACCESS_TOKEN
 
 # RUN_NATIVE=1 时使用的临时路径（在宿主机上）
 NATIVE_RUN_DIR="${NATIVE_RUN_DIR:-/tmp/sverhub-wizard-native}"
@@ -320,6 +322,7 @@ _progress_set() {
   if [[ $USE_HTTP -eq 1 ]]; then
     curl -fsS -X POST "http://127.0.0.1:${NATIVE_BACKEND_PORT:-8787}/api/progress/bootstrap" \
          -H "Content-Type: application/json" \
+         -H "X-ServHub-Setup-Token: $WIZARD_ACCESS_TOKEN" \
          -d "$(printf '{"steps":%s,"extra":%s}' "$items" "$extra_json")" >/dev/null 2>&1 || true
   else
     # 回退：python 直接写 JSON（拆成两个独立 heredoc，各自有自己的 PY 终结符，避免 bash 解析错乱）
@@ -501,6 +504,7 @@ if [[ "${RUN_NATIVE:-}" == "1" ]]; then
     export WIZARD_BACKEND_PORT="$NATIVE_BACKEND_PORT"
     export PROJECT_ROOT="$INSTALL_DIR"
     export SVERHUB_PROGRESS_FILE
+    export WIZARD_ACCESS_TOKEN
     # 让后端也托管一下前端静态（端口 8787 直接能打开，即使没 nginx 也能跑通）
     export SERVE_STATIC_FROM="$INSTALL_DIR/setup-wizard/public"
     exec node "$INSTALL_DIR/setup-wizard/setup-backend.js" >> "$NATIVE_LOG_FILE" 2>&1
@@ -704,8 +708,8 @@ PY
   echo "  ✅  ServHub 设置向导（原生模式 RUN_NATIVE=1）已就绪"
   echo "------------------------------------------------------------"
   echo "  浏览器打开（任一）："
-  echo "   - 本地测试 :  http://localhost:${WIZARD_LISTEN_PORT}/"
-  echo "   - 服务器IP :  http://${HOST_IPV4}:${WIZARD_LISTEN_PORT}/"
+  echo "   - 本地测试 :  http://localhost:${WIZARD_LISTEN_PORT}/#token=${WIZARD_ACCESS_TOKEN}"
+  echo "   - 服务器IP :  http://${HOST_IPV4}:${WIZARD_LISTEN_PORT}/#token=${WIZARD_ACCESS_TOKEN}"
   echo "   - 宝塔面板/安全组 : 请确保放行 TCP 端口 ${WIZARD_LISTEN_PORT}"
   [[ -n "${NGINX_MISSING:-}" ]] && echo "   - ⚠️  未安装 nginx，直接使用 Node ${NATIVE_BACKEND_PORT} 端口"
   echo "------------------------------------------------------------"
@@ -755,8 +759,8 @@ echo "============================================================"
 echo "  ✅  ServHub 设置向导已就绪（容器模式）"
 echo "------------------------------------------------------------"
 echo "  浏览器打开（任一）："
-echo "   - 本地测试 :  http://localhost:${WIZARD_PORT}/"
-echo "   - 服务器IP :  http://${HOST_IPV4}:${WIZARD_PORT}/"
+echo "   - 本地测试 :  http://localhost:${WIZARD_PORT}/#token=${WIZARD_ACCESS_TOKEN}"
+echo "   - 服务器IP :  http://${HOST_IPV4}:${WIZARD_PORT}/#token=${WIZARD_ACCESS_TOKEN}"
 echo "   - 宝塔面板/安全组 : 请确保放行 TCP 端口 ${WIZARD_PORT}"
 echo "------------------------------------------------------------"
 echo "  向导会引导您完成 4 步："

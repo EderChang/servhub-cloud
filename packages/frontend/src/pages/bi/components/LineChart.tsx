@@ -1,6 +1,6 @@
 import { useMemo } from 'react';
-import { Card, Empty } from 'antd';
-import ReactECharts from 'echarts-for-react';
+import { Card, Empty, theme } from 'antd';
+import VisibleEChart from './VisibleEChart';
 
 interface LineChartProps {
   title?: string;
@@ -42,6 +42,7 @@ export default function LineChart({
   loading = false,
   yAxisFormatter,
 }: LineChartProps) {
+  const { token } = theme.useToken();
   const option = useMemo(() => {
     if (!categories || categories.length === 0 || !series || series.length === 0) {
       return {};
@@ -68,6 +69,7 @@ export default function LineChart({
         icon: 'roundRect',
         itemWidth: 14,
         itemHeight: 7,
+        textStyle: { color: token.colorTextSecondary },
       },
       grid: {
         left: 50,
@@ -82,23 +84,23 @@ export default function LineChart({
         axisLabel: {
           rotate: xAxisLabelRotate,
           fontSize: 11,
-          color: '#64748b',
+          color: token.colorTextSecondary,
         },
         axisTick: { show: false },
-        axisLine: { lineStyle: { color: '#e2e8f0' } },
+        axisLine: { lineStyle: { color: token.colorBorderSecondary } },
       },
       yAxis: {
         type: 'value',
         axisLine: { show: false },
         axisTick: { show: false },
         axisLabel: {
-          color: '#64748b',
+          color: token.colorTextSecondary,
           formatter: yAxisFormatter || ((v: number) => (v >= 10000 ? `${(v / 10000).toFixed(1)}万` : v)),
         },
         splitLine: {
           lineStyle: {
             type: 'dashed',
-            color: '#f0f0f0',
+            color: token.colorSplit,
           },
         },
       },
@@ -137,7 +139,7 @@ export default function LineChart({
         };
       }),
     };
-  }, [categories, series, xAxisLabelRotate, smooth, showArea, area, yAxisFormatter]);
+  }, [categories, series, xAxisLabelRotate, smooth, showArea, area, yAxisFormatter, token]);
 
   const hasData = categories.length > 0 && series.length > 0 && series.some((s) => s.data.length > 0);
 
@@ -161,7 +163,7 @@ export default function LineChart({
       }}
     >
       {hasData ? (
-        <ReactECharts
+        <VisibleEChart
           option={option}
           opts={{ renderer: 'canvas' }}
           notMerge

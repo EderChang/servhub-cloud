@@ -208,7 +208,7 @@ export default function Login() {
   ), [isMobile, defaultBgGradient, backgroundSource, branding.logoUrl, branding.brandTitle, subtitle, markLogoReady]);
 
   if (isAuthenticated) {
-    return <Navigate to="/dashboard" replace />;
+    return <Navigate to="/" replace />;
   }
 
   const handleSubmit = async (values: { username: string; password: string }) => {

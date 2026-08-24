@@ -385,7 +385,7 @@ export default function WorkflowList() {
         confirmLoading={executing}
         okText="执行"
         cancelText="取消"
-        destroyOnClose
+        destroyOnHidden
       >
         <div style={{ marginBottom: 8 }}>请输入要触发执行的记录 ID：</div>
         <Input
@@ -403,7 +403,7 @@ export default function WorkflowList() {
         open={!!logsTarget}
         onClose={closeLogs}
         width={560}
-        destroyOnClose
+        destroyOnHidden
       >
         <Spin spinning={logsLoading}>
           {logs.length === 0 ? (

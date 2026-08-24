@@ -558,7 +558,7 @@ const openAddMember = async (teamId: string) => {
         confirmLoading={creatingTeam}
         okText="创建"
         cancelText="取消"
-        destroyOnClose
+        destroyOnHidden
       >
         <Form form={createForm} layout="vertical">
           <Form.Item
@@ -586,7 +586,7 @@ const openAddMember = async (teamId: string) => {
         confirmLoading={savingTeam}
         okText="保存"
         cancelText="取消"
-        destroyOnClose
+        destroyOnHidden
       >
         <Form form={editForm} layout="vertical">
           <Form.Item
@@ -611,7 +611,7 @@ const openAddMember = async (teamId: string) => {
         confirmLoading={addingMember}
         okText="添加"
         cancelText="取消"
-        destroyOnClose
+        destroyOnHidden
       >
         <Form form={addMemberForm} layout="vertical">
           <Form.Item

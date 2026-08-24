@@ -1248,6 +1248,92 @@ export interface BiDashboardMeta {
   generatedAt: string;
 }
 
+export interface BiAnalysisFieldProfile {
+  field: string;
+  label: string;
+  type: 'number' | 'string' | 'date' | 'boolean';
+  role: 'metric' | 'dimension';
+  nonNullCount: number;
+  nullRate: number;
+  distinctCount: number;
+  samples: unknown[];
+  numericStats: { min: number; max: number; avg: number } | null;
+  sourceField?: string | null;
+  required: boolean;
+}
+
+export interface BiAnalysisSchema {
+  shop: { id: string; name: string };
+  dashboardType: string;
+  datasetId?: string | null;
+  fields: BiAnalysisFieldProfile[];
+  datasets: Array<{
+    id: string;
+    name: string;
+    sourceType: string;
+    sourceName?: string | null;
+    rowCount: number;
+    updatedAt: string;
+    apiSource?: { id: string; name: string; sourceType: string } | null;
+  }>;
+  quality: {
+    totalRows: number;
+    fieldCount: number;
+    completeness: number;
+    duplicateRows: number;
+    newestRecordAt?: string | null;
+    freshnessDays?: number | null;
+    warningCount: number;
+    warnings: string[];
+  };
+  generatedAt: string;
+}
+
+export type BiAnalysisAggregation = 'sum' | 'avg' | 'count' | 'distinct_count' | 'max' | 'min';
+
+export interface BiAnalysisRequest {
+  shopId: string;
+  dashboardType: string;
+  datasetId?: string;
+  startDate?: string;
+  endDate?: string;
+  dimensions?: string[];
+  metrics: Array<{
+    field: string;
+    aggregation: BiAnalysisAggregation;
+    alias?: string;
+  }>;
+  filters?: Array<{
+    field: string;
+    operator: 'eq' | 'ne' | 'gt' | 'lt' | 'gte' | 'lte' | 'in' | 'contains';
+    value: string | number | string[];
+  }>;
+  dateGranularity?: 'daily' | 'weekly' | 'monthly';
+  orderBy?: string;
+  orderDir?: 'asc' | 'desc';
+  limit?: number;
+}
+
+export interface BiAnalysisResult {
+  columns: Array<{
+    key: string;
+    field: string;
+    kind: 'dimension' | 'metric';
+    aggregation?: BiAnalysisAggregation;
+  }>;
+  rows: Array<Record<string, unknown>>;
+  totals: Record<string, number | null>;
+  meta: {
+    sourceRowCount: number;
+    totalGroups: number;
+    returnedRows: number;
+    truncated: boolean;
+    dimensions: string[];
+    dateGranularity: 'daily' | 'weekly' | 'monthly';
+    generatedAt: string;
+  };
+}
+
 // 外部数据源
 export interface BiApiSource {
   id: string;
@@ -1524,6 +1610,10 @@ export const biApi = {
     });
   },
   getMeta: (params: any) => request<BiDashboardMeta>({ method: 'GET', url: '/bi/data/meta', params }),
+  getAnalysisSchema: (params: { shopId: string; dashboardType: string; datasetId?: string }) =>
+    request<BiAnalysisSchema>({ method: 'GET', url: '/bi/data/schema', params }),
+  analyze: (data: BiAnalysisRequest) =>
+    request<BiAnalysisResult>({ method: 'POST', url: '/bi/data/analyze', data }),
   exportData: (data: any) =>
     request<Blob>({
       method: 'POST',
@@ -2734,3 +2824,5 @@ export const costComparisonApi = {
       timeout: LONG_REQUEST_TIMEOUT,
     }),
 };
+
+export * from './customerOperations';

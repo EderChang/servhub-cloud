@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
-import { Button, Card, Form, Input, Typography, Alert, Result, Spin, message, Divider, Space } from 'antd';
+import { App, Button, Card, Form, Input, Typography, Alert, Result, Spin, Divider, Space } from 'antd';
 import { KeyOutlined, LockOutlined, SafetyOutlined, UnlockOutlined } from '@ant-design/icons';
 import { licenseApi, type EmergencyLicenseChallenge, type LicenseStatus, settingsApi } from '../api';
 import { DEFAULT_NAVIGATION_SETTINGS } from '../navigation/config';
@@ -16,6 +16,7 @@ interface Branding {
 
 export default function Activation() {
   const navigate = useNavigate();
+  const { message } = App.useApp();
   const [form] = Form.useForm<{ code: string }>();
   const [unlockForm] = Form.useForm<{ maintenancePassword: string }>();
   const [status, setStatus] = useState<LicenseStatus | null>(null);

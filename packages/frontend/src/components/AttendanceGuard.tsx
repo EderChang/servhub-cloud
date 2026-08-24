@@ -221,7 +221,7 @@ export default function AttendanceGuard() {
           <span>{dayjs().format('YYYY-MM-DD HH:mm')}</span>
         </div>
         {loading ? (
-          <Spin tip="正在检查考勤状态..." />
+          <Spin tip="正在检查考勤状态..."><span /></Spin>
         ) : loadError ? (
           <Button
             type="primary"

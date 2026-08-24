@@ -11,12 +11,14 @@ export interface BuiltInNavigationItem {
 }
 
 export const BUILT_IN_NAVIGATION_ITEMS: BuiltInNavigationItem[] = [
-  { key: '/dashboard', label: '仪表盘', location: '一级导航', sortOrder: 0 },
+  { key: '/operations', label: '运营总览', location: '一级导航', sortOrder: 0 },
+  { key: '/operations/manage', label: '运营管理', location: '一级导航', sortOrder: 10 },
   { key: 'group-entities', label: '实体', location: '一级导航', sortOrder: 100 },
   { key: '/entities', label: '实体管理', location: '实体', sortOrder: 0 },
   { key: 'group-collab', label: '工作协作', location: '一级导航', sortOrder: 150 },
   { key: 'group-bi', label: '数据看板', location: '一级导航', sortOrder: 200 },
   { key: '/bi/commerce', label: '电商 BI 中心', location: '数据看板', sortOrder: 0 },
+  { key: '/bi/analysis', label: '自助分析', location: '数据看板', sortOrder: 100 },
   { key: '/bi/config', label: '数据配置', location: '数据看板', sortOrder: 900 },
   { key: 'group-analysis', label: '效能分析', location: '一级导航', sortOrder: 220 },
   { key: '/analysis', label: '客服效能看板', location: '效能分析', sortOrder: 0 },
@@ -69,6 +71,17 @@ export const DEFAULT_NAVIGATION_SETTINGS: NavigationSettings = {
   copyright: `© ${new Date().getFullYear()} 客策 ServHub. 保留所有权利。`,
 };
 
+const REMOVED_NAVIGATION_KEYS = new Set([
+  '/dashboard',
+  '/dashboards',
+  'group-operations',
+  '/operations/overview',
+  '/operations/quality',
+  '/operations/projects',
+  '/operations/performance',
+  '/operations/risk',
+]);
+
 export function normalizeNavigationSettings(
   value?: Partial<NavigationSettings> | null,
 ): NavigationSettings {
@@ -79,9 +92,16 @@ export function normalizeNavigationSettings(
   const items: NavigationItemSetting[] = BUILT_IN_NAVIGATION_ITEMS.map((item) => {
     const saved = savedItems.get(item.key)
       || (item.key === '/bi/commerce' ? legacyCommerceSetting : undefined);
+    const savedLabel = savedItems.get(item.key)?.label;
+    const isLegacyOperationsLabel = item.key === '/operations'
+      && (!savedLabel || savedLabel === '客服运营工作台');
+    const isLegacyCostComparisonLabel = item.key === '/cost-comparison'
+      && (!savedLabel || savedLabel === '成本对比' || savedLabel === '月份成本对比');
     return {
       key: item.key,
-      label: savedItems.get(item.key)?.label || item.label,
+      label: isLegacyOperationsLabel || isLegacyCostComparisonLabel
+        ? item.label
+        : savedLabel || item.label,
       visible: saved?.visible ?? true,
       sortOrder: saved?.sortOrder ?? item.sortOrder,
     };
@@ -89,6 +109,7 @@ export function normalizeNavigationSettings(
 
   for (const item of savedItems.values()) {
     if (item.key === '/bi/operation' || item.key === '/bi/service' || item.key === '/bi/ad') continue;
+    if (REMOVED_NAVIGATION_KEYS.has(item.key)) continue;
     if (!items.some((known) => known.key === item.key)) items.push(item);
   }
 

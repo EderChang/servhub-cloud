@@ -245,7 +245,7 @@ export default function MainLayout() {
     const path = location.pathname;
     const search = location.search;
     const segs = path.split('/').filter(Boolean);
-    if (segs.length === 0) return ['/dashboard'];
+    if (segs.length === 0) return ['/operations'];
     if (segs[0] === 'record' && segs[1]) {
       return [`/record/${segs[1]}`];
     }
@@ -258,8 +258,14 @@ export default function MainLayout() {
     if (segs[0] === 'hrms' && segs[1]) {
       return [`/hrms/${segs[1]}`];
     }
+    if (segs[0] === 'cost-comparison' && segs[1] === 'trend') {
+      return ['/cost-comparison/trend'];
+    }
     if (segs[0] === 'iframe' && segs[1]) {
       return [`/iframe/${segs[1]}`];
+    }
+    if (segs[0] === 'operations' && segs[1] === 'manage') {
+      return ['/operations/manage'];
     }
     // analysis 路由：菜单 key 包含 ?tab= query，需要完整匹配
     if (segs[0] === 'analysis' && search) {
@@ -287,7 +293,7 @@ export default function MainLayout() {
     if (segs[0] === 'analysis') {
       out.push('group-analysis');
     }
-    if (segs[0] === 'hrms') {
+    if (segs[0] === 'hrms' || segs[0] === 'cost-comparison') {
       out.push('group-hrms');
     }
     if (segs[0] === 'iframe' && segs[1]) {
@@ -352,18 +358,38 @@ export default function MainLayout() {
         }));
 
     const topLevelItems: OrderedMenuItem[] = [];
-    const dashboardSetting = setting('/dashboard', '仪表盘', 0);
-    if (dashboardSetting.visible && hasPermission('Dashboard', 'read')) {
+    const operationsOverviewSetting = setting('/operations', '运营总览', 0);
+    const operationsManagementSetting = setting('/operations/manage', '运营管理', 10);
+    const canAccessOverview = isAdmin || hasPermission('CustomerOperationsDashboard', 'read');
+    const canAccessManagement = isAdmin || [
+      'QualityInspection',
+      'ProjectContract',
+      'PerformanceSettlement',
+      'RiskControl',
+    ].some((permission) => hasPermission(permission, 'read'));
+    if (operationsOverviewSetting.visible && canAccessOverview) {
       topLevelItems.push({
-        key: '/dashboard',
-        order: dashboardSetting.order,
+        key: '/operations',
+        order: operationsOverviewSetting.order,
         item: {
-          key: '/dashboard',
+          key: '/operations',
           icon: <DashboardOutlined />,
-          label: <Link to="/dashboard">{dashboardSetting.label}</Link>,
+          label: <Link to="/operations">{operationsOverviewSetting.label}</Link>,
         },
       });
     }
+    if (operationsManagementSetting.visible && canAccessManagement) {
+      topLevelItems.push({
+        key: '/operations/manage',
+        order: operationsManagementSetting.order,
+        item: {
+          key: '/operations/manage',
+          icon: <CustomerServiceOutlined />,
+          label: <Link to="/operations/manage">{operationsManagementSetting.label}</Link>,
+        },
+      });
+    }
+    topLevelItems.push(...iframeItems('operations'));
     topLevelItems.push(...iframeItems('root'));
 
     const entityChildren: OrderedMenuItem[] = [];
@@ -451,6 +477,7 @@ export default function MainLayout() {
     if (isBuiltinDashboardActive('/bi/operation') || isBuiltinDashboardActive('/bi/service')) {
       addBiItem('/bi/commerce', '电商 BI 中心', 0, <FundOutlined />);
     }
+    addBiItem('/bi/analysis', '自助分析', 100, <BarChartOutlined />);
     dashboardDefinitions
       .filter((item) => item.isActive && !item.isSystem && item.key !== 'ad')
       .forEach((dashboard, index) => {

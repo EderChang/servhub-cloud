@@ -661,7 +661,7 @@ export default function ApprovalCenter() {
         activeKey={activeTab}
         onChange={setActiveTab}
         items={tabItems}
-        destroyInactiveTabPane
+        destroyOnHidden
       />
 
       {/* 同意/拒绝/退回 备注 */}
@@ -678,7 +678,7 @@ export default function ApprovalCenter() {
         okText={ACTION_LABELS[actionType]}
         cancelText="取消"
         okButtonProps={actionType === 'reject' ? { danger: true } : undefined}
-        destroyOnClose
+        destroyOnHidden
       >
         <Input.TextArea
           value={actionComment}
@@ -697,7 +697,7 @@ export default function ApprovalCenter() {
         open={!!historyTarget}
         onClose={() => setHistoryTarget(null)}
         width={560}
-        destroyOnClose
+        destroyOnHidden
       >
         {historyTarget && (
           <Spin spinning={false}>
@@ -758,7 +758,7 @@ export default function ApprovalCenter() {
         okText="保存"
         cancelText="取消"
         width={720}
-        destroyOnClose
+        destroyOnHidden
       >
         <Form form={flowForm} layout="vertical" preserve={false}>
           <Form.Item
@@ -900,7 +900,7 @@ export default function ApprovalCenter() {
         confirmLoading={submitSaving}
         okText="提交"
         cancelText="取消"
-        destroyOnClose
+        destroyOnHidden
       >
         <Form form={submitForm} layout="vertical" preserve={false}>
           <Form.Item

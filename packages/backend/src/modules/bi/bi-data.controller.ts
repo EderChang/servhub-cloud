@@ -1,13 +1,15 @@
 import {
   Controller,
+  Body,
   Get,
+  Post,
   Query,
   BadRequestException,
 } from '@nestjs/common';
 import { ApiTags, ApiOperation, ApiBearerAuth, ApiQuery } from '@nestjs/swagger';
 import { BiDataService } from './bi-data.service';
 import { RequirePermissions } from '../../common/decorators/permissions.decorator';
-import { QueryDataDto } from './dto';
+import { AnalyzeBiDataDto, QueryDataDto } from './dto';
 
 @ApiTags('BI 数据查询')
 @ApiBearerAuth('access-token')
@@ -154,5 +156,25 @@ export class BiDataController {
       throw new BadRequestException('缺少 dashboardType 参数');
     }
     return this.biDataService.getDashboardMeta(shopId, dashboardType, datasetId);
+  }
+
+  @Get('schema')
+  @ApiOperation({ summary: '数据模型字段与质量画像' })
+  @RequirePermissions({ entity: 'BiDashboard', action: 'read' })
+  getAnalysisSchema(
+    @Query('shopId') shopId: string,
+    @Query('dashboardType') dashboardType: string,
+    @Query('datasetId') datasetId?: string,
+  ) {
+    if (!shopId) throw new BadRequestException('缺少 shopId 参数');
+    if (!dashboardType) throw new BadRequestException('缺少 dashboardType 参数');
+    return this.biDataService.getAnalysisSchema(shopId, dashboardType, datasetId);
+  }
+
+  @Post('analyze')
+  @ApiOperation({ summary: '自助多维聚合分析' })
+  @RequirePermissions({ entity: 'BiDashboard', action: 'read' })
+  analyze(@Body() dto: AnalyzeBiDataDto) {
+    return this.biDataService.analyze(dto);
   }
 }

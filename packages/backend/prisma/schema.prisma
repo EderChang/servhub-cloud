@@ -28,21 +28,21 @@ model User {
   updatedAt    DateTime  @updatedAt
   deletedAt    DateTime?
 
-  roles                  UserRole[]
-  teams                  TeamMember[]
-  assignedRecords        Record[]                @relation("RecordAssignedTo")
-  createdRecords         Record[]                @relation("RecordCreatedBy")
-  updatedRecords         Record[]                @relation("RecordUpdatedBy")
-  activities             Activity[]
-  attachments            Attachment[]
-  notifications          Notification[]
+  roles                    UserRole[]
+  teams                    TeamMember[]
+  assignedRecords          Record[]                  @relation("RecordAssignedTo")
+  createdRecords           Record[]                  @relation("RecordCreatedBy")
+  updatedRecords           Record[]                  @relation("RecordUpdatedBy")
+  activities               Activity[]
+  attachments              Attachment[]
+  notifications            Notification[]
   browserPushSubscriptions BrowserPushSubscription[]
-  createdComments        Comment[]               @relation("CommentCreatedBy")
-  refreshTokens          RefreshToken[]
-  hrmsAttendanceSessions HrmsAttendanceSession[]
-  hrmsSchedules          HrmsSchedule[]
-  hrmsEmployee           HrmsEmployee?
-  hrmsOperationAudits    HrmsOperationAudit[]
+  createdComments          Comment[]                 @relation("CommentCreatedBy")
+  refreshTokens            RefreshToken[]
+  hrmsAttendanceSessions   HrmsAttendanceSession[]
+  hrmsSchedules            HrmsSchedule[]
+  hrmsEmployee             HrmsEmployee?
+  hrmsOperationAudits      HrmsOperationAudit[]
 
   @@index([status])
 }
@@ -77,7 +77,7 @@ model UserRole {
 }
 
 model RolePermission {
-  id     String @id @default(cuid())
+  id     String  @id @default(cuid())
   roleId String
   entity String
   action String // create | read | update | delete | export | assign | share
@@ -923,24 +923,23 @@ model EmergencyLicenseAudit {
   @@index([outcome, createdAt])
 }
 
-
 // ============================================================
 // 客服效能分析仪表盘
 // ============================================================
 
 /// SLA 策略：按工单类型/优先级配置响应和解决时限
 model SlaPolicy {
-  id                  String   @id @default(cuid())
-  name                String
-  ticketType          String?  // question/incident/problem/change/complaint，null=全部
-  priority            String?  // low/medium/high/urgent，null=全部
-  teamId              String?  // 关联团队，null=全局
-  responseTargetMins  Int      // 响应时限（分钟）
-  resolveTargetMins   Int      // 解决时限（分钟）
-  useWorkHours        Boolean  @default(true) // 是否按工作时间计时
-  isActive            Boolean  @default(true)
-  createdAt           DateTime @default(now())
-  updatedAt           DateTime @updatedAt
+  id                 String   @id @default(cuid())
+  name               String
+  ticketType         String? // question/incident/problem/change/complaint，null=全部
+  priority           String? // low/medium/high/urgent，null=全部
+  teamId             String? // 关联团队，null=全局
+  responseTargetMins Int // 响应时限（分钟）
+  resolveTargetMins  Int // 解决时限（分钟）
+  useWorkHours       Boolean  @default(true) // 是否按工作时间计时
+  isActive           Boolean  @default(true)
+  createdAt          DateTime @default(now())
+  updatedAt          DateTime @updatedAt
 
   @@index([teamId])
   @@index([ticketType, priority])
@@ -948,53 +947,229 @@ model SlaPolicy {
 
 /// 工作时间设置：SLA 工作时间计时依据 (不再依赖班表)
 model WorkHoursSetting {
-  id              String   @id @default("default")
-  workdays        String   @default("[1,2,3,4,5]") // JSON 数组，工作日 0=周日..6=周六
-  dailyStartTime  String   @default("09:00")       // 每日上班时间 HH:mm
-  dailyEndTime    String   @default("18:00")       // 每日下班时间 HH:mm
-  breakMinutes    Int      @default(0)             // 每日扣减休息时长（分钟），仅在工单覆盖完整工作日时扣减
-  holidays        String   @default("[]")          // JSON 数组，法定假日 "YYYY-MM-DD"
-  extraWorkdays   String   @default("[]")          // JSON 数组，调休工作日 "YYYY-MM-DD"
-  timezone        String   @default("Asia/Shanghai")
-  updatedAt       DateTime @updatedAt
+  id             String   @id @default("default")
+  workdays       String   @default("[1,2,3,4,5]") // JSON 数组，工作日 0=周日..6=周六
+  dailyStartTime String   @default("09:00") // 每日上班时间 HH:mm
+  dailyEndTime   String   @default("18:00") // 每日下班时间 HH:mm
+  breakMinutes   Int      @default(0) // 每日扣减休息时长（分钟），仅在工单覆盖完整工作日时扣减
+  holidays       String   @default("[]") // JSON 数组，法定假日 "YYYY-MM-DD"
+  extraWorkdays  String   @default("[]") // JSON 数组，调休工作日 "YYYY-MM-DD"
+  timezone       String   @default("Asia/Shanghai")
+  updatedAt      DateTime @updatedAt
 }
 
 /// 分析看板自定义计算字段（后端持久化公式）
 model AnalysisCustomField {
-  id          String   @id @default(cuid())
-  name        String   @unique
-  label       String
-  expression  String   // 表达式公式，如: [responseMins] + [resolveMins]
-  returnType  String   @default("number") // number | string | boolean
-  isActive    Boolean  @default(true)
-  createdAt   DateTime @default(now())
-  updatedAt   DateTime @updatedAt
+  id         String   @id @default(cuid())
+  name       String   @unique
+  label      String
+  expression String // 表达式公式，如: [responseMins] + [resolveMins]
+  returnType String   @default("number") // number | string | boolean
+  isActive   Boolean  @default(true)
+  createdAt  DateTime @default(now())
+  updatedAt  DateTime @updatedAt
 }
 
 /// 分析看板布局（每个用户每个视图独立保存）
 model AnalysisDashboardLayout {
-  id          String   @id @default(cuid())
-  userId      String
-  viewKey     String   // sla / duration / slice / flow / timeseries / overview / employee
-  widgets     String   // JSON: 布局配置
-  createdAt   DateTime @default(now())
-  updatedAt   DateTime @updatedAt
+  id        String   @id @default(cuid())
+  userId    String
+  viewKey   String // sla / duration / slice / flow / timeseries / overview / employee
+  widgets   String // JSON: 布局配置
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
 
   @@unique([userId, viewKey])
 }
 
 /// 效能分析 - 关键指标自定义设置（按用户+视图粒度）
 model AnalysisKpiSetting {
-  id            String   @id @default(cuid())
-  userId        String
-  viewKey       String   // overview / sla / duration / employee / flow / timeseries / slice
-  selectedKpis  String   // JSON string[] : 勾选展示的指标 ID
-  kpiOrder      String   // JSON string[] : 指标展示顺序
-  thresholds    String   // JSON { [kpiId]: { good: number, warn: number, goodColor?: string, warnColor?: string, badColor?: string } }
-  createdAt     DateTime @default(now())
-  updatedAt     DateTime @updatedAt
+  id           String   @id @default(cuid())
+  userId       String
+  viewKey      String // overview / sla / duration / employee / flow / timeseries / slice
+  selectedKpis String // JSON string[] : 勾选展示的指标 ID
+  kpiOrder     String // JSON string[] : 指标展示顺序
+  thresholds   String // JSON { [kpiId]: { good: number, warn: number, goodColor?: string, warnColor?: string, badColor?: string } }
+  createdAt    DateTime @default(now())
+  updatedAt    DateTime @updatedAt
 
   @@unique([userId, viewKey])
   @@index([userId])
 }
 
+// ============================================================
+// 客服运营：质检、项目合同、绩效结算与数据风控
+// ============================================================
+
+model QualityInspectionTemplate {
+  id           String   @id @default(cuid())
+  name         String   @unique
+  description  String?
+  passingScore Float    @default(80)
+  criteria     String   @default("[]") // JSON: [{key,name,maxScore,description?}]
+  isActive     Boolean  @default(true)
+  createdById  String?
+  createdAt    DateTime @default(now())
+  updatedAt    DateTime @updatedAt
+
+  inspections QualityInspection[]
+
+  @@index([isActive])
+}
+
+model QualityInspection {
+  id                String   @id @default(cuid())
+  templateId        String
+  agentId           String
+  inspectorId       String?
+  ticketId          String?
+  period            String // YYYY-MM
+  inspectedAt       DateTime @default(now())
+  scores            String   @default("{}") // JSON: {criterionKey: score}
+  totalScore        Float
+  passed            Boolean
+  status            String   @default("completed") // draft | completed | appealed
+  findings          String?
+  improvementAction String?
+  createdAt         DateTime @default(now())
+  updatedAt         DateTime @updatedAt
+
+  template QualityInspectionTemplate @relation(fields: [templateId], references: [id], onDelete: Restrict)
+
+  @@index([agentId, period])
+  @@index([templateId, inspectedAt])
+  @@index([ticketId])
+  @@index([passed, inspectedAt])
+}
+
+model ServiceProject {
+  id           String    @id @default(cuid())
+  code         String    @unique
+  name         String
+  customerName String
+  ownerId      String?
+  status       String    @default("planning") // planning | active | on_hold | completed
+  budget       Float     @default(0)
+  startDate    DateTime?
+  endDate      DateTime?
+  description  String?
+  createdById  String?
+  createdAt    DateTime  @default(now())
+  updatedAt    DateTime  @updatedAt
+
+  contracts ServiceContract[]
+
+  @@index([status])
+  @@index([ownerId])
+  @@index([endDate])
+}
+
+model ServiceContract {
+  id                String    @id @default(cuid())
+  projectId         String?
+  contractNo        String    @unique
+  title             String
+  customerName      String
+  amount            Float     @default(0)
+  status            String    @default("draft") // draft | active | expiring | expired | terminated
+  signedAt          DateTime?
+  startDate         DateTime?
+  endDate           DateTime?
+  renewalNoticeDays Int       @default(30)
+  notes             String?
+  createdById       String?
+  createdAt         DateTime  @default(now())
+  updatedAt         DateTime  @updatedAt
+
+  project ServiceProject? @relation(fields: [projectId], references: [id], onDelete: SetNull)
+
+  @@index([projectId])
+  @@index([status])
+  @@index([endDate])
+}
+
+model PerformanceRule {
+  id                 String   @id @default(cuid())
+  name               String   @unique
+  metricKey          String // quality_pass_rate | quality_avg_score | resolved_tickets | avg_response_mins | satisfaction_rate | attendance_rate | work_hours
+  comparator         String   @default("gte") // gte | lte
+  targetValue        Float
+  unitValue          Float    @default(1)
+  deductionPoints    Float    @default(0)
+  deductionAmount    Float    @default(0)
+  maxDeductionPoints Float?
+  maxDeductionAmount Float?
+  isEnabled          Boolean  @default(true)
+  sortOrder          Int      @default(0)
+  createdAt          DateTime @default(now())
+  updatedAt          DateTime @updatedAt
+
+  @@index([metricKey, isEnabled])
+}
+
+model PerformanceSettlement {
+  id              String   @id @default(cuid())
+  period          String // YYYY-MM
+  agentId         String
+  agentName       String
+  metrics         String   @default("{}") // JSON
+  details         String   @default("[]") // JSON: 规则计算明细
+  baseAmount      Float    @default(0)
+  bonusAmount     Float    @default(0)
+  deductionPoints Float    @default(0)
+  deductionAmount Float    @default(0)
+  payableAmount   Float    @default(0)
+  status          String   @default("draft") // draft | confirmed | paid
+  generatedById   String?
+  createdAt       DateTime @default(now())
+  updatedAt       DateTime @updatedAt
+
+  @@unique([period, agentId])
+  @@index([period, status])
+  @@index([agentId])
+}
+
+model RiskRule {
+  id              String   @id @default(cuid())
+  name            String   @unique
+  sourceType      String // ticket_sla | bi_field | quality | contract | performance
+  sourceConfig    String   @default("{}") // JSON: metricKey/fieldKey/shopId/dashboardType/aggregate/days
+  operator        String   @default("gt") // gt | gte | lt | lte | eq
+  threshold       Float
+  severity        String   @default("medium") // low | medium | high | critical
+  messageTemplate String?
+  isEnabled       Boolean  @default(true)
+  sortOrder       Int      @default(0)
+  createdById     String?
+  createdAt       DateTime @default(now())
+  updatedAt       DateTime @updatedAt
+
+  events RiskEvent[]
+
+  @@index([sourceType, isEnabled])
+}
+
+model RiskEvent {
+  id             String    @id @default(cuid())
+  ruleId         String?
+  fingerprint    String    @unique
+  title          String
+  severity       String
+  sourceType     String
+  metricKey      String?
+  currentValue   Float?
+  threshold      Float?
+  message        String
+  sourceRef      String?
+  status         String    @default("open") // open | acknowledged | resolved
+  occurredAt     DateTime  @default(now())
+  acknowledgedAt DateTime?
+  resolvedAt     DateTime?
+  updatedAt      DateTime  @updatedAt
+
+  rule RiskRule? @relation(fields: [ruleId], references: [id], onDelete: SetNull)
+
+  @@index([status, severity])
+  @@index([ruleId, occurredAt])
+  @@index([sourceType, occurredAt])
+}
