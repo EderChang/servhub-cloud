@@ -174,6 +174,9 @@ export interface CustomerOperationsShop {
 
 export interface CustomerOperationsOverview {
   shop: CustomerOperationsShop | null;
+  shops?: CustomerOperationsShop[];
+  byShop?: Array<CustomerOperationsOverview & { shop: CustomerOperationsShop }>;
+  modules?: Record<string, Array<{ shop: CustomerOperationsShop; [key: string]: unknown }>>;
   period: string;
   range: { start: string; end: string };
   quality: { total: number; passed: number; failed: number; passRate: number; avgScore: number };
@@ -202,11 +205,11 @@ export interface CustomerOperationsOverview {
   risks: { todoCount: number; criticalCount: number; items: RiskEvent[] };
   manpower: {
     serverTime: string;
-    summary: { total: number; online: number; away: number; offline: number };
+    summary: { total: number; online: number; away: number; offline: number; break?: number; lunch?: number; meeting?: number; coaching?: number; training?: number };
     employees: Array<{
       id: string;
       name: string;
-      status: 'online' | 'away' | 'offline';
+      status: 'online' | 'away' | 'break' | 'lunch' | 'meeting' | 'coaching' | 'training' | 'offline';
       todaySeconds: number;
       liveSeconds: number;
       teams: Array<{ id: string; name: string }>;
@@ -253,6 +256,10 @@ export const customerOperationsApi = {
     request<CustomerOperationsShop[]>({ method: 'GET', url: '/customer-operations/overview/shops' }),
   getOverview: (params?: { shopId?: string; period?: string; startDate?: string; endDate?: string; teamId?: string }) =>
     request<CustomerOperationsOverview>({ method: 'GET', url: '/customer-operations/overview', params }),
+  getMetricMappings: (shopId: string) =>
+    request<{ shopId: string; responseField: string | null; satisfactionField: string | null; responseAggregate: string; satisfactionAggregate: string; availableFields: string[] }>({ method: 'GET', url: '/customer-operations/overview/mappings', params: { shopId } }),
+  updateMetricMappings: (shopId: string, data: { responseField?: string | null; satisfactionField?: string | null; responseAggregate?: string; satisfactionAggregate?: string }) =>
+    request({ method: 'PATCH', url: `/customer-operations/overview/mappings/${shopId}`, data }),
 
   getQualityTemplates: () =>
     request<QualityInspectionTemplate[]>({ method: 'GET', url: '/customer-operations/quality/templates' }),

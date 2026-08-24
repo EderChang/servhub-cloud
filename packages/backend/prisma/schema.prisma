@@ -835,7 +835,9 @@ model HrmsAttendanceSession {
   lastHeartbeatAt DateTime
   lastActivityAt  DateTime  @default(now())
   checkOutAt      DateTime?
-  status          String    @default("online") // online | away | offline
+  status          String    @default("online") // online | away | break | lunch | meeting | coaching | training | offline
+  statusStartedAt DateTime  @default(now())
+  excludedSeconds Int       @default(0) // 小休、饭点累计时长，不计入有效工时
   durationSeconds Int       @default(0)
   autoCheckedOut  Boolean   @default(false)
   checkoutReason  String? // manual | heartbeat_timeout | inactivity_timeout | admin

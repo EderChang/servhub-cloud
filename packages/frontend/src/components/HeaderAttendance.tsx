@@ -1,12 +1,13 @@
 import { useCallback, useEffect, useState } from 'react';
-import { Badge, Button, Tooltip, Typography, message, theme } from 'antd';
+import { Badge, Button, Dropdown, Tooltip, Typography, message, theme, type MenuProps } from 'antd';
 import {
   ClockCircleOutlined,
+  DownOutlined,
   LoginOutlined,
   LogoutOutlined,
 } from '@ant-design/icons';
 import dayjs from 'dayjs';
-import { hrmsApi, type HrmsAttendanceCurrent } from '../api';
+import { hrmsApi, type HrmsAttendanceCurrent, type HrmsAttendanceStatus } from '../api';
 
 const { Text } = Typography;
 
@@ -18,11 +19,37 @@ function formatDuration(seconds: number) {
   return `${String(hours).padStart(2, '0')}:${String(minutes).padStart(2, '0')}:${String(secs).padStart(2, '0')}`;
 }
 
-const statusText = {
+const statusText: Record<HrmsAttendanceStatus, string> = {
   online: '在线',
   away: '离开',
+  break: '小休',
+  lunch: '饭点',
+  meeting: '会议',
+  coaching: '辅导',
+  training: '培训',
   offline: '离线',
-} as const;
+};
+
+const statusBadge: Record<HrmsAttendanceStatus, 'success' | 'warning' | 'processing' | 'default'> = {
+  online: 'success',
+  away: 'warning',
+  break: 'processing',
+  lunch: 'processing',
+  meeting: 'processing',
+  coaching: 'processing',
+  training: 'processing',
+  offline: 'default',
+};
+
+const statusOptions: Array<{ status: Exclude<HrmsAttendanceStatus, 'offline'>; label: string }> = [
+  { status: 'online', label: '恢复签入' },
+  { status: 'away', label: '离开' },
+  { status: 'break', label: '小休' },
+  { status: 'lunch', label: '饭点' },
+  { status: 'meeting', label: '会议' },
+  { status: 'coaching', label: '辅导' },
+  { status: 'training', label: '培训' },
+];
 
 export default function HeaderAttendance({ compact = false }: { compact?: boolean }) {
   const [current, setCurrent] = useState<HrmsAttendanceCurrent | null>(null);
@@ -80,6 +107,23 @@ export default function HeaderAttendance({ compact = false }: { compact?: boolea
     }
   };
 
+  const handleStatusChange = async (nextStatus: Exclude<HrmsAttendanceStatus, 'offline'>) => {
+    if (!current?.session) {
+      message.warning('请先签到，再切换工作状态');
+      return;
+    }
+    if (nextStatus === status) return;
+    setActionLoading(true);
+    try {
+      await hrmsApi.updateAttendanceStatus(nextStatus);
+      await load();
+      message.success(`状态已切换为${statusText[nextStatus]}`);
+      window.dispatchEvent(new CustomEvent('hrms-attendance-changed'));
+    } finally {
+      setActionLoading(false);
+    }
+  };
+
   const offset = current?.session
     ? Math.max(0, clock.diff(dayjs(current.serverTime), 'second'))
     : 0;
@@ -125,8 +169,24 @@ export default function HeaderAttendance({ compact = false }: { compact?: boolea
               gap: 7,
             }}
           >
-            <Badge status={status === 'online' ? 'success' : status === 'away' ? 'warning' : 'default'} />
-            <Text type="secondary" style={{ fontSize: 12 }}>{statusText[status]}</Text>
+            <Dropdown
+              trigger={['click']}
+              disabled={!current?.session || actionLoading}
+              menu={{
+                items: statusOptions.map((item) => ({
+                  key: item.status,
+                  label: item.label,
+                  disabled: item.status === status,
+                })),
+                onClick: ({ key }) => void handleStatusChange(key as Exclude<HrmsAttendanceStatus, 'offline'>),
+              } satisfies MenuProps}
+            >
+              <Button type="text" size="small" style={{ padding: 0, height: 24 }} aria-label="切换考勤状态">
+                <Badge status={statusBadge[status]} />
+                <Text type="secondary" style={{ fontSize: 12 }}>{statusText[status]}</Text>
+                {current?.session && <DownOutlined style={{ fontSize: 9, marginLeft: 3 }} />}
+              </Button>
+            </Dropdown>
             <Text
               strong
               style={{

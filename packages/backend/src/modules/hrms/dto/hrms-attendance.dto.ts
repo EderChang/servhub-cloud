@@ -16,6 +16,12 @@ import {
 const TIME_PATTERN = /^([01]\d|2[0-3]):[0-5]\d$/;
 const SCHEDULE_STATUSES = ['scheduled', 'completed', 'cancelled'] as const;
 const EMPLOYMENT_TYPES = ['internal', 'outsourced'] as const;
+export const ATTENDANCE_STATUSES = ['online', 'away', 'break', 'lunch', 'meeting', 'coaching', 'training', 'offline'] as const;
+
+export class UpdateAttendanceStatusDto {
+  @IsIn(ATTENDANCE_STATUSES)
+  status!: (typeof ATTENDANCE_STATUSES)[number];
+}
 
 export class CreateHrmsEmployeeDto {
   @ApiProperty()

@@ -54,6 +54,20 @@ export class CustomerOperationsController {
     return this.service.getOverview(query);
   }
 
+  @Get('overview/mappings')
+  @ApiOperation({ summary: '获取店铺客服响应与满意度字段映射' })
+  @RequirePermissions({ entity: 'CustomerOperationsDashboard', action: 'read' })
+  overviewMappings(@Query('shopId') shopId: string) {
+    return this.service.getOverviewMetricMappings(shopId);
+  }
+
+  @Patch('overview/mappings/:shopId')
+  @ApiOperation({ summary: '保存店铺客服响应与满意度字段映射' })
+  @RequirePermissions({ entity: 'CustomerOperationsDashboard', action: 'update' })
+  updateOverviewMappings(@Param('shopId') shopId: string, @Body() body: Record<string, unknown>) {
+    return this.service.updateOverviewMetricMappings(shopId, body);
+  }
+
   @Get('quality/templates')
   @RequirePermissions({ entity: 'QualityInspection', action: 'read' })
   qualityTemplates() {

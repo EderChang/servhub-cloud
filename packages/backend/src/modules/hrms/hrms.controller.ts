@@ -31,6 +31,7 @@ import {
   HrmsPredictDto,
   HrmsSourceFieldsQueryDto,
   ReportAttendanceActivityDto,
+  UpdateAttendanceStatusDto,
   UpdateAttendanceSettingDto,
   UpdateHrmsBindingDto,
   UpdateHrmsEmployeeDto,
@@ -191,6 +192,15 @@ export class HrmsController {
       ipAddress: request.ip,
       userAgent: request.get('user-agent'),
     });
+  }
+
+  @Patch('attendance/status')
+  @ApiOperation({ summary: '更新当前考勤状态（小休、饭点、会议、辅导等）' })
+  updateAttendanceStatus(
+    @Body() dto: UpdateAttendanceStatusDto,
+    @CurrentUser() user: AuthenticatedUser,
+  ) {
+    return this.attendanceService.updateStatus(user.id, dto.status);
   }
 
   @Get('attendance/audits')
