@@ -1966,7 +1966,7 @@ export interface HrmsPredictionResult {
   generatedAt: string;
 }
 
-export type HrmsAttendanceStatus = 'online' | 'away' | 'offline';
+export type HrmsAttendanceStatus = 'online' | 'away' | 'break' | 'lunch' | 'meeting' | 'coaching' | 'training' | 'offline';
 
 export interface HrmsTeamRef {
   id: string;
@@ -2036,7 +2036,7 @@ export interface HrmsAttendanceCurrent {
 
 export interface HrmsOnlineBoard {
   serverTime: string;
-  summary: { total: number; online: number; away: number; offline: number };
+  summary: { total: number; online: number; away: number; break?: number; lunch?: number; meeting?: number; coaching?: number; training?: number; offline: number };
   employees: Array<
     HrmsEmployee & {
       avatar?: string | null;
@@ -2198,6 +2198,12 @@ export const hrmsApi = {
       method: 'POST',
       url: '/hrms/attendance/heartbeat',
       headers: silentHeaders,
+    }),
+  updateAttendanceStatus: (status: Exclude<HrmsAttendanceStatus, 'offline'>) =>
+    request<{ status: HrmsAttendanceStatus; session: HrmsAttendanceCurrent['session'] }>({
+      method: 'PATCH',
+      url: '/hrms/attendance/status',
+      data: { status },
     }),
   reportActivity: (data: {
     actionType: 'page_view' | 'interaction';

@@ -149,11 +149,13 @@ export class BiDataService {
     shopId: string,
     start: Date,
     end: Date,
+    mapping?: { responseField?: string | null; satisfactionField?: string | null },
   ): Promise<CustomerServiceOverviewMetrics> {
     const records = this.mergeDetailRecords(
       await this.fetchRecordsInRange(shopId, 'service', start, end),
     );
     const responseMetrics = this.collectOverviewMetric(records, [
+      ...(mapping?.responseField ? [mapping.responseField] : []),
       'avg_response_mins',
       'avgResponseMins',
       'averageResponseMins',
@@ -177,6 +179,7 @@ export class BiDataService {
       '响应达成率',
     ], 'percent');
     const satisfactionMetrics = this.collectOverviewMetric(records, [
+      ...(mapping?.satisfactionField ? [mapping.satisfactionField] : []),
       'satisfaction_rate',
       'satisfactionRate',
       'customerSatisfaction',

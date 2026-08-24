@@ -133,6 +133,7 @@ export class HrmsAttendanceService implements OnModuleInit, OnModuleDestroy {
         lastHeartbeatAt: now,
         lastActivityAt: now,
         status: 'online',
+        statusStartedAt: now,
       },
     });
     await this.writeAudit({
@@ -156,7 +157,7 @@ export class HrmsAttendanceService implements OnModuleInit, OnModuleDestroy {
     if (!active) return this.getCurrent(userId);
     await this.prisma.hrmsAttendanceSession.update({
       where: { id: active.id },
-      data: { lastHeartbeatAt: new Date(), status: 'online' },
+      data: { lastHeartbeatAt: new Date(), lastActivityAt: new Date() },
     });
     return this.getCurrent(userId);
   }
@@ -208,6 +209,30 @@ export class HrmsAttendanceService implements OnModuleInit, OnModuleDestroy {
       ...context,
     });
     return this.getCurrent(userId);
+  }
+
+  async updateStatus(userId: string, status: string) {
+    await this.refreshTimedOutSessions();
+    const active = await this.prisma.hrmsAttendanceSession.findFirst({
+      where: { userId, checkOutAt: null },
+      orderBy: { checkInAt: 'desc' },
+    });
+    if (!active) throw new BadRequestException('当前没有进行中的签到');
+    const now = new Date();
+    const excluded = ['break', 'lunch'].includes(active.status)
+      ? Math.max(0, Math.floor((now.getTime() - active.statusStartedAt.getTime()) / 1000))
+      : 0;
+    const updated = await this.prisma.hrmsAttendanceSession.update({
+      where: { id: active.id },
+      data: {
+        status,
+        statusStartedAt: now,
+        excludedSeconds: active.excludedSeconds + excluded,
+        lastHeartbeatAt: now,
+        lastActivityAt: now,
+      },
+    });
+    return { status: updated.status, session: updated };
   }
 
   async getAttendanceSetting() {
@@ -323,6 +348,11 @@ export class HrmsAttendanceService implements OnModuleInit, OnModuleDestroy {
         online: employees.filter((item) => item.status === 'online').length,
         away: employees.filter((item) => item.status === 'away').length,
         offline: employees.filter((item) => item.status === 'offline').length,
+        break: employees.filter((item) => item.status === 'break').length,
+        lunch: employees.filter((item) => item.status === 'lunch').length,
+        meeting: employees.filter((item) => item.status === 'meeting').length,
+        coaching: employees.filter((item) => item.status === 'coaching').length,
+        training: employees.filter((item) => item.status === 'training').length,
       },
       employees,
     };
@@ -1219,7 +1249,7 @@ export class HrmsAttendanceService implements OnModuleInit, OnModuleDestroy {
   }
 
   private async closeSession(
-    session: { id: string; checkInAt: Date },
+    session: { id: string; checkInAt: Date; status?: string; statusStartedAt?: Date; excludedSeconds?: number },
     checkoutAt: Date,
     reason: string,
     autoCheckedOut: boolean,
@@ -1228,6 +1258,8 @@ export class HrmsAttendanceService implements OnModuleInit, OnModuleDestroy {
       0,
       Math.floor((checkoutAt.getTime() - session.checkInAt.getTime()) / 1000),
     );
+    const excludedSeconds = (session.excludedSeconds ?? 0) + (['break', 'lunch'].includes(session.status ?? '') && session.statusStartedAt
+      ? Math.max(0, Math.floor((checkoutAt.getTime() - session.statusStartedAt.getTime()) / 1000)) : 0);
     await this.prisma.hrmsAttendanceSession.update({
       where: { id: session.id },
       data: {
@@ -1235,6 +1267,7 @@ export class HrmsAttendanceService implements OnModuleInit, OnModuleDestroy {
         lastHeartbeatAt: checkoutAt,
         status: 'offline',
         durationSeconds,
+        excludedSeconds,
         autoCheckedOut,
         checkoutReason: reason,
       },
@@ -1281,7 +1314,7 @@ export class HrmsAttendanceService implements OnModuleInit, OnModuleDestroy {
         checkInAt: { lt: end.toDate() },
         OR: [{ checkOutAt: null }, { checkOutAt: { gt: start.toDate() } }],
       },
-      select: { checkInAt: true, checkOutAt: true },
+      select: { checkInAt: true, checkOutAt: true, status: true, statusStartedAt: true, excludedSeconds: true },
     });
     return sessions.reduce((sum, session) => {
       const overlapStart = Math.max(
@@ -1292,15 +1325,21 @@ export class HrmsAttendanceService implements OnModuleInit, OnModuleDestroy {
         (session.checkOutAt ?? reference).getTime(),
         end.valueOf(),
       );
-      return sum + Math.max(0, Math.floor((overlapEnd - overlapStart) / 1000));
+      let seconds = Math.max(0, Math.floor((overlapEnd - overlapStart) / 1000));
+      let excluded = session.excludedSeconds;
+      if (['break', 'lunch'].includes(session.status)) {
+        excluded += Math.max(0, Math.floor((reference.getTime() - session.statusStartedAt.getTime()) / 1000));
+      }
+      seconds -= Math.min(seconds, excluded);
+      return sum + Math.max(0, seconds);
     }, 0);
   }
 
   private sessionSeconds(
-    session: { checkInAt: Date; checkOutAt?: Date | null },
+    session: { checkInAt: Date; checkOutAt?: Date | null; status?: string; statusStartedAt?: Date; excludedSeconds?: number },
     reference: Date,
   ) {
-    return Math.max(
+    const total = Math.max(
       0,
       Math.floor(
         ((session.checkOutAt ?? reference).getTime() -
@@ -1308,6 +1347,9 @@ export class HrmsAttendanceService implements OnModuleInit, OnModuleDestroy {
           1000,
       ),
     );
+    const excluded = (session.excludedSeconds ?? 0) + (['break', 'lunch'].includes(session.status ?? '') && session.statusStartedAt
+      ? Math.max(0, Math.floor((reference.getTime() - session.statusStartedAt.getTime()) / 1000)) : 0);
+    return Math.max(0, total - Math.min(total, excluded));
   }
 
   private async findRelevantSchedule(userId: string, reference: Date) {

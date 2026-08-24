@@ -551,19 +551,75 @@ export class CustomerOperationsService implements OnModuleInit {
     });
   }
 
+  async getOverviewMetricMappings(shopId: string) {
+    const shop = await this.prisma.biShop.findUnique({ where: { id: shopId }, select: { id: true, config: true } });
+    if (!shop) throw new NotFoundException('BI 店铺不存在');
+    const config = this.parseJson<JsonRecord>(shop.config, {});
+    const serviceMappings = await this.prisma.biFieldMapping.findMany({
+      where: { shopId, dashboardType: 'service' },
+      select: { sourceField: true, targetField: true, fieldType: true },
+      orderBy: { sortOrder: 'asc' },
+    });
+    const records = await this.prisma.biDataRecord.findMany({ where: { shopId }, take: 200, select: { data: true } });
+    const availableFields = new Set<string>();
+    for (const row of records) {
+      const parsed = this.parseJson<JsonRecord>(row.data, {});
+      Object.keys(parsed).forEach((key) => availableFields.add(key));
+    }
+    serviceMappings.forEach((item) => { availableFields.add(item.sourceField); availableFields.add(item.targetField); });
+    const mapping = (config.customerOperationsMetrics ?? {}) as JsonRecord;
+    return {
+      shopId,
+      responseField: typeof mapping.responseField === 'string' ? mapping.responseField : null,
+      satisfactionField: typeof mapping.satisfactionField === 'string' ? mapping.satisfactionField : null,
+      responseAggregate: typeof mapping.responseAggregate === 'string' ? mapping.responseAggregate : 'avg',
+      satisfactionAggregate: typeof mapping.satisfactionAggregate === 'string' ? mapping.satisfactionAggregate : 'avg',
+      availableFields: Array.from(availableFields).sort(),
+    };
+  }
+
+  async updateOverviewMetricMappings(shopId: string, input: JsonRecord) {
+    const shop = await this.prisma.biShop.findUnique({ where: { id: shopId }, select: { config: true } });
+    if (!shop) throw new NotFoundException('BI 店铺不存在');
+    const config = this.parseJson<JsonRecord>(shop.config, {});
+    config.customerOperationsMetrics = {
+      responseField: typeof input.responseField === 'string' ? input.responseField : null,
+      satisfactionField: typeof input.satisfactionField === 'string' ? input.satisfactionField : null,
+      responseAggregate: typeof input.responseAggregate === 'string' ? input.responseAggregate : 'avg',
+      satisfactionAggregate: typeof input.satisfactionAggregate === 'string' ? input.satisfactionAggregate : 'avg',
+    };
+    await this.prisma.biShop.update({ where: { id: shopId }, data: { config: this.toJson(config) } });
+    return this.getOverviewMetricMappings(shopId);
+  }
+
   async getOverview(query: OperationsOverviewQueryDto) {
     const { period, start, end } = this.dateRange(query);
-    const shop = query.shopId
+    const selectedShop = query.shopId
       ? await this.prisma.biShop.findUnique({
           where: { id: query.shopId },
           select: { id: true, name: true, shopKey: true, platform: true, status: true },
         })
-      : await this.prisma.biShop.findFirst({
-          where: { status: 'active' },
-          select: { id: true, name: true, shopKey: true, platform: true, status: true },
-          orderBy: [{ name: 'asc' }, { createdAt: 'asc' }],
-        });
-    if (query.shopId && !shop) throw new BadRequestException('所选 BI 店铺不存在');
+      : null;
+    if (query.shopId && !selectedShop) throw new BadRequestException('所选 BI 店铺不存在');
+    if (!selectedShop) {
+      const allShops = await this.prisma.biShop.findMany({ where: { status: 'active' }, select: { id: true, name: true, shopKey: true, platform: true, status: true }, orderBy: [{ name: 'asc' }, { createdAt: 'asc' }] });
+      const byShop = await Promise.all(allShops.map((shop) => this.getOverviewForShop(query, shop, period, start, end)));
+      const aggregate = (key: 'quality' | 'response' | 'tickets' | 'satisfaction' | 'risks' | 'manpower' | 'workHours' | 'projects' | 'performance') => byShop.map((item) => ({ shop: item.shop, [key]: item[key] }));
+      return {
+        shop: null,
+        shops: allShops,
+        period,
+        range: { start: start.toISOString(), end: end.toISOString() },
+        byShop,
+        modules: {
+          quality: aggregate('quality'), response: aggregate('response'), tickets: aggregate('tickets'), satisfaction: aggregate('satisfaction'), risks: aggregate('risks'), manpower: aggregate('manpower'), workHours: aggregate('workHours'), projects: aggregate('projects'), performance: aggregate('performance'),
+        },
+      };
+    }
+    return this.getOverviewForShop(query, selectedShop, period, start, end);
+  }
+
+  private async getOverviewForShop(query: OperationsOverviewQueryDto, shop: { id: string; name: string; shopKey: string; platform: string; status: string }, period: string, start: dayjs.Dayjs, end: dayjs.Dayjs) {
     const analysisQuery = {
       startDate: start.toISOString(),
       endDate: end.toISOString(),
@@ -595,9 +651,12 @@ export class CustomerOperationsService implements OnModuleInit {
         this.qualitySummary(period),
         this.projectSummary(),
         this.performanceSummary(period),
-        shop
-          ? this.biData.getCustomerServiceOverviewMetrics(shop.id, start.toDate(), end.toDate())
-          : Promise.resolve(emptyBiMetrics),
+        this.biData.getCustomerServiceOverviewMetrics(
+          shop.id,
+          start.toDate(),
+          end.toDate(),
+          await this.getOverviewMetricMappings(shop.id),
+        ),
       ]);
     const riskEvents = await this.evaluateRiskRules(query, {
       sla,

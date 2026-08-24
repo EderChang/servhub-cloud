@@ -66,10 +66,17 @@ const statusMeta: Record<
   HrmsAttendanceStatus,
   { text: string; color: string; tag: string }
 > = {
-  online: { text: '在线', color: '#22a06b', tag: 'success' },
+  online: { text: '签入', color: '#22a06b', tag: 'success' },
   away: { text: '离开', color: '#d9a514', tag: 'warning' },
+  break: { text: '小休', color: '#d9a514', tag: 'gold' },
+  lunch: { text: '饭点', color: '#fa8c16', tag: 'orange' },
+  meeting: { text: '会议', color: '#1677ff', tag: 'blue' },
+  coaching: { text: '辅导', color: '#722ed1', tag: 'purple' },
+  training: { text: '培训', color: '#13c2c2', tag: 'cyan' },
   offline: { text: '离线', color: '#98a2b3', tag: 'default' },
 };
+
+const getStatusMeta = (status: HrmsAttendanceStatus) => statusMeta[status] ?? statusMeta.offline;
 
 const auditActionMeta: Record<HrmsAuditAction, { text: string; color: string }> = {
   page_view: { text: '访问页面', color: 'blue' },
@@ -475,9 +482,9 @@ export default function HrmsAttendance() {
         <span className="hrms-status-label">
           <span
             className="hrms-status-dot"
-            style={{ background: statusMeta[status].color }}
+            style={{ background: getStatusMeta(status).color }}
           />
-          {statusMeta[status].text}
+          {getStatusMeta(status).text}
         </span>
       ),
     },
@@ -726,7 +733,7 @@ export default function HrmsAttendance() {
       dataIndex: 'status',
       width: 100,
       render: (status: HrmsAttendanceStatus) => (
-        <Tag color={statusMeta[status].tag}>{statusMeta[status].text}</Tag>
+        <Tag color={getStatusMeta(status).tag}>{getStatusMeta(status).text}</Tag>
       ),
     },
     {
@@ -837,8 +844,12 @@ export default function HrmsAttendance() {
   const onlineTab = (
     <>
       <div className="hrms-attendance-summary">
-        <div><span className="hrms-status-dot online" />在线 <strong>{board?.summary.online ?? 0}</strong></div>
+        <div><span className="hrms-status-dot online" />签入 <strong>{board?.summary.online ?? 0}</strong></div>
         <div><span className="hrms-status-dot away" />离开 <strong>{board?.summary.away ?? 0}</strong></div>
+        <div>小休 <strong>{board?.summary.break ?? 0}</strong></div>
+        <div>饭点 <strong>{board?.summary.lunch ?? 0}</strong></div>
+        <div>会议 <strong>{board?.summary.meeting ?? 0}</strong></div>
+        <div>辅导 <strong>{board?.summary.coaching ?? 0}</strong></div>
         <div><span className="hrms-status-dot offline" />离线 <strong>{board?.summary.offline ?? 0}</strong></div>
         <div>员工总数 <strong>{board?.summary.total ?? 0}</strong></div>
       </div>
