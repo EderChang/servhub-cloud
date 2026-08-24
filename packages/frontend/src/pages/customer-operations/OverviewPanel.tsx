@@ -34,7 +34,11 @@ export default function OverviewPanel() {
 
   const openMapping = async () => { const shopId = mappingShopId || (selectedShopId !== '__all__' ? selectedShopId : shops[0]?.id || ''); if (!shopId) return; const result = await customerOperationsApi.getMetricMappings(shopId); setMappingShopId(shopId); setMappingFields(result.availableFields); mappingForm.setFieldsValue(result); setMappingOpen(true); };
   const saveMapping = async () => { const values = await mappingForm.validateFields(); await customerOperationsApi.updateMetricMappings(mappingShopId, values); setMappingOpen(false); void load(); };
-  const current = selectedShopId === '__all__' ? null : data;
+  // 切换店铺时，上一轮“全部店铺”或其他店铺的响应可能仍在 state 中。
+  // 在新响应确认属于当前店铺前不要把聚合响应当成单店铺数据读取，
+  // 否则 quality/response 等字段为空会导致页面渲染异常。
+  const current =
+    selectedShopId === '__all__' || data?.shop?.id !== selectedShopId ? null : data;
   const overallRows = data?.byShop ?? [];
   const risks = current?.risks.items ?? [];
   const manpower = current?.manpower.employees ?? [];
