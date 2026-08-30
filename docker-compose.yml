@@ -152,6 +152,7 @@ services:
     build:
       context: .
       dockerfile: Dockerfile.frontend
+    image: servhub-frontend:local
     container_name: ${SERVHUB_CONTAINER_PREFIX:-servhub}_frontend
     restart: unless-stopped
     depends_on:
