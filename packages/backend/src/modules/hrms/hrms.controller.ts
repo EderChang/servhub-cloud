@@ -31,12 +31,14 @@ import {
   HrmsPredictDto,
   HrmsSourceFieldsQueryDto,
   ReportAttendanceActivityDto,
+  UpdateAttendanceStatusDto,
   UpdateAttendanceSettingDto,
   UpdateHrmsBindingDto,
   UpdateHrmsEmployeeDto,
   UpdateHrmsSettingsDto,
   UpdateScheduleDto,
   UpdateShiftTemplateDto,
+  UpdateWorkHoursCalculationModeDto,
 } from './dto';
 import { HrmsService } from './hrms.service';
 import { HrmsAttendanceService } from './hrms-attendance.service';
@@ -193,6 +195,15 @@ export class HrmsController {
     });
   }
 
+  @Patch('attendance/status')
+  @ApiOperation({ summary: '更新当前考勤状态（小休、饭点、会议、辅导等）' })
+  updateAttendanceStatus(
+    @Body() dto: UpdateAttendanceStatusDto,
+    @CurrentUser() user: AuthenticatedUser,
+  ) {
+    return this.attendanceService.updateStatus(user.id, dto.status);
+  }
+
   @Get('attendance/audits')
   @ApiOperation({ summary: '员工操作审计记录' })
   @RequirePermissions({ entity: 'HrmsAudit', action: 'read' })
@@ -211,6 +222,20 @@ export class HrmsController {
   @RequirePermissions({ entity: 'HrmsAttendance', action: 'update' })
   updateInactivitySettings(@Body() dto: UpdateAttendanceSettingDto) {
     return this.attendanceService.updateAttendanceSetting(dto);
+  }
+
+  @Get('attendance/work-hours-mode')
+  @ApiOperation({ summary: '获取工时计算模式' })
+  @RequirePermissions({ entity: 'HrmsAttendance', action: 'read' })
+  getWorkHoursMode() {
+    return this.attendanceService.getWorkHoursCalculationMode();
+  }
+
+  @Put('attendance/work-hours-mode')
+  @ApiOperation({ summary: '更新工时计算模式' })
+  @RequirePermissions({ entity: 'HrmsAttendance', action: 'update' })
+  updateWorkHoursMode(@Body() dto: UpdateWorkHoursCalculationModeDto) {
+    return this.attendanceService.updateWorkHoursCalculationMode(dto);
   }
 
   @Get('attendance/online')

@@ -16,6 +16,12 @@ import {
 const TIME_PATTERN = /^([01]\d|2[0-3]):[0-5]\d$/;
 const SCHEDULE_STATUSES = ['scheduled', 'completed', 'cancelled'] as const;
 const EMPLOYMENT_TYPES = ['internal', 'outsourced'] as const;
+export const ATTENDANCE_STATUSES = ['online', 'away', 'break', 'lunch', 'meeting', 'coaching', 'training', 'offline'] as const;
+
+export class UpdateAttendanceStatusDto {
+  @IsIn(ATTENDANCE_STATUSES)
+  status!: (typeof ATTENDANCE_STATUSES)[number];
+}
 
 export class CreateHrmsEmployeeDto {
   @ApiProperty()
@@ -270,4 +276,13 @@ export class UpdateAttendanceSettingDto {
   @Min(1)
   @Max(480)
   inactivityMinutes!: number;
+}
+
+export const WORK_HOURS_CALCULATION_MODES = ['session_based', 'first_last_check'] as const;
+export type WorkHoursCalculationMode = (typeof WORK_HOURS_CALCULATION_MODES)[number];
+
+export class UpdateWorkHoursCalculationModeDto {
+  @ApiProperty({ enum: WORK_HOURS_CALCULATION_MODES, description: '工时计算模式：session_based=会话累计模式，first_last_check=首末次签入签出模式' })
+  @IsIn(WORK_HOURS_CALCULATION_MODES)
+  mode!: WorkHoursCalculationMode;
 }

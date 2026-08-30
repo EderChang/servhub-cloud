@@ -370,6 +370,15 @@ docker compose --project-name servhub --env-file .env.production -f docker-compo
 # 重新启动
 docker compose --project-name servhub --env-file .env.production -f docker-compose.yml up -d</code></pre></div>
 
+        <h3>8.5 客服运营总览与考勤规则</h3>
+        <p>客服运营总览支持“全部店铺（整体）”和单店铺两种范围。整体视图按模块逐店铺列出质检、响应时效、工单、满意度、人力和有效工时，单店铺视图用于查看员工明细。</p>
+        <ul>
+          <li>响应时效、满意度字段在总览顶部的“指标字段映射”中按店铺单独配置；字段来源必须来自 BI 的客服（service）数据集。</li>
+          <li>当日人力支持按团队筛选，状态包括签入、离开、小休、饭点、会议、辅导、培训和签出。</li>
+          <li>有效工时按签到区间计算，小休和饭点时长自动扣除；会议、辅导、培训默认计入有效工时。利用率/出勤率用于对比有效工时与排班应出勤时长。</li>
+        </ul>
+        <div class="note"><strong>更新后检查：</strong>重新部署后打开客服运营总览，分别验证全部店铺、单店铺、团队筛选和字段映射；如状态显示为英文，先确认前端构建产物已更新。</div>
+
         <h2 id="security">9. 安全运维</h2>
         <ul><li>主站优先通过 HTTPS 反向代理提供服务，不直接暴露数据库端口。</li><li><code>.env.production</code>、<code>.secrets</code> 和备份目录权限设为 600/700。</li><li>管理员密码、Gitee Token、SMTP 密码和授权 Secret 不进入聊天、工单截图或 Git。</li><li>安装向导端口只在安装期间对单个管理 IP 开放。</li><li>定期轮换管理员密码、API Token、JWT 和邮件密钥。</li><li>JWT 密钥轮换会使现有登录会话失效，应提前通知用户。</li><li>备份必须异地、加密并经过恢复验证。</li></ul>
         <h3>9.1 数据库密码轮换</h3>

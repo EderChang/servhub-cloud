@@ -15,7 +15,6 @@ const DEFAULTS: SessionSecuritySettings = {
   autoRefreshEnabled: true,
   idleLogoutEnabled: true,
   idleTimeoutMinutes: 30,
-  singleDeviceLogin: true,
   allowExternalPasswordLogin: false,
 };
 
@@ -57,13 +56,6 @@ export default function SessionSecuritySettingsPanel() {
         <Title level={5} style={{ margin: 0 }}>账号与会话安全</Title>
         <Text type="secondary">以下策略统一应用于所有普通登录账号，不影响 API Token。</Text>
       </div>
-
-      <Alert
-        type="info"
-        showIcon
-        style={{ marginBottom: 16 }}
-        message="单设备登录启用后，同一账号在新设备登录会立即使旧设备会话失效。"
-      />
 
       <Spin spinning={loading}>
         <Form form={form} layout="vertical" initialValues={DEFAULTS}>
@@ -116,15 +108,6 @@ export default function SessionSecuritySettingsPanel() {
                 disabled={!idleEnabled}
                 style={{ width: 220 }}
               />
-            </Form.Item>
-
-            <Form.Item
-              name="singleDeviceLogin"
-              label="每个账号仅允许一台设备登录"
-              valuePropName="checked"
-              extra="新设备登录成功后，旧设备在下一次请求时立即下线。"
-            >
-              <Switch checkedChildren="单设备" unCheckedChildren="允许多设备" />
             </Form.Item>
 
             <Form.Item
