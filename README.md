@@ -28,9 +28,9 @@
 
 默认访问端口为 `8090`，管理员账号为 `admin`。首次安装自动生成的管理员密码会在结束时显示一次，请立即保存并在登录后修改。
 
-Gitee Token 只在 Git 凭据提示中输入，Client Key 只写入服务器的 `.secrets/license-client-key`。两者都不应写入 Git remote、命令历史或项目文件。
+Gitee Token 只在 Git 凭据提示中输入，不应写入 Git remote、命令历史或项目文件。
 
-已有服务器更新时也可以重复执行同一条命令。安装器会保留 `.env.production`、授权 Secret 和 Docker 数据卷，不执行 `down -v`，也不会强制覆盖存在本地改动的源码。
+已有服务器更新时也可以重复执行同一条命令。安装器会保留 `.env.production` 和 Docker 数据卷，不执行 `down -v`，也不会强制覆盖存在本地改动的源码。
 
 ### 手动 Docker 部署
 
@@ -38,10 +38,10 @@ Gitee Token 只在 Git 凭据提示中输入，Client Key 只写入服务器的 
 git clone --depth 1 https://gitee.com/xelloss-zhanggangan/sverhub.git /opt/sverhub
 cd /opt/sverhub
 chmod +x deploy.sh setup-wizard.sh
-
-# 准备 .secrets/license-client-key 后执行
 ./deploy.sh
 ```
+
+首次启动后进入激活页面，输入激活码即可完成激活使用。
 
 ### 生产环境嵌入代理
 
@@ -53,8 +53,6 @@ EMBED_PROXY_SECRET=请替换为至少32位的高强度随机值
 ```
 
 将 `embed.example.com` 的反向代理上游指向部署服务器的 `8091` 端口，并确保该域名已配置有效 HTTPS 证书。主站和 `embed-proxy` 服务必须使用完全相同的 `EMBED_PROXY_SECRET`；缺少生产代理地址时，后端会明确拒绝创建兼容嵌入会话，避免错误回退到本机地址。
-
-首次启动后进入激活页面，使用授权服务器（cdkf.work）生成的激活码完成激活即可使用。
 
 ## License
 
