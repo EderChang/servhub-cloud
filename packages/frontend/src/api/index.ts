@@ -879,7 +879,6 @@ export interface SessionSecuritySettings {
   autoRefreshEnabled: boolean;
   idleLogoutEnabled: boolean;
   idleTimeoutMinutes: number;
-  singleDeviceLogin: boolean;
   allowExternalPasswordLogin: boolean;
 }
 

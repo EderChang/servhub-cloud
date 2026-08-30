@@ -120,30 +120,28 @@ export class AuthService implements OnModuleInit {
       accessTokenMinutes: policy.accessTokenMinutes,
     });
 
-    if (policy.singleDeviceLogin) {
-      // 仅吊销「同一 deviceId 下的旧会话」以及「没有 deviceId 的历史旧会话」。
-      // 不再清空其他 deviceId 的会话，避免：
-      //   用户在同一浏览器不同 tab 登录第三方嵌入页 -> 共享 localStorage deviceId ->
-      //   重新登录 ServHub -> 把主站 deviceId 的会话全部踢掉线。
-      const currentDeviceId = dto.deviceId?.trim() || null;
-      const orWhere: Array<Record<string, unknown>> = [];
-      if (currentDeviceId) {
-        orWhere.push({ deviceId: currentDeviceId });
-      }
-      orWhere.push({ deviceId: null });
-      await this.prisma.refreshToken.updateMany({
-        where: {
-          userId: user.id,
-          id: { not: tokens.sessionId },
-          revokedAt: null,
-          OR: orWhere,
-        },
-        data: {
-          revokedAt: new Date(),
-          revokedReason: 'replaced_by_new_login',
-        },
-      });
+    // 单设备登录：吊销同一 deviceId 下的旧会话以及没有 deviceId 的历史旧会话。
+    // 不再清空其他 deviceId 的会话，避免：
+    //   用户在同一浏览器不同 tab 登录第三方嵌入页 -> 共享 localStorage deviceId ->
+    //   重新登录 ServHub -> 把主站 deviceId 的会话全部踢掉线。
+    const currentDeviceId = dto.deviceId?.trim() || null;
+    const orWhere: Array<Record<string, unknown>> = [];
+    if (currentDeviceId) {
+      orWhere.push({ deviceId: currentDeviceId });
     }
+    orWhere.push({ deviceId: null });
+    await this.prisma.refreshToken.updateMany({
+      where: {
+        userId: user.id,
+        id: { not: tokens.sessionId },
+        revokedAt: null,
+        OR: orWhere,
+      },
+      data: {
+        revokedAt: new Date(),
+        revokedReason: 'replaced_by_new_login',
+      },
+    });
 
     await this.prisma.user.update({
       where: { id: user.id },
@@ -443,14 +441,13 @@ export class AuthService implements OnModuleInit {
     await this.prisma.refreshToken.updateMany({
       where: {
         userId: token.userId,
-        ...(policy.singleDeviceLogin
-          ? { id: { not: tokens.sessionId }, OR: refreshOrWhere }
-          : { id: token.id }),
+        id: { not: tokens.sessionId },
+        OR: refreshOrWhere,
         revokedAt: null,
       },
       data: {
         revokedAt: new Date(),
-        revokedReason: policy.singleDeviceLogin ? 'rotated_single_device_session' : 'token_rotated',
+        revokedReason: 'rotated_single_device_session',
       },
     });
 

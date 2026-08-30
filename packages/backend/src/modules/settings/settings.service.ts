@@ -26,7 +26,6 @@ export const DEFAULT_SESSION_SECURITY_SETTINGS: SessionSecuritySettingsDto = {
   autoRefreshEnabled: true,
   idleLogoutEnabled: true,
   idleTimeoutMinutes: 30,
-  singleDeviceLogin: true,
   allowExternalPasswordLogin: false,
 };
 
@@ -338,10 +337,6 @@ export class SettingsService {
         1440,
         DEFAULT_SESSION_SECURITY_SETTINGS.idleTimeoutMinutes,
       ),
-      singleDeviceLogin:
-        typeof saved?.singleDeviceLogin === 'boolean'
-          ? saved.singleDeviceLogin
-          : DEFAULT_SESSION_SECURITY_SETTINGS.singleDeviceLogin,
       allowExternalPasswordLogin:
         typeof saved?.allowExternalPasswordLogin === 'boolean'
           ? saved.allowExternalPasswordLogin
@@ -360,7 +355,6 @@ export class SettingsService {
       autoRefreshEnabled: Boolean(settings.autoRefreshEnabled),
       idleLogoutEnabled: Boolean(settings.idleLogoutEnabled),
       idleTimeoutMinutes: this.clampInteger(settings.idleTimeoutMinutes, 5, 1440, 30),
-      singleDeviceLogin: Boolean(settings.singleDeviceLogin),
       allowExternalPasswordLogin: Boolean(settings.allowExternalPasswordLogin),
     };
     await this.set(SESSION_SECURITY_SETTING_KEY, normalized, 'json');

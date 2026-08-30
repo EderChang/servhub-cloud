@@ -22,9 +22,6 @@ export class SessionSecuritySettingsDto {
   @Max(1440)
   idleTimeoutMinutes!: number;
 
-  @IsBoolean()
-  singleDeviceLogin!: boolean;
-
   @IsOptional()
   @IsBoolean()
   allowExternalPasswordLogin?: boolean;
