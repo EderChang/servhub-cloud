@@ -32,6 +32,7 @@ import {
   ClearOutlined,
   SafetyCertificateOutlined,
   BgColorsOutlined,
+  ClockCircleOutlined,
 } from '@ant-design/icons';
 
 import { settingsApi } from '../../api';
@@ -45,6 +46,7 @@ import NotificationSoundSettingsPanel from './NotificationSoundSettingsPanel';
 import MailSettingsPanel from './MailSettingsPanel';
 import SessionSecuritySettingsPanel from './SessionSecuritySettingsPanel';
 import ThemeSettingsPanel from './ThemeSettingsPanel';
+import AttendanceSettingsPanel from './AttendanceSettingsPanel';
 import './settings.css';
 
 const { Title, Text } = Typography;
@@ -396,6 +398,16 @@ export default function Settings() {
               </Space>
             ),
             children: <CleanupSettingsPanel />,
+          },
+          {
+            key: 'attendance',
+            label: (
+              <Space size={6}>
+                <ClockCircleOutlined />
+                考勤设置
+              </Space>
+            ),
+            children: <AttendanceSettingsPanel />,
           },
           {
             key: 'session-security',

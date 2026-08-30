@@ -2291,6 +2291,17 @@ export const hrmsApi = {
       url: '/hrms/attendance/inactivity-settings',
       data: { inactivityMinutes },
     }),
+  getWorkHoursCalculationMode: () =>
+    request<{ mode: 'session_based' | 'first_last_check' }>({
+      method: 'GET',
+      url: '/hrms/attendance/work-hours-mode',
+    }),
+  updateWorkHoursCalculationMode: (mode: 'session_based' | 'first_last_check') =>
+    request<{ mode: 'session_based' | 'first_last_check' }>({
+      method: 'PUT',
+      url: '/hrms/attendance/work-hours-mode',
+      data: { mode },
+    }),
   getAttendanceLogs: (params?: { startDate?: string; endDate?: string; userId?: string; teamId?: string }) =>
     request<{
       range: { start: string; end: string };
