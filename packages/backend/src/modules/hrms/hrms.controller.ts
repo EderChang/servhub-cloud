@@ -38,6 +38,7 @@ import {
   UpdateHrmsSettingsDto,
   UpdateScheduleDto,
   UpdateShiftTemplateDto,
+  UpdateWorkHoursCalculationModeDto,
 } from './dto';
 import { HrmsService } from './hrms.service';
 import { HrmsAttendanceService } from './hrms-attendance.service';
@@ -221,6 +222,20 @@ export class HrmsController {
   @RequirePermissions({ entity: 'HrmsAttendance', action: 'update' })
   updateInactivitySettings(@Body() dto: UpdateAttendanceSettingDto) {
     return this.attendanceService.updateAttendanceSetting(dto);
+  }
+
+  @Get('attendance/work-hours-mode')
+  @ApiOperation({ summary: '获取工时计算模式' })
+  @RequirePermissions({ entity: 'HrmsAttendance', action: 'read' })
+  getWorkHoursMode() {
+    return this.attendanceService.getWorkHoursCalculationMode();
+  }
+
+  @Put('attendance/work-hours-mode')
+  @ApiOperation({ summary: '更新工时计算模式' })
+  @RequirePermissions({ entity: 'HrmsAttendance', action: 'update' })
+  updateWorkHoursMode(@Body() dto: UpdateWorkHoursCalculationModeDto) {
+    return this.attendanceService.updateWorkHoursCalculationMode(dto);
   }
 
   @Get('attendance/online')

@@ -10,6 +10,7 @@ import { Workbook } from 'exceljs';
 import dayjs, { Dayjs } from 'dayjs';
 import { PrismaService } from '../../prisma/prisma.service';
 import { loadExcelWorkbook } from '../../common/utils/excel';
+import { SettingsService } from '../settings/settings.service';
 import {
   AttendanceAuditQueryDto,
   AttendanceRangeQueryDto,
@@ -21,6 +22,8 @@ import {
   UpdateHrmsEmployeeDto,
   UpdateScheduleDto,
   UpdateShiftTemplateDto,
+  UpdateWorkHoursCalculationModeDto,
+  type WorkHoursCalculationMode,
 } from './dto';
 
 const AWAY_AFTER_SECONDS = 3 * 60;
@@ -29,12 +32,17 @@ const SWEEP_INTERVAL_MS = Math.max(
   30_000,
   Number.parseInt(process.env.ATTENDANCE_SWEEP_INTERVAL_MS || '60000', 10) || 60_000,
 );
+const WORK_HOURS_MODE_SETTING_KEY = 'hrms.workHoursCalculationMode';
+const DEFAULT_WORK_HOURS_MODE: WorkHoursCalculationMode = 'session_based';
 
 @Injectable()
 export class HrmsAttendanceService implements OnModuleInit, OnModuleDestroy {
   private sweepTimer?: NodeJS.Timeout;
 
-  constructor(private readonly prisma: PrismaService) {}
+  constructor(
+    private readonly prisma: PrismaService,
+    private readonly settingsService: SettingsService,
+  ) {}
 
   async onModuleInit() {
     await this.ensureDefaultShift();
@@ -251,6 +259,21 @@ export class HrmsAttendanceService implements OnModuleInit, OnModuleDestroy {
     });
   }
 
+  async getWorkHoursCalculationMode(): Promise<{ mode: WorkHoursCalculationMode }> {
+    const mode = await this.settingsService.get<WorkHoursCalculationMode>(
+      WORK_HOURS_MODE_SETTING_KEY,
+      DEFAULT_WORK_HOURS_MODE,
+    );
+    const validModes: WorkHoursCalculationMode[] = ['session_based', 'first_last_check'];
+    const validMode = validModes.includes(mode) ? mode : DEFAULT_WORK_HOURS_MODE;
+    return { mode: validMode };
+  }
+
+  async updateWorkHoursCalculationMode(dto: UpdateWorkHoursCalculationModeDto): Promise<{ mode: WorkHoursCalculationMode }> {
+    await this.settingsService.set(WORK_HOURS_MODE_SETTING_KEY, dto.mode, 'string');
+    return { mode: dto.mode };
+  }
+
   async listOperationAudits(query: AttendanceAuditQueryDto) {
     const { start, end } = this.resolveRange(query, 'week');
     const items = await this.prisma.hrmsOperationAudit.findMany({
@@ -292,6 +315,7 @@ export class HrmsAttendanceService implements OnModuleInit, OnModuleDestroy {
   async getOnlineBoard(teamId?: string) {
     await this.refreshTimedOutSessions();
     const now = new Date();
+    const { mode: workHoursMode } = await this.getWorkHoursCalculationMode();
     const users = await this.prisma.user.findMany({
       where: {
         deletedAt: null,
@@ -337,6 +361,7 @@ export class HrmsAttendanceService implements OnModuleInit, OnModuleDestroy {
             dayStart,
             dayEnd,
             now,
+            workHoursMode,
           ),
         };
       }),
@@ -1025,6 +1050,7 @@ export class HrmsAttendanceService implements OnModuleInit, OnModuleDestroy {
     await this.refreshTimedOutSessions();
     const { start, end } = this.resolveRange(query, 'month');
     const now = new Date();
+    const { mode: workHoursMode } = await this.getWorkHoursCalculationMode();
     const employees = await this.prisma.hrmsEmployee.findMany({
       where: {
         isActive: true,
@@ -1052,7 +1078,7 @@ export class HrmsAttendanceService implements OnModuleInit, OnModuleDestroy {
     const rows = await Promise.all(
       employees.map(async (employee) => {
         const actualSeconds = employee.userId
-          ? await this.calculateUserSeconds(employee.userId, start, end, now)
+          ? await this.calculateUserSeconds(employee.userId, start, end, now, workHoursMode)
           : 0;
         const scheduledMinutes = employee.schedules.reduce(
           (sum, item) => sum + item.scheduledMinutes,
@@ -1307,6 +1333,23 @@ export class HrmsAttendanceService implements OnModuleInit, OnModuleDestroy {
     start: Dayjs,
     end: Dayjs,
     reference: Date,
+    mode?: WorkHoursCalculationMode,
+  ) {
+    const calculationMode = mode ?? (await this.getWorkHoursCalculationMode()).mode;
+    if (calculationMode === 'first_last_check') {
+      return this.calculateUserSecondsFirstLastCheck(userId, start, end, reference);
+    }
+    return this.calculateUserSecondsSessionBased(userId, start, end, reference);
+  }
+
+  /**
+   * 会话累计模式：累加每个签入会话的有效时长（扣除小休、饭点等排除时间）
+   */
+  private async calculateUserSecondsSessionBased(
+    userId: string,
+    start: Dayjs,
+    end: Dayjs,
+    reference: Date,
   ) {
     const sessions = await this.prisma.hrmsAttendanceSession.findMany({
       where: {
@@ -1333,6 +1376,104 @@ export class HrmsAttendanceService implements OnModuleInit, OnModuleDestroy {
       seconds -= Math.min(seconds, excluded);
       return sum + Math.max(0, seconds);
     }, 0);
+  }
+
+  /**
+   * 首末次签入签出模式：按天计算首次签入到最后一次签出的时长，扣除排除时间
+   */
+  private async calculateUserSecondsFirstLastCheck(
+    userId: string,
+    start: Dayjs,
+    end: Dayjs,
+    reference: Date,
+  ) {
+    const sessions = await this.prisma.hrmsAttendanceSession.findMany({
+      where: {
+        userId,
+        checkInAt: { lt: end.toDate() },
+        OR: [{ checkOutAt: null }, { checkOutAt: { gt: start.toDate() } }],
+      },
+      select: { checkInAt: true, checkOutAt: true, status: true, statusStartedAt: true, excludedSeconds: true },
+      orderBy: { checkInAt: 'asc' },
+    });
+
+    if (sessions.length === 0) return 0;
+
+    // 按天分组，计算每天的首次签入和末次签出
+    const dayMap = new Map<string, { firstCheckIn: Date; lastCheckOut: Date; excludedSeconds: number }>();
+
+    for (const session of sessions) {
+      const checkInDay = dayjs(session.checkInAt).format('YYYY-MM-DD');
+      const checkOutTime = session.checkOutAt ?? reference;
+      const checkOutDay = dayjs(checkOutTime).format('YYYY-MM-DD');
+
+      // 处理跨天的会话：按天拆分
+      let currentDay = dayjs(session.checkInAt).startOf('day');
+      const sessionEnd = dayjs(checkOutTime);
+
+      while (currentDay.isBefore(sessionEnd.startOf('day').add(1, 'day'))) {
+        const dayKey = currentDay.format('YYYY-MM-DD');
+        const dayStart = currentDay;
+        const dayEnd = currentDay.add(1, 'day');
+
+        // 计算当前天内的会话起止时间
+        const sessionStartInDay = dayjs(session.checkInAt).isAfter(dayStart) ? dayjs(session.checkInAt) : dayStart;
+        const sessionEndInDay = dayjs(checkOutTime).isBefore(dayEnd) ? dayjs(checkOutTime) : dayEnd;
+
+        if (sessionStartInDay.isBefore(sessionEndInDay)) {
+          const existing = dayMap.get(dayKey);
+          if (!existing) {
+            dayMap.set(dayKey, {
+              firstCheckIn: sessionStartInDay.toDate(),
+              lastCheckOut: sessionEndInDay.toDate(),
+              excludedSeconds: 0,
+            });
+          } else {
+            if (sessionStartInDay.toDate().getTime() < existing.firstCheckIn.getTime()) {
+              existing.firstCheckIn = sessionStartInDay.toDate();
+            }
+            if (sessionEndInDay.toDate().getTime() > existing.lastCheckOut.getTime()) {
+              existing.lastCheckOut = sessionEndInDay.toDate();
+            }
+          }
+        }
+
+        currentDay = currentDay.add(1, 'day');
+      }
+
+      // 按比例分配排除时间到各天（简化：全部加到签入当天）
+      const dayKey = checkInDay;
+      const dayData = dayMap.get(dayKey);
+      if (dayData) {
+        let excluded = session.excludedSeconds;
+        // 当前处于小休/饭点状态的时间
+        if (['break', 'lunch'].includes(session.status) && session.statusStartedAt) {
+          const statusStart = dayjs(session.statusStartedAt);
+          const now = dayjs(reference);
+          if (statusStart.isBefore(now)) {
+            excluded += Math.max(0, Math.floor((now.valueOf() - statusStart.valueOf()) / 1000));
+          }
+        }
+        dayData.excludedSeconds += excluded;
+      }
+    }
+
+    // 汇总所有天的工时，并限制在查询范围内
+    let totalSeconds = 0;
+    const rangeStart = start.valueOf();
+    const rangeEnd = end.valueOf();
+
+    for (const dayData of dayMap.values()) {
+      const effectiveStart = Math.max(dayData.firstCheckIn.getTime(), rangeStart);
+      const effectiveEnd = Math.min(dayData.lastCheckOut.getTime(), rangeEnd);
+      if (effectiveEnd > effectiveStart) {
+        let daySeconds = Math.floor((effectiveEnd - effectiveStart) / 1000);
+        daySeconds -= Math.min(daySeconds, dayData.excludedSeconds);
+        totalSeconds += Math.max(0, daySeconds);
+      }
+    }
+
+    return totalSeconds;
   }
 
   private sessionSeconds(

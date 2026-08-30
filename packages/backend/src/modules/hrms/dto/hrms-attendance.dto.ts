@@ -277,3 +277,12 @@ export class UpdateAttendanceSettingDto {
   @Max(480)
   inactivityMinutes!: number;
 }
+
+export const WORK_HOURS_CALCULATION_MODES = ['session_based', 'first_last_check'] as const;
+export type WorkHoursCalculationMode = (typeof WORK_HOURS_CALCULATION_MODES)[number];
+
+export class UpdateWorkHoursCalculationModeDto {
+  @ApiProperty({ enum: WORK_HOURS_CALCULATION_MODES, description: '工时计算模式：session_based=会话累计模式，first_last_check=首末次签入签出模式' })
+  @IsIn(WORK_HOURS_CALCULATION_MODES)
+  mode!: WorkHoursCalculationMode;
+}
