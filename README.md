@@ -24,7 +24,7 @@
 
 本项目使用 Gitee 私有仓库。全新服务器请先使用 Git HTTPS 和临时内存凭据缓存克隆安装程序，再运行一键安装器。不要使用未认证的 raw 地址，也不要把 Token 拼进仓库 URL。
 
-完整命令、更新步骤和常见错误见：[ServHub 私有仓库安装与故障排查手册](docs/ServHub-私有仓库安装与故障排查手册.md)。
+完整命令、更新步骤和常见错误见：[ServHub 安装更新与运维手册](docs/ServHub-安装更新与运维手册.html)。
 
 默认访问端口为 `8090`，管理员账号为 `admin`。首次安装自动生成的管理员密码会在结束时显示一次，请立即保存并在登录后修改。
 
@@ -58,4 +58,6 @@ EMBED_PROXY_SECRET=请替换为至少32位的高强度随机值
 
 ## License
 
-本系统使用基于激活码的授权机制，商业使用请联系 EderChang@outlook.com 获取授权。
+本系统使用基于激活码的授权机制，商业使用请联系微信：`unknownuser0726`。
+
+免费试用申请：[https://cdkf.work/auth/trial](https://cdkf.work/auth/trial)
