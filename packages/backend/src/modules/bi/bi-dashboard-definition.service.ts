@@ -2,7 +2,9 @@ import {
   BadRequestException,
   ConflictException,
   Injectable,
+  Logger,
   NotFoundException,
+  OnModuleInit,
 } from '@nestjs/common';
 import { Prisma } from '@prisma/client';
 
@@ -46,8 +48,18 @@ const BUILTIN_DASHBOARD_DEFINITIONS = [
 ] as const;
 
 @Injectable()
-export class BiDashboardDefinitionService {
+export class BiDashboardDefinitionService implements OnModuleInit {
+  private readonly logger = new Logger(BiDashboardDefinitionService.name);
+
   constructor(private readonly prisma: PrismaService) {}
+
+  async onModuleInit() {
+    try {
+      await this.ensureBuiltinDefinitions();
+    } catch (err) {
+      this.logger.error(`初始化内置看板定义失败: ${err}`);
+    }
+  }
 
   async list(includeInactive = false) {
     await this.ensureBuiltinDefinitions();

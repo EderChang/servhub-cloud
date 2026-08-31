@@ -202,7 +202,7 @@ export default function BiConfig() {
 
   const loadShops = useCallback(async () => {
     try {
-      const res = await biApi.getShops({ limit: 100, offset: 0 });
+      const res = await biApi.getShops({ page: 1, pageSize: 200 });
       setShops(res.items || []);
     } catch {}
   }, []);
@@ -335,7 +335,12 @@ export default function BiConfig() {
   }, [loadDatasets]);
 
   useEffect(() => {
-    if (shops.length > 0 && !mappingShopId) {
+    if (shops.length === 0) {
+      if (mappingShopId) setMappingShopId('');
+      return;
+    }
+    const exists = shops.some((s) => s.id === mappingShopId);
+    if (!exists) {
       setMappingShopId(shops[0].id);
     }
   }, [shops, mappingShopId]);
