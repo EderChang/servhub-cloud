@@ -1,0 +1,85 @@
+import { Body, Controller, Delete, ForbiddenException, Get, Param, Patch, Post, Query, Res, UploadedFile, UseGuards, UseInterceptors, Injectable, CanActivate, ExecutionContext, BadRequestException } from '@nestjs/common';
+import { FileInterceptor } from '@nestjs/platform-express';
+import { Reflector } from '@nestjs/core';
+import type { Response } from 'express';
+import { AuthenticatedUser, CurrentUser } from '../../common/decorators/current-user.decorator';
+import { PERMISSIONS_KEY, RequiredPermission, RequirePermissions } from '../../common/decorators/permissions.decorator';
+import { HrmsManagementService } from './hrms-management.service';
+
+@Injectable()
+export class HrmsManagementScopeGuard implements CanActivate {
+  constructor(private readonly reflector: Reflector) {}
+  canActivate(context: ExecutionContext) {
+    const user: AuthenticatedUser = context.switchToHttp().getRequest().user;
+    const requirements = this.reflector.getAllAndOverride<RequiredPermission[]>(PERMISSIONS_KEY, [context.getHandler(), context.getClass()]);
+    const action = requirements?.[0]?.action ?? 'read';
+    if (user.type !== 'user' || (!user.roles.includes('admin') && !user.permissions.some(p => (p.entity === 'HrmsManagement' || p.entity === '*') && (p.action === action || p.action === '*') && p.scope === 'all'))) throw new ForbiddenException('管理后台需要全局 HRMS 管理权限');
+    return true;
+  }
+}
+
+@Controller('hrms/management')
+@UseGuards(HrmsManagementScopeGuard)
+@RequirePermissions({ entity: 'HrmsManagement', action: 'read' })
+export class HrmsManagementController {
+  constructor(private readonly service: HrmsManagementService) {}
+  @Get('snapshot') snapshot(@Query() query: unknown) { return this.service.snapshot(query); }
+  @Patch('settings') @RequirePermissions({ entity: 'HrmsManagement', action: 'update' })
+  settings(@Body() body: unknown) { return this.service.saveSettings(body); }
+  @Post('schedules/generate') @RequirePermissions({ entity: 'HrmsManagement', action: 'create' })
+  generateSchedule(@Body() body: unknown) { return this.service.generateSchedule(body); }
+  @Patch('schedules/batch') @RequirePermissions({ entity: 'HrmsManagement', action: 'update' })
+  schedules(@Body() body: unknown) { return this.service.updateSchedules(body); }
+  @Post('employees/:id/password') @RequirePermissions({ entity: 'HrmsManagement', action: 'update' })
+  password(@Param('id') id: string, @Body() body: unknown) { return this.service.resetPassword(id, body); }
+  @Post('leaves') @RequirePermissions({ entity: 'HrmsManagement', action: 'create' })
+  leave(@Body() body: unknown) { return this.service.saveLeave(body); }
+  @Patch('leaves/:id') @RequirePermissions({ entity: 'HrmsManagement', action: 'update' })
+  approveLeave(@Param('id') id: string, @Body() body: unknown, @CurrentUser() user: AuthenticatedUser) { return this.service.approveLeave(id, body, user.id); }
+  @Delete('leaves/:id') @RequirePermissions({ entity: 'HrmsManagement', action: 'delete' })
+  deleteLeave(@Param('id') id: string) { return this.service.deleteLeave(id); }
+  @Post('payrolls/generate') @RequirePermissions({ entity: 'HrmsManagement', action: 'create' })
+  generatePayroll(@Body() body: unknown) { return this.service.generatePayroll(body); }
+  @Patch('payrolls/:id') @RequirePermissions({ entity: 'HrmsManagement', action: 'update' })
+  payroll(@Param('id') id: string, @Body() body: unknown) { return this.service.savePayroll(id, body); }
+  @Post('payrolls/:id/confirm') @RequirePermissions({ entity: 'HrmsManagement', action: 'update' })
+  confirm(@Param('id') id: string) { return this.service.confirmPayroll(id); }
+  @Post('rules') @RequirePermissions({ entity: 'HrmsManagement', action: 'update' })
+  rule(@Body() body: unknown) { return this.service.saveRule(body); }
+  @Post('performances') @RequirePermissions({ entity: 'HrmsManagement', action: 'update' })
+  performance(@Body() body: unknown) { return this.service.savePerformance(body); }
+  @Post('performances/settle') @RequirePermissions({ entity: 'HrmsManagement', action: 'update' })
+  settle(@Body() body: unknown) { return this.service.settlePerformance(body); }
+  @Get('attendance/:id/image/:action')
+  screenshot(@Param('id') id: string, @Param('action') action: string) { return this.service.screenshot(id, action); }
+  @Get('csv/:kind') @RequirePermissions({ entity: 'HrmsManagement', action: 'export' })
+  async csv(@Param('kind') kind: string, @Query() query: Record<string, string>, @Res() response: Response) {
+    const csv = await this.service.csv(kind, query, query.template === 'true');
+    response.setHeader('Content-Type', 'text/csv; charset=utf-8');
+    response.setHeader('Content-Disposition', `attachment; filename="hrms-${['employees', 'schedules', 'attendance', 'payrolls'].includes(kind) ? kind : 'data'}.csv"`);
+    response.send(csv);
+  }
+  @Post('csv/:kind') @RequirePermissions({ entity: 'HrmsManagement', action: 'create' })
+  @UseInterceptors(FileInterceptor('file', { limits: { fileSize: 2000000 } }))
+  importCsv(@Param('kind') kind: string, @Query() query: unknown, @UploadedFile() file?: Express.Multer.File) {
+    if (!file || !file.originalname.toLowerCase().endsWith('.csv')) throw new BadRequestException('请选择 CSV 文件');
+    return this.service.importCsv(kind, file.buffer, query);
+  }
+  @Post(':kind') @RequirePermissions({ entity: 'HrmsManagement', action: 'create' })
+  create(@Param('kind') kind: string, @Body() body: unknown) { return this.service.saveOrganization(kind, body); }
+  @Patch(':kind/:id') @RequirePermissions({ entity: 'HrmsManagement', action: 'update' })
+  update(@Param('kind') kind: string, @Param('id') id: string, @Body() body: unknown) { return this.service.saveOrganization(kind, body, id); }
+  @Delete(':kind/:id') @RequirePermissions({ entity: 'HrmsManagement', action: 'delete' })
+  remove(@Param('kind') kind: string, @Param('id') id: string) { return this.service.deleteOrganization(kind, id); }
+}
+
+@Controller('hrms/portal')
+export class HrmsPortalController {
+  constructor(private readonly service: HrmsManagementService) {}
+  @Get() portal(@CurrentUser() user: AuthenticatedUser, @Query('month') month: string) { return this.service.portal(user.id, month); }
+  @Post('clock') clock(@CurrentUser() user: AuthenticatedUser, @Body() body: unknown) { return this.service.clock(user.id, body); }
+  @Post('leaves') async leave(@CurrentUser() user: AuthenticatedUser, @Body() body: unknown) {
+    const employee = await this.service.employeeForUser(user.id);
+    return this.service.saveLeave(body, employee.id);
+  }
+}

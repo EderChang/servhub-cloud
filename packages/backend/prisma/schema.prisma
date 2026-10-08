@@ -774,6 +774,8 @@ model HrmsShiftTemplate {
   breakMinutes Int      @default(0)
   color        String   @default("#1677ff")
   isActive     Boolean  @default(true)
+  projectId    String?
+  isRest       Boolean  @default(false)
   createdAt    DateTime @default(now())
   updatedAt    DateTime @updatedAt
 
@@ -790,11 +792,26 @@ model HrmsEmployee {
   employmentType String   @default("outsourced") // internal | outsourced
   userId         String?  @unique
   isActive       Boolean  @default(true)
+  gender         String   @default("unknown")
+  phone          String?
+  email          String?
+  projectId      String?
+  departmentId   String?
+  positionId     String?
+  hireDate       DateTime?
+  shiftPreferences String @default("[]")
   createdAt      DateTime @default(now())
   updatedAt      DateTime @updatedAt
 
   user      User?          @relation(fields: [userId], references: [id], onDelete: SetNull)
   schedules HrmsSchedule[]
+  project   HrmsProject? @relation(fields: [projectId], references: [id], onDelete: Restrict)
+  organization HrmsDepartment? @relation(fields: [departmentId], references: [id], onDelete: Restrict)
+  position  HrmsPosition? @relation(fields: [positionId], references: [id], onDelete: Restrict)
+  leaves    HrmsLeave[]
+  payrolls  HrmsPayroll[]
+  performances HrmsPerformance[]
+  dailyAttendance HrmsDailyAttendance[]
 
   @@index([name, isActive])
   @@index([department, isActive])
@@ -812,6 +829,7 @@ model HrmsSchedule {
   expectedMinutes  Int
   status           String   @default("scheduled") // scheduled | completed | cancelled
   note             String?
+  isFixed          Boolean @default(false)
   createdAt        DateTime @default(now())
   updatedAt        DateTime @updatedAt
 
@@ -825,6 +843,115 @@ model HrmsSchedule {
   @@index([userId, workDate])
   @@index([workDate, status])
   @@index([shiftTemplateId])
+}
+
+model HrmsProject {
+  id String @id @default(cuid())
+  name String
+  shortName String @default("")
+  customer String @default("")
+  type String @default("service")
+  startDate DateTime?
+  status String @default("active")
+  color String @default("#1677ff")
+  description String @default("")
+  restRule String @default("6work1rest")
+  noLateToEarly Boolean @default(true)
+  dailyHours Float @default(8)
+  budgetHours Float @default(0)
+  minimumPerShift Int @default(0)
+  employees HrmsEmployee[]
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+}
+
+model HrmsDepartment {
+  id String @id @default(cuid())
+  name String @unique
+  managerId String?
+  sortOrder Int @default(0)
+  employees HrmsEmployee[]
+}
+
+model HrmsPosition {
+  id String @id @default(cuid())
+  name String @unique
+  level Int @default(1)
+  baseSalary Float @default(0)
+  description String @default("")
+  employees HrmsEmployee[]
+}
+
+model HrmsLeave {
+  id String @id @default(cuid())
+  employeeId String
+  type String
+  startDate DateTime
+  endDate DateTime
+  reason String
+  status String @default("pending")
+  approverId String?
+  approvedAt DateTime?
+  createdAt DateTime @default(now())
+  employee HrmsEmployee @relation(fields: [employeeId], references: [id], onDelete: Restrict)
+  @@index([employeeId, startDate])
+}
+
+model HrmsPayroll {
+  id String @id @default(cuid())
+  employeeId String
+  month String
+  baseSalary Float @default(0)
+  overtime Float @default(0)
+  bonus Float @default(0)
+  deduction Float @default(0)
+  insurance Float @default(0)
+  tax Float @default(0)
+  netSalary Float @default(0)
+  status String @default("draft")
+  confirmedAt DateTime?
+  employee HrmsEmployee @relation(fields: [employeeId], references: [id], onDelete: Restrict)
+  @@unique([employeeId, month])
+}
+
+model HrmsPerformanceRule {
+  id String @id @default(cuid())
+  projectId String
+  month String
+  indicators String @default("[]")
+  bonusBase Float @default(0)
+  coefficient Float @default(1)
+  workingDays Int @default(22)
+  @@unique([projectId, month])
+}
+
+model HrmsPerformance {
+  id String @id @default(cuid())
+  employeeId String
+  month String
+  scores String
+  totalScore Float
+  rating String
+  employee HrmsEmployee @relation(fields: [employeeId], references: [id], onDelete: Restrict)
+  @@unique([employeeId, month])
+}
+
+model HrmsDailyAttendance {
+  id String @id @default(cuid())
+  employeeId String
+  date String
+  checkInAt DateTime?
+  checkOutAt DateTime?
+  checkInImage String?
+  checkOutImage String?
+  latitude Float?
+  longitude Float?
+  accuracy Float?
+  distance Float?
+  inRange Boolean @default(false)
+  status String @default("normal")
+  employee HrmsEmployee @relation(fields: [employeeId], references: [id], onDelete: Restrict)
+  @@unique([employeeId, date])
 }
 
 model HrmsAttendanceSession {

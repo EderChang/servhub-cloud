@@ -17,6 +17,9 @@ import MainLayout from './layouts/MainLayout';
 import SessionSecurityGuard from './components/SessionSecurityGuard';
 import ErrorBoundary from './components/ErrorBoundary';
 import { getServhubPopupContainer } from './utils/popupContainer';
+import { ProjectProvider } from './pages/hrms/ProjectContext';
+const HrmsManagement = lazy(() => import('./pages/hrms/HrmsManagement'));
+const HrmsPortal = lazy(() => import('./pages/hrms/HrmsPortal'));
 const TicketList = lazy(() => import('./pages/tickets/TicketList'));
 const TicketDetail = lazy(() => import('./pages/tickets/TicketDetail'));
 const TicketEdit = lazy(() => import('./pages/tickets/TicketEdit'));
@@ -138,7 +141,8 @@ function RequireIframePermission({ children }: { children: React.ReactNode }) {
 }
 
 function AuthenticatedHome() {
-  const { hasPermission } = useAuthStore();
+  const { hasPermission, hasRole } = useAuthStore();
+  if (hasRole('hrms_employee')) return <Navigate to="/employee" replace />;
   const candidates: Array<[string, string]> = [
     ['CustomerOperationsDashboard', '/operations'],
     ['QualityInspection', '/operations/manage'],
@@ -224,12 +228,13 @@ export default function App() {
       locale={zhCN}
       getPopupContainer={getServhubPopupContainer}
     >
-      <BrowserRouter future={{ v7_startTransition: true, v7_relativeSplatPath: true }}>
+      <ProjectProvider><BrowserRouter future={{ v7_startTransition: true, v7_relativeSplatPath: true }}>
         <ErrorBoundary>
         <Suspense fallback={<div style={{ textAlign: 'center', padding: '80px 0' }}><Spin size="large" /></div>}>
           <Routes>
             <Route path="/activate" element={<Activation />} />
             <Route path="/login" element={<Login />} />
+            <Route path="/employee" element={<LicenseGate><ProtectedRoute><HrmsPortal /></ProtectedRoute></LicenseGate>} />
             <Route
               path="/"
               element={
@@ -293,7 +298,8 @@ export default function App() {
               <Route path="bi/custom/:dashboardType" element={<RequirePermission entity="BiDashboard" action="read"><CustomDashboard /></RequirePermission>} />
               <Route path="bi/config" element={<RequirePermission entity="BiConfig" action="read"><BiConfig /></RequirePermission>} />
               {}
-              <Route path="hrms" element={<Navigate to="/hrms/prediction" replace />} />
+              <Route path="hrms" element={<Navigate to="/hrms/manage/overview" replace />} />
+              <Route path="hrms/manage/:section" element={<RequirePermission entity="HrmsManagement" action="read"><HrmsManagement /></RequirePermission>} />
               <Route path="hrms/prediction" element={<RequirePermission entity="HrmsPrediction" action="read"><HrmsPrediction /></RequirePermission>} />
               <Route path="hrms/data-sources" element={<RequirePermission entity="HrmsDataSource" action="read"><HrmsDataSources /></RequirePermission>} />
               <Route path="hrms/attendance" element={<RequirePermission entity="HrmsAttendance" action="read"><HrmsAttendance /></RequirePermission>} />
@@ -334,7 +340,7 @@ export default function App() {
           </Routes>
         </Suspense>
         </ErrorBoundary>
-      </BrowserRouter>
+      </BrowserRouter></ProjectProvider>
     </ConfigProvider>
   );
 }

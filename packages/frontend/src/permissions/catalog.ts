@@ -34,6 +34,7 @@ const RECORDS: PermissionAction[] = [
 ];
 
 export const SYSTEM_PERMISSION_RESOURCES: PermissionResource[] = [
+  { key: 'HrmsManagement', label: '人事管理后台', group: 'HRMS', description: '管理组织、员工、排班、考勤、请假、工资与绩效（需全局范围）', actions: [...MANAGE, 'export'], usesDataScope: true },
   { key: 'Notification', label: '通知中心', group: '工作台', description: '查看和处理系统通知', actions: ['read', 'update'] },
   { key: 'Entity', label: '实体管理', group: '实体与工单', description: '创建实体、字段、布局及实体配置', actions: MANAGE },
   { key: 'Attachment', label: '附件', group: '实体与工单', description: '上传、查看和删除实体附件', actions: ['create', 'read', 'delete'] },

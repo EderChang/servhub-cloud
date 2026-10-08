@@ -11,6 +11,7 @@ const ADMIN_PERMISSION_ENTITIES = [
   'BiDashboard', 'BiDashboardLayout', 'BiConfig',
   'Analysis',
   'HrmsPrediction', 'HrmsAttendance', 'HrmsAudit', 'HrmsDataSource', 'HrmsSchedule',
+  'HrmsManagement',
   'CostComparison',
   'CustomerOperationsDashboard', 'QualityInspection', 'ProjectContract',
   'PerformanceSettlement', 'RiskControl',

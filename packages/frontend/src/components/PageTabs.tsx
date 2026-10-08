@@ -68,6 +68,9 @@ function pathToLabel(pathname: string): string {
   if (segs[0] === 'bi' && segs[1]) {
     return BI_LABELS[segs[1]] || '数据看板';
   }
+  if (segs[0] === 'hrms' && segs[1] === 'manage') {
+    return '人力资源';
+  }
   if (segs[0] === 'hrms' && segs[1]) {
     return HRMS_LABELS[segs[1]] || 'HRMS';
   }
