@@ -701,11 +701,11 @@ a {
 
 /* 电商数据看板视觉体系 */
 .bi-dashboard-page {
-  --bi-ink: #252b34;
-  --bi-muted: #707782;
-  --bi-soft: #f5f6f8;
-  --bi-surface: #fff;
-  --bi-border: #e5e7eb;
+  --bi-ink: #14213d;
+  --bi-muted: #68758a;
+  --bi-soft: #f4f7fb;
+  --bi-surface: rgba(255, 255, 255, 0.96);
+  --bi-border: #e4eaf2;
   --bi-border-strong: #d7e0ec;
   --bi-shadow: 0 14px 36px rgba(24, 39, 75, 0.08);
   position: relative;
@@ -714,7 +714,9 @@ a {
   padding: 18px;
   overflow-x: clip;
   color: var(--bi-ink);
-  background: #f5f6f8;
+  background:
+    radial-gradient(circle at 92% 0%, rgba(22, 119, 255, 0.08), transparent 28%),
+    linear-gradient(180deg, #f8faff 0%, #f5f7fb 100%);
 }
 
 .bi-dashboard-page > * {
@@ -733,9 +735,9 @@ a {
   padding: 24px;
   overflow: hidden;
   border: 1px solid var(--bi-border);
-  border-radius: 8px;
+  border-radius: 14px;
   background: var(--bi-surface);
-  box-shadow: none;
+  box-shadow: 0 8px 28px rgba(24, 39, 75, 0.055);
 }
 
 .bi-dashboard-hero::before {
@@ -744,7 +746,7 @@ a {
   right: 0;
   left: 0;
   height: 3px;
-  background: #4b72b8;
+  background: linear-gradient(90deg, #1677ff 0%, #36cfc9 58%, #69b1ff 100%);
   content: '';
 }
 
@@ -772,10 +774,10 @@ a {
 .bi-dashboard-title-row .ant-typography {
   margin: 0;
   color: var(--bi-ink);
-  font-size: 24px;
+  font-size: clamp(23px, 2vw, 30px);
   font-weight: 720;
   line-height: 1.2;
-  letter-spacing: 0;
+  letter-spacing: -0.02em;
 }
 
 .bi-dashboard-switcher {
@@ -823,11 +825,11 @@ a {
   align-items: center;
   justify-content: center;
   border: 1px solid color-mix(in srgb, var(--bi-accent) 45%, white);
-  border-radius: 8px;
-  color: var(--bi-accent);
+  border-radius: 13px;
+  color: #fff;
   font-size: 22px;
-  background: color-mix(in srgb, var(--bi-accent) 8%, var(--bi-surface));
-  box-shadow: none;
+  background: linear-gradient(145deg, color-mix(in srgb, var(--bi-accent) 82%, white), var(--bi-accent));
+  box-shadow: 0 10px 24px color-mix(in srgb, var(--bi-accent) 24%, transparent);
 }
 
 .bi-dashboard-eyebrow {
@@ -837,7 +839,7 @@ a {
   color: #2563eb;
   font-size: 10px;
   font-weight: 750;
-  letter-spacing: 0;
+  letter-spacing: 0.13em;
 }
 
 .bi-dashboard-description.ant-typography {
@@ -1127,16 +1129,16 @@ a {
 .bi-visual-card,
 .bi-dashboard-page .dashboard-widget-shell .ant-card {
   border-color: var(--bi-border) !important;
-  border-radius: 8px !important;
+  border-radius: 11px !important;
   background: #fff;
-  box-shadow: none;
+  box-shadow: 0 4px 16px rgba(24, 39, 75, 0.045);
 }
 
 .bi-kpi-card:hover,
 .bi-visual-card:hover {
-  border-color: var(--bi-border-strong) !important;
-  box-shadow: none;
-  transform: none;
+  border-color: rgba(22, 119, 255, 0.26) !important;
+  box-shadow: 0 12px 28px rgba(24, 39, 75, 0.09);
+  transform: translateY(-1px);
 }
 
 .bi-visual-card .ant-card-head {
@@ -1193,7 +1195,9 @@ html[data-theme='dark'] .bi-dashboard-page {
   --bi-border: rgba(148, 163, 184, 0.17);
   --bi-border-strong: rgba(148, 163, 184, 0.28);
   --bi-shadow: 0 12px 34px rgba(0, 0, 0, 0.28);
-  background: #101214;
+  background:
+    radial-gradient(circle at 92% 0%, rgba(22, 119, 255, 0.1), transparent 27%),
+    #101214;
 }
 
 html[data-theme='dark'] .bi-dashboard-meta-item,

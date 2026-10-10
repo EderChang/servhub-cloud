@@ -11,7 +11,6 @@ import {
 } from '@ant-design/icons';
 import dayjs from 'dayjs';
 import type { ReactNode } from 'react';
-import { chartColor } from './chartTheme';
 
 const { Title, Paragraph } = Typography;
 
@@ -60,7 +59,7 @@ export default function DashboardHeader({
       <div className="bi-dashboard-hero-main">
         <div
           className="bi-dashboard-hero-icon"
-          style={{ '--bi-accent': chartColor(config.color) } as React.CSSProperties}
+          style={{ '--bi-accent': config.color } as React.CSSProperties}
         >
           <span>{config.icon}</span>
         </div>

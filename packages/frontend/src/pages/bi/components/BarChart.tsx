@@ -1,7 +1,6 @@
 import { useMemo } from 'react';
 import { Card, Empty, theme } from 'antd';
 import VisibleEChart from './VisibleEChart';
-import { chartColor, chartNumber, chartTheme } from './chartTheme';
 
 interface BarChartProps {
   title?: string;
@@ -18,6 +17,19 @@ interface BarChartProps {
   loading?: boolean;
   yAxisFormatter?: (value: number) => string;
 }
+
+const DEFAULT_COLORS = [
+  '#4b72b8',
+  '#3e8c84',
+  '#b99750',
+  '#8373ae',
+  '#b8707b',
+  '#5d99ad',
+  '#7d897e',
+  '#8b919c',
+];
+
+const LEGACY_COLORS = ['#1677ff', '#52c41a', '#faad14', '#722ed1', '#13c2c2', '#eb2f96', '#fa541c', '#2f54eb'];
 
 export default function BarChart({
   title,
@@ -36,42 +48,53 @@ export default function BarChart({
       return {};
     }
 
-    const visual = chartTheme(token);
     return {
-      textStyle: visual.textStyle,
-      animationDuration: 300,
+      animationDuration: 650,
       animationEasing: 'cubicOut',
       tooltip: {
-        ...visual.tooltip,
         trigger: 'axis',
+        backgroundColor: 'rgba(15, 23, 42, 0.94)',
+        borderWidth: 0,
+        textStyle: { color: '#fff' },
         axisPointer: {
           type: 'shadow',
-          shadowStyle: { color: token.colorFillQuaternary },
         },
       },
       legend: {
-        ...visual.legend,
         top: 0,
+        type: 'scroll',
+        icon: 'roundRect',
+        itemWidth: 14,
+        itemHeight: 7,
+        textStyle: { color: token.colorTextSecondary },
       },
-      grid: visual.grid,
+      grid: {
+        left: 50,
+        right: 20,
+        top: 40,
+        bottom: 40,
+      },
       xAxis: horizontal
         ? {
             type: 'value',
-            axisLine: { show: false },
-            axisTick: { show: false },
             axisLabel: {
-              ...visual.axisLabel,
-              formatter: yAxisFormatter || chartNumber,
+              color: token.colorTextSecondary,
+              formatter: yAxisFormatter || ((v: number) => (v >= 10000 ? `${(v / 10000).toFixed(1)}万` : v)),
             },
-            splitNumber: 4,
-            splitLine: visual.splitLine,
+            splitLine: {
+              lineStyle: {
+                type: 'dashed',
+                color: token.colorSplit,
+              },
+            },
           }
         : {
             type: 'category',
             data: categories,
             axisLabel: {
-              ...visual.axisLabel,
               rotate: xAxisLabelRotate,
+              fontSize: 11,
+              color: token.colorTextSecondary,
             },
             axisTick: { show: false },
             axisLine: { lineStyle: { color: token.colorBorderSecondary } },
@@ -80,40 +103,53 @@ export default function BarChart({
         ? {
             type: 'category',
             data: categories,
-            axisLine: { show: false },
-            axisTick: { show: false },
             axisLabel: {
-              ...visual.axisLabel,
-              width: 110,
-              overflow: 'truncate',
+              fontSize: 11,
+              color: token.colorTextSecondary,
             },
           }
         : {
             type: 'value',
-            axisLine: { show: false },
-            axisTick: { show: false },
             axisLabel: {
-              ...visual.axisLabel,
-              formatter: yAxisFormatter || chartNumber,
+              color: token.colorTextSecondary,
+              formatter: yAxisFormatter || ((v: number) => (v >= 10000 ? `${(v / 10000).toFixed(1)}万` : v)),
             },
-            splitNumber: 4,
-            splitLine: visual.splitLine,
+            splitLine: {
+              lineStyle: {
+                type: 'dashed',
+                color: token.colorSplit,
+              },
+            },
           },
       series: series.map((s, i) => {
-        const color = chartColor(s.color, i);
+        const legacyIndex = LEGACY_COLORS.indexOf(s.color?.toLowerCase() ?? '');
+        const color = legacyIndex >= 0
+          ? DEFAULT_COLORS[legacyIndex]
+          : s.color?.toLowerCase() === '#fa8c16'
+            ? DEFAULT_COLORS[2]
+            : s.color || DEFAULT_COLORS[i % DEFAULT_COLORS.length];
         return {
           name: s.name,
           type: 'bar',
           stack: stacked ? 'total' : undefined,
           data: s.data,
           itemStyle: {
-            color,
-            borderRadius: stacked ? 0 : horizontal ? [0, 3, 3, 0] : [3, 3, 0, 0],
+            color: {
+              type: 'linear',
+              x: horizontal ? 0 : 0,
+              y: horizontal ? 0 : 1,
+              x2: horizontal ? 1 : 0,
+              y2: horizontal ? 0 : 0,
+              colorStops: [
+                { offset: 0, color },
+                { offset: 1, color: `${color}99` },
+              ],
+            },
+            borderRadius: horizontal ? [0, 4, 4, 0] : [4, 4, 0, 0],
           },
-          barMaxWidth: 28,
-          barCategoryGap: '40%',
+          barMaxWidth: 40,
           emphasis: { focus: 'series' },
-          animationDelay: i * 30,
+          animationDelay: i * 80,
         };
       }),
     };

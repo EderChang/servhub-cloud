@@ -5,7 +5,6 @@ import {
   InfoCircleOutlined,
   MinusOutlined,
 } from '@ant-design/icons';
-import { chartColor } from './chartTheme';
 
 interface KpiCardProps {
   title: string;
@@ -55,7 +54,8 @@ export default function KpiCard({
         height: '100%',
         minWidth: 0,
         overflow: 'hidden',
-        background: token.colorBgContainer,
+        borderTop: `3px solid ${color}`,
+        background: `linear-gradient(145deg, ${color}18 0%, transparent 48%), ${token.colorBgContainer}`,
       }}
       styles={{
         body: {
@@ -78,7 +78,6 @@ export default function KpiCard({
         }}
       >
         <div style={{ minWidth: 0, display: 'flex', alignItems: 'center', gap: 6 }}>
-          <span aria-hidden style={{ width: 4, height: 14, borderRadius: 2, background: chartColor(color), flexShrink: 0 }} />
           <span
             style={{
               minWidth: 0,
