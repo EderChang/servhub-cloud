@@ -17,6 +17,13 @@ import { AnalyzeBiDataDto, QueryDataDto } from './dto';
 export class BiDataController {
   constructor(private readonly biDataService: BiDataService) {}
 
+  @Get('filter-options')
+  @RequirePermissions({ entity: 'BiDashboard', action: 'read' })
+  getFilterOptions(@Query() query: QueryDataDto, @Query('field') field: string, @Query('search') search?: string) {
+    if (!field || field.length > 200) throw new BadRequestException('请选择有效的筛选字段');
+    return this.biDataService.getFilterOptions(query.shopId, query.dashboardType, field, search, query.datasetId);
+  }
+
   @Get('kpi')
   @ApiOperation({ summary: 'KPI汇总' })
   @RequirePermissions({ entity: 'BiDashboard', action: 'read' })

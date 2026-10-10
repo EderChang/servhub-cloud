@@ -534,7 +534,7 @@ export class BiUploadService {
     const orderDir = query.orderDir ?? 'desc';
 
     const where = {
-      shopId,
+      ...(shopId === '__all__' ? {} : { shopId }),
       dashboardType,
       ...(buildWhereClause(query.filters, DATASET_SEARCH_FIELDS, query.search) as Record<
         string,

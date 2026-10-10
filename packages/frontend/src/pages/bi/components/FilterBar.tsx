@@ -8,7 +8,7 @@ import {
 } from '@ant-design/icons';
 import type { ReactNode } from 'react';
 import dayjs, { Dayjs } from 'dayjs';
-import FieldFilter, { type FilterCondition } from './FieldFilter';
+import FieldFilter, { type FilterCondition, type FilterField, type FilterOptionsLoader } from './FieldFilter';
 import ServhubSelect from '../../../components/ServhubSelect';
 
 const { RangePicker } = DatePicker;
@@ -29,7 +29,8 @@ interface FilterBarProps {
   onUploadClick: () => void;
   onRefresh?: () => void;
   loading?: boolean;
-  filterFields?: Array<{ value: string; label: string; type?: 'number' | 'string' }>;
+  filterFields?: FilterField[];
+  loadFilterOptions?: FilterOptionsLoader;
   activeFilters?: FilterCondition[];
   onFiltersChange?: (filters: FilterCondition[]) => void;
   extraActions?: React.ReactNode;
@@ -70,6 +71,7 @@ export default function FilterBar({
   onRefresh,
   loading = false,
   filterFields = [],
+  loadFilterOptions,
   activeFilters = [],
   onFiltersChange,
   extraActions,
@@ -143,6 +145,7 @@ export default function FilterBar({
                 value={activeFilters}
                 onChange={onFiltersChange}
                 compact
+                loadOptions={loadFilterOptions}
               />
             </div>
           )}

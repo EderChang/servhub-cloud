@@ -1259,6 +1259,10 @@ export interface BiAnalysisFieldProfile {
   numericStats: { min: number; max: number; avg: number } | null;
   sourceField?: string | null;
   required: boolean;
+  filterControl?: 'select' | 'number' | 'date' | 'input';
+  options?: Array<{ value: string; label: string }>;
+  optionsTruncated?: boolean;
+  recommendedAggregation?: 'sum' | 'avg' | null;
 }
 
 export interface BiAnalysisSchema {
@@ -1493,6 +1497,7 @@ export const biApi = {
       params,
     }),
   getShop: (id: string) => request<BiShop>({ method: 'GET', url: `/bi/shops/${id}` }),
+  getProjectOptions: () => request<Array<{ value: string; label: string }>>({ method: 'GET', url: '/bi/shops/project-options' }),
   createShop: (data: any) => request<BiShop>({ method: 'POST', url: '/bi/shops', data }),
   updateShop: (id: string, data: any) => request<BiShop>({ method: 'PATCH', url: `/bi/shops/${id}`, data }),
   deleteShop: (id: string) => request({ method: 'DELETE', url: `/bi/shops/${id}` }),
@@ -1611,6 +1616,8 @@ export const biApi = {
   getMeta: (params: any) => request<BiDashboardMeta>({ method: 'GET', url: '/bi/data/meta', params }),
   getAnalysisSchema: (params: { shopId: string; dashboardType: string; datasetId?: string }) =>
     request<BiAnalysisSchema>({ method: 'GET', url: '/bi/data/schema', params }),
+  getFilterOptions: (params: { shopId: string; dashboardType: string; datasetId?: string; field: string; search?: string }) =>
+    request<{ options: Array<{ value: string; label: string }>; total: number }>({ method: 'GET', url: '/bi/data/filter-options', params }),
   analyze: (data: BiAnalysisRequest) =>
     request<BiAnalysisResult>({ method: 'POST', url: '/bi/data/analyze', data }),
   exportData: (data: any) =>

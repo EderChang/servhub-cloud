@@ -32,6 +32,7 @@ export class BiExportController {
       dto.startDate,
       dto.endDate,
       (dto.filters as any)?.filters ?? (dto.filters as any),
+      dto.datasetId,
     );
 
     res.setHeader('Content-Type', result.mimeType);

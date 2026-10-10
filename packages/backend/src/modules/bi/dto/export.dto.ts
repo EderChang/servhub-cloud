@@ -3,7 +3,6 @@ import { Transform } from 'class-transformer';
 import {
   IsArray,
   IsIn,
-  IsObject,
   IsOptional,
   IsString,
   Matches,
@@ -56,6 +55,10 @@ export class ExportDataDto {
 
   @ApiPropertyOptional({ description: '筛选条件' })
   @IsOptional()
-  @IsObject()
-  filters?: Record<string, unknown>;
+  @IsArray()
+  filters?: import('./query.dto').FieldFilter[];
+
+  @IsOptional()
+  @IsString()
+  datasetId?: string;
 }

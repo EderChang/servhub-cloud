@@ -5,10 +5,11 @@ import {
   NotFoundException,
 } from '@nestjs/common';
 import { PrismaService } from '../../prisma/prisma.service';
-import { fromJsonString } from '../../common/utils';
 import { Workbook } from 'exceljs';
 import dayjs from 'dayjs';
 import { BiDataService } from './bi-data.service';
+import { ALL_BI_SHOPS } from './bi-semantics';
+import type { FieldFilter } from './dto';
 
 type ExportFormat = 'xlsx' | 'csv' | 'json' | 'html';
 
@@ -16,12 +17,6 @@ interface ExportResult {
   filename: string;
   content: Buffer | string;
   mimeType: string;
-}
-
-interface ExportFilter {
-  field?: string;
-  operator?: string;
-  value?: unknown;
 }
 
 @Injectable()
@@ -40,7 +35,8 @@ export class BiExportService {
     customHeaders?: string[],
     startDate?: string,
     endDate?: string,
-    filters?: ExportFilter[],
+    filters?: FieldFilter[],
+    datasetId?: string,
   ): Promise<ExportResult> {
     if (!shopId) {
       throw new BadRequestException('缺少 shopId 参数');
@@ -49,47 +45,7 @@ export class BiExportService {
       throw new BadRequestException('缺少 dashboardType 参数');
     }
 
-    const shop = await this.prisma.biShop.findUnique({
-      where: { id: shopId },
-      select: { id: true, name: true },
-    });
-    if (!shop) {
-      throw new NotFoundException('店铺不存在');
-    }
-
-    const datasets = await this.prisma.biDataset.findMany({
-      where: { shopId, dashboardType, status: 'completed' },
-      select: { id: true, name: true },
-    });
-
-    if (datasets.length === 0) {
-      throw new NotFoundException('没有可用的数据集');
-    }
-
-    const datasetIds = datasets.map((d) => d.id);
-
-    const start = startDate ? dayjs(startDate).startOf('day').toDate() : null;
-    const end = endDate ? dayjs(endDate).endOf('day').toDate() : null;
-
-    const where: any = { datasetId: { in: datasetIds } };
-    if (start) where.recordDate = { ...(where.recordDate ?? {}), gte: start };
-    if (end) where.recordDate = { ...(where.recordDate ?? {}), lte: end };
-
-    const records = await this.prisma.biDataRecord.findMany({
-      where,
-      orderBy: { recordDate: 'desc' },
-    });
-
-    const parsedRecords = records.map((r) => ({
-      id: r.id,
-      recordDate: dayjs(r.recordDate).format('YYYY-MM-DD'),
-      subjectKey: r.subjectKey,
-      subjectName: r.subjectName,
-      groupKey: r.groupKey,
-      ...fromJsonString<Record<string, unknown>>(r.data, {}),
-    }));
-
-    const filteredRecords = this.applyFilters(parsedRecords, filters);
+    const filteredRecords = await this.biDataService.getExportRecords(shopId, dashboardType, startDate, endDate, filters, datasetId);
 
     if (filteredRecords.length === 0) {
       throw new BadRequestException('没有符合条件的数据可导出');
@@ -151,7 +107,7 @@ export class BiExportService {
       throw new BadRequestException('缺少 dashboardType 参数');
     }
 
-    const shop = await this.prisma.biShop.findUnique({
+    const shop = shopId === ALL_BI_SHOPS ? { id: shopId, name: '全部店铺' } : await this.prisma.biShop.findUnique({
       where: { id: shopId },
       select: { id: true, name: true },
     });
@@ -231,48 +187,6 @@ export class BiExportService {
       content: html,
       mimeType: 'text/html; charset=utf-8',
     };
-  }
-
-  private applyFilters(
-    records: Array<Record<string, unknown>>,
-    filters?: ExportFilter[],
-  ): Array<Record<string, unknown>> {
-    if (!filters || filters.length === 0) {
-      return records;
-    }
-
-    return records.filter((record) => {
-      return filters.every((filter) => {
-        if (!filter.field) return true;
-        const value = record[filter.field];
-        return this.matchFilter(value, filter.operator, filter.value);
-      });
-    });
-  }
-
-  private matchFilter(value: unknown, operator?: string, filterValue?: unknown): boolean {
-    switch (operator) {
-      case 'equals':
-        return String(value) === String(filterValue);
-      case 'notEqual':
-        return String(value) !== String(filterValue);
-      case 'contains':
-        return String(value).includes(String(filterValue));
-      case 'greaterThan':
-        return Number(value) > Number(filterValue);
-      case 'lessThan':
-        return Number(value) < Number(filterValue);
-      case 'greaterThanOrEqual':
-        return Number(value) >= Number(filterValue);
-      case 'lessThanOrEqual':
-        return Number(value) <= Number(filterValue);
-      case 'isEmpty':
-        return value == null || value === '';
-      case 'isNotEmpty':
-        return value != null && value !== '';
-      default:
-        return true;
-    }
   }
 
   private collectKeys(records: Array<Record<string, unknown>>): string[] {

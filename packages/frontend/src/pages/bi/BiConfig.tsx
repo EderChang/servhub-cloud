@@ -142,6 +142,7 @@ export default function BiConfig() {
   const [shopModalOpen, setShopModalOpen] = useState(false);
   const [editingShop, setEditingShop] = useState<Shop | null>(null);
   const [shopForm] = Form.useForm();
+  const [projectOptions, setProjectOptions] = useState<Array<{ value: string; label: string }>>([]);
 
   const [mappingModalOpen, setMappingModalOpen] = useState(false);
   const [editingMapping, setEditingMapping] = useState<BiFieldMapping | null>(null);
@@ -346,12 +347,14 @@ export default function BiConfig() {
   }, [shops, mappingShopId]);
 
   const openShopModal = (shop?: Shop) => {
+    biApi.getProjectOptions().then(setProjectOptions).catch(() => message.warning('项目列表加载失败，请稍后重试'));
     setEditingShop(shop || null);
     shopForm.setFieldsValue({
       ...(shop || {}),
       platform: shop?.platform || 'tmall',
       status: shop?.status || 'active',
       allowCustomDashboardLayout: shop?.config?.allowCustomDashboardLayout ?? true,
+      projectId: shop?.config?.projectId || undefined,
     });
     setShopModalOpen(true);
   };
@@ -359,12 +362,13 @@ export default function BiConfig() {
   const handleShopSave = async () => {
     try {
       const values = await shopForm.validateFields();
-      const { allowCustomDashboardLayout, ...rest } = values;
+      const { allowCustomDashboardLayout, projectId, ...rest } = values;
       const shopData = {
         ...rest,
         config: {
           ...(editingShop?.config || {}),
           allowCustomDashboardLayout,
+          projectId: projectId || null,
         },
       };
       if (editingShop) {
@@ -1584,6 +1588,9 @@ export default function BiConfig() {
           </Form.Item>
           <Form.Item name="platform" label="平台" rules={[{ required: true }]}>
             <ServhubSelect options={PLATFORM_OPTIONS} />
+          </Form.Item>
+          <Form.Item name="projectId" label="所属项目">
+            <ServhubSelect allowClear showSearch optionFilterProp="label" placeholder="未关联项目" options={projectOptions} />
           </Form.Item>
           <Form.Item name="status" label="状态" rules={[{ required: true }]}>
             <ServhubSelect

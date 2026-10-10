@@ -1,5 +1,6 @@
 import {
   ConflictException,
+  BadRequestException,
   Injectable,
   NotFoundException,
 } from '@nestjs/common';
@@ -24,6 +25,11 @@ const SEARCH_FIELDS = ['name', 'shopKey', 'platform'];
 @Injectable()
 export class BiShopService {
   constructor(private readonly prisma: PrismaService) {}
+
+  async projectOptions() {
+    const projects = await this.prisma.hrmsProject.findMany({ select: { id: true, name: true }, orderBy: { name: 'asc' } });
+    return projects.map((project) => ({ value: project.id, label: project.name }));
+  }
 
   async findAll(query: PaginationDto) {
     const page = query.page ?? 1;
@@ -69,6 +75,7 @@ export class BiShopService {
   }
 
   async create(dto: CreateShopDto, user: AuthenticatedUser) {
+    await this.validateProject(dto.config);
     const exists = await this.prisma.biShop.findUnique({
       where: { shopKey: dto.shopKey },
       select: { id: true },
@@ -93,6 +100,7 @@ export class BiShopService {
   }
 
   async update(id: string, dto: UpdateShopDto) {
+    await this.validateProject(dto.config);
     const shop = await this.prisma.biShop.findUnique({
       where: { id },
       select: { id: true, name: true },
@@ -138,6 +146,13 @@ export class BiShopService {
     await this.prisma.biShop.delete({ where: { id } });
 
     return { id, deleted: true };
+  }
+
+  private async validateProject(config?: Record<string, unknown> | null) {
+    if (config?.projectId == null) return;
+    if (typeof config.projectId !== 'string' || !await this.prisma.hrmsProject.findUnique({ where: { id: config.projectId }, select: { id: true } })) {
+      throw new BadRequestException('所属项目不存在');
+    }
   }
 
   private transformShop(shop: {

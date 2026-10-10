@@ -1,5 +1,6 @@
-import { useState, useEffect } from 'react';
-import { Input, Button, Space, Tag, Popover, Empty, InputNumber } from 'antd';
+import { useState, useEffect, useRef } from 'react';
+import { Input, Button, Space, Tag, Popover, Empty, InputNumber, DatePicker, Select } from 'antd';
+import dayjs from 'dayjs';
 import { FilterOutlined, PlusOutlined, CloseOutlined, DownOutlined } from '@ant-design/icons';
 import ServhubSelect from '../../../components/ServhubSelect';
 
@@ -9,11 +10,22 @@ export interface FilterCondition {
   value: string | number | string[];
 }
 
+export interface FilterField {
+  value: string;
+  label: string;
+  type?: 'number' | 'string' | 'date' | 'boolean';
+  filterControl?: 'select' | 'number' | 'date' | 'input';
+  options?: Array<{ value: string; label: string }>;
+  optionsTruncated?: boolean;
+  recommendedAggregation?: 'sum' | 'avg' | null;
+}
+export type FilterOptionsLoader = (field: string, search: string) => Promise<Array<{ value: string; label: string }>>;
 interface FieldFilterProps {
-  fields: Array<{ value: string; label: string; type?: 'number' | 'string' }>;
+  fields: FilterField[];
   value?: FilterCondition[];
   onChange?: (filters: FilterCondition[]) => void;
   compact?: boolean;
+  loadOptions?: FilterOptionsLoader;
 }
 
 const OPERATOR_OPTIONS = [
@@ -29,6 +41,51 @@ const OPERATOR_OPTIONS = [
 
 const NUMERIC_OPERATORS = ['eq', 'ne', 'gt', 'lt', 'gte', 'lte'];
 const STRING_OPERATORS = ['eq', 'ne', 'contains', 'in'];
+const SELECT_OPERATORS = ['eq', 'ne', 'in'];
+
+function validOperators(field?: FilterField) {
+  return field?.filterControl === 'select' || field?.type === 'boolean' ? SELECT_OPERATORS
+    : field?.type === 'number' || field?.type === 'date' ? NUMERIC_OPERATORS : STRING_OPERATORS;
+}
+
+function ChoiceValue({ field, filter, onChange, loadOptions }: {
+  field: FilterField; filter: FilterCondition; onChange: (value: FilterCondition['value']) => void; loadOptions?: FilterOptionsLoader;
+}) {
+  const [options, setOptions] = useState(field.options ?? []);
+  const [loading, setLoading] = useState(false);
+  const [failed, setFailed] = useState(false);
+  const requestRef = useRef(0);
+  const [search, setSearch] = useState('');
+  useEffect(() => { setOptions(field.options ?? []); setSearch(''); }, [field]);
+  useEffect(() => {
+    if (!loadOptions || !field.optionsTruncated) return;
+    const id = ++requestRef.current;
+    const timer = window.setTimeout(() => {
+      setLoading(true);
+      setFailed(false);
+      loadOptions(field.value, search).then((next) => {
+        if (id === requestRef.current) setOptions(next);
+      }).catch(() => { if (id === requestRef.current) setFailed(true); }).finally(() => {
+        if (id === requestRef.current) setLoading(false);
+      });
+    }, 250);
+    return () => { window.clearTimeout(timer); requestRef.current++; };
+  }, [field.value, field.optionsTruncated, search, loadOptions]);
+  const values = (Array.isArray(filter.value) ? filter.value : filter.value === '' ? [] : [String(filter.value)]);
+  const merged = new Map(options.map((option) => [option.value, option]));
+  values.forEach((value) => { if (!merged.has(value)) merged.set(value, field.options?.find((option) => option.value === value) ?? { value, label: value }); });
+  return <Select
+    size="small" style={{ flex: 1, minWidth: 120 }} showSearch allowClear
+    mode={filter.operator === 'in' ? 'multiple' : undefined}
+    value={filter.operator === 'in' ? values : values[0]}
+    onChange={(value) => onChange(value ?? '')}
+    onSearch={setSearch} loading={loading} optionFilterProp="label"
+    filterOption={field.optionsTruncated && loadOptions ? false : undefined}
+    options={[...merged.values()]} placeholder="选择值"
+    notFoundContent={failed ? '选项加载失败，请重新搜索' : loading ? '加载中' : '无匹配选项'}
+    maxTagCount="responsive"
+  />;
+}
 
 function isNumericField(fields: FieldFilterProps['fields'], fieldName: string): boolean {
   return fields.find((f) => f.value === fieldName)?.type === 'number';
@@ -38,10 +95,12 @@ function FilterEditor({
   fields,
   filters,
   onChange,
+  loadOptions,
 }: {
   fields: FieldFilterProps['fields'];
   filters: FilterCondition[];
   onChange: (filters: FilterCondition[]) => void;
+  loadOptions?: FilterOptionsLoader;
 }) {
   const addFilter = () => {
     if (fields.length === 0) return;
@@ -57,12 +116,15 @@ function FilterEditor({
     const updated = filters.map((f, i) => (i === index ? { ...f, ...patch } : f));
     // 如果字段类型变化，调整 operator
     if (patch.field) {
-      const isNumeric = isNumericField(fields, patch.field);
-      const validOps = isNumeric ? NUMERIC_OPERATORS : STRING_OPERATORS;
+      const validOps = validOperators(fields.find((field) => field.value === patch.field));
       if (!validOps.includes(updated[index].operator)) {
-        updated[index].operator = isNumeric ? 'eq' : 'contains';
+        updated[index].operator = 'eq';
       }
       updated[index].value = '';
+    }
+    if (patch.operator) {
+      if (patch.operator === 'in') updated[index].value = Array.isArray(filters[index].value) ? filters[index].value : filters[index].value === '' ? [] : [String(filters[index].value)];
+      else if (Array.isArray(filters[index].value)) updated[index].value = filters[index].value[0] ?? '';
     }
     onChange(updated);
   };
@@ -81,6 +143,7 @@ function FilterEditor({
         />
       )}
       {filters.map((filter, index) => {
+        const field = fields.find((field) => field.value === filter.field);
         const isNumeric = isNumericField(fields, filter.field);
         const isIn = filter.operator === 'in';
         return (
@@ -109,12 +172,14 @@ function FilterEditor({
               onChange={(v) => updateFilter(index, { operator: v })}
               style={{ width: 110 }}
               options={
-                isNumeric
-                  ? OPERATOR_OPTIONS.filter((o) => NUMERIC_OPERATORS.includes(o.value))
-                  : OPERATOR_OPTIONS.filter((o) => STRING_OPERATORS.includes(o.value))
+                OPERATOR_OPTIONS.filter((o) => validOperators(field).includes(o.value))
               }
             />
-            {isIn ? (
+            {field && (field.filterControl === 'select' || field.type === 'boolean') ? (
+              <ChoiceValue field={field} filter={filter} loadOptions={loadOptions} onChange={(value) => updateFilter(index, { value })} />
+            ) : field?.type === 'date' ? (
+              <DatePicker size="small" style={{ flex: 1 }} value={filter.value && !Array.isArray(filter.value) && dayjs(filter.value).isValid() ? dayjs(filter.value) : null} onChange={(date) => updateFilter(index, { value: date?.format('YYYY-MM-DD') ?? '' })} />
+            ) : isIn ? (
               <Input
                 size="small"
                 style={{ flex: 1 }}
@@ -131,7 +196,7 @@ function FilterEditor({
                 size="small"
                 style={{ flex: 1 }}
                 placeholder="输入数值"
-                value={typeof filter.value === 'number' ? filter.value : Number(filter.value) || undefined}
+                value={filter.value === '' ? null : typeof filter.value === 'number' ? filter.value : Number(filter.value)}
                 onChange={(v) => updateFilter(index, { value: v ?? '' })}
               />
             ) : (
@@ -172,6 +237,7 @@ export default function FieldFilter({
   value = [],
   onChange,
   compact = false,
+  loadOptions,
 }: FieldFilterProps) {
   const [open, setOpen] = useState(false);
   const [localFilters, setLocalFilters] = useState<FilterCondition[]>(value);
@@ -201,7 +267,7 @@ export default function FieldFilter({
         title="字段筛选器"
         content={
           <div>
-            <FilterEditor fields={fields} filters={localFilters} onChange={setLocalFilters} />
+            <FilterEditor fields={fields} filters={localFilters} onChange={setLocalFilters} loadOptions={loadOptions} />
             <div style={{ marginTop: 12, textAlign: 'right' }}>
               <Space>
                 <Button size="small" onClick={() => setLocalFilters(value)}>
@@ -231,7 +297,7 @@ export default function FieldFilter({
   // 非紧凑模式：直接展开渲染
   return (
     <div>
-      <FilterEditor fields={fields} filters={localFilters} onChange={setLocalFilters} />
+      <FilterEditor fields={fields} filters={localFilters} onChange={setLocalFilters} loadOptions={loadOptions} />
       <div style={{ marginTop: 8, textAlign: 'right' }}>
         <Space>
           <Button size="small" onClick={() => setLocalFilters(value)}>

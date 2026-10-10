@@ -13,7 +13,7 @@ import {
   ArrowsAltOutlined,
 } from '@ant-design/icons';
 import type { MenuProps } from 'antd';
-import FieldFilter, { type FilterCondition } from './FieldFilter';
+import FieldFilter, { type FilterCondition, type FilterField, type FilterOptionsLoader } from './FieldFilter';
 import ServhubSelect from '../../../components/ServhubSelect';
 
 export type WidgetType = 'kpi' | 'line' | 'bar' | 'pie' | 'table' | 'horizontalBar' | 'area' | 'stackedBar';
@@ -60,7 +60,8 @@ interface DashboardGridProps {
   onEditWidget?: (widget: DashboardWidgetConfig) => void;
   renderWidget: (widget: DashboardWidgetConfig) => React.ReactNode;
   editable?: boolean;
-  availableFields?: Array<{ value: string; label: string; type?: 'number' | 'string' }>;
+  availableFields?: FilterField[];
+  loadFilterOptions?: FilterOptionsLoader;
   widgetTemplates?: DashboardWidgetTemplate[];
   showDataConfiguration?: boolean;
   showAddButton?: boolean;
@@ -221,6 +222,7 @@ export default function DashboardGrid({
   renderWidget,
   editable = true,
   availableFields = [],
+  loadFilterOptions,
   widgetTemplates,
   showDataConfiguration = true,
   showAddButton = true,
@@ -477,7 +479,7 @@ export default function DashboardGrid({
     [availableFields],
   );
   const dimFieldOptions = useMemo(
-    () => availableFields.filter((f) => !f.type || f.type === 'string'),
+    () => availableFields.filter((f) => f.type !== 'number'),
     [availableFields],
   );
 
@@ -488,7 +490,7 @@ export default function DashboardGrid({
       metricField: widget.config?.metricField,
       groupField: widget.config?.groupField,
       visibleFields: widget.config?.visibleFields,
-      metricCalcType: widget.config?.metricCalcType || 'sum',
+      metricCalcType: widget.config?.metricCalcType || availableFields.find((field) => field.value === widget.config?.metricField)?.recommendedAggregation || 'sum',
       formula: widget.config?.formula,
       color: widget.config?.color,
       widgetX: widget.x,
@@ -498,7 +500,7 @@ export default function DashboardGrid({
     });
     setWidgetFilters(widget.config?.filters ?? []);
     setEditModalOpen(true);
-  }, [editForm]);
+  }, [editForm, availableFields]);
 
   const handleEditSave = useCallback(async () => {
     try {
@@ -1050,6 +1052,7 @@ export default function DashboardGrid({
                 fields={availableFields}
                 value={widgetFilters}
                 onChange={setWidgetFilters}
+                loadOptions={loadFilterOptions}
               />
             </>
           )}

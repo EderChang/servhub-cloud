@@ -1,0 +1,147 @@
+const test = require('node:test');
+const assert = require('node:assert/strict');
+const { BiDataService } = require('../dist/modules/bi/bi-data.service');
+const { BiShopService } = require('../dist/modules/bi/bi-shop.service');
+const { BiExportService } = require('../dist/modules/bi/bi-export.service');
+const { BiLayoutService } = require('../dist/modules/bi/bi-layout.service');
+const { matchesBiFilter, isDimensionField, isDateValue } = require('../dist/modules/bi/bi-semantics');
+
+const shops = [
+  { id: 's1', name: 'Shop One', platform: 'taobao', config: JSON.stringify({ projectId: 'p1' }) },
+  { id: 's2', name: 'Shop Two', platform: 'jd', config: JSON.stringify({ projectId: 'p2' }) },
+];
+const datasets = [{ id: 'd1', shopId: 's1' }, { id: 'd2', shopId: 's2' }, { id: 'd3', shopId: 's1' }];
+function row(id, datasetId, data, extra = {}) {
+  return { id, datasetId, shopId: datasets.find((item) => item.id === datasetId).shopId,
+    recordDate: new Date('2026-10-01T00:00:00Z'), subjectKey: '001', subjectName: 'Same Name', groupKey: null,
+    createdAt: new Date('2026-10-02T00:00:00Z'), data: JSON.stringify(data), ...extra };
+}
+function fixture(records) {
+  const calls = [];
+  const prisma = {
+    biShop: { findUnique: async ({ where }) => shops.find((item) => item.id === where.id),
+      findMany: async ({ where }) => shops.filter((item) => !where.id || item.id === where.id) },
+    hrmsProject: {
+      findMany: async () => [{ id: 'p1', name: 'Project One' }, { id: 'p2', name: 'Project Two' }],
+      findUnique: async ({ where }) => ['p1', 'p2'].includes(where.id) ? { id: where.id } : null,
+    },
+    biDataset: { findMany: async ({ where }) => datasets.filter((item) => (!where.shopId || item.shopId === where.shopId) && (!where.id || item.id === where.id)) },
+    biDataRecord: { findMany: async ({ where }) => {
+      calls.push(where);
+      return records.filter((item) => where.datasetId.in.includes(item.datasetId)
+        && (!where.recordDate?.gte || item.recordDate >= where.recordDate.gte)
+        && (!where.recordDate?.lte || item.recordDate <= where.recordDate.lte));
+    } },
+    biFieldMapping: { findMany: async () => [] },
+  };
+  return { service: new BiDataService(prisma), prisma, calls };
+}
+
+test('filter semantics preserve categorical identifiers, numeric zero and dates', () => {
+  assert.equal(matchesBiFilter('001', 'eq', '1'), false);
+  assert.equal(matchesBiFilter('001', 'in', ['001', '002']), true);
+  assert.equal(matchesBiFilter('1,000', 'eq', 1000), true);
+  assert.equal(matchesBiFilter(0, 'eq', 0), true);
+  assert.equal(matchesBiFilter('2026-10-01', 'gte', '2026-09-30'), true);
+  assert.equal(matchesBiFilter(null, 'gte', 0), false);
+  assert.equal(matchesBiFilter(1, 'unknown', 0), false);
+  assert.equal(isDateValue('001'), false);
+  assert.equal(isDimensionField('客服接待人数'), false);
+  assert.equal(isDimensionField('项目销售额'), false);
+  assert.equal(isDimensionField('客服工号'), true);
+});
+
+test('schema identifies select, numeric, date, boolean and free-text controls', async () => {
+  const { service } = fixture([row('r1', 'd1', { amount: '1,000', status: 'active', enabled: true, agentId: '001', notes: 'note', businessDate: '2026-10-01', conversionRate: 20 })]);
+  const schema = await service.getAnalysisSchema('__all__', 'service');
+  const fields = Object.fromEntries(schema.fields.map((field) => [field.field, field]));
+  assert.equal(fields.amount.filterControl, 'number');
+  assert.equal(fields.agentId.filterControl, 'select');
+  assert.equal(fields.agentId.options[0].value, '001');
+  assert.equal(fields.status.filterControl, 'select');
+  assert.equal(fields.enabled.filterControl, 'select');
+  assert.equal(fields.notes.filterControl, 'input');
+  assert.equal(fields.businessDate.filterControl, 'date');
+  assert.equal(fields.recordDate.filterControl, 'date');
+  assert.equal(fields.conversionRate.recommendedAggregation, 'avg');
+  assert.equal(fields.__bi_project.options[0].label, 'Project One');
+});
+
+test('all-shop scope preserves same-name agents and project boundaries', async () => {
+  const { service } = fixture([row('r1', 'd1', { sales: 100 }), row('r2', 'd2', { sales: 200 })]);
+  const rows = await service.getExportRecords('__all__', 'service');
+  assert.equal(rows.length, 2);
+  assert.notEqual(rows[0].__bi_agent, rows[1].__bi_agent);
+  const scoped = await service.getExportRecords('__all__', 'service', undefined, undefined, [{ field: '__bi_project', operator: 'eq', value: 'p2' }]);
+  assert.deepEqual(scoped.map((item) => item.sales), [200]);
+  assert.equal((await service.getExportRecords('s1', 'service', undefined, undefined, undefined, 'd2')).length, 0);
+  const analyzed = await service.analyze({ shopId: '__all__', dashboardType: 'service', dimensions: ['__bi_project', '__bi_shop', '__bi_agent'], metrics: [{ field: 'sales', aggregation: 'sum', alias: 'sales' }] });
+  assert.equal(analyzed.rows.length, 2);
+  assert.equal(analyzed.totals.sales, 300);
+  assert.equal(analyzed.rows.find((item) => item.__bi_shop === 's1').__dimensionLabels.__bi_project, 'Project One');
+});
+
+test('compatible datasets merge only inside shop, project and agent boundaries', async () => {
+  const { service } = fixture([row('r1', 'd1', { sales: 100 }), row('r2', 'd3', { orders: 5 }), row('r3', 'd2', { sales: 200 })]);
+  const rows = await service.getExportRecords('__all__', 'service');
+  assert.equal(rows.length, 2);
+  assert.equal(rows.find((item) => item.__bi_shop === 's1').orders, 5);
+  const separate = fixture([row('r1', 'd1', { agentId: '001', projectId: 'p1', sales: 100 }), row('r2', 'd3', { agentId: '002', projectId: 'p1', orders: 5 }), row('r3', 'd3', { agentId: '001', projectId: 'p2', orders: 3 })]);
+  assert.equal((await separate.service.getExportRecords('s1', 'service')).length, 3);
+});
+
+test('weighted rate averages agree across KPI, trends, ranking and analysis', async () => {
+  const { service } = fixture([row('r1', 'd1', { conversionRate: 10, consultations: 10, sales: 100 }), row('r2', 'd1', { conversionRate: 30, consultations: 30, sales: 300 })]);
+  const kpi = await service.getKpiSummary('s1', 'service', ['conversionRate', 'sales']);
+  assert.equal(kpi.metrics.conversionRate.avg, 25);
+  assert.equal(kpi.metrics.sales.sum, 400);
+  const trend = await service.getTrendData('s1', 'service', 'conversionRate', '__bi_project');
+  assert.equal(trend.series[0].name, 'Project One');
+  assert.equal(trend.series[0].data[0], 25);
+  const rank = await service.getSubjectList('s1', 'service', 'conversionRate');
+  assert.equal(rank.items[0].metrics.conversionRate, 25);
+  const analysis = await service.analyze({ shopId: 's1', dashboardType: 'service', dimensions: [], metrics: [{ field: 'conversionRate', aggregation: 'avg', alias: 'rate' }] });
+  assert.equal(analysis.totals.rate, 25);
+  const incomplete = fixture([row('r1', 'd1', { conversionRate: 10, consultations: 10 }), row('r2', 'd1', { conversionRate: 30 })]);
+  assert.equal((await incomplete.service.getKpiSummary('s1', 'service', ['conversionRate'])).metrics.conversionRate.avg, 20);
+});
+
+test('export shares dashboard filtering including dataset and date bounds', async () => {
+  const { service, prisma } = fixture([row('r1', 'd1', { sales: 100, status: 'active' }), row('r2', 'd1', { sales: 200, status: 'disabled' }), row('r3', 'd2', { sales: 300, status: 'active' })]);
+  const exporter = new BiExportService(prisma, service);
+  const result = await exporter.exportData('__all__', 'service', 'json', undefined, '2026-10-01', '2026-10-01', [{ field: 'status', operator: 'in', value: ['active'] }], 'd1');
+  assert.deepEqual(JSON.parse(result.content).map((item) => item.sales), [100]);
+  assert.equal((await service.getExportRecords('__all__', 'service', '2026-10-02')).length, 0);
+});
+
+test('large categorical fields expose remote options with name search', async () => {
+  const { service } = fixture(Array.from({ length: 250 }, (_, i) => row(`r${i}`, 'd1', { agentId: String(i), agentName: `Agent ${i}` }, { subjectKey: String(i), subjectName: `Agent ${i}` })));
+  const schema = await service.getAnalysisSchema('s1', 'service');
+  const agents = schema.fields.find((field) => field.field === '__bi_agent');
+  assert.equal(agents.options.length, 200);
+  assert.equal(agents.optionsTruncated, true);
+  const result = await service.getFilterOptions('s1', 'service', '__bi_agent', 'Agent 249');
+  assert.equal(result.total, 1);
+  assert.equal(result.options[0].label, 'Agent 249 (Shop One)');
+});
+
+test('unassigned project stays explicit and invalid project configuration is rejected', async () => {
+  const { service, prisma } = fixture([row('r1', 'd1', { sales: 100 })]);
+  prisma.biShop.findMany = async () => [{ ...shops[0], config: '{}' }];
+  const records = await service.getExportRecords('s1', 'service');
+  assert.equal(records[0].__bi_project, '__unassigned__');
+  const shopService = new BiShopService(prisma);
+  await assert.rejects(shopService.update('s1', { config: { projectId: 'missing' } }), /所属项目不存在/);
+});
+
+test('cross-shop layout does not replace or fall back into single-shop layout', async () => {
+  const layouts = [
+    { id: 'single', userId: 'u1', isDefault: true, createdAt: new Date('2026-10-01'), widgets: '[]', layout: '{}' },
+    { id: 'all', userId: 'u1', isDefault: false, createdAt: new Date('2026-10-02'), widgets: '[]', layout: '{"scope":"all"}' },
+  ];
+  const service = new BiLayoutService({ biDashboardLayout: { findMany: async () => layouts } });
+  assert.equal((await service.getDefaultLayout('s1', 'service', 'u1')).id, 'single');
+  assert.equal((await service.getDefaultLayout('s1', 'service', 'u1', 'all')).id, 'all');
+  layouts.shift();
+  assert.equal(await service.getDefaultLayout('s1', 'service', 'u1'), null);
+});

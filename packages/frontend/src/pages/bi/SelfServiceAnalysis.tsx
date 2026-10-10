@@ -115,12 +115,16 @@ function formatValue(value: unknown) {
   return String(value);
 }
 
+function dimensionDisplay(row: Record<string, unknown>, field: string) {
+  return (row.__dimensionLabels as Record<string, unknown> | undefined)?.[field] ?? row[field];
+}
+
 function downloadCsv(result: BiAnalysisResult, labels: Map<string, string>) {
   const columns = result.columns.map((column) => column.key);
   const escape = (value: unknown) => `"${String(value ?? '').replace(/"/g, '""')}"`;
   const content = [
     columns.map((column) => escape(labels.get(column) || column)).join(','),
-    ...result.rows.map((row) => columns.map((column) => escape(row[column])).join(',')),
+    ...result.rows.map((row) => columns.map((column) => escape(dimensionDisplay(row, column))).join(',')),
   ].join('\n');
   const url = URL.createObjectURL(new Blob([`\ufeff${content}`], { type: 'text/csv;charset=utf-8' }));
   const link = document.createElement('a');
@@ -152,7 +156,7 @@ export default function SelfServiceAnalysis() {
   useEffect(() => {
     setLoadingBase(true);
     Promise.all([
-      biApi.getShops({ limit: 100, offset: 0 }),
+      biApi.getShops({ pageSize: 200, page: 1 }),
       biApi.getDashboardDefinitions({ includeInactive: false }),
     ])
       .then(([shopResult, dashboardResult]) => {
@@ -194,8 +198,8 @@ export default function SelfServiceAnalysis() {
         return [{
           id: `${Date.now()}-metric`,
           field: preferred?.field || '__rows',
-          aggregation: preferred ? 'sum' : 'count',
-          alias: preferred ? `${preferred.label}（求和）` : '记录数',
+          aggregation: preferred ? preferred.recommendedAggregation ?? 'sum' : 'count',
+          alias: preferred ? buildMetricAlias(preferred.field, preferred.recommendedAggregation ?? 'sum', new Map([[preferred.field, preferred.label]])) : '记录数',
           aliasEdited: false,
         }];
       });
@@ -234,8 +238,15 @@ export default function SelfServiceAnalysis() {
   const filterFields = useMemo(() => (schema?.fields ?? []).map((field) => ({
     value: field.field,
     label: field.label,
-    type: field.type === 'number' ? 'number' as const : 'string' as const,
+    type: field.type,
+    filterControl: field.filterControl,
+    options: field.options,
+    optionsTruncated: field.optionsTruncated,
   })), [schema]);
+  const loadFilterOptions = useCallback(async (field: string, search: string) => {
+    const response = await biApi.getFilterOptions({ shopId, dashboardType, datasetId: datasetId || undefined, field, search });
+    return response.options;
+  }, [shopId, dashboardType, datasetId]);
 
   const updateMetric = (id: string, patch: Partial<AnalysisMetricState>) => {
     setMetrics((current) => current.map((metric) => metric.id === id ? { ...metric, ...patch } : metric));
@@ -312,9 +323,9 @@ export default function SelfServiceAnalysis() {
       key: column.key,
       width: column.kind === 'dimension' ? 180 : 150,
       align: column.kind === 'metric' ? 'right' as const : 'left' as const,
-      render: (value: unknown) => column.kind === 'metric'
+      render: (value: unknown, row: Record<string, unknown>) => column.kind === 'metric'
         ? <Text strong>{formatValue(value)}</Text>
-        : formatValue(value),
+        : formatValue(dimensionDisplay(row, column.key)),
     })) ?? []
   ), [result, resultLabels]);
   const chartData = useMemo(() => {
@@ -324,7 +335,7 @@ export default function SelfServiceAnalysis() {
     if (!dimensionColumn || metricColumns.length === 0) return null;
     const rows = result.rows.slice(0, 20);
     return {
-      categories: rows.map((row) => formatValue(row[dimensionColumn.key])),
+      categories: rows.map((row) => formatValue(dimensionDisplay(row, dimensionColumn.key))),
       series: metricColumns.map((column) => ({
         name: resultLabels.get(column.key) || column.key,
         data: rows.map((row) => Number(row[column.key]) || 0),
@@ -356,7 +367,7 @@ export default function SelfServiceAnalysis() {
               <ServhubSelect
                 value={shopId}
                 onChange={(value) => setShopId(String(value || ''))}
-                options={shops.map((shop) => ({ value: shop.id, label: shop.name }))}
+                options={[...(shops.length > 1 ? [{ value: '__all__', label: '全部店铺（跨项目汇总）' }] : []), ...shops.map((shop) => ({ value: shop.id, label: shop.name }))]}
                 placeholder="选择店铺"
                 style={{ width: '100%' }}
               />
@@ -450,9 +461,7 @@ export default function SelfServiceAnalysis() {
                                   const field = String(value);
                                   const aggregation = field === '__rows'
                                     ? 'count'
-                                    : metric.field === '__rows'
-                                      ? 'sum'
-                                      : metric.aggregation;
+                                    : schema?.fields.find((item) => item.field === field)?.recommendedAggregation ?? 'sum';
                                   updateMetric(metric.id, {
                                     field,
                                     aggregation,
@@ -492,7 +501,7 @@ export default function SelfServiceAnalysis() {
                   </div>
                   <div>
                     <Text strong>字段筛选</Text>
-                    <div style={{ marginTop: 6 }}><FieldFilter fields={filterFields} value={filters} onChange={setFilters} compact /></div>
+                    <div style={{ marginTop: 6 }}><FieldFilter fields={filterFields} value={filters} onChange={setFilters} loadOptions={loadFilterOptions} compact /></div>
                   </div>
                   <Button type="primary" size="large" icon={<BarChartOutlined />} loading={querying} onClick={() => void runAnalysis()} block>运行分析</Button>
                 </Space>

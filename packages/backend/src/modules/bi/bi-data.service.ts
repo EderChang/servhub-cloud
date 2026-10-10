@@ -8,6 +8,7 @@ import { PrismaService } from '../../prisma/prisma.service';
 import { fromJsonString } from '../../common/utils';
 import dayjs from 'dayjs';
 import isBetween from 'dayjs/plugin/isBetween';
+import { ALL_BI_SHOPS, BI_DIMENSION_LABELS, isDimensionField, isFreeTextField, isDateValue, matchesBiFilter, metricAggregation, metricWeight } from './bi-semantics';
 import type {
   AnalyzeBiDataDto,
   BiAnalysisAggregation,
@@ -25,6 +26,7 @@ interface FieldFilterItem {
 }
 
 interface MetricStats {
+  recommendedAggregation: 'sum' | 'avg';
   sum: number;
   avg: number;
   max: number;
@@ -106,6 +108,9 @@ interface AnalysisAccumulator {
   min: number;
   max: number;
   distinct: Set<string>;
+  weightedSum: number;
+  weightSum: number;
+  weightCount: number;
 }
 
 export interface CustomerServiceOverviewMetrics {
@@ -335,6 +340,8 @@ export class BiDataService {
 
       const currentStats = this.computeStats(currentValues);
       const previousStats = this.computeStats(prevValues);
+      currentStats.avg = this.averageMetric(currentRecords, field);
+      previousStats.avg = this.averageMetric(previousRecords, field);
       const prevSum = previousStats.sum;
 
       const hasComparison =
@@ -346,6 +353,7 @@ export class BiDataService {
         : null;
 
       metrics[field] = {
+        recommendedAggregation: metricAggregation(field),
         sum: currentStats.sum,
         avg: currentStats.avg,
         max: currentStats.max,
@@ -423,6 +431,7 @@ export class BiDataService {
     const categoryIndex = new Map(categories.map((c, i) => [c, i]));
 
     const seriesMap = new Map<string, number[]>();
+    const seriesBuckets = new Map<string, Map<number, DataRecordWithData[]>>();
 
     for (const record of records) {
       const periodKey = this.getPeriodKey(record.recordDate, periodType);
@@ -431,7 +440,7 @@ export class BiDataService {
 
       const value = this.getNumericValue(record.parsedData[metricField]);
       const groupName = groupField
-        ? String(record.parsedData[groupField] ?? record.groupKey ?? '未分组')
+        ? String(record.parsedData[`${groupField}Name`] ?? this.getRecordField(record, groupField) ?? '未分组')
         : '总计';
 
       if (!seriesMap.has(groupName)) {
@@ -439,6 +448,17 @@ export class BiDataService {
       }
       const seriesData = seriesMap.get(groupName)!;
       seriesData[idx] += value;
+      const buckets = seriesBuckets.get(groupName) ?? new Map<number, DataRecordWithData[]>();
+      const bucket = buckets.get(idx) ?? [];
+      bucket.push(record);
+      buckets.set(idx, bucket);
+      seriesBuckets.set(groupName, buckets);
+    }
+
+    if (metricAggregation(metricField) === 'avg') {
+      for (const [name, buckets] of seriesBuckets) {
+        for (const [index, rows] of buckets) seriesMap.get(name)![index] = this.averageMetric(rows, metricField);
+      }
     }
 
     const series = Array.from(seriesMap.entries())
@@ -489,23 +509,35 @@ export class BiDataService {
 
     const subjectMap = new Map<string, SubjectRankItem>();
     const numericFields = this.inferNumericFields(records);
+    const subjectRecords = new Map<string, DataRecordWithData[]>();
 
     for (const record of records) {
-      const key = record.subjectKey ?? '__null__';
+      const key = JSON.stringify([record.shopId, record.subjectKey ?? record.subjectName ?? '__null__']);
       if (!subjectMap.has(key)) {
         subjectMap.set(key, {
           subjectKey: record.subjectKey,
-          subjectName: record.subjectName,
+          subjectName: shopId === ALL_BI_SHOPS
+            ? `${record.parsedData.__bi_shop ?? record.shopId} / ${record.subjectName ?? record.subjectKey ?? '未命名'}`
+            : record.subjectName,
           totalCount: 0,
           metrics: {},
         });
       }
       const item = subjectMap.get(key)!;
+      const subjectRows = subjectRecords.get(key) ?? [];
+      subjectRows.push(record);
+      subjectRecords.set(key, subjectRows);
       item.totalCount += 1;
 
       for (const field of numericFields) {
         const val = this.getNumericValue(record.parsedData[field]);
         item.metrics[field] = (item.metrics[field] ?? 0) + val;
+      }
+    }
+
+    for (const [key, rows] of subjectRecords) {
+      for (const field of numericFields) {
+        if (metricAggregation(field) === 'avg') subjectMap.get(key)!.metrics[field] = this.averageMetric(rows, field);
       }
     }
 
@@ -612,6 +644,7 @@ export class BiDataService {
 
     const buildCompareKey = (r: DataRecordWithData, date: dayjs.Dayjs) => {
       return JSON.stringify([
+        r.shopId,
         date.format('YYYY-MM-DD'),
         r.subjectKey ?? '',
         r.subjectName ?? '',
@@ -849,36 +882,31 @@ export class BiDataService {
       throw new BadRequestException('缺少 dashboardType 参数');
     }
 
-    const shop = await this.prisma.biShop.findUnique({
-      where: { id: shopId },
-      select: { id: true },
-    });
-    if (!shop) {
-      throw new NotFoundException('店铺不存在');
-    }
+    await this.validateShopScope(shopId);
+    const scope = shopId === ALL_BI_SHOPS ? {} : { shopId };
 
     const datasets = await this.prisma.biDataset.findMany({
       where: datasetId
-        ? { id: datasetId, shopId, dashboardType, status: 'completed' }
-        : { shopId, dashboardType, status: 'completed' },
+        ? { id: datasetId, ...scope, dashboardType, status: 'completed' }
+        : { ...scope, dashboardType, status: 'completed' },
       select: { id: true, updatedAt: true },
     });
     const datasetIds = datasets.map((dataset) => dataset.id);
     const [dateRangeResult, subjectCountResult] = await Promise.all([
       this.prisma.biDataRecord.aggregate({
-        where: { shopId, datasetId: { in: datasetIds } },
+        where: { ...scope, datasetId: { in: datasetIds } },
         _min: { recordDate: true },
         _max: { recordDate: true },
       }),
       this.prisma.biDataRecord.groupBy({
-        by: ['subjectKey'],
-        where: { shopId, datasetId: { in: datasetIds } },
+        by: ['shopId', 'subjectKey'],
+        where: { ...scope, datasetId: { in: datasetIds } },
         _count: true,
       }),
     ]);
 
     const lastDataset = await this.prisma.biDataset.findFirst({
-      where: { shopId, dashboardType, status: 'completed' },
+      where: { ...scope, ...(datasetId ? { id: datasetId } : {}), dashboardType, status: 'completed' },
       orderBy: { updatedAt: 'desc' },
       select: { updatedAt: true },
     });
@@ -908,14 +936,11 @@ export class BiDataService {
     dashboardType: string,
     datasetId?: string,
   ) {
-    const shop = await this.prisma.biShop.findUnique({
-      where: { id: shopId },
-      select: { id: true, name: true },
-    });
-    if (!shop) throw new NotFoundException('店铺不存在');
+    const shop = await this.validateShopScope(shopId);
+    const scope = shopId === ALL_BI_SHOPS ? {} : { shopId };
 
     const datasets = await this.prisma.biDataset.findMany({
-      where: { shopId, dashboardType, status: 'completed' },
+      where: { ...scope, dashboardType, status: 'completed' },
       select: {
         id: true,
         name: true,
@@ -931,7 +956,7 @@ export class BiDataService {
       await this.fetchRecordsInRange(shopId, dashboardType, undefined, undefined, datasetId),
     );
     const mappings = await this.prisma.biFieldMapping.findMany({
-      where: { shopId, dashboardType },
+      where: { ...scope, dashboardType },
       orderBy: { sortOrder: 'asc' },
     });
     const mappingByTarget = new Map(mappings.map((item) => [item.targetField, item]));
@@ -981,7 +1006,7 @@ export class BiDataService {
         profile.numericMax = Math.max(profile.numericMax, numeric);
         profile.numericSum += numeric;
       }
-      if (typeof value === 'string' && value.trim() && dayjs(value).isValid()) {
+      if (isDateValue(value) && dayjs(String(value)).isValid()) {
         profile.dateCount += 1;
       }
     };
@@ -991,7 +1016,9 @@ export class BiDataService {
       addValue('subjectKey', record.subjectKey);
       addValue('subjectName', record.subjectName);
       addValue('groupKey', record.groupKey);
-      for (const [field, value] of Object.entries(record.parsedData)) addValue(field, value);
+      for (const [field, value] of Object.entries(record.parsedData)) {
+        if (!['recordDate', 'subjectKey', 'subjectName', 'groupKey'].includes(field)) addValue(field, value);
+      }
     }
 
     const systemLabels: Record<string, string> = {
@@ -999,6 +1026,10 @@ export class BiDataService {
       subjectKey: '主体标识',
       subjectName: '主体名称',
       groupKey: '分组',
+      ...BI_DIMENSION_LABELS,
+      __bi_projectName: '项目名称',
+      __bi_shopName: '店铺名称',
+      __bi_agentName: '客服名称',
     };
     const fieldNames = Array.from(new Set([
       'recordDate',
@@ -1007,14 +1038,16 @@ export class BiDataService {
       'groupKey',
       ...mappings.map((item) => item.targetField),
       ...profileMap.keys(),
-    ]));
+    ])).filter((field) => !/^__bi_.*Name$/.test(field));
     const totalRows = records.length;
     const fields = fieldNames.map((field) => {
       const profile = ensureProfile(field);
       const mapping = mappingByTarget.get(field);
       const inferredType = field === 'recordDate'
         ? 'date'
-        : mapping?.fieldType
+        : isDimensionField(field) || ['subjectKey', 'subjectName', 'groupKey'].includes(field)
+          ? 'string'
+          : mapping?.fieldType
           ?? (profile.nonNullCount > 0 && profile.booleanCount === profile.nonNullCount
             ? 'boolean'
             : profile.nonNullCount > 0 && profile.numericCount / profile.nonNullCount >= 0.8
@@ -1025,11 +1058,30 @@ export class BiDataService {
       const nullRate = totalRows > 0
         ? Math.round((1 - profile.nonNullCount / totalRows) * 10_000) / 100
         : 0;
+      const selectable = inferredType === 'boolean' || (inferredType === 'string' && !isFreeTextField(field) && (
+        isDimensionField(field) || ['subjectKey', 'subjectName', 'groupKey'].includes(field)
+        || (profile.distinct.size > 0 && profile.distinct.size <= 100)
+      ));
+      const labels = new Map<string, string>();
+      if (field in BI_DIMENSION_LABELS) {
+        const nameField = `${field}Name`;
+        for (const record of records) {
+          const raw = record.parsedData[field];
+          if (raw != null) labels.set(String(raw), String(record.parsedData[nameField] ?? raw));
+        }
+      }
       return {
         field,
         label: systemLabels[field] || mapping?.sourceField || field,
         type: inferredType,
         role: inferredType === 'number' ? 'metric' : 'dimension',
+        filterControl: selectable ? 'select' : inferredType === 'number' ? 'number' : inferredType === 'date' ? 'date' : 'input',
+        options: selectable ? [...profile.distinct].sort().slice(0, 200).map((value) => ({
+          value,
+          label: labels.get(value) ?? (inferredType === 'boolean' ? value === 'true' ? '是' : '否' : value),
+        })) : [],
+        optionsTruncated: selectable && profile.distinct.size > 200,
+        recommendedAggregation: inferredType === 'number' ? metricAggregation(field) : null,
         nonNullCount: profile.nonNullCount,
         nullRate,
         distinctCount: profile.distinct.size,
@@ -1055,6 +1107,7 @@ export class BiDataService {
     let duplicateRows = 0;
     for (const record of records) {
       const identity = JSON.stringify([
+        record.shopId,
         dayjs(record.recordDate).format('YYYY-MM-DD'),
         record.subjectKey,
         record.subjectName,
@@ -1128,6 +1181,7 @@ export class BiDataService {
     }));
     const groups = new Map<string, {
       dimensions: Record<string, unknown>;
+      labels: Record<string, unknown>;
       metrics: Map<string, AnalysisAccumulator>;
       rowCount: number;
     }>();
@@ -1139,6 +1193,9 @@ export class BiDataService {
       min: Infinity,
       max: -Infinity,
       distinct: new Set<string>(),
+      weightedSum: 0,
+      weightSum: 0,
+      weightCount: 0,
     });
     const getFieldValue = (record: DataRecordWithData, field: string) => {
       if (field === 'recordDate') {
@@ -1153,6 +1210,7 @@ export class BiDataService {
       accumulator: AnalysisAccumulator,
       rawValue: unknown,
       field: string,
+      record: DataRecordWithData,
     ) => {
       if (field === '__rows') {
         accumulator.count += 1;
@@ -1172,13 +1230,20 @@ export class BiDataService {
         accumulator.sum += numeric;
         accumulator.min = Math.min(accumulator.min, numeric);
         accumulator.max = Math.max(accumulator.max, numeric);
+        const weight = metricWeight(field, record.parsedData);
+        if (weight !== null) {
+          accumulator.weightedSum += numeric * weight;
+          accumulator.weightSum += weight;
+          accumulator.weightCount += 1;
+        }
       }
     };
     const finishMetric = (accumulator: AnalysisAccumulator, aggregation: BiAnalysisAggregation) => {
       if (aggregation === 'count') return accumulator.count;
       if (aggregation === 'distinct_count') return accumulator.distinct.size;
       if (accumulator.numericCount === 0) return null;
-      if (aggregation === 'avg') return accumulator.sum / accumulator.numericCount;
+      if (aggregation === 'avg') return accumulator.weightCount === accumulator.numericCount && accumulator.weightSum > 0
+        ? accumulator.weightedSum / accumulator.weightSum : accumulator.sum / accumulator.numericCount;
       if (aggregation === 'max') return accumulator.max === -Infinity ? null : accumulator.max;
       if (aggregation === 'min') return accumulator.min === Infinity ? null : accumulator.min;
       return accumulator.sum;
@@ -1191,7 +1256,7 @@ export class BiDataService {
       const groupKey = JSON.stringify(dimensions.map((dimension) => dimensionValues[dimension]));
       let group = groups.get(groupKey);
       if (!group) {
-        group = { dimensions: dimensionValues, metrics: new Map(), rowCount: 0 };
+        group = { dimensions: dimensionValues, labels: Object.fromEntries(dimensions.map((field) => [field, record.parsedData[`${field}Name`] ?? dimensionValues[field]])), metrics: new Map(), rowCount: 0 };
         groups.set(groupKey, group);
       }
       group.rowCount += 1;
@@ -1199,8 +1264,8 @@ export class BiDataService {
         const groupAccumulator = group.metrics.get(metric.alias) ?? createAccumulator();
         const globalAccumulator = globalMetrics.get(metric.alias) ?? createAccumulator();
         const rawValue = getFieldValue(record, metric.field);
-        applyMetric(groupAccumulator, rawValue, metric.field);
-        applyMetric(globalAccumulator, rawValue, metric.field);
+        applyMetric(groupAccumulator, rawValue, metric.field, record);
+        applyMetric(globalAccumulator, rawValue, metric.field, record);
         group.metrics.set(metric.alias, groupAccumulator);
         globalMetrics.set(metric.alias, globalAccumulator);
       }
@@ -1208,6 +1273,7 @@ export class BiDataService {
 
     let rows = Array.from(groups.values()).map((group) => ({
       ...group.dimensions,
+      __dimensionLabels: group.labels,
       ...Object.fromEntries(metrics.map((metric) => [
         metric.alias,
         finishMetric(group.metrics.get(metric.alias) ?? createAccumulator(), metric.aggregation),
@@ -1268,44 +1334,55 @@ export class BiDataService {
     return records.filter((record) => {
       return filters.every((filter) => {
         const { field, operator, value } = filter;
-        // 支持 subjectKey/subjectName/groupKey 等内置字段，也支持 data 中的自定义字段
-        const recordVal =
-          field === 'recordDate' ? dayjs(record.recordDate).format('YYYY-MM-DD') :
-          field === 'subjectKey' ? record.subjectKey :
-          field === 'subjectName' ? record.subjectName :
-          field === 'groupKey' ? record.groupKey :
-          record.parsedData[field];
-
-        if (recordVal == null) return operator === 'ne';
-
-        const numVal = typeof recordVal === 'number' ? recordVal : Number(recordVal);
-        const strVal = String(recordVal);
-
-        switch (operator) {
-          case 'eq':
-            return strVal === String(value) || (!isNaN(numVal) && numVal === Number(value));
-          case 'ne':
-            return strVal !== String(value) && (isNaN(numVal) || numVal !== Number(value));
-          case 'gt':
-            return !isNaN(numVal) && numVal > Number(value);
-          case 'lt':
-            return !isNaN(numVal) && numVal < Number(value);
-          case 'gte':
-            return !isNaN(numVal) && numVal >= Number(value);
-          case 'lte':
-            return !isNaN(numVal) && numVal <= Number(value);
-          case 'in':
-            if (Array.isArray(value)) {
-              return value.map(String).includes(strVal);
-            }
-            return false;
-          case 'contains':
-            return strVal.toLowerCase().includes(String(value).toLowerCase());
-          default:
-            return true;
-        }
+        return matchesBiFilter(this.getRecordField(record, field), operator, value);
       });
     });
+  }
+
+  private getRecordField(record: DataRecordWithData, field: string): unknown {
+    if (field === 'recordDate') return dayjs(record.recordDate).format('YYYY-MM-DD');
+    if (field === 'subjectKey') return record.subjectKey;
+    if (field === 'subjectName') return record.subjectName;
+    if (field === 'groupKey') return record.groupKey;
+    return record.parsedData[field];
+  }
+
+  async getFilterOptions(shopId: string, dashboardType: string, field: string, search = '', datasetId?: string) {
+    const records = this.mergeDetailRecords(await this.fetchRecordsInRange(shopId, dashboardType, undefined, undefined, datasetId));
+    const values = new Map<string, string>();
+    const needle = search.trim().toLocaleLowerCase();
+    for (const record of records) {
+      const raw = this.getRecordField(record, field);
+      if (raw == null || raw === '' || typeof raw === 'object') continue;
+      const value = String(raw);
+      const label = field in BI_DIMENSION_LABELS ? String(record.parsedData[`${field}Name`] ?? raw) : value;
+      if (!needle || `${value} ${label}`.toLocaleLowerCase().includes(needle)) values.set(value, label);
+    }
+    return { options: [...values].sort(([a], [b]) => a.localeCompare(b)).slice(0, 200).map(([value, label]) => ({ value, label })), total: values.size };
+  }
+
+  async getExportRecords(shopId: string, dashboardType: string, startDate?: string, endDate?: string, filters?: FieldFilterItem[], datasetId?: string) {
+    return this.applyFilters(this.mergeDetailRecords(await this.fetchRecordsInRange(
+      shopId, dashboardType,
+      startDate ? dayjs(startDate).startOf('day').toDate() : undefined,
+      endDate ? dayjs(endDate).endOf('day').toDate() : undefined,
+      datasetId,
+    )), filters).map((record) => ({
+      ...record.parsedData,
+      id: record.id,
+      recordDate: dayjs(record.recordDate).format('YYYY-MM-DD'),
+      subjectKey: record.subjectKey,
+      subjectName: record.subjectName,
+      groupKey: record.groupKey,
+    }));
+  }
+
+  private async validateShopScope(shopId: string) {
+    if (!shopId) throw new BadRequestException('缺少 shopId 参数');
+    if (shopId === ALL_BI_SHOPS) return { id: ALL_BI_SHOPS, name: '全部店铺' };
+    const shop = await this.prisma.biShop.findUnique({ where: { id: shopId }, select: { id: true, name: true } });
+    if (!shop) throw new NotFoundException('店铺不存在');
+    return shop;
   }
 
   /**
@@ -1326,7 +1403,7 @@ export class BiDataService {
 
     const recordsByDate = new Map<string, DataRecordWithData[]>();
     for (const record of records) {
-      const dateKey = dayjs(record.recordDate).format('YYYY-MM-DD');
+      const dateKey = JSON.stringify([record.shopId, record.parsedData.__bi_project, dayjs(record.recordDate).format('YYYY-MM-DD')]);
       const dateRecords = recordsByDate.get(dateKey) ?? [];
       dateRecords.push(record);
       recordsByDate.set(dateKey, dateRecords);
@@ -1406,19 +1483,26 @@ export class BiDataService {
   }
 
   private hasDetailDimensions(record: DataRecordWithData): boolean {
-    return Boolean(record.subjectKey || record.subjectName || record.groupKey);
+    return Boolean(record.subjectKey || record.subjectName || record.groupKey || record.parsedData.__bi_agent);
   }
 
   private getDetailIdentityMatchScore(
     left: DataRecordWithData,
     right: DataRecordWithData,
   ): number {
+    if (left.shopId !== right.shopId) return -1;
+    for (const field of ['__bi_project', '__bi_agent']) {
+      const a = left.parsedData[field];
+      const b = right.parsedData[field];
+      if (a != null && b != null && a !== b) return -1;
+    }
     const dimensions: Array<[string | null, string | null, number]> = [
       [left.subjectKey, right.subjectKey, 4],
       [left.subjectName, right.subjectName, 2],
       [left.groupKey, right.groupKey, 1],
     ];
     let score = 0;
+    if (left.parsedData.__bi_agent && left.parsedData.__bi_agent === right.parsedData.__bi_agent) score += 4;
 
     for (const [leftValue, rightValue, weight] of dimensions) {
       if (!leftValue || !rightValue) continue;
@@ -1462,10 +1546,12 @@ export class BiDataService {
     end?: Date,
     datasetId?: string,
   ): Promise<DataRecordWithData[]> {
+    await this.validateShopScope(shopId);
+    const scope = shopId === ALL_BI_SHOPS ? {} : { shopId };
     const datasets = await this.prisma.biDataset.findMany({
       where: datasetId
-        ? { id: datasetId, shopId, dashboardType, status: 'completed' }
-        : { shopId, dashboardType, status: 'completed' },
+        ? { id: datasetId, ...scope, dashboardType, status: 'completed' }
+        : { ...scope, dashboardType, status: 'completed' },
       select: { id: true },
     });
 
@@ -1478,15 +1564,46 @@ export class BiDataService {
     const records = await this.prisma.biDataRecord.findMany({
       where: {
         datasetId: { in: datasetIds },
-        ...(start && end ? { recordDate: { gte: start, lte: end } } : {}),
+        ...(start || end ? { recordDate: { ...(start ? { gte: start } : {}), ...(end ? { lte: end } : {}) } } : {}),
       },
       orderBy: { recordDate: 'asc' },
     });
 
-    return records.map((r) => ({
-      ...r,
-      parsedData: fromJsonString<Record<string, unknown>>(r.data, {}),
-    }));
+    const shops = await this.prisma.biShop.findMany({ where: shopId === ALL_BI_SHOPS ? {} : { id: shopId } });
+    const shopMap = new Map(shops.map((shop) => [shop.id, shop]));
+    const configs = new Map(shops.map((shop) => [shop.id, fromJsonString<Record<string, unknown>>(shop.config, {})]));
+    const projectIds = [...new Set([
+      ...[...configs.values()].map((config) => config.projectId),
+      ...records.map((record) => {
+        const data = fromJsonString<Record<string, unknown>>(record.data, {});
+        return data.projectId ?? data.project_id ?? data['项目ID'];
+      }),
+    ].filter((id): id is string => typeof id === 'string' && id.length > 0))];
+    const projects = projectIds.length ? await this.prisma.hrmsProject.findMany({ where: { id: { in: projectIds } }, select: { id: true, name: true } }) : [];
+    const projectMap = new Map(projects.map((project) => [project.id, project.name]));
+    return records.map((r) => {
+      const data = fromJsonString<Record<string, unknown>>(r.data, {});
+      const shop = shopMap.get(r.shopId);
+      const config = configs.get(r.shopId) ?? {};
+      const firstValue = (keys: string[]) => keys.map((key) => data[key]).find((value) => value != null && value !== '');
+      const configuredProject = typeof config.projectId === 'string' ? config.projectId : undefined;
+      const projectId = firstValue(['projectId', 'project_id', '项目ID']) ?? configuredProject;
+      const projectName = firstValue(['projectName', 'project_name', '项目名称', '项目']) ?? (projectId ? projectMap.get(String(projectId)) : undefined);
+      const agentId = firstValue(['agentId', 'agent_id', 'customer_service_id', '客服ID', '客服工号', '工号']) ?? (dashboardType === 'service' ? r.subjectKey : undefined);
+      const agentName = firstValue(['agentName', 'agent_name', 'customer_service_name', '客服名称', '客服姓名', '客服', '接待客服']) ?? (dashboardType === 'service' ? r.subjectName : undefined);
+      return { ...r, parsedData: {
+        ...data,
+        __bi_project: projectId ? String(projectId) : projectName ? `name:${String(projectName)}` : '__unassigned__',
+        __bi_projectName: projectName ? String(projectName) : projectId ? String(projectId) : '未关联项目',
+        __bi_shop: r.shopId,
+        __bi_shopName: shop?.name ?? r.shopId,
+        __bi_platform: shop?.platform ?? 'other',
+        ...(agentId != null || agentName != null ? {
+          __bi_agent: JSON.stringify([r.shopId, String(agentId ?? agentName)]),
+          __bi_agentName: `${String(agentName ?? agentId)} (${shop?.name ?? r.shopId})`,
+        } : {}),
+      } };
+    });
   }
 
   private calculatePeriodRanges(
@@ -1635,6 +1752,16 @@ export class BiDataService {
     return values;
   }
 
+  private averageMetric(records: DataRecordWithData[], field: string): number {
+    const samples = records.map((record) => ({ value: this.tryGetNumericValue(record.parsedData[field]), weight: metricWeight(field, record.parsedData) })).filter((sample) => sample.value !== null);
+    if (!samples.length) return 0;
+    const totalWeight = samples.reduce((sum, sample) => sum + (sample.weight ?? 0), 0);
+    if (totalWeight > 0 && samples.every((sample) => sample.weight !== null)) {
+      return samples.reduce((sum, sample) => sum + sample.value! * sample.weight!, 0) / totalWeight;
+    }
+    return samples.reduce((sum, sample) => sum + sample.value!, 0) / samples.length;
+  }
+
   private tryGetNumericValue(value: unknown): number | null {
     if (typeof value === 'number') return Number.isFinite(value) ? value : null;
     if (typeof value === 'string') {
@@ -1687,6 +1814,7 @@ export class BiDataService {
     for (let i = 0; i < sampleSize; i++) {
       const data = records[i].parsedData;
       for (const [key, value] of Object.entries(data)) {
+        if (isDimensionField(key) || isDateValue(value)) continue;
         if (typeof value === 'number') {
           fieldScore.set(key, (fieldScore.get(key) ?? 0) + 1);
         } else if (typeof value === 'string' && this.tryGetNumericValue(value) !== null) {

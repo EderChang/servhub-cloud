@@ -58,52 +58,13 @@ export class BiLayoutService {
     return layouts.map((layout) => this.transformLayout(layout));
   }
 
-  async getDefaultLayout(shopId: string, dashboardType: string, userId?: string) {
-    if (userId) {
-      const userDefault = await this.prisma.biDashboardLayout.findFirst({
-        where: {
-          shopId,
-          dashboardType,
-          userId,
-          isDefault: true,
-        },
-      });
-
-      if (userDefault) {
-        return this.transformLayout(userDefault);
-      }
-    }
-
-    const globalDefault = await this.prisma.biDashboardLayout.findFirst({
-      where: {
-        shopId,
-        dashboardType,
-        userId: null,
-        isDefault: true,
-      },
-    });
-
-    if (globalDefault) {
-      return this.transformLayout(globalDefault);
-    }
-
-    const firstLayout = await this.prisma.biDashboardLayout.findFirst({
-      where: {
-        shopId,
-        dashboardType,
-        OR: [
-          { userId: null },
-          ...(userId ? [{ userId }] : []),
-        ],
-      },
-      orderBy: { createdAt: 'asc' },
-    });
-
-    if (firstLayout) {
-      return this.transformLayout(firstLayout);
-    }
-
-    return null;
+  async getDefaultLayout(shopId: string, dashboardType: string, userId?: string, scope?: string) {
+    const layouts = (await this.listLayouts(shopId, dashboardType, userId))
+      .filter((item) => (item.layout?.scope === 'all') === (scope === 'all'));
+    return layouts.find((item) => userId && item.userId === userId && item.isDefault)
+      ?? layouts.find((item) => item.userId === null && item.isDefault)
+      ?? layouts.sort((a, b) => a.createdAt.getTime() - b.createdAt.getTime())[0]
+      ?? null;
   }
 
   async getLayout(id: string) {

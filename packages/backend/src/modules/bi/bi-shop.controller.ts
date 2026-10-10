@@ -29,6 +29,12 @@ export class BiShopController {
     return this.biShopService.findAll(query);
   }
 
+  @Get('project-options')
+  @RequirePermissions({ entity: 'BiShop', action: 'read' })
+  projectOptions() {
+    return this.biShopService.projectOptions();
+  }
+
   @Get(':id')
   @ApiOperation({ summary: '店铺详情' })
   @RequirePermissions({ entity: 'BiShop', action: 'read' })

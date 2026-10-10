@@ -38,8 +38,9 @@ export class BiLayoutController {
     @Query('shopId') shopId: string,
     @Query('dashboardType') dashboardType: string,
     @CurrentUser() user: AuthenticatedUser,
+    @Query('scope') scope?: string,
   ) {
-    return this.biLayoutService.getDefaultLayout(shopId, dashboardType, user.id);
+    return this.biLayoutService.getDefaultLayout(shopId, dashboardType, user.id, scope);
   }
 
   @Get(':id')
