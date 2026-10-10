@@ -1,6 +1,7 @@
 import { useMemo } from 'react';
 import { Card, Empty, theme } from 'antd';
 import VisibleEChart from './VisibleEChart';
+import { BI_CHART_COLORS, chartColor, chartNumber, chartTheme } from './chartTheme';
 
 interface PieChartProps {
   title?: string;
@@ -15,21 +16,10 @@ interface PieChartProps {
   color?: string[];
 }
 
-const DEFAULT_COLORS = [
-  '#1677ff',
-  '#52c41a',
-  '#faad14',
-  '#722ed1',
-  '#13c2c2',
-  '#eb2f96',
-  '#fa541c',
-  '#2f54eb',
-];
-
 export default function PieChart({
   title,
   data,
-  radius = ['40%', '70%'],
+  radius = ['50%', '68%'],
   roseType = false,
   height = '100%',
   loading = false,
@@ -44,45 +34,45 @@ export default function PieChart({
     const total = data.reduce((sum, item) => sum + item.value, 0);
     if (total === 0) return {};
 
+    const visual = chartTheme(token);
     return {
-      animationDuration: 700,
+      textStyle: visual.textStyle,
+      animationDuration: 300,
       animationEasing: 'cubicOut',
       tooltip: {
+        ...visual.tooltip,
         trigger: 'item',
-        formatter: '{b}: {c} ({d}%)',
-        backgroundColor: 'rgba(15, 23, 42, 0.94)',
-        borderWidth: 0,
-        textStyle: { color: '#fff' },
+        renderMode: 'richText',
+        formatter: ({ name, value, percent }: { name: string; value: number; percent: number }) =>
+          `${name}\n${value.toLocaleString('zh-CN', { maximumFractionDigits: 2 })} (${percent}%)`,
       },
       legend: {
+        ...visual.legend,
         bottom: 0,
-        type: 'scroll',
-        textStyle: { color: token.colorTextSecondary },
       },
-      color: color || DEFAULT_COLORS,
-      graphic: radius[0] !== '0%'
-        ? [{
-            type: 'text',
-            left: 'center',
-            top: '38%',
-            style: {
-              text: `${total.toLocaleString('zh-CN')}\n总计`,
-              textAlign: 'center',
-              fill: token.colorText,
-              fontSize: 18,
-              fontWeight: 700,
-              lineHeight: 25,
-            },
-          }]
-        : [],
+      color: color?.length ? color.map((value, index) => chartColor(value, index)) : BI_CHART_COLORS,
+      title: radius[0] !== '0%' && !roseType ? {
+        text: chartNumber(total),
+        subtext: '总计',
+        left: 'center',
+        top: 'middle',
+        textVerticalAlign: 'top',
+        padding: 0,
+        itemGap: 6,
+        textStyle: { color: token.colorText, fontFamily: token.fontFamily, fontSize: 20, fontWeight: 600 },
+        subtextStyle: { color: token.colorTextSecondary, fontFamily: token.fontFamily, fontSize: 11 },
+      } : undefined,
       series: [
         {
           type: 'pie',
           radius,
+          top: 0,
+          bottom: 0,
           roseType,
-          avoidLabelOverlap: false,
+          avoidLabelOverlap: true,
+          minAngle: 2,
           itemStyle: {
-            borderRadius: 6,
+            borderRadius: 3,
             borderColor: token.colorBgContainer,
             borderWidth: 2,
           },
@@ -90,13 +80,8 @@ export default function PieChart({
             show: false,
           },
           emphasis: {
-            scale: true,
-            scaleSize: 8,
-            label: {
-              show: true,
-              fontSize: 14,
-              fontWeight: 'bold',
-            },
+            scale: false,
+            focus: 'self',
           },
           data,
         },

@@ -1,6 +1,7 @@
 import { useMemo } from 'react';
 import { Card, Empty, theme } from 'antd';
 import VisibleEChart from './VisibleEChart';
+import { chartColor, chartNumber, chartTheme } from './chartTheme';
 
 interface LineChartProps {
   title?: string;
@@ -19,24 +20,13 @@ interface LineChartProps {
   yAxisFormatter?: (value: number) => string;
 }
 
-const DEFAULT_COLORS = [
-  '#1677ff',
-  '#52c41a',
-  '#faad14',
-  '#722ed1',
-  '#13c2c2',
-  '#eb2f96',
-  '#fa541c',
-  '#2f54eb',
-];
-
 export default function LineChart({
   title,
   categories,
   series,
   xAxisLabelRotate = 0,
-  smooth = true,
-  showArea = true,
+  smooth = false,
+  showArea = false,
   area,
   height = '100%',
   loading = false,
@@ -48,43 +38,31 @@ export default function LineChart({
       return {};
     }
 
+    const visual = chartTheme(token);
     return {
-      animationDuration: 700,
+      textStyle: visual.textStyle,
+      animationDuration: 300,
       animationEasing: 'cubicOut',
       tooltip: {
+        ...visual.tooltip,
         trigger: 'axis',
-        backgroundColor: 'rgba(15, 23, 42, 0.94)',
-        borderWidth: 0,
-        textStyle: { color: '#fff' },
         axisPointer: {
-          type: 'cross',
-          label: {
-            backgroundColor: '#6a7985',
-          },
+          type: 'line',
+          lineStyle: { color: token.colorTextQuaternary, type: 'dashed' },
         },
       },
       legend: {
+        ...visual.legend,
         top: 0,
-        type: 'scroll',
-        icon: 'roundRect',
-        itemWidth: 14,
-        itemHeight: 7,
-        textStyle: { color: token.colorTextSecondary },
       },
-      grid: {
-        left: 50,
-        right: 20,
-        top: 40,
-        bottom: 40,
-      },
+      grid: visual.grid,
       xAxis: {
         type: 'category',
         boundaryGap: false,
         data: categories,
         axisLabel: {
+          ...visual.axisLabel,
           rotate: xAxisLabelRotate,
-          fontSize: 11,
-          color: token.colorTextSecondary,
         },
         axisTick: { show: false },
         axisLine: { lineStyle: { color: token.colorBorderSecondary } },
@@ -94,48 +72,35 @@ export default function LineChart({
         axisLine: { show: false },
         axisTick: { show: false },
         axisLabel: {
-          color: token.colorTextSecondary,
-          formatter: yAxisFormatter || ((v: number) => (v >= 10000 ? `${(v / 10000).toFixed(1)}万` : v)),
+          ...visual.axisLabel,
+          formatter: yAxisFormatter || chartNumber,
         },
-        splitLine: {
-          lineStyle: {
-            type: 'dashed',
-            color: token.colorSplit,
-          },
-        },
+        splitNumber: 4,
+        splitLine: visual.splitLine,
       },
       series: series.map((s, i) => {
-        const color = s.color || DEFAULT_COLORS[i % DEFAULT_COLORS.length];
+        const color = chartColor(s.color, i);
         return {
           name: s.name,
           type: 'line',
           data: s.data,
           smooth,
-          showSymbol: false,
+          showSymbol: categories.length === 1,
           symbol: 'circle',
-          symbolSize: 7,
+          symbolSize: 5,
           lineStyle: {
-            width: 2.5,
+            width: 2,
             color,
           },
-          itemStyle: { color },
+          itemStyle: { color, borderColor: token.colorBgContainer, borderWidth: 1.5 },
           emphasis: { focus: 'series', scale: true },
           areaStyle: (area ?? showArea)
             ? {
-                color: {
-                  type: 'linear',
-                  x: 0,
-                  y: 0,
-                  x2: 0,
-                  y2: 1,
-                  colorStops: [
-                    { offset: 0, color: `${color}40` },
-                    { offset: 1, color: `${color}00` },
-                  ],
-                },
+                color,
+                opacity: series.length > 1 ? 0.04 : 0.08,
               }
             : undefined,
-          animationDelay: i * 90,
+          animationDelay: i * 30,
         };
       }),
     };

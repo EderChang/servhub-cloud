@@ -1,6 +1,7 @@
 import { useMemo } from 'react';
 import { Card, Empty, theme } from 'antd';
 import VisibleEChart from './VisibleEChart';
+import { chartColor, chartNumber, chartTheme } from './chartTheme';
 
 interface BarChartProps {
   title?: string;
@@ -17,17 +18,6 @@ interface BarChartProps {
   loading?: boolean;
   yAxisFormatter?: (value: number) => string;
 }
-
-const DEFAULT_COLORS = [
-  '#1677ff',
-  '#52c41a',
-  '#faad14',
-  '#722ed1',
-  '#13c2c2',
-  '#eb2f96',
-  '#fa541c',
-  '#2f54eb',
-];
 
 export default function BarChart({
   title,
@@ -46,53 +36,42 @@ export default function BarChart({
       return {};
     }
 
+    const visual = chartTheme(token);
     return {
-      animationDuration: 650,
+      textStyle: visual.textStyle,
+      animationDuration: 300,
       animationEasing: 'cubicOut',
       tooltip: {
+        ...visual.tooltip,
         trigger: 'axis',
-        backgroundColor: 'rgba(15, 23, 42, 0.94)',
-        borderWidth: 0,
-        textStyle: { color: '#fff' },
         axisPointer: {
           type: 'shadow',
+          shadowStyle: { color: token.colorFillQuaternary },
         },
       },
       legend: {
+        ...visual.legend,
         top: 0,
-        type: 'scroll',
-        icon: 'roundRect',
-        itemWidth: 14,
-        itemHeight: 7,
-        textStyle: { color: token.colorTextSecondary },
       },
-      grid: {
-        left: 50,
-        right: 20,
-        top: 40,
-        bottom: 40,
-      },
+      grid: visual.grid,
       xAxis: horizontal
         ? {
             type: 'value',
+            axisLine: { show: false },
+            axisTick: { show: false },
             axisLabel: {
-              color: token.colorTextSecondary,
-              formatter: yAxisFormatter || ((v: number) => (v >= 10000 ? `${(v / 10000).toFixed(1)}万` : v)),
+              ...visual.axisLabel,
+              formatter: yAxisFormatter || chartNumber,
             },
-            splitLine: {
-              lineStyle: {
-                type: 'dashed',
-                color: token.colorSplit,
-              },
-            },
+            splitNumber: 4,
+            splitLine: visual.splitLine,
           }
         : {
             type: 'category',
             data: categories,
             axisLabel: {
+              ...visual.axisLabel,
               rotate: xAxisLabelRotate,
-              fontSize: 11,
-              color: token.colorTextSecondary,
             },
             axisTick: { show: false },
             axisLine: { lineStyle: { color: token.colorBorderSecondary } },
@@ -101,48 +80,40 @@ export default function BarChart({
         ? {
             type: 'category',
             data: categories,
+            axisLine: { show: false },
+            axisTick: { show: false },
             axisLabel: {
-              fontSize: 11,
-              color: token.colorTextSecondary,
+              ...visual.axisLabel,
+              width: 110,
+              overflow: 'truncate',
             },
           }
         : {
             type: 'value',
+            axisLine: { show: false },
+            axisTick: { show: false },
             axisLabel: {
-              color: token.colorTextSecondary,
-              formatter: yAxisFormatter || ((v: number) => (v >= 10000 ? `${(v / 10000).toFixed(1)}万` : v)),
+              ...visual.axisLabel,
+              formatter: yAxisFormatter || chartNumber,
             },
-            splitLine: {
-              lineStyle: {
-                type: 'dashed',
-                color: token.colorSplit,
-              },
-            },
+            splitNumber: 4,
+            splitLine: visual.splitLine,
           },
       series: series.map((s, i) => {
-        const color = s.color || DEFAULT_COLORS[i % DEFAULT_COLORS.length];
+        const color = chartColor(s.color, i);
         return {
           name: s.name,
           type: 'bar',
           stack: stacked ? 'total' : undefined,
           data: s.data,
           itemStyle: {
-            color: {
-              type: 'linear',
-              x: horizontal ? 0 : 0,
-              y: horizontal ? 0 : 1,
-              x2: horizontal ? 1 : 0,
-              y2: horizontal ? 0 : 0,
-              colorStops: [
-                { offset: 0, color },
-                { offset: 1, color: `${color}99` },
-              ],
-            },
-            borderRadius: horizontal ? [0, 4, 4, 0] : [4, 4, 0, 0],
+            color,
+            borderRadius: stacked ? 0 : horizontal ? [0, 3, 3, 0] : [3, 3, 0, 0],
           },
-          barMaxWidth: 40,
+          barMaxWidth: 28,
+          barCategoryGap: '40%',
           emphasis: { focus: 'series' },
-          animationDelay: i * 80,
+          animationDelay: i * 30,
         };
       }),
     };
