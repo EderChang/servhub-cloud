@@ -19,17 +19,15 @@ interface BarChartProps {
 }
 
 const DEFAULT_COLORS = [
-  '#4b72b8',
-  '#3e8c84',
-  '#b99750',
-  '#8373ae',
-  '#b8707b',
-  '#5d99ad',
-  '#7d897e',
-  '#8b919c',
+  '#1677ff',
+  '#52c41a',
+  '#faad14',
+  '#722ed1',
+  '#13c2c2',
+  '#eb2f96',
+  '#fa541c',
+  '#2f54eb',
 ];
-
-const LEGACY_COLORS = ['#1677ff', '#52c41a', '#faad14', '#722ed1', '#13c2c2', '#eb2f96', '#fa541c', '#2f54eb'];
 
 export default function BarChart({
   title,
@@ -52,7 +50,9 @@ export default function BarChart({
       animationDuration: 650,
       animationEasing: 'cubicOut',
       tooltip: {
-        trigger: 'axis',
+        trigger: 'item',
+        confine: false,
+        appendToBody: true,
         backgroundColor: 'rgba(15, 23, 42, 0.94)',
         borderWidth: 0,
         textStyle: { color: '#fff' },
@@ -122,12 +122,7 @@ export default function BarChart({
             },
           },
       series: series.map((s, i) => {
-        const legacyIndex = LEGACY_COLORS.indexOf(s.color?.toLowerCase() ?? '');
-        const color = legacyIndex >= 0
-          ? DEFAULT_COLORS[legacyIndex]
-          : s.color?.toLowerCase() === '#fa8c16'
-            ? DEFAULT_COLORS[2]
-            : s.color || DEFAULT_COLORS[i % DEFAULT_COLORS.length];
+        const color = s.color || DEFAULT_COLORS[i % DEFAULT_COLORS.length];
         return {
           name: s.name,
           type: 'bar',
@@ -145,7 +140,7 @@ export default function BarChart({
                 { offset: 1, color: `${color}99` },
               ],
             },
-            borderRadius: horizontal ? [0, 4, 4, 0] : [4, 4, 0, 0],
+            borderRadius: stacked ? 0 : horizontal ? [0, 4, 4, 0] : [4, 4, 0, 0],
           },
           barMaxWidth: 40,
           emphasis: { focus: 'series' },

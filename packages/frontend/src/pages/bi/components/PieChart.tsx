@@ -60,21 +60,23 @@ export default function PieChart({
         textStyle: { color: token.colorTextSecondary },
       },
       color: color || DEFAULT_COLORS,
-      graphic: radius[0] !== '0%'
-        ? [{
-            type: 'text',
+      title: radius[0] !== '0%'
+        ? {
+            text: `{value|${total.toLocaleString('zh-CN')}}\n{label|总计}`,
             left: 'center',
-            top: '38%',
-            style: {
-              text: `${total.toLocaleString('zh-CN')}\n总计`,
-              textAlign: 'center',
-              fill: token.colorText,
-              fontSize: 18,
-              fontWeight: 700,
-              lineHeight: 25,
+            top: 'middle',
+            textAlign: 'center',
+            textVerticalAlign: 'middle',
+            padding: 0,
+            itemGap: 0,
+            textStyle: {
+              rich: {
+                value: { color: token.colorText, fontSize: 18, fontWeight: 700, lineHeight: 25 },
+                label: { color: token.colorTextSecondary, fontSize: 12, fontWeight: 400, lineHeight: 18 },
+              },
             },
-          }]
-        : [],
+          }
+        : undefined,
       series: [
         {
           type: 'pie',

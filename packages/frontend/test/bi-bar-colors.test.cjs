@@ -27,18 +27,18 @@ function option(series, extra = {}) {
   return card.props.children.props.option;
 }
 
-test('default bar colors use the restrained palette', () => {
+test('bar defaults match the pie chart palette', () => {
   const chart = option(Array.from({ length: 9 }, (_, i) => ({ name: `series-${i}`, data: [1, 2] })));
   assert.deepEqual(Array.from(chart.series, (s) => s.itemStyle.color.colorStops[0].color), [
-    '#4b72b8', '#3e8c84', '#b99750', '#8373ae', '#b8707b', '#5d99ad', '#7d897e', '#8b919c', '#4b72b8',
+    '#1677ff', '#52c41a', '#faad14', '#722ed1', '#13c2c2', '#eb2f96', '#fa541c', '#2f54eb', '#1677ff',
   ]);
 });
 
-test('saved built-in colors are mapped while custom colors are preserved', () => {
+test('saved colors, including custom colors, are preserved', () => {
   const colors = ['#1677FF', '#52c41a', '#fa8c16', '#112233'];
   const chart = option(colors.map((color) => ({ name: color, color, data: [1, 2] })));
   assert.deepEqual(Array.from(chart.series, (s) => s.itemStyle.color.colorStops[0].color), [
-    '#4b72b8', '#3e8c84', '#b99750', '#112233',
+    '#1677FF', '#52c41a', '#fa8c16', '#112233',
   ]);
 });
 
@@ -50,11 +50,19 @@ test('bar geometry, animation, tooltip and stacking retain their original settin
       assert.equal(chart.grid.left, 50);
       assert.equal(chart.grid.bottom, 40);
       assert.equal(chart.tooltip.backgroundColor, 'rgba(15, 23, 42, 0.94)');
+      assert.equal(chart.tooltip.trigger, 'item');
+      assert.equal(chart.tooltip.confine, false);
+      assert.equal(chart.tooltip.appendToBody, true);
       assert.equal(chart.series[0].barMaxWidth, 40);
       assert.equal(chart.series[0].stack, stacked ? 'total' : undefined);
       assert.equal(chart.series[0].itemStyle.color.type, 'linear');
       assert.equal(chart.series[0].itemStyle.color.x2, horizontal ? 1 : 0);
-      assert.equal(chart.series[0].itemStyle.color.colorStops[1].color, '#4b72b899');
+      assert.equal(chart.series[0].itemStyle.color.colorStops[1].color, '#1677ff99');
+      if (stacked) {
+        assert.equal(chart.series[0].itemStyle.borderRadius, 0);
+      } else {
+        assert.deepEqual(Array.from(chart.series[0].itemStyle.borderRadius), horizontal ? [0, 4, 4, 0] : [4, 4, 0, 0]);
+      }
     }
   }
 });
