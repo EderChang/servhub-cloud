@@ -60,19 +60,19 @@ export default function PieChart({
         textStyle: { color: token.colorTextSecondary },
       },
       color: color || DEFAULT_COLORS,
-      title: radius[0] !== '0%'
+      graphic: radius[0] !== '0%'
         ? {
-            text: `{value|${total.toLocaleString('zh-CN')}}\n{label|总计}`,
+            type: 'text',
             left: 'center',
             top: 'middle',
-            textAlign: 'center',
-            textVerticalAlign: 'middle',
-            padding: 0,
-            itemGap: 0,
-            textStyle: {
+            silent: true,
+            style: {
+              text: `{value|${total.toLocaleString('zh-CN')}}\n{label|总计}`,
+              align: 'center',
+              verticalAlign: 'middle',
               rich: {
-                value: { color: token.colorText, fontSize: 18, fontWeight: 700, lineHeight: 25 },
-                label: { color: token.colorTextSecondary, fontSize: 12, fontWeight: 400, lineHeight: 18 },
+                value: { fill: token.colorText, fontSize: 18, fontWeight: 700, lineHeight: 25 },
+                label: { fill: token.colorTextSecondary, fontSize: 12, fontWeight: 400, lineHeight: 18 },
               },
             },
           }

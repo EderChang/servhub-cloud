@@ -29,13 +29,40 @@ function chart(radius = ['40%', '70%']) {
 
 test('donut total is vertically and horizontally anchored at chart center', () => {
   const option = chart();
-  assert.equal(option.title.left, 'center');
-  assert.equal(option.title.top, 'middle');
-  assert.equal(option.title.textAlign, 'center');
-  assert.equal(option.title.textVerticalAlign, 'middle');
-  assert.equal(option.title.text, '{value|10}\n{label|总计}');
+  assert.equal(option.graphic.left, 'center');
+  assert.equal(option.graphic.top, 'middle');
+  assert.equal(option.graphic.style.align, 'center');
+  assert.equal(option.graphic.style.verticalAlign, 'middle');
+  assert.equal(option.graphic.style.text, '{value|10}\n{label|总计}');
 });
 
 test('pie charts do not render center labels', () => {
-  assert.equal(chart(['0%', '70%']).title, undefined);
+  assert.equal(chart(['0%', '70%']).graphic, undefined);
+});
+
+test('rendered center text bounds share the pie center at different sizes', () => {
+  const echarts = require('echarts');
+  for (const [width, height] of [[960, 400], [360, 280], [600, 600]]) {
+    const instance = echarts.init(null, null, { renderer: 'svg', ssr: true, width, height });
+    try {
+      instance.setOption({ ...chart(), animation: false });
+      instance.renderToSVGString();
+      const text = instance.getZr().storage.getDisplayList().filter((item) =>
+        item.type === 'tspan' && ['10', '总计'].includes(item.style.text));
+      assert.equal(text.length, 2);
+      const bounds = text.map((item) => {
+        const rect = item.getBoundingRect().clone();
+        if (item.transform) rect.applyTransform(item.transform);
+        return rect;
+      });
+      const left = Math.min(...bounds.map((r) => r.x));
+      const right = Math.max(...bounds.map((r) => r.x + r.width));
+      const top = Math.min(...bounds.map((r) => r.y));
+      const bottom = Math.max(...bounds.map((r) => r.y + r.height));
+      assert.ok(Math.abs((left + right) / 2 - width / 2) < 1);
+      assert.ok(Math.abs((top + bottom) / 2 - height / 2) < 1);
+    } finally {
+      instance.dispose();
+    }
+  }
 });
