@@ -228,7 +228,7 @@ export default function App() {
       locale={zhCN}
       getPopupContainer={getServhubPopupContainer}
     >
-      <ProjectProvider><BrowserRouter future={{ v7_startTransition: true, v7_relativeSplatPath: true }}>
+      <ProjectProvider><BrowserRouter basename={import.meta.env.BASE_URL.replace(/\/$/, '') || undefined} future={{ v7_startTransition: true, v7_relativeSplatPath: true }}>
         <ErrorBoundary>
         <Suspense fallback={<div style={{ textAlign: 'center', padding: '80px 0' }}><Spin size="large" /></div>}>
           <Routes>

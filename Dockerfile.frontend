@@ -23,6 +23,9 @@ RUN npm -w @servhub/shared run build
 
 # 设置生产环境 API 地址 (通过 Nginx 反向代理, 使用相对路径)
 ENV VITE_API_BASE_URL=/api
+# 部署 base 路径：默认根路径；子路径部署（如 https://域名/workspace）时传 /workspace/
+ARG VITE_BASE_PATH=/
+ENV VITE_BASE_PATH=${VITE_BASE_PATH}
 
 # 构建前端
 RUN npm -w @servhub/frontend run build

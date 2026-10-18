@@ -4,7 +4,9 @@ import path from 'node:path';
 
 // Vite 配置
 // 开发时将 /api 代理到后端 NestJS 服务 (默认 http://localhost:4000)
+// base：部署到子路径时通过 VITE_BASE_PATH 指定（如 /workspace/），默认 '/' 保持原行为
 export default defineConfig({
+  base: process.env.VITE_BASE_PATH || '/',
   plugins: [react()],
   resolve: {
     alias: {

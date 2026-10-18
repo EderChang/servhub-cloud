@@ -155,6 +155,11 @@ services:
     build:
       context: .
       dockerfile: Dockerfile.frontend
+      args:
+        # 前端部署 base 路径。子路径部署（如 https://cdkf.work/workspace）时在
+        # .env.production 中设 SERVHUB_FRONTEND_BASE_PATH=/workspace/，
+        # 同时外层反代需将 /workspace/ 指向本服务（剥离前缀）。
+        VITE_BASE_PATH: ${SERVHUB_FRONTEND_BASE_PATH:-/}
     image: servhub-frontend:local
     container_name: ${SERVHUB_CONTAINER_PREFIX:-servhub}_frontend
     restart: unless-stopped
