@@ -7,6 +7,11 @@ export const dateSchema = z.string().regex(/^\d{4}-\d{2}-\d{2}$/).refine(value =
   return !Number.isNaN(date.getTime()) && date.toISOString().slice(0, 10) === value;
 }, '日期无效');
 const money = z.number().finite().min(0).max(100000000);
+const timeSchema = z.string().regex(/^([01]\d|2[0-3]):[0-5]\d$/, '时间格式必须为 HH:mm');
+const coverageDaysSchema = z.string().refine(value => {
+  const days = value.split(',').map(item => item.trim()).filter(Boolean);
+  return days.length > 0 && days.length <= 7 && days.every(item => /^[0-6]$/.test(item)) && new Set(days).size === days.length;
+}, '覆盖星期必须为 0-6（0=周日）的逗号分隔组合');
 export const projectSchema = z.object({
   name: text, shortName: z.string().max(40).default(''), customer: z.string().max(150).default(''),
   type: z.string().max(40).default('service'), startDate: dateSchema.nullable().optional(),
@@ -15,7 +20,11 @@ export const projectSchema = z.object({
   restRule: z.enum(['6work1rest', '5work2rest']).default('6work1rest'), noLateToEarly: z.boolean().default(true),
   dailyHours: z.number().min(1).max(24).default(8), budgetHours: money.default(0),
   minimumPerShift: z.number().int().min(0).max(10000).default(0),
-});
+  // 每日覆盖服务时间要求：自动生成/手动排班时当天在班班次必须覆盖该窗口；均为空表示不校验
+  coverageStartTime: timeSchema.nullable().optional(),
+  coverageEndTime: timeSchema.nullable().optional(),
+  coverageDays: coverageDaysSchema.default('1,2,3,4,5'),
+}).refine(value => Boolean(value.coverageStartTime) === Boolean(value.coverageEndTime), '覆盖开始与结束时间必须同时填写');
 export const departmentSchema = z.object({ name: text, managerId: text.nullable().optional(), sortOrder: z.number().int().min(0).default(0) });
 export const positionSchema = z.object({ name: text, level: z.number().int().min(1).default(1), baseSalary: money.default(0), description: z.string().max(2000).default('') });
 export const employeeSchema = z.object({

@@ -21,6 +21,9 @@ export interface ApiEnvelope<T = unknown> {
   };
 }
 
+// 长请求（导出/导入等）超时时间
+export const LONG_REQUEST_TIMEOUT = 120_000;
+
 // 取消上一次未完成请求的 token (仅用于示例: 暂未启用)
 // baseURL 跟随构建 base（VITE_BASE_PATH）：默认 '/' 时为 /api，
 // 子路径部署（如 /workspace/）时为 /workspace/api，与反代规则一致。

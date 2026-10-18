@@ -1,17 +1,20 @@
 import {
   BadRequestException,
+  ConflictException,
   Injectable,
   Logger,
   NotFoundException,
   OnModuleInit,
 } from '@nestjs/common';
 import dayjs from 'dayjs';
+import { Workbook } from 'exceljs';
 import { PrismaService } from '../../prisma/prisma.service';
 import { AnalysisService } from '../analysis/analysis.service';
 import { BiDataService, type CustomerServiceOverviewMetrics } from '../bi/bi-data.service';
 import { HrmsAttendanceService } from '../hrms/hrms-attendance.service';
 import type { AuthenticatedUser } from '../../common/decorators/current-user.decorator';
 import {
+  CreatePerformancePlanDto,
   CreatePerformanceRuleDto,
   CreateQualityInspectionDto,
   CreateQualityTemplateDto,
@@ -20,7 +23,10 @@ import {
   CreateServiceProjectDto,
   GeneratePerformanceSettlementsDto,
   OperationsOverviewQueryDto,
+  QualityAnalysisQueryDto,
+  QualityExportQueryDto,
   QualityInspectionQueryDto,
+  UpdatePerformancePlanDto,
   UpdatePerformanceRuleDto,
   UpdatePerformanceSettlementDto,
   UpdateQualityInspectionDto,
@@ -395,6 +401,331 @@ export class CustomerOperationsService implements OnModuleInit {
     return this.prisma.qualityInspection.delete({ where: { id } });
   }
 
+  // ---------- 质检考核：分析 ----------
+  async getQualityAnalysis(query: QualityAnalysisQueryDto) {
+    const period = query.period || dayjs().format('YYYY-MM');
+    const comparePeriod = query.comparePeriod || dayjs(`${period}-01`).subtract(1, 'month').format('YYYY-MM');
+    const buildStats = async (target: string) => {
+      const rows = await this.prisma.qualityInspection.findMany({
+        where: { period: target, status: { not: 'draft' } },
+        include: { template: true },
+        orderBy: [{ inspectedAt: 'asc' }, { createdAt: 'asc' }],
+      });
+      const userIds = Array.from(new Set(rows.map((row) => row.agentId)));
+      const users = userIds.length
+        ? await this.prisma.user.findMany({
+            where: { id: { in: userIds } },
+            select: { id: true, username: true, firstName: true, lastName: true },
+          })
+        : [];
+      const names = new Map(users.map((user) => [user.id, this.userName(user)]));
+      const passedCount = rows.filter((row) => row.passed).length;
+      const summary = {
+        total: rows.length,
+        passed: passedCount,
+        failed: rows.length - passedCount,
+        passRate: rows.length ? this.round((passedCount / rows.length) * 100, 1) : 0,
+        avgScore: rows.length ? this.round(rows.reduce((sum, row) => sum + row.totalScore, 0) / rows.length, 1) : 0,
+      };
+      const trendMap = new Map<string, { count: number; passed: number; scoreSum: number }>();
+      const agentMap = new Map<string, { count: number; passed: number; scoreSum: number }>();
+      const templateMap = new Map<string, { templateName: string; count: number; passed: number; scoreSum: number }>();
+      const criterionMap = new Map<string, { name: string; maxScore: number; scoreSum: number; count: number }>();
+      for (const row of rows) {
+        const date = dayjs(row.inspectedAt).format('YYYY-MM-DD');
+        const trend = trendMap.get(date) ?? { count: 0, passed: 0, scoreSum: 0 };
+        trend.count += 1;
+        trend.passed += row.passed ? 1 : 0;
+        trend.scoreSum += row.totalScore;
+        trendMap.set(date, trend);
+        const agent = agentMap.get(row.agentId) ?? { count: 0, passed: 0, scoreSum: 0 };
+        agent.count += 1;
+        agent.passed += row.passed ? 1 : 0;
+        agent.scoreSum += row.totalScore;
+        agentMap.set(row.agentId, agent);
+        const template = templateMap.get(row.templateId) ?? { templateName: row.template.name, count: 0, passed: 0, scoreSum: 0 };
+        template.count += 1;
+        template.passed += row.passed ? 1 : 0;
+        template.scoreSum += row.totalScore;
+        templateMap.set(row.templateId, template);
+        const criteria = this.parseJson<QualityCriterion[]>(row.template.criteria, []);
+        const scores = this.parseJson<Record<string, number>>(row.scores, {});
+        for (const criterion of criteria) {
+          const key = `${row.templateId}:${criterion.key}`;
+          const score = Number(scores[criterion.key] ?? 0);
+          const item = criterionMap.get(key) ?? { name: criterion.name, maxScore: criterion.maxScore, scoreSum: 0, count: 0 };
+          item.scoreSum += score;
+          item.count += 1;
+          criterionMap.set(key, item);
+        }
+      }
+      return {
+        summary,
+        trend: Array.from(trendMap.entries()).map(([date, item]) => ({
+          date,
+          count: item.count,
+          passed: item.passed,
+          passRate: this.round((item.passed / item.count) * 100, 1),
+          avgScore: this.round(item.scoreSum / item.count, 1),
+        })),
+        byAgent: Array.from(agentMap.entries())
+          .map(([agentId, item]) => ({
+            agentId,
+            agentName: names.get(agentId) || agentId,
+            count: item.count,
+            passRate: this.round((item.passed / item.count) * 100, 1),
+            avgScore: this.round(item.scoreSum / item.count, 1),
+          }))
+          .sort((a, b) => b.avgScore - a.avgScore),
+        byTemplate: Array.from(templateMap.entries()).map(([templateId, item]) => ({
+          templateId,
+          templateName: item.templateName,
+          count: item.count,
+          passRate: this.round((item.passed / item.count) * 100, 1),
+          avgScore: this.round(item.scoreSum / item.count, 1),
+        })),
+        byCriterion: Array.from(criterionMap.entries())
+          .map(([key, item]) => ({
+            key,
+            name: item.name,
+            maxScore: item.maxScore,
+            avgScore: this.round(item.scoreSum / item.count, 1),
+            avgRate: this.round((item.scoreSum / item.count / item.maxScore) * 100, 1),
+          }))
+          .sort((a, b) => a.avgRate - b.avgRate),
+      };
+    };
+    const [current, compare] = await Promise.all([buildStats(period), buildStats(comparePeriod)]);
+    return {
+      period,
+      comparePeriod,
+      summary: current.summary,
+      trend: current.trend,
+      byAgent: current.byAgent,
+      byTemplate: current.byTemplate,
+      byCriterion: current.byCriterion,
+      compare: compare.summary,
+      delta: {
+        passRate: this.round(current.summary.passRate - compare.summary.passRate, 1),
+        avgScore: this.round(current.summary.avgScore - compare.summary.avgScore, 1),
+        total: current.summary.total - compare.summary.total,
+      },
+    };
+  }
+
+  // ---------- 质检考核：导出 ----------
+  async exportQualityInspections(query: QualityExportQueryDto) {
+    const period = query.period || dayjs().format('YYYY-MM');
+    const [analysis, rows] = await Promise.all([
+      this.getQualityAnalysis({ period }),
+      this.prisma.qualityInspection.findMany({
+        where: { period, status: { not: 'draft' } },
+        include: { template: true },
+        orderBy: [{ inspectedAt: 'desc' }, { createdAt: 'desc' }],
+      }),
+    ]);
+    const userIds = Array.from(
+      new Set(rows.flatMap((row) => [row.agentId, row.inspectorId].filter(Boolean) as string[])),
+    );
+    const users = userIds.length
+      ? await this.prisma.user.findMany({
+          where: { id: { in: userIds } },
+          select: { id: true, username: true, firstName: true, lastName: true },
+        })
+      : [];
+    const names = new Map(users.map((user) => [user.id, this.userName(user)]));
+    const statusLabels: Record<string, string> = { completed: '已完成', appealed: '已申诉', draft: '草稿' };
+
+    const workbook = new Workbook();
+    const styleHeader = (sheet: import('exceljs').Worksheet) => {
+      const header = sheet.getRow(1);
+      header.font = { bold: true, color: { argb: 'FFFFFFFF' } };
+      header.fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: 'FF1677FF' } };
+      header.alignment = { vertical: 'middle', horizontal: 'center' };
+      header.height = 22;
+      sheet.views = [{ state: 'frozen', ySplit: 1 }];
+    };
+
+    // Sheet 1: 质检明细
+    const detail = workbook.addWorksheet('质检明细');
+    detail.columns = [
+      { header: '客服', key: 'agentName', width: 14 },
+      { header: '考核月份', key: 'period', width: 12 },
+      { header: '质检模板', key: 'templateName', width: 20 },
+      { header: '质检时间', key: 'inspectedAt', width: 20 },
+      { header: '质检人', key: 'inspectorName', width: 14 },
+      { header: '关联工单', key: 'ticketId', width: 16 },
+      { header: '评分明细', key: 'scoreDetail', width: 44 },
+      { header: '总分', key: 'totalScore', width: 10 },
+      { header: '是否通过', key: 'passed', width: 10 },
+      { header: '状态', key: 'status', width: 10 },
+      { header: '问题发现', key: 'findings', width: 40 },
+      { header: '改进要求', key: 'improvementAction', width: 40 },
+    ];
+    for (const row of rows) {
+      const criteria = this.parseJson<QualityCriterion[]>(row.template.criteria, []);
+      const scores = this.parseJson<Record<string, number>>(row.scores, {});
+      detail.addRow({
+        agentName: names.get(row.agentId) || row.agentId,
+        period: row.period,
+        templateName: row.template.name,
+        inspectedAt: dayjs(row.inspectedAt).format('YYYY-MM-DD HH:mm'),
+        inspectorName: row.inspectorId ? names.get(row.inspectorId) || row.inspectorId : '',
+        ticketId: row.ticketId || '',
+        scoreDetail: criteria.map((item) => `${item.name} ${scores[item.key] ?? 0}/${item.maxScore}`).join('；'),
+        totalScore: row.totalScore,
+        passed: row.passed ? '通过' : '未通过',
+        status: statusLabels[row.status] || row.status,
+        findings: row.findings || '',
+        improvementAction: row.improvementAction || '',
+      });
+    }
+    styleHeader(detail);
+
+    // Sheet 2: 汇总统计
+    const summarySheet = workbook.addWorksheet('汇总统计');
+    summarySheet.columns = [
+      { header: '指标', key: 'label', width: 24 },
+      { header: '本月', key: 'current', width: 16 },
+      { header: '上月（环比）', key: 'compare', width: 16 },
+      { header: '变化', key: 'delta', width: 14 },
+    ];
+    summarySheet.addRow({ label: '质检总数', current: analysis.summary.total, compare: analysis.compare.total, delta: analysis.delta.total });
+    summarySheet.addRow({ label: '通过数', current: analysis.summary.passed, compare: analysis.compare.passed, delta: analysis.summary.passed - analysis.compare.passed });
+    summarySheet.addRow({ label: '未通过数', current: analysis.summary.failed, compare: analysis.compare.failed, delta: analysis.summary.failed - analysis.compare.failed });
+    summarySheet.addRow({ label: '通过率（%）', current: analysis.summary.passRate, compare: analysis.compare.passRate, delta: analysis.delta.passRate });
+    summarySheet.addRow({ label: '平均分', current: analysis.summary.avgScore, compare: analysis.compare.avgScore, delta: analysis.delta.avgScore });
+    styleHeader(summarySheet);
+    summarySheet.addRow([]);
+    const trendTitle = summarySheet.addRow(['每日趋势']);
+    trendTitle.font = { bold: true };
+    summarySheet.addRow(['日期', '质检数', '通过数', '通过率（%）', '平均分']);
+    const trendHeader = summarySheet.lastRow;
+    if (trendHeader) { trendHeader.font = { bold: true }; }
+    for (const item of analysis.trend) {
+      summarySheet.addRow([item.date, item.count, item.passed, item.passRate, item.avgScore]);
+    }
+
+    // Sheet 3: 客服排名
+    const agentSheet = workbook.addWorksheet('客服排名');
+    agentSheet.columns = [
+      { header: '排名', key: 'rank', width: 8 },
+      { header: '客服', key: 'agentName', width: 16 },
+      { header: '质检次数', key: 'count', width: 12 },
+      { header: '通过率（%）', key: 'passRate', width: 14 },
+      { header: '平均分', key: 'avgScore', width: 12 },
+    ];
+    analysis.byAgent.forEach((item, index) => {
+      agentSheet.addRow({ rank: index + 1, ...item });
+    });
+    styleHeader(agentSheet);
+
+    // Sheet 4: 评分维度分析
+    const criterionSheet = workbook.addWorksheet('评分维度分析');
+    criterionSheet.columns = [
+      { header: '评分项', key: 'name', width: 22 },
+      { header: '满分', key: 'maxScore', width: 10 },
+      { header: '平均得分', key: 'avgScore', width: 12 },
+      { header: '得分率（%）', key: 'avgRate', width: 14 },
+    ];
+    for (const item of analysis.byCriterion) criterionSheet.addRow(item);
+    styleHeader(criterionSheet);
+
+    // Sheet 5: 模板分布
+    const templateSheet = workbook.addWorksheet('模板分布');
+    templateSheet.columns = [
+      { header: '质检模板', key: 'templateName', width: 26 },
+      { header: '使用次数', key: 'count', width: 12 },
+      { header: '通过率（%）', key: 'passRate', width: 14 },
+      { header: '平均分', key: 'avgScore', width: 12 },
+    ];
+    for (const item of analysis.byTemplate) templateSheet.addRow(item);
+    styleHeader(templateSheet);
+
+    const buffer = await workbook.xlsx.writeBuffer();
+    return {
+      filename: `客服质检考核-${period}.xlsx`,
+      mimeType: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
+      content: Buffer.from(buffer),
+    };
+  }
+
+  // ---------- 绩效方案（按团队） ----------
+  async listPerformancePlans() {
+    const [plans, teams] = await Promise.all([
+      this.prisma.performancePlan.findMany({
+        orderBy: [{ sortOrder: 'asc' }, { createdAt: 'asc' }],
+        include: { _count: { select: { rules: true, settlements: true } } },
+      }),
+      this.prisma.team.findMany({ select: { id: true, name: true } }),
+    ]);
+    const teamNames = new Map(teams.map((team) => [team.id, team.name]));
+    return plans.map((plan) => ({
+      ...plan,
+      teamName: plan.teamId ? teamNames.get(plan.teamId) || plan.teamId : null,
+      ruleCount: plan._count.rules,
+      settlementCount: plan._count.settlements,
+      _count: undefined,
+    }));
+  }
+
+  async createPerformancePlan(dto: CreatePerformancePlanDto) {
+    if (dto.teamId) {
+      const team = await this.prisma.team.findUnique({ where: { id: dto.teamId } });
+      if (!team) throw new BadRequestException('团队不存在');
+      const existing = await this.prisma.performancePlan.findFirst({ where: { teamId: dto.teamId } });
+      if (existing) throw new ConflictException(`团队「${team.name}」已存在绩效方案，请直接编辑该方案`);
+    } else {
+      const existing = await this.prisma.performancePlan.findFirst({ where: { teamId: null } });
+      if (existing) throw new ConflictException('已存在默认绩效方案（适用于所有团队），一个系统仅允许一个默认方案');
+    }
+    return this.prisma.performancePlan.create({
+      data: {
+        name: dto.name.trim(),
+        description: dto.description?.trim() || null,
+        teamId: dto.teamId || null,
+        baseAmount: dto.baseAmount ?? 0,
+        bonusAmount: dto.bonusAmount ?? 0,
+        isActive: dto.isActive ?? true,
+        sortOrder: dto.sortOrder ?? 0,
+      },
+    });
+  }
+
+  async updatePerformancePlan(id: string, dto: UpdatePerformancePlanDto) {
+    const current = await this.prisma.performancePlan.findUnique({ where: { id } });
+    if (!current) throw new NotFoundException('绩效方案不存在');
+    if (dto.teamId) {
+      const team = await this.prisma.team.findUnique({ where: { id: dto.teamId } });
+      if (!team) throw new BadRequestException('团队不存在');
+      const existing = await this.prisma.performancePlan.findFirst({ where: { teamId: dto.teamId, id: { not: id } } });
+      if (existing) throw new ConflictException(`团队「${team.name}」已存在其他绩效方案`);
+    }
+    if (dto.teamId === null && current.teamId) {
+      const existing = await this.prisma.performancePlan.findFirst({ where: { teamId: null, id: { not: id } } });
+      if (existing) throw new ConflictException('已存在默认绩效方案，不能将本方案也设为默认方案');
+    }
+    return this.prisma.performancePlan.update({
+      where: { id },
+      data: {
+        ...(dto.name !== undefined ? { name: dto.name.trim() } : {}),
+        ...(dto.description !== undefined ? { description: dto.description?.trim() || null } : {}),
+        ...(dto.teamId !== undefined ? { teamId: dto.teamId || null } : {}),
+        ...(dto.baseAmount !== undefined ? { baseAmount: dto.baseAmount } : {}),
+        ...(dto.bonusAmount !== undefined ? { bonusAmount: dto.bonusAmount } : {}),
+        ...(dto.isActive !== undefined ? { isActive: dto.isActive } : {}),
+        ...(dto.sortOrder !== undefined ? { sortOrder: dto.sortOrder } : {}),
+      },
+    });
+  }
+
+  async deletePerformancePlan(id: string) {
+    const current = await this.prisma.performancePlan.findUnique({ where: { id } });
+    if (!current) throw new NotFoundException('绩效方案不存在');
+    // 方案下的规则随方案删除（外键 Cascade）；历史结算记录保留快照，planId 置空
+    return this.prisma.performancePlan.delete({ where: { id } });
+  }
+
   private async qualitySummary(period: string) {
     const rows = await this.prisma.qualityInspection.findMany({
       where: { period, status: { not: 'draft' } },
@@ -725,44 +1056,136 @@ export class CustomerOperationsService implements OnModuleInit {
     }));
   }
 
-  createProject(dto: CreateServiceProjectDto, user: AuthenticatedUser) {
-    return this.prisma.serviceProject.create({
-      data: {
-        code: dto.code.trim(),
-        name: dto.name.trim(),
-        customerName: dto.customerName.trim(),
-        ownerId: dto.ownerId || null,
-        status: dto.status ?? 'planning',
-        budget: dto.budget ?? 0,
-        startDate: dto.startDate ? new Date(dto.startDate) : null,
-        endDate: dto.endDate ? new Date(dto.endDate) : null,
-        description: dto.description?.trim() || null,
-        createdById: user.id,
-      },
+  // 每日覆盖服务时间：开始与结束必须同时填写
+  private validateCoverage(coverage: { coverageStartTime?: string; coverageEndTime?: string; coverageDays?: string }) {
+    if (Boolean(coverage.coverageStartTime) !== Boolean(coverage.coverageEndTime)) {
+      throw new BadRequestException('每日覆盖服务时间的开始与结束必须同时填写');
+    }
+    if (coverage.coverageDays !== undefined && !/^[0-6](,[0-6])*$/.test(coverage.coverageDays)) {
+      throw new BadRequestException('覆盖星期必须为 0-6（0=周日）的逗号分隔组合');
+    }
+  }
+
+  // 运营管理项目 -> HRMS 组织与人员项目 的字段映射（双向同步，保持两个板块信息一致）
+  private hrmsProjectDataFromService(dto: {
+    name?: string; customerName?: string; status?: string; startDate?: string | null;
+    description?: string | null; code?: string;
+    coverageStartTime?: string | null; coverageEndTime?: string | null; coverageDays?: string | null;
+  }) {
+    const statusMap: Record<string, string> = { planning: 'active', active: 'active', on_hold: 'paused', completed: 'completed' };
+    return {
+      ...(dto.name !== undefined ? { name: dto.name.trim() } : {}),
+      ...(dto.customerName !== undefined ? { customer: dto.customerName.trim() } : {}),
+      ...(dto.code !== undefined ? { shortName: dto.code.trim() } : {}),
+      ...(dto.status !== undefined ? { status: statusMap[dto.status] ?? 'active' } : {}),
+      ...(dto.startDate !== undefined ? { startDate: dto.startDate ? new Date(dto.startDate) : null } : {}),
+      ...(dto.description !== undefined ? { description: dto.description?.trim() || '' } : {}),
+      ...(dto.coverageStartTime !== undefined ? { coverageStartTime: dto.coverageStartTime || null } : {}),
+      ...(dto.coverageEndTime !== undefined ? { coverageEndTime: dto.coverageEndTime || null } : {}),
+      ...(dto.coverageDays !== undefined ? { coverageDays: dto.coverageDays || '1,2,3,4,5' } : {}),
+    };
+  }
+
+  async createProject(dto: CreateServiceProjectDto, user: AuthenticatedUser) {
+    this.validateCoverage(dto);
+    return this.prisma.$transaction(async (tx) => {
+      const project = await tx.serviceProject.create({
+        data: {
+          code: dto.code.trim(),
+          name: dto.name.trim(),
+          customerName: dto.customerName.trim(),
+          ownerId: dto.ownerId || null,
+          status: dto.status ?? 'planning',
+          budget: dto.budget ?? 0,
+          startDate: dto.startDate ? new Date(dto.startDate) : null,
+          endDate: dto.endDate ? new Date(dto.endDate) : null,
+          description: dto.description?.trim() || null,
+          coverageStartTime: dto.coverageStartTime || null,
+          coverageEndTime: dto.coverageEndTime || null,
+          coverageDays: dto.coverageDays || '1,2,3,4,5',
+          createdById: user.id,
+        },
+      });
+      const hrmsProject = await tx.hrmsProject.create({
+        data: {
+          name: dto.name.trim(),
+          shortName: dto.code.trim(),
+          customer: dto.customerName.trim(),
+          type: 'service',
+          status: 'active',
+          description: dto.description?.trim() || '',
+          startDate: dto.startDate ? new Date(dto.startDate) : null,
+          coverageStartTime: dto.coverageStartTime || null,
+          coverageEndTime: dto.coverageEndTime || null,
+          coverageDays: dto.coverageDays || '1,2,3,4,5',
+          serviceProjectId: project.id,
+        },
+      });
+      return tx.serviceProject.update({ where: { id: project.id }, data: { hrmsProjectId: hrmsProject.id } });
     });
   }
 
   async updateProject(id: string, dto: UpdateServiceProjectDto) {
     await this.requireProject(id);
-    return this.prisma.serviceProject.update({
-      where: { id },
-      data: {
-        ...(dto.code !== undefined ? { code: dto.code.trim() } : {}),
-        ...(dto.name !== undefined ? { name: dto.name.trim() } : {}),
-        ...(dto.customerName !== undefined ? { customerName: dto.customerName.trim() } : {}),
-        ...(dto.ownerId !== undefined ? { ownerId: dto.ownerId || null } : {}),
-        ...(dto.status !== undefined ? { status: dto.status } : {}),
-        ...(dto.budget !== undefined ? { budget: dto.budget } : {}),
-        ...(dto.startDate !== undefined ? { startDate: dto.startDate ? new Date(dto.startDate) : null } : {}),
-        ...(dto.endDate !== undefined ? { endDate: dto.endDate ? new Date(dto.endDate) : null } : {}),
-        ...(dto.description !== undefined ? { description: dto.description?.trim() || null } : {}),
-      },
+    this.validateCoverage(dto);
+    return this.prisma.$transaction(async (tx) => {
+      const project = await tx.serviceProject.update({
+        where: { id },
+        data: {
+          ...(dto.code !== undefined ? { code: dto.code.trim() } : {}),
+          ...(dto.name !== undefined ? { name: dto.name.trim() } : {}),
+          ...(dto.customerName !== undefined ? { customerName: dto.customerName.trim() } : {}),
+          ...(dto.ownerId !== undefined ? { ownerId: dto.ownerId || null } : {}),
+          ...(dto.status !== undefined ? { status: dto.status } : {}),
+          ...(dto.budget !== undefined ? { budget: dto.budget } : {}),
+          ...(dto.startDate !== undefined ? { startDate: dto.startDate ? new Date(dto.startDate) : null } : {}),
+          ...(dto.endDate !== undefined ? { endDate: dto.endDate ? new Date(dto.endDate) : null } : {}),
+          ...(dto.description !== undefined ? { description: dto.description?.trim() || null } : {}),
+          ...(dto.coverageStartTime !== undefined ? { coverageStartTime: dto.coverageStartTime || null } : {}),
+          ...(dto.coverageEndTime !== undefined ? { coverageEndTime: dto.coverageEndTime || null } : {}),
+          ...(dto.coverageDays !== undefined ? { coverageDays: dto.coverageDays || '1,2,3,4,5' } : {}),
+        },
+      });
+      const hrmsData = this.hrmsProjectDataFromService({ ...dto, code: dto.code ?? project.code });
+      if (project.hrmsProjectId) {
+        await tx.hrmsProject.update({ where: { id: project.hrmsProjectId }, data: hrmsData });
+      } else {
+        const hrmsProject = await tx.hrmsProject.create({
+          data: {
+            name: project.name,
+            shortName: project.code,
+            customer: project.customerName,
+            type: 'service',
+            status: 'active',
+            description: project.description || '',
+            startDate: project.startDate,
+            coverageStartTime: project.coverageStartTime,
+            coverageEndTime: project.coverageEndTime,
+            coverageDays: project.coverageDays || '1,2,3,4,5',
+            serviceProjectId: project.id,
+          },
+        });
+        await tx.serviceProject.update({ where: { id: project.id }, data: { hrmsProjectId: hrmsProject.id } });
+      }
+      return project;
     });
   }
 
   async deleteProject(id: string) {
     await this.requireProject(id);
-    return this.prisma.serviceProject.delete({ where: { id } });
+    return this.prisma.$transaction(async (tx) => {
+      const linked = await tx.hrmsProject.findFirst({ where: { serviceProjectId: id }, select: { id: true } });
+      if (linked) {
+        const [employeeCount, ruleCount] = await Promise.all([
+          tx.hrmsEmployee.count({ where: { projectId: linked.id } }),
+          tx.hrmsPerformanceRule.count({ where: { projectId: linked.id } }),
+        ]);
+        if (employeeCount || ruleCount) throw new ConflictException('人力资源侧该项目下已有员工或绩效规则，不可删除');
+        await tx.hrmsShiftTemplate.deleteMany({ where: { projectId: linked.id } });
+        await tx.hrmsProject.delete({ where: { id: linked.id } });
+      }
+      return tx.serviceProject.delete({ where: { id } });
+    });
   }
 
   private async requireProject(id: string) {
@@ -826,11 +1249,19 @@ export class CustomerOperationsService implements OnModuleInit {
     return this.prisma.performanceRule.findMany({ orderBy: [{ sortOrder: 'asc' }, { createdAt: 'asc' }] });
   }
 
-  createPerformanceRule(dto: CreatePerformanceRuleDto) {
+  async createPerformanceRule(dto: CreatePerformanceRuleDto) {
+    if (dto.planId) {
+      const plan = await this.prisma.performancePlan.findUnique({ where: { id: dto.planId } });
+      if (!plan) throw new BadRequestException('绩效方案不存在');
+    }
     return this.prisma.performanceRule.create({ data: dto });
   }
 
-  updatePerformanceRule(id: string, dto: UpdatePerformanceRuleDto) {
+  async updatePerformanceRule(id: string, dto: UpdatePerformanceRuleDto) {
+    if (dto.planId) {
+      const plan = await this.prisma.performancePlan.findUnique({ where: { id: dto.planId } });
+      if (!plan) throw new BadRequestException('绩效方案不存在');
+    }
     return this.prisma.performanceRule.update({ where: { id }, data: dto });
   }
 
@@ -853,15 +1284,16 @@ export class CustomerOperationsService implements OnModuleInit {
   async generateSettlements(dto: GeneratePerformanceSettlementsDto, user: AuthenticatedUser) {
     const start = dayjs(`${dto.period}-01`).startOf('month');
     const end = start.endOf('month');
-    const [users, quality, flow, attendance, tickets, rules, existing] = await Promise.all([
-      this.prisma.user.findMany({
-        where: {
-          deletedAt: null,
-          status: 'active',
-          ...(dto.agentIds?.length ? { id: { in: dto.agentIds } } : {}),
-        },
-        select: { id: true, username: true, firstName: true, lastName: true },
-      }),
+    const useTeamPlans = dto.useTeamPlans !== false;
+    const users = await this.prisma.user.findMany({
+      where: {
+        deletedAt: null,
+        status: 'active',
+        ...(dto.agentIds?.length ? { id: { in: dto.agentIds } } : {}),
+      },
+      select: { id: true, username: true, firstName: true, lastName: true },
+    });
+    const [quality, flow, attendance, tickets, allRules, existing, plans, memberships] = await Promise.all([
       this.qualitySummary(dto.period),
       this.analysis.getFlowAnalysis({
         startDate: start.toISOString(),
@@ -874,6 +1306,19 @@ export class CustomerOperationsService implements OnModuleInit {
         orderBy: { sortOrder: 'asc' },
       }),
       this.prisma.performanceSettlement.findMany({ where: { period: dto.period } }),
+      useTeamPlans
+        ? this.prisma.performancePlan.findMany({
+            where: { isActive: true },
+            orderBy: { sortOrder: 'asc' },
+          })
+        : Promise.resolve([]),
+      useTeamPlans && users.length
+        ? this.prisma.teamMember.findMany({
+            where: { userId: { in: users.map((item) => item.id) } },
+            include: { team: { select: { id: true, name: true } } },
+            orderBy: { joinedAt: 'asc' },
+          })
+        : Promise.resolve([]),
     ]);
     const satisfaction = this.satisfactionFromTickets(tickets);
     const flowMap = new Map(flow.agentEfficiency.map((item) => [item.userId, item]));
@@ -881,6 +1326,26 @@ export class CustomerOperationsService implements OnModuleInit {
       attendance.rows.filter((item) => item.userId).map((item) => [item.userId as string, item]),
     );
     const existingMap = new Map(existing.map((item) => [item.agentId, item]));
+    // 团队归属：leader 身份优先，其次按加入时间
+    const membersByUser = new Map<string, Array<{ teamId: string; teamName: string; role: string }>>();
+    for (const membership of memberships) {
+      const list = membersByUser.get(membership.userId) ?? [];
+      list.push({ teamId: membership.teamId, teamName: membership.team.name, role: membership.role });
+      membersByUser.set(membership.userId, list);
+    }
+    for (const list of membersByUser.values()) {
+      list.sort((a, b) => (b.role === 'leader' ? 1 : 0) - (a.role === 'leader' ? 1 : 0));
+    }
+    const planByTeam = new Map(plans.filter((plan) => plan.teamId).map((plan) => [plan.teamId as string, plan]));
+    const defaultPlan = plans.find((plan) => !plan.teamId) ?? null;
+    const resolvePlan = (agentId: string) => {
+      if (!useTeamPlans) return null;
+      for (const membership of membersByUser.get(agentId) ?? []) {
+        const plan = planByTeam.get(membership.teamId);
+        if (plan) return plan;
+      }
+      return defaultPlan;
+    };
     const results = [];
 
     for (const agent of users) {
@@ -908,6 +1373,10 @@ export class CustomerOperationsService implements OnModuleInit {
         attendance_rate: attendanceItem?.attendanceRate ?? 0,
         work_hours: attendanceItem ? this.round(attendanceItem.actualMinutes / 60, 1) : 0,
       };
+      // 按团队解析绩效方案：团队专属方案 -> 默认方案 -> 统一金额（向后兼容）
+      const plan = resolvePlan(agent.id);
+      const teamInfo = membersByUser.get(agent.id)?.[0] ?? null;
+      const rules = allRules.filter((rule) => !rule.planId || (plan ? rule.planId === plan.id : false));
       const details = rules.map((rule) => {
         const value = metrics[rule.metricKey] ?? 0;
         const deviation =
@@ -938,8 +1407,8 @@ export class CustomerOperationsService implements OnModuleInit {
       });
       const deductionPoints = this.round(details.reduce((sum, item) => sum + item.points, 0));
       const deductionAmount = this.round(details.reduce((sum, item) => sum + item.amount, 0));
-      const baseAmount = dto.baseAmount ?? existingRow?.baseAmount ?? 0;
-      const bonusAmount = dto.bonusAmount ?? existingRow?.bonusAmount ?? 0;
+      const baseAmount = dto.baseAmount ?? plan?.baseAmount ?? existingRow?.baseAmount ?? 0;
+      const bonusAmount = dto.bonusAmount ?? plan?.bonusAmount ?? existingRow?.bonusAmount ?? 0;
       const payableAmount = this.round(Math.max(0, baseAmount + bonusAmount - deductionAmount));
       const data = {
         agentName: this.userName(agent),
@@ -950,6 +1419,10 @@ export class CustomerOperationsService implements OnModuleInit {
         deductionPoints,
         deductionAmount,
         payableAmount,
+        teamId: teamInfo?.teamId ?? null,
+        teamName: teamInfo?.teamName ?? null,
+        planId: plan?.id ?? null,
+        planName: plan?.name ?? null,
         generatedById: user.id,
       };
       const settlement = await this.prisma.performanceSettlement.upsert({

@@ -1,6 +1,6 @@
 import { request } from '../../api/client';
 
-export interface Project { id: string; name: string; shortName: string; customer: string; type: string; startDate: string | null; status: string; color: string; description: string; restRule: string; noLateToEarly: boolean; dailyHours: number; budgetHours: number; minimumPerShift: number }
+export interface Project { id: string; name: string; shortName: string; customer: string; type: string; startDate: string | null; status: string; color: string; description: string; restRule: string; noLateToEarly: boolean; dailyHours: number; budgetHours: number; minimumPerShift: number; coverageStartTime?: string | null; coverageEndTime?: string | null; coverageDays?: string; serviceProjectId?: string | null }
 export interface Department { id: string; name: string; managerId?: string; sortOrder: number }
 export interface Position { id: string; name: string; level: number; baseSalary: number; description: string }
 export interface Employee { id: string; employeeNo: string; name: string; gender: string; phone?: string; email?: string; projectId?: string; departmentId?: string; positionId?: string; hireDate?: string; shiftPreferences: string[]; isActive: boolean; project?: Project; organization?: Department; position?: Position }

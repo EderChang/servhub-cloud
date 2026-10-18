@@ -1,4 +1,4 @@
-import { request } from './client';
+import { LONG_REQUEST_TIMEOUT, request } from './client';
 
 export interface QualityCriterion {
   key: string;
@@ -68,6 +68,11 @@ export interface ServiceProject {
   startDate?: string | null;
   endDate?: string | null;
   description?: string | null;
+  // 每日覆盖服务时间要求（与 HRMS 项目保持一致）
+  coverageStartTime?: string | null;
+  coverageEndTime?: string | null;
+  coverageDays?: string;
+  hrmsProjectId?: string | null;
   contracts: ServiceContract[];
   contractAmount?: number;
   createdAt: string;
@@ -96,6 +101,25 @@ export interface PerformanceRule {
   maxDeductionAmount?: number | null;
   isEnabled: boolean;
   sortOrder: number;
+  // 为空表示全局规则（适用所有客服）
+  planId?: string | null;
+}
+
+// 绩效方案：按团队配置基础/奖励金额，并可挂载专属规则组
+export interface PerformancePlan {
+  id: string;
+  name: string;
+  description?: string | null;
+  teamId?: string | null;
+  teamName?: string | null;
+  baseAmount: number;
+  bonusAmount: number;
+  isActive: boolean;
+  sortOrder: number;
+  ruleCount?: number;
+  settlementCount?: number;
+  createdAt: string;
+  updatedAt: string;
 }
 
 export interface PerformanceSettlement {
@@ -122,8 +146,25 @@ export interface PerformanceSettlement {
   deductionAmount: number;
   payableAmount: number;
   status: 'draft' | 'confirmed' | 'paid';
+  teamId?: string | null;
+  teamName?: string | null;
+  planId?: string | null;
+  planName?: string | null;
   createdAt: string;
   updatedAt: string;
+}
+
+// 质检考核分析
+export interface QualityAnalysis {
+  period: string;
+  comparePeriod: string;
+  summary: { total: number; passed: number; failed: number; passRate: number; avgScore: number };
+  trend: Array<{ date: string; count: number; passed: number; passRate: number; avgScore: number }>;
+  byAgent: Array<{ agentId: string; agentName: string; count: number; passRate: number; avgScore: number }>;
+  byTemplate: Array<{ templateId: string; templateName: string; count: number; passRate: number; avgScore: number }>;
+  byCriterion: Array<{ key: string; name: string; maxScore: number; avgScore: number; avgRate: number }>;
+  compare: { total: number; passed: number; failed: number; passRate: number; avgScore: number };
+  delta: { passRate: number; avgScore: number; total: number };
 }
 
 export type RiskSourceType = 'ticket_sla' | 'bi_field' | 'quality' | 'contract' | 'performance';
@@ -300,6 +341,26 @@ export const customerOperationsApi = {
     request<ServiceContract>({ method: 'PATCH', url: `/customer-operations/contracts/${id}`, data }),
   deleteContract: (id: string) => request({ method: 'DELETE', url: `/customer-operations/contracts/${id}` }),
 
+  getQualityAnalysis: (params?: { period?: string; comparePeriod?: string }) =>
+    request<QualityAnalysis>({ method: 'GET', url: '/customer-operations/quality/analysis', params }),
+  exportQualityInspections: (period?: string) =>
+    request<Blob>({
+      method: 'GET',
+      url: '/customer-operations/quality/export',
+      params: { period },
+      responseType: 'blob',
+      timeout: LONG_REQUEST_TIMEOUT,
+    }),
+
+  getPerformancePlans: () =>
+    request<PerformancePlan[]>({ method: 'GET', url: '/customer-operations/performance/plans' }),
+  createPerformancePlan: (data: Partial<PerformancePlan>) =>
+    request<PerformancePlan>({ method: 'POST', url: '/customer-operations/performance/plans', data }),
+  updatePerformancePlan: (id: string, data: Partial<PerformancePlan>) =>
+    request<PerformancePlan>({ method: 'PATCH', url: `/customer-operations/performance/plans/${id}`, data }),
+  deletePerformancePlan: (id: string) =>
+    request({ method: 'DELETE', url: `/customer-operations/performance/plans/${id}` }),
+
   getPerformanceRules: () =>
     request<PerformanceRule[]>({ method: 'GET', url: '/customer-operations/performance/rules' }),
   createPerformanceRule: (data: Partial<PerformanceRule>) =>
@@ -314,7 +375,7 @@ export const customerOperationsApi = {
       url: '/customer-operations/performance/settlements',
       params: { period },
     }),
-  generateSettlements: (data: { period: string; agentIds?: string[]; baseAmount?: number; bonusAmount?: number }) =>
+  generateSettlements: (data: { period: string; agentIds?: string[]; baseAmount?: number; bonusAmount?: number; useTeamPlans?: boolean }) =>
     request<PerformanceSettlement[]>({
       method: 'POST',
       url: '/customer-operations/performance/settlements/generate',

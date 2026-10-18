@@ -3,6 +3,7 @@ import {
   App,
   Button,
   Card,
+  Checkbox,
   Col,
   DatePicker,
   Form,
@@ -42,6 +43,27 @@ const contractStatus = {
   expired: { label: '已到期', color: 'error' },
   terminated: { label: '已终止', color: 'default' },
 } as const;
+
+const WEEKDAY_LABELS: Array<{ value: string; label: string }> = [
+  { value: '1', label: '周一' },
+  { value: '2', label: '周二' },
+  { value: '3', label: '周三' },
+  { value: '4', label: '周四' },
+  { value: '5', label: '周五' },
+  { value: '6', label: '周六' },
+  { value: '0', label: '周日' },
+];
+
+function coverageLabel(row: { coverageStartTime?: string | null; coverageEndTime?: string | null; coverageDays?: string }) {
+  if (!row.coverageStartTime || !row.coverageEndTime) return <Typography.Text type="secondary">未设置</Typography.Text>;
+  const days = (row.coverageDays || '1,2,3,4,5').split(',').map((day) => WEEKDAY_LABELS.find((item) => item.value === day)?.label ?? day);
+  return (
+    <Space direction="vertical" size={0}>
+      <Typography.Text>{row.coverageStartTime} - {row.coverageEndTime}</Typography.Text>
+      <Typography.Text type="secondary">{days.join('、')}</Typography.Text>
+    </Space>
+  );
+}
 
 function userName(user: UserWithRelations) {
   return [user.firstName, user.lastName].filter(Boolean).join('') || user.username;
@@ -93,8 +115,9 @@ export default function ProjectsPanel() {
             ...record,
             startDate: record.startDate ? dayjs(record.startDate) : null,
             endDate: record.endDate ? dayjs(record.endDate) : null,
+            coverageDays: (record.coverageDays || '1,2,3,4,5').split(','),
           }
-        : { status: 'planning', budget: 0 },
+        : { status: 'planning', budget: 0, coverageDays: ['1', '2', '3', '4', '5'] },
     );
     setProjectOpen(true);
   };
@@ -105,6 +128,7 @@ export default function ProjectsPanel() {
       ...values,
       startDate: values.startDate?.toISOString(),
       endDate: values.endDate?.toISOString(),
+      coverageDays: Array.isArray(values.coverageDays) ? values.coverageDays.join(',') : values.coverageDays,
     };
     if (editingProject) {
       await customerOperationsApi.updateProject(editingProject.id, payload);
@@ -204,6 +228,7 @@ export default function ProjectsPanel() {
                     { title: '预算', dataIndex: 'budget', width: 130, render: (value: number) => `¥${value.toLocaleString()}` },
                     { title: '合同金额', dataIndex: 'contractAmount', width: 130, render: (value: number) => `¥${(value || 0).toLocaleString()}` },
                     { title: '周期', width: 190, render: (_, row) => `${row.startDate ? dayjs(row.startDate).format('YYYY-MM-DD') : '-'} 至 ${row.endDate ? dayjs(row.endDate).format('YYYY-MM-DD') : '-'}` },
+                    { title: '每日覆盖服务时间', width: 170, render: (_, row) => coverageLabel(row) },
                     {
                       title: '操作',
                       width: 100,
@@ -275,7 +300,18 @@ export default function ProjectsPanel() {
             <Col span={8}><Form.Item name="startDate" label="开始日期"><DatePicker style={{ width: '100%' }} /></Form.Item></Col>
             <Col span={8}><Form.Item name="endDate" label="结束日期"><DatePicker style={{ width: '100%' }} /></Form.Item></Col>
           </Row>
-          <Form.Item name="description" label="项目说明"><Input.TextArea rows={4} maxLength={3000} /></Form.Item>
+          <Typography.Title level={5}>每日覆盖服务时间要求</Typography.Title>
+          <Row gutter={16}>
+            <Col span={8}><Form.Item name="coverageStartTime" label="覆盖开始"><Input type="time" /></Form.Item></Col>
+            <Col span={8}><Form.Item name="coverageEndTime" label="覆盖结束"><Input type="time" /></Form.Item></Col>
+            <Col span={8}><Form.Item name="coverageDays" label="覆盖星期">
+              <Checkbox.Group options={WEEKDAY_LABELS} />
+            </Form.Item></Col>
+          </Row>
+          <Typography.Text type="secondary">
+            填写后，人力资源的自动排班与手动排班将要求当天在班班次完整覆盖该时间窗口；留空表示不校验。项目信息会与「人力资源 - 组织与人员 - 项目」保持同步。
+          </Typography.Text>
+          <Form.Item name="description" label="项目说明" style={{ marginTop: 12 }}><Input.TextArea rows={4} maxLength={3000} /></Form.Item>
         </Form>
       </Modal>
 

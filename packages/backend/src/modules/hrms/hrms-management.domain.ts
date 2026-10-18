@@ -13,6 +13,70 @@ export interface ScheduleInput {
   workers: Worker[]; shifts: Shift[]; days: number; workDays: number; dailyHours: number; budgetHours: number;
   minimum: number; noLateToEarly: boolean; fixed: Record<string, Record<number, string>>;
 }
+
+// ---------- 每日覆盖服务时间 ----------
+export type CoverageRequirement = {
+  startTime: string | null; // HH:mm
+  endTime: string | null; // HH:mm，小于开始时间表示跨天
+  days: number[]; // 0=周日 … 6=周六
+};
+
+export function parseCoverageDays(value: string | null | undefined): number[] {
+  if (!value) return [];
+  const days = value.split(',').map((item) => Number(item.trim())).filter((day) => Number.isInteger(day) && day >= 0 && day <= 6);
+  return Array.from(new Set(days)).sort((a, b) => a - b);
+}
+
+export function hasCoverageRequirement(project: { coverageStartTime?: string | null; coverageEndTime?: string | null }): boolean {
+  return Boolean(project.coverageStartTime && project.coverageEndTime);
+}
+
+export function timeToMinutes(value: string): number {
+  const [hours, minutes] = value.split(':').map(Number);
+  return hours * 60 + minutes;
+}
+
+// 单个班次是否完整覆盖服务窗口（支持班次跨天与窗口跨天；窗口整体平移一天以兼容“晚班覆盖次日凌晨”）
+export function shiftCoversWindow(shift: { startTime: string; endTime: string }, window: { start: number; end: number }): boolean {
+  const start = timeToMinutes(shift.startTime);
+  let end = timeToMinutes(shift.endTime);
+  if (end <= start) end += 1440;
+  return start <= window.start && end >= window.end;
+}
+
+// 当天在班班次的并集是否完整覆盖服务窗口
+export function dayCoverageSatisfied(shifts: Array<{ startTime: string; endTime: string }>, requirement: { startTime: string; endTime: string }): boolean {
+  let winStart = timeToMinutes(requirement.startTime);
+  let winEnd = timeToMinutes(requirement.endTime);
+  if (winEnd <= winStart) winEnd += 1440;
+  const window = { start: winStart, end: winEnd };
+  // 直接覆盖，或窗口平移一天后覆盖（晚班跨天情形）
+  const candidates = [window, { start: window.start + 1440, end: window.end + 1440 }];
+  return candidates.some((target) => {
+    const intervals = shifts
+      .map((shift) => {
+        const start = timeToMinutes(shift.startTime);
+        let end = timeToMinutes(shift.endTime);
+        if (end <= start) end += 1440;
+        return { start, end };
+      })
+      .filter((interval) => interval.end > target.start && interval.start < target.end)
+      .sort((a, b) => a.start - b.start);
+    let cursor = target.start;
+    for (const interval of intervals) {
+      if (interval.start > cursor) return false;
+      cursor = Math.max(cursor, interval.end);
+      if (cursor >= target.end) return true;
+    }
+    return cursor >= target.end;
+  });
+}
+
+// 汇总某天的覆盖违规：返回未满足覆盖的班次/人数说明
+export function describeDayShifts(shifts: Array<{ name: string; startTime: string; endTime: string; headcount: number }>): string {
+  if (!shifts.length) return '当天没有任何排班';
+  return shifts.map((shift) => `${shift.name} ${shift.startTime}-${shift.endTime}（${shift.headcount}人）`).join('、');
+}
 // Greedy allocation with hard validation: infeasible output is never persisted.
 export function allocateMonth(input: ScheduleInput) {
   const { workers, days, fixed } = input;

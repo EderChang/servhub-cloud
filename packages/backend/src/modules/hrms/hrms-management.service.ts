@@ -1,11 +1,11 @@
 import { BadRequestException, ConflictException, Injectable, NotFoundException } from '@nestjs/common';
-import { Prisma, HrmsEmployee, HrmsShiftTemplate } from '@prisma/client';
+import { Prisma, HrmsEmployee, HrmsProject, HrmsShiftTemplate } from '@prisma/client';
 import { z } from 'zod';
 import * as argon2 from 'argon2';
 import * as XLSX from 'xlsx';
 import { PrismaService } from '../../prisma/prisma.service';
 import * as schemas from './hrms-management.schemas';
-import { allocateMonth, distanceMeters, netSalary, ratingFor, roundMoney } from './hrms-management.domain';
+import { allocateMonth, dayCoverageSatisfied, distanceMeters, netSalary, parseCoverageDays, ratingFor, roundMoney } from './hrms-management.domain';
 
 const employeeInclude = { project: true, organization: true, position: true } as const;
 const defaultSettings = { companyName: '公司', workTime: '09:00-18:00', graceMinutes: 10, lateThreshold: 30, latitude: 0, longitude: 0, radius: 200, requireLocation: false, insuranceRate: 0.105, taxRate: 0, taxAllowance: 5000 };
@@ -85,7 +85,9 @@ export class HrmsManagementService {
       if (kind === 'projects') {
         const input = parseInput(schemas.projectSchema, body);
         const data = { ...input, startDate: input.startDate ? new Date(input.startDate) : null };
-        return id ? await this.prisma.hrmsProject.update({ where: { id }, data }) : await this.prisma.hrmsProject.create({ data });
+        const project = id ? await this.prisma.hrmsProject.update({ where: { id }, data }) : await this.prisma.hrmsProject.create({ data });
+        await this.syncServiceProject(project);
+        return project;
       }
       if (kind === 'departments') {
         const data = parseInput(schemas.departmentSchema, body);
@@ -105,6 +107,41 @@ export class HrmsManagementService {
       if (kind === 'employees') return await this.saveEmployee(body, id);
       throw new BadRequestException('未知管理类型');
     } catch (error) { this.databaseError(error); }
+  }
+  // HRMS 项目 -> 运营管理-项目与合同 双向同步（保持两个板块项目信息一致）
+  private async syncServiceProject(project: HrmsProject & { serviceProjectId?: string | null }) {
+    const statusMap: Record<string, string> = { active: 'active', paused: 'on_hold', completed: 'completed' };
+    const coverage = {
+      coverageStartTime: project.coverageStartTime ?? null,
+      coverageEndTime: project.coverageEndTime ?? null,
+      coverageDays: project.coverageDays || '1,2,3,4,5',
+    };
+    const shared = {
+      name: project.name,
+      customerName: project.customer || project.name,
+      status: statusMap[project.status] ?? 'active',
+      startDate: project.startDate,
+      description: project.description || null,
+      ...coverage,
+    };
+    const existing = await this.prisma.serviceProject.findFirst({ where: { hrmsProjectId: project.id } });
+    if (existing) {
+      await this.prisma.serviceProject.update({ where: { id: existing.id }, data: shared });
+      return;
+    }
+    if (project.serviceProjectId) {
+      const linked = await this.prisma.serviceProject.findUnique({ where: { id: project.serviceProjectId } });
+      if (linked) {
+        await this.prisma.serviceProject.update({ where: { id: linked.id }, data: { ...shared, hrmsProjectId: project.id } });
+        return;
+      }
+    }
+    let code = '';
+    for (let attempt = 0; attempt < 5; attempt += 1) {
+      code = `PRJ-${Date.now().toString(36).toUpperCase()}${Math.floor(Math.random() * 1296).toString(36).toUpperCase().padStart(2, '0')}`;
+      if (!await this.prisma.serviceProject.findUnique({ where: { code } })) break;
+    }
+    await this.prisma.serviceProject.create({ data: { ...shared, code, hrmsProjectId: project.id } });
   }
   private databaseError(error: unknown): never {
     if (error instanceof Prisma.PrismaClientKnownRequestError) {
@@ -146,6 +183,9 @@ export class HrmsManagementService {
         const shifts = await tx.hrmsShiftTemplate.findMany({ where: { projectId: id }, select: { id: true } });
         if (await tx.hrmsSchedule.count({ where: { shiftTemplateId: { in: shifts.map(item => item.id) } } })) throw new ConflictException('项目下有排班，不可删除');
         await tx.hrmsShiftTemplate.deleteMany({ where: { projectId: id } });
+        const linked = await tx.serviceProject.findFirst({ where: { hrmsProjectId: id }, select: { id: true, _count: { select: { contracts: true } } } });
+        if (linked?._count.contracts) throw new ConflictException('运营管理侧该项目已关联合同，请先在运营管理中处理合同');
+        if (linked) await tx.serviceProject.delete({ where: { id: linked.id } });
         return tx.hrmsProject.delete({ where: { id } });
       });
       if (kind === 'departments') return await this.prisma.hrmsDepartment.delete({ where: { id } });
@@ -218,6 +258,19 @@ export class HrmsManagementService {
       let result: ReturnType<typeof allocateMonth>;
       try { result = allocateMonth({ workers: employees.map(item => ({ id: item.id, offset: item.hireDate ? Math.max(0, Math.ceil((item.hireDate.getTime() - range.start.getTime()) / 86400000)) : 0, preferences: JSON.parse(item.shiftPreferences) })), shifts, days: range.days, workDays: project.restRule === '5work2rest' ? 5 : 6, dailyHours: project.dailyHours, budgetHours: project.budgetHours, minimum: project.minimumPerShift, noLateToEarly: project.noLateToEarly, fixed }); }
       catch (error) { throw new BadRequestException((error as Error).message); }
+      if (project.coverageStartTime && project.coverageEndTime) {
+        const coverageDays = parseCoverageDays(project.coverageDays);
+        const violations: string[] = [];
+        for (let day = 0; day < range.days; day += 1) {
+          const date = `${month}-${String(day + 1).padStart(2, '0')}`;
+          if (!coverageDays.includes(new Date(`${date}T00:00:00Z`).getUTCDay())) continue;
+          const dayShifts = employees
+            .map((employee) => shifts.find((item) => item.id === result.grid[employee.id][day]))
+            .filter((shift): shift is HrmsShiftTemplate => shift != null && !shift.isRest);
+          if (!dayShifts.length || !dayCoverageSatisfied(dayShifts, { startTime: project.coverageStartTime, endTime: project.coverageEndTime })) violations.push(date);
+        }
+        if (violations.length) throw new BadRequestException(`${violations.slice(0, 8).join('、')}${violations.length > 8 ? ' 等' : ''}共 ${violations.length} 天的在班班次未完整覆盖服务时间 ${project.coverageStartTime}-${project.coverageEndTime}，请增加班次或人员后重试`);
+      }
       for (const employee of employees) for (let day = 0; day < range.days; day++) {
         const shiftId = result.grid[employee.id][day];
         if (!shiftId) continue;
@@ -231,14 +284,35 @@ export class HrmsManagementService {
   async updateSchedules(body: unknown) {
     const { items } = parseInput(z.object({ items: z.array(z.object({ employeeId: z.string().min(1), date: schemas.dateSchema, shiftId: z.string().min(1), isFixed: z.boolean() })).min(1).max(3100) }), body);
     return this.prisma.$transaction(async tx => {
+      const projectIds = new Set<string>();
       for (const item of items) {
         const employee = await tx.hrmsEmployee.findUnique({ where: { id: item.employeeId } });
         const shift = await tx.hrmsShiftTemplate.findUnique({ where: { id: item.shiftId } });
         if (!employee || !shift || !employee.projectId || shift.projectId !== employee.projectId) throw new BadRequestException('员工和班次必须属于同一项目');
         if (employee.hireDate && new Date(item.date) < employee.hireDate) throw new BadRequestException('入职前不可排班');
         const project = await tx.hrmsProject.findUniqueOrThrow({ where: { id: employee.projectId } });
+        projectIds.add(project.id);
         const data = this.scheduleData(employee, shift, item.date, project.dailyHours, item.isFixed);
         await tx.hrmsSchedule.upsert({ where: { employeeId_workDate: { employeeId: employee.id, workDate: data.workDate } }, create: data, update: data });
+      }
+      // 覆盖服务时间校验：被修改日期的当天，项目在班班次并集必须覆盖服务窗口
+      const affectedDates = Array.from(new Set(items.map((item) => item.date)));
+      for (const date of affectedDates) {
+        const workDate = new Date(`${date}T00:00:00Z`);
+        const weekday = workDate.getUTCDay();
+        for (const projectId of projectIds) {
+          const project = await tx.hrmsProject.findUniqueOrThrow({ where: { id: projectId } });
+          if (!project.coverageStartTime || !project.coverageEndTime) continue;
+          if (!parseCoverageDays(project.coverageDays).includes(weekday)) continue;
+          const dayShifts = await tx.hrmsSchedule.findMany({
+            where: { workDate, employee: { projectId }, shiftTemplate: { isRest: false } },
+            include: { shiftTemplate: true },
+          });
+          const shifts = dayShifts.map((row) => row.shiftTemplate).filter((shift): shift is HrmsShiftTemplate => Boolean(shift));
+          if (!shifts.length || !dayCoverageSatisfied(shifts, { startTime: project.coverageStartTime, endTime: project.coverageEndTime })) {
+            throw new BadRequestException(`${date} 的在班班次未完整覆盖「${project.name}」服务时间 ${project.coverageStartTime}-${project.coverageEndTime}，请调整班次或增派人员`);
+          }
+        }
       }
       return { updated: items.length };
     }, { timeout: 60000 });

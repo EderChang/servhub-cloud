@@ -860,6 +860,12 @@ model HrmsProject {
   dailyHours Float @default(8)
   budgetHours Float @default(0)
   minimumPerShift Int @default(0)
+  // 每日覆盖服务时间要求：排班（自动生成/手动调整）时，当天的在班班次必须完整覆盖该时间窗口
+  coverageStartTime String? // HH:mm，为空表示不校验覆盖时间
+  coverageEndTime String? // HH:mm，小于开始时间表示跨天
+  coverageDays String @default("1,2,3,4,5") // 需要覆盖的星期，0=周日 … 6=周六，逗号分隔
+  // 与运营管理-项目与合同的关联（双向同步，单一事实来源互备）
+  serviceProjectId String? @unique
   employees HrmsEmployee[]
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt
@@ -1182,14 +1188,19 @@ model ServiceProject {
   startDate    DateTime?
   endDate      DateTime?
   description  String?
-  createdById  String?
-  createdAt    DateTime  @default(now())
-  updatedAt    DateTime  @updatedAt
+  // 每日覆盖服务时间要求（与 HRMS 项目保持一致，双向同步）
+  coverageStartTime String? // HH:mm
+  coverageEndTime   String? // HH:mm
+  coverageDays      String  @default("1,2,3,4,5")
+  // 与 HRMS 组织与人员-项目的关联
+  hrmsProjectId String?  @unique
+  createdById   String?
+  createdAt     DateTime  @default(now())
+  updatedAt     DateTime  @updatedAt
 
   contracts ServiceContract[]
 
   @@index([status])
-  @@index([ownerId])
   @@index([endDate])
 }
 
@@ -1230,10 +1241,36 @@ model PerformanceRule {
   maxDeductionAmount Float?
   isEnabled          Boolean  @default(true)
   sortOrder          Int      @default(0)
+  // 为空表示全局规则（适用所有客服）；归属绩效方案时仅对该方案覆盖的团队生效
+  planId             String?
+  plan               PerformancePlan? @relation(fields: [planId], references: [id], onDelete: Cascade)
   createdAt          DateTime @default(now())
   updatedAt          DateTime @updatedAt
 
   @@index([metricKey, isEnabled])
+  @@index([planId])
+}
+
+// 绩效方案：按团队配置基础绩效金额、奖励金额及专属规则组
+model PerformancePlan {
+  id          String   @id @default(cuid())
+  name        String   @unique
+  description String?
+  // 为空表示默认方案（未配置专属方案的团队回退到此方案）
+  teamId      String?
+  baseAmount  Float    @default(0)
+  bonusAmount Float    @default(0)
+  isActive    Boolean  @default(true)
+  sortOrder   Int      @default(0)
+  createdById String?
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+
+  rules       PerformanceRule[]
+  settlements PerformanceSettlement[]
+
+  @@index([teamId])
+  @@index([isActive])
 }
 
 model PerformanceSettlement {
@@ -1249,6 +1286,12 @@ model PerformanceSettlement {
   deductionAmount Float    @default(0)
   payableAmount   Float    @default(0)
   status          String   @default("draft") // draft | confirmed | paid
+  // 团队与绩效方案快照（生成时记录，后续团队变动不影响历史结算）
+  teamId          String?
+  teamName        String?
+  planId          String?
+  planName        String?
+  plan            PerformancePlan? @relation(fields: [planId], references: [id], onDelete: SetNull)
   generatedById   String?
   createdAt       DateTime @default(now())
   updatedAt       DateTime @updatedAt
@@ -1256,6 +1299,7 @@ model PerformanceSettlement {
   @@unique([period, agentId])
   @@index([period, status])
   @@index([agentId])
+  @@index([teamId])
 }
 
 model RiskRule {

@@ -7,8 +7,10 @@ import {
   Patch,
   Post,
   Query,
+  Res,
 } from '@nestjs/common';
 import { ApiOperation, ApiTags } from '@nestjs/swagger';
+import type { Response } from 'express';
 import {
   AuthenticatedUser,
   CurrentUser,
@@ -16,6 +18,7 @@ import {
 import { RequirePermissions } from '../../common/decorators/permissions.decorator';
 import { CustomerOperationsService } from './customer-operations.service';
 import {
+  CreatePerformancePlanDto,
   CreatePerformanceRuleDto,
   CreateQualityInspectionDto,
   CreateQualityTemplateDto,
@@ -24,7 +27,10 @@ import {
   CreateServiceProjectDto,
   GeneratePerformanceSettlementsDto,
   OperationsOverviewQueryDto,
+  QualityAnalysisQueryDto,
+  QualityExportQueryDto,
   QualityInspectionQueryDto,
+  UpdatePerformancePlanDto,
   UpdatePerformanceRuleDto,
   UpdatePerformanceSettlementDto,
   UpdateQualityInspectionDto,
@@ -66,6 +72,24 @@ export class CustomerOperationsController {
   @RequirePermissions({ entity: 'CustomerOperationsDashboard', action: 'update' })
   updateOverviewMappings(@Param('shopId') shopId: string, @Body() body: Record<string, unknown>) {
     return this.service.updateOverviewMetricMappings(shopId, body);
+  }
+
+  @Get('quality/analysis')
+  @ApiOperation({ summary: '质检考核分析：趋势、客服排名、评分维度、环比' })
+  @RequirePermissions({ entity: 'QualityInspection', action: 'read' })
+  qualityAnalysis(@Query() query: QualityAnalysisQueryDto) {
+    return this.service.getQualityAnalysis(query);
+  }
+
+  @Get('quality/export')
+  @ApiOperation({ summary: '导出质检考核 Excel（明细/汇总/客服排名/维度分析）' })
+  @RequirePermissions({ entity: 'QualityInspection', action: 'export' })
+  async exportQualityInspections(@Query() query: QualityExportQueryDto, @Res() res: Response) {
+    const result = await this.service.exportQualityInspections(query);
+    res.setHeader('Content-Type', result.mimeType);
+    res.setHeader('Content-Disposition', `attachment; filename="${encodeURIComponent(result.filename)}"`);
+    res.setHeader('Access-Control-Expose-Headers', 'Content-Disposition');
+    res.send(result.content);
   }
 
   @Get('quality/templates')
@@ -180,6 +204,34 @@ export class CustomerOperationsController {
   @RequirePermissions({ entity: 'ProjectContract', action: 'delete' })
   deleteContract(@Param('id') id: string) {
     return this.service.deleteContract(id);
+  }
+
+  @Get('performance/plans')
+  @ApiOperation({ summary: '绩效方案列表（按团队配置金额与规则组）' })
+  @RequirePermissions({ entity: 'PerformanceSettlement', action: 'read' })
+  performancePlans() {
+    return this.service.listPerformancePlans();
+  }
+
+  @Post('performance/plans')
+  @ApiOperation({ summary: '新增绩效方案' })
+  @RequirePermissions({ entity: 'PerformanceSettlement', action: 'create' })
+  createPerformancePlan(@Body() dto: CreatePerformancePlanDto) {
+    return this.service.createPerformancePlan(dto);
+  }
+
+  @Patch('performance/plans/:id')
+  @ApiOperation({ summary: '编辑绩效方案' })
+  @RequirePermissions({ entity: 'PerformanceSettlement', action: 'update' })
+  updatePerformancePlan(@Param('id') id: string, @Body() dto: UpdatePerformancePlanDto) {
+    return this.service.updatePerformancePlan(id, dto);
+  }
+
+  @Delete('performance/plans/:id')
+  @ApiOperation({ summary: '删除绩效方案' })
+  @RequirePermissions({ entity: 'PerformanceSettlement', action: 'delete' })
+  deletePerformancePlan(@Param('id') id: string) {
+    return this.service.deletePerformancePlan(id);
   }
 
   @Get('performance/rules')

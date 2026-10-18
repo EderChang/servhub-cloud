@@ -13,22 +13,26 @@ import {
   Row,
   Select,
   Space,
+  Statistic,
   Switch,
   Table,
   Tag,
   Typography,
 } from 'antd';
-import { DeleteOutlined, EditOutlined, PlusOutlined, ReloadOutlined } from '@ant-design/icons';
+import { DeleteOutlined, DownloadOutlined, EditOutlined, PlusOutlined, ReloadOutlined } from '@ant-design/icons';
 import dayjs from 'dayjs';
+import ReactECharts from 'echarts-for-react';
 import {
   customerOperationsApi,
   usersApi,
+  type QualityAnalysis,
   type QualityCriterion,
   type QualityInspection,
   type QualityInspectionTemplate,
   type UserWithRelations,
 } from '../../api';
 import { useAuthStore } from '../../stores/auth';
+import { useThemeStore } from '../../stores/theme';
 
 function userLabel(user: UserWithRelations) {
   return [user.firstName, user.lastName].filter(Boolean).join('') || user.username;
@@ -37,6 +41,8 @@ function userLabel(user: UserWithRelations) {
 export default function QualityPanel() {
   const { message, modal } = App.useApp();
   const { hasPermission, hasRole } = useAuthStore();
+  const themeMode = useThemeStore((state) => state.mode);
+  const chartTheme = themeMode === 'dark' ? 'servhub-dark' : 'servhub-light';
   const canCreate = hasRole('admin') || hasPermission('QualityInspection', 'create');
   const canUpdate = hasRole('admin') || hasPermission('QualityInspection', 'update');
   const canDelete = hasRole('admin') || hasPermission('QualityInspection', 'delete');
@@ -45,6 +51,8 @@ export default function QualityPanel() {
   const [templates, setTemplates] = useState<QualityInspectionTemplate[]>([]);
   const [inspections, setInspections] = useState<QualityInspection[]>([]);
   const [users, setUsers] = useState<UserWithRelations[]>([]);
+  const [analysis, setAnalysis] = useState<QualityAnalysis | null>(null);
+  const [exporting, setExporting] = useState(false);
   const [templateOpen, setTemplateOpen] = useState(false);
   const [inspectionOpen, setInspectionOpen] = useState(false);
   const [editingTemplate, setEditingTemplate] = useState<QualityInspectionTemplate | null>(null);
@@ -59,14 +67,16 @@ export default function QualityPanel() {
   const load = useCallback(async () => {
     setLoading(true);
     try {
-      const [templateRows, inspectionRows, userRows] = await Promise.all([
+      const [templateRows, inspectionRows, userRows, analysisRow] = await Promise.all([
         customerOperationsApi.getQualityTemplates(),
         customerOperationsApi.getQualityInspections({ period: period.format('YYYY-MM') }),
         usersApi.list({ page: 1, pageSize: 200 }),
+        customerOperationsApi.getQualityAnalysis({ period: period.format('YYYY-MM') }),
       ]);
       setTemplates(templateRows);
       setInspections(inspectionRows);
       setUsers(userRows.items);
+      setAnalysis(analysisRow);
     } finally {
       setLoading(false);
     }
@@ -140,6 +150,26 @@ export default function QualityPanel() {
     await load();
   };
 
+  const exportInspections = async () => {
+    setExporting(true);
+    try {
+      const blob = await customerOperationsApi.exportQualityInspections(period.format('YYYY-MM'));
+      const url = URL.createObjectURL(blob);
+      const link = document.createElement('a');
+      link.href = url;
+      link.download = `客服质检考核-${period.format('YYYY-MM')}.xlsx`;
+      document.body.appendChild(link);
+      link.click();
+      link.remove();
+      URL.revokeObjectURL(url);
+      message.success('质检考核导出成功');
+    } catch {
+      message.error('导出失败，请稍后重试');
+    } finally {
+      setExporting(false);
+    }
+  };
+
   const removeTemplate = (record: QualityInspectionTemplate) => {
     modal.confirm({
       title: record.inspectionCount ? '停用质检模板' : '删除质检模板',
@@ -172,11 +202,116 @@ export default function QualityPanel() {
         <Space wrap>
           <DatePicker picker="month" value={period} onChange={(value) => value && setPeriod(value)} allowClear={false} />
           <Button icon={<ReloadOutlined />} onClick={() => void load()} loading={loading}>刷新</Button>
+          <Button icon={<DownloadOutlined />} loading={exporting} onClick={() => void exportInspections()}>导出考核报表</Button>
           {canCreate && <Button type="primary" icon={<PlusOutlined />} onClick={openInspection}>新增质检</Button>}
           {canCreate && <Button icon={<PlusOutlined />} onClick={() => openTemplate()}>新增模板</Button>}
           <Typography.Text type="secondary">质检通过率会自动进入运营总览和客服绩效计算。</Typography.Text>
         </Space>
       </Card>
+
+      {analysis && (
+        <Card title={`${analysis.period} 质检分析`} size="small" extra={<Typography.Text type="secondary">环比 {analysis.comparePeriod}</Typography.Text>}>
+          <Row gutter={[16, 16]}>
+            <Col xs={12} sm={8} lg={4}><Statistic title="质检总数" value={analysis.summary.total} suffix="次" /></Col>
+            <Col xs={12} sm={8} lg={4}><Statistic title="通过率" value={analysis.summary.passRate} suffix="%" valueStyle={{ color: analysis.summary.passRate >= 90 ? '#3f8600' : '#cf1322' }} /></Col>
+            <Col xs={12} sm={8} lg={4}><Statistic title="平均分" value={analysis.summary.avgScore} precision={1} /></Col>
+            <Col xs={12} sm={8} lg={4}>
+              <Statistic
+                title="通过率环比"
+                value={analysis.delta.passRate}
+                precision={1}
+                suffix="pp"
+                valueStyle={{ color: analysis.delta.passRate >= 0 ? '#3f8600' : '#cf1322' }}
+                prefix={analysis.delta.passRate >= 0 ? '↑' : '↓'}
+              />
+            </Col>
+            <Col xs={12} sm={8} lg={4}>
+              <Statistic
+                title="平均分环比"
+                value={analysis.delta.avgScore}
+                precision={1}
+                valueStyle={{ color: analysis.delta.avgScore >= 0 ? '#3f8600' : '#cf1322' }}
+                prefix={analysis.delta.avgScore >= 0 ? '↑' : '↓'}
+              />
+            </Col>
+            <Col xs={12} sm={8} lg={4}><Statistic title="未通过" value={analysis.summary.failed} suffix="次" /></Col>
+          </Row>
+          <Row gutter={[16, 16]} style={{ marginTop: 16 }}>
+            <Col xs={24} xl={14}>
+              <ReactECharts
+                style={{ height: 300 }}
+                theme={chartTheme}
+                option={{
+                  tooltip: { trigger: 'axis' },
+                  legend: { data: ['质检数', '通过率'], top: 0 },
+                  grid: { left: 48, right: 48, top: 36, bottom: 32 },
+                  xAxis: { type: 'category', data: analysis.trend.map((item) => item.date.slice(5)) },
+                  yAxis: [
+                    { type: 'value', name: '质检数', minInterval: 1 },
+                    { type: 'value', name: '通过率(%)', min: 0, max: 100 },
+                  ],
+                  series: [
+                    { name: '质检数', type: 'bar', data: analysis.trend.map((item) => item.count), itemStyle: { color: '#1677ff', borderRadius: [3, 3, 0, 0] } },
+                    { name: '通过率', type: 'line', yAxisIndex: 1, smooth: true, data: analysis.trend.map((item) => item.passRate), itemStyle: { color: '#52c41a' } },
+                  ],
+                }}
+              />
+            </Col>
+            <Col xs={24} xl={10}>
+              <ReactECharts
+                style={{ height: 300 }}
+                theme={chartTheme}
+                option={{
+                  title: { text: '客服平均分排名', left: 'center', top: 0, textStyle: { fontSize: 14 } },
+                  tooltip: { trigger: 'axis', axisPointer: { type: 'shadow' } },
+                  grid: { left: 96, right: 32, top: 36, bottom: 24 },
+                  xAxis: { type: 'value', max: 100 },
+                  yAxis: { type: 'category', inverse: true, data: analysis.byAgent.slice(0, 12).map((item) => item.agentName) },
+                  series: [{
+                    name: '平均分', type: 'bar', data: analysis.byAgent.slice(0, 12).map((item) => item.avgScore),
+                    itemStyle: { color: '#722ed1', borderRadius: [0, 3, 3, 0] },
+                    label: { show: true, position: 'right', formatter: '{c}' },
+                  }],
+                }}
+              />
+            </Col>
+            <Col xs={24} lg={12}>
+              <ReactECharts
+                style={{ height: 300 }}
+                theme={chartTheme}
+                option={{
+                  title: { text: '评分维度得分率（越低越需改进）', left: 'center', top: 0, textStyle: { fontSize: 14 } },
+                  tooltip: { trigger: 'axis', axisPointer: { type: 'shadow' } },
+                  grid: { left: 8, right: 48, top: 36, bottom: 8, containLabel: true },
+                  xAxis: { type: 'value', max: 100, axisLabel: { formatter: '{value}%' } },
+                  yAxis: { type: 'category', inverse: true, data: analysis.byCriterion.map((item) => item.name) },
+                  series: [{
+                    name: '得分率', type: 'bar', data: analysis.byCriterion.map((item) => item.avgRate),
+                    itemStyle: { color: '#fa8c16', borderRadius: [0, 3, 3, 0] },
+                    label: { show: true, position: 'right', formatter: '{c}%' },
+                  }],
+                }}
+              />
+            </Col>
+            <Col xs={24} lg={12}>
+              <ReactECharts
+                style={{ height: 300 }}
+                theme={chartTheme}
+                option={{
+                  title: { text: '质检模板使用分布', left: 'center', top: 0, textStyle: { fontSize: 14 } },
+                  tooltip: { trigger: 'item', formatter: '{b}<br/>使用 {c} 次（{d}%）' },
+                  legend: { bottom: 0, type: 'scroll' },
+                  series: [{
+                    type: 'pie', radius: ['40%', '70%'], center: ['50%', '52%'],
+                    data: analysis.byTemplate.map((item) => ({ name: item.templateName, value: item.count })),
+                    label: { formatter: '{b}\n{c} 次' },
+                  }],
+                }}
+              />
+            </Col>
+          </Row>
+        </Card>
+      )}
 
       <Row gutter={[16, 16]}>
         <Col xs={24} xl={8}>

@@ -15,6 +15,7 @@ import {
 } from 'class-validator';
 
 const MONTH_PATTERN = /^\d{4}-(0[1-9]|1[0-2])$/;
+const TIME_PATTERN = /^([01]\d|2[0-3]):[0-5]\d$/;
 const QUALITY_STATUSES = ['draft', 'completed', 'appealed'] as const;
 const PROJECT_STATUSES = ['planning', 'active', 'on_hold', 'completed'] as const;
 const CONTRACT_STATUSES = ['draft', 'active', 'expiring', 'expired', 'terminated'] as const;
@@ -149,6 +150,22 @@ export class QualityInspectionQueryDto {
   templateId?: string;
 }
 
+export class QualityAnalysisQueryDto {
+  @IsOptional()
+  @Matches(MONTH_PATTERN)
+  period?: string;
+
+  @IsOptional()
+  @Matches(MONTH_PATTERN)
+  comparePeriod?: string;
+}
+
+export class QualityExportQueryDto {
+  @IsOptional()
+  @Matches(MONTH_PATTERN)
+  period?: string;
+}
+
 export class CreateServiceProjectDto {
   @IsString()
   @MaxLength(80)
@@ -187,6 +204,19 @@ export class CreateServiceProjectDto {
   @IsString()
   @MaxLength(3000)
   description?: string;
+
+  // 每日覆盖服务时间要求（与 HRMS 项目保持一致，排班时按此校验）
+  @IsOptional()
+  @Matches(TIME_PATTERN, { message: '覆盖开始时间格式必须为 HH:mm' })
+  coverageStartTime?: string;
+
+  @IsOptional()
+  @Matches(TIME_PATTERN, { message: '覆盖结束时间格式必须为 HH:mm' })
+  coverageEndTime?: string;
+
+  @IsOptional()
+  @Matches(/^[0-6](,[0-6])*$/, { message: '覆盖星期必须为 0-6（0=周日）的逗号分隔组合' })
+  coverageDays?: string;
 }
 
 export class UpdateServiceProjectDto extends PartialType(CreateServiceProjectDto) {}
@@ -289,6 +319,11 @@ export class CreatePerformanceRuleDto {
   @IsOptional()
   @IsNumber()
   sortOrder?: number;
+
+  // 为空表示全局规则（适用所有客服）；否则归属指定绩效方案
+  @IsOptional()
+  @IsString()
+  planId?: string;
 }
 
 export class UpdatePerformanceRuleDto extends PartialType(CreatePerformanceRuleDto) {}
@@ -309,7 +344,49 @@ export class GeneratePerformanceSettlementsDto {
   @IsOptional()
   @IsNumber()
   bonusAmount?: number;
+
+  // 是否按团队绩效方案计算（默认 true）：true 时按客服所属团队解析方案金额与规则
+  @IsOptional()
+  @IsBoolean()
+  useTeamPlans?: boolean;
 }
+
+// 绩效方案：按团队配置基础绩效金额、奖励金额，并可挂载专属规则组
+export class CreatePerformancePlanDto {
+  @IsString()
+  @MaxLength(160)
+  name!: string;
+
+  @IsOptional()
+  @IsString()
+  @MaxLength(2000)
+  description?: string;
+
+  // 为空表示默认方案（未配置专属方案的团队回退到此方案）
+  @IsOptional()
+  @IsString()
+  teamId?: string;
+
+  @IsOptional()
+  @IsNumber()
+  @Min(0)
+  baseAmount?: number;
+
+  @IsOptional()
+  @IsNumber()
+  @Min(0)
+  bonusAmount?: number;
+
+  @IsOptional()
+  @IsBoolean()
+  isActive?: boolean;
+
+  @IsOptional()
+  @IsNumber()
+  sortOrder?: number;
+}
+
+export class UpdatePerformancePlanDto extends PartialType(CreatePerformancePlanDto) {}
 
 export class UpdatePerformanceSettlementDto {
   @IsOptional()

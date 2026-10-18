@@ -1,5 +1,5 @@
 // API 服务模块 - 集中管理所有后端接口调用
-import { request } from './client';
+import { LONG_REQUEST_TIMEOUT, request } from './client';
 import type {
   AuthUser,
   PaginatedResult,
@@ -22,7 +22,7 @@ import type {
   OcrFieldMappingConfig,
 } from '@shared/types';
 
-const LONG_REQUEST_TIMEOUT = 120_000;
+
 const BULK_REQUEST_TIMEOUT = 300_000;
 export interface QueryParams {
   page?: number;
