@@ -108,20 +108,23 @@ function normalizeBaseUrl(value: string, requireHttps: boolean): string {
   return `${parsed.origin}${pathname === '/' ? '' : pathname}`;
 }
 
-function normalizePayload(payload: SignedLicenseConfigPayload): SignedLicenseConfigPayload {
+function normalizePayload(payload: SignedLicenseConfigPayload, requireHttps: boolean): SignedLicenseConfigPayload {
   return {
     schemaVersion: payload.schemaVersion,
     issuer: payload.issuer,
     configVersion: payload.configVersion,
-    baseUrl: normalizeBaseUrl(payload.baseUrl, true),
+    baseUrl: normalizeBaseUrl(payload.baseUrl, requireHttps),
     sdkKeyId: payload.sdkKeyId,
     clientKeySha256: payload.clientKeySha256.toLowerCase(),
     issuedAt: payload.issuedAt,
   };
 }
 
-function canonicalSignedContent(document: Omit<SignedLicenseConfigDocument, 'signature'>): string {
-  const payload = normalizePayload(document.payload);
+function canonicalSignedContent(
+  document: Omit<SignedLicenseConfigDocument, 'signature'>,
+  requireHttps: boolean,
+): string {
+  const payload = normalizePayload(document.payload, requireHttps);
   return JSON.stringify({
     signatureAlgorithm: document.signatureAlgorithm,
     signingKeyId: document.signingKeyId,
@@ -162,6 +165,18 @@ export class LicenseConfigLockService {
 
   isSignedMode(): boolean {
     return this.getMode() === 'signed';
+  }
+
+  /**
+   * 是否强制签名配置中的授权服务器地址使用 HTTPS。
+   * 默认 true；授权服务器仅监听内网或裸 IP 的 HTTP 地址时，
+   * 部署环境设置 LICENSE_CONFIG_REQUIRE_HTTPS=false 放行（地址本身仍受 Ed25519 签名保护）。
+   */
+  private requireHttpsBaseUrl(): boolean {
+    const raw = (this.config.get<string>('LICENSE_CONFIG_REQUIRE_HTTPS') ?? 'true')
+      .trim()
+      .toLowerCase();
+    return raw !== 'false' && raw !== '0' && raw !== 'no';
   }
 
   resolve(): RuntimeLicenseConfig {
@@ -305,7 +320,7 @@ export class LicenseConfigLockService {
         throw new LicenseConfigurationError('LICENSE_CLIENT_KEY 与官方签名配置中的密钥指纹不一致');
       }
       const envBaseUrl = this.config.get<string>('LICENSE_BASE_URL')?.trim();
-      if (envBaseUrl && normalizeBaseUrl(envBaseUrl, true) !== payload.baseUrl) {
+      if (envBaseUrl && normalizeBaseUrl(envBaseUrl, this.requireHttpsBaseUrl()) !== payload.baseUrl) {
         throw new LicenseConfigurationError('检测到 LICENSE_BASE_URL 与官方签名配置不一致');
       }
       const envKeyId = this.config.get<string>('LICENSE_KEY_ID')?.trim();
@@ -373,7 +388,10 @@ export class LicenseConfigLockService {
     if (!document.signingKeyId || !document.signature || !document.payload) {
       throw new LicenseConfigurationError('签名授权配置缺少必要字段');
     }
-    const payload = normalizePayload(document.payload);
+    // 授权服务器仅监听内网或裸 IP 的 HTTP 地址时，部署环境可显式关闭 HTTPS 强制要求。
+    // 默认仍为 true：签名配置中的地址必须是 HTTPS。
+    const requireHttps = this.requireHttpsBaseUrl();
+    const payload = normalizePayload(document.payload, requireHttps);
     if (payload.schemaVersion !== CONFIG_SCHEMA_VERSION || payload.issuer !== CONFIG_ISSUER) {
       throw new LicenseConfigurationError('签名授权配置的版本或发行方无效');
     }
@@ -397,11 +415,14 @@ export class LicenseConfigLockService {
     if (!trustedKey) throw new LicenseConfigurationError('签名授权配置使用了不受信任的公钥');
     const signature = Buffer.from(document.signature, 'base64');
     if (signature.length === 0) throw new LicenseConfigurationError('签名授权配置的签名编码无效');
-    const content = canonicalSignedContent({
-      signatureAlgorithm: document.signatureAlgorithm,
-      signingKeyId: document.signingKeyId,
-      payload,
-    });
+    const content = canonicalSignedContent(
+      {
+        signatureAlgorithm: document.signatureAlgorithm,
+        signingKeyId: document.signingKeyId,
+        payload,
+      },
+      requireHttps,
+    );
     if (!crypto.verify(null, Buffer.from(content, 'utf8'), trustedKey.publicKeyPem, signature)) {
       throw new LicenseConfigurationError('签名授权配置验签失败，配置可能被篡改');
     }

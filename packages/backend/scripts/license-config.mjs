@@ -37,9 +37,11 @@ function sha256(value) {
   return crypto.createHash('sha256').update(value, 'utf8').digest('hex');
 }
 
-function normalizeBaseUrl(value) {
+function normalizeBaseUrl(value, { allowHttp = false } = {}) {
   const parsed = new URL(value);
-  if (parsed.protocol !== 'https:') throw new Error('base-url 必须使用 HTTPS');
+  if (parsed.protocol !== 'https:' && !(allowHttp && parsed.protocol === 'http:')) {
+    throw new Error(allowHttp ? 'base-url 必须使用 HTTP 或 HTTPS' : 'base-url 必须使用 HTTPS（HTTP 地址请加 --allow-http）');
+  }
   if (parsed.username || parsed.password || parsed.search || parsed.hash) {
     throw new Error('base-url 不能包含账号、密码、查询参数或片段');
   }
@@ -134,7 +136,7 @@ function signConfig(args) {
       schemaVersion: SCHEMA_VERSION,
       issuer: ISSUER,
       configVersion,
-      baseUrl: normalizeBaseUrl(String(args['base-url'])),
+      baseUrl: normalizeBaseUrl(String(args['base-url']), { allowHttp: Boolean(args['allow-http']) }),
       sdkKeyId,
       clientKeySha256: sha256(clientKey),
       issuedAt: new Date().toISOString(),
@@ -268,6 +270,9 @@ function printHelp() {
 签发配置（客户端密钥只从权限为 600 的文件读取）：
   npm run license:config -- sign --private-key <私钥.pem> --client-key-file <密钥文件> \\
     --base-url <HTTPS地址> --sdk-key-id <Key ID> --config-version <整数> --output <配置.json>
+
+  授权服务器仅监听内网或裸 IP 的 HTTP 地址时，追加 --allow-http，
+  并需同时在部署环境设置 LICENSE_CONFIG_REQUIRE_HTTPS=false。
 
 离线验证：
   npm run license:config -- verify --public-key <公钥.pem> --client-key-file <密钥文件> \\

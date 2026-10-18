@@ -24,4 +24,13 @@ MCowBQYDK2VwAyEATZ8D34J+mv8QctbxVIaOf7NROpVqTidc1syDpRWkMy4=
 -----END PUBLIC KEY-----
 `,
   },
+  {
+    // 2026-10 密钥轮换：授权服务迁移至 206.187.210.115 后启用的新签名密钥。
+    // 旧密钥保留，直至所有存量实例升级到包含本密钥的版本后再停用。
+    id: 'sha256:c93d0f8bdc8623ae44aba0272bb4809f11c28b9d968968727762a865869fd54b',
+    publicKeyPem: `-----BEGIN PUBLIC KEY-----
+MCowBQYDK2VwAyEAkaz/xn/lEaDdLMnkpJuaOlv3VTp6OjEkwk11/ONWZBA=
+-----END PUBLIC KEY-----
+`,
+  },
 ];
