@@ -66,6 +66,9 @@ services:
       LICENSE_BASE_URL: ${LICENSE_BASE_URL:-https://cdkf.work/auth}
       LICENSE_CLIENT_KEY_FILE: /run/secrets/servhub_license_client_key
       LICENSE_CONFIG_LOCK_MODE: signed
+      # 授权服务器为内网/裸 IP HTTP 地址时，env-file 中设 LICENSE_CONFIG_REQUIRE_HTTPS=false 放行。
+      # 默认 true：签名配置中的授权服务器地址必须是 HTTPS（地址本身仍受 Ed25519 签名保护）。
+      LICENSE_CONFIG_REQUIRE_HTTPS: ${LICENSE_CONFIG_REQUIRE_HTTPS:-true}
       LICENSE_CONFIG_FILE: /app/default-license-config.json
       LICENSE_CONFIG_AUDIT_FILE: ${LICENSE_CONFIG_AUDIT_FILE:-/app/data/license-config-audit.log}
       MAIL_CONFIG_SECRET: ${MAIL_CONFIG_SECRET:?MAIL_CONFIG_SECRET is required}
