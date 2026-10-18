@@ -466,8 +466,14 @@ export class BiUploadService {
     }
 
     if (!parsedRecords.length) {
+      const sampleRow = options.rows.find((row) => !this.isEmptyRow(row));
+      const sampleValue = sampleRow ? sampleRow[dateField.sourceField] : undefined;
+      const hint =
+        sampleValue !== undefined && sampleValue !== null
+          ? `（日期字段「${dateField.sourceField}」的原始值示例：${this.describeRawValue(sampleValue)}，请确认该字段为日期类型或可解析的日期文本）`
+          : '';
       throw new BadRequestException(
-        `外部数据未解析到有效日期记录，共跳过 ${skippedRows} 行`,
+        `外部数据未解析到有效日期记录，共跳过 ${skippedRows} 行${hint}`,
       );
     }
 
@@ -1306,6 +1312,14 @@ export class BiUploadService {
     return null;
   }
 
+  private describeRawValue(value: unknown): string {
+    if (value === null) return 'null';
+    if (Array.isArray(value)) return `数组[${value.map((item) => this.describeRawValue(item)).join(', ')}]`;
+    if (typeof value === 'object') return `对象 ${JSON.stringify(value).slice(0, 80)}`;
+    if (typeof value === 'string') return `文本 "${value.slice(0, 40)}"`;
+    return `${typeof value === 'number' ? '数字' : typeof value} ${String(value).slice(0, 40)}`;
+  }
+
   private parseNumericDate(value: number): Date | null {
     if (!Number.isFinite(value)) return null;
 
@@ -1321,6 +1335,18 @@ export class BiUploadService {
     // Excel 日期序列号通常落在这个范围。
     if (value > 20000 && value < 80000) {
       const parsed = this.excelSerialToDate(value);
+      return this.isValidDate(parsed) ? parsed : null;
+    }
+
+    // Unix 毫秒时间戳（13 位）：飞书/Lark 多维表格日期字段、部分 HTTP API 返回该格式。
+    if (integer >= 1e11 && integer < 1e14) {
+      const parsed = new Date(integer);
+      return this.isValidDate(parsed) ? parsed : null;
+    }
+
+    // Unix 秒级时间戳（10 位）。
+    if (integer >= 1e9 && integer < 1e11) {
+      const parsed = new Date(integer * 1000);
       return this.isValidDate(parsed) ? parsed : null;
     }
 
