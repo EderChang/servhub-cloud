@@ -131,7 +131,8 @@ services:
       EMBED_PROXY_SESSION_TTL_MS: ${EMBED_PROXY_SESSION_TTL_MS:-1800000}
       NODE_OPTIONS: "--max-old-space-size=${EMBED_PROXY_NODE_MAX_OLD_SPACE_SIZE:-96} --max-semi-space-size=4"
     ports:
-      - "${SERVHUB_EMBED_PROXY_PORT:-8091}:4100"
+      # 同前端：仅本机回环，外部经 /embed/ 反代访问。
+      - "127.0.0.1:${SERVHUB_EMBED_PROXY_PORT:-8091}:4100"
     logging: *servhub-logging
     healthcheck:
       test: ["CMD", "node", "-e", "fetch('http://127.0.0.1:4100/health').then(r=>{if(!r.ok)process.exit(1)}).catch(()=>process.exit(1))"]
@@ -167,7 +168,9 @@ services:
       backend:
         condition: service_healthy
     ports:
-      - "${SERVHUB_HTTP_PORT:-8090}:80"
+      # 仅绑定本机回环：外部访问一律经外层反代（如 https://域名/workspace）。
+      # Docker 会自行写入 iptables 规则，ufw 对映射端口无效，须从绑定地址收口。
+      - "127.0.0.1:${SERVHUB_HTTP_PORT:-8090}:80"
     volumes:
       - ./nginx-videos:/usr/share/nginx/html/videos:ro
     logging: *servhub-logging
