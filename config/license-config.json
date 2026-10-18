@@ -4,11 +4,11 @@
   "payload": {
     "schemaVersion": 1,
     "issuer": "servhub-license-config",
-    "configVersion": 2,
-    "baseUrl": "http://206.187.210.115:3300",
+    "configVersion": 3,
+    "baseUrl": "https://cdkf.work/auth",
     "sdkKeyId": "182b46ccd356f553",
     "clientKeySha256": "7db1140da79971e1660f1e957ae4efff23a8c35306425eae7e56c5cf2e7d61e3",
-    "issuedAt": "2026-10-18T07:09:13.328Z"
+    "issuedAt": "2026-10-18T07:52:04.486Z"
   },
-  "signature": "feiWaQMw4TaBUhDJ3yPRT8HASXJ+uQHZ9f5ZD7xCT3cn9OkgsboWzt6gwM1byIzVOu6JfQDJHWfN+ZhZZTDjBA=="
+  "signature": "6RLieOdxfTaTNGi7MM14CsqYhUhXSDkwg+VyPnai0Plb1X4CMNtvN1ggJYGlLBgqfwgChGY3ekkjhCOTC9nrCQ=="
 }
