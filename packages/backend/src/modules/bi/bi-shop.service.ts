@@ -31,6 +31,36 @@ export class BiShopService {
     return projects.map((project) => ({ value: project.id, label: project.name }));
   }
 
+  // 项目总览：BI 中心按项目组织，返回项目及其下店铺/数据集数量
+  async projectOverview() {
+    const [projects, shops, datasets] = await Promise.all([
+      this.prisma.hrmsProject.findMany({ select: { id: true, name: true }, orderBy: { name: 'asc' } }),
+      this.prisma.biShop.findMany({ select: { id: true, projectId: true, status: true } }),
+      this.prisma.biDataset.findMany({ select: { id: true, shopId: true, status: true } }),
+    ]);
+    const shopsByProject = new Map<string, { total: number; active: number }>();
+    const datasetsByShop = new Map(datasets.map((d) => [d.shopId, datasets.filter((x) => x.shopId === d.shopId).length]));
+    for (const shop of shops) {
+      if (!shop.projectId) continue;
+      const entry = shopsByProject.get(shop.projectId) ?? { total: 0, active: 0 };
+      entry.total += 1;
+      if (shop.status === 'active') entry.active += 1;
+      shopsByProject.set(shop.projectId, entry);
+    }
+    return projects.map((project) => {
+      const counts = shopsByProject.get(project.id) ?? { total: 0, active: 0 };
+      const projectShopIds = shops.filter((s) => s.projectId === project.id).map((s) => s.id);
+      const datasetCount = projectShopIds.reduce((sum, id) => sum + (datasetsByShop.get(id) ?? 0), 0);
+      return {
+        id: project.id,
+        name: project.name,
+        shopCount: counts.total,
+        activeShopCount: counts.active,
+        datasetCount,
+      };
+    });
+  }
+
   async findAll(query: PaginationDto) {
     const page = query.page ?? 1;
     const pageSize = query.pageSize ?? 20;
@@ -40,13 +70,14 @@ export class BiShopService {
     const orderDir = query.orderDir ?? 'desc';
 
     const where = {
+      ...(query.projectId ? { projectId: query.projectId } : {}),
       ...(buildWhereClause(query.filters, SEARCH_FIELDS, query.search) as Record<
         string,
         unknown
       >),
     } as Prisma.BiShopWhereInput;
 
-    const [total, items] = await Promise.all([
+    const [total, rows] = await Promise.all([
       this.prisma.biShop.count({ where }),
       this.prisma.biShop.findMany({
         where,
@@ -56,10 +87,26 @@ export class BiShopService {
       }),
     ]);
 
+    const items = await this.withProjectNames(rows.map((shop) => this.transformShop(shop)));
     return {
-      items: items.map((shop) => this.transformShop(shop)),
+      items,
       pagination: calculatePagination(total, page, pageSize),
     };
+  }
+
+  // 批量补全项目名称
+  private async withProjectNames<T extends { projectId?: string | null }>(shops: T[]) {
+    const projectIds = [...new Set(shops.map((shop) => shop.projectId).filter(Boolean) as string[])];
+    if (!projectIds.length) return shops.map((shop) => ({ ...shop, projectName: null }));
+    const projects = await this.prisma.hrmsProject.findMany({
+      where: { id: { in: projectIds } },
+      select: { id: true, name: true },
+    });
+    const names = new Map(projects.map((project) => [project.id, project.name]));
+    return shops.map((shop) => ({
+      ...shop,
+      projectName: shop.projectId ? names.get(shop.projectId) ?? null : null,
+    }));
   }
 
   async findOne(id: string) {
@@ -71,11 +118,12 @@ export class BiShopService {
       throw new NotFoundException('店铺不存在');
     }
 
-    return this.transformShop(shop);
+    const [transformed] = await this.withProjectNames([this.transformShop(shop)]);
+    return transformed;
   }
 
   async create(dto: CreateShopDto, user: AuthenticatedUser) {
-    await this.validateProject(dto.config);
+    const projectId = await this.resolveProjectId(dto.projectId, dto.config);
     const exists = await this.prisma.biShop.findUnique({
       where: { shopKey: dto.shopKey },
       select: { id: true },
@@ -90,8 +138,9 @@ export class BiShopService {
         name: dto.name,
         shopKey: dto.shopKey,
         platform: dto.platform,
+        projectId,
         status: dto.status !== undefined ? String(dto.status) : 'active',
-        config: dto.config ? toJsonString(dto.config) : null,
+        config: this.mergeConfigProject(dto.config, projectId),
         createdById: user.id,
       },
     });
@@ -100,10 +149,9 @@ export class BiShopService {
   }
 
   async update(id: string, dto: UpdateShopDto) {
-    await this.validateProject(dto.config);
     const shop = await this.prisma.biShop.findUnique({
       where: { id },
-      select: { id: true, name: true },
+      select: { id: true, name: true, projectId: true, config: true },
     });
 
     if (!shop) {
@@ -111,6 +159,13 @@ export class BiShopService {
     }
 
     const updateData: Prisma.BiShopUpdateInput = {};
+    // 项目变更：支持顶层 projectId（null 表示解除关联），并兼容 config.projectId 旧传法
+    let nextProjectId: string | null = shop.projectId;
+    if (dto.projectId !== undefined) {
+      nextProjectId = dto.projectId ? await this.requireProject(dto.projectId) : null;
+    } else if (dto.config?.projectId !== undefined) {
+      nextProjectId = dto.config.projectId ? await this.requireProject(String(dto.config.projectId)) : null;
+    }
 
     if (dto.name !== undefined) {
       updateData.name = dto.name;
@@ -121,8 +176,11 @@ export class BiShopService {
     if (dto.status !== undefined) {
       updateData.status = String(dto.status);
     }
+    if (dto.projectId !== undefined || dto.config?.projectId !== undefined) {
+      updateData.projectId = nextProjectId;
+    }
     if (dto.config !== undefined) {
-      updateData.config = dto.config ? toJsonString(dto.config) : null;
+      updateData.config = this.mergeConfigProject(dto.config, nextProjectId);
     }
 
     const updated = await this.prisma.biShop.update({
@@ -148,11 +206,23 @@ export class BiShopService {
     return { id, deleted: true };
   }
 
-  private async validateProject(config?: Record<string, unknown> | null) {
-    if (config?.projectId == null) return;
-    if (typeof config.projectId !== 'string' || !await this.prisma.hrmsProject.findUnique({ where: { id: config.projectId }, select: { id: true } })) {
-      throw new BadRequestException('所属项目不存在');
-    }
+  // 解析新建时的项目归属：优先顶层 projectId，其次 config.projectId
+  private async resolveProjectId(projectId?: string, config?: Record<string, unknown> | null): Promise<string | null> {
+    const raw = projectId ?? (config?.projectId != null ? String(config.projectId) : null);
+    if (!raw) return null;
+    return this.requireProject(raw);
+  }
+
+  private async requireProject(projectId: string): Promise<string> {
+    const project = await this.prisma.hrmsProject.findUnique({ where: { id: projectId }, select: { id: true } });
+    if (!project) throw new BadRequestException('所属项目不存在');
+    return project.id;
+  }
+
+  // config 中镜像 projectId，兼容旧版读取逻辑
+  private mergeConfigProject(config: Record<string, unknown> | null | undefined, projectId: string | null): string | null {
+    if (!config && projectId == null) return null;
+    return toJsonString({ ...(config ?? {}), projectId });
   }
 
   private transformShop(shop: {
@@ -161,18 +231,22 @@ export class BiShopService {
     shopKey: string;
     platform: string;
     status: string;
+    projectId?: string | null;
     config: string | null;
     createdById: string | null;
     createdAt: Date;
     updatedAt: Date;
   }) {
+    const config = fromJsonString<Record<string, unknown> | null>(shop.config, null);
+    const projectId = shop.projectId ?? (typeof config?.projectId === 'string' ? config.projectId : null);
     return {
       id: shop.id,
       name: shop.name,
       shopKey: shop.shopKey,
       platform: shop.platform,
       status: shop.status,
-      config: fromJsonString<Record<string, unknown> | null>(shop.config, null),
+      projectId,
+      config,
       createdById: shop.createdById,
       createdAt: shop.createdAt,
       updatedAt: shop.updatedAt,

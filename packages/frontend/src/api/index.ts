@@ -1065,9 +1065,20 @@ export interface BiShop {
   shopKey: string;
   platform: string;
   status: string;
+  projectId?: string | null;
+  projectName?: string | null;
   config?: Record<string, unknown>;
   createdAt: string;
   updatedAt: string;
+}
+
+// BI 项目总览（项目下挂多个店铺）
+export interface BiProjectOverviewItem {
+  id: string;
+  name: string;
+  shopCount: number;
+  activeShopCount: number;
+  datasetCount: number;
 }
 
 // 数据集
@@ -1498,6 +1509,7 @@ export const biApi = {
     }),
   getShop: (id: string) => request<BiShop>({ method: 'GET', url: `/bi/shops/${id}` }),
   getProjectOptions: () => request<Array<{ value: string; label: string }>>({ method: 'GET', url: '/bi/shops/project-options' }),
+  getProjectOverview: () => request<BiProjectOverviewItem[]>({ method: 'GET', url: '/bi/shops/projects' }),
   createShop: (data: any) => request<BiShop>({ method: 'POST', url: '/bi/shops', data }),
   updateShop: (id: string, data: any) => request<BiShop>({ method: 'PATCH', url: `/bi/shops/${id}`, data }),
   deleteShop: (id: string) => request({ method: 'DELETE', url: `/bi/shops/${id}` }),
@@ -1614,9 +1626,9 @@ export const biApi = {
     });
   },
   getMeta: (params: any) => request<BiDashboardMeta>({ method: 'GET', url: '/bi/data/meta', params }),
-  getAnalysisSchema: (params: { shopId: string; dashboardType: string; datasetId?: string }) =>
+  getAnalysisSchema: (params: { shopId: string; dashboardType: string; datasetId?: string; projectId?: string }) =>
     request<BiAnalysisSchema>({ method: 'GET', url: '/bi/data/schema', params }),
-  getFilterOptions: (params: { shopId: string; dashboardType: string; datasetId?: string; field: string; search?: string }) =>
+  getFilterOptions: (params: { shopId: string; dashboardType: string; datasetId?: string; projectId?: string; field: string; search?: string }) =>
     request<{ options: Array<{ value: string; label: string }>; total: number }>({ method: 'GET', url: '/bi/data/filter-options', params }),
   analyze: (data: BiAnalysisRequest) =>
     request<BiAnalysisResult>({ method: 'POST', url: '/bi/data/analyze', data }),

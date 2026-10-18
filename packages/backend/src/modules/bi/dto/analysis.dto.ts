@@ -62,6 +62,11 @@ export class AnalyzeBiDataDto {
   @IsString()
   datasetId?: string;
 
+  @ApiPropertyOptional({ description: '项目 ID；项目模式下只统计该项目下店铺的数据' })
+  @IsOptional()
+  @IsString()
+  projectId?: string;
+
   @ApiPropertyOptional({ description: '开始日期 YYYY-MM-DD' })
   @IsOptional()
   @IsString()

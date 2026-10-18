@@ -53,6 +53,8 @@ interface Shop {
   shopKey?: string;
   platform: string;
   status: string;
+  projectId?: string | null;
+  projectName?: string | null;
   config?: Record<string, unknown>;
   createdAt: string;
   updatedAt: string;
@@ -143,6 +145,7 @@ export default function BiConfig() {
   const [editingShop, setEditingShop] = useState<Shop | null>(null);
   const [shopForm] = Form.useForm();
   const [projectOptions, setProjectOptions] = useState<Array<{ value: string; label: string }>>([]);
+  const [shopProjectFilter, setShopProjectFilter] = useState<string>('');
 
   const [mappingModalOpen, setMappingModalOpen] = useState(false);
   const [editingMapping, setEditingMapping] = useState<BiFieldMapping | null>(null);
@@ -346,6 +349,11 @@ export default function BiConfig() {
     }
   }, [shops, mappingShopId]);
 
+  // 项目模式：店铺归属项目，进入配置页即加载项目选项
+  useEffect(() => {
+    biApi.getProjectOptions().then(setProjectOptions).catch(() => undefined);
+  }, []);
+
   const openShopModal = (shop?: Shop) => {
     biApi.getProjectOptions().then(setProjectOptions).catch(() => message.warning('项目列表加载失败，请稍后重试'));
     setEditingShop(shop || null);
@@ -354,7 +362,7 @@ export default function BiConfig() {
       platform: shop?.platform || 'tmall',
       status: shop?.status || 'active',
       allowCustomDashboardLayout: shop?.config?.allowCustomDashboardLayout ?? true,
-      projectId: shop?.config?.projectId || undefined,
+      projectId: shop?.projectId ?? shop?.config?.projectId ?? undefined,
     });
     setShopModalOpen(true);
   };
@@ -365,6 +373,8 @@ export default function BiConfig() {
       const { allowCustomDashboardLayout, projectId, ...rest } = values;
       const shopData = {
         ...rest,
+        // 顶层 projectId 为权威字段，config 中镜像一份以兼容旧读取逻辑
+        projectId: projectId || null,
         config: {
           ...(editingShop?.config || {}),
           allowCustomDashboardLayout,
@@ -754,6 +764,18 @@ export default function BiConfig() {
 
   const shopColumns = [
     { title: '店铺名称', dataIndex: 'name', key: 'name' },
+    {
+      title: '所属项目',
+      dataIndex: 'projectName',
+      key: 'projectName',
+      width: 180,
+      render: (projectName: string | null | undefined, record: Shop) =>
+        projectName || record?.config?.projectId ? (
+          <Tag color="blue">{projectName || '已关联项目'}</Tag>
+        ) : (
+          <Tag>未关联</Tag>
+        ),
+    },
     { title: '平台', dataIndex: 'platform', key: 'platform', width: 120 },
     {
       title: '状态',
@@ -1223,14 +1245,26 @@ export default function BiConfig() {
           title={`店铺列表 (${shops.length})`}
           size="small"
           extra={
-            <Button type="primary" icon={<PlusOutlined />} onClick={() => openShopModal()}>
-              新增店铺
-            </Button>
+            <Space>
+              <ServhubSelect
+                allowClear
+                showSearch
+                optionFilterProp="label"
+                placeholder="全部项目"
+                style={{ minWidth: 220 }}
+                value={shopProjectFilter || undefined}
+                onChange={(value: string | undefined) => setShopProjectFilter(value || '')}
+                options={projectOptions}
+              />
+              <Button type="primary" icon={<PlusOutlined />} onClick={() => openShopModal()}>
+                新增店铺
+              </Button>
+            </Space>
           }
         >
           <Table
             columns={shopColumns}
-            dataSource={shops}
+            dataSource={shopProjectFilter ? shops.filter((shop) => shop.projectId === shopProjectFilter) : shops}
             rowKey="id"
             pagination={{ pageSize: 10 }}
             size="small"

@@ -61,4 +61,9 @@ export class ExportDataDto {
   @IsOptional()
   @IsString()
   datasetId?: string;
+
+  @ApiPropertyOptional({ description: '项目ID (项目模式；不传则不按项目过滤)' })
+  @IsOptional()
+  @IsString()
+  projectId?: string;
 }

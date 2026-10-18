@@ -40,6 +40,11 @@ export class PaginationDto {
   @IsString()
   search?: string;
 
+  @ApiPropertyOptional({ description: '所属项目ID（BI 店铺按项目过滤）' })
+  @IsOptional()
+  @IsString()
+  projectId?: string;
+
   @ApiPropertyOptional({ description: '排序字段' })
   @IsOptional()
   @IsString()

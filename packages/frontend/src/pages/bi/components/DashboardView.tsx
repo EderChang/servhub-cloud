@@ -33,6 +33,7 @@ import {
   type BiKpiSummary,
   type BiTrendData,
   type BiShop,
+  type BiProjectOverviewItem,
 } from '../../../api';
 import ServhubSelect from '../../../components/ServhubSelect';
 
@@ -340,6 +341,9 @@ export default function DashboardView({ dashboardType, definition, headerExtra }
   const [dateRange, setDateRange] = useState<[Dayjs, Dayjs] | null>(null);
   const [shops, setShops] = useState<BiShop[]>([]);
   const [selectedShopId, setSelectedShopId] = useState<string>('');
+  // 项目模式：BI 中心以项目组织，项目下挂多个店铺，数据仍按店铺维度上传
+  const [projects, setProjects] = useState<BiProjectOverviewItem[]>([]);
+  const [selectedProjectId, setSelectedProjectId] = useState<string>('');
   const [widgets, setWidgets] = useState<DashboardWidgetConfig[]>(() =>
     buildDefaultWidgets(dashboardType, definition),
   );
@@ -352,7 +356,14 @@ export default function DashboardView({ dashboardType, definition, headerExtra }
   const [activeFilters, setActiveFilters] = useState<FilterCondition[]>([]);
   const [availableFields, setAvailableFields] = useState<FilterField[]>([]);
   const [schemaRevision, setSchemaRevision] = useState(0);
-  const layoutShopId = selectedShopId === '__all__' ? shops[0]?.id ?? '' : selectedShopId;
+  // 项目模式下仅展示该项目下的店铺；项目尚未挂店铺时退回全部店铺（后端按项目过滤记录）
+  const projectShops = useMemo(
+    () => (selectedProjectId ? shops.filter((shop) => shop.projectId === selectedProjectId) : []),
+    [shops, selectedProjectId],
+  );
+  const scopedShops = !selectedProjectId || projectShops.length === 0 ? shops : projectShops;
+  const layoutShopId = selectedShopId === '__all__' ? scopedShops[0]?.id ?? '' : selectedShopId;
+  const activeProjectId = selectedProjectId || undefined;
   const [widgetDataCache, setWidgetDataCache] = useState<Record<string, any>>({});
   // 全局明细数据（用于默认表格组件）
   const [detailRecords, setDetailRecords] = useState<any[]>([]);
@@ -368,9 +379,16 @@ export default function DashboardView({ dashboardType, definition, headerExtra }
   // 全局数据集选择（不传则汇总全部数据集）
   const [selectedDatasetId, setSelectedDatasetId] = useState<string>('');
   const loadFilterOptions = useCallback(async (field: string, search: string) => {
-    const result = await biApi.getFilterOptions({ shopId: selectedShopId, dashboardType, field, search, ...(selectedDatasetId ? { datasetId: selectedDatasetId } : {}) });
+    const result = await biApi.getFilterOptions({
+      shopId: selectedShopId,
+      dashboardType,
+      field,
+      search,
+      ...(selectedDatasetId ? { datasetId: selectedDatasetId } : {}),
+      ...(activeProjectId ? { projectId: activeProjectId } : {}),
+    });
     return result.options;
-  }, [selectedShopId, dashboardType, selectedDatasetId]);
+  }, [selectedShopId, dashboardType, selectedDatasetId, activeProjectId]);
 
   // 加载布局
   const layoutRequestRef = useRef(0);
@@ -454,6 +472,33 @@ export default function DashboardView({ dashboardType, definition, headerExtra }
       });
   }, []);
 
+  // 加载项目列表（项目模式：项目下挂多个店铺）
+  useEffect(() => {
+    biApi
+      .getProjectOverview()
+      .then((res) => {
+        const items = Array.isArray(res) ? res : [];
+        setProjects(items);
+      })
+      .catch(() => {
+        setProjects([]);
+      });
+  }, []);
+
+  // 切换项目：重置店铺/数据集/筛选，默认按项目内全部店铺汇总
+  const handleProjectChange = useCallback((value: string) => {
+    setSelectedProjectId(value);
+    setSelectedDatasetId('');
+    setActiveFilters([]);
+    setDateRange(null);
+    setDetailPage(1);
+    setWidgetTablePagination({});
+    const scoped = value
+      ? shops.filter((shop) => shop.projectId === value)
+      : shops;
+    setSelectedShopId(scoped.length > 1 ? '__all__' : scoped[0]?.id ?? '');
+  }, [shops]);
+
   // 加载当前店铺+看板的数据集列表（供全局选择器和卡片选择器使用）
   useEffect(() => {
     if (!selectedShopId) {
@@ -486,6 +531,7 @@ export default function DashboardView({ dashboardType, definition, headerExtra }
     }
     const fieldFetchParams: any = { shopId: selectedShopId, dashboardType };
     if (selectedDatasetId) fieldFetchParams.datasetId = selectedDatasetId;
+    if (activeProjectId) fieldFetchParams.projectId = activeProjectId;
     let cancelled = false;
     setAvailableFields([]);
     biApi
@@ -504,7 +550,7 @@ export default function DashboardView({ dashboardType, definition, headerExtra }
         ]);
       });
     return () => { cancelled = true; };
-  }, [selectedShopId, dashboardType, selectedDatasetId, schemaRevision]);
+  }, [selectedShopId, dashboardType, selectedDatasetId, schemaRevision, activeProjectId]);
 
   // 本地看板数据缓存（sessionStorage，5分钟有效期）
   const DASHBOARD_CACHE_TTL = 5 * 60 * 1000; // 5分钟
@@ -513,8 +559,8 @@ export default function DashboardView({ dashboardType, definition, headerExtra }
     const startDate = validDateRange?.[0].format('YYYY-MM-DD') ?? 'none';
     const endDate = validDateRange?.[1].format('YYYY-MM-DD') ?? 'none';
     const filterKey = activeFilters.length > 0 ? JSON.stringify(activeFilters) : 'none';
-    return `dash_${selectedShopId}_${dashboardType}_${periodType}_${startDate}_${endDate}_${selectedDatasetId || 'all'}_${filterKey}_p${detailPage}_s${detailPageSize}_${suffix}`;
-  }, [selectedShopId, dashboardType, periodType, dateRange, activeFilters, selectedDatasetId, detailPage, detailPageSize]);
+    return `dash_${selectedProjectId || 'allproj'}_${selectedShopId}_${dashboardType}_${periodType}_${startDate}_${endDate}_${selectedDatasetId || 'all'}_${filterKey}_p${detailPage}_s${detailPageSize}_${suffix}`;
+  }, [selectedProjectId, selectedShopId, dashboardType, periodType, dateRange, activeFilters, selectedDatasetId, detailPage, detailPageSize]);
 
   const readCache = useCallback(<T,>(key: string): { data: T; ts: number } | null => {
     try {
@@ -569,6 +615,7 @@ export default function DashboardView({ dashboardType, definition, headerExtra }
         shopId: selectedShopId,
         dashboardType,
         ...(selectedDatasetId ? { datasetId: selectedDatasetId } : {}),
+        ...(activeProjectId ? { projectId: activeProjectId } : {}),
       }).catch(() => null);
       if (metaRes) {
         setMetaInfo(metaRes);
@@ -590,6 +637,7 @@ export default function DashboardView({ dashboardType, definition, headerExtra }
         endDate,
         filters: activeFilters.length > 0 ? activeFilters : undefined,
         ...(selectedDatasetId ? { datasetId: selectedDatasetId } : {}),
+        ...(activeProjectId ? { projectId: activeProjectId } : {}),
       };
 
       // 只传当前看板预设的指标字段，实现看板间数据隔离
@@ -636,13 +684,13 @@ export default function DashboardView({ dashboardType, definition, headerExtra }
     } finally {
       if (requestId === dataRequestIdRef.current) setLoading(false);
     }
-  }, [selectedShopId, dashboardType, definition, periodType, dateRange, activeFilters, selectedDatasetId, detailPage, detailPageSize, buildCacheKey, readCache, writeCache]);
+  }, [selectedShopId, dashboardType, definition, periodType, dateRange, activeFilters, selectedDatasetId, detailPage, detailPageSize, buildCacheKey, readCache, writeCache, activeProjectId]);
 
   // 查询条件变化后，旧页码可能已超出新结果范围；所有明细表回到第一页。
   useEffect(() => {
     setDetailPage(1);
     setWidgetTablePagination({});
-  }, [selectedShopId, dashboardType, periodType, dateRange, activeFilters, selectedDatasetId]);
+  }, [selectedShopId, dashboardType, periodType, dateRange, activeFilters, selectedDatasetId, selectedProjectId]);
 
   // 后端返回的总数变化后收敛页码，避免筛选后仍显示不存在的页。
   useEffect(() => {
@@ -711,6 +759,8 @@ export default function DashboardView({ dashboardType, definition, headerExtra }
           };
           // 使用全局数据集选择
           if (selectedDatasetId) params.datasetId = selectedDatasetId;
+          // 项目模式：只统计所选项目下店铺的数据
+          if (activeProjectId) params.projectId = activeProjectId;
           try {
             if (widget.type === 'kpi') {
               const kpiConfigs = getKpiConfigs(dashboardType, definition);
@@ -765,7 +815,7 @@ export default function DashboardView({ dashboardType, definition, headerExtra }
     return () => {
       cancelled = true;
     };
-  }, [widgets, selectedShopId, dashboardType, definition, periodType, dateRange, activeFilters, selectedDatasetId, widgetTablePagination, schemaRevision, availableFields]);
+  }, [widgets, selectedShopId, dashboardType, definition, periodType, dateRange, activeFilters, selectedDatasetId, widgetTablePagination, schemaRevision, availableFields, activeProjectId]);
 
   useEffect(() => {
     setWidgetTablePagination((current) => {
@@ -809,6 +859,7 @@ export default function DashboardView({ dashboardType, definition, headerExtra }
         endDate: isValidDateRange(dateRange) ? dateRange[1].format('YYYY-MM-DD') : undefined,
         filters: activeFilters.length > 0 ? activeFilters : undefined,
         datasetId: selectedDatasetId || undefined,
+        projectId: activeProjectId,
       });
       const url = window.URL.createObjectURL(blob as unknown as Blob);
       const a = document.createElement('a');
@@ -1350,9 +1401,25 @@ button,.ant-segmented,.ant-select,.ant-picker,.ant-radio-group{pointer-events:no
     </DashboardWidgetBoundary>
   );
 
-  const shopOptions = shops.map((s) => ({ value: s.id, label: s.name }));
-  const analysisShopOptions = shops.length > 1 ? [{ value: '__all__', label: '全部店铺（跨项目汇总）' }, ...shopOptions] : shopOptions;
+  const shopOptions = scopedShops.map((s) => ({ value: s.id, label: s.name }));
+  const projectOptions = [
+    { value: '', label: '全部项目（跨项目汇总）' },
+    ...projects.map((project) => ({
+      value: project.id,
+      label: `${project.name}（${project.shopCount} 店铺 / ${project.datasetCount} 数据集）`,
+    })),
+  ];
+  const analysisShopOptions = scopedShops.length > 1
+    ? [
+        {
+          value: '__all__',
+          label: selectedProjectId ? '项目内全部店铺（汇总）' : '全部店铺（跨项目汇总）',
+        },
+        ...shopOptions,
+      ]
+    : shopOptions;
   const currentShop = shops.find((s) => s.id === selectedShopId);
+  const currentProject = projects.find((project) => project.id === selectedProjectId);
   const allowCustomLayout = currentShop?.config?.allowCustomDashboardLayout !== false;
 
   const validDateRange = isValidDateRange(dateRange) ? dateRange : null;
@@ -1444,6 +1511,9 @@ button,.ant-segmented,.ant-select,.ant-picker,.ant-radio-group{pointer-events:no
         onPeriodTypeChange={handlePeriodTypeChange}
         dateRange={dateRange}
         onDateRangeChange={setDateRange}
+        projects={projectOptions}
+        selectedProject={selectedProjectId}
+        onProjectChange={handleProjectChange}
         shops={analysisShopOptions}
         selectedShop={selectedShopId}
         onShopChange={(value) => { setSelectedShopId(value); setSelectedDatasetId(''); setActiveFilters([]); setDateRange(null); }}
@@ -1470,7 +1540,10 @@ button,.ant-segmented,.ant-select,.ant-picker,.ant-radio-group{pointer-events:no
             <span className="bi-analysis-eyebrow">VISUAL ANALYSIS</span>
             <h2>经营概览</h2>
             <p>
-              {currentShop?.name || '未选择店铺'} · {selectedDataset?.name || '全部数据集汇总'} · {periodLabel}分析
+              {currentProject ? `${currentProject.name} · ` : ''}
+              {selectedShopId === '__all__'
+                ? (currentProject ? '项目内全部店铺' : '全部店铺')
+                : currentShop?.name || '未选择店铺'} · {selectedDataset?.name || '全部数据集汇总'} · {periodLabel}分析
               {activeFilters.length > 0 ? ` · ${activeFilters.length} 个筛选条件` : ''}
             </p>
           </div>
@@ -1491,7 +1564,7 @@ button,.ant-segmented,.ant-select,.ant-picker,.ant-radio-group{pointer-events:no
           </div>
         ) : !selectedShopId ? (
           <div className="bi-dashboard-empty">
-            <Empty description="请选择一个店铺查看数据" />
+            <Empty description="请选择一个项目与店铺查看数据" />
           </div>
         ) : (
           <Spin spinning={loading}>
@@ -1512,9 +1585,11 @@ button,.ant-segmented,.ant-select,.ant-picker,.ant-radio-group{pointer-events:no
         open={uploadModalOpen}
         onCancel={() => setUploadModalOpen(false)}
         onSuccess={handleUploadSuccess}
-        shops={shopOptions}
+        shops={scopedShops.map((s) => ({ value: s.id, label: s.name, projectId: s.projectId ?? null }))}
         defaultShopId={selectedShopId === '__all__' ? '' : selectedShopId}
         defaultDashboardType={dashboardType}
+        projects={projectOptions}
+        defaultProjectId={selectedProjectId}
         lockContext={uploadContextLocked}
         dashboardOptions={[
           { value: 'operation', label: '运营看板' },

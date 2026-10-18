@@ -37,6 +37,7 @@ export class BiExportService {
     endDate?: string,
     filters?: FieldFilter[],
     datasetId?: string,
+    projectId?: string,
   ): Promise<ExportResult> {
     if (!shopId) {
       throw new BadRequestException('缺少 shopId 参数');
@@ -45,7 +46,7 @@ export class BiExportService {
       throw new BadRequestException('缺少 dashboardType 参数');
     }
 
-    const filteredRecords = await this.biDataService.getExportRecords(shopId, dashboardType, startDate, endDate, filters, datasetId);
+    const filteredRecords = await this.biDataService.getExportRecords(shopId, dashboardType, startDate, endDate, filters, datasetId, projectId);
 
     if (filteredRecords.length === 0) {
       throw new BadRequestException('没有符合条件的数据可导出');
@@ -99,6 +100,7 @@ export class BiExportService {
     layoutId?: string,
     startDate?: string,
     endDate?: string,
+    projectId?: string,
   ): Promise<ExportResult> {
     if (!shopId) {
       throw new BadRequestException('缺少 shopId 参数');
@@ -123,6 +125,9 @@ export class BiExportService {
       periodType as any,
       startDate,
       endDate,
+      undefined,
+      undefined,
+      projectId,
     );
 
     const metricEntries = Object.entries(kpiResult.metrics);
@@ -139,6 +144,9 @@ export class BiExportService {
           periodType as any,
           startDate,
           endDate,
+          undefined,
+          undefined,
+          projectId,
         ),
       ),
     );
@@ -152,6 +160,9 @@ export class BiExportService {
       0,
       startDate,
       endDate,
+      undefined,
+      undefined,
+      projectId,
     );
 
     const anomalyResult = await this.biDataService.getAnomalies(
@@ -160,12 +171,22 @@ export class BiExportService {
       25,
       startDate,
       endDate,
+      undefined,
+      undefined,
+      projectId,
     );
 
-    const metaResult = await this.biDataService.getDashboardMeta(shopId, dashboardType);
+    const metaResult = await this.biDataService.getDashboardMeta(shopId, dashboardType, undefined, projectId);
+
+    // 项目模式下快照标题使用项目名称
+    let scopeName = shop.name;
+    if (projectId) {
+      const project = await this.prisma.hrmsProject.findUnique({ where: { id: projectId }, select: { name: true } });
+      if (project) scopeName = `${project.name}（项目）`;
+    }
 
     const html = this.generateDashboardHtml({
-      shopName: shop.name,
+      shopName: scopeName,
       dashboardType,
       periodType: kpiResult.periodType,
       dateRange: {

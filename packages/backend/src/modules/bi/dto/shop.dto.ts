@@ -12,6 +12,11 @@ const PLATFORMS = ['tmall', 'taobao', 'jd', 'pdd', 'douyin', 'other'] as const;
 type Platform = (typeof PLATFORMS)[number];
 
 export class CreateShopDto {
+  @ApiPropertyOptional({ description: '所属项目ID（HRMS 项目）' })
+  @IsOptional()
+  @IsString()
+  projectId?: string;
+
   @ApiProperty({ description: '店铺名称' })
   @IsString()
   @MinLength(1)
@@ -41,6 +46,11 @@ export class CreateShopDto {
 }
 
 export class UpdateShopDto {
+  @ApiPropertyOptional({ description: '所属项目ID（HRMS 项目，传 null 解除关联）' })
+  @IsOptional()
+  @IsString()
+  projectId?: string | null;
+
   @ApiPropertyOptional({ description: '店铺名称' })
   @IsOptional()
   @IsString()

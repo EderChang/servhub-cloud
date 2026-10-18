@@ -35,6 +35,13 @@ export class BiShopController {
     return this.biShopService.projectOptions();
   }
 
+  @Get('projects')
+  @ApiOperation({ summary: '项目总览（项目下店铺/数据集数量）' })
+  @RequirePermissions({ entity: 'BiShop', action: 'read' })
+  projectOverview() {
+    return this.biShopService.projectOverview();
+  }
+
   @Get(':id')
   @ApiOperation({ summary: '店铺详情' })
   @RequirePermissions({ entity: 'BiShop', action: 'read' })

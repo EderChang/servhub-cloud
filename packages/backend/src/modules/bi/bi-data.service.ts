@@ -8,7 +8,7 @@ import { PrismaService } from '../../prisma/prisma.service';
 import { fromJsonString } from '../../common/utils';
 import dayjs from 'dayjs';
 import isBetween from 'dayjs/plugin/isBetween';
-import { ALL_BI_SHOPS, BI_DIMENSION_LABELS, isDimensionField, isFreeTextField, isDateValue, matchesBiFilter, metricAggregation, metricWeight } from './bi-semantics';
+import { ALL_BI_SHOPS, UNASSIGNED_BI_PROJECT, BI_DIMENSION_LABELS, isDimensionField, isFreeTextField, isDateValue, matchesBiFilter, metricAggregation, metricWeight } from './bi-semantics';
 import type {
   AnalyzeBiDataDto,
   BiAnalysisAggregation,
@@ -155,9 +155,10 @@ export class BiDataService {
     start: Date,
     end: Date,
     mapping?: { responseField?: string | null; satisfactionField?: string | null },
+    projectId?: string,
   ): Promise<CustomerServiceOverviewMetrics> {
     const records = this.mergeDetailRecords(
-      await this.fetchRecordsInRange(shopId, 'service', start, end),
+      await this.fetchRecordsInRange(shopId, 'service', start, end, undefined, projectId),
     );
     const responseMetrics = this.collectOverviewMetric(records, [
       ...(mapping?.responseField ? [mapping.responseField] : []),
@@ -295,6 +296,7 @@ export class BiDataService {
     endDate?: string,
     filters?: FieldFilterItem[],
     datasetId?: string,
+    projectId?: string,
   ): Promise<KpiSummaryResult> {
     if (!shopId) {
       throw new BadRequestException('缺少 shopId 参数');
@@ -318,6 +320,7 @@ export class BiDataService {
           previousStart || currentStart,
           currentEnd,
           datasetId,
+          projectId,
         ),
       ),
       filters,
@@ -392,6 +395,7 @@ export class BiDataService {
     endDate?: string,
     filters?: FieldFilterItem[],
     datasetId?: string,
+    projectId?: string,
   ): Promise<TrendDataResult> {
     if (!shopId) {
       throw new BadRequestException('缺少 shopId 参数');
@@ -411,7 +415,7 @@ export class BiDataService {
 
     const records = this.applyFilters(
       this.mergeDetailRecords(
-        await this.fetchRecordsInRange(shopId, dashboardType, currentStart, currentEnd, datasetId),
+        await this.fetchRecordsInRange(shopId, dashboardType, currentStart, currentEnd, datasetId, projectId),
       ),
       filters,
     );
@@ -489,6 +493,7 @@ export class BiDataService {
     endDate?: string,
     filters?: FieldFilterItem[],
     datasetId?: string,
+    projectId?: string,
   ): Promise<SubjectListResult> {
     if (!shopId) {
       throw new BadRequestException('缺少 shopId 参数');
@@ -502,7 +507,7 @@ export class BiDataService {
 
     const records = this.applyFilters(
       this.mergeDetailRecords(
-        await this.fetchRecordsInRange(shopId, dashboardType, start, end, datasetId),
+        await this.fetchRecordsInRange(shopId, dashboardType, start, end, datasetId, projectId),
       ),
       filters,
     );
@@ -576,6 +581,7 @@ export class BiDataService {
     filters?: FieldFilterItem[],
     periodType: PeriodType = 'daily',
     datasetId?: string,
+    projectId?: string,
   ): Promise<{
     items: Array<{
       id: string;
@@ -622,7 +628,7 @@ export class BiDataService {
     // 避免同一日期在明细表中重复展示，也确保筛选器能访问合并后的字段。
     const records = this.applyFilters(
       this.mergeDetailRecords(
-        await this.fetchRecordsInRange(shopId, dashboardType, start, end, datasetId),
+        await this.fetchRecordsInRange(shopId, dashboardType, start, end, datasetId, projectId),
       ),
       filters,
     );
@@ -636,6 +642,7 @@ export class BiDataService {
               detailPrevStart,
               detailPrevEnd,
               datasetId,
+              projectId,
             ),
           ),
           filters,
@@ -752,6 +759,7 @@ export class BiDataService {
     endDate?: string,
     filters?: FieldFilterItem[],
     datasetId?: string,
+    projectId?: string,
   ): Promise<AnomaliesResult> {
     if (!shopId) {
       throw new BadRequestException('缺少 shopId 参数');
@@ -777,6 +785,7 @@ export class BiDataService {
           extendedStart.toDate(),
           end.toDate(),
           datasetId,
+          projectId,
         ),
       ),
       filters,
@@ -874,6 +883,7 @@ export class BiDataService {
     shopId: string,
     dashboardType: string,
     datasetId?: string,
+    projectId?: string,
   ): Promise<DashboardMetaResult> {
     if (!shopId) {
       throw new BadRequestException('缺少 shopId 参数');
@@ -883,7 +893,7 @@ export class BiDataService {
     }
 
     await this.validateShopScope(shopId);
-    const scope = shopId === ALL_BI_SHOPS ? {} : { shopId };
+    const scope = await this.buildShopScope(shopId, projectId);
 
     const datasets = await this.prisma.biDataset.findMany({
       where: datasetId
@@ -935,9 +945,10 @@ export class BiDataService {
     shopId: string,
     dashboardType: string,
     datasetId?: string,
+    projectId?: string,
   ) {
     const shop = await this.validateShopScope(shopId);
-    const scope = shopId === ALL_BI_SHOPS ? {} : { shopId };
+    const scope = await this.buildShopScope(shopId, projectId);
 
     const datasets = await this.prisma.biDataset.findMany({
       where: { ...scope, dashboardType, status: 'completed' },
@@ -953,7 +964,7 @@ export class BiDataService {
       orderBy: { updatedAt: 'desc' },
     });
     const records = this.mergeDetailRecords(
-      await this.fetchRecordsInRange(shopId, dashboardType, undefined, undefined, datasetId),
+      await this.fetchRecordsInRange(shopId, dashboardType, undefined, undefined, datasetId, projectId),
     );
     const mappings = await this.prisma.biFieldMapping.findMany({
       where: { ...scope, dashboardType },
@@ -1164,12 +1175,13 @@ export class BiDataService {
     const end = dto.endDate ? dayjs(dto.endDate).endOf('day').toDate() : undefined;
     const records = this.applyFilters(
       this.mergeDetailRecords(
-        await this.fetchRecordsInRange(
+          await this.fetchRecordsInRange(
           dto.shopId,
           dto.dashboardType,
           start,
           end,
           dto.datasetId,
+          dto.projectId,
         ),
       ),
       dto.filters,
@@ -1347,8 +1359,8 @@ export class BiDataService {
     return record.parsedData[field];
   }
 
-  async getFilterOptions(shopId: string, dashboardType: string, field: string, search = '', datasetId?: string) {
-    const records = this.mergeDetailRecords(await this.fetchRecordsInRange(shopId, dashboardType, undefined, undefined, datasetId));
+  async getFilterOptions(shopId: string, dashboardType: string, field: string, search = '', datasetId?: string, projectId?: string) {
+    const records = this.mergeDetailRecords(await this.fetchRecordsInRange(shopId, dashboardType, undefined, undefined, datasetId, projectId));
     const values = new Map<string, string>();
     const needle = search.trim().toLocaleLowerCase();
     for (const record of records) {
@@ -1361,12 +1373,13 @@ export class BiDataService {
     return { options: [...values].sort(([a], [b]) => a.localeCompare(b)).slice(0, 200).map(([value, label]) => ({ value, label })), total: values.size };
   }
 
-  async getExportRecords(shopId: string, dashboardType: string, startDate?: string, endDate?: string, filters?: FieldFilterItem[], datasetId?: string) {
+  async getExportRecords(shopId: string, dashboardType: string, startDate?: string, endDate?: string, filters?: FieldFilterItem[], datasetId?: string, projectId?: string) {
     return this.applyFilters(this.mergeDetailRecords(await this.fetchRecordsInRange(
       shopId, dashboardType,
       startDate ? dayjs(startDate).startOf('day').toDate() : undefined,
       endDate ? dayjs(endDate).endOf('day').toDate() : undefined,
       datasetId,
+      projectId,
     )), filters).map((record) => ({
       ...record.parsedData,
       id: record.id,
@@ -1545,9 +1558,10 @@ export class BiDataService {
     start?: Date,
     end?: Date,
     datasetId?: string,
+    projectId?: string,
   ): Promise<DataRecordWithData[]> {
     await this.validateShopScope(shopId);
-    const scope = shopId === ALL_BI_SHOPS ? {} : { shopId };
+    const scope = await this.buildShopScope(shopId, projectId);
     const datasets = await this.prisma.biDataset.findMany({
       where: datasetId
         ? { id: datasetId, ...scope, dashboardType, status: 'completed' }
@@ -1569,7 +1583,9 @@ export class BiDataService {
       orderBy: { recordDate: 'asc' },
     });
 
-    const shops = await this.prisma.biShop.findMany({ where: shopId === ALL_BI_SHOPS ? {} : { id: shopId } });
+    const shops = await this.prisma.biShop.findMany({
+      where: shopId === ALL_BI_SHOPS ? {} : { id: shopId },
+    });
     const shopMap = new Map(shops.map((shop) => [shop.id, shop]));
     const configs = new Map(shops.map((shop) => [shop.id, fromJsonString<Record<string, unknown>>(shop.config, {})]));
     const projectIds = [...new Set([
@@ -1581,7 +1597,7 @@ export class BiDataService {
     ].filter((id): id is string => typeof id === 'string' && id.length > 0))];
     const projects = projectIds.length ? await this.prisma.hrmsProject.findMany({ where: { id: { in: projectIds } }, select: { id: true, name: true } }) : [];
     const projectMap = new Map(projects.map((project) => [project.id, project.name]));
-    return records.map((r) => {
+    const enriched = records.map((r) => {
       const data = fromJsonString<Record<string, unknown>>(r.data, {});
       const shop = shopMap.get(r.shopId);
       const config = configs.get(r.shopId) ?? {};
@@ -1604,6 +1620,46 @@ export class BiDataService {
         } : {}),
       } };
     });
+
+    // 项目模式：记录层面再按项目过滤，兼容「店铺未挂项目但数据行自带项目标识」的场景
+    if (!projectId) return enriched;
+    return enriched.filter((record) => this.matchesProject(record.parsedData, projectId));
+  }
+
+  // 判断一条记录是否归属指定项目
+  private matchesProject(data: Record<string, unknown>, projectId: string): boolean {
+    const value = data.__bi_project;
+    if (projectId === UNASSIGNED_BI_PROJECT) {
+      return value == null || value === UNASSIGNED_BI_PROJECT;
+    }
+    return value === projectId || data.__bi_projectName === projectId;
+  }
+
+  // 解析项目下已关联的店铺 ID（兼容 config.projectId 旧关联方式）
+  private async resolveProjectShopIds(projectId: string): Promise<string[]> {
+    const shops = await this.prisma.biShop.findMany({ select: { id: true, projectId: true, config: true } });
+    return shops
+      .filter((shop) => {
+        if (shop.projectId === projectId) return true;
+        const config = fromJsonString<Record<string, unknown>>(shop.config, {});
+        return config.projectId != null && String(config.projectId) === projectId;
+      })
+      .map((shop) => shop.id);
+  }
+
+  /**
+   * 生成店铺范围过滤条件。
+   * - 未指定项目：沿用原店铺范围。
+   * - 指定项目：收敛到该项目下的店铺；若项目尚未关联任何店铺，
+   *   则退回店铺范围并由记录层面的项目标识兜底过滤。
+   */
+  private async buildShopScope(shopId: string, projectId?: string): Promise<{ shopId?: string | { in: string[] } }> {
+    const base = shopId && shopId !== ALL_BI_SHOPS ? shopId : null;
+    if (!projectId) return base ? { shopId: base } : {};
+    const projectShops = await this.resolveProjectShopIds(projectId);
+    const ids = base ? projectShops.filter((id) => id === base) : projectShops;
+    if (!ids.length) return base ? { shopId: base } : {};
+    return { shopId: { in: ids } };
   }
 
   private calculatePeriodRanges(

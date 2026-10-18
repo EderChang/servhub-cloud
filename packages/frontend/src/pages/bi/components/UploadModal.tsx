@@ -28,11 +28,14 @@ interface UploadModalProps {
   open: boolean;
   onCancel: () => void;
   onSuccess?: () => void;
-  shops: Array<{ value: string; label: string }>;
+  shops: Array<{ value: string; label: string; projectId?: string | null }>;
   defaultShopId?: string;
   defaultDashboardType?: string;
   dashboardOptions?: Array<{ value: string; label: string }>;
   lockContext?: boolean;
+  // 项目模式：数据仍按店铺维度上传，但先选项目可快速定位项目下的店铺
+  projects?: Array<{ value: string; label: string }>;
+  defaultProjectId?: string;
 }
 
 interface PreviewData {
@@ -123,8 +126,11 @@ export default function UploadModal({
   defaultDashboardType = 'operation',
   dashboardOptions,
   lockContext = false,
+  projects,
+  defaultProjectId,
 }: UploadModalProps) {
   const [form] = Form.useForm();
+  const [projectFilter, setProjectFilter] = useState<string>(defaultProjectId ?? '');
   const [fileList, setFileList] = useState<UploadFile[]>([]);
   const [uploading, setUploading] = useState(false);
   const [uploadProgress, setUploadProgress] = useState(0);
@@ -134,14 +140,29 @@ export default function UploadModal({
 
   const selectedShop = Form.useWatch('shopId', form);
 
+  // 项目模式下可选店铺收敛到所选项目
+  const filteredShops = projectFilter
+    ? shops.filter((shop) => shop.projectId === projectFilter)
+    : shops;
+
   useEffect(() => {
     if (open) {
+      setProjectFilter(defaultProjectId ?? '');
       if (defaultShopId) {
         form.setFieldValue('shopId', defaultShopId);
       }
       form.setFieldValue('dashboardType', defaultDashboardType);
     }
-  }, [defaultDashboardType, defaultShopId, form, open]);
+  }, [defaultDashboardType, defaultShopId, defaultProjectId, form, open]);
+
+  // 切换项目后，若当前店铺不属于该项目则清空，避免误传到别的店铺
+  useEffect(() => {
+    if (!open || !projectFilter) return;
+    const currentShopId = form.getFieldValue('shopId');
+    if (currentShopId && !filteredShops.some((shop) => shop.value === currentShopId)) {
+      form.setFieldValue('shopId', undefined);
+    }
+  }, [projectFilter, filteredShops, form, open]);
 
   const handlePreview = useCallback(async (files: File[]) => {
     if (files.length === 0) return;
@@ -285,6 +306,20 @@ export default function UploadModal({
       destroyOnHidden
     >
       <Form form={form} layout="vertical" initialValues={{ shopId: undefined, dashboardType: defaultDashboardType }}>
+        {projects && projects.length > 0 && (
+          <Form.Item label="所属项目" tooltip="数据按店铺维度上传，先选项目可快速定位项目下的店铺">
+            <ServhubSelect
+              value={projectFilter || undefined}
+              onChange={(value?: string) => setProjectFilter(value || '')}
+              placeholder="全部项目"
+              options={projects}
+              showSearch
+              optionFilterProp="label"
+              allowClear
+            />
+          </Form.Item>
+        )}
+
         <Form.Item
           name="shopId"
           label="店铺选择"
@@ -292,7 +327,7 @@ export default function UploadModal({
         >
           <ServhubSelect
             placeholder="请选择店铺"
-            options={shops}
+            options={filteredShops}
             showSearch
             optionFilterProp="label"
             disabled={lockContext}

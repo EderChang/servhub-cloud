@@ -33,6 +33,7 @@ export class BiExportController {
       dto.endDate,
       (dto.filters as any)?.filters ?? (dto.filters as any),
       dto.datasetId,
+      dto.projectId,
     );
 
     res.setHeader('Content-Type', result.mimeType);
@@ -59,6 +60,7 @@ export class BiExportController {
       layoutId?: string;
       startDate?: string;
       endDate?: string;
+      projectId?: string;
     },
     @Res() res: Response,
   ) {
@@ -75,6 +77,7 @@ export class BiExportController {
       body.layoutId,
       body.startDate,
       body.endDate,
+      body.projectId,
     );
 
     res.setHeader('Content-Type', result.mimeType);

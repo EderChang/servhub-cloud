@@ -1,5 +1,6 @@
 import { Button, DatePicker, Radio } from 'antd';
 import {
+  ApartmentOutlined,
   CalendarOutlined,
   CloudUploadOutlined,
   DatabaseOutlined,
@@ -20,6 +21,9 @@ interface FilterBarProps {
   onPeriodTypeChange: (type: PeriodType) => void;
   dateRange: [Dayjs, Dayjs] | null;
   onDateRangeChange: (range: [Dayjs, Dayjs] | null) => void;
+  projects?: Array<{ value: string; label: string }>;
+  selectedProject: string;
+  onProjectChange: (project: string) => void;
   shops: Array<{ value: string; label: string }>;
   selectedShop: string;
   onShopChange: (shop: string) => void;
@@ -61,6 +65,9 @@ export default function FilterBar({
   onPeriodTypeChange,
   dateRange,
   onDateRangeChange,
+  projects = [],
+  selectedProject,
+  onProjectChange,
   shops,
   selectedShop,
   onShopChange,
@@ -111,6 +118,20 @@ export default function FilterBar({
               presets={DATE_PRESETS}
             />
           </label>
+
+          {projects.length > 0 && (
+            <label className="bi-filter-field bi-filter-field-project">
+              <span className="bi-filter-label"><ApartmentOutlined /> 项目</span>
+              <ServhubSelect
+                value={selectedProject}
+                onChange={onProjectChange}
+                showSearch
+                optionFilterProp="label"
+                placeholder="选择项目"
+                options={projects}
+              />
+            </label>
+          )}
 
           <label className="bi-filter-field bi-filter-field-shop">
             <span className="bi-filter-label"><ShopOutlined /> 分析店铺</span>

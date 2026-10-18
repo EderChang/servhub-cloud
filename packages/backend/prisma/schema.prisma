@@ -492,6 +492,8 @@ model BiShop {
   shopKey     String   @unique // 店铺唯一标识（如天猫店铺ID）
   platform    String // 平台：tmall | taobao | jd | pdd | douyin | other
   status      String   @default("active") // active | inactive
+  // 所属项目（HRMS 项目）：BI 中心按项目组织，项目下可挂多个店铺
+  projectId   String?
   config      String? // JSON: 店铺扩展配置
   createdById String?
   createdAt   DateTime @default(now())
@@ -506,6 +508,7 @@ model BiShop {
 
   @@index([status])
   @@index([platform])
+  @@index([projectId])
 }
 
 // 字段映射规则 - 按店铺+看板类型配置

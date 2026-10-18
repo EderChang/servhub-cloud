@@ -21,7 +21,7 @@ export class BiDataController {
   @RequirePermissions({ entity: 'BiDashboard', action: 'read' })
   getFilterOptions(@Query() query: QueryDataDto, @Query('field') field: string, @Query('search') search?: string) {
     if (!field || field.length > 200) throw new BadRequestException('请选择有效的筛选字段');
-    return this.biDataService.getFilterOptions(query.shopId, query.dashboardType, field, search, query.datasetId);
+    return this.biDataService.getFilterOptions(query.shopId, query.dashboardType, field, search, query.datasetId, query.projectId);
   }
 
   @Get('kpi')
@@ -39,6 +39,7 @@ export class BiDataController {
       query.endDate,
       query.filters,
       query.datasetId,
+      query.projectId,
     );
   }
 
@@ -66,6 +67,7 @@ export class BiDataController {
       query.endDate,
       query.filters,
       query.datasetId,
+      query.projectId,
     );
   }
 
@@ -95,6 +97,7 @@ export class BiDataController {
       query.endDate,
       query.filters,
       query.datasetId,
+      query.projectId,
     );
   }
 
@@ -115,6 +118,7 @@ export class BiDataController {
       query.endDate,
       query.filters,
       query.datasetId,
+      query.projectId,
     );
   }
 
@@ -145,6 +149,7 @@ export class BiDataController {
       query.filters,
       query.periodType ?? 'daily',
       query.datasetId,
+      query.projectId,
     );
   }
 
@@ -155,6 +160,7 @@ export class BiDataController {
     @Query('shopId') shopId: string,
     @Query('dashboardType') dashboardType: string,
     @Query('datasetId') datasetId?: string,
+    @Query('projectId') projectId?: string,
   ) {
     if (!shopId) {
       throw new BadRequestException('缺少 shopId 参数');
@@ -162,7 +168,7 @@ export class BiDataController {
     if (!dashboardType) {
       throw new BadRequestException('缺少 dashboardType 参数');
     }
-    return this.biDataService.getDashboardMeta(shopId, dashboardType, datasetId);
+    return this.biDataService.getDashboardMeta(shopId, dashboardType, datasetId, projectId);
   }
 
   @Get('schema')
@@ -172,10 +178,11 @@ export class BiDataController {
     @Query('shopId') shopId: string,
     @Query('dashboardType') dashboardType: string,
     @Query('datasetId') datasetId?: string,
+    @Query('projectId') projectId?: string,
   ) {
     if (!shopId) throw new BadRequestException('缺少 shopId 参数');
     if (!dashboardType) throw new BadRequestException('缺少 dashboardType 参数');
-    return this.biDataService.getAnalysisSchema(shopId, dashboardType, datasetId);
+    return this.biDataService.getAnalysisSchema(shopId, dashboardType, datasetId, projectId);
   }
 
   @Post('analyze')
