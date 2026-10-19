@@ -1146,6 +1146,34 @@ a {
   gap: 6px;
 }
 
+.bi-analysis-add {
+  display: inline-flex;
+  align-items: center;
+  margin-left: 2px;
+}
+
+.bi-filter-toolbar-meta {
+  display: flex;
+  flex: 0 0 auto;
+  align-items: center;
+  gap: 10px;
+  white-space: nowrap;
+}
+
+.bi-filter-updated {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  color: var(--bi-muted);
+  font-size: 12px;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+.bi-auto-refresh-select {
+  width: 122px;
+}
+
 .bi-analysis-status .anticon {
   color: #22c55e;
 }
@@ -1412,6 +1440,10 @@ html[data-theme='dark'] .bi-filter-active-count {
 
   .bi-dashboard-description.ant-typography {
     font-size: 12px;
+  }
+
+  .bi-filter-updated {
+    display: none;
   }
 
   .bi-filter-toolbar-heading,

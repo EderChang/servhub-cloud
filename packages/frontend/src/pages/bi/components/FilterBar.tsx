@@ -1,10 +1,11 @@
-import { Button, DatePicker, Radio, Tooltip } from 'antd';
+import { Button, DatePicker, Radio, Select, Tooltip } from 'antd';
 import {
   ApartmentOutlined,
   CalendarOutlined,
   CloudUploadOutlined,
   CustomerServiceOutlined,
   DatabaseOutlined,
+  FieldTimeOutlined,
   ReloadOutlined,
   ShopOutlined,
 } from '@ant-design/icons';
@@ -44,7 +45,20 @@ interface FilterBarProps {
   onFiltersChange?: (filters: FilterCondition[]) => void;
   extraActions?: React.ReactNode;
   trailingAction?: ReactNode;
+  /** 自动刷新间隔（秒），0 表示关闭 */
+  autoRefreshSeconds?: number;
+  onAutoRefreshChange?: (seconds: number) => void;
+  /** 最近一次数据更新时间戳 */
+  lastUpdatedAt?: number | null;
 }
+
+const AUTO_REFRESH_OPTIONS = [
+  { value: 0, label: '不自动刷新' },
+  { value: 30, label: '30 秒' },
+  { value: 60, label: '1 分钟' },
+  { value: 300, label: '5 分钟' },
+  { value: 600, label: '10 分钟' },
+];
 
 const PERIOD_OPTIONS = [
   { label: '日', value: 'daily' as const },
@@ -91,6 +105,9 @@ export default function FilterBar({
   onFiltersChange,
   extraActions,
   trailingAction,
+  autoRefreshSeconds = 0,
+  onAutoRefreshChange,
+  lastUpdatedAt = null,
 }: FilterBarProps) {
   return (
     <section className="bi-filter-toolbar" aria-label="分析条件与看板操作">
@@ -99,9 +116,16 @@ export default function FilterBar({
           <strong>分析条件</strong>
           <span>调整范围后，全部指标和图表会同步更新</span>
         </div>
-        {activeFilters.length > 0 && (
-          <span className="bi-filter-active-count">已启用 {activeFilters.length} 个字段筛选</span>
-        )}
+        <div className="bi-filter-toolbar-meta">
+          {lastUpdatedAt ? (
+            <span className="bi-filter-updated">
+              数据更新于 {dayjs(lastUpdatedAt).format('HH:mm:ss')}
+            </span>
+          ) : null}
+          {activeFilters.length > 0 && (
+            <span className="bi-filter-active-count">已启用 {activeFilters.length} 个字段筛选</span>
+          )}
+        </div>
       </div>
 
       <div className="bi-filter-toolbar-content">
@@ -198,6 +222,18 @@ export default function FilterBar({
         <div className="bi-filter-actions">
           {extraActions}
           {trailingAction}
+          {onAutoRefreshChange && (
+            <Tooltip title="自动刷新频率（页面可见时生效）">
+              <Select
+                className="bi-auto-refresh-select"
+                value={autoRefreshSeconds}
+                onChange={onAutoRefreshChange}
+                options={AUTO_REFRESH_OPTIONS}
+                suffixIcon={<FieldTimeOutlined />}
+                popupMatchSelectWidth={false}
+              />
+            </Tooltip>
+          )}
           {onRefresh && (
             <Tooltip title="刷新数据">
               <Button

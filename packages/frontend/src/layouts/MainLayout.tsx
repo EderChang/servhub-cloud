@@ -39,6 +39,7 @@ import {
   AuditOutlined,
   BookOutlined,
   LineChartOutlined,
+  ClockCircleOutlined,
 } from '@ant-design/icons';
 import { useAuthStore } from '../stores/auth';
 import { useEntityStore } from '../stores/entity';
@@ -288,6 +289,10 @@ export default function MainLayout() {
     if (segs[0] === 'bi') {
       out.push('group-bi');
     }
+    // HRMS 相关页面展开 HRMS 分组
+    if (segs[0] === 'hrms' || segs[0] === 'cost-comparison') {
+      out.push('group-hrms');
+    }
     // 效能分析页面展开效能分析分组
     if (segs[0] === 'analysis') {
       out.push('group-analysis');
@@ -507,17 +512,46 @@ export default function MainLayout() {
       });
     }
 
-    // HRMS 统一为一个主入口，内部由管理工作台的业务域页签承载细分功能。
-    // 旧的预测、数据接入、操作日志等路由继续保留，避免历史链接失效，但不再占用主导航。
-    const hrmsSetting = setting('/hrms/manage/overview', '人力资源', 250);
-    if (hrmsSetting.visible && hasPermission('HrmsManagement', 'read')) {
-      topLevelItems.push({
-        key: '/hrms/manage/overview',
-        order: hrmsSetting.order,
+    // HRMS 分组：保留新版「人事管理」工作台，同时恢复旧版的人力测算、考勤排班、
+    // 员工操作日志、数据接入与成本测算入口，避免升级后旧功能在导航中消失。
+    const hrmsGroupSetting = setting('group-hrms', 'HRMS', 250);
+    const hrmsChildren: OrderedMenuItem[] = [];
+    const addHrmsItem = (
+      key: string,
+      defaultLabel: string,
+      defaultOrder: number,
+      icon: React.ReactNode,
+      permission: string,
+    ) => {
+      const itemSetting = setting(key, defaultLabel, defaultOrder);
+      if (!itemSetting.visible) return;
+      if (!isAdmin && !hasPermission(permission, 'read')) return;
+      hrmsChildren.push({
+        key,
+        order: itemSetting.order,
         item: {
-          key: '/hrms/manage/overview',
+          key,
+          icon,
+          label: <Link to={key}>{itemSetting.label}</Link>,
+        },
+      });
+    };
+    addHrmsItem('/hrms/manage/overview', '人事管理', 0, <TeamOutlined />, 'HrmsManagement');
+    addHrmsItem('/hrms/prediction', '人力测算', 10, <LineChartOutlined />, 'HrmsPrediction');
+    addHrmsItem('/hrms/attendance', '考勤排班', 20, <ClockCircleOutlined />, 'HrmsAttendance');
+    addHrmsItem('/hrms/audits', '员工操作日志', 30, <AuditOutlined />, 'HrmsAudit');
+    addHrmsItem('/hrms/data-sources', '数据接入', 40, <CloudUploadOutlined />, 'HrmsDataSource');
+    addHrmsItem('/cost-comparison', '成本测算中心', 50, <FundOutlined />, 'CostComparison');
+    addHrmsItem('/cost-comparison/trend', '月份成本对比', 60, <BarChartOutlined />, 'CostComparison');
+    if (hrmsGroupSetting.visible && hrmsChildren.length > 0) {
+      topLevelItems.push({
+        key: 'group-hrms',
+        order: hrmsGroupSetting.order,
+        item: {
+          key: 'group-hrms',
           icon: <TeamOutlined />,
-          label: <Link to="/hrms/manage/overview">{hrmsSetting.label}</Link>,
+          label: hrmsGroupSetting.label,
+          children: sortItems(hrmsChildren),
         },
       });
     }

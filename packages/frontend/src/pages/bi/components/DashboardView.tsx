@@ -37,6 +37,13 @@ import {
 } from '../../../api';
 import ServhubSelect from '../../../components/ServhubSelect';
 
+const AUTO_REFRESH_STORAGE_KEY = 'bi:auto-refresh-seconds';
+const AUTO_REFRESH_CHOICES = [0, 30, 60, 300, 600];
+function readAutoRefreshSeconds(): number {
+  const saved = Number(window.localStorage.getItem(AUTO_REFRESH_STORAGE_KEY));
+  return AUTO_REFRESH_CHOICES.includes(saved) ? saved : 60;
+}
+
 interface DashboardViewProps {
   dashboardType: DashboardType;
   definition?: BiDashboardDefinition;
@@ -342,6 +349,9 @@ function buildDefaultWidgets(
 export default function DashboardView({ dashboardType, definition, headerExtra }: DashboardViewProps) {
   const dashboardPageRef = useRef<HTMLDivElement>(null);
   const [loading, setLoading] = useState(false);
+  // 自动刷新：默认 1 分钟，可切换为 30 秒 / 5 分钟 / 关闭
+  const [autoRefreshSeconds, setAutoRefreshSeconds] = useState<number>(readAutoRefreshSeconds);
+  const [lastUpdatedAt, setLastUpdatedAt] = useState<number | null>(null);
   const [uploadModalOpen, setUploadModalOpen] = useState(false);
   const [uploadContextLocked, setUploadContextLocked] = useState(false);
   const [periodType, setPeriodType] = useState<PeriodType>('daily');
@@ -420,6 +430,22 @@ export default function DashboardView({ dashboardType, definition, headerExtra }
     return result.options;
   }, [queryShopId, dashboardType, selectedDatasetId, activeProjectId]);
 
+  // 本地草稿布局：项目/店铺尚未落库时（例如刚上传数据）也能先添加组件并保留
+  const localLayoutKey = useMemo(
+    () => `bi:layout:${dashboardType}:${selectedProjectId || 'all'}`,
+    [dashboardType, selectedProjectId],
+  );
+  const readLocalWidgets = useCallback((): DashboardWidgetConfig[] | null => {
+    try {
+      const raw = window.localStorage.getItem(localLayoutKey);
+      if (!raw) return null;
+      const parsed = JSON.parse(raw);
+      return Array.isArray(parsed) && parsed.length > 0 ? parsed : null;
+    } catch {
+      return null;
+    }
+  }, [localLayoutKey]);
+
   // 加载布局
   const layoutRequestRef = useRef(0);
   const loadLayout = useCallback(async (shopId: string, type: DashboardType) => {
@@ -445,7 +471,15 @@ export default function DashboardView({ dashboardType, definition, headerExtra }
 
   // 保存布局（DashboardGrid 已在拖拽/调整结束时才触发 onChange，无需防抖）
   const saveLayout = useCallback(async (newWidgets: DashboardWidgetConfig[]) => {
-    if (!layoutShopId) return;
+    if (!layoutShopId) {
+      // 没有可承载布局的店铺时退化为本地保存，避免“点了添加组件却没反应”
+      try {
+        window.localStorage.setItem(localLayoutKey, JSON.stringify(newWidgets));
+      } catch {
+        message.error('布局保存失败：本地存储不可用');
+      }
+      return;
+    }
     setSaving(true);
     try {
       const layoutWidgets = newWidgets.map(dashboardWidgetToLayoutWidget);
@@ -469,7 +503,7 @@ export default function DashboardView({ dashboardType, definition, headerExtra }
     } finally {
       setSaving(false);
     }
-  }, [layoutShopId, currentLayoutId, dashboardType, selectedShopId]);
+  }, [layoutShopId, currentLayoutId, dashboardType, selectedShopId, localLayoutKey]);
 
   const handleWidgetsChange = useCallback((newWidgets: DashboardWidgetConfig[]) => {
     setWidgets(newWidgets);
@@ -481,9 +515,9 @@ export default function DashboardView({ dashboardType, definition, headerExtra }
     if (layoutShopId) {
       loadLayout(layoutShopId, dashboardType);
     } else {
-      setWidgets(buildDefaultWidgets(dashboardType, definition));
+      setWidgets(readLocalWidgets() ?? buildDefaultWidgets(dashboardType, definition));
     }
-  }, [dashboardType, definition, layoutShopId, loadLayout]);
+  }, [dashboardType, definition, layoutShopId, loadLayout, readLocalWidgets]);
 
   // 只在挂载时加载一次店铺列表（系统店铺仅承载布局等配置，真实店铺维度来自数据）
   useEffect(() => {
@@ -652,10 +686,12 @@ export default function DashboardView({ dashboardType, definition, headerExtra }
     } catch { /* sessionStorage 满了就跳过 */ }
   }, []);
 
-  const loadData = useCallback(async (opts?: { skipCache?: boolean }) => {
+  const loadData = useCallback(async (opts?: { skipCache?: boolean; silent?: boolean }) => {
     if (!selectedShopId) return;
     const requestId = ++dataRequestIdRef.current;
     const skipCache = opts?.skipCache ?? false;
+    // silent：后台静默刷新，保留现有图表数据、不显示加载遮罩
+    const silent = opts?.silent ?? false;
 
     // 尝试从缓存恢复（非手动刷新时）
     if (!skipCache) {
@@ -675,9 +711,9 @@ export default function DashboardView({ dashboardType, definition, headerExtra }
       }
     }
 
-    setLoading(true);
+    if (!silent) setLoading(true);
     // 切换看板类型时清除旧数据，防止上一个看板的 KPI/趋势数据残留显示
-    if (skipCache) {
+    if (skipCache && !silent) {
       setKpiData(null);
       setTrendData(null);
       setSubjectList([]);
@@ -753,12 +789,44 @@ export default function DashboardView({ dashboardType, definition, headerExtra }
         detailTotal: detailRes?.total || 0,
         meta: metaRes ?? null,
       });
+      setLastUpdatedAt(Date.now());
     } catch (e) {
       console.error('加载数据失败', e);
     } finally {
       if (requestId === dataRequestIdRef.current) setLoading(false);
     }
   }, [queryShopId, dashboardType, definition, periodType, dateRange, queryFilters, selectedDatasetId, detailPage, detailPageSize, buildCacheKey, readCache, writeCache, activeProjectId]);
+
+  // 统一刷新入口：主数据 + 组件数据 + 店铺/客服候选一起更新
+  const refreshDashboard = useCallback((silent = false) => {
+    setSchemaRevision((current) => current + 1);
+    void loadData({ skipCache: true, silent });
+  }, [loadData]);
+
+  // 用 ref 持有最新的刷新函数，避免定时器因依赖变化被反复重建
+  const refreshRef = useRef(refreshDashboard);
+  useEffect(() => {
+    refreshRef.current = refreshDashboard;
+  }, [refreshDashboard]);
+
+  // 自动刷新：仅在页面可见时轮询，避免后台标签页空跑请求
+  useEffect(() => {
+    window.localStorage.setItem(AUTO_REFRESH_STORAGE_KEY, String(autoRefreshSeconds));
+    if (!autoRefreshSeconds) return undefined;
+    const timer = window.setInterval(() => {
+      if (document.visibilityState === 'visible') refreshRef.current(true);
+    }, autoRefreshSeconds * 1000);
+    return () => window.clearInterval(timer);
+  }, [autoRefreshSeconds]);
+
+  // 从其它标签页/上传弹窗切回时立即同步一次
+  useEffect(() => {
+    const handleVisibility = () => {
+      if (document.visibilityState === 'visible') refreshRef.current(true);
+    };
+    document.addEventListener('visibilitychange', handleVisibility);
+    return () => document.removeEventListener('visibilitychange', handleVisibility);
+  }, []);
 
   // 查询条件变化后，旧页码可能已超出新结果范围；所有明细表回到第一页。
   useEffect(() => {
@@ -1603,14 +1671,16 @@ button,.ant-segmented,.ant-select,.ant-picker,.ant-radio-group{pointer-events:no
           setUploadContextLocked(false);
           setUploadModalOpen(true);
         }}
-        onRefresh={() => { setSchemaRevision((current) => current + 1); void loadData({ skipCache: true }); }}
+        onRefresh={() => refreshDashboard(false)}
+        autoRefreshSeconds={autoRefreshSeconds}
+        onAutoRefreshChange={setAutoRefreshSeconds}
+        lastUpdatedAt={lastUpdatedAt}
         loading={loading}
         filterFields={availableFields}
         loadFilterOptions={loadFilterOptions}
         activeFilters={activeFilters}
         onFiltersChange={setActiveFilters}
         extraActions={dataOperationAction}
-        trailingAction={addWidgetAction}
       />
 
       <section className="bi-analysis-workspace" aria-label="可视化分析画布">
@@ -1634,19 +1704,27 @@ button,.ant-segmented,.ant-select,.ant-picker,.ant-radio-group{pointer-events:no
             <span className="bi-analysis-widget-count">
               <AppstoreOutlined /> {widgets.length} 个分析组件
             </span>
+            {allowCustomLayout && (
+              <div className="bi-analysis-add">{addWidgetAction}</div>
+            )}
           </div>
         </div>
 
-        {projects.length === 0 ? (
-          <div className="bi-dashboard-empty">
-            <Empty description="暂无项目数据，请先在项目管理中创建项目" />
-          </div>
-        ) : !selectedShopId ? (
+        {!selectedShopId ? (
           <div className="bi-dashboard-empty">
             <Empty description="请选择一个项目查看数据" />
           </div>
         ) : (
           <Spin spinning={loading}>
+            {projects.length === 0 && (
+              <Alert
+                type="info"
+                showIcon
+                style={{ marginBottom: 12 }}
+                message="尚未创建项目"
+                description="当前按全部店铺汇总展示。创建项目后可把店铺与数据归属到具体项目。"
+              />
+            )}
             <DashboardGrid
               widgets={widgets}
               onChange={handleWidgetsChange}
