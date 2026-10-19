@@ -223,7 +223,7 @@ export class CreateServiceProjectDto {
   @IsIn(['custom', 'all', 'rest1', 'rest2'], { message: '覆盖模式不合法' })
   coverageMode?: string;
 
-  // 休息的星期（rest1 需 1 天、rest2 需 2 天）
+  // 兼容旧数据保留；休息日不再由项目指定（六休一/五休二由排班轮休，自定义星期未选中的即休息日）
   @IsOptional()
   @Matches(/^[0-6](,[0-6])*$/, { message: '休息日必须为 0-6（0=周日）的逗号分隔组合' })
   coverageRestDays?: string;

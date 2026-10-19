@@ -5,7 +5,7 @@ import * as argon2 from 'argon2';
 import * as XLSX from 'xlsx';
 import { PrismaService } from '../../prisma/prisma.service';
 import * as schemas from './hrms-management.schemas';
-import { ALL_WEEK_DAYS, allocateMonth, dayCoverageSatisfied, distanceMeters, netSalary, parseCoverageDays, resolveCoverageDays, ratingFor, roundMoney } from './hrms-management.domain';
+import { ALL_WEEK_DAYS, allocateMonth, coverageWorkDays, dayCoverageSatisfied, distanceMeters, netSalary, parseCoverageDays, resolveCoverageDays, ratingFor, roundMoney } from './hrms-management.domain';
 
 const employeeInclude = { project: true, organization: true, position: true } as const;
 const defaultSettings = { companyName: '公司', workTime: '09:00-18:00', graceMinutes: 10, lateThreshold: 30, latitude: 0, longitude: 0, radius: 200, requireLocation: false, insuranceRate: 0.105, taxRate: 0, taxAllowance: 5000 };
@@ -272,20 +272,18 @@ export class HrmsManagementService {
         ? projectShifts
         : await tx.hrmsShiftTemplate.findMany({ where: { projectId: null, isActive: true } });
       if (!shifts.length) throw new BadRequestException('请先为该单位配置班次（项目班次或公共班次）');
-      // 工作天数由覆盖模式推导：六休一=6 天、五休二=5 天、自定义=所选覆盖星期数；
-      // 全覆盖（无休）表示每天都要有服务，人员按休息规则轮休。
-      // 自定义模式仅在真正填写了覆盖服务时间时才固定休息日，避免历史项目沿用默认星期值被改成五休二。
+      // 工作天数由覆盖模式推导：六休一=6 天、五休二=5 天，休息日不固定到星期，
+      // 由排班在 7 天内轮休（每人每周休 1/2 天），保证每天都有在班人员；
+      // 自定义模式仅在填写了覆盖服务时间时，未选中的星期作为固定休息日；
+      // 全覆盖表示每天都要有服务，人员按项目休息规则轮休。
       const coverageDays = resolveCoverageDays(project);
       const coverageMode = project.coverageMode || 'custom';
       const hasCoverageWindow = Boolean(project.coverageStartTime && project.coverageEndTime);
-      const pinnedRest = coverageDays.length > 0 && (
-        coverageMode === 'rest1' || coverageMode === 'rest2'
-          ? true
-          : coverageMode === 'custom' && hasCoverageWindow && coverageDays.length < 7
-      );
+      const pinnedRest = coverageMode === 'custom' && hasCoverageWindow && coverageDays.length > 0 && coverageDays.length < 7;
+      const modeWorkDays = coverageWorkDays(project);
       const workDays = pinnedRest
         ? coverageDays.length
-        : project.restRule === '5work2rest' ? 5 : 6;
+        : modeWorkDays ?? (project.restRule === '5work2rest' ? 5 : 6);
       const restWeekdays = pinnedRest
         ? ALL_WEEK_DAYS.filter((day) => !coverageDays.includes(day))
         : [];
@@ -309,7 +307,13 @@ export class HrmsManagementService {
             .filter((shift): shift is HrmsShiftTemplate => shift != null && !shift.isRest);
           if (!dayShifts.length || !dayCoverageSatisfied(dayShifts, { startTime: project.coverageStartTime, endTime: project.coverageEndTime })) violations.push(date);
         }
-        if (violations.length) throw new BadRequestException(`${violations.slice(0, 8).join('、')}${violations.length > 8 ? ' 等' : ''}共 ${violations.length} 天的在班班次未完整覆盖服务时间 ${project.coverageStartTime}-${project.coverageEndTime}，请增加班次或人员后重试`);
+        if (violations.length) {
+          // 六休一/五休二为轮休制，每天都要有服务，必须保证当天至少有人在班
+          const rotateHint = coverageMode === 'rest1' || coverageMode === 'rest2'
+            ? '（六休一/五休二为轮休制，人员不足会导致轮休当天无人值班，请增加人员或改用「自定义星期」）'
+            : '';
+          throw new BadRequestException(`${violations.slice(0, 8).join('、')}${violations.length > 8 ? ' 等' : ''}共 ${violations.length} 天的在班班次未完整覆盖服务时间 ${project.coverageStartTime}-${project.coverageEndTime}，请增加班次或人员后重试${rotateHint}`);
+        }
       }
       for (const employee of employees) for (let day = 0; day < range.days; day++) {
         const shiftId = result.grid[employee.id][day];

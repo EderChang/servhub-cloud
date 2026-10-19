@@ -69,7 +69,6 @@ export default function HrmsManagement() {
     if (kind === 'projects') {
       initial.coverageDays = String(initial.coverageDays ?? '1,2,3,4,5').split(',');
       initial.coverageMode = initial.coverageMode || 'custom';
-      initial.coverageRestDays = initial.coverageRestDays ? String(initial.coverageRestDays).split(',') : [];
     }
     form.setFieldsValue(initial); setEditor({ kind, record: record ? toRecord(record) : undefined });
   };
@@ -80,8 +79,8 @@ export default function HrmsManagement() {
     for (const key of ['startDate', 'hireDate', 'endDate', 'date']) if (dayjs.isDayjs(data[key])) data[key] = data[key].format('YYYY-MM-DD');
     // 每日覆盖服务时间：星期多选数组转逗号分隔字符串；空时间串置空（后端按“均为空不校验”处理）
     if (Array.isArray(data.coverageDays)) data.coverageDays = (data.coverageDays as unknown as string[]).slice().sort().join(',');
-    if (Array.isArray(data.coverageRestDays)) data.coverageRestDays = (data.coverageRestDays as unknown as string[]).slice().sort().join(',') || null;
-    if (!['rest1', 'rest2'].includes(String(data.coverageMode ?? 'custom'))) data.coverageRestDays = null;
+    // 休息日不再由项目指定：轮休模式由排班轮转，自定义星期时未选中的星期即休息日
+    if (data.coverageMode !== undefined) data.coverageRestDays = null;
     for (const key of ['coverageStartTime', 'coverageEndTime']) if (data[key] === '') data[key] = null;
     const { kind, record } = editor;
     const ok = await run(async () => {
@@ -119,12 +118,13 @@ export default function HrmsManagement() {
   const editorFields = () => {
     const kind = editor?.kind;
     if (kind === 'password') return field('password', '新密码', <Input.Password autoComplete="new-password" />, true);
-    if (kind === 'projects') return <>{field('name', '名称', undefined, true)}{field('shortName', '简称')}{field('customer', '客户')}{field('type', '类型')}{field('startDate', '开始日期', <DatePicker />)}{field('status', '状态', <Select options={['active', 'paused', 'completed'].map(value => ({ value, label: states[value] }))} />)}{field('color', '颜色', <Input type="color" />)}{field('description', '描述', <Input.TextArea />)}{field('restRule', '轮休规则（全覆盖模式生效）', <Select options={[{ value: '6work1rest', label: '六休一' }, { value: '5work2rest', label: '五休二' }]} />)}{toggle('noLateToEarly', '禁止晚接早')}{number('dailyHours', '每日工时', 1, 24)}{number('budgetHours', '月工时预算（0 为不限）')}{number('minimumPerShift', '每班最低人数')}<Typography.Title level={5}>每日覆盖服务时间要求</Typography.Title><Row gutter={16}><Col span={6}>{field('coverageStartTime', '覆盖开始', <Input type="time" />)}</Col><Col span={6}>{field('coverageEndTime', '覆盖结束', <Input type="time" />)}</Col><Col span={6}>{field('coverageMode', '覆盖模式', <Select options={COVERAGE_MODE_OPTIONS} onChange={() => form.setFieldsValue({ coverageRestDays: [] })} />)}</Col><Col span={6}><Form.Item noStyle shouldUpdate>{(() => {
+    if (kind === 'projects') return <>{field('name', '名称', undefined, true)}{field('shortName', '简称')}{field('customer', '客户')}{field('type', '类型')}{field('startDate', '开始日期', <DatePicker />)}{field('status', '状态', <Select options={['active', 'paused', 'completed'].map(value => ({ value, label: states[value] }))} />)}{field('color', '颜色', <Input type="color" />)}{field('description', '描述', <Input.TextArea />)}{field('restRule', '轮休规则（全覆盖模式生效）', <Select options={[{ value: '6work1rest', label: '六休一' }, { value: '5work2rest', label: '五休二' }]} />)}{toggle('noLateToEarly', '禁止晚接早')}{number('dailyHours', '每日工时', 1, 24)}{number('budgetHours', '月工时预算（0 为不限）')}{number('minimumPerShift', '每班最低人数')}<Typography.Title level={5}>每日覆盖服务时间要求</Typography.Title><Row gutter={16}><Col span={6}>{field('coverageStartTime', '覆盖开始', <Input type="time" />)}</Col><Col span={6}>{field('coverageEndTime', '覆盖结束', <Input type="time" />)}</Col><Col span={6}>{field('coverageMode', '覆盖模式', <Select options={COVERAGE_MODE_OPTIONS} />)}</Col><Col span={6}><Form.Item noStyle shouldUpdate>{(() => {
               const mode = form.getFieldValue('coverageMode') ?? 'custom';
-              if (mode === 'rest1' || mode === 'rest2') return <Form.Item name="coverageRestDays" label={mode === 'rest1' ? '休息日（六休一：选 1 天）' : '休息日（五休二：选 2 天）'} rules={[{ validator: (_rule, value: string[]) => (value?.length === (mode === 'rest1' ? 1 : 2) ? Promise.resolve() : Promise.reject(new Error(mode === 'rest1' ? '六休一需选择 1 个休息日' : '五休二需选择 2 个休息日'))) }]}><Checkbox.Group options={WEEKDAY_OPTIONS} /></Form.Item>;
+              if (mode === 'rest1') return <Alert type="info" showIcon message="六休一：每人每周工作 6 天、轮休 1 天，休息日由排班轮转" />;
+              if (mode === 'rest2') return <Alert type="info" showIcon message="五休二：每人每周工作 5 天、轮休 2 天，休息日由排班轮转" />;
               if (mode === 'all') return <Alert type="info" showIcon message="全覆盖：每天都需要覆盖服务时间" />;
               return <Form.Item name="coverageDays" label="覆盖星期"><Checkbox.Group options={WEEKDAY_OPTIONS} /></Form.Item>;
-            })()}</Form.Item></Col></Row><Typography.Text type="secondary">六休一/五休二会固定休息日并按每周 6/5 天排班；自定义模式填写覆盖时间后只保留所选星期的排班；全覆盖表示每天都要有服务，人员按轮休规则排班。填写覆盖时间后，自动生成与手动调整都要求当天在班班次完整覆盖该窗口，留空不校验。项目信息与运营管理-项目与合同保持同步。</Typography.Text></>;
+            })()}</Form.Item></Col></Row><Typography.Text type="secondary">六休一/五休二按每人每周 6/5 天轮休排班，休息日不固定到星期，由系统轮转；自定义模式填写覆盖时间后只保留所选星期的排班；全覆盖表示每天都要有服务，人员按轮休规则轮班。填写覆盖时间后，自动生成与手动调整都要求当天在班班次完整覆盖该窗口，留空不校验。项目信息与运营管理-项目与合同保持同步。</Typography.Text></>;
     if (kind === 'employees') return <>{field('employeeNo', '工号（留空自动生成）')}{field('name', '姓名', undefined, true)}{field('gender', '性别', <Select options={[{ value: 'male', label: '男' }, { value: 'female', label: '女' }, { value: 'unknown', label: '未填写' }]} />)}{field('phone', '手机号')}{field('email', '邮箱')}{field('projectId', '项目', <Select allowClear options={options('projects')} />)}{field('departmentId', '部门', <Select allowClear options={options('departments')} />)}{field('positionId', '岗位', <Select allowClear options={options('positions')} />)}{field('hireDate', '入职日期', <DatePicker />)}{field('shiftPreferences', '班次偏好', <Select mode="multiple" options={options('shifts')} />)}{toggle('isActive', '在职')}</>;
     if (kind === 'departments') return <>{field('name', '名称', undefined, true)}{field('managerId', '负责人', <Select allowClear options={employeeOptions} />)}{number('sortOrder', '排序')}</>;
     if (kind === 'positions') return <>{field('name', '名称', undefined, true)}{number('level', '级别', 1)}{number('baseSalary', '底薪')}{field('description', '描述', <Input.TextArea />)}</>;

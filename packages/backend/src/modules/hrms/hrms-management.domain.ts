@@ -41,38 +41,44 @@ export const COVERAGE_MODE_LABELS: Record<string, string> = {
   rest2: '五休二',
 };
 export const ALL_WEEK_DAYS = [0, 1, 2, 3, 4, 5, 6];
-// 各休息模式的默认休息日：六休一默认休周日，五休二默认休周六、周日
-export const DEFAULT_REST_DAYS: Record<string, number[]> = { rest1: [0], rest2: [6, 0] };
-export const REST_DAY_LIMIT: Record<string, number> = { rest1: 1, rest2: 2 };
 
-/** 按模式解析出「需要覆盖服务时间」的星期（0=周日 … 6=周六） */
+/**
+ * 按模式解析出「需要覆盖服务时间」的星期（0=周日 … 6=周六）。
+ * - 全覆盖 / 六休一 / 五休二：一周 7 天都要有服务，休息由人员轮休实现，不固定到星期；
+ * - 自定义星期：只覆盖所选星期。
+ */
 export function resolveCoverageDays(project: {
   coverageMode?: string | null;
   coverageDays?: string | null;
-  coverageRestDays?: string | null;
 }): number[] {
   const mode = project.coverageMode && COVERAGE_MODES.includes(project.coverageMode as CoverageMode)
     ? project.coverageMode
     : 'custom';
-  if (mode === 'all') return [...ALL_WEEK_DAYS];
-  if (mode === 'rest1' || mode === 'rest2') {
-    const parsed = parseCoverageDays(project.coverageRestDays);
-    const restDays = parsed.length ? parsed : DEFAULT_REST_DAYS[mode];
-    const effective = restDays.slice(0, REST_DAY_LIMIT[mode] ?? restDays.length);
-    return ALL_WEEK_DAYS.filter((day) => !effective.includes(day));
-  }
+  if (mode === 'all' || mode === 'rest1' || mode === 'rest2') return [...ALL_WEEK_DAYS];
   return parseCoverageDays(project.coverageDays);
 }
 
-/** 按模式解析出「休息」的星期（仅 rest1/rest2 有实际休息日） */
+/**
+ * 按模式解析出「固定休息」的星期。
+ * 六休一/五休二不固定星期（由排班轮休，每人每周休 1/2 天），因此返回空；
+ * 只有自定义星期模式下，未选中的星期才是固定休息日。
+ */
 export function resolveRestDays(project: {
   coverageMode?: string | null;
-  coverageRestDays?: string | null;
+  coverageDays?: string | null;
 }): number[] {
   const mode = project.coverageMode ?? 'custom';
-  if (mode !== 'rest1' && mode !== 'rest2') return [];
-  const parsed = parseCoverageDays(project.coverageRestDays);
-  return (parsed.length ? parsed : DEFAULT_REST_DAYS[mode]).slice(0, REST_DAY_LIMIT[mode] ?? parsed.length);
+  if (mode !== 'custom') return [];
+  const coverage = parseCoverageDays(project.coverageDays);
+  if (!coverage.length || coverage.length >= 7) return [];
+  return ALL_WEEK_DAYS.filter((day) => !coverage.includes(day));
+}
+
+/** 六休一/五休二对应的每周工作天数；其他模式返回 null */
+export function coverageWorkDays(project: { coverageMode?: string | null }): number | null {
+  if (project.coverageMode === 'rest1') return 6;
+  if (project.coverageMode === 'rest2') return 5;
+  return null;
 }
 
 export function hasCoverageRequirement(project: { coverageStartTime?: string | null; coverageEndTime?: string | null }): boolean {
@@ -132,8 +138,8 @@ export function allocateMonth(input: ScheduleInput) {
   const rest = input.shifts.find(s => s.isRest);
   if (!workShifts.length) throw new Error('请先配置工作班次');
   if (input.workDays < 7 && !rest) throw new Error('请先配置休息班次');
-  // 覆盖模式为六休一/五休二/自定义时，休息日固定在项目配置的星期上；
-  // 全覆盖模式则按工作天数轮休，保证每天都有在班人员。
+  // 自定义星期模式下休息日固定在未选中的星期上；全覆盖/六休一/五休二则按工作天数轮休，
+  // 休息日不固定到星期，由排班在 7 天内轮转，保证每天都有在班人员。
   const restWeekdays = new Set(input.restWeekdays ?? []);
   const startWeekday = input.startWeekday ?? 0;
   const isFixedRestDay = (day: number) =>
@@ -158,14 +164,18 @@ export function allocateMonth(input: ScheduleInput) {
     const ordered = [...workers].sort((a, b) => (day % Math.max(1, workers.length) + workers.indexOf(a)) % workers.length - (day % Math.max(1, workers.length) + workers.indexOf(b)) % workers.length);
     for (const worker of ordered) {
       if (day < worker.offset || grid[worker.id][day]) continue;
-      // 项目配置的固定休息日（六休一/五休二/自定义覆盖星期）优先，不参与轮休分配
+      // 自定义星期模式的固定休息日优先，不参与轮休分配
       if (isFixedRestDay(day)) { grid[worker.id][day] = restIdFor(); continue; }
       const history = grid[worker.id].slice(Math.max(worker.offset, day - 6), day);
       const worked = history.filter(s => s && s !== rest?.id).length;
       const eligible = workShifts.filter(s => !input.noLateToEarly || day === 0 || grid[worker.id][day - 1] !== workShifts.at(-1)!.id || s.id !== workShifts[0].id)
         .filter(s => !input.noLateToEarly || day + 1 >= days || grid[worker.id][day + 1] !== workShifts[0].id || s.id !== workShifts.at(-1)!.id);
+      // 轮休：按人数把休息窗口摊开，避免多人同一天休息导致当天无人值班；
+      // 休息日不落在固定星期上，随排班在 7 天内轮转。
+      const restSpread = Math.max(1, Math.floor(7 / Math.max(1, workers.length)));
+      const staggerIndex = workers.indexOf(worker) * restSpread;
       const staggeredRest = restWeekdays.size === 0
-        && (day - worker.offset + workers.indexOf(worker)) % 7 >= input.workDays;
+        && (day - worker.offset + staggerIndex) % 7 >= input.workDays;
       // 固定休息日模式下每周工作日已由星期决定，不能再叠加「近 6 天工作天数」判断，
       // 否则五休二项目会在周中出现多休一天。
       const mustRest = (restWeekdays.size === 0 && worked >= input.workDays)

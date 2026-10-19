@@ -30,10 +30,9 @@ export const projectSchema = z.object({
   coverageEndTime: timeSchema.nullable().optional(),
   coverageDays: coverageDaysSchema.default('1,2,3,4,5'),
   coverageMode: coverageModeSchema,
+  // 兼容旧数据保留该字段；休息日不再由项目指定（六休一/五休二由排班轮休）
   coverageRestDays: coverageRestDaysSchema,
-}).refine(value => Boolean(value.coverageStartTime) === Boolean(value.coverageEndTime), '覆盖开始与结束时间必须同时填写')
-  .refine(value => value.coverageMode !== 'rest1' || (value.coverageRestDays ?? '0').split(',').filter(Boolean).length === 1, '六休一需指定 1 个休息日')
-  .refine(value => value.coverageMode !== 'rest2' || (value.coverageRestDays ?? '6,0').split(',').filter(Boolean).length === 2, '五休二需指定 2 个休息日');
+}).refine(value => Boolean(value.coverageStartTime) === Boolean(value.coverageEndTime), '覆盖开始与结束时间必须同时填写');
 export const departmentSchema = z.object({ name: text, managerId: text.nullable().optional(), sortOrder: z.number().int().min(0).default(0) });
 export const positionSchema = z.object({ name: text, level: z.number().int().min(1).default(1), baseSalary: money.default(0), description: z.string().max(2000).default('') });
 export const employeeSchema = z.object({

@@ -119,9 +119,8 @@ export default function ProjectsPanel() {
             endDate: record.endDate ? dayjs(record.endDate) : null,
             coverageDays: (record.coverageDays || '1,2,3,4,5').split(','),
             coverageMode: record.coverageMode || 'custom',
-            coverageRestDays: record.coverageRestDays ? String(record.coverageRestDays).split(',') : [],
           }
-        : { status: 'planning', budget: 0, coverageMode: 'custom', coverageDays: ['1', '2', '3', '4', '5'], coverageRestDays: [] },
+        : { status: 'planning', budget: 0, coverageMode: 'custom', coverageDays: ['1', '2', '3', '4', '5'] },
     );
     setProjectOpen(true);
   };
@@ -133,9 +132,9 @@ export default function ProjectsPanel() {
       startDate: values.startDate?.toISOString(),
       endDate: values.endDate?.toISOString(),
       coverageDays: Array.isArray(values.coverageDays) ? values.coverageDays.join(',') : values.coverageDays,
-      coverageRestDays: Array.isArray(values.coverageRestDays) ? values.coverageRestDays.join(',') || null : (values.coverageRestDays ?? null),
+      // 休息日不再由项目指定：六休一/五休二由排班轮休，自定义星期时未选中的星期即休息日
+      coverageRestDays: null,
     };
-    if (!['rest1', 'rest2'].includes(String(payload.coverageMode ?? 'custom'))) payload.coverageRestDays = null;
     if (editingProject) {
       await customerOperationsApi.updateProject(editingProject.id, payload);
       message.success('项目已更新');
@@ -311,16 +310,13 @@ export default function ProjectsPanel() {
             <Col span={8}><Form.Item name="coverageStartTime" label="覆盖开始"><Input type="time" /></Form.Item></Col>
             <Col span={8}><Form.Item name="coverageEndTime" label="覆盖结束"><Input type="time" /></Form.Item></Col>
             <Col span={8}><Form.Item name="coverageMode" label="覆盖模式">
-              <Select options={COVERAGE_MODE_OPTIONS} onChange={() => projectForm.setFieldsValue({ coverageRestDays: [] })} />
+              <Select options={COVERAGE_MODE_OPTIONS} />
             </Form.Item></Col>
             <Col span={16}><Form.Item noStyle shouldUpdate>{(() => {
               const mode = projectForm.getFieldValue('coverageMode') ?? 'custom';
-              if (mode === 'rest1' || mode === 'rest2') return (
-                <Form.Item name="coverageRestDays" label={mode === 'rest1' ? '休息日（六休一：选 1 天）' : '休息日（五休二：选 2 天）'} rules={[{ validator: (_rule, value: string[]) => (value?.length === (mode === 'rest1' ? 1 : 2) ? Promise.resolve() : Promise.reject(new Error(mode === 'rest1' ? '六休一需选择 1 个休息日' : '五休二需选择 2 个休息日'))) }]}>
-                  <Checkbox.Group options={WEEKDAY_LABELS} />
-                </Form.Item>
-              );
-              if (mode === 'all') return <Alert type="info" showIcon message="全覆盖：每天都需要覆盖服务时间" />;
+              if (mode === 'rest1') return <Alert type="info" showIcon message="六休一：每人每周工作 6 天、轮休 1 天，休息日由排班自动轮转，无需指定星期" />;
+              if (mode === 'rest2') return <Alert type="info" showIcon message="五休二：每人每周工作 5 天、轮休 2 天，休息日由排班自动轮转，无需指定星期" />;
+              if (mode === 'all') return <Alert type="info" showIcon message="全覆盖：每天都需要覆盖服务时间，人员按休息规则轮休" />;
               return (
                 <Form.Item name="coverageDays" label="覆盖星期">
                   <Checkbox.Group options={WEEKDAY_LABELS} />
