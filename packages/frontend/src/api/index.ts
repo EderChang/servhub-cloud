@@ -1715,6 +1715,33 @@ export const biApi = {
       url: '/bi/config/field-mappings/batch',
       data,
     }),
+  // 维度字段映射：店铺名称 / 客服名称 / 客服工号 对应表格里的哪一列
+  getDimensionMappings: (params: { dashboardType: string; projectId?: string }) =>
+    request<{
+      dashboardType: string;
+      projectId: string;
+      mapping: Record<string, string>;
+      fields: string[];
+    }>({
+      method: 'GET',
+      url: '/bi/config/dimension-mappings',
+      params,
+    }),
+  saveDimensionMappings: (data: {
+    dashboardType: string;
+    projectId?: string;
+    mapping: Record<string, string | null>;
+  }) =>
+    request<{
+      dashboardType: string;
+      projectId: string;
+      mapping: Record<string, string>;
+      fields: string[];
+    }>({
+      method: 'PUT',
+      url: '/bi/config/dimension-mappings',
+      data,
+    }),
   getAnomalyRules: (params: any) =>
     request<BiAnomalyRule[]>({
       method: 'GET',

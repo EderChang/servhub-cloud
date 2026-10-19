@@ -31,6 +31,55 @@ export const SHOP_FIELD_KEYS = [
   'shop_id',
 ];
 
+/**
+ * 客服名称的字段候选。默认按这些列名自动识别；
+ * 若表格列名不在其中，可在「维度映射」里指定具体列。
+ */
+export const AGENT_NAME_FIELD_KEYS = [
+  '客服名称',
+  '客服姓名',
+  '客服名',
+  '客服',
+  '接待客服',
+  '接待人员',
+  '服务人员',
+  '坐席',
+  '坐席名称',
+  'agentName',
+  'agent_name',
+  'customerServiceName',
+  'customer_service_name',
+  'serviceName',
+  'staffName',
+];
+
+/** 客服工号/ID 的字段候选 */
+export const AGENT_ID_FIELD_KEYS = [
+  '客服ID',
+  '客服id',
+  '客服工号',
+  '工号',
+  '客服编号',
+  '坐席ID',
+  '坐席工号',
+  'agentId',
+  'agent_id',
+  'customerServiceId',
+  'customer_service_id',
+  'staffId',
+  'staff_id',
+];
+
+/** 维度映射可配置的维度 */
+export const BI_DIMENSION_FIELDS = ['shopName', 'agentName', 'agentId'] as const;
+export type BiDimensionField = (typeof BI_DIMENSION_FIELDS)[number];
+
+export const BI_DIMENSION_FIELD_LABELS: Record<BiDimensionField, string> = {
+  shopName: '店铺名称',
+  agentName: '客服名称',
+  agentId: '客服工号',
+};
+
 /** 项目维度的字段候选（表格里带项目列时按行归项目） */
 export const PROJECT_FIELD_KEYS = [
   '项目名称',

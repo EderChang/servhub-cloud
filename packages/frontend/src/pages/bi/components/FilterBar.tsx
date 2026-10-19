@@ -1,8 +1,9 @@
-import { Button, DatePicker, Radio } from 'antd';
+import { Button, DatePicker, Radio, Tooltip } from 'antd';
 import {
   ApartmentOutlined,
   CalendarOutlined,
   CloudUploadOutlined,
+  CustomerServiceOutlined,
   DatabaseOutlined,
   ReloadOutlined,
   ShopOutlined,
@@ -27,6 +28,10 @@ interface FilterBarProps {
   shops: Array<{ value: string; label: string }>;
   selectedShop: string;
   onShopChange: (shop: string) => void;
+  /** 客服看板：按客服维度筛选（客服名称来自表格列或维度映射） */
+  agents?: Array<{ value: string; label: string }>;
+  selectedAgent?: string;
+  onAgentChange?: (agent: string) => void;
   datasetOptions: Array<{ value: string; label: string }>;
   selectedDataset: string;
   onDatasetChange: (dataset: string) => void;
@@ -71,6 +76,9 @@ export default function FilterBar({
   shops,
   selectedShop,
   onShopChange,
+  agents = [],
+  selectedAgent = '',
+  onAgentChange,
   datasetOptions,
   selectedDataset,
   onDatasetChange,
@@ -145,6 +153,21 @@ export default function FilterBar({
             />
           </label>
 
+          {agents.length > 0 && (
+            <label className="bi-filter-field bi-filter-field-agent">
+              <span className="bi-filter-label"><CustomerServiceOutlined /> 分析客服</span>
+              <ServhubSelect
+                value={selectedAgent}
+                onChange={(value?: string) => onAgentChange?.(value || '')}
+                showSearch
+                optionFilterProp="label"
+                allowClear
+                placeholder="全部客服"
+                options={agents}
+              />
+            </label>
+          )}
+
           <label className="bi-filter-field bi-filter-field-dataset">
             <span className="bi-filter-label"><DatabaseOutlined /> 数据集</span>
             <ServhubSelect
@@ -176,9 +199,14 @@ export default function FilterBar({
           {extraActions}
           {trailingAction}
           {onRefresh && (
-            <Button icon={<ReloadOutlined />} onClick={onRefresh} loading={loading}>
-              刷新
-            </Button>
+            <Tooltip title="刷新数据">
+              <Button
+                icon={<ReloadOutlined />}
+                onClick={onRefresh}
+                loading={loading}
+                aria-label="刷新数据"
+              />
+            </Tooltip>
           )}
           <Button icon={<CloudUploadOutlined />} type="primary" onClick={onUploadClick}>
             上传数据

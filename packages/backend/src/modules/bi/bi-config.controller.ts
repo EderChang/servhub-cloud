@@ -6,6 +6,7 @@ import {
   Param,
   Patch,
   Post,
+  Put,
   Query,
 } from '@nestjs/common';
 import { ApiBearerAuth, ApiOperation, ApiTags } from '@nestjs/swagger';
@@ -103,6 +104,27 @@ export class BiConfigController {
       dto.dashboardType,
       dto.mappings,
     );
+  }
+
+  @Get('dimension-mappings')
+  @ApiOperation({ summary: '维度字段映射（店铺名称 / 客服名称 / 客服工号）' })
+  @RequirePermissions({ entity: 'BiConfig', action: 'read' })
+  listDimensionMappings(
+    @Query('dashboardType') dashboardType: string,
+    @Query('projectId') projectId?: string,
+  ) {
+    return this.biConfigService.listDimensionMappings(dashboardType, projectId);
+  }
+
+  @Put('dimension-mappings')
+  @ApiOperation({ summary: '保存维度字段映射' })
+  @RequirePermissions({ entity: 'BiConfig', action: 'update' })
+  saveDimensionMappings(@Body() dto: {
+    dashboardType: string;
+    projectId?: string;
+    mapping?: Record<string, string | null>;
+  }) {
+    return this.biConfigService.saveDimensionMappings(dto);
   }
 
   @Get('anomaly-rules')

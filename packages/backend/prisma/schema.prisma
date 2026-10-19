@@ -534,6 +534,21 @@ model BiFieldMapping {
 }
 
 // 数据集 - 每次上传生成一个数据集
+// BI 维度字段映射：指定表格中哪一列作为店铺名称 / 客服名称 / 客服工号
+// projectId 为空字符串表示该看板的全局默认，项目级配置优先
+model BiDimensionMapping {
+  id            String   @id @default(cuid())
+  dashboardType String // operation | service | 自定义看板 key
+  projectId     String   @default("")
+  dimension     String // shopName | agentName | agentId
+  sourceField   String // 表格列名
+  createdAt     DateTime @default(now())
+  updatedAt     DateTime @updatedAt
+
+  @@unique([dashboardType, projectId, dimension])
+  @@index([dashboardType])
+}
+
 model BiDataset {
   id            String   @id @default(cuid())
   shopId        String

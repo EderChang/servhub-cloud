@@ -171,6 +171,91 @@ export class BiConfigService {
     return { items: result, total: result.length };
   }
 
+  /** 维度字段映射：店铺名称 / 客服名称 / 客服工号 各自对应表格里的哪一列 */
+  async listDimensionMappings(dashboardType: string, projectId?: string) {
+    if (!dashboardType) {
+      throw new BadRequestException('缺少 dashboardType 参数');
+    }
+    const [rows, fields] = await Promise.all([
+      this.prisma.biDimensionMapping.findMany({
+        where: { dashboardType, projectId: projectId ?? '' },
+      }),
+      this.listDimensionFieldOptions(dashboardType, projectId),
+    ]);
+    const mapping: Record<string, string> = {};
+    for (const row of rows) mapping[row.dimension] = row.sourceField;
+    return { dashboardType, projectId: projectId ?? '', mapping, fields };
+  }
+
+  async saveDimensionMappings(dto: {
+    dashboardType: string;
+    projectId?: string;
+    mapping?: Record<string, string | null | undefined>;
+  }) {
+    if (!dto.dashboardType) {
+      throw new BadRequestException('缺少 dashboardType 参数');
+    }
+    const projectId = dto.projectId ?? '';
+    const allowed = ['shopName', 'agentName', 'agentId'];
+    for (const [dimension, sourceField] of Object.entries(dto.mapping ?? {})) {
+      if (!allowed.includes(dimension)) continue;
+      if (sourceField) {
+        await this.prisma.biDimensionMapping.upsert({
+          where: {
+            dashboardType_projectId_dimension: {
+              dashboardType: dto.dashboardType,
+              projectId,
+              dimension,
+            },
+          },
+          create: {
+            dashboardType: dto.dashboardType,
+            projectId,
+            dimension,
+            sourceField: String(sourceField),
+          },
+          update: { sourceField: String(sourceField) },
+        });
+      } else {
+        await this.prisma.biDimensionMapping.deleteMany({
+          where: { dashboardType: dto.dashboardType, projectId, dimension },
+        });
+      }
+    }
+    return this.listDimensionMappings(dto.dashboardType, dto.projectId);
+  }
+
+  /** 维度映射可选字段：取该看板下数据集里实际出现过的列名 */
+  async listDimensionFieldOptions(dashboardType: string, projectId?: string): Promise<string[]> {
+    const datasets = await this.prisma.biDataset.findMany({
+      where: {
+        ...(projectId ? { projectId } : {}),
+        dashboardType,
+        status: 'completed',
+      },
+      select: { id: true },
+      orderBy: { updatedAt: 'desc' },
+      take: 20,
+    });
+    const counter = new Map<string, number>();
+    for (const dataset of datasets) {
+      const records = await this.prisma.biDataRecord.findMany({
+        where: { datasetId: dataset.id },
+        take: 50,
+        select: { data: true },
+      });
+      for (const record of records) {
+        const data = fromJsonString<Record<string, unknown>>(record.data, {});
+        for (const key of Object.keys(data)) {
+          counter.set(key, (counter.get(key) ?? 0) + 1);
+        }
+      }
+    }
+    return [...counter.entries()]
+      .sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0]))
+      .map(([field]) => field);
+  }
+
   async createFieldMapping(dto: FieldMappingDto) {
     if (dto.dashboardType === 'overview') {
       throw new BadRequestException('保留看板标识 overview 不可配置字段映射');

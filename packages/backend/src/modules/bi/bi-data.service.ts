@@ -9,7 +9,7 @@ import type { Prisma } from '@prisma/client';
 import { fromJsonString } from '../../common/utils';
 import dayjs from 'dayjs';
 import isBetween from 'dayjs/plugin/isBetween';
-import { ALL_BI_SHOPS, UNASSIGNED_BI_PROJECT, BI_DIMENSION_LABELS, SHOP_FIELD_KEYS, PROJECT_FIELD_KEYS, isDimensionField, isFreeTextField, isDateValue, matchesBiFilter, metricAggregation, metricWeight, pickFieldValue } from './bi-semantics';
+import { ALL_BI_SHOPS, UNASSIGNED_BI_PROJECT, BI_DIMENSION_LABELS, SHOP_FIELD_KEYS, PROJECT_FIELD_KEYS, AGENT_NAME_FIELD_KEYS, AGENT_ID_FIELD_KEYS, isDimensionField, isFreeTextField, isDateValue, matchesBiFilter, metricAggregation, metricWeight, pickFieldValue } from './bi-semantics';
 import type {
   AnalyzeBiDataDto,
   BiAnalysisAggregation,
@@ -522,9 +522,10 @@ export class BiDataService {
       if (!subjectMap.has(key)) {
         subjectMap.set(key, {
           subjectKey: record.subjectKey,
-          subjectName: shopId === ALL_BI_SHOPS
-            ? `${record.parsedData.__bi_shop ?? record.shopId} / ${record.subjectName ?? record.subjectKey ?? '未命名'}`
-            : record.subjectName,
+          // 运营看板的主体就是店铺，直接显示店铺名；客服看板跨店铺时补上店铺前缀便于区分同名客服
+          subjectName: dashboardType === 'service' && shopId === ALL_BI_SHOPS
+            ? `${record.parsedData.__bi_shopName ?? record.shopId} / ${record.subjectName ?? record.subjectKey ?? '未命名客服'}`
+            : (record.subjectName ?? record.subjectKey ?? '未命名'),
           totalCount: 0,
           metrics: {},
         });
@@ -903,17 +904,15 @@ export class BiDataService {
       select: { id: true, updatedAt: true },
     });
     const datasetIds = datasets.map((dataset) => dataset.id);
-    const [dateRangeResult, subjectCountResult] = await Promise.all([
+    // 主体口径随看板变化（运营=店铺、客服=客服），必须走同一套记录增强逻辑，
+    // 不能直接用 DB 里的 subjectKey 统计。
+    const [dateRangeResult, subjectRecords] = await Promise.all([
       this.prisma.biDataRecord.aggregate({
         where: { ...scope, datasetId: { in: datasetIds } },
         _min: { recordDate: true },
         _max: { recordDate: true },
       }),
-      this.prisma.biDataRecord.groupBy({
-        by: ['shopId', 'subjectKey'],
-        where: { ...scope, datasetId: { in: datasetIds } },
-        _count: true,
-      }),
+      this.fetchRecordsInRange(shopId, dashboardType, undefined, undefined, datasetId, projectId),
     ]);
 
     const lastDataset = await this.prisma.biDataset.findFirst({
@@ -922,12 +921,14 @@ export class BiDataService {
       select: { updatedAt: true },
     });
 
-    const subjectKeys = subjectCountResult.filter((r) => r.subjectKey != null);
+    const subjectKeys = new Set(
+      subjectRecords.map((record) => record.subjectKey ?? record.subjectName ?? '__null__'),
+    );
     const minDate = dateRangeResult._min?.recordDate;
     const maxDate = dateRangeResult._max?.recordDate;
 
     return {
-      subjectCount: subjectKeys.length,
+      subjectCount: subjectKeys.size,
       dateRange: {
         start: minDate ? dayjs(minDate).format('YYYY-MM-DD') : '',
         end: maxDate ? dayjs(maxDate).format('YYYY-MM-DD') : '',
@@ -1586,6 +1587,7 @@ export class BiDataService {
       orderBy: { recordDate: 'asc' },
     });
 
+    const dimensionMapping = await this.loadDimensionMapping(dashboardType, projectId);
     const shops = await this.prisma.biShop.findMany({
       where: shopId === ALL_BI_SHOPS ? {} : { id: shopId },
     });
@@ -1616,8 +1618,12 @@ export class BiDataService {
       const shop = shopMap.get(r.shopId);
       const config = configs.get(r.shopId) ?? {};
       const firstValue = (keys: string[]) => keys.map((key) => data[key]).find((value) => value != null && value !== '');
-      // 店铺维度：优先取上传表格里的店铺列（店铺名称是数据字段，不在系统里维护）
-      const rowShop = pickFieldValue(data, SHOP_FIELD_KEYS);
+      // 店铺维度：优先「维度映射」指定的列，其次自动识别上传表格里的店铺列
+      // （店铺名称是数据字段，不在系统里维护）
+      const rowShop = pickFieldValue(
+        data,
+        dimensionMapping.shopName ? [dimensionMapping.shopName] : [],
+      ) ?? pickFieldValue(data, SHOP_FIELD_KEYS);
       const shopKey = rowShop ?? r.shopId;
       const shopName = rowShop ?? shop?.name ?? r.shopId;
       // 项目维度：数据行项目列 > 数据集所属项目（上传时选择） > 店铺配置的旧关联
@@ -1635,18 +1641,34 @@ export class BiDataService {
         ?? (resolvedProjectId ? projectNameById.get(resolvedProjectId) ?? null : null)
         ?? firstValue(['projectName', 'project_name', '项目名称', '项目']);
       const projectKey = resolvedProjectId ?? (projectName ? `name:${String(projectName)}` : UNASSIGNED_BI_PROJECT);
-      const agentId = firstValue(['agentId', 'agent_id', 'customer_service_id', '客服ID', '客服工号', '工号']) ?? (dashboardType === 'service' ? r.subjectKey : undefined);
-      const agentName = firstValue(['agentName', 'agent_name', 'customer_service_name', '客服名称', '客服姓名', '客服', '接待客服']) ?? (dashboardType === 'service' ? r.subjectName : undefined);
-      return { ...r, parsedData: {
+      // 客服维度：优先「维度映射」指定的客服名称/工号列，其次按常见列名自动识别
+      const agentId = pickFieldValue(
+        data,
+        dimensionMapping.agentId ? [dimensionMapping.agentId] : [],
+      ) ?? firstValue(AGENT_ID_FIELD_KEYS) ?? (dashboardType === 'service' ? r.subjectKey : undefined);
+      const agentName = pickFieldValue(
+        data,
+        dimensionMapping.agentName ? [dimensionMapping.agentName] : [],
+      ) ?? firstValue(AGENT_NAME_FIELD_KEYS) ?? (dashboardType === 'service' ? r.subjectName : undefined);
+      const isServiceDashboard = dashboardType === 'service';
+      const agentKey = agentId != null ? String(agentId) : agentName != null ? String(agentName) : undefined;
+      // 主体口径：运营面板以店铺为维度，客服看板以客服为维度
+      const subjectKey = isServiceDashboard
+        ? (agentKey ? `${shopKey}::${agentKey}` : (r.subjectKey ?? shopKey))
+        : shopKey;
+      const subjectName = isServiceDashboard
+        ? (agentName != null ? String(agentName) : (r.subjectName ?? agentKey ?? '未命名客服'))
+        : shopName;
+      return { ...r, subjectKey, subjectName, parsedData: {
         ...data,
         __bi_project: projectKey,
         __bi_projectName: projectName ? String(projectName) : '未关联项目',
         __bi_shop: shopKey,
         __bi_shopName: shopName,
         __bi_platform: shop?.platform ?? 'other',
-        ...(agentId != null || agentName != null ? {
-          __bi_agent: JSON.stringify([shopKey, String(agentId ?? agentName)]),
-          __bi_agentName: `${String(agentName ?? agentId)} (${shopName})`,
+        ...(agentKey != null ? {
+          __bi_agent: JSON.stringify([shopKey, agentKey]),
+          __bi_agentName: String(agentName ?? agentKey),
         } : {}),
       } };
     });
@@ -1655,6 +1677,32 @@ export class BiDataService {
     if (!projectId) return enriched;
     const targetProjectName = projectNameById.get(projectId);
     return enriched.filter((record) => this.matchesProject(record.parsedData, projectId, targetProjectName));
+  }
+
+  /**
+   * 读取维度字段映射（店铺名称 / 客服名称 / 客服工号）。
+   * 项目级配置优先于该看板的全局默认配置。
+   */
+  private async loadDimensionMapping(
+    dashboardType: string,
+    projectId?: string,
+  ): Promise<{ shopName?: string; agentName?: string; agentId?: string }> {
+    if (!dashboardType) return {};
+    const rows = await this.prisma.biDimensionMapping.findMany({
+      where: {
+        dashboardType,
+        projectId: projectId ? { in: [projectId, ''] } : '',
+      },
+      orderBy: { projectId: 'desc' },
+    });
+    const result: { shopName?: string; agentName?: string; agentId?: string } = {};
+    for (const row of rows) {
+      if (row.projectId && projectId && row.projectId !== projectId) continue;
+      if (row.dimension === 'shopName' || row.dimension === 'agentName' || row.dimension === 'agentId') {
+        if (!result[row.dimension]) result[row.dimension] = row.sourceField;
+      }
+    }
+    return result;
   }
 
   // 判断一条记录是否归属指定项目

@@ -297,11 +297,19 @@ function getPrimaryMetric(
     || getKpiConfigs(dashboardType, definition)[0].field;
 }
 
+// 维度口径：运营看板以店铺为维度，客服看板以客服为维度
+export function subjectLabelOf(dashboardType: DashboardType): string {
+  if (dashboardType === 'operation') return '店铺';
+  if (dashboardType === 'service') return '客服';
+  return '主体';
+}
+
 function buildDefaultWidgets(
   dashboardType: DashboardType,
   definition?: BiDashboardDefinition,
 ): DashboardWidgetConfig[] {
   const kpiConfigs = getKpiConfigs(dashboardType, definition);
+  const subjectLabel = subjectLabelOf(dashboardType);
   const widgets: DashboardWidgetConfig[] = [];
 
   // 4 个 KPI 卡片，每个 12 列宽，排成一行
@@ -323,8 +331,8 @@ function buildDefaultWidgets(
 
   // 趋势图占左半边，饼图和柱状图占右半边
   widgets.push({ id: 'line1', type: 'line', title: '趋势分析', x: 0, y: 5, w: 24, h: 10 });
-  widgets.push({ id: 'pie1', type: 'pie', title: '主体分布', x: 24, y: 5, w: 12, h: 10 });
-  widgets.push({ id: 'bar1', type: 'bar', title: '主体排行', x: 36, y: 5, w: 12, h: 10 });
+  widgets.push({ id: 'pie1', type: 'pie', title: `${subjectLabel}分布`, x: 24, y: 5, w: 12, h: 10 });
+  widgets.push({ id: 'bar1', type: 'bar', title: `${subjectLabel}排行`, x: 36, y: 5, w: 12, h: 10 });
   // 数据表格占满整行
   widgets.push({ id: 'table1', type: 'table', title: '明细数据', x: 0, y: 15, w: 48, h: 14 });
 
@@ -356,6 +364,9 @@ export default function DashboardView({ dashboardType, definition, headerExtra }
   const [subjectList, setSubjectList] = useState<any[]>([]);
   const [metaInfo, setMetaInfo] = useState<any>(null);
   const [activeFilters, setActiveFilters] = useState<FilterCondition[]>([]);
+  // 客服看板以客服为维度：客服名称来自表格列（或「维度映射」指定的列）
+  const [selectedAgent, setSelectedAgent] = useState('');
+  const [agentOptions, setAgentOptions] = useState<Array<{ value: string; label: string }>>([]);
   const [availableFields, setAvailableFields] = useState<FilterField[]>([]);
   const [schemaRevision, setSchemaRevision] = useState(0);
   // 项目模式下仅展示该项目下的店铺；项目尚未挂店铺时退回全部店铺（后端按项目过滤记录）
@@ -370,12 +381,19 @@ export default function DashboardView({ dashboardType, definition, headerExtra }
   const queryShopId = '__all__';
   const queryFilters = useMemo(() => {
     const withoutShop = activeFilters.filter((filter) => filter.field !== '__bi_shopName');
-    if (!selectedShopId || selectedShopId === '__all__') return withoutShop;
+    const scoped = !selectedShopId || selectedShopId === '__all__'
+      ? withoutShop
+      : [
+          ...withoutShop,
+          { field: '__bi_shopName', operator: 'eq', value: selectedShopId } as FilterCondition,
+        ];
+    // 客服看板：按客服维度收敛（运营看板以店铺为维度，不需要客服条件）
+    if (dashboardType !== 'service' || !selectedAgent) return scoped;
     return [
-      ...withoutShop,
-      { field: '__bi_shopName', operator: 'eq', value: selectedShopId } as FilterCondition,
+      ...scoped.filter((filter) => filter.field !== '__bi_agentName'),
+      { field: '__bi_agentName', operator: 'eq', value: selectedAgent } as FilterCondition,
     ];
-  }, [activeFilters, selectedShopId]);
+  }, [activeFilters, selectedShopId, selectedAgent, dashboardType]);
   const [widgetDataCache, setWidgetDataCache] = useState<Record<string, any>>({});
   // 全局明细数据（用于默认表格组件）
   const [detailRecords, setDetailRecords] = useState<any[]>([]);
@@ -496,6 +514,34 @@ export default function DashboardView({ dashboardType, definition, headerExtra }
     void loadDataShopOptions();
   }, [loadDataShopOptions, schemaRevision]);
 
+  // 客服看板：客服维度选项（客服名称取自表格列或「维度映射」指定的列）
+  const loadAgentOptions = useCallback(async () => {
+    if (dashboardType !== 'service') {
+      setAgentOptions([]);
+      return;
+    }
+    try {
+      const res = await biApi.getFilterOptions({
+        shopId: '__all__',
+        dashboardType,
+        field: '__bi_agentName',
+        ...(selectedDatasetId ? { datasetId: selectedDatasetId } : {}),
+        ...(activeProjectId ? { projectId: activeProjectId } : {}),
+      });
+      setAgentOptions(res.options || []);
+    } catch {
+      setAgentOptions([]);
+    }
+  }, [dashboardType, selectedDatasetId, activeProjectId]);
+
+  useEffect(() => {
+    void loadAgentOptions();
+  }, [loadAgentOptions, schemaRevision]);
+
+  useEffect(() => {
+    if (dashboardType !== 'service') setSelectedAgent('');
+  }, [dashboardType]);
+
   // 加载项目列表（项目模式：项目下挂多个店铺）
   useEffect(() => {
     biApi
@@ -518,6 +564,7 @@ export default function DashboardView({ dashboardType, definition, headerExtra }
     setDetailPage(1);
     setWidgetTablePagination({});
     setSelectedShopId('__all__');
+    setSelectedAgent('');
   }, []);
 
   // 加载当前店铺+看板的数据集列表（供全局选择器和卡片选择器使用）
@@ -1261,7 +1308,7 @@ button,.ant-segmented,.ant-select,.ant-picker,.ant-radio-group{pointer-events:no
         });
         if (detailSource.some((r: any) => r.subjectName)) {
           baseColumns.push({
-            title: '主体名称',
+            title: `${subjectLabelOf(dashboardType)}名称`,
             key: 'subjectName',
             align: 'center' as const,
             children: [
@@ -1278,7 +1325,7 @@ button,.ant-segmented,.ant-select,.ant-picker,.ant-radio-group{pointer-events:no
         }
         if (detailSource.some((r: any) => r.subjectKey)) {
           baseColumns.push({
-            title: '主体ID',
+            title: `${subjectLabelOf(dashboardType)}ID`,
             key: 'subjectKey',
             align: 'center' as const,
             children: [
@@ -1519,6 +1566,7 @@ button,.ant-segmented,.ant-select,.ant-picker,.ant-radio-group{pointer-events:no
         dashboardType={dashboardType}
         dashboardName={definition?.name ? `${definition.name}数据看板` : undefined}
         dashboardColor={definition?.color}
+        subjectLabel={subjectLabelOf(dashboardType)}
         extra={headerExtra}
         dateRange={
           validDateRange
@@ -1544,7 +1592,10 @@ button,.ant-segmented,.ant-select,.ant-picker,.ant-radio-group{pointer-events:no
         onProjectChange={handleProjectChange}
         shops={analysisShopOptions}
         selectedShop={selectedShopId}
-        onShopChange={(value) => { setSelectedShopId(value); setSelectedDatasetId(''); setActiveFilters([]); setDateRange(null); }}
+        onShopChange={(value) => { setSelectedShopId(value); setSelectedAgent(''); setSelectedDatasetId(''); setActiveFilters([]); setDateRange(null); }}
+        agents={dashboardType === 'service' ? agentOptions : []}
+        selectedAgent={selectedAgent}
+        onAgentChange={(value) => setSelectedAgent(value)}
         datasetOptions={datasets.map((d) => ({ value: d.id, label: `${d.name || d.id} (${d.rowCount ?? 0} 条)` }))}
         selectedDataset={selectedDatasetId || ''}
         onDatasetChange={(val) => setSelectedDatasetId(val || '')}

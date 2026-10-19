@@ -153,6 +153,14 @@ export default function BiConfig() {
   const [mappingShopId, setMappingShopId] = useState('');
   const [mappingDashboardType, setMappingDashboardType] = useState('operation');
 
+  // 维度字段映射：店铺名称（运营看板）/ 客服名称、客服工号（客服看板）
+  const [dimensionDashboardType, setDimensionDashboardType] = useState('operation');
+  const [dimensionProjectId, setDimensionProjectId] = useState('');
+  const [dimensionMapping, setDimensionMapping] = useState<Record<string, string>>({});
+  const [dimensionFields, setDimensionFields] = useState<string[]>([]);
+  const [dimensionLoading, setDimensionLoading] = useState(false);
+  const [dimensionSaving, setDimensionSaving] = useState(false);
+
   const [anomalyModalOpen, setAnomalyModalOpen] = useState(false);
   const [editingAnomaly, setEditingAnomaly] = useState<AnomalyRule | null>(null);
   const [anomalyForm] = Form.useForm();
@@ -210,6 +218,49 @@ export default function BiConfig() {
       setShops(res.items || []);
     } catch {}
   }, []);
+
+  const loadDimensionMapping = useCallback(async () => {
+    setDimensionLoading(true);
+    try {
+      const data = await biApi.getDimensionMappings({
+        dashboardType: dimensionDashboardType,
+        ...(dimensionProjectId ? { projectId: dimensionProjectId } : {}),
+      });
+      setDimensionMapping(data.mapping ?? {});
+      setDimensionFields(data.fields ?? []);
+    } catch {
+      setDimensionMapping({});
+      setDimensionFields([]);
+    } finally {
+      setDimensionLoading(false);
+    }
+  }, [dimensionDashboardType, dimensionProjectId]);
+
+  useEffect(() => {
+    if (activeTab === 'dimensions') void loadDimensionMapping();
+  }, [activeTab, loadDimensionMapping]);
+
+  const handleSaveDimensionMapping = async () => {
+    setDimensionSaving(true);
+    try {
+      const data = await biApi.saveDimensionMappings({
+        dashboardType: dimensionDashboardType,
+        ...(dimensionProjectId ? { projectId: dimensionProjectId } : {}),
+        mapping: {
+          shopName: dimensionMapping.shopName ?? null,
+          agentName: dimensionMapping.agentName ?? null,
+          agentId: dimensionMapping.agentId ?? null,
+        },
+      });
+      setDimensionMapping(data.mapping ?? {});
+      setDimensionFields(data.fields ?? []);
+      message.success('维度映射已保存');
+    } catch (e) {
+      message.error(e instanceof Error ? e.message : '保存维度映射失败');
+    } finally {
+      setDimensionSaving(false);
+    }
+  };
 
   const loadFieldMappings = useCallback(async () => {
     if (!mappingShopId) {
@@ -1279,6 +1330,127 @@ export default function BiConfig() {
             pagination={{ pageSize: 10 }}
             size="small"
             loading={loading}
+          />
+        </Card>
+      ),
+    },
+    {
+      key: 'dimensions',
+      label: (
+        <span>
+          <ExperimentOutlined /> 维度映射
+        </span>
+      ),
+      children: (
+        <Card title="维度字段映射" size="small" loading={dimensionLoading}>
+          <Alert
+            type="info"
+            showIcon
+            style={{ marginBottom: 16 }}
+            message="运营面板以店铺为维度，客服看板以客服为维度"
+            description="店铺名称和客服名称都取自上传表格里的列。表格列名不在自动识别范围内时，在这里指定对应的列，保存后立即对看板查询生效。"
+          />
+          <Row gutter={[16, 12]} style={{ marginBottom: 18 }}>
+            <Col>
+              <Text strong>看板：</Text>
+              <ServhubSelect
+                value={dimensionDashboardType}
+                onChange={(value: string) => setDimensionDashboardType(value || 'operation')}
+                style={{ width: 180 }}
+                options={dashboardTypeOptions}
+              />
+            </Col>
+            <Col>
+              <Text strong>所属项目：</Text>
+              <ServhubSelect
+                allowClear
+                value={dimensionProjectId || undefined}
+                onChange={(value?: string) => setDimensionProjectId(value || '')}
+                placeholder="全部项目（全局默认）"
+                style={{ width: 220 }}
+                showSearch
+                optionFilterProp="label"
+                options={projectOptions}
+              />
+            </Col>
+          </Row>
+
+          {dimensionDashboardType === 'service' ? (
+            <Row gutter={[16, 12]}>
+              <Col xs={24} md={12}>
+                <Text strong>客服名称字段</Text>
+                <ServhubSelect
+                  allowClear
+                  showSearch
+                  optionFilterProp="label"
+                  value={dimensionMapping.agentName || undefined}
+                  onChange={(value?: string) =>
+                    setDimensionMapping((prev) => ({ ...prev, agentName: value || '' }))
+                  }
+                  placeholder="自动识别（客服名称 / 客服姓名 / 客服…）"
+                  style={{ width: '100%', marginTop: 6 }}
+                  options={dimensionFields.map((field) => ({ value: field, label: field }))}
+                />
+              </Col>
+              <Col xs={24} md={12}>
+                <Text strong>客服工号字段</Text>
+                <ServhubSelect
+                  allowClear
+                  showSearch
+                  optionFilterProp="label"
+                  value={dimensionMapping.agentId || undefined}
+                  onChange={(value?: string) =>
+                    setDimensionMapping((prev) => ({ ...prev, agentId: value || '' }))
+                  }
+                  placeholder="自动识别（客服ID / 客服工号 / 工号…）"
+                  style={{ width: '100%', marginTop: 6 }}
+                  options={dimensionFields.map((field) => ({ value: field, label: field }))}
+                />
+              </Col>
+            </Row>
+          ) : (
+            <Row gutter={[16, 12]}>
+              <Col xs={24} md={12}>
+                <Text strong>店铺名称字段</Text>
+                <ServhubSelect
+                  allowClear
+                  showSearch
+                  optionFilterProp="label"
+                  value={dimensionMapping.shopName || undefined}
+                  onChange={(value?: string) =>
+                    setDimensionMapping((prev) => ({ ...prev, shopName: value || '' }))
+                  }
+                  placeholder="自动识别（店铺名称 / 店铺 / 门店…）"
+                  style={{ width: '100%', marginTop: 6 }}
+                  options={dimensionFields.map((field) => ({ value: field, label: field }))}
+                />
+              </Col>
+            </Row>
+          )}
+
+          <Divider style={{ margin: '18px 0 14px' }} />
+          <Space>
+            <Button type="primary" onClick={handleSaveDimensionMapping} loading={dimensionSaving}>
+              保存映射
+            </Button>
+            <Button onClick={() => void loadDimensionMapping()}>重新加载字段</Button>
+          </Space>
+          <Alert
+            style={{ marginTop: 14 }}
+            type="success"
+            showIcon
+            message={
+              dimensionDashboardType === 'service'
+                ? `当前生效：客服名称 = ${dimensionMapping.agentName || '自动识别'}${
+                    dimensionMapping.agentId ? `；客服工号 = ${dimensionMapping.agentId}` : ''
+                  }`
+                : `当前生效：店铺名称 = ${dimensionMapping.shopName || '自动识别'}`
+            }
+            description={
+              dimensionFields.length
+                ? `可配置字段来自该看板数据集，共 ${dimensionFields.length} 个`
+                : '该看板暂无可选字段，请先上传数据'
+            }
           />
         </Card>
       ),

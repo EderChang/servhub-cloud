@@ -24,6 +24,8 @@ interface DashboardHeaderProps {
   generateTime?: string;
   dashboardName?: string;
   dashboardColor?: string;
+  /** 维度口径：运营看板=店铺，客服看板=客服 */
+  subjectLabel?: string;
   extra?: ReactNode;
 }
 
@@ -40,6 +42,7 @@ export default function DashboardHeader({
   generateTime,
   dashboardName,
   dashboardColor,
+  subjectLabel,
   extra,
 }: DashboardHeaderProps) {
   const preset = TYPE_CONFIG[dashboardType];
@@ -87,7 +90,7 @@ export default function DashboardHeader({
         <div className="bi-dashboard-meta-item">
           <span className="bi-dashboard-meta-icon"><TeamOutlined /></span>
           <span className="bi-dashboard-meta-copy">
-            <span>分析主体</span>
+            <span>分析{subjectLabel ?? '主体'}</span>
             <strong>{entityCount.toLocaleString()}</strong>
           </span>
         </div>

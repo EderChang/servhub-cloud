@@ -54,7 +54,7 @@ export default function CommerceDashboard() {
       headerExtra={(
         <div className="bi-dashboard-switcher" aria-label="数据看板切换">
           <Segmented
-            block
+            size="small"
             options={[...DASHBOARD_OPTIONS]}
             value={dashboardType}
             onChange={handleDashboardChange}
