@@ -1132,9 +1132,11 @@ a {
 
 .bi-analysis-statuses {
   display: flex;
-  flex: 0 0 auto;
+  flex: 0 1 auto;
+  flex-wrap: wrap;
   align-items: center;
-  gap: 14px;
+  justify-content: flex-end;
+  gap: 10px 14px;
   color: var(--bi-muted);
   font-size: 12px;
 }
