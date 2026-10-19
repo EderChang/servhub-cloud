@@ -683,6 +683,12 @@ export default function HrmsAttendance() {
       render: formatMinutes,
     },
     {
+      title: '请假时长',
+      dataIndex: 'leaveMinutes',
+      width: 120,
+      render: (value?: number) => (value ? formatMinutes(value) : '—'),
+    },
+    {
       title: '达成率',
       dataIndex: 'attendanceRate',
       width: 180,

@@ -12,6 +12,10 @@ type Shift = { id: string; startTime: string; endTime: string; isRest: boolean }
 export interface ScheduleInput {
   workers: Worker[]; shifts: Shift[]; days: number; workDays: number; dailyHours: number; budgetHours: number;
   minimum: number; noLateToEarly: boolean; fixed: Record<string, Record<number, string>>;
+  /** 固定休息的星期（0=周日 … 6=周六）；由项目的覆盖模式推导，为空表示按工作天数轮休 */
+  restWeekdays?: number[];
+  /** 排班区间第 1 天对应的星期（0=周日 … 6=周六），用于把 restWeekdays 映射到 day 索引 */
+  startWeekday?: number;
 }
 
 // ---------- 每日覆盖服务时间 ----------
@@ -126,7 +130,15 @@ export function allocateMonth(input: ScheduleInput) {
   const { workers, days, fixed } = input;
   const workShifts = input.shifts.filter(s => !s.isRest).sort((a, b) => a.startTime.localeCompare(b.startTime));
   const rest = input.shifts.find(s => s.isRest);
-  if (!rest || !workShifts.length) throw new Error('请先配置工作班次和休息班次');
+  if (!workShifts.length) throw new Error('请先配置工作班次');
+  if (input.workDays < 7 && !rest) throw new Error('请先配置休息班次');
+  // 覆盖模式为六休一/五休二/自定义时，休息日固定在项目配置的星期上；
+  // 全覆盖模式则按工作天数轮休，保证每天都有在班人员。
+  const restWeekdays = new Set(input.restWeekdays ?? []);
+  const startWeekday = input.startWeekday ?? 0;
+  const isFixedRestDay = (day: number) =>
+    restWeekdays.size > 0 && restWeekdays.has((startWeekday + day) % 7);
+  const restIdFor = () => rest?.id ?? '';
   const grid: Record<string, string[]> = {};
   const warnings: string[] = [];
   let assignedHours = 0;
@@ -137,7 +149,7 @@ export function allocateMonth(input: ScheduleInput) {
       const index = Number(day);
       if (index < worker.offset || index >= days || !input.shifts.some(s => s.id === shift)) throw new Error('固定排班日期或班次无效');
       grid[worker.id][index] = shift;
-      if (shift !== rest.id) assignedHours += input.dailyHours;
+      if (shift !== rest?.id) assignedHours += input.dailyHours;
     }
   }
   if (assignedHours > budget) throw new Error('固定排班已超过月工时预算');
@@ -146,13 +158,20 @@ export function allocateMonth(input: ScheduleInput) {
     const ordered = [...workers].sort((a, b) => (day % Math.max(1, workers.length) + workers.indexOf(a)) % workers.length - (day % Math.max(1, workers.length) + workers.indexOf(b)) % workers.length);
     for (const worker of ordered) {
       if (day < worker.offset || grid[worker.id][day]) continue;
+      // 项目配置的固定休息日（六休一/五休二/自定义覆盖星期）优先，不参与轮休分配
+      if (isFixedRestDay(day)) { grid[worker.id][day] = restIdFor(); continue; }
       const history = grid[worker.id].slice(Math.max(worker.offset, day - 6), day);
-      const worked = history.filter(s => s && s !== rest.id).length;
+      const worked = history.filter(s => s && s !== rest?.id).length;
       const eligible = workShifts.filter(s => !input.noLateToEarly || day === 0 || grid[worker.id][day - 1] !== workShifts.at(-1)!.id || s.id !== workShifts[0].id)
         .filter(s => !input.noLateToEarly || day + 1 >= days || grid[worker.id][day + 1] !== workShifts[0].id || s.id !== workShifts.at(-1)!.id);
-      const staggeredRest = (day - worker.offset + workers.indexOf(worker)) % 7 >= input.workDays;
-      const mustRest = worked >= input.workDays || assignedHours + input.dailyHours > budget || !eligible.length;
-      if (mustRest || staggeredRest) { grid[worker.id][day] = rest.id; continue; }
+      const staggeredRest = restWeekdays.size === 0
+        && (day - worker.offset + workers.indexOf(worker)) % 7 >= input.workDays;
+      // 固定休息日模式下每周工作日已由星期决定，不能再叠加「近 6 天工作天数」判断，
+      // 否则五休二项目会在周中出现多休一天。
+      const mustRest = (restWeekdays.size === 0 && worked >= input.workDays)
+        || assignedHours + input.dailyHours > budget
+        || !eligible.length;
+      if (mustRest || staggeredRest) { grid[worker.id][day] = restIdFor(); continue; }
       const selected = [...eligible].sort((a, b) => {
         const score = (s: Shift) => Math.max(0, input.minimum - (counts.get(s.id) ?? 0)) * 100 + (worker.preferences.includes(s.id) ? 10 : 0) - (counts.get(s.id) ?? 0);
         return score(b) - score(a);
@@ -167,7 +186,7 @@ export function allocateMonth(input: ScheduleInput) {
     for (let day = worker.offset; day < days; day++) {
       if (input.noLateToEarly && day > 0 && grid[worker.id][day - 1] === workShifts.at(-1)!.id && grid[worker.id][day] === workShifts[0].id) throw new Error('固定班次存在晚接早冲突');
       const week = grid[worker.id].slice(Math.max(worker.offset, day - 6), day + 1);
-      if (week.filter(s => s && s !== rest.id).length > input.workDays) throw new Error('固定班次与休息规则冲突');
+      if (week.filter(s => s && s !== rest?.id).length > input.workDays) throw new Error('固定班次与休息规则冲突');
     }
   }
   if (warnings.length) throw new Error(`排班不可行：${warnings.slice(0, 5).join('；')}。请增加人员或调整最低人数/预算`);

@@ -10,6 +10,11 @@ import { Workbook } from 'exceljs';
 import dayjs, { Dayjs } from 'dayjs';
 import { PrismaService } from '../../prisma/prisma.service';
 import { loadExcelWorkbook } from '../../common/utils/excel';
+import {
+  dayCoverageSatisfied,
+  hasCoverageRequirement,
+  resolveCoverageDays,
+} from './hrms-management.domain';
 import { SettingsService } from '../settings/settings.service';
 import {
   AttendanceAuditQueryDto,
@@ -163,9 +168,11 @@ export class HrmsAttendanceService implements OnModuleInit, OnModuleDestroy {
       orderBy: { checkInAt: 'desc' },
     });
     if (!active) return this.getCurrent(userId);
+    // 心跳只代表「页面仍在前台」，不等同于用户有操作：仅刷新 lastHeartbeatAt。
+    // lastActivityAt 只由 checkIn/reportActivity/updateStatus 写入，否则「无操作自动签退」永远不会触发。
     await this.prisma.hrmsAttendanceSession.update({
       where: { id: active.id },
-      data: { lastHeartbeatAt: new Date(), lastActivityAt: new Date() },
+      data: { lastHeartbeatAt: new Date() },
     });
     return this.getCurrent(userId);
   }
@@ -221,6 +228,10 @@ export class HrmsAttendanceService implements OnModuleInit, OnModuleDestroy {
 
   async updateStatus(userId: string, status: string) {
     await this.refreshTimedOutSessions();
+    // 「离线」只能通过签退产生，否则会出现 checkOutAt 为空但状态离线的脏会话。
+    if (status === 'offline') {
+      throw new BadRequestException('切换为离线请使用签退操作');
+    }
     const active = await this.prisma.hrmsAttendanceSession.findFirst({
       where: { userId, checkOutAt: null },
       orderBy: { checkInAt: 'desc' },
@@ -276,10 +287,11 @@ export class HrmsAttendanceService implements OnModuleInit, OnModuleDestroy {
 
   async listOperationAudits(query: AttendanceAuditQueryDto) {
     const { start, end } = this.resolveRange(query, 'week');
+    const userScope = await this.resolveUserScopeFilter(query.userId);
     const items = await this.prisma.hrmsOperationAudit.findMany({
       where: {
         createdAt: { gte: start.toDate(), lt: end.toDate() },
-        ...(query.userId ? { userId: query.userId } : {}),
+        ...userScope,
         ...(query.teamId
           ? { user: { teams: { some: { teamId: query.teamId } } } }
           : {}),
@@ -484,8 +496,15 @@ export class HrmsAttendanceService implements OnModuleInit, OnModuleDestroy {
     });
   }
 
-  createShiftTemplate(dto: CreateShiftTemplateDto) {
+  async createShiftTemplate(dto: CreateShiftTemplateDto) {
     this.validateShiftTimes(dto.startTime, dto.endTime, dto.breakMinutes ?? 0);
+    if (dto.projectId) {
+      const project = await this.prisma.hrmsProject.findUnique({
+        where: { id: dto.projectId },
+        select: { id: true },
+      });
+      if (!project) throw new BadRequestException('所属项目不存在');
+    }
     return this.prisma.hrmsShiftTemplate.create({
       data: {
         ...dto,
@@ -561,6 +580,7 @@ export class HrmsAttendanceService implements OnModuleInit, OnModuleDestroy {
   async createSchedule(dto: CreateScheduleDto) {
     const employee = await this.assertEmployee(dto.employeeId ?? dto.userId);
     const shift = await this.getShift(dto.shiftTemplateId);
+    this.assertShiftBelongsToEmployee(shift, employee);
     const times = this.buildScheduleTimes(dto.workDate, shift);
     const workDate = dayjs(dto.workDate).startOf('day').toDate();
     const existing = await this.prisma.hrmsSchedule.findUnique({
@@ -573,6 +593,7 @@ export class HrmsAttendanceService implements OnModuleInit, OnModuleDestroy {
       select: { id: true },
     });
     if (existing) throw new ConflictException('该员工当天已有排班，可直接编辑或使用导入更新');
+    await this.assertScheduleCoverage(employee, workDate, shift);
     return this.prisma.hrmsSchedule.create({
       data: {
         employeeId: employee.id,
@@ -613,6 +634,13 @@ export class HrmsAttendanceService implements OnModuleInit, OnModuleDestroy {
     if (conflict && conflict.id !== id) {
       throw new ConflictException('该员工当天已有其他排班');
     }
+    this.assertShiftBelongsToEmployee(shift, employee);
+    await this.assertScheduleCoverage(
+      employee,
+      normalizedWorkDate,
+      shift,
+      id,
+    );
     return this.prisma.hrmsSchedule.update({
       where: { id },
       data: {
@@ -1075,19 +1103,45 @@ export class HrmsAttendanceService implements OnModuleInit, OnModuleDestroy {
         },
       },
     });
+    const approvedLeaves = await this.prisma.hrmsLeave.findMany({
+      where: {
+        status: 'approved',
+        employeeId: { in: employees.map((item) => item.id) },
+        startDate: { lt: end.toDate() },
+        endDate: { gte: start.toDate() },
+      },
+      select: { employeeId: true, startDate: true, endDate: true },
+    });
     const rows = await Promise.all(
       employees.map(async (employee) => {
         const actualSeconds = employee.userId
           ? await this.calculateUserSeconds(employee.userId, start, end, now, workHoursMode)
           : 0;
+        // 应出勤只统计「已到期」的排班：未来日期尚未发生，不应拉低当月达成率。
+        const todayEnd = dayjs(now).endOf('day');
+        const dueSchedules = employee.schedules.filter(
+          (item) => !dayjs(item.workDate).isAfter(todayEnd),
+        );
+        const leaveSchedules = dueSchedules.filter((item) =>
+          approvedLeaves.some(
+            (leave) =>
+              leave.employeeId === employee.id &&
+              leave.startDate.getTime() <= item.workDate.getTime() &&
+              leave.endDate.getTime() >= item.workDate.getTime(),
+          ),
+        );
         const scheduledMinutes = employee.schedules.reduce(
           (sum, item) => sum + item.scheduledMinutes,
           0,
         );
-        const expectedMinutes = employee.schedules.reduce(
+        // 已批准的请假不应算作应出勤，否则员工正常请假仍会被判定工时不足。
+        const leaveMinutes = leaveSchedules.reduce(
           (sum, item) => sum + item.expectedMinutes,
           0,
         );
+        const expectedMinutes =
+          dueSchedules.reduce((sum, item) => sum + item.expectedMinutes, 0) -
+          leaveMinutes;
         const actualMinutes = Math.round(actualSeconds / 60);
         return {
           ...this.formatEmployee(employee),
@@ -1095,6 +1149,7 @@ export class HrmsAttendanceService implements OnModuleInit, OnModuleDestroy {
           actualMinutes,
           scheduledMinutes,
           expectedMinutes,
+          leaveMinutes,
           scheduleDays: employee.schedules.length,
           attendanceRate:
             expectedMinutes > 0
@@ -1109,8 +1164,9 @@ export class HrmsAttendanceService implements OnModuleInit, OnModuleDestroy {
         actualMinutes: result.actualMinutes + item.actualMinutes,
         scheduledMinutes: result.scheduledMinutes + item.scheduledMinutes,
         expectedMinutes: result.expectedMinutes + item.expectedMinutes,
+        leaveMinutes: result.leaveMinutes + item.leaveMinutes,
       }),
-      { actualMinutes: 0, scheduledMinutes: 0, expectedMinutes: 0 },
+      { actualMinutes: 0, scheduledMinutes: 0, expectedMinutes: 0, leaveMinutes: 0 },
     );
     return {
       month: start.format('YYYY-MM'),
@@ -1129,11 +1185,12 @@ export class HrmsAttendanceService implements OnModuleInit, OnModuleDestroy {
   async listAttendanceLogs(query: AttendanceRangeQueryDto) {
     await this.refreshTimedOutSessions();
     const { start, end } = this.resolveRange(query, 'week');
+    const userScope = await this.resolveUserScopeFilter(query.userId);
     const items = await this.prisma.hrmsAttendanceSession.findMany({
       where: {
         checkInAt: { lt: end.toDate() },
         OR: [{ checkOutAt: null }, { checkOutAt: { gt: start.toDate() } }],
-        ...(query.userId ? { userId: query.userId } : {}),
+        ...userScope,
         ...(query.teamId
           ? { user: { teams: { some: { teamId: query.teamId } } } }
           : {}),
@@ -1227,8 +1284,10 @@ export class HrmsAttendanceService implements OnModuleInit, OnModuleDestroy {
 
   async refreshTimedOutSessions(reference = new Date()) {
     const setting = await this.getAttendanceSetting();
+    // 所有未签退的会话都要参与超时判断：小休/饭点/会议/辅导/培训等状态同样可能在
+    // 员工关闭页面或忘记恢复后长期挂起，只处理 online/away 会让这些会话永不计入签退。
     const active = await this.prisma.hrmsAttendanceSession.findMany({
-      where: { checkOutAt: null, status: { in: ['online', 'away'] } },
+      where: { checkOutAt: null },
     });
     for (const session of active) {
       const inactivitySeconds = Math.floor(
@@ -1237,7 +1296,16 @@ export class HrmsAttendanceService implements OnModuleInit, OnModuleDestroy {
       const idleSeconds = Math.floor(
         (reference.getTime() - session.lastHeartbeatAt.getTime()) / 1000,
       );
-      if (inactivitySeconds >= setting.inactivityMinutes * 60) {
+      // 小休/饭点/会议等是员工主动声明的状态，不按「无操作」签退；
+      // 但页面关闭（心跳中断）仍会在 5 分钟后自动签退。
+      const declaredStatus = [
+        'break',
+        'lunch',
+        'meeting',
+        'coaching',
+        'training',
+      ].includes(session.status ?? '');
+      if (!declaredStatus && inactivitySeconds >= setting.inactivityMinutes * 60) {
         const checkoutAt = dayjs(session.lastActivityAt)
           .add(setting.inactivityMinutes, 'minute')
           .toDate();
@@ -1265,7 +1333,11 @@ export class HrmsAttendanceService implements OnModuleInit, OnModuleDestroy {
           'heartbeat_timeout',
           true,
         );
-      } else if (idleSeconds >= AWAY_AFTER_SECONDS && session.status !== 'away') {
+      } else if (
+        !declaredStatus &&
+        inactivitySeconds >= AWAY_AFTER_SECONDS &&
+        session.status !== 'away'
+      ) {
         await this.prisma.hrmsAttendanceSession.update({
           where: { id: session.id },
           data: { status: 'away' },
@@ -1508,6 +1580,24 @@ export class HrmsAttendanceService implements OnModuleInit, OnModuleDestroy {
     });
   }
 
+  /**
+   * 前端员工筛选器传的是员工档案 ID（HrmsEmployee.id），而上下线会话与操作审计存的是
+   * 账号 ID（User.id）。人事管理里新建的员工两者并不相同，这里统一解析，避免「选了员工查不到数据」。
+   */
+  private async resolveUserScopeFilter(value?: string) {
+    if (!value) return {};
+    const user = await this.prisma.user.findUnique({
+      where: { id: value },
+      select: { id: true },
+    });
+    if (user) return { userId: value };
+    const employee = await this.prisma.hrmsEmployee.findUnique({
+      where: { id: value },
+      select: { userId: true },
+    });
+    return { userId: employee?.userId ?? '__unmatched__' };
+  }
+
   private resolveRange(
     query: AttendanceRangeQueryDto,
     fallback: 'week' | 'month',
@@ -1582,11 +1672,66 @@ export class HrmsAttendanceService implements OnModuleInit, OnModuleDestroy {
     return shift;
   }
 
+  /** 班次归属校验：项目专属班次只能排给本项目员工；未绑定项目的公共班次可通用。 */
+  private assertShiftBelongsToEmployee(
+    shift: { projectId: string | null; name: string },
+    employee: { projectId: string | null },
+  ) {
+    if (shift.projectId && employee.projectId && shift.projectId !== employee.projectId) {
+      throw new BadRequestException(
+        `班次「${shift.name}」属于其他项目，不能排给该员工`,
+      );
+    }
+  }
+
+  /**
+   * 手动排班同样要满足项目「每日覆盖服务时间」要求，否则自动排班校验、手动调整绕过的两条路径会得出不同结果。
+   */
+  private async assertScheduleCoverage(
+    employee: { id: string; projectId: string | null },
+    workDate: Date,
+    shift: { startTime: string; endTime: string; isRest: boolean; name: string },
+    excludeScheduleId?: string,
+  ) {
+    if (!employee.projectId || shift.isRest) return;
+    const project = await this.prisma.hrmsProject.findUnique({
+      where: { id: employee.projectId },
+    });
+    if (!project || !hasCoverageRequirement(project)) return;
+    const weekday = dayjs(workDate).day();
+    if (!resolveCoverageDays(project).includes(weekday)) return;
+    const dayShifts = await this.prisma.hrmsSchedule.findMany({
+      where: {
+        workDate,
+        employee: { projectId: employee.projectId },
+        shiftTemplate: { isRest: false },
+        ...(excludeScheduleId ? { id: { not: excludeScheduleId } } : {}),
+      },
+      include: { shiftTemplate: true },
+    });
+    const shifts: Array<{ startTime: string; endTime: string }> = dayShifts
+      .map((row) => row.shiftTemplate)
+      .filter((item): item is NonNullable<typeof item> => Boolean(item))
+      .map((item) => ({ startTime: item.startTime, endTime: item.endTime }));
+    // 候选班次尚未落库（新增）或已被排除（编辑），这里显式并入当天班次集合再校验。
+    shifts.push({ startTime: shift.startTime, endTime: shift.endTime });
+    if (
+      !dayCoverageSatisfied(shifts, {
+        startTime: project.coverageStartTime!,
+        endTime: project.coverageEndTime!,
+      })
+    ) {
+      throw new BadRequestException(
+        `${dayjs(workDate).format('YYYY-MM-DD')} 的在班班次未完整覆盖「${project.name}」服务时间 ${project.coverageStartTime}-${project.coverageEndTime}，请调整班次或增派人员`,
+      );
+    }
+  }
+
   private async assertEmployee(id?: string | null) {
     if (!id) throw new BadRequestException('请选择员工');
     const employee = await this.prisma.hrmsEmployee.findFirst({
       where: { id, isActive: true },
-      select: { id: true, userId: true },
+      select: { id: true, userId: true, projectId: true },
     });
     if (!employee) throw new NotFoundException('员工档案不存在或已停用');
     return employee;

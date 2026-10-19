@@ -2112,6 +2112,7 @@ export interface HrmsMonthlyStats {
     actualMinutes: number;
     scheduledMinutes: number;
     expectedMinutes: number;
+    leaveMinutes: number;
     attendanceRate: number | null;
   };
   rows: Array<
@@ -2120,6 +2121,7 @@ export interface HrmsMonthlyStats {
       actualMinutes: number;
       scheduledMinutes: number;
       expectedMinutes: number;
+      leaveMinutes: number;
       scheduleDays: number;
       attendanceRate: number | null;
       varianceMinutes: number;

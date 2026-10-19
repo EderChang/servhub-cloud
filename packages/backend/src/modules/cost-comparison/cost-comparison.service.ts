@@ -267,10 +267,13 @@ export class CostComparisonService {
     const rawDiffRate = outsourced.perCapita === 0 ? 0 : diffPerCapita / outsourced.perCapita;
     // 按验收模板口径保留万分位，默认值展示为 15.71%。
     const diffRate = this.rate(rawDiffRate);
+    // 混合用工模式下两侧人数不同，团队月总/年总的差异率与人均差异率并不相等，需分别计算。
+    const rateOf = (difference: number, base: number) =>
+      this.rate(base === 0 ? 0 : difference / base);
     const comparison = [
       { metric: '人均月综合', selfOperated: selfOperated.perCapita, outsourced: outsourced.perCapita, difference: diffPerCapita, diffRate },
-      { metric: '团队月总', selfOperated: selfOperated.monthlyTotal, outsourced: outsourced.monthlyTotal, difference: diffMonthlyTotal, diffRate },
-      { metric: '团队年总', selfOperated: selfOperated.annualTotal, outsourced: outsourced.annualTotal, difference: diffAnnualTotal, diffRate },
+      { metric: '团队月总', selfOperated: selfOperated.monthlyTotal, outsourced: outsourced.monthlyTotal, difference: diffMonthlyTotal, diffRate: rateOf(diffMonthlyTotal, outsourced.monthlyTotal) },
+      { metric: '团队年总', selfOperated: selfOperated.annualTotal, outsourced: outsourced.annualTotal, difference: diffAnnualTotal, diffRate: rateOf(diffAnnualTotal, outsourced.annualTotal) },
     ];
     const combinedMonthlyTotal = this.money(selfOperated.monthlyTotal + outsourced.monthlyTotal);
     const mixedSummary = calculationMode === 'mixed' ? {

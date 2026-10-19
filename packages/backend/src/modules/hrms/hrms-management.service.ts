@@ -5,7 +5,7 @@ import * as argon2 from 'argon2';
 import * as XLSX from 'xlsx';
 import { PrismaService } from '../../prisma/prisma.service';
 import * as schemas from './hrms-management.schemas';
-import { allocateMonth, dayCoverageSatisfied, distanceMeters, netSalary, parseCoverageDays, resolveCoverageDays, ratingFor, roundMoney } from './hrms-management.domain';
+import { ALL_WEEK_DAYS, allocateMonth, dayCoverageSatisfied, distanceMeters, netSalary, parseCoverageDays, resolveCoverageDays, ratingFor, roundMoney } from './hrms-management.domain';
 
 const employeeInclude = { project: true, organization: true, position: true } as const;
 const defaultSettings = { companyName: '公司', workTime: '09:00-18:00', graceMinutes: 10, lateThreshold: 30, latitude: 0, longitude: 0, radius: 200, requireLocation: false, insuranceRate: 0.105, taxRate: 0, taxAllowance: 5000 };
@@ -42,7 +42,8 @@ export class HrmsManagementService {
   }
   async snapshot(query: unknown) {
     const filter = parseInput(schemas.filterSchema, query);
-    const month = filter.month ?? new Date().toISOString().slice(0, 7);
+    const nowShanghai = new Intl.DateTimeFormat('sv-SE', { timeZone: 'Asia/Shanghai' }).format(new Date());
+    const month = filter.month ?? nowShanghai.slice(0, 7);
     const range = dates(month);
     const scope = employeeWhere({ ...filter, status: undefined });
     const [projects, departments, positions, employees, shifts, schedules, leaves, payrolls, performances, rules, attendance, settings, payrollTrend] = await Promise.all([
@@ -50,7 +51,7 @@ export class HrmsManagementService {
       this.prisma.hrmsDepartment.findMany({ orderBy: { sortOrder: 'asc' } }),
       this.prisma.hrmsPosition.findMany({ orderBy: { level: 'asc' } }),
       this.prisma.hrmsEmployee.findMany({ where: scope, include: employeeInclude, orderBy: { employeeNo: 'asc' } }),
-      this.prisma.hrmsShiftTemplate.findMany({ where: { projectId: filter.projectId, isActive: true }, orderBy: { startTime: 'asc' } }),
+      this.prisma.hrmsShiftTemplate.findMany({ where: { isActive: true, ...(filter.projectId ? { OR: [{ projectId: filter.projectId }, { projectId: null }] } : {}) }, orderBy: { startTime: 'asc' } }),
       this.prisma.hrmsSchedule.findMany({ where: { employee: scope, workDate: { gte: range.start, lt: range.end } }, include: { shiftTemplate: true, employee: { select: { name: true, employeeNo: true } } }, orderBy: { workDate: 'asc' } }),
       this.prisma.hrmsLeave.findMany({ where: { employee: scope, startDate: { lt: range.end }, endDate: { gte: range.start } }, include: { employee: { select: { name: true, employeeNo: true } } }, orderBy: { createdAt: 'desc' } }),
       this.prisma.hrmsPayroll.findMany({ where: { month, employee: scope }, include: { employee: { select: { name: true, employeeNo: true } } } }),
@@ -63,7 +64,22 @@ export class HrmsManagementService {
     const active = employees.filter(item => item.isActive);
     const scheduled = schedules.filter(item => item.expectedMinutes > 0);
     const attended = new Set(attendance.map(item => `${item.employeeId}:${item.date}`));
-    const today = new Date().toISOString().slice(0, 10);
+    // 系统签到（页眉考勤）同样视为出勤，避免内部员工在人事考勤里被统计成缺勤。
+    const employeeByUser = new Map(employees.filter(item => item.userId).map(item => [item.userId as string, item.id]));
+    if (employeeByUser.size) {
+      const sessions = await this.prisma.hrmsAttendanceSession.findMany({
+        where: { userId: { in: Array.from(employeeByUser.keys()) }, checkInAt: { gte: range.start, lt: range.end } },
+        select: { userId: true, checkInAt: true, checkOutAt: true, durationSeconds: true },
+      });
+      for (const session of sessions) {
+        const seconds = session.checkOutAt ? session.durationSeconds : Math.floor((Date.now() - session.checkInAt.getTime()) / 1000);
+        if (seconds < 1800) continue;
+        const employeeId = employeeByUser.get(session.userId);
+        if (!employeeId) continue;
+        attended.add(`${employeeId}:${new Intl.DateTimeFormat('sv-SE', { timeZone: 'Asia/Shanghai' }).format(session.checkInAt)}`);
+      }
+    }
+    const today = nowShanghai.slice(0, 10);
     const absence = scheduled.filter(item => item.workDate.toISOString().slice(0, 10) < today && !attended.has(`${item.employeeId}:${item.workDate.toISOString().slice(0, 10)}`) && !leaves.some(leave => leave.employeeId === item.employeeId && leave.status === 'approved' && leave.startDate <= item.workDate && leave.endDate >= item.workDate));
     return { month, projects, departments, positions, employees: employees.map(item => ({ ...item, shiftPreferences: JSON.parse(item.shiftPreferences) })), shifts, schedules, leaves, payrolls,
       performances: performances.map(item => ({ ...item, scores: JSON.parse(item.scores) })), rules: rules.map(item => ({ ...item, indicators: JSON.parse(item.indicators) })),
@@ -250,7 +266,29 @@ export class HrmsManagementService {
       const range = dates(month);
       const employees = await tx.hrmsEmployee.findMany({ where: { projectId, isActive: true }, orderBy: { employeeNo: 'asc' } });
       if (!employees.length) throw new BadRequestException('项目没有在职员工');
-      const shifts = await tx.hrmsShiftTemplate.findMany({ where: { projectId, isActive: true } });
+      // 项目专属班次优先；没有配置时回退到「公共班次」（projectId 为空，例如在考勤排班页维护的班次）。
+      const projectShifts = await tx.hrmsShiftTemplate.findMany({ where: { projectId, isActive: true } });
+      const shifts = projectShifts.length
+        ? projectShifts
+        : await tx.hrmsShiftTemplate.findMany({ where: { projectId: null, isActive: true } });
+      if (!shifts.length) throw new BadRequestException('请先为该单位配置班次（项目班次或公共班次）');
+      // 工作天数由覆盖模式推导：六休一=6 天、五休二=5 天、自定义=所选覆盖星期数；
+      // 全覆盖（无休）表示每天都要有服务，人员按休息规则轮休。
+      // 自定义模式仅在真正填写了覆盖服务时间时才固定休息日，避免历史项目沿用默认星期值被改成五休二。
+      const coverageDays = resolveCoverageDays(project);
+      const coverageMode = project.coverageMode || 'custom';
+      const hasCoverageWindow = Boolean(project.coverageStartTime && project.coverageEndTime);
+      const pinnedRest = coverageDays.length > 0 && (
+        coverageMode === 'rest1' || coverageMode === 'rest2'
+          ? true
+          : coverageMode === 'custom' && hasCoverageWindow && coverageDays.length < 7
+      );
+      const workDays = pinnedRest
+        ? coverageDays.length
+        : project.restRule === '5work2rest' ? 5 : 6;
+      const restWeekdays = pinnedRest
+        ? ALL_WEEK_DAYS.filter((day) => !coverageDays.includes(day))
+        : [];
       const current = await tx.hrmsSchedule.findMany({ where: { employeeId: { in: employees.map(item => item.id) }, workDate: { gte: range.start, lt: range.end } } });
       const fixed: Record<string, Record<number, string>> = {};
       for (const item of current.filter(item => item.isFixed)) {
@@ -258,7 +296,7 @@ export class HrmsManagementService {
         (fixed[item.employeeId] ??= {})[Math.floor((item.workDate.getTime() - range.start.getTime()) / 86400000)] = item.shiftTemplateId;
       }
       let result: ReturnType<typeof allocateMonth>;
-      try { result = allocateMonth({ workers: employees.map(item => ({ id: item.id, offset: item.hireDate ? Math.max(0, Math.ceil((item.hireDate.getTime() - range.start.getTime()) / 86400000)) : 0, preferences: JSON.parse(item.shiftPreferences) })), shifts, days: range.days, workDays: project.restRule === '5work2rest' ? 5 : 6, dailyHours: project.dailyHours, budgetHours: project.budgetHours, minimum: project.minimumPerShift, noLateToEarly: project.noLateToEarly, fixed }); }
+      try { result = allocateMonth({ workers: employees.map(item => ({ id: item.id, offset: item.hireDate ? Math.max(0, Math.ceil((item.hireDate.getTime() - range.start.getTime()) / 86400000)) : 0, preferences: JSON.parse(item.shiftPreferences) })), shifts, days: range.days, workDays, dailyHours: project.dailyHours, budgetHours: project.budgetHours, minimum: project.minimumPerShift, noLateToEarly: project.noLateToEarly, fixed, restWeekdays, startWeekday: range.start.getUTCDay() }); }
       catch (error) { throw new BadRequestException((error as Error).message); }
       if (project.coverageStartTime && project.coverageEndTime) {
         const coverageDays = resolveCoverageDays(project);
@@ -280,7 +318,24 @@ export class HrmsManagementService {
         const data = this.scheduleData(employee, shifts.find(item => item.id === shiftId)!, date, project.dailyHours, Boolean(fixed[employee.id]?.[day]));
         await tx.hrmsSchedule.upsert({ where: { employeeId_workDate: { employeeId: employee.id, workDate: data.workDate } }, create: data, update: data });
       }
-      return { scheduledHours: result.assignedHours };
+      // 重新生成后清掉本月不应存在的排班（休息日、入职前、已移出项目），固定班次保留；
+      // 否则调整覆盖模式后休息日仍会残留旧班次，导致重复计算工时。
+      const validKeys = new Set<string>();
+      for (const employee of employees) {
+        for (let day = 0; day < range.days; day += 1) {
+          if (result.grid[employee.id][day]) validKeys.add(`${employee.id}:${day}`);
+        }
+      }
+      const existingRows = await tx.hrmsSchedule.findMany({
+        where: { workDate: { gte: range.start, lt: range.end }, employee: { projectId } },
+        select: { id: true, employeeId: true, workDate: true, isFixed: true },
+      });
+      const staleIds = existingRows
+        .filter((row) => !row.isFixed)
+        .filter((row) => !validKeys.has(`${row.employeeId}:${Math.round((row.workDate.getTime() - range.start.getTime()) / 86400000)}`))
+        .map((row) => row.id);
+      if (staleIds.length) await tx.hrmsSchedule.deleteMany({ where: { id: { in: staleIds } } });
+      return { scheduledHours: result.assignedHours, removed: staleIds.length };
     }, { timeout: 60000 });
   }
   async updateSchedules(body: unknown) {
@@ -290,7 +345,7 @@ export class HrmsManagementService {
       for (const item of items) {
         const employee = await tx.hrmsEmployee.findUnique({ where: { id: item.employeeId } });
         const shift = await tx.hrmsShiftTemplate.findUnique({ where: { id: item.shiftId } });
-        if (!employee || !shift || !employee.projectId || shift.projectId !== employee.projectId) throw new BadRequestException('员工和班次必须属于同一项目');
+        if (!employee || !shift || !employee.projectId || (shift.projectId && shift.projectId !== employee.projectId)) throw new BadRequestException('员工和班次必须属于同一项目');
         if (employee.hireDate && new Date(item.date) < employee.hireDate) throw new BadRequestException('入职前不可排班');
         const project = await tx.hrmsProject.findUniqueOrThrow({ where: { id: employee.projectId } });
         projectIds.add(project.id);
@@ -369,7 +424,23 @@ export class HrmsManagementService {
       const rule = await tx.hrmsPerformanceRule.findUnique({ where: { projectId_month: { projectId: employee.projectId, month } } });
       const performance = await tx.hrmsPerformance.findUnique({ where: { employeeId_month: { employeeId, month } } });
       if (!rule || !performance) throw new BadRequestException('缺少规则或绩效评分');
-      const actualDays = await tx.hrmsDailyAttendance.count({ where: { employeeId, date: { startsWith: month }, checkOutAt: { not: null }, status: { in: ['normal', 'late'] } } });
+      const range = dates(month);
+      // 出勤天数同时认「员工门户打卡」与「系统签到」：内部员工日常用页眉签到，
+      // 若只统计打卡记录会被判成 0 天，导致工资核算为 0。
+      const [attendanceDays, sessions] = await Promise.all([
+        tx.hrmsDailyAttendance.findMany({ where: { employeeId, date: { startsWith: month }, checkOutAt: { not: null }, status: { in: ['normal', 'late'] } }, select: { date: true } }),
+        employee.userId
+          ? tx.hrmsAttendanceSession.findMany({ where: { userId: employee.userId, checkInAt: { gte: range.start, lt: range.end } }, select: { checkInAt: true, checkOutAt: true, durationSeconds: true } })
+          : Promise.resolve([] as Array<{ checkInAt: Date; checkOutAt: Date | null; durationSeconds: number }>),
+      ]);
+      const attended = new Set(attendanceDays.map(item => item.date));
+      for (const session of sessions) {
+        // 至少 30 分钟或仍在进行中才算一个出勤日，避免误点签到被计入工资天数。
+        const seconds = session.checkOutAt ? session.durationSeconds : Math.floor((Date.now() - session.checkInAt.getTime()) / 1000);
+        if (seconds < 1800) continue;
+        attended.add(new Intl.DateTimeFormat('sv-SE', { timeZone: 'Asia/Shanghai' }).format(session.checkInAt));
+      }
+      const actualDays = attended.size;
       const baseSalary = roundMoney(employee.position.baseSalary / rule.workingDays * actualDays);
       const bonus = roundMoney(rule.bonusBase / rule.workingDays * actualDays * rule.coefficient * performance.totalScore / 100);
       const insurance = roundMoney(employee.position.baseSalary * settings.insuranceRate);
@@ -412,7 +483,15 @@ export class HrmsManagementService {
     const status = !schedule || !schedule.expectedMinutes ? 'off_schedule' : now.getTime() > schedule.startAt.getTime() + settings.graceMinutes * 60000 ? 'late' : 'normal';
     const data = { employeeId: employee.id, date, latitude: input.latitude, longitude: input.longitude, accuracy: input.accuracy, distance, inRange };
     try {
-      if (input.action === 'in') return await this.prisma.hrmsDailyAttendance.create({ data: { ...data, status, checkInAt: now, checkInImage: input.image } });
+      if (input.action === 'in') {
+        const existing = await this.prisma.hrmsDailyAttendance.findUnique({ where: { employeeId_date: { employeeId: employee.id, date } } });
+        // 先显式判断当天记录，避免唯一键冲突被统一映射成「工号已存在」这类无关提示。
+        if (existing?.checkInAt) throw new ConflictException('今日已上班打卡，请勿重复打卡');
+        if (existing) {
+          return await this.prisma.hrmsDailyAttendance.update({ where: { id: existing.id }, data: { ...data, status, checkInAt: now, checkInImage: input.image, checkOutAt: null, checkOutImage: null } });
+        }
+        return await this.prisma.hrmsDailyAttendance.create({ data: { ...data, status, checkInAt: now, checkInImage: input.image } });
+      }
       const result = await this.prisma.hrmsDailyAttendance.updateMany({ where: { employeeId: employee.id, date, checkInAt: { not: null }, checkOutAt: null }, data: { checkOutAt: now, checkOutImage: input.image, distance, inRange } });
       if (!result.count) throw new ConflictException('请先上班打卡，或今天已下班打卡');
       return { success: true };
@@ -453,7 +532,12 @@ export class HrmsManagementService {
     for (let index = 0; index < rows.length; index++) {
       const row = rows[index];
       try {
-        if (kind === 'employees') await this.prisma.$transaction(tx => this.saveEmployee({ ...row, employeeNo: row.employeeNo || undefined, projectId: row.projectId || filter.projectId || null, departmentId: row.departmentId || null, positionId: row.positionId || null, hireDate: row.hireDate || null, gender: row.gender || 'unknown', shiftPreferences: row.shiftPreferences ? row.shiftPreferences.split('|') : [] }, undefined, tx));
+        if (kind === 'employees') {
+          // 工号已存在时按更新处理：否则重复导入同一份员工表会全部报“工号重复”，无法批量维护。
+          const employeeNo = row.employeeNo?.trim();
+          const existing = employeeNo ? await this.prisma.hrmsEmployee.findUnique({ where: { employeeNo }, select: { id: true } }) : null;
+          await this.prisma.$transaction(tx => this.saveEmployee({ ...row, employeeNo: row.employeeNo || undefined, projectId: row.projectId || filter.projectId || null, departmentId: row.departmentId || null, positionId: row.positionId || null, hireDate: row.hireDate || null, gender: row.gender || 'unknown', shiftPreferences: row.shiftPreferences ? row.shiftPreferences.split('|') : [] }, existing?.id, tx));
+        }
         else if (kind === 'schedules') {
           const employee = await this.prisma.hrmsEmployee.findUnique({ where: { employeeNo: row.employeeNo } });
           if (!employee || (filter.projectId && employee.projectId !== filter.projectId)) throw new BadRequestException('工号不存在或不属于当前项目');

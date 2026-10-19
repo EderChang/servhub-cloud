@@ -105,6 +105,16 @@ export class CreateShiftTemplateDto {
   @IsOptional()
   @IsBoolean()
   isActive?: boolean;
+
+  @ApiPropertyOptional({ description: '所属项目；留空表示公共班次，可用于任意项目' })
+  @IsOptional()
+  @IsString()
+  projectId?: string;
+
+  @ApiPropertyOptional({ description: '休息班次不参与覆盖计算' })
+  @IsOptional()
+  @IsBoolean()
+  isRest?: boolean;
 }
 
 export class UpdateShiftTemplateDto {
@@ -135,6 +145,14 @@ export class UpdateShiftTemplateDto {
   @IsOptional()
   @IsBoolean()
   isActive?: boolean;
+
+  @IsOptional()
+  @IsString()
+  projectId?: string | null;
+
+  @IsOptional()
+  @IsBoolean()
+  isRest?: boolean;
 }
 
 export class CreateScheduleDto {
