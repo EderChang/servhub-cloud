@@ -27,6 +27,50 @@ export function parseCoverageDays(value: string | null | undefined): number[] {
   return Array.from(new Set(days)).sort((a, b) => a - b);
 }
 
+// ---------- 覆盖模式（自定义星期 / 全覆盖 / 六休一 / 五休二） ----------
+export const COVERAGE_MODES = ['custom', 'all', 'rest1', 'rest2'] as const;
+export type CoverageMode = (typeof COVERAGE_MODES)[number];
+export const COVERAGE_MODE_LABELS: Record<string, string> = {
+  custom: '自定义星期',
+  all: '全覆盖（无休）',
+  rest1: '六休一',
+  rest2: '五休二',
+};
+export const ALL_WEEK_DAYS = [0, 1, 2, 3, 4, 5, 6];
+// 各休息模式的默认休息日：六休一默认休周日，五休二默认休周六、周日
+export const DEFAULT_REST_DAYS: Record<string, number[]> = { rest1: [0], rest2: [6, 0] };
+export const REST_DAY_LIMIT: Record<string, number> = { rest1: 1, rest2: 2 };
+
+/** 按模式解析出「需要覆盖服务时间」的星期（0=周日 … 6=周六） */
+export function resolveCoverageDays(project: {
+  coverageMode?: string | null;
+  coverageDays?: string | null;
+  coverageRestDays?: string | null;
+}): number[] {
+  const mode = project.coverageMode && COVERAGE_MODES.includes(project.coverageMode as CoverageMode)
+    ? project.coverageMode
+    : 'custom';
+  if (mode === 'all') return [...ALL_WEEK_DAYS];
+  if (mode === 'rest1' || mode === 'rest2') {
+    const parsed = parseCoverageDays(project.coverageRestDays);
+    const restDays = parsed.length ? parsed : DEFAULT_REST_DAYS[mode];
+    const effective = restDays.slice(0, REST_DAY_LIMIT[mode] ?? restDays.length);
+    return ALL_WEEK_DAYS.filter((day) => !effective.includes(day));
+  }
+  return parseCoverageDays(project.coverageDays);
+}
+
+/** 按模式解析出「休息」的星期（仅 rest1/rest2 有实际休息日） */
+export function resolveRestDays(project: {
+  coverageMode?: string | null;
+  coverageRestDays?: string | null;
+}): number[] {
+  const mode = project.coverageMode ?? 'custom';
+  if (mode !== 'rest1' && mode !== 'rest2') return [];
+  const parsed = parseCoverageDays(project.coverageRestDays);
+  return (parsed.length ? parsed : DEFAULT_REST_DAYS[mode]).slice(0, REST_DAY_LIMIT[mode] ?? parsed.length);
+}
+
 export function hasCoverageRequirement(project: { coverageStartTime?: string | null; coverageEndTime?: string | null }): boolean {
   return Boolean(project.coverageStartTime && project.coverageEndTime);
 }

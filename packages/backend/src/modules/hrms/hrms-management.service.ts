@@ -5,7 +5,7 @@ import * as argon2 from 'argon2';
 import * as XLSX from 'xlsx';
 import { PrismaService } from '../../prisma/prisma.service';
 import * as schemas from './hrms-management.schemas';
-import { allocateMonth, dayCoverageSatisfied, distanceMeters, netSalary, parseCoverageDays, ratingFor, roundMoney } from './hrms-management.domain';
+import { allocateMonth, dayCoverageSatisfied, distanceMeters, netSalary, parseCoverageDays, resolveCoverageDays, ratingFor, roundMoney } from './hrms-management.domain';
 
 const employeeInclude = { project: true, organization: true, position: true } as const;
 const defaultSettings = { companyName: '公司', workTime: '09:00-18:00', graceMinutes: 10, lateThreshold: 30, latitude: 0, longitude: 0, radius: 200, requireLocation: false, insuranceRate: 0.105, taxRate: 0, taxAllowance: 5000 };
@@ -115,6 +115,8 @@ export class HrmsManagementService {
       coverageStartTime: project.coverageStartTime ?? null,
       coverageEndTime: project.coverageEndTime ?? null,
       coverageDays: project.coverageDays || '1,2,3,4,5',
+      coverageMode: project.coverageMode || 'custom',
+      coverageRestDays: project.coverageRestDays ?? null,
     };
     const shared = {
       name: project.name,
@@ -259,7 +261,7 @@ export class HrmsManagementService {
       try { result = allocateMonth({ workers: employees.map(item => ({ id: item.id, offset: item.hireDate ? Math.max(0, Math.ceil((item.hireDate.getTime() - range.start.getTime()) / 86400000)) : 0, preferences: JSON.parse(item.shiftPreferences) })), shifts, days: range.days, workDays: project.restRule === '5work2rest' ? 5 : 6, dailyHours: project.dailyHours, budgetHours: project.budgetHours, minimum: project.minimumPerShift, noLateToEarly: project.noLateToEarly, fixed }); }
       catch (error) { throw new BadRequestException((error as Error).message); }
       if (project.coverageStartTime && project.coverageEndTime) {
-        const coverageDays = parseCoverageDays(project.coverageDays);
+        const coverageDays = resolveCoverageDays(project);
         const violations: string[] = [];
         for (let day = 0; day < range.days; day += 1) {
           const date = `${month}-${String(day + 1).padStart(2, '0')}`;
@@ -303,7 +305,7 @@ export class HrmsManagementService {
         for (const projectId of projectIds) {
           const project = await tx.hrmsProject.findUniqueOrThrow({ where: { id: projectId } });
           if (!project.coverageStartTime || !project.coverageEndTime) continue;
-          if (!parseCoverageDays(project.coverageDays).includes(weekday)) continue;
+          if (!resolveCoverageDays(project).includes(weekday)) continue;
           const dayShifts = await tx.hrmsSchedule.findMany({
             where: { workDate, employee: { projectId }, shiftTemplate: { isRest: false } },
             include: { shiftTemplate: true },

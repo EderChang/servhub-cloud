@@ -72,6 +72,9 @@ export interface ServiceProject {
   coverageStartTime?: string | null;
   coverageEndTime?: string | null;
   coverageDays?: string;
+  // 覆盖模式：custom=自定义星期 / all=全覆盖（无休）/ rest1=六休一 / rest2=五休二
+  coverageMode?: string;
+  coverageRestDays?: string | null;
   hrmsProjectId?: string | null;
   contracts: ServiceContract[];
   contractAmount?: number;

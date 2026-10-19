@@ -217,6 +217,16 @@ export class CreateServiceProjectDto {
   @IsOptional()
   @Matches(/^[0-6](,[0-6])*$/, { message: '覆盖星期必须为 0-6（0=周日）的逗号分隔组合' })
   coverageDays?: string;
+
+  // 覆盖模式：custom=自定义星期 / all=全覆盖（无休）/ rest1=六休一 / rest2=五休二
+  @IsOptional()
+  @IsIn(['custom', 'all', 'rest1', 'rest2'], { message: '覆盖模式不合法' })
+  coverageMode?: string;
+
+  // 休息的星期（rest1 需 1 天、rest2 需 2 天）
+  @IsOptional()
+  @Matches(/^[0-6](,[0-6])*$/, { message: '休息日必须为 0-6（0=周日）的逗号分隔组合' })
+  coverageRestDays?: string;
 }
 
 export class UpdateServiceProjectDto extends PartialType(CreateServiceProjectDto) {}

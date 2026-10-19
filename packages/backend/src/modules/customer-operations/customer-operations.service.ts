@@ -1056,13 +1056,29 @@ export class CustomerOperationsService implements OnModuleInit {
     }));
   }
 
-  // 每日覆盖服务时间：开始与结束必须同时填写
-  private validateCoverage(coverage: { coverageStartTime?: string; coverageEndTime?: string; coverageDays?: string }) {
+  // 每日覆盖服务时间：开始与结束必须同时填写；休息模式的休息天数需匹配
+  private validateCoverage(coverage: {
+    coverageStartTime?: string; coverageEndTime?: string; coverageDays?: string;
+    coverageMode?: string; coverageRestDays?: string;
+  }) {
     if (Boolean(coverage.coverageStartTime) !== Boolean(coverage.coverageEndTime)) {
       throw new BadRequestException('每日覆盖服务时间的开始与结束必须同时填写');
     }
     if (coverage.coverageDays !== undefined && !/^[0-6](,[0-6])*$/.test(coverage.coverageDays)) {
       throw new BadRequestException('覆盖星期必须为 0-6（0=周日）的逗号分隔组合');
+    }
+    if (coverage.coverageMode !== undefined && !['custom', 'all', 'rest1', 'rest2'].includes(coverage.coverageMode)) {
+      throw new BadRequestException('覆盖模式不合法');
+    }
+    if (coverage.coverageRestDays !== undefined && coverage.coverageRestDays !== null && !/^[0-6](,[0-6])*$/.test(coverage.coverageRestDays)) {
+      throw new BadRequestException('休息日必须为 0-6（0=周日）的逗号分隔组合');
+    }
+    const restCount = (coverage.coverageRestDays ?? '').split(',').filter(Boolean).length;
+    if (coverage.coverageMode === 'rest1' && coverage.coverageRestDays !== undefined && restCount !== 1) {
+      throw new BadRequestException('六休一需指定 1 个休息日');
+    }
+    if (coverage.coverageMode === 'rest2' && coverage.coverageRestDays !== undefined && restCount !== 2) {
+      throw new BadRequestException('五休二需指定 2 个休息日');
     }
   }
 
@@ -1071,6 +1087,7 @@ export class CustomerOperationsService implements OnModuleInit {
     name?: string; customerName?: string; status?: string; startDate?: string | null;
     description?: string | null; code?: string;
     coverageStartTime?: string | null; coverageEndTime?: string | null; coverageDays?: string | null;
+    coverageMode?: string | null; coverageRestDays?: string | null;
   }) {
     const statusMap: Record<string, string> = { planning: 'active', active: 'active', on_hold: 'paused', completed: 'completed' };
     return {
@@ -1083,6 +1100,8 @@ export class CustomerOperationsService implements OnModuleInit {
       ...(dto.coverageStartTime !== undefined ? { coverageStartTime: dto.coverageStartTime || null } : {}),
       ...(dto.coverageEndTime !== undefined ? { coverageEndTime: dto.coverageEndTime || null } : {}),
       ...(dto.coverageDays !== undefined ? { coverageDays: dto.coverageDays || '1,2,3,4,5' } : {}),
+      ...(dto.coverageMode !== undefined ? { coverageMode: dto.coverageMode || 'custom' } : {}),
+      ...(dto.coverageRestDays !== undefined ? { coverageRestDays: dto.coverageRestDays || null } : {}),
     };
   }
 
@@ -1103,6 +1122,8 @@ export class CustomerOperationsService implements OnModuleInit {
           coverageStartTime: dto.coverageStartTime || null,
           coverageEndTime: dto.coverageEndTime || null,
           coverageDays: dto.coverageDays || '1,2,3,4,5',
+          coverageMode: dto.coverageMode || 'custom',
+          coverageRestDays: dto.coverageRestDays ?? null,
           createdById: user.id,
         },
       });
@@ -1118,6 +1139,8 @@ export class CustomerOperationsService implements OnModuleInit {
           coverageStartTime: dto.coverageStartTime || null,
           coverageEndTime: dto.coverageEndTime || null,
           coverageDays: dto.coverageDays || '1,2,3,4,5',
+          coverageMode: dto.coverageMode || 'custom',
+          coverageRestDays: dto.coverageRestDays ?? null,
           serviceProjectId: project.id,
         },
       });
@@ -1144,6 +1167,8 @@ export class CustomerOperationsService implements OnModuleInit {
           ...(dto.coverageStartTime !== undefined ? { coverageStartTime: dto.coverageStartTime || null } : {}),
           ...(dto.coverageEndTime !== undefined ? { coverageEndTime: dto.coverageEndTime || null } : {}),
           ...(dto.coverageDays !== undefined ? { coverageDays: dto.coverageDays || '1,2,3,4,5' } : {}),
+          ...(dto.coverageMode !== undefined ? { coverageMode: dto.coverageMode || 'custom' } : {}),
+          ...(dto.coverageRestDays !== undefined ? { coverageRestDays: dto.coverageRestDays || null } : {}),
         },
       });
       const hrmsData = this.hrmsProjectDataFromService({ ...dto, code: dto.code ?? project.code });
@@ -1162,6 +1187,8 @@ export class CustomerOperationsService implements OnModuleInit {
             coverageStartTime: project.coverageStartTime,
             coverageEndTime: project.coverageEndTime,
             coverageDays: project.coverageDays || '1,2,3,4,5',
+            coverageMode: project.coverageMode || 'custom',
+            coverageRestDays: project.coverageRestDays ?? null,
             serviceProjectId: project.id,
           },
         });

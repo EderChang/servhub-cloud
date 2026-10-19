@@ -12,6 +12,11 @@ const coverageDaysSchema = z.string().refine(value => {
   const days = value.split(',').map(item => item.trim()).filter(Boolean);
   return days.length > 0 && days.length <= 7 && days.every(item => /^[0-6]$/.test(item)) && new Set(days).size === days.length;
 }, '覆盖星期必须为 0-6（0=周日）的逗号分隔组合');
+const coverageModeSchema = z.enum(['custom', 'all', 'rest1', 'rest2']).default('custom');
+const coverageRestDaysSchema = z.string().refine(value => {
+  const days = value.split(',').map(item => item.trim()).filter(Boolean);
+  return days.length > 0 && days.length <= 2 && days.every(item => /^[0-6]$/.test(item)) && new Set(days).size === days.length;
+}, '休息日必须为 0-6（0=周日）且最多 2 天').nullable().optional();
 export const projectSchema = z.object({
   name: text, shortName: z.string().max(40).default(''), customer: z.string().max(150).default(''),
   type: z.string().max(40).default('service'), startDate: dateSchema.nullable().optional(),
@@ -24,7 +29,11 @@ export const projectSchema = z.object({
   coverageStartTime: timeSchema.nullable().optional(),
   coverageEndTime: timeSchema.nullable().optional(),
   coverageDays: coverageDaysSchema.default('1,2,3,4,5'),
-}).refine(value => Boolean(value.coverageStartTime) === Boolean(value.coverageEndTime), '覆盖开始与结束时间必须同时填写');
+  coverageMode: coverageModeSchema,
+  coverageRestDays: coverageRestDaysSchema,
+}).refine(value => Boolean(value.coverageStartTime) === Boolean(value.coverageEndTime), '覆盖开始与结束时间必须同时填写')
+  .refine(value => value.coverageMode !== 'rest1' || (value.coverageRestDays ?? '0').split(',').filter(Boolean).length === 1, '六休一需指定 1 个休息日')
+  .refine(value => value.coverageMode !== 'rest2' || (value.coverageRestDays ?? '6,0').split(',').filter(Boolean).length === 2, '五休二需指定 2 个休息日');
 export const departmentSchema = z.object({ name: text, managerId: text.nullable().optional(), sortOrder: z.number().int().min(0).default(0) });
 export const positionSchema = z.object({ name: text, level: z.number().int().min(1).default(1), baseSalary: money.default(0), description: z.string().max(2000).default('') });
 export const employeeSchema = z.object({

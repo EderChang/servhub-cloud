@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useState } from 'react';
 import {
+  Alert,
   App,
   Button,
   Card,
@@ -27,6 +28,7 @@ import {
   type ServiceProject,
   type UserWithRelations,
 } from '../../api';
+import { COVERAGE_MODE_OPTIONS, WEEKDAY_OPTIONS, coverageModeText } from '../../utils/coverage';
 import { useAuthStore } from '../../stores/auth';
 
 const projectStatus = {
@@ -56,11 +58,11 @@ const WEEKDAY_LABELS: Array<{ value: string; label: string }> = [
 
 function coverageLabel(row: { coverageStartTime?: string | null; coverageEndTime?: string | null; coverageDays?: string }) {
   if (!row.coverageStartTime || !row.coverageEndTime) return <Typography.Text type="secondary">未设置</Typography.Text>;
-  const days = (row.coverageDays || '1,2,3,4,5').split(',').map((day) => WEEKDAY_LABELS.find((item) => item.value === day)?.label ?? day);
+  const days = coverageModeText(row);
   return (
     <Space direction="vertical" size={0}>
       <Typography.Text>{row.coverageStartTime} - {row.coverageEndTime}</Typography.Text>
-      <Typography.Text type="secondary">{days.join('、')}</Typography.Text>
+      <Typography.Text type="secondary">{days}</Typography.Text>
     </Space>
   );
 }
@@ -116,8 +118,10 @@ export default function ProjectsPanel() {
             startDate: record.startDate ? dayjs(record.startDate) : null,
             endDate: record.endDate ? dayjs(record.endDate) : null,
             coverageDays: (record.coverageDays || '1,2,3,4,5').split(','),
+            coverageMode: record.coverageMode || 'custom',
+            coverageRestDays: record.coverageRestDays ? String(record.coverageRestDays).split(',') : [],
           }
-        : { status: 'planning', budget: 0, coverageDays: ['1', '2', '3', '4', '5'] },
+        : { status: 'planning', budget: 0, coverageMode: 'custom', coverageDays: ['1', '2', '3', '4', '5'], coverageRestDays: [] },
     );
     setProjectOpen(true);
   };
@@ -129,7 +133,9 @@ export default function ProjectsPanel() {
       startDate: values.startDate?.toISOString(),
       endDate: values.endDate?.toISOString(),
       coverageDays: Array.isArray(values.coverageDays) ? values.coverageDays.join(',') : values.coverageDays,
+      coverageRestDays: Array.isArray(values.coverageRestDays) ? values.coverageRestDays.join(',') || null : (values.coverageRestDays ?? null),
     };
+    if (!['rest1', 'rest2'].includes(String(payload.coverageMode ?? 'custom'))) payload.coverageRestDays = null;
     if (editingProject) {
       await customerOperationsApi.updateProject(editingProject.id, payload);
       message.success('项目已更新');
@@ -304,9 +310,23 @@ export default function ProjectsPanel() {
           <Row gutter={16}>
             <Col span={8}><Form.Item name="coverageStartTime" label="覆盖开始"><Input type="time" /></Form.Item></Col>
             <Col span={8}><Form.Item name="coverageEndTime" label="覆盖结束"><Input type="time" /></Form.Item></Col>
-            <Col span={8}><Form.Item name="coverageDays" label="覆盖星期">
-              <Checkbox.Group options={WEEKDAY_LABELS} />
+            <Col span={8}><Form.Item name="coverageMode" label="覆盖模式">
+              <Select options={COVERAGE_MODE_OPTIONS} onChange={() => projectForm.setFieldsValue({ coverageRestDays: [] })} />
             </Form.Item></Col>
+            <Col span={16}><Form.Item noStyle shouldUpdate>{(() => {
+              const mode = projectForm.getFieldValue('coverageMode') ?? 'custom';
+              if (mode === 'rest1' || mode === 'rest2') return (
+                <Form.Item name="coverageRestDays" label={mode === 'rest1' ? '休息日（六休一：选 1 天）' : '休息日（五休二：选 2 天）'} rules={[{ validator: (_rule, value: string[]) => (value?.length === (mode === 'rest1' ? 1 : 2) ? Promise.resolve() : Promise.reject(new Error(mode === 'rest1' ? '六休一需选择 1 个休息日' : '五休二需选择 2 个休息日'))) }]}>
+                  <Checkbox.Group options={WEEKDAY_LABELS} />
+                </Form.Item>
+              );
+              if (mode === 'all') return <Alert type="info" showIcon message="全覆盖：每天都需要覆盖服务时间" />;
+              return (
+                <Form.Item name="coverageDays" label="覆盖星期">
+                  <Checkbox.Group options={WEEKDAY_LABELS} />
+                </Form.Item>
+              );
+            })()}</Form.Item></Col>
           </Row>
           <Typography.Text type="secondary">
             填写后，人力资源的自动排班与手动排班将要求当天在班班次完整覆盖该时间窗口；留空表示不校验。项目信息会与「人力资源 - 组织与人员 - 项目」保持同步。

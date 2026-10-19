@@ -871,7 +871,10 @@ model HrmsProject {
   // 每日覆盖服务时间要求：排班（自动生成/手动调整）时，当天的在班班次必须完整覆盖该时间窗口
   coverageStartTime String? // HH:mm，为空表示不校验覆盖时间
   coverageEndTime String? // HH:mm，小于开始时间表示跨天
-  coverageDays String @default("1,2,3,4,5") // 需要覆盖的星期，0=周日 … 6=周六，逗号分隔
+  coverageDays String @default("1,2,3,4,5") // 需要覆盖的星期，0=周日 … 6=周六，逗号分隔（custom 模式生效）
+  // 覆盖模式：custom=自定义星期 / all=全覆盖（无休）/ rest1=六休一 / rest2=五休二
+  coverageMode String @default("custom")
+  coverageRestDays String? // 休息的星期，0=周日 … 6=周六，逗号分隔（rest1/rest2 模式生效）
   // 与运营管理-项目与合同的关联（双向同步，单一事实来源互备）
   serviceProjectId String? @unique
   employees HrmsEmployee[]
@@ -1199,7 +1202,10 @@ model ServiceProject {
   // 每日覆盖服务时间要求（与 HRMS 项目保持一致，双向同步）
   coverageStartTime String? // HH:mm
   coverageEndTime   String? // HH:mm
-  coverageDays      String  @default("1,2,3,4,5")
+  coverageDays      String  @default("1,2,3,4,5") // custom 模式：需要覆盖的星期
+  // 覆盖模式：custom=自定义星期 / all=全覆盖（无休）/ rest1=六休一 / rest2=五休二
+  coverageMode      String  @default("custom")
+  coverageRestDays  String? // rest1/rest2 模式：每周休息的星期
   // 与 HRMS 组织与人员-项目的关联
   hrmsProjectId String?  @unique
   createdById   String?
