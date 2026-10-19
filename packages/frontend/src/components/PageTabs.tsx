@@ -1,7 +1,8 @@
-import { useCallback, useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useSyncExternalStore } from 'react';
 import { useLocation, useNavigate, useOutlet } from 'react-router-dom';
 import { Tabs, theme, Tooltip } from 'antd';
 import { CloseOutlined, ReloadOutlined } from '@ant-design/icons';
+import { useEntityStore } from '../stores/entity';
 
 export interface TabItem {
   key: string;
@@ -9,6 +10,11 @@ export interface TabItem {
   path: string;
   closable: boolean;
 }
+
+const HOME_PATH = '/operations';
+const STORAGE_KEY = 'servhub:page-tabs';
+const DASHBOARD_CACHE_KEY = 'servhub:dashboard-definitions';
+const MAX_TABS = 20;
 
 const PATH_LABELS: Record<string, string> = {
   operations: '运营总览',
@@ -46,12 +52,45 @@ const HRMS_LABELS: Record<string, string> = {
   'data-sources': '数据接入',
 };
 
-function pathToLabel(pathname: string): string {
+// 人事管理工作台每个分区都是独立路由，标签要显示到具体分区，
+// 否则「项目管理 / 排班管理」会挤成一堆同名标签。
+const HRMS_SECTION_LABELS: Record<string, string> = {
+  overview: '人事总览',
+  projects: '项目管理',
+  employees: '员工管理',
+  departments: '部门管理',
+  positions: '岗位管理',
+  schedules: '排班管理',
+  attendance: '考勤管理',
+  leaves: '请假管理',
+  payrolls: '工资管理',
+  performance: '绩效管理',
+  reports: '报表中心',
+  settings: '人事设置',
+};
+
+export function normalizePath(pathname: string): string {
+  if (!pathname || pathname === '/') return HOME_PATH;
+  return pathname;
+}
+
+function readDashboardName(key: string): string | undefined {
+  try {
+    const list = JSON.parse(sessionStorage.getItem(DASHBOARD_CACHE_KEY) || '[]');
+    if (!Array.isArray(list)) return undefined;
+    return list.find((item: any) => item?.key === key)?.name;
+  } catch {
+    return undefined;
+  }
+}
+
+export function pathToLabel(pathname: string): string {
   const segs = pathname.split('/').filter(Boolean);
   if (segs.length === 0) return '运营总览';
   if (segs[0] === 'operations') {
     return segs[1] === 'manage' ? '运营管理' : '运营总览';
   }
+  if (segs[0] === 'tickets') return '工单';
   if (segs[0] === 'record' && segs[1]) {
     // 尝试从实体 store 中查找中文标签（延迟读取避免循环依赖）
     try {
@@ -62,180 +101,196 @@ function pathToLabel(pathname: string): string {
     } catch {}
     return segs[1] === 'Ticket' ? '工单' : PATH_LABELS[segs[1]] || segs[1];
   }
-  if (segs[0] === 'bi' && segs[1] === 'custom' && segs[2]) {
-    return '自定义看板';
-  }
-  if (segs[0] === 'bi' && segs[1]) {
+  if (segs[0] === 'bi') {
+    if (segs[1] === 'custom' && segs[2]) return readDashboardName(segs[2]) || '自定义看板';
     return BI_LABELS[segs[1]] || '数据看板';
   }
   if (segs[0] === 'hrms' && segs[1] === 'manage') {
-    return '人力资源';
+    return HRMS_SECTION_LABELS[segs[2]] || '人事总览';
   }
-  if (segs[0] === 'hrms' && segs[1]) {
+  if (segs[0] === 'hrms') {
     return HRMS_LABELS[segs[1]] || 'HRMS';
   }
-  if (segs[0] === 'cost-comparison' && segs[1] === 'trend') {
-    return '月份成本对比';
+  if (segs[0] === 'cost-comparison') {
+    return segs[1] === 'trend' ? '月份成本对比' : '成本测算中心';
   }
-  if (segs[0] === 'iframe' && segs[1]) {
-    return '嵌入页';
-  }
+  if (segs[0] === 'iframe') return '嵌入页';
   return PATH_LABELS[segs[0]] || segs[0];
 }
 
-const HOME_PATH = '/operations';
-
-export function KeepAliveOutlet({
-  activeKey,
-  tabKeys,
-  refreshKeys,
-}: {
-  activeKey: string;
-  tabKeys: Set<string>;
+interface TabState {
+  tabs: TabItem[];
   refreshKeys: Record<string, number>;
-}) {
-  const outlet = useOutlet();
-  const [cache, setCache] = useState<Record<string, React.ReactNode>>({});
-  useEffect(() => {
-    if (outlet) {
-      setCache((prev) => (prev[activeKey] ? prev : { ...prev, [activeKey]: outlet }));
-    }
-    // outlet 在每次父组件渲染时都可能产生新引用；缓存只应在进入新路由时写入。
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [activeKey]);
-
-  // 清理已关闭标签的缓存
-  useEffect(() => {
-    setCache((prev) => {
-      let changed = false;
-      const next: Record<string, React.ReactNode> = {};
-      for (const [k, v] of Object.entries(prev)) {
-        if (tabKeys.has(k)) {
-          next[k] = v;
-        } else {
-          changed = true;
-        }
-      }
-      return changed ? next : prev;
-    });
-  }, [tabKeys]);
-
-  return (
-    <>
-      {Object.entries(cache).map(([key, element]) => {
-        // 使用 refreshKey 作为 key 的一部分，刷新时强制重新挂载
-        const rKey = `${key}__${refreshKeys[key] ?? 0}`;
-        return (
-          <div
-            key={rKey}
-            className={`servhub-page-stage${key === activeKey ? ' is-active' : ''}`}
-            style={{ display: key === activeKey ? 'block' : 'none' }}
-          >
-            {element}
-          </div>
-        );
-      })}
-    </>
-  );
 }
 
-export function PageTabsContent() {
-  const location = useLocation();
-  const currentPath = location.pathname;
+function createHomeTab(): TabItem {
+  return { key: HOME_PATH, label: '运营总览', path: HOME_PATH, closable: false };
+}
 
-  // 读取全局的 tabs 状态（通过 localStorage 事件或 context）
-  return <KeepAliveContent />;
+function loadPersistedTabs(): TabItem[] | null {
+  try {
+    const raw = sessionStorage.getItem(STORAGE_KEY);
+    if (!raw) return null;
+    const parsed = JSON.parse(raw);
+    if (!Array.isArray(parsed)) return null;
+    const tabs: TabItem[] = parsed
+      .filter((item: any) => item && typeof item.key === 'string' && typeof item.path === 'string')
+      .slice(0, MAX_TABS)
+      .map((item: any) => ({
+        key: item.key,
+        label: typeof item.label === 'string' && item.label ? item.label : pathToLabel(item.key),
+        path: item.path,
+        closable: item.key !== HOME_PATH,
+      }));
+    if (tabs.length === 0) return null;
+    if (!tabs.some((tab) => tab.key === HOME_PATH)) tabs.unshift(createHomeTab());
+    return tabs;
+  } catch {
+    return null;
+  }
 }
 
 class TabStore {
-  tabs: TabItem[] = [{ key: HOME_PATH, label: '运营总览', path: HOME_PATH, closable: false }];
-  refreshKeys: Record<string, number> = {};
+  private state: TabState = { tabs: loadPersistedTabs() ?? [createHomeTab()], refreshKeys: {} };
+  private listeners = new Set<() => void>();
+  private customLabels: Record<string, string> = {};
   activeKey: string = HOME_PATH;
-  refreshTick: number = 0;
-  refreshTargetKey: string | null = null;
-  listeners: Set<() => void> = new Set();
-  pathLabels: Record<string, string> = {};
 
-  setTabs(tabs: TabItem[]) {
-    if (this.tabs === tabs) return;
-    this.tabs = tabs;
-    this.listeners.forEach((l) => l());
-  }
-  setRefreshKeys(keys: Record<string, number>) {
-    if (this.refreshKeys === keys) return;
-    this.refreshKeys = keys;
-    this.listeners.forEach((l) => l());
-  }
-  setActiveKey(key: string) {
-    this.activeKey = key;
-    this.listeners.forEach((l) => l());
-  }
-  setPathLabel(path: string, label: string) {
-    const normalizedLabel = label.trim();
-    if (!normalizedLabel || this.pathLabels[path] === normalizedLabel) return;
-    this.pathLabels = { ...this.pathLabels, [path]: normalizedLabel };
-    this.tabs = this.tabs.map((tab) => tab.key === path ? { ...tab, label: normalizedLabel } : tab);
+  subscribe = (listener: () => void) => {
+    this.listeners.add(listener);
+    return () => {
+      this.listeners.delete(listener);
+    };
+  };
+
+  getSnapshot = () => this.state;
+
+  private emit() {
     this.listeners.forEach((listener) => listener());
   }
-  getPathLabel(path: string) {
-    return this.pathLabels[path];
+
+  private persist() {
+    try {
+      sessionStorage.setItem(STORAGE_KEY, JSON.stringify(this.state.tabs));
+    } catch {}
   }
+
+  private commit(patch: Partial<TabState>, notify = true) {
+    this.state = { ...this.state, ...patch };
+    this.persist();
+    if (notify) this.emit();
+  }
+
+  /**
+   * 保证当前路由一定有对应标签。渲染阶段调用时不发通知（notify=false），
+   * 避免在 render 中触发订阅者 setState；副作用阶段再用 syncRoute 补通知。
+   */
+  ensure(pathname: string, notify = false): boolean {
+    const path = normalizePath(pathname);
+    this.activeKey = path;
+    const label = this.customLabels[path] || pathToLabel(path);
+    const current = this.state.tabs;
+    const index = current.findIndex((tab) => tab.key === path);
+    if (index >= 0) {
+      if (current[index].label === label) return false;
+      this.commit({ tabs: current.map((tab, i) => (i === index ? { ...tab, label } : tab)) }, notify);
+      return true;
+    }
+    let tabs = [...current, { key: path, label, path, closable: path !== HOME_PATH }];
+    if (tabs.length > MAX_TABS) {
+      const removable = tabs.findIndex((tab) => tab.closable && tab.key !== path);
+      if (removable >= 0) tabs = tabs.filter((_, i) => i !== removable);
+    }
+    this.commit({ tabs }, notify);
+    return true;
+  }
+
+  /** 路由变化后调用：补齐标签并通知所有订阅者（含 KeepAlive 缓存） */
+  syncRoute(pathname: string) {
+    this.ensure(pathname, true);
+  }
+
+  /** 页面自行上报更准确的标题（嵌入页、效能看板等异步场景） */
+  setPathLabel(path: string, label: string) {
+    const normalizedPath = normalizePath(path);
+    const normalizedLabel = label.trim();
+    if (!normalizedLabel || this.customLabels[normalizedPath] === normalizedLabel) return;
+    this.customLabels = { ...this.customLabels, [normalizedPath]: normalizedLabel };
+    const index = this.state.tabs.findIndex((tab) => tab.key === normalizedPath);
+    if (index < 0) {
+      this.ensure(normalizedPath, true);
+      return;
+    }
+    if (this.state.tabs[index].label === normalizedLabel) return;
+    this.commit({
+      tabs: this.state.tabs.map((tab, i) => (i === index ? { ...tab, label: normalizedLabel } : tab)),
+    });
+  }
+
+  getPathLabel(path: string) {
+    return this.customLabels[normalizePath(path)];
+  }
+
   triggerRefresh(key: string) {
-    this.refreshKeys = { ...this.refreshKeys, [key]: (this.refreshKeys[key] ?? 0) + 1 };
-    this.refreshTargetKey = key;
-    this.refreshTick += 1;
-    this.listeners.forEach((l) => l());
+    this.commit({ refreshKeys: { ...this.state.refreshKeys, [key]: (this.state.refreshKeys[key] ?? 0) + 1 } });
+  }
+
+  /** 关闭标签；若关闭的是当前页，返回应跳转的邻页 */
+  close(key: string): TabItem | null {
+    const tabs = this.state.tabs;
+    const index = tabs.findIndex((tab) => tab.key === key);
+    if (index < 0) return null;
+    const target = tabs[index];
+    if (!target.closable) return null;
+    const next = tabs.filter((tab) => tab.key !== key);
+    const fallback = key === this.activeKey ? next[Math.min(index, next.length - 1)] ?? null : null;
+    this.commit({ tabs: next });
+    return fallback;
+  }
+
+  /** 实体列表、看板定义异步加载完成后重算已有标签名称 */
+  refreshLabels() {
+    const tabs = this.state.tabs.map((tab) => {
+      if (this.customLabels[tab.key]) return tab;
+      const label = pathToLabel(tab.key);
+      return tab.label === label ? tab : { ...tab, label };
+    });
+    if (tabs.some((tab, index) => tab !== this.state.tabs[index])) this.commit({ tabs });
   }
 }
 
 export const tabStore = new TabStore();
 
+function useTabState() {
+  return useSyncExternalStore(tabStore.subscribe, tabStore.getSnapshot, tabStore.getSnapshot);
+}
+
 export function KeepAliveContent() {
   const outlet = useOutlet();
   const location = useLocation();
-  const [, forceUpdate] = useState(0);
-  const { tabs, refreshKeys } = tabStore;
   // 内容缓存必须使用真实路由。若把根路由 `/` 提前归一化为首页路由，
   // 首次登录时会把仅负责跳转的 <Navigate> 缓存到首页 key 下；跳转完成后
   // 因 key 没有变化，真实页面 outlet 永远不会写入，表现为只有导航、内容空白。
   const activeKey = location.pathname;
-
-  useEffect(() => {
-    const listener = () => forceUpdate((v) => v + 1);
-    tabStore.listeners.add(listener);
-    return () => { tabStore.listeners.delete(listener); };
-  }, []);
+  const { tabs, refreshKeys } = useTabState();
 
   const tabKeys = useMemo(() => {
-    const keys = new Set(tabs.map((t) => t.key));
-    // 路由刚切换时 PageTabs 的标签状态会晚一个 effect 更新，当前页必须先保留。
+    const keys = new Set(tabs.map((tab) => tab.key));
+    // 路由刚切换时标签可能还没同步过来，当前页必须先保留。
     keys.add(activeKey);
+    keys.add(normalizePath(activeKey));
     return keys;
   }, [activeKey, tabs]);
-  const [cache, setCache] = useState<Record<string, React.ReactNode>>({});
 
-  useEffect(() => {
-    if (outlet) {
-      setCache((prev) => (prev[activeKey] ? prev : { ...prev, [activeKey]: outlet }));
-    }
-    // useOutlet 返回的元素引用可能随父组件渲染变化，不能作为缓存写入依赖。
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [activeKey]);
-
-  useEffect(() => {
-    setCache((prev) => {
-      let changed = false;
-      const next: Record<string, React.ReactNode> = {};
-      for (const [k, v] of Object.entries(prev)) {
-        if (tabKeys.has(k)) {
-          next[k] = v;
-        } else {
-          changed = true;
-        }
-      }
-      return changed ? next : prev;
-    });
-  }, [tabKeys]);
+  const cacheRef = useMemo(() => ({ current: {} as Record<string, React.ReactNode> }), []);
+  if (outlet) {
+    cacheRef.current[activeKey] = cacheRef.current[activeKey] ?? outlet;
+  }
+  // 清理已关闭标签的缓存
+  for (const key of Object.keys(cacheRef.current)) {
+    if (!tabKeys.has(key)) delete cacheRef.current[key];
+  }
+  const cache = cacheRef.current;
 
   return (
     <>
@@ -265,74 +320,25 @@ export default function PageTabs() {
   const location = useLocation();
   const navigate = useNavigate();
   const { token } = theme.useToken();
-  const currentPath = location.pathname === '/' ? HOME_PATH : location.pathname;
+  const entities = useEntityStore((state) => state.entities);
+  const currentPath = normalizePath(location.pathname);
 
-  const [tabs, setTabsState] = useState<TabItem[]>(tabStore.tabs);
-  const [refreshKeys, setRefreshKeysState] = useState<Record<string, number>>(tabStore.refreshKeys);
-
-  const setTabs = useCallback((updater: (prev: TabItem[]) => TabItem[]) => {
-    setTabsState(updater);
-  }, []);
-
-  const setRefreshKeys = useCallback((updater: (prev: Record<string, number>) => Record<string, number>) => {
-    setRefreshKeysState(updater);
-  }, []);
+  // 渲染前先补齐当前路由的标签，避免标签比路由晚一帧出现、高亮错位。
+  tabStore.ensure(currentPath);
+  const { tabs, refreshKeys } = useTabState();
 
   useEffect(() => {
-    tabStore.setTabs(tabs);
-  }, [tabs]);
+    tabStore.syncRoute(location.pathname);
+  }, [location.pathname]);
 
+  // 实体 / 看板等异步名称加载完成后，回填已有标签的中文名。
   useEffect(() => {
-    tabStore.setRefreshKeys(refreshKeys);
-  }, [refreshKeys]);
-
-  // 嵌入页面等异步页面可以在配置加载完成后更新当前页签名称。
-  useEffect(() => {
-    const listener = () => {
-      setTabsState(tabStore.tabs);
-      setRefreshKeysState(tabStore.refreshKeys);
-    };
-    tabStore.listeners.add(listener);
-    return () => { tabStore.listeners.delete(listener); };
-  }, []);
-
-  // 当路由变化时，自动添加标签
-  useEffect(() => {
-    const label = tabStore.getPathLabel(currentPath) || pathToLabel(currentPath);
-    setTabs((prev) => {
-      const existing = prev.find((t) => t.key === currentPath);
-      if (existing) {
-        if (existing.label === label) return prev;
-        return prev.map((t) =>
-          t.key === currentPath ? { ...t, label } : t,
-        );
-      }
-      return [...prev, { key: currentPath, label, path: currentPath, closable: true }];
-    });
-  }, [currentPath]);
-
-  const activeKey = useMemo(() => {
-    const exact = tabs.find((t) => t.key === currentPath);
-    if (exact) return exact.key;
-    const segs = currentPath.split('/').filter(Boolean);
-    if (segs.length > 1) {
-      const parent = `/${segs[0]}`;
-      const parentTab = tabs.find((t) => t.key === parent);
-      if (parentTab) return parentTab.key;
-    }
-    return tabs[0]?.key;
-  }, [currentPath, tabs]);
-
-  // 将当前 activeKey 同步到 tabStore，供 KeepAliveContent 读取
-  useEffect(() => {
-    if (tabStore.activeKey !== activeKey) {
-      tabStore.setActiveKey(activeKey);
-    }
-  }, [activeKey]);
+    tabStore.refreshLabels();
+  }, [entities, currentPath]);
 
   const handleChange = useCallback(
     (key: string) => {
-      const tab = tabs.find((t) => t.key === key);
+      const tab = tabs.find((item) => item.key === key);
       if (tab) navigate(tab.path);
     },
     [tabs, navigate],
@@ -341,27 +347,16 @@ export default function PageTabs() {
   const handleEdit = useCallback(
     (targetKey: string | React.MouseEvent | React.KeyboardEvent, action: 'add' | 'remove') => {
       if (action !== 'remove') return;
-      const key = String(targetKey);
-      setTabs((prev) => {
-        const idx = prev.findIndex((t) => t.key === key);
-        if (idx === -1) return prev;
-        const next = prev.filter((t) => t.key !== key);
-        if (key === activeKey && next.length > 0) {
-          const fallback = next[Math.min(idx, next.length - 1)];
-          navigate(fallback.path);
-        }
-        return next;
-      });
+      const fallback = tabStore.close(String(targetKey));
+      if (fallback) navigate(fallback.path);
     },
-    [activeKey, navigate],
+    [navigate],
   );
+
   const handleRefresh = useCallback((key: string, e: React.MouseEvent) => {
     e.stopPropagation();
     tabStore.triggerRefresh(key);
-    setRefreshKeysState(tabStore.refreshKeys);
   }, []);
-
-  const tabKeys = useMemo(() => new Set(tabs.map((t) => t.key)), [tabs]);
 
   // 渲染标签 label（含 hover 刷新按钮）
   const renderLabel = useCallback(
@@ -402,25 +397,25 @@ export default function PageTabs() {
         padding: '0 8px',
         display: 'flex',
         alignItems: 'center',
-        height: 34,
+        height: 38,
         flexShrink: 0,
         position: 'relative',
         zIndex: 10,
-        overflow: 'hidden',
+        minWidth: 0,
       }}
     >
       <Tabs
-        activeKey={activeKey}
+        activeKey={currentPath}
         onChange={handleChange}
         onEdit={handleEdit}
         type="editable-card"
         hideAdd
         size="small"
         tabPosition="top"
-        items={tabs.map((t) => ({
-          key: t.key,
-          label: renderLabel(t),
-          closable: t.closable,
+        items={tabs.map((tab) => ({
+          key: tab.key,
+          label: renderLabel(tab),
+          closable: tab.closable,
           closeIcon: <CloseOutlined style={{ fontSize: 10 }} />,
         }))}
         style={{
