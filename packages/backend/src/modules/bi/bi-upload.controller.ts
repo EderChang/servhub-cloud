@@ -46,13 +46,13 @@ export class BiUploadController {
   @UseInterceptors(FilesInterceptor('files', 10))
   previewExcel(
     @UploadedFiles() files: Express.Multer.File[],
-    @Body() body: { shopId?: string; dashboardType?: string },
+    @Body() body: { shopId?: string; dashboardType?: string; projectId?: string },
   ) {
     if (!files || files.length === 0) {
       throw new BadRequestException('请上传 Excel 文件');
     }
-    if (!body.shopId) {
-      throw new BadRequestException('缺少 shopId 参数');
+    if (!body.shopId && !body.projectId) {
+      throw new BadRequestException('缺少 shopId 或 projectId 参数');
     }
     if (!body.dashboardType) {
       throw new BadRequestException('缺少 dashboardType 参数');
@@ -63,8 +63,9 @@ export class BiUploadController {
     }));
     return this.biUploadService.previewExcel(
       decodedFiles,
-      String(body.shopId),
+      body.shopId ? String(body.shopId) : '',
       body.dashboardType as any,
+      body.projectId ? String(body.projectId) : undefined,
     );
   }
 
@@ -91,14 +92,14 @@ export class BiUploadController {
   @UseInterceptors(FilesInterceptor('files', 10))
   confirmUpload(
     @UploadedFiles() files: Express.Multer.File[],
-    @Body() body: { shopId?: string; dashboardType?: string; datasetName?: string; fieldMappings?: string },
+    @Body() body: { shopId?: string; dashboardType?: string; datasetName?: string; fieldMappings?: string; projectId?: string },
     @CurrentUser() user: AuthenticatedUser,
   ) {
     if (!files || files.length === 0) {
       throw new BadRequestException('请上传 Excel 文件');
     }
-    if (!body.shopId) {
-      throw new BadRequestException('缺少 shopId 参数');
+    if (!body.shopId && !body.projectId) {
+      throw new BadRequestException('缺少 shopId 或 projectId 参数');
     }
     if (!body.dashboardType) {
       throw new BadRequestException('缺少 dashboardType 参数');
@@ -124,11 +125,12 @@ export class BiUploadController {
     }
     return this.biUploadService.confirmUpload(
       decodedFiles,
-      String(body.shopId),
+      body.shopId ? String(body.shopId) : '',
       body.dashboardType as any,
       body.datasetName,
       parsedMappings,
       user,
+      body.projectId ? String(body.projectId) : undefined,
     );
   }
 

@@ -7,6 +7,54 @@ export const BI_DIMENSION_LABELS: Record<string, string> = {
   __bi_platform: '平台',
 };
 
+/**
+ * 店铺维度的字段候选（店铺名称来自上传表格的列，不在系统里维护）。
+ * 顺序即优先级：先取名称类列，再取 ID 类列。
+ */
+export const SHOP_FIELD_KEYS = [
+  '店铺名称',
+  '店铺名',
+  '店铺',
+  '门店名称',
+  '门店名',
+  '门店',
+  '网点',
+  'shopName',
+  'shop_name',
+  'storeName',
+  'store_name',
+  'store',
+  'shop',
+  '店铺ID',
+  '店铺id',
+  'shopId',
+  'shop_id',
+];
+
+/** 项目维度的字段候选（表格里带项目列时按行归项目） */
+export const PROJECT_FIELD_KEYS = [
+  '项目名称',
+  '项目名',
+  '项目',
+  'projectName',
+  'project_name',
+  'project',
+];
+
+/** 从一行数据里按候选字段顺序取第一个非空值 */
+export function pickFieldValue(
+  data: Record<string, unknown>,
+  keys: string[],
+): string | null {
+  for (const key of keys) {
+    const raw = data[key];
+    if (raw == null) continue;
+    const text = typeof raw === 'string' ? raw.trim() : String(raw);
+    if (text !== '' && text !== 'null' && text !== 'undefined') return text;
+  }
+  return null;
+}
+
 export function isDimensionField(field: string): boolean {
   return field.startsWith('__bi_') || /(?:id|key|code|no|name)$/i.test(field)
     || /(?:^|_)(?:status|type|category|channel|platform|department|team|agent|shop|project)$/i.test(field)

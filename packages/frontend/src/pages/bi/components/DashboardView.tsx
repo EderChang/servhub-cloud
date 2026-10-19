@@ -340,7 +340,9 @@ export default function DashboardView({ dashboardType, definition, headerExtra }
   // 默认不限制日期范围，展示全部数据；用户可通过筛选器缩小范围
   const [dateRange, setDateRange] = useState<[Dayjs, Dayjs] | null>(null);
   const [shops, setShops] = useState<BiShop[]>([]);
-  const [selectedShopId, setSelectedShopId] = useState<string>('');
+  const [selectedShopId, setSelectedShopId] = useState<string>('__all__');
+  // 店铺名称来自上传表格的店铺列（数据字段），这里保存该项目下出现过的店铺值
+  const [dataShopOptions, setDataShopOptions] = useState<Array<{ value: string; label: string }>>([]);
   // 项目模式：BI 中心以项目组织，项目下挂多个店铺，数据仍按店铺维度上传
   const [projects, setProjects] = useState<BiProjectOverviewItem[]>([]);
   const [selectedProjectId, setSelectedProjectId] = useState<string>('');
@@ -364,6 +366,16 @@ export default function DashboardView({ dashboardType, definition, headerExtra }
   const scopedShops = !selectedProjectId || projectShops.length === 0 ? shops : projectShops;
   const layoutShopId = selectedShopId === '__all__' ? scopedShops[0]?.id ?? '' : selectedShopId;
   const activeProjectId = selectedProjectId || undefined;
+  // 店铺是数据维度，查询一律以「全部店铺」为范围，具体店铺通过筛选条件收敛
+  const queryShopId = '__all__';
+  const queryFilters = useMemo(() => {
+    const withoutShop = activeFilters.filter((filter) => filter.field !== '__bi_shopName');
+    if (!selectedShopId || selectedShopId === '__all__') return withoutShop;
+    return [
+      ...withoutShop,
+      { field: '__bi_shopName', operator: 'eq', value: selectedShopId } as FilterCondition,
+    ];
+  }, [activeFilters, selectedShopId]);
   const [widgetDataCache, setWidgetDataCache] = useState<Record<string, any>>({});
   // 全局明细数据（用于默认表格组件）
   const [detailRecords, setDetailRecords] = useState<any[]>([]);
@@ -380,7 +392,7 @@ export default function DashboardView({ dashboardType, definition, headerExtra }
   const [selectedDatasetId, setSelectedDatasetId] = useState<string>('');
   const loadFilterOptions = useCallback(async (field: string, search: string) => {
     const result = await biApi.getFilterOptions({
-      shopId: selectedShopId,
+      shopId: queryShopId,
       dashboardType,
       field,
       search,
@@ -388,7 +400,7 @@ export default function DashboardView({ dashboardType, definition, headerExtra }
       ...(activeProjectId ? { projectId: activeProjectId } : {}),
     });
     return result.options;
-  }, [selectedShopId, dashboardType, selectedDatasetId, activeProjectId]);
+  }, [queryShopId, dashboardType, selectedDatasetId, activeProjectId]);
 
   // 加载布局
   const layoutRequestRef = useRef(0);
@@ -455,22 +467,34 @@ export default function DashboardView({ dashboardType, definition, headerExtra }
     }
   }, [dashboardType, definition, layoutShopId, loadLayout]);
 
-  // 只在挂载时加载一次店铺列表
+  // 只在挂载时加载一次店铺列表（系统店铺仅承载布局等配置，真实店铺维度来自数据）
   useEffect(() => {
     biApi
       .getShops({ pageSize: 200, page: 1 })
       .then((res) => {
-        const items = res.items || [];
-        setShops(items);
-        if (items.length > 0) {
-          setSelectedShopId(items[0].id);
-          setSelectedDatasetId('');
-        }
+        setShops(res.items || []);
       })
       .catch(() => {
         // ignore
       });
   }, []);
+
+  // 项目下出现过的店铺（来自上传表格的店铺列）
+  const loadDataShopOptions = useCallback(async () => {
+    try {
+      const res = await biApi.getShopOptions({
+        dashboardType,
+        ...(activeProjectId ? { projectId: activeProjectId } : {}),
+      });
+      setDataShopOptions(res.options || []);
+    } catch {
+      setDataShopOptions([]);
+    }
+  }, [dashboardType, activeProjectId]);
+
+  useEffect(() => {
+    void loadDataShopOptions();
+  }, [loadDataShopOptions, schemaRevision]);
 
   // 加载项目列表（项目模式：项目下挂多个店铺）
   useEffect(() => {
@@ -493,11 +517,8 @@ export default function DashboardView({ dashboardType, definition, headerExtra }
     setDateRange(null);
     setDetailPage(1);
     setWidgetTablePagination({});
-    const scoped = value
-      ? shops.filter((shop) => shop.projectId === value)
-      : shops;
-    setSelectedShopId(scoped.length > 1 ? '__all__' : scoped[0]?.id ?? '');
-  }, [shops]);
+    setSelectedShopId('__all__');
+  }, []);
 
   // 加载当前店铺+看板的数据集列表（供全局选择器和卡片选择器使用）
   useEffect(() => {
@@ -508,7 +529,13 @@ export default function DashboardView({ dashboardType, definition, headerExtra }
     }
     setDatasetsLoading(true);
     biApi
-      .getDatasets({ shopId: selectedShopId, dashboardType, pageSize: 200, page: 1 })
+      .getDatasets({
+        shopId: queryShopId,
+        dashboardType,
+        pageSize: 200,
+        page: 1,
+        ...(activeProjectId ? { projectId: activeProjectId } : {}),
+      })
       .then((res) => {
         const items = res?.items || [];
         setDatasets(items);
@@ -521,7 +548,7 @@ export default function DashboardView({ dashboardType, definition, headerExtra }
         setDatasets([]);
       })
       .finally(() => setDatasetsLoading(false));
-  }, [selectedShopId, dashboardType]);
+  }, [queryShopId, dashboardType, activeProjectId]);
 
   // Global filters and card filters share the same data profile.
   useEffect(() => {
@@ -529,7 +556,7 @@ export default function DashboardView({ dashboardType, definition, headerExtra }
       setAvailableFields([]);
       return;
     }
-    const fieldFetchParams: any = { shopId: selectedShopId, dashboardType };
+    const fieldFetchParams: any = { shopId: queryShopId, dashboardType };
     if (selectedDatasetId) fieldFetchParams.datasetId = selectedDatasetId;
     if (activeProjectId) fieldFetchParams.projectId = activeProjectId;
     let cancelled = false;
@@ -550,7 +577,7 @@ export default function DashboardView({ dashboardType, definition, headerExtra }
         ]);
       });
     return () => { cancelled = true; };
-  }, [selectedShopId, dashboardType, selectedDatasetId, schemaRevision, activeProjectId]);
+  }, [queryShopId, dashboardType, selectedDatasetId, schemaRevision, activeProjectId]);
 
   // 本地看板数据缓存（sessionStorage，5分钟有效期）
   const DASHBOARD_CACHE_TTL = 5 * 60 * 1000; // 5分钟
@@ -612,7 +639,7 @@ export default function DashboardView({ dashboardType, definition, headerExtra }
     }
     try {
       const metaRes = await biApi.getMeta({
-        shopId: selectedShopId,
+        shopId: queryShopId,
         dashboardType,
         ...(selectedDatasetId ? { datasetId: selectedDatasetId } : {}),
         ...(activeProjectId ? { projectId: activeProjectId } : {}),
@@ -630,12 +657,12 @@ export default function DashboardView({ dashboardType, definition, headerExtra }
       const startDate = validDateRange?.[0].format('YYYY-MM-DD');
       const endDate = validDateRange?.[1].format('YYYY-MM-DD');
       const params: Record<string, any> = {
-        shopId: selectedShopId,
+        shopId: queryShopId,
         dashboardType,
         periodType,
         startDate,
         endDate,
-        filters: activeFilters.length > 0 ? activeFilters : undefined,
+        filters: queryFilters.length > 0 ? queryFilters : undefined,
         ...(selectedDatasetId ? { datasetId: selectedDatasetId } : {}),
         ...(activeProjectId ? { projectId: activeProjectId } : {}),
       };
@@ -684,7 +711,7 @@ export default function DashboardView({ dashboardType, definition, headerExtra }
     } finally {
       if (requestId === dataRequestIdRef.current) setLoading(false);
     }
-  }, [selectedShopId, dashboardType, definition, periodType, dateRange, activeFilters, selectedDatasetId, detailPage, detailPageSize, buildCacheKey, readCache, writeCache, activeProjectId]);
+  }, [queryShopId, dashboardType, definition, periodType, dateRange, queryFilters, selectedDatasetId, detailPage, detailPageSize, buildCacheKey, readCache, writeCache, activeProjectId]);
 
   // 查询条件变化后，旧页码可能已超出新结果范围；所有明细表回到第一页。
   useEffect(() => {
@@ -748,9 +775,9 @@ export default function DashboardView({ dashboardType, definition, headerExtra }
       const cache: Record<string, any> = {};
       await Promise.all(
         widgetsNeedData.map(async (widget) => {
-          const combinedFilters = [...activeFilters, ...(widget.config?.filters ?? [])];
+          const combinedFilters = [...queryFilters, ...(widget.config?.filters ?? [])];
           const params: Record<string, any> = {
-            shopId: selectedShopId,
+            shopId: queryShopId,
             dashboardType,
             periodType,
             startDate,
@@ -786,7 +813,7 @@ export default function DashboardView({ dashboardType, definition, headerExtra }
               const field = widget.config?.metricField || metricField;
               const dimension = widget.config?.groupField || '__bi_agent';
               const res = await biApi.analyze({
-                ...params, shopId: selectedShopId, dashboardType,
+                ...params, shopId: queryShopId, dashboardType,
                 dimensions: [dimension],
                 metrics: [{ field, aggregation: availableFields.find((item) => item.value === field)?.recommendedAggregation ?? 'sum', alias: '__metric' }],
                 orderBy: '__metric', orderDir: 'desc', limit: 200,
@@ -815,7 +842,7 @@ export default function DashboardView({ dashboardType, definition, headerExtra }
     return () => {
       cancelled = true;
     };
-  }, [widgets, selectedShopId, dashboardType, definition, periodType, dateRange, activeFilters, selectedDatasetId, widgetTablePagination, schemaRevision, availableFields, activeProjectId]);
+  }, [widgets, queryShopId, dashboardType, definition, periodType, dateRange, queryFilters, selectedDatasetId, widgetTablePagination, schemaRevision, availableFields, activeProjectId]);
 
   useEffect(() => {
     setWidgetTablePagination((current) => {
@@ -852,12 +879,12 @@ export default function DashboardView({ dashboardType, definition, headerExtra }
     }
     try {
       const blob = await biApi.exportData({
-        shopId: selectedShopId,
+        shopId: queryShopId,
         dashboardType,
         format: 'xlsx',
         startDate: isValidDateRange(dateRange) ? dateRange[0].format('YYYY-MM-DD') : undefined,
         endDate: isValidDateRange(dateRange) ? dateRange[1].format('YYYY-MM-DD') : undefined,
-        filters: activeFilters.length > 0 ? activeFilters : undefined,
+        filters: queryFilters.length > 0 ? queryFilters : undefined,
         datasetId: selectedDatasetId || undefined,
         projectId: activeProjectId,
       });
@@ -1000,7 +1027,7 @@ button,.ant-segmented,.ant-select,.ant-picker,.ant-radio-group{pointer-events:no
       icon: <ExclamationCircleOutlined />,
       content: (
         <div>
-          <p>确定要清空当前店铺（{shops.find((s) => s.id === selectedShopId)?.name}）的所有看板数据吗？</p>
+          <p>确定要清空当前店铺（{currentShopLabel}）的所有看板数据吗？</p>
           <p style={{ color: '#ff4d4f', marginBottom: 0 }}>此操作将删除所有数据集及关联数据，且不可恢复！</p>
         </div>
       ),
@@ -1401,7 +1428,8 @@ button,.ant-segmented,.ant-select,.ant-picker,.ant-radio-group{pointer-events:no
     </DashboardWidgetBoundary>
   );
 
-  const shopOptions = scopedShops.map((s) => ({ value: s.id, label: s.name }));
+  // 店铺来自上传表格的店铺列，选项由数据动态汇总
+  const shopOptions = dataShopOptions;
   const projectOptions = [
     { value: '', label: '全部项目（跨项目汇总）' },
     ...projects.map((project) => ({
@@ -1409,18 +1437,18 @@ button,.ant-segmented,.ant-select,.ant-picker,.ant-radio-group{pointer-events:no
       label: `${project.name}（${project.shopCount} 店铺 / ${project.datasetCount} 数据集）`,
     })),
   ];
-  const analysisShopOptions = scopedShops.length > 1
-    ? [
-        {
-          value: '__all__',
-          label: selectedProjectId ? '项目内全部店铺（汇总）' : '全部店铺（跨项目汇总）',
-        },
-        ...shopOptions,
-      ]
-    : shopOptions;
-  const currentShop = shops.find((s) => s.id === selectedShopId);
+  const analysisShopOptions = [
+    {
+      value: '__all__',
+      label: selectedProjectId ? '项目内全部店铺（汇总）' : '全部店铺（跨项目汇总）',
+    },
+    ...shopOptions,
+  ];
+  const currentShopLabel = selectedShopId === '__all__'
+    ? (selectedProjectId ? '项目内全部店铺' : '全部店铺')
+    : selectedShopId;
   const currentProject = projects.find((project) => project.id === selectedProjectId);
-  const allowCustomLayout = currentShop?.config?.allowCustomDashboardLayout !== false;
+  const allowCustomLayout = true;
 
   const validDateRange = isValidDateRange(dateRange) ? dateRange : null;
   const addWidgetAction = allowCustomLayout ? (
@@ -1543,7 +1571,7 @@ button,.ant-segmented,.ant-select,.ant-picker,.ant-radio-group{pointer-events:no
               {currentProject ? `${currentProject.name} · ` : ''}
               {selectedShopId === '__all__'
                 ? (currentProject ? '项目内全部店铺' : '全部店铺')
-                : currentShop?.name || '未选择店铺'} · {selectedDataset?.name || '全部数据集汇总'} · {periodLabel}分析
+                : currentShopLabel} · {selectedDataset?.name || '全部数据集汇总'} · {periodLabel}分析
               {activeFilters.length > 0 ? ` · ${activeFilters.length} 个筛选条件` : ''}
             </p>
           </div>
@@ -1558,13 +1586,13 @@ button,.ant-segmented,.ant-select,.ant-picker,.ant-radio-group{pointer-events:no
           </div>
         </div>
 
-        {shops.length === 0 ? (
+        {projects.length === 0 ? (
           <div className="bi-dashboard-empty">
-            <Empty description="暂无店铺数据，请先在配置页面创建店铺" />
+            <Empty description="暂无项目数据，请先在项目管理中创建项目" />
           </div>
         ) : !selectedShopId ? (
           <div className="bi-dashboard-empty">
-            <Empty description="请选择一个项目与店铺查看数据" />
+            <Empty description="请选择一个项目查看数据" />
           </div>
         ) : (
           <Spin spinning={loading}>
@@ -1585,10 +1613,7 @@ button,.ant-segmented,.ant-select,.ant-picker,.ant-radio-group{pointer-events:no
         open={uploadModalOpen}
         onCancel={() => setUploadModalOpen(false)}
         onSuccess={handleUploadSuccess}
-        shops={scopedShops.map((s) => ({ value: s.id, label: s.name, projectId: s.projectId ?? null }))}
-        defaultShopId={selectedShopId === '__all__' ? '' : selectedShopId}
-        defaultDashboardType={dashboardType}
-        projects={projectOptions}
+        projects={projectOptions.filter((option) => option.value !== '')}
         defaultProjectId={selectedProjectId}
         lockContext={uploadContextLocked}
         dashboardOptions={[

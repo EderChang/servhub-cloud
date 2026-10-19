@@ -776,6 +776,14 @@ export default function BiConfig() {
           <Tag>未关联</Tag>
         ),
     },
+    {
+      title: '来源',
+      dataIndex: 'autoCreated',
+      key: 'autoCreated',
+      width: 160,
+      render: (autoCreated: boolean | undefined) =>
+        autoCreated ? <Tag color="cyan">上传时按项目自动创建</Tag> : <Tag>手工维护</Tag>,
+    },
     { title: '平台', dataIndex: 'platform', key: 'platform', width: 120 },
     {
       title: '状态',
@@ -1245,23 +1253,25 @@ export default function BiConfig() {
           title={`店铺列表 (${shops.length})`}
           size="small"
           extra={
-            <Space>
-              <ServhubSelect
-                allowClear
-                showSearch
-                optionFilterProp="label"
-                placeholder="全部项目"
-                style={{ minWidth: 220 }}
-                value={shopProjectFilter || undefined}
-                onChange={(value: string | undefined) => setShopProjectFilter(value || '')}
-                options={projectOptions}
-              />
-              <Button type="primary" icon={<PlusOutlined />} onClick={() => openShopModal()}>
-                新增店铺
-              </Button>
-            </Space>
+            <ServhubSelect
+              allowClear
+              showSearch
+              optionFilterProp="label"
+              placeholder="全部项目"
+              style={{ minWidth: 220 }}
+              value={shopProjectFilter || undefined}
+              onChange={(value: string | undefined) => setShopProjectFilter(value || '')}
+              options={projectOptions}
+            />
           }
         >
+          <Alert
+            type="info"
+            showIcon
+            style={{ marginBottom: 12 }}
+            message="店铺名称来自上传表格里的「店铺」列，无需在此维护"
+            description="上传数据时选择项目后，系统会自动按项目创建一个承载店铺；分析时使用的店铺维度取自表格中的店铺列值。此列表仅用于查看与改名/归并设置。"
+          />
           <Table
             columns={shopColumns}
             dataSource={shopProjectFilter ? shops.filter((shop) => shop.projectId === shopProjectFilter) : shops}
@@ -1597,9 +1607,8 @@ export default function BiConfig() {
         open={datasetUploadOpen}
         onCancel={() => setDatasetUploadOpen(false)}
         onSuccess={loadDatasets}
-        shops={shops.map((shop) => ({ value: shop.id, label: shop.name }))}
-        defaultShopId={mappingShopId}
-        defaultDashboardType={mappingDashboardType}
+        projects={projectOptions}
+        defaultProjectId={shopProjectFilter || undefined}
         dashboardOptions={dashboardTypeOptions}
         lockContext
       />

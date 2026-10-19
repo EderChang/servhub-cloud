@@ -10,6 +10,7 @@ import { fromJsonString, toJsonString, calculatePagination, buildWhereClause } f
 import { AuthenticatedUser } from '../../common/decorators/current-user.decorator';
 import { PaginationDto } from '../../common/dto/pagination.dto';
 import { loadExcelWorkbook } from '../../common/utils/excel';
+import { BiShopService } from './bi-shop.service';
 import dayjs from 'dayjs';
 import customParseFormat from 'dayjs/plugin/customParseFormat';
 
@@ -43,7 +44,9 @@ export interface ExternalFieldMapping {
 
 export interface ExternalImportOptions {
   apiSourceId: string;
-  shopId: string;
+  shopId?: string;
+  // 所属项目（HRMS 项目）：上传/同步时选择，店铺维度来自数据里的店铺列
+  projectId?: string;
   dashboardType: string;
   datasetName: string;
   sourceType: string;
@@ -254,18 +257,19 @@ const RECORD_SEARCH_FIELDS = ['subjectKey', 'subjectName', 'groupKey'];
 export class BiUploadService {
   private readonly logger = new Logger(BiUploadService.name);
 
-  constructor(private readonly prisma: PrismaService) {}
+  constructor(
+    private readonly prisma: PrismaService,
+    private readonly biShopService: BiShopService,
+  ) {}
 
   async previewExcel(
     files: Express.Multer.File[],
     shopId: string,
     dashboardType: string,
+    projectId?: string,
   ): Promise<{ files: PreviewResult[]; allFields: FieldInfo[] }> {
     if (!files || files.length === 0) {
       throw new BadRequestException('请上传 Excel 文件');
-    }
-    if (!shopId) {
-      throw new BadRequestException('缺少 shopId 参数');
     }
     if (!dashboardType) {
       throw new BadRequestException('缺少 dashboardType 参数');
@@ -273,16 +277,10 @@ export class BiUploadService {
     if (dashboardType === 'overview') {
       throw new BadRequestException('保留看板标识 overview 不可上传数据');
     }
+    // 项目模式：未指定店铺时按项目自动解析承载店铺（店铺维度来自表格里的店铺列）
+    const resolvedShopId = await this.resolveUploadShopId(shopId, projectId);
 
-    const shop = await this.prisma.biShop.findUnique({
-      where: { id: shopId },
-      select: { id: true },
-    });
-    if (!shop) {
-      throw new BadRequestException('店铺不存在');
-    }
-
-    const fieldMappings = await this.getFieldMappings(shopId, dashboardType);
+    const fieldMappings = await this.getFieldMappings(resolvedShopId, dashboardType);
     const results: PreviewResult[] = [];
     const allFieldsMap = new Map<string, FieldInfo>();
 
@@ -310,12 +308,10 @@ export class BiUploadService {
     datasetName: string,
     fieldMappingsOverride?: FieldInfo[],
     user?: AuthenticatedUser,
+    projectId?: string,
   ) {
     if (!files || files.length === 0) {
       throw new BadRequestException('请上传 Excel 文件');
-    }
-    if (!shopId) {
-      throw new BadRequestException('缺少 shopId 参数');
     }
     if (!dashboardType) {
       throw new BadRequestException('缺少 dashboardType 参数');
@@ -327,17 +323,12 @@ export class BiUploadService {
       throw new BadRequestException('缺少数据集名称');
     }
 
-    const shop = await this.prisma.biShop.findUnique({
-      where: { id: shopId },
-      select: { id: true },
-    });
-    if (!shop) {
-      throw new BadRequestException('店铺不存在');
-    }
+    const resolvedShopId = await this.resolveUploadShopId(shopId, projectId);
+    const resolvedProjectId = await this.resolveUploadProjectId(resolvedShopId, projectId);
 
     const fieldMappings = fieldMappingsOverride?.length
       ? fieldMappingsOverride
-      : await this.getFieldMappings(shopId, dashboardType);
+      : await this.getFieldMappings(resolvedShopId, dashboardType);
 
     const allRecords: ParsedRecord[] = [];
     const sourceNames: string[] = [];
@@ -353,7 +344,7 @@ export class BiUploadService {
       }
     }
 
-    await this.autoCreateFieldMappings(shopId, dashboardType, fieldMappings, Array.from(allDiscoveredFields.values()));
+    await this.autoCreateFieldMappings(resolvedShopId, dashboardType, fieldMappings, Array.from(allDiscoveredFields.values()));
 
     const validRecords = allRecords.filter((record) => this.isValidDate(record.recordDate));
     if (validRecords.length === 0) {
@@ -363,7 +354,8 @@ export class BiUploadService {
     return this.prisma.$transaction(async (tx) => {
       const dataset = await tx.biDataset.create({
         data: {
-          shopId,
+          shopId: resolvedShopId,
+          projectId: resolvedProjectId,
           dashboardType,
           name: datasetName,
           sourceType: 'excel',
@@ -379,7 +371,7 @@ export class BiUploadService {
         const batch = validRecords.slice(i, i + batchSize);
         await tx.biDataRecord.createMany({
           data: batch.map((record) => ({
-            shopId,
+            shopId: resolvedShopId,
             datasetId: dataset.id,
             recordDate: record.recordDate!,
             subjectKey: record.subjectKey,
@@ -398,13 +390,8 @@ export class BiUploadService {
       throw new BadRequestException('外部数据源没有返回可同步的数据');
     }
 
-    const shop = await this.prisma.biShop.findUnique({
-      where: { id: options.shopId },
-      select: { id: true },
-    });
-    if (!shop) {
-      throw new BadRequestException('店铺不存在');
-    }
+    const resolvedShopId = await this.resolveUploadShopId(options.shopId, options.projectId);
+    const resolvedProjectId = await this.resolveUploadProjectId(resolvedShopId, options.projectId);
 
     const headerSet = new Set<string>();
     for (const row of options.rows) {
@@ -415,7 +402,7 @@ export class BiUploadService {
       throw new BadRequestException('外部数据源返回的数据不包含字段');
     }
 
-    const dbMappings = await this.getFieldMappings(options.shopId, options.dashboardType);
+    const dbMappings = await this.getFieldMappings(resolvedShopId, options.dashboardType);
     const fields = this.buildFieldInfo(headers, dbMappings);
     const externalMappings = new Map(
       (options.fieldMappings ?? []).map((item) => [item.sourceField.toLowerCase(), item]),
@@ -478,7 +465,7 @@ export class BiUploadService {
     }
 
     await this.autoCreateFieldMappings(
-      options.shopId,
+      resolvedShopId,
       options.dashboardType,
       dbMappings,
       fields,
@@ -491,7 +478,8 @@ export class BiUploadService {
 
       const dataset = await tx.biDataset.create({
         data: {
-          shopId: options.shopId,
+          shopId: resolvedShopId,
+          projectId: resolvedProjectId,
           apiSourceId: options.apiSourceId,
           dashboardType: options.dashboardType,
           name: options.datasetName,
@@ -508,7 +496,7 @@ export class BiUploadService {
         const batch = parsedRecords.slice(i, i + batchSize);
         await tx.biDataRecord.createMany({
           data: batch.map((record) => ({
-            shopId: options.shopId,
+            shopId: resolvedShopId,
             datasetId: dataset.id,
             recordDate: record.recordDate!,
             subjectKey: record.subjectKey,
@@ -542,6 +530,8 @@ export class BiUploadService {
     const where = {
       ...(shopId === '__all__' ? {} : { shopId }),
       dashboardType,
+      // 项目模式：数据集归属项目，店铺维度来自数据里的店铺列
+      ...(query.projectId ? { projectId: query.projectId } : {}),
       ...(buildWhereClause(query.filters, DATASET_SEARCH_FIELDS, query.search) as Record<
         string,
         unknown
@@ -677,6 +667,29 @@ export class BiUploadService {
 
     await this.prisma.biDataRecord.delete({ where: { id } });
     return { success: true, message: '数据记录已删除' };
+  }
+
+  /**
+   * 解析上传的承载店铺：店铺真实维度来自表格里的店铺列，
+   * 未指定店铺时按项目自动创建/复用一个承载店铺，仅用于满足外键约束。
+   */
+  private async resolveUploadShopId(shopId?: string, projectId?: string): Promise<string> {
+    if (shopId) {
+      const shop = await this.prisma.biShop.findUnique({ where: { id: shopId }, select: { id: true } });
+      if (!shop) throw new BadRequestException('店铺不存在');
+      return shop.id;
+    }
+    if (!projectId) {
+      throw new BadRequestException('缺少 shopId 或 projectId 参数');
+    }
+    return this.biShopService.resolveAutoShop(projectId);
+  }
+
+  /** 解析数据集归属项目：显式传入优先，其次继承承载店铺的项目 */
+  private async resolveUploadProjectId(shopId: string, projectId?: string): Promise<string | null> {
+    if (projectId) return projectId;
+    const shop = await this.prisma.biShop.findUnique({ where: { id: shopId }, select: { projectId: true } });
+    return shop?.projectId ?? null;
   }
 
   private async getFieldMappings(shopId: string, dashboardType: string): Promise<FieldInfo[]> {
@@ -1380,6 +1393,7 @@ export class BiUploadService {
   private transformDataset(dataset: {
     id: string;
     shopId: string;
+    projectId?: string | null;
     dashboardType: string;
     name: string;
     sourceType: string;
@@ -1394,6 +1408,7 @@ export class BiUploadService {
     return {
       id: dataset.id,
       shopId: dataset.shopId,
+      projectId: dataset.projectId ?? null,
       dashboardType: dataset.dashboardType,
       name: dataset.name,
       sourceType: dataset.sourceType,

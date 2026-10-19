@@ -494,6 +494,8 @@ model BiShop {
   status      String   @default("active") // active | inactive
   // 所属项目（HRMS 项目）：BI 中心按项目组织，项目下可挂多个店铺
   projectId   String?
+  // 由上传流程按项目自动创建的承载店铺：店铺真实维度来自上传表格里的店铺列
+  autoCreated Boolean  @default(false)
   config      String? // JSON: 店铺扩展配置
   createdById String?
   createdAt   DateTime @default(now())
@@ -535,6 +537,8 @@ model BiFieldMapping {
 model BiDataset {
   id            String   @id @default(cuid())
   shopId        String
+  // 所属项目（HRMS 项目）：上传时选择，整个数据集归属该项目
+  projectId     String?
   apiSourceId   String?
   dashboardType String // operation | service | custom key
   name          String // 数据集名称
@@ -552,6 +556,7 @@ model BiDataset {
   records   BiDataRecord[]
 
   @@index([shopId, dashboardType])
+  @@index([projectId])
   @@index([apiSourceId])
   @@index([status])
   @@index([createdAt])

@@ -9,7 +9,7 @@ import type { Prisma } from '@prisma/client';
 import { fromJsonString } from '../../common/utils';
 import dayjs from 'dayjs';
 import isBetween from 'dayjs/plugin/isBetween';
-import { ALL_BI_SHOPS, UNASSIGNED_BI_PROJECT, BI_DIMENSION_LABELS, isDimensionField, isFreeTextField, isDateValue, matchesBiFilter, metricAggregation, metricWeight } from './bi-semantics';
+import { ALL_BI_SHOPS, UNASSIGNED_BI_PROJECT, BI_DIMENSION_LABELS, SHOP_FIELD_KEYS, PROJECT_FIELD_KEYS, isDimensionField, isFreeTextField, isDateValue, matchesBiFilter, metricAggregation, metricWeight, pickFieldValue } from './bi-semantics';
 import type {
   AnalyzeBiDataDto,
   BiAnalysisAggregation,
@@ -1568,7 +1568,7 @@ export class BiDataService {
       : { ...(await this.buildRecordDatasetScope(shopScope, projectId)), dashboardType, status: 'completed' };
     const datasets = await this.prisma.biDataset.findMany({
       where: datasetWhere,
-      select: { id: true },
+      select: { id: true, projectId: true },
     });
 
     if (datasets.length === 0) {
@@ -1576,6 +1576,7 @@ export class BiDataService {
     }
 
     const datasetIds = datasets.map((d) => d.id);
+    const datasetProjectMap = new Map(datasets.map((d) => [d.id, d.projectId ?? null]));
 
     const records = await this.prisma.biDataRecord.findMany({
       where: {
@@ -1590,51 +1591,79 @@ export class BiDataService {
     });
     const shopMap = new Map(shops.map((shop) => [shop.id, shop]));
     const configs = new Map(shops.map((shop) => [shop.id, fromJsonString<Record<string, unknown>>(shop.config, {})]));
-    const projectIds = [...new Set([
-      ...[...configs.values()].map((config) => config.projectId),
-      ...records.map((record) => {
-        const data = fromJsonString<Record<string, unknown>>(record.data, {});
-        return data.projectId ?? data.project_id ?? data['项目ID'];
-      }),
+    const parsedList = records.map((r) => fromJsonString<Record<string, unknown>>(r.data, {}));
+    const rowProjectValues = new Set<string>();
+    for (const data of parsedList) {
+      const raw = pickFieldValue(data, PROJECT_FIELD_KEYS) ?? pickFieldValue(data, ['projectId', 'project_id', '项目ID']);
+      if (raw) rowProjectValues.add(raw);
+    }
+    const projectCandidates = [...new Set([
+      ...[...configs.values()].map((config) => (typeof config.projectId === 'string' ? config.projectId : null)),
+      ...datasets.map((d) => d.projectId),
+      ...rowProjectValues,
     ].filter((id): id is string => typeof id === 'string' && id.length > 0))];
-    const projects = projectIds.length ? await this.prisma.hrmsProject.findMany({ where: { id: { in: projectIds } }, select: { id: true, name: true } }) : [];
-    const projectMap = new Map(projects.map((project) => [project.id, project.name]));
-    const enriched = records.map((r) => {
-      const data = fromJsonString<Record<string, unknown>>(r.data, {});
+    const projects = projectCandidates.length
+      ? await this.prisma.hrmsProject.findMany({
+          where: { OR: [{ id: { in: projectCandidates } }, { name: { in: projectCandidates } }] },
+          select: { id: true, name: true },
+        })
+      : [];
+    const projectNameById = new Map(projects.map((project) => [project.id, project.name]));
+    const projectIdByName = new Map(projects.map((project) => [project.name, project.id]));
+
+    const enriched = records.map((r, index) => {
+      const data = parsedList[index];
       const shop = shopMap.get(r.shopId);
       const config = configs.get(r.shopId) ?? {};
       const firstValue = (keys: string[]) => keys.map((key) => data[key]).find((value) => value != null && value !== '');
-      const configuredProject = typeof config.projectId === 'string' ? config.projectId : undefined;
-      const projectId = firstValue(['projectId', 'project_id', '项目ID']) ?? configuredProject;
-      const projectName = firstValue(['projectName', 'project_name', '项目名称', '项目']) ?? (projectId ? projectMap.get(String(projectId)) : undefined);
+      // 店铺维度：优先取上传表格里的店铺列（店铺名称是数据字段，不在系统里维护）
+      const rowShop = pickFieldValue(data, SHOP_FIELD_KEYS);
+      const shopKey = rowShop ?? r.shopId;
+      const shopName = rowShop ?? shop?.name ?? r.shopId;
+      // 项目维度：数据行项目列 > 数据集所属项目（上传时选择） > 店铺配置的旧关联
+      const rowProjectRaw = pickFieldValue(data, PROJECT_FIELD_KEYS) ?? pickFieldValue(data, ['projectId', 'project_id', '项目ID']);
+      const rowProjectIsName = rowProjectRaw != null && !projectNameById.has(rowProjectRaw);
+      const rowProjectId = rowProjectRaw
+        ? projectIdByName.get(rowProjectRaw) ?? (projectNameById.has(rowProjectRaw) ? rowProjectRaw : null)
+        : null;
+      const resolvedProjectId =
+        rowProjectId
+        ?? datasetProjectMap.get(r.datasetId)
+        ?? (typeof config.projectId === 'string' && config.projectId ? config.projectId : null);
+      const projectName =
+        (rowProjectIsName ? rowProjectRaw : null)
+        ?? (resolvedProjectId ? projectNameById.get(resolvedProjectId) ?? null : null)
+        ?? firstValue(['projectName', 'project_name', '项目名称', '项目']);
+      const projectKey = resolvedProjectId ?? (projectName ? `name:${String(projectName)}` : UNASSIGNED_BI_PROJECT);
       const agentId = firstValue(['agentId', 'agent_id', 'customer_service_id', '客服ID', '客服工号', '工号']) ?? (dashboardType === 'service' ? r.subjectKey : undefined);
       const agentName = firstValue(['agentName', 'agent_name', 'customer_service_name', '客服名称', '客服姓名', '客服', '接待客服']) ?? (dashboardType === 'service' ? r.subjectName : undefined);
       return { ...r, parsedData: {
         ...data,
-        __bi_project: projectId ? String(projectId) : projectName ? `name:${String(projectName)}` : '__unassigned__',
-        __bi_projectName: projectName ? String(projectName) : projectId ? String(projectId) : '未关联项目',
-        __bi_shop: r.shopId,
-        __bi_shopName: shop?.name ?? r.shopId,
+        __bi_project: projectKey,
+        __bi_projectName: projectName ? String(projectName) : '未关联项目',
+        __bi_shop: shopKey,
+        __bi_shopName: shopName,
         __bi_platform: shop?.platform ?? 'other',
         ...(agentId != null || agentName != null ? {
-          __bi_agent: JSON.stringify([r.shopId, String(agentId ?? agentName)]),
-          __bi_agentName: `${String(agentName ?? agentId)} (${shop?.name ?? r.shopId})`,
+          __bi_agent: JSON.stringify([shopKey, String(agentId ?? agentName)]),
+          __bi_agentName: `${String(agentName ?? agentId)} (${shopName})`,
         } : {}),
       } };
     });
 
-    // 项目模式：记录层面再按项目过滤，兼容「店铺未挂项目但数据行自带项目标识」的场景
+    // 项目模式：记录层面再按项目过滤，兼容「数据集未挂项目但数据行自带项目列」的场景
     if (!projectId) return enriched;
-    return enriched.filter((record) => this.matchesProject(record.parsedData, projectId));
+    const targetProjectName = projectNameById.get(projectId);
+    return enriched.filter((record) => this.matchesProject(record.parsedData, projectId, targetProjectName));
   }
 
   // 判断一条记录是否归属指定项目
-  private matchesProject(data: Record<string, unknown>, projectId: string): boolean {
+  private matchesProject(data: Record<string, unknown>, projectId: string, projectName?: string): boolean {
     const value = data.__bi_project;
     if (projectId === UNASSIGNED_BI_PROJECT) {
       return value == null || value === UNASSIGNED_BI_PROJECT;
     }
-    return value === projectId || data.__bi_projectName === projectId;
+    return value === projectId || data.__bi_projectName === projectId || (projectName ? data.__bi_projectName === projectName : false);
   }
 
   // 解析项目下已关联的店铺 ID（兼容 config.projectId 旧关联方式）
@@ -1659,12 +1688,18 @@ export class BiDataService {
     projectId?: string,
   ): Promise<Prisma.BiDatasetWhereInput> {
     if (!projectId) return shopScope;
-    const projectShops = await this.resolveProjectShopIds(projectId);
-    const conditions: Prisma.BiDatasetWhereInput[] = [];
+    const [projectShops, project] = await Promise.all([
+      this.resolveProjectShopIds(projectId),
+      this.prisma.hrmsProject.findUnique({ where: { id: projectId }, select: { name: true } }),
+    ]);
+    const conditions: Prisma.BiDatasetWhereInput[] = [{ projectId }];
     if (projectShops.length > 0) {
       conditions.push({ shopId: { in: projectShops } });
     }
     conditions.push({ records: { some: { data: { contains: projectId } } } });
+    if (project?.name) {
+      conditions.push({ records: { some: { data: { contains: project.name } } } });
+    }
     return { ...shopScope, OR: conditions };
   }
 

@@ -11,6 +11,7 @@ import { buildWhereClause, calculatePagination, fromJsonString, toJsonString } f
 import { PaginationDto } from '../../common/dto/pagination.dto';
 import { CreateShopDto, UpdateShopDto } from './dto';
 import { AuthenticatedUser } from '../../common/decorators/current-user.decorator';
+import { SHOP_FIELD_KEYS, pickFieldValue } from './bi-semantics';
 
 const ALLOWED_ORDER_FIELDS = new Set([
   'createdAt',
@@ -31,34 +32,88 @@ export class BiShopService {
     return projects.map((project) => ({ value: project.id, label: project.name }));
   }
 
-  // 项目总览：BI 中心按项目组织，返回项目及其下店铺/数据集数量
+  /**
+   * 项目总览：BI 中心按项目组织。
+   * 店铺名称来自上传表格的店铺列，因此项目下的店铺数从数据记录中统计；
+   * 数据集归属以 BiDataset.projectId（上传时选择的项目）为准。
+   */
   async projectOverview() {
-    const [projects, shops, datasets] = await Promise.all([
+    const [projects, datasets] = await Promise.all([
       this.prisma.hrmsProject.findMany({ select: { id: true, name: true }, orderBy: { name: 'asc' } }),
-      this.prisma.biShop.findMany({ select: { id: true, projectId: true, status: true } }),
-      this.prisma.biDataset.findMany({ select: { id: true, shopId: true, status: true } }),
+      this.prisma.biDataset.findMany({
+        where: { status: 'completed' },
+        select: { id: true, projectId: true, shopId: true },
+      }),
     ]);
-    const shopsByProject = new Map<string, { total: number; active: number }>();
-    const datasetsByShop = new Map(datasets.map((d) => [d.shopId, datasets.filter((x) => x.shopId === d.shopId).length]));
-    for (const shop of shops) {
-      if (!shop.projectId) continue;
-      const entry = shopsByProject.get(shop.projectId) ?? { total: 0, active: 0 };
-      entry.total += 1;
-      if (shop.status === 'active') entry.active += 1;
-      shopsByProject.set(shop.projectId, entry);
+    const datasetsByProject = new Map<string, string[]>();
+    for (const dataset of datasets) {
+      if (!dataset.projectId) continue;
+      const list = datasetsByProject.get(dataset.projectId) ?? [];
+      list.push(dataset.id);
+      datasetsByProject.set(dataset.projectId, list);
     }
+
+    const recordCounts = datasets.length
+      ? await this.prisma.biDataRecord.groupBy({
+          by: ['datasetId'],
+          where: { datasetId: { in: datasets.map((d) => d.id) } },
+          _count: { _all: true },
+        })
+      : [];
+    const countByDataset = new Map(recordCounts.map((row) => [row.datasetId, row._count._all]));
+
+    // 店铺名称来自上传表格的列，因此项目下的店铺从数据样本里统计
+    const shopNamesByProject = new Map<string, Set<string>>();
+    for (const [pid, datasetIds] of datasetsByProject) {
+      const sample = await this.prisma.biDataRecord.findMany({
+        where: { datasetId: { in: datasetIds } },
+        select: { data: true },
+        take: 2000,
+      });
+      const names = new Set<string>();
+      for (const record of sample) {
+        const data = fromJsonString<Record<string, unknown>>(record.data, {});
+        const value = pickFieldValue(data, SHOP_FIELD_KEYS);
+        if (value) names.add(value);
+      }
+      shopNamesByProject.set(pid, names);
+    }
+
     return projects.map((project) => {
-      const counts = shopsByProject.get(project.id) ?? { total: 0, active: 0 };
-      const projectShopIds = shops.filter((s) => s.projectId === project.id).map((s) => s.id);
-      const datasetCount = projectShopIds.reduce((sum, id) => sum + (datasetsByShop.get(id) ?? 0), 0);
+      const datasetIds = datasetsByProject.get(project.id) ?? [];
       return {
         id: project.id,
         name: project.name,
-        shopCount: counts.total,
-        activeShopCount: counts.active,
-        datasetCount,
+        shopCount: shopNamesByProject.get(project.id)?.size ?? 0,
+        datasetCount: datasetIds.length,
+        recordCount: datasetIds.reduce((sum, id) => sum + (countByDataset.get(id) ?? 0), 0),
       };
     });
+  }
+
+  /**
+   * 上传时按项目解析承载店铺：店铺真实维度来自表格列，
+   * 这里仅为满足数据集/记录的外键约束，按项目自动创建并复用一个店铺。
+   */
+  async resolveAutoShop(projectId: string): Promise<string> {
+    const project = await this.prisma.hrmsProject.findUnique({ where: { id: projectId }, select: { id: true, name: true } });
+    if (!project) throw new BadRequestException('所属项目不存在');
+    const shopKey = `auto_project_${project.id}`;
+    const existing = await this.prisma.biShop.findUnique({ where: { shopKey }, select: { id: true } });
+    if (existing) return existing.id;
+    const created = await this.prisma.biShop.create({
+      data: {
+        name: project.name,
+        shopKey,
+        platform: 'other',
+        projectId: project.id,
+        autoCreated: true,
+        status: 'active',
+        config: toJsonString({ projectId: project.id, auto: true }),
+      },
+      select: { id: true },
+    });
+    return created.id;
   }
 
   async findAll(query: PaginationDto) {
@@ -237,6 +292,7 @@ export class BiShopService {
     platform: string;
     status: string;
     projectId?: string | null;
+    autoCreated?: boolean;
     config: string | null;
     createdById: string | null;
     createdAt: Date;
@@ -251,6 +307,7 @@ export class BiShopService {
       platform: shop.platform,
       status: shop.status,
       projectId,
+      autoCreated: shop.autoCreated ?? false,
       config,
       createdById: shop.createdById,
       createdAt: shop.createdAt,

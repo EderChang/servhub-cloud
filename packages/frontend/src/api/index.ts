@@ -1067,6 +1067,8 @@ export interface BiShop {
   status: string;
   projectId?: string | null;
   projectName?: string | null;
+  // 由上传流程按项目自动创建的承载店铺：真实店铺维度来自上传表格的店铺列
+  autoCreated?: boolean;
   config?: Record<string, unknown>;
   createdAt: string;
   updatedAt: string;
@@ -1077,8 +1079,8 @@ export interface BiProjectOverviewItem {
   id: string;
   name: string;
   shopCount: number;
-  activeShopCount: number;
   datasetCount: number;
+  recordCount: number;
 }
 
 // 数据集
@@ -1501,6 +1503,15 @@ export interface DashboardLayoutWidget {
 
 export const biApi = {
   // 店铺
+  /**
+   * 项目下出现过的数据店铺（店铺名称来自上传表格的店铺列，不在系统里维护）
+   */
+  getShopOptions: (params: { dashboardType: string; projectId?: string }) =>
+    request<{ options: Array<{ value: string; label: string }>; total: number }>({
+      method: 'GET',
+      url: '/bi/data/filter-options',
+      params: { shopId: '__all__', field: '__bi_shopName', ...params },
+    }),
   getShops: (params?: any) =>
     request<{ items: BiShop[]; total: number; limit: number; offset: number }>({
       method: 'GET',

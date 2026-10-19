@@ -28,15 +28,25 @@ interface UploadModalProps {
   open: boolean;
   onCancel: () => void;
   onSuccess?: () => void;
-  shops: Array<{ value: string; label: string; projectId?: string | null }>;
-  defaultShopId?: string;
-  defaultDashboardType?: string;
-  dashboardOptions?: Array<{ value: string; label: string }>;
-  lockContext?: boolean;
-  // 项目模式：数据仍按店铺维度上传，但先选项目可快速定位项目下的店铺
+  /**
+   * 项目模式：店铺名称是上传表格里的字段，不在系统里维护，
+   * 上传时只需选择项目，系统自动识别表格里的店铺列。
+   */
   projects?: Array<{ value: string; label: string }>;
   defaultProjectId?: string;
+  dashboardOptions?: Array<{ value: string; label: string }>;
+  lockContext?: boolean;
+  /** 兼容旧调用：系统店铺列表已不再作为上传入口 */
+  shops?: Array<{ value: string; label: string; projectId?: string | null }>;
+  defaultShopId?: string;
 }
+
+// 表格里店铺列的候选名称（与后端 SHOP_FIELD_KEYS 保持一致）
+const SHOP_FIELD_CANDIDATES = [
+  '店铺名称', '店铺名', '店铺', '门店名称', '门店名', '门店', '网点',
+  'shopName', 'shop_name', 'storeName', 'store_name', 'store', 'shop',
+  '店铺ID', '店铺id', 'shopId', 'shop_id',
+];
 
 interface PreviewData {
   fileName: string;
@@ -44,6 +54,16 @@ interface PreviewData {
   rows: Record<string, unknown>[];
   rowCount: number;
   skippedRows: number;
+}
+
+interface PreviewFieldInfo {
+  sourceField: string;
+  targetField: string;
+  fieldType: string;
+  isDateField?: boolean;
+  isSubjectKey?: boolean;
+  isSubjectName?: boolean;
+  isGroupKey?: boolean;
 }
 
 function formatPreviewValue(value: unknown): string | number {
@@ -117,70 +137,71 @@ function normalizePreviewData(response: BiUploadPreviewResult): PreviewData {
   };
 }
 
+function detectShopField(columns: string[]): string | undefined {
+  const normalized = new Map(columns.map((col) => [col.trim().toLowerCase(), col]));
+  for (const candidate of SHOP_FIELD_CANDIDATES) {
+    const hit = normalized.get(candidate.toLowerCase());
+    if (hit) return hit;
+  }
+  return undefined;
+}
+
 export default function UploadModal({
   open,
   onCancel,
   onSuccess,
-  shops,
-  defaultShopId,
-  defaultDashboardType = 'operation',
-  dashboardOptions,
-  lockContext = false,
   projects,
   defaultProjectId,
+  dashboardOptions,
+  lockContext = false,
 }: UploadModalProps) {
+  const defaultDashboardType = 'operation';
   const [form] = Form.useForm();
-  const [projectFilter, setProjectFilter] = useState<string>(defaultProjectId ?? '');
   const [fileList, setFileList] = useState<UploadFile[]>([]);
   const [uploading, setUploading] = useState(false);
   const [uploadProgress, setUploadProgress] = useState(0);
   const [previewData, setPreviewData] = useState<PreviewData | null>(null);
   const [previewLoading, setPreviewLoading] = useState(false);
   const [allFiles, setAllFiles] = useState<File[]>([]);
+  const [previewFields, setPreviewFields] = useState<PreviewFieldInfo[]>([]);
+  const [shopField, setShopField] = useState<string | undefined>(undefined);
 
-  const selectedShop = Form.useWatch('shopId', form);
+  const selectedProject = Form.useWatch('projectId', form);
 
-  // 项目模式下可选店铺收敛到所选项目
-  const filteredShops = projectFilter
-    ? shops.filter((shop) => shop.projectId === projectFilter)
-    : shops;
+  // 预览后自动识别表格里的店铺列（店铺名称是数据字段，不在系统里设置）
+  const detectedShopField = previewData ? detectShopField(previewData.columns) : undefined;
+  const effectiveShopField = shopField ?? detectedShopField;
 
   useEffect(() => {
     if (open) {
-      setProjectFilter(defaultProjectId ?? '');
-      if (defaultShopId) {
-        form.setFieldValue('shopId', defaultShopId);
+      setShopField(undefined);
+      setPreviewFields([]);
+      if (defaultProjectId) {
+        form.setFieldValue('projectId', defaultProjectId);
       }
       form.setFieldValue('dashboardType', defaultDashboardType);
     }
-  }, [defaultDashboardType, defaultShopId, defaultProjectId, form, open]);
-
-  // 切换项目后，若当前店铺不属于该项目则清空，避免误传到别的店铺
-  useEffect(() => {
-    if (!open || !projectFilter) return;
-    const currentShopId = form.getFieldValue('shopId');
-    if (currentShopId && !filteredShops.some((shop) => shop.value === currentShopId)) {
-      form.setFieldValue('shopId', undefined);
-    }
-  }, [projectFilter, filteredShops, form, open]);
+  }, [defaultProjectId, form, open]);
 
   const handlePreview = useCallback(async (files: File[]) => {
     if (files.length === 0) return;
     setPreviewLoading(true);
     setPreviewData(null);
     try {
-      const values = await form.validateFields(['shopId', 'dashboardType']).catch(() => null);
-      if (!values?.shopId) {
-        message.warning('请先选择店铺');
+      const values = await form.validateFields(['projectId', 'dashboardType']).catch(() => null);
+      if (!values?.projectId) {
+        message.warning('请先选择所属项目');
         setPreviewLoading(false);
         return;
       }
       const formData = new FormData();
-      formData.append('shopId', values.shopId);
+      formData.append('projectId', values.projectId);
       formData.append('dashboardType', values.dashboardType || 'operation');
       files.forEach((f) => formData.append('files', f));
       const res = await biApi.uploadPreview(formData);
       setPreviewData(normalizePreviewData(res));
+      setPreviewFields((res.allFields ?? []) as PreviewFieldInfo[]);
+      setShopField(undefined);
     } catch (e) {
       console.error('预览失败', e);
       message.error(e instanceof Error ? e.message : '文件预览失败');
@@ -251,9 +272,16 @@ export default function UploadModal({
 
       const values = form.getFieldsValue();
       const formData = new FormData();
-      formData.append('shopId', values.shopId);
+      formData.append('projectId', values.projectId || '');
       formData.append('dashboardType', values.dashboardType || 'operation');
       formData.append('datasetName', values.datasetName || '新数据集');
+      // 把识别到的店铺列映射为统一字段「店铺」，作为店铺维度来源
+      if (previewFields.length > 0 && effectiveShopField) {
+        const mappings = previewFields.map((field) =>
+          field.sourceField === effectiveShopField ? { ...field, targetField: '店铺' } : field,
+        );
+        formData.append('fieldMappings', JSON.stringify(mappings));
+      }
       allFiles.forEach((f) => formData.append('files', f));
       const result = await biApi.uploadConfirm(formData);
 
@@ -305,29 +333,16 @@ export default function UploadModal({
       footer={null}
       destroyOnHidden
     >
-      <Form form={form} layout="vertical" initialValues={{ shopId: undefined, dashboardType: defaultDashboardType }}>
-        {projects && projects.length > 0 && (
-          <Form.Item label="所属项目" tooltip="数据按店铺维度上传，先选项目可快速定位项目下的店铺">
-            <ServhubSelect
-              value={projectFilter || undefined}
-              onChange={(value?: string) => setProjectFilter(value || '')}
-              placeholder="全部项目"
-              options={projects}
-              showSearch
-              optionFilterProp="label"
-              allowClear
-            />
-          </Form.Item>
-        )}
-
+      <Form form={form} layout="vertical" initialValues={{ projectId: defaultProjectId, dashboardType: defaultDashboardType }}>
         <Form.Item
-          name="shopId"
-          label="店铺选择"
-          rules={[{ required: true, message: '请选择店铺' }]}
+          name="projectId"
+          label="所属项目"
+          rules={[{ required: true, message: '请选择所属项目' }]}
+          tooltip="数据按店铺维度上传，表格里的「店铺」列即为该项目下的店铺"
         >
           <ServhubSelect
-            placeholder="请选择店铺"
-            options={filteredShops}
+            placeholder="请选择项目"
+            options={projects ?? []}
             showSearch
             optionFilterProp="label"
             disabled={lockContext}
@@ -409,6 +424,29 @@ export default function UploadModal({
             </div>
 
             <Alert
+              type={effectiveShopField ? 'success' : 'warning'}
+              showIcon
+              style={{ marginBottom: 12 }}
+              message={
+                effectiveShopField
+                  ? `已识别店铺列：${effectiveShopField}（该列的值即项目下的店铺）`
+                  : '未识别到店铺列（如「店铺名称」「门店」），可在下方手动指定'
+              }
+              description={
+                <ServhubSelect
+                  placeholder="手动指定店铺列"
+                  value={effectiveShopField}
+                  onChange={(value?: string) => setShopField(value)}
+                  options={previewData.columns.map((col) => ({ value: col, label: col }))}
+                  showSearch
+                  optionFilterProp="label"
+                  allowClear
+                  style={{ minWidth: 220, marginTop: 8 }}
+                />
+              }
+            />
+
+            <Alert
               type="info"
               showIcon
               message="字段列表"
@@ -456,7 +494,7 @@ export default function UploadModal({
               icon={<UploadOutlined />}
               onClick={handleUpload}
               loading={uploading}
-              disabled={!selectedShop || allFiles.length === 0}
+              disabled={!selectedProject || allFiles.length === 0}
             >
               确认上传
             </Button>
