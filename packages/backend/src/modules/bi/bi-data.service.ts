@@ -5,6 +5,7 @@ import {
   NotFoundException,
 } from '@nestjs/common';
 import { PrismaService } from '../../prisma/prisma.service';
+import type { Prisma } from '@prisma/client';
 import { fromJsonString } from '../../common/utils';
 import dayjs from 'dayjs';
 import isBetween from 'dayjs/plugin/isBetween';
@@ -1561,11 +1562,12 @@ export class BiDataService {
     projectId?: string,
   ): Promise<DataRecordWithData[]> {
     await this.validateShopScope(shopId);
-    const scope = await this.buildShopScope(shopId, projectId);
+    const shopScope = shopId === ALL_BI_SHOPS ? {} : { shopId };
+    const datasetWhere: Prisma.BiDatasetWhereInput = datasetId
+      ? { id: datasetId, ...shopScope, dashboardType, status: 'completed' }
+      : { ...(await this.buildRecordDatasetScope(shopScope, projectId)), dashboardType, status: 'completed' };
     const datasets = await this.prisma.biDataset.findMany({
-      where: datasetId
-        ? { id: datasetId, ...scope, dashboardType, status: 'completed' }
-        : { ...scope, dashboardType, status: 'completed' },
+      where: datasetWhere,
       select: { id: true },
     });
 
@@ -1645,6 +1647,25 @@ export class BiDataService {
         return config.projectId != null && String(config.projectId) === projectId;
       })
       .map((shop) => shop.id);
+  }
+
+  /**
+   * 记录查询的数据集范围（项目模式）。
+   * 项目下已关联店铺的数据集 + 数据行自带该项目标识的数据集，
+   * 后者兼容「店铺未挂项目，但上传数据里带项目列」的场景。
+   */
+  private async buildRecordDatasetScope(
+    shopScope: { shopId?: string },
+    projectId?: string,
+  ): Promise<Prisma.BiDatasetWhereInput> {
+    if (!projectId) return shopScope;
+    const projectShops = await this.resolveProjectShopIds(projectId);
+    const conditions: Prisma.BiDatasetWhereInput[] = [];
+    if (projectShops.length > 0) {
+      conditions.push({ shopId: { in: projectShops } });
+    }
+    conditions.push({ records: { some: { data: { contains: projectId } } } });
+    return { ...shopScope, OR: conditions };
   }
 
   /**
