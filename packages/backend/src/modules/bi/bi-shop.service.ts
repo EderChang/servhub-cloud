@@ -159,12 +159,16 @@ export class BiShopService {
     }
 
     const updateData: Prisma.BiShopUpdateInput = {};
+    const currentConfig = fromJsonString<Record<string, unknown> | null>(shop.config, null);
     // 项目变更：支持顶层 projectId（null 表示解除关联），并兼容 config.projectId 旧传法
     let nextProjectId: string | null = shop.projectId;
+    let projectTouched = false;
     if (dto.projectId !== undefined) {
       nextProjectId = dto.projectId ? await this.requireProject(dto.projectId) : null;
+      projectTouched = true;
     } else if (dto.config?.projectId !== undefined) {
       nextProjectId = dto.config.projectId ? await this.requireProject(String(dto.config.projectId)) : null;
+      projectTouched = true;
     }
 
     if (dto.name !== undefined) {
@@ -176,11 +180,12 @@ export class BiShopService {
     if (dto.status !== undefined) {
       updateData.status = String(dto.status);
     }
-    if (dto.projectId !== undefined || dto.config?.projectId !== undefined) {
+    if (projectTouched) {
       updateData.projectId = nextProjectId;
     }
-    if (dto.config !== undefined) {
-      updateData.config = this.mergeConfigProject(dto.config, nextProjectId);
+    // config 中的 projectId 镜像必须与顶层保持一致，否则解除关联后数据仍会被算进项目
+    if (dto.config !== undefined || projectTouched) {
+      updateData.config = this.mergeConfigProject(dto.config ?? currentConfig, nextProjectId);
     }
 
     const updated = await this.prisma.biShop.update({
