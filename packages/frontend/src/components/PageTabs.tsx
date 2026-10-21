@@ -154,6 +154,14 @@ class TabStore {
   private state: TabState = { tabs: loadPersistedTabs() ?? [createHomeTab()], refreshKeys: {} };
   private listeners = new Set<() => void>();
   private customLabels: Record<string, string> = {};
+  /**
+   * 刚被关闭、但路由还在跳转中的标签 key。
+   * App 开启了 react-router 的 v7_startTransition，close() 之后调用的 navigate 是
+   * transition（低优先级），而标签状态是 useSyncExternalStore 的同步更新；同步更新先落地，
+   * 这一帧 PageTabs 仍带着旧 location 渲染，渲染期的 ensure() 会把刚关掉的标签重新补回来，
+   * 于是出现「跳到别的页面了，但标签没关掉」。跳转完成前用这个 key 屏蔽 ensure。
+   */
+  private closingKey: string | null = null;
   activeKey: string = HOME_PATH;
 
   subscribe = (listener: () => void) => {
@@ -187,6 +195,12 @@ class TabStore {
    */
   ensure(pathname: string, notify = false): boolean {
     const path = normalizePath(pathname);
+    if (this.closingKey) {
+      // 关闭当前页后、路由跳转完成前的这一帧：不要再把该标签补回来
+      if (this.closingKey === path) return false;
+      // 路由已经到别的页面，解除屏蔽
+      this.closingKey = null;
+    }
     this.activeKey = path;
     const label = this.customLabels[path] || pathToLabel(path);
     const current = this.state.tabs;
@@ -218,7 +232,9 @@ class TabStore {
     this.customLabels = { ...this.customLabels, [normalizedPath]: normalizedLabel };
     const index = this.state.tabs.findIndex((tab) => tab.key === normalizedPath);
     if (index < 0) {
-      this.ensure(normalizedPath, true);
+      // 只给「当前路由」补标签：页面在 KeepAlive 缓存里时仍可能上报标题，
+      // 已关闭的标签不能因此被重新加回来。
+      if (this.activeKey === normalizedPath) this.ensure(normalizedPath, true);
       return;
     }
     if (this.state.tabs[index].label === normalizedLabel) return;
@@ -239,7 +255,14 @@ class TabStore {
     const target = tabs[index];
     if (!target.closable) return null;
     const next = tabs.filter((tab) => tab.key !== key);
-    const fallback = key === this.activeKey ? next[Math.min(index, next.length - 1)] ?? null : null;
+    const isActive = key === this.activeKey;
+    // 关闭当前页时优先跳到右侧邻居，没有则跳到左侧（首页标签始终存在）
+    const fallback = isActive ? next[Math.min(index, next.length - 1)] ?? next[0] ?? null : null;
+    if (isActive && fallback) {
+      // 跳转是 transition，落地前不允许 ensure 把该标签补回来
+      this.closingKey = key;
+      this.activeKey = fallback.key;
+    }
     this.commit({ tabs: next });
     return fallback;
   }
