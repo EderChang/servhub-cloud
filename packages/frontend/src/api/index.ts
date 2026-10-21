@@ -760,61 +760,6 @@ export const notificationsApi = {
       data,
     }),
 };
-export const dashboardApi = {
-  getLayout: () =>
-    request<{ customized: boolean; widgets: DashboardLayoutWidget[] }>({
-      method: 'GET',
-      url: '/dashboard/layout',
-    }),
-  updateLayout: (widgets: DashboardLayoutWidget[]) =>
-    request<{ customized: boolean; widgets: DashboardLayoutWidget[] }>({
-      method: 'PUT',
-      url: '/dashboard/layout',
-      data: { widgets },
-    }),
-  stats: () =>
-    request<{
-      total: number;
-      todayNew: number;
-      pending: number;
-      assignedToMe: number;
-      byStatus: Array<{ name: string; value: number }>;
-    }>({ method: 'GET', url: '/dashboard/stats' }),
-  ticketsByStatus: () =>
-    request<Array<{ name: string; value: number }>>({
-      method: 'GET',
-      url: '/dashboard/tickets-by-status',
-    }),
-  ticketsByPriority: () =>
-    request<Array<{ name: string; value: number }>>({
-      method: 'GET',
-      url: '/dashboard/tickets-by-priority',
-    }),
-  ticketsTrend: () =>
-    request<{ dates: string[]; values: number[] }>({
-      method: 'GET',
-      url: '/dashboard/tickets-trend',
-    }),
-  recentActivities: (limit = 20) =>
-    request<Activity[]>({
-      method: 'GET',
-      url: '/dashboard/recent-activities',
-      params: { limit },
-    }),
-  myTasks: () => request<DynamicRecord[]>({ method: 'GET', url: '/dashboard/my-tasks' }),
-  teamStats: () =>
-    request<{
-      hasTeam: boolean;
-      teams: Array<{
-        teamId: string;
-        teamName: string;
-        myRole: string;
-        memberCount: number;
-        ticketCount: number;
-        byStatus: Array<{ name: string; value: number }>;
-      }>;
-    }>({ method: 'GET', url: '/dashboard/team-stats' }),
-};
 export interface NavigationItemSetting {
   key: string;
   label: string;
@@ -2291,31 +2236,6 @@ export const hrmsApi = {
       method: 'GET',
       url: '/hrms/attendance/employees',
     }),
-  createAttendanceEmployee: (data: {
-    name: string;
-    employeeNo?: string;
-    department?: string;
-    employmentType?: 'internal' | 'outsourced';
-  }) =>
-    request<HrmsEmployee>({
-      method: 'POST',
-      url: '/hrms/attendance/employees',
-      data,
-    }),
-  updateAttendanceEmployee: (
-    id: string,
-    data: Partial<Pick<HrmsEmployee, 'name' | 'employeeNo' | 'department' | 'employmentType' | 'isActive'>>,
-  ) =>
-    request<HrmsEmployee>({
-      method: 'PATCH',
-      url: `/hrms/attendance/employees/${id}`,
-      data,
-    }),
-  deleteAttendanceEmployee: (id: string) =>
-    request({
-      method: 'DELETE',
-      url: `/hrms/attendance/employees/${id}`,
-    }),
   getMonthlyStats: (params?: { month?: string; userId?: string; teamId?: string }) =>
     request<HrmsMonthlyStats>({
       method: 'GET',
@@ -2376,49 +2296,6 @@ export const hrmsApi = {
       params,
       responseType: 'blob',
     }),
-  getShiftTemplates: () =>
-    request<HrmsShiftTemplate[]>({
-      method: 'GET',
-      url: '/hrms/shift-templates',
-    }),
-  createShiftTemplate: (data: Partial<HrmsShiftTemplate>) =>
-    request<HrmsShiftTemplate>({
-      method: 'POST',
-      url: '/hrms/shift-templates',
-      data,
-    }),
-  updateShiftTemplate: (id: string, data: Partial<HrmsShiftTemplate>) =>
-    request<HrmsShiftTemplate>({
-      method: 'PATCH',
-      url: `/hrms/shift-templates/${id}`,
-      data,
-    }),
-  deleteShiftTemplate: (id: string) => request({ method: 'DELETE', url: `/hrms/shift-templates/${id}` }),
-  getSchedules: (params?: { month?: string; startDate?: string; endDate?: string; userId?: string; teamId?: string }) =>
-    request<HrmsSchedule[]>({
-      method: 'GET',
-      url: '/hrms/schedules',
-      params,
-    }),
-  createSchedule: (data: {
-    employeeId: string;
-    shiftTemplateId: string;
-    workDate: string;
-    expectedMinutes?: number;
-    note?: string;
-  }) =>
-    request<HrmsSchedule>({
-      method: 'POST',
-      url: '/hrms/schedules',
-      data,
-    }),
-  updateSchedule: (id: string, data: Partial<HrmsSchedule>) =>
-    request<HrmsSchedule>({
-      method: 'PATCH',
-      url: `/hrms/schedules/${id}`,
-      data,
-    }),
-  deleteSchedule: (id: string) => request({ method: 'DELETE', url: `/hrms/schedules/${id}` }),
   importSchedules: (file: File) => {
     const data = new FormData();
     data.append('file', file);
@@ -2430,7 +2307,7 @@ export const hrmsApi = {
       errors: Array<{ row: number; message: string }>;
     }>({
       method: 'POST',
-      url: '/hrms/schedules/import',
+      url: '/hrms/management/schedules/import',
       data,
       timeout: BULK_REQUEST_TIMEOUT,
     });
@@ -2438,7 +2315,7 @@ export const hrmsApi = {
   downloadScheduleImportTemplate: () =>
     request<Blob>({
       method: 'GET',
-      url: '/hrms/schedules/import-template',
+      url: '/hrms/management/schedules/import-template',
       responseType: 'blob',
     }),
 };

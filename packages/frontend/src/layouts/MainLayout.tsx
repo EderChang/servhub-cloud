@@ -4,6 +4,7 @@ import {
   Avatar,
   Badge,
   Button,
+  Drawer,
   Dropdown,
   Layout,
   Menu,
@@ -57,7 +58,7 @@ import {
 } from '../navigation/config';
 import NotificationCenter from '../components/NotificationCenter';
 import OnlineHelp from '../components/OnlineHelp';
-import PageTabs, { tabStore, KeepAliveContent } from '../components/PageTabs';
+import PageTabs, { KeepAliveContent } from '../components/PageTabs';
 import { useThemeStore } from '../stores/theme';
 import HeaderAttendance from '../components/HeaderAttendance';
 import AttendanceGuard from '../components/AttendanceGuard';
@@ -129,6 +130,8 @@ export default function MainLayout() {
   const [collapsed, setCollapsed] = useState(
     () => window.innerWidth < 768 || (cachedNavigationSettings.defaultCollapsed ?? false),
   );
+  // 记录用户是否手动改过折叠状态：导航设置异步刷新时不要覆盖用户意图
+  const collapsedTouched = useRef(false);
   const [menuOpenKeys, setMenuOpenKeys] = useState<string[]>(['group-entities']);
   const [dashboardDefinitions, setDashboardDefinitions] = useState<BiDashboardDefinition[]>(readCachedDashboardDefinitions);
   const [navigationSettings, setNavigationSettings] =
@@ -173,7 +176,10 @@ export default function MainLayout() {
           const normalized = normalizeNavigationSettings(value);
           localStorage.setItem(NAVIGATION_CACHE_KEY, JSON.stringify(normalized));
           setNavigationSettings(normalized);
-          setCollapsed(window.innerWidth < 768 || (normalized.defaultCollapsed ?? false));
+          // 仅在用户没有手动切换过时才应用「默认收起」，避免设置刷新把手动展开状态重置
+          if (!collapsedTouched.current) {
+            setCollapsed(window.innerWidth < 768 || (normalized.defaultCollapsed ?? false));
+          }
         })
         .catch(() => undefined);
     };
@@ -231,12 +237,19 @@ export default function MainLayout() {
   useEffect(() => {
     const handleResize = () => {
       const nextNarrow = window.innerWidth < 768;
-      setIsNarrow(nextNarrow);
-      if (nextNarrow) setCollapsed(true);
+      setIsNarrow((prev) => {
+        if (prev !== nextNarrow) setCollapsed(nextNarrow);
+        return nextNarrow;
+      });
     };
     window.addEventListener('resize', handleResize);
     return () => window.removeEventListener('resize', handleResize);
   }, []);
+
+  // 窄屏点击菜单跳转后自动收起抽屉，避免遮罩挡住页面内容
+  useEffect(() => {
+    if (isNarrow) setCollapsed(true);
+  }, [isNarrow, location.pathname]);
 
   const selectedKeys = useMemo(() => {
     const path = location.pathname;
@@ -538,7 +551,6 @@ export default function MainLayout() {
     };
     addHrmsItem('/hrms/manage/overview', '人事管理', 0, <TeamOutlined />, 'HrmsManagement');
     addHrmsItem('/hrms/prediction', '人力测算', 10, <LineChartOutlined />, 'HrmsPrediction');
-    addHrmsItem('/hrms/attendance', '考勤排班', 20, <ClockCircleOutlined />, 'HrmsAttendance');
     addHrmsItem('/hrms/audits', '员工操作日志', 30, <AuditOutlined />, 'HrmsAudit');
     addHrmsItem('/hrms/data-sources', '数据接入', 40, <CloudUploadOutlined />, 'HrmsDataSource');
     addHrmsItem('/cost-comparison', '成本测算中心', 50, <FundOutlined />, 'CostComparison');
@@ -760,6 +772,19 @@ export default function MainLayout() {
     },
   ];
 
+  // 侧边栏菜单：桌面渲染在 Sider 内，窄屏渲染在遮罩抽屉内
+  const menuNode = (
+    <Menu
+      theme="dark"
+      mode="inline"
+      selectedKeys={selectedKeys}
+      openKeys={menuOpenKeys}
+      onOpenChange={(keys) => setMenuOpenKeys(keys as string[])}
+      items={menuItems}
+      style={{ borderRight: 0, background: 'transparent' }}
+    />
+  );
+
   return (
     <Layout
       style={{
@@ -797,8 +822,12 @@ export default function MainLayout() {
         <div style={{ display: 'flex', alignItems: 'center', gap: 10, minWidth: 0 }}>
           <Button
             type="text"
+            aria-label={collapsed ? '展开导航菜单' : '收起导航菜单'}
             icon={collapsed ? <MenuUnfoldOutlined /> : <MenuFoldOutlined />}
-            onClick={() => setCollapsed(!collapsed)}
+            onClick={() => {
+              collapsedTouched.current = true;
+              setCollapsed((prev) => !prev);
+            }}
           />
           <div style={{ display: 'flex', alignItems: 'center', gap: 9, minWidth: 0 }}>
             {(mode === 'dark' && (navigationSettings.logoDarkUrl || navigationSettings.logoUrl))
@@ -857,68 +886,80 @@ export default function MainLayout() {
             </Tooltip>
             <NotificationCenter />
             <Dropdown menu={{ items: userMenuItems }} placement="bottomRight">
-              <div
-                style={{ display: 'flex', alignItems: 'center', gap: 8, cursor: 'pointer' }}
-                onClick={(e) => e.stopPropagation()}
+              <Button
+                type="text"
+                aria-label="用户菜单"
+                style={{ display: 'flex', alignItems: 'center', gap: 8, height: 'auto', padding: '4px 6px', maxWidth: isNarrow ? 40 : 200 }}
               >
                 <Avatar
-                  style={{ backgroundColor: getAvatarColor(user?.id) }}
+                  style={{ backgroundColor: getAvatarColor(user?.id), flexShrink: 0 }}
                   size="small"
                 >
                   {getAvatarText(fullName(user))}
                 </Avatar>
-                <span style={{ fontSize: 14 }}>
-                  {fullName(user)}
-                  {hasRole('admin') && (
-                    <span
-                      style={{
-                        marginLeft: 6,
-                        padding: '1px 6px',
-                        fontSize: 11,
-                        background: '#1677ff',
-                        color: '#fff',
-                        borderRadius: 4,
-                      }}
-                    >
-                      管理员
-                    </span>
-                  )}
-                </span>
-              </div>
+                {!isNarrow && (
+                  <span style={{ fontSize: 14, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
+                    {fullName(user)}
+                    {hasRole('admin') && (
+                      <span
+                        style={{
+                          marginLeft: 6,
+                          padding: '1px 6px',
+                          fontSize: 11,
+                          background: '#1677ff',
+                          color: '#fff',
+                          borderRadius: 4,
+                        }}
+                      >
+                        管理员
+                      </span>
+                    )}
+                  </span>
+                )}
+              </Button>
             </Dropdown>
         </div>
       </Header>
       <Layout style={{ flex: 1, minHeight: 0, overflow: 'hidden' }}>
-        <Sider
-          trigger={null}
-          collapsible
-          collapsed={collapsed}
-          collapsedWidth={isNarrow ? 64 : navigationSettings.collapsedWidth}
-          theme="dark"
-          width={navigationSettings.sidebarWidth}
-          className="servhub-sider"
-          style={{
-            overflow: 'auto',
-            scrollbarGutter: 'stable',
-            height: '100%',
-            position: 'relative',
-            left: 0,
-            opacity: menuReady ? 1 : 0,
-            visibility: menuReady ? 'visible' : 'hidden',
-            transition: 'width 180ms ease, min-width 180ms ease, max-width 180ms ease, opacity 160ms ease',
-            contain: 'layout style paint',
-          }}
-        >
-          <Menu
+        {isNarrow ? (
+          /* 窄屏：导航改为遮罩抽屉，不再挤压内容区 */
+          <Drawer
+            placement="left"
+            open={!collapsed}
+            onClose={() => setCollapsed(true)}
+            closable={false}
+            width={Math.min(navigationSettings.sidebarWidth, window.innerWidth - 56)}
+            styles={{ body: { padding: 0, background: '#001529' } }}
+            style={{ zIndex: 30 }}
+          >
+            <div className="servhub-sider servhub-sider-drawer" style={{ height: '100%', overflow: 'auto' }}>
+              {menuNode}
+            </div>
+          </Drawer>
+        ) : (
+          <Sider
+            trigger={null}
+            collapsible
+            collapsed={collapsed}
+            collapsedWidth={navigationSettings.collapsedWidth}
             theme="dark"
-            mode="inline"
-            selectedKeys={selectedKeys}
-            openKeys={menuOpenKeys}
-            onOpenChange={(keys) => setMenuOpenKeys(keys as string[])}
-            items={menuItems}
-            style={{ borderRight: 0 }}
-          />
-        </Sider>
+            width={navigationSettings.sidebarWidth}
+            className="servhub-sider"
+            style={{
+              overflow: 'auto',
+              scrollbarGutter: 'stable',
+              height: '100%',
+              position: 'relative',
+              left: 0,
+              opacity: menuReady ? 1 : 0,
+              visibility: menuReady ? 'visible' : 'hidden',
+              transition: 'width 180ms ease, min-width 180ms ease, max-width 180ms ease, opacity 160ms ease',
+              contain: 'layout style paint',
+            }}
+          >
+            {menuNode}
+          </Sider>
+        )}
         <Layout style={{ minWidth: 0, minHeight: 0, overflow: 'hidden' }}>
           <PageTabs />
           <Content
@@ -938,16 +979,16 @@ export default function MainLayout() {
           </Content>
           <footer
             style={{
-              height: 22,
-              lineHeight: '18px',
+              height: 24,
+              lineHeight: '20px',
               padding: '2px 12px',
               flexShrink: 0,
               overflow: 'hidden',
               textAlign: 'center',
               whiteSpace: 'nowrap',
               textOverflow: 'ellipsis',
-              fontSize: 11,
-              color: token.colorTextQuaternary,
+              fontSize: 12,
+              color: token.colorTextTertiary,
               borderTop: `1px solid ${token.colorBorderSecondary}`,
               background: token.colorBgContainer,
             }}

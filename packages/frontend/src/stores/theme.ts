@@ -19,7 +19,6 @@ interface ThemeState {
   mode: ThemeMode;
   scheme: ThemeScheme;
   toggle: () => void;
-  setMode: (mode: ThemeMode) => void;
   setScheme: (scheme: ThemeScheme) => void;
 }
 
@@ -32,10 +31,6 @@ export const useThemeStore = create<ThemeState>((set) => ({
       localStorage.setItem('themeMode', mode);
       return { mode };
     }),
-  setMode: (mode) => {
-    localStorage.setItem('themeMode', mode);
-    set({ mode });
-  },
   setScheme: (scheme) => {
     localStorage.setItem('themeScheme', scheme);
     set({ scheme });

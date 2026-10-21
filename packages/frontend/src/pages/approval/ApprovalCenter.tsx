@@ -696,7 +696,7 @@ export default function ApprovalCenter() {
         title={historyTarget ? `审批历史 - ${historyTarget.title}` : '审批历史'}
         open={!!historyTarget}
         onClose={() => setHistoryTarget(null)}
-        width={560}
+        width="min(560px, 100vw)"
         destroyOnHidden
       >
         {historyTarget && (

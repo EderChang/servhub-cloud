@@ -25,7 +25,6 @@ export const BUILT_IN_NAVIGATION_ITEMS: BuiltInNavigationItem[] = [
   { key: 'group-hrms', label: 'HRMS', location: '一级导航', sortOrder: 250 },
   { key: '/hrms/manage/overview', label: '人事管理', location: 'HRMS', sortOrder: 0 },
   { key: '/hrms/prediction', label: '人力测算', location: 'HRMS', sortOrder: 10 },
-  { key: '/hrms/attendance', label: '考勤排班', location: 'HRMS', sortOrder: 20 },
   { key: '/hrms/audits', label: '员工操作日志', location: 'HRMS', sortOrder: 30 },
   { key: '/hrms/data-sources', label: '数据接入', location: 'HRMS', sortOrder: 40 },
   { key: '/cost-comparison', label: '成本测算中心', location: 'HRMS', sortOrder: 50 },

@@ -1373,7 +1373,6 @@ if (loading) {
         </Space>
       </div>
 
-      {}
       <Card size="small" style={{ marginBottom: 16 }}>
         <Form form={entityForm} layout="vertical">
           <Row gutter={16}>
@@ -1850,10 +1849,9 @@ if (loading) {
         </Card>
       )}
 
-      {}
       <Drawer
         title={editingField ? '编辑字段' : '添加字段'}
-        width={480}
+        width="min(480px, 100vw)"
         open={fieldDrawerOpen}
         onClose={() => setFieldDrawerOpen(false)}
         destroyOnHidden
@@ -1952,7 +1950,6 @@ if (loading) {
             <Input.TextArea rows={2} placeholder="字段说明" />
           </Form.Item>
 
-          {}
           {(watchedType === 'enum' || watchedType === 'multiEnum') && (
             <Form.List name="enumOptions">
               {(subFields, { add, remove }) => (
@@ -2122,7 +2119,6 @@ if (loading) {
             </Form.List>
           )}
 
-          {}
           {watchedType === 'link' && (
             <Form.Item name="linkEntity" label="关联实体 (name)">
               <Input placeholder="如 Customer" />
@@ -2333,7 +2329,6 @@ if (loading) {
             }
           </Form.Item>
 
-          {}
           {(watchedFormType === 'enum' || watchedFormType === 'multiEnum') && (
             <>
               <Divider />
@@ -2513,7 +2508,6 @@ if (loading) {
         </Form>
       </Drawer>
 
-      {}
       <Modal
         title={`新建${LAYOUT_TYPE_OPTIONS.find((o) => o.value === layoutType)?.label ?? '布局'}`}
         open={layoutModalOpen}
@@ -2668,7 +2662,6 @@ if (loading) {
         </div>
       </Modal>
 
-      {}
       <Modal
         title={`配置布局字段${
           editingDetailLayout ? ` · ${editingDetailLayout.name}` : ''
@@ -2919,7 +2912,6 @@ if (loading) {
           </Button>
         )}
 
-        {}
         <div style={{ marginTop: 24, paddingTop: 16, borderTop: '1px dashed #f0f0f0' }}>
           <div style={{ marginBottom: 12 }}>
             <Text strong style={{ fontSize: 14 }}>侧边栏设置</Text>

@@ -227,10 +227,6 @@ class TabStore {
     });
   }
 
-  getPathLabel(path: string) {
-    return this.customLabels[normalizePath(path)];
-  }
-
   triggerRefresh(key: string) {
     this.commit({ refreshKeys: { ...this.state.refreshKeys, [key]: (this.state.refreshKeys[key] ?? 0) + 1 } });
   }

@@ -596,7 +596,6 @@ export default function WorkflowEdit() {
   return (
     <div>
       <Form form={form} layout="vertical" initialValues={DEFAULTS}>
-        {}
         <Card title="基本信息" size="small" style={{ marginBottom: 16 }}>
           <Row gutter={16}>
             <Col xs={24} md={12}>
@@ -645,7 +644,6 @@ export default function WorkflowEdit() {
           </Row>
         </Card>
 
-        {}
         <Card title="触发条件" size="small" style={{ marginBottom: 16 }}>
           <Form.Item
             name="triggerType"
@@ -666,7 +664,6 @@ export default function WorkflowEdit() {
           />
         </Card>
 
-        {}
         <Card title="执行条件" size="small" style={{ marginBottom: 16 }}>
           <div style={{ marginBottom: 8, color: '#666', fontSize: 13 }}>
             执行条件（触发后，记录需额外满足以下条件才会执行动作）：
@@ -677,7 +674,6 @@ export default function WorkflowEdit() {
           />
         </Card>
 
-        {}
         <Card title="动作列表" size="small" style={{ marginBottom: 16 }}>
           <Form.List name="actions">
             {(fields, { add, remove }) => (
@@ -754,7 +750,6 @@ export default function WorkflowEdit() {
         </Card>
       </Form>
 
-      {}
       <div style={{ textAlign: 'right', marginTop: 16 }}>
         <Space>
           <Button icon={<CloseOutlined />} onClick={handleCancel}>

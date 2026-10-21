@@ -1,5 +1,3 @@
-const POPUP_ROOT_ID = 'servhub-popup-root';
-
 /**
  * Keep Ant Design popups out of the app's scrollable layout containers.
  *

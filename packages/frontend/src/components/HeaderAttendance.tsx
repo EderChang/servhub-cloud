@@ -112,7 +112,6 @@ export default function HeaderAttendance({ compact = false }: { compact?: boolea
       message.warning('请先签到，再切换工作状态');
       return;
     }
-    if (nextStatus === status) return;
     setActionLoading(true);
     try {
       await hrmsApi.updateAttendanceStatus(nextStatus);

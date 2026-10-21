@@ -7,7 +7,6 @@ interface EntityState {
   loaded: boolean;
   loadEntities: (force?: boolean) => Promise<void>;
   updateEntity: (entity: EntityDef) => void;
-  getEntityByName: (name: string) => EntityDef | undefined;
 }
 
 const ENTITY_CACHE_KEY = 'servhub:accessible-entities';
@@ -53,9 +52,6 @@ export const useEntityStore = create<EntityState>((set, get) => ({
     });
   },
 
-  getEntityByName: (name: string) => {
-    return get().entities.find((e) => e.name === name);
-  },
 }));
 
 // 暴露到 window 供 PageTabs 等非 React 组件读取实体标签

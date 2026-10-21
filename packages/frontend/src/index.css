@@ -254,7 +254,7 @@ body {
 .saas-loader-brand-copy small {
   margin-bottom: 3px;
   color: #7fa5d3;
-  font-size: 9px;
+  font-size: 12px;
   font-weight: 700;
   letter-spacing: 0.19em;
 }
@@ -374,7 +374,7 @@ body {
   background: rgba(9, 30, 55, 0.78);
   box-shadow: 0 7px 18px rgba(0, 0, 0, 0.18);
   font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
-  font-size: 8px;
+  font-size: 11px;
   letter-spacing: 0.09em;
   animation: saas-loader-chip-float 2.6s ease-in-out infinite;
 }
@@ -847,7 +847,7 @@ a {
   gap: 6px;
   overflow: hidden;
   color: #2563eb;
-  font-size: 9px;
+  font-size: 12px;
   font-weight: 750;
   letter-spacing: 0.12em;
   text-overflow: ellipsis;
@@ -959,7 +959,9 @@ a {
 
 .bi-filter-toolbar {
   margin-bottom: 16px;
-  overflow: hidden;
+  /* 原为 overflow: hidden，会把内部筛选面板（含 minWidth 控件）直接裁掉；
+     改为 visible 让子面板可溢出显示，圆角由子元素自身控制 */
+  overflow: visible;
   border: 1px solid var(--bi-border);
   border-radius: 14px;
   background: var(--bi-surface);
@@ -1079,7 +1081,7 @@ a {
 
 .bi-action-chevron {
   margin-left: 2px;
-  font-size: 9px;
+  font-size: 12px;
 }
 
 .bi-analysis-workspace {
@@ -1108,7 +1110,7 @@ a {
 
 .bi-analysis-eyebrow {
   color: #1677ff;
-  font-size: 9px;
+  font-size: 12px;
   font-weight: 750;
   letter-spacing: 0.16em;
 }
@@ -1298,20 +1300,9 @@ html[data-theme='dark'] .bi-data-table-card .ant-table-tbody > tr > td {
   border-bottom-color: rgba(148, 163, 184, 0.13);
 }
 
-/* 导航区：一级 SubMenu 标题颜色跟随主题切换
-   亮色模式 = 黑色（#0e1115），深色模式 = 白色（#eff1f4） */
-.ant-menu-dark .ant-menu-submenu-title,
-.ant-menu-dark .ant-menu-submenu-open > .ant-menu-submenu-title,
-.ant-menu-dark .ant-menu-submenu-active > .ant-menu-submenu-title,
-.ant-menu-dark .ant-menu-submenu-selected > .ant-menu-submenu-title {
-  color: var(--servhub-sidebar-foreground) !important;
-}
-
-.ant-menu-dark .ant-menu-submenu-title > .ant-menu-title-content,
-.ant-menu-dark .ant-menu-submenu-open > .ant-menu-submenu-title > .ant-menu-title-content,
-.ant-menu-dark .ant-menu-submenu-active > .ant-menu-submenu-title > .ant-menu-title-content {
-  color: inherit !important;
-}
+/* 侧边栏（深色 Menu）文字统一由 antd dark token 控制为浅色。
+   注意：不要再覆盖 --servhub-sidebar-foreground —— 该变量在浅色主题下是深色，
+   会把深色侧边栏/弹出菜单的文字染成深色，导致深底黑字无法阅读。 */
 
 html[data-theme='dark'] .bi-filter-toolbar {
   background: var(--bi-surface);
@@ -1528,39 +1519,29 @@ html[data-theme='dark'] .bi-filter-active-count {
   color: var(--servhub-error) !important;
 }
 
-/* 侧边栏收起时弹出菜单主题适配 — 亮色模式下弹窗使用亮色背景 */
-html[data-theme='light'] .ant-menu-inline-collapsed-popup .ant-menu.ant-menu-sub {
-  background: #ffffff !important;
-  color: rgba(0, 0, 0, 0.88) !important;
-  box-shadow: 0 6px 16px rgba(0, 0, 0, 0.12) !important;
-}
-html[data-theme='light'] .ant-menu-inline-collapsed-popup .ant-menu-item,
-html[data-theme='light'] .ant-menu-inline-collapsed-popup .ant-menu-submenu-title {
-  color: rgba(0, 0, 0, 0.88) !important;
-}
-html[data-theme='light'] .ant-menu-inline-collapsed-popup .ant-menu-item:hover,
-html[data-theme='light'] .ant-menu-inline-collapsed-popup .ant-menu-submenu-title:hover {
-  background: #f5f5f5 !important;
-}
-html[data-theme='light'] .ant-menu-inline-collapsed-popup .ant-menu-item-selected {
-  background: var(--servhub-primary) !important;
-  color: #ffffff !important;
-}
-/* 深色模式下弹窗保持暗色 */
-html[data-theme='dark'] .ant-menu-inline-collapsed-popup .ant-menu.ant-menu-sub {
-  background: #1f1f1f !important;
-  color: rgba(255, 255, 255, 0.85) !important;
+/* 侧边栏收起时弹出的子菜单（antd v5 弹层容器自身同时带
+   ant-menu-submenu-popup 与 ant-menu-dark，且挂在 body 下，必须用复合选择器）。
+   桌面收起与手机窄屏都会走这里：深色底 + 浅色字，窄屏限制高度防溢出。 */
+.ant-menu-dark.ant-menu-submenu-popup > .ant-menu.ant-menu-sub {
+  background: #001529 !important;
   box-shadow: 0 6px 16px rgba(0, 0, 0, 0.48) !important;
+  max-height: min(70vh, 520px) !important;
+  overflow-y: auto !important;
 }
-html[data-theme='dark'] .ant-menu-inline-collapsed-popup .ant-menu-item,
-html[data-theme='dark'] .ant-menu-inline-collapsed-popup .ant-menu-submenu-title {
+.ant-menu-dark.ant-menu-submenu-popup > .ant-menu.ant-menu-sub .ant-menu-item,
+.ant-menu-dark.ant-menu-submenu-popup > .ant-menu.ant-menu-sub .ant-menu-submenu-title {
   color: rgba(255, 255, 255, 0.85) !important;
 }
-html[data-theme='dark'] .ant-menu-inline-collapsed-popup .ant-menu-item:hover,
-html[data-theme='dark'] .ant-menu-inline-collapsed-popup .ant-menu-submenu-title:hover {
-  background: #2a2a2a !important;
+.ant-menu-dark.ant-menu-submenu-popup > .ant-menu.ant-menu-sub .ant-menu-item:hover,
+.ant-menu-dark.ant-menu-submenu-popup > .ant-menu.ant-menu-sub .ant-menu-submenu-title:hover {
+  color: #ffffff !important;
 }
-html[data-theme='dark'] .ant-menu-inline-collapsed-popup .ant-menu-item-selected {
+.ant-menu-dark.ant-menu-submenu-popup > .ant-menu.ant-menu-sub .ant-menu-item-selected {
   background: var(--servhub-primary) !important;
   color: #ffffff !important;
+}
+/* 弹窗内的链接同样保持浅色 */
+.ant-menu-dark.ant-menu-submenu-popup .ant-menu-item a,
+.ant-menu-dark.ant-menu-submenu-popup .ant-menu-submenu-title a {
+  color: inherit !important;
 }

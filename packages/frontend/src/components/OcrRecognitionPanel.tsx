@@ -361,7 +361,6 @@ export default function OcrRecognitionPanel({
         </Space>
       )}
 
-      {}
       {result && (
         <div style={{ marginTop: 16 }}>
           {result.rawText === 'OCR_PENDING' ? (

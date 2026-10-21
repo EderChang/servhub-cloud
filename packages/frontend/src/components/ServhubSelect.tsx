@@ -57,6 +57,25 @@ const ServhubSelect = ((props: any) => {
     );
   }
 
+  // ── 单选：需要下拉搜索时走 Ant Design Select，其余保持原生 <select> ──
+  // 原实现单选一律渲染原生 select，showSearch/optionFilterProp 等被静默丢弃，
+  // 员工、字段等长列表无法按关键字筛选。此处放行搜索场景。
+  if (showSearch || labelInValue || dropdownRender) {
+    return (
+      <AntSelect
+        {...props}
+        getPopupContainer={getServhubPopupContainer}
+        virtual={false}
+        dropdownClassName={
+          props.dropdownClassName
+            ? `${props.dropdownClassName} servhub-dropdown`
+            : 'servhub-dropdown'
+        }
+        onChange={(v: any, option: any) => onChange?.(v, option)}
+      />
+    );
+  }
+
   // ── 单选：原生 <select> ──
   return (
     <select

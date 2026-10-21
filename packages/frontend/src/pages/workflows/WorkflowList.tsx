@@ -376,7 +376,6 @@ export default function WorkflowList() {
         </Card>
       )}
 
-      {}
       <Modal
         open={!!executeTarget}
         title={executeTarget ? `手动执行 - ${executeTarget.name}` : '手动执行'}
@@ -397,12 +396,11 @@ export default function WorkflowList() {
         />
       </Modal>
 
-      {}
       <Drawer
         title={logsTarget ? `执行日志 - ${logsTarget.name}` : '执行日志'}
         open={!!logsTarget}
         onClose={closeLogs}
-        width={560}
+        width="min(560px, 100vw)"
         destroyOnHidden
       >
         <Spin spinning={logsLoading}>

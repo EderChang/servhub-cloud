@@ -217,11 +217,18 @@ export default function NotificationCenter() {
 
   useEffect(() => {
     void refresh();
-    const timer = window.setInterval(refresh, 5_000);
+    // 原为 5 秒全量轮询，与考勤心跳、实体刷新叠加后请求过密；
+    // 放宽到 15 秒，并在页面隐藏时暂停，回到前台立即补一次。
+    const timer = window.setInterval(() => {
+      if (document.visibilityState === 'visible') void refresh();
+    }, 15_000);
+    const onVisibility = () => { if (document.visibilityState === 'visible') void refresh(); };
     window.addEventListener('online', refresh);
+    document.addEventListener('visibilitychange', onVisibility);
     return () => {
       window.clearInterval(timer);
       window.removeEventListener('online', refresh);
+      document.removeEventListener('visibilitychange', onVisibility);
     };
   }, [refresh]);
 

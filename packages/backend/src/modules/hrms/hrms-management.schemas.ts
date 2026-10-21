@@ -40,8 +40,16 @@ export const employeeSchema = z.object({
   phone: z.string().max(30).nullable().optional(), email: z.union([z.string().email(), z.literal('')]).nullable().optional(),
   projectId: text.nullable().optional(), departmentId: text.nullable().optional(), positionId: text.nullable().optional(),
   hireDate: dateSchema.nullable().optional(), shiftPreferences: z.array(text).max(20).default([]), isActive: z.boolean().default(true),
+  // 人员类型：内部员工走账号绑定与门户打卡，外包员工仅建档排班
+  employmentType: z.enum(['internal', 'outsourced']).default('internal'),
 });
-export const shiftSchema = z.object({ projectId: text, name: text, startTime: z.string().regex(/^([01]\d|2[0-3]):[0-5]\d$/), endTime: z.string().regex(/^([01]\d|2[0-3]):[0-5]\d$/), color: z.string().regex(/^#[0-9a-fA-F]{6}$/), isRest: z.boolean().default(false) });
+// 班次可归属具体项目，也允许 projectId 为空作为「公共班次」供任意项目排班回退使用
+export const shiftSchema = z.object({
+  projectId: text.nullable().optional(), name: text,
+  startTime: z.string().regex(/^([01]\d|2[0-3]):[0-5]\d$/), endTime: z.string().regex(/^([01]\d|2[0-3]):[0-5]\d$/),
+  color: z.string().regex(/^#[0-9a-fA-F]{6}$/), isRest: z.boolean().default(false),
+  breakMinutes: z.number().int().min(0).max(480).default(0), isActive: z.boolean().default(true),
+});
 export const payrollSchema = z.object({ baseSalary: money, overtime: money, bonus: money, deduction: money, insurance: money, tax: money });
 export const ruleSchema = z.object({
   projectId: text, month: monthSchema, indicators: z.array(z.object({ key: text, name: text, weight: z.number().min(0).max(100) })).min(1).max(30),

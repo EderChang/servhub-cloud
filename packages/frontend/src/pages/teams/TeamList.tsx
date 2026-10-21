@@ -549,7 +549,6 @@ const openAddMember = async (teamId: string) => {
         </Card>
       )}
 
-      {}
       <Modal
         title="新建团队"
         open={createOpen}
@@ -574,7 +573,6 @@ const openAddMember = async (teamId: string) => {
         </Form>
       </Modal>
 
-      {}
       <Modal
         title="编辑团队"
         open={editOpen}
@@ -602,7 +600,6 @@ const openAddMember = async (teamId: string) => {
         </Form>
       </Modal>
 
-      {}
       <Modal
         title="添加成员"
         open={addMemberOpen}

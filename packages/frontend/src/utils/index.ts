@@ -11,21 +11,21 @@ dayjs.locale('zh-cn');
 // 格式化日期时间
 export function formatDateTime(value?: string | Date | null): string {
   if (!value) return '-';
-  const d = typeof value === 'string' ? dayjs(value) : dayjs(value);
+  const d = dayjs(value);
   if (!d.isValid()) return '-';
   return d.format('YYYY-MM-DD HH:mm');
 }
 
 export function formatDate(value?: string | Date | null): string {
   if (!value) return '-';
-  const d = typeof value === 'string' ? dayjs(value) : dayjs(value);
+  const d = dayjs(value);
   if (!d.isValid()) return '-';
   return d.format('YYYY-MM-DD');
 }
 
 export function fromNow(value?: string | Date | null): string {
   if (!value) return '-';
-  const d = typeof value === 'string' ? dayjs(value) : dayjs(value);
+  const d = dayjs(value);
   if (!d.isValid()) return '-';
   return d.fromNow();
 }
@@ -206,7 +206,6 @@ export async function copyToClipboard(text: string): Promise<boolean> {
   }
 }
 
-// 用户头像文字
 // 用户头像文字
 export function getAvatarText(name?: string): string {
   if (!name) return '?';

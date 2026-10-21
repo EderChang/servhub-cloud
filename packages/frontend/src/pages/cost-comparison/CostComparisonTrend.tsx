@@ -143,7 +143,7 @@ export default function CostComparisonTrend() {
               options={months.map((month) => ({ value: month, label: month }))}
               placeholder="请选择至少两个月份"
               maxTagCount="responsive"
-              style={{ minWidth: 360, flex: 1 }}
+              style={{ minWidth: 'min(360px, 100%)', flex: 1 }}
             />
             <Button icon={<SelectOutlined />} onClick={() => setSelected(months)}>全选</Button>
             <Button icon={<ClearOutlined />} onClick={() => setSelected([])}>清空</Button>

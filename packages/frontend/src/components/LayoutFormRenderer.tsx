@@ -146,7 +146,6 @@ export function LayoutFormRenderer({
         </Card>
       ))}
 
-      {}
       {unusedFields.length > 0 && (
         <Card size="small" style={{ marginBottom: 16 }} title="其他字段">
           <Row gutter={[16, 0]}>

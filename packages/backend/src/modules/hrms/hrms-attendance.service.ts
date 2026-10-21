@@ -19,14 +19,8 @@ import { SettingsService } from '../settings/settings.service';
 import {
   AttendanceAuditQueryDto,
   AttendanceRangeQueryDto,
-  CreateHrmsEmployeeDto,
-  CreateScheduleDto,
-  CreateShiftTemplateDto,
   ReportAttendanceActivityDto,
   UpdateAttendanceSettingDto,
-  UpdateHrmsEmployeeDto,
-  UpdateScheduleDto,
-  UpdateShiftTemplateDto,
   UpdateWorkHoursCalculationModeDto,
   type WorkHoursCalculationMode,
 } from './dto';
@@ -412,138 +406,12 @@ export class HrmsAttendanceService implements OnModuleInit, OnModuleDestroy {
     return employees.map((employee) => this.formatEmployee(employee));
   }
 
-  async createEmployee(dto: CreateHrmsEmployeeDto) {
-    const employeeNo = dto.employeeNo?.trim() || null;
-    if (employeeNo) {
-      const exists = await this.prisma.hrmsEmployee.findUnique({
-        where: { employeeNo },
-        select: { id: true },
-      });
-      if (exists) throw new ConflictException('员工编号已存在');
-    }
-    const employee = await this.prisma.hrmsEmployee.create({
-      data: {
-        name: dto.name.trim(),
-        employeeNo,
-        department: dto.department?.trim() || null,
-        employmentType: dto.employmentType ?? 'outsourced',
-      },
-      include: {
-        user: {
-          select: {
-            username: true,
-            teams: { select: { team: { select: { id: true, name: true } } } },
-          },
-        },
-      },
-    });
-    return this.formatEmployee(employee);
-  }
 
-  async updateEmployee(id: string, dto: UpdateHrmsEmployeeDto) {
-    const current = await this.prisma.hrmsEmployee.findUnique({ where: { id } });
-    if (!current) throw new NotFoundException('员工档案不存在');
-    const employeeNo =
-      dto.employeeNo === undefined ? undefined : dto.employeeNo?.trim() || null;
-    if (employeeNo && employeeNo !== current.employeeNo) {
-      const exists = await this.prisma.hrmsEmployee.findUnique({
-        where: { employeeNo },
-        select: { id: true },
-      });
-      if (exists) throw new ConflictException('员工编号已存在');
-    }
-    const employee = await this.prisma.hrmsEmployee.update({
-      where: { id },
-      data: {
-        name: dto.name?.trim(),
-        employeeNo,
-        department:
-          dto.department === undefined ? undefined : dto.department?.trim() || null,
-        employmentType: dto.employmentType,
-        isActive: dto.isActive,
-      },
-      include: {
-        user: {
-          select: {
-            username: true,
-            teams: { select: { team: { select: { id: true, name: true } } } },
-          },
-        },
-      },
-    });
-    return this.formatEmployee(employee);
-  }
 
-  async deleteEmployee(id: string) {
-    const current = await this.prisma.hrmsEmployee.findUnique({ where: { id } });
-    if (!current) throw new NotFoundException('员工档案不存在');
-    const scheduleCount = await this.prisma.hrmsSchedule.count({
-      where: { employeeId: id },
-    });
-    if (scheduleCount > 0 || current.userId) {
-      return this.prisma.hrmsEmployee.update({
-        where: { id },
-        data: { isActive: false },
-      });
-    }
-    await this.prisma.hrmsEmployee.delete({ where: { id } });
-    return { id };
-  }
 
-  async listShiftTemplates() {
-    return this.prisma.hrmsShiftTemplate.findMany({
-      orderBy: [{ isActive: 'desc' }, { startTime: 'asc' }],
-    });
-  }
 
-  async createShiftTemplate(dto: CreateShiftTemplateDto) {
-    this.validateShiftTimes(dto.startTime, dto.endTime, dto.breakMinutes ?? 0);
-    if (dto.projectId) {
-      const project = await this.prisma.hrmsProject.findUnique({
-        where: { id: dto.projectId },
-        select: { id: true },
-      });
-      if (!project) throw new BadRequestException('所属项目不存在');
-    }
-    return this.prisma.hrmsShiftTemplate.create({
-      data: {
-        ...dto,
-        breakMinutes: dto.breakMinutes ?? 0,
-        color: dto.color ?? '#1677ff',
-        isActive: dto.isActive ?? true,
-      },
-    });
-  }
 
-  async updateShiftTemplate(id: string, dto: UpdateShiftTemplateDto) {
-    const current = await this.prisma.hrmsShiftTemplate.findUnique({
-      where: { id },
-    });
-    if (!current) throw new NotFoundException('班次不存在');
-    this.validateShiftTimes(
-      dto.startTime ?? current.startTime,
-      dto.endTime ?? current.endTime,
-      dto.breakMinutes ?? current.breakMinutes,
-    );
-    return this.prisma.hrmsShiftTemplate.update({
-      where: { id },
-      data: dto,
-    });
-  }
 
-  async deleteShiftTemplate(id: string) {
-    const count = await this.prisma.hrmsSchedule.count({
-      where: { shiftTemplateId: id },
-    });
-    if (count > 0) {
-      return this.prisma.hrmsShiftTemplate.update({
-        where: { id },
-        data: { isActive: false },
-      });
-    }
-    await this.prisma.hrmsShiftTemplate.delete({ where: { id } });
-    return { id };
-  }
 
   async listSchedules(query: AttendanceRangeQueryDto) {
     const { start, end } = this.resolveRange(query, 'month');
@@ -577,94 +445,8 @@ export class HrmsAttendanceService implements OnModuleInit, OnModuleDestroy {
     );
   }
 
-  async createSchedule(dto: CreateScheduleDto) {
-    const employee = await this.assertEmployee(dto.employeeId ?? dto.userId);
-    const shift = await this.getShift(dto.shiftTemplateId);
-    this.assertShiftBelongsToEmployee(shift, employee);
-    const times = this.buildScheduleTimes(dto.workDate, shift);
-    const workDate = dayjs(dto.workDate).startOf('day').toDate();
-    const existing = await this.prisma.hrmsSchedule.findUnique({
-      where: {
-        employeeId_workDate: {
-          employeeId: employee.id,
-          workDate,
-        },
-      },
-      select: { id: true },
-    });
-    if (existing) throw new ConflictException('该员工当天已有排班，可直接编辑或使用导入更新');
-    await this.assertScheduleCoverage(employee, workDate, shift);
-    return this.prisma.hrmsSchedule.create({
-      data: {
-        employeeId: employee.id,
-        userId: employee.userId,
-        shiftTemplateId: shift.id,
-        workDate,
-        startAt: times.startAt,
-        endAt: times.endAt,
-        scheduledMinutes: times.scheduledMinutes,
-        expectedMinutes: dto.expectedMinutes ?? times.scheduledMinutes,
-        note: dto.note || null,
-      },
-      include: { shiftTemplate: true },
-    });
-  }
 
-  async updateSchedule(id: string, dto: UpdateScheduleDto) {
-    const current = await this.prisma.hrmsSchedule.findUnique({ where: { id } });
-    if (!current) throw new NotFoundException('排班记录不存在');
-    const employee = await this.assertEmployee(
-      dto.employeeId ?? dto.userId ?? current.employeeId,
-    );
-    const shiftId = dto.shiftTemplateId ?? current.shiftTemplateId;
-    if (!shiftId) throw new BadRequestException('请选择班次');
-    const shift = await this.getShift(shiftId);
-    const workDate = dto.workDate ?? dayjs(current.workDate).format('YYYY-MM-DD');
-    const times = this.buildScheduleTimes(workDate, shift);
-    const normalizedWorkDate = dayjs(workDate).startOf('day').toDate();
-    const conflict = await this.prisma.hrmsSchedule.findUnique({
-      where: {
-        employeeId_workDate: {
-          employeeId: employee.id,
-          workDate: normalizedWorkDate,
-        },
-      },
-      select: { id: true },
-    });
-    if (conflict && conflict.id !== id) {
-      throw new ConflictException('该员工当天已有其他排班');
-    }
-    this.assertShiftBelongsToEmployee(shift, employee);
-    await this.assertScheduleCoverage(
-      employee,
-      normalizedWorkDate,
-      shift,
-      id,
-    );
-    return this.prisma.hrmsSchedule.update({
-      where: { id },
-      data: {
-        employeeId: employee.id,
-        userId: employee.userId,
-        shiftTemplateId: shift.id,
-        workDate: normalizedWorkDate,
-        startAt: times.startAt,
-        endAt: times.endAt,
-        scheduledMinutes: times.scheduledMinutes,
-        expectedMinutes: dto.expectedMinutes ?? current.expectedMinutes,
-        status: dto.status,
-        note: dto.note === undefined ? undefined : dto.note || null,
-      },
-      include: { shiftTemplate: true },
-    });
-  }
 
-  async deleteSchedule(id: string) {
-    const current = await this.prisma.hrmsSchedule.findUnique({ where: { id } });
-    if (!current) throw new NotFoundException('排班记录不存在');
-    await this.prisma.hrmsSchedule.delete({ where: { id } });
-    return { id };
-  }
 
   async importSchedules(file?: Express.Multer.File) {
     if (!file?.buffer) throw new BadRequestException('请选择 Excel 文件');

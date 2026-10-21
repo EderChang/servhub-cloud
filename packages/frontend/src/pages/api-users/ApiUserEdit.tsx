@@ -380,7 +380,6 @@ export default function ApiUserEdit() {
         </Space>
       </div>
 
-      {}
       <Modal
         title="API Token 已生成"
         open={!!createdToken}

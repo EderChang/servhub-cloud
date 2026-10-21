@@ -787,7 +787,6 @@ export default function NavigationSettingsPanel() {
             </Col>
           </Row>
 
-          {}
           <div style={{ marginTop: 24, marginBottom: 8 }}>
             <Title level={5} style={{ margin: 0 }}>
               登录页设置
@@ -888,7 +887,6 @@ export default function NavigationSettingsPanel() {
             </Col>
           </Row>
 
-          {}
           <div style={{ marginTop: 24, marginBottom: 8 }}>
             <Title level={5} style={{ margin: 0 }}>
               页脚版权

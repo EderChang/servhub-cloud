@@ -399,7 +399,7 @@ export default function PerformancePanel() {
         </Form>
       </Modal>
 
-      <Drawer title={`${detail?.agentName || ''} · 绩效计算明细`} open={Boolean(detail)} onClose={() => setDetail(null)} width={720} destroyOnHidden>
+      <Drawer title={`${detail?.agentName || ''} · 绩效计算明细`} open={Boolean(detail)} onClose={() => setDetail(null)} width="min(720px, 100vw)" destroyOnHidden>
         {detail && (
           <Space direction="vertical" size={16} style={{ width: '100%' }}>
             <Descriptions bordered size="small" column={2}>

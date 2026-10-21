@@ -429,7 +429,6 @@ export default function ApiUserList() {
         </Card>
       )}
 
-      {}
       <Modal
         title="新 Token 已生成"
         open={!!regenToken}
@@ -463,12 +462,11 @@ export default function ApiUserList() {
         </Input.Group>
       </Modal>
 
-      {}
       <Drawer
         title={`调用日志 - ${logsName}`}
         open={logsOpen}
         onClose={() => setLogsOpen(false)}
-        width={640}
+        width="min(640px, 100vw)"
       >
         {renderLogsContent()}
       </Drawer>

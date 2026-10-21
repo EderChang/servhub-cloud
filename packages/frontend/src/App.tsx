@@ -47,7 +47,6 @@ const CustomDashboard = lazy(() => import('./pages/bi/CustomDashboard'));
 const IframePage = lazy(() => import('./pages/iframe/IframePage'));
 const HrmsPrediction = lazy(() => import('./pages/hrms/HrmsPrediction'));
 const HrmsDataSources = lazy(() => import('./pages/hrms/HrmsDataSources'));
-const HrmsAttendance = lazy(() => import('./pages/hrms/HrmsAttendance'));
 const HrmsAuditLog = lazy(() => import('./pages/hrms/HrmsAuditLog'));
 const NotificationList = lazy(() => import('./pages/notifications/NotificationList'));
 const ApprovalCenter = lazy(() => import('./pages/approval/ApprovalCenter'));
@@ -155,7 +154,6 @@ function AuthenticatedHome() {
     ['BiDashboard', '/bi/commerce'],
     ['HrmsPrediction', '/hrms/prediction'],
     ['HrmsDataSource', '/hrms/data-sources'],
-    ['HrmsAttendance', '/hrms/attendance'],
     ['HrmsAudit', '/hrms/audits'],
     ['CostComparison', '/cost-comparison'],
     ['Entity', '/entities'],
@@ -249,60 +247,47 @@ export default function App() {
             >
               <Route index element={<AuthenticatedHome />} />
               <Route path="dashboard" element={<Navigate to="/operations" replace />} />
-              {}
               <Route path="tickets" element={<RequirePermission entity="Ticket" action="read"><TicketList /></RequirePermission>} />
               <Route path="tickets/new" element={<RequirePermission entity="Ticket" action="create"><TicketEdit /></RequirePermission>} />
               <Route path="tickets/:id" element={<RequirePermission entity="Ticket" action="read"><TicketDetail /></RequirePermission>} />
               <Route path="tickets/:id/edit" element={<RequirePermission entity="Ticket" action="update"><TicketEdit /></RequirePermission>} />
-              {}
               <Route path="entities" element={<RequirePermission entity="Entity" action="read"><EntityList /></RequirePermission>} />
               <Route path="entities/:id" element={<RequirePermission entity="Entity" action="read"><EntityBuilder /></RequirePermission>} />
               <Route path="entities/new" element={<RequirePermission entity="Entity" action="create"><EntityBuilder /></RequirePermission>} />
-              {}
               <Route path="workflows" element={<RequirePermission entity="Workflow" action="read"><WorkflowList /></RequirePermission>} />
               <Route path="workflows/new" element={<RequirePermission entity="Workflow" action="create"><WorkflowEdit /></RequirePermission>} />
               <Route path="workflows/:id" element={<RequirePermission entity="Workflow" action="read"><WorkflowEdit /></RequirePermission>} />
-              {}
               <Route path="users" element={<RequirePermission entity="User" action="read"><UserList /></RequirePermission>} />
               <Route path="users/new" element={<RequirePermission entity="User" action="create"><UserEdit /></RequirePermission>} />
               <Route path="users/:id" element={<RequirePermission entity="User" action="read"><UserEdit /></RequirePermission>} />
               <Route path="users/:id/edit" element={<RequirePermission entity="User" action="update"><UserEdit /></RequirePermission>} />
-              {}
               <Route path="roles" element={<RequirePermission entity="Role" action="read"><RoleList /></RequirePermission>} />
               <Route path="roles/new" element={<RequirePermission entity="Role" action="create"><RoleEdit /></RequirePermission>} />
               <Route path="roles/:id" element={<RequirePermission entity="Role" action="read"><RoleEdit /></RequirePermission>} />
               <Route path="roles/:id/edit" element={<RequirePermission entity="Role" action="update"><RoleEdit /></RequirePermission>} />
-              {}
               <Route path="teams" element={<RequirePermission entity="Team" action="read"><TeamList /></RequirePermission>} />
-              {}
               <Route path="api-users" element={<RequirePermission entity="ApiUser" action="read"><ApiUserList /></RequirePermission>} />
               <Route path="api-users/new" element={<RequirePermission entity="ApiUser" action="create"><ApiUserEdit /></RequirePermission>} />
               <Route path="api-users/:id" element={<RequirePermission entity="ApiUser" action="read"><ApiUserEdit /></RequirePermission>} />
-              {}
               <Route path="settings" element={<RequirePermission entity="Setting" action="read"><Settings /></RequirePermission>} />
               <Route path="profile" element={<Profile />} />
               <Route path="notifications" element={<RequirePermission entity="Notification" action="read"><NotificationList /></RequirePermission>} />
-              {}
               <Route path="approval" element={<RequirePermission entity="Approval" action="read"><ApprovalCenter /></RequirePermission>} />
               <Route path="knowledge" element={<RequirePermission entity="KnowledgeBase" action="read"><KnowledgeBase /></RequirePermission>} />
-              {}
               <Route path="record/:entityName" element={<RequireRecordPermission action="read"><RecordList /></RequireRecordPermission>} />
               <Route path="record/:entityName/new" element={<RequireRecordPermission action="create"><RecordEdit /></RequireRecordPermission>} />
               <Route path="record/:entityName/:id" element={<RequireRecordPermission action="read"><RecordDetail /></RequireRecordPermission>} />
               <Route path="record/:entityName/:id/edit" element={<RequireRecordPermission action="update"><RecordEdit /></RequireRecordPermission>} />
-              {}
               <Route path="bi/commerce" element={<RequirePermission entity="BiDashboard" action="read"><CommerceDashboard /></RequirePermission>} />
               <Route path="bi/analysis" element={<RequirePermission entity="BiDashboard" action="read"><SelfServiceAnalysis /></RequirePermission>} />
               <Route path="bi/operation" element={<RequirePermission entity="BiDashboard" action="read"><Navigate to="/bi/commerce?view=operation" replace /></RequirePermission>} />
               <Route path="bi/service" element={<RequirePermission entity="BiDashboard" action="read"><Navigate to="/bi/commerce?view=service" replace /></RequirePermission>} />
               <Route path="bi/custom/:dashboardType" element={<RequirePermission entity="BiDashboard" action="read"><CustomDashboard /></RequirePermission>} />
               <Route path="bi/config" element={<RequirePermission entity="BiConfig" action="read"><BiConfig /></RequirePermission>} />
-              {}
               <Route path="hrms" element={<Navigate to="/hrms/manage/overview" replace />} />
               <Route path="hrms/manage/:section" element={<RequirePermission entity="HrmsManagement" action="read"><HrmsManagement /></RequirePermission>} />
               <Route path="hrms/prediction" element={<RequirePermission entity="HrmsPrediction" action="read"><HrmsPrediction /></RequirePermission>} />
               <Route path="hrms/data-sources" element={<RequirePermission entity="HrmsDataSource" action="read"><HrmsDataSources /></RequirePermission>} />
-              <Route path="hrms/attendance" element={<RequirePermission entity="HrmsAttendance" action="read"><HrmsAttendance /></RequirePermission>} />
               <Route path="hrms/audits" element={<RequirePermission entity="HrmsAudit" action="read"><HrmsAuditLog /></RequirePermission>} />
               <Route path="cost-comparison" element={<RequirePermission entity="CostComparison" action="read"><CostComparison /></RequirePermission>} />
               <Route path="cost-comparison/trend" element={<RequirePermission entity="CostComparison" action="read"><CostComparisonTrend /></RequirePermission>} />
@@ -333,7 +318,6 @@ export default function App() {
               <Route path="operations/projects" element={<Navigate to="/operations/manage?page=projects" replace />} />
               <Route path="operations/performance" element={<Navigate to="/operations/manage?page=performance" replace />} />
               <Route path="operations/risk" element={<Navigate to="/operations/manage?page=risk" replace />} />
-              {}
               <Route path="iframe/:pageKey" element={<RequireIframePermission><IframePage /></RequireIframePermission>} />
             </Route>
             <Route path="*" element={<NotFound />} />

@@ -116,7 +116,7 @@ export class HrmsManagementService {
       }
       if (kind === 'shifts') {
         const data = parseInput(schemas.shiftSchema, body);
-        if (!await this.prisma.hrmsProject.findUnique({ where: { id: data.projectId } })) throw new BadRequestException('项目不存在');
+        if (data.projectId && !await this.prisma.hrmsProject.findUnique({ where: { id: data.projectId } })) throw new BadRequestException('项目不存在');
         if (id && await this.prisma.hrmsSchedule.count({ where: { shiftTemplateId: id } })) throw new ConflictException('已使用的班次不可更改，请新增班次');
         return id ? await this.prisma.hrmsShiftTemplate.update({ where: { id }, data }) : await this.prisma.hrmsShiftTemplate.create({ data });
       }
@@ -251,12 +251,12 @@ export class HrmsManagementService {
     if (!result.count) throw new ConflictException('已通过的请假不可删除');
     return { id };
   }
-  private scheduleData(employee: HrmsEmployee, shift: HrmsShiftTemplate, date: string, dailyHours: number, isFixed: boolean) {
+  private scheduleData(employee: HrmsEmployee, shift: HrmsShiftTemplate, date: string, dailyHours: number, isFixed: boolean, extra: { note?: string | null; status?: 'scheduled' | 'completed' | 'cancelled' } = {}) {
     const workDate = new Date(`${date}T00:00:00Z`);
     const startAt = new Date(`${date}T${shift.startTime}:00+08:00`);
     let endAt = new Date(`${date}T${shift.endTime}:00+08:00`);
     if (endAt <= startAt) endAt = new Date(endAt.getTime() + 86400000);
-    return { employeeId: employee.id, userId: employee.userId, shiftTemplateId: shift.id, workDate, startAt, endAt, scheduledMinutes: shift.isRest ? 0 : Math.round((endAt.getTime() - startAt.getTime()) / 60000), expectedMinutes: shift.isRest ? 0 : Math.round(dailyHours * 60), isFixed };
+    return { employeeId: employee.id, userId: employee.userId, shiftTemplateId: shift.id, workDate, startAt, endAt, scheduledMinutes: shift.isRest ? 0 : Math.round((endAt.getTime() - startAt.getTime()) / 60000), expectedMinutes: shift.isRest ? 0 : Math.round(dailyHours * 60), isFixed, note: extra.note ?? undefined, status: extra.status ?? undefined };
   }
   async generateSchedule(body: unknown) {
     const { projectId, month } = parseInput(z.object({ projectId: z.string().min(1), month: schemas.monthSchema }), body);
@@ -343,7 +343,7 @@ export class HrmsManagementService {
     }, { timeout: 60000 });
   }
   async updateSchedules(body: unknown) {
-    const { items } = parseInput(z.object({ items: z.array(z.object({ employeeId: z.string().min(1), date: schemas.dateSchema, shiftId: z.string().min(1), isFixed: z.boolean() })).min(1).max(3100) }), body);
+    const { items } = parseInput(z.object({ items: z.array(z.object({ employeeId: z.string().min(1), date: schemas.dateSchema, shiftId: z.string().min(1), isFixed: z.boolean(), note: z.string().max(500).nullable().optional(), status: z.enum(['scheduled', 'completed', 'cancelled']).optional() })).min(1).max(3100) }), body);
     return this.prisma.$transaction(async tx => {
       const projectIds = new Set<string>();
       for (const item of items) {
@@ -353,7 +353,7 @@ export class HrmsManagementService {
         if (employee.hireDate && new Date(item.date) < employee.hireDate) throw new BadRequestException('入职前不可排班');
         const project = await tx.hrmsProject.findUniqueOrThrow({ where: { id: employee.projectId } });
         projectIds.add(project.id);
-        const data = this.scheduleData(employee, shift, item.date, project.dailyHours, item.isFixed);
+        const data = this.scheduleData(employee, shift, item.date, project.dailyHours, item.isFixed, { note: item.note, status: item.status });
         await tx.hrmsSchedule.upsert({ where: { employeeId_workDate: { employeeId: employee.id, workDate: data.workDate } }, create: data, update: data });
       }
       // 覆盖服务时间校验：被修改日期的当天，项目在班班次并集必须覆盖服务窗口

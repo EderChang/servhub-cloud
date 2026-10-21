@@ -724,7 +724,7 @@ export default function RecordList() {
         title="自定义筛选"
         open={filterOpen}
         onClose={() => setFilterOpen(false)}
-        width={640}
+        width="min(640px, 100vw)"
         extra={
           <Space>
             <Button onClick={clearFilters}>清除筛选</Button>
@@ -929,7 +929,7 @@ export default function RecordList() {
         title={`批量更新字段 (选中 ${selectedRowKeys.length} 条)`}
         open={batchUpdateOpen}
         onClose={() => setBatchUpdateOpen(false)}
-        width={480}
+        width="min(480px, 100vw)"
         extra={
           <Space>
             <Button onClick={() => setBatchUpdateOpen(false)}>取消</Button>

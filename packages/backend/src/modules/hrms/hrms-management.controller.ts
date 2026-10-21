@@ -5,6 +5,7 @@ import type { Response } from 'express';
 import { AuthenticatedUser, CurrentUser } from '../../common/decorators/current-user.decorator';
 import { PERMISSIONS_KEY, RequiredPermission, RequirePermissions } from '../../common/decorators/permissions.decorator';
 import { HrmsManagementService } from './hrms-management.service';
+import { HrmsAttendanceService } from './hrms-attendance.service';
 
 @Injectable()
 export class HrmsManagementScopeGuard implements CanActivate {
@@ -22,7 +23,10 @@ export class HrmsManagementScopeGuard implements CanActivate {
 @UseGuards(HrmsManagementScopeGuard)
 @RequirePermissions({ entity: 'HrmsManagement', action: 'read' })
 export class HrmsManagementController {
-  constructor(private readonly service: HrmsManagementService) {}
+  constructor(
+    private readonly service: HrmsManagementService,
+    private readonly attendanceService: HrmsAttendanceService,
+  ) {}
   @Get('snapshot') snapshot(@Query() query: unknown) { return this.service.snapshot(query); }
   @Patch('settings') @RequirePermissions({ entity: 'HrmsManagement', action: 'update' })
   settings(@Body() body: unknown) { return this.service.saveSettings(body); }
@@ -64,6 +68,20 @@ export class HrmsManagementController {
   importCsv(@Param('kind') kind: string, @Query() query: unknown, @UploadedFile() file?: Express.Multer.File) {
     if (!file || !file.originalname.toLowerCase().endsWith('.csv')) throw new BadRequestException('请选择 CSV 文件');
     return this.service.importCsv(kind, file.buffer, query);
+  }
+  // 排班 Excel 导入（竖版「日期+姓名+班次」/ 横版「姓名+日期列」），复用原考勤排班页的导入内核
+  @Post('schedules/import') @RequirePermissions({ entity: 'HrmsManagement', action: 'create' })
+  @UseInterceptors(FileInterceptor('file', { limits: { fileSize: 10 * 1024 * 1024 } }))
+  importSchedules(@UploadedFile() file?: Express.Multer.File) {
+    if (!file) throw new BadRequestException('请选择排班 Excel 文件');
+    return this.attendanceService.importSchedules(file);
+  }
+  @Get('schedules/import-template') @RequirePermissions({ entity: 'HrmsManagement', action: 'export' })
+  async scheduleImportTemplate(@Res() response: Response) {
+    const result = await this.attendanceService.createScheduleImportTemplate();
+    response.setHeader('Content-Type', 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet');
+    response.setHeader('Content-Disposition', `attachment; filename*=UTF-8''${encodeURIComponent(result.fileName)}`);
+    response.send(result.buffer);
   }
   @Post(':kind') @RequirePermissions({ entity: 'HrmsManagement', action: 'create' })
   create(@Param('kind') kind: string, @Body() body: unknown) { return this.service.saveOrganization(kind, body); }

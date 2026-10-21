@@ -294,7 +294,6 @@ export default function RecordDetail() {
 
   return (
     <div>
-      {}
       <Card style={{ marginBottom: 16 }}>
         <div
           style={{
@@ -349,7 +348,6 @@ export default function RecordDetail() {
       </Card>
 
       <Row gutter={[16, 16]}>
-        {}
         <Col xs={24} md={showSidebar ? 24 - sidebarWidth : 24}>
           {detailPanels.length > 0 ? (
             <LayoutDetailRenderer
@@ -380,10 +378,8 @@ export default function RecordDetail() {
           </Card>
         </Col>
 
-        {}
         {showSidebar && (
         <Col xs={24} md={sidebarWidth}>
-          {}
           {showSystemFields && (
           <Card title="分配信息" size="small" style={{ marginBottom: 16 }}>
             <Descriptions column={1} size="small">
@@ -429,7 +425,6 @@ export default function RecordDetail() {
           </Card>
           )}
 
-          {}
           <Card title="活动记录" size="small" style={{ marginBottom: 16 }}>
             {activities.length === 0 ? (
               <Empty description="暂无活动" />
@@ -480,7 +475,6 @@ export default function RecordDetail() {
             )}
           </Card>
 
-          {}
           <Card title="评论" size="small">
             {comments.length === 0 ? (
               <Empty description="暂无评论" />
@@ -539,7 +533,6 @@ export default function RecordDetail() {
         )}
       </Row>
 
-      {}
       <Modal
         title="分配"
         open={assignModalOpen}

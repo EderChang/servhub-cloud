@@ -134,7 +134,7 @@ function FilterEditor({
   };
 
   return (
-    <div style={{ minWidth: 420 }}>
+    <div style={{ minWidth: 'min(420px, 100%)' }}>
       {filters.length === 0 && (
         <Empty
           image={Empty.PRESENTED_IMAGE_SIMPLE}

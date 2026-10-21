@@ -10,7 +10,7 @@ const ADMIN_PERMISSION_ENTITIES = [
   'ApiUser', 'Activity', 'Attachment', 'Notification', 'Comment', 'Setting',
   'BiDashboard', 'BiDashboardLayout', 'BiConfig',
   'Analysis',
-  'HrmsPrediction', 'HrmsAttendance', 'HrmsAudit', 'HrmsDataSource', 'HrmsSchedule',
+  'HrmsPrediction', 'HrmsAttendance', 'HrmsAudit', 'HrmsDataSource',
   'HrmsManagement',
   'CostComparison',
   'CustomerOperationsDashboard', 'QualityInspection', 'ProjectContract',

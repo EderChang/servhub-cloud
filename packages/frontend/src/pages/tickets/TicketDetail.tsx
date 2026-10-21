@@ -541,7 +541,6 @@ export default function TicketDetail() {
 
   return (
     <div className="ticket-page ticket-detail-page">
-      {}
       <Card style={{ marginBottom: 16 }}>
         <div
           style={{
@@ -652,7 +651,6 @@ export default function TicketDetail() {
       </Card>
 
       <Row gutter={[16, 16]}>
-        {}
         <Col xs={24} md={showSidebar ? 24 - sidebarWidth : 24}>
           {detailPanels.length > 0 ? (
             <LayoutDetailRenderer
@@ -699,10 +697,8 @@ export default function TicketDetail() {
           )}
         </Col>
 
-        {}
         {showSidebar && (
         <Col xs={24} md={sidebarWidth}>
-          {}
           {showSystemFields && (
           <Card title="分配信息" size="small" style={{ marginBottom: 16 }}>
             <Descriptions column={1} size="small">
@@ -748,7 +744,6 @@ export default function TicketDetail() {
           </Card>
           )}
 
-          {}
           <Card title="活动记录" size="small" style={{ marginBottom: 16 }}>
             {activities.length === 0 ? (
               <Empty description="暂无活动" />
@@ -772,7 +767,6 @@ export default function TicketDetail() {
         )}
       </Row>
 
-      {}
       <Modal
         title="分配工单"
         open={assignModalOpen}
