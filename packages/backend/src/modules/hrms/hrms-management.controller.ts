@@ -44,6 +44,16 @@ export class HrmsManagementController {
   deleteLeave(@Param('id') id: string) { return this.service.deleteLeave(id); }
   @Post('payrolls/generate') @RequirePermissions({ entity: 'HrmsManagement', action: 'create' })
   generatePayroll(@Body() body: unknown) { return this.service.generatePayroll(body); }
+  // 批量清空当月工资草稿（已确认的不动），用于「批量生成草稿」后重新生成
+  @Post('payrolls/drafts/clear') @RequirePermissions({ entity: 'HrmsManagement', action: 'delete' })
+  clearPayrollDrafts(@Body() body: unknown) { return this.service.clearPayrollDrafts(body); }
+  // 全部启用班次：项目/班次左右布局跨项目取数
+  @Get('shifts') shifts() { return this.service.allShifts(); }
+  // 左侧项目列表的人数/班次数统计
+  @Get('projects/summary') projectStats() { return this.service.projectStats(); }
+  // 人员-项目绑定：批量改派
+  @Post('employees/projects') @RequirePermissions({ entity: 'HrmsManagement', action: 'update' })
+  assignProject(@Body() body: unknown) { return this.service.assignEmployeesProject(body); }
   @Patch('payrolls/:id') @RequirePermissions({ entity: 'HrmsManagement', action: 'update' })
   payroll(@Param('id') id: string, @Body() body: unknown) { return this.service.savePayroll(id, body); }
   @Post('payrolls/:id/confirm') @RequirePermissions({ entity: 'HrmsManagement', action: 'update' })

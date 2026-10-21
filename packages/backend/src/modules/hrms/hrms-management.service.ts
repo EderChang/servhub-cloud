@@ -177,7 +177,8 @@ export class HrmsManagementService {
     if (input.positionId && !await tx.hrmsPosition.findUnique({ where: { id: input.positionId } })) throw new BadRequestException('岗位不存在');
     const current = id ? await tx.hrmsEmployee.findUnique({ where: { id } }) : null;
     if (id && !current) throw new NotFoundException('员工不存在');
-    if (current && current.projectId !== (input.projectId ?? null) && await tx.hrmsSchedule.count({ where: { employeeId: id } })) throw new ConflictException('员工已有排班，迁移项目前请先归档历史数据');
+    // 允许员工改派项目：历史排班保留（排班带着班次，报表按班次所属项目归集工时），
+    // 之前「有排班就不能改项目」会让入职后再调整归属完全走不通。
     const numbers = !input.employeeNo && !current?.employeeNo ? await tx.hrmsEmployee.findMany({ select: { employeeNo: true } }) : [];
     const next = numbers.reduce((max, item) => Math.max(max, /^HR\d+$/.test(item.employeeNo ?? '') ? Number(item.employeeNo!.slice(2)) : 0), 0) + 1;
     const data = { ...input, employeeNo: input.employeeNo || current?.employeeNo || `HR${String(next).padStart(3, '0')}`, department: department?.name ?? null,
@@ -212,8 +213,44 @@ export class HrmsManagementService {
         if (await this.prisma.hrmsSchedule.count({ where: { shiftTemplateId: id } })) throw new ConflictException('班次已被排班使用');
         return await this.prisma.hrmsShiftTemplate.delete({ where: { id } });
       }
+      // 工资草稿：允许删除重算；已确认的工资是结算凭证，不可删除
+      if (kind === 'payrolls') {
+        const result = await this.prisma.hrmsPayroll.deleteMany({ where: { id, status: 'draft' } });
+        if (!result.count) throw new ConflictException('工资记录不存在或已确认，已确认的工资不可删除');
+        return { id };
+      }
+      // 绩效评分：录入错误允许删除重录
+      if (kind === 'performances') return await this.prisma.hrmsPerformance.delete({ where: { id } });
       throw new BadRequestException('未知管理类型');
     } catch (error) { this.databaseError(error); }
+  }
+  /** 批量清空某月工资草稿（可按项目范围），已确认的不动 */
+  async clearPayrollDrafts(body: unknown) {
+    const input = parseInput(z.object({ month: schemas.monthSchema, projectId: z.string().optional() }), body);
+    const result = await this.prisma.hrmsPayroll.deleteMany({
+      where: { month: input.month, status: 'draft', ...(input.projectId ? { employee: { projectId: input.projectId } } : {}) },
+    });
+    return { count: result.count };
+  }
+  /** 批量把员工归属到同一项目（人员-项目绑定的主入口） */
+  async assignEmployeesProject(body: unknown) {
+    const input = parseInput(z.object({ employeeIds: z.array(z.string().min(1)).min(1), projectId: z.string().nullable() }), body);
+    if (input.projectId && !await this.prisma.hrmsProject.findUnique({ where: { id: input.projectId } })) throw new BadRequestException('项目不存在');
+    const result = await this.prisma.hrmsEmployee.updateMany({ where: { id: { in: input.employeeIds } }, data: { projectId: input.projectId } });
+    return { count: result.count };
+  }
+  /** 全部启用班次：项目/班次左右布局需要跨项目取数，不受页头项目筛选影响 */
+  async allShifts() {
+    return this.prisma.hrmsShiftTemplate.findMany({ where: { isActive: true }, orderBy: [{ projectId: 'asc' }, { startTime: 'asc' }] });
+  }
+  /** 每个项目的在职人数与班次数（左侧项目列表用，不随页头项目筛选变化） */
+  async projectStats() {
+    const [employees, shifts] = await Promise.all([
+      this.prisma.hrmsEmployee.groupBy({ by: ['projectId'], where: { isActive: true }, _count: true }),
+      this.prisma.hrmsShiftTemplate.groupBy({ by: ['projectId'], where: { isActive: true }, _count: true }),
+    ]);
+    const toMap = (rows: Array<{ projectId: string | null; _count: number }>) => Object.fromEntries(rows.filter(row => row.projectId).map(row => [row.projectId as string, row._count]));
+    return { employees: toMap(employees), shifts: toMap(shifts) };
   }
   async resetPassword(id: string, body: unknown) {
     const { password } = parseInput(z.object({ password: z.string().min(10).max(128) }), body);

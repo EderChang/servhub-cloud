@@ -4,7 +4,7 @@ export interface Project { id: string; name: string; shortName: string; customer
 export interface Department { id: string; name: string; managerId?: string; sortOrder: number }
 export interface Position { id: string; name: string; level: number; baseSalary: number; description: string }
 export interface Employee { id: string; employeeNo: string; name: string; gender: string; phone?: string; email?: string; projectId?: string; departmentId?: string; positionId?: string; hireDate?: string; shiftPreferences: string[]; isActive: boolean; project?: Project; organization?: Department; position?: Position }
-export interface Shift { id: string; name: string; projectId: string; startTime: string; endTime: string; color: string; isRest: boolean }
+export interface Shift { id: string; name: string; projectId?: string | null; startTime: string; endTime: string; color: string; isRest: boolean; breakMinutes?: number; isActive?: boolean }
 export interface Schedule { id: string; employeeId: string; workDate: string; expectedMinutes: number; isFixed: boolean; shiftTemplate?: Shift }
 export interface Leave { id: string; employeeId: string; employee?: { name: string }; type: string; startDate: string; endDate: string; reason: string; status: string; approverId?: string; approvedAt?: string }
 export interface Payroll { id: string; employeeId: string; employee?: { name: string }; month: string; baseSalary: number; overtime: number; bonus: number; deduction: number; insurance: number; tax: number; netSalary: number; status: string }

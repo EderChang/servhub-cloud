@@ -4,6 +4,26 @@
 .hrms-workspace-nav { margin: -4px 0 18px; border-bottom: 1px solid #e7e9ec; }
 .hrms-workspace-nav .ant-tabs { margin-bottom: -1px; }
 .hrms-workspace-nav .ant-tabs-nav { margin-bottom: 0; }
+/* 分组内的分区导航（员工/部门/岗位、考勤/请假、绩效…） */
+.hrms-section-nav { margin: -10px 0 16px; }
+.hrms-section-nav .ant-tabs-nav { margin-bottom: 0; }
+.hrms-section-nav .ant-tabs-tab { padding: 6px 2px; font-size: 13px; }
+/* 项目 / 班次左右布局 */
+.hrms-split { display: grid; grid-template-columns: 300px minmax(0, 1fr); gap: 16px; align-items: start; }
+.hrms-split-aside { border: 1px solid #e7e9ec; border-radius: 10px; padding: 12px; min-width: 0; }
+.hrms-split-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin-bottom: 8px; }
+.hrms-split-main { min-width: 0; }
+.hrms-split-subhead { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin: 16px 0 8px; }
+.hrms-split-subhead h5 { margin: 0; }
+.hrms-project-list { display: flex; flex-direction: column; gap: 4px; max-height: 62vh; overflow: auto; }
+.hrms-project-item { display: flex; align-items: center; gap: 8px; width: 100%; padding: 8px 10px; border: 0; border-radius: 8px; background: transparent; cursor: pointer; text-align: left; }
+.hrms-project-item:hover { background: var(--servhub-muted, #f5f5f5); }
+.hrms-project-item.is-active { background: var(--servhub-primary-light, #e6f4ff); }
+.hrms-project-dot { width: 8px; height: 8px; border-radius: 50%; flex: none; }
+.hrms-project-copy { display: flex; flex-direction: column; min-width: 0; flex: 1; }
+.hrms-project-name { font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.hrms-project-meta { font-size: 12px; color: var(--servhub-muted-foreground, #7f8d9f); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.hrms-project-facts { display: flex; flex-wrap: wrap; gap: 6px 18px; padding: 10px 12px; margin-bottom: 4px; border-radius: 8px; background: var(--servhub-fill-soft, #fafafa); font-size: 13px; color: var(--servhub-muted-foreground, #5f6b7a); }
 .hrms-content { display: flex; flex-direction: column; gap: 18px; }
 .hrms-metrics { display: grid; grid-template-columns: repeat(auto-fit, minmax(140px, 1fr)); gap: 20px; padding: 18px 0; border-bottom: 1px solid #e7e9ec; }
 .hrms-charts { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 24px; }
@@ -16,4 +36,4 @@
 .hrms-settings { max-width: 850px; }
 .hrms-portal { max-width: 1100px; margin: 0 auto; padding: 24px; }
 .hrms-clock { display: flex; flex-direction: column; gap: 18px; max-width: 620px; }
-@media (max-width: 700px) { .hrms-charts, .hrms-form-grid { grid-template-columns: minmax(0, 1fr); } .hrms-portal { padding: 12px; } .hrms-toolbar .ant-space { width: 100%; } .hrms-workspace-nav { overflow-x: auto; } .hrms-workspace-nav .ant-tabs { min-width: 560px; } }
+@media (max-width: 700px) { .hrms-charts, .hrms-form-grid { grid-template-columns: minmax(0, 1fr); } .hrms-split { grid-template-columns: minmax(0, 1fr); } .hrms-project-list { max-height: none; } .hrms-portal { padding: 12px; } .hrms-toolbar .ant-space { width: 100%; } .hrms-workspace-nav { overflow-x: auto; } .hrms-workspace-nav .ant-tabs { min-width: 560px; } .hrms-section-nav { overflow-x: auto; } .hrms-section-nav .ant-tabs-nav { flex-wrap: nowrap; } }
