@@ -389,7 +389,7 @@ export function FieldValue({
           style={{
             margin: 0,
             padding: 8,
-            background: '#f5f5f5',
+            background: 'var(--servhub-fill)',
             borderRadius: 4,
             fontSize: 12,
             maxHeight: 200,

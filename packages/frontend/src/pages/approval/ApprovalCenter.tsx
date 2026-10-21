@@ -710,7 +710,7 @@ export default function ApprovalCenter() {
                 <Tag>当前级别：{levelLabel(historyTarget.currentLevel)}</Tag>
               </Space>
               {historyTarget.content && (
-                <div style={{ marginTop: 12, padding: 12, background: '#f5f5f5', borderRadius: 6, whiteSpace: 'pre-wrap', fontSize: 13, lineHeight: 1.6 }}>
+                <div style={{ marginTop: 12, padding: 12, background: 'var(--servhub-fill)', borderRadius: 6, whiteSpace: 'pre-wrap', fontSize: 13, lineHeight: 1.6 }}>
                   {historyTarget.content}
                 </div>
               )}

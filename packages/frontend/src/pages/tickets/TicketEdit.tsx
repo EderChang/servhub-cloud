@@ -1057,8 +1057,8 @@ export default function TicketEdit() {
             justifyContent: 'flex-end',
             padding: '12px 0',
             marginTop: 4,
-            background: '#f5f5f5',
-            borderTop: '1px solid #e8e8e8',
+            background: 'var(--servhub-fill)',
+            borderTop: '1px solid var(--servhub-divider)',
           }}
         >
           <Space>

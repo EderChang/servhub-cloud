@@ -30,7 +30,7 @@ export default function NotFound() {
           </Link>
         }
       />
-      <footer style={{ position: 'fixed', bottom: 0, left: 0, right: 0, padding: '8px 16px', textAlign: 'center', fontSize: 12, color: 'rgba(0,0,0,0.45)', background: '#fafafa', borderTop: '1px solid #f0f0f0' }}>
+      <footer style={{ position: 'fixed', bottom: 0, left: 0, right: 0, padding: '8px 16px', textAlign: 'center', fontSize: 12, color: 'var(--servhub-muted-foreground)', background: 'var(--servhub-fill-soft)', borderTop: '1px solid var(--servhub-divider)' }}>
         {copyrightText}
       </footer>
     </div>

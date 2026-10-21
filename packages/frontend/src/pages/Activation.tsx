@@ -384,7 +384,7 @@ export default function Activation() {
                   style={{
                     marginTop: 4,
                     padding: '8px 10px',
-                    background: '#f5f5f5',
+                    background: 'var(--servhub-fill)',
                     borderRadius: 6,
                   }}
                 >

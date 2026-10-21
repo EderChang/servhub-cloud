@@ -320,7 +320,7 @@ export default function ApiUserList() {
           <Paragraph type="secondary">共 {logsData.length} 条日志</Paragraph>
           <pre
             style={{
-              background: '#f5f5f5',
+              background: 'var(--servhub-fill)',
               padding: 12,
               borderRadius: 4,
               maxHeight: 400,
@@ -336,7 +336,7 @@ export default function ApiUserList() {
     return (
       <pre
         style={{
-          background: '#f5f5f5',
+          background: 'var(--servhub-fill)',
           padding: 12,
           borderRadius: 4,
           maxHeight: 400,

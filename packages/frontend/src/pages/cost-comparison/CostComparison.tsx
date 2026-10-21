@@ -557,7 +557,7 @@ export default function CostComparison() {
               提示：月计薪天数、日均工作时长、排班系数与流失率为记录性参数，用于人工核算时薪与补员参考；成本合计仍按「人均月成本 × 人数」计算。
             </Text>
             {isMixed && (
-              <Card size="small" title="客服人数配比" style={{ marginTop: 4, background: '#fafcff' }}>
+              <Card size="small" title="客服人数配比" style={{ marginTop: 4, background: 'var(--servhub-fill-info)' }}>
                 <Row gutter={[20, 12]} align="middle">
                   <Col xs={24} md={5}>
                     <Statistic title="自营客服" value={selfOperatedHeadcount} suffix={`/ ${headcount} 人`} valueStyle={{ color: '#1677ff' }} />

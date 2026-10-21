@@ -238,7 +238,7 @@ export default function Login() {
         alignItems: 'center',
         justifyContent: 'center',
         padding: isMobile ? '32px 24px' : '48px',
-        background: '#fff',
+        background: 'var(--servhub-surface, #fff)',
         minHeight: 0,
         overflowY: isMobile ? 'visible' : 'auto',
       }}
@@ -378,7 +378,7 @@ export default function Login() {
         height: isMobile ? 'auto' : '100vh',
         minHeight: isMobile ? '100vh' : 0,
         overflow: isMobile ? 'visible' : 'hidden',
-        background: '#fff',
+        background: 'var(--servhub-surface, #fff)',
       }}
     >
       <div
@@ -398,9 +398,9 @@ export default function Login() {
           padding: '8px 16px',
           textAlign: 'center',
           fontSize: 12,
-          color: 'rgba(0, 0, 0, 0.45)',
-          background: '#fafafa',
-          borderTop: '1px solid #f0f0f0',
+          color: 'var(--servhub-muted-foreground, rgba(0, 0, 0, 0.45))',
+          background: 'var(--servhub-fill-soft, #fafafa)',
+          borderTop: '1px solid var(--servhub-divider, #f0f0f0)',
           flexShrink: 0,
         }}
       >

@@ -748,7 +748,7 @@ export default function DashboardGrid({
                       cursor: 'nwse-resize',
                       borderColor: '#69b1ff',
                       borderRadius: '6px 0 7px 0',
-                      background: '#e6f4ff',
+                      background: 'var(--servhub-fill-info)',
                       boxShadow: '-1px -1px 5px rgba(22,119,255,0.16)',
                     }}
                   />

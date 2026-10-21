@@ -120,9 +120,9 @@ export default function RichTextEditor({
       `}</style>
       <div
         style={{
-          borderBottom: '1px solid #f0f0f0',
+          borderBottom: '1px solid var(--servhub-divider)',
           padding: '4px 8px',
-          background: '#fafafa',
+          background: 'var(--servhub-fill-soft)',
           display: 'flex',
           alignItems: 'center',
           gap: 2,

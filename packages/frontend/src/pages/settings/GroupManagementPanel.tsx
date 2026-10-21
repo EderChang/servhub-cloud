@@ -291,9 +291,9 @@ export default function GroupManagementPanel({
           style={{
             marginBottom: 16,
             padding: 16,
-            border: '1px solid #d9d9d9',
+            border: '1px solid var(--servhub-divider)',
             borderRadius: 6,
-            backgroundColor: '#fafafa',
+            backgroundColor: 'var(--servhub-fill-soft)',
           }}
         >
           <Form form={form} layout="inline">

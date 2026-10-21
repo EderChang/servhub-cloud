@@ -453,7 +453,7 @@ export default function RecordDetail() {
                           {data?.batch ? <Tag color="orange" style={{ marginLeft: 8 }}>批量操作</Tag> : null}
                         </div>
                         {changes && Object.keys(changes).length > 0 && (
-                          <div style={{ marginTop: 6, fontSize: 13, background: '#fafafa', padding: '8px 12px', borderRadius: 6 }}>
+                          <div style={{ marginTop: 6, fontSize: 13, background: 'var(--servhub-fill-soft)', padding: '8px 12px', borderRadius: 6 }}>
                             {Object.entries(changes).map(([field, change]) => (
                               <div key={field} style={{ lineHeight: '22px' }}>
                                 <strong>{fieldLabel(field)}：</strong>

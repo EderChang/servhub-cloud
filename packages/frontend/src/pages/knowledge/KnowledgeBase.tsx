@@ -308,10 +308,10 @@ export default function KnowledgeBase() {
         style={{
           width: 280,
           minWidth: 280,
-          borderRight: '1px solid #f0f0f0',
+          borderRight: '1px solid var(--servhub-divider)',
           display: 'flex',
           flexDirection: 'column',
-          background: '#fafafa',
+          background: 'var(--servhub-fill-soft)',
         }}
       >
         <div

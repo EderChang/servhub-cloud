@@ -35,6 +35,12 @@
   --servhub-border: #ebebeb;
   --servhub-input: #e2e3e4;
   --servhub-ring: #4285f4;
+  /* 弱底/分隔线（供内联样式使用，避免深色模式下写死浅色底 + 浅色字） */
+  --servhub-surface: #ffffff;
+  --servhub-fill: #f5f5f5;
+  --servhub-fill-soft: #fafafa;
+  --servhub-fill-info: #e6f4ff;
+  --servhub-divider: #e8e8e8;
 
   /* 侧边栏 — 亮模式 */
   --servhub-sidebar: #f0f6ff;
@@ -99,6 +105,11 @@ html[data-theme='dark'],
   --servhub-border: #2a2a2a;
   --servhub-input: #000000;
   --servhub-ring: #ffffff;
+  --servhub-surface: #1d1d1c;
+  --servhub-fill: #262626;
+  --servhub-fill-soft: #1f1f1f;
+  --servhub-fill-info: rgba(22, 119, 255, 0.18);
+  --servhub-divider: #2f2f2f;
 
   --servhub-sidebar: #171717;
   --servhub-sidebar-foreground: #e5e5e5;
@@ -161,6 +172,11 @@ html[data-scheme='original'] {
   --servhub-border: #d9d9d9;
   --servhub-input: #d9d9d9;
   --servhub-ring: #1677ff;
+  --servhub-surface: #ffffff;
+  --servhub-fill: #fafafa;
+  --servhub-fill-soft: #fafafa;
+  --servhub-fill-info: #e6f4ff;
+  --servhub-divider: #e8e8e8;
 
   --servhub-sidebar: #001529;
   --servhub-sidebar-foreground: rgba(255, 255, 255, 0.85);
@@ -204,6 +220,11 @@ html[data-scheme='original'][data-theme='dark'] {
   --servhub-border: #424242;
   --servhub-input: #424242;
   --servhub-ring: #177ddc;
+  --servhub-surface: #1f1f1f;
+  --servhub-fill: #262626;
+  --servhub-fill-soft: #1f1f1f;
+  --servhub-fill-info: rgba(23, 125, 220, 0.2);
+  --servhub-divider: #303030;
 
   --servhub-sidebar: #001529;
   --servhub-sidebar-foreground: rgba(255, 255, 255, 0.85);

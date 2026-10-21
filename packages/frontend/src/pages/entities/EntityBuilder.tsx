@@ -1269,7 +1269,7 @@ const getDetailPanels = (layout: LayoutDef) => {
                         style={{
                           gridColumn: `span ${colspan}`,
                           padding: '6px 10px',
-                          background: '#fafafa',
+                          background: 'var(--servhub-fill-soft)',
                           border: '1px solid #f0f0f0',
                           borderRadius: 4,
                           opacity: cell.isHidden ? 0.4 : 1,
@@ -2100,7 +2100,7 @@ if (loading) {
                 >
                   <div style={{ marginBottom: 12 }}>
                     <div style={{ marginBottom: 8, color: '#666' }}>格式说明：每行一个，或用英文逗号,分隔，支持以下格式：</div>
-                    <div style={{ background: '#f5f5f5', padding: '8px 12px', borderRadius: 4, fontSize: 13, lineHeight: '20px', fontFamily: 'monospace' }}>
+                    <div style={{ background: 'var(--servhub-fill)', padding: '8px 12px', borderRadius: 4, fontSize: 13, lineHeight: '20px', fontFamily: 'monospace' }}>
                       待处理<br />
                       处理中,process<br />
                       已解决,resolved,success
