@@ -383,6 +383,7 @@ export default function PerformancePanel() {
                   rowKey="id"
                   size="small"
                   pagination={false}
+                  scroll={{ x: 'max-content' }}
                   dataSource={plans}
                   columns={[
                     { title: '方案', dataIndex: 'name' },

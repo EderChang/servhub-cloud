@@ -237,7 +237,7 @@ export default function OverviewPanel() {
         <Col xs={24} xl={12}>
           <Card title="风险待办" extra={<Tag color={risks.length ? 'error' : 'success'}>{risks.length} 项</Tag>} style={{ height: '100%' }}>
             {risks.length ? (
-              <Table<RiskEvent> rowKey="id" size="small" pagination={false} dataSource={risks.slice(0, 8)} columns={[
+              <Table<RiskEvent> rowKey="id" size="small" pagination={false} scroll={{ x: 'max-content' }} dataSource={risks.slice(0, 8)} columns={[
                 { title: '风险', dataIndex: 'title' },
                 { title: '等级', dataIndex: 'severity', render: (v: string) => <Tag color={severityColors[v]}>{v}</Tag> },
                 { title: '说明', dataIndex: 'message' },
@@ -262,7 +262,7 @@ export default function OverviewPanel() {
       <Row gutter={[16, 16]} align="stretch">
         <Col xs={24} xl={12}>
           <Card title="当日人力看板" style={{ height: '100%' }}>
-            <Table rowKey="id" size="small" loading={loading} dataSource={manpower} pagination={{ pageSize: 8, hideOnSinglePage: true }} columns={[
+            <Table rowKey="id" size="small" loading={loading} dataSource={manpower} pagination={{ pageSize: 8, hideOnSinglePage: true }} scroll={{ x: 'max-content' }} columns={[
               { title: '客服', dataIndex: 'name' },
               { title: '团队', render: (_: unknown, r: any) => r.teams?.map((t: any) => t.name).join('、') || '-' },
               { title: '状态', dataIndex: 'status', render: (v: string) => <Tag color={statusColors[v]}>{statusLabels[v] || v}</Tag> },

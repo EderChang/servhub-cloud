@@ -353,6 +353,7 @@ export default function QualityPanel() {
               rowKey="id"
               size="small"
               loading={loading}
+              scroll={{ x: 'max-content' }}
               dataSource={inspections}
               pagination={{ pageSize: 12, hideOnSinglePage: true }}
               columns={[

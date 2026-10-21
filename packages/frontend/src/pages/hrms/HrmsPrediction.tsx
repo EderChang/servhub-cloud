@@ -799,6 +799,7 @@ export default function HrmsPrediction() {
                     rowKey="key"
                     dataSource={result.byPeriod}
                     pagination={false}
+                    scroll={{ x: 'max-content' }}
                     columns={[
                       { title: '周期', dataIndex: 'label', width: 120 },
                       {
