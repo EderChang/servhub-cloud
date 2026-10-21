@@ -1585,3 +1585,11 @@ html[data-theme='dark'] .bi-filter-active-count {
   color: inherit !important;
   font-size: inherit !important;
 }
+
+/* 选中子项后，父级分组标题（“文件夹”）会命中 antd 深色菜单的
+   .ant-menu-submenu-selected 规则，颜色写死白色；浅色侧边栏下直接不可见。
+   改为跟随主题令牌：浅色主题用主色，深色/经典主题保持白色。 */
+.servhub-sider .ant-menu-submenu-selected > .ant-menu-submenu-title,
+.ant-menu-submenu-popup .ant-menu-submenu-selected > .ant-menu-submenu-title {
+  color: var(--servhub-sidebar-group-active, #ffffff) !important;
+}

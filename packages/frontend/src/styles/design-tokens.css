@@ -50,6 +50,8 @@
   --servhub-sidebar-accent: #dbeafe;
   --servhub-sidebar-accent-foreground: #003e8f;
   --servhub-sidebar-border: #e7eaef;
+  /* 选中子项后父级分组标题的颜色（antd 深色菜单默认写死白色，浅色侧边栏下不可见） */
+  --servhub-sidebar-group-active: #4285f4;
 
   /* 字体栈 */
   --servhub-font-sans:
@@ -118,6 +120,7 @@ html[data-theme='dark'],
   --servhub-sidebar-accent: #00266b;
   --servhub-sidebar-accent-foreground: #bfdbfe;
   --servhub-sidebar-border: #404040;
+  --servhub-sidebar-group-active: #ffffff;
 
   --servhub-shadow-sm: 0 1px 2px rgba(0, 0, 0, 0.2);
   --servhub-shadow: 0 1px 3px rgba(0, 0, 0, 0.24);
@@ -185,6 +188,7 @@ html[data-scheme='original'] {
   --servhub-sidebar-accent: #1890ff;
   --servhub-sidebar-accent-foreground: #ffffff;
   --servhub-sidebar-border: #001529;
+  --servhub-sidebar-group-active: #ffffff;
 
   --servhub-shadow-sm: 0 1px 2px rgba(0, 0, 0, 0.03);
   --servhub-shadow: 0 1px 2px rgba(0, 0, 0, 0.03);
@@ -233,6 +237,7 @@ html[data-scheme='original'][data-theme='dark'] {
   --servhub-sidebar-accent: #1890ff;
   --servhub-sidebar-accent-foreground: #ffffff;
   --servhub-sidebar-border: #001529;
+  --servhub-sidebar-group-active: #ffffff;
 
   --servhub-shadow-sm: 0 1px 2px rgba(0, 0, 0, 0.2);
   --servhub-shadow: 0 1px 2px rgba(0, 0, 0, 0.24);
