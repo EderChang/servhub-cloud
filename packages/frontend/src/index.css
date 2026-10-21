@@ -1544,29 +1544,44 @@ html[data-theme='dark'] .bi-filter-active-count {
   color: var(--servhub-error) !important;
 }
 
+/* 侧边栏排版统一：内联菜单与收起后的弹层菜单共用同一套字体/字号，
+   避免弹层（挂在 body 下）继承到浏览器基准字号、比侧边栏内的菜单偏大。 */
+.servhub-sider .ant-menu,
+.servhub-sider .ant-menu-item,
+.servhub-sider .ant-menu-submenu-title,
+.ant-menu-submenu-popup .ant-menu,
+.ant-menu-submenu-popup .ant-menu-item,
+.ant-menu-submenu-popup .ant-menu-submenu-title {
+  font-family: var(--servhub-font-sans) !important;
+  font-size: 14px !important;
+}
+
 /* 侧边栏收起时弹出的子菜单（antd v5 弹层容器自身同时带
    ant-menu-submenu-popup 与 ant-menu-dark，且挂在 body 下，必须用复合选择器）。
-   桌面收起与手机窄屏都会走这里：深色底 + 浅色字，窄屏限制高度防溢出。 */
+   桌面收起与手机窄屏都会走这里：配色跟随当前主题的侧边栏令牌，
+   浅色模式浅底深字、深色模式深底浅字；窄屏限制高度防溢出。 */
 .ant-menu-dark.ant-menu-submenu-popup > .ant-menu.ant-menu-sub {
-  background: #001529 !important;
-  box-shadow: 0 6px 16px rgba(0, 0, 0, 0.48) !important;
+  background: var(--servhub-sidebar, #001529) !important;
+  box-shadow: var(--servhub-shadow-lg, 0 6px 16px rgba(0, 0, 0, 0.32)) !important;
   max-height: min(70vh, 520px) !important;
   overflow-y: auto !important;
 }
 .ant-menu-dark.ant-menu-submenu-popup > .ant-menu.ant-menu-sub .ant-menu-item,
 .ant-menu-dark.ant-menu-submenu-popup > .ant-menu.ant-menu-sub .ant-menu-submenu-title {
-  color: rgba(255, 255, 255, 0.85) !important;
+  color: var(--servhub-sidebar-foreground, rgba(255, 255, 255, 0.85)) !important;
 }
 .ant-menu-dark.ant-menu-submenu-popup > .ant-menu.ant-menu-sub .ant-menu-item:hover,
 .ant-menu-dark.ant-menu-submenu-popup > .ant-menu.ant-menu-sub .ant-menu-submenu-title:hover {
-  color: #ffffff !important;
+  background: var(--servhub-sidebar-accent, #1890ff) !important;
+  color: var(--servhub-sidebar-accent-foreground, #ffffff) !important;
 }
 .ant-menu-dark.ant-menu-submenu-popup > .ant-menu.ant-menu-sub .ant-menu-item-selected {
-  background: var(--servhub-primary) !important;
-  color: #ffffff !important;
+  background: var(--servhub-sidebar-primary, var(--servhub-primary)) !important;
+  color: var(--servhub-sidebar-primary-foreground, #ffffff) !important;
 }
-/* 弹窗内的链接同样保持浅色 */
+/* 弹窗内的链接跟随条目本身颜色（不写死，浅色/深色主题都成立） */
 .ant-menu-dark.ant-menu-submenu-popup .ant-menu-item a,
 .ant-menu-dark.ant-menu-submenu-popup .ant-menu-submenu-title a {
   color: inherit !important;
+  font-size: inherit !important;
 }

@@ -929,7 +929,7 @@ export default function MainLayout() {
             onClose={() => setCollapsed(true)}
             closable={false}
             width={Math.min(navigationSettings.sidebarWidth, window.innerWidth - 56)}
-            styles={{ body: { padding: 0, background: '#001529' } }}
+            styles={{ body: { padding: 0, background: 'var(--servhub-sidebar, #001529)' } }}
             style={{ zIndex: 30 }}
           >
             <div className="servhub-sider servhub-sider-drawer" style={{ height: '100%', overflow: 'auto' }}>
