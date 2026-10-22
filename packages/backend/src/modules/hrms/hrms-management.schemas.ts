@@ -36,7 +36,9 @@ export const projectSchema = z.object({
 export const departmentSchema = z.object({ name: text, managerId: text.nullable().optional(), sortOrder: z.number().int().min(0).default(0) });
 export const positionSchema = z.object({ name: text, level: z.number().int().min(1).default(1), baseSalary: money.default(0), description: z.string().max(2000).default('') });
 export const employeeSchema = z.object({
-  name: text, employeeNo: z.string().trim().max(50).optional(), gender: z.enum(['male', 'female', 'unknown']).default('unknown'),
+  // employeeNo 必须允许 null：库里存在工号为 null 的历史员工，编辑表单会把 null 原样提交，
+  // 只写 optional() 会直接报「Expected string, received null」导致整条记录存不进去
+  name: text, employeeNo: z.string().trim().max(50).nullable().optional(), gender: z.enum(['male', 'female', 'unknown']).default('unknown'),
   phone: z.string().max(30).nullable().optional(), email: z.union([z.string().email(), z.literal('')]).nullable().optional(),
   projectId: text.nullable().optional(), departmentId: text.nullable().optional(), positionId: text.nullable().optional(),
   hireDate: dateSchema.nullable().optional(), shiftPreferences: z.array(text).max(20).default([]), isActive: z.boolean().default(true),

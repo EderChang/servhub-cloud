@@ -119,6 +119,9 @@ export default function HrmsManagement() {
   const openEditor = (kind: string, record?: object) => {
     form.resetFields();
     const initial: EditRecord = { projectId, month, dailyHours: 8, restRule: '6work1rest', noLateToEarly: true, budgetHours: 0, minimumPerShift: 0, color: '#1677ff', status: 'active', gender: 'unknown', employmentType: 'internal', isActive: true, breakMinutes: 0, sortOrder: 0, level: 1, baseSalary: 0, bonusBase: 0, coefficient: 1, workingDays: 22, isFixed: false, isRest: false, startTime: '09:00', endTime: '18:00', indicators: [{ key: 'quality', name: '质量', weight: 100 }], ...toRecord(record ?? {}) };
+    // 库里的 null（如旧员工没有工号）不能直接当表单值：控件会变成 null，提交时又原样回传，
+    // 后端 schema 里可选但不可为 null 的字段就会报「Expected string, received null」
+    for (const key of Object.keys(initial)) if (initial[key] === null) delete initial[key];
     for (const key of ['startDate', 'hireDate', 'endDate']) if (initial[key]) initial[key] = dayjs(String(initial[key]).slice(0, 10));
     if (kind === 'schedules') initial.date = dayjs(`${month}-01`);
     // 每日覆盖服务时间：星期字符串转多选数组
