@@ -145,6 +145,18 @@ interface DataRecordWithData {
   parsedData: Record<string, unknown>;
 }
 
+// 平台维度的取值是系统编码，筛选下拉要显示中文，避免出现 douyin/other 这类原始值
+const PLATFORM_LABELS: Record<string, string> = {
+  douyin: '抖音',
+  taobao: '淘宝',
+  tmall: '天猫',
+  jd: '京东',
+  pdd: '拼多多',
+  kuaishou: '快手',
+  xiaohongshu: '小红书',
+  other: '其他',
+};
+
 @Injectable()
 export class BiDataService {
   private readonly logger = new Logger(BiDataService.name);
@@ -1051,16 +1063,28 @@ export class BiDataService {
       'groupKey',
       ...mappings.map((item) => item.targetField),
       ...profileMap.keys(),
-    ])).filter((field) => !/^__bi_.*Name$/.test(field));
+    ])).filter((field) => !/^__bi_.*Name$/.test(field)
+      // 项目/店铺/客服的内部标识（客服还是 JSON 复合键）不对外暴露，统一用上传表里的名称列和顶部筛选器
+      && !['__bi_project', '__bi_shop', '__bi_agent'].includes(field));
     const totalRows = records.length;
-    const fields = fieldNames.map((field) => {
+    // 当前数据集里完全没有值的字段不进入字段列表，避免用户选到永远查不出结果的空字段
+    const fields = fieldNames.filter((field) => ensureProfile(field).nonNullCount > 0).map((field) => {
       const profile = ensureProfile(field);
       const mapping = mappingByTarget.get(field);
+      // 上传时的字段类型（如百分比、带千分位的数字常被标成文本）不应盖过实际数据：
+      // 非空值里 95% 以上能解析为数字时按数值处理，否则筛选只能用文本比较，结果会不符预期。
+      const numericRatio = profile.nonNullCount > 0 ? profile.numericCount / profile.nonNullCount : 0;
+      const dateRatio = profile.nonNullCount > 0 ? profile.dateCount / profile.nonNullCount : 0;
+      const looksLikeCode = profile.samples.some((value) => /^0\d+$/.test(String(value).trim()));
       const inferredType = field === 'recordDate'
         ? 'date'
         : isDimensionField(field) || ['subjectKey', 'subjectName', 'groupKey'].includes(field)
           ? 'string'
-          : mapping?.fieldType
+          : numericRatio >= 0.95 && !looksLikeCode && mapping?.fieldType !== 'date'
+            ? 'number'
+            : mapping?.fieldType === 'string' && dateRatio >= 0.95
+              ? 'date'
+              : mapping?.fieldType
           ?? (profile.nonNullCount > 0 && profile.booleanCount === profile.nonNullCount
             ? 'boolean'
             : profile.nonNullCount > 0 && profile.numericCount / profile.nonNullCount >= 0.8
@@ -1091,7 +1115,7 @@ export class BiDataService {
         filterControl: selectable ? 'select' : inferredType === 'number' ? 'number' : inferredType === 'date' ? 'date' : 'input',
         options: selectable ? [...profile.distinct].sort().slice(0, 200).map((value) => ({
           value,
-          label: labels.get(value) ?? (inferredType === 'boolean' ? value === 'true' ? '是' : '否' : value),
+          label: labels.get(value) ?? (inferredType === 'boolean' ? value === 'true' ? '是' : '否' : field === '__bi_platform' ? PLATFORM_LABELS[value] ?? value : value),
         })) : [],
         optionsTruncated: selectable && profile.distinct.size > 200,
         recommendedAggregation: inferredType === 'number' ? metricAggregation(field) : null,
