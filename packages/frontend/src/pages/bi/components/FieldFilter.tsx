@@ -14,6 +14,7 @@ export interface FilterField {
   value: string;
   label: string;
   type?: 'number' | 'string' | 'date' | 'boolean';
+  role?: 'metric' | 'dimension';
   filterControl?: 'select' | 'number' | 'date' | 'input';
   options?: Array<{ value: string; label: string }>;
   optionsTruncated?: boolean;

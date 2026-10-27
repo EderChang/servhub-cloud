@@ -383,6 +383,11 @@ export default function DashboardView({ dashboardType, definition, headerExtra }
   const [selectedAgent, setSelectedAgent] = useState('');
   const [agentOptions, setAgentOptions] = useState<Array<{ value: string; label: string }>>([]);
   const [availableFields, setAvailableFields] = useState<FilterField[]>([]);
+  // 字段筛选器只列维度字段（日期、店铺、客服、项目等），指标字段不参与条件筛选
+  const dimensionFilterFields = useMemo(
+    () => availableFields.filter((field) => field.role !== 'metric'),
+    [availableFields],
+  );
   const [schemaRevision, setSchemaRevision] = useState(0);
   // 项目模式下仅展示该项目下的店铺；项目尚未挂店铺时退回全部店铺（后端按项目过滤记录）
   const projectShops = useMemo(
@@ -1660,7 +1665,7 @@ button,.ant-segmented,.ant-select,.ant-picker,.ant-radio-group{pointer-events:no
         onAutoRefreshChange={setAutoRefreshSeconds}
         lastUpdatedAt={lastUpdatedAt}
         loading={loading}
-        filterFields={availableFields}
+        filterFields={dimensionFilterFields}
         loadFilterOptions={loadFilterOptions}
         activeFilters={activeFilters}
         onFiltersChange={setActiveFilters}
