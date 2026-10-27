@@ -161,10 +161,10 @@ function FilterEditor({
               size="small"
               value={filter.field}
               onChange={(v) => updateFilter(index, { field: v })}
-              style={{ width: 130 }}
+              style={{ width: 170 }}
               showSearch
               optionFilterProp="label"
-              options={fields}
+              options={fields.map((item) => ({ value: item.value, label: item.label }))}
               placeholder="选择字段"
             />
             <ServhubSelect
