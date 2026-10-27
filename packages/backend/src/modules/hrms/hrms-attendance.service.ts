@@ -648,10 +648,20 @@ export class HrmsAttendanceService implements OnModuleInit, OnModuleDestroy {
     const shiftColumn = this.findImportColumn(headers, ['班次名称', '班次', 'shift']);
 
     // 横版格式检测：有员工姓名列，但没有日期/班次列，且第2列起表头能解析为日期
-    const [employees, shifts] = await Promise.all([
+    const [employees, shifts, projects] = await Promise.all([
       this.prisma.hrmsEmployee.findMany({ where: { isActive: true } }),
       this.prisma.hrmsShiftTemplate.findMany({ where: { isActive: true } }),
+      this.prisma.hrmsProject.findMany({
+        select: { id: true, dailyHours: true },
+      }),
     ]);
+    // 工作日工时以「员工所属项目每日工时」为准，休息班次为 0
+    const projectDailyMinutes = new Map(
+      projects.map(project => [
+        project.id,
+        Math.round(project.dailyHours * 60),
+      ]),
+    );
     const employeesByName = new Map<string, typeof employees>();
     for (const employee of employees) {
       const key = employee.name.trim();
@@ -668,6 +678,7 @@ export class HrmsAttendanceService implements OnModuleInit, OnModuleDestroy {
         nameColumn,
         employeesByName,
         shiftsByName,
+        projectDailyMinutes,
       );
     }
 
@@ -741,6 +752,18 @@ export class HrmsAttendanceService implements OnModuleInit, OnModuleDestroy {
         continue;
       }
       const note = noteColumn ? row.getCell(noteColumn).text.trim() : '';
+      // 休息班次不计工时；工作日按员工所属项目的每日工时计，Excel 明确填写应出勤小时时以填写值为准
+      const dailyMinutes = employee.projectId
+        ? projectDailyMinutes.get(employee.projectId) ?? 0
+        : 0;
+      const scheduledMinutes = shift.isRest
+        ? 0
+        : dailyMinutes || times.scheduledMinutes;
+      const expectedMinutes = shift.isRest
+        ? 0
+        : expectedHours === undefined
+          ? dailyMinutes || times.scheduledMinutes
+          : Math.round(expectedHours * 60);
       const uniqueWhere = {
         employeeId_workDate: {
           employeeId: employee.id,
@@ -760,11 +783,8 @@ export class HrmsAttendanceService implements OnModuleInit, OnModuleDestroy {
           workDate: workDate.toDate(),
           startAt: times.startAt,
           endAt: times.endAt,
-          scheduledMinutes: times.scheduledMinutes,
-          expectedMinutes:
-            expectedHours === undefined
-              ? times.scheduledMinutes
-              : Math.round(expectedHours * 60),
+          scheduledMinutes,
+          expectedMinutes,
           note: note || null,
         },
         update: {
@@ -772,11 +792,8 @@ export class HrmsAttendanceService implements OnModuleInit, OnModuleDestroy {
           shiftTemplateId: shift.id,
           startAt: times.startAt,
           endAt: times.endAt,
-          scheduledMinutes: times.scheduledMinutes,
-          expectedMinutes:
-            expectedHours === undefined
-              ? times.scheduledMinutes
-              : Math.round(expectedHours * 60),
+          scheduledMinutes,
+          expectedMinutes,
           status: 'scheduled',
           note: note || null,
         },
@@ -805,6 +822,7 @@ export class HrmsAttendanceService implements OnModuleInit, OnModuleDestroy {
     nameColumn: number,
     employeesByName: Map<string, any[]>,
     shiftsByName: Map<string, any>,
+    projectDailyMinutes: Map<string, number>,
   ) {
     const errors: Array<{ row: number; message: string }> = [];
     let created = 0;
@@ -865,6 +883,13 @@ export class HrmsAttendanceService implements OnModuleInit, OnModuleDestroy {
 
         const workDate = date.startOf('day');
         const times = this.buildScheduleTimes(workDate.format('YYYY-MM-DD'), shift);
+        // 休息班次不计工时；工作日按员工所属项目的每日工时计
+        const dailyMinutes = employee.projectId
+          ? projectDailyMinutes.get(employee.projectId) ?? 0
+          : 0;
+        const minutes = shift.isRest
+          ? 0
+          : dailyMinutes || times.scheduledMinutes;
         const uniqueWhere = {
           employeeId_workDate: {
             employeeId: employee.id,
@@ -884,8 +909,8 @@ export class HrmsAttendanceService implements OnModuleInit, OnModuleDestroy {
             workDate: workDate.toDate(),
             startAt: times.startAt,
             endAt: times.endAt,
-            scheduledMinutes: times.scheduledMinutes,
-            expectedMinutes: times.scheduledMinutes,
+            scheduledMinutes: minutes,
+            expectedMinutes: minutes,
             status: 'scheduled',
           },
           update: {
@@ -893,8 +918,8 @@ export class HrmsAttendanceService implements OnModuleInit, OnModuleDestroy {
             shiftTemplateId: shift.id,
             startAt: times.startAt,
             endAt: times.endAt,
-            scheduledMinutes: times.scheduledMinutes,
-            expectedMinutes: times.scheduledMinutes,
+            scheduledMinutes: minutes,
+            expectedMinutes: minutes,
             status: 'scheduled',
           },
         });
@@ -1720,7 +1745,12 @@ export class HrmsAttendanceService implements OnModuleInit, OnModuleDestroy {
 
   private buildScheduleTimes(
     workDate: string,
-    shift: { startTime: string; endTime: string; breakMinutes: number },
+    shift: {
+      startTime: string;
+      endTime: string;
+      breakMinutes: number;
+      isRest?: boolean;
+    },
   ) {
     const date = dayjs(workDate).startOf('day');
     if (!date.isValid()) throw new BadRequestException('排班日期无效');
@@ -1729,6 +1759,14 @@ export class HrmsAttendanceService implements OnModuleInit, OnModuleDestroy {
     const start = date.hour(startHour).minute(startMinute).second(0);
     let end = date.hour(endHour).minute(endMinute).second(0);
     if (!end.isAfter(start)) end = end.add(1, 'day');
+    // 休息班次只占班表位置，不产生工时
+    if (shift.isRest) {
+      return {
+        startAt: start.toDate(),
+        endAt: end.toDate(),
+        scheduledMinutes: 0,
+      };
+    }
     const totalMinutes = end.diff(start, 'minute');
     const scheduledMinutes = totalMinutes - shift.breakMinutes;
     if (scheduledMinutes <= 0) {

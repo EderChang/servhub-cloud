@@ -35,6 +35,8 @@
 .hrms-indicator .ant-form-item { max-width: 150px; }
 .hrms-batch-score-row { display: flex; align-items: center; flex-wrap: wrap; gap: 12px; padding: 8px 0; border-bottom: 1px solid #f0f0f0; }
 .hrms-batch-score-field { display: inline-flex; align-items: center; gap: 4px; }
+/* 排班表：周末列表头弱化，便于和休息班次的高亮区分 */
+.hrms-schedule-weekend { color: #8c8c8c; }
 .hrms-settings { max-width: 850px; }
 .hrms-portal { max-width: 1100px; margin: 0 auto; padding: 24px; }
 .hrms-clock { display: flex; flex-direction: column; gap: 18px; max-width: 620px; }

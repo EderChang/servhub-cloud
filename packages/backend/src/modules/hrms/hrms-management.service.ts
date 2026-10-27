@@ -460,7 +460,7 @@ export class HrmsManagementService {
     const startAt = new Date(`${date}T${shift.startTime}:00+08:00`);
     let endAt = new Date(`${date}T${shift.endTime}:00+08:00`);
     if (endAt <= startAt) endAt = new Date(endAt.getTime() + 86400000);
-    return { employeeId: employee.id, userId: employee.userId, shiftTemplateId: shift.id, workDate, startAt, endAt, scheduledMinutes: shift.isRest ? 0 : Math.round((endAt.getTime() - startAt.getTime()) / 60000), expectedMinutes: shift.isRest ? 0 : Math.round(dailyHours * 60), isFixed, note: extra.note ?? undefined, status: extra.status ?? undefined };
+    return { employeeId: employee.id, userId: employee.userId, shiftTemplateId: shift.id, workDate, startAt, endAt, scheduledMinutes: shift.isRest ? 0 : Math.round(dailyHours * 60), expectedMinutes: shift.isRest ? 0 : Math.round(dailyHours * 60), isFixed, note: extra.note ?? undefined, status: extra.status ?? undefined };
   }
   async generateSchedule(body: unknown, user?: AuthenticatedUser) {
     // 整月自动生成是项目级操作：会重建所有员工排班，团队级权限只允许逐条调整（updateSchedules）
