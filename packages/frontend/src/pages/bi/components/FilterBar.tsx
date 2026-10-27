@@ -147,6 +147,7 @@ export default function FilterBar({
               value={dateRange}
               onChange={(value) => onDateRangeChange(value as [Dayjs, Dayjs] | null)}
               allowClear
+              placeholder={['最近 7 天', '最近 7 天']}
               presets={DATE_PRESETS}
             />
           </label>

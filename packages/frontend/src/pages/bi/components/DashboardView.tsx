@@ -355,8 +355,13 @@ export default function DashboardView({ dashboardType, definition, headerExtra }
   const [uploadModalOpen, setUploadModalOpen] = useState(false);
   const [uploadContextLocked, setUploadContextLocked] = useState(false);
   const [periodType, setPeriodType] = useState<PeriodType>('daily');
-  // 默认不限制日期范围，展示全部数据；用户可通过筛选器缩小范围
+  // 日期范围默认留空，查询时按最近 7 天；用户选择后按所选区间
   const [dateRange, setDateRange] = useState<[Dayjs, Dayjs] | null>(null);
+  // 日期范围默认留空：未选择日期时按最近 7 天查询，筛选栏保持空白占位
+  const effectiveDateRange = useMemo<[Dayjs, Dayjs]>(
+    () => (isValidDateRange(dateRange) ? dateRange : [dayjs().subtract(6, 'day'), dayjs()]),
+    [dateRange],
+  );
   const [shops, setShops] = useState<BiShop[]>([]);
   const [selectedShopId, setSelectedShopId] = useState<string>('__all__');
   // 店铺名称来自上传表格的店铺列（数据字段），这里保存该项目下出现过的店铺值
@@ -663,9 +668,8 @@ export default function DashboardView({ dashboardType, definition, headerExtra }
   // 本地看板数据缓存（sessionStorage，5分钟有效期）
   const DASHBOARD_CACHE_TTL = 5 * 60 * 1000; // 5分钟
   const buildCacheKey = useCallback((suffix: string) => {
-    const validDateRange = isValidDateRange(dateRange) ? dateRange : null;
-    const startDate = validDateRange?.[0].format('YYYY-MM-DD') ?? 'none';
-    const endDate = validDateRange?.[1].format('YYYY-MM-DD') ?? 'none';
+    const startDate = effectiveDateRange[0].format('YYYY-MM-DD');
+    const endDate = effectiveDateRange[1].format('YYYY-MM-DD');
     const filterKey = activeFilters.length > 0 ? JSON.stringify(activeFilters) : 'none';
     return `dash_${selectedProjectId || 'allproj'}_${selectedShopId}_${dashboardType}_${periodType}_${startDate}_${endDate}_${selectedDatasetId || 'all'}_${filterKey}_p${detailPage}_s${detailPageSize}_${suffix}`;
   }, [selectedProjectId, selectedShopId, dashboardType, periodType, dateRange, activeFilters, selectedDatasetId, detailPage, detailPageSize]);
@@ -730,15 +734,9 @@ export default function DashboardView({ dashboardType, definition, headerExtra }
       if (metaRes) {
         setMetaInfo(metaRes);
       }
-      const validDateRange = isValidDateRange(dateRange) ? dateRange : null;
-      const metaEndDate = metaRes?.dateRange?.end ? dayjs(metaRes.dateRange.end) : null;
-      if (!validDateRange && metaEndDate?.isValid()) {
-        setDateRange(getPeriodDateRange(metaEndDate, periodType));
-        return;
-      }
-
-      const startDate = validDateRange?.[0].format('YYYY-MM-DD');
-      const endDate = validDateRange?.[1].format('YYYY-MM-DD');
+      // 未选日期时按最近 7 天查询，不再自动回填为整月
+      const startDate = effectiveDateRange[0].format('YYYY-MM-DD');
+      const endDate = effectiveDateRange[1].format('YYYY-MM-DD');
       const params: Record<string, any> = {
         shopId: queryShopId,
         dashboardType,
@@ -842,7 +840,7 @@ export default function DashboardView({ dashboardType, definition, headerExtra }
 
   const handlePeriodTypeChange = useCallback((nextPeriodType: PeriodType) => {
     const metaEndDate = metaInfo?.dateRange?.end;
-    const currentRange = isValidDateRange(dateRange) ? dateRange : null;
+    const currentRange = effectiveDateRange;
     const parsedMetaEndDate = metaEndDate ? dayjs(metaEndDate) : null;
     const anchorDate = currentRange?.[1] ?? (parsedMetaEndDate?.isValid() ? parsedMetaEndDate : null);
     setPeriodType(nextPeriodType);
@@ -880,7 +878,7 @@ export default function DashboardView({ dashboardType, definition, headerExtra }
       return;
     }
 
-    const validDateRange = isValidDateRange(dateRange) ? dateRange : null;
+    const validDateRange = effectiveDateRange;
     const startDate = validDateRange?.[0].format('YYYY-MM-DD');
     const endDate = validDateRange?.[1].format('YYYY-MM-DD');
     const metricField = getPrimaryMetric(dashboardType, definition);
@@ -997,8 +995,8 @@ export default function DashboardView({ dashboardType, definition, headerExtra }
         shopId: queryShopId,
         dashboardType,
         format: 'xlsx',
-        startDate: isValidDateRange(dateRange) ? dateRange[0].format('YYYY-MM-DD') : undefined,
-        endDate: isValidDateRange(dateRange) ? dateRange[1].format('YYYY-MM-DD') : undefined,
+        startDate: effectiveDateRange[0].format('YYYY-MM-DD'),
+        endDate: effectiveDateRange[1].format('YYYY-MM-DD'),
         filters: queryFilters.length > 0 ? queryFilters : undefined,
         datasetId: selectedDatasetId || undefined,
         projectId: activeProjectId,
@@ -1565,7 +1563,6 @@ button,.ant-segmented,.ant-select,.ant-picker,.ant-radio-group{pointer-events:no
   const currentProject = projects.find((project) => project.id === selectedProjectId);
   const allowCustomLayout = true;
 
-  const validDateRange = isValidDateRange(dateRange) ? dateRange : null;
   const addWidgetAction = allowCustomLayout ? (
     <Dropdown
       menu={{
@@ -1634,20 +1631,7 @@ button,.ant-segmented,.ant-select,.ant-picker,.ant-radio-group{pointer-events:no
         dashboardType={dashboardType}
         dashboardName={definition?.name ? `${definition.name}数据看板` : undefined}
         dashboardColor={definition?.color}
-        subjectLabel={subjectLabelOf(dashboardType)}
         extra={headerExtra}
-        dateRange={
-          validDateRange
-            ? [validDateRange[0].format('YYYY-MM-DD'), validDateRange[1].format('YYYY-MM-DD')]
-            : undefined
-        }
-        entityCount={metaInfo?.subjectCount || 0}
-        dataSource={
-          metaInfo?.dataSourceInfo?.datasetCount
-            ? `${metaInfo.dataSourceInfo.datasetCount} 个数据集`
-            : '暂无数据'
-        }
-        generateTime={metaInfo?.generatedAt}
       />
 
       <FilterBar

@@ -1021,24 +1021,29 @@ a {
 }
 
 .bi-filter-fields {
-  display: grid;
+  display: flex;
   min-width: 0;
   flex: 1 1 620px;
-  grid-template-columns: 120px minmax(220px, 1.4fr) minmax(150px, 0.9fr) minmax(170px, 1.05fr) auto;
-  align-items: end;
+  flex-wrap: wrap;
+  align-items: flex-end;
   gap: 10px 12px;
 }
 
-/* 客服看板多一列「分析客服」，各列按比例收窄，仍保持单行 */
-.bi-filter-fields:has(.bi-filter-field-agent) {
-  grid-template-columns: 110px minmax(180px, 1.2fr) minmax(130px, 0.78fr) minmax(140px, 0.9fr) minmax(130px, 0.82fr) auto;
-}
-
+/* 分析条件：按容器宽度自适应；一行放不下时自动换行，同行元素等宽拉伸，保持左右对称 */
 .bi-filter-field {
   display: flex;
   min-width: 0;
+  flex: 1 1 170px;
   flex-direction: column;
   gap: 6px;
+}
+
+.bi-filter-field-period {
+  flex: 0 1 auto;
+}
+
+.bi-filter-field-date {
+  flex: 1 1 250px;
 }
 
 .bi-filter-field .ant-picker,
@@ -1059,7 +1064,8 @@ a {
 }
 
 .bi-filter-field-advanced {
-  min-width: 94px;
+  min-width: 0;
+  flex: 1 1 200px;
 }
 
 .bi-filter-label {
@@ -1357,20 +1363,10 @@ html[data-theme='dark'] .bi-filter-active-count {
   to { opacity: 1; transform: translateY(0) scale(1); }
 }
 
-@media (max-width: 1400px) {
-  .bi-filter-fields {
-    grid-template-columns: 120px minmax(215px, 1.35fr) minmax(145px, 0.85fr) minmax(165px, 1fr) auto;
-  }
-}
-
 @media (max-width: 1120px) {
   .bi-filter-fields {
     min-width: 0;
-    grid-template-columns: minmax(122px, 0.72fr) minmax(230px, 1.28fr);
-  }
-
-  .bi-filter-field-dataset {
-    grid-column: auto;
+    flex: 1 1 100%;
   }
 
   .bi-filter-actions {
