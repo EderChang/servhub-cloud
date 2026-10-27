@@ -1,11 +1,13 @@
-import { BadRequestException, ConflictException, Injectable, NotFoundException } from '@nestjs/common';
-import { Prisma, HrmsEmployee, HrmsProject, HrmsShiftTemplate } from '@prisma/client';
+import { BadRequestException, ConflictException, ForbiddenException, Injectable, NotFoundException } from '@nestjs/common';
+import { Prisma, HrmsEmployee, HrmsPosition, HrmsProject, HrmsShiftTemplate } from '@prisma/client';
 import { z } from 'zod';
 import * as argon2 from 'argon2';
 import * as XLSX from 'xlsx';
 import { PrismaService } from '../../prisma/prisma.service';
+import { AuthenticatedUser } from '../../common/decorators/current-user.decorator';
+import { HrmsAttendanceService, shanghaiDay } from './hrms-attendance.service';
 import * as schemas from './hrms-management.schemas';
-import { ALL_WEEK_DAYS, allocateMonth, coverageWorkDays, dayCoverageSatisfied, distanceMeters, netSalary, parseCoverageDays, resolveCoverageDays, ratingFor, roundMoney } from './hrms-management.domain';
+import { ALL_WEEK_DAYS, allocateMonth, coverageWorkDays, dayCoverageSatisfied, netSalary, parseCoverageDays, resolveCoverageDays, ratingFor, roundMoney } from './hrms-management.domain';
 
 const employeeInclude = { project: true, organization: true, position: true } as const;
 const defaultSettings = { companyName: '公司', workTime: '09:00-18:00', graceMinutes: 10, lateThreshold: 30, latitude: 0, longitude: 0, radius: 200, requireLocation: false, insuranceRate: 0.105, taxRate: 0, taxAllowance: 5000 };
@@ -21,6 +23,24 @@ function dates(month: string) {
   const end = new Date(Date.UTC(start.getUTCFullYear(), start.getUTCMonth() + 1, 1));
   return { start, end, days: Math.round((end.getTime() - start.getTime()) / 86400000) };
 }
+/** 员工 × 自然日的聚合考勤记录（由统一考勤会话推导） */
+interface AttendanceDay {
+  id: string;
+  employeeId: string;
+  date: string;
+  status: string;
+  source: string;
+  checkInAt: Date;
+  checkOutAt: Date | null;
+  seconds: number;
+  effectiveSeconds: number;
+  distance: number | null;
+  inRange: boolean;
+  checkInSessionId: string;
+  checkOutSessionId: string;
+  hasCheckInImage: boolean;
+  hasCheckOutImage: boolean;
+}
 function employeeWhere(filter: Filter): Prisma.HrmsEmployeeWhereInput {
   return { projectId: filter.projectId, departmentId: filter.departmentId,
     isActive: filter.status === 'active' ? true : filter.status === 'inactive' ? false : undefined,
@@ -29,7 +49,122 @@ function employeeWhere(filter: Filter): Prisma.HrmsEmployeeWhereInput {
 
 @Injectable()
 export class HrmsManagementService {
-  constructor(private readonly prisma: PrismaService) {}
+  constructor(
+    private readonly prisma: PrismaService,
+    private readonly attendance: HrmsAttendanceService,
+  ) {}
+
+  /**
+   * 数据权限：null 表示不限制（all/管理员）；否则返回可见的员工 id 集合。
+   * team 级 = 我所在团队的全部成员（含自己）绑定的员工档案。
+   */
+  private async resolveScope(user?: AuthenticatedUser): Promise<{ employeeIds: string[] } | null> {
+    if (!user || user.type !== 'user' || user.roles.includes('admin')) return null;
+    const grant = user.permissions.find(p => (p.entity === 'HrmsManagement' || p.entity === '*') && (p.scope === 'all' || p.scope === 'team'));
+    if (!grant || grant.scope === 'all') return null;
+    const memberships = await this.prisma.teamMember.findMany({ where: { userId: user.id }, select: { teamId: true } });
+    const teamIds = memberships.map(item => item.teamId);
+    const members = teamIds.length ? await this.prisma.teamMember.findMany({ where: { teamId: { in: teamIds } }, select: { userId: true } }) : [];
+    const userIds = Array.from(new Set([user.id, ...members.map(item => item.userId)]));
+    const employees = await this.prisma.hrmsEmployee.findMany({ where: { userId: { in: userIds } }, select: { id: true } });
+    return { employeeIds: employees.map(item => item.id) };
+  }
+  private scopeEmployeeFilter(scope: { employeeIds: string[] } | null): Prisma.HrmsEmployeeWhereInput {
+    return scope ? { id: { in: scope.employeeIds } } : {};
+  }
+  private assertEmployeeInScope(scope: { employeeIds: string[] } | null, employeeId: string) {
+    if (scope && !scope.employeeIds.includes(employeeId)) throw new ForbiddenException('该员工不在你的数据权限范围内');
+  }
+
+  /**
+   * 统一考勤日聚合：一套考勤体系（系统签到 + 门户打卡）唯一事实来源是 HrmsAttendanceSession。
+   * 按「员工 + 上海时区自然日」聚合会话：上班=当日最早签到、下班=当日最晚签退（存在未签退会话则为空）、
+   * 考勤判定取当日首个会话，有效工时扣除小休/饭点。单日出勤秒数 >= 1800 才算一个出勤日。
+   */
+  private async monthAttendanceDays(employees: Array<{ id: string; userId: string | null }>, month: string, tx: Tx | PrismaService = this.prisma) {
+    const range = dates(month);
+    const employeeIds = employees.map(item => item.id);
+    const userIds = employees.map(item => item.userId).filter((value): value is string => Boolean(value));
+    if (!employeeIds.length) return [] as AttendanceDay[];
+    const employeeByUser = new Map(employees.filter(item => item.userId).map(item => [item.userId as string, item.id]));
+    const sessions = await tx.hrmsAttendanceSession.findMany({
+      where: {
+        OR: [{ employeeId: { in: employeeIds } }, ...(userIds.length ? [{ userId: { in: userIds } }] : [])],
+        // 跨天会话（如前一日夜班签到）按签到日归属，范围向前后各扩 12 小时再按自然日过滤
+        checkInAt: { gte: new Date(range.start.getTime() - 12 * 3600_000), lt: new Date(range.end.getTime() + 12 * 3600_000) },
+      },
+      orderBy: { checkInAt: 'asc' },
+    });
+    const now = Date.now();
+    const days = new Map<string, AttendanceDay>();
+    for (const session of sessions) {
+      const employeeId = session.employeeId ?? (session.userId ? employeeByUser.get(session.userId) : undefined);
+      if (!employeeId) continue;
+      const date = shanghaiDay(session.checkInAt);
+      if (!date.startsWith(month)) continue;
+      const seconds = session.checkOutAt ? session.durationSeconds : Math.max(0, Math.floor((now - session.checkInAt.getTime()) / 1000));
+      const key = `${employeeId}:${date}`;
+      const day = days.get(key) ?? {
+        id: key, employeeId, date,
+        status: session.attendanceStatus, source: session.source,
+        checkInAt: session.checkInAt, checkOutAt: session.checkOutAt,
+        seconds: 0, effectiveSeconds: 0,
+        distance: null as number | null, inRange: false,
+        checkInSessionId: session.id, checkOutSessionId: session.id,
+        hasCheckInImage: false, hasCheckOutImage: false,
+      };
+      day.seconds += seconds;
+      day.effectiveSeconds += Math.max(0, seconds - session.excludedSeconds);
+      if (session.checkInAt < day.checkInAt) { day.checkInAt = session.checkInAt; day.checkInSessionId = session.id; day.status = session.attendanceStatus; day.source = session.source; }
+      if (session.checkOutAt === null || day.checkOutAt === null) { day.checkOutAt = null; if (session.checkOutAt === null) day.checkOutSessionId = session.id; }
+      else if (session.checkOutAt > day.checkOutAt) { day.checkOutAt = session.checkOutAt; day.checkOutSessionId = session.id; }
+      if (day.distance === null && session.distance !== null) { day.distance = session.distance; day.inRange = session.inRange; }
+      day.hasCheckInImage = day.hasCheckInImage || Boolean(session.checkInImage);
+      day.hasCheckOutImage = day.hasCheckOutImage || Boolean(session.checkOutImage);
+      days.set(key, day);
+    }
+    return Array.from(days.values()).sort((a, b) => b.date.localeCompare(a.date));
+  }
+
+  /** 单员工月度出勤事实：出勤天数（在线 >= 30 分钟）与加班分钟（有效工时超出应出勤部分） */
+  private async monthPayrollFacts(employee: { id: string; userId: string | null }, month: string, tx: Tx) {
+    const range = dates(month);
+    const [days, schedules] = await Promise.all([
+      this.monthAttendanceDays([employee], month, tx),
+      tx.hrmsSchedule.findMany({ where: { employeeId: employee.id, workDate: { gte: range.start, lt: range.end } }, select: { workDate: true, expectedMinutes: true } }),
+    ]);
+    const expected = new Map(schedules.map(item => [item.workDate.toISOString().slice(0, 10), item.expectedMinutes]));
+    let attendedDays = 0;
+    let overtimeMinutes = 0;
+    for (const day of days) {
+      if (day.seconds < 1800) continue;
+      attendedDays += 1;
+      overtimeMinutes += Math.max(0, day.effectiveSeconds / 60 - (expected.get(day.date) ?? 0));
+    }
+    return { attendedDays, overtimeMinutes: roundMoney(overtimeMinutes) };
+  }
+
+  /**
+   * 工资公式唯一入口：基本工资=底薪/应出勤×实际出勤；奖金=奖金基数/应出勤×实际出勤×系数×绩效分/100；
+   * 加班费=加班分钟/60 × 底薪/应出勤/8 × 1.5；社保=底薪×费率；个税=max(0, 应发-社保-起征点)×税率；
+   * 扣款在重新核算时保留现有草稿值（人工调整不被覆盖）。
+   */
+  private async computePayrollValues(employee: HrmsEmployee & { position: HrmsPosition | null }, month: string, tx: Tx, settings: typeof defaultSettings, existingDeduction = 0) {
+    if (!employee.position) throw new BadRequestException('未配置岗位底薪');
+    const [rule, performance, facts] = await Promise.all([
+      employee.projectId ? tx.hrmsPerformanceRule.findUnique({ where: { projectId_month: { projectId: employee.projectId, month } } }) : Promise.resolve(null),
+      tx.hrmsPerformance.findUnique({ where: { employeeId_month: { employeeId: employee.id, month } } }),
+      this.monthPayrollFacts(employee, month, tx),
+    ]);
+    const workingDays = rule?.workingDays ?? 22;
+    const baseSalary = roundMoney(employee.position.baseSalary / workingDays * facts.attendedDays);
+    const bonus = rule && performance ? roundMoney(rule.bonusBase / workingDays * facts.attendedDays * rule.coefficient * performance.totalScore / 100) : 0;
+    const overtime = roundMoney(facts.overtimeMinutes / 60 * (employee.position.baseSalary / workingDays / 8) * 1.5);
+    const insurance = roundMoney(employee.position.baseSalary * settings.insuranceRate);
+    const tax = roundMoney(Math.max(0, baseSalary + overtime + bonus - insurance - settings.taxAllowance) * settings.taxRate);
+    const deduction = existingDeduction;
+    return { baseSalary, overtime, bonus, deduction, insurance, tax, netSalary: netSalary({ baseSalary, overtime, bonus, deduction, insurance, tax }) };
+  }
 
   async settings() {
     const row = await this.prisma.setting.findUnique({ where: { key: 'hrms.management.settings' } });
@@ -40,13 +175,13 @@ export class HrmsManagementService {
     await this.prisma.setting.upsert({ where: { key: 'hrms.management.settings' }, create: { key: 'hrms.management.settings', value: JSON.stringify(data), type: 'json' }, update: { value: JSON.stringify(data) } });
     return data;
   }
-  async snapshot(query: unknown) {
+  async snapshot(query: unknown, user?: AuthenticatedUser) {
     const filter = parseInput(schemas.filterSchema, query);
-    const nowShanghai = new Intl.DateTimeFormat('sv-SE', { timeZone: 'Asia/Shanghai' }).format(new Date());
+    const nowShanghai = shanghaiDay(new Date());
     const month = filter.month ?? nowShanghai.slice(0, 7);
     const range = dates(month);
-    const scope = employeeWhere({ ...filter, status: undefined });
-    const [projects, departments, positions, employees, shifts, schedules, leaves, payrolls, performances, rules, attendance, settings, payrollTrend] = await Promise.all([
+    const scope = { ...employeeWhere({ ...filter, status: undefined }), ...this.scopeEmployeeFilter(await this.resolveScope(user)) };
+    const [projects, departments, positions, employees, shifts, schedules, leaves, payrolls, performances, rules, settings, payrollTrend] = await Promise.all([
       this.prisma.hrmsProject.findMany({ orderBy: { name: 'asc' } }),
       this.prisma.hrmsDepartment.findMany({ orderBy: { sortOrder: 'asc' } }),
       this.prisma.hrmsPosition.findMany({ orderBy: { level: 'asc' } }),
@@ -57,33 +192,24 @@ export class HrmsManagementService {
       this.prisma.hrmsPayroll.findMany({ where: { month, employee: scope }, include: { employee: { select: { name: true, employeeNo: true } } } }),
       this.prisma.hrmsPerformance.findMany({ where: { month, employee: scope }, include: { employee: { select: { name: true, employeeNo: true } } } }),
       this.prisma.hrmsPerformanceRule.findMany({ where: { month, projectId: filter.projectId } }),
-      this.prisma.hrmsDailyAttendance.findMany({ where: { employee: scope, date: { startsWith: month } }, include: { employee: { select: { name: true, employeeNo: true, departmentId: true } } }, orderBy: { date: 'desc' } }),
       this.settings(),
       this.prisma.hrmsPayroll.groupBy({ by: ['month'], where: { employee: scope }, _sum: { netSalary: true }, orderBy: { month: 'asc' } }),
     ]);
+    // 考勤唯一事实来源是统一考勤会话：系统签到与门户打卡聚合为「员工 × 自然日」考勤记录
+    const attendanceDays = await this.monthAttendanceDays(employees, month);
+    const employeeById = new Map(employees.map(item => [item.id, item]));
+    const attendance = attendanceDays.map(({ seconds, effectiveSeconds, ...day }) => {
+      const employee = employeeById.get(day.employeeId);
+      return { ...day, employee: { name: employee?.name ?? '', employeeNo: employee?.employeeNo ?? '', departmentId: employee?.departmentId ?? null } };
+    });
     const active = employees.filter(item => item.isActive);
     const scheduled = schedules.filter(item => item.expectedMinutes > 0);
-    const attended = new Set(attendance.map(item => `${item.employeeId}:${item.date}`));
-    // 系统签到（页眉考勤）同样视为出勤，避免内部员工在人事考勤里被统计成缺勤。
-    const employeeByUser = new Map(employees.filter(item => item.userId).map(item => [item.userId as string, item.id]));
-    if (employeeByUser.size) {
-      const sessions = await this.prisma.hrmsAttendanceSession.findMany({
-        where: { userId: { in: Array.from(employeeByUser.keys()) }, checkInAt: { gte: range.start, lt: range.end } },
-        select: { userId: true, checkInAt: true, checkOutAt: true, durationSeconds: true },
-      });
-      for (const session of sessions) {
-        const seconds = session.checkOutAt ? session.durationSeconds : Math.floor((Date.now() - session.checkInAt.getTime()) / 1000);
-        if (seconds < 1800) continue;
-        const employeeId = employeeByUser.get(session.userId);
-        if (!employeeId) continue;
-        attended.add(`${employeeId}:${new Intl.DateTimeFormat('sv-SE', { timeZone: 'Asia/Shanghai' }).format(session.checkInAt)}`);
-      }
-    }
+    const attended = new Set(attendanceDays.filter(item => item.seconds >= 1800).map(item => `${item.employeeId}:${item.date}`));
     const today = nowShanghai.slice(0, 10);
     const absence = scheduled.filter(item => item.workDate.toISOString().slice(0, 10) < today && !attended.has(`${item.employeeId}:${item.workDate.toISOString().slice(0, 10)}`) && !leaves.some(leave => leave.employeeId === item.employeeId && leave.status === 'approved' && leave.startDate <= item.workDate && leave.endDate >= item.workDate));
     return { month, projects, departments, positions, employees: employees.map(item => ({ ...item, shiftPreferences: JSON.parse(item.shiftPreferences) })), shifts, schedules, leaves, payrolls,
       performances: performances.map(item => ({ ...item, scores: JSON.parse(item.scores) })), rules: rules.map(item => ({ ...item, indicators: JSON.parse(item.indicators) })),
-      attendance: attendance.map(({ checkInImage, checkOutImage, ...item }) => ({ ...item, hasCheckInImage: Boolean(checkInImage), hasCheckOutImage: Boolean(checkOutImage) })), settings,
+      attendance, settings,
       summary: { activeEmployees: active.length, pendingLeaves: leaves.filter(item => item.status === 'pending').length, pendingPayrolls: payrolls.filter(item => item.status === 'draft').length,
         projectCount: filter.projectId ? projects.filter(item => item.id === filter.projectId).length : projects.length, departmentCount: new Set(active.map(item => item.departmentId).filter(Boolean)).size,
         male: active.filter(item => item.gender === 'male').length, female: active.filter(item => item.gender === 'female').length,
@@ -96,14 +222,24 @@ export class HrmsManagementService {
         payrollTrend: payrollTrend.map(item => ({ month: item.month, total: item._sum.netSalary ?? 0 })) } };
   }
 
-  async saveOrganization(kind: string, body: unknown, id?: string) {
+  async saveOrganization(kind: string, body: unknown, id?: string, user?: AuthenticatedUser) {
+    const scope = await this.resolveScope(user);
     try {
+      // 组织级数据维护需要全局权限；员工编辑限权限范围内，员工新增需要全局权限
+      if (scope && kind !== 'employees') throw new ForbiddenException('组织数据需要全局 HRMS 管理权限');
+      if (scope && kind === 'employees') {
+        if (!id) throw new ForbiddenException('新增员工需要全局 HRMS 管理权限');
+        this.assertEmployeeInScope(scope, id);
+      }
       if (kind === 'projects') {
         const input = parseInput(schemas.projectSchema, body);
         const data = { ...input, startDate: input.startDate ? new Date(input.startDate) : null };
-        const project = id ? await this.prisma.hrmsProject.update({ where: { id }, data }) : await this.prisma.hrmsProject.create({ data });
-        await this.syncServiceProject(project);
-        return project;
+        // 项目保存与运营管理侧同步合并为一个事务：避免出现「HRMS 已保存、运营侧未同步」的中间态
+        return await this.prisma.$transaction(async tx => {
+          const project = id ? await tx.hrmsProject.update({ where: { id }, data }) : await tx.hrmsProject.create({ data });
+          await this.syncServiceProject(project, tx);
+          return project;
+        });
       }
       if (kind === 'departments') {
         const data = parseInput(schemas.departmentSchema, body);
@@ -125,7 +261,7 @@ export class HrmsManagementService {
     } catch (error) { this.databaseError(error); }
   }
   // HRMS 项目 -> 运营管理-项目与合同 双向同步（保持两个板块项目信息一致）
-  private async syncServiceProject(project: HrmsProject & { serviceProjectId?: string | null }) {
+  private async syncServiceProject(project: HrmsProject & { serviceProjectId?: string | null }, tx: Tx = this.prisma) {
     const statusMap: Record<string, string> = { active: 'active', paused: 'on_hold', completed: 'completed' };
     const coverage = {
       coverageStartTime: project.coverageStartTime ?? null,
@@ -142,24 +278,24 @@ export class HrmsManagementService {
       description: project.description || null,
       ...coverage,
     };
-    const existing = await this.prisma.serviceProject.findFirst({ where: { hrmsProjectId: project.id } });
+    const existing = await tx.serviceProject.findFirst({ where: { hrmsProjectId: project.id } });
     if (existing) {
-      await this.prisma.serviceProject.update({ where: { id: existing.id }, data: shared });
+      await tx.serviceProject.update({ where: { id: existing.id }, data: shared });
       return;
     }
     if (project.serviceProjectId) {
-      const linked = await this.prisma.serviceProject.findUnique({ where: { id: project.serviceProjectId } });
+      const linked = await tx.serviceProject.findUnique({ where: { id: project.serviceProjectId } });
       if (linked) {
-        await this.prisma.serviceProject.update({ where: { id: linked.id }, data: { ...shared, hrmsProjectId: project.id } });
+        await tx.serviceProject.update({ where: { id: linked.id }, data: { ...shared, hrmsProjectId: project.id } });
         return;
       }
     }
     let code = '';
     for (let attempt = 0; attempt < 5; attempt += 1) {
       code = `PRJ-${Date.now().toString(36).toUpperCase()}${Math.floor(Math.random() * 1296).toString(36).toUpperCase().padStart(2, '0')}`;
-      if (!await this.prisma.serviceProject.findUnique({ where: { code } })) break;
+      if (!await tx.serviceProject.findUnique({ where: { code } })) break;
     }
-    await this.prisma.serviceProject.create({ data: { ...shared, code, hrmsProjectId: project.id } });
+    await tx.serviceProject.create({ data: { ...shared, code, hrmsProjectId: project.id } });
   }
   private databaseError(error: unknown): never {
     if (error instanceof Prisma.PrismaClientKnownRequestError) {
@@ -188,15 +324,23 @@ export class HrmsManagementService {
     if (employee.userId && current?.isActive !== employee.isActive) await tx.user.update({ where: { id: employee.userId }, data: { status: employee.isActive ? 'active' : 'inactive' } });
     return employee;
   }
-  async deleteOrganization(kind: string, id: string) {
+  async deleteOrganization(kind: string, id: string, user?: AuthenticatedUser) {
+    const scope = await this.resolveScope(user);
     try {
       if (kind === 'employees') {
+        this.assertEmployeeInScope(scope, id);
         return await this.prisma.$transaction(async tx => {
           const employee = await tx.hrmsEmployee.update({ where: { id }, data: { isActive: false } });
           if (employee.userId) await tx.user.update({ where: { id: employee.userId }, data: { status: 'inactive' } });
+          // 离职联动：删除今天及以后的排班（不再参与覆盖校验与缺勤统计），待审批请假自动拒绝
+          const today = new Date(`${shanghaiDay(new Date())}T00:00:00Z`);
+          await tx.hrmsSchedule.deleteMany({ where: { employeeId: id, workDate: { gte: today } } });
+          await tx.hrmsLeave.updateMany({ where: { employeeId: id, status: 'pending' }, data: { status: 'rejected' } });
           return employee;
         });
       }
+      // 组织级数据（项目/部门/岗位/班次）只允许全局权限维护
+      if (scope && ['projects', 'departments', 'positions', 'shifts'].includes(kind)) throw new ForbiddenException('组织数据需要全局 HRMS 管理权限');
       if (kind === 'projects') return await this.prisma.$transaction(async tx => {
         if (await tx.hrmsEmployee.count({ where: { projectId: id } }) || await tx.hrmsPerformanceRule.count({ where: { projectId: id } })) throw new ConflictException('项目下有员工或绩效规则，不可删除');
         const shifts = await tx.hrmsShiftTemplate.findMany({ where: { projectId: id }, select: { id: true } });
@@ -207,20 +351,34 @@ export class HrmsManagementService {
         if (linked) await tx.serviceProject.delete({ where: { id: linked.id } });
         return tx.hrmsProject.delete({ where: { id } });
       });
-      if (kind === 'departments') return await this.prisma.hrmsDepartment.delete({ where: { id } });
-      if (kind === 'positions') return await this.prisma.hrmsPosition.delete({ where: { id } });
+      if (kind === 'departments') {
+        const count = await this.prisma.hrmsEmployee.count({ where: { departmentId: id } });
+        if (count) throw new ConflictException(`部门下仍有 ${count} 名员工，请先调整员工归属`);
+        return await this.prisma.hrmsDepartment.delete({ where: { id } });
+      }
+      if (kind === 'positions') {
+        const count = await this.prisma.hrmsEmployee.count({ where: { positionId: id } });
+        if (count) throw new ConflictException(`岗位下仍有 ${count} 名员工，请先调整员工岗位`);
+        return await this.prisma.hrmsPosition.delete({ where: { id } });
+      }
       if (kind === 'shifts') {
         if (await this.prisma.hrmsSchedule.count({ where: { shiftTemplateId: id } })) throw new ConflictException('班次已被排班使用');
         return await this.prisma.hrmsShiftTemplate.delete({ where: { id } });
       }
       // 工资草稿：允许删除重算；已确认的工资是结算凭证，不可删除
       if (kind === 'payrolls') {
+        const payroll = await this.prisma.hrmsPayroll.findUnique({ where: { id }, select: { employeeId: true } });
+        if (payroll) this.assertEmployeeInScope(scope, payroll.employeeId);
         const result = await this.prisma.hrmsPayroll.deleteMany({ where: { id, status: 'draft' } });
         if (!result.count) throw new ConflictException('工资记录不存在或已确认，已确认的工资不可删除');
         return { id };
       }
       // 绩效评分：录入错误允许删除重录
-      if (kind === 'performances') return await this.prisma.hrmsPerformance.delete({ where: { id } });
+      if (kind === 'performances') {
+        const performance = await this.prisma.hrmsPerformance.findUnique({ where: { id }, select: { employeeId: true } });
+        if (performance) this.assertEmployeeInScope(scope, performance.employeeId);
+        return await this.prisma.hrmsPerformance.delete({ where: { id } });
+      }
       throw new BadRequestException('未知管理类型');
     } catch (error) { this.databaseError(error); }
   }
@@ -233,8 +391,10 @@ export class HrmsManagementService {
     return { count: result.count };
   }
   /** 批量把员工归属到同一项目（人员-项目绑定的主入口） */
-  async assignEmployeesProject(body: unknown) {
+  async assignEmployeesProject(body: unknown, user?: AuthenticatedUser) {
     const input = parseInput(z.object({ employeeIds: z.array(z.string().min(1)).min(1), projectId: z.string().nullable() }), body);
+    const scope = await this.resolveScope(user);
+    if (scope) for (const employeeId of input.employeeIds) this.assertEmployeeInScope(scope, employeeId);
     if (input.projectId && !await this.prisma.hrmsProject.findUnique({ where: { id: input.projectId } })) throw new BadRequestException('项目不存在');
     const result = await this.prisma.hrmsEmployee.updateMany({ where: { id: { in: input.employeeIds } }, data: { projectId: input.projectId } });
     return { count: result.count };
@@ -252,7 +412,8 @@ export class HrmsManagementService {
     const toMap = (rows: Array<{ projectId: string | null; _count: number }>) => Object.fromEntries(rows.filter(row => row.projectId).map(row => [row.projectId as string, row._count]));
     return { employees: toMap(employees), shifts: toMap(shifts) };
   }
-  async resetPassword(id: string, body: unknown) {
+  async resetPassword(id: string, body: unknown, user?: AuthenticatedUser) {
+    this.assertEmployeeInScope(await this.resolveScope(user), id);
     const { password } = parseInput(z.object({ password: z.string().min(10).max(128) }), body);
     const hash = await argon2.hash(password);
     return this.prisma.$transaction(async tx => {
@@ -271,14 +432,20 @@ export class HrmsManagementService {
       return { success: true };
     });
   }
-  async saveLeave(body: unknown, ownId?: string) {
+  async saveLeave(body: unknown, ownId?: string, user?: AuthenticatedUser) {
     const data = parseInput(schemas.leaveSchema, body);
     if (ownId && data.employeeId !== ownId) throw new BadRequestException('只能为自己申请请假');
+    if (!ownId) this.assertEmployeeInScope(await this.resolveScope(user), data.employeeId);
     if (!await this.prisma.hrmsEmployee.findFirst({ where: { id: data.employeeId, isActive: true } })) throw new BadRequestException('员工不存在或已离职');
     return this.prisma.hrmsLeave.create({ data: { ...data, startDate: new Date(data.startDate), endDate: new Date(data.endDate) } });
   }
-  async approveLeave(id: string, body: unknown, approverId: string) {
+  async approveLeave(id: string, body: unknown, approverId: string, user?: AuthenticatedUser) {
     const { status } = parseInput(z.object({ status: z.enum(['approved', 'rejected']) }), body);
+    const scope = await this.resolveScope(user);
+    if (scope) {
+      const leave = await this.prisma.hrmsLeave.findUnique({ where: { id }, select: { employeeId: true } });
+      if (leave) this.assertEmployeeInScope(scope, leave.employeeId);
+    }
     const result = await this.prisma.hrmsLeave.updateMany({ where: { id, status: 'pending' }, data: { status, approverId, approvedAt: new Date() } });
     if (!result.count) throw new ConflictException('请假不存在或已审批');
     return { id, status };
@@ -295,7 +462,9 @@ export class HrmsManagementService {
     if (endAt <= startAt) endAt = new Date(endAt.getTime() + 86400000);
     return { employeeId: employee.id, userId: employee.userId, shiftTemplateId: shift.id, workDate, startAt, endAt, scheduledMinutes: shift.isRest ? 0 : Math.round((endAt.getTime() - startAt.getTime()) / 60000), expectedMinutes: shift.isRest ? 0 : Math.round(dailyHours * 60), isFixed, note: extra.note ?? undefined, status: extra.status ?? undefined };
   }
-  async generateSchedule(body: unknown) {
+  async generateSchedule(body: unknown, user?: AuthenticatedUser) {
+    // 整月自动生成是项目级操作：会重建所有员工排班，团队级权限只允许逐条调整（updateSchedules）
+    if (await this.resolveScope(user)) throw new ForbiddenException('自动生成排班需要全局 HRMS 管理权限');
     const { projectId, month } = parseInput(z.object({ projectId: z.string().min(1), month: schemas.monthSchema }), body);
     return this.prisma.$transaction(async tx => {
       const project = await tx.hrmsProject.findUnique({ where: { id: projectId } });
@@ -379,8 +548,10 @@ export class HrmsManagementService {
       return { scheduledHours: result.assignedHours, removed: staleIds.length };
     }, { timeout: 60000 });
   }
-  async updateSchedules(body: unknown) {
+  async updateSchedules(body: unknown, user?: AuthenticatedUser) {
     const { items } = parseInput(z.object({ items: z.array(z.object({ employeeId: z.string().min(1), date: schemas.dateSchema, shiftId: z.string().min(1), isFixed: z.boolean(), note: z.string().max(500).nullable().optional(), status: z.enum(['scheduled', 'completed', 'cancelled']).optional() })).min(1).max(3100) }), body);
+    const scope = await this.resolveScope(user);
+    if (scope) for (const item of items) this.assertEmployeeInScope(scope, item.employeeId);
     return this.prisma.$transaction(async tx => {
       const projectIds = new Set<string>();
       for (const item of items) {
@@ -415,24 +586,49 @@ export class HrmsManagementService {
       return { updated: items.length };
     }, { timeout: 60000 });
   }
-  async generatePayroll(body: unknown) {
+  /**
+   * 批量生成工资草稿：按统一工资公式完整计算（出勤/加班/奖金/社保/个税）。
+   * 逐人独立事务，已确认的工资不覆盖；单人失败不影响其他人，失败原因汇总返回。
+   */
+  async generatePayroll(body: unknown, user?: AuthenticatedUser) {
     const input = parseInput(z.object({ month: schemas.monthSchema, projectId: z.string().optional() }), body);
-    return this.prisma.$transaction(async tx => {
-      const employees = await tx.hrmsEmployee.findMany({ where: { projectId: input.projectId, isActive: true }, include: { position: true } });
-      for (const employee of employees) {
-        const baseSalary = employee.position?.baseSalary ?? 0;
-        await tx.hrmsPayroll.upsert({ where: { employeeId_month: { employeeId: employee.id, month: input.month } }, create: { employeeId: employee.id, month: input.month, baseSalary, netSalary: baseSalary }, update: {} });
-      }
-      return { count: employees.length };
+    const scope = await this.resolveScope(user);
+    const settings = await this.settings();
+    const employees = await this.prisma.hrmsEmployee.findMany({
+      where: { projectId: input.projectId, isActive: true, ...this.scopeEmployeeFilter(scope) },
+      include: { position: true },
+      orderBy: { employeeNo: 'asc' },
     });
+    const failed: Array<{ employeeId: string; name: string; message: string }> = [];
+    let count = 0;
+    for (const employee of employees) {
+      try {
+        await this.prisma.$transaction(async tx => {
+          const existing = await tx.hrmsPayroll.findUnique({ where: { employeeId_month: { employeeId: employee.id, month: input.month } } });
+          if (existing?.status === 'confirmed') return;
+          const values = await this.computePayrollValues(employee, input.month, tx, settings, existing?.deduction ?? 0);
+          await tx.hrmsPayroll.upsert({ where: { employeeId_month: { employeeId: employee.id, month: input.month } }, create: { employeeId: employee.id, month: input.month, ...values }, update: values });
+        });
+        count += 1;
+      } catch (error) {
+        failed.push({ employeeId: employee.id, name: employee.name, message: (error as Error).message });
+      }
+    }
+    return { count, failed };
   }
-  async savePayroll(id: string, body: unknown) {
+  async savePayroll(id: string, body: unknown, user?: AuthenticatedUser) {
+    const scope = await this.resolveScope(user);
+    const payroll = await this.prisma.hrmsPayroll.findUnique({ where: { id }, select: { employeeId: true } });
+    if (payroll) this.assertEmployeeInScope(scope, payroll.employeeId);
     const data = parseInput(schemas.payrollSchema, body);
     const result = await this.prisma.hrmsPayroll.updateMany({ where: { id, status: 'draft' }, data: { ...data, netSalary: netSalary(data) } });
     if (!result.count) throw new ConflictException('工资不存在或已确认');
     return { id };
   }
-  async confirmPayroll(id: string) {
+  async confirmPayroll(id: string, user?: AuthenticatedUser) {
+    const scope = await this.resolveScope(user);
+    const payroll = await this.prisma.hrmsPayroll.findUnique({ where: { id }, select: { employeeId: true } });
+    if (payroll) this.assertEmployeeInScope(scope, payroll.employeeId);
     const result = await this.prisma.hrmsPayroll.updateMany({ where: { id, status: 'draft' }, data: { status: 'confirmed', confirmedAt: new Date() } });
     if (!result.count) throw new ConflictException('工资不存在或已确认');
     return { id };
@@ -444,53 +640,80 @@ export class HrmsManagementService {
     const data = { ...input, indicators: JSON.stringify(input.indicators) };
     return this.prisma.hrmsPerformanceRule.upsert({ where: { projectId_month: { projectId: input.projectId, month: input.month } }, create: data, update: data });
   }
-  async savePerformance(body: unknown) {
-    const { employeeId, month, scores } = parseInput(z.object({ employeeId: z.string().min(1), month: schemas.monthSchema, scores: z.record(z.number().min(0).max(100)) }), body);
-    const employee = await this.prisma.hrmsEmployee.findUnique({ where: { id: employeeId } });
+  private async upsertPerformance(employeeId: string, month: string, scores: Record<string, number>, tx: Tx = this.prisma) {
+    const employee = await tx.hrmsEmployee.findUnique({ where: { id: employeeId } });
     if (!employee?.projectId) throw new BadRequestException('员工未分配项目');
-    const rule = await this.prisma.hrmsPerformanceRule.findUnique({ where: { projectId_month: { projectId: employee.projectId, month } } });
+    const rule = await tx.hrmsPerformanceRule.findUnique({ where: { projectId_month: { projectId: employee.projectId, month } } });
     if (!rule) throw new BadRequestException('请先配置该项目该周期的考核规则');
     const indicators: Array<{ key: string; weight: number }> = JSON.parse(rule.indicators);
     if (indicators.some(item => scores[item.key] === undefined) || Object.keys(scores).some(key => !indicators.some(item => item.key === key))) throw new BadRequestException('指标得分不完整或存在未知指标');
     const totalScore = roundMoney(indicators.reduce((sum, item) => sum + scores[item.key] * item.weight / 100, 0));
     const data = { employeeId, month, scores: JSON.stringify(scores), totalScore, rating: ratingFor(totalScore) };
-    return this.prisma.hrmsPerformance.upsert({ where: { employeeId_month: { employeeId, month } }, create: data, update: data });
+    return tx.hrmsPerformance.upsert({ where: { employeeId_month: { employeeId, month } }, create: data, update: data });
   }
-  async settlePerformance(body: unknown) {
-    const { employeeId, month } = parseInput(z.object({ employeeId: z.string().min(1), month: schemas.monthSchema }), body);
-    const settings = await this.settings();
-    return this.prisma.$transaction(async tx => {
-      const employee = await tx.hrmsEmployee.findUnique({ where: { id: employeeId }, include: { position: true } });
-      if (!employee?.projectId || !employee.position) throw new BadRequestException('员工必须配置项目和岗位底薪');
-      const rule = await tx.hrmsPerformanceRule.findUnique({ where: { projectId_month: { projectId: employee.projectId, month } } });
-      const performance = await tx.hrmsPerformance.findUnique({ where: { employeeId_month: { employeeId, month } } });
-      if (!rule || !performance) throw new BadRequestException('缺少规则或绩效评分');
-      const range = dates(month);
-      // 出勤天数同时认「员工门户打卡」与「系统签到」：内部员工日常用页眉签到，
-      // 若只统计打卡记录会被判成 0 天，导致工资核算为 0。
-      const [attendanceDays, sessions] = await Promise.all([
-        tx.hrmsDailyAttendance.findMany({ where: { employeeId, date: { startsWith: month }, checkOutAt: { not: null }, status: { in: ['normal', 'late'] } }, select: { date: true } }),
-        employee.userId
-          ? tx.hrmsAttendanceSession.findMany({ where: { userId: employee.userId, checkInAt: { gte: range.start, lt: range.end } }, select: { checkInAt: true, checkOutAt: true, durationSeconds: true } })
-          : Promise.resolve([] as Array<{ checkInAt: Date; checkOutAt: Date | null; durationSeconds: number }>),
-      ]);
-      const attended = new Set(attendanceDays.map(item => item.date));
-      for (const session of sessions) {
-        // 至少 30 分钟或仍在进行中才算一个出勤日，避免误点签到被计入工资天数。
-        const seconds = session.checkOutAt ? session.durationSeconds : Math.floor((Date.now() - session.checkInAt.getTime()) / 1000);
-        if (seconds < 1800) continue;
-        attended.add(new Intl.DateTimeFormat('sv-SE', { timeZone: 'Asia/Shanghai' }).format(session.checkInAt));
+  async savePerformance(body: unknown, user?: AuthenticatedUser) {
+    const { employeeId, month, scores } = parseInput(z.object({ employeeId: z.string().min(1), month: schemas.monthSchema, scores: z.record(z.number().min(0).max(100)) }), body);
+    this.assertEmployeeInScope(await this.resolveScope(user), employeeId);
+    return this.upsertPerformance(employeeId, month, scores);
+  }
+  /** 批量录入绩效：逐条独立保存，失败原因汇总返回（部分成功不整体回滚） */
+  async savePerformances(body: unknown, user?: AuthenticatedUser) {
+    const { items } = parseInput(z.object({
+      items: z.array(z.object({ employeeId: z.string().min(1), month: schemas.monthSchema, scores: z.record(z.number().min(0).max(100)) })).min(1).max(500),
+    }), body);
+    const scope = await this.resolveScope(user);
+    const failed: Array<{ employeeId: string; message: string }> = [];
+    let saved = 0;
+    for (const item of items) {
+      try {
+        this.assertEmployeeInScope(scope, item.employeeId);
+        await this.upsertPerformance(item.employeeId, item.month, item.scores);
+        saved += 1;
+      } catch (error) {
+        failed.push({ employeeId: item.employeeId, message: (error as Error).message });
       }
-      const actualDays = attended.size;
-      const baseSalary = roundMoney(employee.position.baseSalary / rule.workingDays * actualDays);
-      const bonus = roundMoney(rule.bonusBase / rule.workingDays * actualDays * rule.coefficient * performance.totalScore / 100);
-      const insurance = roundMoney(employee.position.baseSalary * settings.insuranceRate);
-      const tax = roundMoney(Math.max(0, baseSalary + bonus - insurance - settings.taxAllowance) * settings.taxRate);
-      const data = { baseSalary, bonus, insurance, tax, overtime: 0, deduction: 0, netSalary: netSalary({ baseSalary, bonus, insurance, tax, overtime: 0, deduction: 0 }) };
-      const existing = await tx.hrmsPayroll.findUnique({ where: { employeeId_month: { employeeId, month } } });
-      if (existing?.status === 'confirmed') throw new ConflictException('已确认工资不可覆盖');
-      return tx.hrmsPayroll.upsert({ where: { employeeId_month: { employeeId, month } }, create: { employeeId, month, ...data }, update: data });
+    }
+    return { saved, failed };
+  }
+  /**
+   * 批量工资核算：对「有规则 + 有绩效评分」的员工按统一公式核算并覆盖工资草稿。
+   * body 支持按月份 + 项目/员工子集过滤；已确认工资不覆盖（记为失败）。
+   */
+  async settlePerformance(body: unknown, user?: AuthenticatedUser) {
+    const input = parseInput(z.object({
+      month: schemas.monthSchema,
+      projectId: z.string().optional(),
+      employeeIds: z.array(z.string().min(1)).min(1).max(500).optional(),
+    }), body);
+    const scope = await this.resolveScope(user);
+    const settings = await this.settings();
+    const employees = await this.prisma.hrmsEmployee.findMany({
+      where: { isActive: true, projectId: input.projectId, ...(input.employeeIds ? { id: { in: input.employeeIds } } : {}), ...this.scopeEmployeeFilter(scope) },
+      include: { position: true },
+      orderBy: { employeeNo: 'asc' },
     });
+    const failed: Array<{ employeeId: string; name: string; message: string }> = [];
+    let settled = 0;
+    for (const employee of employees) {
+      try {
+        await this.prisma.$transaction(async tx => {
+          if (!employee.projectId || !employee.position) throw new BadRequestException('员工必须配置项目和岗位底薪');
+          const [rule, performance] = await Promise.all([
+            tx.hrmsPerformanceRule.findUnique({ where: { projectId_month: { projectId: employee.projectId, month: input.month } } }),
+            tx.hrmsPerformance.findUnique({ where: { employeeId_month: { employeeId: employee.id, month: input.month } } }),
+          ]);
+          if (!rule || !performance) throw new BadRequestException('缺少考核规则或绩效评分');
+          const existing = await tx.hrmsPayroll.findUnique({ where: { employeeId_month: { employeeId: employee.id, month: input.month } } });
+          if (existing?.status === 'confirmed') throw new ConflictException('已确认工资不可覆盖');
+          const values = await this.computePayrollValues(employee, input.month, tx, settings, existing?.deduction ?? 0);
+          await tx.hrmsPayroll.upsert({ where: { employeeId_month: { employeeId: employee.id, month: input.month } }, create: { employeeId: employee.id, month: input.month, ...values }, update: values });
+        });
+        settled += 1;
+      } catch (error) {
+        failed.push({ employeeId: employee.id, name: employee.name, message: (error as Error).message });
+      }
+    }
+    return { settled, failed };
   }
 
   async employeeForUser(userId: string) {
@@ -502,49 +725,35 @@ export class HrmsManagementService {
     const employee = await this.employeeForUser(userId);
     const month = parseInput(schemas.monthSchema, rawMonth);
     const { start, end } = dates(month);
-    const [schedules, attendance, payrolls, performances, leaves, settings] = await Promise.all([
+    const [schedules, attendanceDays, payrolls, performances, leaves, settings] = await Promise.all([
       this.prisma.hrmsSchedule.findMany({ where: { employeeId: employee.id, workDate: { gte: start, lt: end } }, include: { shiftTemplate: true } }),
-      this.prisma.hrmsDailyAttendance.findMany({ where: { employeeId: employee.id, date: { startsWith: month } }, select: { id: true, date: true, status: true, checkInAt: true, checkOutAt: true, distance: true, inRange: true } }),
+      // 门户考勤与后台考勤同源：统一考勤会话按自然日聚合（系统签到 + 门户打卡）
+      this.monthAttendanceDays([employee], month),
       this.prisma.hrmsPayroll.findMany({ where: { employeeId: employee.id, month, status: 'confirmed' } }),
       this.prisma.hrmsPerformance.findMany({ where: { employeeId: employee.id, month } }),
       this.prisma.hrmsLeave.findMany({ where: { employeeId: employee.id }, orderBy: { createdAt: 'desc' } }), this.settings(),
     ]);
+    const attendance = attendanceDays.map(day => ({
+      id: day.id, employeeId: day.employeeId, date: day.date, status: day.status, source: day.source,
+      checkInAt: day.checkInAt, checkOutAt: day.checkOutAt, distance: day.distance, inRange: day.inRange,
+    }));
     return { employee, schedules, attendance, payrolls, performances: performances.map(item => ({ ...item, scores: JSON.parse(item.scores) })), leaves, settings: { companyName: settings.companyName, graceMinutes: settings.graceMinutes, requireLocation: settings.requireLocation, radius: settings.radius } };
   }
+  /** 门户打卡：统一走考勤服务（zod 校验在此完成），与系统签到共用同一会话模型 */
   async clock(userId: string, body: unknown) {
     const input = parseInput(z.object({ action: z.enum(['in', 'out']), image: z.string().max(500000).regex(/^data:image\/(jpeg|png|webp);base64,[A-Za-z0-9+/]+=*$/), latitude: z.number().min(-90).max(90).optional(), longitude: z.number().min(-180).max(180).optional(), accuracy: z.number().min(0).max(100000).optional() }), body);
-    const employee = await this.employeeForUser(userId);
-    const settings = await this.settings();
-    const now = new Date();
-    const date = new Intl.DateTimeFormat('sv-SE', { timeZone: 'Asia/Shanghai' }).format(now);
-    const distance = input.latitude !== undefined && input.longitude !== undefined ? distanceMeters(input.latitude, input.longitude, settings.latitude, settings.longitude) : null;
-    const inRange = distance !== null && distance <= settings.radius;
-    if (settings.requireLocation && (!inRange || input.accuracy === undefined || input.accuracy > settings.radius)) throw new BadRequestException('定位缺失、精度不足或不在公司范围内');
-    const schedule = await this.prisma.hrmsSchedule.findUnique({ where: { employeeId_workDate: { employeeId: employee.id, workDate: new Date(date) } } });
-    const status = !schedule || !schedule.expectedMinutes ? 'off_schedule' : now.getTime() > schedule.startAt.getTime() + settings.graceMinutes * 60000 ? 'late' : 'normal';
-    const data = { employeeId: employee.id, date, latitude: input.latitude, longitude: input.longitude, accuracy: input.accuracy, distance, inRange };
-    try {
-      if (input.action === 'in') {
-        const existing = await this.prisma.hrmsDailyAttendance.findUnique({ where: { employeeId_date: { employeeId: employee.id, date } } });
-        // 先显式判断当天记录，避免唯一键冲突被统一映射成「工号已存在」这类无关提示。
-        if (existing?.checkInAt) throw new ConflictException('今日已上班打卡，请勿重复打卡');
-        if (existing) {
-          return await this.prisma.hrmsDailyAttendance.update({ where: { id: existing.id }, data: { ...data, status, checkInAt: now, checkInImage: input.image, checkOutAt: null, checkOutImage: null } });
-        }
-        return await this.prisma.hrmsDailyAttendance.create({ data: { ...data, status, checkInAt: now, checkInImage: input.image } });
-      }
-      const result = await this.prisma.hrmsDailyAttendance.updateMany({ where: { employeeId: employee.id, date, checkInAt: { not: null }, checkOutAt: null }, data: { checkOutAt: now, checkOutImage: input.image, distance, inRange } });
-      if (!result.count) throw new ConflictException('请先上班打卡，或今天已下班打卡');
-      return { success: true };
-    } catch (error) { this.databaseError(error); }
+    const payload = { image: input.image, latitude: input.latitude, longitude: input.longitude, accuracy: input.accuracy };
+    return input.action === 'in' ? this.attendance.portalClockIn(userId, payload) : this.attendance.portalClockOut(userId, payload);
   }
-  async screenshot(id: string, action: string) {
-    const attendance = await this.prisma.hrmsDailyAttendance.findUnique({ where: { id } });
-    if (!attendance) throw new NotFoundException('打卡记录不存在');
-    return { image: action === 'out' ? attendance.checkOutImage : attendance.checkInImage };
+  /** 打卡照片：按统一考勤会话 id 取上班/下班照片 */
+  async screenshot(id: string, action: string, user?: AuthenticatedUser) {
+    const session = await this.prisma.hrmsAttendanceSession.findUnique({ where: { id } });
+    if (!session) throw new NotFoundException('打卡记录不存在');
+    if (session.employeeId) this.assertEmployeeInScope(await this.resolveScope(user), session.employeeId);
+    return { image: action === 'out' ? session.checkOutImage : session.checkInImage };
   }
-  async csv(kind: string, query: unknown, template = false) {
-    const snapshot = await this.snapshot(query);
+  async csv(kind: string, query: unknown, template = false, user?: AuthenticatedUser) {
+    const snapshot = await this.snapshot(query, user);
     let rows: Record<string, unknown>[];
     if (kind === 'employees') rows = template ? [{ employeeNo: '', name: '', gender: 'unknown', phone: '', email: '', projectId: '', departmentId: '', positionId: '', hireDate: '', shiftPreferences: '' }] : snapshot.employees.map(item => ({ employeeNo: item.employeeNo, name: item.name, gender: item.gender, phone: item.phone, email: item.email, projectId: item.projectId, departmentId: item.departmentId, positionId: item.positionId, hireDate: item.hireDate?.toISOString().slice(0, 10), shiftPreferences: item.shiftPreferences.join('|') }));
     else if (kind === 'schedules') rows = snapshot.employees.filter(item => item.isActive).map(employee => {
@@ -562,7 +771,9 @@ export class HrmsManagementService {
     rows = rows.map(row => Object.fromEntries(Object.entries(row).map(([key, value]) => [key, typeof value === 'string' && /^[=+@\-\t\r]/.test(value) ? `'${value}` : value])));
     return '\uFEFF' + XLSX.utils.sheet_to_csv(XLSX.utils.json_to_sheet(rows));
   }
-  async importCsv(kind: string, buffer: Buffer, query: unknown) {
+  async importCsv(kind: string, buffer: Buffer, query: unknown, user?: AuthenticatedUser) {
+    // 批量导入绕过了单条保存的权限检查，团队级权限不允许导入
+    if (await this.resolveScope(user)) throw new ForbiddenException('批量导入需要全局 HRMS 管理权限');
     if (buffer.length > 2000000) throw new BadRequestException('CSV 不得超过 2MB');
     const workbook = XLSX.read(buffer.toString('utf8').replace(/^\uFEFF/, ''), { type: 'string', raw: true });
     const rows = XLSX.utils.sheet_to_json<Record<string, string>>(workbook.Sheets[workbook.SheetNames[0]], { defval: '' });

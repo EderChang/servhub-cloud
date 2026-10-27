@@ -2082,8 +2082,11 @@ export interface HrmsAttendanceLog {
   status: HrmsAttendanceStatus;
   durationSeconds: number;
   autoCheckedOut: boolean;
-  checkoutReason?: 'manual' | 'heartbeat_timeout' | 'inactivity_timeout' | 'admin' | null;
-  user: HrmsEmployee;
+  checkoutReason?: 'manual' | 'heartbeat_timeout' | 'inactivity_timeout' | 'day_end_timeout' | 'admin' | null;
+  source?: 'system' | 'portal';
+  attendanceStatus?: 'normal' | 'late' | 'off_schedule';
+  user: HrmsEmployee | null;
+  employee?: { id: string; name: string; employeeNo?: string | null } | null;
   schedule?: HrmsSchedule | null;
 }
 
@@ -2092,7 +2095,7 @@ export type HrmsAuditAction =
 
 export interface HrmsOperationAudit {
   id: string;
-  userId: string;
+  userId?: string | null;
   sessionId?: string | null;
   actionType: HrmsAuditAction;
   route?: string | null;
@@ -2101,7 +2104,7 @@ export interface HrmsOperationAudit {
   ipAddress?: string | null;
   userAgent?: string | null;
   createdAt: string;
-  user: HrmsEmployee;
+  user: HrmsEmployee | null;
 }
 
 export interface HrmsAttendanceSetting {

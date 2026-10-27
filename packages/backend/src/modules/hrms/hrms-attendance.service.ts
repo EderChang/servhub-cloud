@@ -8,10 +8,12 @@ import {
 } from '@nestjs/common';
 import { Workbook } from 'exceljs';
 import dayjs, { Dayjs } from 'dayjs';
+import { Prisma } from '@prisma/client';
 import { PrismaService } from '../../prisma/prisma.service';
 import { loadExcelWorkbook } from '../../common/utils/excel';
 import {
   dayCoverageSatisfied,
+  distanceMeters,
   hasCoverageRequirement,
   resolveCoverageDays,
 } from './hrms-management.domain';
@@ -34,6 +36,24 @@ const SWEEP_INTERVAL_MS = Math.max(
 const WORK_HOURS_MODE_SETTING_KEY = 'hrms.workHoursCalculationMode';
 const DEFAULT_WORK_HOURS_MODE: WorkHoursCalculationMode = 'session_based';
 
+/** 业务时区：打卡日期、考勤日、排班日期一律按上海时区自然日归属（无夏令时，偏移固定 +08:00） */
+const SHANGHAI_TZ = 'Asia/Shanghai';
+export function shanghaiDay(date: Date) {
+  return new Intl.DateTimeFormat('sv-SE', { timeZone: SHANGHAI_TZ }).format(date);
+}
+function shanghaiDayBounds(day: string) {
+  const start = new Date(`${day}T00:00:00+08:00`);
+  return { start, end: new Date(start.getTime() + 86_400_000) };
+}
+
+/** 门户打卡入参（zod 校验在管理模块完成） */
+export interface PortalClockInput {
+  image: string;
+  latitude?: number;
+  longitude?: number;
+  accuracy?: number;
+}
+
 @Injectable()
 export class HrmsAttendanceService implements OnModuleInit, OnModuleDestroy {
   private sweepTimer?: NodeJS.Timeout;
@@ -47,6 +67,7 @@ export class HrmsAttendanceService implements OnModuleInit, OnModuleDestroy {
     await this.ensureDefaultShift();
     await this.ensureAttendanceSetting();
     await this.syncAccountEmployees();
+    await this.migrateLegacyDailyAttendance();
     this.sweepTimer = setInterval(() => {
       void this.refreshTimedOutSessions();
     }, SWEEP_INTERVAL_MS);
@@ -60,6 +81,10 @@ export class HrmsAttendanceService implements OnModuleInit, OnModuleDestroy {
   async getCurrent(userId: string) {
     await this.refreshTimedOutSessions();
     const now = new Date();
+    const employee = await this.prisma.hrmsEmployee.findUnique({
+      where: { userId },
+      select: { id: true },
+    });
     const [session, latestSession, setting] = await Promise.all([
       this.prisma.hrmsAttendanceSession.findFirst({
         where: { userId, checkOutAt: null },
@@ -81,7 +106,10 @@ export class HrmsAttendanceService implements OnModuleInit, OnModuleDestroy {
     );
     const nextSchedule = await this.prisma.hrmsSchedule.findFirst({
       where: {
-        userId,
+        OR: [
+          { userId },
+          ...(employee ? [{ employeeId: employee.id }] : []),
+        ],
         status: 'scheduled',
         endAt: { gte: dayjs().startOf('day').toDate() },
       },
@@ -126,7 +154,12 @@ export class HrmsAttendanceService implements OnModuleInit, OnModuleDestroy {
     if (active) throw new ConflictException('当前已经签到');
 
     const now = new Date();
-    const schedule = await this.findRelevantSchedule(userId, now);
+    const employee = await this.prisma.hrmsEmployee.findUnique({
+      where: { userId },
+      select: { id: true },
+    });
+    const schedule = await this.findRelevantSchedule(userId, employee?.id ?? null, now);
+    const settings = await this.getManagementSettings();
     const latest = await this.prisma.hrmsAttendanceSession.findFirst({
       where: { userId },
       orderBy: { checkInAt: 'desc' },
@@ -135,12 +168,15 @@ export class HrmsAttendanceService implements OnModuleInit, OnModuleDestroy {
     const session = await this.prisma.hrmsAttendanceSession.create({
       data: {
         userId,
+        employeeId: employee?.id ?? null,
         scheduleId: schedule?.id ?? null,
+        source: 'system',
         checkInAt: now,
         lastHeartbeatAt: now,
         lastActivityAt: now,
         status: 'online',
         statusStartedAt: now,
+        attendanceStatus: this.resolveAttendanceStatus(schedule, now, settings.graceMinutes),
       },
     });
     await this.writeAudit({
@@ -191,6 +227,146 @@ export class HrmsAttendanceService implements OnModuleInit, OnModuleDestroy {
     return this.getCurrent(userId);
   }
 
+  /**
+   * 门户上班打卡（GPS + 照片）。与系统签到共用同一会话模型：
+   * source=portal，不参与心跳/无操作超时，由员工手动下班打卡签退。
+   */
+  async portalClockIn(userId: string, input: PortalClockInput) {
+    await this.refreshTimedOutSessions();
+    const employee = await this.prisma.hrmsEmployee.findFirst({
+      where: { userId, isActive: true },
+      select: { id: true },
+    });
+    if (!employee) throw new NotFoundException('当前账号没有在职员工档案');
+    const settings = await this.getManagementSettings();
+    const now = new Date();
+    const distance =
+      input.latitude !== undefined && input.longitude !== undefined
+        ? distanceMeters(input.latitude, input.longitude, settings.latitude, settings.longitude)
+        : null;
+    const inRange = distance !== null && distance <= settings.radius;
+    if (
+      settings.requireLocation &&
+      (!inRange || input.accuracy === undefined || input.accuracy > settings.radius)
+    ) {
+      throw new BadRequestException('定位缺失、精度不足或不在公司范围内');
+    }
+    const active = await this.prisma.hrmsAttendanceSession.findFirst({
+      where: { userId, checkOutAt: null },
+    });
+    if (active) throw new ConflictException('当前已有进行中的签到，请先签退');
+    // 同一考勤日（上海时区自然日）只能上班打卡一次，系统签到也计入。
+    const { start, end } = shanghaiDayBounds(shanghaiDay(now));
+    const todayCount = await this.prisma.hrmsAttendanceSession.count({
+      where: {
+        AND: [
+          this.sessionScopeWhere(userId, employee.id),
+          { checkInAt: { gte: start, lt: end } },
+        ],
+      },
+    });
+    if (todayCount > 0) throw new ConflictException('今日已上班打卡，请勿重复打卡');
+    const schedule = await this.findRelevantSchedule(userId, employee.id, now);
+    const session = await this.prisma.hrmsAttendanceSession.create({
+      data: {
+        userId,
+        employeeId: employee.id,
+        scheduleId: schedule?.id ?? null,
+        source: 'portal',
+        checkInAt: now,
+        lastHeartbeatAt: now,
+        lastActivityAt: now,
+        status: 'online',
+        statusStartedAt: now,
+        latitude: input.latitude,
+        longitude: input.longitude,
+        accuracy: input.accuracy,
+        distance,
+        inRange,
+        checkInImage: input.image,
+        attendanceStatus: this.resolveAttendanceStatus(schedule, now, settings.graceMinutes),
+      },
+    });
+    await this.writeAudit({
+      userId,
+      sessionId: session.id,
+      actionType: 'check_in',
+      metadata: JSON.stringify({ source: 'portal' }),
+    });
+    return session;
+  }
+
+  /** 门户下班打卡：关闭当前进行中的会话（不限来源），写入下班照片与定位 */
+  async portalClockOut(userId: string, input: PortalClockInput) {
+    const employee = await this.prisma.hrmsEmployee.findFirst({
+      where: { userId, isActive: true },
+      select: { id: true },
+    });
+    if (!employee) throw new NotFoundException('当前账号没有在职员工档案');
+    const settings = await this.getManagementSettings();
+    const now = new Date();
+    const distance =
+      input.latitude !== undefined && input.longitude !== undefined
+        ? distanceMeters(input.latitude, input.longitude, settings.latitude, settings.longitude)
+        : null;
+    const inRange = distance !== null && distance <= settings.radius;
+    if (
+      settings.requireLocation &&
+      (!inRange || input.accuracy === undefined || input.accuracy > settings.radius)
+    ) {
+      throw new BadRequestException('定位缺失、精度不足或不在公司范围内');
+    }
+    const active = await this.prisma.hrmsAttendanceSession.findFirst({
+      where: { userId, checkOutAt: null },
+      orderBy: { checkInAt: 'desc' },
+    });
+    if (!active) throw new BadRequestException('请先上班打卡');
+    await this.closeSession(active, now, 'manual', false, {
+      checkOutImage: input.image,
+      distance,
+      inRange,
+    });
+    await this.writeAudit({
+      userId,
+      sessionId: active.id,
+      actionType: 'check_out',
+      metadata: JSON.stringify({ source: 'portal' }),
+    });
+    return { success: true };
+  }
+
+  /** 读取人事管理设置中的打卡相关项（与 hrms-management.service 的默认值保持一致） */
+  private async getManagementSettings() {
+    const defaults = {
+      graceMinutes: 10,
+      latitude: 0,
+      longitude: 0,
+      radius: 200,
+      requireLocation: false,
+    };
+    const row = await this.prisma.setting.findUnique({
+      where: { key: 'hrms.management.settings' },
+    });
+    if (!row?.value) return defaults;
+    try {
+      return { ...defaults, ...JSON.parse(row.value) };
+    } catch {
+      return defaults;
+    }
+  }
+
+  /** 考勤判定：无排班=班次外；超过上班时间+宽限期=迟到；其余正常 */
+  private resolveAttendanceStatus(
+    schedule: { startAt: Date; expectedMinutes: number } | null,
+    checkInAt: Date,
+    graceMinutes: number,
+  ) {
+    if (!schedule || !schedule.expectedMinutes) return 'off_schedule';
+    return checkInAt.getTime() > schedule.startAt.getTime() + graceMinutes * 60_000
+      ? 'late'
+      : 'normal';
+  }
+
   async reportActivity(
     userId: string,
     dto: ReportAttendanceActivityDto,
@@ -204,9 +380,15 @@ export class HrmsAttendanceService implements OnModuleInit, OnModuleDestroy {
     if (!active) return this.getCurrent(userId);
 
     const now = new Date();
+    // 真实操作意味着员工回到工位：away 状态自动恢复 online，无需手动切换。
+    const recovering = active.status === 'away';
     await this.prisma.hrmsAttendanceSession.update({
       where: { id: active.id },
-      data: { lastActivityAt: now },
+      data: {
+        lastActivityAt: now,
+        lastHeartbeatAt: now,
+        ...(recovering ? { status: 'online', statusStartedAt: now } : {}),
+      },
     });
     await this.writeAudit({
       userId,
@@ -309,11 +491,13 @@ export class HrmsAttendanceService implements OnModuleInit, OnModuleDestroy {
       range: { start: start.toISOString(), end: end.toISOString() },
       items: items.map((item) => ({
         ...item,
-        user: {
-          ...item.user,
-          name: this.userName(item.user),
-          teams: item.user.teams.map((entry) => entry.team),
-        },
+        user: item.user
+          ? {
+              ...item.user,
+              name: this.userName(item.user),
+              teams: item.user.teams.map((entry) => entry.team),
+            }
+          : null,
       })),
     };
   }
@@ -896,9 +1080,14 @@ export class HrmsAttendanceService implements OnModuleInit, OnModuleDestroy {
     });
     const rows = await Promise.all(
       employees.map(async (employee) => {
-        const actualSeconds = employee.userId
-          ? await this.calculateUserSeconds(employee.userId, start, end, now, workHoursMode)
-          : 0;
+        // 员工维度统计：系统签到与门户打卡统一累加，外包员工（无系统账号）不再断链。
+        const actualSeconds = await this.calculateEmployeeSeconds(
+          employee,
+          start,
+          end,
+          now,
+          workHoursMode,
+        );
         // 应出勤只统计「已到期」的排班：未来日期尚未发生，不应拉低当月达成率。
         const todayEnd = dayjs(now).endOf('day');
         const dueSchedules = employee.schedules.filter(
@@ -967,12 +1156,16 @@ export class HrmsAttendanceService implements OnModuleInit, OnModuleDestroy {
   async listAttendanceLogs(query: AttendanceRangeQueryDto) {
     await this.refreshTimedOutSessions();
     const { start, end } = this.resolveRange(query, 'week');
-    const userScope = await this.resolveUserScopeFilter(query.userId);
+    const sessionScope = await this.resolveSessionScopeFilter(query.userId);
     const items = await this.prisma.hrmsAttendanceSession.findMany({
       where: {
-        checkInAt: { lt: end.toDate() },
-        OR: [{ checkOutAt: null }, { checkOutAt: { gt: start.toDate() } }],
-        ...userScope,
+        AND: [
+          sessionScope,
+          {
+            checkInAt: { lt: end.toDate() },
+            OR: [{ checkOutAt: null }, { checkOutAt: { gt: start.toDate() } }],
+          },
+        ],
         ...(query.teamId
           ? { user: { teams: { some: { teamId: query.teamId } } } }
           : {}),
@@ -988,6 +1181,7 @@ export class HrmsAttendanceService implements OnModuleInit, OnModuleDestroy {
             teams: { select: { team: { select: { id: true, name: true } } } },
           },
         },
+        employee: { select: { id: true, name: true, employeeNo: true } },
         schedule: { include: { shiftTemplate: true } },
       },
     });
@@ -998,11 +1192,13 @@ export class HrmsAttendanceService implements OnModuleInit, OnModuleDestroy {
         ...item,
         durationSeconds:
           item.checkOutAt === null ? this.sessionSeconds(item, now) : item.durationSeconds,
-        user: {
-          ...item.user,
-          name: this.userName(item.user),
-          teams: item.user.teams.map((entry) => entry.team),
-        },
+        user: item.user
+          ? {
+              ...item.user,
+              name: this.userName(item.user),
+              teams: item.user.teams.map((entry) => entry.team),
+            }
+          : null,
       })),
     };
   }
@@ -1022,6 +1218,8 @@ export class HrmsAttendanceService implements OnModuleInit, OnModuleDestroy {
       { header: '签到时间', key: 'checkInAt', width: 22 },
       { header: '签退时间', key: 'checkOutAt', width: 22 },
       { header: '状态', key: 'status', width: 12 },
+      { header: '考勤判定', key: 'attendanceStatus', width: 12 },
+      { header: '打卡方式', key: 'source', width: 12 },
       { header: '在线时长（小时）', key: 'durationHours', width: 18 },
       { header: '签退方式', key: 'checkoutReason', width: 18 },
       { header: '关联班次', key: 'shift', width: 16 },
@@ -1035,12 +1233,14 @@ export class HrmsAttendanceService implements OnModuleInit, OnModuleDestroy {
     sheet.getRow(1).alignment = { horizontal: 'center', vertical: 'middle' };
     for (const item of result.items) {
       sheet.addRow({
-        name: item.user.name,
-        username: item.user.username,
-        teams: item.user.teams.map((team) => team.name).join('、'),
+        name: item.user?.name ?? item.employee?.name ?? '',
+        username: item.user?.username ?? '',
+        teams: item.user?.teams.map((team) => team.name).join('、') ?? '',
         checkInAt: item.checkInAt,
         checkOutAt: item.checkOutAt,
         status: this.statusLabel(item.status),
+        attendanceStatus: this.attendanceStatusLabel(item.attendanceStatus),
+        source: item.source === 'portal' ? '门户打卡' : '系统签到',
         durationHours: this.round(item.durationSeconds / 3600, 2),
         checkoutReason: this.checkoutReasonLabel(item.checkoutReason),
         shift: item.schedule?.shiftTemplate?.name ?? '',
@@ -1056,7 +1256,7 @@ export class HrmsAttendanceService implements OnModuleInit, OnModuleDestroy {
       };
       row.height = rowNumber === 1 ? 24 : 20;
     });
-    sheet.autoFilter = { from: 'A1', to: 'I1' };
+    sheet.autoFilter = { from: 'A1', to: 'K1' };
     const buffer = await workbook.xlsx.writeBuffer();
     return {
       buffer: Buffer.from(buffer),
@@ -1070,8 +1270,23 @@ export class HrmsAttendanceService implements OnModuleInit, OnModuleDestroy {
     // 员工关闭页面或忘记恢复后长期挂起，只处理 online/away 会让这些会话永不计入签退。
     const active = await this.prisma.hrmsAttendanceSession.findMany({
       where: { checkOutAt: null },
+      include: { schedule: { select: { endAt: true } } },
     });
     for (const session of active) {
+      // 门户打卡会话不参与心跳/无操作超时：员工打卡后可能直接关闭页面。
+      // 跨天仍未手动签退的，按班次结束时间（无排班按签到后 12 小时）补齐签退。
+      if (session.source === 'portal') {
+        const expectedEnd =
+          session.schedule?.endAt ??
+          new Date(session.checkInAt.getTime() + 12 * 3_600_000);
+        if (
+          reference.getTime() >= expectedEnd.getTime() &&
+          shanghaiDay(reference) !== shanghaiDay(session.checkInAt)
+        ) {
+          await this.closeSession(session, expectedEnd, 'day_end_timeout', true);
+        }
+        continue;
+      }
       const inactivitySeconds = Math.floor(
         (reference.getTime() - session.lastActivityAt.getTime()) / 1000,
       );
@@ -1133,6 +1348,11 @@ export class HrmsAttendanceService implements OnModuleInit, OnModuleDestroy {
     checkoutAt: Date,
     reason: string,
     autoCheckedOut: boolean,
+    extra?: {
+      checkOutImage?: string;
+      distance?: number | null;
+      inRange?: boolean;
+    },
   ) {
     const durationSeconds = Math.max(
       0,
@@ -1150,6 +1370,9 @@ export class HrmsAttendanceService implements OnModuleInit, OnModuleDestroy {
         excludedSeconds,
         autoCheckedOut,
         checkoutReason: reason,
+        ...(extra?.checkOutImage ? { checkOutImage: extra.checkOutImage } : {}),
+        ...(extra?.distance !== undefined ? { distance: extra.distance } : {}),
+        ...(extra?.inRange !== undefined ? { inRange: extra.inRange } : {}),
       },
     });
   }
@@ -1158,8 +1381,82 @@ export class HrmsAttendanceService implements OnModuleInit, OnModuleDestroy {
     await this.getAttendanceSetting();
   }
 
+  /**
+   * 启动回填：把旧门户打卡表 HrmsDailyAttendance（schema 已 @@ignore）的历史数据
+   * 合并进统一考勤会话，完成后删除旧表。
+   * 幂等：回填记录 id 固定为 legacy-原记录 id，重复启动不会产生重复数据；
+   * 旧表不存在（全新部署或已回填）时直接跳过。失败只打日志，不影响启动。
+   */
+  private async migrateLegacyDailyAttendance() {
+    try {
+      let rows: Array<Record<string, unknown>>;
+      try {
+        rows = await this.prisma.$queryRawUnsafe<Array<Record<string, unknown>>>(
+          'SELECT * FROM "HrmsDailyAttendance"',
+        );
+      } catch {
+        return; // 旧表不存在
+      }
+      const parseDate = (value: unknown): Date | null => {
+        if (value === null || value === undefined) return null;
+        if (value instanceof Date) return value;
+        if (typeof value === 'number') return new Date(value);
+        const parsed = new Date(String(value));
+        return Number.isNaN(parsed.getTime()) ? null : parsed;
+      };
+      for (const row of rows) {
+        const checkInAt = parseDate(row.checkInAt);
+        if (!checkInAt) continue; // 没有上班打卡时间的记录无法成为会话
+        const checkOutAt = parseDate(row.checkOutAt);
+        const employeeId = row.employeeId ? String(row.employeeId) : null;
+        const employee = employeeId
+          ? await this.prisma.hrmsEmployee.findUnique({
+              where: { id: employeeId },
+              select: { id: true, userId: true },
+            })
+          : null;
+        await this.prisma.hrmsAttendanceSession.upsert({
+          where: { id: `legacy-${row.id}` },
+          create: {
+            id: `legacy-${row.id}`,
+            userId: employee?.userId ?? null,
+            employeeId: employee?.id ?? null,
+            source: 'portal',
+            checkInAt,
+            lastHeartbeatAt: checkOutAt ?? checkInAt,
+            lastActivityAt: checkOutAt ?? checkInAt,
+            checkOutAt,
+            status: checkOutAt ? 'offline' : 'online',
+            statusStartedAt: checkInAt,
+            durationSeconds: checkOutAt
+              ? Math.max(0, Math.floor((checkOutAt.getTime() - checkInAt.getTime()) / 1000))
+              : 0,
+            checkoutReason: checkOutAt ? 'manual' : null,
+            latitude: typeof row.latitude === 'number' ? row.latitude : null,
+            longitude: typeof row.longitude === 'number' ? row.longitude : null,
+            accuracy: typeof row.accuracy === 'number' ? row.accuracy : null,
+            distance: typeof row.distance === 'number' ? row.distance : null,
+            inRange: Boolean(row.inRange),
+            checkInImage: row.checkInImage ? String(row.checkInImage) : null,
+            checkOutImage: row.checkOutImage ? String(row.checkOutImage) : null,
+            attendanceStatus: ['normal', 'late', 'off_schedule'].includes(String(row.status))
+              ? String(row.status)
+              : 'normal',
+          },
+          update: {},
+        });
+      }
+      await this.prisma.$executeRawUnsafe('DROP TABLE IF EXISTS "HrmsDailyAttendance"');
+      if (rows.length) {
+        console.log(`[HRMS] 已回填 ${rows.length} 条旧门户打卡记录并删除旧表`);
+      }
+    } catch (error) {
+      console.error('[HRMS] 旧打卡数据回填失败（不影响启动）:', error);
+    }
+  }
+
   private async writeAudit(data: {
-    userId: string;
+    userId: string | null;
     sessionId?: string | null;
     actionType: string;
     route?: string;
@@ -1182,6 +1479,23 @@ export class HrmsAttendanceService implements OnModuleInit, OnModuleDestroy {
     });
   }
 
+  /** 员工维度工时（月度统计用）：同时覆盖系统签到（userId）与门户打卡（employeeId）会话 */
+  async calculateEmployeeSeconds(
+    employee: { id: string; userId: string | null },
+    start: Dayjs,
+    end: Dayjs,
+    reference: Date,
+    mode?: WorkHoursCalculationMode,
+  ) {
+    return this.calculateScopedSeconds(
+      this.sessionScopeWhere(employee.userId, employee.id),
+      start,
+      end,
+      reference,
+      mode,
+    );
+  }
+
   private async calculateUserSeconds(
     userId: string,
     start: Dayjs,
@@ -1189,27 +1503,51 @@ export class HrmsAttendanceService implements OnModuleInit, OnModuleDestroy {
     reference: Date,
     mode?: WorkHoursCalculationMode,
   ) {
+    const employee = await this.prisma.hrmsEmployee.findUnique({
+      where: { userId },
+      select: { id: true },
+    });
+    return this.calculateScopedSeconds(
+      this.sessionScopeWhere(userId, employee?.id),
+      start,
+      end,
+      reference,
+      mode,
+    );
+  }
+
+  private async calculateScopedSeconds(
+    scope: Prisma.HrmsAttendanceSessionWhereInput,
+    start: Dayjs,
+    end: Dayjs,
+    reference: Date,
+    mode?: WorkHoursCalculationMode,
+  ) {
     const calculationMode = mode ?? (await this.getWorkHoursCalculationMode()).mode;
     if (calculationMode === 'first_last_check') {
-      return this.calculateUserSecondsFirstLastCheck(userId, start, end, reference);
+      return this.calculateSecondsFirstLastCheck(scope, start, end, reference);
     }
-    return this.calculateUserSecondsSessionBased(userId, start, end, reference);
+    return this.calculateSecondsSessionBased(scope, start, end, reference);
   }
 
   /**
    * 会话累计模式：累加每个签入会话的有效时长（扣除小休、饭点等排除时间）
    */
-  private async calculateUserSecondsSessionBased(
-    userId: string,
+  private async calculateSecondsSessionBased(
+    scope: Prisma.HrmsAttendanceSessionWhereInput,
     start: Dayjs,
     end: Dayjs,
     reference: Date,
   ) {
     const sessions = await this.prisma.hrmsAttendanceSession.findMany({
       where: {
-        userId,
-        checkInAt: { lt: end.toDate() },
-        OR: [{ checkOutAt: null }, { checkOutAt: { gt: start.toDate() } }],
+        AND: [
+          scope,
+          {
+            checkInAt: { lt: end.toDate() },
+            OR: [{ checkOutAt: null }, { checkOutAt: { gt: start.toDate() } }],
+          },
+        ],
       },
       select: { checkInAt: true, checkOutAt: true, status: true, statusStartedAt: true, excludedSeconds: true },
     });
@@ -1235,17 +1573,21 @@ export class HrmsAttendanceService implements OnModuleInit, OnModuleDestroy {
   /**
    * 首末次签入签出模式：按天计算首次签入到最后一次签出的时长，扣除排除时间
    */
-  private async calculateUserSecondsFirstLastCheck(
-    userId: string,
+  private async calculateSecondsFirstLastCheck(
+    scope: Prisma.HrmsAttendanceSessionWhereInput,
     start: Dayjs,
     end: Dayjs,
     reference: Date,
   ) {
     const sessions = await this.prisma.hrmsAttendanceSession.findMany({
       where: {
-        userId,
-        checkInAt: { lt: end.toDate() },
-        OR: [{ checkOutAt: null }, { checkOutAt: { gt: start.toDate() } }],
+        AND: [
+          scope,
+          {
+            checkInAt: { lt: end.toDate() },
+            OR: [{ checkOutAt: null }, { checkOutAt: { gt: start.toDate() } }],
+          },
+        ],
       },
       select: { checkInAt: true, checkOutAt: true, status: true, statusStartedAt: true, excludedSeconds: true },
       orderBy: { checkInAt: 'asc' },
@@ -1347,11 +1689,14 @@ export class HrmsAttendanceService implements OnModuleInit, OnModuleDestroy {
     return Math.max(0, total - Math.min(total, excluded));
   }
 
-  private async findRelevantSchedule(userId: string, reference: Date) {
+  private async findRelevantSchedule(userId: string, employeeId: string | null, reference: Date) {
     const dayStart = dayjs(reference).startOf('day');
     return this.prisma.hrmsSchedule.findFirst({
       where: {
-        userId,
+        OR: [
+          { userId },
+          ...(employeeId ? [{ employeeId }] : []),
+        ],
         status: 'scheduled',
         workDate: {
           gte: dayStart.toDate(),
@@ -1360,6 +1705,21 @@ export class HrmsAttendanceService implements OnModuleInit, OnModuleDestroy {
       },
       orderBy: { startAt: 'asc' },
     });
+  }
+
+  /**
+   * 会话归属条件：同一考勤会话可能只记了账号 ID（系统签到）或员工档案 ID（外包打卡），
+   * 查询时必须同时匹配两者，否则外包员工（无账号）的历史会整体丢失。
+   */
+  private sessionScopeWhere(
+    userId: string | null | undefined,
+    employeeId: string | null | undefined,
+  ): Prisma.HrmsAttendanceSessionWhereInput {
+    const OR: Prisma.HrmsAttendanceSessionWhereInput[] = [];
+    if (userId) OR.push({ userId });
+    if (employeeId) OR.push({ employeeId });
+    if (!OR.length) return { id: '__unmatched__' };
+    return OR.length === 1 ? OR[0] : { OR };
   }
 
   /**
@@ -1378,6 +1738,28 @@ export class HrmsAttendanceService implements OnModuleInit, OnModuleDestroy {
       select: { userId: true },
     });
     return { userId: employee?.userId ?? '__unmatched__' };
+  }
+
+  /**
+   * 考勤会话筛选：员工档案 ID 或账号 ID 均可传入。
+   * 优先按员工档案解析（外包员工可能没有系统账号，必须走 employeeId 匹配），
+   * 同时带上其绑定账号，覆盖系统签到产生的会话。
+   */
+  private async resolveSessionScopeFilter(
+    value?: string,
+  ): Promise<Prisma.HrmsAttendanceSessionWhereInput> {
+    if (!value) return {};
+    const employee = await this.prisma.hrmsEmployee.findUnique({
+      where: { id: value },
+      select: { id: true, userId: true },
+    });
+    if (employee) return this.sessionScopeWhere(employee.userId, employee.id);
+    const user = await this.prisma.user.findUnique({
+      where: { id: value },
+      select: { id: true },
+    });
+    if (user) return { userId: value };
+    return { id: '__unmatched__' };
   }
 
   private resolveRange(
@@ -1646,8 +2028,16 @@ export class HrmsAttendanceService implements OnModuleInit, OnModuleDestroy {
   private checkoutReasonLabel(reason: string | null) {
     if (reason === 'manual') return '员工签退';
     if (reason === 'heartbeat_timeout') return '心跳超时自动签退';
+    if (reason === 'inactivity_timeout') return '无操作自动签退';
+    if (reason === 'day_end_timeout') return '跨天自动补签退';
     if (reason === 'admin') return '管理员签退';
     return '';
+  }
+
+  private attendanceStatusLabel(status: string | null) {
+    if (status === 'late') return '迟到';
+    if (status === 'off_schedule') return '班次外';
+    return '正常';
   }
 
   private round(value: number, digits = 1) {

@@ -812,7 +812,7 @@ model HrmsEmployee {
   name           String
   employeeNo     String?  @unique
   department     String?
-  employmentType String   @default("outsourced") // internal | outsourced
+  employmentType String   @default("internal") // internal | outsourced
   userId         String?  @unique
   isActive       Boolean  @default(true)
   gender         String   @default("unknown")
@@ -834,7 +834,7 @@ model HrmsEmployee {
   leaves    HrmsLeave[]
   payrolls  HrmsPayroll[]
   performances HrmsPerformance[]
-  dailyAttendance HrmsDailyAttendance[]
+  attendanceSessions HrmsAttendanceSession[]
 
   @@index([name, isActive])
   @@index([department, isActive])
@@ -968,6 +968,8 @@ model HrmsPerformance {
   @@unique([employeeId, month])
 }
 
+// 已废弃：旧门户打卡表。@@ignore 使其脱离 db push 管理，历史数据由后端启动任务
+// 合并进 HrmsAttendanceSession 后自动删除该表（勿在业务代码中使用）
 model HrmsDailyAttendance {
   id String @id @default(cuid())
   employeeId String
@@ -982,14 +984,17 @@ model HrmsDailyAttendance {
   distance Float?
   inRange Boolean @default(false)
   status String @default("normal")
-  employee HrmsEmployee @relation(fields: [employeeId], references: [id], onDelete: Restrict)
-  @@unique([employeeId, date])
+  @@ignore
 }
 
+// 统一考勤会话：一套考勤体系同时承载「页眉签到（心跳维护）」与「门户打卡（GPS+照片）」。
+// source=system 由心跳/无操作超时自动签退；source=portal 由员工手动打卡签退，跨天未签退按班次结束补齐。
 model HrmsAttendanceSession {
   id              String    @id @default(cuid())
-  userId          String
+  userId          String?
+  employeeId      String?
   scheduleId      String?
+  source          String    @default("system") // system | portal
   checkInAt       DateTime
   lastHeartbeatAt DateTime
   lastActivityAt  DateTime  @default(now())
@@ -999,15 +1004,27 @@ model HrmsAttendanceSession {
   excludedSeconds Int       @default(0) // 小休、饭点累计时长，不计入有效工时
   durationSeconds Int       @default(0)
   autoCheckedOut  Boolean   @default(false)
-  checkoutReason  String? // manual | heartbeat_timeout | inactivity_timeout | admin
+  checkoutReason  String? // manual | heartbeat_timeout | inactivity_timeout | day_end_timeout | admin
+  // 门户打卡（GPS 定位 + 打卡照片）；系统签到为空
+  latitude        Float?
+  longitude       Float?
+  accuracy        Float?
+  distance        Float?
+  inRange         Boolean   @default(false)
+  checkInImage    String?
+  checkOutImage   String?
+  // 考勤判定（签到时按排班计算）：normal | late | off_schedule
+  attendanceStatus String   @default("normal")
   createdAt       DateTime  @default(now())
   updatedAt       DateTime  @updatedAt
 
-  user     User                 @relation(fields: [userId], references: [id], onDelete: Cascade)
-  schedule HrmsSchedule?        @relation(fields: [scheduleId], references: [id], onDelete: SetNull)
+  user     User?                  @relation(fields: [userId], references: [id], onDelete: Cascade)
+  employee HrmsEmployee?          @relation(fields: [employeeId], references: [id], onDelete: SetNull)
+  schedule HrmsSchedule?          @relation(fields: [scheduleId], references: [id], onDelete: SetNull)
   audits   HrmsOperationAudit[]
 
   @@index([userId, checkInAt])
+  @@index([employeeId, checkInAt])
   @@index([status, checkOutAt])
   @@index([lastHeartbeatAt])
   @@index([lastActivityAt])
@@ -1022,7 +1039,8 @@ model HrmsAttendanceSetting {
 
 model HrmsOperationAudit {
   id         String   @id @default(cuid())
-  userId     String
+  // 可空：外包员工门户打卡没有系统账号、系统启动回填等场景没有操作人
+  userId     String?
   sessionId  String?
   actionType String
   route      String?
@@ -1032,7 +1050,7 @@ model HrmsOperationAudit {
   userAgent  String?
   createdAt  DateTime @default(now())
 
-  user    User                   @relation(fields: [userId], references: [id], onDelete: Cascade)
+  user    User?                  @relation(fields: [userId], references: [id], onDelete: Cascade)
   session HrmsAttendanceSession? @relation(fields: [sessionId], references: [id], onDelete: SetNull)
 
   @@index([userId, createdAt])

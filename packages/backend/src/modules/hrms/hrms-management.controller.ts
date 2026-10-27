@@ -14,7 +14,9 @@ export class HrmsManagementScopeGuard implements CanActivate {
     const user: AuthenticatedUser = context.switchToHttp().getRequest().user;
     const requirements = this.reflector.getAllAndOverride<RequiredPermission[]>(PERMISSIONS_KEY, [context.getHandler(), context.getClass()]);
     const action = requirements?.[0]?.action ?? 'read';
-    if (user.type !== 'user' || (!user.roles.includes('admin') && !user.permissions.some(p => (p.entity === 'HrmsManagement' || p.entity === '*') && (p.action === action || p.action === '*') && p.scope === 'all'))) throw new ForbiddenException('管理后台需要全局 HRMS 管理权限');
+    // 管理后台支持全局（all）与团队（team）两级数据范围；team 级由服务层按「我所在团队成员的员工档案」过滤
+    const granted = user.type === 'user' && (user.roles.includes('admin') || user.permissions.some(p => (p.entity === 'HrmsManagement' || p.entity === '*') && (p.action === action || p.action === '*') && (p.scope === 'all' || p.scope === 'team')));
+    if (!granted) throw new ForbiddenException('管理后台需要 HRMS 管理权限（全局或团队）');
     return true;
   }
 }
@@ -27,23 +29,23 @@ export class HrmsManagementController {
     private readonly service: HrmsManagementService,
     private readonly attendanceService: HrmsAttendanceService,
   ) {}
-  @Get('snapshot') snapshot(@Query() query: unknown) { return this.service.snapshot(query); }
+  @Get('snapshot') snapshot(@Query() query: unknown, @CurrentUser() user: AuthenticatedUser) { return this.service.snapshot(query, user); }
   @Patch('settings') @RequirePermissions({ entity: 'HrmsManagement', action: 'update' })
   settings(@Body() body: unknown) { return this.service.saveSettings(body); }
   @Post('schedules/generate') @RequirePermissions({ entity: 'HrmsManagement', action: 'create' })
-  generateSchedule(@Body() body: unknown) { return this.service.generateSchedule(body); }
+  generateSchedule(@Body() body: unknown, @CurrentUser() user: AuthenticatedUser) { return this.service.generateSchedule(body, user); }
   @Patch('schedules/batch') @RequirePermissions({ entity: 'HrmsManagement', action: 'update' })
-  schedules(@Body() body: unknown) { return this.service.updateSchedules(body); }
+  schedules(@Body() body: unknown, @CurrentUser() user: AuthenticatedUser) { return this.service.updateSchedules(body, user); }
   @Post('employees/:id/password') @RequirePermissions({ entity: 'HrmsManagement', action: 'update' })
-  password(@Param('id') id: string, @Body() body: unknown) { return this.service.resetPassword(id, body); }
+  password(@Param('id') id: string, @Body() body: unknown, @CurrentUser() user: AuthenticatedUser) { return this.service.resetPassword(id, body, user); }
   @Post('leaves') @RequirePermissions({ entity: 'HrmsManagement', action: 'create' })
-  leave(@Body() body: unknown) { return this.service.saveLeave(body); }
+  leave(@Body() body: unknown, @CurrentUser() user: AuthenticatedUser) { return this.service.saveLeave(body, undefined, user); }
   @Patch('leaves/:id') @RequirePermissions({ entity: 'HrmsManagement', action: 'update' })
-  approveLeave(@Param('id') id: string, @Body() body: unknown, @CurrentUser() user: AuthenticatedUser) { return this.service.approveLeave(id, body, user.id); }
+  approveLeave(@Param('id') id: string, @Body() body: unknown, @CurrentUser() user: AuthenticatedUser) { return this.service.approveLeave(id, body, user.id, user); }
   @Delete('leaves/:id') @RequirePermissions({ entity: 'HrmsManagement', action: 'delete' })
   deleteLeave(@Param('id') id: string) { return this.service.deleteLeave(id); }
   @Post('payrolls/generate') @RequirePermissions({ entity: 'HrmsManagement', action: 'create' })
-  generatePayroll(@Body() body: unknown) { return this.service.generatePayroll(body); }
+  generatePayroll(@Body() body: unknown, @CurrentUser() user: AuthenticatedUser) { return this.service.generatePayroll(body, user); }
   // 批量清空当月工资草稿（已确认的不动），用于「批量生成草稿」后重新生成
   @Post('payrolls/drafts/clear') @RequirePermissions({ entity: 'HrmsManagement', action: 'delete' })
   clearPayrollDrafts(@Body() body: unknown) { return this.service.clearPayrollDrafts(body); }
@@ -53,31 +55,34 @@ export class HrmsManagementController {
   @Get('projects/summary') projectStats() { return this.service.projectStats(); }
   // 人员-项目绑定：批量改派
   @Post('employees/projects') @RequirePermissions({ entity: 'HrmsManagement', action: 'update' })
-  assignProject(@Body() body: unknown) { return this.service.assignEmployeesProject(body); }
+  assignProject(@Body() body: unknown, @CurrentUser() user: AuthenticatedUser) { return this.service.assignEmployeesProject(body, user); }
   @Patch('payrolls/:id') @RequirePermissions({ entity: 'HrmsManagement', action: 'update' })
-  payroll(@Param('id') id: string, @Body() body: unknown) { return this.service.savePayroll(id, body); }
+  payroll(@Param('id') id: string, @Body() body: unknown, @CurrentUser() user: AuthenticatedUser) { return this.service.savePayroll(id, body, user); }
   @Post('payrolls/:id/confirm') @RequirePermissions({ entity: 'HrmsManagement', action: 'update' })
-  confirm(@Param('id') id: string) { return this.service.confirmPayroll(id); }
+  confirm(@Param('id') id: string, @CurrentUser() user: AuthenticatedUser) { return this.service.confirmPayroll(id, user); }
   @Post('rules') @RequirePermissions({ entity: 'HrmsManagement', action: 'update' })
   rule(@Body() body: unknown) { return this.service.saveRule(body); }
   @Post('performances') @RequirePermissions({ entity: 'HrmsManagement', action: 'update' })
-  performance(@Body() body: unknown) { return this.service.savePerformance(body); }
+  performance(@Body() body: unknown, @CurrentUser() user: AuthenticatedUser) { return this.service.savePerformance(body, user); }
+  // 批量录入绩效评分：逐条保存，失败原因汇总返回
+  @Post('performances/batch') @RequirePermissions({ entity: 'HrmsManagement', action: 'update' })
+  performances(@Body() body: unknown, @CurrentUser() user: AuthenticatedUser) { return this.service.savePerformances(body, user); }
   @Post('performances/settle') @RequirePermissions({ entity: 'HrmsManagement', action: 'update' })
-  settle(@Body() body: unknown) { return this.service.settlePerformance(body); }
+  settle(@Body() body: unknown, @CurrentUser() user: AuthenticatedUser) { return this.service.settlePerformance(body, user); }
   @Get('attendance/:id/image/:action')
-  screenshot(@Param('id') id: string, @Param('action') action: string) { return this.service.screenshot(id, action); }
+  screenshot(@Param('id') id: string, @Param('action') action: string, @CurrentUser() user: AuthenticatedUser) { return this.service.screenshot(id, action, user); }
   @Get('csv/:kind') @RequirePermissions({ entity: 'HrmsManagement', action: 'export' })
-  async csv(@Param('kind') kind: string, @Query() query: Record<string, string>, @Res() response: Response) {
-    const csv = await this.service.csv(kind, query, query.template === 'true');
+  async csv(@Param('kind') kind: string, @Query() query: Record<string, string>, @Res() response: Response, @CurrentUser() user: AuthenticatedUser) {
+    const csv = await this.service.csv(kind, query, query.template === 'true', user);
     response.setHeader('Content-Type', 'text/csv; charset=utf-8');
     response.setHeader('Content-Disposition', `attachment; filename="hrms-${['employees', 'schedules', 'attendance', 'payrolls'].includes(kind) ? kind : 'data'}.csv"`);
     response.send(csv);
   }
   @Post('csv/:kind') @RequirePermissions({ entity: 'HrmsManagement', action: 'create' })
   @UseInterceptors(FileInterceptor('file', { limits: { fileSize: 2000000 } }))
-  importCsv(@Param('kind') kind: string, @Query() query: unknown, @UploadedFile() file?: Express.Multer.File) {
+  importCsv(@Param('kind') kind: string, @Query() query: unknown, @UploadedFile() file: Express.Multer.File | undefined, @CurrentUser() user: AuthenticatedUser) {
     if (!file || !file.originalname.toLowerCase().endsWith('.csv')) throw new BadRequestException('请选择 CSV 文件');
-    return this.service.importCsv(kind, file.buffer, query);
+    return this.service.importCsv(kind, file.buffer, query, user);
   }
   // 排班 Excel 导入（竖版「日期+姓名+班次」/ 横版「姓名+日期列」），复用原考勤排班页的导入内核
   @Post('schedules/import') @RequirePermissions({ entity: 'HrmsManagement', action: 'create' })
@@ -94,11 +99,11 @@ export class HrmsManagementController {
     response.send(result.buffer);
   }
   @Post(':kind') @RequirePermissions({ entity: 'HrmsManagement', action: 'create' })
-  create(@Param('kind') kind: string, @Body() body: unknown) { return this.service.saveOrganization(kind, body); }
+  create(@Param('kind') kind: string, @Body() body: unknown, @CurrentUser() user: AuthenticatedUser) { return this.service.saveOrganization(kind, body, undefined, user); }
   @Patch(':kind/:id') @RequirePermissions({ entity: 'HrmsManagement', action: 'update' })
-  update(@Param('kind') kind: string, @Param('id') id: string, @Body() body: unknown) { return this.service.saveOrganization(kind, body, id); }
+  update(@Param('kind') kind: string, @Param('id') id: string, @Body() body: unknown, @CurrentUser() user: AuthenticatedUser) { return this.service.saveOrganization(kind, body, id, user); }
   @Delete(':kind/:id') @RequirePermissions({ entity: 'HrmsManagement', action: 'delete' })
-  remove(@Param('kind') kind: string, @Param('id') id: string) { return this.service.deleteOrganization(kind, id); }
+  remove(@Param('kind') kind: string, @Param('id') id: string, @CurrentUser() user: AuthenticatedUser) { return this.service.deleteOrganization(kind, id, user); }
 }
 
 @Controller('hrms/portal')

@@ -128,8 +128,8 @@ export default function HrmsAuditLog() {
       fixed: 'left',
       render: (_, item) => (
         <div>
-          <Text strong>{item.user.name}</Text>
-          <div className="hrms-muted">{item.user.username || '非账号员工'}</div>
+          <Text strong>{item.user?.name ?? '系统'}</Text>
+          <div className="hrms-muted">{item.user?.username || '非账号员工'}</div>
         </div>
       ),
     },
@@ -138,8 +138,8 @@ export default function HrmsAuditLog() {
       key: 'teams',
       width: 170,
       render: (_, item) =>
-        item.user.teams.map((team) => team.name).join('、') ||
-        item.user.department ||
+        (item.user ? item.user.teams.map((team) => team.name).join('、') : '') ||
+        item.user?.department ||
         '—',
     },
     {

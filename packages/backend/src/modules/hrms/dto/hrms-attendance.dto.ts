@@ -42,7 +42,7 @@ export class CreateHrmsEmployeeDto {
   @MaxLength(100)
   department?: string;
 
-  @ApiPropertyOptional({ enum: EMPLOYMENT_TYPES, default: 'outsourced' })
+  @ApiPropertyOptional({ enum: EMPLOYMENT_TYPES, default: 'internal' })
   @IsOptional()
   @IsIn(EMPLOYMENT_TYPES)
   employmentType?: (typeof EMPLOYMENT_TYPES)[number];
