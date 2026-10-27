@@ -968,25 +968,6 @@ model HrmsPerformance {
   @@unique([employeeId, month])
 }
 
-// 已废弃：旧门户打卡表。@@ignore 使其脱离 db push 管理，历史数据由后端启动任务
-// 合并进 HrmsAttendanceSession 后自动删除该表（勿在业务代码中使用）
-model HrmsDailyAttendance {
-  id String @id @default(cuid())
-  employeeId String
-  date String
-  checkInAt DateTime?
-  checkOutAt DateTime?
-  checkInImage String?
-  checkOutImage String?
-  latitude Float?
-  longitude Float?
-  accuracy Float?
-  distance Float?
-  inRange Boolean @default(false)
-  status String @default("normal")
-  @@ignore
-}
-
 // 统一考勤会话：一套考勤体系同时承载「页眉签到（心跳维护）」与「门户打卡（GPS+照片）」。
 // source=system 由心跳/无操作超时自动签退；source=portal 由员工手动打卡签退，跨天未签退按班次结束补齐。
 model HrmsAttendanceSession {

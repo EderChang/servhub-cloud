@@ -67,7 +67,6 @@ export class HrmsAttendanceService implements OnModuleInit, OnModuleDestroy {
     await this.ensureDefaultShift();
     await this.ensureAttendanceSetting();
     await this.syncAccountEmployees();
-    await this.migrateLegacyDailyAttendance();
     this.sweepTimer = setInterval(() => {
       void this.refreshTimedOutSessions();
     }, SWEEP_INTERVAL_MS);
@@ -1379,80 +1378,6 @@ export class HrmsAttendanceService implements OnModuleInit, OnModuleDestroy {
 
   private async ensureAttendanceSetting() {
     await this.getAttendanceSetting();
-  }
-
-  /**
-   * 启动回填：把旧门户打卡表 HrmsDailyAttendance（schema 已 @@ignore）的历史数据
-   * 合并进统一考勤会话，完成后删除旧表。
-   * 幂等：回填记录 id 固定为 legacy-原记录 id，重复启动不会产生重复数据；
-   * 旧表不存在（全新部署或已回填）时直接跳过。失败只打日志，不影响启动。
-   */
-  private async migrateLegacyDailyAttendance() {
-    try {
-      let rows: Array<Record<string, unknown>>;
-      try {
-        rows = await this.prisma.$queryRawUnsafe<Array<Record<string, unknown>>>(
-          'SELECT * FROM "HrmsDailyAttendance"',
-        );
-      } catch {
-        return; // 旧表不存在
-      }
-      const parseDate = (value: unknown): Date | null => {
-        if (value === null || value === undefined) return null;
-        if (value instanceof Date) return value;
-        if (typeof value === 'number') return new Date(value);
-        const parsed = new Date(String(value));
-        return Number.isNaN(parsed.getTime()) ? null : parsed;
-      };
-      for (const row of rows) {
-        const checkInAt = parseDate(row.checkInAt);
-        if (!checkInAt) continue; // 没有上班打卡时间的记录无法成为会话
-        const checkOutAt = parseDate(row.checkOutAt);
-        const employeeId = row.employeeId ? String(row.employeeId) : null;
-        const employee = employeeId
-          ? await this.prisma.hrmsEmployee.findUnique({
-              where: { id: employeeId },
-              select: { id: true, userId: true },
-            })
-          : null;
-        await this.prisma.hrmsAttendanceSession.upsert({
-          where: { id: `legacy-${row.id}` },
-          create: {
-            id: `legacy-${row.id}`,
-            userId: employee?.userId ?? null,
-            employeeId: employee?.id ?? null,
-            source: 'portal',
-            checkInAt,
-            lastHeartbeatAt: checkOutAt ?? checkInAt,
-            lastActivityAt: checkOutAt ?? checkInAt,
-            checkOutAt,
-            status: checkOutAt ? 'offline' : 'online',
-            statusStartedAt: checkInAt,
-            durationSeconds: checkOutAt
-              ? Math.max(0, Math.floor((checkOutAt.getTime() - checkInAt.getTime()) / 1000))
-              : 0,
-            checkoutReason: checkOutAt ? 'manual' : null,
-            latitude: typeof row.latitude === 'number' ? row.latitude : null,
-            longitude: typeof row.longitude === 'number' ? row.longitude : null,
-            accuracy: typeof row.accuracy === 'number' ? row.accuracy : null,
-            distance: typeof row.distance === 'number' ? row.distance : null,
-            inRange: Boolean(row.inRange),
-            checkInImage: row.checkInImage ? String(row.checkInImage) : null,
-            checkOutImage: row.checkOutImage ? String(row.checkOutImage) : null,
-            attendanceStatus: ['normal', 'late', 'off_schedule'].includes(String(row.status))
-              ? String(row.status)
-              : 'normal',
-          },
-          update: {},
-        });
-      }
-      await this.prisma.$executeRawUnsafe('DROP TABLE IF EXISTS "HrmsDailyAttendance"');
-      if (rows.length) {
-        console.log(`[HRMS] 已回填 ${rows.length} 条旧门户打卡记录并删除旧表`);
-      }
-    } catch (error) {
-      console.error('[HRMS] 旧打卡数据回填失败（不影响启动）:', error);
-    }
   }
 
   private async writeAudit(data: {
