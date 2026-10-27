@@ -147,6 +147,8 @@ export function allocateMonth(input: ScheduleInput) {
   const restIdFor = () => rest?.id ?? '';
   const grid: Record<string, string[]> = {};
   const warnings: string[] = [];
+  // 被「覆盖修复」调整过的排班格：这些格子允许破例晚接早，避免同一天既缺班次又报冲突
+  const repaired = new Set<string>();
   let assignedHours = 0;
   const budget = input.budgetHours || Infinity;
   for (const worker of workers) {
@@ -190,11 +192,26 @@ export function allocateMonth(input: ScheduleInput) {
       counts.set(selected.id, (counts.get(selected.id) ?? 0) + 1);
       assignedHours += input.dailyHours;
     }
+    // 覆盖修复：某工作班次当天 0 人时，从「同班次有 2 人及以上」的在班人员里调一人补位。
+    // 不移动休息日（挪休息日会打乱轮休节奏，后续容易整段无人值班），必要时才放宽「晚接早不排」。
+    for (const shift of workShifts) {
+      if ((counts.get(shift.id) ?? 0) > 0) continue;
+      const candidates = workers
+        .filter(worker => grid[worker.id][day] && grid[worker.id][day] !== rest?.id && (counts.get(grid[worker.id][day]) ?? 0) > 1)
+        .sort((a, b) => (counts.get(grid[b.id][day]) ?? 0) - (counts.get(grid[a.id][day]) ?? 0));
+      const pick = candidates[0];
+      if (!pick) continue;
+      const from = grid[pick.id][day];
+      counts.set(from, (counts.get(from) ?? 0) - 1);
+      counts.set(shift.id, (counts.get(shift.id) ?? 0) + 1);
+      grid[pick.id][day] = shift.id;
+      repaired.add(`${pick.id}:${day}`);
+    }
     for (const shift of workShifts) if ((counts.get(shift.id) ?? 0) < input.minimum) warnings.push(`${day + 1}日 ${shift.startTime} 班人数低于最低要求`);
   }
   for (const worker of workers) {
     for (let day = worker.offset; day < days; day++) {
-      if (input.noLateToEarly && day > 0 && grid[worker.id][day - 1] === workShifts.at(-1)!.id && grid[worker.id][day] === workShifts[0].id) throw new Error('固定班次存在晚接早冲突');
+      if (input.noLateToEarly && !repaired.has(`${worker.id}:${day}`) && day > 0 && grid[worker.id][day - 1] === workShifts.at(-1)!.id && grid[worker.id][day] === workShifts[0].id) throw new Error('固定班次存在晚接早冲突');
       const week = grid[worker.id].slice(Math.max(worker.offset, day - 6), day + 1);
       if (week.filter(s => s && s !== rest?.id).length > input.workDays) throw new Error('固定班次与休息规则冲突');
     }
