@@ -1082,7 +1082,7 @@ export class BiDataService {
           ? 'string'
           : numericRatio >= 0.95 && !looksLikeCode && mapping?.fieldType !== 'date'
             ? 'number'
-            : mapping?.fieldType === 'string' && dateRatio >= 0.95
+            : (mapping?.fieldType === 'string' || mapping?.fieldType === 'datetime') && dateRatio >= 0.95
               ? 'date'
               : mapping?.fieldType
           ?? (profile.nonNullCount > 0 && profile.booleanCount === profile.nonNullCount

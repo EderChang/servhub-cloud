@@ -1,3 +1,5 @@
+import dayjs from 'dayjs';
+
 export const ALL_BI_SHOPS = '__all__';
 export const UNASSIGNED_BI_PROJECT = '__unassigned__';
 export const BI_DIMENSION_LABELS: Record<string, string> = {
@@ -136,24 +138,72 @@ export function isDateValue(value: unknown): boolean {
   return typeof value === 'string' && /^\d{4}[-/]\d{1,2}[-/]\d{1,2}(?:[T\s].*)?$/.test(value.trim());
 }
 
-// Do not coerce identifiers such as "001" into numbers during equality checks.
+// 00123 这类带前导零的编号按文本比较，避免和 123 混为一谈
+const CODE_LIKE = /^0\d+$/;
+
+function parseFilterNumber(value: unknown): number | null {
+  if (typeof value === 'number') return Number.isFinite(value) ? value : null;
+  if (typeof value !== 'string') return null;
+  const text = value.trim().replace(/[,，\s]/g, '').replace(/%$/, '');
+  if (!text || CODE_LIKE.test(text)) return null;
+  const numeric = Number(text);
+  return Number.isFinite(numeric) ? numeric : null;
+}
+
+function parseFilterDate(value: unknown): dayjs.Dayjs | null {
+  if (!isDateValue(value)) return null;
+  const parsed = dayjs(String(value).replace(/\//g, '-'));
+  return parsed.isValid() ? parsed : null;
+}
+
+// 数值与日期都要按语义比较：98% 与 98 视为相等，2026/10/27 与 2026-10-27 视为同一天
 export function matchesBiFilter(raw: unknown, operator: string, value: unknown): boolean {
   if (raw == null) return operator === 'ne';
-  const text = String(raw);
-  const normalized = typeof raw === 'number' ? raw : Number(text.replace(/[,，\s%]/g, ''));
-  const numeric = typeof value === 'number' && raw !== '' && Number.isFinite(normalized);
-  if (operator === 'eq') return numeric ? normalized === value : text === String(value);
-  if (operator === 'ne') return numeric ? normalized !== value : text !== String(value);
-  if (operator === 'in') return Array.isArray(value) && value.some((item) => String(item) === text);
-  if (operator === 'contains') return text.toLocaleLowerCase().includes(String(value).toLocaleLowerCase());
-  const left = isDateValue(raw) ? Date.parse(text.replace(/\//g, '-')) : normalized;
-  const right = isDateValue(value) ? Date.parse(String(value).replace(/\//g, '-')) : Number(value);
-  if (raw === '' || value === '' || !Number.isFinite(left) || !Number.isFinite(right)) return false;
+  const rawDate = parseFilterDate(raw);
+  const filterDate = parseFilterDate(value);
+  const rawNumber = parseFilterNumber(raw);
+  const filterNumber = parseFilterNumber(value);
+  const sameDate = (left: dayjs.Dayjs, right: dayjs.Dayjs) => left.format('YYYY-MM-DD') === right.format('YYYY-MM-DD');
+
+  if (operator === 'eq') {
+    if (rawDate && filterDate) return sameDate(rawDate, filterDate);
+    if (rawNumber !== null && filterNumber !== null) return rawNumber === filterNumber;
+    return String(raw) === String(value);
+  }
+  if (operator === 'ne') {
+    if (rawDate && filterDate) return !sameDate(rawDate, filterDate);
+    if (rawNumber !== null && filterNumber !== null) return rawNumber !== filterNumber;
+    return String(raw) !== String(value);
+  }
+  if (operator === 'in') {
+    if (!Array.isArray(value)) return false;
+    return value.some((item) => {
+      const itemDate = parseFilterDate(item);
+      if (rawDate && itemDate) return sameDate(rawDate, itemDate);
+      const itemNumber = parseFilterNumber(item);
+      if (rawNumber !== null && itemNumber !== null) return rawNumber === itemNumber;
+      return String(raw) === String(item);
+    });
+  }
+  if (operator === 'contains') {
+    return String(raw).toLocaleLowerCase().includes(String(value).toLocaleLowerCase());
+  }
+  // 范围比较：日期按自然日边界，数值按大小；解析不了的按不匹配处理
+  if (rawDate && filterDate) {
+    switch (operator) {
+      case 'gt': return rawDate.isAfter(filterDate.endOf('day'));
+      case 'gte': return !rawDate.isBefore(filterDate.startOf('day'));
+      case 'lt': return rawDate.isBefore(filterDate.startOf('day'));
+      case 'lte': return !rawDate.isAfter(filterDate.endOf('day'));
+      default: return false;
+    }
+  }
+  if (rawNumber === null || filterNumber === null) return false;
   switch (operator) {
-    case 'gt': return left > right;
-    case 'gte': return left >= right;
-    case 'lt': return left < right;
-    case 'lte': return left <= right;
+    case 'gt': return rawNumber > filterNumber;
+    case 'gte': return rawNumber >= filterNumber;
+    case 'lt': return rawNumber < filterNumber;
+    case 'lte': return rawNumber <= filterNumber;
     default: return false;
   }
 }
