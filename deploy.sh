@@ -344,6 +344,15 @@ start_services() {
   local up_args=(up -d)
   if [[ "$BUILD" == true ]]; then
     up_args+=(--build)
+  else
+    # 默认总是重建前端镜像，避免 vite 与 docker layer 缓存导致前端代码未更新
+    info "清理前端构建缓存（避免 vite/node_modules/.vite 导致代码未更新）..."
+    local frontend_dir="${PROJECT_ROOT}/packages/frontend"
+    if [[ -d "$frontend_dir" ]]; then
+      rm -rf "$frontend_dir/node_modules/.vite" "$frontend_dir/dist"
+    fi
+    info "重建前端镜像..."
+    "${COMPOSE_ARGS[@]}" build --no-cache frontend || warn "前端镜像重建失败，将回退到 --build 方式"
   fi
   info "启动 ServHub 容器..."
   "${COMPOSE_ARGS[@]}" "${up_args[@]}"
