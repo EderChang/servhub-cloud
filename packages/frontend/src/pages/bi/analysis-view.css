@@ -216,20 +216,12 @@
   flex: 1;
 }
 
-/* 明细数据强制单行：antd 默认 .ant-table-cell 是 white-space: normal，
-   长文本会折行撑高行高；ellipsis 只在单元格有固定宽度时生效，所以配合
-   列级 width + ellipsis + 这条 CSS 才能真正做到一行省略号。
-   关键前提：Table 必须 tableLayout="fixed"，否则列宽被忽略 nowrap 不触发。 */
+/* 明细数据强制不换行：长内容会撑开列宽，超出面板总宽度时 Table 自动出现横向滚动。
+   不要省略号（用户明确不要），只做 white-space:nowrap。
+   Table 必须 scroll={{ x: 'max-content' }} 触发 antd auto 布局，
+   列宽由内容决定，配合 onCell minWidth:80 保底空列不塌缩。 */
 .bi-v2-panel--detail .ant-table-cell {
   white-space: nowrap !important;
-  overflow: hidden !important;
-  text-overflow: ellipsis;
-}
-.bi-v2-panel--detail .ant-table-cell > * {
-  max-width: 100%;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
 }
 /* 明细表头字段名居中显示 */
 .bi-v2-panel--detail .ant-table-thead > tr > th {

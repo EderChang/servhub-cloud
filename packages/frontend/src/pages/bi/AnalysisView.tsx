@@ -316,15 +316,15 @@ export default function AnalysisView(props: AnalysisViewProps) {
     return keys.map((key) => {
       const sample = flattened.find((record) => record[key] != null)?.[key];
       const numeric = isNumericTableValue(sample) || typeof sample === 'number';
-      const isDate = key === '日期' || key === 'recordDate' || key === 'date';
-      const isSubject = key === '主体名称' || key === '主体ID';
       return {
         title: key === '主体名称' ? `${subjectLabel}名称` : key === '主体ID' ? `${subjectLabel}ID` : key,
         dataIndex: key,
         key,
         align: numeric ? 'right' as const : 'left' as const,
-        width: isDate ? 120 : isSubject ? 160 : 180,
-        ellipsis: { showTitle: true },
+        // 不给固定 width，让 antd auto 布局按内容宽度自动撑；
+        // 只给 min-width 保底避免空列塌缩，真正宽度由内容决定
+        onCell: () => ({ style: { minWidth: 80 } } as any),
+        onHeaderCell: () => ({ style: { minWidth: 80 } } as any),
         render: (value: unknown) => formatTableValue(value),
       };
     });
@@ -783,12 +783,11 @@ export default function AnalysisView(props: AnalysisViewProps) {
           <div className="bi-v2-table-body">
             <Table
               size="small"
-              tableLayout="fixed"
               rowKey={(row: any, index) => `${row['原始ID'] ?? row['日期'] ?? ''}-${index}`}
               loading={loading && flattenedDetailRecords.length === 0}
               dataSource={flattenedDetailRecords}
               columns={detailColumns as any}
-              scroll={{ y: 360 }}
+              scroll={{ x: 'max-content', y: 360 }}
               pagination={{
                 current: detailPage,
                 pageSize: detailPageSize,
