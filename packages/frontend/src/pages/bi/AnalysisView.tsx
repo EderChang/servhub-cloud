@@ -783,11 +783,12 @@ export default function AnalysisView(props: AnalysisViewProps) {
           <div className="bi-v2-table-body">
             <Table
               size="small"
+              tableLayout="fixed"
               rowKey={(row: any, index) => `${row['原始ID'] ?? row['日期'] ?? ''}-${index}`}
               loading={loading && flattenedDetailRecords.length === 0}
               dataSource={flattenedDetailRecords}
               columns={detailColumns as any}
-              scroll={{ x: 'max-content', y: 360 }}
+              scroll={{ y: 360 }}
               pagination={{
                 current: detailPage,
                 pageSize: detailPageSize,

@@ -64,11 +64,7 @@ export default function KpiCard({
           padding: 16,
           display: 'flex',
           flexDirection: 'column',
-          alignItems: 'center',
-          justifyContent: 'center',
-          gap: 8,
           boxSizing: 'border-box',
-          textAlign: 'center',
         },
       }}
     >
@@ -76,30 +72,31 @@ export default function KpiCard({
         style={{
           display: 'flex',
           alignItems: 'center',
-          justifyContent: 'center',
-          gap: 6,
-          width: '100%',
+          justifyContent: 'space-between',
+          gap: 8,
           minHeight: 22,
         }}
       >
-        <span
-          style={{
-            minWidth: 0,
-            overflow: 'hidden',
-            color: token.colorTextSecondary,
-            fontSize: 13,
-            fontWeight: 500,
-            textOverflow: 'ellipsis',
-            whiteSpace: 'nowrap',
-          }}
-        >
-          {title}
-        </span>
-        {subLabel && (
-          <span style={{ flexShrink: 0, color: token.colorTextTertiary, fontSize: 11 }}>
-            {subLabel}
+        <div style={{ minWidth: 0, display: 'flex', alignItems: 'center', gap: 6 }}>
+          <span
+            style={{
+              minWidth: 0,
+              overflow: 'hidden',
+              color: token.colorTextSecondary,
+              fontSize: 13,
+              fontWeight: 500,
+              textOverflow: 'ellipsis',
+              whiteSpace: 'nowrap',
+            }}
+          >
+            {title}
           </span>
-        )}
+          {subLabel && (
+            <span style={{ flexShrink: 0, color: token.colorTextTertiary, fontSize: 11 }}>
+              {subLabel}
+            </span>
+          )}
+        </div>
         {description && (
           <Tooltip title={description}>
             <InfoCircleOutlined style={{ flexShrink: 0, color: token.colorTextQuaternary, fontSize: 12 }} />
@@ -110,7 +107,7 @@ export default function KpiCard({
       <Statistic
         value={safeValue}
         precision={precision}
-        style={{ minWidth: 0, width: '100%' }}
+        style={{ minWidth: 0, marginTop: 6 }}
         valueStyle={{
           display: 'block',
           overflow: 'hidden',
@@ -120,7 +117,6 @@ export default function KpiCard({
           lineHeight: 1.2,
           textOverflow: 'ellipsis',
           whiteSpace: 'nowrap',
-          textAlign: 'center',
         }}
         prefix={prefix ? <span style={{ fontSize: 18 }}>{prefix}</span> : undefined}
         suffix={suffix}
@@ -130,14 +126,13 @@ export default function KpiCard({
         <div
           style={{
             minHeight: 18,
+            marginTop: 6,
             fontSize: 12,
             color: token.colorTextTertiary,
             display: 'flex',
-            justifyContent: 'center',
             gap: 12,
             overflow: 'hidden',
             whiteSpace: 'nowrap',
-            width: '100%',
           }}
         >
           {avg !== undefined && (
@@ -152,12 +147,12 @@ export default function KpiCard({
       <div
         style={{
           minHeight: 30,
-          width: '100%',
-          paddingTop: 8,
+          marginTop: 'auto',
+          paddingTop: 9,
           borderTop: `1px solid ${token.colorSplit}`,
           display: 'flex',
           alignItems: 'center',
-          justifyContent: 'center',
+          justifyContent: 'space-between',
           gap: 8,
         }}
       >
