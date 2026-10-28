@@ -194,6 +194,9 @@ export default function AnalysisView(props: AnalysisViewProps) {
   const [rankMetric, setRankMetric] = useState('');
   const [anomalyThreshold, setAnomalyThreshold] = useState(25);
 
+  // 明细表格用户手动拖拽的列宽
+  const [detailColWidths, setDetailColWidths] = useState<Record<string, number>>({});
+
   const [sourceModal, setSourceModal] = useState<{
     title: string;
     logic: string;
@@ -320,13 +323,12 @@ export default function AnalysisView(props: AnalysisViewProps) {
         title: key === '主体名称' ? `${subjectLabel}名称` : key === '主体ID' ? `${subjectLabel}ID` : key,
         dataIndex: key,
         key,
+        width: detailColWidths[key] ?? 160,
         align: numeric ? 'right' as const : 'left' as const,
-        // 不给任何固定宽度，列宽完全由内容撑开；
-        // 装不下时 Table scroll.x='max-content' 自动出现横向滚动
         render: (value: unknown) => formatTableValue(value),
       };
     });
-  }, [detailRecords, subjectLabel]);
+  }, [detailRecords, subjectLabel, detailColWidths]);
 
   const flattenedDetailRecords = useMemo(
     () => detailRecords.map((record) => flattenDetailRecord(record)),
@@ -779,25 +781,36 @@ export default function AnalysisView(props: AnalysisViewProps) {
             </div>
           </div>
           <div className="bi-v2-table-body">
-            <Table
-              size="small"
-              rowKey={(row: any, index) => `${row['原始ID'] ?? row['日期'] ?? ''}-${index}`}
-              loading={loading && flattenedDetailRecords.length === 0}
-              dataSource={flattenedDetailRecords}
-              columns={detailColumns as any}
-              scroll={{ x: 'max-content', y: 360 }}
-              pagination={{
-                current: detailPage,
-                pageSize: detailPageSize,
-                total: detailTotal,
-                showSizeChanger: true,
-                pageSizeOptions: [10, 20, 50, 100],
-                showTotal: (total) => `共 ${total} 条`,
-                onChange: (page, pageSize) => {
-                  onDetailPageChange(pageSize !== detailPageSize ? 1 : page, pageSize);
-                },
-              }}
-            />
+            {/* antd v5 实验性 resizable 列宽拖拽，绕过 TS 类型 */}
+            {(() => {
+              const ResizableTable = Table as any;
+              return (
+                <ResizableTable
+                  size="small"
+                  resizable
+                  rowKey={(row: any, index) => `${row['原始ID'] ?? row['日期'] ?? ''}-${index}`}
+                  loading={loading && flattenedDetailRecords.length === 0}
+                  dataSource={flattenedDetailRecords}
+                  columns={detailColumns}
+                  scroll={{ x: 'max-content', y: 360 }}
+                  onResizeColumn={(w: number, col: any) => {
+                    const key = String(col.key ?? col.dataIndex ?? '');
+                    if (key) setDetailColWidths((prev) => ({ ...prev, [key]: w }));
+                  }}
+                  pagination={{
+                    current: detailPage,
+                    pageSize: detailPageSize,
+                    total: detailTotal,
+                    showSizeChanger: true,
+                    pageSizeOptions: [10, 20, 50, 100],
+                    showTotal: (total) => `共 ${total} 条`,
+                    onChange: (page, pageSize) => {
+                      onDetailPageChange(pageSize !== detailPageSize ? 1 : page, pageSize);
+                    },
+                  }}
+                />
+              );
+            })()}
           </div>
         </section>
       );
