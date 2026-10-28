@@ -216,6 +216,20 @@
   flex: 1;
 }
 
+/* 明细数据强制单行：antd 默认 .ant-table-cell 是 white-space: normal，
+   长文本会折行撑高行高；ellipsis 只在单元格有固定宽度时生效，所以配合
+   列级 width + ellipsis + 这条 CSS 才能真正做到一行省略号。 */
+.bi-v2-panel--detail .ant-table-cell {
+  white-space: nowrap !important;
+  overflow: hidden !important;
+  text-overflow: ellipsis;
+}
+.bi-v2-panel--detail .ant-table-cell > * {
+  max-width: 100%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
 .bi-v2-delta {
   display: inline-flex;
   align-items: center;

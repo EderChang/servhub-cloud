@@ -323,11 +323,9 @@ export default function AnalysisView(props: AnalysisViewProps) {
         dataIndex: key,
         key,
         align: numeric ? 'right' as const : 'left' as const,
-        width: isDate ? 110 : isSubject ? 160 : undefined,
+        width: isDate ? 120 : isSubject ? 160 : 180,
         ellipsis: { showTitle: true },
-        render: (value: unknown) => (
-          <span style={{ whiteSpace: 'nowrap' }}>{formatTableValue(value)}</span>
-        ),
+        render: (value: unknown) => formatTableValue(value),
       };
     });
   }, [detailRecords, subjectLabel]);
