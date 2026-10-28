@@ -157,19 +157,27 @@ function isV2DashboardType(value: string | null): value is V2DashboardType {
   return value === 'operation' || value === 'service';
 }
 
-/** 从所有主体的 metrics 里遍历找字段（大小写不敏感），避免第一个主体没有该字段时退回错误 */
-function pickMetricKey(subjects: any[], preferred: string): string {
-  const target = preferred.toLowerCase();
-  for (const subject of subjects) {
-    const keys = Object.keys(subject?.metrics ?? {});
-    for (const key of keys) {
+/** 从所有主体的 metrics 里遍历找字段（大小写不敏感），避免第一个主体没有该字段时退回错误；空数组或空对象时直接返回 preferred */
+function pickMetricKey(subjects: any[] | null | undefined, preferred: string): string {
+  const list = Array.isArray(subjects) ? subjects : [];
+  if (list.length === 0) return preferred;
+  const target = String(preferred || '').toLowerCase();
+  // 优先精确命中
+  for (const subject of list) {
+    const metrics = subject?.metrics ?? {};
+    if (target && Object.prototype.hasOwnProperty.call(metrics, preferred)) return preferred;
+  }
+  // 遍历所有 metrics 按大小写不敏感匹配
+  for (const subject of list) {
+    const metrics = subject?.metrics ?? {};
+    for (const key of Object.keys(metrics)) {
       if (key.toLowerCase() === target) return key;
     }
   }
   // 兜底：第一个主体的第一个 metric key
-  const first = subjects[0];
+  const first = list[0];
   const keys = Object.keys(first?.metrics ?? {});
-  return keys[0] ?? preferred;
+  return keys[0] || preferred;
 }
 
 /** 把后端 detail records 拍平：把 record.data 里的字段展开到顶层，去掉 __bi_ 前缀的内部字段 */
@@ -750,8 +758,8 @@ export default function BiCenterV2() {
   const effectiveTrendMetric = trendMetric || (kpiData?.metrics
     ? resolveKpiMetricField(kpiData.metrics, kpiConfigs[0])
     : primaryMetric);
-  const effectivePieMetric = pickMetricKey(subjectList[0]?.metrics, pieMetric || primaryMetric);
-  const effectiveRankMetric = pickMetricKey(subjectList[0]?.metrics, rankMetric || primaryMetric);
+  const effectivePieMetric = pickMetricKey(subjectList, pieMetric || primaryMetric);
+  const effectiveRankMetric = pickMetricKey(subjectList, rankMetric || primaryMetric);
 
   const metricLabel = useCallback((field: string) => (
     metricOptions.find((option) => option.value === field)?.label || field
