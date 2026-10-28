@@ -113,32 +113,12 @@
   background: transparent;
 }
 
-.bi-v2-hero-status {
-  position: relative;
-  z-index: 1;
-  display: flex;
-  flex-wrap: wrap;
-  gap: 8px;
-  align-items: center;
-}
-
-.bi-v2-status {
-  display: inline-flex;
-  align-items: center;
-  gap: 6px;
-  padding: 4px 10px;
-  font-size: 12px;
-  color: rgba(232, 243, 255, 0.86);
-  border: 1px solid rgba(255, 255, 255, 0.16);
-  border-radius: 999px;
-  background: rgba(255, 255, 255, 0.07);
-}
-
-.bi-v2-status--time {
-  margin-left: auto;
-  border-color: transparent;
-  background: transparent;
-  color: rgba(226, 238, 255, 0.66);
+.bi-v2-updated {
+  display: inline-block;
+  margin-top: 10px;
+  font-size: 11.5px;
+  letter-spacing: 0.02em;
+  color: rgba(226, 238, 255, 0.62);
 }
 
 .bi-v2-grid {
@@ -445,7 +425,6 @@
   .bi-v2-hero { padding: 18px; }
   .bi-v2-hero-main { flex-direction: column; align-items: stretch; }
   .bi-v2-hero-actions { justify-content: flex-start; }
-  .bi-v2-status--time { margin-left: 0; }
   .bi-v2-panel--structure,
   .bi-v2-panel--rank,
   .bi-v2-panel--anomaly { grid-column: span 12; }

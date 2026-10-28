@@ -20,7 +20,6 @@ import {
   ArrowDownOutlined,
   ArrowLeftOutlined,
   ArrowUpOutlined,
-  BarChartOutlined,
   CheckCircleFilled,
   CustomerServiceOutlined,
   DatabaseOutlined,
@@ -29,9 +28,7 @@ import {
   DownOutlined,
   FundOutlined,
   InfoCircleOutlined,
-  LineChartOutlined,
   MoreOutlined,
-  PieChartOutlined,
   SettingOutlined,
   WarningOutlined,
 } from '@ant-design/icons';
@@ -1168,8 +1165,11 @@ export default function BiCenterV2() {
             <h1>{definition?.name ? `${definition.name}数据看板` : 'BI 中心 · 数据看板'}</h1>
             <p>
               {currentProject?.name ? `${currentProject.name} · ` : '跨项目汇总 · '}
-              {shopLabel} · {datasetLabel} · {periodLabel} · {dateLabel}
+              {shopLabel} · {periodLabel}
             </p>
+            <span className="bi-v2-updated">
+              {lastUpdatedAt ? `数据更新于 ${dayjs(lastUpdatedAt).format('HH:mm:ss')}` : '等待数据加载'}
+            </span>
           </div>
           <div className="bi-v2-hero-actions">
             <Segmented
@@ -1191,23 +1191,6 @@ export default function BiCenterV2() {
               </Button>
             </Tooltip>
           </div>
-        </div>
-        <div className="bi-v2-hero-status">
-          <span className="bi-v2-status">
-            <LineChartOutlined /> 分析视图
-          </span>
-          <span className="bi-v2-status">
-            <PieChartOutlined /> 结构视图
-          </span>
-          <span className="bi-v2-status">
-            <BarChartOutlined /> 排行视图
-          </span>
-          <span className="bi-v2-status">
-            <DatabaseOutlined /> {datasets.length} 个数据集
-          </span>
-          <span className="bi-v2-status bi-v2-status--time">
-            {lastUpdatedAt ? `数据更新于 ${dayjs(lastUpdatedAt).format('HH:mm:ss')}` : '等待数据加载'}
-          </span>
         </div>
       </header>
 
