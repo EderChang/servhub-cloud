@@ -1039,11 +1039,33 @@ a {
 }
 
 .bi-filter-field-period {
-  flex: 0 1 auto;
+  flex: 0 0 auto;
 }
 
 .bi-filter-field-date {
+  flex: 1 1 280px;
+  min-width: 250px;
+}
+
+/* 各筛选器按内容给足宽度：长文案（如「全部店铺（跨项目汇总）」）不再被压缩截断 */
+.bi-filter-field-project {
+  flex: 1 1 230px;
+  min-width: 210px;
+}
+
+.bi-filter-field-shop {
   flex: 1 1 250px;
+  min-width: 220px;
+}
+
+.bi-filter-field-agent {
+  flex: 1 1 180px;
+  min-width: 150px;
+}
+
+.bi-filter-field-dataset {
+  flex: 1 1 300px;
+  min-width: 260px;
 }
 
 .bi-filter-field .ant-picker,
@@ -1065,7 +1087,7 @@ a {
 
 .bi-filter-field-advanced {
   min-width: 0;
-  flex: 1 1 200px;
+  flex: 0 0 auto;
 }
 
 .bi-filter-label {
@@ -1371,6 +1393,23 @@ html[data-theme='dark'] .bi-filter-active-count {
 
   .bi-filter-actions {
     width: 100%;
+  }
+}
+
+/* 窄屏下各筛选器整行铺满，避免按最小宽度挤成溢出 */
+@media (max-width: 640px) {
+  .bi-filter-field-period,
+  .bi-filter-field-date,
+  .bi-filter-field-project,
+  .bi-filter-field-shop,
+  .bi-filter-field-agent,
+  .bi-filter-field-dataset {
+    flex: 1 1 100%;
+    min-width: 0;
+  }
+
+  .bi-filter-field-advanced {
+    flex: 1 1 100%;
   }
 }
 

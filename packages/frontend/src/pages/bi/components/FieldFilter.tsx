@@ -76,7 +76,7 @@ function ChoiceValue({ field, filter, onChange, loadOptions }: {
   const merged = new Map(options.map((option) => [option.value, option]));
   values.forEach((value) => { if (!merged.has(value)) merged.set(value, field.options?.find((option) => option.value === value) ?? { value, label: value }); });
   return <Select
-    size="small" style={{ flex: 1, minWidth: 120 }} showSearch allowClear
+    size="small" style={{ flex: 1, minWidth: 160 }} showSearch allowClear
     mode={filter.operator === 'in' ? 'multiple' : undefined}
     value={filter.operator === 'in' ? values : values[0]}
     onChange={(value) => onChange(value ?? '')}
@@ -135,7 +135,7 @@ function FilterEditor({
   };
 
   return (
-    <div style={{ minWidth: 'min(420px, 100%)' }}>
+    <div style={{ minWidth: 'min(480px, 100%)' }}>
       {filters.length === 0 && (
         <Empty
           image={Empty.PRESENTED_IMAGE_SIMPLE}
