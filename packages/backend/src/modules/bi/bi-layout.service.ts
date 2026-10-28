@@ -161,8 +161,16 @@ export class BiLayoutService {
     if (dto.dashboardType === 'overview') {
       throw new BadRequestException('保留看板标识 overview 不可保存布局');
     }
+    const shop = await this.prisma.biShop.findUnique({
+      where: { id: dto.shopId },
+      select: { id: true },
+    });
+    if (!shop) {
+      // 前端选中的「店铺」可能来自数据里的店铺名，不是店铺主键
+      throw new BadRequestException('布局所属店铺不存在，请刷新页面后重试');
+    }
     if (dto.isDefault) {
-      await this.clearDefault(dto.shopId, dto.dashboardType, userId);
+      await this.clearDefault(dto.shopId, dto.dashboardType, userId, dto.layout?.scope as string | undefined);
     }
 
     const layout = await this.prisma.biDashboardLayout.create({
@@ -188,7 +196,7 @@ export class BiLayoutService {
   }) {
     const layout = await this.prisma.biDashboardLayout.findUnique({
       where: { id },
-      select: { id: true, shopId: true, dashboardType: true, userId: true },
+      select: { id: true, shopId: true, dashboardType: true, userId: true, layout: true },
     });
 
     if (!layout) {
@@ -196,7 +204,9 @@ export class BiLayoutService {
     }
 
     if (dto.isDefault !== undefined && dto.isDefault) {
-      await this.clearDefault(layout.shopId, layout.dashboardType, layout.userId ?? undefined);
+      const scope = (dto.layout?.scope as string | undefined)
+        ?? (fromJsonString<LayoutConfig | null>(layout.layout, null)?.scope as string | undefined);
+      await this.clearDefault(layout.shopId, layout.dashboardType, layout.userId ?? undefined, scope);
     }
 
     const updateData: Prisma.BiDashboardLayoutUpdateInput = {};
@@ -240,14 +250,15 @@ export class BiLayoutService {
   async setDefault(id: string, userId?: string) {
     const layout = await this.prisma.biDashboardLayout.findUnique({
       where: { id },
-      select: { id: true, shopId: true, dashboardType: true, userId: true },
+      select: { id: true, shopId: true, dashboardType: true, userId: true, layout: true },
     });
 
     if (!layout) {
       throw new NotFoundException('布局不存在');
     }
 
-    await this.clearDefault(layout.shopId, layout.dashboardType, layout.userId ?? userId);
+    const scope = fromJsonString<LayoutConfig | null>(layout.layout, null)?.scope as string | undefined;
+    await this.clearDefault(layout.shopId, layout.dashboardType, layout.userId ?? userId, scope);
 
     await this.prisma.biDashboardLayout.update({
       where: { id },
@@ -257,14 +268,26 @@ export class BiLayoutService {
     return { id, isDefault: true };
   }
 
-  private async clearDefault(shopId: string, dashboardType: string, userId?: string) {
-    await this.prisma.biDashboardLayout.updateMany({
+  private async clearDefault(shopId: string, dashboardType: string, userId?: string, scope?: string) {
+    // 按作用域隔离：跨项目汇总（scope=all）与单项目布局各自保留默认，互不清除
+    const layouts = await this.prisma.biDashboardLayout.findMany({
       where: {
         shopId,
         dashboardType,
         userId: userId ?? null,
         isDefault: true,
       },
+      select: { id: true, layout: true },
+    });
+    const ids = layouts
+      .filter((layout) => {
+        const layoutScope = fromJsonString<LayoutConfig | null>(layout.layout, null)?.scope;
+        return (layoutScope === 'all') === (scope === 'all');
+      })
+      .map((layout) => layout.id);
+    if (ids.length === 0) return;
+    await this.prisma.biDashboardLayout.updateMany({
+      where: { id: { in: ids } },
       data: { isDefault: false },
     });
   }

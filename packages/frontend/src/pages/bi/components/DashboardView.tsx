@@ -396,8 +396,12 @@ export default function DashboardView({ dashboardType, definition, headerExtra }
     () => (selectedProjectId ? shops.filter((shop) => shop.projectId === selectedProjectId) : []),
     [shops, selectedProjectId],
   );
-  const scopedShops = !selectedProjectId || projectShops.length === 0 ? shops : projectShops;
-  const layoutShopId = selectedShopId === '__all__' ? scopedShops[0]?.id ?? '' : selectedShopId;
+  // 布局必须挂在真实的承载店铺（BiShop 主键）上：店铺选择器里的值是数据里的店铺名，
+  // 只用于查询过滤，不能当作布局所属店铺，否则保存布局会触发外键错误。
+  const layoutShopId = useMemo(() => {
+    if (!selectedProjectId) return shops[0]?.id ?? '';
+    return (projectShops.find((shop) => shop.autoCreated) ?? projectShops[0])?.id ?? '';
+  }, [selectedProjectId, projectShops, shops]);
   const activeProjectId = selectedProjectId || undefined;
   // 店铺是数据维度，查询一律以「全部店铺」为范围，具体店铺通过筛选条件收敛
   const queryShopId = '__all__';
@@ -464,7 +468,7 @@ export default function DashboardView({ dashboardType, definition, headerExtra }
     const requestId = ++layoutRequestRef.current;
     setCurrentLayoutId(null);
     try {
-      const layout = await biApi.getDefaultLayout({ shopId, dashboardType: type, scope: selectedShopId === '__all__' ? 'all' : 'shop' });
+      const layout = await biApi.getDefaultLayout({ shopId, dashboardType: type, scope: selectedProjectId ? 'shop' : 'all' });
       if (requestId !== layoutRequestRef.current) return;
       if (layout && layout.widgets && Array.isArray(layout.widgets) && layout.widgets.length > 0) {
         const dashboardWidgets = layout.widgets.map(layoutWidgetToDashboardWidget);
@@ -480,7 +484,7 @@ export default function DashboardView({ dashboardType, definition, headerExtra }
       setWidgets(buildDefaultWidgets(type, definition));
       setCurrentLayoutId(null);
     }
-  }, [definition, selectedShopId]);
+  }, [definition, selectedProjectId]);
 
   // 保存布局（DashboardGrid 已在拖拽/调整结束时才触发 onChange，无需防抖）
   const saveLayout = useCallback(async (newWidgets: DashboardWidgetConfig[]) => {
@@ -504,8 +508,8 @@ export default function DashboardView({ dashboardType, definition, headerExtra }
           dashboardType,
           name: `${dashboardType} 默认布局`,
           widgets: layoutWidgets,
-          layout: selectedShopId === '__all__' ? { scope: 'all' } : undefined,
-          isDefault: selectedShopId !== '__all__',
+          layout: selectedProjectId ? undefined : { scope: 'all' },
+          isDefault: true,
         });
         if (created && created.id) {
           setCurrentLayoutId(created.id);
@@ -516,7 +520,7 @@ export default function DashboardView({ dashboardType, definition, headerExtra }
     } finally {
       setSaving(false);
     }
-  }, [layoutShopId, currentLayoutId, dashboardType, selectedShopId, localLayoutKey]);
+  }, [layoutShopId, currentLayoutId, dashboardType, selectedProjectId, localLayoutKey]);
 
   const handleWidgetsChange = useCallback((newWidgets: DashboardWidgetConfig[]) => {
     setWidgets(newWidgets);
@@ -538,14 +542,14 @@ export default function DashboardView({ dashboardType, definition, headerExtra }
         shopId: layoutShopId,
         dashboardType,
         name: `${dashboardType} 管理模板`,
-        layout: selectedShopId === '__all__' ? { scope: 'all' } : undefined,
+        layout: selectedProjectId ? undefined : { scope: 'all' },
         widgets: widgets.map(dashboardWidgetToLayoutWidget),
       });
       message.success('已下发为全局模板，未自定义过布局的账号默认使用该配置');
     } catch {
       message.error('下发失败，请重试');
     }
-  }, [layoutShopId, dashboardType, selectedShopId, widgets]);
+  }, [layoutShopId, dashboardType, selectedProjectId, widgets]);
 
   // 切换看板版本时加载对应布局
   useEffect(() => {
