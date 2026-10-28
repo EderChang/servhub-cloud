@@ -6,6 +6,7 @@ import {
   Drawer,
   Dropdown,
   Empty,
+  Input,
   Modal,
   Popconfirm,
   Segmented,
@@ -13,6 +14,7 @@ import {
   Table,
   Tag,
   Tooltip,
+  Upload,
   message,
 } from 'antd';
 import {
@@ -26,7 +28,9 @@ import {
   DeleteOutlined,
   DownloadOutlined,
   DownOutlined,
+  ExportOutlined,
   FundOutlined,
+  ImportOutlined,
   InfoCircleOutlined,
   MoreOutlined,
   SettingOutlined,
@@ -36,6 +40,7 @@ import { useNavigate, useSearchParams } from 'react-router-dom';
 import dayjs, { Dayjs } from 'dayjs';
 import FilterBar, { type PeriodType } from './components/FilterBar';
 import UploadModal from './components/UploadModal';
+import DashboardHeader from './components/DashboardHeader';
 import KpiCard from './components/KpiCard';
 import LineChart from './components/LineChart';
 import BarChart from './components/BarChart';
@@ -56,13 +61,28 @@ import './bi-center-v2.css';
 type V2DashboardType = 'operation' | 'service';
 
 const AUTO_REFRESH_STORAGE_KEY = 'bi:auto-refresh-seconds';
-const VIEW_STORAGE_KEY = 'bi:v2:view-settings';
+const VIEWS_STORAGE_KEY = 'bi:v2:views';
+const ACTIVE_VIEW_KEY = 'bi:v2:active-view';
 
-type PanelKey = 'kpi' | 'trend' | 'structure' | 'rank' | 'anomaly' | 'detail' | 'quality';
+type PanelKey = 'kpi' | 'trend' | 'structure' | 'rank' | 'anomaly' | 'detail';
 
 interface PanelSetting {
   key: PanelKey;
   visible: boolean;
+}
+
+interface SavedView {
+  id: string;
+  name: string;
+  dashboardType: V2DashboardType;
+  panels: PanelSetting[];
+  trendMetric: string;
+  trendChartType: 'line' | 'area' | 'bar';
+  groupField: string;
+  pieMetric: string;
+  rankMetric: string;
+  anomalyThreshold: number;
+  createdAt: string;
 }
 
 const PANEL_META: Record<PanelKey, { title: string; hint: string }> = {
@@ -72,7 +92,6 @@ const PANEL_META: Record<PanelKey, { title: string; hint: string }> = {
   rank: { title: '主体排行', hint: '按当前指标降序排列' },
   anomaly: { title: '异常波动', hint: '按日环比识别异常数据' },
   detail: { title: '明细数据', hint: '当前筛选范围下的原始记录' },
-  quality: { title: '数据质量', hint: '字段完整性与数据新鲜度检查' },
 };
 
 const DEFAULT_PANELS: PanelSetting[] = [
@@ -82,7 +101,6 @@ const DEFAULT_PANELS: PanelSetting[] = [
   { key: 'rank', visible: true },
   { key: 'anomaly', visible: true },
   { key: 'detail', visible: true },
-  { key: 'quality', visible: true },
 ];
 
 const PANEL_TYPE_OPTIONS = [
@@ -97,39 +115,79 @@ const ANOMALY_THRESHOLD_OPTIONS = [
   { value: 50, label: '波动 ≥ 50%' },
 ];
 
-function readPanels(): PanelSetting[] {
-  try {
-    const raw = window.localStorage.getItem(VIEW_STORAGE_KEY);
-    if (!raw) return DEFAULT_PANELS;
-    const parsed = JSON.parse(raw);
-    if (!Array.isArray(parsed)) return DEFAULT_PANELS;
-    const known = parsed
-      .filter((item) => item && typeof item.key === 'string' && item.key in PANEL_META)
-      .map((item) => ({ key: item.key as PanelKey, visible: item.visible !== false }));
-    const missing = DEFAULT_PANELS.filter((item) => !known.some((saved) => saved.key === item.key));
-    const merged = [...known, ...missing];
-    return merged.length > 0 ? merged : DEFAULT_PANELS;
-  } catch {
-    return DEFAULT_PANELS;
-  }
-}
-
 function readAutoRefreshSeconds(): number {
   const raw = window.localStorage.getItem(AUTO_REFRESH_STORAGE_KEY);
   const parsed = Number(raw);
   return [0, 30, 60, 300, 600].includes(parsed) ? parsed : 60;
 }
 
+function readViews(): SavedView[] {
+  try {
+    const raw = window.localStorage.getItem(VIEWS_STORAGE_KEY);
+    if (!raw) return [];
+    const parsed = JSON.parse(raw);
+    if (!Array.isArray(parsed)) return [];
+    return parsed.filter((item) => item && typeof item.id === 'string' && typeof item.name === 'string');
+  } catch {
+    return [];
+  }
+}
+
+function writeViews(views: SavedView[]) {
+  try {
+    window.localStorage.setItem(VIEWS_STORAGE_KEY, JSON.stringify(views));
+  } catch {
+    message.warning('自定义视图保存失败：本地存储不可用');
+  }
+}
+
+function readActiveViewId(dashboardType: string): string | null {
+  try {
+    return window.localStorage.getItem(`${ACTIVE_VIEW_KEY}:${dashboardType}`);
+  } catch { return null; }
+}
+
+function writeActiveViewId(dashboardType: string, id: string) {
+  try {
+    window.localStorage.setItem(`${ACTIVE_VIEW_KEY}:${dashboardType}`, id);
+  } catch { /* 忽略 */ }
+}
+
 function isV2DashboardType(value: string | null): value is V2DashboardType {
   return value === 'operation' || value === 'service';
 }
 
-/** 从指标集合里挑选命中的字段（大小写不敏感），用于主题排行和饼图 */
-function pickMetricKey(metrics: Record<string, any> | undefined, preferred: string): string {
-  const keys = Object.keys(metrics ?? {});
-  if (keys.length === 0) return preferred;
-  const matched = keys.find((key) => key.toLowerCase() === preferred.toLowerCase());
-  return matched ?? keys[0];
+/** 从所有主体的 metrics 里遍历找字段（大小写不敏感），避免第一个主体没有该字段时退回错误 */
+function pickMetricKey(subjects: any[], preferred: string): string {
+  const target = preferred.toLowerCase();
+  for (const subject of subjects) {
+    const keys = Object.keys(subject?.metrics ?? {});
+    for (const key of keys) {
+      if (key.toLowerCase() === target) return key;
+    }
+  }
+  // 兜底：第一个主体的第一个 metric key
+  const first = subjects[0];
+  const keys = Object.keys(first?.metrics ?? {});
+  return keys[0] ?? preferred;
+}
+
+/** 把后端 detail records 拍平：把 record.data 里的字段展开到顶层，去掉 __bi_ 前缀的内部字段 */
+function flattenDetailRecord(record: any): Record<string, unknown> {
+  const data = record?.data ?? {};
+  const result: Record<string, unknown> = {};
+  for (const [key, value] of Object.entries(data)) {
+    if (key.startsWith('__bi_')) continue;
+    if (key === 'data') continue;
+    result[key] = value;
+  }
+  // recordDate 和 subject 字段如果不在 data 里，补一下
+  if (record?.recordDate) result['日期'] = record.recordDate;
+  if (record?.subjectName) result['主体名称'] = record.subjectName;
+  if (record?.subjectKey) result['主体ID'] = record.subjectKey;
+  if (record?.groupKey) result['分组'] = record.groupKey;
+  if (record?.id) result['原始ID'] = record.id;
+  return result;
 }
 
 export default function BiCenterV2() {
@@ -167,8 +225,12 @@ export default function BiCenterV2() {
   const [lastUpdatedAt, setLastUpdatedAt] = useState<number | null>(null);
   const requestIdRef = useRef(0);
 
-  const [panels, setPanels] = useState<PanelSetting[]>(readPanels);
+  const [panels, setPanels] = useState<PanelSetting[]>(DEFAULT_PANELS);
   const [viewDrawerOpen, setViewDrawerOpen] = useState(false);
+  const [customViewModalOpen, setCustomViewModalOpen] = useState(false);
+  const [customViewName, setCustomViewName] = useState('');
+  const [customViews, setCustomViews] = useState<SavedView[]>([]);
+  const [activeViewId, setActiveViewId] = useState<string | null>(null);
   const [uploadModalOpen, setUploadModalOpen] = useState(false);
   const [datasetModalOpen, setDatasetModalOpen] = useState(false);
 
@@ -218,7 +280,7 @@ export default function BiCenterV2() {
     setSearchParams(nextParams, { replace: true });
   };
 
-  // 切换看板版本时清空局部指标选择，避免沿用上一个看板的字段
+  // 切换看板版本时清空局部指标选择，避免沿用上一个看板的字段；同时加载该看板类型的已保存视图
   useEffect(() => {
     setTrendMetric('');
     setPieMetric('');
@@ -228,6 +290,23 @@ export default function BiCenterV2() {
     setActiveFilters([]);
     setDateRange(null);
     setDetailPage(1);
+    const allViews = readViews();
+    setCustomViews(allViews);
+    const scoped = allViews.filter((view) => view.dashboardType === dashboardType);
+    setActiveViewId(readActiveViewId(dashboardType) ?? scoped[0]?.id ?? null);
+    if (scoped.length > 0) {
+      const active = scoped.find((v) => v.id === (readActiveViewId(dashboardType) ?? scoped[0].id));
+      if (active) {
+        setPanels(active.panels);
+        setTrendChartType(active.trendChartType);
+        setAnomalyThreshold(active.anomalyThreshold);
+        // metric 选择保留当前（等数据加载后再看），但把选择器的 state 清掉以避免跨看板残留
+      }
+    } else {
+      setPanels(DEFAULT_PANELS);
+      setTrendChartType('line');
+      setAnomalyThreshold(25);
+    }
   }, [dashboardType]);
 
   const definition = useMemo(
@@ -452,17 +531,9 @@ export default function BiCenterV2() {
     return () => window.clearInterval(timer);
   }, [autoRefreshSeconds]);
 
-  // 显示隐藏与排序设置仅在挂载时读取一次
-  const updatePanels = (next: PanelSetting[]) => {
-    setPanels(next);
-    try {
-      window.localStorage.setItem(VIEW_STORAGE_KEY, JSON.stringify(next));
-    } catch {
-      message.warning('视图设置保存失败：本地存储不可用');
-    }
-  };
+  // 面板顺序/显隐调整：仅改内存态，等用户"保存自定义视图"时才持久化
+  const updatePanels = (next: PanelSetting[]) => setPanels(next);
 
-  // ── 视图设置：显示隐藏与排序 ──
   const movePanel = (key: PanelKey, direction: -1 | 1) => {
     const index = panels.findIndex((panel) => panel.key === key);
     const target = index + direction;
@@ -474,6 +545,90 @@ export default function BiCenterV2() {
 
   const togglePanel = (key: PanelKey, visible: boolean) => {
     updatePanels(panels.map((panel) => (panel.key === key ? { ...panel, visible } : panel)));
+  };
+
+  // ── 自定义视图：保存 / 加载 / 导入 / 导出 ──
+  const buildCurrentView = useCallback((name: string): SavedView => ({
+    id: `v_${Date.now()}_${Math.random().toString(36).slice(2, 7)}`,
+    name,
+    dashboardType,
+    panels,
+    trendMetric,
+    trendChartType,
+    groupField,
+    pieMetric,
+    rankMetric,
+    anomalyThreshold,
+    createdAt: dayjs().format('YYYY-MM-DD HH:mm:ss'),
+  }), [dashboardType, panels, trendMetric, trendChartType, groupField, pieMetric, rankMetric, anomalyThreshold]);
+
+  const saveCurrentAsView = () => {
+    const name = customViewName.trim() || `${dashboardType === 'service' ? '客服' : '运营'}看板·${dayjs().format('MM-DD')}`;
+    const next = buildCurrentView(name);
+    const allViews = [...customViews, next];
+    setCustomViews(allViews);
+    writeViews(allViews);
+    setActiveViewId(next.id);
+    writeActiveViewId(dashboardType, next.id);
+    setCustomViewName('');
+    setCustomViewModalOpen(false);
+    message.success(`已保存自定义视图「${name}」`);
+  };
+
+  const applySavedView = (view: SavedView) => {
+    setPanels(view.panels);
+    setTrendChartType(view.trendChartType);
+    setAnomalyThreshold(view.anomalyThreshold);
+    setTrendMetric(view.trendMetric);
+    setGroupField(view.groupField);
+    setPieMetric(view.pieMetric);
+    setRankMetric(view.rankMetric);
+    setActiveViewId(view.id);
+    writeActiveViewId(dashboardType, view.id);
+    message.success(`已加载视图「${view.name}」`);
+  };
+
+  const deleteSavedView = (id: string) => {
+    const allViews = customViews.filter((v) => v.id !== id);
+    setCustomViews(allViews);
+    writeViews(allViews);
+    if (activeViewId === id) {
+      setActiveViewId(null);
+      writeActiveViewId(dashboardType, '');
+    }
+    message.success('视图已删除');
+  };
+
+  const exportViews = () => {
+    const blob = new Blob([JSON.stringify(customViews, null, 2)], { type: 'application/json' });
+    const url = window.URL.createObjectURL(blob as unknown as Blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = `bi-v2-views_${dashboardType}_${dayjs().format('YYYYMMDD')}.json`;
+    document.body.appendChild(a);
+    a.click();
+    a.remove();
+    window.setTimeout(() => window.URL.revokeObjectURL(url), 1000);
+  };
+
+  const importViewsFile = (file: File) => {
+    const reader = new FileReader();
+    reader.onload = () => {
+      try {
+        const parsed = JSON.parse(String(reader.result));
+        if (!Array.isArray(parsed)) throw new Error('文件格式不对');
+        const valid = parsed.filter((item) => item && typeof item.id === 'string' && typeof item.name === 'string');
+        if (valid.length === 0) throw new Error('没有有效的视图数据');
+        const merged = [...customViews.filter((v) => !valid.some((newView) => newView.id === v.id)), ...valid];
+        setCustomViews(merged);
+        writeViews(merged);
+        message.success(`已导入 ${valid.length} 个自定义视图`);
+      } catch (err) {
+        message.error(`导入失败：${err instanceof Error ? err.message : '文件格式不对'}`);
+      }
+    };
+    reader.readAsText(file);
+    return false;
   };
 
   const handleProjectChange = (value: string) => {
@@ -641,25 +796,43 @@ export default function BiCenterV2() {
 
   const anomalyRows = useMemo(() => (anomalyData?.anomalies || []).slice(0, 50), [anomalyData]);
 
+  // 明细数据列：先把 record.data 拍平再收集字段，去掉 __bi_ 内部字段，把长 JSON 字符串裁短
   const detailColumns = useMemo(() => {
-    const first = detailRecords[0];
+    const flattened = detailRecords.map(flattenDetailRecord);
+    const first = flattened[0];
     if (!first) return [];
-    const keys = Object.keys(first).filter((key) => !key.startsWith('__bi_'));
+    const preferredOrder = ['原始ID', '日期', '主体名称', '主体ID', '分组'];
+    const keys = Object.keys(first).filter((key) => !key.startsWith('__bi_') && key !== 'data');
+    keys.sort((a, b) => {
+      const ia = preferredOrder.indexOf(a);
+      const ib = preferredOrder.indexOf(b);
+      if (ia >= 0 && ib >= 0) return ia - ib;
+      if (ia >= 0) return -1;
+      if (ib >= 0) return 1;
+      return a.localeCompare(b);
+    });
     return keys.map((key) => {
-      const sample = detailRecords.find((record) => record[key] != null)?.[key];
+      const sample = flattened.find((record) => record[key] != null)?.[key];
       const numeric = isNumericTableValue(sample) || typeof sample === 'number';
-      const isDate = key === 'recordDate' || key === 'date';
-      const isSubject = key === 'subjectName' || key === 'subjectKey';
+      const isDate = key === '日期' || key === 'recordDate' || key === 'date';
+      const isSubject = key === '主体名称' || key === '主体ID';
       return {
-        title: isDate ? '日期' : isSubject ? (key === 'subjectName' ? `${subjectLabel}名称` : `${subjectLabel}ID`) : key,
+        title: key === '主体名称' ? `${subjectLabel}名称` : key === '主体ID' ? `${subjectLabel}ID` : key,
         dataIndex: key,
         key,
         align: numeric ? 'right' as const : 'left' as const,
-        width: isDate ? 120 : isSubject ? 180 : undefined,
+        width: isDate ? 110 : isSubject ? 160 : undefined,
+        ellipsis: true,
         render: (value: unknown) => formatTableValue(value),
       };
     });
   }, [detailRecords, subjectLabel]);
+
+  // 明细表格数据源：把 record.data 拍平，让上传表格里的字段直接成列
+  const flattenedDetailRecords = useMemo(
+    () => detailRecords.map((record) => flattenDetailRecord(record)),
+    [detailRecords],
+  );
 
   const projectOptions = [
     { value: '', label: '全部项目（跨项目汇总）' },
@@ -1052,9 +1225,9 @@ export default function BiCenterV2() {
           <div className="bi-v2-table-body">
             <Table
               size="small"
-              rowKey={(row: any, index) => `${row.recordDate}-${row.subjectKey}-${index}`}
-              loading={loading && detailRecords.length === 0}
-              dataSource={detailRecords}
+              rowKey={(row: any, index) => `${row['原始ID'] ?? row['日期'] ?? ''}-${index}`}
+              loading={loading && flattenedDetailRecords.length === 0}
+              dataSource={flattenedDetailRecords}
               columns={detailColumns as any}
               scroll={{ x: 'max-content', y: 360 }}
               pagination={{
@@ -1155,44 +1328,75 @@ export default function BiCenterV2() {
   }
 
   const visiblePanels = panels.filter((panel) => panel.visible);
+  const scopedViews = customViews.filter((view) => view.dashboardType === dashboardType);
+
+  const headerExtra = (
+    <Space size={8} wrap>
+      <Segmented
+        size="small"
+        options={dashboardOptions}
+        value={dashboardType}
+        onChange={handleDashboardChange}
+      />
+      <Dropdown
+        menu={{
+          items: [
+            { type: 'group', label: '自定义视图（保存在当前浏览器）' },
+            ...(scopedViews.length === 0
+              ? [{ key: 'none', disabled: true, label: '还没有保存的视图，先调整面板和指标后点"保存当前"' }]
+              : scopedViews.map((view) => ({
+                  key: view.id,
+                  label: (
+                    <Space size={6}>
+                      <span>{view.name}</span>
+                      {activeViewId === view.id ? <Tag color="blue">当前</Tag> : null}
+                      <Popconfirm
+                        title="删除自定义视图"
+                        description={`删除「${view.name}」后不可恢复，确定继续？`}
+                        okText="删除"
+                        cancelText="取消"
+                        okButtonProps={{ danger: true }}
+                        onConfirm={(e) => { e?.stopPropagation(); e?.preventDefault(); deleteSavedView(view.id); }}
+                      >
+                        <Button size="small" type="text" danger icon={<DeleteOutlined />} onClick={(e) => e.stopPropagation()} />
+                      </Popconfirm>
+                    </Space>
+                  ),
+                  onClick: () => applySavedView(view),
+                }))),
+            { type: 'divider' },
+            { key: 'save', icon: <ExportOutlined />, label: '保存当前为视图', onClick: () => setCustomViewModalOpen(true) },
+            { key: 'export-all', icon: <DownloadOutlined />, label: '导出所有视图', onClick: exportViews },
+          ],
+        }}
+        placement="bottomRight"
+      >
+        <Button icon={<AppstoreOutlined />}>
+          自定义视图 {scopedViews.length > 0 ? `(${scopedViews.length})` : ''} <DownOutlined className="bi-action-chevron" />
+        </Button>
+      </Dropdown>
+      <Button icon={<SettingOutlined />} onClick={() => setViewDrawerOpen(true)}>
+        视图设置
+      </Button>
+      <Tooltip title="返回经典 BI 中心（布局拖拽、模板下发等）">
+        <Button
+          type="text"
+          icon={<ArrowLeftOutlined />}
+          onClick={() => navigate(`/bi/commerce?view=${dashboardType}`)}
+        >
+          经典版
+        </Button>
+      </Tooltip>
+    </Space>
+  );
 
   return (
     <div className="bi-dashboard-page bi-v2-page">
-      <header className="bi-v2-hero">
-        <div className="bi-v2-hero-main">
-          <div className="bi-v2-hero-copy">
-            <span className="bi-v2-eyebrow">BI CENTER · V2</span>
-            <h1>{definition?.name ? `${definition.name}数据看板` : 'BI 中心 · 数据看板'}</h1>
-            <p>
-              {currentProject?.name ? `${currentProject.name} · ` : '跨项目汇总 · '}
-              {shopLabel} · {periodLabel}
-            </p>
-            <span className="bi-v2-updated">
-              {lastUpdatedAt ? `数据更新于 ${dayjs(lastUpdatedAt).format('HH:mm:ss')}` : '等待数据加载'}
-            </span>
-          </div>
-          <div className="bi-v2-hero-actions">
-            <Segmented
-              size="small"
-              options={dashboardOptions}
-              value={dashboardType}
-              onChange={handleDashboardChange}
-            />
-            <Button icon={<SettingOutlined />} onClick={() => setViewDrawerOpen(true)}>
-              视图设置
-            </Button>
-            <Tooltip title="返回经典 BI 中心（布局拖拽、模板下发等）">
-              <Button
-                type="text"
-                icon={<ArrowLeftOutlined />}
-                onClick={() => navigate(`/bi/commerce?view=${dashboardType}`)}
-              >
-                经典版
-              </Button>
-            </Tooltip>
-          </div>
-        </div>
-      </header>
+      <DashboardHeader
+        dashboardType={dashboardType}
+        dashboardName={definition?.name}
+        extra={headerExtra}
+      />
 
       <FilterBar
         periodType={periodType}
@@ -1257,14 +1461,21 @@ export default function BiCenterV2() {
         title="视图设置"
         open={viewDrawerOpen}
         onClose={() => setViewDrawerOpen(false)}
-        width={360}
+        width={380}
         extra={(
-          <Button size="small" onClick={() => updatePanels(DEFAULT_PANELS)}>
-            恢复默认
-          </Button>
+          <Space size={4}>
+            <Upload
+              accept=".json"
+              showUploadList={false}
+              beforeUpload={importViewsFile}
+            >
+              <Button size="small" icon={<ImportOutlined />}>导入视图</Button>
+            </Upload>
+            <Button size="small" onClick={() => updatePanels(DEFAULT_PANELS)}>恢复默认</Button>
+          </Space>
         )}
       >
-        <p className="bi-v2-drawer-tip">选择要显示的模块，并调整上下顺序；设置仅保存在当前浏览器。</p>
+        <p className="bi-v2-drawer-tip">调整模块显隐和上下顺序后，点「自定义视图 → 保存当前为视图」可持久化。</p>
         <div className="bi-v2-view-list">
           {panels.map((panel, index) => (
             <div className="bi-v2-view-item" key={panel.key}>
@@ -1306,6 +1517,37 @@ export default function BiCenterV2() {
           { value: 'service', label: '客服看板' },
         ]}
       />
+
+      <Modal
+        title="保存当前为自定义视图"
+        open={customViewModalOpen}
+        onCancel={() => setCustomViewModalOpen(false)}
+        onOk={saveCurrentAsView}
+        okText="保存"
+        cancelText="取消"
+        width={460}
+      >
+        <div style={{ display: 'flex', flexDirection: 'column', gap: 12 }}>
+          <div>
+            <div style={{ marginBottom: 6, fontSize: 12, color: 'rgba(0,0,0,0.65)' }}>视图名称</div>
+            <Input
+              placeholder="例如：运营看板·双十一、客服看板·日常监控"
+              value={customViewName}
+              onChange={(event) => setCustomViewName(event.target.value)}
+              onPressEnter={saveCurrentAsView}
+              autoFocus
+            />
+          </div>
+          <div style={{ fontSize: 12, color: 'rgba(0,0,0,0.55)', lineHeight: 1.7 }}>
+            视图会记录当前面板的顺序与显隐、趋势指标/分组/图表类型、结构与排行的指标、异常波动阈值等配置；数据范围（项目、店铺、日期、数据集）不会保存在视图里，每次打开仍需手动选择。
+          </div>
+          {scopedViews.length > 0 ? (
+            <div style={{ fontSize: 12, color: 'rgba(0,0,0,0.55)' }}>
+              当前看板类型下已有 {scopedViews.length} 个视图，<a onClick={exportViews}>点击导出为 JSON</a> 可跨浏览器迁移。
+            </div>
+          ) : null}
+        </div>
+      </Modal>
 
       <Modal
         title="数据集管理"
