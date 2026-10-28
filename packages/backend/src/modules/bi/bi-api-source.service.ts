@@ -120,7 +120,13 @@ export class BiApiSourceService {
     user: AuthenticatedUser,
   ) {
     this.assertSourceType(dto.sourceType);
-    this.validateConfig(dto.sourceType, dto.config);
+    try {
+      this.validateConfig(dto.sourceType, dto.config);
+    } catch (error) {
+      const reason = error instanceof Error ? error.message : String(error);
+      console.warn(`[bi-api-source] 创建数据源配置校验失败（${dto.sourceType}）：${reason}；config keys=${Object.keys(dto.config ?? {}).join(',')}`);
+      throw error;
+    }
     if (dto.sourceType === 'internal_entity') {
       await this.assertInternalEntityAccess(dto.config, user);
     }
