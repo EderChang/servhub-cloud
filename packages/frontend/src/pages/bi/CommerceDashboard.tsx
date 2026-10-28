@@ -1,13 +1,15 @@
 import { useEffect, useMemo, useState } from 'react';
-import { Alert, Button, Segmented, Spin, Tooltip } from 'antd';
+import { Alert, Segmented, Spin } from 'antd';
 import {
+  AppstoreOutlined,
   CustomerServiceOutlined,
   FundOutlined,
   LineChartOutlined,
 } from '@ant-design/icons';
-import { useNavigate, useSearchParams } from 'react-router-dom';
+import { useSearchParams } from 'react-router-dom';
 import DashboardView from './components/DashboardView';
 import type { DashboardType } from './components/DashboardHeader';
+import type { BiViewMode } from './components/DashboardView';
 import { biApi } from '../../api';
 
 type CommerceDashboardType = 'operation' | 'service';
@@ -33,15 +35,45 @@ const DASHBOARD_OPTIONS = [
   },
 ] as const;
 
+const VIEW_MODE_OPTIONS: Array<{
+  label: JSX.Element;
+  value: BiViewMode;
+}> = [
+  {
+    label: (
+      <span className="bi-dashboard-switcher-label">
+        <AppstoreOutlined />
+        画布视图
+      </span>
+    ),
+    value: 'canvas',
+  },
+  {
+    label: (
+      <span className="bi-dashboard-switcher-label">
+        <LineChartOutlined />
+        分析视图
+      </span>
+    ),
+    value: 'analysis',
+  },
+];
+
 function isCommerceDashboardType(value: string | null): value is CommerceDashboardType {
   return value === 'operation' || value === 'service';
 }
 
+const VIEW_MODE_STORAGE_KEY = 'bi:view-mode';
+
+function readViewMode(): BiViewMode {
+  const saved = window.localStorage.getItem(VIEW_MODE_STORAGE_KEY);
+  return saved === 'analysis' ? 'analysis' : 'canvas';
+}
+
 export default function CommerceDashboard() {
   const [searchParams, setSearchParams] = useSearchParams();
-  const navigate = useNavigate();
-  // 停用的看板不再出现在切换器里，也不允许通过 URL 直接访问
   const [activeKeys, setActiveKeys] = useState<string[] | null>(null);
+  const [viewMode, setViewMode] = useState<BiViewMode>(readViewMode);
 
   useEffect(() => {
     void biApi
@@ -55,6 +87,14 @@ export default function CommerceDashboard() {
       })
       .catch(() => setActiveKeys(['operation', 'service']));
   }, []);
+
+  useEffect(() => {
+    try {
+      window.localStorage.setItem(VIEW_MODE_STORAGE_KEY, viewMode);
+    } catch {
+      /* 本地存储不可用时静默跳过 */
+    }
+  }, [viewMode]);
 
   const options = useMemo(
     () => DASHBOARD_OPTIONS.filter((option) => !activeKeys || activeKeys.includes(option.value)),
@@ -103,24 +143,22 @@ export default function CommerceDashboard() {
   return (
     <DashboardView
       dashboardType={dashboardType as DashboardType}
+      viewMode={viewMode}
+      onViewModeChange={setViewMode}
       headerExtra={(
-        <div className="bi-dashboard-switcher" aria-label="数据看板切换">
+        <div className="bi-dashboard-switcher" aria-label="看板与视图切换">
           <Segmented
             size="small"
             options={[...options]}
             value={dashboardType}
             onChange={handleDashboardChange}
           />
-          <Tooltip title="打开 BI 中心新版看板">
-            <Button
-              size="small"
-              type="link"
-              icon={<LineChartOutlined />}
-              onClick={() => navigate(`/bi/center-v2?view=${dashboardType}`)}
-            >
-              新版看板
-            </Button>
-          </Tooltip>
+          <Segmented
+            size="small"
+            options={VIEW_MODE_OPTIONS}
+            value={viewMode}
+            onChange={(value) => setViewMode(String(value) as BiViewMode)}
+          />
         </div>
       )}
     />

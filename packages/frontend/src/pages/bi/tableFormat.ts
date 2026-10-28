@@ -55,3 +55,21 @@ export function isNumericTableValue(value: unknown): boolean {
   const cleaned = value.replace(/[,，\s]/g, '').replace(/%$/, '');
   return cleaned !== '' && Number.isFinite(Number(cleaned));
 }
+
+/** 把后端 detail records 拍平：把 record.data 里的字段展开到顶层，去掉 __bi_ 前缀的内部字段。
+ * 画布视图的 DataTable widget 和分析视图的明细数据共用，保证两边列结构一致。 */
+export function flattenDetailRecord(record: any): Record<string, unknown> {
+  const data = record?.data ?? {};
+  const result: Record<string, unknown> = {};
+  for (const [key, value] of Object.entries(data)) {
+    if (key.startsWith('__bi_')) continue;
+    if (key === 'data') continue;
+    result[key] = value;
+  }
+  if (record?.recordDate) result['日期'] = record.recordDate;
+  if (record?.subjectName) result['主体名称'] = record.subjectName;
+  if (record?.subjectKey) result['主体ID'] = record.subjectKey;
+  if (record?.groupKey) result['分组'] = record.groupKey;
+  if (record?.id) result['原始ID'] = record.id;
+  return result;
+}

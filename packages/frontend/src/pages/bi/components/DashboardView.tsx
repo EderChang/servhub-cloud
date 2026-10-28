@@ -1,10 +1,12 @@
 import { Component, useState, useEffect, useCallback, useMemo, useRef, type ErrorInfo, type ReactNode } from 'react';
-import { Alert, Spin, Empty, Button, Space, message, Modal, Table, Popconfirm, Dropdown } from 'antd';
+import { Alert, Segmented, Spin, Empty, Button, Space, message, Modal, Table, Popconfirm, Dropdown } from 'antd';
 import {
   AppstoreOutlined,
   CheckCircleFilled,
   DownloadOutlined,
   DownOutlined,
+  FundOutlined,
+  LineChartOutlined,
   PictureOutlined,
   DatabaseOutlined,
   DeleteOutlined,
@@ -47,6 +49,7 @@ import {
 } from '../kpiConfig';
 import { formatTableValue, isNumericTableValue } from '../tableFormat';
 import { exportDashboardSnapshot } from '../snapshotExport';
+import AnalysisView from '../AnalysisView';
 
 const AUTO_REFRESH_STORAGE_KEY = 'bi:auto-refresh-seconds';
 const AUTO_REFRESH_CHOICES = [0, 30, 60, 300, 600];
@@ -55,10 +58,14 @@ function readAutoRefreshSeconds(): number {
   return AUTO_REFRESH_CHOICES.includes(saved) ? saved : 60;
 }
 
+export type BiViewMode = 'canvas' | 'analysis';
+
 interface DashboardViewProps {
   dashboardType: DashboardType;
   definition?: BiDashboardDefinition;
   headerExtra?: ReactNode;
+  viewMode?: BiViewMode;
+  onViewModeChange?: (mode: BiViewMode) => void;
 }
 
 class DashboardWidgetBoundary extends Component<
@@ -194,7 +201,7 @@ function buildDefaultWidgets(
   return widgets;
 }
 
-export default function DashboardView({ dashboardType, definition, headerExtra }: DashboardViewProps) {
+export default function DashboardView({ dashboardType, definition, headerExtra, viewMode = 'canvas', onViewModeChange }: DashboardViewProps) {
   const dashboardPageRef = useRef<HTMLDivElement>(null);
   const [loading, setLoading] = useState(false);
   // 自动刷新：默认 1 分钟，可切换为 30 秒 / 5 分钟 / 关闭
@@ -226,6 +233,7 @@ export default function DashboardView({ dashboardType, definition, headerExtra }
   const [trendData, setTrendData] = useState<BiTrendData | null>(null);
   const [subjectList, setSubjectList] = useState<any[]>([]);
   const [metaInfo, setMetaInfo] = useState<any>(null);
+  const [anomalyData, setAnomalyData] = useState<any>(null);
   const [activeFilters, setActiveFilters] = useState<FilterCondition[]>([]);
   // 客服看板以客服为维度：客服名称来自表格列（或「维度映射」指定的列）
   const [selectedAgent, setSelectedAgent] = useState('');
@@ -590,6 +598,7 @@ export default function DashboardView({ dashboardType, definition, headerExtra }
         setDetailRecords(cached.data.detail);
         setDetailTotal(cached.data.detailTotal);
         if (cached.data.meta) setMetaInfo(cached.data.meta);
+        if ((cached.data as any).anomaly) setAnomalyData((cached.data as any).anomaly);
         setLoading(false);
         // 后台静默刷新
         setTimeout(() => loadData({ skipCache: true }), 100);
@@ -642,7 +651,7 @@ export default function DashboardView({ dashboardType, definition, headerExtra }
         ? resolveKpiMetricField(kpiRes.metrics ?? {}, primaryConfig)
         : getPrimaryMetric(dashboardType, definition);
 
-      const [trendRes, subjectRes, detailRes] = await Promise.all([
+      const [trendRes, subjectRes, detailRes, anomalyRes] = await Promise.all([
         biApi.getTrend({ ...params, metricField }).catch(() => null),
         biApi.getSubjectList({ ...params, limit: 10, offset: 0 }).catch(() => null),
         biApi.getDetailRecords({
@@ -650,6 +659,8 @@ export default function DashboardView({ dashboardType, definition, headerExtra }
           limit: detailPageSize,
           offset: (detailPage - 1) * detailPageSize,
         }).catch(() => null),
+        // 异常波动：画布/分析视图共用同一套后端计算，避免前端重复实现
+        biApi.getAnomalies({ ...params, threshold: 25 }).catch(() => null),
       ]);
 
       if (requestId !== dataRequestIdRef.current) return;
@@ -660,6 +671,7 @@ export default function DashboardView({ dashboardType, definition, headerExtra }
         setDetailRecords(detailRes?.items || []);
         setDetailTotal(detailRes?.total || 0);
       }
+      setAnomalyData(anomalyRes ?? null);
       // 写入本地缓存
       writeCache(buildCacheKey('main'), {
         kpi: kpiRes ?? null,
@@ -668,6 +680,7 @@ export default function DashboardView({ dashboardType, definition, headerExtra }
         detail: detailRes?.items || [],
         detailTotal: detailRes?.total || 0,
         meta: metaRes ?? null,
+        anomaly: anomalyRes ?? null,
       });
       setLastUpdatedAt(Date.now());
     } catch (e) {
@@ -1495,6 +1508,30 @@ export default function DashboardView({ dashboardType, definition, headerExtra }
         extraActions={dataOperationAction}
       />
 
+      {viewMode === 'analysis' ? (
+        <AnalysisView
+          dashboardType={dashboardType}
+          definition={definition}
+          loading={loading}
+          lastUpdatedAt={lastUpdatedAt}
+          kpiData={kpiData}
+          trendData={trendData}
+          subjectList={subjectList}
+          anomalyData={anomalyData}
+          metaInfo={metaInfo}
+          detailRecords={detailRecords}
+          detailTotal={detailTotal}
+          detailPage={detailPage}
+          detailPageSize={detailPageSize}
+          availableFields={dimensionFilterFields}
+          periodLabel={periodLabel}
+          activeFilters={activeFilters}
+          selectedShopId={selectedShopId}
+          selectedProjectId={selectedProjectId}
+          selectedDatasetId={selectedDatasetId}
+          onDetailPageChange={(page, pageSize) => { setDetailPage(page); setDetailPageSize(pageSize); }}
+        />
+      ) : (
       <section className="bi-analysis-workspace" aria-label="可视化分析画布">
         <div className="bi-analysis-heading">
           <div className="bi-analysis-heading-copy">
@@ -1549,6 +1586,7 @@ export default function DashboardView({ dashboardType, definition, headerExtra }
           </Spin>
         )}
       </section>
+      )}
 
       <UploadModal
         open={uploadModalOpen}

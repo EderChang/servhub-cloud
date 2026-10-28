@@ -95,6 +95,33 @@ export function subjectLabelOf(dashboardType: string): string {
   return '主体';
 }
 
+/** 从所有主体的 metrics 里遍历找字段（大小写不敏感），避免第一个主体没有该字段时退回错误；空数组时直接返回 preferred。
+ * 画布视图和分析视图共用，防止两套指标选择逻辑。 */
+export function pickMetricKey(
+  subjects: any[] | null | undefined,
+  preferred: string,
+): string {
+  const list = Array.isArray(subjects) ? subjects : [];
+  if (list.length === 0) return preferred;
+  const target = String(preferred || '').toLowerCase();
+  // 优先精确命中
+  for (const subject of list) {
+    const metrics = subject?.metrics ?? {};
+    if (target && Object.prototype.hasOwnProperty.call(metrics, preferred)) return preferred;
+  }
+  // 遍历所有 metrics 按大小写不敏感匹配
+  for (const subject of list) {
+    const metrics = subject?.metrics ?? {};
+    for (const key of Object.keys(metrics)) {
+      if (key.toLowerCase() === target) return key;
+    }
+  }
+  // 兜底：第一个主体的第一个 metric key
+  const first = list[0];
+  const keys = Object.keys(first?.metrics ?? {});
+  return keys[0] || preferred;
+}
+
 export function calculateKpiChange(currentValue: number, previousValue: number | undefined) {
   if (!Number.isFinite(currentValue) || previousValue === undefined || !Number.isFinite(previousValue) || previousValue === 0) {
     return {

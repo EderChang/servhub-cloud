@@ -1,0 +1,989 @@
+import { useCallback, useEffect, useMemo, useState } from 'react';
+import {
+  Alert,
+  Button,
+  Checkbox,
+  Drawer,
+  Dropdown,
+  Empty,
+  Input,
+  Modal,
+  Popconfirm,
+  Segmented,
+  Space,
+  Table,
+  Tag,
+  Tooltip,
+  Upload,
+  message,
+} from 'antd';
+import {
+  AppstoreOutlined,
+  ArrowDownOutlined,
+  ArrowUpOutlined,
+  CheckCircleFilled,
+  DownloadOutlined,
+  DownOutlined,
+  ExportOutlined,
+  FundOutlined,
+  ImportOutlined,
+  InfoCircleOutlined,
+  MoreOutlined,
+  SettingOutlined,
+} from '@ant-design/icons';
+import dayjs from 'dayjs';
+import KpiCard from './components/KpiCard';
+import LineChart from './components/LineChart';
+import BarChart from './components/BarChart';
+import PieChart from './components/PieChart';
+import ServhubSelect from '../../components/ServhubSelect';
+import type { FilterCondition, FilterField } from './components/FieldFilter';
+import {
+  getKpiConfigs,
+  getPrimaryMetric,
+  pickMetricKey,
+  subjectLabelOf,
+} from './kpiConfig';
+import { flattenDetailRecord, formatTableValue, isNumericTableValue } from './tableFormat';
+import { exportDashboardSnapshot } from './snapshotExport';
+import './analysis-view.css';
+
+const VIEWS_STORAGE_KEY = 'bi:analysis:views';
+const ACTIVE_VIEW_KEY = 'bi:analysis:active-view';
+
+type PanelKey = 'kpi' | 'trend' | 'structure' | 'rank' | 'anomaly' | 'detail';
+
+interface PanelSetting {
+  key: PanelKey;
+  visible: boolean;
+}
+
+interface SavedView {
+  id: string;
+  name: string;
+  dashboardType: string;
+  panels: PanelSetting[];
+  trendMetric: string;
+  trendChartType: 'line' | 'area' | 'bar';
+  groupField: string;
+  pieMetric: string;
+  rankMetric: string;
+  anomalyThreshold: number;
+  createdAt: string;
+}
+
+const PANEL_META: Record<PanelKey, { title: string; hint: string }> = {
+  kpi: { title: '核心指标', hint: '与经典看板同一套指标口径' },
+  trend: { title: '趋势分析', hint: '按统计粒度对比上期变化' },
+  structure: { title: '结构分布', hint: '按主体维度看贡献占比' },
+  rank: { title: '主体排行', hint: '按当前指标降序排列' },
+  anomaly: { title: '异常波动', hint: '按日环比识别异常数据' },
+  detail: { title: '明细数据', hint: '当前筛选范围下的原始记录' },
+};
+
+const DEFAULT_PANELS: PanelSetting[] = [
+  { key: 'kpi', visible: true },
+  { key: 'trend', visible: true },
+  { key: 'structure', visible: true },
+  { key: 'rank', visible: true },
+  { key: 'anomaly', visible: true },
+  { key: 'detail', visible: true },
+];
+
+const PANEL_TYPE_OPTIONS = [
+  { value: 'line', label: '折线' },
+  { value: 'area', label: '面积' },
+  { value: 'bar', label: '柱状' },
+];
+
+const ANOMALY_THRESHOLD_OPTIONS = [
+  { value: 10, label: '波动 ≥ 10%' },
+  { value: 25, label: '波动 ≥ 25%' },
+  { value: 50, label: '波动 ≥ 50%' },
+];
+
+function readViews(): SavedView[] {
+  try {
+    const raw = window.localStorage.getItem(VIEWS_STORAGE_KEY);
+    if (!raw) return [];
+    const parsed = JSON.parse(raw);
+    if (!Array.isArray(parsed)) return [];
+    return parsed.filter((item) => item && typeof item.id === 'string' && typeof item.name === 'string');
+  } catch {
+    return [];
+  }
+}
+
+function writeViews(views: SavedView[]) {
+  try {
+    window.localStorage.setItem(VIEWS_STORAGE_KEY, JSON.stringify(views));
+  } catch {
+    message.warning('自定义视图保存失败：本地存储不可用');
+  }
+}
+
+function readActiveViewId(dashboardType: string): string | null {
+  try {
+    return window.localStorage.getItem(`${ACTIVE_VIEW_KEY}:${dashboardType}`);
+  } catch { return null; }
+}
+
+function writeActiveViewId(dashboardType: string, id: string) {
+  try {
+    window.localStorage.setItem(`${ACTIVE_VIEW_KEY}:${dashboardType}`, id);
+  } catch { /* 忽略 */ }
+}
+
+export interface AnalysisViewProps {
+  dashboardType: string;
+  definition?: any;
+  loading: boolean;
+  lastUpdatedAt: number | null;
+  kpiData: any;
+  trendData: any;
+  subjectList: any[];
+  anomalyData: any;
+  metaInfo: any;
+  detailRecords: any[];
+  detailTotal: number;
+  detailPage: number;
+  detailPageSize: number;
+  availableFields: FilterField[];
+  periodLabel: string;
+  activeFilters: FilterCondition[];
+  selectedShopId: string;
+  selectedProjectId: string;
+  selectedDatasetId: string;
+  onDetailPageChange: (page: number, pageSize: number) => void;
+}
+
+export default function AnalysisView(props: AnalysisViewProps) {
+  const {
+    dashboardType,
+    definition,
+    loading,
+    lastUpdatedAt,
+    kpiData,
+    trendData,
+    subjectList,
+    anomalyData,
+    availableFields,
+    periodLabel,
+    activeFilters,
+    selectedShopId,
+    selectedProjectId,
+    selectedDatasetId,
+    detailRecords,
+    detailTotal,
+    detailPage,
+    detailPageSize,
+    onDetailPageChange,
+  } = props;
+
+  const [panels, setPanels] = useState<PanelSetting[]>(DEFAULT_PANELS);
+  const [viewDrawerOpen, setViewDrawerOpen] = useState(false);
+  const [customViewModalOpen, setCustomViewModalOpen] = useState(false);
+  const [customViewName, setCustomViewName] = useState('');
+  const [customViews, setCustomViews] = useState<SavedView[]>([]);
+  const [activeViewId, setActiveViewId] = useState<string | null>(null);
+
+  const [trendMetric, setTrendMetric] = useState('');
+  const [trendChartType, setTrendChartType] = useState<'line' | 'area' | 'bar'>('line');
+  const [groupField, setGroupField] = useState('');
+  const [pieMetric, setPieMetric] = useState('');
+  const [rankMetric, setRankMetric] = useState('');
+  const [anomalyThreshold, setAnomalyThreshold] = useState(25);
+
+  const [sourceModal, setSourceModal] = useState<{
+    title: string;
+    logic: string;
+    api: string;
+    rows: Array<[string, string]>;
+    params: Record<string, unknown>;
+  } | null>(null);
+
+  // 切换看板类型时从 localStorage 读已保存视图并应用到显隐面板与全局配置
+  useEffect(() => {
+    setPanels(DEFAULT_PANELS);
+    setTrendChartType('line');
+    setAnomalyThreshold(25);
+    setTrendMetric('');
+    setPieMetric('');
+    setRankMetric('');
+    setGroupField('');
+    const allViews = readViews();
+    setCustomViews(allViews);
+    const scoped = allViews.filter((view) => view.dashboardType === dashboardType);
+    const activeId = readActiveViewId(dashboardType) ?? scoped[0]?.id ?? null;
+    setActiveViewId(activeId);
+    if (scoped.length > 0 && activeId) {
+      const active = scoped.find((v) => v.id === activeId);
+      if (active) {
+        setPanels(active.panels);
+        setTrendChartType(active.trendChartType);
+        setAnomalyThreshold(active.anomalyThreshold);
+      }
+    }
+  }, [dashboardType]);
+
+  const kpiConfigs = useMemo(() => getKpiConfigs(dashboardType, definition), [dashboardType, definition]);
+  const primaryMetric = getPrimaryMetric(dashboardType, definition);
+  const subjectLabel = subjectLabelOf(dashboardType);
+
+  // ── 面板指标与维度选项 ──
+  const metricOptions = useMemo(() => {
+    const merged = [
+      ...kpiConfigs.map((config) => ({ value: config.field, label: config.title })),
+      ...availableFields
+        .filter((field) => field.role === 'metric' || field.type === 'number')
+        .map((field) => ({ value: field.value, label: field.label })),
+    ];
+    const seen = new Set<string>();
+    return merged.filter((option) => {
+      if (seen.has(option.value)) return false;
+      seen.add(option.value);
+      return true;
+    });
+  }, [availableFields, kpiConfigs]);
+
+  const groupOptions = useMemo(() => ([
+    { value: '', label: '不分组' },
+    ...availableFields
+      .filter((field) => field.role !== 'metric' && field.type !== 'date' && field.value !== 'recordDate')
+      .map((field) => ({ value: field.value, label: field.label })),
+  ]), [availableFields]);
+
+  const effectiveTrendMetric = trendMetric || primaryMetric;
+  const effectivePieMetric = pickMetricKey(subjectList, pieMetric || primaryMetric);
+  const effectiveRankMetric = pickMetricKey(subjectList, rankMetric || primaryMetric);
+
+  const metricLabel = useCallback((field: string) => (
+    metricOptions.find((option) => option.value === field)?.label || field
+  ), [metricOptions]);
+
+  const withMetricFallback = useCallback((field: string) => (
+    metricOptions.some((option) => option.value === field)
+      ? metricOptions
+      : [{ value: field, label: `默认指标（${field}）` }, ...metricOptions]
+  ), [metricOptions]);
+
+  const trendMetricOptions = withMetricFallback(effectiveTrendMetric);
+  const pieMetricOptions = withMetricFallback(effectivePieMetric);
+  const rankMetricOptions = withMetricFallback(effectiveRankMetric);
+
+  const pieData = useMemo(() => (
+    [...subjectList]
+      .map((subject) => ({
+        name: subject.subjectName || subject.subjectKey || '未命名',
+        value: Number(subject.metrics?.[effectivePieMetric]?.sum ?? 0),
+      }))
+      .filter((item) => Number.isFinite(item.value) && item.value > 0)
+      .sort((a, b) => b.value - a.value)
+      .slice(0, 8)
+  ), [subjectList, effectivePieMetric]);
+
+  const rankData = useMemo(() => {
+    const rows = subjectList
+      .map((subject) => ({
+        name: subject.subjectName || subject.subjectKey || '未命名',
+        value: Number(subject.metrics?.[effectiveRankMetric]?.sum ?? 0),
+      }))
+      .filter((item) => Number.isFinite(item.value))
+      .sort((a, b) => b.value - a.value)
+      .slice(0, 10);
+    return {
+      categories: rows.map((row) => row.name),
+      series: [{ name: metricLabel(effectiveRankMetric), data: rows.map((row) => row.value) }],
+    };
+  }, [subjectList, effectiveRankMetric, metricLabel]);
+
+  const anomalyRows = useMemo(() => (anomalyData?.anomalies || []).slice(0, 50), [anomalyData]);
+
+  const detailColumns = useMemo(() => {
+    const flattened = detailRecords.map(flattenDetailRecord);
+    const first = flattened[0];
+    if (!first) return [];
+    const preferredOrder = ['原始ID', '日期', '主体名称', '主体ID', '分组'];
+    const keys = Object.keys(first).filter((key) => !key.startsWith('__bi_') && key !== 'data');
+    keys.sort((a, b) => {
+      const ia = preferredOrder.indexOf(a);
+      const ib = preferredOrder.indexOf(b);
+      if (ia >= 0 && ib >= 0) return ia - ib;
+      if (ia >= 0) return -1;
+      if (ib >= 0) return 1;
+      return a.localeCompare(b);
+    });
+    return keys.map((key) => {
+      const sample = flattened.find((record) => record[key] != null)?.[key];
+      const numeric = isNumericTableValue(sample) || typeof sample === 'number';
+      const isDate = key === '日期' || key === 'recordDate' || key === 'date';
+      const isSubject = key === '主体名称' || key === '主体ID';
+      return {
+        title: key === '主体名称' ? `${subjectLabel}名称` : key === '主体ID' ? `${subjectLabel}ID` : key,
+        dataIndex: key,
+        key,
+        align: numeric ? 'right' as const : 'left' as const,
+        width: isDate ? 110 : isSubject ? 160 : undefined,
+        ellipsis: true,
+        render: (value: unknown) => formatTableValue(value),
+      };
+    });
+  }, [detailRecords, subjectLabel]);
+
+  const flattenedDetailRecords = useMemo(
+    () => detailRecords.map((record) => flattenDetailRecord(record)),
+    [detailRecords],
+  );
+
+  const dateLabel = kpiData?.dateRange
+    ? `${kpiData.dateRange.startDate} ~ ${kpiData.dateRange.endDate}`
+    : '';
+
+  // ── 面板顺序 / 显隐调整 ──
+  const updatePanels = (next: PanelSetting[]) => setPanels(next);
+
+  const movePanel = (key: PanelKey, direction: -1 | 1) => {
+    const index = panels.findIndex((panel) => panel.key === key);
+    const target = index + direction;
+    if (index < 0 || target < 0 || target >= panels.length) return;
+    const next = [...panels];
+    [next[index], next[target]] = [next[target], next[index]];
+    updatePanels(next);
+  };
+
+  const togglePanel = (key: PanelKey, visible: boolean) => {
+    updatePanels(panels.map((panel) => (panel.key === key ? { ...panel, visible } : panel)));
+  };
+
+  // ── 自定义视图 ──
+  const buildCurrentView = useCallback((name: string): SavedView => ({
+    id: `v_${Date.now()}_${Math.random().toString(36).slice(2, 7)}`,
+    name,
+    dashboardType,
+    panels,
+    trendMetric,
+    trendChartType,
+    groupField,
+    pieMetric,
+    rankMetric,
+    anomalyThreshold,
+    createdAt: dayjs().format('YYYY-MM-DD HH:mm:ss'),
+  }), [dashboardType, panels, trendMetric, trendChartType, groupField, pieMetric, rankMetric, anomalyThreshold]);
+
+  const saveCurrentAsView = () => {
+    const name = customViewName.trim() || `${dashboardType === 'service' ? '客服' : '运营'}看板·${dayjs().format('MM-DD')}`;
+    const next = buildCurrentView(name);
+    const allViews = [...customViews, next];
+    setCustomViews(allViews);
+    writeViews(allViews);
+    setActiveViewId(next.id);
+    writeActiveViewId(dashboardType, next.id);
+    setCustomViewName('');
+    setCustomViewModalOpen(false);
+    message.success(`已保存自定义视图「${name}」`);
+  };
+
+  const applySavedView = (view: SavedView) => {
+    setPanels(view.panels);
+    setTrendChartType(view.trendChartType);
+    setAnomalyThreshold(view.anomalyThreshold);
+    setTrendMetric(view.trendMetric);
+    setGroupField(view.groupField);
+    setPieMetric(view.pieMetric);
+    setRankMetric(view.rankMetric);
+    setActiveViewId(view.id);
+    writeActiveViewId(dashboardType, view.id);
+    message.success(`已加载视图「${view.name}」`);
+  };
+
+  const deleteSavedView = (id: string) => {
+    const allViews = customViews.filter((v) => v.id !== id);
+    setCustomViews(allViews);
+    writeViews(allViews);
+    if (activeViewId === id) {
+      setActiveViewId(null);
+      writeActiveViewId(dashboardType, '');
+    }
+    message.success('视图已删除');
+  };
+
+  const exportViews = () => {
+    const blob = new Blob([JSON.stringify(customViews, null, 2)], { type: 'application/json' });
+    const url = window.URL.createObjectURL(blob as unknown as Blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = `bi-analysis-views_${dashboardType}_${dayjs().format('YYYYMMDD')}.json`;
+    document.body.appendChild(a);
+    a.click();
+    a.remove();
+    window.setTimeout(() => window.URL.revokeObjectURL(url), 1000);
+  };
+
+  const importViewsFile = (file: File) => {
+    const reader = new FileReader();
+    reader.onload = () => {
+      try {
+        const parsed = JSON.parse(String(reader.result));
+        if (!Array.isArray(parsed)) throw new Error('文件格式不对');
+        const valid = parsed.filter((item) => item && typeof item.id === 'string' && typeof item.name === 'string');
+        if (valid.length === 0) throw new Error('没有有效的视图数据');
+        const merged = [...customViews.filter((v) => !valid.some((newView) => newView.id === v.id)), ...valid];
+        setCustomViews(merged);
+        writeViews(merged);
+        message.success(`已导入 ${valid.length} 个自定义视图`);
+      } catch (err) {
+        message.error(`导入失败：${err instanceof Error ? err.message : '文件格式不对'}`);
+      }
+    };
+    reader.readAsText(file);
+    return false;
+  };
+
+  const handleExportSnapshot = () => {
+    try {
+      exportDashboardSnapshot(
+        document.querySelector('.bi-analysis-page') as HTMLElement | null,
+        definition?.name ? `${definition.name}数据看板` : 'BI 数据看板',
+        `${dashboardType}_analysis_snapshot`,
+      );
+      message.success('看板快照已导出');
+    } catch (error) {
+      console.error('导出看板快照失败', error);
+      message.error('导出快照失败');
+    }
+  };
+
+  // ── 数据来源 ──
+  const openSource = (key: PanelKey) => {
+    const meta = PANEL_META[key];
+    const commonRows: Array<[string, string]> = [
+      ['看板', definition?.name || dashboardType],
+      ['项目', selectedProjectId || '全部项目'],
+      ['数据店铺', selectedShopId === '__all__' ? '全部店铺' : selectedShopId],
+      ['数据集', selectedDatasetId || '全部数据集汇总'],
+      ['统计粒度', periodLabel],
+      ['筛选条件', activeFilters.length > 0 ? `${activeFilters.length} 个字段条件` : '无'],
+      ['更新时间', lastUpdatedAt ? dayjs(lastUpdatedAt).format('YYYY-MM-DD HH:mm:ss') : '未加载'],
+    ];
+    const baseParams = {
+      dashboardType,
+      datasetId: selectedDatasetId || undefined,
+      projectId: selectedProjectId || undefined,
+      filters: activeFilters.length > 0 ? activeFilters : undefined,
+    };
+
+    if (key === 'kpi') {
+      setSourceModal({
+        title: meta.title,
+        logic: '指标值 = 选中指标在统计区间内的 SUM；环比 = 与上一个等长区间的 SUM 对比。',
+        api: 'GET /bi/data/kpi',
+        rows: commonRows,
+        params: { ...baseParams, metricFields: kpiConfigs.flatMap((config) => [config.field, ...config.aliases]) },
+      });
+      return;
+    }
+    if (key === 'trend') {
+      setSourceModal({
+        title: meta.title,
+        logic: '按统计粒度聚合指标值形成时间序列；分组维度存在时按维度拆成多条曲线。',
+        api: 'GET /bi/data/trend',
+        rows: [...commonRows, ['指标', metricLabel(effectiveTrendMetric)], ['分组维度', groupOptions.find((option) => option.value === groupField)?.label || '不分组']],
+        params: { ...baseParams, metricField: effectiveTrendMetric, groupField: groupField || undefined },
+      });
+      return;
+    }
+    if (key === 'structure' || key === 'rank') {
+      setSourceModal({
+        title: meta.title,
+        logic: `按${subjectLabel}聚合指标值后排序，取 ${
+          key === 'structure' ? '前 8 名计算占比' : '前 10 名展示排行'
+        }。`,
+        api: 'GET /bi/data/subjects',
+        rows: [...commonRows, ['指标', metricLabel(key === 'structure' ? effectivePieMetric : effectiveRankMetric)]],
+        params: { ...baseParams, limit: 20, offset: 0 },
+      });
+      return;
+    }
+    if (key === 'anomaly') {
+      setSourceModal({
+        title: meta.title,
+        logic: '逐日计算指标环比，环比绝对值超过阈值即记录为异常，并保留主体与指标字段。',
+        api: 'GET /bi/data/anomalies',
+        rows: [...commonRows, ['波动阈值', `${anomalyThreshold}%`]],
+        params: { ...baseParams, threshold: anomalyThreshold },
+      });
+      return;
+    }
+    if (key === 'detail') {
+      setSourceModal({
+        title: meta.title,
+        logic: '按日期范围与筛选条件查询原始记录，按日期倒序分页返回。',
+        api: 'GET /bi/data/records',
+        rows: [...commonRows, ['当前页', `${detailPage} / 每页 ${detailPageSize} 条`]],
+        params: { ...baseParams, limit: detailPageSize, offset: (detailPage - 1) * detailPageSize },
+      });
+      return;
+    }
+    setSourceModal({
+      title: meta.title,
+      logic: '字段来自当前数据集的分析结构定义。',
+      api: 'GET /bi/data/schema',
+      rows: commonRows,
+      params: {
+        dashboardType,
+        datasetId: selectedDatasetId || undefined,
+        projectId: selectedProjectId || undefined,
+      },
+    });
+  };
+
+  const panelHead = (key: PanelKey) => (
+    <div className="bi-v2-panel-head">
+      <div className="bi-v2-panel-copy">
+        <h3>{PANEL_META[key].title}</h3>
+        <span>{PANEL_META[key].hint}</span>
+      </div>
+      <div className="bi-v2-panel-actions">
+        <Tooltip title="查看数据来源与统计口径">
+          <Button type="text" size="small" icon={<InfoCircleOutlined />} onClick={() => openSource(key)}>
+            数据来源
+          </Button>
+        </Tooltip>
+      </div>
+    </div>
+  );
+
+  const renderPanel = (key: PanelKey) => {
+    if (key === 'kpi') {
+      return (
+        <section className="bi-v2-panel bi-v2-panel--kpi" key={key}>
+          {panelHead(key)}
+          <div className="bi-v2-kpi-grid">
+            {kpiConfigs.map((config) => {
+              const field = config.field;
+              const metric = kpiData?.metrics?.[field];
+              const value = Number(metric?.sum ?? 0);
+              return (
+                <KpiCard
+                  key={`${config.title}-${field}`}
+                  title={config.title}
+                  value={value}
+                  changePercent={metric?.changePercent ?? null}
+                  changeStatus={metric?.changeStatus ?? 'no_data'}
+                  avg={metric?.avg}
+                  count={metric?.count}
+                  loading={loading && !kpiData}
+                  color={config.color}
+                  precision={Number.isInteger(value) ? 0 : 2}
+                  subLabel="合计"
+                  description={`当前指标字段：${field}`}
+                />
+              );
+            })}
+          </div>
+        </section>
+      );
+    }
+
+    if (key === 'trend') {
+      return (
+        <section className="bi-v2-panel bi-v2-panel--trend" key={key}>
+          <div className="bi-v2-panel-head">
+            <div className="bi-v2-panel-copy">
+              <h3>{PANEL_META[key].title}</h3>
+              <span>{metricLabel(effectiveTrendMetric)} · {periodLabel} · {dateLabel}</span>
+            </div>
+            <div className="bi-v2-panel-actions">
+              <ServhubSelect
+                value={trendMetric || effectiveTrendMetric}
+                onChange={(value?: string) => setTrendMetric(value || primaryMetric)}
+                options={trendMetricOptions}
+                style={{ width: 150 }}
+              />
+              <ServhubSelect
+                value={groupField}
+                onChange={(value?: string) => setGroupField(value || '')}
+                options={groupOptions}
+                style={{ width: 140 }}
+              />
+              <Segmented
+                size="small"
+                options={PANEL_TYPE_OPTIONS}
+                value={trendChartType}
+                onChange={(value) => setTrendChartType(value as 'line' | 'area' | 'bar')}
+              />
+              <Tooltip title="查看数据来源与统计口径">
+                <Button type="text" size="small" icon={<InfoCircleOutlined />} onClick={() => openSource(key)} />
+              </Tooltip>
+            </div>
+          </div>
+          <div className="bi-v2-chart-body">
+            {trendChartType === 'bar' ? (
+              <BarChart
+                plain
+                categories={trendData?.categories || []}
+                series={trendData?.series || []}
+                loading={loading}
+              />
+            ) : (
+              <LineChart
+                plain
+                categories={trendData?.categories || []}
+                series={trendData?.series || []}
+                area={trendChartType === 'area'}
+                showArea={trendChartType === 'area'}
+                loading={loading}
+              />
+            )}
+          </div>
+        </section>
+      );
+    }
+
+    if (key === 'structure') {
+      return (
+        <section className="bi-v2-panel bi-v2-panel--structure" key={key}>
+          <div className="bi-v2-panel-head">
+            <div className="bi-v2-panel-copy">
+              <h3>{PANEL_META[key].title}</h3>
+              <span>按{subjectLabel}占比 · {metricLabel(effectivePieMetric)}</span>
+            </div>
+            <div className="bi-v2-panel-actions">
+              <ServhubSelect
+                value={pieMetric || effectivePieMetric}
+                onChange={(value?: string) => setPieMetric(value || primaryMetric)}
+                options={pieMetricOptions}
+                style={{ width: 130 }}
+              />
+              <Tooltip title="查看数据来源与统计口径">
+                <Button type="text" size="small" icon={<InfoCircleOutlined />} onClick={() => openSource(key)} />
+              </Tooltip>
+            </div>
+          </div>
+          <div className="bi-v2-chart-body">
+            <PieChart plain data={pieData} loading={loading} />
+          </div>
+        </section>
+      );
+    }
+
+    if (key === 'rank') {
+      return (
+        <section className="bi-v2-panel bi-v2-panel--rank" key={key}>
+          <div className="bi-v2-panel-head">
+            <div className="bi-v2-panel-copy">
+              <h3>{PANEL_META[key].title}</h3>
+              <span>按{metricLabel(effectiveRankMetric)}降序 Top 10</span>
+            </div>
+            <div className="bi-v2-panel-actions">
+              <ServhubSelect
+                value={rankMetric || effectiveRankMetric}
+                onChange={(value?: string) => setRankMetric(value || primaryMetric)}
+                options={rankMetricOptions}
+                style={{ width: 130 }}
+              />
+              <Tooltip title="查看数据来源与统计口径">
+                <Button type="text" size="small" icon={<InfoCircleOutlined />} onClick={() => openSource(key)} />
+              </Tooltip>
+            </div>
+          </div>
+          <div className="bi-v2-chart-body">
+            <BarChart plain horizontal categories={rankData.categories} series={rankData.series} loading={loading} />
+          </div>
+        </section>
+      );
+    }
+
+    if (key === 'anomaly') {
+      return (
+        <section className="bi-v2-panel bi-v2-panel--anomaly" key={key}>
+          <div className="bi-v2-panel-head">
+            <div className="bi-v2-panel-copy">
+              <h3>{PANEL_META[key].title}</h3>
+              <span>按日环比 · 阈值 {anomalyThreshold}% · {anomalyRows.length} 条</span>
+            </div>
+            <div className="bi-v2-panel-actions">
+              <ServhubSelect
+                value={String(anomalyThreshold)}
+                onChange={(value?: string) => setAnomalyThreshold(Number(value) || 25)}
+                options={ANOMALY_THRESHOLD_OPTIONS.map((option) => ({ value: String(option.value), label: option.label }))}
+                style={{ width: 130 }}
+              />
+              <Tooltip title="查看数据来源与统计口径">
+                <Button type="text" size="small" icon={<InfoCircleOutlined />} onClick={() => openSource(key)} />
+              </Tooltip>
+            </div>
+          </div>
+          <div className="bi-v2-table-body">
+            {anomalyRows.length === 0 ? (
+              <Empty
+                description={loading ? '正在检测异常波动' : `所选区间没有超过 ${anomalyThreshold}% 的波动`}
+                style={{ padding: '24px 0' }}
+              />
+            ) : (
+              <Table
+                size="small"
+                rowKey={(row: any, index) => `${row.date}-${row.subjectKey}-${row.field}-${index}`}
+                dataSource={anomalyRows}
+                pagination={false}
+                scroll={{ y: 250 }}
+                columns={[
+                  { title: '日期', dataIndex: 'date', width: 110 },
+                  { title: subjectLabel, dataIndex: 'subjectName', width: 140, render: (value: unknown) => value || '全部' },
+                  {
+                    title: '指标',
+                    dataIndex: 'field',
+                    render: (value: string) => <Tag color="blue">{value}</Tag>,
+                  },
+                  {
+                    title: '当前值',
+                    dataIndex: 'currentValue',
+                    align: 'right',
+                    render: (value: number) => formatTableValue(Number(value?.toFixed?.(2) ?? value)),
+                  },
+                  {
+                    title: '上期值',
+                    dataIndex: 'previousValue',
+                    align: 'right',
+                    render: (value: number) => formatTableValue(Number(value?.toFixed?.(2) ?? value)),
+                  },
+                  {
+                    title: '变化',
+                    dataIndex: 'changePercent',
+                    align: 'right',
+                    render: (value: number, row: any) => (
+                      <span className={row.direction === 'up' ? 'bi-v2-delta bi-v2-delta--up' : 'bi-v2-delta bi-v2-delta--down'}>
+                        {row.direction === 'up' ? <ArrowUpOutlined /> : <ArrowDownOutlined />}
+                        {Number(value ?? 0).toFixed(1)}%
+                      </span>
+                    ),
+                  },
+                ]}
+              />
+            )}
+          </div>
+        </section>
+      );
+    }
+
+    if (key === 'detail') {
+      return (
+        <section className="bi-v2-panel bi-v2-panel--detail" key={key}>
+          <div className="bi-v2-panel-head">
+            <div className="bi-v2-panel-copy">
+              <h3>{PANEL_META[key].title}</h3>
+              <span>共 {detailTotal} 条 · {dateLabel}</span>
+            </div>
+            <div className="bi-v2-panel-actions">
+              <Tooltip title="查看数据来源与统计口径">
+                <Button type="text" size="small" icon={<InfoCircleOutlined />} onClick={() => openSource(key)} />
+              </Tooltip>
+            </div>
+          </div>
+          <div className="bi-v2-table-body">
+            <Table
+              size="small"
+              rowKey={(row: any, index) => `${row['原始ID'] ?? row['日期'] ?? ''}-${index}`}
+              loading={loading && flattenedDetailRecords.length === 0}
+              dataSource={flattenedDetailRecords}
+              columns={detailColumns as any}
+              scroll={{ x: 'max-content', y: 360 }}
+              pagination={{
+                current: detailPage,
+                pageSize: detailPageSize,
+                total: detailTotal,
+                showSizeChanger: true,
+                pageSizeOptions: [10, 20, 50, 100],
+                showTotal: (total) => `共 ${total} 条`,
+                onChange: (page, pageSize) => {
+                  onDetailPageChange(pageSize !== detailPageSize ? 1 : page, pageSize);
+                },
+              }}
+            />
+          </div>
+        </section>
+      );
+    }
+
+    return null;
+  };
+
+  const visiblePanels = panels.filter((panel) => panel.visible);
+  const scopedViews = customViews.filter((view) => view.dashboardType === dashboardType);
+
+  return (
+    <div className="bi-analysis-page">
+      <Alert
+        banner
+        type="info"
+        showIcon={false}
+        message={(
+          <Space size={12} wrap>
+            <span><strong>{definition?.name || dashboardType}</strong></span>
+            <Segmented
+              size="small"
+              options={PANEL_TYPE_OPTIONS}
+              value={trendChartType}
+              onChange={(value) => setTrendChartType(value as 'line' | 'area' | 'bar')}
+            />
+            <Dropdown
+              menu={{
+                items: [
+                  { type: 'group', label: '自定义视图' },
+                  ...(scopedViews.length === 0
+                    ? [{ key: 'none', disabled: true, label: '还没有保存的视图' }]
+                    : scopedViews.map((view) => ({
+                        key: view.id,
+                        label: (
+                          <Space size={6}>
+                            <span>{view.name}</span>
+                            {activeViewId === view.id ? <Tag color="blue">当前</Tag> : null}
+                            <Popconfirm
+                              title="删除自定义视图"
+                              description={`删除「${view.name}」后不可恢复，确定继续？`}
+                              okText="删除"
+                              cancelText="取消"
+                              okButtonProps={{ danger: true }}
+                              onConfirm={(e) => { e?.stopPropagation(); e?.preventDefault(); deleteSavedView(view.id); }}
+                            >
+                              <Button size="small" type="text" danger onClick={(e) => e.stopPropagation()} />
+                            </Popconfirm>
+                          </Space>
+                        ),
+                        onClick: () => applySavedView(view),
+                      }))),
+                  { type: 'divider' },
+                  { key: 'save', label: '保存当前为视图', onClick: () => setCustomViewModalOpen(true) },
+                  { key: 'export-all', icon: <DownloadOutlined />, label: '导出所有视图', onClick: exportViews },
+                  { key: 'snapshot', icon: <ExportOutlined />, label: '导出看板快照', onClick: handleExportSnapshot },
+                ],
+              }}
+              placement="bottomRight"
+            >
+              <Button icon={<AppstoreOutlined />}>
+                自定义视图 {scopedViews.length > 0 ? `(${scopedViews.length})` : ''} <DownOutlined className="bi-action-chevron" />
+              </Button>
+            </Dropdown>
+            <Button icon={<SettingOutlined />} onClick={() => setViewDrawerOpen(true)}>
+              视图设置
+            </Button>
+          </Space>
+        )}
+        style={{ marginBottom: 12 }}
+      />
+
+      {loading && !kpiData ? (
+        <div className="bi-v2-empty"><Empty description="正在加载数据" /></div>
+      ) : kpiData && Number(kpiData.totalRows ?? 0) === 0 ? (
+        <div className="bi-v2-empty">
+          <Empty description="当前范围还没有数据">
+            <Button type="primary" onClick={() => message.info('画布视图与分析视图可通过顶部切换')}>前往经典版</Button>
+          </Empty>
+        </div>
+      ) : visiblePanels.length === 0 ? (
+        <div className="bi-v2-empty">
+          <Empty description="所有分析模块都已隐藏">
+            <Button type="primary" onClick={() => setViewDrawerOpen(true)}>打开视图设置</Button>
+          </Empty>
+        </div>
+      ) : (
+        <div className="bi-v2-grid">
+          {visiblePanels.map((panel) => renderPanel(panel.key))}
+        </div>
+      )}
+
+      <Drawer
+        title="视图设置"
+        open={viewDrawerOpen}
+        onClose={() => setViewDrawerOpen(false)}
+        width={380}
+        extra={(
+          <Space size={4}>
+            <Upload
+              accept=".json"
+              showUploadList={false}
+              beforeUpload={importViewsFile}
+            >
+              <Button size="small" icon={<ImportOutlined />}>导入视图</Button>
+            </Upload>
+            <Button size="small" onClick={() => updatePanels(DEFAULT_PANELS)}>恢复默认</Button>
+          </Space>
+        )}
+      >
+        <p className="bi-v2-drawer-tip">调整模块显隐和上下顺序后，点「自定义视图 → 保存当前为视图」可持久化。</p>
+        <div className="bi-v2-view-list">
+          {panels.map((panel, index) => (
+            <div className="bi-v2-view-item" key={panel.key}>
+              <Checkbox
+                checked={panel.visible}
+                onChange={(event) => togglePanel(panel.key, event.target.checked)}
+              >
+                <span className="bi-v2-view-name">{PANEL_META[panel.key].title}</span>
+              </Checkbox>
+              <Space size={4}>
+                <Button
+                  size="small"
+                  type="text"
+                  disabled={index === 0}
+                  onClick={() => movePanel(panel.key, -1)}
+                  icon={<ArrowUpOutlined />}
+                />
+                <Button
+                  size="small"
+                  type="text"
+                  disabled={index === panels.length - 1}
+                  onClick={() => movePanel(panel.key, 1)}
+                  icon={<ArrowDownOutlined />}
+                />
+              </Space>
+            </div>
+          ))}
+        </div>
+      </Drawer>
+
+      <Modal
+        title="保存自定义视图"
+        open={customViewModalOpen}
+        onCancel={() => { setCustomViewModalOpen(false); setCustomViewName(''); }}
+        onOk={saveCurrentAsView}
+        okText="保存"
+        cancelText="取消"
+      >
+        <Input
+          value={customViewName}
+          onChange={(e) => setCustomViewName(e.target.value)}
+          placeholder={`${dashboardType === 'service' ? '客服' : '运营'}看板·${dayjs().format('MM-DD')}`}
+          maxLength={40}
+          showCount
+        />
+      </Modal>
+
+      <Modal
+        title={sourceModal?.title}
+        open={!!sourceModal}
+        onCancel={() => setSourceModal(null)}
+        footer={null}
+        width={640}
+      >
+        {sourceModal && (
+          <div className="bi-v2-source-modal">
+            <p className="bi-v2-source-logic">{sourceModal.logic}</p>
+            <dl className="bi-v2-source-rows">
+              {sourceModal.rows.map(([label, value]) => (
+                <div key={label} className="bi-v2-source-row">
+                  <dt>{label}</dt>
+                  <dd>{value}</dd>
+                </div>
+              ))}
+            </dl>
+            <details className="bi-v2-source-details">
+              <summary>请求参数 / 接口</summary>
+              <p className="bi-v2-source-api">{sourceModal.api}</p>
+              <pre>{JSON.stringify(sourceModal.params, null, 2)}</pre>
+            </details>
+          </div>
+        )}
+      </Modal>
+    </div>
+  );
+}
