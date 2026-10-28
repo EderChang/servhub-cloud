@@ -321,10 +321,8 @@ export default function AnalysisView(props: AnalysisViewProps) {
         dataIndex: key,
         key,
         align: numeric ? 'right' as const : 'left' as const,
-        // 不给固定 width，让 antd auto 布局按内容宽度自动撑；
-        // 只给 min-width 保底避免空列塌缩，真正宽度由内容决定
-        onCell: () => ({ style: { minWidth: 80 } } as any),
-        onHeaderCell: () => ({ style: { minWidth: 80 } } as any),
+        // 不给任何固定宽度，列宽完全由内容撑开；
+        // 装不下时 Table scroll.x='max-content' 自动出现横向滚动
         render: (value: unknown) => formatTableValue(value),
       };
     });
