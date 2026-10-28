@@ -242,7 +242,10 @@ export default function BiConfig() {
   const loadShops = useCallback(async () => {
     try {
       const res = await biApi.getShops({ page: 1, pageSize: 200 });
-      setShops(res.items || []);
+      const items = res.items || [];
+      setShops(items);
+      // 默认选中第一个店铺，避免「新增数据源」因未选店铺而置灰
+      if (items.length && !mappingShopId) setMappingShopId(items[0].id);
     } catch {}
   }, []);
 
@@ -1783,8 +1786,13 @@ export default function BiConfig() {
             <Button
               type="primary"
               icon={<PlusOutlined />}
-              onClick={() => openDataSourceModal()}
-              disabled={!mappingShopId}
+              onClick={() => {
+                if (!mappingShopId) {
+                  message.warning(shops.length ? '请先选择店铺' : '暂无店铺，请先在「店铺管理」中创建店铺');
+                  return;
+                }
+                openDataSourceModal();
+              }}
             >
               新增数据源
             </Button>
