@@ -489,7 +489,7 @@ export default function MainLayout() {
       return !inactiveDashboards.has(key);
     };
     if (isBuiltinDashboardActive('/bi/operation') || isBuiltinDashboardActive('/bi/service')) {
-      addBiItem('/bi/commerce', '电商 BI 中心', 0, <FundOutlined />);
+      addBiItem('/bi/commerce', 'BI 中心', 0, <FundOutlined />);
     }
     addBiItem('/bi/analysis', '自助分析', 100, <BarChartOutlined />);
     dashboardDefinitions

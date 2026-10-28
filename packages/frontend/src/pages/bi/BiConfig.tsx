@@ -49,6 +49,30 @@ import { useAuthStore } from '../../stores/auth';
 
 const { Title, Text } = Typography;
 
+// 字段类型：覆盖 BI 里常见的数据语义，统计时后端按数值/日期/布尔/文本四类归一
+const BI_FIELD_TYPE_OPTIONS = [
+  { value: 'string', label: '文本' },
+  { value: 'text', label: '长文本' },
+  { value: 'number', label: '数值' },
+  { value: 'integer', label: '整数' },
+  { value: 'decimal', label: '小数' },
+  { value: 'percent', label: '百分比' },
+  { value: 'currency', label: '金额' },
+  { value: 'date', label: '日期' },
+  { value: 'datetime', label: '日期时间' },
+  { value: 'time', label: '时间' },
+  { value: 'month', label: '年月' },
+  { value: 'boolean', label: '布尔' },
+  { value: 'enum', label: '枚举' },
+  { value: 'id', label: '编号' },
+  { value: 'url', label: '链接' },
+  { value: 'email', label: '邮箱' },
+  { value: 'phone', label: '电话' },
+];
+const BI_FIELD_TYPE_LABELS: Record<string, string> = Object.fromEntries(
+  BI_FIELD_TYPE_OPTIONS.map((option) => [option.value, option.label]),
+);
+
 interface Shop {
   id: string;
   name: string;
@@ -913,7 +937,7 @@ export default function BiConfig() {
       dataIndex: 'fieldType',
       key: 'fieldType',
       width: 100,
-      render: (type: string) => <Tag>{type}</Tag>,
+      render: (type: string) => <Tag>{BI_FIELD_TYPE_LABELS[type] ?? type}</Tag>,
     },
     {
       title: '必填',
@@ -1953,14 +1977,7 @@ export default function BiConfig() {
             <Input placeholder="如：成交金额" />
           </Form.Item>
           <Form.Item name="fieldType" label="字段类型" rules={[{ required: true }]}>
-            <ServhubSelect
-              options={[
-                { value: 'number', label: '数值' },
-                { value: 'string', label: '字符串' },
-                { value: 'date', label: '日期' },
-                { value: 'boolean', label: '布尔' },
-              ]}
-            />
+            <ServhubSelect options={BI_FIELD_TYPE_OPTIONS} showSearch optionFilterProp="label" />
           </Form.Item>
           <Form.Item name="formatHint" label="格式提示">
             <Input placeholder="如：YYYY-MM-DD" />

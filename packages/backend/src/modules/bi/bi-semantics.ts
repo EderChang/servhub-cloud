@@ -138,6 +138,24 @@ export function isDateValue(value: unknown): boolean {
   return typeof value === 'string' && /^\d{4}[-/]\d{1,2}[-/]\d{1,2}(?:[T\s].*)?$/.test(value.trim());
 }
 
+/** 数值类字段类型：整数/小数/数值/百分比/金额统一按数值参与统计 */
+const NUMBER_FIELD_TYPES = new Set(['number', 'integer', 'decimal', 'percent', 'currency']);
+/** 日期类字段类型：日期/日期时间/时间/年月统一按日期参与筛选与趋势 */
+const DATE_FIELD_TYPES = new Set(['date', 'datetime', 'time', 'month']);
+
+/**
+ * 把细分的字段类型归一到语义大类（数值/日期/布尔/文本）。
+ * 字段映射允许用户选更具体的类型（金额、百分比、日期时间等），
+ * 但统计、筛选、图表只认这四大类，统一在这里归一，避免各处各写一套判断。
+ */
+export function normalizeFieldType(type?: string | null): 'number' | 'date' | 'boolean' | 'string' {
+  const key = (type ?? '').trim().toLowerCase();
+  if (NUMBER_FIELD_TYPES.has(key)) return 'number';
+  if (DATE_FIELD_TYPES.has(key)) return 'date';
+  if (key === 'boolean' || key === 'bool') return 'boolean';
+  return 'string';
+}
+
 // 00123 这类带前导零的编号按文本比较，避免和 123 混为一谈
 const CODE_LIKE = /^0\d+$/;
 

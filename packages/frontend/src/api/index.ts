@@ -1047,7 +1047,7 @@ export interface BiDataset {
 export interface BiUploadPreviewField {
   sourceField: string;
   targetField: string;
-  fieldType: 'string' | 'number' | 'date' | 'boolean';
+  fieldType: string;
   formatHint?: string;
   isRequired?: boolean;
   isDateField?: boolean;
@@ -1089,7 +1089,7 @@ export interface BiFieldMapping {
   dashboardType: string;
   sourceField: string;
   targetField: string;
-  fieldType: 'string' | 'number' | 'date' | 'boolean';
+  fieldType: string;
   formatHint?: string;
   isRequired: boolean;
   sortOrder: number;
@@ -1307,7 +1307,7 @@ export interface BiApiSource {
   syncField?: Array<{
     sourceField: string;
     targetField: string;
-    fieldType?: 'string' | 'number' | 'date' | 'boolean';
+    fieldType?: string;
   }>;
   syncStatus: 'idle' | 'syncing' | 'success' | 'failed';
   lastSyncAt?: string;

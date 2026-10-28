@@ -742,7 +742,7 @@ private async seedCustomerEntity(tx: any) {
         { key: '/entities', label: '实体管理', sortOrder: 0 },
         { key: 'group-collab', label: '工作协作', sortOrder: 150 },
         { key: 'group-bi', label: '数据看板', sortOrder: 200 },
-        { key: '/bi/commerce', label: '电商 BI 中心', sortOrder: 0 },
+        { key: '/bi/commerce', label: 'BI 中心', sortOrder: 0 },
         { key: '/bi/analysis', label: '自助分析', sortOrder: 100 },
         { key: '/bi/config', label: '数据配置', sortOrder: 900 },
         { key: 'group-analysis', label: '效能分析', sortOrder: 220 },

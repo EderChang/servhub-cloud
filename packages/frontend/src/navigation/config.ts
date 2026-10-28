@@ -17,7 +17,7 @@ export const BUILT_IN_NAVIGATION_ITEMS: BuiltInNavigationItem[] = [
   { key: '/entities', label: '实体管理', location: '实体', sortOrder: 0 },
   { key: 'group-collab', label: '工作协作', location: '一级导航', sortOrder: 150 },
   { key: 'group-bi', label: '数据看板', location: '一级导航', sortOrder: 200 },
-  { key: '/bi/commerce', label: '电商 BI 中心', location: '数据看板', sortOrder: 0 },
+  { key: '/bi/commerce', label: 'BI 中心', location: '数据看板', sortOrder: 0 },
   { key: '/bi/analysis', label: '自助分析', location: '数据看板', sortOrder: 100 },
   { key: '/bi/config', label: '数据配置', location: '数据看板', sortOrder: 900 },
   { key: 'group-analysis', label: '效能分析', location: '一级导航', sortOrder: 220 },

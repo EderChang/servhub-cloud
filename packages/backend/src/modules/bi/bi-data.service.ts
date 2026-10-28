@@ -9,7 +9,7 @@ import type { Prisma } from '@prisma/client';
 import { fromJsonString } from '../../common/utils';
 import dayjs from 'dayjs';
 import isBetween from 'dayjs/plugin/isBetween';
-import { ALL_BI_SHOPS, UNASSIGNED_BI_PROJECT, BI_DIMENSION_LABELS, SHOP_FIELD_KEYS, PROJECT_FIELD_KEYS, AGENT_NAME_FIELD_KEYS, AGENT_ID_FIELD_KEYS, isDimensionField, isFreeTextField, isDateValue, matchesBiFilter, metricAggregation, metricWeight, pickFieldValue } from './bi-semantics';
+import { ALL_BI_SHOPS, UNASSIGNED_BI_PROJECT, BI_DIMENSION_LABELS, SHOP_FIELD_KEYS, PROJECT_FIELD_KEYS, AGENT_NAME_FIELD_KEYS, AGENT_ID_FIELD_KEYS, isDimensionField, isFreeTextField, isDateValue, matchesBiFilter, metricAggregation, metricWeight, normalizeFieldType, pickFieldValue } from './bi-semantics';
 import type {
   AnalyzeBiDataDto,
   BiAnalysisAggregation,
@@ -1076,15 +1076,17 @@ export class BiDataService {
       const numericRatio = profile.nonNullCount > 0 ? profile.numericCount / profile.nonNullCount : 0;
       const dateRatio = profile.nonNullCount > 0 ? profile.dateCount / profile.nonNullCount : 0;
       const looksLikeCode = profile.samples.some((value) => /^0\d+$/.test(String(value).trim()));
+      // 字段映射允许选细分类型（金额/百分比/日期时间等），这里统一归一到四大语义类型
+      const mappedType = mapping ? normalizeFieldType(mapping.fieldType) : undefined;
       const inferredType = field === 'recordDate'
         ? 'date'
         : isDimensionField(field) || ['subjectKey', 'subjectName', 'groupKey'].includes(field)
           ? 'string'
-          : numericRatio >= 0.95 && !looksLikeCode && mapping?.fieldType !== 'date'
+          : numericRatio >= 0.95 && !looksLikeCode && mappedType !== 'date'
             ? 'number'
-            : (mapping?.fieldType === 'string' || mapping?.fieldType === 'datetime') && dateRatio >= 0.95
+            : mappedType === 'string' && dateRatio >= 0.95
               ? 'date'
-              : mapping?.fieldType
+              : mappedType
           ?? (profile.nonNullCount > 0 && profile.booleanCount === profile.nonNullCount
             ? 'boolean'
             : profile.nonNullCount > 0 && profile.numericCount / profile.nonNullCount >= 0.8

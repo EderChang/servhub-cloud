@@ -11,6 +11,7 @@ import { AuthenticatedUser } from '../../common/decorators/current-user.decorato
 import { PaginationDto } from '../../common/dto/pagination.dto';
 import { loadExcelWorkbook } from '../../common/utils/excel';
 import { BiShopService } from './bi-shop.service';
+import { normalizeFieldType } from './bi-semantics';
 import dayjs from 'dayjs';
 import customParseFormat from 'dayjs/plugin/customParseFormat';
 
@@ -27,7 +28,8 @@ interface ParsedRecord {
 interface FieldInfo {
   sourceField: string;
   targetField: string;
-  fieldType: 'string' | 'number' | 'date' | 'boolean';
+  // 细分类型（金额/百分比/日期时间等），统计时通过 normalizeFieldType 归一
+  fieldType: string;
   formatHint?: string;
   isRequired?: boolean;
   isDateField?: boolean;
@@ -39,7 +41,7 @@ interface FieldInfo {
 export interface ExternalFieldMapping {
   sourceField: string;
   targetField: string;
-  fieldType?: 'string' | 'number' | 'date' | 'boolean';
+  fieldType?: string;
 }
 
 export interface ExternalImportOptions {
@@ -432,7 +434,7 @@ export class BiUploadService {
       }
     }
 
-    const dateField = fields.find((field) => field.isDateField || field.fieldType === 'date');
+    const dateField = fields.find((field) => field.isDateField || normalizeFieldType(field.fieldType) === 'date');
     if (!dateField) {
       throw new BadRequestException('未识别到日期字段，请在数据源配置中指定日期字段');
     }
@@ -701,7 +703,7 @@ export class BiUploadService {
     return mappings.map((m) => ({
       sourceField: m.sourceField,
       targetField: m.targetField,
-      fieldType: m.fieldType as 'string' | 'number' | 'date' | 'boolean',
+      fieldType: m.fieldType,
       formatHint: m.formatHint ?? undefined,
     }));
   }
@@ -719,7 +721,7 @@ export class BiUploadService {
 
     const { headers, dataStartRow, headerRowCount } = this.extractHeaderInfo(worksheet);
     const fieldInfoList = this.buildFieldInfo(headers, fieldMappings);
-    const dateField = fieldInfoList.find((f) => f.isDateField || f.fieldType === 'date')?.sourceField;
+    const dateField = fieldInfoList.find((f) => f.isDateField || normalizeFieldType(f.fieldType) === 'date')?.sourceField;
 
     const allRows: Array<Record<string, unknown>> = [];
     let skippedRows = 0;
@@ -762,7 +764,7 @@ export class BiUploadService {
 
     const { headers, dataStartRow } = this.extractHeaderInfo(worksheet);
     const fieldInfoList = this.buildFieldInfo(headers, fieldMappings);
-    const dateField = fieldInfoList.find((f) => f.isDateField || f.fieldType === 'date')?.sourceField;
+    const dateField = fieldInfoList.find((f) => f.isDateField || normalizeFieldType(f.fieldType) === 'date')?.sourceField;
 
     const records: ParsedRecord[] = [];
     let skippedRows = 0;
@@ -1043,7 +1045,7 @@ export class BiUploadService {
         // 历史映射可能曾把“平均停留时间”等时长字段、或“指标(时间口径)”列
         // （如 成交金额(支付时间)）误记成 date，按原始表头纠正。
         if (
-          mappedField.fieldType === 'date' &&
+          normalizeFieldType(mappedField.fieldType) === 'date' &&
           (isDurationHeader(header) || isMetricHeader(header))
         ) {
           mappedField.fieldType = this.inferFieldType(header);
@@ -1192,7 +1194,7 @@ export class BiUploadService {
       const rawValue = rowData[field.sourceField];
       const parsedValue = this.parseValue(rawValue, field);
 
-      if (field.isDateField || field.fieldType === 'date') {
+      if (field.isDateField || normalizeFieldType(field.fieldType) === 'date') {
         if (parsedValue && typeof parsedValue === 'string') {
           // 业务日期没有时分秒，使用本地中午保存，避免本地零点序列化为 UTC 后跨日。
           const d = this.dateOnlyToStableDate(parsedValue);
@@ -1228,11 +1230,12 @@ export class BiUploadService {
   ): unknown {
     if (value == null || value === '') return null;
 
-    switch (field.fieldType) {
+    switch (normalizeFieldType(field.fieldType)) {
       case 'number':
         if (typeof value === 'number') return value;
         if (typeof value === 'string') {
-          const cleaned = value.replace(/[,，\s]/g, '');
+          // 金额带货币符号、百分比带 %、千分位带逗号：统一清洗成纯数字
+          const cleaned = value.replace(/[,，\s¥$€£]/g, '').replace(/%$/, '');
           const num = Number(cleaned);
           return isNaN(num) ? value : num;
         }

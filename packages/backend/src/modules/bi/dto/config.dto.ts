@@ -13,7 +13,26 @@ import {
 } from 'class-validator';
 import { DASHBOARD_KEY_PATTERN } from './dashboard-definition.dto';
 
-const FIELD_TYPES = ['string', 'number', 'date', 'boolean'] as const;
+// 字段类型支持常见的数据语义，统计与筛选按语义大类归一（见 normalizeFieldType）
+const FIELD_TYPES = [
+  'string',
+  'text',
+  'number',
+  'integer',
+  'decimal',
+  'percent',
+  'currency',
+  'date',
+  'datetime',
+  'time',
+  'month',
+  'boolean',
+  'enum',
+  'id',
+  'url',
+  'email',
+  'phone',
+] as const;
 type FieldType = (typeof FIELD_TYPES)[number];
 
 const CONDITION_TYPES = ['change_percent', 'absolute', 'threshold'] as const;
