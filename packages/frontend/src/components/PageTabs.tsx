@@ -377,16 +377,29 @@ export default function PageTabs() {
     tabStore.triggerRefresh(key);
   }, []);
 
+  // 双击标签关闭（不可关闭的标签如首页除外）
+  const handleDoubleClick = useCallback(
+    (key: string, closable: boolean) => {
+      if (!closable) return;
+      const fallback = tabStore.close(key);
+      if (fallback) navigate(fallback.path);
+    },
+    [navigate],
+  );
+
   // 渲染标签 label（含 hover 刷新按钮）
   const renderLabel = useCallback(
     (tab: TabItem) => (
       <div
         className="page-tab-label"
+        title={tab.closable ? '双击关闭' : undefined}
+        onDoubleClick={() => handleDoubleClick(tab.key, tab.closable)}
         style={{
           display: 'inline-flex',
           alignItems: 'center',
           gap: 4,
           padding: '0 2px',
+          userSelect: 'none',
         }}
       >
         <span>{tab.label}</span>
@@ -405,7 +418,7 @@ export default function PageTabs() {
         </Tooltip>
       </div>
     ),
-    [handleRefresh, token.colorTextTertiary],
+    [handleRefresh, handleDoubleClick, token.colorTextTertiary],
   );
 
   return (
