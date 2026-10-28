@@ -779,8 +779,12 @@ export default function BiConfig() {
       }
       setDataSourceModalOpen(false);
       loadDataSources();
-    } catch {
-      // 校验失败
+    } catch (error) {
+      // 表单校验失败时给出明确提示（校验错误带 errorFields），接口错误已由全局拦截器提示
+      if (error && typeof error === 'object' && 'errorFields' in error) {
+        const first = (error as { errorFields?: Array<{ errors: string[] }> }).errorFields?.[0];
+        message.warning(first?.errors?.[0] ? `请检查表单：${first.errors[0]}` : '请检查表单必填项');
+      }
     }
   };
 
@@ -2168,7 +2172,7 @@ export default function BiConfig() {
           },
         }}
       >
-        <Form form={dataSourceForm} layout="vertical" autoComplete="off">
+        <Form form={dataSourceForm} layout="vertical" autoComplete="off" scrollToFirstError>
           <Row gutter={16}>
             <Col span={12}>
               <Form.Item name="name" label="数据源名称" rules={[{ required: true, message: '请输入名称' }]}>
