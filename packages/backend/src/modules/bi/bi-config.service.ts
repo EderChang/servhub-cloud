@@ -225,19 +225,25 @@ export class BiConfigService {
     return this.listDimensionMappings(dto.dashboardType, dto.projectId);
   }
 
-  /** 维度映射可选字段：取该看板下数据集里实际出现过的列名 */
+  /** 维度映射可选字段：数据集记录列名 ∪ 在线数据源同步字段 ∪ 字段映射（数据源未必是上传表格） */
   async listDimensionFieldOptions(dashboardType: string, projectId?: string): Promise<string[]> {
+    const counter = new Map<string, number>();
+    const addField = (field?: string | null) => {
+      const key = field?.trim();
+      if (key) counter.set(key, (counter.get(key) ?? 0) + 1);
+    };
+
+    // 1) 已入库数据集的记录列名；历史同步数据可能未带项目归属，按看板一并纳入
     const datasets = await this.prisma.biDataset.findMany({
       where: {
-        ...(projectId ? { projectId } : {}),
+        ...(projectId ? { OR: [{ projectId }, { projectId: null }] } : {}),
         dashboardType,
         status: 'completed',
       },
-      select: { id: true },
+      select: { id: true, shopId: true },
       orderBy: { updatedAt: 'desc' },
       take: 20,
     });
-    const counter = new Map<string, number>();
     for (const dataset of datasets) {
       const records = await this.prisma.biDataRecord.findMany({
         where: { datasetId: dataset.id },
@@ -246,11 +252,49 @@ export class BiConfigService {
       });
       for (const record of records) {
         const data = fromJsonString<Record<string, unknown>>(record.data, {});
-        for (const key of Object.keys(data)) {
-          counter.set(key, (counter.get(key) ?? 0) + 1);
-        }
+        for (const key of Object.keys(data)) addField(key);
       }
     }
+
+    // 2) 在线数据源（飞书多维表格 / HTTP API）配置的同步字段，数据集为空时也能选
+    const shopIds = [...new Set(datasets.map((item) => item.shopId))];
+    const apiSources = await this.prisma.biApiSource.findMany({
+      where: {
+        dashboardType,
+        ...(shopIds.length
+          ? { shopId: { in: shopIds } }
+          : projectId
+            ? { shop: { projectId } }
+            : {}),
+      },
+      select: { syncField: true },
+    });
+    for (const source of apiSources) {
+      const mappings = fromJsonString<Array<{ sourceField?: string; targetField?: string }>>(source.syncField, []);
+      for (const mapping of mappings) {
+        addField(mapping?.sourceField);
+        addField(mapping?.targetField);
+      }
+    }
+
+    // 3) 字段映射里手工配置过的源字段
+    const fieldMappings = await this.prisma.biFieldMapping.findMany({
+      where: {
+        dashboardType,
+        ...(shopIds.length
+          ? { shopId: { in: shopIds } }
+          : projectId
+            ? { shop: { projectId } }
+            : {}),
+      },
+      select: { sourceField: true, targetField: true },
+      take: 200,
+    });
+    for (const mapping of fieldMappings) {
+      addField(mapping.sourceField);
+      addField(mapping.targetField);
+    }
+
     return [...counter.entries()]
       .sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0]))
       .map(([field]) => field);

@@ -1375,30 +1375,34 @@ export default function BiConfig() {
             showIcon
             style={{ marginBottom: 16 }}
             message="运营面板以店铺为维度，客服看板以客服为维度"
-            description="店铺名称和客服名称都取自上传表格里的列。表格列名不在自动识别范围内时，在这里指定对应的列，保存后立即对看板查询生效。"
+            description="店铺名称和客服名称取自数据的列。列名不在自动识别范围内时，在这里指定对应的列，保存后立即对看板查询生效。可选字段来自已入库数据集与在线数据源（如飞书多维表格）配置。"
           />
-          <Row gutter={[16, 12]} style={{ marginBottom: 18 }}>
+          <Row gutter={[24, 12]} style={{ marginBottom: 18 }} align="middle">
             <Col>
-              <Text strong>看板：</Text>
-              <ServhubSelect
-                value={dimensionDashboardType}
-                onChange={(value: string) => setDimensionDashboardType(value || 'operation')}
-                style={{ width: 180 }}
-                options={dashboardTypeOptions}
-              />
+              <Space size={8} align="center" style={{ whiteSpace: 'nowrap' }}>
+                <Text strong>看板：</Text>
+                <ServhubSelect
+                  value={dimensionDashboardType}
+                  onChange={(value: string) => setDimensionDashboardType(value || 'operation')}
+                  style={{ width: 180 }}
+                  options={dashboardTypeOptions}
+                />
+              </Space>
             </Col>
             <Col>
-              <Text strong>所属项目：</Text>
-              <ServhubSelect
-                allowClear
-                value={dimensionProjectId || undefined}
-                onChange={(value?: string) => setDimensionProjectId(value || '')}
-                placeholder="全部项目（全局默认）"
-                style={{ width: 220 }}
-                showSearch
-                optionFilterProp="label"
-                options={projectOptions}
-              />
+              <Space size={8} align="center" style={{ whiteSpace: 'nowrap' }}>
+                <Text strong>所属项目：</Text>
+                <ServhubSelect
+                  allowClear
+                  value={dimensionProjectId || undefined}
+                  onChange={(value?: string) => setDimensionProjectId(value || '')}
+                  placeholder="全部项目（全局默认）"
+                  style={{ width: 220 }}
+                  showSearch
+                  optionFilterProp="label"
+                  options={projectOptions}
+                />
+              </Space>
             </Col>
           </Row>
 
@@ -1475,8 +1479,8 @@ export default function BiConfig() {
             }
             description={
               dimensionFields.length
-                ? `可配置字段来自该看板数据集，共 ${dimensionFields.length} 个`
-                : '该看板暂无可选字段，请先上传数据'
+                ? `可配置字段来自该看板的数据集与数据源，共 ${dimensionFields.length} 个`
+                : '该看板暂无可选字段，请先上传数据或同步数据源'
             }
           />
         </Card>
