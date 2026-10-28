@@ -474,12 +474,17 @@ export default function DashboardGrid({
   }, []);
 
   // 按字段类型拆分数值字段（指标）和字符串字段（维度）
+  // 只传 value/label：字段自带 options 是可选取值，直接传给 Select 会被当成选项组而无法选中字段
   const metricFieldOptions = useMemo(
-    () => availableFields.filter((f) => !f.type || f.type === 'number'),
+    () => availableFields.filter((f) => !f.type || f.type === 'number').map((f) => ({ value: f.value, label: f.label })),
     [availableFields],
   );
   const dimFieldOptions = useMemo(
-    () => availableFields.filter((f) => f.type !== 'number'),
+    () => availableFields.filter((f) => f.type !== 'number').map((f) => ({ value: f.value, label: f.label })),
+    [availableFields],
+  );
+  const allFieldOptions = useMemo(
+    () => availableFields.map((f) => ({ value: f.value, label: f.label })),
     [availableFields],
   );
 
@@ -828,7 +833,7 @@ export default function DashboardGrid({
                 placeholder="选择要显示的字段（留空显示全部）"
                 showSearch
                 optionFilterProp="label"
-                options={availableFields}
+                options={allFieldOptions}
                 maxTagCount={5}
               />
             </Form.Item>
