@@ -1,10 +1,11 @@
 import { useEffect, useMemo, useState } from 'react';
-import { Alert, Segmented, Spin } from 'antd';
+import { Alert, Button, Segmented, Spin, Tooltip } from 'antd';
 import {
   CustomerServiceOutlined,
   FundOutlined,
+  LineChartOutlined,
 } from '@ant-design/icons';
-import { useSearchParams } from 'react-router-dom';
+import { useNavigate, useSearchParams } from 'react-router-dom';
 import DashboardView from './components/DashboardView';
 import type { DashboardType } from './components/DashboardHeader';
 import { biApi } from '../../api';
@@ -38,6 +39,7 @@ function isCommerceDashboardType(value: string | null): value is CommerceDashboa
 
 export default function CommerceDashboard() {
   const [searchParams, setSearchParams] = useSearchParams();
+  const navigate = useNavigate();
   // 停用的看板不再出现在切换器里，也不允许通过 URL 直接访问
   const [activeKeys, setActiveKeys] = useState<string[] | null>(null);
 
@@ -109,6 +111,16 @@ export default function CommerceDashboard() {
             value={dashboardType}
             onChange={handleDashboardChange}
           />
+          <Tooltip title="打开 BI 中心新版看板">
+            <Button
+              size="small"
+              type="link"
+              icon={<LineChartOutlined />}
+              onClick={() => navigate(`/bi/center-v2?view=${dashboardType}`)}
+            >
+              新版看板
+            </Button>
+          </Tooltip>
         </div>
       )}
     />

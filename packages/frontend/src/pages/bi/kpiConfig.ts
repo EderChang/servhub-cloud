@@ -1,0 +1,110 @@
+import type { BiDashboardDefinition } from '../../api';
+
+/**
+ * BI 看板 KPI 口径配置：经典看板与新版看板共用同一份配置，避免出现两套指标口径。
+ */
+export interface KpiConfig {
+  title: string;
+  field: string;
+  aliases: string[];
+  color: string;
+  aggregation: 'sum' | 'avg' | 'count' | 'max' | 'min';
+}
+
+// 同一业务指标在不同平台导出文件里经常使用不同字段名。
+export const KPI_CONFIGS: Record<string, KpiConfig[]> = {
+  operation: [
+    { title: '总成交金额', field: 'gmv', aliases: ['销售额', '成交金额', '支付金额', '净销售额', '下单金额'], color: '#1677ff', aggregation: 'sum' },
+    { title: '成交订单', field: 'orders', aliases: ['订单数', '成交订单数', '支付子订单数', '支付父订单数', '销售量'], color: '#52c41a', aggregation: 'sum' },
+    { title: '展现量', field: 'impressions', aliases: ['展现量', '浏览量', '商品浏览量'], color: '#722ed1', aggregation: 'sum' },
+    { title: '点击量', field: 'clicks', aliases: ['点击量', '访客数', '商品访客数'], color: '#fa8c16', aggregation: 'sum' },
+  ],
+  service: [
+    { title: '成交订单', field: 'orders', aliases: ['订单数', '成交订单数', '支付子订单数', '支付父订单数'], color: '#52c41a', aggregation: 'sum' },
+    { title: '总成交金额', field: 'gmv', aliases: ['销售额', '成交金额', '支付金额', '净销售额'], color: '#1677ff', aggregation: 'sum' },
+    { title: '转化数', field: 'conversions', aliases: ['转化数', '销售人数', '支付买家数'], color: '#722ed1', aggregation: 'sum' },
+    { title: '点击量', field: 'clicks', aliases: ['点击量', '访客数', '咨询人数'], color: '#fa8c16', aggregation: 'sum' },
+  ],
+};
+
+// 各版本看板的主指标字段（用于趋势图）
+const PRIMARY_METRIC: Record<string, string> = {
+  operation: 'gmv',
+  service: 'orders',
+};
+
+const FALLBACK_COLORS = ['#1677ff', '#52c41a', '#722ed1', '#fa8c16'];
+
+export function resolveKpiMetricField(
+  metrics: Record<string, any>,
+  config: KpiConfig,
+  explicitField?: string,
+): string {
+  if (explicitField) return explicitField;
+
+  const metricKeys = Object.keys(metrics);
+  const candidates = [config.field, ...config.aliases];
+  const findCandidate = (requireCurrentData: boolean) => {
+    for (const candidate of candidates) {
+      const key = metricKeys.find((metricKey) => metricKey.toLowerCase() === candidate.toLowerCase());
+      if (!key) continue;
+      if (!requireCurrentData || Number(metrics[key]?.count) > 0) return key;
+    }
+    return undefined;
+  };
+
+  return findCandidate(true) ?? findCandidate(false) ?? config.field;
+}
+
+export function getKpiConfigs(
+  dashboardType: string,
+  definition?: BiDashboardDefinition,
+): KpiConfig[] {
+  const preset = KPI_CONFIGS[dashboardType];
+  if (preset?.length) return preset;
+  const configured = (definition?.metrics ?? []).map((metric, index) => ({
+    title: metric.title || metric.field,
+    field: metric.field,
+    aliases: metric.aliases ?? [],
+    color: metric.color || FALLBACK_COLORS[index % FALLBACK_COLORS.length],
+    aggregation: metric.aggregation ?? 'sum',
+  }));
+  if (configured.length) return configured.slice(0, 4);
+  return [{
+    title: definition?.primaryMetric || '指标值',
+    field: definition?.primaryMetric || 'value',
+    aliases: [],
+    color: definition?.color || '#1677ff',
+    aggregation: 'sum',
+  }];
+}
+
+export function getPrimaryMetric(
+  dashboardType: string,
+  definition?: BiDashboardDefinition,
+) {
+  return PRIMARY_METRIC[dashboardType]
+    || definition?.primaryMetric
+    || getKpiConfigs(dashboardType, definition)[0].field;
+}
+
+// 维度口径：运营看板以店铺为维度，客服看板以客服为维度
+export function subjectLabelOf(dashboardType: string): string {
+  if (dashboardType === 'operation') return '店铺';
+  if (dashboardType === 'service') return '客服';
+  return '主体';
+}
+
+export function calculateKpiChange(currentValue: number, previousValue: number | undefined) {
+  if (!Number.isFinite(currentValue) || previousValue === undefined || !Number.isFinite(previousValue) || previousValue === 0) {
+    return {
+      changePercent: null,
+      changeStatus: 'no_data' as const,
+    };
+  }
+  const changePercent = ((currentValue - previousValue) / previousValue) * 100;
+  return {
+    changePercent,
+    changeStatus: changePercent >= 0 ? 'up' as const : 'down' as const,
+  };
+}

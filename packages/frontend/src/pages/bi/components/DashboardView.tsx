@@ -38,6 +38,15 @@ import {
 } from '../../../api';
 import ServhubSelect from '../../../components/ServhubSelect';
 import { useAuthStore } from '../../../stores/auth';
+import {
+  calculateKpiChange,
+  getKpiConfigs,
+  getPrimaryMetric,
+  resolveKpiMetricField,
+  subjectLabelOf,
+} from '../kpiConfig';
+import { formatTableValue, isNumericTableValue } from '../tableFormat';
+import { exportDashboardSnapshot } from '../snapshotExport';
 
 const AUTO_REFRESH_STORAGE_KEY = 'bi:auto-refresh-seconds';
 const AUTO_REFRESH_CHOICES = [0, 30, 60, 300, 600];
@@ -135,20 +144,6 @@ function getPeriodDateRange(anchorDate: Dayjs, periodType: PeriodType): [Dayjs, 
   return [anchor.startOf('month'), anchor.endOf('month')];
 }
 
-function calculateKpiChange(currentValue: number, previousValue: number | undefined) {
-  if (!Number.isFinite(currentValue) || previousValue === undefined || !Number.isFinite(previousValue) || previousValue === 0) {
-    return {
-      changePercent: null,
-      changeStatus: 'no_data' as const,
-    };
-  }
-  const changePercent = ((currentValue - previousValue) / previousValue) * 100;
-  return {
-    changePercent,
-    changeStatus: changePercent >= 0 ? 'up' as const : 'down' as const,
-  };
-}
-
 function isValidDateRange(value: [Dayjs, Dayjs] | null): value is [Dayjs, Dayjs] {
   return Boolean(
     value &&
@@ -159,158 +154,9 @@ function isValidDateRange(value: [Dayjs, Dayjs] | null): value is [Dayjs, Dayjs]
   );
 }
 
-function formatTableValue(value: unknown): string | number {
-  if (value == null || value === '') return '-';
-  if (typeof value === 'number') {
-    if (!Number.isFinite(value)) return '-';
-    return Number.isInteger(value) ? value : Number(value.toFixed(4));
-  }
-  if (typeof value === 'string') {
-    const trimmed = value.trim();
-    const isPercent = trimmed.endsWith('%');
-    const normalized = trimmed.replace(/[,，\s]/g, '').replace(/%$/, '');
-    if (/[.eE]/.test(normalized) && /^[-+]?(?:\d+\.?\d*|\.\d+)(?:[eE][-+]?\d+)?$/.test(normalized)) {
-      const parsed = Number(normalized);
-      if (Number.isFinite(parsed)) {
-        const rounded = Number(parsed.toFixed(4));
-        return isPercent ? `${rounded}%` : rounded;
-      }
-      return '-';
-    }
-    return value;
-  }
-  if (typeof value === 'boolean') return value ? '是' : '否';
-  if (value instanceof Date) return dayjs(value).format('YYYY-MM-DD HH:mm:ss');
-
-  if (typeof value === 'object') {
-    const cellObject = value as Record<string, unknown>;
-    if ('result' in cellObject) return formatTableValue(cellObject.result);
-    if (Array.isArray(cellObject.richText)) {
-      return cellObject.richText
-        .map((part) => (
-          part && typeof part === 'object' && 'text' in part
-            ? String((part as Record<string, unknown>).text ?? '')
-            : String(part ?? '')
-        ))
-        .join('');
-    }
-    if (typeof cellObject.text === 'string') return cellObject.text;
-    try {
-      return JSON.stringify(cellObject);
-    } catch {
-      return String(cellObject);
-    }
-  }
-
-  return String(value);
-}
-
-function isNumericTableValue(value: unknown): boolean {
-  if (typeof value === 'number') return Number.isFinite(value);
-  if (typeof value !== 'string') return false;
-  const cleaned = value.replace(/[,，\s]/g, '').replace(/%$/, '');
-  return cleaned !== '' && Number.isFinite(Number(cleaned));
-}
-
 function getTableScrollHeight(widgetRows: number): number {
   const widgetPixelHeight = widgetRows * 40 + Math.max(0, widgetRows - 1) * 4;
   return Math.max(160, Math.floor(widgetPixelHeight - 184));
-}
-
-function snapshotEscape(value: unknown): string {
-  return String(value ?? '').replace(/[&<>"']/g, (char) => ({
-    '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;',
-  }[char] || char));
-}
-
-interface KpiConfig {
-  title: string;
-  field: string;
-  aliases: string[];
-  color: string;
-  aggregation: 'sum' | 'avg' | 'count' | 'max' | 'min';
-}
-
-// 同一业务指标在不同平台导出文件里经常使用不同字段名。
-const KPI_CONFIGS: Record<string, KpiConfig[]> = {
-  operation: [
-    { title: '总成交金额', field: 'gmv', aliases: ['销售额', '成交金额', '支付金额', '净销售额', '下单金额'], color: '#1677ff', aggregation: 'sum' },
-    { title: '成交订单', field: 'orders', aliases: ['订单数', '成交订单数', '支付子订单数', '支付父订单数', '销售量'], color: '#52c41a', aggregation: 'sum' },
-    { title: '展现量', field: 'impressions', aliases: ['展现量', '浏览量', '商品浏览量'], color: '#722ed1', aggregation: 'sum' },
-    { title: '点击量', field: 'clicks', aliases: ['点击量', '访客数', '商品访客数'], color: '#fa8c16', aggregation: 'sum' },
-  ],
-  service: [
-    { title: '成交订单', field: 'orders', aliases: ['订单数', '成交订单数', '支付子订单数', '支付父订单数'], color: '#52c41a', aggregation: 'sum' },
-    { title: '总成交金额', field: 'gmv', aliases: ['销售额', '成交金额', '支付金额', '净销售额'], color: '#1677ff', aggregation: 'sum' },
-    { title: '转化数', field: 'conversions', aliases: ['转化数', '销售人数', '支付买家数'], color: '#722ed1', aggregation: 'sum' },
-    { title: '点击量', field: 'clicks', aliases: ['点击量', '访客数', '咨询人数'], color: '#fa8c16', aggregation: 'sum' },
-  ],
-};
-
-function resolveKpiMetricField(
-  metrics: Record<string, any>,
-  config: KpiConfig,
-  explicitField?: string,
-): string {
-  if (explicitField) return explicitField;
-
-  const metricKeys = Object.keys(metrics);
-  const candidates = [config.field, ...config.aliases];
-  const findCandidate = (requireCurrentData: boolean) => {
-    for (const candidate of candidates) {
-      const key = metricKeys.find((metricKey) => metricKey.toLowerCase() === candidate.toLowerCase());
-      if (!key) continue;
-      if (!requireCurrentData || Number(metrics[key]?.count) > 0) return key;
-    }
-    return undefined;
-  };
-
-  return findCandidate(true) ?? findCandidate(false) ?? config.field;
-}
-
-// 各版本看板的主指标字段（用于趋势图）
-const PRIMARY_METRIC: Record<string, string> = {
-  operation: 'gmv',
-  service: 'orders',
-};
-
-function getKpiConfigs(
-  dashboardType: DashboardType,
-  definition?: BiDashboardDefinition,
-): KpiConfig[] {
-  const preset = KPI_CONFIGS[dashboardType];
-  if (preset?.length) return preset;
-  const configured = (definition?.metrics ?? []).map((metric, index) => ({
-    title: metric.title || metric.field,
-    field: metric.field,
-    aliases: metric.aliases ?? [],
-    color: metric.color || ['#1677ff', '#52c41a', '#722ed1', '#fa8c16'][index % 4],
-    aggregation: metric.aggregation ?? 'sum',
-  }));
-  if (configured.length) return configured.slice(0, 4);
-  return [{
-    title: definition?.primaryMetric || '指标值',
-    field: definition?.primaryMetric || 'value',
-    aliases: [],
-    color: definition?.color || '#1677ff',
-    aggregation: 'sum',
-  }];
-}
-
-function getPrimaryMetric(
-  dashboardType: DashboardType,
-  definition?: BiDashboardDefinition,
-) {
-  return PRIMARY_METRIC[dashboardType]
-    || definition?.primaryMetric
-    || getKpiConfigs(dashboardType, definition)[0].field;
-}
-
-// 维度口径：运营看板以店铺为维度，客服看板以客服为维度
-export function subjectLabelOf(dashboardType: DashboardType): string {
-  if (dashboardType === 'operation') return '店铺';
-  if (dashboardType === 'service') return '客服';
-  return '主体';
 }
 
 function buildDefaultWidgets(
@@ -1056,76 +902,11 @@ export default function DashboardView({ dashboardType, definition, headerExtra }
       return;
     }
     try {
-      const source = dashboardPageRef.current;
-      if (!source) throw new Error('看板页面尚未渲染');
-      const clone = source.cloneNode(true) as HTMLElement;
-
-      const sourceCanvases = Array.from(source.querySelectorAll('canvas'));
-      const clonedCanvases = Array.from(clone.querySelectorAll('canvas'));
-      sourceCanvases.forEach((canvas, index) => {
-        const clonedCanvas = clonedCanvases[index];
-        if (!clonedCanvas) return;
-        try {
-          const image = document.createElement('img');
-          image.src = canvas.toDataURL('image/png');
-          image.alt = '数据图表';
-          image.style.cssText = clonedCanvas.getAttribute('style') || 'width:100%;height:100%;object-fit:contain;';
-          image.style.maxWidth = '100%';
-          clonedCanvas.replaceWith(image);
-        } catch {
-          clonedCanvas.remove();
-        }
-      });
-
-      const sourceInputs = Array.from(source.querySelectorAll<HTMLInputElement | HTMLTextAreaElement>('input, textarea'));
-      const clonedInputs = Array.from(clone.querySelectorAll<HTMLInputElement | HTMLTextAreaElement>('input, textarea'));
-      sourceInputs.forEach((input, index) => {
-        const clonedInput = clonedInputs[index];
-        if (clonedInput) {
-          clonedInput.value = input.value;
-          clonedInput.setAttribute('value', input.value);
-        }
-      });
-      clone.querySelectorAll('.widget-actions, .widget-drag-handle, .widget-resize-handle')
-        .forEach((element) => element.remove());
-      clone.setAttribute('data-snapshot', 'true');
-      clone.style.width = `${Math.ceil(source.getBoundingClientRect().width)}px`;
-
-      const documentStyles = Array.from(document.styleSheets).map((sheet) => {
-        try {
-          return Array.from(sheet.cssRules).map((rule) => rule.cssText).join('\n');
-        } catch {
-          return '';
-        }
-      }).join('\n');
-      const theme = document.documentElement.getAttribute('data-theme') || 'light';
-      const html = `<!doctype html>
-<html lang="zh-CN" data-theme="${snapshotEscape(theme)}">
-<head>
-<meta charset="UTF-8">
-<meta name="viewport" content="width=device-width, initial-scale=1">
-<title>${snapshotEscape(definition?.name || (dashboardType === 'service' ? '客服数据看板' : '运营数据看板'))}</title>
-<style>
-${documentStyles}
-html,body{margin:0;min-width:${Math.ceil(source.getBoundingClientRect().width)}px;background:#f0f2f5;overflow:auto}
-body{padding:16px;font-family:-apple-system,BlinkMacSystemFont,"Segoe UI","PingFang SC","Microsoft YaHei",sans-serif}
-.bi-dashboard-page{min-height:0!important;margin:0 auto;animation:none!important}
-.bi-dashboard-page::before{display:none!important}
-.dashboard-widget-shell{animation:none!important}
-button,.ant-segmented,.ant-select,.ant-picker,.ant-radio-group{pointer-events:none!important}
-</style>
-</head>
-<body>${clone.outerHTML}</body>
-</html>`;
-      const blob = new Blob([html], { type: 'text/html;charset=utf-8' });
-      const url = window.URL.createObjectURL(blob as unknown as Blob);
-      const a = document.createElement('a');
-      a.href = url;
-      a.download = `${dashboardType}_snapshot_${dayjs().format('YYYYMMDD_HHmmss')}.html`;
-      document.body.appendChild(a);
-      a.click();
-      a.remove();
-      window.setTimeout(() => window.URL.revokeObjectURL(url), 1000);
+      exportDashboardSnapshot(
+        dashboardPageRef.current,
+        definition?.name || (dashboardType === 'service' ? '客服数据看板' : '运营数据看板'),
+        `${dashboardType}_snapshot`,
+      );
       message.success('看板快照已导出');
     } catch (error) {
       console.error('导出看板快照失败', error);

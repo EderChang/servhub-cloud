@@ -41,6 +41,7 @@ const RecordList = lazy(() => import('./pages/records/RecordList'));
 const RecordDetail = lazy(() => import('./pages/records/RecordDetail'));
 const RecordEdit = lazy(() => import('./pages/records/RecordEdit'));
 const CommerceDashboard = lazy(() => import('./pages/bi/CommerceDashboard'));
+const BiCenterV2 = lazy(() => import('./pages/bi/BiCenterV2'));
 const SelfServiceAnalysis = lazy(() => import('./pages/bi/SelfServiceAnalysis'));
 const BiConfig = lazy(() => import('./pages/bi/BiConfig'));
 const CustomDashboard = lazy(() => import('./pages/bi/CustomDashboard'));
@@ -279,6 +280,7 @@ export default function App() {
               <Route path="record/:entityName/:id" element={<RequireRecordPermission action="read"><RecordDetail /></RequireRecordPermission>} />
               <Route path="record/:entityName/:id/edit" element={<RequireRecordPermission action="update"><RecordEdit /></RequireRecordPermission>} />
               <Route path="bi/commerce" element={<RequirePermission entity="BiDashboard" action="read"><CommerceDashboard /></RequirePermission>} />
+              <Route path="bi/center-v2" element={<RequirePermission entity="BiDashboard" action="read"><BiCenterV2 /></RequirePermission>} />
               <Route path="bi/analysis" element={<RequirePermission entity="BiDashboard" action="read"><SelfServiceAnalysis /></RequirePermission>} />
               <Route path="bi/operation" element={<RequirePermission entity="BiDashboard" action="read"><Navigate to="/bi/commerce?view=operation" replace /></RequirePermission>} />
               <Route path="bi/service" element={<RequirePermission entity="BiDashboard" action="read"><Navigate to="/bi/commerce?view=service" replace /></RequirePermission>} />

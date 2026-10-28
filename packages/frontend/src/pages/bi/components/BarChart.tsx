@@ -16,6 +16,8 @@ interface BarChartProps {
   height?: number | string;
   loading?: boolean;
   yAxisFormatter?: (value: number) => string;
+  /** 由外层卡片承载标题与操作时使用，仅渲染图表本体 */
+  plain?: boolean;
 }
 
 const DEFAULT_COLORS = [
@@ -39,6 +41,7 @@ export default function BarChart({
   height = '100%',
   loading = false,
   yAxisFormatter,
+  plain = false,
 }: BarChartProps) {
   const { token } = theme.useToken();
   const option = useMemo(() => {
@@ -152,6 +155,37 @@ export default function BarChart({
 
   const hasData = categories.length > 0 && series.length > 0 && series.some((s) => s.data.length > 0);
 
+  const chartContent = hasData ? (
+    <VisibleEChart
+      option={option}
+      opts={{ renderer: 'canvas' }}
+      notMerge
+      lazyUpdate
+      style={{ width: '100%', height, minHeight: 0, flex: 1 }}
+    />
+  ) : (
+    <Empty
+      description="暂无数据"
+      style={{
+        minHeight: 0,
+        flex: 1,
+        margin: 0,
+        padding: 16,
+        display: 'flex',
+        flexDirection: 'column',
+        justifyContent: 'center',
+      }}
+    />
+  );
+
+  if (plain) {
+    return (
+      <div className="bi-chart-plain">
+        {chartContent}
+      </div>
+    );
+  }
+
   return (
     <Card
       className="bi-visual-card"
@@ -171,28 +205,7 @@ export default function BarChart({
         },
       }}
     >
-      {hasData ? (
-        <VisibleEChart
-          option={option}
-          opts={{ renderer: 'canvas' }}
-          notMerge
-          lazyUpdate
-          style={{ width: '100%', height, minHeight: 0, flex: 1 }}
-        />
-      ) : (
-        <Empty
-          description="暂无数据"
-          style={{
-            minHeight: 0,
-            flex: 1,
-            margin: 0,
-            padding: 16,
-            display: 'flex',
-            flexDirection: 'column',
-            justifyContent: 'center',
-          }}
-        />
-      )}
+      {chartContent}
     </Card>
   );
 }
