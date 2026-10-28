@@ -220,12 +220,16 @@
    不要省略号（用户明确不要），只做 white-space:nowrap。
    Table 必须 scroll={{ x: 'max-content' }} 触发 antd auto 布局，
    列宽由内容决定，配合 onCell minWidth:80 保底空列不塌缩。 */
-.bi-v2-panel--detail .ant-table-cell {
+.bi-v2-panel--detail .ant-table-wrapper .ant-table .ant-table-container table > tbody > tr > td.ant-table-cell,
+.bi-v2-panel--detail .ant-table-wrapper .ant-table .ant-table-container table > tbody > tr > td {
   white-space: nowrap !important;
+  overflow: visible !important;
 }
-/* 明细表头字段名居中显示 */
-.bi-v2-panel--detail .ant-table-thead > tr > th {
+/* 明细表头字段名居中 + 不换行（antd v5 用 CSS-in-JS 生成更高优先级选择器，必须加具体路径） */
+.bi-v2-panel--detail .ant-table-wrapper .ant-table .ant-table-container table > thead > tr > th.ant-table-cell,
+.bi-v2-panel--detail .ant-table-wrapper .ant-table .ant-table-container table > thead > tr > th {
   text-align: center !important;
+  white-space: nowrap !important;
 }
 
 .bi-v2-delta {
