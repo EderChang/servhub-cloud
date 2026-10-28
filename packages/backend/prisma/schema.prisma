@@ -606,6 +606,7 @@ model BiDashboardLayout {
   dashboardType String // operation | service | custom key
   name          String // 布局名称
   isDefault     Boolean  @default(false)
+  isTemplate    Boolean  @default(false) // 管理员下发的全局模板：userId 为空、所有账号默认继承
   layout        String? // JSON: 整体布局配置（列数、间距等）
   widgets       String? // JSON: 组件配置数组
   createdAt     DateTime @default(now())
@@ -615,6 +616,15 @@ model BiDashboardLayout {
 
   @@index([shopId, dashboardType])
   @@index([shopId, userId, dashboardType])
+  @@index([dashboardType, isTemplate])
+}
+
+// BI 全局设置（单行，id 固定 default）
+model BiSetting {
+  id                   String   @id @default("default")
+  adminTemplateEnabled Boolean  @default(false) // 是否由管理员统一给所有账号下发看板模板
+  updatedById          String?
+  updatedAt            DateTime @updatedAt
 }
 
 model BiAnomalyRule {

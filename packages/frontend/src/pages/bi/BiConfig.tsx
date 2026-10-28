@@ -33,6 +33,7 @@ import {
   DatabaseOutlined,
   ExperimentOutlined,
   SyncOutlined,
+  UploadOutlined,
 } from '@ant-design/icons';
 import {
   biApi,
@@ -44,6 +45,7 @@ import {
 } from '../../api';
 import UploadModal from './components/UploadModal';
 import ServhubSelect from '../../components/ServhubSelect';
+import { useAuthStore } from '../../stores/auth';
 
 const { Title, Text } = Typography;
 
@@ -137,9 +139,34 @@ export default function BiConfig() {
   const [dataSources, setDataSources] = useState<DataSource[]>([]);
   const [dashboardDefinitions, setDashboardDefinitions] = useState<BiDashboardDefinition[]>([]);
   const [datasets, setDatasets] = useState<BiDataset[]>([]);
+  // 管理员模板下发：开启后未自定义布局的账号默认继承管理员模板
+  const [templateSetting, setTemplateSetting] = useState<{ adminTemplateEnabled: boolean; updatedAt: string | null } | null>(null);
+  const [templateSaving, setTemplateSaving] = useState(false);
+  const isAdmin = useAuthStore((state) => state.hasRole('admin'));
   const [internalEntities, setInternalEntities] = useState<EntityDef[]>([]);
   const [datasetsLoading, setDatasetsLoading] = useState(false);
   const [datasetUploadOpen, setDatasetUploadOpen] = useState(false);
+
+  useEffect(() => {
+    void biApi.getLayoutSettings().then(setTemplateSetting).catch(() => undefined);
+  }, []);
+
+  const handleToggleTemplate = async (enabled: boolean) => {
+    setTemplateSaving(true);
+    try {
+      const next = await biApi.updateLayoutSettings(enabled);
+      setTemplateSetting(next);
+      message.success(
+        enabled
+          ? '已开启：未自定义过布局的账号将默认使用管理员模板'
+          : '已关闭：各账号继续使用自己的布局',
+      );
+    } catch {
+      message.error('设置保存失败，请重试');
+    } finally {
+      setTemplateSaving(false);
+    }
+  };
 
   const [shopModalOpen, setShopModalOpen] = useState(false);
   const [editingShop, setEditingShop] = useState<Shop | null>(null);
@@ -1452,6 +1479,39 @@ export default function BiConfig() {
                 : '该看板暂无可选字段，请先上传数据'
             }
           />
+        </Card>
+      ),
+    },
+    {
+      key: 'template',
+      label: (
+        <span>
+          <UploadOutlined /> 模板下发
+        </span>
+      ),
+      children: (
+        <Card title="管理员模板下发" size="small">
+          <Alert
+            type="info"
+            showIcon
+            message="开启后，所有数据看板默认以管理员下发的模板为准"
+            description="账号自行调整布局后会自动另存为该账号的个性化版本，不影响模板和其他账号；未调整过的账号始终跟随模板。关闭开关后，各账号继续使用自己已保存的布局。"
+          />
+          <div style={{ display: 'flex', alignItems: 'center', gap: 12, marginTop: 16 }}>
+            <Switch
+              checked={templateSetting?.adminTemplateEnabled ?? false}
+              loading={templateSaving}
+              disabled={!isAdmin}
+              onChange={(value) => void handleToggleTemplate(value)}
+            />
+            <Text strong>由管理员账号统一下发看板配置</Text>
+            {!isAdmin && <Text type="secondary">仅超级管理员可修改</Text>}
+          </div>
+          <Divider style={{ margin: '16px 0' }} />
+          <Text type="secondary">
+            下发入口：打开任一数据看板，在右上角「数据操作」中选择「下发为全局看板模板」，
+            当前布局即成为所有账号的默认配置。
+          </Text>
         </Card>
       ),
     },

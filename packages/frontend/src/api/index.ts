@@ -1112,10 +1112,11 @@ export interface BiAnomalyRule {
 export interface BiDashboardLayout {
   id: string;
   shopId: string;
-  userId?: string;
+  userId?: string | null;
   dashboardType: string;
   name: string;
   isDefault: boolean;
+  isTemplate?: boolean;
   layout?: Record<string, unknown>;
   widgets?: BiWidgetConfig[];
   createdAt: string;
@@ -1629,6 +1630,24 @@ export const biApi = {
     }),
   deleteLayout: (id: string) => request({ method: 'DELETE', url: `/bi/layouts/${id}` }),
   setDefaultLayout: (id: string) => request({ method: 'POST', url: `/bi/layouts/${id}/default` }),
+  getLayoutSettings: () =>
+    request<{ adminTemplateEnabled: boolean; updatedAt: string | null }>({
+      method: 'GET',
+      url: '/bi/layouts/settings',
+    }),
+  updateLayoutSettings: (adminTemplateEnabled: boolean) =>
+    request<{ adminTemplateEnabled: boolean; updatedAt: string | null }>({
+      method: 'PATCH',
+      url: '/bi/layouts/settings',
+      data: { adminTemplateEnabled },
+    }),
+  publishLayoutTemplate: (data: {
+    shopId: string;
+    dashboardType: string;
+    name?: string;
+    layout?: Record<string, unknown>;
+    widgets: BiWidgetConfig[];
+  }) => request<BiDashboardLayout>({ method: 'POST', url: '/bi/layouts/publish', data }),
   getFieldMappings: (params: any) =>
     request<BiFieldMapping[]>({
       method: 'GET',

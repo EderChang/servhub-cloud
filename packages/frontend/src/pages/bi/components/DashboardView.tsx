@@ -11,6 +11,7 @@ import {
   ExclamationCircleOutlined,
   MoreOutlined,
   PlusOutlined,
+  UploadOutlined,
 } from '@ant-design/icons';
 import dayjs, { Dayjs } from 'dayjs';
 import DashboardHeader, { DashboardType } from './DashboardHeader';
@@ -36,6 +37,7 @@ import {
   type BiProjectOverviewItem,
 } from '../../../api';
 import ServhubSelect from '../../../components/ServhubSelect';
+import { useAuthStore } from '../../../stores/auth';
 
 const AUTO_REFRESH_STORAGE_KEY = 'bi:auto-refresh-seconds';
 const AUTO_REFRESH_CHOICES = [0, 30, 60, 300, 600];
@@ -467,7 +469,8 @@ export default function DashboardView({ dashboardType, definition, headerExtra }
       if (layout && layout.widgets && Array.isArray(layout.widgets) && layout.widgets.length > 0) {
         const dashboardWidgets = layout.widgets.map(layoutWidgetToDashboardWidget);
         setWidgets(dashboardWidgets);
-        setCurrentLayoutId(layout.id);
+        // 管理员模板（无归属账号）只读继承：用户一旦调整就另存为自己的布局，不污染模板
+        setCurrentLayoutId(layout.userId ? layout.id : null);
       } else {
         setWidgets(buildDefaultWidgets(type, definition));
         setCurrentLayoutId(null);
@@ -519,6 +522,30 @@ export default function DashboardView({ dashboardType, definition, headerExtra }
     setWidgets(newWidgets);
     saveLayout(newWidgets);
   }, [saveLayout]);
+
+  // 管理员把当前布局下发为全局模板：其他账号未做过个性化时默认继承，调整后各自另存
+  const handlePublishTemplate = useCallback(async () => {
+    if (!layoutShopId) {
+      message.warning('当前没有可承载模板的店铺');
+      return;
+    }
+    if (widgets.length === 0) {
+      message.warning('当前看板还没有组件，无法下发');
+      return;
+    }
+    try {
+      await biApi.publishLayoutTemplate({
+        shopId: layoutShopId,
+        dashboardType,
+        name: `${dashboardType} 管理模板`,
+        layout: selectedShopId === '__all__' ? { scope: 'all' } : undefined,
+        widgets: widgets.map(dashboardWidgetToLayoutWidget),
+      });
+      message.success('已下发为全局模板，未自定义过布局的账号默认使用该配置');
+    } catch {
+      message.error('下发失败，请重试');
+    }
+  }, [layoutShopId, dashboardType, selectedShopId, widgets]);
 
   // 切换看板版本时加载对应布局
   useEffect(() => {
@@ -1567,6 +1594,8 @@ button,.ant-segmented,.ant-select,.ant-picker,.ant-radio-group{pointer-events:no
     : selectedShopId;
   const currentProject = projects.find((project) => project.id === selectedProjectId);
   const allowCustomLayout = true;
+  // 仅超级管理员可以把当前布局下发为全局模板
+  const isAdmin = useAuthStore((state) => state.hasRole('admin'));
 
   const addWidgetAction = allowCustomLayout ? (
     <Dropdown
@@ -1612,6 +1641,15 @@ button,.ant-segmented,.ant-select,.ant-picker,.ant-radio-group{pointer-events:no
             onClick: handleExport,
           },
           { type: 'divider' as const },
+          ...(isAdmin
+            ? [{
+              key: 'publish-template',
+              icon: <UploadOutlined />,
+              label: '下发为全局看板模板',
+              disabled: !layoutShopId,
+              onClick: handlePublishTemplate,
+            }]
+            : []),
           {
             key: 'clear',
             icon: <DeleteOutlined />,

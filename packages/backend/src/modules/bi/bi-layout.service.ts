@@ -1,5 +1,6 @@
 import {
   BadRequestException,
+  ForbiddenException,
   Injectable,
   NotFoundException,
 } from '@nestjs/common';
@@ -61,10 +62,80 @@ export class BiLayoutService {
   async getDefaultLayout(shopId: string, dashboardType: string, userId?: string, scope?: string) {
     const layouts = (await this.listLayouts(shopId, dashboardType, userId))
       .filter((item) => (item.layout?.scope === 'all') === (scope === 'all'));
-    return layouts.find((item) => userId && item.userId === userId && item.isDefault)
-      ?? layouts.find((item) => item.userId === null && item.isDefault)
-      ?? layouts.sort((a, b) => a.createdAt.getTime() - b.createdAt.getTime())[0]
-      ?? null;
+    // 本账号保存过的默认布局优先，保证「每个账号的个性化互不影响」
+    const personal = layouts.find((item) => userId && item.userId === userId && item.isDefault && !item.isTemplate);
+    if (personal) return personal;
+    const templates = layouts.filter((item) => item.isTemplate && item.isDefault);
+    const globalDefault = layouts.find((item) => item.userId === null && item.isDefault && !item.isTemplate);
+    // 管理员下发开关关闭时忽略模板，回落到各自的历史默认布局
+    if (!(await this.isAdminTemplateEnabled())) {
+      return globalDefault
+        ?? layouts.filter((item) => !item.isTemplate).sort((a, b) => a.createdAt.getTime() - b.createdAt.getTime())[0]
+        ?? null;
+    }
+    return templates[0] ?? globalDefault ?? null;
+  }
+
+  async getSettings() {
+    const setting = await this.prisma.biSetting.findUnique({ where: { id: 'default' } });
+    return { adminTemplateEnabled: setting?.adminTemplateEnabled ?? false, updatedAt: setting?.updatedAt ?? null };
+  }
+
+  async updateSettings(adminTemplateEnabled: boolean, userId: string) {
+    const setting = await this.prisma.biSetting.upsert({
+      where: { id: 'default' },
+      create: { id: 'default', adminTemplateEnabled, updatedById: userId },
+      update: { adminTemplateEnabled, updatedById: userId },
+    });
+    return { adminTemplateEnabled: setting.adminTemplateEnabled, updatedAt: setting.updatedAt };
+  }
+
+  // 管理员把当前看板配置下发为全局模板：userId 为空，所有未自定义的员工默认使用
+  async publishTemplate(dto: {
+    shopId: string;
+    dashboardType: string;
+    name?: string;
+    layout?: LayoutConfig;
+    widgets?: LayoutWidget[];
+  }, isAdmin: boolean) {
+    if (!isAdmin) {
+      throw new ForbiddenException('只有管理员可以下发看板模板');
+    }
+    if (!dto.shopId || !dto.dashboardType) {
+      throw new BadRequestException('缺少店铺或看板类型');
+    }
+    const existing = await this.prisma.biDashboardLayout.findFirst({
+      where: { shopId: dto.shopId, dashboardType: dto.dashboardType, userId: null, isTemplate: true },
+      select: { id: true },
+    });
+    const data = {
+      name: dto.name ?? `${dto.dashboardType} 管理模板`,
+      layout: dto.layout ? toJsonString(dto.layout) : null,
+      widgets: dto.widgets ? toJsonString(dto.widgets) : null,
+      isDefault: true,
+      isTemplate: true,
+      userId: null,
+    };
+    const template = existing
+      ? await this.prisma.biDashboardLayout.update({ where: { id: existing.id }, data })
+      : await this.prisma.biDashboardLayout.create({
+        data: { ...data, shopId: dto.shopId, dashboardType: dto.dashboardType },
+      });
+    if (existing) {
+      await this.prisma.biDashboardLayout.updateMany({
+        where: { shopId: dto.shopId, dashboardType: dto.dashboardType, userId: null, isTemplate: true, id: { not: template.id } },
+        data: { isDefault: false },
+      });
+    }
+    return this.transformLayout(template);
+  }
+
+  private async isAdminTemplateEnabled() {
+    const setting = await this.prisma.biSetting.findUnique({
+      where: { id: 'default' },
+      select: { adminTemplateEnabled: true },
+    });
+    return setting?.adminTemplateEnabled ?? false;
   }
 
   async getLayout(id: string) {
@@ -205,6 +276,7 @@ export class BiLayoutService {
     dashboardType: string;
     name: string;
     isDefault: boolean;
+    isTemplate: boolean;
     layout: string | null;
     widgets: string | null;
     createdAt: Date;
@@ -217,6 +289,7 @@ export class BiLayoutService {
       dashboardType: layout.dashboardType,
       name: layout.name,
       isDefault: layout.isDefault,
+      isTemplate: layout.isTemplate,
       layout: fromJsonString<LayoutConfig | null>(layout.layout, null),
       widgets: fromJsonString<LayoutWidget[]>(layout.widgets, []),
       createdAt: layout.createdAt,

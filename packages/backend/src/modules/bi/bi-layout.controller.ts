@@ -43,6 +43,39 @@ export class BiLayoutController {
     return this.biLayoutService.getDefaultLayout(shopId, dashboardType, user.id, scope);
   }
 
+  @Get('settings')
+  @ApiOperation({ summary: 'BI 全局设置' })
+  @RequirePermissions({ entity: 'BiDashboard', action: 'read' })
+  getSettings() {
+    return this.biLayoutService.getSettings();
+  }
+
+  @Patch('settings')
+  @ApiOperation({ summary: '更新 BI 全局设置（管理员）' })
+  @RequirePermissions({ entity: 'BiDashboard', action: 'update' })
+  updateSettings(
+    @Body() dto: { adminTemplateEnabled?: boolean },
+    @CurrentUser() user: AuthenticatedUser,
+  ) {
+    return this.biLayoutService.updateSettings(Boolean(dto.adminTemplateEnabled), user.id);
+  }
+
+  @Post('publish')
+  @ApiOperation({ summary: '下发看板模板（管理员）' })
+  @RequirePermissions({ entity: 'BiDashboard', action: 'update' })
+  publishTemplate(
+    @Body() dto: {
+      shopId: string;
+      dashboardType: string;
+      name?: string;
+      layout?: Record<string, unknown>;
+      widgets?: Array<Record<string, unknown>>;
+    },
+    @CurrentUser() user: AuthenticatedUser,
+  ) {
+    return this.biLayoutService.publishTemplate(dto as any, user.roles?.includes('admin') ?? false);
+  }
+
   @Get(':id')
   @ApiOperation({ summary: '布局详情' })
   @RequirePermissions({ entity: 'BiDashboard', action: 'read' })
