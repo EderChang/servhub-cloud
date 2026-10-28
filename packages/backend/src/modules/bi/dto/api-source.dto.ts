@@ -23,9 +23,15 @@ const SOURCE_TYPES = [
 type SourceType = (typeof SOURCE_TYPES)[number];
 
 export class CreateApiSourceDto {
-  @ApiProperty({ description: '店铺ID' })
+  @ApiPropertyOptional({ description: '店铺ID；不传时需传 projectId，按项目自动创建承载店铺' })
+  @IsOptional()
   @IsString()
-  shopId!: string;
+  shopId?: string;
+
+  @ApiPropertyOptional({ description: '所属项目ID；未传 shopId 时必填' })
+  @IsOptional()
+  @IsString()
+  projectId?: string;
 
   @ApiProperty({ description: '看板类型标识' })
   @IsString()

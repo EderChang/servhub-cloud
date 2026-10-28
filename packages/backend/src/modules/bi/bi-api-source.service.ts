@@ -14,6 +14,7 @@ import {
   BiUploadService,
   ExternalFieldMapping,
 } from './bi-upload.service';
+import { BiShopService } from './bi-shop.service';
 
 const SOURCE_TYPES = new Set([
   'feishu_base',
@@ -71,6 +72,7 @@ export class BiApiSourceService {
   constructor(
     private readonly prisma: PrismaService,
     private readonly uploadService: BiUploadService,
+    private readonly biShopService: BiShopService,
   ) {}
 
   async listSources(
@@ -109,7 +111,8 @@ export class BiApiSourceService {
 
   async createSource(
     dto: {
-      shopId: string;
+      shopId?: string;
+      projectId?: string;
       dashboardType: string;
       sourceType: string;
       name: string;
@@ -130,11 +133,17 @@ export class BiApiSourceService {
     if (dto.sourceType === 'internal_entity') {
       await this.assertInternalEntityAccess(dto.config, user);
     }
-    await this.assertReferences(dto.shopId, dto.dashboardType);
+    // 店铺只是数据承载档案：不传店铺时按项目自动创建/复用，真实店铺维度来自数据里的店铺字段
+    let shopId = dto.shopId;
+    if (!shopId) {
+      if (!dto.projectId) throw new BadRequestException('请选择店铺或所属项目');
+      shopId = await this.biShopService.resolveAutoShop(dto.projectId);
+    }
+    await this.assertReferences(shopId, dto.dashboardType);
 
     const source = await this.prisma.biApiSource.create({
       data: {
-        shopId: dto.shopId,
+        shopId,
         dashboardType: dto.dashboardType,
         sourceType: dto.sourceType,
         name: dto.name,

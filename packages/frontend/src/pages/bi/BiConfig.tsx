@@ -179,6 +179,8 @@ export default function BiConfig() {
   const [mappingForm] = Form.useForm();
   const [mappingShopId, setMappingShopId] = useState('');
   const [mappingDashboardType, setMappingDashboardType] = useState('operation');
+  // 数据源归属：未选店铺时按项目创建（后端自动建项目级承载店铺）
+  const [dataSourceProjectId, setDataSourceProjectId] = useState('');
 
   // 维度字段映射：店铺名称（运营看板）/ 客服名称、客服工号（客服看板）
   const [dimensionDashboardType, setDimensionDashboardType] = useState('operation');
@@ -341,13 +343,10 @@ export default function BiConfig() {
   }, [mappingShopId, mappingDashboardType]);
 
   const loadDataSources = useCallback(async () => {
-    if (!mappingShopId) {
-      setDataSources([]);
-      return;
-    }
+    // 未选店铺时展示全部数据源；店铺只是承载档案，真实店铺维度来自数据字段
     try {
       const res = await biApi.getApiSources({
-        shopId: mappingShopId,
+        ...(mappingShopId ? { shopId: mappingShopId } : {}),
         dashboardType: mappingDashboardType,
         limit: 100,
         offset: 0,
@@ -751,8 +750,8 @@ export default function BiConfig() {
   const handleDataSourceSave = async () => {
     try {
       const values = await dataSourceForm.validateFields();
-      if (!mappingShopId) {
-        message.error('请先选择店铺');
+      if (!mappingShopId && !dataSourceProjectId) {
+        message.warning('请先选择店铺，或选择所属项目（将自动创建项目级数据源）');
         return;
       }
       const config = { ...(values.config || {}) };
@@ -773,8 +772,9 @@ export default function BiConfig() {
         await biApi.updateApiSource(editingDataSource.id, payload);
         message.success('数据源已更新');
       } else {
+        // 未选店铺时按项目归属，后端自动创建/复用项目级承载店铺
         await biApi.createApiSource({
-          shopId: mappingShopId,
+          ...(mappingShopId ? { shopId: mappingShopId } : { projectId: dataSourceProjectId }),
           dashboardType: mappingDashboardType,
           ...payload,
         });
@@ -1787,8 +1787,10 @@ export default function BiConfig() {
               type="primary"
               icon={<PlusOutlined />}
               onClick={() => {
-                if (!mappingShopId) {
-                  message.warning(shops.length ? '请先选择店铺' : '暂无店铺，请先在「店铺管理」中创建店铺');
+                if (!mappingShopId && !dataSourceProjectId) {
+                  message.warning(shops.length || projectOptions.length
+                    ? '请先选择店铺，或选择所属项目（将自动创建项目级数据源）'
+                    : '暂无店铺与项目，请先在「店铺管理」中创建店铺');
                   return;
                 }
                 openDataSourceModal();
@@ -1798,26 +1800,50 @@ export default function BiConfig() {
             </Button>
           }
         >
-          <Row gutter={[16, 12]} style={{ marginBottom: 16 }}>
+          <Row gutter={[16, 12]} style={{ marginBottom: 16 }} align="middle">
             <Col>
-              <Text strong>店铺：</Text>
-              <ServhubSelect
-                value={mappingShopId}
-                onChange={setMappingShopId}
-                style={{ width: 180 }}
-                placeholder="选择店铺"
-                options={shops.map((shop) => ({ value: shop.id, label: shop.name }))}
-              />
+              <Space size={8} align="center" style={{ whiteSpace: 'nowrap' }}>
+                <Text strong>店铺：</Text>
+                <ServhubSelect
+                  allowClear
+                  value={mappingShopId || undefined}
+                  onChange={(value?: string) => setMappingShopId(value || '')}
+                  style={{ width: 180 }}
+                  placeholder="全部店铺"
+                  showSearch
+                  optionFilterProp="label"
+                  options={shops.map((shop) => ({ value: shop.id, label: shop.name }))}
+                />
+              </Space>
             </Col>
             <Col>
-              <Text strong>看板：</Text>
-              <ServhubSelect
-                value={mappingDashboardType}
-                onChange={setMappingDashboardType}
-                style={{ width: 180 }}
-                options={dashboardTypeOptions}
-              />
+              <Space size={8} align="center" style={{ whiteSpace: 'nowrap' }}>
+                <Text strong>看板：</Text>
+                <ServhubSelect
+                  value={mappingDashboardType}
+                  onChange={setMappingDashboardType}
+                  style={{ width: 180 }}
+                  options={dashboardTypeOptions}
+                />
+              </Space>
             </Col>
+            {!mappingShopId && (
+              <Col>
+                <Space size={8} align="center" style={{ whiteSpace: 'nowrap' }}>
+                  <Text strong>所属项目：</Text>
+                  <ServhubSelect
+                    allowClear
+                    value={dataSourceProjectId || undefined}
+                    onChange={(value?: string) => setDataSourceProjectId(value || '')}
+                    placeholder="选择项目（新建数据源归属）"
+                    style={{ width: 220 }}
+                    showSearch
+                    optionFilterProp="label"
+                    options={projectOptions}
+                  />
+                </Space>
+              </Col>
+            )}
           </Row>
           <Table
             columns={dataSourceColumns}
