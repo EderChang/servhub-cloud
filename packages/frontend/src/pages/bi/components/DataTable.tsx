@@ -1,5 +1,6 @@
 import { Card, Table } from 'antd';
 import type { TableProps } from 'antd';
+import './data-table.css';
 
 interface DataTableProps<RecordType extends Record<string, unknown> = Record<string, unknown>> {
   title?: string;

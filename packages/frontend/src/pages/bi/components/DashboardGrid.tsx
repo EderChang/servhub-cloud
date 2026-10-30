@@ -15,6 +15,7 @@ import {
 import type { MenuProps } from 'antd';
 import FieldFilter, { type FilterCondition, type FilterField, type FilterOptionsLoader } from './FieldFilter';
 import ServhubSelect from '../../../components/ServhubSelect';
+import { KPI_VALUE_FORMAT_OPTIONS, type KpiValueFormat } from '../valueFormat';
 
 export type WidgetType = 'kpi' | 'line' | 'bar' | 'pie' | 'table' | 'horizontalBar' | 'area' | 'stackedBar';
 
@@ -29,6 +30,12 @@ export interface WidgetConfig {
   metricCalcType?: MetricCalcType;
   formula?: string;
   color?: string;
+  /** KPI 显示格式：auto / number / percent / percentRaw / currency / custom */
+  valueFormat?: KpiValueFormat;
+  /** 小数位；不填按格式默认值 */
+  valueDecimals?: number | null;
+  valuePrefix?: string;
+  valueSuffix?: string;
 }
 
 export interface DashboardWidgetConfig {
@@ -504,6 +511,10 @@ export default function DashboardGrid({
       metricCalcType: widget.config?.metricCalcType || availableFields.find((field) => field.value === widget.config?.metricField)?.recommendedAggregation || 'sum',
       formula: widget.config?.formula,
       color: widget.config?.color,
+      valueFormat: widget.config?.valueFormat,
+      valueDecimals: widget.config?.valueDecimals ?? undefined,
+      valuePrefix: widget.config?.valuePrefix,
+      valueSuffix: widget.config?.valueSuffix,
       widgetX: widget.x,
       widgetY: widget.y,
       widgetWidth: widget.w,
@@ -552,6 +563,10 @@ export default function DashboardGrid({
                       metricCalcType: values.metricCalcType,
                       formula: calcType === 'formula' ? finalFormula : undefined,
                       color: values.color,
+                      valueFormat: values.valueFormat || undefined,
+                      valueDecimals: values.valueDecimals ?? undefined,
+                      valuePrefix: values.valuePrefix || undefined,
+                      valueSuffix: values.valueSuffix || undefined,
                       filters: widgetFilters,
                     }
                   : w.config,
@@ -1000,6 +1015,62 @@ export default function DashboardGrid({
                         </Form.Item>
                       );
                     }}
+                  </Form.Item>
+                </>
+              )}
+
+              {editingWidget?.type === 'kpi' && (
+                <>
+                  <Row gutter={12}>
+                    <Col span={15}>
+                      <Form.Item
+                        name="valueFormat"
+                        label="显示格式"
+                        tooltip="卡片数值的展示方式；百分比请区分「比例值」和「已是百分数」两种口径"
+                      >
+                        <ServhubSelect
+                          allowClear
+                          placeholder="自动（默认）"
+                          options={KPI_VALUE_FORMAT_OPTIONS.map((item) => ({
+                            value: item.value,
+                            label: item.label,
+                          }))}
+                        />
+                      </Form.Item>
+                    </Col>
+                    <Col span={9}>
+                      <Form.Item
+                        name="valueDecimals"
+                        label="小数位"
+                        tooltip="留空按格式默认：百分比/金额 2 位，其它沿用自动判断"
+                      >
+                        <InputNumber
+                          min={0}
+                          max={6}
+                          style={{ width: '100%' }}
+                          placeholder="自动"
+                        />
+                      </Form.Item>
+                    </Col>
+                  </Row>
+                  <Form.Item
+                    noStyle
+                    shouldUpdate={(prev, cur) => prev.valueFormat !== cur.valueFormat}
+                  >
+                    {({ getFieldValue }) => (getFieldValue('valueFormat') === 'custom' ? (
+                      <Row gutter={12}>
+                        <Col span={12}>
+                          <Form.Item name="valuePrefix" label="数值前缀">
+                            <Input placeholder="如 ¥、$" maxLength={8} />
+                          </Form.Item>
+                        </Col>
+                        <Col span={12}>
+                          <Form.Item name="valueSuffix" label="数值后缀">
+                            <Input placeholder="如 元、单、%" maxLength={8} />
+                          </Form.Item>
+                        </Col>
+                      </Row>
+                    ) : null)}
                   </Form.Item>
                 </>
               )}

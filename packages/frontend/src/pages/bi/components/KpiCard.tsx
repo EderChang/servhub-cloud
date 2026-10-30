@@ -11,9 +11,13 @@ interface KpiCardProps {
   value: number | string;
   prefix?: React.ReactNode;
   suffix?: React.ReactNode;
+  /** 数值前缀（如 ¥），来自卡片「显示格式」配置 */
+  valuePrefix?: string;
+  /** 数值后缀（如 % 元 单），来自卡片「显示格式」配置 */
+  valueSuffix?: string;
   changePercent?: number | null;
   changeStatus?: 'up' | 'down' | 'no_data';
-  avg?: number;
+  avg?: number | string;
   count?: number;
   description?: string;
   loading?: boolean;
@@ -27,6 +31,8 @@ export default function KpiCard({
   value,
   prefix,
   suffix,
+  valuePrefix,
+  valueSuffix,
   changePercent = null,
   changeStatus = 'no_data',
   avg,
@@ -118,8 +124,26 @@ export default function KpiCard({
           textOverflow: 'ellipsis',
           whiteSpace: 'nowrap',
         }}
-        prefix={prefix ? <span style={{ fontSize: 18 }}>{prefix}</span> : undefined}
-        suffix={suffix}
+        prefix={(
+          prefix || valuePrefix
+            ? (
+              <span style={{ fontSize: 18 }}>
+                {valuePrefix ? <span style={{ marginRight: 2 }}>{valuePrefix}</span> : null}
+                {prefix}
+              </span>
+            )
+            : undefined
+        )}
+        suffix={(
+          suffix || valueSuffix
+            ? (
+              <span style={{ fontSize: 16 }}>
+                {valueSuffix ? <span style={{ marginLeft: 2 }}>{valueSuffix}</span> : null}
+                {suffix}
+              </span>
+            )
+            : undefined
+        )}
       />
 
       {(avg !== undefined || count !== undefined) && (
@@ -136,7 +160,11 @@ export default function KpiCard({
           }}
         >
           {avg !== undefined && (
-            <span>均值: {Number.isFinite(avg) ? avg.toFixed(2) : '—'}</span>
+            <span>
+              均值: {typeof avg === 'number'
+                ? (Number.isFinite(avg) ? avg.toFixed(2) : '—')
+                : avg}
+            </span>
           )}
           {count !== undefined && (
             <span>共 {Number.isFinite(count) ? count.toLocaleString() : '—'} 条</span>

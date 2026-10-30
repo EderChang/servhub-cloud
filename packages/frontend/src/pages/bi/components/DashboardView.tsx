@@ -49,6 +49,7 @@ import {
 } from '../kpiConfig';
 import { formatTableValue, isNumericTableValue } from '../tableFormat';
 import { evaluateKpiFormula, extractFormulaFields } from '../formula';
+import { formatKpiValue, formatKpiValueText } from '../valueFormat';
 import { exportDashboardSnapshot } from '../snapshotExport';
 import AnalysisView from '../AnalysisView';
 
@@ -1134,24 +1135,38 @@ export default function DashboardView({ dashboardType, definition, headerExtra, 
         }
 
         const valueIsNumber = Number.isFinite(displayValue);
+        // 未配置显示格式时沿用旧的小数位判断，保证存量卡片外观不变
+        const autoPrecision = calcType === 'count' || Number.isInteger(displayValue)
+          ? 0
+          // 公式多为比率，小数位少于 4 位会把 0.898 显示成 0.9，失去区分度
+          : calcType === 'formula' && displayValue !== 0 && Math.abs(displayValue) < 1
+            ? 4
+            : 2;
+        const formatConfig = {
+          valueFormat: widget.config?.valueFormat,
+          valueDecimals: widget.config?.valueDecimals ?? null,
+          valuePrefix: widget.config?.valuePrefix,
+          valueSuffix: widget.config?.valueSuffix,
+        };
+        const display = valueIsNumber
+          ? formatKpiValue(displayValue, formatConfig, autoPrecision)
+          : { value: '—' as const, precision: undefined, prefix: undefined, suffix: undefined };
+        const avgText = typeof metric?.avg === 'number'
+          ? formatKpiValueText(metric.avg, formatConfig, autoPrecision)
+          : undefined;
         return (
           <KpiCard
             title={widget.title}
-            value={valueIsNumber ? displayValue : '—'}
+            value={display.value}
             changePercent={comparison.changePercent}
             changeStatus={comparison.changeStatus}
-            avg={metric?.avg}
+            avg={avgText}
             count={metric?.count}
             loading={widgetLoading || loading}
             color={widget.config?.color || config?.color || '#1677ff'}
-            precision={valueIsNumber
-              ? (calcType === 'count' || Number.isInteger(displayValue)
-                ? 0
-                // 公式多为比率，小数位少于 4 位会把 0.898 显示成 0.9，失去区分度
-                : calcType === 'formula' && displayValue !== 0 && Math.abs(displayValue) < 1
-                  ? 4
-                  : 2)
-              : undefined}
+            precision={display.precision}
+            valuePrefix={display.prefix}
+            valueSuffix={display.suffix}
             subLabel={displayLabel}
             description={
               formulaError

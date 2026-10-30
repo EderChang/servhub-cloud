@@ -1,0 +1,19 @@
+/* 画布视图的明细表（DataTable 组件）。
+   店铺名称 / 店铺ID 这类文本默认会被 antd 折成多行，观感很差；
+   这里统一不换行，列宽随内容撑开，超出卡片宽度时表格自身出现横向滚动。
+   不加省略号：之前已明确「不要用 ... 截断」。 */
+.bi-data-table-card .ant-table-wrapper .ant-table .ant-table-container table > thead > tr > th,
+.bi-data-table-card .ant-table-wrapper .ant-table .ant-table-container table > thead > tr > th.ant-table-cell {
+  white-space: nowrap !important;
+}
+
+.bi-data-table-card .ant-table-wrapper .ant-table .ant-table-container table > tbody > tr > td,
+.bi-data-table-card .ant-table-wrapper .ant-table .ant-table-container table > tbody > tr > td.ant-table-cell {
+  white-space: nowrap !important;
+  overflow: visible !important;
+}
+
+/* 长文本列保底宽度，避免内容为空时列被压扁 */
+.bi-data-table-card .ant-table-wrapper .ant-table-thead > tr > th {
+  min-width: 80px;
+}
