@@ -477,11 +477,14 @@ export default function DashboardGrid({
   }, []);
 
   // 按字段类型拆分数值字段（指标）和字符串字段（维度）
-  // 只传 value/label：字段自带 options 是可选取值，直接传给 Select 会被当成选项组而无法选中字段
-  const metricFieldOptions = useMemo(
-    () => availableFields.filter((f) => !f.type || f.type === 'number').map((f) => ({ value: f.value, label: f.label })),
-    [availableFields],
-  );
+  // role='metric' 优先，否则 type='number'，再否则兜底全量
+  const metricFieldOptions = useMemo(() => {
+    const withRole = availableFields.filter((f) => f.role === 'metric');
+    if (withRole.length > 0) return withRole.map((f) => ({ value: f.value, label: f.label }));
+    const withType = availableFields.filter((f) => !f.type || f.type === 'number');
+    if (withType.length > 0) return withType.map((f) => ({ value: f.value, label: f.label }));
+    return availableFields.map((f) => ({ value: f.value, label: f.label }));
+  }, [availableFields]);
   const dimFieldOptions = useMemo(
     () => availableFields.filter((f) => f.type !== 'number').map((f) => ({ value: f.value, label: f.label })),
     [availableFields],
@@ -969,7 +972,7 @@ export default function DashboardGrid({
                                       size="small"
                                       type="dashed"
                                       style={{ fontSize: 12, height: 24 }}
-                                      onClick={() => insertAtCursor(field.value)}
+                                      onClick={() => insertAtCursor(field.label)}
                                     >
                                       {field.label}
                                     </Button>

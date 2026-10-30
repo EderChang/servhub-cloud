@@ -1034,34 +1034,60 @@ export default function DashboardView({ dashboardType, definition, headerExtra, 
         };
         if (calcType === 'formula' && formula && metricsSource) {
           try {
-            const referencedMetrics = Object.entries(metricsSource).filter(([field]) => {
-              const escapedField = field.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
-              return new RegExp(`\\b${escapedField}\\b`).test(formula);
-            });
+            // 构建 field→label 映射，让公式既支持英文 field 名也支持中文 label 名
+            const fieldLabelMap: Record<string, string> = {};
+            for (const f of availableFields) {
+              if (f.value && f.label) fieldLabelMap[f.value] = f.label;
+            }
+            // metricsSource key 是 field（英文），反向建 label→field 索引
+            const labelToField: Record<string, string> = {};
+            for (const [field] of Object.entries(metricsSource)) {
+              const label = fieldLabelMap[field];
+              if (label) labelToField[label] = field;
+            }
+
+            const referencedMetrics: string[] = [];
             const evaluateFormula = (valueKey: 'sum' | 'prevSum') => {
               let expr = formula.replace(/^=/, '').trim();
+              // 先把中文 label 替换成英文 field，方便统一处理
+              for (const [label, field] of Object.entries(labelToField)) {
+                const re = new RegExp(label.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'), 'g');
+                expr = expr.replace(re, field);
+              }
+              // 然后统一把 field 替换成数值
               const metricEntries = Object.entries(metricsSource)
                 .sort(([left], [right]) => right.length - left.length);
               for (const [field, stats] of metricEntries) {
-                const re = new RegExp(field.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'), 'g');
+                const re = new RegExp(`\\b${field.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}\\b`, 'g');
                 const value = (stats as any)?.[valueKey] ?? 0;
                 expr = expr.replace(re, `(${value})`);
               }
               if (!/^[\d+\-*/().\s]+$/.test(expr)) {
-                throw new Error('公式包含不支持的字符或未知字段');
+                throw new Error(`公式包含未知字段：${expr}`);
               }
               return Number(Function(`"use strict"; return (${expr})`)());
             };
+            // 记录被引用的指标（中文 label 匹配）
+            for (const field of Object.keys(metricsSource)) {
+              const label = fieldLabelMap[field];
+              const escapedField = field.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+              const escapedLabel = label ? label.replace(/[.*+?^${}()|[\]\\]/g, '\\$&') : null;
+              if (new RegExp(`\\b${escapedField}\\b`).test(formula)
+                || (escapedLabel && formula.includes(label))) {
+                referencedMetrics.push(field);
+              }
+            }
             displayValue = evaluateFormula('sum');
             const hasCurrentData = referencedMetrics.length > 0 &&
-              referencedMetrics.every(([, stats]) => Number((stats as any)?.count) > 0);
+              referencedMetrics.every((f) => Number((metricsSource as any)[f]?.count) > 0);
             const hasPreviousData = referencedMetrics.length > 0 &&
-              referencedMetrics.every(([, stats]) => Number((stats as any)?.prevCount) > 0);
+              referencedMetrics.every((f) => Number((metricsSource as any)[f]?.prevCount) > 0);
             comparison = hasCurrentData && hasPreviousData
               ? calculateKpiChange(displayValue, evaluateFormula('prevSum'))
               : calculateKpiChange(displayValue, undefined);
             displayLabel = '公式';
-          } catch {
+          } catch (e: any) {
+            console.warn('[BI] 公式计算失败:', e?.message || e, 'formula=', formula);
             displayValue = 0;
             comparison = calculateKpiChange(displayValue, undefined);
           }
