@@ -1,5 +1,5 @@
 import { Component, useState, useEffect, useCallback, useMemo, useRef, type ErrorInfo, type ReactNode } from 'react';
-import { Alert, Segmented, Spin, Empty, Button, Space, message, Modal, Table, Popconfirm, Dropdown } from 'antd';
+import { Alert, Segmented, Spin, Empty, Button, Space, message, Modal, Table, Popconfirm, Dropdown, Popover } from 'antd';
 import {
   AppstoreOutlined,
   CheckCircleFilled,
@@ -13,6 +13,7 @@ import {
   ExclamationCircleOutlined,
   MoreOutlined,
   PlusOutlined,
+  SettingOutlined,
   UploadOutlined,
 } from '@ant-design/icons';
 import dayjs, { Dayjs } from 'dayjs';
@@ -48,9 +49,12 @@ import {
   subjectLabelOf,
 } from '../kpiConfig';
 import { formatTableValue, isNumericTableValue, pickDetailFieldKeys } from '../tableFormat';
+import { buildColumnSorter, normalizeColumnSettings } from '../columnSettings';
+import ColumnSettingsEditor from './ColumnSettingsEditor';
 import { evaluateKpiFormula, extractFormulaFields } from '../formula';
 import { formatKpiValue, formatKpiValueText } from '../valueFormat';
 import { exportDashboardSnapshot } from '../snapshotExport';
+import { ANALYSIS_KPI_FIELDS_EVENT, readAnalysisKpiFields } from '../analysisState';
 import AnalysisView from '../AnalysisView';
 
 const AUTO_REFRESH_STORAGE_KEY = 'bi:auto-refresh-seconds';
@@ -668,9 +672,13 @@ export default function DashboardView({ dashboardType, definition, headerExtra, 
         ...(activeProjectId ? { projectId: activeProjectId } : {}),
       };
 
-      // 只传当前看板预设的指标字段，实现看板间数据隔离
+      // 只传当前看板预设的指标字段，实现看板间数据隔离；
+      // 分析视图里用户自定义的 KPI 指标字段也要带上，否则接口不会返回这些指标。
       const kpiConfigs = getKpiConfigs(dashboardType, definition);
-      const presetMetricFields = kpiConfigs.flatMap((c) => [c.field, ...c.aliases]);
+      const presetMetricFields = Array.from(new Set([
+        ...kpiConfigs.flatMap((c) => [c.field, ...c.aliases]),
+        ...readAnalysisKpiFields(dashboardType),
+      ]));
       const kpiRes = await biApi.getKpi({
         ...params,
         metricFields: presetMetricFields.length > 0 ? presetMetricFields : undefined,
@@ -748,6 +756,13 @@ export default function DashboardView({ dashboardType, definition, headerExtra, 
     };
     document.addEventListener('visibilitychange', handleVisibility);
     return () => document.removeEventListener('visibilitychange', handleVisibility);
+  }, []);
+
+  // 分析视图改了 KPI 指标字段后，需要重新取一次数（新字段不在上次请求里）
+  useEffect(() => {
+    const handleKpiFieldsChange = () => refreshRef.current(true);
+    window.addEventListener(ANALYSIS_KPI_FIELDS_EVENT, handleKpiFieldsChange);
+    return () => window.removeEventListener(ANALYSIS_KPI_FIELDS_EVENT, handleKpiFieldsChange);
   }, []);
 
   // 查询条件变化后，旧页码可能已超出新结果范围；所有明细表回到第一页。
@@ -1257,165 +1272,163 @@ export default function DashboardView({ dashboardType, definition, headerExtra, 
         const totalPages = Math.max(1, Math.ceil(totalCount / tablePagination.pageSize));
         const currentPage = Math.min(tablePagination.page, totalPages);
 
-        const baseColumns: any[] = [];
-        baseColumns.push({
-          title: '日期',
-          key: 'recordDate',
-          align: 'center' as const,
-          children: [
-            {
-              title: '值',
-              dataIndex: 'recordDate',
-              key: 'recordDate_value',
-              width: 110,
-              align: 'center' as const,
-              render: (val: unknown) => formatTableValue(val),
-            },
-          ],
+        const subjectNameLabel = `${subjectLabelOf(dashboardType)}名称`;
+        const subjectKeyLabel = `${subjectLabelOf(dashboardType)}ID`;
+        const hasSubjectName = detailSource.some((record: any) => record?.subjectName);
+        const hasSubjectKey = detailSource.some((record: any) => record?.subjectKey);
+        const baseLabelKeys = [
+          '日期',
+          ...(hasSubjectName ? [subjectNameLabel] : []),
+          ...(hasSubjectKey ? [subjectKeyLabel] : []),
+        ];
+
+        // 拍平成一行一行的扁平对象：列配置、排序都以「列名」为准，逻辑更简单
+        const tableRows = detailSource.map((record: any, index: number) => {
+          const row: Record<string, unknown> = { ...(record?.data ?? {}) };
+          row['日期'] = record?.recordDate ?? '';
+          if (hasSubjectName) row[subjectNameLabel] = record?.subjectName ?? '';
+          if (hasSubjectKey) row[subjectKeyLabel] = record?.subjectKey ?? '';
+          row.__rowKey = record?.id ?? `row-${index}`;
+          row.__record = record;
+          return row;
         });
-        if (detailSource.some((r: any) => r.subjectName)) {
-          baseColumns.push({
-            title: `${subjectLabelOf(dashboardType)}名称`,
-            key: 'subjectName',
-            align: 'center' as const,
-            children: [
-              {
-                title: '值',
-                dataIndex: 'subjectName',
-                key: 'subjectName_value',
-                width: 140,
-                align: 'center' as const,
-                render: (val: unknown) => formatTableValue(val),
-              },
-            ],
-          });
-        }
-        if (detailSource.some((r: any) => r.subjectKey)) {
-          baseColumns.push({
-            title: `${subjectLabelOf(dashboardType)}ID`,
-            key: 'subjectKey',
-            align: 'center' as const,
-            children: [
-              {
-                title: '值',
-                dataIndex: 'subjectKey',
-                key: 'subjectKey_value',
-                width: 120,
-                align: 'center' as const,
-                render: (val: unknown) => formatTableValue(val),
-              },
-            ],
-          });
-        }
 
-        const dataColumns: any[] = [];
-        const visibleFields = widget.config?.visibleFields;
-        if (detailSource.length > 0) {
-          // 统一列结构：先按「日期 / 主体名称 / 主体ID」拍平，再过滤掉
-          // __bi_* 内部字段、关联记录类 JSON 字段、以及与基础列逐行重复的列，
-          // 避免明细表里出现 __bi_projectName、店铺、服务日期 这类冗余列。
-          const subjectNameKey = `${subjectLabelOf(dashboardType)}名称`;
-          const subjectKeyKey = `${subjectLabelOf(dashboardType)}ID`;
-          const baseKeys = [
-            '日期',
-            ...(detailSource.some((r: any) => r.subjectName) ? [subjectNameKey] : []),
-            ...(detailSource.some((r: any) => r.subjectKey) ? [subjectKeyKey] : []),
-          ];
-          const flattenedRows = detailSource.map((record: any) => {
-            const row: Record<string, unknown> = { ...(record?.data ?? {}) };
-            row['日期'] = record?.recordDate ?? '';
-            if (baseKeys.includes(subjectNameKey)) row[subjectNameKey] = record?.subjectName ?? '';
-            if (baseKeys.includes(subjectKeyKey)) row[subjectKeyKey] = record?.subjectKey ?? '';
-            return row;
-          });
-          const fieldKeys = pickDetailFieldKeys(flattenedRows, { baseKeys, visibleFields })
-            // 数据里自带的日期字段与基础列「日期」重名，直接不展示
-            .filter((key) => !['date', '日期', '统计日期'].includes(key.trim().toLowerCase()));
-          // 列标题优先用字段的中文名（__bi_projectName 这类内部字段在 schema 里也有友好名称）
-          const fieldTitleOf = (key: string) => availableFields.find((field) => field.value === key)?.label
-            || key.replace(/^__bi_/, '');
-
-          for (const key of fieldKeys) {
-            const isNumeric = detailSource.some((record: any) =>
-              isNumericTableValue(record?.data?.[key]),
-            );
-
-            if (isNumeric) {
-              dataColumns.push({
-                title: fieldTitleOf(key),
-                key,
-                align: 'center' as const,
-                children: [
-                  {
-                    title: '值',
-                    dataIndex: ['data', key],
-                    key: `${key}_value`,
-                    width: 90,
-                    align: 'right' as const,
-                    render: (val: any) => {
-                      if (val === null || val === undefined || val === '') return '-';
-                      return (
-                        <span style={{ fontVariantNumeric: 'tabular-nums' }}>
-                          {formatTableValue(val)}
-                        </span>
-                      );
-                    },
-                  },
-                  {
-                    title: '环比',
-                    key: `${key}_compare`,
-                    width: 80,
-                    align: 'right' as const,
-                    render: (_: any, record: any) => {
-                      const compareInfo = record.compare?.[key];
-                      const compareValue = Number(compareInfo?.value);
-                      if (!compareInfo || compareInfo.status === 'no_data' || compareInfo.status === 'none' || !Number.isFinite(compareValue)) {
-                        return <span style={{ color: '#8c8c8c', fontSize: 12 }}>暂无上期</span>;
-                      }
-                      const isUp = compareInfo.status === 'up';
-                      return (
-                        <span
-                          style={{
-                            color: isUp ? '#3f8600' : '#cf1322',
-                            fontWeight: 500,
-                            fontVariantNumeric: 'tabular-nums',
-                          }}
-                        >
-                          {isUp ? '+' : ''}{compareValue.toFixed(1)}%
-                        </span>
-                      );
-                    },
-                  },
-                ],
-              });
-            } else {
-              dataColumns.push({
-                title: fieldTitleOf(key),
-                key,
-                align: 'center' as const,
-                children: [
-                  {
-                    title: '值',
-                    dataIndex: ['data', key],
-                    key: `${key}_value`,
-                    width: 120,
-                    align: 'center' as const,
-                    render: (val: unknown) => formatTableValue(val),
-                  },
-                ],
-              });
-            }
+        const savedSettings = widget.config?.columnSettings;
+        const legacyVisible = widget.config?.visibleFields;
+        const explicitKeys = [
+          ...(savedSettings ?? []).filter((item) => item.visible).map((item) => item.key),
+          ...(legacyVisible ?? []),
+        ];
+        // 默认规则算出来的干净列（过滤内部字段 / 关联 JSON / 与基础列重复的列）
+        const cleanFieldKeys = pickDetailFieldKeys(tableRows, { baseKeys: baseLabelKeys })
+          .filter((key) => !['date', '日期', '统计日期'].includes(key.trim().toLowerCase()));
+        // 用户在「列设置」里显式打开的字段（含 __bi_ 内部字段）也要出现在候选里
+        const extraFieldKeys = Array.from(new Set(explicitKeys)).filter(
+          (key) => !baseLabelKeys.includes(key)
+            && !cleanFieldKeys.includes(key)
+            && tableRows.some((row) => key in row),
+        );
+        const allColumnKeys = Array.from(new Set([...baseLabelKeys, ...cleanFieldKeys, ...extraFieldKeys]));
+        const columnSettings = normalizeColumnSettings(allColumnKeys, savedSettings);
+        if (!savedSettings?.length && legacyVisible?.length) {
+          // 兼容旧的「显示字段」配置：基础列始终展示，数据列按勾选过滤
+          for (const item of columnSettings) {
+            if (!baseLabelKeys.includes(item.key)) item.visible = legacyVisible.includes(item.key);
           }
         }
+        const visibleColumnKeys = columnSettings
+          .filter((item) => item.visible && allColumnKeys.includes(item.key))
+          .map((item) => item.key);
+        const columnLabelOf = (key: string) => (
+          availableFields.find((field) => field.value === key)?.label || key.replace(/^__bi_/, '')
+        );
+        const sortKey = widget.config?.sortKey;
+        const sortOrder = widget.config?.sortOrder ?? undefined;
 
-        const allColumns = [...baseColumns, ...dataColumns];
+        const patchConfig = (patch: Record<string, unknown>) => {
+          const next = widgets.map((item) => (
+            item.id === widget.id ? { ...item, config: { ...item.config, ...patch } } : item
+          ));
+          handleWidgetsChange(next);
+        };
+
+        const buildColumn = (key: string, isBase: boolean) => {
+          const numeric = isBase
+            ? false
+            : tableRows.some((row) => isNumericTableValue((row as any)[key]));
+          const sorter = buildColumnSorter<Record<string, unknown>>((row) => row[key]);
+          const currentSort = sortKey === key ? (sortOrder as 'ascend' | 'descend') : undefined;
+          if (!numeric) {
+            return {
+              title: isBase ? key : columnLabelOf(key),
+              key,
+              dataIndex: key,
+              width: isBase ? (key === '日期' ? 110 : 140) : 120,
+              align: 'center' as const,
+              sorter,
+              sortOrder: currentSort,
+              render: (val: unknown) => formatTableValue(val),
+            };
+          }
+          return {
+            title: isBase ? key : columnLabelOf(key),
+            key,
+            align: 'center' as const,
+            children: [
+              {
+                title: '值',
+                dataIndex: key,
+                key: `${key}_value`,
+                width: 96,
+                align: 'right' as const,
+                sorter,
+                sortOrder: currentSort,
+                render: (val: unknown) => {
+                  if (val === null || val === undefined || val === '') return '-';
+                  return (
+                    <span style={{ fontVariantNumeric: 'tabular-nums' }}>
+                      {formatTableValue(val)}
+                    </span>
+                  );
+                },
+              },
+              {
+                title: '环比',
+                key: `${key}_compare`,
+                width: 84,
+                align: 'right' as const,
+                render: (_: unknown, row: any) => {
+                  const compareInfo = row?.__record?.compare?.[key];
+                  const compareValue = Number(compareInfo?.value);
+                  if (!compareInfo || compareInfo.status === 'no_data' || compareInfo.status === 'none' || !Number.isFinite(compareValue)) {
+                    return <span style={{ color: '#8c8c8c', fontSize: 12 }}>暂无上期</span>;
+                  }
+                  const isUp = compareInfo.status === 'up';
+                  return (
+                    <span
+                      style={{
+                        color: isUp ? '#3f8600' : '#cf1322',
+                        fontWeight: 500,
+                        fontVariantNumeric: 'tabular-nums',
+                      }}
+                    >
+                      {isUp ? '+' : ''}{compareValue.toFixed(1)}%
+                    </span>
+                  );
+                },
+              },
+            ],
+          };
+        };
+
+        const allColumns = visibleColumnKeys.map((key) => buildColumn(key, baseLabelKeys.includes(key)));
 
         return (
           <DataTable
             title={`${widget.title}${totalCount ? ` (共 ${totalCount} 条)` : ''}`}
+            extra={(
+              <Popover
+                trigger="click"
+                placement="bottomRight"
+                content={(
+                  <ColumnSettingsEditor
+                    columns={columnSettings}
+                    labelOf={(key) => columnLabelOf(key)}
+                    onChange={(next) => patchConfig({ columnSettings: next, visibleFields: undefined })}
+                    sortKey={sortKey}
+                    sortOrder={sortOrder ?? null}
+                    onSortChange={(key, order) => patchConfig({ sortKey: key, sortOrder: order ?? undefined })}
+                  />
+                )}
+              >
+                <Button size="small" type="text" icon={<SettingOutlined />}>
+                  列设置
+                </Button>
+              </Popover>
+            )}
             columns={allColumns}
-            dataSource={detailSource as any}
-            rowKey="id"
+            dataSource={tableRows as any}
+            rowKey="__rowKey"
             pagination={{
               current: currentPage,
               pageSize: tablePagination.pageSize,

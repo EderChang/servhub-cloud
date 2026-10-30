@@ -460,6 +460,93 @@ html[data-theme='dark'] .bi-v2-page {
     #0f1114;
 }
 
+/* ── 分析视图内的表格线条（默认 antd 分割线过淡） ── */
+.bi-analysis-page {
+  --bi-table-line: #d7dfeb;
+  --bi-table-line-soft: #e7ecf4;
+  --bi-table-head-bg: #f2f6fc;
+  --bi-table-stripe: #fafcff;
+  --bi-table-hover: #eef5ff;
+}
+
+html[data-theme='dark'] .bi-analysis-page {
+  --bi-table-line: rgba(148, 163, 184, 0.34);
+  --bi-table-line-soft: rgba(148, 163, 184, 0.18);
+  --bi-table-head-bg: rgba(148, 163, 184, 0.1);
+  --bi-table-stripe: rgba(148, 163, 184, 0.05);
+  --bi-table-hover: rgba(22, 119, 255, 0.16);
+}
+
+.bi-analysis-page .ant-table-wrapper .ant-table {
+  border: 1px solid var(--bi-table-line);
+  border-radius: 10px;
+}
+
+.bi-analysis-page .ant-table-wrapper .ant-table .ant-table-container {
+  border-radius: 10px;
+  overflow: hidden;
+}
+
+.bi-analysis-page .ant-table-wrapper .ant-table-thead > tr > th,
+.bi-analysis-page .ant-table-wrapper .ant-table-thead > tr > th.ant-table-cell {
+  background: var(--bi-table-head-bg) !important;
+  border-bottom: 1px solid var(--bi-table-line) !important;
+  color: var(--bi-ink);
+  font-weight: 600;
+}
+
+.bi-analysis-page .ant-table-wrapper .ant-table-thead > tr > th + th {
+  border-inline-start: 1px solid var(--bi-table-line-soft) !important;
+}
+
+.bi-analysis-page .ant-table-wrapper .ant-table-tbody > tr > td {
+  border-bottom: 1px solid var(--bi-table-line-soft) !important;
+}
+
+.bi-analysis-page .ant-table-wrapper .ant-table-tbody > tr > td + td {
+  border-inline-start: 1px solid var(--bi-table-line-soft) !important;
+}
+
+.bi-analysis-page .ant-table-wrapper .ant-table-tbody > tr:nth-child(2n) > td {
+  background: var(--bi-table-stripe);
+}
+
+.bi-analysis-page .ant-table-wrapper .ant-table-tbody > tr:hover > td {
+  background: var(--bi-table-hover) !important;
+}
+
+/* 表格头部的「列设置」入口 */
+.bi-v2-panel-actions .bi-column-trigger {
+  color: var(--bi-muted);
+}
+
+.bi-v2-panel-actions .bi-column-trigger:hover {
+  color: #1677ff !important;
+}
+
+/* ── KPI 指标设置弹窗 ── */
+.bi-kpi-editor {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.bi-kpi-editor .bi-v2-drawer-tip {
+  margin: 0 0 4px;
+}
+
+.bi-kpi-editor-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  padding: 6px 8px;
+  border: 1px solid var(--bi-border);
+  border-radius: 10px;
+  background: var(--bi-soft);
+}
+
+
 html[data-theme='dark'] .bi-v2-hero {
   box-shadow: 0 18px 36px rgba(0, 0, 0, 0.42);
 }

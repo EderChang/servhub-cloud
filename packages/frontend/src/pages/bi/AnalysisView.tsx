@@ -3,12 +3,15 @@ import {
   Alert,
   Button,
   Checkbox,
+  ColorPicker,
   Drawer,
   Dropdown,
   Empty,
   Input,
+  InputNumber,
   Modal,
   Popconfirm,
+  Popover,
   Segmented,
   Space,
   Table,
@@ -22,6 +25,7 @@ import {
   ArrowDownOutlined,
   ArrowUpOutlined,
   CheckCircleFilled,
+  DeleteOutlined,
   DownloadOutlined,
   DownOutlined,
   ExportOutlined,
@@ -29,6 +33,7 @@ import {
   ImportOutlined,
   InfoCircleOutlined,
   MoreOutlined,
+  PlusOutlined,
   SettingOutlined,
 } from '@ant-design/icons';
 import dayjs from 'dayjs';
@@ -36,6 +41,7 @@ import KpiCard from './components/KpiCard';
 import LineChart from './components/LineChart';
 import BarChart from './components/BarChart';
 import PieChart from './components/PieChart';
+import ColumnSettingsEditor from './components/ColumnSettingsEditor';
 import ServhubSelect from '../../components/ServhubSelect';
 import type { FilterCondition, FilterField } from './components/FieldFilter';
 import {
@@ -45,6 +51,20 @@ import {
   subjectLabelOf,
 } from './kpiConfig';
 import { flattenDetailRecord, formatTableValue, isNumericTableValue, pickDetailFieldKeys } from './tableFormat';
+import {
+  compareCellValues,
+  normalizeColumnSettings,
+  type ColumnSetting,
+  type ColumnSortOrder,
+} from './columnSettings';
+import { KPI_VALUE_FORMAT_OPTIONS, formatKpiValue } from './valueFormat';
+import {
+  readAnalysisState,
+  resolveAnalysisKpis,
+  writeAnalysisState,
+  emitAnalysisKpiFieldsChanged,
+  type AnalysisKpiItem,
+} from './analysisState';
 import { exportDashboardSnapshot } from './snapshotExport';
 import './analysis-view.css';
 
@@ -69,6 +89,12 @@ interface SavedView {
   pieMetric: string;
   rankMetric: string;
   anomalyThreshold: number;
+  /** KPI 卡片配置（可选：老视图没有这个字段，按默认指标渲染） */
+  kpis?: AnalysisKpiItem[];
+  /** 明细表列配置 */
+  detailColumns?: ColumnSetting[];
+  detailSortKey?: string;
+  detailSortOrder?: ColumnSortOrder | null;
   createdAt: string;
 }
 
@@ -197,6 +223,13 @@ export default function AnalysisView(props: AnalysisViewProps) {
   // 明细表格用户手动拖拽的列宽
   const [detailColWidths, setDetailColWidths] = useState<Record<string, number>>({});
 
+  // ── 可自定义项：KPI 卡片 + 明细表列（自动保存在本地） ──
+  const [kpiItems, setKpiItems] = useState<AnalysisKpiItem[]>([]);
+  const [kpiEditorOpen, setKpiEditorOpen] = useState(false);
+  const [kpiDraft, setKpiDraft] = useState<AnalysisKpiItem[]>([]);
+  const [detailColumnSettings, setDetailColumnSettings] = useState<ColumnSetting[] | undefined>(undefined);
+  const [detailSort, setDetailSort] = useState<{ key?: string; order?: ColumnSortOrder | null }>({});
+
   const [sourceModal, setSourceModal] = useState<{
     title: string;
     logic: string;
@@ -227,6 +260,14 @@ export default function AnalysisView(props: AnalysisViewProps) {
         setAnomalyThreshold(active.anomalyThreshold);
       }
     }
+    // 自动保存的个性化配置（KPI 卡片 / 明细列）优先于视图里的快照
+    const savedState = readAnalysisState(dashboardType);
+    setKpiItems(savedState.kpis ?? []);
+    setDetailColumnSettings(savedState.detailColumns);
+    setDetailSort({
+      key: savedState.detailSortKey,
+      order: savedState.detailSortOrder ?? null,
+    });
   }, [dashboardType]);
 
   const kpiConfigs = useMemo(() => getKpiConfigs(dashboardType, definition), [dashboardType, definition]);
@@ -274,6 +315,65 @@ export default function AnalysisView(props: AnalysisViewProps) {
   const pieMetricOptions = withMetricFallback(effectivePieMetric);
   const rankMetricOptions = withMetricFallback(effectiveRankMetric);
 
+  // ── KPI 卡片：指标 / 顺序 / 标题 / 显示格式均可自定义，改完自动保存在本地 ──
+  const effectiveKpis = useMemo(
+    () => resolveAnalysisKpis(dashboardType, definition, kpiItems.length > 0 ? kpiItems : null),
+    [dashboardType, definition, kpiItems],
+  );
+
+  const applyKpis = useCallback((next: AnalysisKpiItem[]) => {
+    setKpiItems(next);
+    writeAnalysisState(dashboardType, { kpis: next });
+    // 换了指标字段后，画布视图的 KPI 请求也要把新字段带上，否则接口不会返回这些指标
+    emitAnalysisKpiFieldsChanged();
+  }, [dashboardType]);
+
+  const openKpiEditor = useCallback(() => {
+    setKpiDraft(effectiveKpis.map((item) => ({
+      field: item.field,
+      title: item.title,
+      format: item.format ?? 'auto',
+      decimals: item.decimals ?? null,
+      color: item.color,
+    })));
+    setKpiEditorOpen(true);
+  }, [effectiveKpis]);
+
+  const applyDetailColumns = useCallback((next: ColumnSetting[]) => {
+    setDetailColumnSettings(next);
+    writeAnalysisState(dashboardType, { detailColumns: next });
+  }, [dashboardType]);
+
+  const applyDetailSort = useCallback((key?: string, order?: ColumnSortOrder | null) => {
+    const nextOrder = order ?? null;
+    setDetailSort({ key, order: nextOrder });
+    writeAnalysisState(dashboardType, { detailSortKey: key, detailSortOrder: nextOrder });
+  }, [dashboardType]);
+
+  // ── KPI 设置弹窗的草稿操作 ──
+  const updateKpiDraft = (index: number, patch: Partial<AnalysisKpiItem>) => {
+    setKpiDraft((current) => current.map((item, i) => (i === index ? { ...item, ...patch } : item)));
+  };
+
+  const moveKpiDraft = (index: number, direction: -1 | 1) => {
+    setKpiDraft((current) => {
+      const target = index + direction;
+      if (target < 0 || target >= current.length) return current;
+      const next = [...current];
+      [next[index], next[target]] = [next[target], next[index]];
+      return next;
+    });
+  };
+
+  const addKpiDraft = () => {
+    const used = new Set(kpiDraft.map((item) => item.field));
+    const candidate = metricOptions.find((option) => !used.has(option.value)) || metricOptions[0];
+    setKpiDraft((current) => [
+      ...current,
+      { field: candidate?.value || '', title: candidate?.label, format: 'auto', decimals: null },
+    ]);
+  };
+
   const pieData = useMemo(() => (
     [...subjectList]
       .map((subject) => ({
@@ -302,33 +402,50 @@ export default function AnalysisView(props: AnalysisViewProps) {
 
   const anomalyRows = useMemo(() => (anomalyData?.anomalies || []).slice(0, 50), [anomalyData]);
 
-  const detailColumns = useMemo(() => {
+  // 明细表的全部候选列：基础列（日期/主体/分组）+ 数据字段
+  const detailBaseKeys = useMemo(() => ['日期', '主体名称', '主体ID', '分组'], []);
+
+  const detailAllKeys = useMemo(() => {
     const flattened = detailRecords.map(flattenDetailRecord);
-    if (flattened.length === 0) return [];
-    // 统一过滤内部字段 / 技术字段 / 与基础列重复的字段，与画布视图保持同一套列结构
-    const preferredOrder = ['日期', '主体名称', '主体ID', '分组'];
-    const keys = pickDetailFieldKeys(flattened, { baseKeys: preferredOrder });
-    keys.sort((a, b) => {
-      const ia = preferredOrder.indexOf(a);
-      const ib = preferredOrder.indexOf(b);
-      if (ia >= 0 && ib >= 0) return ia - ib;
-      if (ia >= 0) return -1;
-      if (ib >= 0) return 1;
-      return a.localeCompare(b);
-    });
-    return keys.map((key) => {
-      const sample = flattened.find((record) => record[key] != null)?.[key];
-      const numeric = isNumericTableValue(sample) || typeof sample === 'number';
-      return {
-        title: key === '主体名称' ? `${subjectLabel}名称` : key === '主体ID' ? `${subjectLabel}ID` : key,
-        dataIndex: key,
-        key,
-        width: detailColWidths[key] ?? 160,
-        align: numeric ? 'right' as const : 'left' as const,
-        render: (value: unknown) => formatTableValue(value),
-      };
-    });
-  }, [detailRecords, subjectLabel, detailColWidths]);
+    if (flattened.length === 0) return [] as string[];
+    const fieldKeys = pickDetailFieldKeys(flattened, { baseKeys: detailBaseKeys });
+    return [
+      ...detailBaseKeys.filter((key) => flattened.some((row) => key in row)),
+      ...fieldKeys,
+    ];
+  }, [detailRecords, detailBaseKeys]);
+
+  const detailColumnState = useMemo(
+    () => normalizeColumnSettings(detailAllKeys, detailColumnSettings),
+    [detailAllKeys, detailColumnSettings],
+  );
+
+  const detailColumnLabel = useCallback((key: string) => {
+    if (key === '主体名称') return `${subjectLabel}名称`;
+    if (key === '主体ID') return `${subjectLabel}ID`;
+    return key;
+  }, [subjectLabel]);
+
+  const detailColumns = useMemo(() => {
+    if (detailAllKeys.length === 0) return [];
+    const flattened = detailRecords.map(flattenDetailRecord);
+    return detailColumnState
+      .filter((item) => item.visible && detailAllKeys.includes(item.key))
+      .map(({ key }) => {
+        const sample = flattened.find((record) => record[key] != null)?.[key];
+        const numeric = isNumericTableValue(sample) || typeof sample === 'number';
+        return {
+          title: detailColumnLabel(key),
+          dataIndex: key,
+          key,
+          width: detailColWidths[key] ?? (numeric ? 120 : 160),
+          align: numeric ? 'right' as const : 'left' as const,
+          sorter: (left: any, right: any) => compareCellValues(left?.[key], right?.[key]),
+          sortOrder: detailSort.key === key ? (detailSort.order ?? null) : undefined,
+          render: (value: unknown) => formatTableValue(value),
+        };
+      });
+  }, [detailAllKeys, detailColumnState, detailRecords, detailColWidths, detailColumnLabel, detailSort]);
 
   const flattenedDetailRecords = useMemo(
     () => detailRecords.map((record) => flattenDetailRecord(record)),
@@ -367,8 +484,18 @@ export default function AnalysisView(props: AnalysisViewProps) {
     pieMetric,
     rankMetric,
     anomalyThreshold,
+    kpis: effectiveKpis.map((item) => ({
+      field: item.field,
+      title: item.title,
+      format: item.format,
+      decimals: item.decimals ?? null,
+      color: item.color,
+    })),
+    detailColumns: detailColumnState,
+    detailSortKey: detailSort.key,
+    detailSortOrder: detailSort.order ?? null,
     createdAt: dayjs().format('YYYY-MM-DD HH:mm:ss'),
-  }), [dashboardType, panels, trendMetric, trendChartType, groupField, pieMetric, rankMetric, anomalyThreshold]);
+  }), [dashboardType, panels, trendMetric, trendChartType, groupField, pieMetric, rankMetric, anomalyThreshold, effectiveKpis, detailColumnState, detailSort]);
 
   const saveCurrentAsView = () => {
     const name = customViewName.trim() || `${dashboardType === 'service' ? '客服' : '运营'}看板·${dayjs().format('MM-DD')}`;
@@ -391,6 +518,9 @@ export default function AnalysisView(props: AnalysisViewProps) {
     setGroupField(view.groupField);
     setPieMetric(view.pieMetric);
     setRankMetric(view.rankMetric);
+    if (view.kpis?.length) applyKpis(view.kpis);
+    if (view.detailColumns?.length) applyDetailColumns(view.detailColumns);
+    if (view.detailSortKey) applyDetailSort(view.detailSortKey, view.detailSortOrder ?? null);
     setActiveViewId(view.id);
     writeActiveViewId(dashboardType, view.id);
     message.success(`已加载视图「${view.name}」`);
@@ -557,29 +687,58 @@ export default function AnalysisView(props: AnalysisViewProps) {
     if (key === 'kpi') {
       return (
         <section className="bi-v2-panel bi-v2-panel--kpi" key={key}>
-          {panelHead(key)}
+          <div className="bi-v2-panel-head">
+            <div className="bi-v2-panel-copy">
+              <h3>{PANEL_META[key].title}</h3>
+              <span>共 {effectiveKpis.length} 个指标 · 指标与显示格式可自定义</span>
+            </div>
+            <div className="bi-v2-panel-actions">
+              <Button size="small" type="text" icon={<SettingOutlined />} onClick={openKpiEditor}>
+                指标设置
+              </Button>
+              <Tooltip title="查看数据来源与统计口径">
+                <Button type="text" size="small" icon={<InfoCircleOutlined />} onClick={() => openSource(key)} />
+              </Tooltip>
+            </div>
+          </div>
           <div className="bi-v2-kpi-grid">
-            {kpiConfigs.map((config) => {
+            {effectiveKpis.map((config) => {
               const field = config.field;
               const metric = kpiData?.metrics?.[field];
               const value = Number(metric?.sum ?? 0);
+              const display = formatKpiValue(
+                value,
+                { valueFormat: config.format, valueDecimals: config.decimals },
+                Number.isInteger(value) ? 0 : 2,
+              );
               return (
                 <KpiCard
                   key={`${config.title}-${field}`}
                   title={config.title}
-                  value={value}
+                  value={display.value}
                   changePercent={metric?.changePercent ?? null}
                   changeStatus={metric?.changeStatus ?? 'no_data'}
                   avg={metric?.avg}
                   count={metric?.count}
                   loading={loading && !kpiData}
                   color={config.color}
-                  precision={Number.isInteger(value) ? 0 : 2}
+                  precision={display.precision}
+                  valuePrefix={display.prefix}
+                  valueSuffix={display.suffix}
                   subLabel="合计"
                   description={`当前指标字段：${field}`}
                 />
               );
             })}
+            {effectiveKpis.length === 0 && (
+              <Empty
+                image={Empty.PRESENTED_IMAGE_SIMPLE}
+                description="还没有配置 KPI 指标"
+                style={{ gridColumn: '1 / -1', margin: '12px 0' }}
+              >
+                <Button size="small" type="primary" onClick={openKpiEditor}>添加指标</Button>
+              </Empty>
+            )}
           </div>
         </section>
       );
@@ -775,6 +934,24 @@ export default function AnalysisView(props: AnalysisViewProps) {
               <span>共 {detailTotal} 条 · {dateLabel}</span>
             </div>
             <div className="bi-v2-panel-actions">
+              <Popover
+                trigger="click"
+                placement="bottomRight"
+                content={(
+                  <ColumnSettingsEditor
+                    columns={detailColumnState}
+                    labelOf={detailColumnLabel}
+                    onChange={applyDetailColumns}
+                    sortKey={detailSort.key}
+                    sortOrder={detailSort.order ?? null}
+                    onSortChange={applyDetailSort}
+                  />
+                )}
+              >
+                <Button size="small" type="text" className="bi-column-trigger" icon={<SettingOutlined />}>
+                  列设置
+                </Button>
+              </Popover>
               <Tooltip title="查看数据来源与统计口径">
                 <Button type="text" size="small" icon={<InfoCircleOutlined />} onClick={() => openSource(key)} />
               </Tooltip>
@@ -967,6 +1144,88 @@ export default function AnalysisView(props: AnalysisViewProps) {
           maxLength={40}
           showCount
         />
+      </Modal>
+
+      <Modal
+        title="KPI 指标设置"
+        open={kpiEditorOpen}
+        onCancel={() => setKpiEditorOpen(false)}
+        onOk={() => { applyKpis(kpiDraft.filter((item) => item.field)); setKpiEditorOpen(false); }}
+        okText="保存"
+        cancelText="取消"
+        width={780}
+        destroyOnHidden
+      >
+        <div className="bi-kpi-editor">
+          <p className="bi-v2-drawer-tip">
+            选择要展示的指标、改标题、设置显示格式（如 0.898 → 89.8%），并调整顺序。保存后立即生效。
+          </p>
+          {kpiDraft.map((item, index) => (
+            <div className="bi-kpi-editor-row" key={`${item.field}-${index}`}>
+              <ServhubSelect
+                value={item.field}
+                showSearch
+                optionFilterProp="label"
+                options={metricOptions}
+                placeholder="选择指标字段"
+                style={{ width: 168 }}
+                onChange={(value?: string) => updateKpiDraft(index, { field: String(value || '') })}
+              />
+              <Input
+                value={item.title ?? ''}
+                placeholder="卡片标题（留空用字段名）"
+                style={{ flex: 1, minWidth: 140 }}
+                onChange={(event) => updateKpiDraft(index, { title: event.target.value })}
+              />
+              <ServhubSelect
+                allowClear
+                value={item.format}
+                placeholder="自动"
+                options={KPI_VALUE_FORMAT_OPTIONS}
+                style={{ width: 186 }}
+                onChange={(value?: string) => updateKpiDraft(index, { format: (value || 'auto') as any })}
+              />
+              <InputNumber
+                min={0}
+                max={6}
+                value={item.decimals ?? undefined}
+                placeholder="小数位"
+                style={{ width: 84 }}
+                onChange={(value) => updateKpiDraft(index, { decimals: value ?? null })}
+              />
+              <ColorPicker
+                value={item.color || '#1677ff'}
+                onChange={(color) => updateKpiDraft(index, { color: color.toHexString() })}
+              />
+              <Space size={0}>
+                <Button
+                  size="small"
+                  type="text"
+                  disabled={index === 0}
+                  icon={<ArrowUpOutlined />}
+                  onClick={() => moveKpiDraft(index, -1)}
+                />
+                <Button
+                  size="small"
+                  type="text"
+                  disabled={index === kpiDraft.length - 1}
+                  icon={<ArrowDownOutlined />}
+                  onClick={() => moveKpiDraft(index, 1)}
+                />
+                <Button
+                  size="small"
+                  type="text"
+                  danger
+                  icon={<DeleteOutlined />}
+                  onClick={() => setKpiDraft((current) => current.filter((_, i) => i !== index))}
+                />
+              </Space>
+            </div>
+          ))}
+          <Button block type="dashed" icon={<PlusOutlined />} onClick={addKpiDraft}>
+            添加指标
+          </Button>
+        </div>
       </Modal>
 
       <Modal

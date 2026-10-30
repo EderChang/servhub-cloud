@@ -1,5 +1,5 @@
 import { useState, useCallback, useEffect, useMemo, useRef } from 'react';
-import { Button, Dropdown, Card, Space, Tooltip, Modal, Form, Input, Divider, Row, Col, InputNumber, ColorPicker, message } from 'antd';
+import { Button, Dropdown, Card, Space, Tooltip, Modal, Form, Input, Divider, Row, Col, InputNumber, ColorPicker, Alert, message } from 'antd';
 import {
   PlusOutlined,
   SettingOutlined,
@@ -16,6 +16,7 @@ import type { MenuProps } from 'antd';
 import FieldFilter, { type FilterCondition, type FilterField, type FilterOptionsLoader } from './FieldFilter';
 import ServhubSelect from '../../../components/ServhubSelect';
 import { KPI_VALUE_FORMAT_OPTIONS, type KpiValueFormat } from '../valueFormat';
+import type { ColumnSetting, ColumnSortOrder } from '../columnSettings';
 
 export type WidgetType = 'kpi' | 'line' | 'bar' | 'pie' | 'table' | 'horizontalBar' | 'area' | 'stackedBar';
 
@@ -26,7 +27,13 @@ export interface WidgetConfig {
   groupField?: string;
   source?: string;
   filters?: FilterCondition[];
+  /** 旧版「显示字段」：只控制显隐，新版统一由 columnSettings 接管 */
   visibleFields?: string[];
+  /** 表格列配置：顺序 + 显隐 */
+  columnSettings?: ColumnSetting[];
+  /** 表格默认排序列 */
+  sortKey?: string;
+  sortOrder?: ColumnSortOrder | null;
   metricCalcType?: MetricCalcType;
   formula?: string;
   color?: string;
@@ -496,10 +503,6 @@ export default function DashboardGrid({
     () => availableFields.filter((f) => f.type !== 'number').map((f) => ({ value: f.value, label: f.label })),
     [availableFields],
   );
-  const allFieldOptions = useMemo(
-    () => availableFields.map((f) => ({ value: f.value, label: f.label })),
-    [availableFields],
-  );
 
   const openEditModal = useCallback((widget: DashboardWidgetConfig) => {
     setEditingWidget(widget);
@@ -507,7 +510,6 @@ export default function DashboardGrid({
       title: widget.title,
       metricField: widget.config?.metricField,
       groupField: widget.config?.groupField,
-      visibleFields: widget.config?.visibleFields,
       metricCalcType: widget.config?.metricCalcType || availableFields.find((field) => field.value === widget.config?.metricField)?.recommendedAggregation || 'sum',
       formula: widget.config?.formula,
       color: widget.config?.color,
@@ -559,7 +561,6 @@ export default function DashboardGrid({
                       ...w.config,
                       metricField: values.metricField,
                       groupField: values.groupField,
-                      visibleFields: values.visibleFields,
                       metricCalcType: values.metricCalcType,
                       formula: calcType === 'formula' ? finalFormula : undefined,
                       color: values.color,
@@ -612,7 +613,10 @@ export default function DashboardGrid({
   }, [localWidgets]);
 
   const colWidth = useMemo(() => {
-    if (!containerWidth) return 100;
+    // 容器宽度还没量到时统一按 0 处理：此时不渲染组件，
+    // 否则会先用「每列 100px」算出 4800px 的组件宽度，图表按这个宽度初始化后
+    // 容器收窄也不会缩回来（切换视图时折线被拉长、右侧被裁掉就是这个原因）。
+    if (!containerWidth) return 0;
     return (containerWidth - (GRID_COLS - 1) * GAP) / GRID_COLS;
   }, [containerWidth]);
 
@@ -654,7 +658,7 @@ export default function DashboardGrid({
           backgroundImage: 'none',
         }}
       >
-        {localWidgets.map((widget) => (
+        {containerWidth > 0 && localWidgets.map((widget) => (
           <div
             key={widget.id}
             className={`dashboard-widget-shell dashboard-widget-shell-${widget.type}`}
@@ -853,21 +857,13 @@ export default function DashboardGrid({
           </Form.Item>
 
           {showDataConfiguration && editingWidget?.type === 'table' && (
-            <Form.Item
-              name="visibleFields"
-              label="显示字段"
-              tooltip="选择表格中要展示的字段，不选则显示全部"
-            >
-              <ServhubSelect
-                mode="multiple"
-                allowClear
-                placeholder="选择要显示的字段（留空显示全部）"
-                showSearch
-                optionFilterProp="label"
-                options={allFieldOptions}
-                maxTagCount={5}
-              />
-            </Form.Item>
+            <Alert
+              type="info"
+              showIcon
+              style={{ marginBottom: 16 }}
+              message="列显隐 / 顺序 / 排序"
+              description="保存后在这张表格右上角的「列设置」里调整：勾选控制显隐、上下箭头调整顺序、点排序图标可设默认排序，也可以直接点击表头排序。"
+            />
           )}
 
           {showDataConfiguration && editingWidget?.type !== 'table' && (

@@ -1,9 +1,12 @@
+import type { ReactNode } from 'react';
 import { Card, Table } from 'antd';
 import type { TableProps } from 'antd';
 import './data-table.css';
 
 interface DataTableProps<RecordType extends Record<string, unknown> = Record<string, unknown>> {
-  title?: string;
+  title?: ReactNode;
+  /** 卡片右上角操作区（如「列设置」） */
+  extra?: ReactNode;
   columns: TableProps<RecordType>['columns'];
   dataSource: RecordType[];
   rowKey?: string | ((record: RecordType) => string);
@@ -17,6 +20,7 @@ export default function DataTable<
   RecordType extends Record<string, unknown> = Record<string, unknown>,
 >({
   title,
+  extra,
   columns,
   dataSource,
   rowKey = 'id',
@@ -29,6 +33,7 @@ export default function DataTable<
     <Card
       className="bi-visual-card bi-data-table-card"
       title={title}
+      extra={extra}
       size="small"
       loading={loading}
       style={{ height: '100%', overflow: 'hidden' }}

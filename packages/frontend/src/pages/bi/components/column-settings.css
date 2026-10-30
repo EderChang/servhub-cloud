@@ -1,0 +1,79 @@
+/* 明细表列配置器（画布 / 分析视图共用） */
+.bi-column-settings {
+  width: 320px;
+  max-width: 100%;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.bi-column-settings-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  font-size: 12px;
+  color: var(--bi-muted, #68758a);
+}
+
+.bi-column-settings-head strong {
+  color: var(--bi-ink, #14213d);
+  font-variant-numeric: tabular-nums;
+}
+
+.bi-column-settings-list {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  overflow-y: auto;
+  padding-right: 2px;
+}
+
+.bi-column-settings-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 2px 4px;
+  border: 1px solid transparent;
+  border-radius: 8px;
+}
+
+.bi-column-settings-row:hover {
+  background: var(--bi-soft, #f4f7fb);
+}
+
+.bi-column-settings-row.is-hidden .bi-column-settings-name {
+  color: var(--bi-muted, #68758a);
+  text-decoration: line-through;
+}
+
+.bi-column-settings-row.is-sorted {
+  border-color: var(--bi-border-strong, #d7e0ec);
+  background: var(--bi-soft, #f4f7fb);
+}
+
+.bi-column-settings-name {
+  display: inline-block;
+  max-width: 178px;
+  overflow: hidden;
+  font-size: 12.5px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  vertical-align: bottom;
+}
+
+.bi-column-settings-row .ant-checkbox-wrapper {
+  min-width: 0;
+  align-items: center;
+}
+
+.bi-column-sort-btn.is-active {
+  color: #1677ff;
+}
+
+.bi-column-settings-tip {
+  font-size: 11.5px;
+  line-height: 1.6;
+  color: var(--bi-muted, #68758a);
+}

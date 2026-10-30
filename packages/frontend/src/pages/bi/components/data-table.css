@@ -17,3 +17,70 @@
 .bi-data-table-card .ant-table-wrapper .ant-table-thead > tr > th {
   min-width: 80px;
 }
+
+/* ── 表格线条：antd 默认的 #f0f0f0 太淡，屏幕上看不出行列关系 ── */
+.bi-data-table-card {
+  --bi-table-line: #d7dfeb;
+  --bi-table-line-soft: #e7ecf4;
+  --bi-table-head-bg: #f2f6fc;
+  --bi-table-stripe: #fafcff;
+  --bi-table-hover: #eef5ff;
+}
+
+html[data-theme='dark'] .bi-data-table-card {
+  --bi-table-line: rgba(148, 163, 184, 0.34);
+  --bi-table-line-soft: rgba(148, 163, 184, 0.18);
+  --bi-table-head-bg: rgba(148, 163, 184, 0.1);
+  --bi-table-stripe: rgba(148, 163, 184, 0.05);
+  --bi-table-hover: rgba(22, 119, 255, 0.16);
+}
+
+.bi-data-table-card .ant-table-wrapper .ant-table {
+  border: 1px solid var(--bi-table-line);
+  border-radius: 10px;
+}
+
+.bi-data-table-card .ant-table-wrapper .ant-table .ant-table-container {
+  border-radius: 10px;
+  overflow: hidden;
+}
+
+/* 表头：底色 + 更粗的分隔线 */
+.bi-data-table-card .ant-table-wrapper .ant-table-thead > tr > th,
+.bi-data-table-card .ant-table-wrapper .ant-table-thead > tr > th.ant-table-cell {
+  background: var(--bi-table-head-bg) !important;
+  border-bottom: 1px solid var(--bi-table-line) !important;
+  color: var(--bi-ink, #14213d);
+  font-weight: 600;
+}
+
+.bi-data-table-card .ant-table-wrapper .ant-table-thead > tr > th + th {
+  border-inline-start: 1px solid var(--bi-table-line-soft) !important;
+}
+
+/* 表体：行线加深 + 列线 */
+.bi-data-table-card .ant-table-wrapper .ant-table-tbody > tr > td {
+  border-bottom: 1px solid var(--bi-table-line-soft) !important;
+}
+
+.bi-data-table-card .ant-table-wrapper .ant-table-tbody > tr > td + td {
+  border-inline-start: 1px solid var(--bi-table-line-soft) !important;
+}
+
+.bi-data-table-card .ant-table-wrapper .ant-table-tbody > tr:last-child > td {
+  border-bottom: none !important;
+}
+
+.bi-data-table-card .ant-table-wrapper .ant-table-tbody > tr:nth-child(2n) > td {
+  background: var(--bi-table-stripe);
+}
+
+.bi-data-table-card .ant-table-wrapper .ant-table-tbody > tr:hover > td {
+  background: var(--bi-table-hover) !important;
+}
+
+/* 固定列在滚动时的投影别切断竖线 */
+.bi-data-table-card .ant-table-wrapper .ant-table-cell-fix-left-last::after,
+.bi-data-table-card .ant-table-wrapper .ant-table-cell-fix-right-first::after {
+  box-shadow: inset 10px 0 8px -8px rgba(15, 23, 42, 0.18);
+}
