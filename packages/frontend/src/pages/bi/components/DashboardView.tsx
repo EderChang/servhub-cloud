@@ -1331,6 +1331,9 @@ export default function DashboardView({ dashboardType, definition, headerExtra, 
           const fieldKeys = pickDetailFieldKeys(flattenedRows, { baseKeys, visibleFields })
             // 数据里自带的日期字段与基础列「日期」重名，直接不展示
             .filter((key) => !['date', '日期', '统计日期'].includes(key.trim().toLowerCase()));
+          // 列标题优先用字段的中文名（__bi_projectName 这类内部字段在 schema 里也有友好名称）
+          const fieldTitleOf = (key: string) => availableFields.find((field) => field.value === key)?.label
+            || key.replace(/^__bi_/, '');
 
           for (const key of fieldKeys) {
             const isNumeric = detailSource.some((record: any) =>
@@ -1339,7 +1342,7 @@ export default function DashboardView({ dashboardType, definition, headerExtra, 
 
             if (isNumeric) {
               dataColumns.push({
-                title: key,
+                title: fieldTitleOf(key),
                 key,
                 align: 'center' as const,
                 children: [
@@ -1387,7 +1390,7 @@ export default function DashboardView({ dashboardType, definition, headerExtra, 
               });
             } else {
               dataColumns.push({
-                title: key,
+                title: fieldTitleOf(key),
                 key,
                 align: 'center' as const,
                 children: [

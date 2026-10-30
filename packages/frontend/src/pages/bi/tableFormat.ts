@@ -91,9 +91,14 @@ function isTechnicalLinkValue(value: unknown): boolean {
   }
 }
 
-export function isHiddenDetailField(key: string, values: unknown[]): boolean {
+export function isHiddenDetailField(
+  key: string,
+  values: unknown[],
+  options: { explicitlySelected?: boolean } = {},
+): boolean {
   if (!key) return true;
-  if (key.startsWith('__')) return true;
+  // __bi_* 默认不展示（内部语义字段），只有用户在「显示字段」里显式勾选才显示
+  if (key.startsWith('__')) return !options.explicitlySelected;
   if (HIDDEN_DETAIL_KEYS.has(key)) return true;
   const filled = values.filter((value) => value !== null && value !== undefined && value !== '');
   if (filled.length === 0) return false;
@@ -136,9 +141,10 @@ export function pickDetailFieldKeys(
 
   return keys.filter((key) => {
     if (baseKeys.includes(key)) return false;
-    if (visibleFields && visibleFields.length > 0 && !visibleFields.includes(key)) return false;
+    const explicitlySelected = Boolean(visibleFields?.includes(key));
+    if (visibleFields && visibleFields.length > 0 && !explicitlySelected) return false;
     const values = rows.map((row) => row[key]);
-    if (isHiddenDetailField(key, values)) return false;
+    if (isHiddenDetailField(key, values, { explicitlySelected })) return false;
     for (const baseValues of baseValueMap.values()) {
       if (isDuplicateOfBaseColumn(values, baseValues)) return false;
     }
