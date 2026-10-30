@@ -565,8 +565,8 @@ export default function DashboardGrid({
                       color: values.color,
                       valueFormat: values.valueFormat || undefined,
                       valueDecimals: values.valueDecimals ?? undefined,
-                      valuePrefix: values.valuePrefix || undefined,
-                      valueSuffix: values.valueSuffix || undefined,
+                      valuePrefix: values.valueFormat === 'custom' ? values.valuePrefix || undefined : undefined,
+                      valueSuffix: values.valueFormat === 'custom' ? values.valueSuffix || undefined : undefined,
                       filters: widgetFilters,
                     }
                   : w.config,

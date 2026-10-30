@@ -101,12 +101,8 @@ export function formatKpiValue(
     case 'number':
     case 'auto':
     default: {
-      return {
-        value,
-        precision: decimals,
-        prefix: nonEmpty(config?.valuePrefix),
-        suffix: nonEmpty(config?.valueSuffix),
-      };
+      // 自动 / 数值只控制小数位，前后缀仅「自定义」生效，避免切回自动后残留旧单位
+      return { value, precision: decimals };
     }
   }
 }
