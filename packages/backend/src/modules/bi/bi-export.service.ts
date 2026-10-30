@@ -80,7 +80,7 @@ export class BiExportService {
       case 'json':
         return {
           filename,
-          content: JSON.stringify(filteredRecords, null, 2),
+          content: JSON.stringify(filteredRecords.map((record) => this.stripInternalKeys(record)), null, 2),
           mimeType: 'application/json',
         };
       case 'html':
@@ -210,14 +210,26 @@ export class BiExportService {
     };
   }
 
+  /** 导出前剔除内部字段：__bi_* 语义字段与 id 主键 */
+  private stripInternalKeys(record: Record<string, unknown>): Record<string, unknown> {
+    const result: Record<string, unknown> = {};
+    for (const [key, value] of Object.entries(record)) {
+      if (key.startsWith('__')) continue;
+      result[key] = value;
+    }
+    return result;
+  }
+
   private collectKeys(records: Array<Record<string, unknown>>): string[] {
     const keySet = new Set<string>();
     const defaultOrder = ['recordDate', 'subjectKey', 'subjectName', 'groupKey'];
     for (const record of records) {
       for (const key of Object.keys(record)) {
-        if (key !== 'id') {
-          keySet.add(key);
+        // id 是内部主键；__bi_* 是后端注入的语义字段（项目/店铺/客服），只服务于筛选与分组
+        if (key === 'id' || key.startsWith('__')) {
+          continue;
         }
+        keySet.add(key);
       }
     }
     const ordered: string[] = [];

@@ -47,7 +47,7 @@ import {
   resolveKpiMetricField,
   subjectLabelOf,
 } from '../kpiConfig';
-import { formatTableValue, isNumericTableValue } from '../tableFormat';
+import { formatTableValue, isNumericTableValue, pickDetailFieldKeys } from '../tableFormat';
 import { evaluateKpiFormula, extractFormulaFields } from '../formula';
 import { formatKpiValue, formatKpiValueText } from '../valueFormat';
 import { exportDashboardSnapshot } from '../snapshotExport';
@@ -1311,16 +1311,26 @@ export default function DashboardView({ dashboardType, definition, headerExtra, 
         const dataColumns: any[] = [];
         const visibleFields = widget.config?.visibleFields;
         if (detailSource.length > 0) {
-          const fieldKeys = Array.from(
-            new Set<string>(
-              detailSource.flatMap((record: any) => Object.keys(record?.data ?? {})),
-            ),
-          ).filter((key) => {
-            if (['recordDate', 'subjectKey', 'subjectName', 'groupKey'].includes(key)) return false;
-            if (['date', '日期', '统计日期'].includes(key.trim().toLowerCase())) return false;
-            if (visibleFields && visibleFields.length > 0 && !visibleFields.includes(key)) return false;
-            return true;
+          // 统一列结构：先按「日期 / 主体名称 / 主体ID」拍平，再过滤掉
+          // __bi_* 内部字段、关联记录类 JSON 字段、以及与基础列逐行重复的列，
+          // 避免明细表里出现 __bi_projectName、店铺、服务日期 这类冗余列。
+          const subjectNameKey = `${subjectLabelOf(dashboardType)}名称`;
+          const subjectKeyKey = `${subjectLabelOf(dashboardType)}ID`;
+          const baseKeys = [
+            '日期',
+            ...(detailSource.some((r: any) => r.subjectName) ? [subjectNameKey] : []),
+            ...(detailSource.some((r: any) => r.subjectKey) ? [subjectKeyKey] : []),
+          ];
+          const flattenedRows = detailSource.map((record: any) => {
+            const row: Record<string, unknown> = { ...(record?.data ?? {}) };
+            row['日期'] = record?.recordDate ?? '';
+            if (baseKeys.includes(subjectNameKey)) row[subjectNameKey] = record?.subjectName ?? '';
+            if (baseKeys.includes(subjectKeyKey)) row[subjectKeyKey] = record?.subjectKey ?? '';
+            return row;
           });
+          const fieldKeys = pickDetailFieldKeys(flattenedRows, { baseKeys, visibleFields })
+            // 数据里自带的日期字段与基础列「日期」重名，直接不展示
+            .filter((key) => !['date', '日期', '统计日期'].includes(key.trim().toLowerCase()));
 
           for (const key of fieldKeys) {
             const isNumeric = detailSource.some((record: any) =>

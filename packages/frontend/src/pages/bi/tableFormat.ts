@@ -70,6 +70,78 @@ export function flattenDetailRecord(record: any): Record<string, unknown> {
   if (record?.subjectName) result['主体名称'] = record.subjectName;
   if (record?.subjectKey) result['主体ID'] = record.subjectKey;
   if (record?.groupKey) result['分组'] = record.groupKey;
-  if (record?.id) result['原始ID'] = record.id;
   return result;
+}
+
+/** 明细表里不应该展示的字段：
+ * - `__bi_*`：后端注入的语义字段（项目/店铺/客服），只服务于筛选和分组；
+ * - `data` / `原始ID`：内部结构字段；
+ * - 关联记录一类技术字段，值是 `{"table_id":...,"type":"text"}` 这种 JSON 串。 */
+const HIDDEN_DETAIL_KEYS = new Set(['data', '原始ID']);
+
+function isTechnicalLinkValue(value: unknown): boolean {
+  if (typeof value !== 'string') return false;
+  const text = value.trim();
+  if (!text.startsWith('{') || !text.includes('table_id')) return false;
+  try {
+    const parsed = JSON.parse(text);
+    return Boolean(parsed && typeof parsed === 'object' && 'table_id' in parsed);
+  } catch {
+    return false;
+  }
+}
+
+export function isHiddenDetailField(key: string, values: unknown[]): boolean {
+  if (!key) return true;
+  if (key.startsWith('__')) return true;
+  if (HIDDEN_DETAIL_KEYS.has(key)) return true;
+  const filled = values.filter((value) => value !== null && value !== undefined && value !== '');
+  if (filled.length === 0) return false;
+  // 全是关联记录 JSON 串的列，对业务没有意义
+  return filled.every(isTechnicalLinkValue);
+}
+
+/** 判断某列是否与基础列（日期 / 主体 / 分组）逐行完全重复，例如明细里的「店铺」≈「店铺名称」。 */
+export function isDuplicateOfBaseColumn(values: unknown[], baseValues: unknown[]): boolean {
+  let compared = 0;
+  for (let i = 0; i < values.length; i += 1) {
+    const value = values[i];
+    if (value === null || value === undefined || value === '') continue;
+    const left = String(value).trim();
+    const right = String(baseValues[i] ?? '').trim();
+    if (left !== right) return false;
+    compared += 1;
+  }
+  return compared > 0;
+}
+
+/** 计算明细表要展示的列：过滤内部字段、技术字段和与基础列重复的字段。
+ * 画布视图与分析视图共用，保证两边列结构一致。 */
+export function pickDetailFieldKeys(
+  rows: Array<Record<string, unknown>>,
+  options: { baseKeys?: string[]; visibleFields?: string[] } = {},
+): string[] {
+  const { baseKeys = [], visibleFields } = options;
+  const keys: string[] = [];
+  for (const row of rows) {
+    for (const key of Object.keys(row)) {
+      if (!keys.includes(key)) keys.push(key);
+    }
+  }
+
+  const baseValueMap = new Map<string, unknown[]>();
+  for (const baseKey of baseKeys) {
+    baseValueMap.set(baseKey, rows.map((row) => row[baseKey]));
+  }
+
+  return keys.filter((key) => {
+    if (baseKeys.includes(key)) return false;
+    if (visibleFields && visibleFields.length > 0 && !visibleFields.includes(key)) return false;
+    const values = rows.map((row) => row[key]);
+    if (isHiddenDetailField(key, values)) return false;
+    for (const baseValues of baseValueMap.values()) {
+      if (isDuplicateOfBaseColumn(values, baseValues)) return false;
+    }
+    return true;
+  });
 }

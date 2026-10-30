@@ -44,7 +44,7 @@ import {
   pickMetricKey,
   subjectLabelOf,
 } from './kpiConfig';
-import { flattenDetailRecord, formatTableValue, isNumericTableValue } from './tableFormat';
+import { flattenDetailRecord, formatTableValue, isNumericTableValue, pickDetailFieldKeys } from './tableFormat';
 import { exportDashboardSnapshot } from './snapshotExport';
 import './analysis-view.css';
 
@@ -304,10 +304,10 @@ export default function AnalysisView(props: AnalysisViewProps) {
 
   const detailColumns = useMemo(() => {
     const flattened = detailRecords.map(flattenDetailRecord);
-    const first = flattened[0];
-    if (!first) return [];
-    const preferredOrder = ['原始ID', '日期', '主体名称', '主体ID', '分组'];
-    const keys = Object.keys(first).filter((key) => !key.startsWith('__bi_') && key !== 'data');
+    if (flattened.length === 0) return [];
+    // 统一过滤内部字段 / 技术字段 / 与基础列重复的字段，与画布视图保持同一套列结构
+    const preferredOrder = ['日期', '主体名称', '主体ID', '分组'];
+    const keys = pickDetailFieldKeys(flattened, { baseKeys: preferredOrder });
     keys.sort((a, b) => {
       const ia = preferredOrder.indexOf(a);
       const ib = preferredOrder.indexOf(b);
