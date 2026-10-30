@@ -1,5 +1,5 @@
 import { useState, useCallback, useEffect, useMemo, useRef } from 'react';
-import { Button, Dropdown, Card, Space, Tooltip, Modal, Form, Input, Divider, Row, Col, InputNumber, ColorPicker } from 'antd';
+import { Button, Dropdown, Card, Space, Tooltip, Modal, Form, Input, Divider, Row, Col, InputNumber, ColorPicker, message } from 'antd';
 import {
   PlusOutlined,
   SettingOutlined,
@@ -514,6 +514,15 @@ export default function DashboardGrid({
   const handleEditSave = useCallback(async () => {
     try {
       const values = await editForm.validateFields();
+      // formula 用独立 state 管理（formulaDraft），优先用它
+      const calcType = values.metricCalcType || editingWidget?.config?.metricCalcType;
+      let finalFormula = formulaDraft.trim();
+      if (calcType === 'formula') {
+        if (!finalFormula) {
+          message.warning('请填写计算公式');
+          return;
+        }
+      }
       if (editingWidget) {
         const candidate = clampWidget({
           ...editingWidget,
@@ -538,7 +547,7 @@ export default function DashboardGrid({
                       groupField: values.groupField,
                       visibleFields: values.visibleFields,
                       metricCalcType: values.metricCalcType,
-                      formula: values.formula,
+                      formula: calcType === 'formula' ? finalFormula : undefined,
                       color: values.color,
                       filters: widgetFilters,
                     }
@@ -555,7 +564,7 @@ export default function DashboardGrid({
     } catch {
       // 校验失败
     }
-  }, [editingWidget, commitChange, onEditWidget, editForm, showDataConfiguration, widgetFilters]);
+  }, [editingWidget, commitChange, onEditWidget, editForm, showDataConfiguration, widgetFilters, formulaDraft]);
 
   const addMenuItems: MenuProps['items'] = widgetTemplates?.length
     ? widgetTemplates.map((template) => {
