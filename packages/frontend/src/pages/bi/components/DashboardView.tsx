@@ -48,6 +48,7 @@ import {
   subjectLabelOf,
 } from '../kpiConfig';
 import { formatTableValue, isNumericTableValue } from '../tableFormat';
+import { evaluateKpiFormula, extractFormulaFields } from '../formula';
 import { exportDashboardSnapshot } from '../snapshotExport';
 import AnalysisView from '../AnalysisView';
 
@@ -59,6 +60,33 @@ function readAutoRefreshSeconds(): number {
 }
 
 export type BiViewMode = 'canvas' | 'analysis';
+
+/**
+ * 公式类 KPI 必须自己取数：
+ * 全局 KPI 汇总只按预设指标字段向后端请求（getKpi 的 metricFields），
+ * 公式可以引用任意字段，用全局结果算公式会因为「字段不在 metrics 里」而恒定失败。
+ */
+function isFormulaKpi(widget: DashboardWidgetConfig): boolean {
+  return widget.type === 'kpi' && widget.config?.metricCalcType === 'formula';
+}
+
+/**
+ * 公式类 KPI 的取数字段：
+ * 优先只请求公式真正引用到的字段；解析不出来时退回全部数值字段，
+ * 让后端 inferNumericFields 兜底，避免因为字段名写法差异漏算。
+ */
+function formulaMetricFields(widget: DashboardWidgetConfig, fields: FilterField[]): string[] {
+  const formula = String(widget.config?.formula ?? '');
+  const labels: Record<string, string> = {};
+  for (const field of fields) {
+    if (field.value && field.label) labels[field.value] = field.label;
+  }
+  const referenced = extractFormulaFields(formula, fields.map((field) => ({ value: field.value, label: field.label })), labels);
+  if (referenced.length > 0) return referenced;
+  const metricFields = fields.filter((field) => field.role === 'metric' && field.value).map((field) => field.value);
+  if (metricFields.length > 0) return metricFields;
+  return widget.config?.metricField ? [widget.config.metricField] : [];
+}
 
 interface DashboardViewProps {
   dashboardType: DashboardType;
@@ -761,6 +789,8 @@ export default function DashboardView({ dashboardType, definition, headerExtra, 
     const globalKpiFields = new Set(getKpiConfigs(dashboardType, definition).flatMap((c) => [c.field, ...c.aliases]));
     const widgetsNeedData = widgets.filter(
       (w) =>
+        // 公式类 KPI 一律单独取数（公式可引用任意指标字段）
+        isFormulaKpi(w) ||
         (w.config?.filters && w.config.filters.length > 0) ||
         Boolean(w.config?.groupField) ||
         (w.type === 'pie' && Boolean(w.config?.metricField)) ||
@@ -801,11 +831,15 @@ export default function DashboardView({ dashboardType, definition, headerExtra, 
               const kpiConfigs = getKpiConfigs(dashboardType, definition);
               const kpiIdx = widgets.findIndex((w) => w.id === widget.id);
               const kpiConfig = kpiConfigs[kpiIdx] || kpiConfigs[0];
+              // 公式类 KPI：按公式引用的字段取数，而不是退化成某一个预设指标
+              const kpiMetricFields = isFormulaKpi(widget)
+                ? formulaMetricFields(widget, availableFields)
+                : widget.config?.metricField
+                  ? [widget.config.metricField]
+                  : [kpiConfig.field, ...kpiConfig.aliases];
               const res = await biApi.getKpi({
                 ...params,
-                metricFields: widget.config?.metricField
-                  ? [widget.config.metricField]
-                  : [kpiConfig.field, ...kpiConfig.aliases],
+                metricFields: kpiMetricFields,
               });
               cache[widget.id] = { kpi: res };
             } else if (widget.type === 'line' || widget.type === 'bar' || widget.type === 'horizontalBar' || widget.type === 'area' || widget.type === 'stackedBar') {
@@ -1007,7 +1041,7 @@ export default function DashboardView({ dashboardType, definition, headerExtra, 
     const hasCustomMetric = (widget.type === 'kpi' || widget.type === 'line' || widget.type === 'bar' || widget.type === 'horizontalBar' || widget.type === 'area' || widget.type === 'stackedBar')
       && widget.config?.metricField
       && !globalKpiFields.has(widget.config.metricField);
-    const usesWidgetCache = hasWidgetFilters || hasCustomMetric || Boolean(widget.config?.groupField) || (widget.type === 'pie' && Boolean(widget.config?.metricField));
+    const usesWidgetCache = isFormulaKpi(widget) || hasWidgetFilters || hasCustomMetric || Boolean(widget.config?.groupField) || (widget.type === 'pie' && Boolean(widget.config?.metricField));
     const widgetCache = usesWidgetCache ? widgetDataCache[widget.id] : null;
     // 组件自身筛选或自定义指标加载中
     const widgetLoading = usesWidgetCache && !widgetCache;
@@ -1016,7 +1050,10 @@ export default function DashboardView({ dashboardType, definition, headerExtra, 
       case 'kpi': {
         const kpiIdx = widgets.findIndex((w) => w.id === widget.id);
         const config = kpiConfigs[kpiIdx] || kpiConfigs[0];
-        const metricsSource = widgetCache?.kpi?.metrics ?? kpiData?.metrics ?? {};
+        // 公式类 KPI 只用自己取回的指标，不能回退到全局 KPI（全局只含预设字段，会算出错的比值）
+        const metricsSource = isFormulaKpi(widget)
+          ? (widgetCache?.kpi?.metrics ?? {})
+          : (widgetCache?.kpi?.metrics ?? kpiData?.metrics ?? {});
         const metricField = resolveKpiMetricField(
           metricsSource,
           config,
@@ -1028,68 +1065,47 @@ export default function DashboardView({ dashboardType, definition, headerExtra, 
 
         let displayValue: number = 0;
         let displayLabel = '';
+        let formulaError: string | null = null;
         let comparison = {
           changePercent: metric?.changePercent ?? null,
           changeStatus: metric?.changeStatus ?? 'no_data' as 'up' | 'down' | 'no_data',
         };
-        if (calcType === 'formula' && formula && metricsSource) {
+        if (calcType === 'formula' && formula) {
           try {
-            // 构建 field→label 映射，让公式既支持英文 field 名也支持中文 label 名
             const fieldLabelMap: Record<string, string> = {};
             for (const f of availableFields) {
               if (f.value && f.label) fieldLabelMap[f.value] = f.label;
             }
-            // metricsSource key 是 field（英文），反向建 label→field 索引
-            const labelToField: Record<string, string> = {};
-            for (const [field] of Object.entries(metricsSource)) {
-              const label = fieldLabelMap[field];
-              if (label) labelToField[label] = field;
-            }
-
-            const referencedMetrics: string[] = [];
-            const evaluateFormula = (valueKey: 'sum' | 'prevSum') => {
-              let expr = formula.replace(/^=/, '').trim();
-              // 先把中文 label 替换成英文 field，方便统一处理
-              for (const [label, field] of Object.entries(labelToField)) {
-                const re = new RegExp(label.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'), 'g');
-                expr = expr.replace(re, field);
-              }
-              // 然后统一把 field 替换成数值
-              const metricEntries = Object.entries(metricsSource)
-                .sort(([left], [right]) => right.length - left.length);
-              for (const [field, stats] of metricEntries) {
-                const re = new RegExp(`\\b${field.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}\\b`, 'g');
-                const value = (stats as any)?.[valueKey] ?? 0;
-                expr = expr.replace(re, `(${value})`);
-              }
-              if (!/^[\d+\-*/().\s]+$/.test(expr)) {
-                throw new Error(`公式包含未知字段：${expr}`);
-              }
-              return Number(Function(`"use strict"; return (${expr})`)());
-            };
-            // 记录被引用的指标（中文 label 匹配）
-            for (const field of Object.keys(metricsSource)) {
-              const label = fieldLabelMap[field];
-              const escapedField = field.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
-              const escapedLabel = label ? label.replace(/[.*+?^${}()|[\]\\]/g, '\\$&') : null;
-              if (new RegExp(`\\b${escapedField}\\b`).test(formula)
-                || (escapedLabel && formula.includes(label))) {
-                referencedMetrics.push(field);
-              }
-            }
-            displayValue = evaluateFormula('sum');
-            const hasCurrentData = referencedMetrics.length > 0 &&
-              referencedMetrics.every((f) => Number((metricsSource as any)[f]?.count) > 0);
-            const hasPreviousData = referencedMetrics.length > 0 &&
-              referencedMetrics.every((f) => Number((metricsSource as any)[f]?.prevCount) > 0);
-            comparison = hasCurrentData && hasPreviousData
-              ? calculateKpiChange(displayValue, evaluateFormula('prevSum'))
-              : calculateKpiChange(displayValue, undefined);
+            const current = evaluateKpiFormula({
+              formula,
+              metrics: metricsSource as Record<string, any>,
+              fieldLabels: fieldLabelMap,
+              valueKey: 'sum',
+            });
+            displayValue = current.value;
             displayLabel = '公式';
+            // 当期/上期都有实体数据才计算环比，避免「0 比 0」算出 100%
+            const hasCurrentData = current.referencedFields.length > 0
+              && current.referencedFields.every((field) => Number((metricsSource as any)[field]?.count) > 0);
+            const hasPreviousData = current.referencedFields.length > 0
+              && current.referencedFields.every((field) => Number((metricsSource as any)[field]?.prevCount) > 0);
+            if (hasCurrentData && hasPreviousData) {
+              const previous = evaluateKpiFormula({
+                formula,
+                metrics: metricsSource as Record<string, any>,
+                fieldLabels: fieldLabelMap,
+                valueKey: 'prevSum',
+              });
+              comparison = calculateKpiChange(displayValue, previous.value);
+            } else {
+              comparison = calculateKpiChange(displayValue, undefined);
+            }
           } catch (e: any) {
-            console.warn('[BI] 公式计算失败:', e?.message || e, 'formula=', formula);
-            displayValue = 0;
-            comparison = calculateKpiChange(displayValue, undefined);
+            // 计算失败不再静默显示 0：卡片显示「—」，并把原因放进提示，方便自查字段名
+            formulaError = e?.message || String(e);
+            console.warn('[BI] 公式计算失败:', formulaError, 'formula=', formula);
+            displayValue = NaN;
+            comparison = { changePercent: null, changeStatus: 'no_data' };
           }
         } else if (metric) {
           displayValue = metric[calcType] ?? metric.sum ?? 0;
@@ -1117,19 +1133,33 @@ export default function DashboardView({ dashboardType, definition, headerExtra, 
           }
         }
 
+        const valueIsNumber = Number.isFinite(displayValue);
         return (
           <KpiCard
             title={widget.title}
-            value={displayValue}
+            value={valueIsNumber ? displayValue : '—'}
             changePercent={comparison.changePercent}
             changeStatus={comparison.changeStatus}
             avg={metric?.avg}
             count={metric?.count}
             loading={widgetLoading || loading}
             color={widget.config?.color || config?.color || '#1677ff'}
-            precision={calcType === 'count' || Number.isInteger(displayValue) ? 0 : 2}
+            precision={valueIsNumber
+              ? (calcType === 'count' || Number.isInteger(displayValue)
+                ? 0
+                // 公式多为比率，小数位少于 4 位会把 0.898 显示成 0.9，失去区分度
+                : calcType === 'formula' && displayValue !== 0 && Math.abs(displayValue) < 1
+                  ? 4
+                  : 2)
+              : undefined}
             subLabel={displayLabel}
-            description={`当前指标字段：${metricField}`}
+            description={
+              formulaError
+                ? `公式计算失败：${formulaError}`
+                : calcType === 'formula'
+                  ? `公式：${formula}`
+                  : `当前指标字段：${metricField}`
+            }
           />
         );
       }

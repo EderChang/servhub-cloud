@@ -788,7 +788,7 @@ export default function AnalysisView(props: AnalysisViewProps) {
                 <ResizableTable
                   size="small"
                   resizable
-                  rowKey={(row: any, index) => `${row['原始ID'] ?? row['日期'] ?? ''}-${index}`}
+                  rowKey={(row: any, index: number) => `${row['原始ID'] ?? row['日期'] ?? ''}-${index}`}
                   loading={loading && flattenedDetailRecords.length === 0}
                   dataSource={flattenedDetailRecords}
                   columns={detailColumns}
@@ -803,8 +803,8 @@ export default function AnalysisView(props: AnalysisViewProps) {
                     total: detailTotal,
                     showSizeChanger: true,
                     pageSizeOptions: [10, 20, 50, 100],
-                    showTotal: (total) => `共 ${total} 条`,
-                    onChange: (page, pageSize) => {
+                    showTotal: (total: number) => `共 ${total} 条`,
+                    onChange: (page: number, pageSize: number) => {
                       onDetailPageChange(pageSize !== detailPageSize ? 1 : page, pageSize);
                     },
                   }}

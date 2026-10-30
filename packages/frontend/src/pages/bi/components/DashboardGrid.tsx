@@ -919,7 +919,7 @@ export default function DashboardGrid({
                           textarea.setSelectionRange(caret, caret);
                         });
                       };
-                      const currentFields = metricFieldOptions.filter((f) => !f.disabled);
+                      const currentFields = metricFieldOptions;
                       const operators: Array<{ label: string; symbol: string; danger?: boolean }> = [
                         { label: '+', symbol: ' + ' },
                         { label: '-', symbol: ' - ' },
