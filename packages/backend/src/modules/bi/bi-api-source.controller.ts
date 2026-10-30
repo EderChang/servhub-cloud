@@ -83,6 +83,25 @@ export class BiApiSourceController {
     return this.biApiSourceService.syncSource(id, user);
   }
 
+  @Post('sync-stale')
+  @ApiOperation({
+    summary: '过期数据源自动同步',
+    description:
+      '打开看板时调用：只有超过最小间隔（默认 30 分钟）未同步的数据源才会真正拉取，' +
+      '避免每次刷新都去请求飞书。仅要求登录，不要求数据源管理权限。',
+  })
+  syncStaleSources(
+    @Body()
+    dto: {
+      shopId?: string;
+      dashboardType?: string;
+      minIntervalMinutes?: number;
+    },
+    @CurrentUser() user: AuthenticatedUser,
+  ) {
+    return this.biApiSourceService.syncSourcesIfStale(dto ?? {}, user);
+  }
+
   @Post(':id/test')
   @ApiOperation({ summary: '测试连接并预览字段' })
   @RequirePermissions({ entity: 'BiApiSource', action: 'update' })

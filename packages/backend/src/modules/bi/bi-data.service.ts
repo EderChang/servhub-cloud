@@ -9,6 +9,7 @@ import type { Prisma } from '@prisma/client';
 import { fromJsonString } from '../../common/utils';
 import dayjs from 'dayjs';
 import isBetween from 'dayjs/plugin/isBetween';
+import { biTodayEnd, biTodayStart } from './bi-time';
 import { ALL_BI_SHOPS, UNASSIGNED_BI_PROJECT, BI_DIMENSION_LABELS, SHOP_FIELD_KEYS, PROJECT_FIELD_KEYS, AGENT_NAME_FIELD_KEYS, AGENT_ID_FIELD_KEYS, isDimensionField, isFreeTextField, isDateValue, matchesBiFilter, metricAggregation, metricWeight, normalizeFieldType, pickFieldValue } from './bi-semantics';
 import type {
   AnalyzeBiDataDto,
@@ -515,8 +516,8 @@ export class BiDataService {
       throw new BadRequestException('缺少 dashboardType 参数');
     }
 
-    const start = startDate ? dayjs(startDate).startOf('day').toDate() : dayjs().subtract(30, 'day').startOf('day').toDate();
-    const end = endDate ? dayjs(endDate).endOf('day').toDate() : dayjs().endOf('day').toDate();
+    const start = startDate ? dayjs(startDate).startOf('day').toDate() : biTodayStart().subtract(30, 'day').toDate();
+    const end = endDate ? dayjs(endDate).endOf('day').toDate() : biTodayEnd().toDate();
 
     const records = this.applyFilters(
       this.mergeDetailRecords(
@@ -787,7 +788,7 @@ export class BiDataService {
       orderBy: { sortOrder: 'asc' },
     });
 
-    const end = endDate ? dayjs(endDate).endOf('day') : dayjs().endOf('day');
+    const end = endDate ? dayjs(endDate).endOf('day') : biTodayEnd();
     const start = startDate ? dayjs(startDate).startOf('day') : end.subtract(30, 'day').startOf('day');
     const extendedStart = start.subtract(1, 'day').startOf('day');
 

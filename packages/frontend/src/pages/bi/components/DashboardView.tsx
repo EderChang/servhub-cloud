@@ -55,9 +55,12 @@ import { evaluateKpiFormula, extractFormulaFields } from '../formula';
 import { formatKpiValue, formatKpiValueText } from '../valueFormat';
 import { exportDashboardSnapshot } from '../snapshotExport';
 import { ANALYSIS_KPI_FIELDS_EVENT, readAnalysisKpiFields } from '../analysisState';
+import { biCacheKey, clearBiRequestCache, requestWithCache } from '../requestCache';
 import AnalysisView from '../AnalysisView';
 
 const AUTO_REFRESH_STORAGE_KEY = 'bi:auto-refresh-seconds';
+/** 前端触发「自动同步」的最小间隔，避免来回切页面反复调用 */
+const AUTO_SYNC_FRONTEND_GAP = 10 * 60 * 1000;
 const AUTO_REFRESH_CHOICES = [0, 30, 60, 300, 600];
 function readAutoRefreshSeconds(): number {
   const saved = Number(window.localStorage.getItem(AUTO_REFRESH_STORAGE_KEY));
@@ -315,6 +318,8 @@ export default function DashboardView({ dashboardType, definition, headerExtra, 
   const [detailPageSize, setDetailPageSize] = useState(20);
   const [widgetTablePagination, setWidgetTablePagination] = useState<Record<string, { page: number; pageSize: number }>>({});
   const dataRequestIdRef = useRef(0);
+  const widgetScopeRef = useRef('');
+  const lastAutoSyncRef = useRef(0);
   // 数据管理弹窗
   const [datasetModalOpen, setDatasetModalOpen] = useState(false);
   const [datasets, setDatasets] = useState<any[]>([]);
@@ -613,6 +618,16 @@ export default function DashboardView({ dashboardType, definition, headerExtra, 
     } catch { /* sessionStorage 满了就跳过 */ }
   }, []);
 
+  // 数据源发生变化（自动同步 / 手动上传）：本地内存缓存与会话缓存一起失效
+  const invalidateDashboardCache = useCallback(() => {
+    clearBiRequestCache();
+    try {
+      Object.keys(sessionStorage)
+        .filter((key) => key.startsWith('dash_'))
+        .forEach((key) => sessionStorage.removeItem(key));
+    } catch { /* 忽略存储异常 */ }
+  }, []);
+
   const loadData = useCallback(async (opts?: { skipCache?: boolean; silent?: boolean }) => {
     if (!selectedShopId) return;
     const requestId = ++dataRequestIdRef.current;
@@ -620,7 +635,9 @@ export default function DashboardView({ dashboardType, definition, headerExtra, 
     // silent：后台静默刷新，保留现有图表数据、不显示加载遮罩
     const silent = opts?.silent ?? false;
 
-    // 尝试从缓存恢复（非手动刷新时）
+    // 同一会话内：用上一次的数据立刻占位渲染（先出画面），
+    // 随后走接口级缓存决定是否真的发请求——缓存命中就不再打扰后端。
+    let hasPlaceholder = false;
     if (!skipCache) {
       const cached = readCache<{ kpi: BiKpiSummary | null; trend: BiTrendData | null; subjects: any[]; detail: any[]; detailTotal: number; meta: any }>(buildCacheKey('main'));
       if (cached) {
@@ -632,14 +649,11 @@ export default function DashboardView({ dashboardType, definition, headerExtra, 
         setDetailTotal(cached.data.detailTotal);
         if (cached.data.meta) setMetaInfo(cached.data.meta);
         if ((cached.data as any).anomaly) setAnomalyData((cached.data as any).anomaly);
-        setLoading(false);
-        // 后台静默刷新
-        setTimeout(() => loadData({ skipCache: true }), 100);
-        return;
+        hasPlaceholder = true;
       }
     }
 
-    if (!silent) setLoading(true);
+    if (!silent && !hasPlaceholder) setLoading(true);
     // 切换看板类型时清除旧数据，防止上一个看板的 KPI/趋势数据残留显示
     if (skipCache && !silent) {
       setKpiData(null);
@@ -649,12 +663,17 @@ export default function DashboardView({ dashboardType, definition, headerExtra, 
       setDetailTotal(0);
     }
     try {
-      const metaRes = await biApi.getMeta({
+      const metaParams: Record<string, any> = {
         shopId: queryShopId,
         dashboardType,
         ...(selectedDatasetId ? { datasetId: selectedDatasetId } : {}),
         ...(activeProjectId ? { projectId: activeProjectId } : {}),
-      }).catch(() => null);
+      };
+      const metaRes = await requestWithCache(
+        biCacheKey('meta', metaParams),
+        () => biApi.getMeta(metaParams),
+        { force: skipCache },
+      ).catch(() => null);
       if (metaRes) {
         setMetaInfo(metaRes);
       }
@@ -679,25 +698,49 @@ export default function DashboardView({ dashboardType, definition, headerExtra, 
         ...kpiConfigs.flatMap((c) => [c.field, ...c.aliases]),
         ...readAnalysisKpiFields(dashboardType),
       ]));
-      const kpiRes = await biApi.getKpi({
-        ...params,
-        metricFields: presetMetricFields.length > 0 ? presetMetricFields : undefined,
-      }).catch(() => null);
+      const kpiRes = await requestWithCache(
+        biCacheKey('kpi', { ...params, metricFields: presetMetricFields }),
+        () => biApi.getKpi({
+          ...params,
+          metricFields: presetMetricFields.length > 0 ? presetMetricFields : undefined,
+        }),
+        { force: skipCache },
+      ).catch(() => null);
       const primaryConfig = kpiConfigs[0];
       const metricField = kpiRes
         ? resolveKpiMetricField(kpiRes.metrics ?? {}, primaryConfig)
         : getPrimaryMetric(dashboardType, definition);
 
       const [trendRes, subjectRes, detailRes, anomalyRes] = await Promise.all([
-        biApi.getTrend({ ...params, metricField }).catch(() => null),
-        biApi.getSubjectList({ ...params, limit: 10, offset: 0 }).catch(() => null),
-        biApi.getDetailRecords({
-          ...params,
-          limit: detailPageSize,
-          offset: (detailPage - 1) * detailPageSize,
-        }).catch(() => null),
+        requestWithCache(
+          biCacheKey('trend', { ...params, metricField }),
+          () => biApi.getTrend({ ...params, metricField }),
+          { force: skipCache },
+        ).catch(() => null),
+        requestWithCache(
+          biCacheKey('subjectList', { ...params, limit: 10, offset: 0 }),
+          () => biApi.getSubjectList({ ...params, limit: 10, offset: 0 }),
+          { force: skipCache },
+        ).catch(() => null),
+        requestWithCache(
+          biCacheKey('detail', {
+            ...params,
+            limit: detailPageSize,
+            offset: (detailPage - 1) * detailPageSize,
+          }),
+          () => biApi.getDetailRecords({
+            ...params,
+            limit: detailPageSize,
+            offset: (detailPage - 1) * detailPageSize,
+          }),
+          { force: skipCache },
+        ).catch(() => null),
         // 异常波动：画布/分析视图共用同一套后端计算，避免前端重复实现
-        biApi.getAnomalies({ ...params, threshold: 25 }).catch(() => null),
+        requestWithCache(
+          biCacheKey('anomalies', { ...params, threshold: 25 }),
+          () => biApi.getAnomalies({ ...params, threshold: 25 }),
+          { force: skipCache },
+        ).catch(() => null),
       ]);
 
       if (requestId !== dataRequestIdRef.current) return;
@@ -749,6 +792,40 @@ export default function DashboardView({ dashboardType, definition, headerExtra, 
     return () => window.clearInterval(timer);
   }, [autoRefreshSeconds]);
 
+  // 打开看板 / 切回页面时：自动同步已过期的数据源，不必再手动点「同步」。
+  // 后端按最小间隔（默认 30 分钟）判断是否真的去拉飞书，这里只负责触发。
+  useEffect(() => {
+    if (!selectedShopId) return undefined;
+    let cancelled = false;
+
+    const runAutoSync = async () => {
+      lastAutoSyncRef.current = Date.now();
+      try {
+        const result = await biApi.syncStaleApiSources({ shopId: queryShopId, dashboardType });
+        if (cancelled || !result?.synced) return;
+        // 数据换了 → 旧缓存全部失效
+        invalidateDashboardCache();
+        const names = result.items.filter((item) => item.synced).map((item) => item.name).join('、');
+        message.success(`已自动同步数据源：${names}`);
+        refreshRef.current(true);
+      } catch {
+        // 自动同步失败不打扰用户：页面继续用已有数据展示
+      }
+    };
+
+    void runAutoSync();
+    const handleVisible = () => {
+      if (document.visibilityState !== 'visible') return;
+      if (Date.now() - lastAutoSyncRef.current < AUTO_SYNC_FRONTEND_GAP) return;
+      void runAutoSync();
+    };
+    document.addEventListener('visibilitychange', handleVisible);
+    return () => {
+      cancelled = true;
+      document.removeEventListener('visibilitychange', handleVisible);
+    };
+  }, [selectedShopId, queryShopId, dashboardType, invalidateDashboardCache]);
+
   // 从其它标签页/上传弹窗切回时立即同步一次
   useEffect(() => {
     const handleVisibility = () => {
@@ -796,11 +873,17 @@ export default function DashboardView({ dashboardType, definition, headerExtra, 
   // 加载有自定义筛选条件的组件数据 (合并全局筛选 + 组件筛选)
   useEffect(() => {
     if (!selectedShopId) {
+      widgetScopeRef.current = '';
       setWidgetDataCache({});
       return;
     }
-    // 切换看板类型时清除旧的组件数据缓存
-    setWidgetDataCache({});
+    // 切换看板类型时清除旧的组件数据缓存；其余情况保留上一次的数据，
+    // 这样切回视图时不会先白一下再重画。
+    const widgetScope = `${selectedShopId ?? ''}|${dashboardType}`;
+    if (widgetScopeRef.current !== widgetScope) {
+      widgetScopeRef.current = widgetScope;
+      setWidgetDataCache({});
+    }
     const globalMetricField = getPrimaryMetric(dashboardType, definition);
     const globalKpiFields = new Set(getKpiConfigs(dashboardType, definition).flatMap((c) => [c.field, ...c.aliases]));
     const widgetsNeedData = widgets.filter(
@@ -853,40 +936,57 @@ export default function DashboardView({ dashboardType, definition, headerExtra, 
                 : widget.config?.metricField
                   ? [widget.config.metricField]
                   : [kpiConfig.field, ...kpiConfig.aliases];
-              const res = await biApi.getKpi({
-                ...params,
-                metricFields: kpiMetricFields,
-              });
-              cache[widget.id] = { kpi: res };
+              const kpiRes = await requestWithCache(
+                biCacheKey('kpi', { ...params, metricFields: kpiMetricFields }),
+                () => biApi.getKpi({
+                  ...params,
+                  metricFields: kpiMetricFields,
+                }),
+              );
+              cache[widget.id] = { kpi: kpiRes };
             } else if (widget.type === 'line' || widget.type === 'bar' || widget.type === 'horizontalBar' || widget.type === 'area' || widget.type === 'stackedBar') {
               const metricFieldOverride = widget.config?.metricField || metricField;
               const groupField = widget.config?.groupField;
-              const res = await biApi.getTrend({
-                ...params,
-                metricField: metricFieldOverride,
-                groupField,
-              });
+              const res = await requestWithCache(
+                biCacheKey('trend', { ...params, metricField: metricFieldOverride, groupField }),
+                () => biApi.getTrend({
+                  ...params,
+                  metricField: metricFieldOverride,
+                  groupField,
+                }),
+              );
               cache[widget.id] = { trend: res };
             } else if (widget.type === 'pie') {
               const field = widget.config?.metricField || metricField;
               const dimension = widget.config?.groupField || '__bi_agent';
-              const res = await biApi.analyze({
+              const analyzeParams = {
                 ...params, shopId: queryShopId, dashboardType,
                 dimensions: [dimension],
                 metrics: [{ field, aggregation: availableFields.find((item) => item.value === field)?.recommendedAggregation ?? 'sum', alias: '__metric' }],
                 orderBy: '__metric', orderDir: 'desc', limit: 200,
-              });
+              };
+              const res = await requestWithCache(
+                biCacheKey('analyze', analyzeParams),
+                () => biApi.analyze(analyzeParams as any),
+              );
               cache[widget.id] = { subjects: res.rows.map((row) => ({
                 subjectName: String((row.__dimensionLabels as Record<string, unknown> | undefined)?.[dimension] ?? row[dimension]),
                 metrics: { [field]: row.__metric },
               })) };
             } else if (widget.type === 'table') {
               const tablePagination = widgetTablePagination[widget.id] ?? { page: 1, pageSize: 20 };
-              const res = await biApi.getDetailRecords({
-                ...params,
-                limit: tablePagination.pageSize,
-                offset: (tablePagination.page - 1) * tablePagination.pageSize,
-              });
+              const res = await requestWithCache(
+                biCacheKey('detail', {
+                  ...params,
+                  limit: tablePagination.pageSize,
+                  offset: (tablePagination.page - 1) * tablePagination.pageSize,
+                }),
+                () => biApi.getDetailRecords({
+                  ...params,
+                  limit: tablePagination.pageSize,
+                  offset: (tablePagination.page - 1) * tablePagination.pageSize,
+                }),
+              );
               cache[widget.id] = { detail: res?.items || [], detailTotal: res?.total || 0 };
             }
           } catch {
@@ -921,11 +1021,13 @@ export default function DashboardView({ dashboardType, definition, headerExtra, 
 
   const handleUploadSuccess = () => {
     setSchemaRevision((current) => current + 1);
+    // 数据源换了：所有旧结果都不能再复用
+    invalidateDashboardCache();
     if (dateRange) {
       // 上传后用服务端最新日期重新锚定周期，避免继续查询旧日期范围。
       setDateRange(null);
     } else {
-      void loadData();
+      void loadData({ skipCache: true });
     }
     message.success('数据上传成功，已刷新看板');
   };
@@ -1406,7 +1508,7 @@ export default function DashboardView({ dashboardType, definition, headerExtra, 
         return (
           <DataTable
             title={`${widget.title}${totalCount ? ` (共 ${totalCount} 条)` : ''}`}
-            extra={(
+            toolbar={(
               <Popover
                 trigger="click"
                 placement="bottomRight"

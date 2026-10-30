@@ -12,6 +12,7 @@ import { PaginationDto } from '../../common/dto/pagination.dto';
 import { loadExcelWorkbook } from '../../common/utils/excel';
 import { BiShopService } from './bi-shop.service';
 import { normalizeFieldType } from './bi-semantics';
+import { biDateKey } from './bi-time';
 import dayjs from 'dayjs';
 import customParseFormat from 'dayjs/plugin/customParseFormat';
 
@@ -1110,6 +1111,7 @@ export class BiUploadService {
     dateField?: string,
   ): boolean {
     // 1. 如果有日期列，日期为空或无法解析的行视为汇总行（核心规则：只保留带日期的明细行）
+    let dateResolved = false;
     if (dateField) {
       const dateVal = rowData[dateField];
       if (dateVal == null || dateVal === '') {
@@ -1139,6 +1141,8 @@ export class BiUploadService {
       ) {
         return true;
       }
+      // 走到这里说明这一行的日期字段有值且能解析出有效日期 → 是明细行。
+      dateResolved = true;
     }
 
     // 2. 检查第一列是否包含汇总关键词（Excel中汇总行通常在第一列标注）
@@ -1162,7 +1166,14 @@ export class BiUploadService {
       }
     }
 
-    // 4. 第一列为空且其余列多数为数字，视为汇总行
+    if (dateResolved) {
+      // 日期有效的明细行不再走「首列为空 + 多数为数字」的启发式判断：
+      // 飞书表里“三分钟响应率/平均响应时长”在当天没有接待时本来就是空的，
+      // 以前整行会被误判成汇总行丢掉，导致部分店铺某些日期的数据凭空消失。
+      return false;
+    }
+
+    // 4. 第一列为空且其余列多数为数字，视为汇总行（仅在拿不到有效日期时才用）
     const values = Object.values(rowData);
     const numericCount = values.filter(
       (v) => typeof v === 'number' || (typeof v === 'string' && !isNaN(Number(v)) && v !== ''),
@@ -1250,8 +1261,11 @@ export class BiUploadService {
         } else if (typeof value === 'string') {
           parsed = this.parseDate(value, field.formatHint);
         }
-        // 统一存储为 YYYY-MM-DD 格式字符串，确保展示一致
-        return parsed ? dayjs(parsed).format('YYYY-MM-DD') : null;
+        // 按 BI 业务时区（默认东八区）取日期，避免容器跑在 UTC 时整体偏移一天。
+        // 例：飞书日期字段给的是东八区当天 00:00 的时间戳，UTC 进程里
+        // 本地格式化会得到前一天。
+        const key = biDateKey(parsed);
+        return key;
       }
 
       case 'boolean':

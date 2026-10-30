@@ -3,7 +3,10 @@ import {
   BadRequestException,
   ForbiddenException,
   Injectable,
+  Logger,
   NotFoundException,
+  OnModuleDestroy,
+  OnModuleInit,
 } from '@nestjs/common';
 import { Prisma } from '@prisma/client';
 
@@ -35,6 +38,21 @@ const SENSITIVE_KEYS = new Set([
 const SECRET_MASK = '••••••••';
 const MAX_RESPONSE_BYTES = 10 * 1024 * 1024;
 const MAX_SYNC_ROWS = 10_000;
+
+/** 自动同步的最小间隔（分钟），可用 BI_AUTO_SYNC_MINUTES 覆盖，默认 30 分钟 */
+const AUTO_SYNC_MIN_INTERVAL_MINUTES = (() => {
+  const raw = process.env.BI_AUTO_SYNC_MINUTES;
+  const parsed = raw === undefined || raw === '' ? Number.NaN : Number(raw);
+  return Number.isFinite(parsed) && parsed >= 0 ? parsed : 30;
+})();
+
+/** 上次同步卡住多久后可以重试（毫秒） */
+const STALE_SYNCING_THRESHOLD_MS = 10 * 60 * 1000;
+
+/** 是否启用后台定时同步（默认关闭，页面打开时的按需同步始终可用） */
+const AUTO_SYNC_SCHEDULER_ENABLED = process.env.BI_AUTO_SYNC_SCHEDULER === 'true';
+const AUTO_SYNC_SCHEDULER_INTERVAL_MS =
+  (Number(process.env.BI_AUTO_SYNC_SCHEDULER_MINUTES) || 60) * 60 * 1000;
 
 export interface ApiSourceConfig {
   appId?: string;
@@ -68,7 +86,11 @@ interface FetchRowsResult {
 }
 
 @Injectable()
-export class BiApiSourceService {
+export class BiApiSourceService implements OnModuleInit, OnModuleDestroy {
+  private readonly logger = new Logger(BiApiSourceService.name);
+  /** 正在同步的数据源 id，避免并发/重复触发 */
+  private readonly syncingSourceIds = new Set<string>();
+  private autoSyncTimer?: ReturnType<typeof setInterval>;
   constructor(
     private readonly prisma: PrismaService,
     private readonly uploadService: BiUploadService,
@@ -292,6 +314,131 @@ export class BiApiSourceService {
       });
       if (error instanceof BadRequestException) throw error;
       throw new BadGatewayException(`外部数据同步失败：${message}`);
+    }
+  }
+
+  /**
+   * 「过期才同步」：用于页面打开时的自动同步。
+   * 只有距离上次同步超过 minIntervalMinutes（默认 30 分钟）的数据源才会真正拉取，
+   * 避免每次刷新页面都去打飞书接口。
+   */
+  async syncSourcesIfStale(
+    options: {
+      shopId?: string;
+      dashboardType?: string;
+      minIntervalMinutes?: number;
+    },
+    user?: AuthenticatedUser,
+  ) {
+    const intervalMinutes = Number.isFinite(options.minIntervalMinutes)
+      ? Math.max(0, Number(options.minIntervalMinutes))
+      : AUTO_SYNC_MIN_INTERVAL_MINUTES;
+
+    const sources = await this.prisma.biApiSource.findMany({
+      where: {
+        isEnabled: true,
+        ...(options.shopId && options.shopId !== '__all__' ? { shopId: options.shopId } : {}),
+        ...(options.dashboardType ? { dashboardType: options.dashboardType } : {}),
+      },
+      select: {
+        id: true,
+        name: true,
+        shopId: true,
+        dashboardType: true,
+        sourceType: true,
+        lastSyncAt: true,
+        syncStatus: true,
+      },
+      orderBy: { updatedAt: 'desc' },
+    });
+
+    const now = Date.now();
+    const items: Array<Record<string, unknown>> = [];
+
+    for (const source of sources) {
+      if (this.syncingSourceIds.has(source.id)) {
+        items.push({ id: source.id, name: source.name, synced: false, reason: '正在同步中' });
+        continue;
+      }
+
+      const lastSyncTime = source.lastSyncAt ? source.lastSyncAt.getTime() : 0;
+      const ageMinutes = lastSyncTime ? (now - lastSyncTime) / 60000 : Infinity;
+      if (ageMinutes < intervalMinutes) {
+        items.push({
+          id: source.id,
+          name: source.name,
+          synced: false,
+          reason: `距上次同步仅 ${ageMinutes < 100 ? ageMinutes.toFixed(1) : '∞'} 分钟，跳过`,
+          lastSyncAt: source.lastSyncAt,
+        });
+        continue;
+      }
+
+      // 卡在 syncing 且没有超过阈值：上次同步大概率仍在进行
+      if (source.syncStatus === 'syncing' && lastSyncTime && now - lastSyncTime < STALE_SYNCING_THRESHOLD_MS) {
+        items.push({ id: source.id, name: source.name, synced: false, reason: '上一次同步仍在进行' });
+        continue;
+      }
+
+      if (!user && source.sourceType === 'internal_entity') {
+        items.push({ id: source.id, name: source.name, synced: false, reason: '内部实体数据源需要用户上下文' });
+        continue;
+      }
+
+      this.syncingSourceIds.add(source.id);
+      try {
+        const result = await this.syncSource(source.id, user as AuthenticatedUser);
+        items.push({
+          id: source.id,
+          name: source.name,
+          synced: true,
+          recordCount: result.recordCount,
+          message: result.message,
+          lastSyncAt: result.lastSyncAt,
+        });
+      } catch (error) {
+        const message = error instanceof Error ? error.message : String(error);
+        items.push({ id: source.id, name: source.name, synced: false, reason: message });
+      } finally {
+        this.syncingSourceIds.delete(source.id);
+      }
+    }
+
+    return {
+      items,
+      checked: sources.length,
+      synced: items.filter((item) => item.synced).length,
+      intervalMinutes,
+    };
+  }
+
+  onModuleInit() {
+    if (!AUTO_SYNC_SCHEDULER_ENABLED) return;
+    this.logger.log(
+      `后台定时同步已启用：每 ${AUTO_SYNC_SCHEDULER_INTERVAL_MS / 60000} 分钟检查一次过期数据源`,
+    );
+    setTimeout(() => void this.runScheduledAutoSync(), 60 * 1000).unref?.();
+    this.autoSyncTimer = setInterval(() => void this.runScheduledAutoSync(), AUTO_SYNC_SCHEDULER_INTERVAL_MS);
+    this.autoSyncTimer.unref?.();
+  }
+
+  onModuleDestroy() {
+    if (this.autoSyncTimer) clearInterval(this.autoSyncTimer);
+  }
+
+  private async runScheduledAutoSync() {
+    try {
+      const result = await this.syncSourcesIfStale({});
+      if (result.synced) {
+        this.logger.log(
+          `定时同步完成：${result.items
+            .filter((item) => item.synced)
+            .map((item) => `${item.name}(${item.recordCount ?? 0} 条)`)
+            .join('、')}`,
+        );
+      }
+    } catch (error) {
+      this.logger.warn(`定时同步异常：${error instanceof Error ? error.message : String(error)}`);
     }
   }
 

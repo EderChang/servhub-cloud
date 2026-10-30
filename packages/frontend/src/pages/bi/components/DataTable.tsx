@@ -5,8 +5,14 @@ import './data-table.css';
 
 interface DataTableProps<RecordType extends Record<string, unknown> = Record<string, unknown>> {
   title?: ReactNode;
-  /** 卡片右上角操作区（如「列设置」） */
+  /** 卡片右上角操作区（注意：编辑态下该区域会被组件悬浮操作栏占据） */
   extra?: ReactNode;
+  /**
+   * 表格上方的独立工具条（如「列设置」）。
+   * 放在卡片 body 顶部而不是 header 右上角：header 右上角在编辑态会被
+   * DashboardGrid 的悬浮操作栏（拖动/配置/删除）覆盖，按钮既看不见也点不到。
+   */
+  toolbar?: ReactNode;
   columns: TableProps<RecordType>['columns'];
   dataSource: RecordType[];
   rowKey?: string | ((record: RecordType) => string);
@@ -21,6 +27,7 @@ export default function DataTable<
 >({
   title,
   extra,
+  toolbar,
   columns,
   dataSource,
   rowKey = 'id',
@@ -43,18 +50,23 @@ export default function DataTable<
           padding: 12,
           overflow: 'hidden',
           boxSizing: 'border-box',
+          display: 'flex',
+          flexDirection: 'column',
         },
       }}
     >
-      <Table<RecordType>
-        columns={columns}
-        dataSource={dataSource}
-        rowKey={rowKey}
-        pagination={pagination}
-        size={size}
-        scroll={{ x: 'max-content', ...(height ? { y: height } : {}) }}
-        sticky={height ? { offsetHeader: 0, offsetScroll: 0 } : false}
-      />
+      {toolbar ? <div className="bi-data-table-toolbar">{toolbar}</div> : null}
+      <div className="bi-data-table-body">
+        <Table<RecordType>
+          columns={columns}
+          dataSource={dataSource}
+          rowKey={rowKey}
+          pagination={pagination}
+          size={size}
+          scroll={{ x: 'max-content', ...(height ? { y: height } : {}) }}
+          sticky={height ? { offsetHeader: 0, offsetScroll: 0 } : false}
+        />
+      </div>
     </Card>
   );
 }

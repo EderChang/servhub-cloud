@@ -1750,6 +1750,25 @@ export const biApi = {
       skippedRows: number;
       message: string;
     }>({ method: 'POST', url: `/bi/api-sources/${id}/sync`, timeout: BULK_REQUEST_TIMEOUT }),
+  /**
+   * 打开看板时调用：只有超过最小间隔（默认 30 分钟）未同步的数据源才会真正拉取。
+   * 避免每次刷新页面都去打飞书接口，同时也免去手动点「同步」。
+   */
+  syncStaleApiSources: (data: { shopId?: string; dashboardType?: string; minIntervalMinutes?: number }) =>
+    request<{
+      items: Array<{
+        id: string;
+        name: string;
+        synced: boolean;
+        recordCount?: number;
+        message?: string;
+        reason?: string;
+        lastSyncAt?: string;
+      }>;
+      checked: number;
+      synced: number;
+      intervalMinutes: number;
+    }>({ method: 'POST', url: '/bi/api-sources/sync-stale', data, timeout: BULK_REQUEST_TIMEOUT }),
   testApiSource: (id: string) =>
     request<{
       success: boolean;

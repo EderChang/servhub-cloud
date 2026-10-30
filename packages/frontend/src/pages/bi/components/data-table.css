@@ -18,6 +18,34 @@
   min-width: 80px;
 }
 
+/* 表格上方的独立工具条：「列设置」等入口放在这里，
+   而不是卡片标题栏右上角——那块区域在编辑态会被组件悬浮操作栏覆盖。 */
+.bi-data-table-toolbar {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 8px;
+  flex: 0 0 auto;
+  min-height: 24px;
+  margin-bottom: 6px;
+}
+
+.bi-data-table-toolbar:empty {
+  display: none;
+}
+
+.bi-data-table-toolbar .ant-btn {
+  height: 24px;
+  padding: 0 8px;
+  font-size: 12px;
+}
+
+.bi-data-table-body {
+  flex: 1 1 auto;
+  min-height: 0;
+  overflow: auto;
+}
+
 /* ── 表格线条：antd 默认的 #f0f0f0 太淡，屏幕上看不出行列关系 ── */
 .bi-data-table-card {
   --bi-table-line: #d7dfeb;
