@@ -247,6 +247,9 @@ export default function DashboardGrid({
   const [editingWidget, setEditingWidget] = useState<DashboardWidgetConfig | null>(null);
   const [editForm] = Form.useForm();
   const [widgetFilters, setWidgetFilters] = useState<FilterCondition[]>([]);
+  // 公式编辑器独立 state，方便光标位置插入
+  const [formulaDraft, setFormulaDraft] = useState('');
+  const formulaInputRef = useRef<HTMLTextAreaElement | null>(null);
   const [localWidgets, setLocalWidgets] = useState<DashboardWidgetConfig[]>(() =>
     normalizeWidgetLayout(widgets),
   );
@@ -503,6 +506,7 @@ export default function DashboardGrid({
       widgetWidth: widget.w,
       widgetHeight: widget.h,
     });
+    setFormulaDraft(widget.config?.formula ?? '');
     setWidgetFilters(widget.config?.filters ?? []);
     setEditModalOpen(true);
   }, [editForm, availableFields]);
@@ -880,21 +884,110 @@ export default function DashboardGrid({
                     noStyle
                     shouldUpdate={(prev, cur) => prev.metricCalcType !== cur.metricCalcType}
                   >
-                    {({ getFieldValue }) =>
-                      getFieldValue('metricCalcType') === 'formula' ? (
+                    {({ getFieldValue }) => {
+                      const showFormula = getFieldValue('metricCalcType') === 'formula';
+                      if (!showFormula) return null;
+                      const insertAtCursor = (fragment: string) => {
+                        const textarea = formulaInputRef.current;
+                        const current = formulaDraft;
+                        if (!textarea) {
+                          const next = current + fragment;
+                          setFormulaDraft(next);
+                          editForm.setFieldValue('formula', next);
+                          return;
+                        }
+                        const start = textarea.selectionStart ?? current.length;
+                        const end = textarea.selectionEnd ?? current.length;
+                        const next = current.slice(0, start) + fragment + current.slice(end);
+                        setFormulaDraft(next);
+                        editForm.setFieldValue('formula', next);
+                        const caret = start + fragment.length;
+                        requestAnimationFrame(() => {
+                          textarea.focus();
+                          textarea.setSelectionRange(caret, caret);
+                        });
+                      };
+                      const currentFields = metricFieldOptions.filter((f) => !f.disabled);
+                      const operators: Array<{ label: string; symbol: string; danger?: boolean }> = [
+                        { label: '+', symbol: ' + ' },
+                        { label: '-', symbol: ' - ' },
+                        { label: '×', symbol: ' * ' },
+                        { label: '÷', symbol: ' / ' },
+                        { label: '(', symbol: '(' },
+                        { label: ')', symbol: ')' },
+                        { label: '%', symbol: '* 0.01' },
+                        { label: '清除', symbol: '__CLEAR__', danger: true },
+                      ];
+                      return (
                         <Form.Item
-                          name="formula"
                           label="计算公式"
-                          tooltip="支持 Excel 风格公式，可使用字段名，例如：=销售额*利润率/100"
-                          rules={[{ required: true, message: '请输入公式' }]}
+                          tooltip="用字段名 + 运算符写公式，例：=总成交金额 * 0.85 / 成交订单"
+                          required
                         >
-                          <Input.TextArea
-                            placeholder="例如：=销售额 * 0.8 + 订单数 * 10"
-                            rows={3}
-                          />
+                          <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
+                            <div style={{ display: 'flex', flexWrap: 'wrap', gap: 4 }}>
+                              {operators.map((op) => (
+                                <Button
+                                  key={op.label}
+                                  size="small"
+                                  type={op.danger ? 'default' : 'dashed'}
+                                  danger={op.danger}
+                                  style={{ minWidth: 34 }}
+                                  onClick={() => {
+                                    if (op.symbol === '__CLEAR__') {
+                                      setFormulaDraft('');
+                                      editForm.setFieldValue('formula', '');
+                                    } else {
+                                      insertAtCursor(op.symbol);
+                                    }
+                                  }}
+                                >
+                                  {op.label}
+                                </Button>
+                              ))}
+                            </div>
+                            <div>
+                              <div style={{ fontSize: 12, color: '#8c8c8c', marginBottom: 4 }}>
+                                可用字段（点一下插入公式）：
+                              </div>
+                              <div style={{ display: 'flex', flexWrap: 'wrap', gap: 4 }}>
+                                {currentFields.length === 0 ? (
+                                  <span style={{ fontSize: 12, color: '#bfbfbf' }}>暂无数值字段</span>
+                                ) : (
+                                  currentFields.map((field) => (
+                                    <Button
+                                      key={field.value}
+                                      size="small"
+                                      type="dashed"
+                                      style={{ fontSize: 12, height: 24 }}
+                                      onClick={() => insertAtCursor(field.value)}
+                                    >
+                                      {field.label}
+                                    </Button>
+                                  ))
+                                )}
+                              </div>
+                            </div>
+                            <Input.TextArea
+                              ref={(ref) => {
+                                formulaInputRef.current = ref?.resizableTextArea?.textArea ?? null;
+                              }}
+                              value={formulaDraft}
+                              onChange={(e) => {
+                                setFormulaDraft(e.target.value);
+                                editForm.setFieldValue('formula', e.target.value);
+                              }}
+                              placeholder="=字段A * 系数 + 字段B"
+                              rows={3}
+                              spellCheck={false}
+                            />
+                            <div style={{ fontSize: 12, color: '#8c8c8c' }}>
+                              提示：点击上面的字段 / 运算符按钮即可快速构建公式；支持括号和小数；以 = 开头可选。
+                            </div>
+                          </div>
                         </Form.Item>
-                      ) : null
-                    }
+                      );
+                    }}
                   </Form.Item>
                 </>
               )}
