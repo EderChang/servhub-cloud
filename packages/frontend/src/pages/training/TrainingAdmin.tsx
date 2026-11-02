@@ -1124,7 +1124,9 @@ function LessonDrawer({ course, onClose, onChanged }: { course: TrainingAdminCou
 function QuestionTab() {
   const [data, setData] = useState<Paginated<TrainingAdminQuestion> | null>(null);
   const [loading, setLoading] = useState(false);
-  const [filters, setFilters] = useState<{ status?: string; skillTag?: string; sourceType?: string; search?: string; page: number }>({ page: 1 });
+  const [filters, setFilters] = useState<{
+    status?: string; skillTag?: string; sourceType?: string; search?: string; page: number; pageSize: number;
+  }>({ page: 1, pageSize: 10 });
   const [tags, setTags] = useState<string[]>([]);
   const [selectedKeys, setSelectedKeys] = useState<React.Key[]>([]);
   const [genOpen, setGenOpen] = useState(false);
@@ -1140,7 +1142,7 @@ function QuestionTab() {
 
   const load = useCallback(() => {
     setLoading(true);
-    trainingAdminApi.listQuestions({ ...filters, pageSize: 10 })
+    trainingAdminApi.listQuestions({ ...filters })
       .then(setData)
       .catch(() => message.error('题目加载失败'))
       .finally(() => setLoading(false));
@@ -1357,11 +1359,16 @@ function QuestionTab() {
         columns={columns}
         rowSelection={{ selectedRowKeys: selectedKeys, onChange: setSelectedKeys, getCheckboxProps: (q) => ({ disabled: q.status !== 'draft' }) }}
         pagination={{
-          current: data?.pagination.page ?? 1,
-          pageSize: 10,
+          current: data?.pagination.page ?? filters.page,
+          // 每页条数必须跟着筛选状态走：写死 pageSize 时切到 100 条/页会让分页器与数据错位，表格变空白
+          pageSize: filters.pageSize,
           total: data?.pagination.total ?? 0,
+          showSizeChanger: true,
+          pageSizeOptions: [10, 20, 50, 100],
           showTotal: (t) => `共 ${t} 题`,
-          onChange: (p) => setFilters((f) => ({ ...f, page: p })),
+          onChange: (p, ps) => setFilters((f) => (
+            ps !== f.pageSize ? { ...f, pageSize: ps, page: 1 } : { ...f, page: p }
+          )),
         }}
       />
 
@@ -1662,15 +1669,16 @@ function LearnerTab() {
   const [data, setData] = useState<Paginated<TrainingAdminLearner> | null>(null);
   const [loading, setLoading] = useState(false);
   const [page, setPage] = useState(1);
+  const [pageSize, setPageSize] = useState(10);
   const [search, setSearch] = useState('');
 
   const load = useCallback(() => {
     setLoading(true);
-    trainingAdminApi.learners({ page, pageSize: 10, search: search || undefined })
+    trainingAdminApi.learners({ page, pageSize, search: search || undefined })
       .then(setData)
       .catch(() => message.error('加载失败'))
       .finally(() => setLoading(false));
-  }, [page, search]);
+  }, [page, pageSize, search]);
 
   useEffect(() => { load(); }, [load]);
 
@@ -1733,11 +1741,20 @@ function LearnerTab() {
           },
         ]}
         pagination={{
-          current: data?.pagination.page ?? 1,
-          pageSize: 10,
+          current: data?.pagination.page ?? page,
+          pageSize,
           total: data?.pagination.total ?? 0,
+          showSizeChanger: true,
+          pageSizeOptions: [10, 20, 50, 100],
           showTotal: (t) => `共 ${t} 人`,
-          onChange: (p) => setPage(p),
+          onChange: (p, ps) => {
+            if (ps !== pageSize) {
+              setPageSize(ps);
+              setPage(1);
+              return;
+            }
+            setPage(p);
+          },
         }}
       />
     </div>
