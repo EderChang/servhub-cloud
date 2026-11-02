@@ -41,7 +41,7 @@ function getThemeTokens(scheme: ThemeScheme, mode: 'light' | 'dark') {
         borderRadius: 8,
         borderRadiusSM: 4,
         borderRadiusLG: 12,
-        fontFamily: SER VHUB_FONT_FAMILY,
+        fontFamily: SERVHUB_FONT_FAMILY,
         fontSize: 14,
         colorBgBase: isDark ? '#161616' : '#ffffff',
         colorTextBase: isDark ? '#eff1f4' : '#0e1115',
