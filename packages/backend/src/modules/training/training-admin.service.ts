@@ -160,16 +160,23 @@ export class TrainingAdminService {
     if (!body.title?.trim()) throw new BadRequestException('课时标题不能为空');
     const course = await this.prisma.trainingCourse.findUnique({ where: { id: body.courseId } });
     if (!course) throw new NotFoundException('课程不存在');
-    const data: Record<string, unknown> = {
-      title: body.title.trim(),
-      kind: body.kind ?? 'reading',
-      durationMin: body.durationMin ?? 10,
-      status: body.status ?? 'published',
-    };
-    // 编辑时未传正文/摘要则不覆盖（管理端列表不返回正文，避免误清空）
-    if (body.summary !== undefined) data.summary = body.summary;
-    if (body.content !== undefined) data.content = body.content;
     if (body.id) {
+      // 编辑时未传正文/摘要则不覆盖（管理端列表不返回正文，避免误清空）
+      const data: {
+        title: string;
+        kind: string;
+        durationMin: number;
+        status: string;
+        summary?: string;
+        content?: string;
+      } = {
+        title: body.title.trim(),
+        kind: body.kind ?? 'reading',
+        durationMin: body.durationMin ?? 10,
+        status: body.status ?? 'published',
+      };
+      if (body.summary !== undefined) data.summary = body.summary;
+      if (body.content !== undefined) data.content = body.content;
       return this.prisma.trainingLesson.update({ where: { id: body.id }, data });
     }
     const maxSort = await this.prisma.trainingLesson.aggregate({
@@ -179,9 +186,12 @@ export class TrainingAdminService {
     return this.prisma.trainingLesson.create({
       data: {
         courseId: body.courseId,
-        ...data,
+        title: body.title.trim(),
         summary: body.summary ?? '',
         content: body.content ?? '',
+        kind: body.kind ?? 'reading',
+        durationMin: body.durationMin ?? 10,
+        status: body.status ?? 'published',
         xpReward: 20,
         sortOrder: (maxSort._max.sortOrder ?? -1) + 1,
         sourceType: 'local',

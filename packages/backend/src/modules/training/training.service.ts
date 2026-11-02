@@ -183,7 +183,7 @@ export class TrainingService {
       include: { lessons: { where: { status: 'published' }, select: { id: true }, orderBy: { sortOrder: 'asc' } } },
     });
     const progress = await this.prisma.trainingLessonProgress.findMany({
-      where: { user: { id: user.id }, done: true },
+      where: { userId: user.id, done: true },
       select: { courseId: true, lessonId: true },
     });
     const doneByCourse = new Map<string, Set<string>>();
