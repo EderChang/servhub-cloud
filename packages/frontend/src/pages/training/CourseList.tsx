@@ -4,6 +4,7 @@ import { useNavigate } from 'react-router-dom';
 import { Card, Col, Empty, Progress, Row, Segmented, Skeleton, Tag } from 'antd';
 import { trainingApi, type TrainingCourseListItem } from '../../api';
 import { LEVEL_NAMES } from './shared';
+import { CourseIcon } from './course-icons';
 
 export default function CourseList() {
   const navigate = useNavigate();
@@ -53,7 +54,9 @@ export default function CourseList() {
                   padding: '0 18px',
                   color: '#fff',
                 }}>
-                  <span style={{ fontSize: 34, marginRight: 12 }}>{c.icon || '教程'}</span>
+                  <span style={{ marginRight: 12, display: 'inline-flex' }}>
+                    <CourseIcon name={c.icon} size={34} style={{ color: '#fff' }} />
+                  </span>
                   <div>
                     <Tag color="white" style={{ color: c.color, fontWeight: 600, marginBottom: 4 }}>
                       {LEVEL_NAMES[c.level] ?? `L${c.level}`}

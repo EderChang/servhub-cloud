@@ -210,13 +210,50 @@ export class TrainingSeedService implements OnModuleInit {
       }
     }
 
-    // ── 徽章定义存入 Setting（前端成就页读取） ──
+    // ── 徽章定义存入 Setting（兼容旧版前端） ──
     await this.prisma.setting.upsert({
       where: { key: 'training.badges' },
       create: { key: 'training.badges', value: toJsonString(BADGES), type: 'json' },
       update: { value: toJsonString(BADGES), type: 'json' },
     });
 
+    // ── 内置徽章落到 TrainingBadge 表（成就墙与管理端都读这张表） ──
+    await ensureBadgeCatalog(this.prisma);
+
     this.logger.log('培训学院种子数据就绪。');
+  }
+}
+
+/** 徽章等级对应的默认颜色 */
+const BADGE_TIER_COLOR: Record<string, string> = {
+  bronze: '#cd7f32',
+  silver: '#8c8c8c',
+  gold: '#faad14',
+};
+
+/**
+ * 把内置徽章定义幂等写入 TrainingBadge。
+ *
+ * 徽章曾经只存在于代码常量与 Setting 里，TrainingBadge 表一直是空的：
+ * 管理端「成就徽章」读表 → 空列表；学员成就墙读常量 → 有列表但改不动。
+ * 现在统一以表为准，缺哪个 key 就补哪个，已存在的不覆盖（管理员改过的名称 / 颜色 / 图标要保留）。
+ */
+export async function ensureBadgeCatalog(prisma: PrismaService): Promise<void> {
+  const existing = await prisma.trainingBadge.findMany({ select: { key: true } });
+  const keys = new Set(existing.map((b) => b.key));
+  const missing = BADGES.map((badge, index) => ({ badge, index })).filter(({ badge }) => !keys.has(badge.key));
+  if (missing.length === 0) return;
+  for (const { badge, index } of missing) {
+    await prisma.trainingBadge.create({
+      data: {
+        key: badge.key,
+        name: badge.name,
+        description: badge.desc,
+        icon: '',
+        color: BADGE_TIER_COLOR[badge.tier] ?? '#faad14',
+        status: 'published',
+        sortOrder: index,
+      },
+    });
   }
 }

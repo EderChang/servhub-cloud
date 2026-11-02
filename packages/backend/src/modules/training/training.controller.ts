@@ -7,16 +7,21 @@ import {
   Post,
   Put,
   Query,
+  Req,
+  Res,
 } from '@nestjs/common';
 import { ApiOperation, ApiTags, ApiBearerAuth } from '@nestjs/swagger';
+import type { Request, Response } from 'express';
 import { TrainingService } from './training.service';
 import { TrainingAdminService } from './training-admin.service';
 import { TrainingQuizgenService } from './training-quizgen.service';
+import { TrainingVideoService } from './training-video.service';
 import {
   CurrentUser,
   AuthenticatedUser,
 } from '../../common/decorators/current-user.decorator';
 import { RequirePermissions } from '../../common/decorators/permissions.decorator';
+import { Public } from '../../common/decorators/public.decorator';
 
 /**
  * 学习端：所有已登录用户可用（不挂权限装饰器，JwtAuthGuard 全局生效）
@@ -28,6 +33,7 @@ export class TrainingController {
   constructor(
     private readonly trainingService: TrainingService,
     private readonly quizgenService: TrainingQuizgenService,
+    private readonly videoService: TrainingVideoService,
   ) {}
 
   // ── 工作台 ──
@@ -77,6 +83,60 @@ export class TrainingController {
     @CurrentUser() user?: AuthenticatedUser,
   ) {
     return this.trainingService.addLessonTime(user as AuthenticatedUser, id, body?.deltaSec ?? 0);
+  }
+
+  // ── 课时视频 ──
+
+  @Get('lessons/:id/video')
+  @ApiOperation({ summary: '解析课时播放地址（上传 / 直链 / m3u8 / 接口取址）' })
+  lessonVideo(@Param('id') id: string) {
+    return this.videoService.playInfo(id);
+  }
+
+  /**
+   * 播放代理：浏览器侧 hls.js 拉 m3u8 与分片时无法携带 Authorization 头，
+   * 因此这里用短时签名（l=课时, e=过期时间, s=HMAC）代替登录态。
+   */
+  @Public()
+  @Get('video/hls')
+  @ApiOperation({ summary: 'm3u8 播放列表与分片代理（签名访问）' })
+  async hlsProxy(
+    @Query('l') lessonId: string,
+    @Query('u') encodedUrl: string,
+    @Query('e') exp: string,
+    @Query('s') sig: string,
+    @Req() req: Request,
+    @Res() res: Response,
+  ) {
+    await this.videoService.serveProxy(res, {
+      kind: 'hls',
+      lessonId,
+      encodedUrl,
+      exp,
+      sig,
+      range: req.headers.range,
+    });
+  }
+
+  @Public()
+  @Get('video/stream')
+  @ApiOperation({ summary: '普通视频文件代理（支持 Range 拖动，签名访问）' })
+  async streamProxy(
+    @Query('l') lessonId: string,
+    @Query('u') encodedUrl: string,
+    @Query('e') exp: string,
+    @Query('s') sig: string,
+    @Req() req: Request,
+    @Res() res: Response,
+  ) {
+    await this.videoService.serveProxy(res, {
+      kind: 'stream',
+      lessonId,
+      encodedUrl,
+      exp,
+      sig,
+      range: req.headers.range,
+    });
   }
 
   // ── 练习 ──
@@ -243,6 +303,7 @@ export class TrainingAdminController {
   constructor(
     private readonly adminService: TrainingAdminService,
     private readonly quizgenService: TrainingQuizgenService,
+    private readonly videoService: TrainingVideoService,
   ) {}
 
   @Get('dashboard')
@@ -290,10 +351,40 @@ export class TrainingAdminController {
   @ApiOperation({ summary: '新增/更新课时' })
   @RequirePermissions({ entity: 'Training', action: 'update' })
   upsertLesson(
-    @Body() body: { id?: string; courseId: string; title: string; summary?: string; content?: string; kind?: string; videoUrl?: string; durationMin?: number; status?: string },
+    @Body()
+    body: {
+      id?: string;
+      courseId: string;
+      title: string;
+      summary?: string;
+      content?: string;
+      kind?: string;
+      videoSource?: string;
+      videoUrl?: string | null;
+      videoConfig?: string | Record<string, unknown>;
+      videoPoster?: string | null;
+      durationMin?: number;
+      status?: string;
+    },
     @CurrentUser() user?: AuthenticatedUser,
   ) {
     return this.adminService.upsertLesson(user as AuthenticatedUser, body);
+  }
+
+  @Post('lessons/video/test')
+  @ApiOperation({ summary: '试解析课时视频（上传/m3u8/直链/接口取址），保存前验证配置' })
+  @RequirePermissions({ entity: 'Training', action: 'update' })
+  testLessonVideo(
+    @Body()
+    body: {
+      lessonId?: string;
+      videoSource?: string;
+      videoUrl?: string | null;
+      videoConfig?: string | Record<string, unknown>;
+      videoPoster?: string | null;
+    },
+  ) {
+    return this.videoService.testDraft(body);
   }
 
   @Delete('lessons/:id')
@@ -464,6 +555,29 @@ export class TrainingAdminController {
   }
 
   // ── 社区帖子管理 ──
+  @Get('posts')
+  @ApiOperation({ summary: '社区帖子列表（含点赞数、评论数）' })
+  @RequirePermissions({ entity: 'Training', action: 'read' })
+  listPosts(@Query('topic') topic?: string, @Query('search') search?: string) {
+    return this.adminService.listPosts({ topic: topic || undefined, search: search || undefined });
+  }
+
+  @Put('posts')
+  @ApiOperation({ summary: '编辑社区帖子' })
+  @RequirePermissions({ entity: 'Training', action: 'update' })
+  upsertPost(
+    @Body() body: { id: string; title?: string; body?: string; topic?: string; pinned?: boolean },
+  ) {
+    return this.adminService.upsertPost(body);
+  }
+
+  @Delete('posts/:id')
+  @ApiOperation({ summary: '删除社区帖子' })
+  @RequirePermissions({ entity: 'Training', action: 'delete' })
+  deletePost(@Param('id') id: string) {
+    return this.adminService.deletePost(id);
+  }
+
   @Post('posts/batch')
   @ApiOperation({ summary: '社区帖子批量操作（删除/置顶/改话题）' })
   @RequirePermissions({ entity: 'Training', action: 'update' })

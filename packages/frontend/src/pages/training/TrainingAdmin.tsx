@@ -20,6 +20,7 @@ import {
   Skeleton,
   Space,
   Statistic,
+  Switch,
   Table,
   Tag,
   Typography,
@@ -37,6 +38,7 @@ import {
   FileTextOutlined,
   LikeOutlined,
   MessageOutlined,
+  PlayCircleOutlined,
   PlusOutlined,
   QuestionCircleOutlined,
   ReloadOutlined,
@@ -61,11 +63,13 @@ import {
   type TrainingAdminPost,
   type TrainingAdminQuestion,
   type TrainingBadgeAdmin,
+  type TrainingLessonPlayInfo,
+  type TrainingVideoConfig,
+  type TrainingVideoSource,
 } from '../../api';
 import { KIND_LABELS, LEVEL_NAMES, QUESTION_TYPE_LABELS, Stars, formatDateTime } from './shared';
-
-const ICON_OPTIONS = ['A', 'B', 'C', 'D', 'E', 'F', 'G', 'H', 'I', 'J'].map((v) => ({ value: v, label: v }));
-const COLOR_OPTIONS = ['#1677ff', '#13c2c2', '#722ed1', '#fa8c16', '#52c41a', '#eb2f96', '#f5222d', '#faad14'].map((v) => ({ value: v, label: v }));
+import TrainingVideoPlayer from './TrainingVideoPlayer';
+import { COURSE_ICON_OPTIONS, CourseIcon, THEME_COLOR_OPTIONS } from './course-icons';
 
 const STATUS_COLORS: Record<string, string> = {
   draft: 'orange',
@@ -308,7 +312,7 @@ function CourseTab() {
       });
     } else {
       form.resetFields();
-      form.setFieldsValue({ level: 1, icon: '', color: '#1677ff', status: 'published' });
+      form.setFieldsValue({ level: 1, icon: 'book', color: '#1677ff', status: 'published' });
     }
     setEditOpen(true);
   };
@@ -369,7 +373,7 @@ function CourseTab() {
       dataIndex: 'title',
       render: (_, c) => (
         <Space>
-          <span style={{ fontSize: 18, color: c.color }}>{c.icon || <BookOutlined />}</span>
+          <CourseIcon name={c.icon} color={c.color} size={18} />
           <div>
             <div style={{ fontWeight: 600 }}>{c.title}</div>
             <Typography.Text type="secondary" style={{ fontSize: 12 }} ellipsis>{c.summary}</Typography.Text>
@@ -481,13 +485,22 @@ function CourseTab() {
           </Form.Item>
           <Row gutter={12}>
             <Col span={8}>
-              <Form.Item name="icon" label="图标" initialValue="">
-                <Select options={ICON_OPTIONS} />
+              <Form.Item
+                name="icon"
+                label="图标"
+                initialValue="book"
+                extra="从内置 SVG 图标中选择，列表与详情页统一按此渲染"
+              >
+                <Select
+                  options={COURSE_ICON_OPTIONS}
+                  optionLabelProp="label"
+                  popupMatchSelectWidth={180}
+                />
               </Form.Item>
             </Col>
             <Col span={8}>
               <Form.Item name="color" label="主题色" initialValue="#1677ff">
-                <Select options={COLOR_OPTIONS} />
+                <Select options={THEME_COLOR_OPTIONS} />
               </Form.Item>
             </Col>
             <Col span={8}>
@@ -557,29 +570,111 @@ function CourseTab() {
   );
 }
 
+const VIDEO_SOURCE_OPTIONS: Array<{ label: string; value: TrainingVideoSource }> = [
+  { label: '上传文件', value: 'upload' },
+  { label: '视频直链', value: 'url' },
+  { label: 'm3u8 流', value: 'hls' },
+  { label: '接口获取', value: 'api' },
+];
+
+const VIDEO_SOURCE_LABEL: Record<string, string> = {
+  upload: '上传',
+  url: '直链',
+  hls: 'm3u8',
+  api: '接口',
+};
+
+/** "Key: Value" 每行一条 → 对象（请求头） */
+function parseHeaderText(text: string): Record<string, string> {
+  const out: Record<string, string> = {};
+  text.split(/\r?\n/).forEach((line) => {
+    const idx = line.indexOf(':');
+    if (idx <= 0) return;
+    const key = line.slice(0, idx).trim();
+    const value = line.slice(idx + 1).trim();
+    if (key && value) out[key] = value;
+  });
+  return out;
+}
+
+/** "key=value" 每行一条 → 对象（接口查询参数） */
+function parseQueryText(text: string): Record<string, string> {
+  const out: Record<string, string> = {};
+  text.split(/\r?\n/).forEach((line) => {
+    const idx = line.indexOf('=');
+    if (idx <= 0) return;
+    const key = line.slice(0, idx).trim();
+    const value = line.slice(idx + 1).trim();
+    if (key) out[key] = value;
+  });
+  return out;
+}
+
+function stringifyMap(obj?: Record<string, string>, sep = ': '): string {
+  return Object.entries(obj ?? {}).map(([k, v]) => `${k}${sep}${v}`).join('\n');
+}
+
 function LessonDrawer({ course, onClose, onChanged }: { course: TrainingAdminCourse | null; onClose: () => void; onChanged: () => void }) {
   const [editOpen, setEditOpen] = useState(false);
   const [editing, setEditing] = useState<TrainingAdminCourse['lessons'][number] | null>(null);
   const [saving, setSaving] = useState(false);
   const [uploading, setUploading] = useState(false);
   const [videoName, setVideoName] = useState('');
+  const [videoSource, setVideoSource] = useState<TrainingVideoSource>('upload');
+  const [headersText, setHeadersText] = useState('');
+  const [queryText, setQueryText] = useState('');
+  const [testing, setTesting] = useState(false);
+  const [testError, setTestError] = useState('');
+  const [preview, setPreview] = useState<TrainingLessonPlayInfo | null>(null);
+  const [previewKey, setPreviewKey] = useState(0);
   const [form] = Form.useForm();
 
   if (!course) return <Drawer open={false} onClose={onClose} />;
 
   const openEdit = (lesson: TrainingAdminCourse['lessons'][number] | null) => {
     setEditing(lesson);
+    setPreview(null);
+    setTestError('');
     if (lesson) {
+      const cfg = lesson.videoConfig ?? {};
+      setVideoSource(lesson.videoSource ?? 'upload');
+      setHeadersText(stringifyMap(cfg.headers));
+      setQueryText(stringifyMap(cfg.query, '='));
       // 详情字段需要从课程详情里取；管理端列表的 lessons 只有概要字段，编辑正文时由后端 upsert 接口支持按 id 传
       form.setFieldsValue({
-        title: lesson.title, kind: lesson.kind, durationMin: lesson.durationMin, status: lesson.status,
+        title: lesson.title,
+        kind: lesson.kind,
+        durationMin: lesson.durationMin,
+        status: lesson.status,
         videoUrl: lesson.videoUrl ?? undefined,
-        summary: undefined, content: undefined,
+        videoPoster: lesson.videoPoster ?? undefined,
+        summary: undefined,
+        content: undefined,
+        videoConfig: {
+          proxy: cfg.proxy,
+          allowPrivate: cfg.allowPrivate,
+          endpoint: cfg.endpoint,
+          method: cfg.method ?? 'GET',
+          urlPath: cfg.urlPath ?? 'data.url',
+          typePath: cfg.typePath,
+          cacheSec: cfg.cacheSec ?? 300,
+          body: cfg.body,
+        },
       });
-      setVideoName(lesson.videoUrl ? '已上传视频（重新上传可替换）' : '');
+      setVideoName(lesson.videoUrl
+        ? (lesson.videoSource === 'upload' ? '已上传视频（重新上传可替换）' : lesson.videoUrl)
+        : '');
     } else {
       form.resetFields();
-      form.setFieldsValue({ kind: 'reading', durationMin: 10, status: 'published' });
+      setVideoSource('upload');
+      setHeadersText('');
+      setQueryText('');
+      form.setFieldsValue({
+        kind: 'reading',
+        durationMin: 10,
+        status: 'published',
+        videoConfig: { method: 'GET', urlPath: 'data.url', cacheSec: 300 },
+      });
       setVideoName('');
     }
     setEditOpen(true);
@@ -604,17 +699,80 @@ function LessonDrawer({ course, onClose, onChanged }: { course: TrainingAdminCou
     }
   };
 
+  /** 把表单里的视频字段整理成后端要的 videoConfig */
+  const buildConfig = (): TrainingVideoConfig => {
+    const raw = (form.getFieldValue('videoConfig') ?? {}) as TrainingVideoConfig;
+    const cfg: TrainingVideoConfig = {};
+    if (videoSource === 'url' || videoSource === 'hls') {
+      if (raw.proxy !== undefined) cfg.proxy = raw.proxy;
+    }
+    if (videoSource === 'api') {
+      cfg.endpoint = (raw.endpoint ?? '').trim();
+      cfg.method = raw.method ?? 'GET';
+      if (raw.urlPath) cfg.urlPath = raw.urlPath.trim();
+      if (raw.typePath) cfg.typePath = raw.typePath.trim();
+      if (raw.body) cfg.body = raw.body;
+      if (raw.cacheSec !== undefined && raw.cacheSec !== null) cfg.cacheSec = Number(raw.cacheSec);
+      const query = parseQueryText(queryText);
+      if (Object.keys(query).length) cfg.query = query;
+    }
+    if (raw.allowPrivate) cfg.allowPrivate = true;
+    const headers = parseHeaderText(headersText);
+    if (Object.keys(headers).length) cfg.headers = headers;
+    return cfg;
+  };
+
+  const handleTest = async () => {
+    const values = form.getFieldsValue(true);
+    if (videoSource !== 'upload' && videoSource !== 'api' && !String(values.videoUrl ?? '').trim()) {
+      message.warning('请先填写视频地址');
+      return;
+    }
+    if (videoSource === 'api' && !String(values.videoConfig?.endpoint ?? '').trim()) {
+      message.warning('请先填写接口地址');
+      return;
+    }
+    setTesting(true);
+    setTestError('');
+    setPreview(null);
+    try {
+      const res = await trainingAdminApi.testLessonVideo({
+        lessonId: editing?.id,
+        videoSource,
+        videoUrl: values.videoUrl || null,
+        videoConfig: buildConfig(),
+      });
+      setPreview(res);
+      setPreviewKey((k) => k + 1);
+      message.success(`解析成功（${res.playType === 'hls' ? 'm3u8 流' : res.playType === 'file' ? '本站文件' : '视频文件'}），耗时 ${res.elapsedMs ?? 0}ms`);
+    } catch (err) {
+      const msg = (err as { response?: { data?: { message?: string } } })?.response?.data?.message
+        ?? (err as Error)?.message
+        ?? '解析失败';
+      setTestError(String(msg));
+    } finally {
+      setTesting(false);
+    }
+  };
+
   const handleSave = async () => {
     const v = await form.validateFields();
     setSaving(true);
     try {
-      await trainingAdminApi.upsertLesson({ id: editing?.id, courseId: course.id, ...v });
+      await trainingAdminApi.upsertLesson({
+        id: editing?.id,
+        courseId: course.id,
+        ...v,
+        videoSource,
+        videoUrl: v.videoUrl || null,
+        videoConfig: buildConfig(),
+      });
       message.success('课时已保存');
       setEditOpen(false);
       onChanged();
       onClose();
     } catch {
-      message.error('保存失败');
+      message.error('保存失败，请检查视频配置');
     } finally {
       setSaving(false);
     }
@@ -631,7 +789,7 @@ function LessonDrawer({ course, onClose, onChanged }: { course: TrainingAdminCou
   };
 
   return (
-    <Drawer title={`课时管理 · ${course.title}`} width={640} open={!!course} onClose={onClose}>
+    <Drawer title={`课时管理 · ${course.title}`} width={720} open={!!course} onClose={onClose}>
       <Button
         type="primary"
         icon={<PlusOutlined />}
@@ -653,6 +811,11 @@ function LessonDrawer({ course, onClose, onChanged }: { course: TrainingAdminCou
               <Space>
                 <Tag bordered={false} color="geekblue">{KIND_LABELS[l.kind] ?? l.kind}</Tag>
                 <span>{l.title}</span>
+                {l.kind === 'video' && (
+                  <Tag color={l.videoUrl || l.videoSource === 'api' ? 'green' : 'default'}>
+                    {VIDEO_SOURCE_LABEL[l.videoSource] ?? l.videoSource}
+                  </Tag>
+                )}
                 {l.sourceType === 'feishu' && <Tag color="blue">飞书</Tag>}
               </Space>
             ),
@@ -688,60 +851,13 @@ function LessonDrawer({ course, onClose, onChanged }: { course: TrainingAdminCou
         okText="保存"
         cancelText="取消"
         destroyOnClose
-        width={680}
+        width={720}
       >
         <Form form={form} layout="vertical" preserve={false}>
           <Form.Item name="title" label="课时标题" rules={[{ required: true, message: '请输入标题' }]}>
             <Input maxLength={60} />
           </Form.Item>
-          <Form.Item name="summary" label="课时摘要">
-            <Input.TextArea autoSize={{ minRows: 1, maxRows: 3 }} maxLength={200} />
-          </Form.Item>
-          <Form.Item name="content" label="正文内容（HTML/纯文本）" extra="编辑已有课时留空则不修改正文；支持 HTML 富文本">
-            <Input.TextArea autoSize={{ minRows: 8, maxRows: 18 }} />
-          </Form.Item>
-          {/* 视频课时：上传视频文件（复用附件机制，学习端流式播放） */}
-          <Form.Item name="videoUrl" hidden>
-            <Input />
-          </Form.Item>
-          <Form.Item noStyle shouldUpdate={(p, c) => p.kind !== c.kind}>
-            {({ getFieldValue, setFieldsValue }) => (
-              getFieldValue('kind') === 'video' ? (
-                <Form.Item label="课时视频">
-                  <Upload.Dragger
-                    accept="video/*"
-                    maxCount={1}
-                    showUploadList={false}
-                    customRequest={({ file, onSuccess, onError }) => {
-                      handleVideoUpload(file as File)
-                        .then(() => onSuccess?.({}))
-                        .catch(onError);
-                    }}
-                    disabled={uploading}
-                  >
-                    <p style={{ fontSize: 28, color: '#1677ff', margin: '8px 0' }}>
-                      {uploading ? <ReloadOutlined spin /> : <VideoCameraOutlined />}
-                    </p>
-                    <p style={{ fontWeight: 600 }}>{uploading ? '上传中…' : '点击或拖拽视频到此处上传'}</p>
-                    <p style={{ color: '#8c8c8c', fontSize: 12 }}>支持 MP4/WebM 等常见格式，大小受系统附件限制</p>
-                  </Upload.Dragger>
-                  {videoName && (
-                    <Space style={{ marginTop: 8 }}>
-                      <Tag color="green" icon={<CheckOutlined />}>{videoName}</Tag>
-                      <Button
-                        size="small"
-                        type="link"
-                        danger
-                        onClick={() => { setFieldsValue({ videoUrl: '' }); setVideoName(''); }}
-                      >
-                        移除视频
-                      </Button>
-                    </Space>
-                  )}
-                </Form.Item>
-              ) : null
-            )}
-          </Form.Item>
+
           <Row gutter={12}>
             <Col span={8}>
               <Form.Item name="kind" label="类型" initialValue="reading">
@@ -759,6 +875,244 @@ function LessonDrawer({ course, onClose, onChanged }: { course: TrainingAdminCou
               </Form.Item>
             </Col>
           </Row>
+
+          <Form.Item name="summary" label="课时摘要">
+            <Input.TextArea autoSize={{ minRows: 1, maxRows: 3 }} maxLength={200} />
+          </Form.Item>
+          <Form.Item name="content" label="正文内容（HTML/纯文本）" extra="编辑已有课时留空则不修改正文；支持 HTML 富文本">
+            <Input.TextArea autoSize={{ minRows: 6, maxRows: 16 }} />
+          </Form.Item>
+
+          {/* 视频课时：上传 / 直链 / m3u8 / 接口取址 */}
+          <Form.Item name="videoUrl" hidden><Input /></Form.Item>
+
+          <Form.Item noStyle shouldUpdate={(p, c) => p.kind !== c.kind}>
+            {({ getFieldValue }) => (getFieldValue('kind') === 'video' ? (
+              <Card size="small" title="课时视频" style={{ marginBottom: 16 }}>
+                <Segmented
+                  block
+                  options={VIDEO_SOURCE_OPTIONS}
+                  value={videoSource}
+                  onChange={(v) => {
+                    const next = v as TrainingVideoSource;
+                    setVideoSource(next);
+                    setPreview(null);
+                    setTestError('');
+                    const cfg = form.getFieldValue('videoConfig') ?? {};
+                    // m3u8 默认走服务端代理：浏览器直连常见跨域 / 防盗链失败
+                    if (next === 'hls' && cfg.proxy === undefined) {
+                      form.setFieldsValue({ videoConfig: { ...cfg, proxy: true } });
+                    }
+                  }}
+                />
+
+                <div style={{ marginTop: 12 }}>
+                  {videoSource === 'upload' && (
+                    <>
+                      <Upload.Dragger
+                        accept="video/*"
+                        maxCount={1}
+                        showUploadList={false}
+                        customRequest={({ file, onSuccess, onError }) => {
+                          handleVideoUpload(file as File)
+                            .then(() => onSuccess?.({}))
+                            .catch(onError);
+                        }}
+                        disabled={uploading}
+                      >
+                        <p style={{ fontSize: 26, color: '#1677ff', margin: '8px 0' }}>
+                          {uploading ? <ReloadOutlined spin /> : <VideoCameraOutlined />}
+                        </p>
+                        <p style={{ fontWeight: 600 }}>{uploading ? '上传中…' : '点击或拖拽视频到此处上传'}</p>
+                        <p style={{ color: '#8c8c8c', fontSize: 12 }}>支持 MP4/WebM 等常见格式，大小受系统附件限制</p>
+                      </Upload.Dragger>
+                      {videoName && (
+                        <Space style={{ marginTop: 8 }}>
+                          <Tag color="green" icon={<CheckOutlined />}>{videoName}</Tag>
+                          <Button
+                            size="small"
+                            type="link"
+                            danger
+                            onClick={() => { form.setFieldsValue({ videoUrl: '' }); setVideoName(''); setPreview(null); }}
+                          >
+                            移除视频
+                          </Button>
+                        </Space>
+                      )}
+                    </>
+                  )}
+
+                  {videoSource === 'url' && (
+                    <Form.Item
+                      name="videoUrl"
+                      label="视频直链"
+                      rules={[{ required: true, message: '请填写视频地址' }]}
+                      extra="支持 MP4 / WebM 直链；地址带防盗链或需要鉴权时，打开下方「服务端代理」"
+                    >
+                      <Input placeholder="https://cdn.example.com/course/lesson1.mp4" />
+                    </Form.Item>
+                  )}
+
+                  {videoSource === 'hls' && (
+                    <Form.Item
+                      name="videoUrl"
+                      label="m3u8 地址"
+                      rules={[{ required: true, message: '请填写 m3u8 地址' }]}
+                      extra="浏览器不能直接播放 m3u8，系统会用内置播放器（hls.js）加载；默认走服务端代理以规避跨域与防盗链"
+                    >
+                      <Input placeholder="https://vod.example.com/live/lesson1/index.m3u8" />
+                    </Form.Item>
+                  )}
+
+                  {videoSource === 'api' && (
+                    <>
+                      <Alert
+                        type="info"
+                        showIcon
+                        style={{ marginBottom: 12 }}
+                        message="由服务端请求接口取播放地址"
+                        description="填写接口地址与 JSON 取值路径（如 data.playInfo[0].playURL）。密钥放在请求头里不会下发到浏览器；解析结果会按缓存时长复用，避免每次播放都打接口。"
+                      />
+                      <Row gutter={12}>
+                        <Col span={16}>
+                          <Form.Item
+                            name={['videoConfig', 'endpoint']}
+                            label="接口地址"
+                            rules={[{ required: true, message: '请填写接口地址' }]}
+                          >
+                            <Input placeholder="https://api.example.com/vod/playinfo?videoId=123" />
+                          </Form.Item>
+                        </Col>
+                        <Col span={8}>
+                          <Form.Item name={['videoConfig', 'method']} label="请求方法" initialValue="GET">
+                            <Select options={[{ value: 'GET', label: 'GET' }, { value: 'POST', label: 'POST' }]} />
+                          </Form.Item>
+                        </Col>
+                      </Row>
+                      <Row gutter={12}>
+                        <Col span={12}>
+                          <Form.Item
+                            name={['videoConfig', 'urlPath']}
+                            label="播放地址取值路径"
+                            initialValue="data.url"
+                            extra="支持 a.b[0].c 形式"
+                          >
+                            <Input placeholder="data.playInfo[0].playURL" />
+                          </Form.Item>
+                        </Col>
+                        <Col span={12}>
+                          <Form.Item name={['videoConfig', 'typePath']} label="类型路径（可选）" extra="返回 hls/mp4 时用于判定播放方式">
+                            <Input placeholder="data.playInfo[0].format" />
+                          </Form.Item>
+                        </Col>
+                      </Row>
+                      <Row gutter={12}>
+                        <Col span={12}>
+                          <Form.Item name={['videoConfig', 'cacheSec']} label="解析缓存（秒）" initialValue={300}>
+                            <InputNumber min={0} max={7200} style={{ width: '100%' }} />
+                          </Form.Item>
+                        </Col>
+                        <Col span={12}>
+                          <Form.Item label="查询参数（每行 key=value）">
+                            <Input.TextArea
+                              value={queryText}
+                              onChange={(e) => setQueryText(e.target.value)}
+                              autoSize={{ minRows: 2, maxRows: 4 }}
+                              placeholder={'videoId=123\ntpl=hd'}
+                            />
+                          </Form.Item>
+                        </Col>
+                      </Row>
+                      <Form.Item
+                        noStyle
+                        shouldUpdate={(p, c) => p.videoConfig?.method !== c.videoConfig?.method}
+                      >
+                        {({ getFieldValue: get }) => (get(['videoConfig', 'method']) === 'POST' ? (
+                          <Form.Item name={['videoConfig', 'body']} label="请求体（JSON）">
+                            <Input.TextArea autoSize={{ minRows: 2, maxRows: 5 }} placeholder='{"videoId":"123"}' />
+                          </Form.Item>
+                        ) : null)}
+                      </Form.Item>
+                    </>
+                  )}
+                </div>
+
+                {videoSource !== 'upload' && (
+                  <Row gutter={12} style={{ marginTop: 4 }}>
+                    {(videoSource === 'url' || videoSource === 'hls') && (
+                      <Col span={8}>
+                        <Form.Item
+                          name={['videoConfig', 'proxy']}
+                          label="服务端代理"
+                          valuePropName="checked"
+                          extra={videoSource === 'hls' ? '默认开启' : '跨域/防盗链时开启'}
+                        >
+                          <Switch size="small" />
+                        </Form.Item>
+                      </Col>
+                    )}
+                    <Col span={8}>
+                      <Form.Item
+                        name={['videoConfig', 'allowPrivate']}
+                        label="允许内网地址"
+                        valuePropName="checked"
+                        extra="自建媒体服务器时开启"
+                      >
+                        <Switch size="small" />
+                      </Form.Item>
+                    </Col>
+                    <Col span={8}>
+                      <Form.Item name="videoPoster" label="封面（可选）" extra="留空用视频首帧">
+                        <Input placeholder="https://.../cover.jpg" />
+                      </Form.Item>
+                    </Col>
+                  </Row>
+                )}
+
+                {videoSource !== 'upload' && (
+                  <Form.Item label="拉流请求头（每行 Key: Value，可选）" extra="如 Referer、User-Agent、Authorization，由服务端携带，不会暴露给浏览器">
+                    <Input.TextArea
+                      value={headersText}
+                      onChange={(e) => setHeadersText(e.target.value)}
+                      autoSize={{ minRows: 2, maxRows: 4 }}
+                      placeholder={'Referer: https://example.com\nAuthorization: Bearer xxx'}
+                    />
+                  </Form.Item>
+                )}
+
+                <Space wrap>
+                  <Button icon={<PlayCircleOutlined />} loading={testing} onClick={handleTest}>
+                    测试播放地址
+                  </Button>
+                  <Typography.Text type="secondary" style={{ fontSize: 12 }}>
+                    保存前先测一下，能出画面再保存
+                  </Typography.Text>
+                </Space>
+
+                {testError && (
+                  <Alert type="error" showIcon style={{ marginTop: 12 }} message="解析失败" description={testError} />
+                )}
+
+                {preview && (
+                  <div style={{ marginTop: 12 }}>
+                    <Typography.Text type="secondary" style={{ fontSize: 12 }}>
+                      解析结果：{preview.playType === 'hls' ? 'm3u8 流' : preview.playType === 'file' ? '本站附件' : '视频文件'}
+                      {preview.proxied ? ' · 走服务端代理' : ''}
+                      {preview.warning ? ` · ${preview.warning}` : ''}
+                    </Typography.Text>
+                    <div style={{ marginTop: 8 }}>
+                      <TrainingVideoPlayer
+                        key={previewKey}
+                        lessonId={editing?.id ?? 'preview'}
+                        info={preview}
+                        height={300}
+                      />
+                    </div>
+                  </div>
+                )}
+              </Card>
+            ) : null)}
+          </Form.Item>
         </Form>
       </Modal>
     </Drawer>
@@ -1414,7 +1768,7 @@ function BadgeTab() {
       });
     } else {
       form.resetFields();
-      form.setFieldsValue({ status: 'published', sortOrder: 0, icon: 'Medal', color: '#faad14' });
+      form.setFieldsValue({ status: 'published', sortOrder: 0, icon: '🏅', color: '#faad14' });
     }
     setEditOpen(true);
   };
@@ -1541,13 +1895,13 @@ function BadgeTab() {
           </Form.Item>
           <Row gutter={12}>
             <Col span={8}>
-              <Form.Item name="icon" label="图标（文字或字符）" initialValue="Medal">
+              <Form.Item name="icon" label="图标（emoji，留空用奖杯）" initialValue="🏅">
                 <Input placeholder="Medal / 🏅" maxLength={12} />
               </Form.Item>
             </Col>
             <Col span={8}>
               <Form.Item name="color" label="主题色" initialValue="#faad14">
-                <Select options={COLOR_OPTIONS} />
+                <Select options={THEME_COLOR_OPTIONS} />
               </Form.Item>
             </Col>
             <Col span={8}>

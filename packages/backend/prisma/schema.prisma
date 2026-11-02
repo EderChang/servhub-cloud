@@ -1553,7 +1553,11 @@ model TrainingLesson {
   summary     String   @default("")
   content     String   @default("") // 富文本 HTML
   kind        String   @default("reading") // reading | video | dialogue | quiz
-  videoUrl    String? // 视频课时：附件 ID（走 /attachments/training-video/:id 流式播放）
+  // 视频来源：upload=上传附件；url=直链(MP4/WebM)；hls=m3u8 地址；api=通过接口动态取地址
+  videoSource String   @default("upload")
+  videoUrl    String? // upload=附件 ID；url/hls=播放地址；api=兜底地址（可选）
+  videoConfig String   @default("{}") // JSON：接口取址配置 / 代理与鉴权选项
+  videoPoster String? // 封面：附件 ID 或 http(s) 地址
   durationMin Int      @default(10)
   xpReward    Int      @default(20)
   sortOrder   Int      @default(0)

@@ -5,6 +5,17 @@ import { LockFilled, TrophyOutlined } from '@ant-design/icons';
 import { trainingApi, type TrainingBadgeDef } from '../../api';
 import { BADGE_DESCRIPTIONS, BADGE_NAME_MAP, formatDateTime } from './shared';
 
+/** 图标字段可能存的是 emoji（如 🏅），也可能只是占位名（如 Medal），后者用统一奖杯渲染 */
+const EMOJI_ONLY = /^(?:\p{Extended_Pictographic}|\uFE0F|\u200D)+$/u;
+
+function BadgeIcon({ icon, color, size = 40 }: { icon?: string; color?: string; size?: number }) {
+  const value = (icon ?? '').trim();
+  if (value && EMOJI_ONLY.test(value)) {
+    return <span style={{ fontSize: size, lineHeight: 1 }}>{value}</span>;
+  }
+  return <TrophyOutlined style={{ fontSize: size, color: color || '#faad14' }} />;
+}
+
 export default function Achievements() {
   const [badges, setBadges] = useState<TrainingBadgeDef[] | null>(null);
 
@@ -33,7 +44,7 @@ export default function Achievements() {
       <Row gutter={[16, 16]}>
         {badges.map((b) => (
           <Col xs={12} sm={8} md={6} key={b.key}>
-            <Tooltip title={BADGE_DESCRIPTIONS[b.key] ?? b.desc}>
+            <Tooltip title={b.desc || BADGE_DESCRIPTIONS[b.key]}>
               <Card
                 styles={{ body: { padding: 20, textAlign: 'center' } }}
                 style={{
@@ -42,17 +53,21 @@ export default function Achievements() {
                 }}
               >
                 <div style={{ fontSize: 40, lineHeight: 1 }}>
-                  {b.earned ? (b.icon || <TrophyOutlined style={{ fontSize: 40, color: '#faad14' }} />) : <LockFilled style={{ color: '#bfbfbf' }} />}
+                  {b.earned ? (
+                    <BadgeIcon icon={b.icon} color={b.color} />
+                  ) : (
+                    <LockFilled style={{ color: '#bfbfbf' }} />
+                  )}
                 </div>
                 <div style={{ fontWeight: 700, marginTop: 10 }}>
-                  {BADGE_NAME_MAP.get(b.key) ?? b.name ?? b.key}
+                  {b.name || BADGE_NAME_MAP.get(b.key) || b.key}
                 </div>
                 <Typography.Paragraph
                   type="secondary"
                   style={{ fontSize: 12, marginTop: 6, marginBottom: 0, minHeight: 32 }}
                   ellipsis={{ rows: 2 }}
                 >
-                  {BADGE_DESCRIPTIONS[b.key] ?? b.desc}
+                  {b.desc || BADGE_DESCRIPTIONS[b.key]}
                 </Typography.Paragraph>
                 <div style={{ marginTop: 8 }}>
                   {b.earned ? (

@@ -4,6 +4,7 @@ import { TrainingService } from './training.service';
 import { TrainingAdminService } from './training-admin.service';
 import { TrainingQuizgenService } from './training-quizgen.service';
 import { TrainingSeedService } from './training-seed.service';
+import { TrainingVideoService } from './training-video.service';
 
 @Module({
   controllers: [TrainingController, TrainingAdminController],
@@ -12,6 +13,7 @@ import { TrainingSeedService } from './training-seed.service';
     TrainingAdminService,
     TrainingQuizgenService,
     TrainingSeedService,
+    TrainingVideoService,
   ],
   exports: [TrainingService],
 })

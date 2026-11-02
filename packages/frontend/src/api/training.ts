@@ -74,12 +74,56 @@ export interface TrainingLessonItem {
   summary: string;
   content: string;
   kind: 'reading' | 'video' | 'dialogue' | 'quiz' | string;
+  /** 视频来源：上传附件 / 直链 / HLS(m3u8) / 接口取址 */
+  videoSource?: TrainingVideoSource;
   videoUrl: string | null;
+  videoPoster?: string | null;
+  hasVideo?: boolean;
   durationMin: number;
   xpReward: number;
   done: boolean;
   note: string | null;
   durationSec: number;
+}
+
+// ── 课时视频 ──
+
+export type TrainingVideoSource = 'upload' | 'url' | 'hls' | 'api';
+
+/** 课时视频配置（存 lesson.videoConfig） */
+export interface TrainingVideoConfig {
+  proxy?: boolean;
+  headers?: Record<string, string>;
+  allowPrivate?: boolean;
+  poster?: string;
+  /** 接口取址 */
+  endpoint?: string;
+  method?: 'GET' | 'POST';
+  query?: Record<string, string>;
+  body?: string;
+  urlPath?: string;
+  typePath?: string;
+  posterPath?: string;
+  expiresPath?: string;
+  cacheSec?: number;
+}
+
+/** 后端解析出来的播放信息 */
+export interface TrainingLessonPlayInfo {
+  lessonId: string;
+  source: TrainingVideoSource;
+  /** file=本站附件流；hls=m3u8；mp4=普通视频文件 */
+  playType: 'file' | 'hls' | 'mp4';
+  url: string;
+  poster: string | null;
+  expiresAt: string | null;
+  proxied: boolean;
+  cached: boolean;
+  warning?: string;
+  /** 管理端试解析时返回的真实上游地址 */
+  upstreamUrl?: string;
+  ok?: boolean;
+  elapsedMs?: number;
 }
 
 export interface TrainingCourseDetail {
@@ -229,6 +273,8 @@ export interface TrainingBadgeDef {
   name: string;
   desc: string;
   icon: string;
+  /** 徽章颜色（以管理端配置为准，旧数据可能为空） */
+  color?: string;
   earned: boolean;
   earnedAt: string | null;
 }
@@ -301,7 +347,10 @@ export interface TrainingAdminCourse {
     id: string;
     title: string;
     kind: string;
+    videoSource: TrainingVideoSource;
     videoUrl: string | null;
+    videoConfig: TrainingVideoConfig;
+    videoPoster: string | null;
     durationMin: number;
     status: string;
     sourceType: string;
@@ -396,6 +445,9 @@ export const trainingApi = {
 
   listCourses: () => request<TrainingCourseListItem[]>({ method: 'GET', url: '/training/courses' }),
   courseDetail: (id: string) => request<TrainingCourseDetail>({ method: 'GET', url: `/training/courses/${id}` }),
+  /** 解析课时播放地址：上传附件 / 直链 / m3u8 / 接口取址由后端统一处理 */
+  lessonVideo: (lessonId: string) =>
+    request<TrainingLessonPlayInfo>({ method: 'GET', url: `/training/lessons/${lessonId}/video` }),
   completeLesson: (lessonId: string, note?: string, durationSec?: number) =>
     request<{ alreadyDone: boolean; xpGained: number; newBadges: string[] }>({
       method: 'POST',
@@ -473,10 +525,21 @@ export const trainingAdminApi = {
     summary?: string;
     content?: string;
     kind?: string;
-    videoUrl?: string;
+    videoSource?: TrainingVideoSource;
+    videoUrl?: string | null;
+    videoConfig?: TrainingVideoConfig;
+    videoPoster?: string | null;
     durationMin?: number;
     status?: string;
   }) => request({ method: 'PUT', url: '/training/admin/lessons', data }),
+  /** 保存前试解析视频配置（含接口取址） */
+  testLessonVideo: (data: {
+    lessonId?: string;
+    videoSource?: TrainingVideoSource;
+    videoUrl?: string | null;
+    videoConfig?: TrainingVideoConfig;
+    videoPoster?: string | null;
+  }) => request<TrainingLessonPlayInfo>({ method: 'POST', url: '/training/admin/lessons/video/test', data }),
   deleteLesson: (id: string) => request<{ deleted: boolean }>({ method: 'DELETE', url: `/training/admin/lessons/${id}` }),
   createCourseFromDoc: (data: { docIds: string[]; title?: string; category?: string; level?: number }) =>
     request<TrainingAdminCourse>({ method: 'POST', url: '/training/admin/courses/from-doc', data }),

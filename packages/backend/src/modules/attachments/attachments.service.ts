@@ -48,9 +48,10 @@ export function generateFilename(originalName: string): string {
   return `${randomUUID()}_${originalName}`;
 }
 
-// 拼接绝对路径
+// 拼接绝对路径（UPLOAD_DIR 可能配成相对路径，这里统一解析成绝对路径，
+// 否则 res.sendFile 会报 "path must be absolute"）
 export function resolveAbsolutePath(relativePath: string): string {
-  return path.join(getUploadDir(), relativePath);
+  return path.resolve(getUploadDir(), relativePath);
 }
 
 // multer 默认将中文文件名按 latin1 存储, 这里转回 utf8 以避免乱码

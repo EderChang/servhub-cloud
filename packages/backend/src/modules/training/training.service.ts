@@ -2,6 +2,7 @@ import { BadRequestException, Injectable, NotFoundException } from '@nestjs/comm
 import { PrismaService } from '../../prisma/prisma.service';
 import { fromJsonString, toJsonString } from '../../common/utils';
 import { BADGES, PATH_GOALS, XP_LEVELS } from './training-content';
+import { ensureBadgeCatalog } from './training-seed.service';
 
 interface AuthUser {
   id: string;
@@ -143,14 +144,17 @@ export class TrainingService {
           select: { id: true, kind: true, title: true, score: true, passed: true, createdAt: true },
         }),
       ]);
-    const lessonTotal = await this.prisma.trainingLesson.count({ where: { status: 'published' } });
+    const [lessonTotal, badgeTotal] = await Promise.all([
+      this.prisma.trainingLesson.count({ where: { status: 'published' } }),
+      this.prisma.trainingBadge.count({ where: { status: 'published' } }),
+    ]);
     const examAttempts = attempts.filter((a) => a.kind === 'exam');
     const practiceAttempts = attempts.filter((a) => a.kind === 'practice');
     return {
       level: this.levelOf(xp),
       badges: badges.map((b) => b.badgeKey),
       badgeCount: badges.length,
-      badgeTotal: BADGES.length,
+      badgeTotal: badgeTotal || BADGES.length,
       stats: {
         courseTotal,
         lessonDone,
@@ -241,7 +245,10 @@ export class TrainingService {
         summary: l.summary,
         content: l.content,
         kind: l.kind,
+        videoSource: l.videoSource,
         videoUrl: l.videoUrl ?? null,
+        videoPoster: l.videoPoster ?? null,
+        hasVideo: Boolean(l.videoUrl) || l.videoSource === 'api',
         durationMin: l.durationMin,
         xpReward: l.xpReward,
         done: progressMap.get(l.id)?.done ?? false,
@@ -722,17 +729,30 @@ export class TrainingService {
   // ──────────────────── 成就 ────────────────────
 
   async listBadges() {
+    await ensureBadgeCatalog(this.prisma);
     return this.prisma.trainingBadge.findMany({ orderBy: [{ sortOrder: 'asc' }] });
   }
 
   async badges(user: AuthUser) {
-    const earned = await this.prisma.trainingUserBadge.findMany({
-      where: { userId: user.id },
-      select: { badgeKey: true, earnedAt: true },
-    });
+    // 徽章以 TrainingBadge 表为准：管理员在后台改名 / 换色 / 换图标，成就墙要立刻跟着变
+    await ensureBadgeCatalog(this.prisma);
+    const [list, earned] = await Promise.all([
+      this.prisma.trainingBadge.findMany({
+        where: { status: 'published' },
+        orderBy: [{ sortOrder: 'asc' }, { createdAt: 'asc' }],
+      }),
+      this.prisma.trainingUserBadge.findMany({
+        where: { userId: user.id },
+        select: { badgeKey: true, earnedAt: true },
+      }),
+    ]);
     const earnedMap = new Map(earned.map((e) => [e.badgeKey, e.earnedAt]));
-    return BADGES.map((b) => ({
-      ...b,
+    return list.map((b) => ({
+      key: b.key,
+      name: b.name,
+      desc: b.description,
+      icon: b.icon,
+      color: b.color,
       earned: earnedMap.has(b.key),
       earnedAt: earnedMap.get(b.key) ?? null,
     }));

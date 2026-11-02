@@ -19,6 +19,8 @@ import {
 } from '@ant-design/icons';
 import { trainingApi, type TrainingCourseDetail, type TrainingLessonItem } from '../../api';
 import { BADGE_NAME_MAP, KIND_LABELS, LEVEL_NAMES, celebrateBadges } from './shared';
+import TrainingVideoPlayer from './TrainingVideoPlayer';
+import { CourseIcon } from './course-icons';
 import '../../components/rich-text.css';
 
 // 课时类型 → antd Icon（SVG）
@@ -163,7 +165,7 @@ export default function CourseDetail() {
         <Button icon={<ArrowLeftOutlined />} onClick={() => navigate('/training/courses')} />
         <div style={{ flex: 1 }}>
           <Typography.Title level={3} style={{ margin: 0 }}>
-            <span style={{ marginRight: 10 }}>{course.icon || '教程'}</span>
+            <CourseIcon name={course.icon} color={course.color} size={24} style={{ marginRight: 10, verticalAlign: '-2px' }} />
             {course.title}
           </Typography.Title>
           <div style={{ marginTop: 4, display: 'flex', gap: 8, flexWrap: 'wrap' }}>
@@ -251,22 +253,17 @@ export default function CourseDetail() {
                 </Tag>
               </div>
 
-              {/* 视频课时：优先播放已上传视频 */}
+              {/* 视频课时：上传文件 / 直链 / m3u8 / 接口取址统一由播放器处理 */}
               {active.kind === 'video' && (
-                active.videoUrl ? (
-                  <video
-                    controls
-                    controlsList="nodownload"
-                    style={{ width: '100%', maxHeight: 480, borderRadius: 8, background: '#000', marginBottom: 16 }}
-                    src={`${import.meta.env.BASE_URL}api/attachments/training-video/${active.videoUrl}`}
-                  />
+                (active.hasVideo ?? Boolean(active.videoUrl)) ? (
+                  <TrainingVideoPlayer lessonId={active.id} />
                 ) : (
                   <Alert
                     style={{ marginBottom: 16 }}
                     type="info"
                     showIcon
                     message="视频课时"
-                    description="该课时的视频暂未上传，请联系培训管理员在「培训管理 → 课时管理」中上传。"
+                    description="该课时还没有配置视频，请联系培训管理员在「培训管理 → 课时管理」中上传或填写视频地址。"
                   />
                 )
               )}

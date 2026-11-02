@@ -1,6 +1,8 @@
 import { BadRequestException, Injectable, NotFoundException } from '@nestjs/common';
 import { PrismaService } from '../../prisma/prisma.service';
 import { fromJsonString, toJsonString } from '../../common/utils';
+import { TrainingVideoService, type VideoConfig } from './training-video.service';
+import { ensureBadgeCatalog } from './training-seed.service';
 
 interface AuthUser {
   id: string;
@@ -11,7 +13,10 @@ interface AuthUser {
 
 @Injectable()
 export class TrainingAdminService {
-  constructor(private readonly prisma: PrismaService) {}
+  constructor(
+    private readonly prisma: PrismaService,
+    private readonly videoService: TrainingVideoService,
+  ) {}
 
   // ──────────────────── 管理统计 ────────────────────
 
@@ -92,7 +97,10 @@ export class TrainingAdminService {
         id: l.id,
         title: l.title,
         kind: l.kind,
+        videoSource: l.videoSource,
         videoUrl: l.videoUrl ?? null,
+        videoConfig: fromJsonString<VideoConfig>(l.videoConfig, {}),
+        videoPoster: l.videoPoster ?? null,
         durationMin: l.durationMin,
         status: l.status,
         sourceType: l.sourceType,
@@ -176,7 +184,10 @@ export class TrainingAdminService {
       summary?: string;
       content?: string;
       kind?: string;
-      videoUrl?: string;
+      videoSource?: string;
+      videoUrl?: string | null;
+      videoConfig?: string | Record<string, unknown> | null;
+      videoPoster?: string | null;
       durationMin?: number;
       status?: string;
     },
@@ -184,7 +195,27 @@ export class TrainingAdminService {
     if (!body.title?.trim()) throw new BadRequestException('课时标题不能为空');
     const course = await this.prisma.trainingCourse.findUnique({ where: { id: body.courseId } });
     if (!course) throw new NotFoundException('课程不存在');
+
+    // 视频配置可能是 JSON 字符串（老调用）或对象（管理端表单直接提交）
+    const incomingConfig: VideoConfig | null = body.videoConfig === undefined || body.videoConfig === null
+      ? null
+      : typeof body.videoConfig === 'string'
+        ? fromJsonString<VideoConfig>(body.videoConfig, {})
+        : (body.videoConfig as VideoConfig);
+
     if (body.id) {
+      const existing = await this.prisma.trainingLesson.findUnique({
+        where: { id: body.id },
+        select: { videoSource: true, videoUrl: true, videoConfig: true, videoPoster: true },
+      });
+      if (!existing) throw new NotFoundException('课时不存在');
+
+      // 保存前按「合并后的最终状态」校验，避免只改一个字段就绕过校验
+      const nextSource = this.videoService.normalizeSource(body.videoSource ?? existing.videoSource);
+      const nextUrl = body.videoUrl !== undefined ? (body.videoUrl || null) : existing.videoUrl;
+      const nextConfig = incomingConfig ?? fromJsonString<VideoConfig>(existing.videoConfig, {});
+      this.videoService.validate(nextSource, nextUrl, nextConfig);
+
       // 编辑时未传正文/摘要则不覆盖（管理端列表不返回正文，避免误清空）
       const data: {
         title: string;
@@ -193,7 +224,10 @@ export class TrainingAdminService {
         status: string;
         summary?: string;
         content?: string;
+        videoSource?: string;
         videoUrl?: string | null;
+        videoConfig?: string;
+        videoPoster?: string | null;
       } = {
         title: body.title.trim(),
         kind: body.kind ?? 'reading',
@@ -202,9 +236,21 @@ export class TrainingAdminService {
       };
       if (body.summary !== undefined) data.summary = body.summary;
       if (body.content !== undefined) data.content = body.content;
-      if (body.videoUrl !== undefined) data.videoUrl = body.videoUrl || null;
-      return this.prisma.trainingLesson.update({ where: { id: body.id }, data });
+      if (body.videoSource !== undefined) data.videoSource = nextSource;
+      if (body.videoUrl !== undefined) data.videoUrl = nextUrl;
+      if (incomingConfig !== null) data.videoConfig = toJsonString(incomingConfig);
+      if (body.videoPoster !== undefined) data.videoPoster = body.videoPoster || null;
+
+      const updated = await this.prisma.trainingLesson.update({ where: { id: body.id }, data });
+      this.videoService.invalidate(body.id); // 配置变了，丢掉旧的接口解析缓存
+      return updated;
     }
+
+    const source = this.videoService.normalizeSource(body.videoSource ?? 'upload');
+    const url = body.videoUrl || null;
+    const config = incomingConfig ?? {};
+    this.videoService.validate(source, url, config);
+
     const maxSort = await this.prisma.trainingLesson.aggregate({
       where: { courseId: body.courseId },
       _max: { sortOrder: true },
@@ -216,7 +262,10 @@ export class TrainingAdminService {
         summary: body.summary ?? '',
         content: body.content ?? '',
         kind: body.kind ?? 'reading',
-        videoUrl: body.videoUrl || null,
+        videoSource: source,
+        videoUrl: url,
+        videoConfig: toJsonString(config),
+        videoPoster: body.videoPoster || null,
         durationMin: body.durationMin ?? 10,
         status: body.status ?? 'published',
         xpReward: 20,
@@ -228,6 +277,7 @@ export class TrainingAdminService {
 
   async deleteLesson(id: string) {
     await this.prisma.trainingLesson.delete({ where: { id } });
+    this.videoService.invalidate(id);
     return { deleted: true };
   }
 
@@ -418,6 +468,8 @@ export class TrainingAdminService {
   // ──────────────────── 徽章管理 ────────────────────
 
   async listBadges() {
+    // 首次进入时把内置徽章补齐，否则管理端看到的是空列表
+    await ensureBadgeCatalog(this.prisma);
     return this.prisma.trainingBadge.findMany({ orderBy: [{ status: 'asc' }, { sortOrder: 'asc' }] });
   }
 
@@ -456,6 +508,80 @@ export class TrainingAdminService {
   }
 
   // ──────────────────── 社区帖子管理 ────────────────────
+
+  /** 后台帖子列表：置顶优先、最新在前，带点赞数与评论数（不返回点赞人列表） */
+  async listPosts(query: { topic?: string; search?: string } = {}) {
+    const where: Record<string, any> = {};
+    if (query.topic) where.topic = query.topic;
+    const keyword = query.search?.trim();
+    if (keyword) {
+      where.OR = [
+        { title: { contains: keyword } },
+        { body: { contains: keyword } },
+        { authorName: { contains: keyword } },
+      ];
+    }
+    const posts = await this.prisma.trainingPost.findMany({
+      where,
+      orderBy: [{ pinned: 'desc' }, { createdAt: 'desc' }],
+      take: 200,
+      include: { _count: { select: { comments: true } } },
+    });
+    return posts.map((p) => ({
+      id: p.id,
+      authorName: p.authorName,
+      topic: p.topic,
+      title: p.title,
+      body: p.body,
+      pinned: p.pinned,
+      likeCount: p.likeCount,
+      commentCount: p._count.comments,
+      createdAt: p.createdAt,
+      updatedAt: p.updatedAt,
+    }));
+  }
+
+  /** 编辑帖子（标题 / 正文 / 话题 / 置顶） */
+  async upsertPost(body: { id: string; title?: string; body?: string; topic?: string; pinned?: boolean }) {
+    if (!body.id) throw new BadRequestException('缺少帖子 ID');
+    const exists = await this.prisma.trainingPost.findUnique({ where: { id: body.id }, select: { id: true } });
+    if (!exists) throw new NotFoundException('帖子不存在');
+    const data: Record<string, any> = {};
+    if (body.title !== undefined) {
+      if (!body.title.trim()) throw new BadRequestException('帖子标题不能为空');
+      data.title = body.title.trim();
+    }
+    if (body.body !== undefined) data.body = body.body;
+    if (body.topic !== undefined) data.topic = body.topic?.trim() || '其他';
+    if (body.pinned !== undefined) data.pinned = body.pinned;
+    if (Object.keys(data).length === 0) throw new BadRequestException('没有需要更新的内容');
+    const updated = await this.prisma.trainingPost.update({
+      where: { id: body.id },
+      data,
+      include: { _count: { select: { comments: true } } },
+    });
+    return {
+      id: updated.id,
+      authorName: updated.authorName,
+      topic: updated.topic,
+      title: updated.title,
+      body: updated.body,
+      pinned: updated.pinned,
+      likeCount: updated.likeCount,
+      commentCount: updated._count.comments,
+      createdAt: updated.createdAt,
+      updatedAt: updated.updatedAt,
+    };
+  }
+
+  /** 删除帖子（连带楼层评论，避免留下孤儿评论） */
+  async deletePost(id: string) {
+    const exists = await this.prisma.trainingPost.findUnique({ where: { id }, select: { id: true } });
+    if (!exists) throw new NotFoundException('帖子不存在');
+    await this.prisma.trainingComment.deleteMany({ where: { postId: id } });
+    await this.prisma.trainingPost.delete({ where: { id } });
+    return { deleted: true };
+  }
 
   async batchPosts(body: { ids: string[]; action: 'delete' | 'pin' | 'hide'; pinned?: boolean; topic?: string }) {
     if (!body.ids?.length) throw new BadRequestException('请选择帖子');
