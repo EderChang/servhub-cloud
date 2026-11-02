@@ -153,8 +153,13 @@ export default function DocEditor({
       event.returnValue = '';
     };
     window.addEventListener('beforeunload', handler);
-    return () => window.removeEventListener('beforeunload', handler);
-  }, []);
+    return () => {
+      window.removeEventListener('beforeunload', handler);
+      // 组件卸载（切换路由）时把未落库的修改提交掉
+      if (timerRef.current) window.clearTimeout(timerRef.current);
+      void flushSave();
+    };
+  }, [flushSave]);
 
   const path = useMemo(() => findPath(tree, docId), [tree, docId]);
   const node = useMemo(() => findNode(tree, docId), [tree, docId]);
