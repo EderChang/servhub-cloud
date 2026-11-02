@@ -23,6 +23,7 @@ import type { DataNode } from 'antd/es/tree';
 import {
   CloudSyncOutlined,
   FileTextOutlined,
+  TableOutlined,
 } from '@ant-design/icons';
 import {
   knowledgeApi,
@@ -48,8 +49,8 @@ interface FeishuSyncModalProps {
 const OBJ_ICON: Record<string, React.ReactNode> = {
   docx: <FileTextOutlined style={{ color: 'var(--servhub-primary)' }} />,
   doc: <FileTextOutlined style={{ color: 'var(--servhub-primary)' }} />,
-  sheet: <FileTextOutlined style={{ color: '#34a853' }} />,
-  bitable: <FileTextOutlined style={{ color: '#34a853' }} />,
+  sheet: <TableOutlined style={{ color: '#34a853' }} />,
+  bitable: <TableOutlined style={{ color: '#2f80ed' }} />,
 };
 
 function toTreeData(nodes: Awaited<ReturnType<typeof knowledgeApi.feishu.nodes>>): DataNode[] {
@@ -489,7 +490,7 @@ export default function FeishuSyncModal({
                   value={linkValue}
                   onChange={(event) => setLinkValue(event.target.value)}
                   onPressEnter={() => void handleImportLink()}
-                  placeholder="https://xxx.feishu.cn/wiki/xxxxx 或 /docx/xxxxx"
+                  placeholder="支持 /wiki/、/docx/、/sheets/、/base/ 链接"
                   allowClear
                 />
                 <Button type="primary" ghost loading={importingLink} onClick={() => void handleImportLink()}>
@@ -534,7 +535,7 @@ export default function FeishuSyncModal({
             <Alert
               type="warning"
               showIcon
-              message="每个飞书节点会创建为一篇知识文档；正文按飞书文档块转换为富文本，表格/多维表格等仅保留跳转链接。"
+              message="每个飞书节点会创建为一篇知识文档：文档按块转为富文本，电子表格/多维表格转为表格（保留表头、合并单元格与多工作表）。文件、思维笔记、幻灯片仅保留跳转链接。表格类节点需要应用开通「电子表格」「多维表格」读取权限。"
             />
           </Space>
         </div>

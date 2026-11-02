@@ -342,6 +342,30 @@
 .kb-editor__body table.kb-table td > p:last-child {
   margin-bottom: 0;
 }
+/* 飞书表格转换后的表头 / 表名 / 截断提示 */
+.kb-rich-text table.kb-table th,
+.kb-editor__body table.kb-table th {
+  border: 1px solid var(--servhub-divider);
+  padding: 8px 10px;
+  text-align: left;
+  vertical-align: top;
+  background: var(--servhub-fill);
+  font-weight: 600;
+  white-space: nowrap;
+}
+.kb-rich-text .kb-table-caption,
+.kb-editor__body .kb-table-caption {
+  margin: 18px 0 6px;
+  font-weight: 600;
+  font-size: 13px;
+  color: var(--servhub-foreground);
+}
+.kb-rich-text .kb-table-note,
+.kb-editor__body .kb-table-note {
+  margin: 6px 0 12px;
+  font-size: 12px;
+  color: var(--servhub-muted-foreground);
+}
 .kb-rich-text .kb-figure,
 .kb-editor__body .kb-figure {
   margin: 12px 0;

@@ -9,6 +9,7 @@ import { PrismaService } from '../../prisma/prisma.service';
 import { AuthenticatedUser } from '../../common/decorators/current-user.decorator';
 import { toJsonString, fromJsonString } from '../../common/utils';
 import { DocxRenderer, OBJ_TYPE_LABEL, escapeHtml, textToHtml } from './knowledge-docx';
+import { renderBitableTable, renderGridTable } from './knowledge-sheet';
 import { promises as fs } from 'fs';
 import * as path from 'path';
 import { randomUUID } from 'crypto';
@@ -63,6 +64,12 @@ const API_BASES: Record<string, string> = {
 
 /** 单次同步最多抓取的节点数，避免误点整库导致长时间占用 */
 const MAX_IMPORT_NODES = 800;
+/** 电子表格：单表最多同步的行/列（飞书默认网格常远大于真实数据） */
+const MAX_SHEET_ROWS = 500;
+const MAX_SHEET_COLS = 50;
+/** 多维表格：单表最多同步的记录数与分页数 */
+const MAX_BITABLE_RECORDS = 500;
+const BITABLE_PAGE_SIZE = 200;
 /** 单篇文档最多落盘的图片数（防止超大文档拖慢同步） */
 const MAX_IMAGES_PER_DOC = 120;
 const MAX_IMAGE_BYTES = 12 * 1024 * 1024;
@@ -237,6 +244,26 @@ export class KnowledgeFeishuService {
     });
     return this.request<T>(url.toString(), {
       headers: { Authorization: `Bearer ${token}` },
+    });
+  }
+
+  private async apiPost<T>(
+    config: FeishuKnowledgeConfig,
+    path: string,
+    body: Record<string, unknown> = {},
+    query: Record<string, string | number | undefined> = {},
+  ) {
+    const token = await this.tenantToken(config);
+    const url = new URL(`${this.apiBase(config)}${path}`);
+    Object.entries(query).forEach(([key, value]) => {
+      if (value !== undefined && value !== null && value !== '') {
+        url.searchParams.set(key, String(value));
+      }
+    });
+    return this.request<T>(url.toString(), {
+      method: 'POST',
+      headers: { Authorization: `Bearer ${token}`, 'Content-Type': 'application/json' },
+      body: JSON.stringify(body),
     });
   }
 
@@ -477,16 +504,21 @@ export class KnowledgeFeishuService {
 
   /**
    * 解析飞书链接，取出可用的 token。
-   * 支持知识库节点（/wiki/）、新版文档（/docx/）、旧版文档（/docs/），
-   * 也接受直接粘贴 token。
+   * 支持知识库节点（/wiki/）、新版文档（/docx/）、旧版文档（/docs/）、
+   * 电子表格（/sheets/）、多维表格（/base/），也接受直接粘贴 token。
    */
-  parseLink(input: string): { kind: 'wiki' | 'docx' | 'doc'; token: string } {
+  parseLink(input: string): {
+    kind: 'wiki' | 'docx' | 'doc' | 'sheet' | 'bitable';
+    token: string;
+  } {
     const raw = String(input ?? '').trim();
     if (!raw) throw new BadRequestException('请填写飞书文档链接');
-    const patterns: Array<{ kind: 'wiki' | 'docx' | 'doc'; re: RegExp }> = [
+    const patterns: Array<{ kind: 'wiki' | 'docx' | 'doc' | 'sheet' | 'bitable'; re: RegExp }> = [
       { kind: 'wiki', re: /\/wiki\/([A-Za-z0-9_-]{6,})/ },
       { kind: 'docx', re: /\/docx\/([A-Za-z0-9_-]{6,})/ },
       { kind: 'doc', re: /\/docs\/([A-Za-z0-9_-]{6,})/ },
+      { kind: 'sheet', re: /\/sheets\/([A-Za-z0-9_-]{6,})/ },
+      { kind: 'bitable', re: /\/base\/([A-Za-z0-9_-]{6,})/ },
     ];
     for (const item of patterns) {
       const matched = raw.match(item.re);
@@ -494,7 +526,9 @@ export class KnowledgeFeishuService {
     }
     // 允许直接粘贴 token（飞书文档 token 一般是 20+ 位字母数字）
     if (/^[A-Za-z0-9_-]{10,}$/.test(raw)) return { kind: 'docx', token: raw };
-    throw new BadRequestException('无法识别该链接，请粘贴飞书文档/知识库页面地址（包含 /wiki/ 或 /docx/ 的完整 URL）');
+    throw new BadRequestException(
+      '无法识别该链接，请粘贴飞书文档/知识库页面地址（包含 /wiki/、/docx/、/sheets/ 或 /base/ 的完整 URL）',
+    );
   }
 
   private async docxTitle(config: FeishuKnowledgeConfig, documentId: string): Promise<string> {
@@ -503,6 +537,30 @@ export class KnowledgeFeishuService {
       `/open-apis/docx/v1/documents/${encodeURIComponent(documentId)}`,
     ).catch(() => ({ document: undefined }));
     return String(data.document?.title ?? '').trim() || '未命名飞书文档';
+  }
+
+  /** 表格类文档的标题（电子表格 / 多维表格） */
+  private async tableTitle(
+    config: FeishuKnowledgeConfig,
+    kind: 'sheet' | 'bitable',
+    token: string,
+  ): Promise<string> {
+    try {
+      if (kind === 'sheet') {
+        const data = await this.apiGet<{ spreadsheet?: { title?: string } }>(
+          config,
+          `/open-apis/sheets/v3/spreadsheets/${encodeURIComponent(token)}`,
+        );
+        return String(data.spreadsheet?.title ?? '').trim() || '未命名飞书表格';
+      }
+      const data = await this.apiGet<{ app?: { name?: string } }>(
+        config,
+        `/open-apis/bitable/v1/apps/${encodeURIComponent(token)}`,
+      );
+      return String(data.app?.name ?? '').trim() || '未命名多维表格';
+    } catch {
+      return kind === 'sheet' ? '未命名飞书表格' : '未命名多维表格';
+    }
   }
 
   /** 按链接导入（不依赖知识空间列表，适合只授权了单篇文档的场景） */
@@ -546,13 +604,19 @@ export class KnowledgeFeishuService {
       if (!parent) throw new BadRequestException('目标父级不存在');
     }
 
-    const title = await this.docxTitle(config, parsed.token);
-    const content =
-      parsed.kind === 'doc'
-        ? await this.legacyDocToHtml(config, parsed.token)
-        : await this.docxToHtml(config, parsed.token);
+    const title =
+      parsed.kind === 'sheet' || parsed.kind === 'bitable'
+        ? await this.tableTitle(config, parsed.kind, parsed.token)
+        : await this.docxTitle(config, parsed.token);
+    const content = await this.buildContentByToken(config, parsed.kind, parsed.token);
+    const webPath: Record<string, string> = {
+      doc: 'docs',
+      docx: 'docx',
+      sheet: 'sheets',
+      bitable: 'base',
+    };
     const sourceUrl = config.webBase
-      ? `${config.webBase}/${parsed.kind === 'doc' ? 'docs' : 'docx'}/${parsed.token}`
+      ? `${config.webBase}/${webPath[parsed.kind] ?? 'docx'}/${parsed.token}`
       : String(input.url).trim();
 
     const existing = await this.prisma.knowledgeDoc.findFirst({
@@ -606,15 +670,17 @@ export class KnowledgeFeishuService {
       throw new BadRequestException('该文档不是飞书同步文档');
     }
     const config = await this.requireConfig();
-    // 通过「链接导入」进来的普通云文档没有知识库节点，直接按文档 token 拉内容
+    // 通过「链接导入」进来的普通云文档/表格没有知识库节点，直接按 token 拉内容
     if (!doc.sourceSpaceId && doc.sourceObjToken) {
-      const content =
-        doc.sourceObjType === 'doc'
-          ? await this.legacyDocToHtml(config, doc.sourceObjToken)
-          : await this.docxToHtml(config, doc.sourceObjToken);
+      const objType = String(doc.sourceObjType ?? 'docx');
+      const content = await this.buildContentByToken(config, objType, doc.sourceObjToken);
+      const title =
+        objType === 'sheet' || objType === 'bitable'
+          ? await this.tableTitle(config, objType, doc.sourceObjToken)
+          : doc.title;
       const updated = await this.prisma.knowledgeDoc.update({
         where: { id: doc.id },
-        data: { content, syncedAt: new Date(), updatedById: user?.id ?? null },
+        data: { title, content, syncedAt: new Date(), updatedById: user?.id ?? null },
       });
       return { success: true, title: updated.title, updatedAt: updated.updatedAt };
     }
@@ -669,13 +735,176 @@ export class KnowledgeFeishuService {
     if (node.obj_type === 'doc') {
       return this.legacyDocToHtml(config, node.obj_token);
     }
-    // 表格 / 多维表格 / 文件等：保留链接与提示
+    if (node.obj_type === 'sheet') {
+      return this.sheetToHtml(config, node.obj_token);
+    }
+    if (node.obj_type === 'bitable') {
+      return this.bitableToHtml(config, node.obj_token);
+    }
+    // 文件 / 思维笔记 / 幻灯片等：保留链接与提示
     const label = OBJ_TYPE_LABEL[node.obj_type] ?? '飞书文档';
     const url = this.docUrl(config, node);
     const link = url
       ? `<a href="${escapeHtml(url)}" target="_blank" rel="noreferrer">在飞书中打开</a>`
       : '请在飞书中打开查看';
     return `<blockquote><p>该节点是${label}，平台内暂不支持直接渲染。${link}</p></blockquote>`;
+  }
+
+  /** 按对象类型抓正文（供链接导入 / 重新同步复用） */
+  private async buildContentByToken(
+    config: FeishuKnowledgeConfig,
+    objType: string,
+    token: string,
+  ): Promise<string> {
+    switch (objType) {
+      case 'doc':
+        return this.legacyDocToHtml(config, token);
+      case 'sheet':
+        return this.sheetToHtml(config, token);
+      case 'bitable':
+        return this.bitableToHtml(config, token);
+      default:
+        return this.docxToHtml(config, token);
+    }
+  }
+
+  /** 权限不足时给出可操作提示，其它错误原样抛出 */
+  private scopeError(error: unknown, scope: string): Error {
+    const message = error instanceof Error ? error.message : String(error);
+    if (/99991672|99991663|permission|forbidden|权限|HTTP 403/i.test(message)) {
+      return new BadRequestException(
+        `飞书应用缺少${scope}权限，请在开放平台「权限管理」中添加并发布版本后再同步`,
+      );
+    }
+    return error instanceof Error ? error : new Error(message);
+  }
+
+  /** 电子表格：逐个工作表读取单元格，渲染为 HTML 表格 */
+  private async sheetToHtml(
+    config: FeishuKnowledgeConfig,
+    spreadsheetToken: string,
+  ): Promise<string> {
+    type SheetMeta = {
+      sheet_id?: string;
+      title?: string;
+      hidden?: boolean;
+      grid_properties?: { row_count?: number; column_count?: number };
+      merges?: Array<Record<string, number>>;
+    };
+    let sheets: SheetMeta[] = [];
+    try {
+      const data = await this.apiGet<{ sheets?: SheetMeta[] }>(
+        config,
+        `/open-apis/sheets/v3/spreadsheets/${encodeURIComponent(spreadsheetToken)}/sheets/query`,
+      );
+      sheets = data.sheets ?? [];
+    } catch (error) {
+      throw this.scopeError(error, '电子表格（sheets:spreadsheet:readonly）');
+    }
+    if (!sheets.length) return '<p class="kb-table-note">该电子表格没有可读的工作表。</p>';
+
+    const blocks: string[] = [];
+    let truncated = false;
+    try {
+      for (const sheet of sheets) {
+        if (sheet.hidden) continue;
+        const sheetId = String(sheet.sheet_id ?? '');
+        if (!sheetId) continue;
+        const rowCount = Number(sheet.grid_properties?.row_count ?? 0) || 0;
+        const colCount = Number(sheet.grid_properties?.column_count ?? 0) || 0;
+        const rows = Math.min(rowCount || MAX_SHEET_ROWS, MAX_SHEET_ROWS);
+        const cols = Math.min(colCount || MAX_SHEET_COLS, MAX_SHEET_COLS);
+        if (!rows || !cols) continue;
+        if (rowCount > MAX_SHEET_ROWS || colCount > MAX_SHEET_COLS) truncated = true;
+
+        const range = `${sheetId}!A1:${columnName(cols)}${rows}`;
+        const data = await this.apiGet<{ valueRange?: { values?: unknown[][] } }>(
+          config,
+          `/open-apis/sheets/v2/spreadsheets/${encodeURIComponent(spreadsheetToken)}/values/${encodeURIComponent(range).replace(/%21/g, '!')}`,
+        );
+        const html = renderGridTable({
+          caption: String(sheet.title ?? ''),
+          rows: data.valueRange?.values ?? [],
+          merges: sheet.merges ?? [],
+          headerRows: 1,
+        });
+        if (html) blocks.push(html);
+      }
+    } catch (error) {
+      throw this.scopeError(error, '电子表格（sheets:spreadsheet:readonly）');
+    }
+
+    if (!blocks.length) return '<p class="kb-table-note">该电子表格没有数据。</p>';
+    if (truncated) {
+      blocks.push(
+        `<p class="kb-table-note">表格较大，平台内仅同步了前 ${MAX_SHEET_ROWS} 行、${MAX_SHEET_COLS} 列，完整内容请在飞书中查看。</p>`,
+      );
+    }
+    return blocks.join('');
+  }
+
+  /** 多维表格：逐张数据表读取字段与记录，渲染为 HTML 表格 */
+  private async bitableToHtml(config: FeishuKnowledgeConfig, appToken: string): Promise<string> {
+    try {
+      const tableData = await this.apiGet<{
+        items?: Array<{ table_id?: string; name?: string }>;
+      }>(config, `/open-apis/bitable/v1/apps/${encodeURIComponent(appToken)}/tables`, {
+        page_size: 100,
+      });
+      const tables = tableData.items ?? [];
+      if (!tables.length) return '<p class="kb-table-note">该多维表格没有数据表。</p>';
+
+      const blocks: string[] = [];
+      let truncated = false;
+      for (const table of tables) {
+        const tableId = String(table.table_id ?? '');
+        if (!tableId) continue;
+        const base = `/open-apis/bitable/v1/apps/${encodeURIComponent(appToken)}/tables/${encodeURIComponent(tableId)}`;
+        const fieldData = await this.apiGet<{
+          items?: Array<{ field_name?: string; type?: number }>;
+        }>(config, `${base}/fields`, { page_size: 100 });
+        const fields = (fieldData.items ?? [])
+          .map((field) => ({ name: String(field.field_name ?? ''), type: Number(field.type ?? 0) }))
+          .filter((field) => field.name);
+
+        const records: Array<Record<string, unknown>> = [];
+        let pageToken = '';
+        do {
+          const page = await this.apiPost<{
+            items?: Array<{ fields?: Record<string, unknown> }>;
+            has_more?: boolean;
+            page_token?: string;
+          }>(config, `${base}/records/search`, {}, { page_size: BITABLE_PAGE_SIZE, page_token: pageToken });
+          records.push(...(page.items ?? []).map((item) => item.fields ?? {}));
+          pageToken = page.has_more ? String(page.page_token ?? '') : '';
+        } while (pageToken && records.length < MAX_BITABLE_RECORDS);
+
+        let limited = false;
+        if (records.length > MAX_BITABLE_RECORDS) {
+          records.length = MAX_BITABLE_RECORDS;
+          limited = true;
+        }
+        truncated = truncated || limited;
+
+        const html = renderBitableTable({
+          caption: String(table.name ?? ''),
+          fields,
+          records,
+          truncated: limited,
+        });
+        if (html) blocks.push(html);
+      }
+
+      if (!blocks.length) return '<p class="kb-table-note">该多维表格没有数据。</p>';
+      if (truncated) {
+        blocks.push(
+          `<p class="kb-table-note">数据表较大，平台内每张表仅同步前 ${MAX_BITABLE_RECORDS} 条记录，完整内容请在飞书中查看。</p>`,
+        );
+      }
+      return blocks.join('');
+    } catch (error) {
+      throw this.scopeError(error, '多维表格（bitable:app:readonly）');
+    }
   }
 
   private async legacyDocToHtml(config: FeishuKnowledgeConfig, docToken: string): Promise<string> {
@@ -770,6 +999,18 @@ export class KnowledgeFeishuService {
     }
     return { absolutePath, mimeType: sniffImageMime(head) };
   }
+}
+
+/** 列序号 → Excel 列名（1 → A，27 → AA） */
+function columnName(index: number): string {
+  let name = '';
+  let current = Math.max(1, Math.floor(index));
+  while (current > 0) {
+    const remainder = (current - 1) % 26;
+    name = String.fromCharCode(65 + remainder) + name;
+    current = Math.floor((current - 1) / 26);
+  }
+  return name || 'A';
 }
 
 /** 按文件头识别图片类型（文件名不带扩展名，避免被 nginx 静态规则截走） */
