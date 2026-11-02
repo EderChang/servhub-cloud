@@ -1061,7 +1061,8 @@ model HrmsLeave {
   approvedAt DateTime?
   approvalId String? // 关联审批中心实例
   createdAt DateTime @default(now())
-  updatedAt DateTime @updatedAt
+  // 默认值用于既有行补列（HrmsLeave 已有历史数据，无默认值会阻塞 db push）
+  updatedAt DateTime @default(now()) @updatedAt
   employee HrmsEmployee @relation(fields: [employeeId], references: [id], onDelete: Restrict)
   leaveType HrmsLeaveType? @relation(fields: [typeId], references: [id], onDelete: SetNull)
   @@index([employeeId, startDate])
