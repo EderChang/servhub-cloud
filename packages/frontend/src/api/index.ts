@@ -2742,6 +2742,18 @@ export const knowledgeApi = {
         data,
         timeout: BULK_REQUEST_TIMEOUT,
       }),
+    importLink: (data: {
+      url: string;
+      parentId?: string | null;
+      projectId?: string | null;
+      includeDescendants?: boolean;
+    }) =>
+      request<FeishuImportResult>({
+        method: 'POST',
+        url: '/knowledge/feishu/import-link',
+        data,
+        timeout: BULK_REQUEST_TIMEOUT,
+      }),
     syncAll: () =>
       request<{ total: number; synced: number; failures: Array<{ title: string; error: string }> }>({
         method: 'POST',

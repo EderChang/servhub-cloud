@@ -95,6 +95,7 @@ export default function FeishuSyncModal({
   const [saving, setSaving] = useState(false);
   const [spaces, setSpaces] = useState<FeishuSpace[]>([]);
   const [loadingSpaces, setLoadingSpaces] = useState(false);
+  const [spacesLoaded, setSpacesLoaded] = useState(false);
   const [spaceId, setSpaceId] = useState<string | undefined>();
   const [treeData, setTreeData] = useState<DataNode[]>([]);
   const [loadingTree, setLoadingTree] = useState(false);
@@ -105,6 +106,8 @@ export default function FeishuSyncModal({
   const [importing, setImporting] = useState(false);
   const [result, setResult] = useState<FeishuImportResult | null>(null);
   const [syncingAll, setSyncingAll] = useState(false);
+  const [linkValue, setLinkValue] = useState('');
+  const [importingLink, setImportingLink] = useState(false);
   const autoJumped = useRef(false);
 
   // 表单
@@ -170,7 +173,8 @@ export default function FeishuSyncModal({
         webBase: webBase.trim(),
       });
       const tested = await knowledgeApi.feishu.test();
-      message.success(tested.message);
+      if (tested.spaceCount > 0) message.success(tested.message);
+      else message.warning(tested.message);
       await loadConfig();
       setStep(1);
     } catch (error: any) {
@@ -185,8 +189,10 @@ export default function FeishuSyncModal({
     try {
       const data = await knowledgeApi.feishu.spaces();
       setSpaces(data);
+      setSpacesLoaded(true);
       if (!data.length) message.warning('该应用暂无可访问的知识空间，请在飞书开放平台添加知识库权限');
     } catch (error: any) {
+      setSpacesLoaded(true);
       message.error(error?.message ?? '获取知识空间失败');
     } finally {
       setLoadingSpaces(false);
@@ -239,7 +245,12 @@ export default function FeishuSyncModal({
     try {
       const res = await knowledgeApi.feishu.syncAll();
       if (res.synced > 0) message.success(`已重新同步 ${res.synced}/${res.total} 篇文档`);
-      else message.warning('没有需要同步的飞书文档');
+      else
+        message.info(
+          res.total === 0
+            ? '当前还没有从飞书导入的文档：先在下面选择知识空间节点导入，或用「粘贴文档链接」导入单篇'
+            : '没有需要同步的飞书文档',
+        );
       if (res.failures.length) {
         message.warning(`${res.failures.length} 篇同步失败：${res.failures[0]?.title ?? ''}`);
       }
@@ -272,6 +283,29 @@ export default function FeishuSyncModal({
       message.error(error?.message ?? '导入失败');
     } finally {
       setImporting(false);
+    }
+  };
+
+  const handleImportLink = async () => {
+    if (!linkValue.trim()) {
+      message.warning('请粘贴飞书文档链接');
+      return;
+    }
+    setImportingLink(true);
+    try {
+      const res = await knowledgeApi.feishu.importLink({
+        url: linkValue.trim(),
+        parentId: parentId ?? null,
+        projectId: projectId === '__shared__' ? null : projectId,
+        includeDescendants,
+      });
+      setResult(res);
+      setStep(2);
+      onImported();
+    } catch (error: any) {
+      message.error(error?.message ?? '导入失败');
+    } finally {
+      setImportingLink(false);
     }
   };
 
@@ -372,21 +406,50 @@ export default function FeishuSyncModal({
                 重新同步已导入
               </Button>
             </div>
-            <div>
-              <Text type="secondary" style={{ fontSize: 12 }}>知识空间</Text>
-              <Select
-                style={{ width: '100%', marginTop: 4 }}
-                placeholder={loadingSpaces ? '加载中…' : '选择要同步的知识空间'}
-                loading={loadingSpaces}
-                value={spaceId}
-                onChange={handleSpaceChange}
-                options={spaces.map((space) => ({
-                  value: space.spaceId,
-                  label: `${space.name}${space.visibility === 'private' ? '（私有）' : ''}`,
-                }))}
-                notFoundContent={loadingSpaces ? <Spin size="small" /> : <Empty image={Empty.PRESENTED_IMAGE_SIMPLE} description="无可用空间" />}
+            {spacesLoaded && spaces.length === 0 ? (
+              <Alert
+                type="warning"
+                showIcon
+                message="应用暂时看不到任何知识空间"
+                description={
+                  <div style={{ fontSize: 12, lineHeight: 1.9 }}>
+                    <div>凭证是有效的，但飞书只会把「应用已加入」的知识空间返回给应用，一个都没加入时列表就是空的（不是接口报错）。任选一种方式授权后点「重新加载」：</div>
+                    <div>① 把应用机器人拉进一个群 → 飞书知识空间「设置 → 成员」把该群添加为成员（整库同步推荐）</div>
+                    <div>② 打开知识空间 → 右上角「··· → 更多 → 添加应用」选择该应用并授予可阅读权限</div>
+                    <div>③ 只同步个别文档：直接在文档页「分享」给应用，然后用下面的「粘贴文档链接导入」</div>
+                    <div style={{ marginTop: 8 }}>
+                      <Space>
+                        <Button size="small" loading={loadingSpaces} onClick={() => {
+                          setSpacesLoaded(false);
+                          void loadSpaces();
+                        }}>
+                          重新加载
+                        </Button>
+                        <Button size="small" type="link" onClick={() => setStep(0)}>
+                          检查应用配置
+                        </Button>
+                      </Space>
+                    </div>
+                  </div>
+                }
               />
-            </div>
+            ) : (
+              <div>
+                <Text type="secondary" style={{ fontSize: 12 }}>知识空间</Text>
+                <Select
+                  style={{ width: '100%', marginTop: 4 }}
+                  placeholder={loadingSpaces ? '加载中…' : '选择要同步的知识空间'}
+                  loading={loadingSpaces}
+                  value={spaceId}
+                  onChange={handleSpaceChange}
+                  options={spaces.map((space) => ({
+                    value: space.spaceId,
+                    label: `${space.name}${space.visibility === 'private' ? '（私有）' : ''}`,
+                  }))}
+                  notFoundContent={loadingSpaces ? <Spin size="small" /> : <Empty image={Empty.PRESENTED_IMAGE_SIMPLE} description="无可用空间" />}
+                />
+              </div>
+            )}
 
             <div className="kb-feishu__tree">
               {loadingTree ? (
@@ -408,6 +471,31 @@ export default function FeishuSyncModal({
                   style={{ padding: 24 }}
                 />
               )}
+            </div>
+
+            <div
+              style={{
+                border: '1px solid var(--servhub-border)',
+                borderRadius: 8,
+                padding: 12,
+                background: 'var(--servhub-fill-soft)',
+              }}
+            >
+              <Text type="secondary" style={{ fontSize: 12 }}>
+                或直接粘贴飞书文档链接导入（单篇，不需要整库授权）
+              </Text>
+              <Space.Compact style={{ width: '100%', marginTop: 6 }}>
+                <Input
+                  value={linkValue}
+                  onChange={(event) => setLinkValue(event.target.value)}
+                  onPressEnter={() => void handleImportLink()}
+                  placeholder="https://xxx.feishu.cn/wiki/xxxxx 或 /docx/xxxxx"
+                  allowClear
+                />
+                <Button type="primary" ghost loading={importingLink} onClick={() => void handleImportLink()}>
+                  导入链接
+                </Button>
+              </Space.Compact>
             </div>
 
             <div style={{ display: 'flex', gap: 12, flexWrap: 'wrap' }}>

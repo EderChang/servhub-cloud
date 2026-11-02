@@ -160,6 +160,22 @@ export class KnowledgeController {
     return this.feishuService.importNodes(body, user as AuthenticatedUser);
   }
 
+  @Post('feishu/import-link')
+  @ApiOperation({ summary: '从飞书文档链接导入（不依赖知识空间列表）' })
+  @RequirePermissions({ entity: 'KnowledgeBase', action: 'create' })
+  importFeishuByLink(
+    @Body()
+    body: {
+      url: string;
+      parentId?: string | null;
+      projectId?: string | null;
+      includeDescendants?: boolean;
+    },
+    @CurrentUser() user?: AuthenticatedUser,
+  ) {
+    return this.feishuService.importByLink(body, user as AuthenticatedUser);
+  }
+
   @Post('feishu/sync-all')
   @ApiOperation({ summary: '重新同步所有飞书来源文档' })
   @RequirePermissions({ entity: 'KnowledgeBase', action: 'update' })

@@ -240,7 +240,13 @@ export class KnowledgeFeishuService {
           updatedById: user?.id ?? null,
         },
       });
-      return { ok: true, spaceCount: spaces.length, message: `连接成功，可访问 ${spaces.length} 个知识空间` };
+      return {
+        ok: true,
+        spaceCount: spaces.length,
+        message: spaces.length
+          ? `连接成功，可访问 ${spaces.length} 个知识空间`
+          : '凭证有效，但应用还不在任何知识空间里（可访问 0 个）。可在飞书把应用/机器人加入知识空间后再刷新，或改用「粘贴文档链接导入」',
+      };
     } catch (error) {
       const message = error instanceof Error ? error.message : String(error);
       await this.prisma.knowledgeIntegration
@@ -453,6 +459,129 @@ export class KnowledgeFeishuService {
     };
   }
 
+  /**
+   * 解析飞书链接，取出可用的 token。
+   * 支持知识库节点（/wiki/）、新版文档（/docx/）、旧版文档（/docs/），
+   * 也接受直接粘贴 token。
+   */
+  parseLink(input: string): { kind: 'wiki' | 'docx' | 'doc'; token: string } {
+    const raw = String(input ?? '').trim();
+    if (!raw) throw new BadRequestException('请填写飞书文档链接');
+    const patterns: Array<{ kind: 'wiki' | 'docx' | 'doc'; re: RegExp }> = [
+      { kind: 'wiki', re: /\/wiki\/([A-Za-z0-9_-]{6,})/ },
+      { kind: 'docx', re: /\/docx\/([A-Za-z0-9_-]{6,})/ },
+      { kind: 'doc', re: /\/docs\/([A-Za-z0-9_-]{6,})/ },
+    ];
+    for (const item of patterns) {
+      const matched = raw.match(item.re);
+      if (matched) return { kind: item.kind, token: matched[1] };
+    }
+    // 允许直接粘贴 token（飞书文档 token 一般是 20+ 位字母数字）
+    if (/^[A-Za-z0-9_-]{10,}$/.test(raw)) return { kind: 'docx', token: raw };
+    throw new BadRequestException('无法识别该链接，请粘贴飞书文档/知识库页面地址（包含 /wiki/ 或 /docx/ 的完整 URL）');
+  }
+
+  private async docxTitle(config: FeishuKnowledgeConfig, documentId: string): Promise<string> {
+    const data = await this.apiGet<{ document?: { title?: string } }>(
+      config,
+      `/open-apis/docx/v1/documents/${encodeURIComponent(documentId)}`,
+    ).catch(() => ({ document: undefined }));
+    return String(data.document?.title ?? '').trim() || '未命名飞书文档';
+  }
+
+  /** 按链接导入（不依赖知识空间列表，适合只授权了单篇文档的场景） */
+  async importByLink(
+    input: {
+      url: string;
+      parentId?: string | null;
+      projectId?: string | null;
+      includeDescendants?: boolean;
+    },
+    user: AuthenticatedUser,
+  ) {
+    const config = await this.requireConfig();
+    const parsed = this.parseLink(input.url);
+
+    // 知识库节点：交给通用导入流程，可一并带出子节点
+    if (parsed.kind === 'wiki') {
+      const node = await this.getNode(config, parsed.token);
+      if (!node.space_id) {
+        throw new BadRequestException('无法获取该知识库节点所属空间，请检查应用是否已加入对应知识空间');
+      }
+      return this.importNodes(
+        {
+          spaceId: node.space_id,
+          tokens: [node.node_token],
+          parentId: input.parentId ?? null,
+          projectId: input.projectId ?? null,
+          includeDescendants: input.includeDescendants,
+        },
+        user,
+      );
+    }
+
+    // 普通云文档：直接按文档 token 抓内容
+    let parentId = input.parentId ?? null;
+    if (parentId) {
+      const parent = await this.prisma.knowledgeDoc.findFirst({
+        where: { id: parentId, deletedAt: null },
+        select: { id: true },
+      });
+      if (!parent) throw new BadRequestException('目标父级不存在');
+    }
+
+    const title = await this.docxTitle(config, parsed.token);
+    const content =
+      parsed.kind === 'doc'
+        ? await this.legacyDocToHtml(config, parsed.token)
+        : await this.docxToHtml(config, parsed.token);
+    const sourceUrl = config.webBase
+      ? `${config.webBase}/${parsed.kind === 'doc' ? 'docs' : 'docx'}/${parsed.token}`
+      : String(input.url).trim();
+
+    const existing = await this.prisma.knowledgeDoc.findFirst({
+      where: { deletedAt: null, source: 'feishu', sourceObjToken: parsed.token },
+    });
+
+    let result: { created: number; updated: number };
+    if (existing) {
+      await this.prisma.knowledgeDoc.update({
+        where: { id: existing.id },
+        data: {
+          title,
+          content,
+          sourceObjType: parsed.kind,
+          sourceUrl,
+          syncedAt: new Date(),
+          updatedById: user?.id ?? null,
+        },
+      });
+      result = { created: 0, updated: 1 };
+    } else {
+      await this.prisma.knowledgeDoc.create({
+        data: {
+          title,
+          content,
+          type: 'document',
+          parentId,
+          projectId: input.projectId || null,
+          source: 'feishu',
+          sourceSpaceId: '',
+          sourceToken: parsed.token,
+          sourceObjToken: parsed.token,
+          sourceObjType: parsed.kind,
+          sourceUrl,
+          syncedAt: new Date(),
+          createdById: user?.id ?? null,
+          updatedById: user?.id ?? null,
+        },
+      });
+      result = { created: 1, updated: 0 };
+    }
+
+    return { ...result, failed: 0, total: 1, truncated: false, failures: [] as Array<{ title: string; error: string }> };
+  }
+
   /** 重新同步一个已导入文档 */
   async syncDoc(id: string, user: AuthenticatedUser) {
     const doc = await this.prisma.knowledgeDoc.findFirst({ where: { id, deletedAt: null } });
@@ -461,6 +590,18 @@ export class KnowledgeFeishuService {
       throw new BadRequestException('该文档不是飞书同步文档');
     }
     const config = await this.requireConfig();
+    // 通过「链接导入」进来的普通云文档没有知识库节点，直接按文档 token 拉内容
+    if (!doc.sourceSpaceId && doc.sourceObjToken) {
+      const content =
+        doc.sourceObjType === 'doc'
+          ? await this.legacyDocToHtml(config, doc.sourceObjToken)
+          : await this.docxToHtml(config, doc.sourceObjToken);
+      const updated = await this.prisma.knowledgeDoc.update({
+        where: { id: doc.id },
+        data: { content, syncedAt: new Date(), updatedById: user?.id ?? null },
+      });
+      return { success: true, title: updated.title, updatedAt: updated.updatedAt };
+    }
     const node = await this.getNode(config, doc.sourceToken);
     const content = await this.buildContent(config, node);
     const updated = await this.prisma.knowledgeDoc.update({
