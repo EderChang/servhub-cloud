@@ -230,6 +230,15 @@ export default function ExamTake() {
     );
   }
 
+  // 题库被清空 / 考试未配题时给提示，避免渲染出一张空白卷子
+  if (exam.questions.length === 0) {
+    return (
+      <div style={{ maxWidth: 900, margin: '0 auto' }}>
+        <Empty description="该考试还没有配置题目，请先在题库中选题并保存考试" />
+      </div>
+    );
+  }
+
   // 答题页
   return (
     <div style={{ maxWidth: 900, margin: '0 auto' }}>

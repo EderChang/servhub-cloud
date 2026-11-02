@@ -10,6 +10,12 @@ import {
 } from './training-content';
 
 /**
+ * 题库内置种子只写入一次的标记键。
+ * 存在该 Setting 时启动不再自动补题，管理员删空题库后不会被回灌。
+ */
+const QUESTION_SEED_FLAG = 'training.seed.questions';
+
+/**
  * 培训学院种子数据：模块启动时幂等写入内置课程 / 题库 / 场景 / 社区帖。
  * 已有同 slug 内容时跳过，不覆盖管理员在页面上的修改。
  */
@@ -76,28 +82,39 @@ export class TrainingSeedService implements OnModuleInit {
     }
 
     // ── 题库（approved 可直接用于练习/考试）──
-    const questionCount = await this.prisma.trainingQuestion.count({
-      where: { sourceType: 'manual' },
+    // 只种一次：写入后打标记，管理员清空题库后重启服务不会再被灌回来。
+    // （旧逻辑是「表里没题就种」，清空后一重启就复活，等于清不掉。）
+    const questionSeeded = await this.prisma.setting.findUnique({
+      where: { key: QUESTION_SEED_FLAG },
+      select: { key: true },
     });
-    if (questionCount === 0) {
-      for (const q of SEED_QUESTIONS) {
-        await this.prisma.trainingQuestion.create({
-          data: {
-            type: q.type,
-            stem: q.stem,
-            options: toJsonString(q.options),
-            answer: q.answer,
-            explanation: q.explanation,
-            difficulty: q.difficulty,
-            skillTag: q.skillTag,
-            status: 'approved',
-            sourceType: 'manual',
-            createdById: adminId,
-            reviewedById: adminId,
-            reviewedAt: new Date(),
-          },
-        });
+    if (!questionSeeded) {
+      const questionCount = await this.prisma.trainingQuestion.count({
+        where: { sourceType: 'manual' },
+      });
+      if (questionCount === 0) {
+        for (const q of SEED_QUESTIONS) {
+          await this.prisma.trainingQuestion.create({
+            data: {
+              type: q.type,
+              stem: q.stem,
+              options: toJsonString(q.options),
+              answer: q.answer,
+              explanation: q.explanation,
+              difficulty: q.difficulty,
+              skillTag: q.skillTag,
+              status: 'approved',
+              sourceType: 'manual',
+              createdById: adminId,
+              reviewedById: adminId,
+              reviewedAt: new Date(),
+            },
+          });
+        }
       }
+      await this.prisma.setting
+        .create({ data: { key: QUESTION_SEED_FLAG, value: '1', type: 'string' } })
+        .catch(() => undefined);
     }
 
     // ── 实战场景 ──
