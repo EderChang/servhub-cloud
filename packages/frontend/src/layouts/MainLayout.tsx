@@ -809,7 +809,7 @@ export default function MainLayout() {
       });
     }
 
-    // 渲染自定义分组。管理员可看到空分组，普通用户只看到有权访问页面的分组。
+    // 渲染自定义分组：只处理非内建、visible=true、且至少有一个 iframe 子页的分组。
     const systemGroups = new Set([
       'group-entities', 'group-collab', 'group-bi', 'group-analysis',
       'group-hrms', 'group-training', 'group-admin',
@@ -820,7 +820,7 @@ export default function MainLayout() {
       if (!groupSetting.visible) return;
       const groupIframeItems = iframeItems(groupSetting.key.replace('group-', ''));
       const children = sortItems(groupIframeItems);
-      if (children.length === 0 && !isAdmin) return;
+      if (children.length === 0) return;
       topLevelItems.push({
         key: groupSetting.key,
         order: groupSetting.sortOrder,
@@ -828,13 +828,7 @@ export default function MainLayout() {
           key: groupSetting.key,
           icon: <AppstoreOutlined />,
           label: groupSetting.label,
-          children: children.length > 0
-            ? children
-            : [{
-                key: `${groupSetting.key}-empty`,
-                label: '暂无页面',
-                disabled: true,
-              }],
+          children,
         },
       });
     });
