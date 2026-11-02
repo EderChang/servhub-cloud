@@ -9,6 +9,10 @@ import { PrismaService } from '../../prisma/prisma.service';
 import { AuthenticatedUser } from '../../common/decorators/current-user.decorator';
 import { toJsonString, fromJsonString } from '../../common/utils';
 import { DocxRenderer, OBJ_TYPE_LABEL, escapeHtml, textToHtml } from './knowledge-docx';
+import { promises as fs } from 'fs';
+import * as path from 'path';
+import { randomUUID } from 'crypto';
+import { getUploadDir } from '../attachments/attachments.service';
 
 /** 飞书集成配置（存在 KnowledgeIntegration.config 里） */
 export interface FeishuKnowledgeConfig {
@@ -59,8 +63,20 @@ const API_BASES: Record<string, string> = {
 
 /** 单次同步最多抓取的节点数，避免误点整库导致长时间占用 */
 const MAX_IMPORT_NODES = 800;
-const MAX_IMAGE_BYTES = 1.5 * 1024 * 1024;
+/** 单篇文档最多落盘的图片数（防止超大文档拖慢同步） */
+const MAX_IMAGES_PER_DOC = 120;
+const MAX_IMAGE_BYTES = 12 * 1024 * 1024;
+/** 图片落盘目录（在 uploads 卷内，容器重建不丢） */
+const MEDIA_SUBDIR = 'knowledge';
 const REQUEST_TIMEOUT_MS = 20_000;
+const IMAGE_EXT: Record<string, string> = {
+  'image/png': 'png',
+  'image/jpeg': 'jpg',
+  'image/gif': 'gif',
+  'image/webp': 'webp',
+  'image/bmp': 'bmp',
+  'image/svg+xml': 'svg',
+};
 
 @Injectable()
 export class KnowledgeFeishuService {
@@ -695,11 +711,18 @@ export class KnowledgeFeishuService {
       return textToHtml(raw.content ?? '');
     }
 
-    const renderer = new DocxRenderer(blocks, async (token) => this.downloadImage(config, token));
+    let images = 0;
+    const renderer = new DocxRenderer(blocks, async (token) => {
+      if (images >= MAX_IMAGES_PER_DOC) return null;
+      const url = await this.saveImage(config, token);
+      if (url) images += 1;
+      return url;
+    });
     return renderer.render();
   }
 
-  private async downloadImage(config: FeishuKnowledgeConfig, fileToken: string): Promise<string | null> {
+  /** 下载飞书图片并落盘，返回可直接用于 <img src> 的本地地址 */
+  private async saveImage(config: FeishuKnowledgeConfig, fileToken: string): Promise<string | null> {
     if (!fileToken) return null;
     try {
       const token = await this.tenantToken(config);
@@ -708,14 +731,43 @@ export class KnowledgeFeishuService {
         { headers: { Authorization: `Bearer ${token}` } },
       );
       if (!res.ok) return null;
-      const mime = res.headers.get('content-type') ?? 'image/png';
-      if (!mime.startsWith('image/')) return null;
+      const mime = (res.headers.get('content-type') ?? 'image/png').split(';')[0].trim();
+      const ext = IMAGE_EXT[mime];
+      if (!ext) return null;
       const buffer = Buffer.from(await res.arrayBuffer());
-      if (buffer.byteLength > MAX_IMAGE_BYTES) return null;
-      return `data:${mime};base64,${buffer.toString('base64')}`;
+      if (!buffer.byteLength || buffer.byteLength > MAX_IMAGE_BYTES) return null;
+
+      const dir = path.join(getUploadDir(), MEDIA_SUBDIR);
+      await fs.mkdir(dir, { recursive: true });
+      // 用文件 token 前 16 位做前缀，重复同步同一张图不会无限增长
+      const safe = String(fileToken).replace(/[^A-Za-z0-9_-]/g, '').slice(0, 16) || randomUUID();
+      const filename = `${safe}-${randomUUID().slice(0, 8)}.${ext}`;
+      await fs.writeFile(path.join(dir, filename), buffer);
+      return `/api/knowledge/media/${filename}`;
     } catch {
       return null;
     }
+  }
+
+  /** 读取已落盘的飞书图片（公开路由使用） */
+  async readMedia(name: string): Promise<{ absolutePath: string; mimeType: string }> {
+    if (!/^[A-Za-z0-9_-]+\.(png|jpg|jpeg|gif|webp|bmp|svg)$/i.test(name)) {
+      throw new NotFoundException('图片不存在');
+    }
+    const absolutePath = path.join(getUploadDir(), MEDIA_SUBDIR, name);
+    try {
+      await fs.access(absolutePath);
+    } catch {
+      throw new NotFoundException('图片不存在');
+    }
+    const ext = path.extname(name).toLowerCase().replace('.', '');
+    const mimeType =
+      ext === 'jpg' || ext === 'jpeg'
+        ? 'image/jpeg'
+        : ext === 'svg'
+          ? 'image/svg+xml'
+          : `image/${ext}`;
+    return { absolutePath, mimeType };
   }
 }
 

@@ -314,3 +314,94 @@
   color: var(--servhub-muted-foreground);
   font-size: 12px;
 }
+
+/* ───────── 飞书文档块：表格 / 图片 / 分栏 / 待办 等 ───────── */
+.kb-rich-text .kb-table-wrap,
+.kb-editor__body .kb-table-wrap {
+  margin: 14px 0;
+  overflow-x: auto;
+  border-radius: 8px;
+}
+.kb-rich-text table.kb-table,
+.kb-editor__body table.kb-table {
+  width: 100%;
+  min-width: 320px;
+  border-collapse: collapse;
+  margin: 0;
+  font-size: 13px;
+}
+.kb-rich-text table.kb-table td,
+.kb-editor__body table.kb-table td {
+  border: 1px solid var(--servhub-divider);
+  padding: 8px 10px;
+  text-align: left;
+  vertical-align: top;
+  word-break: break-word;
+}
+.kb-rich-text table.kb-table td > p:last-child,
+.kb-editor__body table.kb-table td > p:last-child {
+  margin-bottom: 0;
+}
+.kb-rich-text .kb-figure,
+.kb-editor__body .kb-figure {
+  margin: 12px 0;
+}
+.kb-rich-text .kb-figure img,
+.kb-editor__body .kb-figure img {
+  display: block;
+  max-width: 100%;
+  height: auto;
+  border-radius: 8px;
+}
+.kb-rich-text .kb-grid,
+.kb-editor__body .kb-grid {
+  display: grid;
+  gap: 14px;
+  margin: 12px 0;
+  align-items: start;
+}
+.kb-rich-text .kb-grid-col,
+.kb-editor__body .kb-grid-col {
+  min-width: 0;
+}
+.kb-rich-text .kb-todo,
+.kb-editor__body .kb-todo {
+  display: flex;
+  align-items: flex-start;
+  gap: 6px;
+}
+.kb-rich-text .kb-todo__box,
+.kb-editor__body .kb-todo__box {
+  color: var(--servhub-muted-foreground);
+}
+.kb-rich-text .kb-todo.is-done,
+.kb-editor__body .kb-todo.is-done {
+  color: var(--servhub-muted-foreground);
+  text-decoration: line-through;
+}
+.kb-rich-text .kb-h-long,
+.kb-editor__body .kb-h-long {
+  font-size: 13px;
+  font-weight: 600;
+  margin: 12px 0 6px;
+}
+.kb-rich-text .kb-mention,
+.kb-editor__body .kb-mention {
+  color: var(--servhub-primary);
+}
+.kb-rich-text .kb-file,
+.kb-editor__body .kb-file,
+.kb-rich-text .kb-embed-placeholder,
+.kb-editor__body .kb-embed-placeholder {
+  color: var(--servhub-muted-foreground);
+  font-size: 13px;
+}
+.kb-rich-text ul ul,
+.kb-rich-text ol ol,
+.kb-rich-text ul ol,
+.kb-rich-text ol ul {
+  margin: 2px 0;
+}
+.kb-rich-text li > p {
+  margin: 0;
+}

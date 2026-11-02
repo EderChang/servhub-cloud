@@ -7,7 +7,9 @@ import {
   Post,
   Put,
   Query,
+  Res,
 } from '@nestjs/common';
+import { Response } from 'express';
 import { ApiTags, ApiOperation, ApiBearerAuth, ApiQuery } from '@nestjs/swagger';
 import { KnowledgeService } from './knowledge.service';
 import { KnowledgeFeishuService } from './knowledge-feishu.service';
@@ -16,6 +18,7 @@ import {
   AuthenticatedUser,
 } from '../../common/decorators/current-user.decorator';
 import { RequirePermissions } from '../../common/decorators/permissions.decorator';
+import { Public } from '../../common/decorators/public.decorator';
 
 @ApiTags('知识库')
 @ApiBearerAuth('access-token')
@@ -92,6 +95,20 @@ export class KnowledgeController {
   }
 
   // ────────────────────── 飞书集成 ──────────────────────
+
+  /**
+   * 飞书文档里的图片：同步时落盘，正文用 <img src> 引用。
+   * 文件名含随机串、不可枚举，故不额外鉴权（img 标签无法带 Authorization 头）。
+   */
+  @Public()
+  @Get('media/:name')
+  @ApiOperation({ summary: '读取知识库图片（飞书同步落盘）' })
+  async media(@Param('name') name: string, @Res() res: Response) {
+    const { absolutePath, mimeType } = await this.feishuService.readMedia(name);
+    res.setHeader('Content-Type', mimeType);
+    res.setHeader('Cache-Control', 'public, max-age=31536000, immutable');
+    res.sendFile(absolutePath);
+  }
 
   @Get('feishu/config')
   @ApiOperation({ summary: '获取飞书集成配置（密钥不回显）' })
