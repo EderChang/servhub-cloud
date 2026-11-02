@@ -74,10 +74,12 @@ export interface TrainingLessonItem {
   summary: string;
   content: string;
   kind: 'reading' | 'video' | 'dialogue' | 'quiz' | string;
+  videoUrl: string | null;
   durationMin: number;
   xpReward: number;
   done: boolean;
   note: string | null;
+  durationSec: number;
 }
 
 export interface TrainingCourseDetail {
@@ -219,6 +221,7 @@ export interface TrainingProgress {
     at: string;
   }>;
   lessonDoneCount: number;
+  totalLearningSec: number;
 }
 
 export interface TrainingBadgeDef {
@@ -298,6 +301,7 @@ export interface TrainingAdminCourse {
     id: string;
     title: string;
     kind: string;
+    videoUrl: string | null;
     durationMin: number;
     status: string;
     sourceType: string;
@@ -369,11 +373,17 @@ export const trainingApi = {
 
   listCourses: () => request<TrainingCourseListItem[]>({ method: 'GET', url: '/training/courses' }),
   courseDetail: (id: string) => request<TrainingCourseDetail>({ method: 'GET', url: `/training/courses/${id}` }),
-  completeLesson: (lessonId: string, note?: string) =>
+  completeLesson: (lessonId: string, note?: string, durationSec?: number) =>
     request<{ alreadyDone: boolean; xpGained: number; newBadges: string[] }>({
       method: 'POST',
       url: `/training/lessons/${lessonId}/complete`,
-      data: { note },
+      data: { note, durationSec },
+    }),
+  reportLessonTime: (lessonId: string, deltaSec: number) =>
+    request<{ durationSec: number }>({
+      method: 'POST',
+      url: `/training/lessons/${lessonId}/time`,
+      data: { deltaSec },
     }),
 
   practiceQuestions: (params?: { courseId?: string; skillTag?: string; limit?: number }) =>
@@ -430,6 +440,8 @@ export const trainingAdminApi = {
     status?: string;
   }) => request<TrainingAdminCourse>({ method: 'PUT', url: '/training/admin/courses', data }),
   deleteCourse: (id: string) => request<{ deleted: boolean }>({ method: 'DELETE', url: `/training/admin/courses/${id}` }),
+  batchCourses: (data: { ids: string[]; action: 'publish' | 'hide' | 'delete' | 'update'; category?: string; level?: number }) =>
+    request<{ affected: number }>({ method: 'POST', url: '/training/admin/courses/batch', data }),
   upsertLesson: (data: {
     id?: string;
     courseId: string;
@@ -437,6 +449,7 @@ export const trainingAdminApi = {
     summary?: string;
     content?: string;
     kind?: string;
+    videoUrl?: string;
     durationMin?: number;
     status?: string;
   }) => request({ method: 'PUT', url: '/training/admin/lessons', data }),

@@ -23,6 +23,7 @@ import {
   Table,
   Tag,
   Typography,
+  Upload,
   message,
 } from 'antd';
 import type { ColumnsType } from 'antd/es/table';
@@ -40,8 +41,11 @@ import {
   RocketOutlined,
   StopOutlined,
   TeamOutlined,
+  UploadOutlined,
+  VideoCameraOutlined,
 } from '@ant-design/icons';
 import {
+  attachmentsApi,
   knowledgeApi,
   trainingAdminApi,
   type KnowledgeTreeNode,
@@ -262,13 +266,33 @@ function CourseTab() {
   const [saving, setSaving] = useState(false);
   const [fromDocLoading, setFromDocLoading] = useState(false);
   const [lessonTarget, setLessonTarget] = useState<TrainingAdminCourse | null>(null);
+  const [selectedKeys, setSelectedKeys] = useState<React.Key[]>([]);
+  const [batchAttrOpen, setBatchAttrOpen] = useState(false);
+  const [batchLoading, setBatchLoading] = useState(false);
   const [form] = Form.useForm();
+  const [batchForm] = Form.useForm();
 
   const load = useCallback(() => {
     trainingAdminApi.listCourses().then(setCourses).catch(() => message.error('课程加载失败'));
   }, []);
 
   useEffect(() => { load(); }, [load]);
+
+  const doBatch = async (action: 'publish' | 'hide' | 'delete' | 'update', extra?: { category?: string; level?: number }) => {
+    setBatchLoading(true);
+    try {
+      const res = await trainingAdminApi.batchCourses({ ids: selectedKeys as string[], action, ...extra });
+      message.success(`批量操作完成，影响 ${res.affected} 门课程`);
+      setSelectedKeys([]);
+      setBatchAttrOpen(false);
+      batchForm.resetFields();
+      load();
+    } catch {
+      message.error('批量操作失败');
+    } finally {
+      setBatchLoading(false);
+    }
+  };
 
   const openEdit = (c: TrainingAdminCourse | null) => {
     setEditing(c);
@@ -375,10 +399,20 @@ function CourseTab() {
 
   return (
     <div>
-      <Space style={{ marginBottom: 12 }}>
+      <Space wrap style={{ marginBottom: 12 }}>
         <Button type="primary" icon={<PlusOutlined />} onClick={() => openEdit(null)}>新建课程</Button>
         <Button icon={<RocketOutlined />} onClick={() => setFromDocOpen(true)}>从知识库一键转课</Button>
         <Button icon={<ReloadOutlined />} onClick={load} />
+        {selectedKeys.length > 0 && (
+          <>
+            <Button loading={batchLoading} onClick={() => doBatch('publish')}>批量发布（{selectedKeys.length}）</Button>
+            <Button loading={batchLoading} onClick={() => doBatch('hide')}>批量隐藏</Button>
+            <Button loading={batchLoading} onClick={() => setBatchAttrOpen(true)}>批量改属性</Button>
+            <Popconfirm title={`确定删除选中的 ${selectedKeys.length} 门课程？其课时与关联数据将一并删除`} onConfirm={() => doBatch('delete')}>
+              <Button danger loading={batchLoading}>批量删除</Button>
+            </Popconfirm>
+          </>
+        )}
       </Space>
       <Table
         rowKey="id"
@@ -386,6 +420,7 @@ function CourseTab() {
         dataSource={courses ?? []}
         columns={columns}
         pagination={false}
+        rowSelection={{ selectedRowKeys: selectedKeys, onChange: setSelectedKeys }}
         expandable={{
           expandedRowRender: (c) => (
             <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap' }}>
@@ -459,6 +494,35 @@ function CourseTab() {
         </Form>
       </Modal>
 
+      {/* 批量修改属性 */}
+      <Modal
+        title={`批量修改属性（已选 ${selectedKeys.length} 门课程）`}
+        open={batchAttrOpen}
+        onCancel={() => setBatchAttrOpen(false)}
+        okText="应用"
+        cancelText="取消"
+        confirmLoading={batchLoading}
+        onOk={async () => {
+          const v = await batchForm.validateFields();
+          if (!v.category?.trim() && !v.level) {
+            message.warning('请至少填写一项要修改的属性');
+            return;
+          }
+          doBatch('update', { category: v.category?.trim() || undefined, level: v.level });
+        }}
+        destroyOnClose
+      >
+        <Alert type="info" showIcon style={{ marginBottom: 12 }} message="留空的字段不会被修改" />
+        <Form form={batchForm} layout="vertical" preserve={false}>
+          <Form.Item name="category" label="分类">
+            <Input placeholder="如：新人培训（留空不修改）" maxLength={30} />
+          </Form.Item>
+          <Form.Item name="level" label="难度">
+            <Select allowClear placeholder="留空不修改" options={[1, 2, 3, 4].map((n) => ({ value: n, label: LEVEL_NAMES[n] }))} />
+          </Form.Item>
+        </Form>
+      </Modal>
+
       {/* 一键转课 */}
       <DocSelectModal
         open={fromDocOpen}
@@ -492,6 +556,8 @@ function LessonDrawer({ course, onClose, onChanged }: { course: TrainingAdminCou
   const [editOpen, setEditOpen] = useState(false);
   const [editing, setEditing] = useState<TrainingAdminCourse['lessons'][number] | null>(null);
   const [saving, setSaving] = useState(false);
+  const [uploading, setUploading] = useState(false);
+  const [videoName, setVideoName] = useState('');
   const [form] = Form.useForm();
 
   if (!course) return <Drawer open={false} onClose={onClose} />;
@@ -502,13 +568,35 @@ function LessonDrawer({ course, onClose, onChanged }: { course: TrainingAdminCou
       // 详情字段需要从课程详情里取；管理端列表的 lessons 只有概要字段，编辑正文时由后端 upsert 接口支持按 id 传
       form.setFieldsValue({
         title: lesson.title, kind: lesson.kind, durationMin: lesson.durationMin, status: lesson.status,
+        videoUrl: lesson.videoUrl ?? undefined,
         summary: undefined, content: undefined,
       });
+      setVideoName(lesson.videoUrl ? '已上传视频（重新上传可替换）' : '');
     } else {
       form.resetFields();
       form.setFieldsValue({ kind: 'reading', durationMin: 10, status: 'published' });
+      setVideoName('');
     }
     setEditOpen(true);
+  };
+
+  const handleVideoUpload = async (file: File) => {
+    if (!file.type.startsWith('video/')) {
+      message.error('请选择视频文件');
+      return;
+    }
+    setUploading(true);
+    try {
+      // 复用老系统附件机制：关联到 TrainingLesson（新建课时尚无 id，先挂到课程上）
+      const att = await attachmentsApi.upload(file, 'TrainingLesson', editing?.id ?? course.id);
+      form.setFieldsValue({ videoUrl: att.id });
+      setVideoName(file.name);
+      message.success('视频上传成功');
+    } catch {
+      message.error('视频上传失败，请检查文件大小限制');
+    } finally {
+      setUploading(false);
+    }
   };
 
   const handleSave = async () => {
@@ -604,8 +692,50 @@ function LessonDrawer({ course, onClose, onChanged }: { course: TrainingAdminCou
           <Form.Item name="summary" label="课时摘要">
             <Input.TextArea autoSize={{ minRows: 1, maxRows: 3 }} maxLength={200} />
           </Form.Item>
-          <Form.Item name="content" label="正文内容（Markdown/纯文本）" extra="编辑已有课时留空则不修改正文">
+          <Form.Item name="content" label="正文内容（HTML/纯文本）" extra="编辑已有课时留空则不修改正文；支持 HTML 富文本">
             <Input.TextArea autoSize={{ minRows: 8, maxRows: 18 }} />
+          </Form.Item>
+          {/* 视频课时：上传视频文件（复用附件机制，学习端流式播放） */}
+          <Form.Item name="videoUrl" hidden>
+            <Input />
+          </Form.Item>
+          <Form.Item noStyle shouldUpdate={(p, c) => p.kind !== c.kind}>
+            {({ getFieldValue, setFieldsValue }) => (
+              getFieldValue('kind') === 'video' ? (
+                <Form.Item label="课时视频">
+                  <Upload.Dragger
+                    accept="video/*"
+                    maxCount={1}
+                    showUploadList={false}
+                    customRequest={({ file, onSuccess, onError }) => {
+                      handleVideoUpload(file as File)
+                        .then(() => onSuccess?.({}))
+                        .catch(onError);
+                    }}
+                    disabled={uploading}
+                  >
+                    <p style={{ fontSize: 28, color: '#1677ff', margin: '8px 0' }}>
+                      {uploading ? <ReloadOutlined spin /> : <VideoCameraOutlined />}
+                    </p>
+                    <p style={{ fontWeight: 600 }}>{uploading ? '上传中…' : '点击或拖拽视频到此处上传'}</p>
+                    <p style={{ color: '#8c8c8c', fontSize: 12 }}>支持 MP4/WebM 等常见格式，大小受系统附件限制</p>
+                  </Upload.Dragger>
+                  {videoName && (
+                    <Space style={{ marginTop: 8 }}>
+                      <Tag color="green" icon={<CheckOutlined />}>{videoName}</Tag>
+                      <Button
+                        size="small"
+                        type="link"
+                        danger
+                        onClick={() => { setFieldsValue({ videoUrl: '' }); setVideoName(''); }}
+                      >
+                        移除视频
+                      </Button>
+                    </Space>
+                  )}
+                </Form.Item>
+              ) : null
+            )}
           </Form.Item>
           <Row gutter={12}>
             <Col span={8}>

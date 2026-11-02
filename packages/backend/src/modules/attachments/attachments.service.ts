@@ -315,6 +315,18 @@ export class AttachmentsService {
     return result;
   }
 
+  // 培训课时视频（<video> 标签无法携带 JWT，参照登录页背景走公开流式端点，附件 ID 本身即随机凭证）
+  async getTrainingVideoPath(id: string) {
+    const result = await this.getFilePath(id);
+    if (result.attachment.relatedEntityType !== 'TrainingLesson') {
+      throw new NotFoundException('课时视频不存在');
+    }
+    if (!result.attachment.mimeType.startsWith('video/')) {
+      throw new BadRequestException('该附件不是视频文件');
+    }
+    return result;
+  }
+
   // 删除附件 (同时删除物理文件)
   async remove(id: string, user: AuthenticatedUser) {
     const attachment = await this.findOne(id);

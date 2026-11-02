@@ -54,6 +54,19 @@ export class AttachmentsController {
     });
   }
 
+  @Public()
+  @Get('training-video/:id')
+  @ApiOperation({ summary: '公开流式读取培训课时视频（sendFile 自带 Range 支持拖动进度）' })
+  async trainingVideo(@Param('id') id: string, @Res() res: Response) {
+    const { absolutePath, attachment } =
+      await this.attachmentsService.getTrainingVideoPath(id);
+    res.setHeader('Content-Type', attachment.mimeType);
+    res.setHeader('Cache-Control', 'private, max-age=3600');
+    res.sendFile(absolutePath, (err) => {
+      if (err && !res.headersSent) res.status(404).end();
+    });
+  }
+
   @Post('upload')
   @ApiOperation({ summary: '上传单个文件' })
   @ApiConsumes('multipart/form-data')

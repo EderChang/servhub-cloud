@@ -92,6 +92,7 @@ export class TrainingAdminService {
         id: l.id,
         title: l.title,
         kind: l.kind,
+        videoUrl: l.videoUrl ?? null,
         durationMin: l.durationMin,
         status: l.status,
         sourceType: l.sourceType,
@@ -144,6 +145,28 @@ export class TrainingAdminService {
     return { deleted: true };
   }
 
+  /** 课程批量操作：发布 / 隐藏 / 删除 / 批量修改分类与难度 */
+  async batchCourses(body: { ids: string[]; action: 'publish' | 'hide' | 'delete' | 'update'; category?: string; level?: number }) {
+    if (!body.ids?.length) throw new BadRequestException('请选择课程');
+    if (body.action === 'delete') {
+      const r = await this.prisma.trainingCourse.deleteMany({ where: { id: { in: body.ids } } });
+      return { affected: r.count };
+    }
+    if (body.action === 'publish' || body.action === 'hide') {
+      const r = await this.prisma.trainingCourse.updateMany({
+        where: { id: { in: body.ids } },
+        data: { status: body.action === 'publish' ? 'published' : 'hidden' },
+      });
+      return { affected: r.count };
+    }
+    const data: { category?: string; level?: number } = {};
+    if (body.category?.trim()) data.category = body.category.trim();
+    if (body.level) data.level = body.level;
+    if (Object.keys(data).length === 0) throw new BadRequestException('请至少选择一项要修改的属性');
+    const r = await this.prisma.trainingCourse.updateMany({ where: { id: { in: body.ids } }, data });
+    return { affected: r.count };
+  }
+
   async upsertLesson(
     user: AuthUser,
     body: {
@@ -153,6 +176,7 @@ export class TrainingAdminService {
       summary?: string;
       content?: string;
       kind?: string;
+      videoUrl?: string;
       durationMin?: number;
       status?: string;
     },
@@ -169,6 +193,7 @@ export class TrainingAdminService {
         status: string;
         summary?: string;
         content?: string;
+        videoUrl?: string | null;
       } = {
         title: body.title.trim(),
         kind: body.kind ?? 'reading',
@@ -177,6 +202,7 @@ export class TrainingAdminService {
       };
       if (body.summary !== undefined) data.summary = body.summary;
       if (body.content !== undefined) data.content = body.content;
+      if (body.videoUrl !== undefined) data.videoUrl = body.videoUrl || null;
       return this.prisma.trainingLesson.update({ where: { id: body.id }, data });
     }
     const maxSort = await this.prisma.trainingLesson.aggregate({
@@ -190,6 +216,7 @@ export class TrainingAdminService {
         summary: body.summary ?? '',
         content: body.content ?? '',
         kind: body.kind ?? 'reading',
+        videoUrl: body.videoUrl || null,
         durationMin: body.durationMin ?? 10,
         status: body.status ?? 'published',
         xpReward: 20,

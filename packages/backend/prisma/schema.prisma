@@ -1448,6 +1448,7 @@ model TrainingLesson {
   summary     String   @default("")
   content     String   @default("") // 富文本 HTML
   kind        String   @default("reading") // reading | video | dialogue | quiz
+  videoUrl    String? // 视频课时：附件 ID（走 /attachments/training-video/:id 流式播放）
   durationMin Int      @default(10)
   xpReward    Int      @default(20)
   sortOrder   Int      @default(0)
@@ -1568,6 +1569,7 @@ model TrainingLessonProgress {
   courseId    String
   done        Boolean   @default(false)
   note        String?
+  durationSec Int       @default(0) // 累计学习时长（秒）
   completedAt DateTime?
   updatedAt   DateTime  @updatedAt
 

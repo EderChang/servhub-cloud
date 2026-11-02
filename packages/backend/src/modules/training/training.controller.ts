@@ -63,10 +63,20 @@ export class TrainingController {
   @ApiOperation({ summary: '完成课时（获得经验）' })
   completeLesson(
     @Param('id') id: string,
-    @Body() body: { note?: string },
+    @Body() body: { note?: string; durationSec?: number },
     @CurrentUser() user?: AuthenticatedUser,
   ) {
-    return this.trainingService.completeLesson(user as AuthenticatedUser, id, body?.note);
+    return this.trainingService.completeLesson(user as AuthenticatedUser, id, body?.note, body?.durationSec);
+  }
+
+  @Post('lessons/:id/time')
+  @ApiOperation({ summary: '上报课时学习时长（心跳累计）' })
+  addLessonTime(
+    @Param('id') id: string,
+    @Body() body: { deltaSec?: number },
+    @CurrentUser() user?: AuthenticatedUser,
+  ) {
+    return this.trainingService.addLessonTime(user as AuthenticatedUser, id, body?.deltaSec ?? 0);
   }
 
   // ── 练习 ──
@@ -261,11 +271,20 @@ export class TrainingAdminController {
     return this.adminService.deleteCourse(id);
   }
 
+  @Post('courses/batch')
+  @ApiOperation({ summary: '课程批量操作（发布/隐藏/删除/改属性）' })
+  @RequirePermissions({ entity: 'Training', action: 'update' })
+  batchCourses(
+    @Body() body: { ids: string[]; action: 'publish' | 'hide' | 'delete' | 'update'; category?: string; level?: number },
+  ) {
+    return this.adminService.batchCourses(body);
+  }
+
   @Put('lessons')
   @ApiOperation({ summary: '新增/更新课时' })
   @RequirePermissions({ entity: 'Training', action: 'update' })
   upsertLesson(
-    @Body() body: { id?: string; courseId: string; title: string; summary?: string; content?: string; kind?: string; durationMin?: number; status?: string },
+    @Body() body: { id?: string; courseId: string; title: string; summary?: string; content?: string; kind?: string; videoUrl?: string; durationMin?: number; status?: string },
     @CurrentUser() user?: AuthenticatedUser,
   ) {
     return this.adminService.upsertLesson(user as AuthenticatedUser, body);

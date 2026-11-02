@@ -1,16 +1,17 @@
-// 课程详情：左侧课时目录 + 右侧正文阅读区
-import { useEffect, useMemo, useState } from 'react';
+// 课程详情：左侧课时目录 + 右侧正文阅读区（HTML 渲染 / 视频播放 / 学习计时）
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { useNavigate, useParams } from 'react-router-dom';
 import { Alert, Button, Card, Empty, Input, Skeleton, Tag, Typography, message } from 'antd';
 import {
   ArrowLeftOutlined,
   CheckCircleOutlined,
   CheckOutlined,
+  ClockCircleOutlined,
   EditOutlined,
-  PlayCircleOutlined,
 } from '@ant-design/icons';
 import { trainingApi, type TrainingCourseDetail, type TrainingLessonItem } from '../../api';
 import { BADGE_NAME_MAP, KIND_LABELS, LEVEL_NAMES, celebrateBadges } from './shared';
+import '../../components/rich-text.css';
 
 const KIND_ICON: Record<string, string> = {
   reading: '📖',
@@ -18,6 +19,15 @@ const KIND_ICON: Record<string, string> = {
   dialogue: '💬',
   quiz: '✏️',
 };
+
+function fmtSec(total: number): string {
+  const h = Math.floor(total / 3600);
+  const m = Math.floor((total % 3600) / 60);
+  const s = total % 60;
+  const mm = String(m).padStart(2, '0');
+  const ss = String(s).padStart(2, '0');
+  return h > 0 ? `${h}:${mm}:${ss}` : `${mm}:${ss}`;
+}
 
 export default function CourseDetail() {
   const { id } = useParams<{ id: string }>();
@@ -27,6 +37,13 @@ export default function CourseDetail() {
   const [activeId, setActiveId] = useState<string | null>(null);
   const [note, setNote] = useState('');
   const [completing, setCompleting] = useState(false);
+
+  // ── 学习计时：elapsedRef=未上报秒数，reportedRef=本次会话已上报秒数 ──
+  const [elapsed, setElapsed] = useState(0);
+  const [reported, setReported] = useState(0);
+  const elapsedRef = useRef(0);
+  const reportedRef = useRef(0);
+  const lessonIdRef = useRef<string | null>(null);
 
   const load = () => {
     if (!id) return;
@@ -47,17 +64,66 @@ export default function CourseDetail() {
     [course, activeId],
   );
 
+  // 切换课时：重置计时；卸载/切换前把未上报时长补报给旧课时
+  useEffect(() => {
+    const lessonId = active?.id ?? null;
+    lessonIdRef.current = lessonId;
+    elapsedRef.current = 0;
+    reportedRef.current = 0;
+    setElapsed(0);
+    setReported(0);
+    return () => {
+      const sec = elapsedRef.current;
+      if (lessonId && sec > 0) {
+        trainingApi.reportLessonTime(lessonId, sec).catch(() => undefined);
+      }
+    };
+  }, [active?.id]);
+
+  // 每秒计时（页面隐藏时暂停），满 30 秒上报一次心跳
+  useEffect(() => {
+    const timer = window.setInterval(() => {
+      if (document.hidden || !lessonIdRef.current) return;
+      elapsedRef.current += 1;
+      setElapsed(elapsedRef.current);
+      if (elapsedRef.current >= 30) {
+        const lessonId = lessonIdRef.current;
+        const sec = elapsedRef.current;
+        elapsedRef.current = 0;
+        setElapsed(0);
+        trainingApi.reportLessonTime(lessonId, sec)
+          .then(() => {
+            reportedRef.current += sec;
+            setReported(reportedRef.current);
+          })
+          .catch(() => {
+            elapsedRef.current += sec; // 失败回补，下次重报
+          });
+      }
+    }, 1000);
+    return () => window.clearInterval(timer);
+  }, []);
+
   if (loading && !course) return <Skeleton active paragraph={{ rows: 10 }} />;
   if (!course) return <Empty description="课程不存在或已下架" />;
 
   const doneCount = course.lessons.filter((l) => l.done).length;
   const isLast = active ? course.lessons[course.lessons.length - 1]?.id === active.id : false;
+  const sessionSec = reported + elapsed;
+  const totalSec = (active?.durationSec ?? 0) + sessionSec;
 
   const handleComplete = async () => {
     if (!active) return;
     setCompleting(true);
+    const unsent = elapsedRef.current;
     try {
-      const res = await trainingApi.completeLesson(active.id, note.trim() || undefined);
+      const res = await trainingApi.completeLesson(
+        active.id,
+        note.trim() || undefined,
+        unsent > 0 ? unsent : undefined,
+      );
+      elapsedRef.current = 0;
+      setElapsed(0);
       if (res.alreadyDone) {
         message.info('该课时此前已完成');
       } else {
@@ -79,6 +145,8 @@ export default function CourseDetail() {
     const next = course.lessons[idx + 1];
     if (next) setActiveId(next.id);
   };
+
+  const contentIsHtml = active ? /<\w+[^>]*>/.test(active.content) : false;
 
   return (
     <div>
@@ -148,6 +216,7 @@ export default function CourseDetail() {
                 </div>
                 <div style={{ color: '#8c8c8c', fontSize: 12 }}>
                   {KIND_LABELS[l.kind] ?? l.kind} · {l.durationMin} 分钟
+                  {l.durationSec > 0 && ` · 已学 ${fmtSec(l.durationSec + (l.id === active?.id ? sessionSec : 0))}`}
                 </div>
               </div>
             </div>
@@ -161,15 +230,50 @@ export default function CourseDetail() {
         <Card style={{ flex: 1, minHeight: 420 }} styles={{ body: { padding: '24px 32px' } }}>
           {active ? (
             <>
-              <Typography.Title level={4} style={{ marginTop: 0 }}>{active.title}</Typography.Title>
-              {active.summary && (
-                <Typography.Paragraph type="secondary">{active.summary}</Typography.Paragraph>
-              )}
-              <div
-                style={{ lineHeight: 1.9, color: '#333', whiteSpace: 'pre-wrap' }}
-              >
-                {active.content || '（内容准备中）'}
+              <div style={{ display: 'flex', alignItems: 'flex-start', gap: 12 }}>
+                <div style={{ flex: 1 }}>
+                  <Typography.Title level={4} style={{ marginTop: 0 }}>{active.title}</Typography.Title>
+                  {active.summary && (
+                    <Typography.Paragraph type="secondary">{active.summary}</Typography.Paragraph>
+                  )}
+                </div>
+                <Tag icon={<ClockCircleOutlined />} color="processing" style={{ flexShrink: 0, marginTop: 4 }}>
+                  本次 {fmtSec(sessionSec)} · 累计 {fmtSec(totalSec)}
+                </Tag>
               </div>
+
+              {/* 视频课时：优先播放已上传视频 */}
+              {active.kind === 'video' && (
+                active.videoUrl ? (
+                  <video
+                    controls
+                    controlsList="nodownload"
+                    style={{ width: '100%', maxHeight: 480, borderRadius: 8, background: '#000', marginBottom: 16 }}
+                    src={`${import.meta.env.BASE_URL}api/attachments/training-video/${active.videoUrl}`}
+                  />
+                ) : (
+                  <Alert
+                    style={{ marginBottom: 16 }}
+                    type="info"
+                    showIcon
+                    message="视频课时"
+                    description="该课时的视频暂未上传，请联系培训管理员在「培训管理 → 课时管理」中上传。"
+                  />
+                )
+              )}
+
+              {/* 正文：HTML 富文本渲染；纯文本内容按原样换行展示 */}
+              {contentIsHtml ? (
+                <div
+                  className="kb-rich-text"
+                  style={{ lineHeight: 1.9, color: '#333', fontSize: 15 }}
+                  dangerouslySetInnerHTML={{ __html: active.content }}
+                />
+              ) : (
+                <div style={{ lineHeight: 1.9, color: '#333', whiteSpace: 'pre-wrap' }}>
+                  {active.content || '（内容准备中）'}
+                </div>
+              )}
 
               {active.kind === 'quiz' && (
                 <Alert
@@ -188,16 +292,6 @@ export default function CourseDetail() {
                       去做练习
                     </Button>
                   }
-                />
-              )}
-              {active.kind === 'video' && (
-                <Alert
-                  style={{ marginTop: 20 }}
-                  type="info"
-                  showIcon
-                  icon={<PlayCircleOutlined />}
-                  message="视频课时"
-                  description="请在观看完视频后再点击「完成课时」。"
                 />
               )}
 

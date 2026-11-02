@@ -18,9 +18,17 @@ import {
   Typography,
   message,
 } from 'antd';
-import { AimOutlined, RiseOutlined } from '@ant-design/icons';
+import { AimOutlined, ClockCircleOutlined, RiseOutlined } from '@ant-design/icons';
 import { trainingApi, type TrainingProgress } from '../../api';
 import { KIND_LABELS, LevelTag, formatDateTime } from './shared';
+
+function formatLearningTime(sec: number): string {
+  if (sec < 60) return `${sec} 秒`;
+  if (sec < 3600) return `${Math.floor(sec / 60)} 分钟`;
+  const h = Math.floor(sec / 3600);
+  const m = Math.floor((sec % 3600) / 60);
+  return m > 0 ? `${h} 小时 ${m} 分` : `${h} 小时`;
+}
 
 const GOAL_OPTIONS = [
   { value: 'newbie', label: '✨ 新人上手 — 快速掌握客服基础' },
@@ -118,7 +126,12 @@ export default function Progress() {
         <h2 style={{ margin: 0 }}>
           <RiseOutlined /> 我的成长
         </h2>
-        <LevelTag level={data.level} />
+        <div style={{ display: 'flex', gap: 8, alignItems: 'center' }}>
+          <Tag icon={<ClockCircleOutlined />} color="processing" style={{ fontSize: 13, padding: '3px 10px' }}>
+            累计学习 {formatLearningTime(data.totalLearningSec)}
+          </Tag>
+          <LevelTag level={data.level} />
+        </div>
       </div>
 
       <Row gutter={16}>

@@ -241,10 +241,12 @@ export class TrainingService {
         summary: l.summary,
         content: l.content,
         kind: l.kind,
+        videoUrl: l.videoUrl ?? null,
         durationMin: l.durationMin,
         xpReward: l.xpReward,
         done: progressMap.get(l.id)?.done ?? false,
         note: progressMap.get(l.id)?.note ?? null,
+        durationSec: progressMap.get(l.id)?.durationSec ?? 0,
       })),
       finished:
         course.lessons.length > 0
@@ -252,16 +254,24 @@ export class TrainingService {
     };
   }
 
-  async completeLesson(user: AuthUser, lessonId: string, note?: string) {
+  async completeLesson(user: AuthUser, lessonId: string, note?: string, durationSec?: number) {
     const lesson = await this.prisma.trainingLesson.findUnique({
       where: { id: lessonId },
       include: { course: { select: { id: true, title: true } } },
     });
     if (!lesson) throw new NotFoundException('课时不存在');
+    const extraSec = Math.min(Math.max(Math.floor(durationSec ?? 0), 0), 7200);
     const existing = await this.prisma.trainingLessonProgress.findUnique({
       where: { userId_lessonId: { userId: user.id, lessonId } },
     });
     if (existing?.done) {
+      // 已完成仍允许补记学习时长
+      if (extraSec > 0) {
+        await this.prisma.trainingLessonProgress.update({
+          where: { id: existing.id },
+          data: { durationSec: { increment: extraSec } },
+        });
+      }
       return { alreadyDone: true, xpGained: 0, newBadges: [] as string[] };
     }
     await this.prisma.trainingLessonProgress.upsert({
@@ -272,13 +282,38 @@ export class TrainingService {
         courseId: lesson.courseId,
         done: true,
         note: note ?? null,
+        durationSec: extraSec,
         completedAt: new Date(),
       },
-      update: { done: true, note: note ?? undefined, completedAt: new Date() },
+      update: {
+        done: true,
+        note: note ?? undefined,
+        durationSec: { increment: extraSec },
+        completedAt: new Date(),
+      },
     });
     await this.grantXp(user.id, lesson.xpReward, `完成课时「${lesson.title}」`);
     const newBadges = await this.checkBadges(user.id);
     return { alreadyDone: false, xpGained: lesson.xpReward, newBadges };
+  }
+
+  /** 学习时长达标心跳：前端每 30 秒上报一次增量，服务端累计（单次上限 5 分钟防刷） */
+  async addLessonTime(user: AuthUser, lessonId: string, deltaSec: number) {
+    const sec = Math.min(Math.max(Math.floor(deltaSec ?? 0), 0), 300);
+    if (sec <= 0) return { durationSec: 0 };
+    const lesson = await this.prisma.trainingLesson.findUnique({ where: { id: lessonId } });
+    if (!lesson) throw new NotFoundException('课时不存在');
+    const progress = await this.prisma.trainingLessonProgress.upsert({
+      where: { userId_lessonId: { userId: user.id, lessonId } },
+      create: {
+        userId: user.id,
+        lessonId,
+        courseId: lesson.courseId,
+        durationSec: sec,
+      },
+      update: { durationSec: { increment: sec } },
+    });
+    return { durationSec: progress.durationSec };
   }
 
   // ──────────────────── 练习 ────────────────────
@@ -574,6 +609,10 @@ export class TrainingService {
       this.listCourses(user),
       this.prisma.trainingLessonProgress.findMany({ where: { userId, done: true }, select: { courseId: true } }),
     ]);
+    const learningTime = await this.prisma.trainingLessonProgress.aggregate({
+      where: { userId },
+      _sum: { durationSec: true },
+    });
     // 能力雷达：按 attempt.skillTags 汇总各能力的答题正确率
     const skillStat = new Map<string, { correct: number; total: number }>();
     for (const attempt of attempts) {
@@ -622,6 +661,7 @@ export class TrainingService {
         })),
       ].sort((a, b) => new Date(b.at).getTime() - new Date(a.at).getTime()).slice(0, 12),
       lessonDoneCount: lessonProgress.length,
+      totalLearningSec: learningTime._sum.durationSec ?? 0,
     };
   }
 

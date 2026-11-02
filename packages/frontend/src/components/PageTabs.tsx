@@ -52,6 +52,19 @@ const HRMS_LABELS: Record<string, string> = {
   'data-sources': '数据接入',
 };
 
+// 培训学院各分区标签
+const TRAINING_LABELS: Record<string, string> = {
+  courses: '课程中心',
+  practice: '刷题练习',
+  exams: '认证考试',
+  scenarios: '情景训练',
+  progress: '我的进度',
+  achievements: '成就徽章',
+  leaderboard: '排行榜',
+  community: '学习社区',
+  admin: '培训管理',
+};
+
 // 人事管理工作台每个分区都是独立路由，标签要显示到具体分区，
 // 否则「项目管理 / 排班管理」会挤成一堆同名标签。
 const HRMS_SECTION_LABELS: Record<string, string> = {
@@ -113,6 +126,13 @@ export function pathToLabel(pathname: string): string {
   }
   if (segs[0] === 'cost-comparison') {
     return segs[1] === 'trend' ? '月份成本对比' : '成本测算中心';
+  }
+  if (segs[0] === 'training') {
+    if (!segs[1]) return '培训学院';
+    if (segs[1] === 'courses' && segs[2]) return '课程详情';
+    if (segs[1] === 'exams' && segs[2]) return '参加考试';
+    if (segs[1] === 'scenarios' && segs[2]) return '情景演练';
+    return TRAINING_LABELS[segs[1]] || '培训学院';
   }
   if (segs[0] === 'iframe') return '嵌入页';
   return PATH_LABELS[segs[0]] || segs[0];
