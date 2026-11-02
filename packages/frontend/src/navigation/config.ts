@@ -24,6 +24,7 @@ export const BUILT_IN_NAVIGATION_ITEMS: BuiltInNavigationItem[] = [
   { key: '/training/progress', label: '我的成长', location: '培训学院', sortOrder: 50 },
   { key: '/training/achievements', label: '成就徽章', location: '培训学院', sortOrder: 60 },
   { key: '/training/community', label: '学习社区', location: '培训学院', sortOrder: 70 },
+  { key: '/training/leaderboard', label: '排行榜', location: '培训学院', sortOrder: 80 },
   { key: '/training/admin', label: '培训管理', location: '培训学院', sortOrder: 900 },
   { key: 'group-bi', label: '数据看板', location: '一级导航', sortOrder: 200 },
   { key: '/bi/commerce', label: 'BI 中心', location: '数据看板', sortOrder: 0 },

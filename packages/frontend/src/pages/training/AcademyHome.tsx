@@ -25,13 +25,6 @@ import {
 import { trainingApi, type TrainingOverview } from '../../api';
 import { LevelTag } from './shared';
 
-const GOAL_ICONS: Record<string, string> = {
-  sparkles: '✨',
-  'shield-check': '🛡️',
-  zap: '⚡',
-  crown: '👑',
-};
-
 export default function AcademyHome() {
   const navigate = useNavigate();
   const [data, setData] = useState<TrainingOverview | null>(null);
@@ -64,7 +57,7 @@ export default function AcademyHome() {
         <Row align="middle" gutter={24}>
           <Col flex="auto">
             <Typography.Title level={3} style={{ color: '#fff', margin: 0 }}>
-              你好，欢迎来到培训学院 🎓
+              你好，欢迎来到培训学院
             </Typography.Title>
             <div style={{ color: 'rgba(255,255,255,0.85)', marginTop: 8 }}>
               学课程 · 刷练习 · 考认证 · 练实战，一步步成为金牌客服
@@ -141,7 +134,7 @@ export default function AcademyHome() {
                     </Tag>
                     {a.title}
                   </span>
-                  <span style={{ color: a.passed ? '#52c41a' : '#faad14' }}>{a.score} 分 {a.passed ? '✓' : ''}</span>
+                  <span style={{ color: a.passed ? '#52c41a' : '#faad14' }}>{a.score} 分 {a.passed ? '通过' : ''}</span>
                 </div>
               ))}
             </div>
@@ -159,7 +152,7 @@ export default function AcademyHome() {
                 onMouseEnter={(e) => { e.currentTarget.style.background = '#f0f5ff'; }}
                 onMouseLeave={(e) => { e.currentTarget.style.background = 'transparent'; }}
               >
-                <span style={{ fontSize: 22 }}>{GOAL_ICONS[g.icon] ?? '🎯'}</span>
+                <span style={{ fontSize: 22, color: g.color || '#1677ff' }}>{g.name?.charAt(0) ?? '·'}</span>
                 <div>
                   <div style={{ fontWeight: 600 }}>{g.name}</div>
                   <div style={{ color: '#8c8c8c', fontSize: 12 }}>{g.desc}</div>

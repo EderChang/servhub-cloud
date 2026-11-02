@@ -179,6 +179,12 @@ export class TrainingController {
     return this.trainingService.badges(user as AuthenticatedUser);
   }
 
+  @Get('badge-templates')
+  @ApiOperation({ summary: '获取徽章模板列表（学习端渲染用）' })
+  listBadges() {
+    return this.trainingService.listBadges();
+  }
+
   // ── 社区 ──
   @Get('community/posts')
   @ApiOperation({ summary: '帖子列表（可按话题筛选）' })
@@ -431,5 +437,39 @@ export class TrainingAdminController {
       pageSize: pageSize ? Number(pageSize) : undefined,
       search: search || undefined,
     });
+  }
+
+  // ── 徽章管理 ──
+  @Get('badges')
+  @ApiOperation({ summary: '列出所有徽章模板' })
+  @RequirePermissions({ entity: 'Training', action: 'read' })
+  listBadges() {
+    return this.adminService.listBadges();
+  }
+
+  @Put('badges')
+  @ApiOperation({ summary: '新增/更新徽章模板' })
+  @RequirePermissions({ entity: 'Training', action: 'update' })
+  upsertBadge(
+    @Body() body: { id?: string; key?: string; name: string; description?: string; icon?: string; color?: string; status?: string; sortOrder?: number },
+  ) {
+    return this.adminService.upsertBadge(body);
+  }
+
+  @Delete('badges/:id')
+  @ApiOperation({ summary: '删除徽章模板' })
+  @RequirePermissions({ entity: 'Training', action: 'delete' })
+  deleteBadge(@Param('id') id: string) {
+    return this.adminService.deleteBadge(id);
+  }
+
+  // ── 社区帖子管理 ──
+  @Post('posts/batch')
+  @ApiOperation({ summary: '社区帖子批量操作（删除/置顶/改话题）' })
+  @RequirePermissions({ entity: 'Training', action: 'update' })
+  batchPosts(
+    @Body() body: { ids: string[]; action: 'delete' | 'pin' | 'hide'; pinned?: boolean; topic?: string },
+  ) {
+    return this.adminService.batchPosts(body);
   }
 }

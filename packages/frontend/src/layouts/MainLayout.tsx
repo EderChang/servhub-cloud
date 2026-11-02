@@ -684,6 +684,7 @@ export default function MainLayout() {
     addTrainingItem('/training/progress', '我的成长', 50, <RiseOutlined />);
     addTrainingItem('/training/achievements', '成就徽章', 60, <TrophyOutlined />);
     addTrainingItem('/training/community', '学习社区', 70, <TeamOutlined />);
+    addTrainingItem('/training/leaderboard', '排行榜', 80, <BarChartOutlined />);
     if (isAdmin || hasPermission('Training', 'update')) {
       addTrainingItem('/training/admin', '培训管理', 900, <SettingOutlined />);
     }
@@ -809,7 +810,10 @@ export default function MainLayout() {
     }
 
     // 渲染自定义分组。管理员可看到空分组，普通用户只看到有权访问页面的分组。
-    const systemGroups = new Set(['group-entities', 'group-bi', 'group-hrms', 'group-admin', 'group-collab', 'group-analysis']);
+    const systemGroups = new Set([
+      'group-entities', 'group-collab', 'group-bi', 'group-analysis',
+      'group-hrms', 'group-training', 'group-admin',
+    ]);
     const allGroupSettings = navigationSettings.items.filter((item) => item.key.startsWith('group-'));
     allGroupSettings.forEach((groupSetting) => {
       if (systemGroups.has(groupSetting.key)) return;

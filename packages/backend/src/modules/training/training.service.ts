@@ -721,6 +721,10 @@ export class TrainingService {
 
   // ──────────────────── 成就 ────────────────────
 
+  async listBadges() {
+    return this.prisma.trainingBadge.findMany({ orderBy: [{ sortOrder: 'asc' }] });
+  }
+
   async badges(user: AuthUser) {
     const earned = await this.prisma.trainingUserBadge.findMany({
       where: { userId: user.id },

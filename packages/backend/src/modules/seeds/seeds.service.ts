@@ -805,5 +805,35 @@ private async seedCustomerEntity(tx: any) {
     } catch (err) {
       this.logger.warn(`导航菜单项补齐失败（不影响主流程）: ${err instanceof Error ? err.message : String(err)}`);
     }
+
+    // ── 培训学院：初始化 12 个内置成就徽章 ──
+    try {
+      const badgeSeeds = [
+        { key: 'lesson1',     name: '初窥门径',  description: '完成第 1 个课时',     color: '#1677ff', icon: 'MedalOutlined',    sortOrder: 0  },
+        { key: 'lesson10',    name: '学而不倦',  description: '累计完成 10 个课时',  color: '#13c2c2', icon: 'BookOutlined',     sortOrder: 10 },
+        { key: 'course1',     name: '毕业首证',  description: '完整学完 1 门课程',   color: '#722ed1', icon: 'TrophyOutlined',    sortOrder: 20 },
+        { key: 'practice50',  name: '百炼成钢',  description: '累计练习答题 50 道',  color: '#fa8c16', icon: 'EditOutlined',      sortOrder: 30 },
+        { key: 'perfect',     name: '完美答卷',  description: '练习中拿过一次全对',  color: '#f5222d', icon: 'CheckCircleOutlined', sortOrder: 40 },
+        { key: 'exam',        name: '持证上岗',  description: '首次通过一场认证考试', color: '#52c41a', icon: 'AuditOutlined',    sortOrder: 50 },
+        { key: 'exam90',      name: '状元及第',  description: '考试取得 90 分以上',  color: '#faad14', icon: 'StarFilled',        sortOrder: 60 },
+        { key: 'train3',      name: '实战精英',  description: '实战训练获得 3 星评价', color: '#1677ff', icon: 'CustomerServiceOutlined', sortOrder: 70 },
+        { key: 'trainall',    name: '全能战士',  description: '全部实战训练达到 2 星', color: '#722ed1', icon: 'ThunderboltOutlined', sortOrder: 80 },
+        { key: 'xp500',       name: '经验丰富',  description: '累计经验值达到 500',   color: '#fa8c16', icon: 'RiseOutlined',      sortOrder: 90 },
+        { key: 'post',        name: '乐于分享',  description: '在社区发布第一个帖子', color: '#13c2c2', icon: 'MessageOutlined',  sortOrder: 100 },
+        { key: 'popular',     name: '人气之星',  description: '帖子获得 10 个以上点赞', color: '#eb2f96', icon: 'LikeOutlined',   sortOrder: 110 },
+      ];
+      let upserted = 0;
+      for (const b of badgeSeeds) {
+        await this.prisma.trainingBadge.upsert({
+          where: { key: b.key },
+          create: { ...b, status: 'published' },
+          update: b,
+        });
+        upserted++;
+      }
+      if (upserted > 0) this.logger.log(`🎖️ 培训徽章初始化完成: ${upserted} 个内置徽章已就绪`);
+    } catch (err) {
+      this.logger.warn(`培训徽章初始化失败（不影响主流程）: ${err instanceof Error ? err.message : String(err)}`);
+    }
   }
 }

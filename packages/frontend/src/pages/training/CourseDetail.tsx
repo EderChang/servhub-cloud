@@ -4,20 +4,29 @@ import { useNavigate, useParams } from 'react-router-dom';
 import { Alert, Button, Card, Empty, Input, Skeleton, Tag, Typography, message } from 'antd';
 import {
   ArrowLeftOutlined,
+  BookOutlined,
   CheckCircleOutlined,
   CheckOutlined,
   ClockCircleOutlined,
+  CustomerServiceOutlined,
   EditOutlined,
+  FileTextOutlined,
+  FormOutlined,
+  MessageOutlined,
+  PlayCircleOutlined,
+  QuestionCircleOutlined,
+  VideoCameraOutlined,
 } from '@ant-design/icons';
 import { trainingApi, type TrainingCourseDetail, type TrainingLessonItem } from '../../api';
 import { BADGE_NAME_MAP, KIND_LABELS, LEVEL_NAMES, celebrateBadges } from './shared';
 import '../../components/rich-text.css';
 
-const KIND_ICON: Record<string, string> = {
-  reading: '📖',
-  video: '🎬',
-  dialogue: '💬',
-  quiz: '✏️',
+// 课时类型 → antd Icon（SVG）
+const KIND_ICON: Record<string, React.ReactNode> = {
+  reading: <BookOutlined />,
+  video: <VideoCameraOutlined />,
+  dialogue: <CustomerServiceOutlined />,
+  quiz: <FormOutlined />,
 };
 
 function fmtSec(total: number): string {
@@ -154,14 +163,14 @@ export default function CourseDetail() {
         <Button icon={<ArrowLeftOutlined />} onClick={() => navigate('/training/courses')} />
         <div style={{ flex: 1 }}>
           <Typography.Title level={3} style={{ margin: 0 }}>
-            <span style={{ marginRight: 10 }}>{course.icon || '📚'}</span>
+            <span style={{ marginRight: 10 }}>{course.icon || '教程'}</span>
             {course.title}
           </Typography.Title>
           <div style={{ marginTop: 4, display: 'flex', gap: 8, flexWrap: 'wrap' }}>
             <Tag color="blue">{LEVEL_NAMES[course.level] ?? `L${course.level}`}</Tag>
             <Tag>{course.category}</Tag>
             <Tag bordered={false}>{doneCount}/{course.lessons.length} 课时</Tag>
-            {course.finished && <Tag color="success">✓ 已学完</Tag>}
+            {course.finished && <Tag color="success">已学完</Tag>}
             {course.skills.map((s) => <Tag key={s} bordered={false} color="blue">{s}</Tag>)}
           </div>
         </div>
@@ -212,7 +221,7 @@ export default function CourseDetail() {
                   overflow: 'hidden',
                   textOverflow: 'ellipsis',
                 }}>
-                  {KIND_ICON[l.kind] ?? '📄'} {l.title}
+                  {KIND_ICON[l.kind] ?? <FileTextOutlined />} {l.title}
                 </div>
                 <div style={{ color: '#8c8c8c', fontSize: 12 }}>
                   {KIND_LABELS[l.kind] ?? l.kind} · {l.durationMin} 分钟
@@ -312,7 +321,7 @@ export default function CourseDetail() {
                       <CheckOutlined /> 已完成 · {active.xpReward} XP
                     </Tag>
                     {isLast && course.finished && (
-                      <span style={{ color: '#52c41a', alignSelf: 'center' }}>🎉 恭喜学完本课程！</span>
+                      <span style={{ color: '#52c41a', alignSelf: 'center' }}>已完成本课程，继续加油！</span>
                     )}
                   </div>
                 ) : (

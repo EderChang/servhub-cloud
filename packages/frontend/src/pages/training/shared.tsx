@@ -1,6 +1,6 @@
 // 培训学院共享小组件与常量
 import { Modal, Tag } from 'antd';
-import { TrophyOutlined } from '@ant-design/icons';
+import { MedalOutlined, StarFilled, TrophyOutlined } from '@ant-design/icons';
 
 export const LEVEL_COLORS = ['#8c8c8c', '#1677ff', '#13c2c2', '#722ed1', '#fa8c16', '#f5222d'];
 
@@ -31,8 +31,10 @@ export function LevelTag({ level, size }: { level: { level: number; name: string
 export function Stars({ value, size = 14 }: { value: number; size?: number }) {
   return (
     <span style={{ color: '#faad14', fontSize: size, letterSpacing: 2 }}>
-      {'★'.repeat(value)}
-      <span style={{ color: '#d9d9d9' }}>{'★'.repeat(Math.max(0, 3 - value))}</span>
+      {Array.from({ length: value }).map((_, i) => <StarFilled key={i} />)}
+      <span style={{ color: '#d9d9d9' }}>
+        {Array.from({ length: Math.max(0, 3 - value) }).map((_, i) => <StarFilled key={`e-${i}`} />)}
+      </span>
     </span>
   );
 }
@@ -41,13 +43,13 @@ export function Stars({ value, size = 14 }: { value: number; size?: number }) {
 export function celebrateBadges(newBadges: string[], badgeNames: Map<string, string>) {
   if (!newBadges.length) return;
   Modal.success({
-    title: '恭喜解锁新徽章！',
+    title: '恭喜解锁新徽章',
     icon: <TrophyOutlined style={{ color: '#faad14' }} />,
     content: (
       <div style={{ marginTop: 12, display: 'flex', flexWrap: 'wrap', gap: 8 }}>
         {newBadges.map((key) => (
           <Tag color="gold" key={key} style={{ fontSize: 14, padding: '4px 10px' }}>
-            🏅 {badgeNames.get(key) ?? key}
+            <MedalOutlined style={{ marginRight: 6 }} />{badgeNames.get(key) ?? key}
           </Tag>
         ))}
       </div>

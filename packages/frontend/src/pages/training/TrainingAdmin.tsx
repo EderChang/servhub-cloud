@@ -35,12 +35,16 @@ import {
   EyeOutlined,
   FileAddOutlined,
   FileTextOutlined,
+  LikeOutlined,
+  MedalOutlined,
+  MessageOutlined,
   PlusOutlined,
   QuestionCircleOutlined,
   ReloadOutlined,
   RocketOutlined,
   StopOutlined,
   TeamOutlined,
+  TrophyOutlined,
   UploadOutlined,
   VideoCameraOutlined,
 } from '@ant-design/icons';
@@ -55,11 +59,13 @@ import {
   type TrainingAdminDashboard,
   type TrainingAdminExam,
   type TrainingAdminLearner,
+  type TrainingAdminPost,
   type TrainingAdminQuestion,
+  type TrainingBadgeAdmin,
 } from '../../api';
-import { KIND_LABELS, LEVEL_NAMES, QUESTION_TYPE_LABELS, formatDateTime } from './shared';
+import { KIND_LABELS, LEVEL_NAMES, QUESTION_TYPE_LABELS, Stars, formatDateTime } from './shared';
 
-const ICON_OPTIONS = ['📚', '🎯', '💬', '🚀', '🛠️', '📊', '🤝', '🧭', '🎓', '⚡'].map((v) => ({ value: v, label: v }));
+const ICON_OPTIONS = ['A', 'B', 'C', 'D', 'E', 'F', 'G', 'H', 'I', 'J'].map((v) => ({ value: v, label: v }));
 const COLOR_OPTIONS = ['#1677ff', '#13c2c2', '#722ed1', '#fa8c16', '#52c41a', '#eb2f96', '#f5222d', '#faad14'].map((v) => ({ value: v, label: v }));
 
 const STATUS_COLORS: Record<string, string> = {
@@ -148,7 +154,7 @@ function DashboardTab() {
                   <Tag bordered={false}>{a.kind === 'practice' ? '练习' : a.kind === 'exam' ? '考试' : '训练'}</Tag>
                   {a.userName} · {a.title}
                 </span>
-                <span style={{ color: a.passed ? '#52c41a' : '#faad14', flexShrink: 0 }}>{a.score} 分 {a.passed ? '✓' : ''}</span>
+                <span style={{ color: a.passed ? '#52c41a' : '#faad14', flexShrink: 0 }}>{a.score} 分 {a.passed ? '通过' : ''}</span>
               </div>
             ))}
           </Card>
@@ -303,7 +309,7 @@ function CourseTab() {
       });
     } else {
       form.resetFields();
-      form.setFieldsValue({ level: 1, icon: '📚', color: '#1677ff', status: 'published' });
+      form.setFieldsValue({ level: 1, icon: '', color: '#1677ff', status: 'published' });
     }
     setEditOpen(true);
   };
@@ -364,7 +370,7 @@ function CourseTab() {
       dataIndex: 'title',
       render: (_, c) => (
         <Space>
-          <span style={{ fontSize: 18 }}>{c.icon}</span>
+          <span style={{ fontSize: 18, color: c.color }}>{c.icon || <BookOutlined />}</span>
           <div>
             <div style={{ fontWeight: 600 }}>{c.title}</div>
             <Typography.Text type="secondary" style={{ fontSize: 12 }} ellipsis>{c.summary}</Typography.Text>
@@ -476,7 +482,7 @@ function CourseTab() {
           </Form.Item>
           <Row gutter={12}>
             <Col span={8}>
-              <Form.Item name="icon" label="图标" initialValue="📚">
+              <Form.Item name="icon" label="图标" initialValue="">
                 <Select options={ICON_OPTIONS} />
               </Form.Item>
             </Col>
@@ -895,7 +901,7 @@ function QuestionTab() {
       ),
     },
     { title: '技能标签', dataIndex: 'skillTag', width: 100, render: (t: string) => t ? <Tag color="cyan" bordered={false}>{t}</Tag> : '-' },
-    { title: '难度', dataIndex: 'difficulty', width: 70, render: (d: number) => '★'.repeat(d) },
+    { title: '难度', dataIndex: 'difficulty', width: 70, render: (d: number) => <Stars value={Math.min(d, 3)} /> },
     {
       title: '状态',
       dataIndex: 'status',
@@ -1385,6 +1391,422 @@ function LearnerTab() {
   );
 }
 
+// ════════════════════ Tab 6：成就徽章管理 ════════════════════
+
+function BadgeTab() {
+  const [badges, setBadges] = useState<TrainingBadgeAdmin[] | null>(null);
+  const [editOpen, setEditOpen] = useState(false);
+  const [editing, setEditing] = useState<TrainingBadgeAdmin | null>(null);
+  const [saving, setSaving] = useState(false);
+  const [form] = Form.useForm();
+
+  const load = useCallback(() => {
+    trainingAdminApi.listBadges().then(setBadges).catch(() => message.error('徽章加载失败'));
+  }, []);
+
+  useEffect(() => { load(); }, [load]);
+
+  const openEdit = (b: TrainingBadgeAdmin | null) => {
+    setEditing(b);
+    if (b) {
+      form.setFieldsValue({
+        key: b.key, name: b.name, description: b.description,
+        icon: b.icon, color: b.color, status: b.status, sortOrder: b.sortOrder,
+      });
+    } else {
+      form.resetFields();
+      form.setFieldsValue({ status: 'published', sortOrder: 0, icon: 'Medal', color: '#faad14' });
+    }
+    setEditOpen(true);
+  };
+
+  const handleSave = async () => {
+    const v = await form.validateFields();
+    setSaving(true);
+    try {
+      await trainingAdminApi.upsertBadge({ id: editing?.id, ...v });
+      message.success(editing ? '徽章已更新' : '徽章已创建');
+      setEditOpen(false);
+      load();
+    } catch {
+      message.error('保存失败');
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  const handleDelete = async (b: TrainingBadgeAdmin) => {
+    try {
+      await trainingAdminApi.deleteBadge(b.id);
+      message.success('已删除');
+      load();
+    } catch {
+      message.error('删除失败');
+    }
+  };
+
+  const renderIcon = (icon: string) => {
+    if (!icon) return <MedalOutlined />;
+    // 尝试把 icon 字段作为简单字符/短文本展示，或降级为图标
+    return <span style={{ fontSize: 16 }}>{icon.length <= 4 ? icon : <MedalOutlined />}</span>;
+  };
+
+  const columns: ColumnsType<TrainingBadgeAdmin> = [
+    {
+      title: '图标',
+      dataIndex: 'icon',
+      width: 70,
+      render: (_, b) => (
+        <Tag bordered={false} color={b.color} style={{ width: 36, height: 36, display: 'inline-flex', alignItems: 'center', justifyContent: 'center', borderRadius: 8 }}>
+          {renderIcon(b.icon)}
+        </Tag>
+      ),
+    },
+    { title: 'key', dataIndex: 'key', width: 150, render: (k: string) => <Typography.Text code>{k}</Typography.Text> },
+    {
+      title: '名称',
+      dataIndex: 'name',
+      render: (_, b) => (
+        <div>
+          <div style={{ fontWeight: 600 }}>{b.name}</div>
+          <Typography.Text type="secondary" style={{ fontSize: 12 }} ellipsis>{b.description || '-'}</Typography.Text>
+        </div>
+      ),
+    },
+    {
+      title: '颜色',
+      dataIndex: 'color',
+      width: 90,
+      render: (c: string) => <Tag color={c}>{c || '-'}</Tag>,
+    },
+    {
+      title: '状态',
+      dataIndex: 'status',
+      width: 90,
+      render: (s: string) => <Tag color={STATUS_COLORS[s] ?? 'default'}>{STATUS_LABELS[s] ?? s}</Tag>,
+    },
+    { title: '排序', dataIndex: 'sortOrder', width: 80 },
+    {
+      title: '操作',
+      width: 130,
+      render: (_, b) => (
+        <Space size={4}>
+          <Button size="small" type="link" icon={<EditOutlined />} onClick={() => openEdit(b)}>编辑</Button>
+          <Popconfirm title="确定删除该徽章？" onConfirm={() => handleDelete(b)}>
+            <Button size="small" type="link" danger icon={<DeleteOutlined />} />
+          </Popconfirm>
+        </Space>
+      ),
+    },
+  ];
+
+  return (
+    <div>
+      <Space wrap style={{ marginBottom: 12 }}>
+        <Button type="primary" icon={<PlusOutlined />} onClick={() => openEdit(null)}>新增徽章</Button>
+        <Button icon={<ReloadOutlined />} onClick={load} />
+      </Space>
+      <Table
+        rowKey="id"
+        loading={!badges}
+        dataSource={badges ?? []}
+        columns={columns}
+        pagination={false}
+      />
+
+      <Modal
+        title={editing ? '编辑徽章' : '新增徽章'}
+        open={editOpen}
+        onCancel={() => setEditOpen(false)}
+        onOk={handleSave}
+        confirmLoading={saving}
+        okText="保存"
+        cancelText="取消"
+        destroyOnClose
+        width={520}
+      >
+        <Form form={form} layout="vertical" preserve={false}>
+          <Row gutter={12}>
+            <Col span={12}>
+              <Form.Item name="key" label="key（唯一标识）" rules={[{ required: true, message: '请输入 key' }]}>
+                <Input placeholder="如：lesson1" maxLength={32} disabled={!!editing} />
+              </Form.Item>
+            </Col>
+            <Col span={12}>
+              <Form.Item name="name" label="徽章名称" rules={[{ required: true, message: '请输入名称' }]}>
+                <Input placeholder="如：初窥门径" maxLength={30} />
+              </Form.Item>
+            </Col>
+          </Row>
+          <Form.Item name="description" label="徽章描述">
+            <Input.TextArea autoSize={{ minRows: 2, maxRows: 4 }} maxLength={200} />
+          </Form.Item>
+          <Row gutter={12}>
+            <Col span={8}>
+              <Form.Item name="icon" label="图标（文字或字符）" initialValue="Medal">
+                <Input placeholder="Medal / 🏅" maxLength={12} />
+              </Form.Item>
+            </Col>
+            <Col span={8}>
+              <Form.Item name="color" label="主题色" initialValue="#faad14">
+                <Select options={COLOR_OPTIONS} />
+              </Form.Item>
+            </Col>
+            <Col span={8}>
+              <Form.Item name="status" label="状态" initialValue="published">
+                <Select options={[{ value: 'published', label: '已发布' }, { value: 'hidden', label: '隐藏' }]} />
+              </Form.Item>
+            </Col>
+          </Row>
+          <Form.Item name="sortOrder" label="排序权重" initialValue={0}>
+            <InputNumber min={0} style={{ width: '100%' }} />
+          </Form.Item>
+        </Form>
+      </Modal>
+    </div>
+  );
+}
+
+// ════════════════════ Tab 7：学习社区管理 ════════════════════
+
+const COMMUNITY_TOPIC_OPTIONS = ['经验分享', '问答', '案例讨论', '求助', '活动', '其他'];
+
+function CommunityTab() {
+  const [posts, setPosts] = useState<TrainingAdminPost[] | null>(null);
+  const [loading, setLoading] = useState(false);
+  const [selectedKeys, setSelectedKeys] = useState<React.Key[]>([]);
+  const [editOpen, setEditOpen] = useState(false);
+  const [editing, setEditing] = useState<TrainingAdminPost | null>(null);
+  const [saving, setSaving] = useState(false);
+  const [batchTopicOpen, setBatchTopicOpen] = useState(false);
+  const [batchLoading, setBatchLoading] = useState(false);
+  const [form] = Form.useForm();
+  const [batchForm] = Form.useForm();
+
+  const load = useCallback(() => {
+    setLoading(true);
+    trainingAdminApi.listPosts()
+      .then(setPosts)
+      .catch(() => message.error('帖子加载失败'))
+      .finally(() => setLoading(false));
+  }, []);
+
+  useEffect(() => { load(); }, [load]);
+
+  const doBatch = async (action: 'delete' | 'pin' | 'hide', extra?: { topic?: string }) => {
+    setBatchLoading(true);
+    try {
+      const res = await trainingAdminApi.batchPosts({
+        ids: selectedKeys as string[],
+        action,
+        ...(action === 'pin' ? { pinned: true } : undefined),
+        ...(action === 'hide' ? { pinned: false } : undefined),
+        topic: extra?.topic,
+      });
+      message.success(`批量操作完成，影响 ${res.affected} 条帖子`);
+      setSelectedKeys([]);
+      setBatchTopicOpen(false);
+      batchForm.resetFields();
+      load();
+    } catch {
+      message.error('批量操作失败');
+    } finally {
+      setBatchLoading(false);
+    }
+  };
+
+  const openEdit = (p: TrainingAdminPost | null) => {
+    setEditing(p);
+    if (p) {
+      form.setFieldsValue({ title: p.title, body: p.body, topic: p.topic, pinned: p.pinned });
+    } else {
+      form.resetFields();
+      form.setFieldsValue({ topic: '经验分享', pinned: false });
+    }
+    setEditOpen(true);
+  };
+
+  const handleSave = async () => {
+    if (!editing) { message.warning('只能编辑已有帖子'); return; }
+    const v = await form.validateFields();
+    setSaving(true);
+    try {
+      await trainingAdminApi.upsertPost({ id: editing.id, ...v });
+      message.success('帖子已更新');
+      setEditOpen(false);
+      load();
+    } catch {
+      message.error('保存失败');
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  const handleDelete = async (p: TrainingAdminPost) => {
+    try {
+      await trainingAdminApi.deletePost(p.id);
+      message.success('已删除');
+      load();
+    } catch {
+      message.error('删除失败');
+    }
+  };
+
+  const columns: ColumnsType<TrainingAdminPost> = [
+    {
+      title: '帖子标题',
+      dataIndex: 'title',
+      render: (_, p) => (
+        <Space size={4}>
+          {p.pinned && <Tag color="gold" bordered={false}><TrophyOutlined /> 置顶</Tag>}
+          <Typography.Text strong style={{ cursor: 'pointer' }}>{p.title}</Typography.Text>
+        </Space>
+      ),
+    },
+    {
+      title: '话题',
+      dataIndex: 'topic',
+      width: 110,
+      render: (t: string) => t ? <Tag color="blue">{t}</Tag> : '-',
+    },
+    { title: '作者', dataIndex: 'authorName', width: 120 },
+    {
+      title: '互动',
+      width: 160,
+      render: (_, p) => (
+        <Space size={12}>
+          <span><LikeOutlined /> {p.likeCount}</span>
+          <span><MessageOutlined /> {p.commentCount}</span>
+        </Space>
+      ),
+    },
+    {
+      title: '发布时间',
+      dataIndex: 'createdAt',
+      width: 150,
+      render: (v: string) => <Typography.Text type="secondary" style={{ fontSize: 12 }}>{formatDateTime(v)}</Typography.Text>,
+    },
+    {
+      title: '操作',
+      width: 140,
+      render: (_, p) => (
+        <Space size={4}>
+          <Button size="small" type="link" icon={<EditOutlined />} onClick={() => openEdit(p)}>编辑</Button>
+          <Popconfirm title="确定删除该帖子？" onConfirm={() => handleDelete(p)}>
+            <Button size="small" type="link" danger icon={<DeleteOutlined />} />
+          </Popconfirm>
+        </Space>
+      ),
+    },
+  ];
+
+  return (
+    <div>
+      <Space wrap style={{ marginBottom: 12 }}>
+        <Button icon={<ReloadOutlined />} onClick={load} />
+        {selectedKeys.length > 0 && (
+          <>
+            <Button loading={batchLoading} onClick={() => doBatch('pin')}>批量置顶（{selectedKeys.length}）</Button>
+            <Button loading={batchLoading} onClick={() => doBatch('hide')}>批量取消置顶</Button>
+            <Button loading={batchLoading} onClick={() => setBatchTopicOpen(true)}>批量改话题</Button>
+            <Popconfirm
+              title={`确定删除选中的 ${selectedKeys.length} 条帖子？此操作不可恢复`}
+              onConfirm={() => doBatch('delete')}
+              okButtonProps={{ danger: true }}
+            >
+              <Button danger loading={batchLoading}>批量删除</Button>
+            </Popconfirm>
+          </>
+        )}
+      </Space>
+      <Table
+        rowKey="id"
+        loading={loading}
+        dataSource={posts ?? []}
+        columns={columns}
+        pagination={false}
+        rowSelection={{ selectedRowKeys: selectedKeys, onChange: setSelectedKeys }}
+      />
+
+      {/* 编辑帖子 */}
+      <Modal
+        title={editing ? '编辑帖子' : '新建帖子'}
+        open={editOpen}
+        onCancel={() => setEditOpen(false)}
+        onOk={handleSave}
+        confirmLoading={saving}
+        okText="保存"
+        cancelText="取消"
+        width={560}
+        destroyOnClose
+      >
+        <Form form={form} layout="vertical" preserve={false}>
+          <Form.Item name="title" label="标题" rules={[{ required: true, message: '请输入标题' }]}>
+            <Input maxLength={80} />
+          </Form.Item>
+          <Row gutter={12}>
+            <Col span={14}>
+              <Form.Item name="topic" label="话题">
+                <Select options={COMMUNITY_TOPIC_OPTIONS.map((t) => ({ value: t, label: t }))} />
+              </Form.Item>
+            </Col>
+            <Col span={10}>
+              <Form.Item name="pinned" label="置顶" valuePropName="checked">
+                <Select options={[{ value: true, label: '置顶' }, { value: false, label: '不置顶' }]} />
+              </Form.Item>
+            </Col>
+          </Row>
+          <Form.Item name="body" label="正文">
+            <Input.TextArea autoSize={{ minRows: 5, maxRows: 14 }} maxLength={2000} />
+          </Form.Item>
+        </Form>
+      </Modal>
+
+      {/* 批量改话题 */}
+      <Modal
+        title={`批量修改话题（已选 ${selectedKeys.length} 条）`}
+        open={batchTopicOpen}
+        onCancel={() => setBatchTopicOpen(false)}
+        okText="应用"
+        cancelText="取消"
+        confirmLoading={batchLoading}
+        onOk={async () => {
+          const v = await batchForm.validateFields();
+          if (!v.topic?.trim()) { message.warning('请填写目标话题'); return; }
+          // 复用 batchPosts 的 action 字段为 pin，携带 topic 给后端 update 分支
+          setBatchLoading(true);
+          try {
+            const res = await trainingAdminApi.batchPosts({ ids: selectedKeys as string[], action: 'pin', topic: v.topic.trim() });
+            message.success(`已批量更新 ${res.affected} 条帖子的话题`);
+            setSelectedKeys([]);
+            setBatchTopicOpen(false);
+            batchForm.resetFields();
+            load();
+          } catch {
+            message.error('批量操作失败');
+          } finally {
+            setBatchLoading(false);
+          }
+        }}
+        destroyOnClose
+      >
+        <Alert type="info" showIcon style={{ marginBottom: 12 }} message="将所选帖子的话题统一修改为指定值" />
+        <Form form={batchForm} layout="vertical" preserve={false}>
+          <Form.Item name="topic" label="目标话题" rules={[{ required: true, message: '请输入或选择话题' }]}>
+            <Select
+              showSearch
+              allowClear
+              placeholder="输入或选择话题"
+              options={COMMUNITY_TOPIC_OPTIONS.map((t) => ({ value: t, label: t }))}
+              filterOption={(input, option) => (option?.value as string)?.includes(input)}
+            />
+          </Form.Item>
+        </Form>
+      </Modal>
+    </div>
+  );
+}
+
 // ════════════════════ 主页面 ════════════════════
 
 export default function TrainingAdmin() {
@@ -1402,11 +1824,13 @@ export default function TrainingAdmin() {
           value={tab}
           onChange={(v) => setTab(v as string)}
           options={[
-            { value: 'dashboard', label: '📊 总览统计' },
-            { value: 'courses', label: '📚 课程管理' },
-            { value: 'questions', label: '✏️ 题库审核' },
-            { value: 'exams', label: '📝 试卷管理' },
-            { value: 'learners', label: '👥 学习者数据' },
+            { value: 'dashboard', label: '总览统计' },
+            { value: 'courses', label: '课程管理' },
+            { value: 'questions', label: '题库审核' },
+            { value: 'exams', label: '试卷管理' },
+            { value: 'learners', label: '学习者数据' },
+            { value: 'badges', label: '成就徽章' },
+            { value: 'community', label: '学习社区' },
           ]}
           style={{ marginBottom: 16 }}
         />
@@ -1415,6 +1839,8 @@ export default function TrainingAdmin() {
         {tab === 'questions' && <QuestionTab />}
         {tab === 'exams' && <ExamTab />}
         {tab === 'learners' && <LearnerTab />}
+        {tab === 'badges' && <BadgeTab />}
+        {tab === 'community' && <CommunityTab />}
       </Card>
     </div>
   );

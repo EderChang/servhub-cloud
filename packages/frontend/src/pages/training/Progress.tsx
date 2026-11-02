@@ -20,7 +20,7 @@ import {
 } from 'antd';
 import { AimOutlined, ClockCircleOutlined, RiseOutlined } from '@ant-design/icons';
 import { trainingApi, type TrainingProgress } from '../../api';
-import { KIND_LABELS, LevelTag, formatDateTime } from './shared';
+import { KIND_LABELS, LevelTag, Stars, formatDateTime } from './shared';
 
 function formatLearningTime(sec: number): string {
   if (sec < 60) return `${sec} 秒`;
@@ -31,10 +31,10 @@ function formatLearningTime(sec: number): string {
 }
 
 const GOAL_OPTIONS = [
-  { value: 'newbie', label: '✨ 新人上手 — 快速掌握客服基础' },
-  { value: 'quality', label: '🛡️ 服务质量 — 提升沟通与满意度' },
-  { value: 'efficiency', label: '⚡ 效率达人 — 缩短处理时长' },
-  { value: 'expert', label: '👑 资深专家 — 冲击高级认证' },
+  { value: 'newbie', label: '新人上手 — 快速掌握客服基础' },
+  { value: 'quality', label: '服务质量 — 提升沟通与满意度' },
+  { value: 'efficiency', label: '效率达人 — 缩短处理时长' },
+  { value: 'expert', label: '资深专家 — 冲击高级认证' },
 ];
 
 const LEVEL_OPTIONS = [
@@ -219,7 +219,7 @@ export default function Progress() {
                     <span>
                       <span style={{ color: r.passed ? '#52c41a' : '#faad14' }}>{v} 分</span>
                       {typeof r.stars === 'number' && r.stars > 0 && (
-                        <span style={{ color: '#faad14', marginLeft: 6 }}>{'★'.repeat(r.stars)}</span>
+                        <span style={{ marginLeft: 6 }}><Stars value={r.stars} /></span>
                       )}
                     </span>
                   ),

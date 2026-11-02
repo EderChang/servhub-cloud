@@ -415,6 +415,64 @@ export class TrainingAdminService {
     return { deleted: true };
   }
 
+  // ──────────────────── 徽章管理 ────────────────────
+
+  async listBadges() {
+    return this.prisma.trainingBadge.findMany({ orderBy: [{ status: 'asc' }, { sortOrder: 'asc' }] });
+  }
+
+  async upsertBadge(body: { id?: string; key?: string; name: string; description?: string; icon?: string; color?: string; status?: string; sortOrder?: number }) {
+    if (!body.name?.trim()) throw new BadRequestException('徽章名称不能为空');
+    if (body.id) {
+      // 编辑：key 不允许修改（因为是唯一标识且 TrainingUserBadge 引用它）
+      const data: any = { name: body.name.trim() };
+      if (body.description !== undefined) data.description = body.description;
+      if (body.icon !== undefined) data.icon = body.icon || '';
+      if (body.color !== undefined) data.color = body.color || '#faad14';
+      if (body.status !== undefined) data.status = body.status;
+      if (body.sortOrder !== undefined) data.sortOrder = body.sortOrder;
+      return this.prisma.trainingBadge.update({ where: { id: body.id }, data });
+    }
+    if (!body.key?.trim()) throw new BadRequestException('徽章唯一标识 key 不能为空');
+    return this.prisma.trainingBadge.create({
+      data: {
+        key: body.key.trim(),
+        name: body.name.trim(),
+        description: body.description ?? '',
+        icon: body.icon || '',
+        color: body.color || '#faad14',
+        status: body.status ?? 'published',
+        sortOrder: body.sortOrder ?? 0,
+      },
+    });
+  }
+
+  async deleteBadge(id: string) {
+    // 删除徽章模板前先清理所有用户获得记录
+    const badge = await this.prisma.trainingBadge.findUnique({ where: { id } });
+    if (!badge) throw new NotFoundException('徽章不存在');
+    await this.prisma.trainingUserBadge.deleteMany({ where: { badgeKey: badge.key } });
+    return this.prisma.trainingBadge.delete({ where: { id } });
+  }
+
+  // ──────────────────── 社区帖子管理 ────────────────────
+
+  async batchPosts(body: { ids: string[]; action: 'delete' | 'pin' | 'hide'; pinned?: boolean; topic?: string }) {
+    if (!body.ids?.length) throw new BadRequestException('请选择帖子');
+    if (body.action === 'delete') {
+      await this.prisma.trainingComment.deleteMany({ where: { postId: { in: body.ids } } });
+      const r = await this.prisma.trainingPost.deleteMany({ where: { id: { in: body.ids } } });
+      return { affected: r.count };
+    }
+    const data: any = {};
+    if (body.action === 'pin') data.pinned = body.pinned ?? true;
+    if (body.action === 'hide') data.pinned = false; // 简化：hide 等同于取消置顶；或可后续加 status 字段
+    if (body.topic?.trim()) data.topic = body.topic.trim();
+    if (Object.keys(data).length === 0) throw new BadRequestException('请至少指定一项操作');
+    const r = await this.prisma.trainingPost.updateMany({ where: { id: { in: body.ids } }, data });
+    return { affected: r.count };
+  }
+
   // ──────────────────── 学习者数据 ────────────────────
 
   async learners(query: { page?: number; pageSize?: number; search?: string }) {

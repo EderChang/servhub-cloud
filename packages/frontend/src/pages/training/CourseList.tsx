@@ -53,7 +53,7 @@ export default function CourseList() {
                   padding: '0 18px',
                   color: '#fff',
                 }}>
-                  <span style={{ fontSize: 34, marginRight: 12 }}>{c.icon || '📚'}</span>
+                  <span style={{ fontSize: 34, marginRight: 12 }}>{c.icon || '教程'}</span>
                   <div>
                     <Tag color="white" style={{ color: c.color, fontWeight: 600, marginBottom: 4 }}>
                       {LEVEL_NAMES[c.level] ?? `L${c.level}`}
@@ -70,7 +70,7 @@ export default function CourseList() {
                     <Tag bordered={false}>{c.lessonTotal} 课时</Tag>
                   </div>
                   {c.finished ? (
-                    <Tag color="success" style={{ marginTop: 10, width: 'fit-content' }}>✓ 已学完</Tag>
+                    <Tag color="success" style={{ marginTop: 10, width: 'fit-content' }}>已学完</Tag>
                   ) : (
                     <div style={{ marginTop: 10 }}>
                       <Progress percent={pct} size="small" strokeColor={c.color} />

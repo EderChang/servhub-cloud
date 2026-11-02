@@ -1695,7 +1695,23 @@ model TrainingXpLog {
   @@index([userId, createdAt])
 }
 
-// 成就徽章
+// 成就徽章（管理员可自定义的徽章模板）
+model TrainingBadge {
+  id          String   @id @default(cuid())
+  key         String   @unique // 徽章唯一标识（如 lesson1 / custom2026）
+  name        String
+  description String   @default("")
+  icon        String   @default("") // antd Icons 组件名（前端渲染时动态 import）或空字符串用默认图标
+  color       String   @default("#faad14")
+  status      String   @default("published") // published | hidden
+  sortOrder   Int      @default(0)
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+
+  @@index([status, sortOrder])
+}
+
+// 用户实际获得的徽章记录
 model TrainingUserBadge {
   id       String   @id @default(cuid())
   userId   String

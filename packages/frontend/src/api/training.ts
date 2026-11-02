@@ -360,6 +360,29 @@ export interface TrainingAdminLearner {
   badgeCount: number;
 }
 
+export interface TrainingBadgeAdmin {
+  id: string;
+  key: string;
+  name: string;
+  description: string;
+  icon: string;
+  color: string;
+  status: string;
+  sortOrder: number;
+}
+
+export interface TrainingAdminPost {
+  id: string;
+  authorName: string;
+  topic: string;
+  title: string;
+  body: string;
+  pinned: boolean;
+  likeCount: number;
+  commentCount: number;
+  createdAt: string;
+}
+
 export interface Paginated<T> {
   items: T[];
   pagination: { total: number; page: number; pageSize: number; totalPages: number };
@@ -406,6 +429,7 @@ export const trainingApi = {
     request<TrainingProgress>({ method: 'PUT', url: '/training/progress/pref', data }),
 
   badges: () => request<TrainingBadgeDef[]>({ method: 'GET', url: '/training/badges' }),
+  listBadgeTemplates: () => request<TrainingBadgeAdmin[]>({ method: 'GET', url: '/training/badge-templates' }),
 
   listPosts: (topic?: string) =>
     request<TrainingPostItem[]>({ method: 'GET', url: '/training/community/posts', params: topic ? { topic } : undefined }),
@@ -511,4 +535,16 @@ export const trainingAdminApi = {
 
   learners: (params?: { page?: number; pageSize?: number; search?: string }) =>
     request<Paginated<TrainingAdminLearner>>({ method: 'GET', url: '/training/admin/learners', params }),
+
+  listBadges: () => request<TrainingBadgeAdmin[]>({ method: 'GET', url: '/training/admin/badges' }),
+  upsertBadge: (data: { id?: string; key?: string; name: string; description?: string; icon?: string; color?: string; status?: string; sortOrder?: number }) =>
+    request<TrainingBadgeAdmin>({ method: 'PUT', url: '/training/admin/badges', data }),
+  deleteBadge: (id: string) => request<{ deleted: boolean }>({ method: 'DELETE', url: `/training/admin/badges/${id}` }),
+
+  listPosts: () => request<TrainingAdminPost[]>({ method: 'GET', url: '/training/admin/posts' }),
+  upsertPost: (data: { id: string; title?: string; body?: string; topic?: string; pinned?: boolean }) =>
+    request<TrainingAdminPost>({ method: 'PUT', url: '/training/admin/posts', data }),
+  deletePost: (id: string) => request<{ deleted: boolean }>({ method: 'DELETE', url: `/training/admin/posts/${id}` }),
+  batchPosts: (data: { ids: string[]; action: 'delete' | 'pin' | 'hide'; pinned?: boolean; topic?: string }) =>
+    request<{ affected: number }>({ method: 'POST', url: '/training/admin/posts/batch', data }),
 };

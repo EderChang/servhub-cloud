@@ -1,7 +1,7 @@
 // 成就墙：徽章总览与获得状态
 import { useEffect, useState } from 'react';
 import { Card, Col, Empty, Row, Skeleton, Tag, Tooltip, Typography } from 'antd';
-import { LockFilled, TrophyOutlined } from '@ant-design/icons';
+import { LockFilled, MedalOutlined, TrophyOutlined } from '@ant-design/icons';
 import { trainingApi, type TrainingBadgeDef } from '../../api';
 import { BADGE_DESCRIPTIONS, BADGE_NAME_MAP, formatDateTime } from './shared';
 
@@ -42,7 +42,7 @@ export default function Achievements() {
                 }}
               >
                 <div style={{ fontSize: 40, lineHeight: 1 }}>
-                  {b.earned ? (b.icon || '🏅') : <LockFilled style={{ color: '#bfbfbf' }} />}
+                  {b.earned ? (b.icon || <MedalOutlined style={{ fontSize: 40, color: '#faad14' }} />) : <LockFilled style={{ color: '#bfbfbf' }} />}
                 </div>
                 <div style={{ fontWeight: 700, marginTop: 10 }}>
                   {BADGE_NAME_MAP.get(b.key) ?? b.name ?? b.key}
