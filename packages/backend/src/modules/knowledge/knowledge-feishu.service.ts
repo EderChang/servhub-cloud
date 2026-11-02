@@ -739,9 +739,10 @@ export class KnowledgeFeishuService {
 
       const dir = path.join(getUploadDir(), MEDIA_SUBDIR);
       await fs.mkdir(dir, { recursive: true });
-      // 用文件 token 前 16 位做前缀，重复同步同一张图不会无限增长
+      // URL 里刻意不带扩展名：nginx 有 `location ~* \.(png|jpg|...)$` 静态规则，
+      // 会把 /api/knowledge/media/x.png 当成静态文件直接 404，绕过反向代理。
       const safe = String(fileToken).replace(/[^A-Za-z0-9_-]/g, '').slice(0, 16) || randomUUID();
-      const filename = `${safe}-${randomUUID().slice(0, 8)}.${ext}`;
+      const filename = `${safe}-${randomUUID().slice(0, 10)}`;
       await fs.writeFile(path.join(dir, filename), buffer);
       return `/api/knowledge/media/${filename}`;
     } catch {
@@ -751,23 +752,40 @@ export class KnowledgeFeishuService {
 
   /** 读取已落盘的飞书图片（公开路由使用） */
   async readMedia(name: string): Promise<{ absolutePath: string; mimeType: string }> {
-    if (!/^[A-Za-z0-9_-]+\.(png|jpg|jpeg|gif|webp|bmp|svg)$/i.test(name)) {
+    if (!/^[A-Za-z0-9_-]{6,64}$/.test(name)) {
       throw new NotFoundException('图片不存在');
     }
     const absolutePath = path.join(getUploadDir(), MEDIA_SUBDIR, name);
+    let head: Buffer;
     try {
-      await fs.access(absolutePath);
+      const handle = await fs.open(absolutePath, 'r');
+      try {
+        head = Buffer.alloc(32);
+        await handle.read(head, 0, 32, 0);
+      } finally {
+        await handle.close();
+      }
     } catch {
       throw new NotFoundException('图片不存在');
     }
-    const ext = path.extname(name).toLowerCase().replace('.', '');
-    const mimeType =
-      ext === 'jpg' || ext === 'jpeg'
-        ? 'image/jpeg'
-        : ext === 'svg'
-          ? 'image/svg+xml'
-          : `image/${ext}`;
-    return { absolutePath, mimeType };
+    return { absolutePath, mimeType: sniffImageMime(head) };
   }
+}
+
+/** 按文件头识别图片类型（文件名不带扩展名，避免被 nginx 静态规则截走） */
+function sniffImageMime(head: Buffer): string {
+  if (head[0] === 0x89 && head[1] === 0x50 && head[2] === 0x4e) return 'image/png';
+  if (head[0] === 0xff && head[1] === 0xd8 && head[2] === 0xff) return 'image/jpeg';
+  if (head.subarray(0, 3).toString('latin1') === 'GIF') return 'image/gif';
+  if (
+    head.subarray(0, 4).toString('latin1') === 'RIFF' &&
+    head.subarray(8, 12).toString('latin1') === 'WEBP'
+  ) {
+    return 'image/webp';
+  }
+  if (head[0] === 0x42 && head[1] === 0x4d) return 'image/bmp';
+  const text = head.toString('utf8').trimStart().toLowerCase();
+  if (text.startsWith('<')) return 'image/svg+xml';
+  return 'application/octet-stream';
 }
 
