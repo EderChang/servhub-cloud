@@ -4,7 +4,6 @@ import {
   Avatar,
   Button,
   Card,
-  Comment as AntComment,
   Drawer,
   Empty,
   Input,
@@ -19,11 +18,11 @@ import {
   message,
 } from 'antd';
 import {
+  LikeFilled,
+  LikeOutlined,
   MessageOutlined,
   PlusOutlined,
   SendOutlined,
-  ThumbUpFilled,
-  ThumbUpOutlined,
   TrophyFilled,
 } from '@ant-design/icons';
 import {
@@ -78,7 +77,7 @@ export default function Community() {
     }
   };
 
-  const handleLike = async (post: TrainingPostItem) => {
+  const handleLike = async (post: Pick<TrainingPostItem, 'id' | 'liked'>) => {
     try {
       const res = await trainingApi.likePost(post.id);
       setPosts((prev) => (prev ?? []).map((p) =>
@@ -182,7 +181,7 @@ export default function Community() {
                       onClick={(e) => { e.stopPropagation(); handleLike(p); }}
                       style={{ cursor: 'pointer', color: p.liked ? '#ff4d4f' : undefined }}
                     >
-                      {p.liked ? <ThumbUpFilled /> : <ThumbUpOutlined />} {p.likeCount}
+                      {p.liked ? <LikeFilled /> : <LikeOutlined />} {p.likeCount}
                     </span>
                     <span><MessageOutlined /> {p.commentCount}</span>
                     <span>{formatDateTime(p.createdAt)}</span>
@@ -216,7 +215,7 @@ export default function Community() {
             <Button
               type={detail.liked ? 'primary' : 'default'}
               danger={detail.liked}
-              icon={detail.liked ? <ThumbUpFilled /> : <ThumbUpOutlined />}
+              icon={detail.liked ? <LikeFilled /> : <LikeOutlined />}
               onClick={() => handleLike(detail)}
             >
               {detail.liked ? '已赞' : '点赞'}（{detail.likeCount}）
@@ -231,13 +230,20 @@ export default function Community() {
             <List
               dataSource={detail.comments}
               renderItem={(c) => (
-                <AntComment
-                  key={c.id}
-                  author={<b>{c.authorName}</b>}
-                  datetime={<Typography.Text type="secondary" style={{ fontSize: 12 }}>{formatDateTime(c.createdAt)}</Typography.Text>}
-                  content={c.body}
-                  avatar={<Avatar style={{ background: '#1677ff' }}>{c.authorName?.charAt(0)}</Avatar>}
-                />
+                <List.Item key={c.id} style={{ padding: '10px 0' }}>
+                  <List.Item.Meta
+                    avatar={<Avatar style={{ background: '#1677ff' }}>{c.authorName?.charAt(0)}</Avatar>}
+                    title={(
+                      <Space size={8}>
+                        <b>{c.authorName}</b>
+                        <Typography.Text type="secondary" style={{ fontSize: 12 }}>
+                          {formatDateTime(c.createdAt)}
+                        </Typography.Text>
+                      </Space>
+                    )}
+                    description={<span style={{ color: '#333' }}>{c.body}</span>}
+                  />
+                </List.Item>
               )}
             />
             <div style={{ display: 'flex', gap: 8, marginTop: 12 }}>
