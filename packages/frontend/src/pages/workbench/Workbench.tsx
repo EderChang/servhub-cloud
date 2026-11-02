@@ -5,7 +5,6 @@ import {
   announcementsApi,
   workbenchApi,
   type AnnouncementActiveItem,
-  type AnnouncementPendingItem,
   type WorkbenchAttendance,
   type WorkbenchKnowledgeItem,
   type WorkbenchNote,
@@ -22,7 +21,6 @@ import AnnouncementPanel from './AnnouncementPanel';
 import KnowledgePanel from './KnowledgePanel';
 import NotesPanel from './NotesPanel';
 import AnnouncementComposer from './AnnouncementComposer';
-import AnnouncementGate from './AnnouncementGate';
 import './workbench.css';
 
 type AttendanceScope = 'self' | 'department';
@@ -39,7 +37,6 @@ export default function Workbench() {
   const [schedules, setSchedules] = useState<WorkbenchSchedule[]>([]);
   const [notes, setNotes] = useState<WorkbenchNote[]>([]);
   const [announcements, setAnnouncements] = useState<AnnouncementActiveItem[]>([]);
-  const [pending, setPending] = useState<AnnouncementPendingItem[]>([]);
 
   const [loading, setLoading] = useState(true);
   const [todosLoading, setTodosLoading] = useState(false);
@@ -100,12 +97,11 @@ export default function Workbench() {
   }, []);
 
   const loadAnnouncements = useCallback(async () => {
-    const [activeRes, pendingRes] = await Promise.allSettled([
-      announcementsApi.active(20),
-      announcementsApi.pending(),
-    ]);
-    if (activeRes.status === 'fulfilled') setAnnouncements(activeRes.value);
-    if (pendingRes.status === 'fulfilled') setPending(pendingRes.value);
+    try {
+      setAnnouncements(await announcementsApi.active(20));
+    } catch {
+      // 忽略：无公告权限时保持空列表
+    }
   }, []);
 
   const loadSchedules = useCallback(async () => {
@@ -285,8 +281,6 @@ export default function Workbench() {
           message.success('已下发，员工登录后会收到提醒');
         }}
       />
-
-      <AnnouncementGate items={pending} onAck={ack} onRefresh={() => void loadAnnouncements()} />
     </div>
   );
 }

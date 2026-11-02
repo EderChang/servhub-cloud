@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Link, useLocation, useNavigate } from 'react-router-dom';
 import {
   Avatar,
@@ -51,8 +51,10 @@ import { useAuthStore } from '../stores/auth';
 import { useEntityStore } from '../stores/entity';
 import { fullName, getAvatarColor, getAvatarText } from '../utils';
 import {
+  announcementsApi,
   biApi,
   settingsApi,
+  type AnnouncementPendingItem,
   type BiDashboardDefinition,
   type IframePageSetting,
   type NavigationSettings,
@@ -62,6 +64,7 @@ import {
   normalizeNavigationSettings,
 } from '../navigation/config';
 import NotificationCenter from '../components/NotificationCenter';
+import AnnouncementGate from '../pages/workbench/AnnouncementGate';
 import OnlineHelp from '../components/OnlineHelp';
 import PageTabs, { KeepAliveContent } from '../components/PageTabs';
 import { useThemeStore } from '../stores/theme';
@@ -155,6 +158,35 @@ export default function MainLayout() {
   const { token } = theme.useToken();
   const [helpOpen, setHelpOpen] = useState(false);
   const isAdmin = hasRole('admin');
+  // 强通知闸门：只要还有未确认的通知，就在任意页面弹不可关闭的确认框
+  const [pendingAnnouncements, setPendingAnnouncements] = useState<AnnouncementPendingItem[]>([]);
+
+  const loadPendingAnnouncements = useCallback(() => {
+    if (!isAuthenticated) return;
+    announcementsApi
+      .pending()
+      .then((items) => setPendingAnnouncements(items))
+      .catch(() => undefined);
+  }, [isAuthenticated]);
+
+  const ackAnnouncement = useCallback(
+    async (id: string) => {
+      await announcementsApi.ack(id);
+      loadPendingAnnouncements();
+    },
+    [loadPendingAnnouncements],
+  );
+
+  useEffect(() => {
+    loadPendingAnnouncements();
+    const timer = window.setInterval(loadPendingAnnouncements, 60_000);
+    const onFocus = () => loadPendingAnnouncements();
+    window.addEventListener('focus', onFocus);
+    return () => {
+      window.clearInterval(timer);
+      window.removeEventListener('focus', onFocus);
+    };
+  }, [loadPendingAnnouncements]);
   const logoSize = Math.min(
     navigationSettings.logoSize || 38,
     isNarrow ? 30 : 80,
@@ -1062,6 +1094,7 @@ export default function MainLayout() {
       </Layout>
       <OnlineHelp open={helpOpen} onToggle={() => setHelpOpen((v) => !v)} />
       <AttendanceGuard />
+      <AnnouncementGate items={pendingAnnouncements} onAck={ackAnnouncement} onRefresh={loadPendingAnnouncements} />
     </Layout>
   );
 }

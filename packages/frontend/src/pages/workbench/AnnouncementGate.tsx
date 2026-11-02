@@ -4,6 +4,7 @@ import { CheckOutlined, ExclamationCircleFilled } from '@ant-design/icons';
 import type { AnnouncementPendingItem } from '../../api';
 import { formatDateTime, relativeTime } from './format';
 import { LEVEL_META } from './AnnouncementPanel';
+import './workbench.css';
 
 interface AnnouncementGateProps {
   items: AnnouncementPendingItem[];

@@ -442,7 +442,7 @@ export default function AnnouncementManage() {
               </div>
               <div className="wb-readstat__cell">
                 <div className="wb-readstat__cell-label">确认率</div>
-                <div className="wb-readstat__cell-value">{Math.round(stats.ackRate * 100)}%</div>
+                <div className="wb-readstat__cell-value">{Math.round(stats.ackRate)}%</div>
               </div>
             </div>
 
