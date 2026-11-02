@@ -55,6 +55,9 @@ export default function CourseDetail() {
   const elapsedRef = useRef(0);
   const reportedRef = useRef(0);
   const lessonIdRef = useRef<string | null>(null);
+  const failRef = useRef(0); // 连续上报失败次数
+  const backoffRef = useRef(0); // 失败退避：下次触发需额外累计的秒数
+  const stoppedRef = useRef(false); // 课时已失效（404）后停止本会话上报
 
   const load = () => {
     if (!id) return;
@@ -81,6 +84,9 @@ export default function CourseDetail() {
     lessonIdRef.current = lessonId;
     elapsedRef.current = 0;
     reportedRef.current = 0;
+    failRef.current = 0;
+    backoffRef.current = 0;
+    stoppedRef.current = false;
     setElapsed(0);
     setReported(0);
     return () => {
@@ -91,24 +97,38 @@ export default function CourseDetail() {
     };
   }, [active?.id]);
 
-  // 每秒计时（页面隐藏时暂停），满 30 秒上报一次心跳
+  // 每秒计时（页面隐藏时暂停），满 30 秒上报一次心跳。
+  // 失败不能简单把时长补回去：补回后累计值仍 ≥30，下一秒立刻再报，会变成每秒刷一次 404。
+  // 所以失败按 30s 递增退避，遇到「课时不存在」直接停掉本会话上报。
   useEffect(() => {
     const timer = window.setInterval(() => {
-      if (document.hidden || !lessonIdRef.current) return;
+      if (document.hidden || !lessonIdRef.current || stoppedRef.current) return;
       elapsedRef.current += 1;
       setElapsed(elapsedRef.current);
-      if (elapsedRef.current >= 30) {
+      if (elapsedRef.current >= 30 + backoffRef.current) {
         const lessonId = lessonIdRef.current;
         const sec = elapsedRef.current;
         elapsedRef.current = 0;
         setElapsed(0);
         trainingApi.reportLessonTime(lessonId, sec)
           .then(() => {
+            failRef.current = 0;
+            backoffRef.current = 0;
             reportedRef.current += sec;
             setReported(reportedRef.current);
           })
-          .catch(() => {
-            elapsedRef.current += sec; // 失败回补，下次重报
+          .catch((e: unknown) => {
+            const status = (e as { response?: { status?: number } })?.response?.status;
+            elapsedRef.current += sec; // 失败先回补，等退避时间到了再重报
+            if (status === 404) {
+              stoppedRef.current = true;
+              elapsedRef.current = 0;
+              setElapsed(0);
+              message.warning('该课时已失效（可能被删除或重建），请刷新页面后重新进入');
+              return;
+            }
+            failRef.current += 1;
+            backoffRef.current = Math.min(30 * failRef.current, 300);
           });
       }
     }, 1000);

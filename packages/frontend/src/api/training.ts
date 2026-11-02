@@ -454,11 +454,13 @@ export const trainingApi = {
       url: `/training/lessons/${lessonId}/complete`,
       data: { note, durationSec },
     }),
+  /** 学习时长心跳。失败静默：课时失效或断网时不弹全局提示，由页面自己决定怎么处理 */
   reportLessonTime: (lessonId: string, deltaSec: number) =>
     request<{ durationSec: number }>({
       method: 'POST',
       url: `/training/lessons/${lessonId}/time`,
       data: { deltaSec },
+      headers: { 'X-Silent-Error': '1' },
     }),
 
   practiceQuestions: (params?: { courseId?: string; skillTag?: string; limit?: number }) =>
