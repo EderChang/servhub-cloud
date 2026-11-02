@@ -1,0 +1,785 @@
+import { BadRequestException, Injectable, NotFoundException } from '@nestjs/common';
+import { PrismaService } from '../../prisma/prisma.service';
+import { fromJsonString, toJsonString } from '../../common/utils';
+import { BADGES, PATH_GOALS, XP_LEVELS } from './training-content';
+
+interface AuthUser {
+  id: string;
+  firstName?: string | null;
+  lastName?: string | null;
+}
+
+@Injectable()
+export class TrainingService {
+  constructor(private readonly prisma: PrismaService) {}
+
+  // ──────────────────── 通用工具 ────────────────────
+
+  private levelOf(xp: number) {
+    let current = XP_LEVELS[0];
+    for (const lv of XP_LEVELS) if (xp >= lv.min) current = lv;
+    const next = XP_LEVELS.find((lv) => lv.min > xp) ?? null;
+    return {
+      level: current.level,
+      name: current.name,
+      xp,
+      nextLevel: next ? { name: next.name, min: next.min } : null,
+    };
+  }
+
+  private async getXp(userId: string): Promise<number> {
+    const logs = await this.prisma.trainingXpLog.aggregate({
+      where: { userId },
+      _sum: { amount: true },
+    });
+    return logs._sum.amount ?? 0;
+  }
+
+  private async grantXp(userId: string, amount: number, reason: string) {
+    if (amount <= 0) return;
+    await this.prisma.trainingXpLog.create({ data: { userId, amount, reason } });
+  }
+
+  private async grantBadge(userId: string, badgeKey: string): Promise<boolean> {
+    try {
+      await this.prisma.trainingUserBadge.create({
+        data: { userId, badgeKey },
+      });
+      return true; // 新获得
+    } catch {
+      return false; // 已拥有
+    }
+  }
+
+  /** 按条件检查并发放徽章，返回本次新获得的徽章 key */
+  private async checkBadges(userId: string): Promise<string[]> {
+    const earned: string[] = [];
+    const [lessonDone, attempts, examPassed, scenarioRecords, xp, posts] = await Promise.all([
+      this.prisma.trainingLessonProgress.count({ where: { userId, done: true } }),
+      this.prisma.trainingAttempt.findMany({
+        where: { userId },
+        select: { total: true, correct: true, kind: true, score: true, passed: true },
+      }),
+      this.prisma.trainingAttempt.findFirst({ where: { userId, kind: 'exam', passed: true } }),
+      this.prisma.trainingScenarioRecord.findMany({ where: { userId }, select: { stars: true, scenarioId: true } }),
+      this.getXp(userId),
+      this.prisma.trainingPost.count({ where: { userId } }),
+    ]);
+
+    const newBadge = async (key: string, condition: boolean) => {
+      if (condition && (await this.grantBadge(userId, key))) earned.push(key);
+    };
+    await newBadge('lesson1', lessonDone >= 1);
+    await newBadge('lesson10', lessonDone >= 10);
+    await newBadge('practice50', attempts.filter((a) => a.kind === 'practice').reduce((s, a) => s + a.total, 0) >= 50);
+    await newBadge('perfect', attempts.some((a) => a.kind === 'practice' && a.total >= 5 && a.correct === a.total));
+    await newBadge('exam', Boolean(examPassed));
+    await newBadge('exam90', attempts.some((a) => a.kind === 'exam' && a.score >= 90));
+    await newBadge('train3', scenarioRecords.some((r) => r.stars >= 3));
+    const scenarioTotal = await this.prisma.trainingScenario.count({ where: { status: 'published' } });
+    await newBadge(
+      'trainall',
+      scenarioTotal > 0
+        && new Set(scenarioRecords.filter((r) => r.stars >= 2).map((r) => r.scenarioId)).size >= scenarioTotal,
+    );
+    await newBadge('xp500', xp >= 500);
+    await newBadge('post', posts >= 1);
+    await newBadge(
+      'popular',
+      (await this.prisma.trainingPost.findFirst({ where: { userId, likeCount: { gte: 10 } } })) != null,
+    );
+    await newBadge('course1', (await this.countFinishedCourses(userId)) >= 1);
+    return earned;
+  }
+
+  private async countFinishedCourses(userId: string): Promise<number> {
+    const grouped = await this.prisma.trainingLessonProgress.groupBy({
+      by: ['courseId'],
+      where: { userId, done: true },
+    });
+    let finished = 0;
+    for (const g of grouped) {
+      const total = await this.prisma.trainingLesson.count({ where: { courseId: g.courseId } });
+      const done = await this.prisma.trainingLessonProgress.count({
+        where: { userId, courseId: g.courseId, done: true },
+      });
+      if (total > 0 && done >= total) finished += 1;
+    }
+    return finished;
+  }
+
+  private normalizeAnswer(input: string): string {
+    return (input ?? '').trim().replace(/\s+/g, '');
+  }
+
+  private isAnswerCorrect(type: string, answer: string, input: string): boolean {
+    const a = this.normalizeAnswer(answer);
+    const u = this.normalizeAnswer(input);
+    if (type === 'fill') {
+      if (a === u) return true;
+      // 数值或包含式匹配
+      if (a.length >= 2 && (u.includes(a) || a.includes(u))) return true;
+      return false;
+    }
+    return a === u;
+  }
+
+  // ──────────────────── 工作台 ────────────────────
+
+  async overview(user: AuthUser) {
+    const userId = user.id;
+    const [xp, badges, courseTotal, lessonDone, attempts, scenarioRecords, recentAttempts] =
+      await Promise.all([
+        this.getXp(userId),
+        this.prisma.trainingUserBadge.findMany({ where: { userId }, select: { badgeKey: true, earnedAt: true } }),
+        this.prisma.trainingCourse.count({ where: { status: 'published' } }),
+        this.prisma.trainingLessonProgress.count({ where: { userId, done: true } }),
+        this.prisma.trainingAttempt.findMany({ where: { userId } }),
+        this.prisma.trainingScenarioRecord.findMany({ where: { userId } }),
+        this.prisma.trainingAttempt.findMany({
+          where: { userId },
+          orderBy: { createdAt: 'desc' },
+          take: 5,
+          select: { id: true, kind: true, title: true, score: true, passed: true, createdAt: true },
+        }),
+      ]);
+    const lessonTotal = await this.prisma.trainingLesson.count({ where: { status: 'published' } });
+    const examAttempts = attempts.filter((a) => a.kind === 'exam');
+    const practiceAttempts = attempts.filter((a) => a.kind === 'practice');
+    return {
+      level: this.levelOf(xp),
+      badges: badges.map((b) => b.badgeKey),
+      badgeCount: badges.length,
+      badgeTotal: BADGES.length,
+      stats: {
+        courseTotal,
+        lessonDone,
+        lessonTotal,
+        practiceCount: practiceAttempts.length,
+        practiceCorrectRate: (() => {
+          const total = practiceAttempts.reduce((s, a) => s + a.total, 0);
+          const correct = practiceAttempts.reduce((s, a) => s + a.correct, 0);
+          return total > 0 ? Math.round((correct / total) * 100) : 0;
+        })(),
+        examCount: examAttempts.length,
+        examPassed: examAttempts.filter((a) => a.passed).length,
+        bestExamScore: examAttempts.reduce((m, a) => Math.max(m, a.score), 0),
+        scenarioCount: scenarioRecords.length,
+        avgStars: scenarioRecords.length
+          ? Number((scenarioRecords.reduce((s, r) => s + r.stars, 0) / scenarioRecords.length).toFixed(1))
+          : 0,
+      },
+      recentAttempts,
+      pathGoals: PATH_GOALS,
+    };
+  }
+
+  // ──────────────────── 课程 ────────────────────
+
+  async listCourses(user: AuthUser) {
+    const courses = await this.prisma.trainingCourse.findMany({
+      where: { status: 'published' },
+      orderBy: [{ sortOrder: 'asc' }, { createdAt: 'asc' }],
+      include: { lessons: { where: { status: 'published' }, select: { id: true }, orderBy: { sortOrder: 'asc' } } },
+    });
+    const progress = await this.prisma.trainingLessonProgress.findMany({
+      where: { user: { id: user.id }, done: true },
+      select: { courseId: true, lessonId: true },
+    });
+    const doneByCourse = new Map<string, Set<string>>();
+    for (const p of progress) {
+      if (!doneByCourse.has(p.courseId)) doneByCourse.set(p.courseId, new Set());
+      doneByCourse.get(p.courseId)!.add(p.lessonId);
+    }
+    return courses.map((c) => {
+      const done = doneByCourse.get(c.id);
+      const doneCount = done ? c.lessons.filter((l) => done.has(l.id)).length : 0;
+      return {
+        id: c.id,
+        slug: c.slug,
+        title: c.title,
+        summary: c.summary,
+        category: c.category,
+        level: c.level,
+        skills: fromJsonString<string[]>(c.skills, []),
+        icon: c.icon,
+        color: c.color,
+        lessonTotal: c.lessons.length,
+        lessonDone: doneCount,
+        finished: c.lessons.length > 0 && doneCount >= c.lessons.length,
+        totalMinutes: 0,
+      };
+    });
+  }
+
+  async courseDetail(user: AuthUser, courseId: string) {
+    const course = await this.prisma.trainingCourse.findFirst({
+      where: { OR: [{ id: courseId }, { slug: courseId }], status: 'published' },
+      include: {
+        lessons: { where: { status: 'published' }, orderBy: { sortOrder: 'asc' } },
+      },
+    });
+    if (!course) throw new NotFoundException('课程不存在');
+    const progress = await this.prisma.trainingLessonProgress.findMany({
+      where: { userId: user.id, courseId: course.id },
+    });
+    const progressMap = new Map(progress.map((p) => [p.lessonId, p]));
+    return {
+      id: course.id,
+      slug: course.slug,
+      title: course.title,
+      summary: course.summary,
+      category: course.category,
+      level: course.level,
+      skills: fromJsonString<string[]>(course.skills, []),
+      objectives: fromJsonString<string[]>(course.objectives, []),
+      icon: course.icon,
+      color: course.color,
+      lessons: course.lessons.map((l) => ({
+        id: l.id,
+        title: l.title,
+        summary: l.summary,
+        content: l.content,
+        kind: l.kind,
+        durationMin: l.durationMin,
+        xpReward: l.xpReward,
+        done: progressMap.get(l.id)?.done ?? false,
+        note: progressMap.get(l.id)?.note ?? null,
+      })),
+      finished:
+        course.lessons.length > 0
+        && course.lessons.every((l) => progressMap.get(l.id)?.done),
+    };
+  }
+
+  async completeLesson(user: AuthUser, lessonId: string, note?: string) {
+    const lesson = await this.prisma.trainingLesson.findUnique({
+      where: { id: lessonId },
+      include: { course: { select: { id: true, title: true } } },
+    });
+    if (!lesson) throw new NotFoundException('课时不存在');
+    const existing = await this.prisma.trainingLessonProgress.findUnique({
+      where: { userId_lessonId: { userId: user.id, lessonId } },
+    });
+    if (existing?.done) {
+      return { alreadyDone: true, xpGained: 0, newBadges: [] as string[] };
+    }
+    await this.prisma.trainingLessonProgress.upsert({
+      where: { userId_lessonId: { userId: user.id, lessonId } },
+      create: {
+        userId: user.id,
+        lessonId,
+        courseId: lesson.courseId,
+        done: true,
+        note: note ?? null,
+        completedAt: new Date(),
+      },
+      update: { done: true, note: note ?? undefined, completedAt: new Date() },
+    });
+    await this.grantXp(user.id, lesson.xpReward, `完成课时「${lesson.title}」`);
+    const newBadges = await this.checkBadges(user.id);
+    return { alreadyDone: false, xpGained: lesson.xpReward, newBadges };
+  }
+
+  // ──────────────────── 练习 ────────────────────
+
+  async practiceQuestions(user: AuthUser, query: { courseId?: string; skillTag?: string; limit?: number }) {
+    const limit = Math.min(Math.max(query.limit ?? 10, 1), 30);
+    const where: Record<string, unknown> = { status: 'approved' };
+    if (query.skillTag) where.skillTag = query.skillTag;
+    if (query.courseId) {
+      const course = await this.prisma.trainingCourse.findFirst({
+        where: { OR: [{ id: query.courseId }, { slug: query.courseId }] },
+        select: { skills: true, lessons: { select: { id: true } } },
+      });
+      if (!course) throw new NotFoundException('课程不存在');
+      const skills = fromJsonString<string[]>(course.skills, []);
+      // 优先按课程能力标签抽题
+      const bySkill = await this.prisma.trainingQuestion.findMany({
+        where: { status: 'approved', skillTag: { in: skills } },
+        take: limit,
+        orderBy: { updatedAt: 'desc' },
+      });
+      if (bySkill.length >= Math.min(5, limit)) {
+        return this.shuffle(bySkill).slice(0, limit).map((q) => this.toClientQuestion(q));
+      }
+      where.OR = [{ skillTag: { in: skills } }, { skillTag: '通用' }];
+    }
+    const questions = await this.prisma.trainingQuestion.findMany({
+      where,
+      take: limit,
+      orderBy: { updatedAt: 'desc' },
+    });
+    return this.shuffle(questions).map((q) => this.toClientQuestion(q));
+  }
+
+  private shuffle<T>(arr: T[]): T[] {
+    const copy = [...arr];
+    for (let i = copy.length - 1; i > 0; i -= 1) {
+      const j = Math.floor(Math.random() * (i + 1));
+      [copy[i], copy[j]] = [copy[j], copy[i]];
+    }
+    return copy;
+  }
+
+  private toClientQuestion(q: { id: string; type: string; stem: string; options: string }) {
+    return {
+      id: q.id,
+      type: q.type,
+      stem: q.stem,
+      options: fromJsonString<Array<{ key: string; text: string }>>(q.options, []),
+    };
+  }
+
+  async submitPractice(
+    user: AuthUser,
+    body: { title?: string; skillTags?: string[]; answers: Array<{ questionId: string; answer: string }> },
+  ) {
+    if (!body.answers?.length) throw new BadRequestException('没有可提交的答案');
+    const ids = body.answers.map((a) => a.questionId);
+    const questions = await this.prisma.trainingQuestion.findMany({ where: { id: { in: ids } } });
+    const qMap = new Map(questions.map((q) => [q.id, q]));
+    const details = body.answers.map((a) => {
+      const q = qMap.get(a.questionId);
+      const correct = q ? this.isAnswerCorrect(q.type, q.answer, a.answer) : false;
+      return {
+        questionId: a.questionId,
+        answer: a.answer,
+        correctAnswer: q?.answer ?? '',
+        explanation: q?.explanation ?? '',
+        correct,
+      };
+    });
+    const total = details.length;
+    const correct = details.filter((d) => d.correct).length;
+    const xpGained = correct * 5 + (total === correct ? 10 : 0);
+    await this.prisma.trainingAttempt.create({
+      data: {
+        userId: user.id,
+        kind: 'practice',
+        title: body.title ?? '专项练习',
+        skillTags: toJsonString(body.skillTags ?? []),
+        answers: toJsonString(details),
+        total,
+        correct,
+        score: total > 0 ? Math.round((correct / total) * 100) : 0,
+        passed: total > 0 && correct === total,
+      },
+    });
+    await this.grantXp(user.id, xpGained, `练习答对 ${correct}/${total}`);
+    const newBadges = await this.checkBadges(user.id);
+    return { total, correct, xpGained, details, newBadges };
+  }
+
+  // ──────────────────── 考试 ────────────────────
+
+  async listExams(user: AuthUser) {
+    const exams = await this.prisma.trainingExam.findMany({
+      where: { status: 'published' },
+      orderBy: { level: 'asc' },
+    });
+    const attempts = await this.prisma.trainingAttempt.findMany({
+      where: { userId: user.id, kind: 'exam' },
+      orderBy: { createdAt: 'desc' },
+    });
+    return exams.map((e) => {
+      const mine = attempts.filter((a) => a.examId === e.id);
+      return {
+        id: e.id,
+        title: e.title,
+        description: e.description,
+        passScore: e.passScore,
+        durationMin: e.durationMin,
+        level: e.level,
+        questionCount: fromJsonString<string[]>(e.questionIds, []).length,
+        attemptCount: mine.length,
+        bestScore: mine.reduce((m, a) => Math.max(m, a.score), 0),
+        passed: mine.some((a) => a.passed),
+        lastAttemptAt: mine[0]?.createdAt ?? null,
+      };
+    });
+  }
+
+  async examDetail(user: AuthUser, examId: string) {
+    const exam = await this.prisma.trainingExam.findFirst({
+      where: { OR: [{ id: examId }], status: 'published' },
+    });
+    if (!exam) throw new NotFoundException('考试不存在');
+    const ids = fromJsonString<string[]>(exam.questionIds, []);
+    const questions = await this.prisma.trainingQuestion.findMany({ where: { id: { in: ids } } });
+    const ordered = ids
+      .map((id) => questions.find((q) => q.id === id))
+      .filter(Boolean)
+      .map((q) => this.toClientQuestion(q!));
+    void user;
+    return {
+      id: exam.id,
+      title: exam.title,
+      description: exam.description,
+      passScore: exam.passScore,
+      durationMin: exam.durationMin,
+      questions: ordered,
+    };
+  }
+
+  async submitExam(user: AuthUser, examId: string, body: { answers: Array<{ questionId: string; answer: string }>; durationSec?: number }) {
+    const exam = await this.prisma.trainingExam.findFirst({
+      where: { id: examId, status: 'published' },
+    });
+    if (!exam) throw new NotFoundException('考试不存在');
+    const ids = fromJsonString<string[]>(exam.questionIds, []);
+    const questions = await this.prisma.trainingQuestion.findMany({ where: { id: { in: ids } } });
+    const qMap = new Map(questions.map((q) => [q.id, q]));
+    const answerMap = new Map((body.answers ?? []).map((a) => [a.questionId, a.answer]));
+    const details = ids.map((id) => {
+      const q = qMap.get(id);
+      const answer = answerMap.get(id) ?? '';
+      const correct = q ? this.isAnswerCorrect(q.type, q.answer, answer) : false;
+      return { questionId: id, answer, correctAnswer: q?.answer ?? '', explanation: q?.explanation ?? '', correct };
+    });
+    const total = details.length;
+    const correct = details.filter((d) => d.correct).length;
+    const score = total > 0 ? Math.round((correct / total) * 100) : 0;
+    const passed = score >= exam.passScore;
+    await this.prisma.trainingAttempt.create({
+      data: {
+        userId: user.id,
+        examId: exam.id,
+        kind: 'exam',
+        title: exam.title,
+        skillTags: toJsonString([]),
+        answers: toJsonString(details),
+        total,
+        correct,
+        score,
+        passed,
+        durationSec: body.durationSec ?? 0,
+      },
+    });
+    const xpGained = passed ? 50 + (score >= 90 ? 20 : 0) : Math.round(correct * 2);
+    await this.grantXp(user.id, xpGained, `考试「${exam.title}」${passed ? '通过' : '未通过'} ${score} 分`);
+    const newBadges = await this.checkBadges(user.id);
+    return { score, passed, passScore: exam.passScore, total, correct, xpGained, details, newBadges };
+  }
+
+  // ──────────────────── 实战训练 ────────────────────
+
+  async listScenarios(user: AuthUser) {
+    const scenarios = await this.prisma.trainingScenario.findMany({
+      where: { status: 'published' },
+      orderBy: { sortOrder: 'asc' },
+    });
+    const records = await this.prisma.trainingScenarioRecord.findMany({
+      where: { userId: user.id },
+      orderBy: { createdAt: 'desc' },
+    });
+    return scenarios.map((s) => {
+      const mine = records.filter((r) => r.scenarioId === s.id);
+      const best = mine.reduce((m, r) => Math.max(m, r.stars), 0);
+      return {
+        id: s.id,
+        slug: s.slug,
+        title: s.title,
+        intro: s.intro,
+        difficulty: s.difficulty,
+        customerName: s.customerName,
+        customerRole: s.customerRole,
+        customerMood: s.customerMood,
+        skillFocus: fromJsonString<string[]>(s.skillFocus, []),
+        stageCount: fromJsonString<unknown[]>(s.stages, []).length,
+        bestStars: best,
+        attemptCount: mine.length,
+      };
+    });
+  }
+
+  async scenarioDetail(user: AuthUser, scenarioId: string) {
+    const s = await this.prisma.trainingScenario.findFirst({
+      where: { OR: [{ id: scenarioId }, { slug: scenarioId }], status: 'published' },
+    });
+    if (!s) throw new NotFoundException('场景不存在');
+    void user;
+    return {
+      id: s.id,
+      slug: s.slug,
+      title: s.title,
+      intro: s.intro,
+      difficulty: s.difficulty,
+      customer: { name: s.customerName, role: s.customerRole, mood: s.customerMood },
+      skillFocus: fromJsonString<string[]>(s.skillFocus, []),
+      stages: fromJsonString<Array<{
+        name: string; goal: string; customer: string;
+        options: Array<{ text: string; score: number; feedback: string }>;
+      }>>(s.stages, []),
+    };
+  }
+
+  async submitScenario(
+    user: AuthUser,
+    scenarioId: string,
+    body: { answers: Array<{ stageIndex: number; optionIndex: number }> },
+  ) {
+    const s = await this.prisma.trainingScenario.findFirst({
+      where: { OR: [{ id: scenarioId }, { slug: scenarioId }], status: 'published' },
+    });
+    if (!s) throw new NotFoundException('场景不存在');
+    const stages = fromJsonString<Array<{
+      name: string; goal: string; customer: string;
+      options: Array<{ text: string; score: number; feedback: string }>;
+    }>>(s.stages, []);
+    const answerList = body.answers ?? [];
+    const details = stages.map((stage, idx) => {
+      const picked = answerList.find((a) => a.stageIndex === idx);
+      const option = picked ? stage.options[picked.optionIndex] : undefined;
+      const maxScore = Math.max(...stage.options.map((o) => o.score), 1);
+      return {
+        stageIndex: idx,
+        stageName: stage.name,
+        optionIndex: picked?.optionIndex ?? -1,
+        text: option?.text ?? '',
+        score: option?.score ?? 0,
+        maxScore,
+        feedback: option?.feedback ?? '未作答',
+      };
+    });
+    const totalScore = details.reduce((sum, d) => sum + d.score, 0);
+    const maxScore = details.reduce((sum, d) => sum + d.maxScore, 0);
+    const rate = maxScore > 0 ? totalScore / maxScore : 0;
+    const stars = rate >= 0.9 ? 3 : rate >= 0.7 ? 2 : rate >= 0.5 ? 1 : 0;
+    await this.prisma.trainingScenarioRecord.create({
+      data: {
+        userId: user.id,
+        scenarioId: s.id,
+        answers: toJsonString(details),
+        totalScore,
+        maxScore,
+        stars,
+      },
+    });
+    const xpGained = 30 + (stars === 3 ? 20 : 0);
+    await this.grantXp(user.id, xpGained, `实战训练「${s.title}」${stars} 星`);
+    const newBadges = await this.checkBadges(user.id);
+    return { totalScore, maxScore, stars, xpGained, details, newBadges };
+  }
+
+  // ──────────────────── 进度与路径 ────────────────────
+
+  async progress(user: AuthUser) {
+    const userId = user.id;
+    const [attempts, scenarioRecords, pref, xp, courses, lessonProgress] = await Promise.all([
+      this.prisma.trainingAttempt.findMany({ where: { userId }, orderBy: { createdAt: 'desc' } }),
+      this.prisma.trainingScenarioRecord.findMany({ where: { userId }, orderBy: { createdAt: 'desc' } }),
+      this.prisma.trainingPathPref.findUnique({ where: { userId } }),
+      this.getXp(userId),
+      this.listCourses(user),
+      this.prisma.trainingLessonProgress.findMany({ where: { userId, done: true }, select: { courseId: true } }),
+    ]);
+    // 能力雷达：按 attempt.skillTags 汇总各能力的答题正确率
+    const skillStat = new Map<string, { correct: number; total: number }>();
+    for (const attempt of attempts) {
+      const tags = fromJsonString<string[]>(attempt.skillTags, []);
+      for (const tag of tags) {
+        const stat = skillStat.get(tag) ?? { correct: 0, total: 0 };
+        stat.total += attempt.total;
+        stat.correct += attempt.correct;
+        skillStat.set(tag, stat);
+      }
+    }
+    const radar = [...skillStat.entries()].map(([skill, stat]) => ({
+      skill,
+      value: stat.total > 0 ? Math.round((stat.correct / stat.total) * 100) : 0,
+    }));
+    return {
+      level: this.levelOf(xp),
+      radar,
+      pref: pref
+        ? {
+            goal: pref.goal,
+            level: pref.level,
+            weakSkills: fromJsonString<string[]>(pref.weakSkills, []),
+            weeklyHours: pref.weeklyHours,
+          }
+        : null,
+      pathGoals: PATH_GOALS,
+      courses,
+      recommended: this.recommendCourses(courses, pref?.level ?? '新手', fromJsonString<string[]>(pref?.weakSkills ?? '[]', [])),
+      history: [
+        ...attempts.slice(0, 10).map((a) => ({
+          kind: a.kind as string,
+          title: a.title,
+          score: a.score,
+          passed: a.passed,
+          at: a.createdAt,
+        })),
+        ...scenarioRecords.slice(0, 10).map((r) => ({
+          kind: 'scenario',
+          title: '', // 由前端配合 scenarioId 显示
+          scenarioId: r.scenarioId,
+          score: r.totalScore,
+          passed: r.stars >= 2,
+          stars: r.stars,
+          at: r.createdAt,
+        })),
+      ].sort((a, b) => new Date(b.at).getTime() - new Date(a.at).getTime()).slice(0, 12),
+      lessonDoneCount: lessonProgress.length,
+    };
+  }
+
+  private recommendCourses(courses: Array<{ level: number; skills: string[]; finished: boolean; id: string; title: string }>, level: string, weakSkills: string[]) {
+    const levelCap = level === '新手' ? 2 : level === '进阶' ? 3 : 4;
+    return courses
+      .filter((c) => !c.finished && c.level <= levelCap)
+      .sort((a, b) => {
+        const aWeak = weakSkills.some((s) => a.skills.includes(s)) ? 0 : 1;
+        const bWeak = weakSkills.some((s) => b.skills.includes(s)) ? 0 : 1;
+        return aWeak - bWeak || a.level - b.level;
+      })
+      .slice(0, 3)
+      .map((c) => ({ id: c.id, title: c.title, level: c.level }));
+  }
+
+  async savePref(
+    user: AuthUser,
+    body: { goal?: string; level?: string; weakSkills?: string[]; weeklyHours?: number },
+  ) {
+    const data = {
+      goal: body.goal ?? '',
+      level: body.level ?? '新手',
+      weakSkills: toJsonString(body.weakSkills ?? []),
+      weeklyHours: Math.min(Math.max(body.weeklyHours ?? 3, 1), 40),
+    };
+    await this.prisma.trainingPathPref.upsert({
+      where: { userId: user.id },
+      create: { userId: user.id, ...data },
+      update: data,
+    });
+    return this.progress(user);
+  }
+
+  // ──────────────────── 排行榜 ────────────────────
+
+  async leaderboard() {
+    const logs = await this.prisma.trainingXpLog.groupBy({
+      by: ['userId'],
+      _sum: { amount: true },
+      orderBy: { _sum: { amount: 'desc' } },
+      take: 20,
+    });
+    const userIds = logs.map((l) => l.userId);
+    const users = await this.prisma.user.findMany({
+      where: { id: { in: userIds } },
+      select: { id: true, firstName: true, lastName: true },
+    });
+    const uMap = new Map(users.map((u) => [u.id, u]));
+    return logs.map((l, idx) => {
+      const u = uMap.get(l.userId);
+      const name = [u?.lastName, u?.firstName].filter(Boolean).join('') || '神秘学员';
+      const xp = l._sum.amount ?? 0;
+      return { rank: idx + 1, userId: l.userId, name, level: this.levelOf(xp) };
+    });
+  }
+
+  // ──────────────────── 成就 ────────────────────
+
+  async badges(user: AuthUser) {
+    const earned = await this.prisma.trainingUserBadge.findMany({
+      where: { userId: user.id },
+      select: { badgeKey: true, earnedAt: true },
+    });
+    const earnedMap = new Map(earned.map((e) => [e.badgeKey, e.earnedAt]));
+    return BADGES.map((b) => ({
+      ...b,
+      earned: earnedMap.has(b.key),
+      earnedAt: earnedMap.get(b.key) ?? null,
+    }));
+  }
+
+  // ──────────────────── 社区 ────────────────────
+
+  async listPosts(user: AuthUser, topic?: string) {
+    const posts = await this.prisma.trainingPost.findMany({
+      where: topic ? { topic } : undefined,
+      orderBy: [{ pinned: 'desc' }, { createdAt: 'desc' }],
+      take: 50,
+      include: { comments: { select: { id: true } } },
+    });
+    return posts.map((p) => ({
+      id: p.id,
+      authorName: p.authorName,
+      topic: p.topic,
+      title: p.title,
+      body: p.body,
+      pinned: p.pinned,
+      likeCount: p.likeCount,
+      liked: fromJsonString<string[]>(p.likedBy, []).includes(user.id),
+      commentCount: p.comments.length,
+      createdAt: p.createdAt,
+    }));
+  }
+
+  async postDetail(user: AuthUser, postId: string) {
+    const post = await this.prisma.trainingPost.findUnique({
+      where: { id: postId },
+      include: { comments: { orderBy: { createdAt: 'asc' } } },
+    });
+    if (!post) throw new NotFoundException('帖子不存在');
+    return {
+      id: post.id,
+      authorName: post.authorName,
+      topic: post.topic,
+      title: post.title,
+      body: post.body,
+      pinned: post.pinned,
+      likeCount: post.likeCount,
+      liked: fromJsonString<string[]>(post.likedBy, []).includes(user.id),
+      createdAt: post.createdAt,
+      comments: post.comments.map((c) => ({
+        id: c.id,
+        authorName: c.authorName,
+        body: c.body,
+        createdAt: c.createdAt,
+      })),
+    };
+  }
+
+  async createPost(user: AuthUser, body: { topic?: string; title: string; body: string }) {
+    if (!body.title?.trim()) throw new BadRequestException('标题不能为空');
+    const name = [user.lastName, user.firstName].filter(Boolean).join('') || '学员';
+    const post = await this.prisma.trainingPost.create({
+      data: {
+        userId: user.id,
+        authorName: name,
+        topic: body.topic || '话术分享',
+        title: body.title.trim(),
+        body: body.body ?? '',
+      },
+    });
+    const newBadges = await this.checkBadges(user.id);
+    return { id: post.id, newBadges };
+  }
+
+  async likePost(user: AuthUser, postId: string) {
+    const post = await this.prisma.trainingPost.findUnique({ where: { id: postId } });
+    if (!post) throw new NotFoundException('帖子不存在');
+    const liked = fromJsonString<string[]>(post.likedBy, []);
+    const has = liked.includes(user.id);
+    const nextLiked = has ? liked.filter((id) => id !== user.id) : [...liked, user.id];
+    const updated = await this.prisma.trainingPost.update({
+      where: { id: postId },
+      data: { likedBy: toJsonString(nextLiked), likeCount: nextLiked.length },
+    });
+    if (!has) await this.checkBadges(user.id);
+    return { liked: !has, likeCount: updated.likeCount };
+  }
+
+  async commentPost(user: AuthUser, postId: string, body: string) {
+    if (!body?.trim()) throw new BadRequestException('评论内容不能为空');
+    const post = await this.prisma.trainingPost.findUnique({ where: { id: postId } });
+    if (!post) throw new NotFoundException('帖子不存在');
+    const name = [user.lastName, user.firstName].filter(Boolean).join('') || '学员';
+    const comment = await this.prisma.trainingComment.create({
+      data: { postId, userId: user.id, authorName: name, body: body.trim() },
+    });
+    return { id: comment.id, authorName: comment.authorName, body: comment.body, createdAt: comment.createdAt };
+  }
+}

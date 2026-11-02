@@ -2981,3 +2981,4 @@ export const costComparisonApi = {
 };
 
 export * from './customerOperations';
+export * from './training';

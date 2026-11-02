@@ -1,0 +1,501 @@
+// 培训学院 API（学习端全员可用，管理端需要 Training 实体权限）
+import { request } from './client';
+
+// ──────────────────── 类型 ────────────────────
+
+export interface XpLevelInfo {
+  level: number;
+  name: string;
+  xp: number;
+  nextLevel: { name: string; min: number } | null;
+}
+
+export interface TrainingPathGoal {
+  id: string;
+  name: string;
+  desc: string;
+  icon: string;
+}
+
+export interface TrainingOverview {
+  level: XpLevelInfo;
+  badges: string[];
+  badgeCount: number;
+  badgeTotal: number;
+  stats: {
+    courseTotal: number;
+    lessonDone: number;
+    lessonTotal: number;
+    practiceCount: number;
+    practiceCorrectRate: number;
+    examCount: number;
+    examPassed: number;
+    bestExamScore: number;
+    scenarioCount: number;
+    avgStars: number;
+  };
+  recentAttempts: Array<{
+    id: string;
+    kind: string;
+    title: string;
+    score: number;
+    passed: boolean;
+    createdAt: string;
+  }>;
+  pathGoals: TrainingPathGoal[];
+}
+
+export interface TrainingLeaderboardItem {
+  rank: number;
+  userId: string;
+  name: string;
+  level: XpLevelInfo;
+}
+
+export interface TrainingCourseListItem {
+  id: string;
+  slug: string;
+  title: string;
+  summary: string;
+  category: string;
+  level: number;
+  skills: string[];
+  icon: string;
+  color: string;
+  lessonTotal: number;
+  lessonDone: number;
+  finished: boolean;
+  totalMinutes: number;
+}
+
+export interface TrainingLessonItem {
+  id: string;
+  title: string;
+  summary: string;
+  content: string;
+  kind: 'reading' | 'video' | 'dialogue' | 'quiz' | string;
+  durationMin: number;
+  xpReward: number;
+  done: boolean;
+  note: string | null;
+}
+
+export interface TrainingCourseDetail {
+  id: string;
+  slug: string;
+  title: string;
+  summary: string;
+  category: string;
+  level: number;
+  skills: string[];
+  objectives: string[];
+  icon: string;
+  color: string;
+  lessons: TrainingLessonItem[];
+  finished: boolean;
+}
+
+export interface TrainingQuestionItem {
+  id: string;
+  type: 'single' | 'judge' | 'fill' | string;
+  stem: string;
+  options: Array<{ key: string; text: string }>;
+}
+
+export interface PracticeAnswerDetail {
+  questionId: string;
+  answer: string;
+  correctAnswer: string;
+  explanation: string;
+  correct: boolean;
+}
+
+export interface PracticeResult {
+  total: number;
+  correct: number;
+  xpGained: number;
+  details: PracticeAnswerDetail[];
+  newBadges: string[];
+}
+
+export interface TrainingExamListItem {
+  id: string;
+  title: string;
+  description: string;
+  passScore: number;
+  durationMin: number;
+  level: number;
+  questionCount: number;
+  attemptCount: number;
+  bestScore: number;
+  passed: boolean;
+  lastAttemptAt: string | null;
+}
+
+export interface TrainingExamDetail {
+  id: string;
+  title: string;
+  description: string;
+  passScore: number;
+  durationMin: number;
+  questions: TrainingQuestionItem[];
+}
+
+export interface ExamResult extends PracticeResult {
+  score: number;
+  passed: boolean;
+  passScore: number;
+}
+
+export interface TrainingScenarioListItem {
+  id: string;
+  slug: string;
+  title: string;
+  intro: string;
+  difficulty: number;
+  customerName: string;
+  customerRole: string;
+  customerMood: string;
+  skillFocus: string[];
+  stageCount: number;
+  bestStars: number;
+  attemptCount: number;
+}
+
+export interface TrainingScenarioStage {
+  name: string;
+  goal: string;
+  customer: string;
+  options: Array<{ text: string; score: number; feedback: string }>;
+}
+
+export interface TrainingScenarioDetail {
+  id: string;
+  slug: string;
+  title: string;
+  intro: string;
+  difficulty: number;
+  customer: { name: string; role: string; mood: string };
+  skillFocus: string[];
+  stages: TrainingScenarioStage[];
+}
+
+export interface ScenarioResult {
+  totalScore: number;
+  maxScore: number;
+  stars: number;
+  xpGained: number;
+  details: Array<{
+    stageIndex: number;
+    stageName: string;
+    optionIndex: number;
+    text: string;
+    score: number;
+    maxScore: number;
+    feedback: string;
+  }>;
+  newBadges: string[];
+}
+
+export interface TrainingProgress {
+  level: XpLevelInfo;
+  radar: Array<{ skill: string; value: number }>;
+  pref: {
+    goal: string;
+    level: string;
+    weakSkills: string[];
+    weeklyHours: number;
+  } | null;
+  pathGoals: TrainingPathGoal[];
+  courses: TrainingCourseListItem[];
+  recommended: Array<{ id: string; title: string; level: number }>;
+  history: Array<{
+    kind: string;
+    title: string;
+    scenarioId?: string;
+    score: number;
+    passed: boolean;
+    stars?: number;
+    at: string;
+  }>;
+  lessonDoneCount: number;
+}
+
+export interface TrainingBadgeDef {
+  key: string;
+  name: string;
+  desc: string;
+  icon: string;
+  earned: boolean;
+  earnedAt: string | null;
+}
+
+export interface TrainingPostItem {
+  id: string;
+  authorName: string;
+  topic: string;
+  title: string;
+  body: string;
+  pinned: boolean;
+  likeCount: number;
+  liked: boolean;
+  commentCount: number;
+  createdAt: string;
+}
+
+export interface TrainingPostDetail extends Omit<TrainingPostItem, 'commentCount'> {
+  comments: Array<{
+    id: string;
+    authorName: string;
+    body: string;
+    createdAt: string;
+  }>;
+}
+
+// ──────────────────── 管理端类型 ────────────────────
+
+export interface TrainingAdminDashboard {
+  courseCount: number;
+  lessonCount: number;
+  questionTotal: number;
+  draftCount: number;
+  approvedCount: number;
+  examCount: number;
+  learnerCount: number;
+  attemptCount: number;
+  recentQuestions: Array<{
+    id: string;
+    stem: string;
+    sourceType: string;
+    sourceDocTitle: string | null;
+    createdAt: string;
+  }>;
+  recentAttempts: Array<{
+    id: string;
+    kind: string;
+    title: string;
+    score: number;
+    passed: boolean;
+    createdAt: string;
+    userName: string;
+  }>;
+}
+
+export interface TrainingAdminCourse {
+  id: string;
+  slug: string;
+  title: string;
+  summary: string;
+  category: string;
+  level: number;
+  skills: string[];
+  icon: string;
+  color: string;
+  status: string;
+  sortOrder: number;
+  lessonCount: number;
+  lessons: Array<{
+    id: string;
+    title: string;
+    kind: string;
+    durationMin: number;
+    status: string;
+    sourceType: string;
+    sourceDocId: string | null;
+  }>;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface TrainingAdminQuestion {
+  id: string;
+  type: string;
+  stem: string;
+  options: Array<{ key: string; text: string }>;
+  answer: string;
+  explanation: string;
+  difficulty: number;
+  skillTag: string;
+  status: 'draft' | 'approved' | 'disabled' | string;
+  sourceType: string;
+  sourceDocTitle: string | null;
+  createdAt: string;
+}
+
+export interface QuizgenPreviewItem {
+  type: 'fill' | 'judge' | 'single' | string;
+  stem: string;
+  options: Array<{ key: string; text: string }>;
+  answer: string;
+  explanation: string;
+  skillTag: string;
+  sourceDocTitle: string;
+}
+
+export interface TrainingAdminExam {
+  id: string;
+  title: string;
+  description: string;
+  passScore: number;
+  durationMin: number;
+  questionIds: string[];
+  questionCount: number;
+  level: number;
+  status: string;
+}
+
+export interface TrainingAdminLearner {
+  id: string;
+  username: string;
+  firstName: string;
+  lastName: string;
+  lastLoginAt: string | null;
+  xp: number;
+  lessonDone: number;
+  attemptCount: number;
+  badgeCount: number;
+}
+
+export interface Paginated<T> {
+  items: T[];
+  pagination: { total: number; page: number; pageSize: number; totalPages: number };
+}
+
+// ──────────────────── 学习端 API ────────────────────
+
+export const trainingApi = {
+  overview: () => request<TrainingOverview>({ method: 'GET', url: '/training/overview' }),
+  leaderboard: () => request<TrainingLeaderboardItem[]>({ method: 'GET', url: '/training/leaderboard' }),
+
+  listCourses: () => request<TrainingCourseListItem[]>({ method: 'GET', url: '/training/courses' }),
+  courseDetail: (id: string) => request<TrainingCourseDetail>({ method: 'GET', url: `/training/courses/${id}` }),
+  completeLesson: (lessonId: string, note?: string) =>
+    request<{ alreadyDone: boolean; xpGained: number; newBadges: string[] }>({
+      method: 'POST',
+      url: `/training/lessons/${lessonId}/complete`,
+      data: { note },
+    }),
+
+  practiceQuestions: (params?: { courseId?: string; skillTag?: string; limit?: number }) =>
+    request<TrainingQuestionItem[]>({ method: 'GET', url: '/training/practice/questions', params }),
+  submitPractice: (data: { title?: string; skillTags?: string[]; answers: Array<{ questionId: string; answer: string }> }) =>
+    request<PracticeResult>({ method: 'POST', url: '/training/practice/submit', data }),
+
+  listExams: () => request<TrainingExamListItem[]>({ method: 'GET', url: '/training/exams' }),
+  examDetail: (id: string) => request<TrainingExamDetail>({ method: 'GET', url: `/training/exams/${id}` }),
+  submitExam: (id: string, data: { answers: Array<{ questionId: string; answer: string }>; durationSec?: number }) =>
+    request<ExamResult>({ method: 'POST', url: `/training/exams/${id}/submit`, data }),
+
+  listScenarios: () => request<TrainingScenarioListItem[]>({ method: 'GET', url: '/training/scenarios' }),
+  scenarioDetail: (id: string) => request<TrainingScenarioDetail>({ method: 'GET', url: `/training/scenarios/${id}` }),
+  submitScenario: (id: string, data: { answers: Array<{ stageIndex: number; optionIndex: number }> }) =>
+    request<ScenarioResult>({ method: 'POST', url: `/training/scenarios/${id}/submit`, data }),
+
+  progress: () => request<TrainingProgress>({ method: 'GET', url: '/training/progress' }),
+  savePref: (data: { goal?: string; level?: string; weakSkills?: string[]; weeklyHours?: number }) =>
+    request<TrainingProgress>({ method: 'PUT', url: '/training/progress/pref', data }),
+
+  badges: () => request<TrainingBadgeDef[]>({ method: 'GET', url: '/training/badges' }),
+
+  listPosts: (topic?: string) =>
+    request<TrainingPostItem[]>({ method: 'GET', url: '/training/community/posts', params: topic ? { topic } : undefined }),
+  postDetail: (id: string) => request<TrainingPostDetail>({ method: 'GET', url: `/training/community/posts/${id}` }),
+  createPost: (data: { topic?: string; title: string; body: string }) =>
+    request<{ id: string; newBadges: string[] }>({ method: 'POST', url: '/training/community/posts', data }),
+  likePost: (id: string) =>
+    request<{ liked: boolean; likeCount: number }>({ method: 'POST', url: `/training/community/posts/${id}/like` }),
+  commentPost: (id: string, body: string) =>
+    request<{ id: string; authorName: string; body: string; createdAt: string }>({
+      method: 'POST',
+      url: `/training/community/posts/${id}/comments`,
+      data: { body },
+    }),
+};
+
+// ──────────────────── 管理端 API ────────────────────
+
+export const trainingAdminApi = {
+  dashboard: () => request<TrainingAdminDashboard>({ method: 'GET', url: '/training/admin/dashboard' }),
+
+  listCourses: () => request<TrainingAdminCourse[]>({ method: 'GET', url: '/training/admin/courses' }),
+  upsertCourse: (data: {
+    id?: string;
+    title: string;
+    summary?: string;
+    category?: string;
+    level?: number;
+    skills?: string[];
+    icon?: string;
+    color?: string;
+    status?: string;
+  }) => request<TrainingAdminCourse>({ method: 'PUT', url: '/training/admin/courses', data }),
+  deleteCourse: (id: string) => request<{ deleted: boolean }>({ method: 'DELETE', url: `/training/admin/courses/${id}` }),
+  upsertLesson: (data: {
+    id?: string;
+    courseId: string;
+    title: string;
+    summary?: string;
+    content?: string;
+    kind?: string;
+    durationMin?: number;
+    status?: string;
+  }) => request({ method: 'PUT', url: '/training/admin/lessons', data }),
+  deleteLesson: (id: string) => request<{ deleted: boolean }>({ method: 'DELETE', url: `/training/admin/lessons/${id}` }),
+  createCourseFromDoc: (data: { docIds: string[]; title?: string; category?: string; level?: number }) =>
+    request<TrainingAdminCourse>({ method: 'POST', url: '/training/admin/courses/from-doc', data }),
+
+  quizgenPreview: (data: { docIds: string[]; skillTag?: string }) =>
+    request<{ docCount: number; items: QuizgenPreviewItem[] }>({
+      method: 'POST',
+      url: '/training/admin/quizgen/preview',
+      data,
+    }),
+  quizgenGenerate: (data: { docIds: string[]; skillTag?: string }) =>
+    request<{ created: number; docCount: number }>({
+      method: 'POST',
+      url: '/training/admin/quizgen/generate',
+      data,
+    }),
+
+  listQuestions: (params?: {
+    status?: string;
+    skillTag?: string;
+    sourceType?: string;
+    search?: string;
+    page?: number;
+    pageSize?: number;
+  }) => request<Paginated<TrainingAdminQuestion>>({ method: 'GET', url: '/training/admin/questions', params }),
+  skillTags: () => request<string[]>({ method: 'GET', url: '/training/admin/questions/skill-tags' }),
+  upsertQuestion: (data: {
+    id?: string;
+    type: string;
+    stem: string;
+    options?: Array<{ key: string; text: string }>;
+    answer: string;
+    explanation?: string;
+    difficulty?: number;
+    skillTag?: string;
+    status?: string;
+  }) => request<TrainingAdminQuestion>({ method: 'PUT', url: '/training/admin/questions', data }),
+  reviewQuestion: (id: string, action: 'approve' | 'reject') =>
+    request<TrainingAdminQuestion>({ method: 'POST', url: `/training/admin/questions/${id}/review`, data: { action } }),
+  batchApprove: (ids: string[]) =>
+    request<{ approved: number }>({ method: 'POST', url: '/training/admin/questions/batch-approve', data: { ids } }),
+  deleteQuestion: (id: string) => request<{ deleted: boolean }>({ method: 'DELETE', url: `/training/admin/questions/${id}` }),
+
+  listExams: () => request<TrainingAdminExam[]>({ method: 'GET', url: '/training/admin/exams' }),
+  upsertExam: (data: {
+    id?: string;
+    title: string;
+    description?: string;
+    passScore?: number;
+    durationMin?: number;
+    questionIds: string[];
+    level?: number;
+    status?: string;
+  }) => request<TrainingAdminExam>({ method: 'PUT', url: '/training/admin/exams', data }),
+  deleteExam: (id: string) => request<{ deleted: boolean }>({ method: 'DELETE', url: `/training/admin/exams/${id}` }),
+
+  learners: (params?: { page?: number; pageSize?: number; search?: string }) =>
+    request<Paginated<TrainingAdminLearner>>({ method: 'GET', url: '/training/admin/learners', params }),
+};

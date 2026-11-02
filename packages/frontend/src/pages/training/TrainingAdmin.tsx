@@ -1,0 +1,1291 @@
+// 培训学院管理端：统计 / 课程管理（含知识库一键转课）/ 题库审核（含一键出题）/ 试卷管理 / 学习者数据
+import { useCallback, useEffect, useMemo, useState } from 'react';
+import ReactECharts from 'echarts-for-react';
+import {
+  Alert,
+  Button,
+  Card,
+  Col,
+  ColorPicker,
+  Drawer,
+  Empty,
+  Form,
+  Input,
+  InputNumber,
+  Modal,
+  Popconfirm,
+  Row,
+  Segmented,
+  Select,
+  Skeleton,
+  Space,
+  Statistic,
+  Table,
+  Tag,
+  Typography,
+  message,
+} from 'antd';
+import type { ColumnsType } from 'antd/es/table';
+import {
+  BookOutlined,
+  CheckOutlined,
+  DeleteOutlined,
+  EditOutlined,
+  EyeOutlined,
+  FileAddOutlined,
+  FileTextOutlined,
+  PlusOutlined,
+  QuestionCircleOutlined,
+  ReloadOutlined,
+  RocketOutlined,
+  StopOutlined,
+  TeamOutlined,
+} from '@ant-design/icons';
+import {
+  knowledgeApi,
+  trainingAdminApi,
+  type KnowledgeTreeNode,
+  type Paginated,
+  type QuizgenPreviewItem,
+  type TrainingAdminCourse,
+  type TrainingAdminDashboard,
+  type TrainingAdminExam,
+  type TrainingAdminLearner,
+  type TrainingAdminQuestion,
+} from '../../api';
+import { KIND_LABELS, LEVEL_NAMES, QUESTION_TYPE_LABELS, formatDateTime } from './shared';
+
+const ICON_OPTIONS = ['📚', '🎯', '💬', '🚀', '🛠️', '📊', '🤝', '🧭', '🎓', '⚡'].map((v) => ({ value: v, label: v }));
+const COLOR_OPTIONS = ['#1677ff', '#13c2c2', '#722ed1', '#fa8c16', '#52c41a', '#eb2f96', '#f5222d', '#faad14'].map((v) => ({ value: v, label: v }));
+
+const STATUS_COLORS: Record<string, string> = {
+  draft: 'orange',
+  approved: 'green',
+  disabled: 'red',
+  published: 'green',
+  hidden: 'default',
+};
+
+const STATUS_LABELS: Record<string, string> = {
+  draft: '草稿',
+  approved: '已通过',
+  disabled: '已禁用',
+  published: '已发布',
+  hidden: '已隐藏',
+};
+
+/** 展开知识树，取文档节点 */
+function flattenDocs(nodes: KnowledgeTreeNode[]): Array<{ id: string; title: string; source: string }> {
+  const out: Array<{ id: string; title: string; source: string }> = [];
+  const walk = (list: KnowledgeTreeNode[]) => {
+    for (const n of list) {
+      if (n.type === 'document') out.push({ id: n.id, title: n.title, source: n.source });
+      if (n.children?.length) walk(n.children);
+    }
+  };
+  walk(nodes);
+  return out;
+}
+
+// ════════════════════ Tab 1：统计 ════════════════════
+
+function DashboardTab() {
+  const [data, setData] = useState<TrainingAdminDashboard | null>(null);
+
+  useEffect(() => {
+    trainingAdminApi.dashboard().then(setData).catch(() => undefined);
+  }, []);
+
+  if (!data) return <Skeleton active paragraph={{ rows: 10 }} />;
+
+  return (
+    <div>
+      <Row gutter={16}>
+        {[
+          { title: '课程总数', value: data.courseCount, icon: <BookOutlined />, color: '#1677ff' },
+          { title: '课时总数', value: data.lessonCount, icon: <FileTextOutlined />, color: '#13c2c2' },
+          { title: '题目总数', value: data.questionTotal, icon: <QuestionCircleOutlined />, color: '#722ed1' },
+          { title: '待审草稿', value: data.draftCount, icon: <EyeOutlined />, color: '#fa8c16' },
+          { title: '试卷总数', value: data.examCount, icon: <FileAddOutlined />, color: '#eb2f96' },
+          { title: '学习者数', value: data.learnerCount, icon: <TeamOutlined />, color: '#52c41a' },
+          { title: '答题总次数', value: data.attemptCount, icon: <RocketOutlined />, color: '#f5222d' },
+        ].map((s) => (
+          <Col xs={12} sm={8} lg={6} xl={3} key={s.title}>
+            <Card size="small">
+              <Statistic title={s.title} value={s.value} prefix={<span style={{ color: s.color }}>{s.icon}</span>} />
+            </Card>
+          </Col>
+        ))}
+      </Row>
+
+      <Row gutter={16} style={{ marginTop: 16 }}>
+        <Col xs={24} lg={12}>
+          <Card title="最近生成题目" size="small">
+            {data.recentQuestions.length === 0 && <Empty image={Empty.PRESENTED_IMAGE_SIMPLE} description="暂无数据" />}
+            {data.recentQuestions.map((q) => (
+              <div key={q.id} style={{ padding: '6px 0', borderBottom: '1px solid #f5f5f5', fontSize: 13, display: 'flex', justifyContent: 'space-between', gap: 8 }}>
+                <Typography.Text ellipsis style={{ flex: 1, maxWidth: 380 }}>{q.stem}</Typography.Text>
+                <Space size={4} style={{ flexShrink: 0 }}>
+                  <Tag bordered={false} color={q.sourceType === 'feishu' ? 'blue' : 'default'}>
+                    {q.sourceType === 'feishu' ? '飞书' : q.sourceType === 'local' ? '本地知识' : q.sourceType}
+                  </Tag>
+                  <Typography.Text type="secondary" style={{ fontSize: 12 }}>{formatDateTime(q.createdAt)}</Typography.Text>
+                </Space>
+              </div>
+            ))}
+          </Card>
+        </Col>
+        <Col xs={24} lg={12}>
+          <Card title="最近学习动态" size="small">
+            {data.recentAttempts.length === 0 && <Empty image={Empty.PRESENTED_IMAGE_SIMPLE} description="暂无数据" />}
+            {data.recentAttempts.map((a) => (
+              <div key={a.id} style={{ padding: '6px 0', borderBottom: '1px solid #f5f5f5', fontSize: 13, display: 'flex', justifyContent: 'space-between', gap: 8 }}>
+                <span>
+                  <Tag bordered={false}>{a.kind === 'practice' ? '练习' : a.kind === 'exam' ? '考试' : '训练'}</Tag>
+                  {a.userName} · {a.title}
+                </span>
+                <span style={{ color: a.passed ? '#52c41a' : '#faad14', flexShrink: 0 }}>{a.score} 分 {a.passed ? '✓' : ''}</span>
+              </div>
+            ))}
+          </Card>
+        </Col>
+      </Row>
+    </div>
+  );
+}
+
+// ════════════════════ 文档选择器（一键转课 / 一键出题共用） ════════════════════
+
+function DocSelectModal({
+  open,
+  title,
+  onCancel,
+  onOk,
+  okText,
+  extraForm,
+  loading,
+}: {
+  open: boolean;
+  title: string;
+  onCancel: () => void;
+  onOk: (docIds: string[], extra: Record<string, unknown>) => void;
+  okText: string;
+  extraForm?: React.ReactNode;
+  loading?: boolean;
+}) {
+  const [docs, setDocs] = useState<Array<{ id: string; title: string; source: string }> | null>(null);
+  const [selected, setSelected] = useState<React.Key[]>([]);
+  const [search, setSearch] = useState('');
+  const [form] = Form.useForm();
+
+  useEffect(() => {
+    if (open && !docs) {
+      knowledgeApi.tree()
+        .then((t) => setDocs(flattenDocs(t)))
+        .catch(() => {
+          setDocs([]);
+          message.error('知识库加载失败');
+        });
+    }
+  }, [open, docs]);
+
+  useEffect(() => {
+    if (open) { setSelected([]); setSearch(''); form.resetFields(); }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [open]);
+
+  const filtered = useMemo(
+    () => (docs ?? []).filter((d) => !search || d.title.includes(search)),
+    [docs, search],
+  );
+
+  return (
+    <Modal
+      title={title}
+      open={open}
+      width={640}
+      onCancel={onCancel}
+      onOk={() => onOk(selected as string[], form.getFieldsValue())}
+      okText={okText}
+      cancelText="取消"
+      okButtonProps={{ disabled: selected.length === 0, loading }}
+    >
+      <Alert
+        type="info"
+        showIcon
+        style={{ marginBottom: 12 }}
+        message="文档来源说明"
+        description="可选择本地知识文档或飞书同步过来的文档；系统将读取文档内容自动生成课程/题目。"
+      />
+      {extraForm && (
+        <div style={{ marginBottom: 12 }}><Form form={form} layout="inline">{extraForm}</Form></div>
+      )}
+      <Input.Search
+        placeholder="搜索文档标题"
+        value={search}
+        onChange={(e) => setSearch(e.target.value)}
+        style={{ marginBottom: 8 }}
+        allowClear
+      />
+      <Table
+        rowKey="id"
+        size="small"
+        loading={!docs}
+        dataSource={filtered}
+        pagination={{ pageSize: 8, showSizeChanger: false }}
+        rowSelection={{ selectedRowKeys: selected, onChange: setSelected }}
+        columns={[
+          { title: '文档标题', dataIndex: 'title', ellipsis: true },
+          {
+            title: '来源',
+            dataIndex: 'source',
+            width: 90,
+            render: (s: string) => (
+              <Tag bordered={false} color={s === 'feishu' ? 'blue' : 'default'}>
+                {s === 'feishu' ? '飞书' : '本地'}
+              </Tag>
+            ),
+          },
+        ]}
+      />
+    </Modal>
+  );
+}
+
+// ════════════════════ Tab 2：课程管理 ════════════════════
+
+function CourseTab() {
+  const [courses, setCourses] = useState<TrainingAdminCourse[] | null>(null);
+  const [editOpen, setEditOpen] = useState(false);
+  const [editing, setEditing] = useState<TrainingAdminCourse | null>(null);
+  const [fromDocOpen, setFromDocOpen] = useState(false);
+  const [saving, setSaving] = useState(false);
+  const [fromDocLoading, setFromDocLoading] = useState(false);
+  const [lessonTarget, setLessonTarget] = useState<TrainingAdminCourse | null>(null);
+  const [form] = Form.useForm();
+
+  const load = useCallback(() => {
+    trainingAdminApi.listCourses().then(setCourses).catch(() => message.error('课程加载失败'));
+  }, []);
+
+  useEffect(() => { load(); }, [load]);
+
+  const openEdit = (c: TrainingAdminCourse | null) => {
+    setEditing(c);
+    if (c) {
+      form.setFieldsValue({
+        title: c.title, summary: c.summary, category: c.category, level: c.level,
+        skills: c.skills?.join(', '), icon: c.icon, color: c.color, status: c.status, sortOrder: c.sortOrder,
+      });
+    } else {
+      form.resetFields();
+      form.setFieldsValue({ level: 1, icon: '📚', color: '#1677ff', status: 'published' });
+    }
+    setEditOpen(true);
+  };
+
+  const handleSave = async () => {
+    const v = await form.validateFields();
+    setSaving(true);
+    try {
+      await trainingAdminApi.upsertCourse({
+        id: editing?.id,
+        ...v,
+        skills: typeof v.skills === 'string'
+          ? v.skills.split(/[,，]/).map((s: string) => s.trim()).filter(Boolean)
+          : v.skills,
+      });
+      message.success(editing ? '课程已更新' : '课程已创建');
+      setEditOpen(false);
+      load();
+    } catch {
+      message.error('保存失败');
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  const handleFromDoc = async (docIds: string[], extra: Record<string, unknown>) => {
+    setFromDocLoading(true);
+    try {
+      const c = await trainingAdminApi.createCourseFromDoc({
+        docIds,
+        title: (extra.title as string) || undefined,
+        category: (extra.category as string) || undefined,
+        level: (extra.level as number) || undefined,
+      });
+      message.success(`已根据 ${docIds.length} 篇文档生成课程「${c.title}」`);
+      setFromDocOpen(false);
+      load();
+    } catch {
+      message.error('生成失败，请确认所选文档有正文内容');
+    } finally {
+      setFromDocLoading(false);
+    }
+  };
+
+  const handleDelete = async (c: TrainingAdminCourse) => {
+    try {
+      await trainingAdminApi.deleteCourse(c.id);
+      message.success('已删除');
+      load();
+    } catch {
+      message.error('删除失败');
+    }
+  };
+
+  const columns: ColumnsType<TrainingAdminCourse> = [
+    {
+      title: '课程',
+      dataIndex: 'title',
+      render: (_, c) => (
+        <Space>
+          <span style={{ fontSize: 18 }}>{c.icon}</span>
+          <div>
+            <div style={{ fontWeight: 600 }}>{c.title}</div>
+            <Typography.Text type="secondary" style={{ fontSize: 12 }} ellipsis>{c.summary}</Typography.Text>
+          </div>
+        </Space>
+      ),
+    },
+    { title: '分类', dataIndex: 'category', width: 110 },
+    { title: '难度', dataIndex: 'level', width: 100, render: (l: number) => <Tag color="blue">{LEVEL_NAMES[l] ?? `L${l}`}</Tag> },
+    { title: '课时', dataIndex: 'lessonCount', width: 70, render: (v: number) => `${v} 节` },
+    {
+      title: '状态',
+      dataIndex: 'status',
+      width: 90,
+      render: (s: string) => <Tag color={STATUS_COLORS[s] ?? 'default'}>{STATUS_LABELS[s] ?? s}</Tag>,
+    },
+    { title: '更新时间', dataIndex: 'updatedAt', width: 150, render: (v: string) => <Typography.Text type="secondary" style={{ fontSize: 12 }}>{formatDateTime(v)}</Typography.Text> },
+    {
+      title: '操作',
+      width: 210,
+      render: (_, c) => (
+        <Space size={4}>
+          <Button size="small" type="link" onClick={() => setLessonTarget(c)}>课时</Button>
+          <Button size="small" type="link" icon={<EditOutlined />} onClick={() => openEdit(c)}>编辑</Button>
+          <Popconfirm title="删除课程将同时删除其课时与关联数据，确定？" onConfirm={() => handleDelete(c)}>
+            <Button size="small" type="link" danger icon={<DeleteOutlined />} />
+          </Popconfirm>
+        </Space>
+      ),
+    },
+  ];
+
+  return (
+    <div>
+      <Space style={{ marginBottom: 12 }}>
+        <Button type="primary" icon={<PlusOutlined />} onClick={() => openEdit(null)}>新建课程</Button>
+        <Button icon={<RocketOutlined />} onClick={() => setFromDocOpen(true)}>从知识库一键转课</Button>
+        <Button icon={<ReloadOutlined />} onClick={load} />
+      </Space>
+      <Table
+        rowKey="id"
+        loading={!courses}
+        dataSource={courses ?? []}
+        columns={columns}
+        pagination={false}
+        expandable={{
+          expandedRowRender: (c) => (
+            <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap' }}>
+              {c.lessons.map((l) => (
+                <Tag key={l.id} bordered={false}>
+                  {KIND_LABELS[l.kind] ?? l.kind} · {l.title}（{l.durationMin}min）
+                  {l.sourceType === 'feishu' && <Tag color="blue" style={{ marginInlineStart: 4 }}>飞书</Tag>}
+                </Tag>
+              ))}
+              {c.lessons.length === 0 && <Typography.Text type="secondary">暂无课时</Typography.Text>}
+            </div>
+          ),
+        }}
+      />
+
+      {/* 新建/编辑课程 */}
+      <Modal
+        title={editing ? '编辑课程' : '新建课程'}
+        open={editOpen}
+        onCancel={() => setEditOpen(false)}
+        onOk={handleSave}
+        confirmLoading={saving}
+        okText="保存"
+        cancelText="取消"
+        destroyOnClose
+      >
+        <Form form={form} layout="vertical" preserve={false}>
+          <Form.Item name="title" label="课程标题" rules={[{ required: true, message: '请输入标题' }]}>
+            <Input maxLength={60} placeholder="如：新员工入职第一课" />
+          </Form.Item>
+          <Form.Item name="summary" label="课程简介">
+            <Input.TextArea autoSize={{ minRows: 2, maxRows: 4 }} maxLength={300} />
+          </Form.Item>
+          <Row gutter={12}>
+            <Col span={8}>
+              <Form.Item name="category" label="分类" initialValue="通用">
+                <Input placeholder="如：新人培训" />
+              </Form.Item>
+            </Col>
+            <Col span={8}>
+              <Form.Item name="level" label="难度" initialValue={1}>
+                <Select options={[1, 2, 3, 4].map((n) => ({ value: n, label: LEVEL_NAMES[n] }))} />
+              </Form.Item>
+            </Col>
+            <Col span={8}>
+              <Form.Item name="status" label="状态" initialValue="published">
+                <Select options={[{ value: 'published', label: '已发布' }, { value: 'hidden', label: '隐藏' }]} />
+              </Form.Item>
+            </Col>
+          </Row>
+          <Form.Item name="skills" label="技能标签（逗号分隔）">
+            <Input placeholder="如：沟通表达, 情绪管理" />
+          </Form.Item>
+          <Row gutter={12}>
+            <Col span={8}>
+              <Form.Item name="icon" label="图标" initialValue="📚">
+                <Select options={ICON_OPTIONS} />
+              </Form.Item>
+            </Col>
+            <Col span={8}>
+              <Form.Item name="color" label="主题色" initialValue="#1677ff">
+                <Select options={COLOR_OPTIONS} />
+              </Form.Item>
+            </Col>
+            <Col span={8}>
+              <Form.Item name="sortOrder" label="排序权重" initialValue={0}>
+                <InputNumber min={0} style={{ width: '100%' }} />
+              </Form.Item>
+            </Col>
+          </Row>
+        </Form>
+      </Modal>
+
+      {/* 一键转课 */}
+      <DocSelectModal
+        open={fromDocOpen}
+        title="从知识库文档一键转课"
+        okText="生成课程"
+        loading={fromDocLoading}
+        onCancel={() => setFromDocOpen(false)}
+        onOk={(docIds, extra) => handleFromDoc(docIds, extra)}
+        extraForm={
+          <>
+            <Form.Item name="title" label="课程标题">
+              <Input placeholder="留空则自动按文档标题生成" style={{ width: 220 }} />
+            </Form.Item>
+            <Form.Item name="category" label="分类">
+              <Input placeholder="默认「通用」" style={{ width: 140 }} />
+            </Form.Item>
+            <Form.Item name="level" label="难度" initialValue={1}>
+              <Select options={[1, 2, 3].map((n) => ({ value: n, label: LEVEL_NAMES[n] }))} style={{ width: 110 }} />
+            </Form.Item>
+          </>
+        }
+      />
+
+      {/* 课时管理 */}
+      <LessonDrawer course={lessonTarget} onClose={() => setLessonTarget(null)} onChanged={load} />
+    </div>
+  );
+}
+
+function LessonDrawer({ course, onClose, onChanged }: { course: TrainingAdminCourse | null; onClose: () => void; onChanged: () => void }) {
+  const [editOpen, setEditOpen] = useState(false);
+  const [editing, setEditing] = useState<TrainingAdminCourse['lessons'][number] | null>(null);
+  const [saving, setSaving] = useState(false);
+  const [form] = Form.useForm();
+
+  if (!course) return <Drawer open={false} onClose={onClose} />;
+
+  const openEdit = (lesson: TrainingAdminCourse['lessons'][number] | null) => {
+    setEditing(lesson);
+    if (lesson) {
+      // 详情字段需要从课程详情里取；管理端列表的 lessons 只有概要字段，编辑正文时由后端 upsert 接口支持按 id 传
+      form.setFieldsValue({
+        title: lesson.title, kind: lesson.kind, durationMin: lesson.durationMin, status: lesson.status,
+        summary: undefined, content: undefined,
+      });
+    } else {
+      form.resetFields();
+      form.setFieldsValue({ kind: 'reading', durationMin: 10, status: 'published' });
+    }
+    setEditOpen(true);
+  };
+
+  const handleSave = async () => {
+    const v = await form.validateFields();
+    setSaving(true);
+    try {
+      await trainingAdminApi.upsertLesson({ id: editing?.id, courseId: course.id, ...v });
+      message.success('课时已保存');
+      setEditOpen(false);
+      onChanged();
+      onClose();
+    } catch {
+      message.error('保存失败');
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  const handleDelete = async (lesson: TrainingAdminCourse['lessons'][number]) => {
+    try {
+      await trainingAdminApi.deleteLesson(lesson.id);
+      message.success('已删除');
+      onChanged();
+    } catch {
+      message.error('删除失败');
+    }
+  };
+
+  return (
+    <Drawer title={`课时管理 · ${course.title}`} width={640} open={!!course} onClose={onClose}>
+      <Button
+        type="primary"
+        icon={<PlusOutlined />}
+        style={{ marginBottom: 12 }}
+        onClick={() => openEdit(null)}
+      >
+        新建课时
+      </Button>
+      <Table
+        rowKey="id"
+        size="small"
+        dataSource={course.lessons}
+        pagination={false}
+        columns={[
+          {
+            title: '课时',
+            dataIndex: 'title',
+            render: (_, l) => (
+              <Space>
+                <Tag bordered={false} color="geekblue">{KIND_LABELS[l.kind] ?? l.kind}</Tag>
+                <span>{l.title}</span>
+                {l.sourceType === 'feishu' && <Tag color="blue">飞书</Tag>}
+              </Space>
+            ),
+          },
+          { title: '时长', dataIndex: 'durationMin', width: 80, render: (v: number) => `${v} min` },
+          {
+            title: '状态',
+            dataIndex: 'status',
+            width: 90,
+            render: (s: string) => <Tag color={STATUS_COLORS[s] ?? 'default'}>{STATUS_LABELS[s] ?? s}</Tag>,
+          },
+          {
+            title: '操作',
+            width: 110,
+            render: (_, l) => (
+              <Space size={4}>
+                <Button size="small" type="link" icon={<EditOutlined />} onClick={() => openEdit(l)} />
+                <Popconfirm title="确定删除该课时？" onConfirm={() => handleDelete(l)}>
+                  <Button size="small" type="link" danger icon={<DeleteOutlined />} />
+                </Popconfirm>
+              </Space>
+            ),
+          },
+        ]}
+      />
+
+      <Modal
+        title={editing ? '编辑课时' : '新建课时'}
+        open={editOpen}
+        onCancel={() => setEditOpen(false)}
+        onOk={handleSave}
+        confirmLoading={saving}
+        okText="保存"
+        cancelText="取消"
+        destroyOnClose
+        width={680}
+      >
+        <Form form={form} layout="vertical" preserve={false}>
+          <Form.Item name="title" label="课时标题" rules={[{ required: true, message: '请输入标题' }]}>
+            <Input maxLength={60} />
+          </Form.Item>
+          <Form.Item name="summary" label="课时摘要">
+            <Input.TextArea autoSize={{ minRows: 1, maxRows: 3 }} maxLength={200} />
+          </Form.Item>
+          <Form.Item name="content" label="正文内容（Markdown/纯文本）" extra="编辑已有课时留空则不修改正文">
+            <Input.TextArea autoSize={{ minRows: 8, maxRows: 18 }} />
+          </Form.Item>
+          <Row gutter={12}>
+            <Col span={8}>
+              <Form.Item name="kind" label="类型" initialValue="reading">
+                <Select options={Object.entries(KIND_LABELS).map(([v, l]) => ({ value: v, label: l }))} />
+              </Form.Item>
+            </Col>
+            <Col span={8}>
+              <Form.Item name="durationMin" label="时长（分钟）" initialValue={10}>
+                <InputNumber min={1} max={240} style={{ width: '100%' }} />
+              </Form.Item>
+            </Col>
+            <Col span={8}>
+              <Form.Item name="status" label="状态" initialValue="published">
+                <Select options={[{ value: 'published', label: '已发布' }, { value: 'hidden', label: '隐藏' }]} />
+              </Form.Item>
+            </Col>
+          </Row>
+        </Form>
+      </Modal>
+    </Drawer>
+  );
+}
+
+// ════════════════════ Tab 3：题库审核 ════════════════════
+
+function QuestionTab() {
+  const [data, setData] = useState<Paginated<TrainingAdminQuestion> | null>(null);
+  const [loading, setLoading] = useState(false);
+  const [filters, setFilters] = useState<{ status?: string; skillTag?: string; sourceType?: string; search?: string; page: number }>({ page: 1 });
+  const [tags, setTags] = useState<string[]>([]);
+  const [selectedKeys, setSelectedKeys] = useState<React.Key[]>([]);
+  const [genOpen, setGenOpen] = useState(false);
+  const [genLoading, setGenLoading] = useState(false);
+  const [previewOpen, setPreviewOpen] = useState(false);
+  const [previewItems, setPreviewItems] = useState<QuizgenPreviewItem[] | null>(null);
+  const [previewLoading, setPreviewLoading] = useState(false);
+  const [pendingDocIds, setPendingDocIds] = useState<string[]>([]);
+  const [editOpen, setEditOpen] = useState(false);
+  const [editing, setEditing] = useState<TrainingAdminQuestion | null>(null);
+  const [savingQuestion, setSavingQuestion] = useState(false);
+  const [form] = Form.useForm();
+
+  const load = useCallback(() => {
+    setLoading(true);
+    trainingAdminApi.listQuestions({ ...filters, pageSize: 10 })
+      .then(setData)
+      .catch(() => message.error('题目加载失败'))
+      .finally(() => setLoading(false));
+  }, [filters]);
+
+  useEffect(() => { load(); }, [load]);
+  useEffect(() => {
+    trainingAdminApi.skillTags().then(setTags).catch(() => undefined);
+  }, []);
+
+  const doPreview = async (docIds: string[]) => {
+    setPendingDocIds(docIds);
+    setPreviewLoading(true);
+    try {
+      const res = await trainingAdminApi.quizgenPreview({ docIds });
+      setPreviewItems(res.items);
+      setPreviewOpen(true);
+    } catch {
+      message.error('预览失败，请确认文档有正文内容');
+    } finally {
+      setPreviewLoading(false);
+    }
+  };
+
+  const doGenerate = async (docIds: string[]) => {
+    setGenLoading(true);
+    try {
+      const res = await trainingAdminApi.quizgenGenerate({ docIds });
+      message.success(`已从 ${res.docCount} 篇文档生成 ${res.created} 道题目（草稿），请审核后发布`);
+      setGenOpen(false);
+      load();
+    } catch {
+      message.error('生成失败，请确认文档有正文内容');
+    } finally {
+      setGenLoading(false);
+    }
+  };
+
+  const openEdit = (q: TrainingAdminQuestion | null) => {
+    setEditing(q);
+    if (q) {
+      form.setFieldsValue({
+        type: q.type, stem: q.stem, answer: q.answer, explanation: q.explanation,
+        difficulty: q.difficulty, skillTag: q.skillTag, status: q.status,
+      });
+    } else {
+      form.resetFields();
+      form.setFieldsValue({ type: 'single', difficulty: 2, status: 'draft' });
+    }
+    setEditOpen(true);
+  };
+
+  const handleSaveQuestion = async () => {
+    const v = await form.validateFields();
+    // 单选/判断题处理选项
+    let options = v.optionsJson;
+    let answer = v.answer;
+    if (v.type === 'single') {
+      try {
+        options = JSON.parse(v.optionsJson ?? '[]') as Array<{ key: string; text: string }>;
+      } catch {
+        message.error('选项格式错误，应为 JSON 数组');
+        return;
+      }
+    } else {
+      options = [];
+    }
+    if (v.type === 'judge') answer = v.answer === '对' || v.answer === 'true' ? '对' : '错';
+    setSavingQuestion(true);
+    try {
+      await trainingAdminApi.upsertQuestion({
+        id: editing?.id,
+        type: v.type,
+        stem: v.stem,
+        options,
+        answer,
+        explanation: v.explanation,
+        difficulty: v.difficulty,
+        skillTag: v.skillTag,
+        status: v.status,
+      });
+      message.success('题目已保存');
+      setEditOpen(false);
+      load();
+    } catch {
+      message.error('保存失败');
+    } finally {
+      setSavingQuestion(false);
+    }
+  };
+
+  const handleReview = async (q: TrainingAdminQuestion, action: 'approve' | 'reject') => {
+    try {
+      await trainingAdminApi.reviewQuestion(q.id, action);
+      message.success(action === 'approve' ? '已通过' : '已禁用');
+      load();
+    } catch {
+      message.error('操作失败');
+    }
+  };
+
+  const columns: ColumnsType<TrainingAdminQuestion> = [
+    {
+      title: '题目',
+      dataIndex: 'stem',
+      render: (_, q) => (
+        <Space size={6}>
+          <Tag bordered={false} color="geekblue">{QUESTION_TYPE_LABELS[q.type] ?? q.type}</Tag>
+          <Typography.Text ellipsis style={{ maxWidth: 300 }}>{q.stem}</Typography.Text>
+        </Space>
+      ),
+    },
+    { title: '技能标签', dataIndex: 'skillTag', width: 100, render: (t: string) => t ? <Tag color="cyan" bordered={false}>{t}</Tag> : '-' },
+    { title: '难度', dataIndex: 'difficulty', width: 70, render: (d: number) => '★'.repeat(d) },
+    {
+      title: '状态',
+      dataIndex: 'status',
+      width: 90,
+      render: (s: string) => <Tag color={STATUS_COLORS[s] ?? 'default'}>{STATUS_LABELS[s] ?? s}</Tag>,
+    },
+    {
+      title: '来源',
+      width: 140,
+      render: (_, q) => (
+        <Typography.Text type="secondary" style={{ fontSize: 12 }} ellipsis>
+          {q.sourceType === 'feishu' ? '飞书' : q.sourceType === 'local' ? '本地知识' : q.sourceType === 'manual' ? '手动' : q.sourceType}
+          {q.sourceDocTitle ? ` · ${q.sourceDocTitle}` : ''}
+        </Typography.Text>
+      ),
+    },
+    { title: '创建时间', dataIndex: 'createdAt', width: 140, render: (v: string) => <Typography.Text type="secondary" style={{ fontSize: 12 }}>{formatDateTime(v)}</Typography.Text> },
+    {
+      title: '操作',
+      width: 230,
+      render: (_, q) => (
+        <Space size={0}>
+          <Button size="small" type="link" icon={<EditOutlined />} onClick={() => openEdit(q)}>编辑</Button>
+          {q.status === 'draft' && (
+            <Button size="small" type="link" style={{ color: '#52c41a' }} onClick={() => handleReview(q, 'approve')}>通过</Button>
+          )}
+          {q.status === 'approved' && (
+            <Button size="small" type="link" icon={<StopOutlined />} onClick={() => handleReview(q, 'reject')}>禁用</Button>
+          )}
+          <Popconfirm title="确定删除该题目？" onConfirm={async () => {
+            try { await trainingAdminApi.deleteQuestion(q.id); message.success('已删除'); load(); }
+            catch { message.error('删除失败'); }
+          }}>
+            <Button size="small" type="link" danger icon={<DeleteOutlined />} />
+          </Popconfirm>
+        </Space>
+      ),
+    },
+  ];
+
+  return (
+    <div>
+      <Space wrap style={{ marginBottom: 12 }}>
+        <Select
+          placeholder="状态"
+          allowClear
+          style={{ width: 120 }}
+          value={filters.status}
+          onChange={(v) => setFilters((f) => ({ ...f, status: v, page: 1 }))}
+          options={Object.entries(STATUS_LABELS).filter(([k]) => k !== 'hidden' && k !== 'published').map(([v, l]) => ({ value: v, label: l }))}
+        />
+        <Select
+          placeholder="技能标签"
+          allowClear
+          style={{ width: 140 }}
+          value={filters.skillTag}
+          onChange={(v) => setFilters((f) => ({ ...f, skillTag: v, page: 1 }))}
+          options={tags.map((t) => ({ value: t, label: t }))}
+        />
+        <Select
+          placeholder="来源"
+          allowClear
+          style={{ width: 130 }}
+          value={filters.sourceType}
+          onChange={(v) => setFilters((f) => ({ ...f, sourceType: v, page: 1 }))}
+          options={[
+            { value: 'feishu', label: '飞书文档' },
+            { value: 'local', label: '本地知识' },
+            { value: 'manual', label: '手动创建' },
+          ]}
+        />
+        <Input.Search
+          placeholder="搜索题干"
+          allowClear
+          style={{ width: 220 }}
+          onSearch={(v) => setFilters((f) => ({ ...f, search: v || undefined, page: 1 }))}
+        />
+        <Button type="primary" icon={<RocketOutlined />} onClick={() => setGenOpen(true)}>一键出题</Button>
+        <Button
+          disabled={selectedKeys.length === 0}
+          onClick={async () => {
+            try {
+              const res = await trainingAdminApi.batchApprove(selectedKeys as string[]);
+              message.success(`已批量通过 ${res.approved} 道题目`);
+              setSelectedKeys([]);
+              load();
+            } catch {
+              message.error('批量操作失败');
+            }
+          }}
+        >
+          批量通过（{selectedKeys.length}）
+        </Button>
+      </Space>
+
+      <Table
+        rowKey="id"
+        loading={loading}
+        dataSource={data?.items ?? []}
+        columns={columns}
+        rowSelection={{ selectedRowKeys: selectedKeys, onChange: setSelectedKeys, getCheckboxProps: (q) => ({ disabled: q.status !== 'draft' }) }}
+        pagination={{
+          current: data?.pagination.page ?? 1,
+          pageSize: 10,
+          total: data?.pagination.total ?? 0,
+          showTotal: (t) => `共 ${t} 题`,
+          onChange: (p) => setFilters((f) => ({ ...f, page: p })),
+        }}
+      />
+
+      {/* 一键出题（选文档 → 直接生成） */}
+      <DocSelectModal
+        open={genOpen}
+        title="按知识文档一键出题"
+        okText="预览题目"
+        loading={genLoading || previewLoading}
+        onCancel={() => setGenOpen(false)}
+        onOk={(docIds) => doPreview(docIds)}
+      />
+
+      {/* 出题预览 */}
+      <Modal
+        title={`出题预览（${previewItems?.length ?? 0} 题）`}
+        open={previewOpen}
+        width={720}
+        onCancel={() => setPreviewOpen(false)}
+        okText="确认生成入库"
+        cancelText="放弃"
+        okButtonProps={{ loading: genLoading }}
+        onOk={async () => {
+          await doGenerate(pendingDocIds);
+          setPreviewOpen(false);
+        }}
+      >
+        {!previewItems && <Skeleton active />}
+        {previewItems?.length === 0 && <Empty description="未能从所选文档生成题目，可换选内容更丰富的文档" />}
+        {previewItems?.map((it, i) => (
+          <Card key={i} size="small" style={{ marginBottom: 8 }}>
+            <Space size={6} style={{ marginBottom: 4 }}>
+              <Tag bordered={false} color="geekblue">{QUESTION_TYPE_LABELS[it.type] ?? it.type}</Tag>
+              <Tag color="cyan" bordered={false}>{it.skillTag}</Tag>
+              <Typography.Text type="secondary" style={{ fontSize: 12 }}>来源：{it.sourceDocTitle}</Typography.Text>
+            </Space>
+            <div style={{ fontWeight: 600 }}>{it.stem}</div>
+            {it.options.length > 0 && (
+              <div style={{ color: '#595959', fontSize: 13, marginTop: 4 }}>
+                {it.options.map((o) => <div key={o.key}>{o.key}. {o.text}</div>)}
+              </div>
+            )}
+            <div style={{ marginTop: 4, fontSize: 13 }}>
+              答案：<b style={{ color: '#52c41a' }}>{it.answer}</b>
+              {it.explanation && <span style={{ color: '#8c8c8c' }}>（{it.explanation}）</span>}
+            </div>
+          </Card>
+        ))}
+      </Modal>
+
+      {/* 编辑题目 */}
+      <Modal
+        title={editing ? '编辑题目' : '新建题目'}
+        open={editOpen}
+        onCancel={() => setEditOpen(false)}
+        onOk={handleSaveQuestion}
+        confirmLoading={savingQuestion}
+        okText="保存"
+        cancelText="取消"
+        width={640}
+        destroyOnClose
+      >
+        <Form form={form} layout="vertical" preserve={false}>
+          <Row gutter={12}>
+            <Col span={8}>
+              <Form.Item name="type" label="题型" initialValue="single" rules={[{ required: true }]}>
+                <Select
+                  options={Object.entries(QUESTION_TYPE_LABELS).map(([v, l]) => ({ value: v, label: l }))}
+                  onChange={() => form.setFieldsValue({ optionsJson: undefined })}
+                />
+              </Form.Item>
+            </Col>
+            <Col span={8}>
+              <Form.Item name="difficulty" label="难度（1-5）" initialValue={2}>
+                <InputNumber min={1} max={5} style={{ width: '100%' }} />
+              </Form.Item>
+            </Col>
+            <Col span={8}>
+              <Form.Item name="skillTag" label="技能标签">
+                <Input placeholder="如：沟通表达" />
+              </Form.Item>
+            </Col>
+          </Row>
+          <Form.Item name="stem" label="题干" rules={[{ required: true, message: '请输入题干' }]}>
+            <Input.TextArea autoSize={{ minRows: 2, maxRows: 5 }} maxLength={500} />
+          </Form.Item>
+          <Form.Item noStyle shouldUpdate={(p, c) => p.type !== c.type}>
+            {({ getFieldValue }) => {
+              const type = getFieldValue('type');
+              if (type === 'single') {
+                return (
+                  <>
+                    <Form.Item
+                      name="optionsJson"
+                      label="选项（JSON 数组）"
+                      extra='格式：[{"key":"A","text":"选项内容"},...]，至少 2 项'
+                      rules={[{ required: true, message: '请填写选项' }]}
+                    >
+                      <Input.TextArea autoSize={{ minRows: 3, maxRows: 8 }} placeholder='[{"key":"A","text":"..."},{"key":"B","text":"..."}]' />
+                    </Form.Item>
+                    <Form.Item name="answer" label="正确答案（选项 key，如 A）" rules={[{ required: true }]}>
+                      <Input placeholder="A" style={{ width: 120 }} />
+                    </Form.Item>
+                  </>
+                );
+              }
+              if (type === 'judge') {
+                return (
+                  <Form.Item name="answer" label="正确答案" initialValue="对" rules={[{ required: true }]}>
+                    <Select options={[{ value: '对', label: '对' }, { value: '错', label: '错' }]} style={{ width: 120 }} />
+                  </Form.Item>
+                );
+              }
+              return (
+                <Form.Item name="answer" label="参考答案（文本）" rules={[{ required: true }]}>
+                  <Input />
+                </Form.Item>
+              );
+            }}
+          </Form.Item>
+          <Form.Item name="explanation" label="答案解析">
+            <Input.TextArea autoSize={{ minRows: 2, maxRows: 5 }} maxLength={500} />
+          </Form.Item>
+          <Form.Item name="status" label="状态" initialValue="draft">
+            <Select options={[{ value: 'draft', label: '草稿' }, { value: 'approved', label: '已通过' }, { value: 'disabled', label: '禁用' }]} />
+          </Form.Item>
+        </Form>
+      </Modal>
+    </div>
+  );
+}
+
+// ════════════════════ Tab 4：试卷管理 ════════════════════
+
+function ExamTab() {
+  const [exams, setExams] = useState<TrainingAdminExam[] | null>(null);
+  const [questions, setQuestions] = useState<Array<{ id: string; stem: string; type: string }>>([]);
+  const [editOpen, setEditOpen] = useState(false);
+  const [editing, setEditing] = useState<TrainingAdminExam | null>(null);
+  const [saving, setSaving] = useState(false);
+  const [form] = Form.useForm();
+
+  const load = useCallback(() => {
+    trainingAdminApi.listExams().then(setExams).catch(() => message.error('试卷加载失败'));
+  }, []);
+
+  useEffect(() => { load(); }, [load]);
+  useEffect(() => {
+    // 拉取可用题目（已通过优先，取前 200）
+    trainingAdminApi.listQuestions({ status: 'approved', pageSize: 200 })
+      .then((res) => setQuestions(res.items.map((q) => ({ id: q.id, stem: q.stem, type: q.type }))))
+      .catch(() => undefined);
+  }, []);
+
+  const openEdit = (e: TrainingAdminExam | null) => {
+    setEditing(e);
+    if (e) {
+      form.setFieldsValue({
+        title: e.title, description: e.description, passScore: e.passScore,
+        durationMin: e.durationMin, level: e.level, status: e.status, questionIds: e.questionIds,
+      });
+    } else {
+      form.resetFields();
+      form.setFieldsValue({ passScore: 60, durationMin: 30, level: 1, status: 'published' });
+    }
+    setEditOpen(true);
+  };
+
+  const handleSave = async () => {
+    const v = await form.validateFields();
+    setSaving(true);
+    try {
+      await trainingAdminApi.upsertExam({ id: editing?.id, ...v });
+      message.success('试卷已保存');
+      setEditOpen(false);
+      load();
+    } catch {
+      message.error('保存失败');
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  return (
+    <div>
+      <Space style={{ marginBottom: 12 }}>
+        <Button type="primary" icon={<PlusOutlined />} onClick={() => openEdit(null)}>新建试卷</Button>
+        <Button icon={<ReloadOutlined />} onClick={load} />
+      </Space>
+      <Table
+        rowKey="id"
+        loading={!exams}
+        dataSource={exams ?? []}
+        pagination={false}
+        columns={[
+          {
+            title: '试卷',
+            dataIndex: 'title',
+            render: (_, e) => (
+              <div>
+                <div style={{ fontWeight: 600 }}>{e.title}</div>
+                <Typography.Text type="secondary" style={{ fontSize: 12 }} ellipsis>{e.description}</Typography.Text>
+              </div>
+            ),
+          },
+          { title: '题数', dataIndex: 'questionCount', width: 80 },
+          { title: '及格分', dataIndex: 'passScore', width: 90 },
+          { title: '限时', dataIndex: 'durationMin', width: 90, render: (v: number) => `${v} 分钟` },
+          { title: '难度', dataIndex: 'level', width: 90, render: (l: number) => <Tag color="blue">{LEVEL_NAMES[l] ?? `L${l}`}</Tag> },
+          {
+            title: '状态',
+            dataIndex: 'status',
+            width: 90,
+            render: (s: string) => <Tag color={STATUS_COLORS[s] ?? 'default'}>{STATUS_LABELS[s] ?? s}</Tag>,
+          },
+          {
+            title: '操作',
+            width: 130,
+            render: (_, e) => (
+              <Space size={4}>
+                <Button size="small" type="link" icon={<EditOutlined />} onClick={() => openEdit(e)}>编辑</Button>
+                <Popconfirm title="确定删除该试卷？" onConfirm={async () => {
+                  try { await trainingAdminApi.deleteExam(e.id); message.success('已删除'); load(); }
+                  catch { message.error('删除失败'); }
+                }}>
+                  <Button size="small" type="link" danger icon={<DeleteOutlined />} />
+                </Popconfirm>
+              </Space>
+            ),
+          },
+        ]}
+      />
+
+      <Modal
+        title={editing ? '编辑试卷' : '新建试卷'}
+        open={editOpen}
+        onCancel={() => setEditOpen(false)}
+        onOk={handleSave}
+        confirmLoading={saving}
+        okText="保存"
+        cancelText="取消"
+        width={720}
+        destroyOnClose
+      >
+        <Form form={form} layout="vertical" preserve={false}>
+          <Form.Item name="title" label="试卷标题" rules={[{ required: true, message: '请输入标题' }]}>
+            <Input maxLength={60} placeholder="如：客服初级认证考试" />
+          </Form.Item>
+          <Form.Item name="description" label="试卷说明">
+            <Input.TextArea autoSize={{ minRows: 2, maxRows: 4 }} maxLength={300} />
+          </Form.Item>
+          <Row gutter={12}>
+            <Col span={6}>
+              <Form.Item name="passScore" label="及格分" initialValue={60}>
+                <InputNumber min={1} max={100} style={{ width: '100%' }} />
+              </Form.Item>
+            </Col>
+            <Col span={6}>
+              <Form.Item name="durationMin" label="限时（分钟）" initialValue={30}>
+                <InputNumber min={5} max={180} style={{ width: '100%' }} />
+              </Form.Item>
+            </Col>
+            <Col span={6}>
+              <Form.Item name="level" label="难度" initialValue={1}>
+                <Select options={[1, 2, 3, 4].map((n) => ({ value: n, label: LEVEL_NAMES[n] }))} />
+              </Form.Item>
+            </Col>
+            <Col span={6}>
+              <Form.Item name="status" label="状态" initialValue="published">
+                <Select options={[{ value: 'published', label: '已发布' }, { value: 'hidden', label: '隐藏' }]} />
+              </Form.Item>
+            </Col>
+          </Row>
+          <Form.Item
+            name="questionIds"
+            label="选择题组（按住 Ctrl 多选）"
+            rules={[{ required: true, message: '请选择题组' }]}
+            extra="仅显示已通过审核的题目；如列表为空，请先在题库审核中通过若干题目"
+          >
+            <Select
+              mode="multiple"
+              showSearch
+              optionFilterProp="label"
+              maxTagCount={6}
+              options={questions.map((q) => ({ value: q.id, label: `[${QUESTION_TYPE_LABELS[q.type] ?? q.type}] ${q.stem.slice(0, 40)}` }))}
+              placeholder="从题库中挑选题目组成试卷"
+            />
+          </Form.Item>
+        </Form>
+      </Modal>
+    </div>
+  );
+}
+
+// ════════════════════ Tab 5：学习者数据 ════════════════════
+
+function LearnerTab() {
+  const [data, setData] = useState<Paginated<TrainingAdminLearner> | null>(null);
+  const [loading, setLoading] = useState(false);
+  const [page, setPage] = useState(1);
+  const [search, setSearch] = useState('');
+
+  const load = useCallback(() => {
+    setLoading(true);
+    trainingAdminApi.learners({ page, pageSize: 10, search: search || undefined })
+      .then(setData)
+      .catch(() => message.error('加载失败'))
+      .finally(() => setLoading(false));
+  }, [page, search]);
+
+  useEffect(() => { load(); }, [load]);
+
+  const radarData = useMemo(() => {
+    const learners = data?.items ?? [];
+    return {
+      xAxis: { type: 'category', data: learners.map((l) => l.username), axisLabel: { rotate: 30 } },
+      yAxis: { type: 'value' },
+      series: [
+        { type: 'bar', name: '经验值', data: learners.map((l) => l.xp), itemStyle: { color: '#1677ff' } },
+        { type: 'bar', name: '完成课时', data: learners.map((l) => l.lessonDone), itemStyle: { color: '#13c2c2' } },
+        { type: 'bar', name: '答题次数', data: learners.map((l) => l.attemptCount), itemStyle: { color: '#722ed1' } },
+      ],
+      tooltip: { trigger: 'axis' },
+      legend: {},
+    };
+  }, [data]);
+
+  return (
+    <div>
+      <Input.Search
+        placeholder="搜索用户名/姓名"
+        allowClear
+        style={{ width: 240, marginBottom: 12 }}
+        onSearch={(v) => { setSearch(v); setPage(1); }}
+      />
+      {(data?.items.length ?? 0) > 0 && (
+        <Card size="small" style={{ marginBottom: 16 }} title="学员活跃度对比（当前页）">
+          <ReactECharts option={radarData} style={{ height: 260 }} notMerge />
+        </Card>
+      )}
+      <Table
+        rowKey="id"
+        loading={loading}
+        dataSource={data?.items ?? []}
+        columns={[
+          {
+            title: '学员',
+            dataIndex: 'username',
+            render: (_, l) => (
+              <span>
+                <b>{l.username}</b>
+                {(l.firstName || l.lastName) && (
+                  <Typography.Text type="secondary" style={{ marginLeft: 8 }}>
+                    {l.lastName}{l.firstName}
+                  </Typography.Text>
+                )}
+              </span>
+            ),
+          },
+          { title: '经验值', dataIndex: 'xp', width: 110, render: (v: number) => <Tag color="gold">{v} XP</Tag> },
+          { title: '完成课时', dataIndex: 'lessonDone', width: 100 },
+          { title: '答题次数', dataIndex: 'attemptCount', width: 100 },
+          { title: '徽章', dataIndex: 'badgeCount', width: 90 },
+          {
+            title: '最近登录',
+            dataIndex: 'lastLoginAt',
+            width: 160,
+            render: (v: string | null) => <Typography.Text type="secondary" style={{ fontSize: 12 }}>{formatDateTime(v)}</Typography.Text>,
+          },
+        ]}
+        pagination={{
+          current: data?.pagination.page ?? 1,
+          pageSize: 10,
+          total: data?.pagination.total ?? 0,
+          showTotal: (t) => `共 ${t} 人`,
+          onChange: (p) => setPage(p),
+        }}
+      />
+    </div>
+  );
+}
+
+// ════════════════════ 主页面 ════════════════════
+
+export default function TrainingAdmin() {
+  const [tab, setTab] = useState<string>('dashboard');
+
+  return (
+    <div>
+      <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 16 }}>
+        <h2 style={{ margin: 0 }}>
+          <BookOutlined /> 培训学院管理
+        </h2>
+      </div>
+      <Card styles={{ body: { paddingTop: 12 } }}>
+        <Segmented
+          value={tab}
+          onChange={(v) => setTab(v as string)}
+          options={[
+            { value: 'dashboard', label: '📊 总览统计' },
+            { value: 'courses', label: '📚 课程管理' },
+            { value: 'questions', label: '✏️ 题库审核' },
+            { value: 'exams', label: '📝 试卷管理' },
+            { value: 'learners', label: '👥 学习者数据' },
+          ]}
+          style={{ marginBottom: 16 }}
+        />
+        {tab === 'dashboard' && <DashboardTab />}
+        {tab === 'courses' && <CourseTab />}
+        {tab === 'questions' && <QuestionTab />}
+        {tab === 'exams' && <ExamTab />}
+        {tab === 'learners' && <LearnerTab />}
+      </Card>
+    </div>
+  );
+}

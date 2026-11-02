@@ -41,6 +41,10 @@ import {
   BookOutlined,
   LineChartOutlined,
   ClockCircleOutlined,
+  ReadOutlined,
+  EditOutlined,
+  RiseOutlined,
+  TrophyOutlined,
 } from '@ant-design/icons';
 import { useAuthStore } from '../stores/auth';
 import { useEntityStore } from '../stores/entity';
@@ -284,6 +288,14 @@ export default function MainLayout() {
     if (segs[0] === 'analysis' && search) {
       return [`${path}${search}`];
     }
+    // 培训学院：/training/courses/:id 等二级页高亮对应子菜单
+    if (segs[0] === 'training' && segs[1]) {
+      if (segs[1] === 'courses') return ['/training/courses'];
+      if (segs[1] === 'exams') return ['/training/exams'];
+      if (segs[1] === 'scenarios') return ['/training/scenarios'];
+      if (segs[1] === 'admin') return ['/training/admin'];
+      return [`/training/${segs[1]}`];
+    }
     return [`/${segs[0]}`];
   }, [location.pathname, location.search]);
 
@@ -309,6 +321,10 @@ export default function MainLayout() {
     // 效能分析页面展开效能分析分组
     if (segs[0] === 'analysis') {
       out.push('group-analysis');
+    }
+    // 培训学院页面展开培训分组
+    if (segs[0] === 'training') {
+      out.push('group-training');
     }
     if (segs[0] === 'iframe' && segs[1]) {
       const iframePage = navigationSettings.iframePages.find(
@@ -602,6 +618,51 @@ export default function MainLayout() {
           icon: <AuditOutlined />,
           label: collabGroupSetting.label,
           children: sortItems(collabChildren),
+        },
+      });
+    }
+
+    // 培训学院分组：学习端全员可见，管理端入口需 Training 权限
+    const trainingChildren: OrderedMenuItem[] = [];
+    const addTrainingItem = (
+      key: string,
+      defaultLabel: string,
+      defaultOrder: number,
+      icon: React.ReactNode,
+    ) => {
+      const itemSetting = setting(key, defaultLabel, defaultOrder);
+      if (!itemSetting.visible) return;
+      trainingChildren.push({
+        key,
+        order: itemSetting.order,
+        item: {
+          key,
+          icon,
+          label: <Link to={key}>{itemSetting.label}</Link>,
+        },
+      });
+    };
+    addTrainingItem('/training', '学院首页', 0, <ReadOutlined />);
+    addTrainingItem('/training/courses', '课程学习', 10, <BookOutlined />);
+    addTrainingItem('/training/practice', '刷题练习', 20, <EditOutlined />);
+    addTrainingItem('/training/exams', '认证考试', 30, <AuditOutlined />);
+    addTrainingItem('/training/scenarios', '实战演练', 40, <CustomerServiceOutlined />);
+    addTrainingItem('/training/progress', '我的成长', 50, <RiseOutlined />);
+    addTrainingItem('/training/achievements', '成就徽章', 60, <TrophyOutlined />);
+    addTrainingItem('/training/community', '学习社区', 70, <TeamOutlined />);
+    if (isAdmin || hasPermission('Training', 'update')) {
+      addTrainingItem('/training/admin', '培训管理', 900, <SettingOutlined />);
+    }
+    const trainingGroupSetting = setting('group-training', '培训学院', 180);
+    if (trainingGroupSetting.visible && trainingChildren.length > 0) {
+      topLevelItems.push({
+        key: 'group-training',
+        order: trainingGroupSetting.order,
+        item: {
+          key: 'group-training',
+          icon: <ReadOutlined />,
+          label: trainingGroupSetting.label,
+          children: sortItems(trainingChildren),
         },
       });
     }

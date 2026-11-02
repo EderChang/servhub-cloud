@@ -51,6 +51,19 @@ const HrmsAuditLog = lazy(() => import('./pages/hrms/HrmsAuditLog'));
 const NotificationList = lazy(() => import('./pages/notifications/NotificationList'));
 const ApprovalCenter = lazy(() => import('./pages/approval/ApprovalCenter'));
 const KnowledgeBase = lazy(() => import('./pages/knowledge/KnowledgeBase'));
+const TrainingAcademyHome = lazy(() => import('./pages/training/AcademyHome'));
+const TrainingCourseList = lazy(() => import('./pages/training/CourseList'));
+const TrainingCourseDetail = lazy(() => import('./pages/training/CourseDetail'));
+const TrainingPractice = lazy(() => import('./pages/training/Practice'));
+const TrainingExamList = lazy(() => import('./pages/training/ExamList'));
+const TrainingExamTake = lazy(() => import('./pages/training/ExamTake'));
+const TrainingScenarioList = lazy(() => import('./pages/training/ScenarioList'));
+const TrainingScenarioPlay = lazy(() => import('./pages/training/ScenarioPlay'));
+const TrainingProgress = lazy(() => import('./pages/training/Progress'));
+const TrainingAchievements = lazy(() => import('./pages/training/Achievements'));
+const TrainingLeaderboard = lazy(() => import('./pages/training/Leaderboard'));
+const TrainingCommunity = lazy(() => import('./pages/training/Community'));
+const TrainingAdmin = lazy(() => import('./pages/training/TrainingAdmin'));
 const CostComparison = lazy(() => import('./pages/cost-comparison/CostComparison'));
 const CostComparisonTrend = lazy(() => import('./pages/cost-comparison/CostComparisonTrend'));
 const AnalysisDashboard = lazy(() => import('./pages/analysis/AnalysisDashboard'));
@@ -274,6 +287,20 @@ export default function App() {
               <Route path="notifications" element={<RequirePermission entity="Notification" action="read"><NotificationList /></RequirePermission>} />
               <Route path="approval" element={<RequirePermission entity="Approval" action="read"><ApprovalCenter /></RequirePermission>} />
               <Route path="knowledge" element={<RequirePermission entity="KnowledgeBase" action="read"><KnowledgeBase /></RequirePermission>} />
+              {/* 培训学院：学习端登录即可，管理端需要 Training 权限 */}
+              <Route path="training" element={<TrainingAcademyHome />} />
+              <Route path="training/courses" element={<TrainingCourseList />} />
+              <Route path="training/courses/:id" element={<TrainingCourseDetail />} />
+              <Route path="training/practice" element={<TrainingPractice />} />
+              <Route path="training/exams" element={<TrainingExamList />} />
+              <Route path="training/exams/:id" element={<TrainingExamTake />} />
+              <Route path="training/scenarios" element={<TrainingScenarioList />} />
+              <Route path="training/scenarios/:id" element={<TrainingScenarioPlay />} />
+              <Route path="training/progress" element={<TrainingProgress />} />
+              <Route path="training/achievements" element={<TrainingAchievements />} />
+              <Route path="training/leaderboard" element={<TrainingLeaderboard />} />
+              <Route path="training/community" element={<TrainingCommunity />} />
+              <Route path="training/admin" element={<RequirePermission entity="Training" action="update"><TrainingAdmin /></RequirePermission>} />
               <Route path="record/:entityName" element={<RequireRecordPermission action="read"><RecordList /></RequireRecordPermission>} />
               <Route path="record/:entityName/new" element={<RequireRecordPermission action="create"><RecordEdit /></RequireRecordPermission>} />
               <Route path="record/:entityName/:id" element={<RequireRecordPermission action="read"><RecordDetail /></RequireRecordPermission>} />

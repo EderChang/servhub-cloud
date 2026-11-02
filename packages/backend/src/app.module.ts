@@ -25,6 +25,7 @@ import { CleanupModule } from './modules/cleanup/cleanup.module';
 import { LicenseModule } from './modules/license/license.module';
 import { ApprovalModule } from './modules/approval/approval.module';
 import { KnowledgeModule } from './modules/knowledge/knowledge.module';
+import { TrainingModule } from './modules/training/training.module';
 import { MailModule } from './modules/mail/mail.module';
 import { EmbedModule } from './modules/embed/embed.module';
 import { HealthModule } from './modules/health/health.module';
@@ -68,6 +69,7 @@ import { PermissionGuard } from './common/guards/permission.guard';
     CleanupModule,
     ApprovalModule,
     KnowledgeModule,
+    TrainingModule,
     MailModule,
     EmbedModule,
     HealthModule,
