@@ -2123,6 +2123,8 @@ export interface HrmsAttendanceLog {
   checkoutReason?: 'manual' | 'heartbeat_timeout' | 'inactivity_timeout' | 'day_end_timeout' | 'admin' | null;
   source?: 'system' | 'portal';
   attendanceStatus?: 'normal' | 'late' | 'off_schedule';
+  hasCheckInImage?: boolean;
+  hasCheckOutImage?: boolean;
   user: HrmsEmployee | null;
   employee?: { id: string; name: string; employeeNo?: string | null } | null;
   schedule?: HrmsSchedule | null;
@@ -3223,6 +3225,10 @@ export interface WorkbenchHrToday {
   late: boolean;
   minutes: number;
   leaveName: string | null;
+  hasCheckInImage: boolean;
+  hasCheckOutImage: boolean;
+  checkInSessionId: string | null;
+  checkOutSessionId: string | null;
   schedule: {
     id: string;
     shiftName: string;
@@ -3233,6 +3239,34 @@ export interface WorkbenchHrToday {
     status: string;
     expectedMinutes: number;
   } | null;
+}
+
+export interface WorkbenchAttendanceDay {
+  date: string;
+  checkInAt: string | null;
+  checkOutAt: string | null;
+  // 请假当天没有打卡会话时 sessionId 为 null
+  checkInSessionId: string | null;
+  checkOutSessionId: string | null;
+  minutes: number;
+  status: string;
+  source: string | null;
+  hasCheckInImage: boolean;
+  hasCheckOutImage: boolean;
+  distance: number | null;
+  inRange: boolean | null;
+  shiftName: string | null;
+  shiftColor: string | null;
+  leaveName: string | null;
+  expectedMinutes: number;
+}
+
+export interface WorkbenchAttendanceDaily {
+  month: string;
+  hasEmployee: boolean;
+  employee: { id: string; name: string; employeeNo: string | null } | null;
+  days: WorkbenchAttendanceDay[];
+  summary: { days: number; minutes: number; lateDays: number; leaveDays?: number; missingScreenshots: number };
 }
 
 export interface WorkbenchLeaveType {
@@ -3363,6 +3397,23 @@ export const workbenchApi = {
       method: 'PATCH',
       url: '/workbench/profile/avatar',
       data: { avatar },
+    }),
+  attendanceDaily: (month?: string) =>
+    request<WorkbenchAttendanceDaily>({
+      method: 'GET',
+      url: '/workbench/attendance/daily',
+      params: month ? { month } : undefined,
+    }),
+  attendanceImage: (sessionId: string, action: 'in' | 'out') =>
+    request<{ image: string | null }>({
+      method: 'GET',
+      url: `/workbench/attendance/image/${sessionId}/${action}`,
+    }),
+  retakeImage: (data: { action: 'in' | 'out'; image: string }) =>
+    request<{ sessionId: string; action: string }>({
+      method: 'POST',
+      url: '/workbench/clock/image',
+      data,
     }),
 };
 

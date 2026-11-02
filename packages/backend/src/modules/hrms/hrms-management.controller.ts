@@ -113,6 +113,6 @@ export class HrmsPortalController {
   @Post('clock') clock(@CurrentUser() user: AuthenticatedUser, @Body() body: unknown) { return this.service.clock(user.id, body); }
   @Post('leaves') async leave(@CurrentUser() user: AuthenticatedUser, @Body() body: unknown) {
     const employee = await this.service.employeeForUser(user.id);
-    return this.service.saveLeave(body, employee.id);
+    return this.service.saveLeave(body, employee.id, user);
   }
 }

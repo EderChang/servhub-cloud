@@ -246,6 +246,25 @@ export class HrmsLeaveService {
   async apply(user: AuthenticatedUser, body: unknown) {
     const input = parse(applySchema, body);
     const employee = await this.employeeOf(user);
+    return this.applyWith(employee, input, user);
+  }
+
+  /** 人事管理代员工发起请假：与工作台申请同一条链路（类型快照 + 审批 + 班表同步） */
+  async applyForEmployee(employeeId: string, body: unknown, user: AuthenticatedUser) {
+    const input = parse(applySchema, body);
+    const employee = await this.prisma.hrmsEmployee.findFirst({
+      where: { id: employeeId, isActive: true },
+      include: { organization: true, position: true },
+    });
+    if (!employee) throw new BadRequestException('员工不存在或已离职');
+    return this.applyWith(employee, input, user);
+  }
+
+  private async applyWith(
+    employee: { id: string; name: string; departmentId?: string | null },
+    input: { typeId: string; startDate: string; endDate: string; reason: string; handover?: string },
+    user: AuthenticatedUser,
+  ) {
     const start = utcDate(input.startDate);
     const end = utcDate(input.endDate);
     if (end < start) throw new BadRequestException('结束日期不能早于开始日期');
@@ -314,7 +333,10 @@ export class HrmsLeaveService {
       return { ...leave, approval: null };
     }
 
-    const flow = await this.ensureLeaveFlow(employee);
+    const flow = await this.ensureLeaveFlow({
+      id: employee.id,
+      departmentId: employee.departmentId ?? null,
+    });
     if (!flow) {
       // 没有任何可用的审批人（未配置管理员/部门负责人）时退化为自动通过
       await this.prisma.hrmsLeave.update({
@@ -372,6 +394,111 @@ export class HrmsLeaveService {
       where: { id: leave.id },
       data: { status: 'cancelled' },
     });
+  }
+
+  /**
+   * 人事管理直接处理请假（通过 / 拒绝）：
+   * 有审批单时走审批服务的「管理员代处理」，保证审批中心状态同步；
+   * 没有审批单（历史数据 / 免审批类型）时直接改状态并按规则同步班表。
+   */
+  async decide(id: string, status: 'approved' | 'rejected', user: AuthenticatedUser) {
+    const leave = await this.prisma.hrmsLeave.findUnique({ where: { id } });
+    if (!leave) throw new NotFoundException('请假记录不存在');
+    if (leave.status !== 'pending') throw new ConflictException('该请假已处理');
+
+    if (leave.approvalId) {
+      const instance = await this.prisma.approvalInstance.findUnique({
+        where: { id: leave.approvalId },
+        select: { status: true },
+      });
+      if (instance?.status === 'pending') {
+        await this.approval.decideAsAdmin(leave.approvalId, status, '人事管理直接处理', user);
+        return this.prisma.hrmsLeave.findUnique({ where: { id } });
+      }
+    }
+
+    await this.prisma.hrmsLeave.update({
+      where: { id },
+      data: {
+        status,
+        approverId: user.id,
+        approvedAt: status === 'approved' ? new Date() : leave.approvedAt,
+      },
+    });
+    if (status === 'approved') {
+      await this.syncSchedules(leave.id, leave.employeeId, leave.startDate, leave.endDate, leave.typeName || '请假');
+    }
+    return this.prisma.hrmsLeave.findUnique({ where: { id } });
+  }
+
+  /** 修改待审批的请假（类型、区间、原因），同步更新审批单标题与内容 */
+  async update(id: string, body: unknown, user: AuthenticatedUser) {
+    const input = parse(applySchema, body);
+    const leave = await this.prisma.hrmsLeave.findUnique({ where: { id } });
+    if (!leave) throw new NotFoundException('请假记录不存在');
+    if (leave.status !== 'pending') throw new ConflictException('只有待审批的请假可以修改');
+
+    const type = await this.prisma.hrmsLeaveType.findUnique({ where: { id: input.typeId } });
+    if (!type || !type.isActive) throw new BadRequestException('请假类型不存在或已停用');
+    const start = utcDate(input.startDate);
+    const end = utcDate(input.endDate);
+    if (end < start) throw new BadRequestException('结束日期不能早于开始日期');
+    const days = await this.countDays(leave.employeeId, start, end);
+    if (days <= 0) throw new BadRequestException('所选区间没有工作日，无需请假');
+
+    const updated = await this.prisma.hrmsLeave.update({
+      where: { id },
+      data: {
+        type: type.code,
+        typeId: type.id,
+        typeName: type.name,
+        startDate: start,
+        endDate: end,
+        days,
+        payRatio: type.payRatio,
+        deductMethod: type.deductMethod,
+        reason: input.reason,
+      },
+    });
+
+    if (leave.approvalId) {
+      const employee = await this.prisma.hrmsEmployee.findUnique({
+        where: { id: leave.employeeId },
+        select: { name: true },
+      });
+      await this.prisma.approvalInstance.updateMany({
+        where: { id: leave.approvalId, status: 'pending' },
+        data: {
+          title: `${employee?.name ?? ''} 的${type.name}申请（${input.startDate} ~ ${input.endDate}）`,
+          content: [
+            `类型：${type.name}`,
+            `时间：${input.startDate} ~ ${input.endDate}（${days} 天）`,
+            `原因：${input.reason}`,
+            input.handover ? `交接：${input.handover}` : '',
+            `计薪：${this.describeRule(type)}`,
+            `修改人：${user.username ?? user.id}`,
+          ]
+            .filter(Boolean)
+            .join('\n'),
+        },
+      });
+    }
+    return updated;
+  }
+
+  /** 删除未通过的请假，同时撤销仍在流转的审批单，避免审批中心留下孤儿待办 */
+  async remove(id: string) {
+    const leave = await this.prisma.hrmsLeave.findUnique({ where: { id } });
+    if (!leave) throw new NotFoundException('请假记录不存在');
+    if (leave.status === 'approved') throw new ConflictException('已通过的请假不可删除');
+    if (leave.approvalId) {
+      await this.prisma.approvalInstance.updateMany({
+        where: { id: leave.approvalId, status: 'pending' },
+        data: { status: 'cancelled', finishedAt: new Date() },
+      });
+    }
+    await this.prisma.hrmsLeave.delete({ where: { id } });
+    return { id };
   }
 
   /** 计薪规则的文字说明，展示在审批内容与前端提示中 */

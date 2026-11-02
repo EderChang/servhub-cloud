@@ -62,6 +62,28 @@ export class WorkbenchController {
     return this.workbenchService.attendance(user, { scope, month, departmentId });
   }
 
+  @Get('attendance/daily')
+  @ApiOperation({ summary: '我的本月考勤明细（含打卡截图可用性）' })
+  attendanceDaily(@CurrentUser() user: AuthenticatedUser, @Query('month') month?: string) {
+    return this.workbenchService.attendanceDaily(user, month);
+  }
+
+  @Get('attendance/image/:sessionId/:action')
+  @ApiOperation({ summary: '查看本人打卡截图' })
+  sessionImage(
+    @CurrentUser() user: AuthenticatedUser,
+    @Param('sessionId') sessionId: string,
+    @Param('action') action: string,
+  ) {
+    return this.workbenchService.sessionImage(user, sessionId, action);
+  }
+
+  @Post('clock/image')
+  @ApiOperation({ summary: '补传今日打卡截图' })
+  retakeImage(@CurrentUser() user: AuthenticatedUser, @Body() body: unknown) {
+    return this.workbenchService.retakeImage(user, body);
+  }
+
   @Get('knowledge')
   @ApiOperation({ summary: '知识库最近更新' })
   knowledge(@CurrentUser() user: AuthenticatedUser, @Query('limit') limit?: number) {

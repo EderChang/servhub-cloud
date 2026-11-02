@@ -207,7 +207,8 @@ export class HrmsManagementService {
       this.prisma.hrmsEmployee.findMany({ where: scope, include: employeeInclude, orderBy: { employeeNo: 'asc' } }),
       this.prisma.hrmsShiftTemplate.findMany({ where: { isActive: true, ...(filter.projectId ? { OR: [{ projectId: filter.projectId }, { projectId: null }] } : {}) }, orderBy: { startTime: 'asc' } }),
       this.prisma.hrmsSchedule.findMany({ where: { employee: scope, workDate: { gte: range.start, lt: range.end } }, include: { shiftTemplate: true, employee: { select: { name: true, employeeNo: true } } }, orderBy: { workDate: 'asc' } }),
-      this.prisma.hrmsLeave.findMany({ where: { employee: scope, startDate: { lt: range.end }, endDate: { gte: range.start } }, include: { employee: { select: { name: true, employeeNo: true } } }, orderBy: { createdAt: 'desc' } }),
+      // 请假不分月份：人事管理要能看到员工工作台提交的全部申请（含跨月与未来），否则两侧列表不一致
+      this.prisma.hrmsLeave.findMany({ where: { employee: scope }, include: { employee: { select: { name: true, employeeNo: true } } }, orderBy: { createdAt: 'desc' }, take: 500 }),
       this.prisma.hrmsPayroll.findMany({ where: { month, employee: scope }, include: { employee: { select: { name: true, employeeNo: true } } } }),
       this.prisma.hrmsPerformance.findMany({ where: { month, employee: scope }, include: { employee: { select: { name: true, employeeNo: true } } } }),
       this.prisma.hrmsPerformanceRule.findMany({ where: { month, projectId: filter.projectId } }),
@@ -228,6 +229,7 @@ export class HrmsManagementService {
     const absence = scheduled.filter(item => item.workDate.toISOString().slice(0, 10) < today && !attended.has(`${item.employeeId}:${item.workDate.toISOString().slice(0, 10)}`) && !leaves.some(leave => leave.employeeId === item.employeeId && leave.status === 'approved' && leave.startDate <= item.workDate && leave.endDate >= item.workDate));
     return { month, projects, departments, positions, employees: employees.map(item => ({ ...item, shiftPreferences: JSON.parse(item.shiftPreferences) })), shifts, schedules, leaves, payrolls,
       performances: performances.map(item => ({ ...item, scores: JSON.parse(item.scores) })), rules: rules.map(item => ({ ...item, indicators: JSON.parse(item.indicators) })),
+      leaveTypes: await this.leaveService.listTypes(),
       attendance, settings,
       summary: { activeEmployees: active.length, pendingLeaves: leaves.filter(item => item.status === 'pending').length, pendingPayrolls: payrolls.filter(item => item.status === 'draft').length,
         projectCount: filter.projectId ? projects.filter(item => item.id === filter.projectId).length : projects.length, departmentCount: new Set(active.map(item => item.departmentId).filter(Boolean)).size,
@@ -451,38 +453,41 @@ export class HrmsManagementService {
       return { success: true };
     });
   }
+  /**
+   * 请假统一入口：工作台申请、人事管理代申请都走 HrmsLeaveService，
+   * 保证「类型快照 + 审批实例 + 班表同步」在两条入口上完全一致。
+   */
   async saveLeave(body: unknown, ownId?: string, user?: AuthenticatedUser) {
-    const data = parseInput(schemas.leaveSchema, body);
-    if (ownId && data.employeeId !== ownId) throw new BadRequestException('只能为自己申请请假');
-    if (!ownId) this.assertEmployeeInScope(await this.resolveScope(user), data.employeeId);
-    if (!await this.prisma.hrmsEmployee.findFirst({ where: { id: data.employeeId, isActive: true } })) throw new BadRequestException('员工不存在或已离职');
-    return this.prisma.hrmsLeave.create({ data: { ...data, startDate: new Date(data.startDate), endDate: new Date(data.endDate) } });
+    if (ownId) {
+      if (!user) throw new BadRequestException('缺少申请人信息');
+      const input = parseInput(z.object({ employeeId: z.string().optional() }), body ?? {});
+      if (input.employeeId && input.employeeId !== ownId) throw new BadRequestException('只能为自己申请请假');
+      return this.leaveService.apply(user, body);
+    }
+    const input = parseInput(z.object({ employeeId: z.string().min(1, '请选择员工') }), body ?? {});
+    this.assertEmployeeInScope(await this.resolveScope(user), input.employeeId);
+    return this.leaveService.applyForEmployee(input.employeeId, body, user as AuthenticatedUser);
   }
-  async approveLeave(id: string, body: unknown, approverId: string, user?: AuthenticatedUser) {
-    const { status } = parseInput(z.object({ status: z.enum(['approved', 'rejected']) }), body);
+  /**
+   * 人事管理的请假处理：
+   * - body 带 status（approved / rejected）→ 直接审批，有审批单时同步审批中心
+   * - 其他字段 → 视为修改待审批的请假（类型 / 区间 / 原因）
+   */
+  async approveLeave(id: string, body: unknown, _approverId: string, user?: AuthenticatedUser) {
     const scope = await this.resolveScope(user);
     if (scope) {
       const leave = await this.prisma.hrmsLeave.findUnique({ where: { id }, select: { employeeId: true } });
       if (leave) this.assertEmployeeInScope(scope, leave.employeeId);
     }
-    const result = await this.prisma.hrmsLeave.updateMany({ where: { id, status: 'pending' }, data: { status, approverId, approvedAt: new Date() } });
-    if (!result.count) throw new ConflictException('请假不存在或已审批');
-    // 审批通过后同步班表：请假日期的排班标记为取消，避免重复计工时与缺勤
-    if (status === 'approved') {
-      const leave = await this.prisma.hrmsLeave.findUnique({ where: { id } });
-      if (leave) {
-        await this.prisma.hrmsSchedule.updateMany({
-          where: { employeeId: leave.employeeId, workDate: { gte: leave.startDate, lte: leave.endDate }, status: 'scheduled' },
-          data: { status: 'cancelled', note: `${leave.typeName || '请假'}（已审批）` },
-        });
-      }
+    const status = (body as { status?: string })?.status;
+    if (status === 'approved' || status === 'rejected') {
+      const result = await this.leaveService.decide(id, status, user as AuthenticatedUser);
+      return result ?? { id, status };
     }
-    return { id, status };
+    return this.leaveService.update(id, body, user as AuthenticatedUser);
   }
   async deleteLeave(id: string) {
-    const result = await this.prisma.hrmsLeave.deleteMany({ where: { id, status: { not: 'approved' } } });
-    if (!result.count) throw new ConflictException('已通过的请假不可删除');
-    return { id };
+    return this.leaveService.remove(id);
   }
   private scheduleData(employee: HrmsEmployee, shift: HrmsShiftTemplate, date: string, dailyHours: number, isFixed: boolean, extra: { note?: string | null; status?: 'scheduled' | 'completed' | 'cancelled' } = {}) {
     const workDate = new Date(`${date}T00:00:00Z`);

@@ -170,6 +170,16 @@ export default function Workbench() {
     void loadInitial();
   }, [loadInitial]);
 
+  /** 切回页面时刷新：人事管理里审批过的请假、补录的排班能立即体现 */
+  useEffect(() => {
+    const onFocus = () => {
+      void loadHr();
+      void loadTodos();
+    };
+    window.addEventListener('focus', onFocus);
+    return () => window.removeEventListener('focus', onFocus);
+  }, [loadHr, loadTodos]);
+
   /** 15s 轻轮询：待办与通知动态（与通知中心保持一致的心跳） */
   useEffect(() => {
     const timer = window.setInterval(() => {

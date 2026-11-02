@@ -467,6 +467,43 @@ export class ApprovalService {
     return result;
   }
 
+  /**
+   * 管理员代处理：人事管理里直接「通过 / 拒绝」时使用，跳过「当前审批人」校验，
+   * 直接终结实例并回写业务实体，保证审批中心与业务侧状态一致。
+   */
+  async decideAsAdmin(
+    id: string,
+    status: 'approved' | 'rejected',
+    comment: string | undefined,
+    user: AuthenticatedUser,
+  ): Promise<ApprovalInstance> {
+    await this.migrateFromLegacy();
+    const row = await this.getInstanceRow(id);
+    if (row.status !== 'pending') {
+      throw new BadRequestException('该审批已结束');
+    }
+    const steps = fromJsonString<ApprovalStep[]>(row.currentComment || '[]', []);
+    steps.push({
+      level: row.currentLevel,
+      action: status === 'approved' ? 'approve' : 'reject',
+      userId: user.id,
+      userName: displayName(user),
+      comment: comment || '人事管理直接处理',
+      at: new Date().toISOString(),
+    });
+    const result = await this.saveInstance(id, {
+      status,
+      currentLevel: row.currentLevel,
+      steps,
+      finishedAt: new Date(),
+    });
+    await this.effects.sync(row.bizType, row.bizId, status, {
+      id: user.id,
+      name: displayName(user),
+    });
+    return result;
+  }
+
   async rollback(
     id: string,
     comment: string | undefined,

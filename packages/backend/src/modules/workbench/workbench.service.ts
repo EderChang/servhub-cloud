@@ -2,6 +2,7 @@ import { BadRequestException, Injectable, NotFoundException } from '@nestjs/comm
 import { PrismaService } from '../../prisma/prisma.service';
 import { ApprovalService } from '../approval/approval.service';
 import { HrmsManagementService } from '../hrms/hrms-management.service';
+import { HrmsAttendanceService } from '../hrms/hrms-attendance.service';
 import { AuthenticatedUser } from '../../common/decorators/current-user.decorator';
 import { fromJsonString } from '../../common/utils';
 
@@ -58,6 +59,7 @@ export class WorkbenchService {
     private readonly prisma: PrismaService,
     private readonly approvalService: ApprovalService,
     private readonly hrms: HrmsManagementService,
+    private readonly attendanceService: HrmsAttendanceService,
   ) {}
 
   private isAdmin(user: AuthenticatedUser): boolean {
@@ -846,6 +848,15 @@ export class WorkbenchService {
         late: todaySessions.some((item) => item.attendanceStatus === 'late'),
         minutes: todayMinutes,
         leaveName: todayLeave?.typeName || null,
+        // 打卡截图：系统签到不采集照片，前端据此提示「补传截图」
+        hasCheckInImage: Boolean(todaySessions[0]?.checkInImage),
+        hasCheckOutImage: Boolean(
+          openSession ? null : todaySessions[todaySessions.length - 1]?.checkOutImage,
+        ),
+        checkInSessionId: todaySessions[0]?.id ?? null,
+        checkOutSessionId: openSession
+          ? null
+          : todaySessions[todaySessions.length - 1]?.id ?? null,
         schedule: todaySchedule
           ? {
               id: todaySchedule.id,
@@ -932,6 +943,160 @@ export class WorkbenchService {
   /** 打卡：复用统一考勤会话（GPS + 截图），与页眉签到同一套数据 */
   async clock(user: AuthenticatedUser, body: unknown) {
     return this.hrms.clock(user.id, body);
+  }
+
+  /** 补传打卡截图（系统签到不采集照片，员工可给今日会话补上传） */
+  async retakeImage(user: AuthenticatedUser, body: unknown) {
+    const input = body as { action?: string; image?: string };
+    const action = input?.action === 'out' ? 'out' : 'in';
+    const image = String(input?.image ?? '');
+    if (!/^data:image\/(png|jpeg|jpg|webp);base64,[A-Za-z0-9+/]+=*$/.test(image)) {
+      throw new BadRequestException('截图格式不支持，请上传 PNG/JPG/WEBP 图片');
+    }
+    if (image.length > 500_000) throw new BadRequestException('截图过大，请重新压缩后上传');
+    return this.attendanceService.attachClockImage(user.id, action, image);
+  }
+
+  /** 查看本人某次考勤会话的打卡照片 */
+  async sessionImage(user: AuthenticatedUser, sessionId: string, action: string) {
+    return this.attendanceService.selfSessionImage(user.id, sessionId, action);
+  }
+
+  /**
+   * 我的本月考勤明细：按自然日聚合考勤会话（与人事管理同一数据源），
+   * 附带每日班次、上下班时间、有效工时与打卡截图可用性。
+   */
+  async attendanceDaily(user: AuthenticatedUser, monthInput?: string) {
+    const month = monthKey(monthInput);
+    const { start, end } = monthRange(month);
+    const employee = await this.prisma.hrmsEmployee.findFirst({
+      where: { userId: user.id, isActive: true },
+      select: { id: true, name: true, employeeNo: true },
+    });
+    const scope = employee
+      ? { OR: [{ userId: user.id }, { employeeId: employee.id }] }
+      : { userId: user.id };
+    const [sessions, schedules, leaves] = await Promise.all([
+      this.prisma.hrmsAttendanceSession.findMany({
+        where: { AND: [scope, { checkInAt: { gte: start, lte: end } }] },
+        orderBy: { checkInAt: 'asc' },
+      }),
+      employee
+        ? this.prisma.hrmsSchedule.findMany({
+            where: { employeeId: employee.id, workDate: { gte: start, lte: end } },
+            include: { shiftTemplate: true },
+          })
+        : Promise.resolve([]),
+      employee
+        ? this.prisma.hrmsLeave.findMany({
+            where: {
+              employeeId: employee.id,
+              status: 'approved',
+              startDate: { lte: end },
+              endDate: { gte: start },
+            },
+          })
+        : Promise.resolve([]),
+    ]);
+
+    const days = new Map<string, Record<string, any>>();
+    for (const session of sessions) {
+      const key = dateKey(session.checkInAt) as string;
+      if (!key) continue;
+      const entry = days.get(key) ?? {
+        date: key,
+        checkInAt: session.checkInAt,
+        checkOutAt: session.checkOutAt as Date | null,
+        checkInSessionId: session.id,
+        checkOutSessionId: session.id,
+        minutes: 0,
+        status: session.attendanceStatus,
+        source: session.source,
+        hasCheckInImage: false,
+        hasCheckOutImage: false,
+        distance: session.distance,
+        inRange: session.inRange,
+      };
+      if (!entry.hasCheckInImage && session.checkInImage) entry.hasCheckInImage = true;
+      if (!entry.hasCheckOutImage && session.checkOutImage) entry.hasCheckOutImage = true;
+      if (session.checkInAt < entry.checkInAt) {
+        entry.checkInAt = session.checkInAt;
+        entry.checkInSessionId = session.id;
+        entry.status = session.attendanceStatus;
+        entry.source = session.source;
+      }
+      entry.minutes += this.sessionMinutes(session);
+      entry.checkOutSessionId = session.id;
+      if (session.checkOutAt && (!entry.checkOutAt || session.checkOutAt > entry.checkOutAt)) {
+        entry.checkOutAt = session.checkOutAt;
+      }
+      days.set(key, entry);
+    }
+
+    const scheduleByDate = new Map(
+      schedules.map((item) => [dateKey(item.workDate) as string, item]),
+    );
+    const leaveByDate = new Map<string, string>();
+    for (const leave of leaves) {
+      for (let cursor = leave.startDate.getTime(); cursor <= leave.endDate.getTime(); cursor += 86_400_000) {
+        // dateKey 内部已统一加东八区偏移，这里不要再加一次，否则下午的时间点会跨到第二天
+        const key = dateKey(new Date(cursor)) as string;
+        if (key) leaveByDate.set(key, leave.typeName || leave.type);
+      }
+    }
+
+    // 请假当天没有打卡记录时也补一行，让「请假」在考勤明细里可见（请假 → 考勤的联动）
+    const todayKey = dateKey(new Date()) as string;
+    for (const [key, leaveName] of leaveByDate) {
+      if (days.has(key)) continue;
+      if (key > todayKey) continue;
+      days.set(key, {
+        date: key,
+        checkInAt: null,
+        checkOutAt: null,
+        checkInSessionId: null,
+        checkOutSessionId: null,
+        minutes: 0,
+        status: 'leave',
+        source: null,
+        hasCheckInImage: false,
+        hasCheckOutImage: false,
+        distance: null,
+        inRange: null,
+        leaveName,
+      });
+    }
+
+    const rows = Array.from(days.values())
+      .sort((a, b) => String(b.date).localeCompare(String(a.date)))
+      .map((entry): Record<string, any> => {
+        const schedule = scheduleByDate.get(String(entry.date));
+        return {
+          ...entry,
+          minutes: Number(entry.minutes ?? 0),
+          checkInAt: entry.checkInAt ? entry.checkInAt.toISOString() : null,
+          checkOutAt: entry.checkOutAt ? entry.checkOutAt.toISOString() : null,
+          shiftName: schedule?.shiftTemplate?.name ?? null,
+          shiftColor: schedule?.shiftTemplate?.color ?? null,
+          leaveName: leaveByDate.get(String(entry.date)) ?? null,
+          expectedMinutes: schedule?.expectedMinutes ?? 0,
+        };
+      });
+
+    return {
+      month,
+      hasEmployee: Boolean(employee),
+      employee: employee ? { id: employee.id, name: employee.name, employeeNo: employee.employeeNo } : null,
+      days: rows,
+      summary: {
+        days: rows.filter((item) => item.status !== 'leave').length,
+        minutes: rows.reduce((sum, item) => sum + Number(item.minutes ?? 0), 0),
+        lateDays: rows.filter((item) => item.status === 'late').length,
+        leaveDays: rows.filter((item) => item.status === 'leave').length,
+        // 请假当天没有打卡是正常情况，不计入「缺上班截图」
+        missingScreenshots: rows.filter((item) => item.status !== 'leave' && !item.hasCheckInImage).length,
+      },
+    };
   }
 
   // ─────────────────────────── 头像 ───────────────────────────

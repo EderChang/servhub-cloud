@@ -180,6 +180,18 @@ export default function LeavePanel({
                           {item.days} 天
                           <i>·</i>
                           {item.reason}
+                          {item.status === 'pending' && item.approvalId && (
+                            <>
+                              <i>·</i>
+                              <span>审批中，可在审批中心查看进度</span>
+                            </>
+                          )}
+                          {item.status === 'approved' && (
+                            <>
+                              <i>·</i>
+                              <span>已同步班表与工资扣减</span>
+                            </>
+                          )}
                         </div>
                       </div>
                       {item.status === 'pending' && (

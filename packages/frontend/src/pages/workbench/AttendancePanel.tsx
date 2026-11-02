@@ -1,3 +1,4 @@
+import { useState } from 'react';
 import { Avatar, Button, Empty, Progress, Segmented, Select, Tag, Tooltip } from 'antd';
 import {
   ArrowRightOutlined,
@@ -9,6 +10,7 @@ import {
 import { useNavigate } from 'react-router-dom';
 import type { WorkbenchAttendance, WorkbenchHr } from '../../api';
 import { formatClock, formatHours, formatMinutes, initials } from './format';
+import AttendanceDetailDrawer from './AttendanceDetailDrawer';
 
 interface AttendancePanelProps {
   data: WorkbenchAttendance | null;
@@ -38,6 +40,7 @@ export default function AttendancePanel({
   onChangeScope,
 }: AttendancePanelProps) {
   const navigate = useNavigate();
+  const [detailOpen, setDetailOpen] = useState(false);
   const canSwitch = Boolean(data?.canSwitch);
   const departments = data?.departments ?? [];
   const department = data?.department ?? null;
@@ -183,6 +186,16 @@ export default function AttendancePanel({
                     : data?.self.today.checkedIn
                       ? '今日已签退'
                       : '今天还没有打卡'}
+                  {hr?.today?.checkedIn && !hr?.today?.hasCheckInImage && (
+                    <Tag
+                      bordered={false}
+                      color="warning"
+                      style={{ marginLeft: 6 }}
+                      onClick={onClock}
+                    >
+                      缺上班截图，点此补传
+                    </Tag>
+                  )}
                 </div>
               </div>
               <div style={{ textAlign: 'right' }}>
@@ -237,6 +250,9 @@ export default function AttendancePanel({
           <Button type="link" size="small" icon={<LoginOutlined />} onClick={onClock}>
             去打卡
           </Button>
+          <Button type="link" size="small" onClick={() => setDetailOpen(true)}>
+            考勤明细 <ArrowRightOutlined />
+          </Button>
           {canViewDetail && (
             <Button
               type="link"
@@ -244,11 +260,21 @@ export default function AttendancePanel({
               onClick={() => navigate('/hrms/manage/attendance')}
               loading={loading}
             >
-              详情 <ArrowRightOutlined />
+              部门管理
             </Button>
           )}
         </span>
       </div>
+
+      <AttendanceDetailDrawer
+        open={detailOpen}
+        month={month?.month}
+        onClose={() => setDetailOpen(false)}
+        onClock={() => {
+          setDetailOpen(false);
+          onClock();
+        }}
+      />
     </section>
   );
 }

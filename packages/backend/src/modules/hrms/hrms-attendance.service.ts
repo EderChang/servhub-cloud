@@ -250,21 +250,37 @@ export class HrmsAttendanceService implements OnModuleInit, OnModuleDestroy {
     ) {
       throw new BadRequestException('定位缺失、精度不足或不在公司范围内');
     }
-    const active = await this.prisma.hrmsAttendanceSession.findFirst({
-      where: { userId, checkOutAt: null },
-    });
-    if (active) throw new ConflictException('当前已有进行中的签到，请先签退');
     // 同一考勤日（上海时区自然日）只能上班打卡一次，系统签到也计入。
     const { start, end } = shanghaiDayBounds(shanghaiDay(now));
-    const todayCount = await this.prisma.hrmsAttendanceSession.count({
+    const todaySession = await this.prisma.hrmsAttendanceSession.findFirst({
       where: {
         AND: [
           this.sessionScopeWhere(userId, employee.id),
           { checkInAt: { gte: start, lt: end } },
         ],
       },
+      orderBy: { checkInAt: 'asc' },
     });
-    if (todayCount > 0) throw new ConflictException('今日已上班打卡，请勿重复打卡');
+    if (todaySession) {
+      // 页头签到等系统签到不采集照片：今日已有会话但没有上班截图时，这里按「补传截图」处理，
+      // 否则人事管理里的考勤记录永远没有截图可查。
+      if (!todaySession.checkInImage) {
+        return this.prisma.hrmsAttendanceSession.update({
+          where: { id: todaySession.id },
+          data: {
+            checkInImage: input.image,
+            latitude: input.latitude ?? todaySession.latitude,
+            longitude: input.longitude ?? todaySession.longitude,
+            accuracy: input.accuracy ?? todaySession.accuracy,
+            distance: distance ?? todaySession.distance,
+            inRange: distance === null ? todaySession.inRange : inRange,
+          },
+        });
+      }
+      throw new ConflictException(
+        todaySession.checkOutAt ? '今日已上班打卡，请勿重复打卡' : '当前已有进行中的签到，请先签退',
+      );
+    }
     const schedule = await this.findRelevantSchedule(userId, employee.id, now);
     const session = await this.prisma.hrmsAttendanceSession.create({
       data: {
@@ -332,6 +348,55 @@ export class HrmsAttendanceService implements OnModuleInit, OnModuleDestroy {
       metadata: JSON.stringify({ source: 'portal' }),
     });
     return { success: true };
+  }
+
+  /**
+   * 补传打卡截图：系统签到不采集照片，员工可在工作台给今日已有的考勤会话补上传，
+   * 补传后人事管理的考勤记录就能查到对应截图。
+   */
+  async attachClockImage(userId: string, action: 'in' | 'out', image: string) {
+    const employee = await this.prisma.hrmsEmployee.findFirst({
+      where: { userId, isActive: true },
+      select: { id: true },
+    });
+    const { start, end } = shanghaiDayBounds(shanghaiDay(new Date()));
+    const session = await this.prisma.hrmsAttendanceSession.findFirst({
+      where: {
+        AND: [
+          this.sessionScopeWhere(userId, employee?.id),
+          { checkInAt: { gte: start, lt: end } },
+        ],
+      },
+      orderBy: { checkInAt: 'asc' },
+    });
+    if (!session) throw new NotFoundException('今日还没有打卡记录，请先打卡');
+    await this.prisma.hrmsAttendanceSession.update({
+      where: { id: session.id },
+      data: action === 'in' ? { checkInImage: image } : { checkOutImage: image },
+    });
+    await this.writeAudit({
+      userId,
+      sessionId: session.id,
+      actionType: action === 'in' ? 'check_in' : 'check_out',
+      metadata: JSON.stringify({ source: 'image_retake' }),
+    });
+    return { sessionId: session.id, action };
+  }
+
+  /** 读取本人考勤会话的打卡照片（工作台查看自己的考勤明细用） */
+  async selfSessionImage(userId: string, sessionId: string, action: string) {
+    const employee = await this.prisma.hrmsEmployee.findFirst({
+      where: { userId },
+      select: { id: true },
+    });
+    const session = await this.prisma.hrmsAttendanceSession.findFirst({
+      where: {
+        id: sessionId,
+        ...this.sessionScopeWhere(userId, employee?.id),
+      },
+    });
+    if (!session) throw new NotFoundException('打卡记录不存在');
+    return { image: action === 'out' ? session.checkOutImage : session.checkInImage };
   }
 
   /** 读取人事管理设置中的打卡相关项（与 hrms-management.service 的默认值保持一致） */
@@ -1212,8 +1277,12 @@ export class HrmsAttendanceService implements OnModuleInit, OnModuleDestroy {
     const now = new Date();
     return {
       range: { start: start.toISOString(), end: end.toISOString() },
-      items: items.map((item) => ({
+      // 明细只标记是否上传过照片，图片本身按需通过 /attendance/:id/image/:action 单独取，
+      // 否则一次返回几十张 base64 会把响应撑到几十 MB。
+      items: items.map(({ checkInImage, checkOutImage, ...item }) => ({
         ...item,
+        hasCheckInImage: Boolean(checkInImage),
+        hasCheckOutImage: Boolean(checkOutImage),
         durationSeconds:
           item.checkOutAt === null ? this.sessionSeconds(item, now) : item.durationSeconds,
         user: item.user

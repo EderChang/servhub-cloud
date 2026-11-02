@@ -84,6 +84,26 @@ export default function ClockModal({ open, hr, onClose, onDone }: ClockModalProp
     }
   };
 
+  /** 补传截图：系统签到不采集照片，这里把照片补到今天已有的考勤会话上 */
+  const retake = async (action: 'in' | 'out') => {
+    if (!image) {
+      message.error('请先上传或粘贴打卡截图');
+      return;
+    }
+    setBusy(true);
+    try {
+      await workbenchApi.retakeImage({ action, image });
+      setImage(undefined);
+      message.success(action === 'in' ? '上班截图已补传' : '下班截图已补传');
+      onDone();
+      onClose();
+    } catch (error) {
+      message.error(error instanceof Error ? error.message : '补传失败');
+    } finally {
+      setBusy(false);
+    }
+  };
+
   const today = hr?.today;
   const schedule = today?.schedule;
   const canCheckIn = !today?.checkedIn;
@@ -130,7 +150,19 @@ export default function ClockModal({ open, hr, onClose, onDone }: ClockModalProp
                 {formatMinutes(today?.minutes ?? 0)}
               </div>
             </div>
-            {today?.late && <span className="wb-clock__late">迟到</span>}
+            <span style={{ display: 'inline-flex', gap: 6, alignItems: 'center' }}>
+              {today?.checkedIn && !today.hasCheckInImage && (
+                <span className="wb-clock__late" style={{ background: 'var(--servhub-warning, #fbbc05)' }}>
+                  缺上班截图
+                </span>
+              )}
+              {today?.checkedIn && !today.online && !today.hasCheckOutImage && (
+                <span className="wb-clock__late" style={{ background: 'var(--servhub-warning, #fbbc05)' }}>
+                  缺下班截图
+                </span>
+              )}
+              {today?.late && <span className="wb-clock__late">迟到</span>}
+            </span>
           </div>
 
           <div className="wb-clock__uploader">
@@ -182,6 +214,16 @@ export default function ClockModal({ open, hr, onClose, onDone }: ClockModalProp
             >
               下班打卡
             </Button>
+            {today?.checkedIn && !today.hasCheckInImage && (
+              <Button loading={busy} onClick={() => void retake('in')}>
+                补传上班截图
+              </Button>
+            )}
+            {today?.checkedIn && !today.online && !today.hasCheckOutImage && (
+              <Button loading={busy} onClick={() => void retake('out')}>
+                补传下班截图
+              </Button>
+            )}
           </Space>
         </>
       )}
