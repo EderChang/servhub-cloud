@@ -2561,30 +2561,113 @@ export interface KnowledgeTreeNode {
   type: 'folder' | 'document';
   parentId: string | null;
   sortOrder: number;
+  projectId: string | null;
+  icon: string | null;
+  isPinned: boolean;
   category?: string;
-  content?: string;
+  tags?: string[];
+  source: 'local' | 'feishu' | string;
+  sourceUrl: string | null;
+  sourceObjType: string | null;
+  syncedAt: string | null;
   createdAt: string;
   updatedAt: string;
   children: KnowledgeTreeNode[];
 }
 
+export interface KnowledgeDocDetail extends KnowledgeTreeNode {
+  content: string;
+}
+
+export interface KnowledgeProjectStat {
+  id: string;
+  name: string;
+  shortName?: string;
+  color?: string;
+  status?: string;
+  count: number;
+  updatedAt?: string | null;
+}
+
+export interface KnowledgeProjectOverview {
+  shared: { id: string; name: string; count: number };
+  feishuCount: number;
+  projects: KnowledgeProjectStat[];
+}
+
+export interface KnowledgeListItem extends KnowledgeTreeNode {
+  excerpt: string;
+}
+
+export interface FeishuKnowledgeConfig {
+  appId: string;
+  hasSecret: boolean;
+  apiBase: 'feishu' | 'larksuite';
+  webBase: string;
+  status: string;
+  lastError: string | null;
+  lastTestAt: string | null;
+  updatedAt: string | null;
+}
+
+export interface FeishuSpace {
+  spaceId: string;
+  name: string;
+  description: string;
+  spaceType: string;
+  visibility: string;
+}
+
+export interface FeishuTreeNode {
+  token: string;
+  title: string;
+  objType: string;
+  hasChild: boolean;
+  url: string | null;
+}
+
+export interface FeishuImportResult {
+  created: number;
+  updated: number;
+  failed: number;
+  total: number;
+  truncated: boolean;
+  failures: Array<{ title: string; error: string }>;
+}
+
 export const knowledgeApi = {
-  tree: () => request<KnowledgeTreeNode[]>({ method: 'GET', url: '/knowledge/tree' }),
-  list: (params?: { page?: number; pageSize?: number; search?: string; category?: string; parentId?: string | null }) =>
-    request<{ items: any[]; pagination: any }>({
+  tree: (projectId?: string) =>
+    request<KnowledgeTreeNode[]>({
+      method: 'GET',
+      url: '/knowledge/tree',
+      params: projectId ? { projectId } : undefined,
+    }),
+  projects: () => request<KnowledgeProjectOverview>({ method: 'GET', url: '/knowledge/projects' }),
+  list: (params?: {
+    page?: number;
+    pageSize?: number;
+    search?: string;
+    category?: string;
+    parentId?: string | null;
+    projectId?: string;
+    source?: string;
+  }) =>
+    request<{ items: KnowledgeListItem[]; pagination: any }>({
       method: 'GET',
       url: '/knowledge',
       params,
     }),
-  get: (id: string) => request<any>({ method: 'GET', url: `/knowledge/${id}` }),
+  get: (id: string) => request<KnowledgeDocDetail>({ method: 'GET', url: `/knowledge/${id}` }),
   create: (data: {
     title: string;
     content?: string;
     category?: string;
     tags?: string[];
     parentId?: string | null;
+    projectId?: string | null;
+    icon?: string;
     type?: 'folder' | 'document';
-  }) => request({ method: 'POST', url: '/knowledge', data }),
+  }) => request<KnowledgeTreeNode>({ method: 'POST', url: '/knowledge', data }),
   update: (
     id: string,
     data: Partial<{
@@ -2593,18 +2676,85 @@ export const knowledgeApi = {
       category: string;
       tags: string[];
       parentId: string | null;
+      projectId: string | null;
+      icon: string | null;
+      isPinned: boolean;
       type: 'folder' | 'document';
       sortOrder: number;
     }>,
-  ) => request({ method: 'PUT', url: `/knowledge/${id}`, data }),
+  ) => request<KnowledgeTreeNode>({ method: 'PUT', url: `/knowledge/${id}`, data }),
+  move: (id: string, parentId: string | null, sortOrder?: number) =>
+    request<KnowledgeTreeNode>({
+      method: 'PUT',
+      url: `/knowledge/${id}/move`,
+      data: { parentId, sortOrder },
+    }),
+  duplicate: (id: string) =>
+    request<KnowledgeTreeNode>({ method: 'POST', url: `/knowledge/${id}/duplicate` }),
   remove: (id: string) => request({ method: 'DELETE', url: `/knowledge/${id}` }),
-  import: (text: string) => request({
-    method: 'POST',
-    url: '/knowledge/import',
-    data: { text },
-    timeout: LONG_REQUEST_TIMEOUT,
-  }),
+  import: (text: string) =>
+    request({
+      method: 'POST',
+      url: '/knowledge/import',
+      data: { text },
+      timeout: LONG_REQUEST_TIMEOUT,
+    }),
   categories: () => request<string[]>({ method: 'GET', url: '/knowledge/categories' }),
+
+  feishu: {
+    getConfig: () => request<FeishuKnowledgeConfig>({ method: 'GET', url: '/knowledge/feishu/config' }),
+    saveConfig: (data: {
+      appId?: string;
+      appSecret?: string;
+      apiBase?: 'feishu' | 'larksuite';
+      webBase?: string;
+      clearSecret?: boolean;
+    }) => request<FeishuKnowledgeConfig>({ method: 'PUT', url: '/knowledge/feishu/config', data }),
+    test: () =>
+      request<{ ok: boolean; spaceCount: number; message: string }>({
+        method: 'POST',
+        url: '/knowledge/feishu/test',
+        timeout: LONG_REQUEST_TIMEOUT,
+      }),
+    spaces: () =>
+      request<FeishuSpace[]>({
+        method: 'GET',
+        url: '/knowledge/feishu/spaces',
+        timeout: LONG_REQUEST_TIMEOUT,
+      }),
+    nodes: (spaceId: string, parentToken?: string) =>
+      request<FeishuTreeNode[]>({
+        method: 'GET',
+        url: '/knowledge/feishu/nodes',
+        params: { spaceId, parentToken },
+        timeout: LONG_REQUEST_TIMEOUT,
+      }),
+    import: (data: {
+      spaceId: string;
+      tokens: string[];
+      parentId?: string | null;
+      projectId?: string | null;
+      includeDescendants?: boolean;
+    }) =>
+      request<FeishuImportResult>({
+        method: 'POST',
+        url: '/knowledge/feishu/import',
+        data,
+        timeout: BULK_REQUEST_TIMEOUT,
+      }),
+    syncAll: () =>
+      request<{ total: number; synced: number; failures: Array<{ title: string; error: string }> }>({
+        method: 'POST',
+        url: '/knowledge/feishu/sync-all',
+        timeout: BULK_REQUEST_TIMEOUT,
+      }),
+    syncDoc: (id: string) =>
+      request<{ success: boolean; title: string; updatedAt: string }>({
+        method: 'POST',
+        url: `/knowledge/${id}/sync-feishu`,
+        timeout: LONG_REQUEST_TIMEOUT,
+      }),
+  },
 };
 
 export interface CostComparisonInput {

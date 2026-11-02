@@ -5,532 +5,603 @@ import {
   Empty,
   Input,
   Modal,
-  Popconfirm,
+  Select,
   Space,
   Spin,
+  Tooltip,
   Tree,
   Typography,
   message,
 } from 'antd';
-import type { DataNode, TreeProps } from 'antd/es/tree';
+import type { DataNode } from 'antd/es/tree';
 import {
+  AppstoreOutlined,
+  BookOutlined,
+  CloudSyncOutlined,
   DeleteOutlined,
-  EditOutlined,
-  FileOutlined,
+  FileAddOutlined,
+  FileTextOutlined,
+  FolderAddOutlined,
   FolderOutlined,
   PlusOutlined,
   ReloadOutlined,
+  SearchOutlined,
+  StarFilled,
 } from '@ant-design/icons';
-import { knowledgeApi, type KnowledgeTreeNode } from '../../api';
-import RichTextEditor from '../../components/RichTextEditor';
-import { formatDateTime } from '../../utils';
+import {
+  knowledgeApi,
+  type KnowledgeProjectOverview,
+  type KnowledgeTreeNode,
+} from '../../api';
+import DocEditor from './DocEditor';
+import DocLibrary from './DocLibrary';
+import FeishuSyncModal from './FeishuSyncModal';
+import { countDocuments, findNode, groupRootsByProject } from './treeUtils';
+import './knowledge.css';
 
-const { Title, Text } = Typography;
+const { Text } = Typography;
 
-interface SelectedNode extends KnowledgeTreeNode {
-  path: string[];
-}
+const LIBRARY_KEY = '__library__';
 
-/** 将 KnowledgeTreeNode[] 转为 antd Tree DataNode[] */
-function buildTreeData(
-  nodes: KnowledgeTreeNode[],
-  onEdit: (node: KnowledgeTreeNode) => void,
-  onDelete: (node: KnowledgeTreeNode) => void,
-  onAddChild: (parent: KnowledgeTreeNode) => void,
-): DataNode[] {
-  return nodes.map((node) => {
-    const isFolder = node.type === 'folder';
-    return {
-      key: node.id,
-      title: (
-        <div
-          style={{
-            display: 'flex',
-            alignItems: 'center',
-            justifyContent: 'space-between',
-            paddingRight: 8,
-          }}
-        >
-          <span style={{ display: 'flex', alignItems: 'center', gap: 6, overflow: 'hidden' }}>
-            {isFolder ? <FolderOutlined style={{ color: '#faad14' }} /> : <FileOutlined style={{ color: '#8c8c8c' }} />}
-            <span style={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
-              {node.title}
-            </span>
-          </span>
-          <span
-            className="kb-tree-actions"
-            style={{ display: 'none', gap: 4 }}
-            onClick={(e) => e.stopPropagation()}
-          >
-            {isFolder && (
-              <Button
-                type="text"
-                size="small"
-                icon={<PlusOutlined />}
-                onClick={() => onAddChild(node)}
-                title="新建子项"
-              />
-            )}
-            <Button
-              type="text"
-              size="small"
-              icon={<EditOutlined />}
-              onClick={() => onEdit(node)}
-              title="编辑"
-            />
-            <Popconfirm
-              title="删除"
-              description={isFolder ? '确定删除该文件夹及其所有子项？' : '确定删除该文档？'}
-              onConfirm={() => onDelete(node)}
-              okText="删除"
-              okType="danger"
-              cancelText="取消"
-            >
-              <Button type="text" size="small" danger icon={<DeleteOutlined />} title="删除" />
-            </Popconfirm>
-          </span>
-        </div>
-      ),
-      children: node.children?.length
-        ? buildTreeData(node.children, onEdit, onDelete, onAddChild)
-        : undefined,
-      isLeaf: !isFolder,
-    };
-  });
+interface NewNodeState {
+  open: boolean;
+  type: 'document' | 'folder';
+  parentId: string | null;
+  projectId: string | null;
+  title: string;
+  category: string;
 }
 
 export default function KnowledgeBase() {
   const [tree, setTree] = useState<KnowledgeTreeNode[]>([]);
+  const [overview, setOverview] = useState<KnowledgeProjectOverview | null>(null);
   const [loading, setLoading] = useState(false);
-  const [selectedKey, setSelectedKey] = useState<string | null>(null);
-  const [selectedNode, setSelectedNode] = useState<SelectedNode | null>(null);
+  const [projectFilter, setProjectFilter] = useState<string>('all');
+  const [selectedId, setSelectedId] = useState<string>(LIBRARY_KEY);
   const [expandedKeys, setExpandedKeys] = useState<React.Key[]>([]);
+  const [keyword, setKeyword] = useState('');
+  const [feishuOpen, setFeishuOpen] = useState(false);
+  const [libraryRevision, setLibraryRevision] = useState(0);
+  const [newNode, setNewNode] = useState<NewNodeState>({
+    open: false,
+    type: 'document',
+    parentId: null,
+    projectId: null,
+    title: '',
+    category: '',
+  });
 
-  // 编辑/创建 Modal
-  const [modalOpen, setModalOpen] = useState(false);
-  const [modalMode, setModalMode] = useState<'create' | 'edit'>('create');
-  const [modalParent, setModalParent] = useState<KnowledgeTreeNode | null>(null);
-  const [editingNode, setEditingNode] = useState<KnowledgeTreeNode | null>(null);
-  const [modalTitle, setModalTitle] = useState('');
-  const [modalType, setModalType] = useState<'folder' | 'document'>('document');
-  const [modalContent, setModalContent] = useState('');
-  const [modalCategory, setModalCategory] = useState('');
-  const [saving, setSaving] = useState(false);
-
-  // 文档编辑
-  const [docContent, setDocContent] = useState('');
-  const [docTitle, setDocTitle] = useState('');
-  const [docSaving, setDocSaving] = useState(false);
-
-  const loadTree = useCallback(async () => {
+  const loadData = useCallback(async () => {
     setLoading(true);
     try {
-      const data = await knowledgeApi.tree();
-      setTree(data || []);
-      // 自动展开所有文件夹
-      const expandKeys: React.Key[] = [];
-      const collect = (nodes: KnowledgeTreeNode[]) => {
-        nodes.forEach((n) => {
-          if (n.type === 'folder' && n.children?.length) {
-            expandKeys.push(n.id);
-            collect(n.children);
+      const [treeData, overviewData] = await Promise.all([
+        knowledgeApi.tree(projectFilter === 'all' ? undefined : projectFilter),
+        knowledgeApi.projects(),
+      ]);
+      setTree(treeData || []);
+      setOverview(overviewData);
+
+      // 默认展开所有目录，但折叠节点过多时只展开第一层
+      const keys: React.Key[] = [];
+      const collect = (nodes: KnowledgeTreeNode[], depth: number) => {
+        nodes.forEach((node) => {
+          if (node.children?.length && depth < 2) {
+            keys.push(node.id);
+            collect(node.children, depth + 1);
           }
         });
       };
-      collect(data || []);
-      setExpandedKeys(expandKeys);
-    } catch (e: any) {
-      message.error(e?.message ?? '加载知识树失败');
+      collect(treeData || [], 0);
+      // 「全部项目」视图下按项目分组，分组本身也要默认展开
+      (treeData || []).forEach((node) => {
+        keys.push(`group:${node.projectId ?? 'shared'}`);
+      });
+      setExpandedKeys((prev) => Array.from(new Set([...prev, ...keys])));
+    } catch (error: any) {
+      message.error(error?.message ?? '加载知识库失败');
     } finally {
       setLoading(false);
     }
-  }, []);
+  }, [projectFilter]);
 
   useEffect(() => {
-    loadTree();
-  }, [loadTree]);
+    void loadData();
+  }, [loadData]);
 
-  /** 查找节点及其路径 */
-  const findNodeWithPath = useCallback(
-    (nodes: KnowledgeTreeNode[], id: string, path: string[] = []): SelectedNode | null => {
-      for (const n of nodes) {
-        const currentPath = [...path, n.title];
-        if (n.id === id) return { ...n, path: currentPath };
-        if (n.children?.length) {
-          const found = findNodeWithPath(n.children, id, currentPath);
-          if (found) return found;
-        }
-      }
-      return null;
-    },
-    [],
+  const projects = overview?.projects ?? [];
+  const sharedCount = overview?.shared.count ?? 0;
+  const feishuCount = overview?.feishuCount ?? 0;
+
+  /** 标题搜索：保留命中节点及其祖先 */
+  const filteredTree = useMemo(() => {
+    const query = keyword.trim().toLowerCase();
+    if (!query) return tree;
+    const filter = (nodes: KnowledgeTreeNode[]): KnowledgeTreeNode[] =>
+      nodes
+        .map((node) => {
+          const children = node.children?.length ? filter(node.children) : [];
+          const hit = node.title.toLowerCase().includes(query);
+          if (hit || children.length) return { ...node, children };
+          return null;
+        })
+        .filter((node): node is KnowledgeTreeNode => Boolean(node));
+    return filter(tree);
+  }, [tree, keyword]);
+
+  const treeData = useMemo<DataNode[]>(() => {
+    const renderNode = (node: KnowledgeTreeNode): DataNode => {
+      const isFolder = node.type === 'folder';
+      const hasChildren = Boolean(node.children?.length);
+      return {
+        key: node.id,
+        title: (
+          <div className={`kb-tree-node ${node.source === 'feishu' ? 'is-source-feishu' : ''}`}>
+            <span style={{ display: 'inline-flex', alignItems: 'center', width: 16, justifyContent: 'center' }}>
+              {node.icon ? (
+                <span>{node.icon}</span>
+              ) : isFolder ? (
+                <FolderOutlined style={{ color: '#fbbc05' }} />
+              ) : (
+                <FileTextOutlined style={{ color: 'var(--servhub-muted-foreground)' }} />
+              )}
+            </span>
+            <span className="kb-tree-node__label" title={node.title}>
+              {node.title}
+            </span>
+            {node.isPinned && <StarFilled style={{ color: '#fbbc05', fontSize: 11 }} />}
+            <span className="kb-tree-node__actions" onClick={(e) => e.stopPropagation()}>
+              {isFolder && (
+                <Tooltip title="新建子文档">
+                  <Button
+                    type="text"
+                    size="small"
+                    icon={<PlusOutlined />}
+                    onClick={() =>
+                      openNewNode('document', node.id, node.projectId ?? null)
+                    }
+                  />
+                </Tooltip>
+              )}
+              <Tooltip title="删除">
+                <Button
+                  type="text"
+                  size="small"
+                  danger
+                  icon={<DeleteOutlined />}
+                  onClick={() => confirmDelete(node)}
+                />
+              </Tooltip>
+            </span>
+          </div>
+        ),
+        isLeaf: !hasChildren,
+        children: hasChildren ? node.children.map(renderNode) : undefined,
+      };
+    };
+
+    if (projectFilter === 'all' && !keyword.trim()) {
+      const groups = groupRootsByProject(filteredTree, projects);
+      return groups.map((group) => ({
+        key: `group:${group.projectId ?? 'shared'}`,
+        selectable: false,
+        title: (
+          <span className="kb-sidebar__group-title">
+            <span
+              className="kb-project-dot"
+              style={{ background: group.color ?? 'var(--servhub-muted-foreground)', marginRight: 6 }}
+            />
+            {group.name}
+            <span style={{ marginLeft: 6, opacity: 0.7 }}>{countDocuments(group.nodes)}</span>
+          </span>
+        ),
+        children: group.nodes.map(renderNode),
+      }));
+    }
+    return filteredTree.map(renderNode);
+  }, [filteredTree, projectFilter, projects, keyword]);
+
+  const selectedNode = useMemo(
+    () => (selectedId === LIBRARY_KEY ? null : findNode(tree, selectedId)),
+    [tree, selectedId],
   );
 
-  const onSelect: TreeProps['onSelect'] = (keys) => {
-    const key = keys[0] as string;
-    if (!key) {
-      setSelectedKey(null);
-      setSelectedNode(null);
-      return;
-    }
-    setSelectedKey(key);
-    const node = findNodeWithPath(tree, key);
-    setSelectedNode(node);
-    if (node && node.type === 'document') {
-      setDocTitle(node.title);
-      setDocContent(node.content || '');
-    }
+  const openNewNode = (type: 'document' | 'folder', parentId: string | null, projectId: string | null) => {
+    setNewNode({
+      open: true,
+      type,
+      parentId,
+      projectId: projectId ?? (projectFilter !== 'all' && projectFilter !== 'shared' ? projectFilter : null),
+      title: '',
+      category: '',
+    });
   };
 
-  // ---- 创建 ----
-  const openCreate = (parent?: KnowledgeTreeNode | null) => {
-    setModalMode('create');
-    setModalParent(parent || null);
-    setEditingNode(null);
-    setModalTitle('');
-    setModalType('document');
-    setModalContent('');
-    setModalCategory('');
-    setModalOpen(true);
-  };
-
-  const openCreateFolder = (parent?: KnowledgeTreeNode | null) => {
-    setModalMode('create');
-    setModalParent(parent || null);
-    setEditingNode(null);
-    setModalTitle('');
-    setModalType('folder');
-    setModalContent('');
-    setModalCategory('');
-    setModalOpen(true);
-  };
-
-  // ---- 编辑 ----
-  const openEdit = (node: KnowledgeTreeNode) => {
-    setModalMode('edit');
-    setEditingNode(node);
-    setModalParent(null);
-    setModalTitle(node.title);
-    setModalType(node.type);
-    setModalContent(node.content || '');
-    setModalCategory(node.category || '');
-    setModalOpen(true);
-  };
-
-  const handleSave = async () => {
-    if (!modalTitle.trim()) {
-      message.warning('请输入标题');
-      return;
-    }
-    setSaving(true);
+  const handleCreate = async () => {
+    const title = newNode.title.trim() || (newNode.type === 'folder' ? '新建文件夹' : '未命名文档');
     try {
-      if (modalMode === 'create') {
-        await knowledgeApi.create({
-          title: modalTitle.trim(),
-          content: modalType === 'document' ? modalContent : '',
-          category: modalCategory || undefined,
-          parentId: modalParent?.id ?? null,
-          type: modalType,
-        });
-        message.success(modalType === 'folder' ? '文件夹已创建' : '文档已创建');
-      } else if (editingNode) {
-        await knowledgeApi.update(editingNode.id, {
-          title: modalTitle.trim(),
-          content: modalType === 'document' ? modalContent : '',
-          category: modalCategory || undefined,
-          type: modalType,
-        });
-        message.success('已保存');
-      }
-      setModalOpen(false);
-      await loadTree();
-    } catch (e: any) {
-      message.error(e?.message ?? '保存失败');
-    } finally {
-      setSaving(false);
-    }
-  };
-
-  const handleDelete = async (node: KnowledgeTreeNode) => {
-    try {
-      await knowledgeApi.remove(node.id);
-      message.success('已删除');
-      if (selectedKey === node.id) {
-        setSelectedKey(null);
-        setSelectedNode(null);
-      }
-      await loadTree();
-    } catch (e: any) {
-      message.error(e?.message ?? '删除失败');
-    }
-  };
-
-  // ---- 文档内容实时保存 ----
-  const handleSaveDoc = async () => {
-    if (!selectedNode || selectedNode.type !== 'document') return;
-    setDocSaving(true);
-    try {
-      await knowledgeApi.update(selectedNode.id, {
-        title: docTitle.trim() || selectedNode.title,
-        content: docContent,
+      const created = await knowledgeApi.create({
+        title,
+        type: newNode.type,
+        parentId: newNode.parentId,
+        projectId: newNode.projectId,
+        category: newNode.category || undefined,
       });
-      message.success('文档已保存');
-      await loadTree();
-      // 保持选中
-      setSelectedNode((prev) => prev ? { ...prev, title: docTitle, content: docContent } : null);
-    } catch (e: any) {
-      message.error(e?.message ?? '保存失败');
-    } finally {
-      setDocSaving(false);
+      setNewNode((prev) => ({ ...prev, open: false }));
+      await loadData();
+      if (newNode.parentId) {
+        setExpandedKeys((prev) => Array.from(new Set([...prev, newNode.parentId as string])));
+      }
+      if (newNode.type === 'document') setSelectedId(created.id);
+      message.success(newNode.type === 'folder' ? '文件夹已创建' : '文档已创建');
+    } catch (error: any) {
+      message.error(error?.message ?? '创建失败');
     }
   };
 
-  const treeData = useMemo(
-    () => buildTreeData(tree, openEdit, handleDelete, openCreate),
-    [tree],
-  );
+  const confirmDelete = (node: KnowledgeTreeNode) => {
+    Modal.confirm({
+      title: `删除${node.type === 'folder' ? '文件夹' : '文档'}`,
+      content:
+        node.type === 'folder'
+          ? `确定删除「${node.title}」及其所有子项？删除后不可恢复。`
+          : `确定删除「${node.title}」？删除后不可恢复。`,
+      okText: '删除',
+      okType: 'danger',
+      cancelText: '取消',
+      onOk: async () => {
+        try {
+          await knowledgeApi.remove(node.id);
+          message.success('已删除');
+          if (selectedId === node.id) setSelectedId(LIBRARY_KEY);
+          await loadData();
+        } catch (error: any) {
+          message.error(error?.message ?? '删除失败');
+        }
+      },
+    });
+  };
 
-  // 根级新建菜单
-  const rootMenuItems = [
-    { key: 'folder', label: '新建文件夹', icon: <FolderOutlined /> },
-    { key: 'document', label: '新建文档', icon: <FileOutlined /> },
-  ];
+  const patchTreeNode = (id: string, patch: Partial<KnowledgeTreeNode>) => {
+    const apply = (nodes: KnowledgeTreeNode[]): KnowledgeTreeNode[] =>
+      nodes.map((node) => {
+        if (node.id === id) return { ...node, ...patch };
+        if (node.children?.length) return { ...node, children: apply(node.children) };
+        return node;
+      });
+    setTree((prev) => apply(prev));
+  };
+
+  const handleDocUpdated = (id: string, patch: Partial<KnowledgeTreeNode>) => {
+    patchTreeNode(id, patch);
+    if (patch.title) setLibraryRevision((value) => value + 1);
+  };
+
+  const handleOpenDoc = (id: string) => {
+    if (id === LIBRARY_KEY) {
+      setSelectedId(LIBRARY_KEY);
+      return;
+    }
+    setSelectedId(id);
+    const path: string[] = [];
+    const walk = (nodes: KnowledgeTreeNode[], trail: string[]): boolean => {
+      for (const node of nodes) {
+        if (node.id === id) {
+          path.push(...trail);
+          return true;
+        }
+        if (node.children?.length && walk(node.children, [...trail, node.id])) return true;
+      }
+      return false;
+    };
+    walk(tree, []);
+    if (path.length) setExpandedKeys((prev) => Array.from(new Set([...prev, ...path])));
+  };
+
+  const totalDocs = countDocuments(tree);
 
   return (
-    <div style={{ display: 'flex', gap: 0, height: 'calc(100vh - 140px)', minHeight: 500 }}>
-      <style>{`
-        .kb-tree .ant-tree-node-content-wrapper:hover .kb-tree-actions { display: flex !important; }
-        .kb-tree .ant-tree-node-selected .kb-tree-actions { display: flex !important; }
-      `}</style>
-
-      {/* 左侧：文件树 */}
-      <div
-        style={{
-          width: 280,
-          minWidth: 280,
-          borderRight: '1px solid var(--servhub-divider)',
-          display: 'flex',
-          flexDirection: 'column',
-          background: 'var(--servhub-fill-soft)',
-        }}
-      >
-        <div
-          style={{
-            padding: '10px 12px',
-            borderBottom: '1px solid #f0f0f0',
-            display: 'flex',
-            alignItems: 'center',
-            justifyContent: 'space-between',
-            gap: 8,
-          }}
-        >
-          <Text strong style={{ fontSize: 14 }}>
-            <FolderOutlined style={{ color: '#faad14', marginRight: 6 }} />
+    <div className="kb-page">
+      <aside className="kb-sidebar">
+        <div className="kb-sidebar__head">
+          <span className="kb-sidebar__title">
+            <BookOutlined style={{ color: 'var(--servhub-primary)' }} />
             知识库
-          </Text>
+          </span>
           <Space size={2}>
-            <Button
-              type="text"
-              size="small"
-              icon={<ReloadOutlined />}
-              onClick={loadTree}
-              loading={loading}
-              title="刷新"
-            />
+            <Tooltip title="刷新">
+              <Button type="text" size="small" icon={<ReloadOutlined />} loading={loading} onClick={() => void loadData()} />
+            </Tooltip>
+            <Tooltip title="从飞书同步">
+              <Button type="text" size="small" icon={<CloudSyncOutlined />} onClick={() => setFeishuOpen(true)} />
+            </Tooltip>
             <Dropdown
-              menu={{
-                items: rootMenuItems,
-                onClick: ({ key }) => {
-                  if (key === 'folder') openCreateFolder(null);
-                  else openCreate(null);
-                },
-              }}
               trigger={['click']}
+              menu={{
+                items: [
+                  { key: 'doc', label: '新建文档', icon: <FileAddOutlined /> },
+                  { key: 'folder', label: '新建文件夹', icon: <FolderAddOutlined /> },
+                ],
+                onClick: ({ key }) => openNewNode(key as 'document' | 'folder', null, null),
+              }}
             >
               <Button type="primary" size="small" icon={<PlusOutlined />} />
             </Dropdown>
           </Space>
         </div>
-        <div style={{ flex: 1, overflow: 'auto', padding: '4px 8px' }} className="kb-tree">
+
+        <div className="kb-sidebar__filters">
+          <Input
+            allowClear
+            size="small"
+            prefix={<SearchOutlined style={{ color: 'var(--servhub-muted-foreground)' }} />}
+            placeholder="搜索标题，回车全文搜索"
+            value={keyword}
+            onChange={(e) => setKeyword(e.target.value)}
+            onPressEnter={() => {
+              setKeyword('');
+              setSelectedId(LIBRARY_KEY);
+            }}
+          />
+          <Select
+            size="small"
+            value={projectFilter}
+            onChange={(value) => {
+              setProjectFilter(value);
+              setSelectedId(LIBRARY_KEY);
+            }}
+            options={[
+              { value: 'all', label: `全部项目（${projects.length}）` },
+              { value: 'shared', label: `公共知识（${sharedCount}）` },
+              ...projects.map((project) => ({
+                value: project.id,
+                label: `${project.name}${project.count ? `（${project.count}）` : ''}`,
+              })),
+            ]}
+          />
+          <div style={{ display: 'flex', gap: 6 }}>
+            <Button
+              size="small"
+              block
+              type={selectedId === LIBRARY_KEY ? 'primary' : 'default'}
+              icon={<AppstoreOutlined />}
+              onClick={() => setSelectedId(LIBRARY_KEY)}
+            >
+              全部文档
+            </Button>
+          </div>
+        </div>
+
+        <div className="kb-sidebar__scroll kb-tree">
           {loading && tree.length === 0 ? (
             <div style={{ textAlign: 'center', padding: 40 }}>
               <Spin />
             </div>
-          ) : tree.length === 0 ? (
+          ) : treeData.length === 0 ? (
             <Empty
               image={Empty.PRESENTED_IMAGE_SIMPLE}
-              description="暂无知识"
+              description={keyword ? '没有匹配的标题' : '还没有知识内容'}
               style={{ marginTop: 40 }}
-            />
+            >
+              <Button size="small" type="primary" icon={<PlusOutlined />} onClick={() => openNewNode('document', null, null)}>
+                新建文档
+              </Button>
+            </Empty>
           ) : (
             <Tree
+              blockNode
+              showLine={{ showLeafIcon: false }}
               treeData={treeData}
-              selectedKeys={selectedKey ? [selectedKey] : []}
+              selectedKeys={selectedId === LIBRARY_KEY ? [] : [selectedId]}
               expandedKeys={expandedKeys}
               onExpand={(keys) => setExpandedKeys(keys)}
-              onSelect={onSelect}
-              blockNode
-              showLine
-              style={{ background: 'transparent' }}
+              onSelect={(keys) => {
+                const key = keys[0];
+                if (typeof key === 'string' && !key.startsWith('group:')) {
+                  setSelectedId(key);
+                }
+              }}
             />
           )}
         </div>
-      </div>
 
-      {/* 右侧：内容区 */}
-      <div style={{ flex: 1, overflow: 'auto', padding: '16px 24px' }}>
-        {!selectedNode ? (
-          <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'center', justifyContent: 'center', height: '100%', color: '#999' }}>
-            <FileOutlined style={{ fontSize: 48, marginBottom: 16, color: '#d9d9d9' }} />
-            <Text type="secondary">选择左侧的文档查看内容，或点击 + 新建</Text>
-          </div>
-        ) : selectedNode.type === 'folder' ? (
-          <div>
-            <div style={{ marginBottom: 16 }}>
-              <Title level={4} style={{ margin: 0 }}>
-                <FolderOutlined style={{ color: '#faad14', marginRight: 8 }} />
-                {selectedNode.title}
-              </Title>
-              {selectedNode.path.length > 1 && (
-                <Text type="secondary" style={{ fontSize: 12 }}>
-                  路径：{selectedNode.path.slice(0, -1).join(' / ')}
-                </Text>
-              )}
-            </div>
+        <div className="kb-sidebar__foot">
+          <span>共 {totalDocs} 篇文档</span>
+          <span>飞书同步 {feishuCount} 篇</span>
+        </div>
+      </aside>
+
+      <main className="kb-main">
+        {selectedId === LIBRARY_KEY ? (
+          <DocLibrary
+            projects={projects}
+            projectFilter={projectFilter}
+            onProjectFilterChange={setProjectFilter}
+            onOpenDoc={handleOpenDoc}
+            onCreateDoc={() => openNewNode('document', null, null)}
+            revision={libraryRevision}
+          />
+        ) : selectedNode && selectedNode.type === 'folder' ? (
+          <FolderView
+            folder={selectedNode}
+            onOpenDoc={handleOpenDoc}
+            onCreateDoc={() => openNewNode('document', selectedNode.id, selectedNode.projectId)}
+            onCreateFolder={() => openNewNode('folder', selectedNode.id, selectedNode.projectId)}
+            onDelete={() => confirmDelete(selectedNode)}
+          />
+        ) : selectedId ? (
+          <DocEditor
+            docId={selectedId}
+            tree={tree}
+            projects={projects}
+            onOpenDoc={handleOpenDoc}
+            onDocUpdated={handleDocUpdated}
+            onTreeChanged={() => void loadData()}
+            onDeleted={(id) => {
+              if (selectedId === id) setSelectedId(LIBRARY_KEY);
+              void loadData();
+            }}
+            onCreated={(id) => {
+              void loadData();
+              setSelectedId(id);
+            }}
+          />
+        ) : (
+          <div className="kb-main__empty">
+            <BookOutlined className="kb-main__empty-icon" />
+            <Text type="secondary">从左侧选择文档，或新建一篇</Text>
             <Space>
-              <Button icon={<PlusOutlined />} onClick={() => openCreate(selectedNode)}>
+              <Button type="primary" icon={<PlusOutlined />} onClick={() => openNewNode('document', null, null)}>
                 新建文档
               </Button>
-              <Button icon={<FolderOutlined />} onClick={() => openCreateFolder(selectedNode)}>
-                新建子文件夹
+              <Button icon={<CloudSyncOutlined />} onClick={() => setFeishuOpen(true)}>
+                从飞书同步
               </Button>
             </Space>
-            {selectedNode.children?.length ? (
-              <div style={{ marginTop: 16 }}>
-                <Text type="secondary">包含 {selectedNode.children.length} 个子项</Text>
-              </div>
-            ) : (
-              <Empty image={Empty.PRESENTED_IMAGE_SIMPLE} description="该文件夹为空" style={{ marginTop: 40 }} />
-            )}
-          </div>
-        ) : (
-          <div style={{ display: 'flex', flexDirection: 'column', height: '100%' }}>
-            {/* 文档标题 */}
-            <div style={{ marginBottom: 12 }}>
-              <Input
-                value={docTitle}
-                onChange={(e) => setDocTitle(e.target.value)}
-                placeholder="文档标题"
-                style={{ fontSize: 18, fontWeight: 600, border: 'none', borderBottom: '2px solid #f0f0f0', borderRadius: 0, padding: '4px 0' }}
-              />
-              <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginTop: 4 }}>
-                <Text type="secondary" style={{ fontSize: 12 }}>
-                  {selectedNode.path.length > 1 ? `路径：${selectedNode.path.slice(0, -1).join(' / ')}` : '根级文档'}
-                  {'  ·  '}
-                  更新于 {formatDateTime(selectedNode.updatedAt)}
-                </Text>
-                <Button
-                  type="primary"
-                  size="small"
-                  icon={<EditOutlined />}
-                  onClick={handleSaveDoc}
-                  loading={docSaving}
-                >
-                  保存
-                </Button>
-              </div>
-            </div>
-            {/* 文档内容编辑器（富文本） */}
-            <div style={{ flex: 1, minHeight: 300 }}>
-              <RichTextEditor
-                value={docContent}
-                onChange={setDocContent}
-                placeholder="在此输入文档内容..."
-                minHeight={300}
-              />
-            </div>
           </div>
         )}
-      </div>
+      </main>
 
-      {/* 创建/编辑 Modal */}
       <Modal
-        open={modalOpen}
-        title={
-          modalMode === 'create'
-            ? `${modalType === 'folder' ? '新建文件夹' : '新建文档'}${modalParent ? ` - ${modalParent.title}` : ''}`
-            : `编辑${modalType === 'folder' ? '文件夹' : '文档'}`
-        }
-        onCancel={() => setModalOpen(false)}
-        onOk={handleSave}
-        confirmLoading={saving}
-        okText="保存"
+        open={newNode.open}
+        title={newNode.type === 'folder' ? '新建文件夹' : '新建文档'}
+        okText="创建"
         cancelText="取消"
+        onCancel={() => setNewNode((prev) => ({ ...prev, open: false }))}
+        onOk={handleCreate}
         destroyOnHidden
-        width={modalType === 'folder' ? 480 : 640}
       >
-        <div style={{ marginBottom: 12 }}>
-          <Text type="secondary" style={{ fontSize: 12 }}>类型</Text>
-          <div style={{ marginTop: 4 }}>
-            <Space>
-              <Button
-                size="small"
-                type={modalType === 'folder' ? 'primary' : 'default'}
-                icon={<FolderOutlined />}
-                onClick={() => setModalType('folder')}
-                disabled={modalMode === 'edit'}
-              >
-                文件夹
-              </Button>
-              <Button
-                size="small"
-                type={modalType === 'document' ? 'primary' : 'default'}
-                icon={<FileOutlined />}
-                onClick={() => setModalType('document')}
-                disabled={modalMode === 'edit'}
-              >
-                文档
-              </Button>
-            </Space>
+        <Space direction="vertical" style={{ width: '100%' }} size={12}>
+          <div>
+            <Text type="secondary" style={{ fontSize: 12 }}>
+              {newNode.type === 'folder' ? '文件夹名称' : '文档标题'}
+            </Text>
+            <Input
+              autoFocus
+              style={{ marginTop: 4 }}
+              value={newNode.title}
+              maxLength={100}
+              placeholder={newNode.type === 'folder' ? '如：售后流程' : '如：大促话术规范'}
+              onChange={(e) => setNewNode((prev) => ({ ...prev, title: e.target.value }))}
+              onPressEnter={handleCreate}
+            />
           </div>
-        </div>
-        <div style={{ marginBottom: 12 }}>
-          <Text type="secondary" style={{ fontSize: 12 }}>标题</Text>
-          <Input
-            value={modalTitle}
-            onChange={(e) => setModalTitle(e.target.value)}
-            placeholder={modalType === 'folder' ? '文件夹名称' : '文档标题'}
-            maxLength={100}
-            autoFocus
-            style={{ marginTop: 4 }}
-          />
-        </div>
-        {modalType === 'document' && (
-          <>
-            <div style={{ marginBottom: 12 }}>
+          <div>
+            <Text type="secondary" style={{ fontSize: 12 }}>所属项目</Text>
+            <Select
+              style={{ width: '100%', marginTop: 4 }}
+              value={newNode.projectId ?? '__shared__'}
+              onChange={(value) =>
+                setNewNode((prev) => ({ ...prev, projectId: value === '__shared__' ? null : value }))
+              }
+              options={[
+                { value: '__shared__', label: '公共知识（所有项目可见）' },
+                ...projects.map((project) => ({ value: project.id, label: project.name })),
+              ]}
+            />
+          </div>
+          {newNode.type === 'document' && (
+            <div>
               <Text type="secondary" style={{ fontSize: 12 }}>分类（可选）</Text>
               <Input
-                value={modalCategory}
-                onChange={(e) => setModalCategory(e.target.value)}
-                placeholder="如：售后、物流"
-                maxLength={50}
                 style={{ marginTop: 4 }}
+                value={newNode.category}
+                placeholder="如：售后、物流"
+                onChange={(e) => setNewNode((prev) => ({ ...prev, category: e.target.value }))}
               />
             </div>
-            <div>
-              <Text type="secondary" style={{ fontSize: 12 }}>内容</Text>
-              <div style={{ marginTop: 4 }}>
-                <RichTextEditor
-                  value={modalContent}
-                  onChange={setModalContent}
-                  placeholder="文档内容..."
-                  minHeight={200}
-                />
-              </div>
-            </div>
-          </>
-        )}
+          )}
+          {newNode.parentId && (
+            <Text type="secondary" style={{ fontSize: 12 }}>
+              将创建在「{findNode(tree, newNode.parentId)?.title ?? '所选目录'}」下
+            </Text>
+          )}
+        </Space>
       </Modal>
+
+      <FeishuSyncModal
+        open={feishuOpen}
+        projects={projects}
+        tree={tree}
+        defaultProjectId={projectFilter !== 'all' && projectFilter !== 'shared' ? projectFilter : null}
+        onClose={() => setFeishuOpen(false)}
+        onImported={() => {
+          void loadData();
+          setLibraryRevision((value) => value + 1);
+        }}
+      />
+    </div>
+  );
+}
+
+function FolderView({
+  folder,
+  onOpenDoc,
+  onCreateDoc,
+  onCreateFolder,
+  onDelete,
+}: {
+  folder: KnowledgeTreeNode;
+  onOpenDoc: (id: string) => void;
+  onCreateDoc: () => void;
+  onCreateFolder: () => void;
+  onDelete: () => void;
+}) {
+  const children = folder.children ?? [];
+  return (
+    <div className="kb-doc">
+      <div className="kb-doc__head">
+        <div className="kb-doc__title-row">
+          <div className="kb-doc__title" style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
+            <FolderOutlined style={{ color: '#fbbc05' }} />
+            {folder.title}
+          </div>
+          <div className="kb-doc__actions">
+            <Button size="small" icon={<FileAddOutlined />} onClick={onCreateDoc}>新建文档</Button>
+            <Button size="small" icon={<FolderAddOutlined />} onClick={onCreateFolder}>新建子文件夹</Button>
+            <Button size="small" danger icon={<DeleteOutlined />} onClick={onDelete} />
+          </div>
+        </div>
+        <div className="kb-doc__meta">
+          <span>{children.length} 个子项</span>
+          <span className="kb-dot" />
+          <span>含 {countDocuments(children)} 篇文档</span>
+        </div>
+      </div>
+      <div className="kb-doc__body">
+        <div className="kb-doc__content" style={{ maxWidth: 'none' }}>
+          {children.length === 0 ? (
+            <Empty image={Empty.PRESENTED_IMAGE_SIMPLE} description="该文件夹为空">
+              <Button type="primary" icon={<FileAddOutlined />} onClick={onCreateDoc}>新建文档</Button>
+            </Empty>
+          ) : (
+            <div className="kb-folder__grid">
+              {children.map((child) => (
+                <div key={child.id} className="kb-folder__item" onClick={() => onOpenDoc(child.id)}>
+                  <div className="kb-folder__item-title">
+                    {child.icon ? (
+                      <span>{child.icon}</span>
+                    ) : child.type === 'folder' ? (
+                      <FolderOutlined style={{ color: '#fbbc05' }} />
+                    ) : (
+                      <FileTextOutlined style={{ color: 'var(--servhub-muted-foreground)' }} />
+                    )}
+                    <span style={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
+                      {child.title}
+                    </span>
+                  </div>
+                  <div className="kb-folder__item-desc">
+                    {child.type === 'folder'
+                      ? `${child.children?.length ?? 0} 个子项`
+                      : child.source === 'feishu'
+                        ? '飞书同步文档'
+                        : '平台内文档'}
+                  </div>
+                </div>
+              ))}
+            </div>
+          )}
+        </div>
+      </div>
     </div>
   );
 }

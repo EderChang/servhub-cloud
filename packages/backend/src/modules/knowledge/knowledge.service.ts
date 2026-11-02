@@ -6,30 +6,56 @@ import {
 } from '@nestjs/common';
 import { PrismaService } from '../../prisma/prisma.service';
 import { AuthenticatedUser } from '../../common/decorators/current-user.decorator';
-import {
-  toJsonString,
-  fromJsonString,
-  calculatePagination,
-} from '../../common/utils';
+import { toJsonString, fromJsonString, calculatePagination } from '../../common/utils';
 
 type KnowledgeType = 'folder' | 'document';
 
 interface KnowledgeDoc {
   id: string;
   title: string;
-  content: string;
   type: KnowledgeType;
   parentId: string | null;
   sortOrder: number;
+  projectId: string | null;
+  icon: string | null;
+  isPinned: boolean;
   category?: string | null;
   tags?: string[] | null;
+  source: string;
+  sourceUrl: string | null;
+  sourceObjType: string | null;
+  syncedAt: Date | null;
   createdAt: Date;
   updatedAt: Date;
+}
+
+export interface KnowledgeDocDetail extends KnowledgeDoc {
+  content: string;
 }
 
 export interface KnowledgeTreeNode extends KnowledgeDoc {
   children: KnowledgeTreeNode[];
 }
+
+/** 树里不下发正文，避免整库内容一次性传输；正文按需拉取 */
+const TREE_SELECT = {
+  id: true,
+  title: true,
+  type: true,
+  parentId: true,
+  sortOrder: true,
+  projectId: true,
+  icon: true,
+  isPinned: true,
+  category: true,
+  tags: true,
+  source: true,
+  sourceUrl: true,
+  sourceObjType: true,
+  syncedAt: true,
+  createdAt: true,
+  updatedAt: true,
+} as const;
 
 @Injectable()
 export class KnowledgeService {
@@ -85,7 +111,6 @@ export class KnowledgeService {
           });
         }
       }
-      // 软删除旧 Record
       await this.prisma.record.updateMany({
         where: { entityId: oldEntity.id },
         data: { deletedAt: new Date() },
@@ -93,10 +118,11 @@ export class KnowledgeService {
       this.logger.log('旧知识库数据迁移完成');
     }
 
-    // 删除旧的 KnowledgeBase 实体（会级联删除已软删除的 Record）
-    await this.prisma.entityDef.delete({
-      where: { id: oldEntity.id },
-    }).catch(() => {});
+    await this.prisma.entityDef
+      .delete({
+        where: { id: oldEntity.id },
+      })
+      .catch(() => {});
     this.logger.log('已清理旧 KnowledgeBase 实体');
   }
 
@@ -104,23 +130,48 @@ export class KnowledgeService {
     return {
       id: doc.id,
       title: doc.title,
-      content: doc.content || '',
       type: (doc.type as KnowledgeType) || 'document',
       parentId: doc.parentId || null,
       sortOrder: doc.sortOrder ?? 0,
+      projectId: doc.projectId || null,
+      icon: doc.icon || null,
+      isPinned: Boolean(doc.isPinned),
       category: doc.category || null,
       tags: doc.tags ? fromJsonString<string[]>(doc.tags, []) : [],
+      source: doc.source || 'local',
+      sourceUrl: doc.sourceUrl || null,
+      sourceObjType: doc.sourceObjType || null,
+      syncedAt: doc.syncedAt || null,
       createdAt: doc.createdAt,
       updatedAt: doc.updatedAt,
     };
   }
 
-  /** 获取完整树结构 */
-  async getTree(_user: AuthenticatedUser): Promise<KnowledgeTreeNode[]> {
+  /**
+   * 获取树结构。
+   * - projectId 不传 / 'all'：返回全部节点（前端按项目分组展示）
+   * - projectId = 'shared'：仅公共知识（projectId 为空）
+   * - projectId = <项目 ID>：该项目 + 公共知识
+   */
+  async getTree(
+    _user: AuthenticatedUser,
+    options: { projectId?: string | null; includeShared?: boolean } = {},
+  ): Promise<KnowledgeTreeNode[]> {
     await this.migrateFromRecordTable();
 
+    const where: Record<string, unknown> = { deletedAt: null };
+    const projectId = options.projectId;
+    if (projectId === 'shared') {
+      where.OR = [{ projectId: null }, { projectId: '' }];
+    } else if (projectId && projectId !== 'all') {
+      where.OR = options.includeShared === false
+        ? [{ projectId }]
+        : [{ projectId }, { projectId: null }, { projectId: '' }];
+    }
+
     const docs = await this.prisma.knowledgeDoc.findMany({
-      where: { deletedAt: null },
+      where,
+      select: TREE_SELECT,
       orderBy: [{ createdAt: 'asc' }],
     });
 
@@ -129,7 +180,6 @@ export class KnowledgeService {
       children: [],
     }));
 
-    // 构建树
     const nodeMap = new Map<string, KnowledgeTreeNode>();
     nodes.forEach((n) => nodeMap.set(n.id, n));
     const roots: KnowledgeTreeNode[] = [];
@@ -141,9 +191,9 @@ export class KnowledgeService {
       }
     });
 
-    // 排序：文件夹在前，然后按 sortOrder，再按 createdAt
     const sortNodes = (arr: KnowledgeTreeNode[]) => {
       arr.sort((a, b) => {
+        if (a.isPinned !== b.isPinned) return a.isPinned ? -1 : 1;
         if (a.type !== b.type) return a.type === 'folder' ? -1 : 1;
         if (a.sortOrder !== b.sortOrder) return a.sortOrder - b.sortOrder;
         return a.createdAt.getTime() - b.createdAt.getTime();
@@ -154,8 +204,66 @@ export class KnowledgeService {
     return roots;
   }
 
+  /** 项目维度统计（多项目视图用） */
+  async getProjectOverview(_user: AuthenticatedUser) {
+    const [projects, grouped, sharedCount, feishuCount] = await Promise.all([
+      this.prisma.hrmsProject.findMany({
+        select: { id: true, name: true, color: true, status: true, shortName: true },
+        orderBy: [{ status: 'asc' }, { name: 'asc' }],
+      }),
+      this.prisma.knowledgeDoc.groupBy({
+        by: ['projectId'],
+        where: { deletedAt: null, type: 'document' },
+        _count: { _all: true },
+        _max: { updatedAt: true },
+      }),
+      this.prisma.knowledgeDoc.count({
+        where: { deletedAt: null, type: 'document', OR: [{ projectId: null }, { projectId: '' }] },
+      }),
+      this.prisma.knowledgeDoc.count({
+        where: { deletedAt: null, type: 'document', source: 'feishu' },
+      }),
+    ]);
+
+    const countMap = new Map<string, { count: number; updatedAt: Date | null }>();
+    for (const row of grouped) {
+      const key = row.projectId ?? '';
+      countMap.set(key, {
+        count: row._count._all,
+        updatedAt: row._max.updatedAt ?? null,
+      });
+    }
+
+    return {
+      shared: { id: 'shared', name: '公共知识', count: sharedCount },
+      feishuCount,
+      projects: projects.map((project) => {
+        const stat = countMap.get(project.id);
+        return {
+          id: project.id,
+          name: project.name,
+          shortName: project.shortName,
+          color: project.color,
+          status: project.status,
+          count: stat?.count ?? 0,
+          updatedAt: stat?.updatedAt ?? null,
+        };
+      }),
+    };
+  }
+
   async findAll(
-    params: { page?: number; pageSize?: number; search?: string; category?: string; parentId?: string | null },
+    params: {
+      page?: number;
+      pageSize?: number;
+      search?: string;
+      category?: string;
+      parentId?: string | null;
+      projectId?: string | null;
+      source?: string;
+      orderBy?: 'updatedAt' | 'createdAt' | 'title';
+      orderDir?: 'asc' | 'desc';
+    },
     _user: AuthenticatedUser,
   ) {
     const page = params.page ?? 1;
@@ -164,14 +272,26 @@ export class KnowledgeService {
     const where: Record<string, unknown> = { deletedAt: null };
 
     if (params.search) {
-      where.OR = [
-        { title: { contains: params.search } },
-        { content: { contains: params.search } },
-      ];
+      const keyword = params.search.trim();
+      if (keyword) {
+        where.OR = [
+          { title: { contains: keyword } },
+          { content: { contains: keyword } },
+          { category: { contains: keyword } },
+        ];
+      }
     }
 
-    if (params.category) {
-      where.category = params.category;
+    if (params.category) where.category = params.category;
+    if (params.source) where.source = params.source;
+
+    if (params.projectId && params.projectId !== 'all') {
+      if (params.projectId === 'shared') {
+        where.AND = [{ OR: [{ projectId: null }, { projectId: '' }] }];
+      } else {
+        // 项目文档 + 公共文档：项目维度下也应该能看到通用知识
+        where.AND = [{ OR: [{ projectId: params.projectId }, { projectId: null }, { projectId: '' }] }];
+      }
     }
 
     if (params.parentId !== undefined) {
@@ -182,30 +302,39 @@ export class KnowledgeService {
       }
     }
 
+    const orderBy: Record<string, 'asc' | 'desc'>[] = [
+      { isPinned: 'desc' },
+      { [(params.orderBy ?? 'updatedAt')]: params.orderDir ?? 'desc' },
+    ];
+
     const [total, docs] = await Promise.all([
       this.prisma.knowledgeDoc.count({ where }),
       this.prisma.knowledgeDoc.findMany({
         where,
-        orderBy: { createdAt: 'desc' },
+        select: { ...TREE_SELECT, content: true },
+        orderBy,
         skip: (page - 1) * pageSize,
         take: pageSize,
       }),
     ]);
 
     return {
-      items: docs.map((d) => this.transform(d)),
+      items: docs.map((d) => ({
+        ...this.transform(d),
+        excerpt: buildExcerpt(d.content, params.search),
+      })),
       pagination: calculatePagination(total, page, pageSize),
     };
   }
 
-  async findOne(id: string, _user: AuthenticatedUser) {
+  async findOne(id: string, _user: AuthenticatedUser): Promise<KnowledgeDocDetail> {
     const doc = await this.prisma.knowledgeDoc.findFirst({
       where: { id, deletedAt: null },
     });
     if (!doc) {
       throw new NotFoundException('知识条目不存在');
     }
-    return this.transform(doc);
+    return { ...this.transform(doc), content: doc.content || '' };
   }
 
   async create(
@@ -215,6 +344,8 @@ export class KnowledgeService {
       category?: string;
       tags?: string[];
       parentId?: string | null;
+      projectId?: string | null;
+      icon?: string;
       type?: KnowledgeType;
     },
     user: AuthenticatedUser,
@@ -222,16 +353,21 @@ export class KnowledgeService {
     if (!data.title?.trim()) {
       throw new BadRequestException('标题不能为空');
     }
-    // 验证 parentId
     if (data.parentId) {
       const parent = await this.prisma.knowledgeDoc.findFirst({
         where: { id: data.parentId, deletedAt: null },
       });
       if (!parent) {
-        throw new BadRequestException('父级文件夹不存在');
+        throw new BadRequestException('父级不存在');
       }
-      if (parent.type !== 'folder') {
-        throw new BadRequestException('父级必须是文件夹');
+    }
+    if (data.projectId) {
+      const project = await this.prisma.hrmsProject.findUnique({
+        where: { id: data.projectId },
+        select: { id: true },
+      });
+      if (!project) {
+        throw new BadRequestException('项目不存在');
       }
     }
     const doc = await this.prisma.knowledgeDoc.create({
@@ -241,6 +377,8 @@ export class KnowledgeService {
         category: data.category ?? null,
         tags: data.tags?.length ? toJsonString(data.tags) : null,
         parentId: data.parentId ?? null,
+        projectId: data.projectId || null,
+        icon: data.icon || null,
         type: data.type ?? 'document',
         sortOrder: 0,
         createdById: user.id,
@@ -258,6 +396,9 @@ export class KnowledgeService {
       category: string;
       tags: string[];
       parentId: string | null;
+      projectId: string | null;
+      icon: string | null;
+      isPinned: boolean;
       type: KnowledgeType;
       sortOrder: number;
     }>,
@@ -269,15 +410,36 @@ export class KnowledgeService {
     if (!existing) {
       throw new NotFoundException('知识条目不存在');
     }
-    if (data.parentId && data.parentId === id) {
-      throw new BadRequestException('不能将节点移动到自身下');
+    if (data.parentId !== undefined && data.parentId !== null) {
+      if (data.parentId === id) {
+        throw new BadRequestException('不能将节点移动到自身下');
+      }
+      const parent = await this.prisma.knowledgeDoc.findFirst({
+        where: { id: data.parentId, deletedAt: null },
+        select: { id: true },
+      });
+      if (!parent) throw new BadRequestException('父级不存在');
+      if (await this.isDescendant(data.parentId, id)) {
+        throw new BadRequestException('不能移动到自己的子节点下');
+      }
     }
+    if (data.projectId) {
+      const project = await this.prisma.hrmsProject.findUnique({
+        where: { id: data.projectId },
+        select: { id: true },
+      });
+      if (!project) throw new BadRequestException('项目不存在');
+    }
+
     const updateData: Record<string, unknown> = { updatedById: user.id };
     if (data.title !== undefined) updateData.title = data.title.trim();
     if (data.content !== undefined) updateData.content = data.content;
     if (data.category !== undefined) updateData.category = data.category;
     if (data.tags !== undefined) updateData.tags = data.tags?.length ? toJsonString(data.tags) : null;
     if (data.parentId !== undefined) updateData.parentId = data.parentId;
+    if (data.projectId !== undefined) updateData.projectId = data.projectId || null;
+    if (data.icon !== undefined) updateData.icon = data.icon || null;
+    if (data.isPinned !== undefined) updateData.isPinned = data.isPinned;
     if (data.type !== undefined) updateData.type = data.type;
     if (data.sortOrder !== undefined) updateData.sortOrder = data.sortOrder;
 
@@ -288,6 +450,48 @@ export class KnowledgeService {
     return this.transform(updated);
   }
 
+  /** targetId 是否为 ancestorId 的后代 */
+  private async isDescendant(targetId: string, ancestorId: string): Promise<boolean> {
+    let current: string | null = targetId;
+    const visited = new Set<string>();
+    while (current && !visited.has(current)) {
+      visited.add(current);
+      const node: { parentId: string | null } | null = await this.prisma.knowledgeDoc.findUnique({
+        where: { id: current },
+        select: { parentId: true },
+      });
+      if (!node?.parentId) return false;
+      if (node.parentId === ancestorId) return true;
+      current = node.parentId;
+    }
+    return false;
+  }
+
+  async move(id: string, parentId: string | null, sortOrder?: number, user?: AuthenticatedUser) {
+    return this.update(id, { parentId, ...(sortOrder === undefined ? {} : { sortOrder }) }, user as AuthenticatedUser);
+  }
+
+  async duplicate(id: string, user: AuthenticatedUser) {
+    const doc = await this.prisma.knowledgeDoc.findFirst({ where: { id, deletedAt: null } });
+    if (!doc) throw new NotFoundException('知识条目不存在');
+    const copy = await this.prisma.knowledgeDoc.create({
+      data: {
+        title: `${doc.title} 副本`,
+        content: doc.content,
+        type: doc.type,
+        parentId: doc.parentId,
+        projectId: doc.projectId,
+        category: doc.category,
+        tags: doc.tags,
+        icon: doc.icon,
+        sortOrder: doc.sortOrder + 1,
+        createdById: user.id,
+        updatedById: user.id,
+      },
+    });
+    return this.transform(copy);
+  }
+
   async remove(id: string, _user: AuthenticatedUser) {
     const doc = await this.prisma.knowledgeDoc.findFirst({
       where: { id, deletedAt: null },
@@ -295,7 +499,6 @@ export class KnowledgeService {
     if (!doc) {
       throw new NotFoundException('知识条目不存在');
     }
-    // 递归删除子节点
     await this.deleteChildren(id);
     await this.prisma.knowledgeDoc.update({
       where: { id },
@@ -307,6 +510,7 @@ export class KnowledgeService {
   private async deleteChildren(parentId: string) {
     const children = await this.prisma.knowledgeDoc.findMany({
       where: { parentId, deletedAt: null },
+      select: { id: true },
     });
     for (const child of children) {
       await this.deleteChildren(child.id);
@@ -361,4 +565,30 @@ export class KnowledgeService {
     });
     return docs.map((d) => d.category).filter(Boolean).sort() as string[];
   }
+}
+
+/** 从 HTML 里抽取纯文本摘要，命中关键词时围绕关键词截取 */
+function buildExcerpt(content: string, keyword?: string): string {
+  const text = String(content ?? '')
+    .replace(/<style[\s\S]*?<\/style>/gi, ' ')
+    .replace(/<script[\s\S]*?<\/script>/gi, ' ')
+    .replace(/<[^>]+>/g, ' ')
+    .replace(/&nbsp;/g, ' ')
+    .replace(/&amp;/g, '&')
+    .replace(/&lt;/g, '<')
+    .replace(/&gt;/g, '>')
+    .replace(/\s+/g, ' ')
+    .trim();
+  if (!text) return '';
+  const query = keyword?.trim();
+  if (query) {
+    const index = text.toLowerCase().indexOf(query.toLowerCase());
+    if (index >= 0) {
+      const start = Math.max(0, index - 40);
+      return `${start > 0 ? '…' : ''}${text.slice(start, start + 140)}${
+        start + 140 < text.length ? '…' : ''
+      }`;
+    }
+  }
+  return text.slice(0, 140) + (text.length > 140 ? '…' : '');
 }

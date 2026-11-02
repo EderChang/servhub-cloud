@@ -1,0 +1,580 @@
+import {
+  BadGatewayException,
+  BadRequestException,
+  Injectable,
+  Logger,
+  NotFoundException,
+} from '@nestjs/common';
+import { PrismaService } from '../../prisma/prisma.service';
+import { AuthenticatedUser } from '../../common/decorators/current-user.decorator';
+import { toJsonString, fromJsonString } from '../../common/utils';
+import { DocxRenderer, OBJ_TYPE_LABEL, escapeHtml, textToHtml } from './knowledge-docx';
+
+/** 飞书集成配置（存在 KnowledgeIntegration.config 里） */
+export interface FeishuKnowledgeConfig {
+  /** 自建应用 App ID */
+  appId?: string;
+  /** 自建应用 App Secret */
+  appSecret?: string;
+  /** API 域名：feishu=open.feishu.cn，larksuite=open.larksuite.com */
+  apiBase?: 'feishu' | 'larksuite';
+  /** 组织 Web 域名，如 https://xxx.feishu.cn，用于生成「打开原文」链接 */
+  webBase?: string;
+}
+
+interface FeishuNode {
+  space_id: string;
+  node_token: string;
+  obj_token: string;
+  obj_type: string;
+  parent_node_token?: string;
+  node_type?: string;
+  origin_node_token?: string;
+  title: string;
+  has_child?: boolean;
+  has_perm?: boolean;
+}
+
+export interface FeishuSpace {
+  spaceId: string;
+  name: string;
+  description: string;
+  spaceType: string;
+  visibility: string;
+}
+
+export interface FeishuTreeNode {
+  token: string;
+  title: string;
+  objType: string;
+  hasChild: boolean;
+  url: string | null;
+  children?: FeishuTreeNode[];
+}
+
+const API_BASES: Record<string, string> = {
+  feishu: 'https://open.feishu.cn',
+  larksuite: 'https://open.larksuite.com',
+};
+
+/** 单次同步最多抓取的节点数，避免误点整库导致长时间占用 */
+const MAX_IMPORT_NODES = 800;
+const MAX_IMAGE_BYTES = 1.5 * 1024 * 1024;
+const REQUEST_TIMEOUT_MS = 20_000;
+
+@Injectable()
+export class KnowledgeFeishuService {
+  private readonly logger = new Logger(KnowledgeFeishuService.name);
+  /** appId → { token, expireAt } */
+  private tokenCache = new Map<string, { token: string; expireAt: number }>();
+
+  constructor(private readonly prisma: PrismaService) {}
+
+  // ────────────────────────────── 配置 ──────────────────────────────
+
+  private async readConfig(): Promise<FeishuKnowledgeConfig> {
+    const row = await this.prisma.knowledgeIntegration.findUnique({
+      where: { type: 'feishu' },
+    });
+    return row ? fromJsonString<FeishuKnowledgeConfig>(row.config, {}) : {};
+  }
+
+  async getConfig() {
+    const [row, config] = await Promise.all([
+      this.prisma.knowledgeIntegration.findUnique({ where: { type: 'feishu' } }),
+      this.readConfig(),
+    ]);
+    return {
+      appId: config.appId ?? '',
+      hasSecret: Boolean(config.appSecret),
+      apiBase: config.apiBase ?? 'feishu',
+      webBase: config.webBase ?? '',
+      status: row?.status ?? 'inactive',
+      lastError: row?.lastError ?? null,
+      lastTestAt: row?.lastTestAt ?? null,
+      updatedAt: row?.updatedAt ?? null,
+    };
+  }
+
+  async saveConfig(
+    input: FeishuKnowledgeConfig & { clearSecret?: boolean },
+    user: AuthenticatedUser,
+  ) {
+    const current = await this.readConfig();
+    const next: FeishuKnowledgeConfig = {
+      appId: (input.appId ?? current.appId ?? '').trim(),
+      appSecret: input.clearSecret
+        ? ''
+        : input.appSecret?.trim()
+          ? input.appSecret.trim()
+          : current.appSecret ?? '',
+      apiBase: input.apiBase ?? current.apiBase ?? 'feishu',
+      webBase: (input.webBase ?? current.webBase ?? '').trim().replace(/\/+$/, ''),
+    };
+    if (!next.appId || !next.appSecret) {
+      throw new BadRequestException('请填写 App ID 与 App Secret');
+    }
+    if (next.apiBase !== 'feishu' && next.apiBase !== 'larksuite') {
+      next.apiBase = 'feishu';
+    }
+    await this.prisma.knowledgeIntegration.upsert({
+      where: { type: 'feishu' },
+      create: {
+        type: 'feishu',
+        config: toJsonString(next),
+        status: 'inactive',
+        updatedById: user?.id ?? null,
+      },
+      update: {
+        config: toJsonString(next),
+        status: 'inactive',
+        lastError: null,
+        updatedById: user?.id ?? null,
+      },
+    });
+    this.tokenCache.clear();
+    return this.getConfig();
+  }
+
+  private async requireConfig(): Promise<FeishuKnowledgeConfig & { appId: string; appSecret: string }> {
+    const config = await this.readConfig();
+    if (!config.appId || !config.appSecret) {
+      throw new BadRequestException('尚未配置飞书应用，请先在「飞书同步」里填写 App ID 与 App Secret');
+    }
+    return {
+      ...config,
+      appId: config.appId,
+      appSecret: config.appSecret,
+    };
+  }
+
+  private apiBase(config: FeishuKnowledgeConfig): string {
+    return API_BASES[config.apiBase ?? 'feishu'] ?? API_BASES.feishu;
+  }
+
+  private docUrl(config: FeishuKnowledgeConfig, node: FeishuNode): string | null {
+    if (!config.webBase) return null;
+    return `${config.webBase}/wiki/${node.node_token}`;
+  }
+
+  // ────────────────────────────── HTTP ──────────────────────────────
+
+  private async tenantToken(config: FeishuKnowledgeConfig): Promise<string> {
+    const key = `${config.appId}:${config.apiBase}`;
+    const cached = this.tokenCache.get(key);
+    if (cached && cached.expireAt > Date.now() + 60_000) return cached.token;
+
+    const payload = await this.request<{ tenant_access_token?: string; msg?: string }>(
+      `${this.apiBase(config)}/open-apis/auth/v3/tenant_access_token/internal`,
+      {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ app_id: config.appId, app_secret: config.appSecret }),
+      },
+    );
+    if (!payload.tenant_access_token) {
+      throw new BadGatewayException(payload.msg || '获取飞书 tenant_access_token 失败');
+    }
+    this.tokenCache.set(key, {
+      token: payload.tenant_access_token,
+      expireAt: Date.now() + 90 * 60_000,
+    });
+    return payload.tenant_access_token;
+  }
+
+  private async request<T>(url: string, init: RequestInit = {}): Promise<T> {
+    const controller = new AbortController();
+    const timer = setTimeout(() => controller.abort(), REQUEST_TIMEOUT_MS);
+    try {
+      const res = await fetch(url, { ...init, signal: controller.signal });
+      const text = await res.text();
+      let json: Record<string, unknown> = {};
+      try {
+        json = text ? (JSON.parse(text) as Record<string, unknown>) : {};
+      } catch {
+        throw new BadGatewayException(`飞书返回了非 JSON 响应（HTTP ${res.status}）`);
+      }
+      const code = Number(json.code ?? 0);
+      if (!res.ok || (code !== 0 && code !== undefined && !Number.isNaN(code))) {
+        const msg = String(json.msg ?? json.message ?? `HTTP ${res.status}`);
+        throw new BadGatewayException(`飞书接口错误：${msg}`);
+      }
+      return (json.data ?? json) as T;
+    } catch (error) {
+      if (error instanceof BadGatewayException) throw error;
+      const message = error instanceof Error ? error.message : String(error);
+      throw new BadGatewayException(
+        message.includes('abort') ? '飞书接口超时，请稍后重试' : `调用飞书接口失败：${message}`,
+      );
+    } finally {
+      clearTimeout(timer);
+    }
+  }
+
+  private async apiGet<T>(config: FeishuKnowledgeConfig, path: string, query: Record<string, string | number | undefined> = {}) {
+    const token = await this.tenantToken(config);
+    const url = new URL(`${this.apiBase(config)}${path}`);
+    Object.entries(query).forEach(([key, value]) => {
+      if (value !== undefined && value !== null && value !== '') {
+        url.searchParams.set(key, String(value));
+      }
+    });
+    return this.request<T>(url.toString(), {
+      headers: { Authorization: `Bearer ${token}` },
+    });
+  }
+
+  // ────────────────────────────── 测试 / 空间 / 节点 ──────────────────────────────
+
+  async testConnection(user?: AuthenticatedUser) {
+    try {
+      const config = await this.requireConfig();
+      await this.tenantToken(config);
+      const spaces = await this.listSpaces();
+      await this.prisma.knowledgeIntegration.update({
+        where: { type: 'feishu' },
+        data: {
+          status: 'active',
+          lastError: null,
+          lastTestAt: new Date(),
+          updatedById: user?.id ?? null,
+        },
+      });
+      return { ok: true, spaceCount: spaces.length, message: `连接成功，可访问 ${spaces.length} 个知识空间` };
+    } catch (error) {
+      const message = error instanceof Error ? error.message : String(error);
+      await this.prisma.knowledgeIntegration
+        .update({ where: { type: 'feishu' }, data: { status: 'error', lastError: message.slice(0, 500) } })
+        .catch(() => undefined);
+      throw error;
+    }
+  }
+
+  async listSpaces(): Promise<FeishuSpace[]> {
+    const config = await this.requireConfig();
+    const items: FeishuSpace[] = [];
+    let pageToken = '';
+    do {
+      const data = await this.apiGet<{
+        items?: Array<Record<string, unknown>>;
+        has_more?: boolean;
+        page_token?: string;
+      }>(config, '/open-apis/wiki/v2/spaces', { page_size: 50, page_token: pageToken });
+      for (const item of data.items ?? []) {
+        items.push({
+          spaceId: String(item.space_id ?? ''),
+          name: String(item.name ?? '未命名空间'),
+          description: String(item.description ?? ''),
+          spaceType: String(item.space_type ?? ''),
+          visibility: String(item.visibility ?? ''),
+        });
+      }
+      pageToken = data.has_more ? String(data.page_token ?? '') : '';
+    } while (pageToken && items.length < 200);
+    return items.filter((item) => item.spaceId);
+  }
+
+  private mapNode(raw: Record<string, unknown>): FeishuNode {
+    return {
+      space_id: String(raw.space_id ?? ''),
+      node_token: String(raw.node_token ?? ''),
+      obj_token: String(raw.obj_token ?? ''),
+      obj_type: String(raw.obj_type ?? ''),
+      parent_node_token: raw.parent_node_token ? String(raw.parent_node_token) : undefined,
+      node_type: raw.node_type ? String(raw.node_type) : undefined,
+      title: String(raw.title ?? '未命名'),
+      has_child: Boolean(raw.has_child),
+      has_perm: raw.has_perm === undefined ? true : Boolean(raw.has_perm),
+    };
+  }
+
+  async listNodes(spaceId: string, parentToken?: string): Promise<FeishuTreeNode[]> {
+    if (!spaceId) throw new BadRequestException('缺少知识空间 ID');
+    const config = await this.requireConfig();
+    const result: FeishuTreeNode[] = [];
+    let pageToken = '';
+    do {
+      const data = await this.apiGet<{
+        items?: Array<Record<string, unknown>>;
+        has_more?: boolean;
+        page_token?: string;
+      }>(config, `/open-apis/wiki/v2/spaces/${encodeURIComponent(spaceId)}/nodes`, {
+        page_size: 50,
+        parent_node_token: parentToken,
+        page_token: pageToken,
+      });
+      for (const item of data.items ?? []) {
+        const node = this.mapNode(item);
+        if (!node.node_token) continue;
+        result.push({
+          token: node.node_token,
+          title: node.title,
+          objType: node.obj_type,
+          hasChild: Boolean(node.has_child),
+          url: this.docUrl(config, node),
+        });
+      }
+      pageToken = data.has_more ? String(data.page_token ?? '') : '';
+    } while (pageToken && result.length < 500);
+    return result;
+  }
+
+  private async getNode(config: FeishuKnowledgeConfig, nodeToken: string): Promise<FeishuNode> {
+    const data = await this.apiGet<{ node?: Record<string, unknown> }>(
+      config,
+      '/open-apis/wiki/v2/spaces/get_node',
+      { token: nodeToken, obj_type: 'wiki' },
+    );
+    const raw = data.node;
+    if (!raw) throw new NotFoundException('飞书节点不存在或无权限');
+    return this.mapNode(raw);
+  }
+
+  // ────────────────────────────── 导入 ──────────────────────────────
+
+  async importNodes(
+    input: {
+      spaceId: string;
+      tokens: string[];
+      parentId?: string | null;
+      projectId?: string | null;
+      includeDescendants?: boolean;
+    },
+    user: AuthenticatedUser,
+  ) {
+    const spaceId = input.spaceId;
+    const tokens = Array.from(new Set((input.tokens ?? []).filter(Boolean)));
+    if (!tokens.length) throw new BadRequestException('请选择要导入的飞书节点');
+    const config = await this.requireConfig();
+
+    // 校验目标父级
+    let parentId = input.parentId ?? null;
+    if (parentId) {
+      const parent = await this.prisma.knowledgeDoc.findFirst({
+        where: { id: parentId, deletedAt: null },
+        select: { id: true },
+      });
+      if (!parent) throw new BadRequestException('目标父级不存在');
+    }
+
+    const counters = { created: 0, updated: 0, failed: 0, total: 0 };
+    const failures: Array<{ title: string; error: string }> = [];
+    const includeDescendants = input.includeDescendants !== false;
+
+    const walk = async (token: string, targetParentId: string | null, depth: number): Promise<void> => {
+      if (counters.total >= MAX_IMPORT_NODES) return;
+      counters.total += 1;
+      let node: FeishuNode;
+      try {
+        node = await this.getNode(config, token);
+      } catch (error) {
+        counters.failed += 1;
+        failures.push({ title: token, error: error instanceof Error ? error.message : String(error) });
+        return;
+      }
+
+      try {
+        const existing = await this.prisma.knowledgeDoc.findFirst({
+          where: {
+            deletedAt: null,
+            sourceToken: node.node_token,
+            sourceSpaceId: spaceId,
+          },
+        });
+
+        let docId: string;
+        if (existing) {
+          const content = await this.buildContent(config, node).catch(() => null);
+          await this.prisma.knowledgeDoc.update({
+            where: { id: existing.id },
+            data: {
+              title: node.title,
+              ...(content !== null ? { content } : {}),
+              sourceObjToken: node.obj_token,
+              sourceObjType: node.obj_type,
+              sourceUrl: this.docUrl(config, node),
+              syncedAt: new Date(),
+              updatedById: user?.id ?? null,
+            },
+          });
+          docId = existing.id;
+          counters.updated += 1;
+        } else {
+          const content = await this.buildContent(config, node).catch((error) => {
+            const message = error instanceof Error ? error.message : String(error);
+            return `<p style="color:#aaa">飞书内容同步失败：${escapeHtml(message)}</p>`;
+          });
+          const created = await this.prisma.knowledgeDoc.create({
+            data: {
+              title: node.title,
+              content,
+              type: 'document',
+              parentId: targetParentId,
+              projectId: input.projectId || null,
+              source: 'feishu',
+              sourceSpaceId: spaceId,
+              sourceToken: node.node_token,
+              sourceObjToken: node.obj_token,
+              sourceObjType: node.obj_type,
+              sourceUrl: this.docUrl(config, node),
+              syncedAt: new Date(),
+              createdById: user?.id ?? null,
+              updatedById: user?.id ?? null,
+            },
+          });
+          docId = created.id;
+          counters.created += 1;
+        }
+
+        if (includeDescendants && node.has_child && depth < 6) {
+          const children = await this.listNodes(spaceId, node.node_token).catch(() => []);
+          for (const child of children) {
+            if (counters.total >= MAX_IMPORT_NODES) break;
+            await walk(child.token, docId, depth + 1);
+          }
+        }
+      } catch (error) {
+        counters.failed += 1;
+        failures.push({
+          title: node.title,
+          error: error instanceof Error ? error.message : String(error),
+        });
+      }
+    };
+
+    for (const token of tokens) {
+      await walk(token, parentId, 0);
+    }
+
+    return {
+      ...counters,
+      truncated: counters.total >= MAX_IMPORT_NODES,
+      failures: failures.slice(0, 20),
+    };
+  }
+
+  /** 重新同步一个已导入文档 */
+  async syncDoc(id: string, user: AuthenticatedUser) {
+    const doc = await this.prisma.knowledgeDoc.findFirst({ where: { id, deletedAt: null } });
+    if (!doc) throw new NotFoundException('文档不存在');
+    if (doc.source !== 'feishu' || !doc.sourceToken) {
+      throw new BadRequestException('该文档不是飞书同步文档');
+    }
+    const config = await this.requireConfig();
+    const node = await this.getNode(config, doc.sourceToken);
+    const content = await this.buildContent(config, node);
+    const updated = await this.prisma.knowledgeDoc.update({
+      where: { id: doc.id },
+      data: {
+        title: node.title || doc.title,
+        content,
+        sourceObjToken: node.obj_token,
+        sourceObjType: node.obj_type,
+        sourceUrl: this.docUrl(config, node),
+        syncedAt: new Date(),
+        updatedById: user?.id ?? null,
+      },
+    });
+    return { success: true, title: updated.title, updatedAt: updated.updatedAt };
+  }
+
+  /** 重新同步所有飞书文档（上限 100 篇，逐个进行） */
+  async syncAll(user: AuthenticatedUser) {
+    const docs = await this.prisma.knowledgeDoc.findMany({
+      where: { deletedAt: null, source: 'feishu', sourceToken: { not: null } },
+      select: { id: true, title: true },
+      orderBy: { updatedAt: 'asc' },
+      take: 100,
+    });
+    let synced = 0;
+    const failures: Array<{ title: string; error: string }> = [];
+    for (const doc of docs) {
+      try {
+        await this.syncDoc(doc.id, user);
+        synced += 1;
+      } catch (error) {
+        failures.push({
+          title: doc.title,
+          error: error instanceof Error ? error.message : String(error),
+        });
+      }
+    }
+    return { total: docs.length, synced, failures: failures.slice(0, 20) };
+  }
+
+  // ────────────────────────────── 内容转换 ──────────────────────────────
+
+  private async buildContent(config: FeishuKnowledgeConfig, node: FeishuNode): Promise<string> {
+    if (!node.obj_token) return '';
+    if (node.obj_type === 'docx') {
+      return this.docxToHtml(config, node.obj_token);
+    }
+    if (node.obj_type === 'doc') {
+      return this.legacyDocToHtml(config, node.obj_token);
+    }
+    // 表格 / 多维表格 / 文件等：保留链接与提示
+    const label = OBJ_TYPE_LABEL[node.obj_type] ?? '飞书文档';
+    const url = this.docUrl(config, node);
+    const link = url
+      ? `<a href="${escapeHtml(url)}" target="_blank" rel="noreferrer">在飞书中打开</a>`
+      : '请在飞书中打开查看';
+    return `<blockquote><p>该节点是${label}，平台内暂不支持直接渲染。${link}</p></blockquote>`;
+  }
+
+  private async legacyDocToHtml(config: FeishuKnowledgeConfig, docToken: string): Promise<string> {
+    const data = await this.apiGet<{ content?: string }>(
+      config,
+      `/open-apis/doc/v2/${encodeURIComponent(docToken)}/raw_content`,
+    );
+    return textToHtml(data.content ?? '');
+  }
+
+  private async docxToHtml(config: FeishuKnowledgeConfig, documentId: string): Promise<string> {
+    const blocks: Array<Record<string, any>> = [];
+    let pageToken = '';
+    do {
+      const data = await this.apiGet<{
+        items?: Array<Record<string, any>>;
+        has_more?: boolean;
+        page_token?: string;
+      }>(config, `/open-apis/docx/v1/documents/${encodeURIComponent(documentId)}/blocks`, {
+        page_size: 500,
+        document_revision_id: -1,
+        page_token: pageToken,
+      });
+      blocks.push(...(data.items ?? []));
+      pageToken = data.has_more ? String(data.page_token ?? '') : '';
+    } while (pageToken && blocks.length < 3000);
+
+    if (!blocks.length) {
+      const raw = await this.apiGet<{ content?: string }>(
+        config,
+        `/open-apis/docx/v1/documents/${encodeURIComponent(documentId)}/raw_content`,
+      ).catch(() => ({ content: '' }));
+      return textToHtml(raw.content ?? '');
+    }
+
+    const renderer = new DocxRenderer(blocks, async (token) => this.downloadImage(config, token));
+    return renderer.render();
+  }
+
+  private async downloadImage(config: FeishuKnowledgeConfig, fileToken: string): Promise<string | null> {
+    if (!fileToken) return null;
+    try {
+      const token = await this.tenantToken(config);
+      const res = await fetch(
+        `${this.apiBase(config)}/open-apis/drive/v1/medias/${encodeURIComponent(fileToken)}/download`,
+        { headers: { Authorization: `Bearer ${token}` } },
+      );
+      if (!res.ok) return null;
+      const mime = res.headers.get('content-type') ?? 'image/png';
+      if (!mime.startsWith('image/')) return null;
+      const buffer = Buffer.from(await res.arrayBuffer());
+      if (buffer.byteLength > MAX_IMAGE_BYTES) return null;
+      return `data:${mime};base64,${buffer.toString('base64')}`;
+    } catch {
+      return null;
+    }
+  }
+}
+

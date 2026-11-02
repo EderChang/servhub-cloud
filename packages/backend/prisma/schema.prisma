@@ -468,6 +468,18 @@ model KnowledgeDoc {
   sortOrder   Int       @default(0)
   category    String?
   tags        String? // JSON array
+  // 多项目：null/空 = 公共知识（所有项目可见）
+  projectId   String?
+  icon        String? // emoji，树与卡片展示
+  isPinned    Boolean   @default(false)
+  // 来源：local=平台内创建，feishu=飞书知识库/文档同步
+  source      String    @default("local")
+  sourceSpaceId String? // 飞书知识空间 ID
+  sourceToken   String? // 飞书 wiki node_token
+  sourceObjToken String? // 飞书 obj_token（文档 ID）
+  sourceObjType String? // docx | doc | sheet | bitable | file | mindnote
+  sourceUrl     String?
+  syncedAt      DateTime?
   createdById String?
   updatedById String?
   createdAt   DateTime  @default(now())
@@ -476,6 +488,21 @@ model KnowledgeDoc {
 
   @@index([parentId, deletedAt])
   @@index([type, deletedAt])
+  @@index([projectId, deletedAt])
+  @@index([source, sourceToken])
+}
+
+// 知识库外部集成配置（当前支持飞书）
+model KnowledgeIntegration {
+  id         String    @id @default(cuid())
+  type       String    @unique // feishu
+  config     String    @default("{}") // JSON: appId / appSecret / domain
+  status     String    @default("inactive") // inactive | active | error
+  lastError  String?
+  lastTestAt DateTime?
+  updatedById String?
+  createdAt  DateTime  @default(now())
+  updatedAt  DateTime  @updatedAt
 }
 
 model Setting {
