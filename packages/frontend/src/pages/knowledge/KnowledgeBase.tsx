@@ -27,6 +27,7 @@ import {
   ReloadOutlined,
   SearchOutlined,
   StarFilled,
+  TableOutlined,
 } from '@ant-design/icons';
 import {
   knowledgeApi,
@@ -141,6 +142,8 @@ export default function KnowledgeBase() {
                 <span>{node.icon}</span>
               ) : isFolder ? (
                 <FolderOutlined style={{ color: '#fbbc05' }} />
+              ) : node.sourceObjType === 'sheet' || node.sourceObjType === 'bitable' ? (
+                <TableOutlined style={{ color: '#34a853' }} />
               ) : (
                 <FileTextOutlined style={{ color: 'var(--servhub-muted-foreground)' }} />
               )}
