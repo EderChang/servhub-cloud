@@ -1,6 +1,6 @@
 // 培训学院共享小组件与常量
 import { Modal, Tag } from 'antd';
-import { MedalOutlined, StarFilled, TrophyOutlined } from '@ant-design/icons';
+import { StarFilled, TrophyOutlined } from '@ant-design/icons';
 
 export const LEVEL_COLORS = ['#8c8c8c', '#1677ff', '#13c2c2', '#722ed1', '#fa8c16', '#f5222d'];
 
@@ -49,7 +49,7 @@ export function celebrateBadges(newBadges: string[], badgeNames: Map<string, str
       <div style={{ marginTop: 12, display: 'flex', flexWrap: 'wrap', gap: 8 }}>
         {newBadges.map((key) => (
           <Tag color="gold" key={key} style={{ fontSize: 14, padding: '4px 10px' }}>
-            <MedalOutlined style={{ marginRight: 6 }} />{badgeNames.get(key) ?? key}
+            <TrophyOutlined style={{ marginRight: 6 }} />{badgeNames.get(key) ?? key}
           </Tag>
         ))}
       </div>

@@ -36,7 +36,6 @@ import {
   FileAddOutlined,
   FileTextOutlined,
   LikeOutlined,
-  MedalOutlined,
   MessageOutlined,
   PlusOutlined,
   QuestionCircleOutlined,
@@ -1446,9 +1445,8 @@ function BadgeTab() {
   };
 
   const renderIcon = (icon: string) => {
-    if (!icon) return <MedalOutlined />;
-    // 尝试把 icon 字段作为简单字符/短文本展示，或降级为图标
-    return <span style={{ fontSize: 16 }}>{icon.length <= 4 ? icon : <MedalOutlined />}</span>;
+    if (!icon) return <TrophyOutlined />;
+    return <span style={{ fontSize: 16 }}>{icon.length <= 4 ? icon : <TrophyOutlined />}</span>;
   };
 
   const columns: ColumnsType<TrainingBadgeAdmin> = [

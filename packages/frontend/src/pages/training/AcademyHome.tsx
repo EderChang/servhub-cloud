@@ -152,7 +152,7 @@ export default function AcademyHome() {
                 onMouseEnter={(e) => { e.currentTarget.style.background = '#f0f5ff'; }}
                 onMouseLeave={(e) => { e.currentTarget.style.background = 'transparent'; }}
               >
-                <span style={{ fontSize: 22, color: g.color || '#1677ff' }}>{g.name?.charAt(0) ?? '·'}</span>
+                <span style={{ fontSize: 22, color: '#1677ff' }}>{g.name?.charAt(0) ?? '·'}</span>
                 <div>
                   <div style={{ fontWeight: 600 }}>{g.name}</div>
                   <div style={{ color: '#8c8c8c', fontSize: 12 }}>{g.desc}</div>
