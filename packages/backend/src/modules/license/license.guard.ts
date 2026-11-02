@@ -33,6 +33,11 @@ export class LicenseGuard {
     const request = context.switchToHttp().getRequest<{ path: string }>();
     const path = request.path || '';
 
+    // 本地开发便利：显式设置 LICENSE_BYPASS=true 时跳过授权校验（仅非生产环境生效）
+    if (process.env.NODE_ENV !== 'production' && process.env.LICENSE_BYPASS === 'true') {
+      return true;
+    }
+
     // 篡改锁优先级最高：仅保留激活/解锁、健康检查和激活页品牌资源。
     // 即使登录接口原本属于授权白名单，锁定期间也不允许登录系统。
     if (

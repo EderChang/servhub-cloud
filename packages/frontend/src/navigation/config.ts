@@ -11,7 +11,6 @@ export interface BuiltInNavigationItem {
 }
 
 export const BUILT_IN_NAVIGATION_ITEMS: BuiltInNavigationItem[] = [
-  { key: '/operations', label: '运营总览', location: '一级导航', sortOrder: 0 },
   { key: '/operations/manage', label: '运营管理', location: '一级导航', sortOrder: 10 },
   { key: 'group-entities', label: '实体', location: '一级导航', sortOrder: 100 },
   { key: '/entities', label: '实体管理', location: '实体', sortOrder: 0 },
@@ -85,6 +84,8 @@ const REMOVED_NAVIGATION_KEYS = new Set([
   '/dashboard',
   '/dashboards',
   'group-operations',
+  // 「运营总览」已下线（首页改为个人工作台）
+  '/operations',
   '/operations/overview',
   '/operations/quality',
   '/operations/projects',
@@ -103,15 +104,11 @@ export function normalizeNavigationSettings(
     const saved = savedItems.get(item.key)
       || (item.key === '/bi/commerce' ? legacyCommerceSetting : undefined);
     const savedLabel = savedItems.get(item.key)?.label;
-    const isLegacyOperationsLabel = item.key === '/operations'
-      && (!savedLabel || savedLabel === '客服运营工作台');
     const isLegacyCostComparisonLabel = item.key === '/cost-comparison'
       && (!savedLabel || savedLabel === '成本对比' || savedLabel === '月份成本对比');
     return {
       key: item.key,
-      label: isLegacyOperationsLabel || isLegacyCostComparisonLabel
-        ? item.label
-        : savedLabel || item.label,
+      label: isLegacyCostComparisonLabel ? item.label : savedLabel || item.label,
       visible: saved?.visible ?? true,
       sortOrder: saved?.sortOrder ?? item.sortOrder,
     };

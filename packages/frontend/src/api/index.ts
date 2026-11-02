@@ -2980,5 +2980,313 @@ export const costComparisonApi = {
     }),
 };
 
+
+// ─────────────────────────── 个人工作台 ───────────────────────────
+
+export interface WorkbenchDepartmentOption {
+  id: string;
+  name: string;
+  headcount: number;
+  manager: boolean;
+}
+
+export interface WorkbenchProfile {
+  id: string;
+  name: string;
+  username: string;
+  email: string;
+  avatar: string | null;
+  employeeId: string | null;
+  employeeNo: string | null;
+  employmentType: string | null;
+  hireDate: string | null;
+  departmentId: string | null;
+  departmentName: string;
+  positionName: string;
+  teams: Array<{ id: string; name: string; role: string }>;
+  roles: string[];
+  isAdmin: boolean;
+  canViewDepartmentAttendance: boolean;
+  departments: WorkbenchDepartmentOption[];
+}
+
+export interface WorkbenchTicketItem {
+  id: string;
+  name: string;
+  ticketNumber: string;
+  status: string;
+  priority: string;
+  dueDate: string | null;
+  overdue: boolean;
+  updatedAt: string;
+}
+
+export interface WorkbenchApprovalItem {
+  id: string;
+  title: string;
+  applicantName: string;
+  currentLevel: number;
+  totalLevels: number;
+  submittedAt: string;
+  status: string;
+}
+
+export interface WorkbenchTodos {
+  tickets: {
+    total: number;
+    overdue: number;
+    byStatus: Record<string, number>;
+    items: WorkbenchTicketItem[];
+  };
+  approvals: { total: number; items: WorkbenchApprovalItem[] };
+}
+
+export interface WorkbenchAttendanceMember {
+  employeeId: string;
+  name: string;
+  avatar: string | null;
+  employeeNo: string;
+  todayStatus: 'online' | 'offline' | 'not_checked_in';
+  actualMinutes: number;
+  expectedMinutes: number;
+  attendanceDays: number;
+  scheduledDays: number;
+  lateDays: number;
+  attendanceRate: number | null;
+}
+
+export interface WorkbenchAttendance {
+  month: string;
+  scope: 'self' | 'department';
+  canSwitch: boolean;
+  self: {
+    hasEmployee: boolean;
+    today: {
+      checkedIn: boolean;
+      online: boolean;
+      checkInAt: string | null;
+      checkOutAt: string | null;
+      status: string;
+      todayMinutes: number;
+      late: boolean;
+    };
+    month: {
+      month: string;
+      actualMinutes: number;
+      expectedMinutes: number;
+      attendanceDays: number;
+      scheduledDays: number;
+      lateDays: number;
+      attendanceRate: number | null;
+    };
+  };
+  departments: WorkbenchDepartmentOption[];
+  department: {
+    id: string;
+    name: string;
+    month: string;
+    headcount: number;
+    online: number;
+    checkedIn: number;
+    summary: {
+      actualMinutes: number;
+      expectedMinutes: number;
+      attendanceRate: number | null;
+      lateDays: number;
+    };
+    members: WorkbenchAttendanceMember[];
+  } | null;
+}
+
+export interface WorkbenchKnowledgeItem {
+  id: string;
+  title: string;
+  category: string;
+  source: string;
+  projectId: string | null;
+  updatedAt: string;
+  isNew: boolean;
+  editor: string;
+}
+
+export interface WorkbenchSchedule {
+  id: string;
+  userId: string;
+  title: string;
+  note: string | null;
+  startAt: string;
+  endAt: string | null;
+  allDay: boolean;
+  color: string;
+  done: boolean;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface WorkbenchNote {
+  id: string;
+  userId: string;
+  content: string;
+  color: string;
+  pinned: boolean;
+  sortOrder: number;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface AnnouncementActiveItem {
+  id: string;
+  title: string;
+  summary: string;
+  level: 'normal' | 'important' | 'urgent';
+  requireAck: boolean;
+  pinned: boolean;
+  publishAt: string;
+  expireAt: string | null;
+  createdById: string | null;
+  notificationId: string;
+  isRead: boolean;
+  acknowledgedAt: string | null;
+}
+
+export interface AnnouncementPendingItem {
+  id: string;
+  notificationId: string;
+  title: string;
+  content: string;
+  summary: string;
+  level: 'normal' | 'important' | 'urgent';
+  requireAck: boolean;
+  publishAt: string;
+}
+
+export interface AnnouncementManageItem {
+  id: string;
+  title: string;
+  content: string;
+  summary: string | null;
+  level: string;
+  requireAck: boolean;
+  audienceType: string;
+  teamIds: string[];
+  userIds: string[];
+  status: string;
+  pinned: boolean;
+  publishAt: string;
+  expireAt: string | null;
+  createdById: string | null;
+  recipientCount: number;
+  ackCount: number;
+}
+
+export interface AnnouncementStats {
+  announcement: AnnouncementManageItem;
+  total: number;
+  acked: number;
+  pending: number;
+  ackRate: number;
+  items: Array<{
+    id: string;
+    userId: string;
+    name: string;
+    username: string;
+    avatar: string | null;
+    department: string;
+    isRead: boolean;
+    acknowledgedAt: string | null;
+    createdAt: string;
+  }>;
+  page: number;
+  pageSize: number;
+}
+
+export const workbenchApi = {
+  profile: () => request<WorkbenchProfile>({ method: 'GET', url: '/workbench/profile' }),
+  todos: (limit = 6) =>
+    request<WorkbenchTodos>({ method: 'GET', url: '/workbench/todos', params: { limit } }),
+  attendance: (params: { scope?: 'self' | 'department'; month?: string; departmentId?: string } = {}) =>
+    request<WorkbenchAttendance>({ method: 'GET', url: '/workbench/attendance', params }),
+  knowledge: (limit = 6) =>
+    request<WorkbenchKnowledgeItem[]>({ method: 'GET', url: '/workbench/knowledge', params: { limit } }),
+  schedules: (params: { from?: string; to?: string } = {}) =>
+    request<WorkbenchSchedule[]>({ method: 'GET', url: '/workbench/schedules', params }),
+  createSchedule: (data: {
+    title: string;
+    note?: string;
+    startAt: string;
+    endAt?: string | null;
+    allDay?: boolean;
+    color?: string;
+  }) => request<WorkbenchSchedule>({ method: 'POST', url: '/workbench/schedules', data }),
+  updateSchedule: (
+    id: string,
+    data: Partial<{
+      title: string;
+      note: string;
+      startAt: string;
+      endAt: string | null;
+      allDay: boolean;
+      color: string;
+      done: boolean;
+    }>,
+  ) => request<WorkbenchSchedule>({ method: 'PATCH', url: `/workbench/schedules/${id}`, data }),
+  removeSchedule: (id: string) =>
+    request<{ success: boolean }>({ method: 'DELETE', url: `/workbench/schedules/${id}` }),
+  notes: () => request<WorkbenchNote[]>({ method: 'GET', url: '/workbench/notes' }),
+  createNote: (data: { content: string; color?: string }) =>
+    request<WorkbenchNote>({ method: 'POST', url: '/workbench/notes', data }),
+  updateNote: (id: string, data: { content?: string; color?: string; pinned?: boolean }) =>
+    request<WorkbenchNote>({ method: 'PATCH', url: `/workbench/notes/${id}`, data }),
+  removeNote: (id: string) =>
+    request<{ success: boolean }>({ method: 'DELETE', url: `/workbench/notes/${id}` }),
+};
+
+export const announcementsApi = {
+  active: (limit = 20) =>
+    request<AnnouncementActiveItem[]>({ method: 'GET', url: '/announcements/active', params: { limit } }),
+  pending: () => request<AnnouncementPendingItem[]>({ method: 'GET', url: '/announcements/pending' }),
+  detail: (id: string) =>
+    request<
+      AnnouncementManageItem & {
+        notificationId: string | null;
+        isRead: boolean;
+        acknowledgedAt: string | null;
+      }
+    >({ method: 'GET', url: `/announcements/${id}` }),
+  ack: (id: string) =>
+    request<{ success: boolean; acknowledgedAt: string }>({
+      method: 'POST',
+      url: `/announcements/${id}/ack`,
+    }),
+  list: (params: { page?: number; pageSize?: number; status?: string } = {}) =>
+    request<{ items: AnnouncementManageItem[]; total: number; page: number; pageSize: number }>({
+      method: 'GET',
+      url: '/announcements',
+      params,
+    }),
+  create: (data: {
+    title: string;
+    content: string;
+    summary?: string;
+    level?: string;
+    requireAck?: boolean;
+    audienceType?: 'all' | 'teams' | 'users';
+    teamIds?: string[];
+    userIds?: string[];
+    pinned?: boolean;
+    expireAt?: string | null;
+  }) => request<AnnouncementManageItem>({ method: 'POST', url: '/announcements', data }),
+  stats: (
+    id: string,
+    params: { page?: number; pageSize?: number; status?: 'all' | 'acked' | 'pending'; search?: string } = {},
+  ) => request<AnnouncementStats>({ method: 'GET', url: `/announcements/${id}/stats`, params }),
+  update: (id: string, data: Partial<{ title: string; content: string; pinned: boolean }>) =>
+    request<AnnouncementManageItem>({ method: 'PATCH', url: `/announcements/${id}`, data }),
+  revoke: (id: string) =>
+    request<AnnouncementManageItem>({ method: 'POST', url: `/announcements/${id}/revoke` }),
+  remove: (id: string) =>
+    request<{ success: boolean }>({ method: 'DELETE', url: `/announcements/${id}` }),
+};
+
 export * from './customerOperations';
 export * from './training';

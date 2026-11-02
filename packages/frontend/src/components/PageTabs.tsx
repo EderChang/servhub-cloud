@@ -11,13 +11,13 @@ export interface TabItem {
   closable: boolean;
 }
 
-const HOME_PATH = '/operations';
+const HOME_PATH = '/';
 const STORAGE_KEY = 'servhub:page-tabs';
 const DASHBOARD_CACHE_KEY = 'servhub:dashboard-definitions';
 const MAX_TABS = 20;
 
 const PATH_LABELS: Record<string, string> = {
-  operations: '运营总览',
+  operations: '运营管理',
   tickets: '工单',
   entities: '实体管理',
   workflows: '工作流',
@@ -33,6 +33,7 @@ const PATH_LABELS: Record<string, string> = {
   iframe: '嵌入页',
   approval: '审批中心',
   knowledge: '知识库',
+  announcements: '通知管理',
   'cost-comparison': '成本测算中心',
   analysis: '客服效能看板',
 };
@@ -99,9 +100,9 @@ function readDashboardName(key: string): string | undefined {
 
 export function pathToLabel(pathname: string): string {
   const segs = pathname.split('/').filter(Boolean);
-  if (segs.length === 0) return '运营总览';
+  if (segs.length === 0) return '工作台';
   if (segs[0] === 'operations') {
-    return segs[1] === 'manage' ? '运营管理' : '运营总览';
+    return '运营管理';
   }
   if (segs[0] === 'tickets') return '工单';
   if (segs[0] === 'record' && segs[1]) {
@@ -144,7 +145,7 @@ interface TabState {
 }
 
 function createHomeTab(): TabItem {
-  return { key: HOME_PATH, label: '运营总览', path: HOME_PATH, closable: false };
+  return { key: HOME_PATH, label: '工作台', path: HOME_PATH, closable: false };
 }
 
 function loadPersistedTabs(): TabItem[] | null {
@@ -155,6 +156,8 @@ function loadPersistedTabs(): TabItem[] | null {
     if (!Array.isArray(parsed)) return null;
     const tabs: TabItem[] = parsed
       .filter((item: any) => item && typeof item.key === 'string' && typeof item.path === 'string')
+      // 「运营总览」已下线，丢弃旧会话残留的该标签
+      .filter((item: any) => item.key !== '/operations' && item.path !== '/operations')
       .slice(0, MAX_TABS)
       .map((item: any) => ({
         key: item.key,

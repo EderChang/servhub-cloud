@@ -1,4 +1,5 @@
-import { useCallback, useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { useSearchParams } from 'react-router-dom';
 import {
   Button,
   Dropdown,
@@ -54,6 +55,9 @@ interface NewNodeState {
 }
 
 export default function KnowledgeBase() {
+  const [searchParams] = useSearchParams();
+  // 支持从工作台等位置深链到某一篇文档：/knowledge?doc=<id>
+  const deepLinkDocRef = useRef<string | null>(searchParams.get('doc'));
   const [tree, setTree] = useState<KnowledgeTreeNode[]>([]);
   const [overview, setOverview] = useState<KnowledgeProjectOverview | null>(null);
   const [loading, setLoading] = useState(false);
@@ -98,6 +102,16 @@ export default function KnowledgeBase() {
         keys.push(`group:${node.projectId ?? 'shared'}`);
       });
       setExpandedKeys((prev) => Array.from(new Set([...prev, ...keys])));
+
+      // 深链：树加载完成后定位到目标文档
+      const deepLink = deepLinkDocRef.current;
+      if (deepLink) {
+        const target = findNode(treeData || [], deepLink);
+        if (target) {
+          setSelectedId(deepLink);
+          deepLinkDocRef.current = null;
+        }
+      }
     } catch (error: any) {
       message.error(error?.message ?? '加载知识库失败');
     } finally {

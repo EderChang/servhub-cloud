@@ -79,6 +79,12 @@ export class NotificationsService {
     title: string;
     message: string;
     data?: Record<string, unknown>;
+    /** 公告投递：关联广播主体 */
+    announcementId?: string;
+    /** 强通知：必须本人回执 */
+    requireAck?: boolean;
+    level?: string;
+    createdById?: string;
   }): Promise<void> {
     if (!params.userIds.length) return;
     try {
@@ -89,6 +95,10 @@ export class NotificationsService {
           title: params.title,
           message: params.message,
           data: params.data !== undefined ? toJsonString(params.data) : null,
+          announcementId: params.announcementId ?? null,
+          requireAck: params.requireAck ?? false,
+          level: params.level ?? 'normal',
+          createdById: params.createdById ?? null,
         })),
       });
       this.pushToBrowsers(params.userIds, {
@@ -176,6 +186,10 @@ export class NotificationsService {
     if (!notification) {
       throw new NotFoundException('通知不存在');
     }
+    // 强通知的回执只能本人操作，管理员也不能代签
+    if (notification.requireAck && notification.userId !== user.id) {
+      throw new ForbiddenException('强通知需本人阅读确认');
+    }
     if (notification.userId !== user.id && !user.roles.includes('admin')) {
       throw new ForbiddenException('无权操作此通知');
     }
@@ -192,7 +206,12 @@ export class NotificationsService {
   // 全部标记已读
   async markAllAsRead(userId: string) {
     const result = await this.prisma.notification.updateMany({
-      where: { userId, isRead: false },
+      // 未回执的强通知不能被「全部已读」清掉，必须去公告里逐条确认
+      where: {
+        userId,
+        isRead: false,
+        NOT: { requireAck: true, acknowledgedAt: null },
+      },
       data: { isRead: true },
     });
     return { success: true, updated: result.count };
@@ -204,6 +223,9 @@ export class NotificationsService {
     }
     if (notification.userId !== user.id && !user.roles.includes('admin')) {
       throw new ForbiddenException('无权删除此通知');
+    }
+    if (notification.requireAck && !notification.acknowledgedAt) {
+      throw new BadRequestException('强通知需要先阅读确认，暂不能删除');
     }
     await this.prisma.notification.delete({ where: { id } });
     return { success: true, message: '通知已删除' };

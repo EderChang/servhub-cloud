@@ -67,8 +67,9 @@ const TrainingAdmin = lazy(() => import('./pages/training/TrainingAdmin'));
 const CostComparison = lazy(() => import('./pages/cost-comparison/CostComparison'));
 const CostComparisonTrend = lazy(() => import('./pages/cost-comparison/CostComparisonTrend'));
 const AnalysisDashboard = lazy(() => import('./pages/analysis/AnalysisDashboard'));
-const CustomerOperations = lazy(() => import('./pages/customer-operations/CustomerOperations'));
 const CustomerOperationsManagement = lazy(() => import('./pages/customer-operations/CustomerOperationsManagement'));
+const Workbench = lazy(() => import('./pages/workbench/Workbench'));
+const AnnouncementManage = lazy(() => import('./pages/workbench/AnnouncementManage'));
 function ProtectedRoute({ children }: { children: React.ReactNode }) {
   const { isAuthenticated, loading } = useAuthStore();
   if (loading) {
@@ -134,7 +135,7 @@ function RequireRecordPermission({
   children: React.ReactNode;
 }) {
   const { entityName } = useParams<{ entityName: string }>();
-  if (!entityName) return <Navigate to="/operations" replace />;
+  if (!entityName) return <Navigate to="/" replace />;
   return (
     <RequirePermission entity={entityName} action={action}>
       {children}
@@ -152,34 +153,14 @@ function RequireIframePermission({ children }: { children: React.ReactNode }) {
   );
 }
 
+/**
+ * 首页：个人工作台。
+ * 纯员工账号（hrms_employee）仍然进入员工门户，其余角色进入工作台。
+ */
 function AuthenticatedHome() {
-  const { hasPermission, hasRole } = useAuthStore();
+  const { hasRole } = useAuthStore();
   if (hasRole('hrms_employee')) return <Navigate to="/employee" replace />;
-  const candidates: Array<[string, string]> = [
-    ['CustomerOperationsDashboard', '/operations'],
-    ['QualityInspection', '/operations/manage'],
-    ['ProjectContract', '/operations/manage'],
-    ['PerformanceSettlement', '/operations/manage'],
-    ['RiskControl', '/operations/manage'],
-    ['Ticket', '/tickets'],
-    ['Approval', '/approval'],
-    ['KnowledgeBase', '/knowledge'],
-    ['BiDashboard', '/bi/commerce'],
-    ['HrmsPrediction', '/hrms/prediction'],
-    ['HrmsDataSource', '/hrms/data-sources'],
-    ['HrmsAudit', '/hrms/audits'],
-    ['CostComparison', '/cost-comparison'],
-    ['Entity', '/entities'],
-    ['Workflow', '/workflows'],
-    ['User', '/users'],
-    ['Role', '/roles'],
-    ['Team', '/teams'],
-    ['ApiUser', '/api-users'],
-    ['Setting', '/settings'],
-    ['Notification', '/notifications'],
-  ];
-  const destination = candidates.find(([entity]) => hasPermission(entity, 'read'))?.[1] ?? '/profile';
-  return <Navigate to={destination} replace />;
+  return <Workbench />;
 }
 
 function LicenseGate({ children }: { children: React.ReactNode }) {
@@ -259,7 +240,7 @@ export default function App() {
               }
             >
               <Route index element={<AuthenticatedHome />} />
-              <Route path="dashboard" element={<Navigate to="/operations" replace />} />
+              <Route path="dashboard" element={<Navigate to="/" replace />} />
               <Route path="tickets" element={<RequirePermission entity="Ticket" action="read"><TicketList /></RequirePermission>} />
               <Route path="tickets/new" element={<RequirePermission entity="Ticket" action="create"><TicketEdit /></RequirePermission>} />
               <Route path="tickets/:id" element={<RequirePermission entity="Ticket" action="read"><TicketDetail /></RequirePermission>} />
@@ -285,6 +266,7 @@ export default function App() {
               <Route path="settings" element={<RequirePermission entity="Setting" action="read"><Settings /></RequirePermission>} />
               <Route path="profile" element={<Profile />} />
               <Route path="notifications" element={<RequirePermission entity="Notification" action="read"><NotificationList /></RequirePermission>} />
+              <Route path="announcements" element={<RequirePermission entity="Announcement" action="read"><AnnouncementManage /></RequirePermission>} />
               <Route path="approval" element={<RequirePermission entity="Approval" action="read"><ApprovalCenter /></RequirePermission>} />
               <Route path="knowledge" element={<RequirePermission entity="KnowledgeBase" action="read"><KnowledgeBase /></RequirePermission>} />
               {/* 培训学院：学习端登录即可，管理端需要 Training 权限 */}
@@ -319,14 +301,7 @@ export default function App() {
               <Route path="cost-comparison" element={<RequirePermission entity="CostComparison" action="read"><CostComparison /></RequirePermission>} />
               <Route path="cost-comparison/trend" element={<RequirePermission entity="CostComparison" action="read"><CostComparisonTrend /></RequirePermission>} />
               <Route path="analysis" element={<RequirePermission entity="Analysis" action="read"><AnalysisDashboard /></RequirePermission>} />
-              <Route
-                path="operations"
-                element={(
-                  <RequirePermission entity="CustomerOperationsDashboard" action="read">
-                    <CustomerOperations />
-                  </RequirePermission>
-                )}
-              />
+              <Route path="operations" element={<Navigate to="/operations/manage" replace />} />
               <Route
                 path="operations/manage"
                 element={(
@@ -340,7 +315,7 @@ export default function App() {
                   </RequireAnyPermission>
                 )}
               />
-              <Route path="operations/overview" element={<Navigate to="/operations" replace />} />
+              <Route path="operations/overview" element={<Navigate to="/operations/manage" replace />} />
               <Route path="operations/quality" element={<Navigate to="/operations/manage?page=quality" replace />} />
               <Route path="operations/projects" element={<Navigate to="/operations/manage?page=projects" replace />} />
               <Route path="operations/performance" element={<Navigate to="/operations/manage?page=performance" replace />} />

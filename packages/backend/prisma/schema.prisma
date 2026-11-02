@@ -348,11 +348,75 @@ model Notification {
   message   String
   data      String? // JSON: 通知数据
   isRead    Boolean  @default(false)
+  // 公告/强通知扩展：announcementId 指向广播主体，requireAck=true 时必须本人在公告里确认
+  announcementId String?
+  requireAck     Boolean   @default(false)
+  acknowledgedAt DateTime?
+  level          String    @default("normal") // normal | important | urgent
+  createdById    String?
   createdAt DateTime @default(now())
 
   user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+  announcement Announcement? @relation(fields: [announcementId], references: [id], onDelete: Cascade)
 
   @@index([userId, isRead, createdAt])
+  @@index([announcementId, acknowledgedAt])
+}
+
+// 通知公告（广播主体）。Notification 作为「每人一行」的投递与回执记录。
+model Announcement {
+  id           String    @id @default(cuid())
+  title        String
+  content      String    @default("") // 富文本 HTML
+  summary      String?
+  level        String    @default("normal") // normal | important | urgent
+  requireAck   Boolean   @default(false) // 强通知：必须本人阅读并确认
+  audienceType String    @default("all") // all | teams | users
+  teamIds      String    @default("[]")
+  userIds      String    @default("[]")
+  status       String    @default("published") // published | revoked
+  pinned       Boolean   @default(false)
+  publishAt    DateTime  @default(now())
+  expireAt     DateTime?
+  createdById  String?
+  createdAt    DateTime  @default(now())
+  updatedAt    DateTime  @updatedAt
+
+  recipients Notification[]
+
+  @@index([status, publishAt])
+  @@index([createdById])
+}
+
+// 个人便签
+model WorkbenchNote {
+  id        String   @id @default(cuid())
+  userId    String
+  content   String   @default("")
+  color     String   @default("yellow")
+  pinned    Boolean  @default(false)
+  sortOrder Int      @default(0)
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  @@index([userId, pinned, updatedAt])
+}
+
+// 个人日程
+model WorkbenchSchedule {
+  id        String    @id @default(cuid())
+  userId    String
+  title     String
+  note      String?
+  startAt   DateTime
+  endAt     DateTime?
+  allDay    Boolean   @default(false)
+  color     String    @default("blue")
+  done      Boolean   @default(false)
+  createdAt DateTime  @default(now())
+  updatedAt DateTime  @updatedAt
+
+  @@index([userId, startAt])
 }
 
 model BrowserPushSubscription {

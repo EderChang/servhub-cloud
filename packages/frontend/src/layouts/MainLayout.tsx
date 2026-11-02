@@ -16,6 +16,7 @@ import {
   AppstoreOutlined,
   BellOutlined,
   DashboardOutlined,
+  HomeOutlined,
   LogoutOutlined,
   MenuFoldOutlined,
   MenuUnfoldOutlined,
@@ -259,7 +260,7 @@ export default function MainLayout() {
     const path = location.pathname;
     const search = location.search;
     const segs = path.split('/').filter(Boolean);
-    if (segs.length === 0) return ['/operations'];
+    if (segs.length === 0) return ['/'];
     if (segs[0] === 'record' && segs[1]) {
       return [`/record/${segs[1]}`];
     }
@@ -388,26 +389,26 @@ export default function MainLayout() {
         }));
 
     const topLevelItems: OrderedMenuItem[] = [];
-    const operationsOverviewSetting = setting('/operations', '运营总览', 0);
+    // 首页已改为个人工作台，「运营总览」下线
+    const workbenchSetting = setting('/', '工作台', -10);
+    if (workbenchSetting.visible) {
+      topLevelItems.push({
+        key: '/',
+        order: workbenchSetting.order,
+        item: {
+          key: '/',
+          icon: <HomeOutlined />,
+          label: <Link to="/">{workbenchSetting.label}</Link>,
+        },
+      });
+    }
     const operationsManagementSetting = setting('/operations/manage', '运营管理', 10);
-    const canAccessOverview = isAdmin || hasPermission('CustomerOperationsDashboard', 'read');
     const canAccessManagement = isAdmin || [
       'QualityInspection',
       'ProjectContract',
       'PerformanceSettlement',
       'RiskControl',
     ].some((permission) => hasPermission(permission, 'read'));
-    if (operationsOverviewSetting.visible && canAccessOverview) {
-      topLevelItems.push({
-        key: '/operations',
-        order: operationsOverviewSetting.order,
-        item: {
-          key: '/operations',
-          icon: <DashboardOutlined />,
-          label: <Link to="/operations">{operationsOverviewSetting.label}</Link>,
-        },
-      });
-    }
     if (operationsManagementSetting.visible && canAccessManagement) {
       topLevelItems.push({
         key: '/operations/manage',
@@ -607,6 +608,7 @@ export default function MainLayout() {
     };
     addCollabItem('/approval', '审批中心', 0, <AuditOutlined />, 'Approval');
     addCollabItem('/knowledge', '知识库', 10, <BookOutlined />, 'KnowledgeBase');
+    addCollabItem('/announcements', '通知管理', 20, <BellOutlined />, 'Announcement');
         collabChildren.push(...iframeItems('collab'));
     const collabGroupSetting = setting('group-collab', '工作协作', 150);
     if (collabGroupSetting.visible && collabChildren.length > 0) {
