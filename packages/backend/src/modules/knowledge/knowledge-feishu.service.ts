@@ -111,7 +111,7 @@ export class KnowledgeFeishuService {
       apiBase: input.apiBase ?? current.apiBase ?? 'feishu',
       webBase: (input.webBase ?? current.webBase ?? '').trim().replace(/\/+$/, ''),
     };
-    if (!next.appId || !next.appSecret) {
+    if (!next.appId || (!next.appSecret && !input.clearSecret)) {
       throw new BadRequestException('请填写 App ID 与 App Secret');
     }
     if (next.apiBase !== 'feishu' && next.apiBase !== 'larksuite') {

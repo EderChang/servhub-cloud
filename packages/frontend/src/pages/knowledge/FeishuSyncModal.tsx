@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   Alert,
   Button,
@@ -104,6 +104,8 @@ export default function FeishuSyncModal({
   const [includeDescendants, setIncludeDescendants] = useState(true);
   const [importing, setImporting] = useState(false);
   const [result, setResult] = useState<FeishuImportResult | null>(null);
+  const [syncingAll, setSyncingAll] = useState(false);
+  const autoJumped = useRef(false);
 
   // 表单
   const [appId, setAppId] = useState('');
@@ -129,6 +131,7 @@ export default function FeishuSyncModal({
 
   useEffect(() => {
     if (!open) return;
+    autoJumped.current = false;
     setStep(0);
     setResult(null);
     setSpaceId(undefined);
@@ -138,6 +141,14 @@ export default function FeishuSyncModal({
     setProjectId(defaultProjectId ?? '__shared__');
     void loadConfig();
   }, [open, defaultProjectId, loadConfig]);
+
+  // 已配置过应用时直接进入「选择内容」，不用每次重填密钥
+  useEffect(() => {
+    if (open && step === 0 && config?.hasSecret && !autoJumped.current) {
+      autoJumped.current = true;
+      setStep(1);
+    }
+  }, [open, step, config?.hasSecret]);
 
   const parentOptions = useMemo(() => buildParentOptions(tree), [tree]);
 
@@ -223,8 +234,24 @@ export default function FeishuSyncModal({
     }
   };
 
-  const handleImport = async () => {
-    const tokens = topLevelChecked(checkedKeys, treeData);
+  const handleSyncAll = async () => {
+    setSyncingAll(true);
+    try {
+      const res = await knowledgeApi.feishu.syncAll();
+      if (res.synced > 0) message.success(`已重新同步 ${res.synced}/${res.total} 篇文档`);
+      else message.warning('没有需要同步的飞书文档');
+      if (res.failures.length) {
+        message.warning(`${res.failures.length} 篇同步失败：${res.failures[0]?.title ?? ''}`);
+      }
+      onImported();
+    } catch (error: any) {
+      message.error(error?.message ?? '批量同步失败');
+    } finally {
+      setSyncingAll(false);
+    }
+  };
+
+  const handleImport = async () => {    const tokens = topLevelChecked(checkedKeys, treeData);
     if (!spaceId || !tokens.length) {
       message.warning('请选择要导入的飞书节点');
       return;
@@ -337,6 +364,14 @@ export default function FeishuSyncModal({
       {step === 1 && (
         <div>
           <Space direction="vertical" style={{ width: '100%' }} size={12}>
+            <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 8 }}>
+              <Text type="secondary" style={{ fontSize: 12 }}>
+                选择要导入的飞书节点；已导入过的节点会按最新内容更新，不会重复创建。
+              </Text>
+              <Button size="small" icon={<CloudSyncOutlined />} loading={syncingAll} onClick={handleSyncAll}>
+                重新同步已导入
+              </Button>
+            </div>
             <div>
               <Text type="secondary" style={{ fontSize: 12 }}>知识空间</Text>
               <Select

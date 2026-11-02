@@ -179,7 +179,8 @@ export default function KnowledgeBase() {
       };
     };
 
-    if (projectFilter === 'all' && !keyword.trim()) {
+    // 未搜索时按项目分组：既支持「全部项目」总览，也能在单项目下把公共知识单独成组
+    if (!keyword.trim() && projectFilter !== 'shared') {
       const groups = groupRootsByProject(filteredTree, projects);
       return groups.map((group) => ({
         key: `group:${group.projectId ?? 'shared'}`,
