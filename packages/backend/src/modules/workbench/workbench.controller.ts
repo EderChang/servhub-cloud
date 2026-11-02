@@ -30,6 +30,27 @@ export class WorkbenchController {
     return this.workbenchService.todos(user, limit ? Number(limit) : 6);
   }
 
+  @Patch('profile/avatar')
+  @ApiOperation({ summary: '更新我的头像（data URL，传空字符串清空）' })
+  updateAvatar(
+    @CurrentUser() user: AuthenticatedUser,
+    @Body() body: { avatar?: string | null },
+  ) {
+    return this.workbenchService.updateAvatar(user, body ?? {});
+  }
+
+  @Get('hr')
+  @ApiOperation({ summary: '我的考勤/本周班表/请假/工资/绩效（原员工门户内容）' })
+  hr(@CurrentUser() user: AuthenticatedUser) {
+    return this.workbenchService.hr(user);
+  }
+
+  @Post('clock')
+  @ApiOperation({ summary: '工作台打卡（截图 + 定位，复用统一考勤会话）' })
+  clock(@CurrentUser() user: AuthenticatedUser, @Body() body: unknown) {
+    return this.workbenchService.clock(user, body);
+  }
+
   @Get('attendance')
   @ApiOperation({ summary: '我的考勤 / 部门考勤' })
   attendance(

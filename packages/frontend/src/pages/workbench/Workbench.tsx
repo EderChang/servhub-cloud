@@ -6,6 +6,7 @@ import {
   workbenchApi,
   type AnnouncementActiveItem,
   type WorkbenchAttendance,
+  type WorkbenchHr,
   type WorkbenchKnowledgeItem,
   type WorkbenchNote,
   type WorkbenchProfile,
@@ -14,13 +15,19 @@ import {
 } from '../../api';
 import { useAuthStore } from '../../stores/auth';
 import ProfileHero from './ProfileHero';
+import DailyQuote from './DailyQuote';
 import TodoPanel from './TodoPanel';
 import AttendancePanel from './AttendancePanel';
+import WeekSchedulePanel from './WeekSchedulePanel';
+import LeavePanel from './LeavePanel';
+import LeaveTypeSettings from './LeaveTypeSettings';
+import PayrollPanel from './PayrollPanel';
 import SchedulePanel from './SchedulePanel';
 import AnnouncementPanel from './AnnouncementPanel';
 import KnowledgePanel from './KnowledgePanel';
 import NotesPanel from './NotesPanel';
 import AnnouncementComposer from './AnnouncementComposer';
+import ClockModal from './ClockModal';
 import './workbench.css';
 
 type AttendanceScope = 'self' | 'department';
@@ -33,6 +40,7 @@ export default function Workbench() {
   const [profile, setProfile] = useState<WorkbenchProfile | null>(null);
   const [todos, setTodos] = useState<WorkbenchTodos | null>(null);
   const [attendance, setAttendance] = useState<WorkbenchAttendance | null>(null);
+  const [hr, setHr] = useState<WorkbenchHr | null>(null);
   const [knowledge, setKnowledge] = useState<WorkbenchKnowledgeItem[]>([]);
   const [schedules, setSchedules] = useState<WorkbenchSchedule[]>([]);
   const [notes, setNotes] = useState<WorkbenchNote[]>([]);
@@ -41,8 +49,11 @@ export default function Workbench() {
   const [loading, setLoading] = useState(true);
   const [todosLoading, setTodosLoading] = useState(false);
   const [attendanceLoading, setAttendanceLoading] = useState(false);
+  const [hrLoading, setHrLoading] = useState(false);
   const [notesLoading, setNotesLoading] = useState(false);
   const [composerOpen, setComposerOpen] = useState(false);
+  const [clockOpen, setClockOpen] = useState(false);
+  const [leaveTypeOpen, setLeaveTypeOpen] = useState(false);
 
   const [scope, setScope] = useState<AttendanceScope>('self');
   const [departmentId, setDepartmentId] = useState<string | undefined>(undefined);
@@ -51,6 +62,11 @@ export default function Workbench() {
 
   const canCompose = isAdmin || hasPermission('Announcement', 'create');
   const canManage = isAdmin || hasPermission('Announcement', 'read');
+  const canManageLeaveTypes = isAdmin || hasPermission('HrmsManagement', 'update');
+  const canViewAttendanceDetail =
+    isAdmin ||
+    hasPermission('HrmsAttendance', 'read') ||
+    hasPermission('HrmsManagement', 'read');
 
   /** 考勤：scope / 部门变化时单独刷新 */
   const loadAttendance = useCallback(
@@ -63,7 +79,6 @@ export default function Workbench() {
             nextScope === 'department' ? nextDepartmentId ?? undefined : undefined,
         });
         setAttendance(data);
-        // 后端可能因权限不足把 scope 降级为 self
         if (data.scope !== nextScope) setScope(data.scope);
       } catch {
         setAttendance((current) => current);
@@ -73,6 +88,17 @@ export default function Workbench() {
     },
     [],
   );
+
+  const loadHr = useCallback(async () => {
+    setHrLoading(true);
+    try {
+      setHr(await workbenchApi.hr());
+    } catch {
+      setHr((current) => current);
+    } finally {
+      setHrLoading(false);
+    }
+  }, []);
 
   const loadTodos = useCallback(async () => {
     setTodosLoading(true);
@@ -114,14 +140,16 @@ export default function Workbench() {
 
   const loadInitial = useCallback(async () => {
     setLoading(true);
-    const [profileRes, todosRes, attRes, kbRes, scheduleRes, noteRes] = await Promise.allSettled([
-      workbenchApi.profile(),
-      workbenchApi.todos(8),
-      workbenchApi.attendance({ scope: 'self' }),
-      workbenchApi.knowledge(6),
-      workbenchApi.schedules(),
-      workbenchApi.notes(),
-    ]);
+    const [profileRes, todosRes, attRes, hrRes, kbRes, scheduleRes, noteRes] =
+      await Promise.allSettled([
+        workbenchApi.profile(),
+        workbenchApi.todos(8),
+        workbenchApi.attendance({ scope: 'self' }),
+        workbenchApi.hr(),
+        workbenchApi.knowledge(6),
+        workbenchApi.schedules(),
+        workbenchApi.notes(),
+      ]);
 
     if (profileRes.status === 'fulfilled') setProfile(profileRes.value);
     if (todosRes.status === 'fulfilled') setTodos(todosRes.value);
@@ -129,6 +157,7 @@ export default function Workbench() {
       setAttendance(attRes.value);
       if (attRes.value.scope !== 'self') setScope(attRes.value.scope);
     }
+    if (hrRes.status === 'fulfilled') setHr(hrRes.value);
     if (kbRes.status === 'fulfilled') setKnowledge(kbRes.value);
     if (scheduleRes.status === 'fulfilled') setSchedules(scheduleRes.value);
     if (noteRes.status === 'fulfilled') setNotes(noteRes.value);
@@ -188,7 +217,6 @@ export default function Workbench() {
     const updated = await workbenchApi.updateNote(id, data);
     setNotes((current) => {
       const next = current.map((note) => (note.id === id ? updated : note));
-      // 置顶的排前面，其余按更新时间倒序（与后端一致）
       return next.sort((a, b) => {
         if (a.pinned !== b.pinned) return a.pinned ? -1 : 1;
         return new Date(b.updatedAt).getTime() - new Date(a.updatedAt).getTime();
@@ -209,15 +237,33 @@ export default function Workbench() {
     }, 320);
   };
 
+  /** 打卡成功后同步刷新考勤与员工数据（工时/状态立即更新） */
+  const afterClock = () => {
+    void loadHr();
+    void loadAttendance(scope, departmentId);
+  };
+
+  /** 请假提交/撤回后：班表、考勤、工资口径都可能变化 */
+  const afterLeave = async () => {
+    await Promise.all([loadHr(), loadAttendance(scope, departmentId)]);
+  };
+
   return (
     <div className="wb-page">
       <ProfileHero
         profile={profile}
         attendance={attendance}
+        hr={hr}
         canCompose={canCompose}
         onCompose={() => setComposerOpen(true)}
         onAddNote={addNote}
+        onClock={() => setClockOpen(true)}
+        onAvatarUpdated={(avatar) =>
+          setProfile((current) => (current ? { ...current, avatar } : current))
+        }
       />
+
+      <DailyQuote />
 
       <div className="wb-grid">
         <div className="wb-span-5">
@@ -227,9 +273,12 @@ export default function Workbench() {
         <div className="wb-span-7">
           <AttendancePanel
             data={attendance}
+            hr={hr}
             loading={attendanceLoading || (loading && !attendance)}
             scope={scope}
             departmentId={departmentId}
+            canViewDetail={canViewAttendanceDetail}
+            onClock={() => setClockOpen(true)}
             onChangeScope={onChangeScope}
           />
         </div>
@@ -257,6 +306,29 @@ export default function Workbench() {
           />
         </div>
 
+        <div className="wb-span-4">
+          <WeekSchedulePanel
+            items={hr?.week ?? []}
+            loading={hrLoading && !hr}
+            hasEmployee={Boolean(hr?.hasEmployee)}
+          />
+        </div>
+
+        <div className="wb-span-4">
+          <LeavePanel
+            hr={hr}
+            loading={hrLoading && !hr}
+            canManageTypes={canManageLeaveTypes}
+            onManageTypes={() => setLeaveTypeOpen(true)}
+            onRefresh={afterLeave}
+            onOpenApprovals={() => navigate('/approval')}
+          />
+        </div>
+
+        <div className="wb-span-4">
+          <PayrollPanel hr={hr} loading={hrLoading && !hr} />
+        </div>
+
         <div className="wb-span-5">
           <KnowledgePanel items={knowledge} loading={loading && knowledge.length === 0} />
         </div>
@@ -279,6 +351,22 @@ export default function Workbench() {
         onCreated={() => {
           void loadAnnouncements();
           message.success('已下发，员工登录后会收到提醒');
+        }}
+      />
+
+      <ClockModal
+        open={clockOpen}
+        hr={hr}
+        onClose={() => setClockOpen(false)}
+        onDone={afterClock}
+      />
+
+      <LeaveTypeSettings
+        open={leaveTypeOpen}
+        types={hr?.leaveTypes ?? []}
+        onClose={() => setLeaveTypeOpen(false)}
+        onRefresh={async () => {
+          await loadHr();
         }}
       />
     </div>

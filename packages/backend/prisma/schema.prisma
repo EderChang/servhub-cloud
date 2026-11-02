@@ -510,6 +510,9 @@ model ApprovalInstance {
   levels         String // JSON: [{level, approvers, status, comment, decidedAt}]
   applicantId    String
   applicantName  String?
+  // 业务来源：审批结束后把结果回写到对应业务实体（hrms_leave = 请假单）
+  bizType        String?
+  bizId          String?
   submittedAt    DateTime  @default(now())
   finishedAt     DateTime?
   currentComment String?
@@ -520,6 +523,7 @@ model ApprovalInstance {
   @@index([flowId, deletedAt])
   @@index([status, deletedAt])
   @@index([applicantId, deletedAt])
+  @@index([bizType, bizId])
 }
 
 // 知识库文档 - 独立表，不依赖 EntityDef/Record
@@ -1015,19 +1019,54 @@ model HrmsPosition {
   employees HrmsEmployee[]
 }
 
+// 请假类型：可配置计薪方式，工资核算按这里的规则扣减
+model HrmsLeaveType {
+  id                String   @id @default(cuid())
+  code              String   @unique
+  name              String
+  paid              Boolean  @default(true)
+  payRatio          Float    @default(1) // 请假期间计薪比例 0~1（1=全薪，0=无薪）
+  deductMethod      String   @default("ratio") // none=不扣 / ratio=按计薪比例扣 / full=按天全额扣
+  deductDays        Float    @default(1) // 每天折算的扣款系数（如 0.5 表示半天）
+  maxDaysPerYear    Int      @default(0) // 年度上限，0=不限
+  requiresApproval  Boolean  @default(true)
+  affectsAttendance Boolean  @default(true) // 是否视为正常出勤（不计缺勤）
+  color             String   @default("#1677ff")
+  description       String   @default("")
+  isActive          Boolean  @default(true)
+  sortOrder         Int      @default(0)
+  createdAt         DateTime @default(now())
+  updatedAt         DateTime @updatedAt
+
+  leaves HrmsLeave[]
+
+  @@index([isActive, sortOrder])
+}
+
 model HrmsLeave {
   id String @id @default(cuid())
   employeeId String
-  type String
+  type String // 兼容旧数据的类型编码
+  typeId String?
+  typeName String @default("")
   startDate DateTime
   endDate DateTime
+  days Float @default(0)
+  // 申请时的计薪规则快照：类型后续调整不影响已提交的请假
+  payRatio Float @default(1)
+  deductMethod String @default("ratio")
   reason String
-  status String @default("pending")
+  status String @default("pending") // pending | approved | rejected | cancelled
   approverId String?
   approvedAt DateTime?
+  approvalId String? // 关联审批中心实例
   createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
   employee HrmsEmployee @relation(fields: [employeeId], references: [id], onDelete: Restrict)
+  leaveType HrmsLeaveType? @relation(fields: [typeId], references: [id], onDelete: SetNull)
   @@index([employeeId, startDate])
+  @@index([status, startDate])
+  @@index([approvalId])
 }
 
 model HrmsPayroll {
@@ -1038,6 +1077,7 @@ model HrmsPayroll {
   overtime Float @default(0)
   bonus Float @default(0)
   deduction Float @default(0)
+  leaveDeduction Float @default(0) // 请假扣款（按请假类型的计薪规则自动核算）
   insurance Float @default(0)
   tax Float @default(0)
   netSalary Float @default(0)

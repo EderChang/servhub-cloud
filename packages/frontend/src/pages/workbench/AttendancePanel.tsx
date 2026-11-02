@@ -7,14 +7,17 @@ import {
   UserOutlined,
 } from '@ant-design/icons';
 import { useNavigate } from 'react-router-dom';
-import type { WorkbenchAttendance } from '../../api';
+import type { WorkbenchAttendance, WorkbenchHr } from '../../api';
 import { formatClock, formatHours, formatMinutes, initials } from './format';
 
 interface AttendancePanelProps {
   data: WorkbenchAttendance | null;
+  hr?: WorkbenchHr | null;
   loading: boolean;
   scope: 'self' | 'department';
   departmentId?: string;
+  canViewDetail?: boolean;
+  onClock: () => void;
   onChangeScope: (scope: 'self' | 'department', departmentId?: string) => void;
 }
 
@@ -26,9 +29,12 @@ const STATUS_META: Record<string, { label: string; color: string }> = {
 
 export default function AttendancePanel({
   data,
+  hr,
   loading,
   scope,
   departmentId,
+  canViewDetail,
+  onClock,
   onChangeScope,
 }: AttendancePanelProps) {
   const navigate = useNavigate();
@@ -36,6 +42,8 @@ export default function AttendancePanel({
   const departments = data?.departments ?? [];
   const department = data?.department ?? null;
   const month = data?.self.month;
+  const schedule = hr?.today?.schedule ?? null;
+  const onLeave = hr?.today?.leaveName ?? null;
 
   return (
     <section className="wb-card">
@@ -146,8 +154,22 @@ export default function AttendancePanel({
           <>
             <div className="wb-att__hero">
               <div style={{ flex: 1, minWidth: 0 }}>
-                <div style={{ fontSize: 12, color: 'var(--servhub-muted-foreground)' }}>
-                  {data?.self.today.online ? '已签到，正在计时' : data?.self.today.checkedIn ? '今日已签退' : '今天还没有打卡'}
+                <div className="wb-att__shift">
+                  {onLeave ? (
+                    <span className="wb-att__leave-tag">{onLeave}</span>
+                  ) : schedule ? (
+                    <>
+                      <span className="wb-att__shift-dot" style={{ background: schedule.color }} />
+                      今日班次 {schedule.shiftName}
+                      {schedule.startTime && schedule.endTime && (
+                        <span className="wb-att__shift-time">
+                          {schedule.startTime} - {schedule.endTime}
+                        </span>
+                      )}
+                    </>
+                  ) : (
+                    '今日未排班'
+                  )}
                 </div>
                 <div className="wb-att__clock">
                   {data?.self.today.checkedIn
@@ -155,10 +177,26 @@ export default function AttendancePanel({
                       (data.self.today.checkOutAt ? ` - ${formatClock(data.self.today.checkOutAt)}` : ' 起')
                     : '--:--'}
                 </div>
+                <div className="wb-att__hint">
+                  {data?.self.today.online
+                    ? '已签到，正在计时'
+                    : data?.self.today.checkedIn
+                      ? '今日已签退'
+                      : '今天还没有打卡'}
+                </div>
               </div>
               <div style={{ textAlign: 'right' }}>
                 <div style={{ fontSize: 12, color: 'var(--servhub-muted-foreground)' }}>今日工时</div>
                 <div style={{ fontSize: 16, fontWeight: 600 }}>{formatMinutes(data?.self.today.todayMinutes)}</div>
+                <Button
+                  type="primary"
+                  size="small"
+                  icon={<LoginOutlined />}
+                  style={{ marginTop: 8 }}
+                  onClick={onClock}
+                >
+                  {data?.self.today.online ? '签退' : '打卡'}
+                </Button>
               </div>
             </div>
 
@@ -196,17 +234,19 @@ export default function AttendancePanel({
       <div className="wb-card__foot">
         <span>{scope === 'department' ? '部门考勤按本月汇总' : `${month?.month ?? ''} 个人考勤`}</span>
         <span style={{ display: 'inline-flex', gap: 4 }}>
-          <Button type="link" size="small" icon={<LoginOutlined />} onClick={() => navigate('/employee')}>
+          <Button type="link" size="small" icon={<LoginOutlined />} onClick={onClock}>
             去打卡
           </Button>
-          <Button
-            type="link"
-            size="small"
-            onClick={() => navigate('/hrms/manage/attendance')}
-            loading={loading}
-          >
-            详情 <ArrowRightOutlined />
-          </Button>
+          {canViewDetail && (
+            <Button
+              type="link"
+              size="small"
+              onClick={() => navigate('/hrms/manage/attendance')}
+              loading={loading}
+            >
+              详情 <ArrowRightOutlined />
+            </Button>
+          )}
         </span>
       </div>
     </section>

@@ -6,6 +6,7 @@ import * as XLSX from 'xlsx';
 import { PrismaService } from '../../prisma/prisma.service';
 import { AuthenticatedUser } from '../../common/decorators/current-user.decorator';
 import { HrmsAttendanceService, shanghaiDay } from './hrms-attendance.service';
+import { HrmsLeaveService } from './hrms-leave.service';
 import * as schemas from './hrms-management.schemas';
 import { ALL_WEEK_DAYS, allocateMonth, coverageWorkDays, dayCoverageSatisfied, netSalary, parseCoverageDays, resolveCoverageDays, ratingFor, roundMoney } from './hrms-management.domain';
 
@@ -52,6 +53,7 @@ export class HrmsManagementService {
   constructor(
     private readonly prisma: PrismaService,
     private readonly attendance: HrmsAttendanceService,
+    private readonly leaveService: HrmsLeaveService,
   ) {}
 
   /**
@@ -163,7 +165,24 @@ export class HrmsManagementService {
     const insurance = roundMoney(employee.position.baseSalary * settings.insuranceRate);
     const tax = roundMoney(Math.max(0, baseSalary + overtime + bonus - insurance - settings.taxAllowance) * settings.taxRate);
     const deduction = existingDeduction;
-    return { baseSalary, overtime, bonus, deduction, insurance, tax, netSalary: netSalary({ baseSalary, overtime, bonus, deduction, insurance, tax }) };
+    // 请假扣款：按请假类型的计薪规则自动核算（类型在请假设置里可编辑）
+    const leaveDeduction = await this.leaveService.deductionFor(
+      employee.id,
+      month,
+      employee.position.baseSalary,
+      workingDays,
+      tx,
+    );
+    return {
+      baseSalary,
+      overtime,
+      bonus,
+      deduction,
+      leaveDeduction,
+      insurance,
+      tax,
+      netSalary: netSalary({ baseSalary, overtime, bonus, deduction, leaveDeduction, insurance, tax }),
+    };
   }
 
   async settings() {
@@ -448,6 +467,16 @@ export class HrmsManagementService {
     }
     const result = await this.prisma.hrmsLeave.updateMany({ where: { id, status: 'pending' }, data: { status, approverId, approvedAt: new Date() } });
     if (!result.count) throw new ConflictException('请假不存在或已审批');
+    // 审批通过后同步班表：请假日期的排班标记为取消，避免重复计工时与缺勤
+    if (status === 'approved') {
+      const leave = await this.prisma.hrmsLeave.findUnique({ where: { id } });
+      if (leave) {
+        await this.prisma.hrmsSchedule.updateMany({
+          where: { employeeId: leave.employeeId, workDate: { gte: leave.startDate, lte: leave.endDate }, status: 'scheduled' },
+          data: { status: 'cancelled', note: `${leave.typeName || '请假'}（已审批）` },
+        });
+      }
+    }
     return { id, status };
   }
   async deleteLeave(id: string) {
@@ -618,10 +647,12 @@ export class HrmsManagementService {
   }
   async savePayroll(id: string, body: unknown, user?: AuthenticatedUser) {
     const scope = await this.resolveScope(user);
-    const payroll = await this.prisma.hrmsPayroll.findUnique({ where: { id }, select: { employeeId: true } });
+    const payroll = await this.prisma.hrmsPayroll.findUnique({ where: { id }, select: { employeeId: true, leaveDeduction: true } });
     if (payroll) this.assertEmployeeInScope(scope, payroll.employeeId);
     const data = parseInput(schemas.payrollSchema, body);
-    const result = await this.prisma.hrmsPayroll.updateMany({ where: { id, status: 'draft' }, data: { ...data, netSalary: netSalary(data) } });
+    // 请假扣款由请假规则自动核算，人工调整工资时保留，不参与表单覆盖
+    const leaveDeduction = payroll?.leaveDeduction ?? 0;
+    const result = await this.prisma.hrmsPayroll.updateMany({ where: { id, status: 'draft' }, data: { ...data, netSalary: netSalary({ ...data, leaveDeduction }) } });
     if (!result.count) throw new ConflictException('工资不存在或已确认');
     return { id };
   }

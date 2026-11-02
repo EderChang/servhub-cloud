@@ -19,7 +19,6 @@ import ErrorBoundary from './components/ErrorBoundary';
 import { getServhubPopupContainer } from './utils/popupContainer';
 import { ProjectProvider } from './pages/hrms/ProjectContext';
 const HrmsManagement = lazy(() => import('./pages/hrms/HrmsManagement'));
-const HrmsPortal = lazy(() => import('./pages/hrms/HrmsPortal'));
 const TicketList = lazy(() => import('./pages/tickets/TicketList'));
 const TicketDetail = lazy(() => import('./pages/tickets/TicketDetail'));
 const TicketEdit = lazy(() => import('./pages/tickets/TicketEdit'));
@@ -155,11 +154,9 @@ function RequireIframePermission({ children }: { children: React.ReactNode }) {
 
 /**
  * 首页：个人工作台。
- * 纯员工账号（hrms_employee）仍然进入员工门户，其余角色进入工作台。
+ * 所有角色（含 hrms_employee）统一进入工作台，原员工门户已合并至此，不再单独存在。
  */
 function AuthenticatedHome() {
-  const { hasRole } = useAuthStore();
-  if (hasRole('hrms_employee')) return <Navigate to="/employee" replace />;
   return <Workbench />;
 }
 
@@ -226,7 +223,7 @@ export default function App() {
           <Routes>
             <Route path="/activate" element={<Activation />} />
             <Route path="/login" element={<Login />} />
-            <Route path="/employee" element={<LicenseGate><ProtectedRoute><HrmsPortal /></ProtectedRoute></LicenseGate>} />
+            <Route path="/employee" element={<Navigate to="/" replace />} />
             <Route
               path="/"
               element={

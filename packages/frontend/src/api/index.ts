@@ -3200,6 +3200,117 @@ export interface AnnouncementStats {
   pageSize: number;
 }
 
+export interface WorkbenchHrScheduleItem {
+  id: string;
+  date: string;
+  shiftName: string;
+  startTime: string | null;
+  endTime: string | null;
+  color: string;
+  isRest: boolean;
+  status: string;
+  note: string | null;
+  expectedMinutes: number;
+}
+
+export interface WorkbenchHrToday {
+  date: string | null;
+  checkedIn: boolean;
+  online: boolean;
+  checkInAt: string | null;
+  checkOutAt: string | null;
+  status: string;
+  late: boolean;
+  minutes: number;
+  leaveName: string | null;
+  schedule: {
+    id: string;
+    shiftName: string;
+    startTime: string | null;
+    endTime: string | null;
+    color: string;
+    isRest: boolean;
+    status: string;
+    expectedMinutes: number;
+  } | null;
+}
+
+export interface WorkbenchLeaveType {
+  id: string;
+  code: string;
+  name: string;
+  paid: boolean;
+  payRatio: number;
+  deductMethod: 'none' | 'ratio' | 'full' | string;
+  deductDays: number;
+  maxDaysPerYear: number;
+  color: string;
+  description: string;
+  isActive: boolean;
+  usedDays: number;
+  remainingDays: number | null;
+}
+
+export interface WorkbenchLeaveItem {
+  id: string;
+  typeId: string | null;
+  typeName: string;
+  startDate: string;
+  endDate: string;
+  days: number;
+  reason: string;
+  status: 'pending' | 'approved' | 'rejected' | 'cancelled' | string;
+  approvalId: string | null;
+  approvedAt: string | null;
+  createdAt: string;
+}
+
+export interface WorkbenchPayroll {
+  id: string;
+  month: string;
+  baseSalary: number;
+  overtime: number;
+  bonus: number;
+  deduction: number;
+  leaveDeduction: number;
+  insurance: number;
+  tax: number;
+  netSalary: number;
+  status: string;
+}
+
+export interface WorkbenchHr {
+  hasEmployee: boolean;
+  employee: {
+    id: string;
+    name: string;
+    employeeNo: string | null;
+    employmentType: string;
+    hireDate: string | null;
+    departmentName: string;
+    positionName: string;
+    projectName: string;
+  } | null;
+  today: WorkbenchHrToday | null;
+  week: WorkbenchHrScheduleItem[];
+  leaves: WorkbenchLeaveItem[];
+  leaveTypes: WorkbenchLeaveType[];
+  payroll: WorkbenchPayroll | null;
+  performance: {
+    id: string;
+    month: string;
+    totalScore: number;
+    rating: string;
+    scores: Record<string, number>;
+  } | null;
+  settings: {
+    companyName: string;
+    requireLocation: boolean;
+    radius: number;
+    graceMinutes: number;
+  };
+}
+
 export const workbenchApi = {
   profile: () => request<WorkbenchProfile>({ method: 'GET', url: '/workbench/profile' }),
   todos: (limit = 6) =>
@@ -3239,6 +3350,45 @@ export const workbenchApi = {
     request<WorkbenchNote>({ method: 'PATCH', url: `/workbench/notes/${id}`, data }),
   removeNote: (id: string) =>
     request<{ success: boolean }>({ method: 'DELETE', url: `/workbench/notes/${id}` }),
+  hr: () => request<WorkbenchHr>({ method: 'GET', url: '/workbench/hr' }),
+  clock: (data: {
+    action: 'in' | 'out';
+    image: string;
+    latitude?: number;
+    longitude?: number;
+    accuracy?: number;
+  }) => request<Record<string, unknown>>({ method: 'POST', url: '/workbench/clock', data }),
+  updateAvatar: (avatar: string | null) =>
+    request<{ avatar: string | null }>({
+      method: 'PATCH',
+      url: '/workbench/profile/avatar',
+      data: { avatar },
+    }),
+};
+
+/** 请假：类型配置 + 我的请假（申请后自动进入审批中心并同步班表） */
+export const leaveApi = {
+  types: () => request<WorkbenchLeaveType[]>({ method: 'GET', url: '/hrms/leave/types' }),
+  mine: () =>
+    request<{
+      employee: { id: string; name: string; employeeNo: string | null; departmentName: string; positionName: string };
+      types: WorkbenchLeaveType[];
+      leaves: WorkbenchLeaveItem[];
+    }>({ method: 'GET', url: '/hrms/leave/mine' }),
+  apply: (data: { typeId: string; startDate: string; endDate: string; reason: string; handover?: string }) =>
+    request<WorkbenchLeaveItem & { approval: unknown }>({
+      method: 'POST',
+      url: '/hrms/leave/apply',
+      data,
+    }),
+  cancel: (id: string) =>
+    request<WorkbenchLeaveItem>({ method: 'POST', url: `/hrms/leave/${id}/cancel` }),
+  createType: (data: Record<string, unknown>) =>
+    request<WorkbenchLeaveType>({ method: 'POST', url: '/hrms/leave/types', data }),
+  updateType: (id: string, data: Record<string, unknown>) =>
+    request<WorkbenchLeaveType>({ method: 'PATCH', url: `/hrms/leave/types/${id}`, data }),
+  removeType: (id: string) =>
+    request<{ id: string }>({ method: 'DELETE', url: `/hrms/leave/types/${id}` }),
 };
 
 export const announcementsApi = {

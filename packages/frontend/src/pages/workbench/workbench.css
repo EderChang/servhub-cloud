@@ -10,6 +10,12 @@
   display: grid;
   grid-template-columns: repeat(12, minmax(0, 1fr));
   gap: 16px;
+  /* 同一行卡片强制等高：内容少的用空白补齐，避免出现高低不齐的板块 */
+  align-items: stretch;
+}
+.wb-grid > div {
+  display: flex;
+  min-width: 0;
 }
 
 .wb-span-3 { grid-column: span 3; }
@@ -31,6 +37,8 @@
 .wb-card {
   display: flex;
   flex-direction: column;
+  flex: 1;
+  width: 100%;
   min-width: 0;
   background: var(--servhub-card, #fff);
   border: 1px solid var(--servhub-divider, #ebebeb);
@@ -67,10 +75,13 @@
   align-items: center;
   gap: 6px;
 }
+.wb-card__hint { font-size: 12px; color: var(--servhub-muted-foreground, #7f8d9f); }
 .wb-card__body {
   flex: 1;
   min-height: 0;
   padding: 14px 16px 16px;
+  display: flex;
+  flex-direction: column;
 }
 .wb-card__body--flush { padding: 6px 8px 10px; }
 .wb-card__foot {
@@ -115,10 +126,19 @@
 }
 .wb-hero__avatar img { width: 100%; height: 100%; object-fit: cover; }
 .wb-hero__main { min-width: 0; flex: 1; }
-.wb-hero__name-row { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
-.wb-hero__name { font-size: 20px; font-weight: 600; color: var(--servhub-foreground, #0e1115); }
+.wb-hero__greeting {
+  font-size: 19px;
+  line-height: 1.35;
+  font-weight: 500;
+  color: var(--servhub-foreground, #0e1115);
+  letter-spacing: 0.01em;
+}
+.wb-hero__greeting-name {
+  font-weight: 700;
+  color: var(--servhub-primary, #4285f4);
+}
 .wb-hero__meta {
-  margin-top: 6px;
+  margin-top: 8px;
   display: flex;
   align-items: center;
   gap: 10px;
@@ -136,6 +156,12 @@
 .wb-hero__stat { display: flex; flex-direction: column; gap: 2px; }
 .wb-hero__stat-label { font-size: 11px; color: var(--servhub-muted-foreground, #7f8d9f); }
 .wb-hero__stat-value { font-size: 15px; font-weight: 600; color: var(--servhub-foreground, #0e1115); }
+.wb-hero__stat-value--inline { display: inline-flex; align-items: center; gap: 6px; }
+.wb-hero__stat-leave {
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--servhub-warning, #fbbc05);
+}
 .wb-hero__actions { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
 
 /* 待办列表 */
@@ -173,11 +199,27 @@
   color: var(--servhub-muted-foreground, #7f8d9f);
 }
 .wb-empty {
-  padding: 26px 0;
+  flex: 1;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  min-height: 96px;
+  padding: 20px 0;
   text-align: center;
   font-size: 12px;
   color: var(--servhub-muted-foreground, #7f8d9f);
 }
+
+/* 文字链接按钮（卡片右上角的轻量操作） */
+.wb-link {
+  border: 0;
+  background: transparent;
+  padding: 0;
+  font-size: 12px;
+  color: var(--servhub-primary, #4285f4);
+  cursor: pointer;
+}
+.wb-link:hover { text-decoration: underline; }
 
 /* 考勤 */
 .wb-att__switch { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
@@ -476,3 +518,334 @@ html[data-theme='dark'] .wb-note--pink {
 /* 发布窗口 */
 .wb-composer__row { display: flex; gap: 10px; flex-wrap: wrap; }
 .wb-composer__hint { font-size: 12px; color: var(--servhub-muted-foreground, #7f8d9f); }
+
+
+/* 头像：无头像时显示通用人形图标 */
+.wb-avatar {
+  position: relative;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  border-radius: 18px;
+  overflow: hidden;
+  flex-shrink: 0;
+  background: var(--servhub-primary, #4285f4);
+  color: #fff;
+  box-shadow: 0 6px 16px rgba(66, 133, 244, 0.25);
+}
+.wb-avatar--empty {
+  background: var(--servhub-fill-info, #e6f4ff);
+  color: var(--servhub-primary, #4285f4);
+  box-shadow: none;
+  border: 1px solid var(--servhub-divider, #ebebeb);
+}
+.wb-avatar img { width: 100%; height: 100%; object-fit: cover; }
+.wb-avatar--editable { cursor: pointer; }
+.wb-avatar__mask {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  background: rgba(0, 0, 0, 0.45);
+  color: #fff;
+  font-size: 18px;
+  opacity: 0;
+  transition: opacity 0.18s ease;
+}
+.wb-avatar--editable:hover .wb-avatar__mask { opacity: 1; }
+.wb-avatar__loading {
+  position: absolute;
+  inset: 0;
+  background: rgba(255, 255, 255, 0.6);
+  backdrop-filter: blur(1px);
+}
+
+/* 每日一言 */
+.wb-quote {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 12px 18px;
+  border-radius: var(--servhub-radius-lg, 12px);
+  border: 1px solid var(--servhub-divider, #ebebeb);
+  background:
+    linear-gradient(90deg, var(--servhub-fill-soft, #fafafa) 0%, transparent 60%),
+    var(--servhub-card, #fff);
+  min-height: 52px;
+}
+.wb-quote__mark {
+  font-size: 30px;
+  line-height: 1;
+  color: var(--servhub-primary, #4285f4);
+  opacity: 0.45;
+  font-family: Georgia, 'Times New Roman', serif;
+  transform: translateY(4px);
+}
+.wb-quote__main {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  align-items: baseline;
+  gap: 10px;
+  flex-wrap: wrap;
+}
+.wb-quote__text {
+  font-size: 14px;
+  font-weight: 500;
+  color: var(--servhub-foreground, #0e1115);
+}
+.wb-quote__author { font-size: 12px; color: var(--servhub-muted-foreground, #7f8d9f); }
+.wb-quote__date {
+  font-size: 12px;
+  color: var(--servhub-muted-foreground, #7f8d9f);
+  white-space: nowrap;
+}
+
+/* 本周班表 */
+.wb-week {
+  display: grid;
+  grid-template-columns: repeat(7, minmax(0, 1fr));
+  gap: 6px;
+  flex: 1;
+}
+.wb-week__day {
+  border: 1px solid var(--servhub-divider, #ebebeb);
+  border-radius: 10px;
+  padding: 8px 6px;
+  min-height: 108px;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  background: var(--servhub-card, #fff);
+}
+.wb-week__day--rest { background: var(--servhub-fill-soft, #fafafa); }
+.wb-week__day--today {
+  border-color: var(--servhub-primary, #4285f4);
+  box-shadow: 0 0 0 2px rgba(66, 133, 244, 0.12);
+}
+.wb-week__label {
+  font-size: 11px;
+  font-weight: 600;
+  color: var(--servhub-muted-foreground, #7f8d9f);
+}
+.wb-week__date { font-size: 13px; font-weight: 600; color: var(--servhub-foreground, #0e1115); }
+.wb-week__shift {
+  margin-top: auto;
+  border-left: 3px solid var(--servhub-primary, #4285f4);
+  padding-left: 6px;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+}
+.wb-week__dot { display: none; }
+.wb-week__name {
+  font-size: 11px;
+  font-weight: 600;
+  color: var(--servhub-foreground, #0e1115);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.wb-week__time { font-size: 10px; color: var(--servhub-muted-foreground, #7f8d9f); line-height: 1.35; }
+.wb-week__rest {
+  margin-top: auto;
+  font-size: 11px;
+  color: var(--servhub-muted-foreground, #7f8d9f);
+}
+
+/* 请假 */
+.wb-leave__types {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin-bottom: 10px;
+}
+.wb-leave__chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 3px 8px;
+  border-radius: 999px;
+  font-size: 11px;
+  background: var(--servhub-fill-soft, #fafafa);
+  border: 1px solid var(--servhub-divider, #ebebeb);
+  color: var(--servhub-foreground, #0e1115);
+}
+.wb-leave__chip i {
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  display: inline-block;
+}
+.wb-leave__chip b { font-weight: 600; color: var(--servhub-muted-foreground, #7f8d9f); }
+.wb-leave__item {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 9px 6px;
+}
+.wb-leave__item + .wb-leave__item { border-top: 1px solid var(--servhub-divider, #ebebeb); }
+.wb-leave__main { flex: 1; min-width: 0; }
+.wb-leave__title {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 13px;
+  color: var(--servhub-foreground, #0e1115);
+}
+.wb-leave__sub {
+  margin-top: 3px;
+  font-size: 11px;
+  color: var(--servhub-muted-foreground, #7f8d9f);
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  flex-wrap: wrap;
+  overflow: hidden;
+}
+.wb-leave__sub i { font-style: normal; opacity: 0.45; }
+.wb-leave__color {
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  display: inline-block;
+  margin-right: 6px;
+}
+
+/* 薪酬 */
+.wb-pay__total {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  padding: 12px 14px;
+  border-radius: 10px;
+  background: var(--servhub-fill-soft, #fafafa);
+  border: 1px solid var(--servhub-divider, #ebebeb);
+}
+.wb-pay__total--drawer { margin-bottom: 14px; }
+.wb-pay__total-label { font-size: 11px; color: var(--servhub-muted-foreground, #7f8d9f); }
+.wb-pay__total-value {
+  font-size: 22px;
+  font-weight: 700;
+  color: var(--servhub-foreground, #0e1115);
+  letter-spacing: -0.01em;
+}
+.wb-pay__list { margin-top: 8px; display: flex; flex-direction: column; }
+.wb-pay__row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 5px 2px;
+  font-size: 12px;
+}
+.wb-pay__label {
+  color: var(--servhub-muted-foreground, #7f8d9f);
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+}
+.wb-pay__tip {
+  width: 13px;
+  height: 13px;
+  border-radius: 50%;
+  border: 1px solid currentColor;
+  font-size: 9px;
+  font-style: normal;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  opacity: 0.6;
+  cursor: help;
+}
+.wb-pay__value { color: var(--servhub-foreground, #0e1115); font-variant-numeric: tabular-nums; }
+.wb-pay__value--minus { color: var(--servhub-error, #ea4335); }
+.wb-drawer__title {
+  margin: 18px 0 6px;
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--servhub-foreground, #0e1115);
+}
+
+/* 打卡弹窗 */
+.wb-clock__head {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 12px 14px;
+  border-radius: 10px;
+  background: var(--servhub-fill-soft, #fafafa);
+  border: 1px solid var(--servhub-divider, #ebebeb);
+}
+.wb-clock__shift {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--servhub-foreground, #0e1115);
+  flex-wrap: wrap;
+}
+.wb-clock__shift-dot { width: 8px; height: 8px; border-radius: 50%; }
+.wb-clock__shift-time { font-weight: 400; font-size: 12px; color: var(--servhub-muted-foreground, #7f8d9f); }
+.wb-clock__meta { margin-top: 4px; font-size: 12px; color: var(--servhub-muted-foreground, #7f8d9f); }
+.wb-clock__late {
+  margin-left: auto;
+  font-size: 11px;
+  padding: 2px 8px;
+  border-radius: 999px;
+  color: #fff;
+  background: var(--servhub-warning, #fbbc05);
+}
+.wb-clock__uploader { margin-top: 14px; }
+.wb-clock__dropzone {
+  width: 100%;
+  min-height: 116px;
+  border: 1px dashed var(--servhub-input, #d9d9d9);
+  border-radius: 10px;
+  background: transparent;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  font-size: 13px;
+  color: var(--servhub-muted-foreground, #7f8d9f);
+  cursor: pointer;
+}
+.wb-clock__dropzone:hover {
+  border-color: var(--servhub-primary, #4285f4);
+  color: var(--servhub-primary, #4285f4);
+}
+.wb-clock__dropzone .anticon { font-size: 22px; }
+.wb-clock__preview { display: flex; align-items: flex-end; gap: 8px; }
+
+/* 考勤卡的今日班次 */
+.wb-att__shift {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 12px;
+  color: var(--servhub-muted-foreground, #7f8d9f);
+  flex-wrap: wrap;
+}
+.wb-att__shift-dot { width: 7px; height: 7px; border-radius: 50%; display: inline-block; }
+.wb-att__shift-time { color: var(--servhub-muted-foreground, #7f8d9f); }
+.wb-att__leave-tag {
+  font-size: 11px;
+  padding: 1px 8px;
+  border-radius: 999px;
+  color: #fff;
+  background: var(--servhub-warning, #fbbc05);
+}
+.wb-att__hint { margin-top: 2px; font-size: 11px; color: var(--servhub-muted-foreground, #7f8d9f); }
+
+@media (max-width: 1280px) {
+  .wb-week { grid-template-columns: repeat(4, minmax(0, 1fr)); }
+}
+@media (max-width: 820px) {
+  .wb-week { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .wb-quote { flex-wrap: wrap; gap: 6px; }
+  .wb-quote__date { width: 100%; }
+}

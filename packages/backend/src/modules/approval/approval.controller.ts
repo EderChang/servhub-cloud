@@ -90,4 +90,11 @@ export class ApprovalController {
   ) {
     return this.approvalService.rollback(id, body?.comment, user);
   }
+
+  // 撤回由申请人自己发起，不做实体权限校验（服务内校验本人或管理员）
+  @Post(':id/cancel')
+  @ApiOperation({ summary: '申请人撤回审批' })
+  cancel(@Param('id') id: string, @CurrentUser() user: AuthenticatedUser) {
+    return this.approvalService.cancel(id, user);
+  }
 }

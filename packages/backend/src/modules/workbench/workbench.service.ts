@@ -1,6 +1,7 @@
 import { BadRequestException, Injectable, NotFoundException } from '@nestjs/common';
 import { PrismaService } from '../../prisma/prisma.service';
 import { ApprovalService } from '../approval/approval.service';
+import { HrmsManagementService } from '../hrms/hrms-management.service';
 import { AuthenticatedUser } from '../../common/decorators/current-user.decorator';
 import { fromJsonString } from '../../common/utils';
 
@@ -56,6 +57,7 @@ export class WorkbenchService {
   constructor(
     private readonly prisma: PrismaService,
     private readonly approvalService: ApprovalService,
+    private readonly hrms: HrmsManagementService,
   ) {}
 
   private isAdmin(user: AuthenticatedUser): boolean {
@@ -715,5 +717,240 @@ export class WorkbenchService {
     if (!existing) throw new NotFoundException('便签不存在');
     await this.prisma.workbenchNote.delete({ where: { id } });
     return { success: true };
+  }
+
+  // ─────────────────────────── 我的考勤 / 排班 / 薪酬（原员工门户内容） ───────────────────────────
+
+  /** 本周一 00:00（东八区） */
+  private weekStart(): Date {
+    const today = todayStart();
+    const shifted = new Date(today.getTime() + TZ_OFFSET_MINUTES * 60_000);
+    const weekday = shifted.getUTCDay(); // 0=周日
+    const offset = (weekday + 6) % 7; // 周一为 0
+    return new Date(today.getTime() - offset * 86_400_000);
+  }
+
+  /**
+   * 工作台「我的工作」聚合：员工档案、今日打卡、本周班表、请假记录与额度、当月工资、最近绩效。
+   * 原员工门户（/employee）的内容在这里统一输出，首页不再需要单独门户。
+   */
+  async hr(user: AuthenticatedUser) {
+    const employee = await this.prisma.hrmsEmployee.findUnique({
+      where: { userId: user.id },
+      include: {
+        organization: { select: { id: true, name: true } },
+        position: { select: { id: true, name: true, baseSalary: true } },
+        project: { select: { id: true, name: true } },
+      },
+    });
+
+    const settings = await this.hrms.settings();
+    const base = {
+      hasEmployee: false,
+      employee: null as null | Record<string, unknown>,
+      today: null as null | Record<string, unknown>,
+      week: [] as Array<Record<string, unknown>>,
+      leaves: [] as Array<Record<string, unknown>>,
+      leaveTypes: [] as Array<Record<string, unknown>>,
+      payroll: null as null | Record<string, unknown>,
+      performance: null as null | Record<string, unknown>,
+      settings: {
+        companyName: settings.companyName,
+        requireLocation: settings.requireLocation,
+        radius: settings.radius,
+        graceMinutes: settings.graceMinutes,
+      },
+    };
+    if (!employee) return base;
+
+    const dayStart = todayStart();
+    const weekFrom = this.weekStart();
+    const weekTo = new Date(weekFrom.getTime() + 7 * 86_400_000 - 1);
+    const now = tzNow();
+    const month = `${now.getUTCFullYear()}-${pad(now.getUTCMonth() + 1)}`;
+
+    const [todaySessions, weekSchedules, leaves, leaveTypes, payroll, performance] =
+      await Promise.all([
+        this.prisma.hrmsAttendanceSession.findMany({
+          where: {
+            OR: [{ employeeId: employee.id }, { userId: user.id }],
+            checkInAt: { gte: dayStart },
+          },
+          orderBy: { checkInAt: 'asc' },
+        }),
+        this.prisma.hrmsSchedule.findMany({
+          where: { employeeId: employee.id, workDate: { gte: weekFrom, lte: weekTo } },
+          include: { shiftTemplate: true },
+          orderBy: { workDate: 'asc' },
+        }),
+        this.prisma.hrmsLeave.findMany({
+          where: { employeeId: employee.id },
+          orderBy: { createdAt: 'desc' },
+          take: 12,
+        }),
+        this.prisma.hrmsLeaveType.findMany({
+          orderBy: [{ sortOrder: 'asc' }, { createdAt: 'asc' }],
+        }),
+        this.prisma.hrmsPayroll.findFirst({ where: { employeeId: employee.id, month } }),
+        this.prisma.hrmsPerformance.findFirst({
+          where: { employeeId: employee.id },
+          orderBy: { month: 'desc' },
+        }),
+      ]);
+
+    const openSession = todaySessions.find((item) => !item.checkOutAt) ?? null;
+    const todayMinutes = todaySessions.reduce((sum, item) => sum + this.sessionMinutes(item), 0);
+    const todayKey = dateKey(dayStart);
+    const todaySchedule =
+      weekSchedules.find((item) => dateKey(item.workDate) === todayKey) ?? null;
+    const todayLeave =
+      leaves.find(
+        (item) =>
+          item.status === 'approved' &&
+          dateKey(item.startDate)! <= (todayKey as string) &&
+          dateKey(item.endDate)! >= (todayKey as string),
+      ) ?? null;
+
+    // 请假额度：按类型汇总本年度已通过天数
+    const yearStart = new Date(Date.UTC(now.getUTCFullYear(), 0, 1));
+    const approvedThisYear = await this.prisma.hrmsLeave.findMany({
+      where: { employeeId: employee.id, status: 'approved', startDate: { gte: yearStart } },
+      select: { typeId: true, days: true },
+    });
+    const used = new Map<string, number>();
+    for (const item of approvedThisYear) {
+      if (!item.typeId) continue;
+      used.set(item.typeId, (used.get(item.typeId) ?? 0) + item.days);
+    }
+
+    return {
+      ...base,
+      hasEmployee: true,
+      employee: {
+        id: employee.id,
+        name: employee.name,
+        employeeNo: employee.employeeNo,
+        employmentType: employee.employmentType,
+        hireDate: employee.hireDate,
+        departmentName: employee.organization?.name ?? employee.department ?? '',
+        positionName: employee.position?.name ?? '',
+        projectName: employee.project?.name ?? '',
+      },
+      today: {
+        date: todayKey,
+        checkedIn: todaySessions.length > 0,
+        online: Boolean(openSession),
+        checkInAt: todaySessions[0]?.checkInAt ?? null,
+        checkOutAt: openSession ? null : todaySessions[todaySessions.length - 1]?.checkOutAt ?? null,
+        status: openSession?.status ?? (todaySessions.length ? 'offline' : 'not_checked_in'),
+        late: todaySessions.some((item) => item.attendanceStatus === 'late'),
+        minutes: todayMinutes,
+        leaveName: todayLeave?.typeName || null,
+        schedule: todaySchedule
+          ? {
+              id: todaySchedule.id,
+              shiftName: todaySchedule.shiftTemplate?.name ?? '自定义班次',
+              startTime: todaySchedule.shiftTemplate?.startTime ?? null,
+              endTime: todaySchedule.shiftTemplate?.endTime ?? null,
+              color: todaySchedule.shiftTemplate?.color ?? '#1677ff',
+              isRest: todaySchedule.shiftTemplate?.isRest ?? false,
+              status: todaySchedule.status,
+              expectedMinutes: todaySchedule.expectedMinutes,
+            }
+          : null,
+      },
+      week: weekSchedules.map((item) => ({
+        id: item.id,
+        date: dateKey(item.workDate),
+        shiftName: item.shiftTemplate?.name ?? '自定义班次',
+        startTime: item.shiftTemplate?.startTime ?? null,
+        endTime: item.shiftTemplate?.endTime ?? null,
+        color: item.shiftTemplate?.color ?? '#1677ff',
+        isRest: item.shiftTemplate?.isRest ?? false,
+        status: item.status,
+        note: item.note,
+        expectedMinutes: item.expectedMinutes,
+      })),
+      leaves: leaves.map((item) => ({
+        id: item.id,
+        typeId: item.typeId,
+        typeName: item.typeName || item.type,
+        startDate: dateKey(item.startDate),
+        endDate: dateKey(item.endDate),
+        days: item.days,
+        reason: item.reason,
+        status: item.status,
+        approvalId: item.approvalId,
+        approvedAt: item.approvedAt,
+        createdAt: item.createdAt,
+      })),
+      leaveTypes: leaveTypes.map((item) => ({
+        id: item.id,
+        code: item.code,
+        name: item.name,
+        paid: item.paid,
+        payRatio: item.payRatio,
+        deductMethod: item.deductMethod,
+        deductDays: item.deductDays,
+        maxDaysPerYear: item.maxDaysPerYear,
+        color: item.color,
+        description: item.description,
+        isActive: item.isActive,
+        usedDays: used.get(item.id) ?? 0,
+        remainingDays:
+          item.maxDaysPerYear > 0
+            ? Math.max(0, item.maxDaysPerYear - (used.get(item.id) ?? 0))
+            : null,
+      })),
+      payroll: payroll
+        ? {
+            id: payroll.id,
+            month: payroll.month,
+            baseSalary: payroll.baseSalary,
+            overtime: payroll.overtime,
+            bonus: payroll.bonus,
+            deduction: payroll.deduction,
+            leaveDeduction: payroll.leaveDeduction,
+            insurance: payroll.insurance,
+            tax: payroll.tax,
+            netSalary: payroll.netSalary,
+            status: payroll.status,
+          }
+        : null,
+      performance: performance
+        ? {
+            id: performance.id,
+            month: performance.month,
+            totalScore: performance.totalScore,
+            rating: performance.rating,
+            scores: fromJsonString<Record<string, number>>(performance.scores, {}),
+          }
+        : null,
+    };
+  }
+
+  /** 打卡：复用统一考勤会话（GPS + 截图），与页眉签到同一套数据 */
+  async clock(user: AuthenticatedUser, body: unknown) {
+    return this.hrms.clock(user.id, body);
+  }
+
+  // ─────────────────────────── 头像 ───────────────────────────
+
+  /** 更新当前用户头像（data URL 或空字符串表示清空） */
+  async updateAvatar(user: AuthenticatedUser, input: { avatar?: string | null }) {
+    const avatar = input.avatar ?? '';
+    if (avatar === '') {
+      await this.prisma.user.update({ where: { id: user.id }, data: { avatar: null } });
+      return { avatar: null };
+    }
+    if (!/^data:image\/(png|jpeg|jpg|webp|gif);base64,[A-Za-z0-9+/]+=*$/.test(avatar)) {
+      throw new BadRequestException('头像格式不支持，请上传 PNG/JPG/WEBP 图片');
+    }
+    // 头像走数据库存储，限制 400KB 避免拖慢登录与列表接口
+    if (avatar.length > 400_000) {
+      throw new BadRequestException('头像文件过大，请选择 400KB 以内的图片');
+    }
+    await this.prisma.user.update({ where: { id: user.id }, data: { avatar } });
+    return { avatar };
   }
 }

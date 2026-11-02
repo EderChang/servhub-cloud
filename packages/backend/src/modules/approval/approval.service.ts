@@ -8,6 +8,7 @@ import {
 import { PrismaService } from '../../prisma/prisma.service';
 import { AuthenticatedUser } from '../../common/decorators/current-user.decorator';
 import { fromJsonString, toJsonString } from '../../common/utils';
+import { ApprovalEffectsService } from './approval-effects.service';
 
 export interface ApprovalLevel {
   level: number;
@@ -27,7 +28,7 @@ export interface ApprovalFlow {
 
 export interface ApprovalStep {
   level: number;
-  action: 'submit' | 'approve' | 'reject' | 'rollback';
+  action: 'submit' | 'approve' | 'reject' | 'rollback' | 'cancel';
   userId: string;
   userName: string;
   comment?: string;
@@ -49,6 +50,9 @@ export interface ApprovalInstanceData {
   submittedById: string;
   submittedByName: string;
   submittedAt: string;
+  /** 业务来源，审批结束后回写业务实体 */
+  bizType?: string;
+  bizId?: string;
 }
 
 export interface ApprovalInstance extends ApprovalInstanceData {
@@ -67,7 +71,10 @@ export class ApprovalService {
   private readonly logger = new Logger(ApprovalService.name);
   private migrated = false;
 
-  constructor(private readonly prisma: PrismaService) {}
+  constructor(
+    private readonly prisma: PrismaService,
+    private readonly effects: ApprovalEffectsService,
+  ) {}
 
   /**
    * 一次性数据迁移：将旧的 Setting/Record 表中的审批数据
@@ -261,6 +268,8 @@ export class ApprovalService {
       submittedById: row.applicantId,
       submittedByName: row.applicantName || undefined,
       submittedAt: row.submittedAt.toISOString(),
+      bizType: row.bizType || undefined,
+      bizId: row.bizId || undefined,
     };
     return {
       id: row.id,
@@ -296,7 +305,15 @@ export class ApprovalService {
   }
 
   async submitApproval(
-    dto: { flowId: string; title: string; content?: string; entityId?: string; entityName?: string },
+    dto: {
+      flowId: string;
+      title: string;
+      content?: string;
+      entityId?: string;
+      entityName?: string;
+      bizType?: string;
+      bizId?: string;
+    },
     user: AuthenticatedUser,
   ): Promise<ApprovalInstance> {
     await this.migrateFromLegacy();
@@ -333,6 +350,8 @@ export class ApprovalService {
         levels: toJsonString(levels),
         applicantId: user.id,
         applicantName: displayName(user),
+        bizType: dto.bizType || null,
+        bizId: dto.bizId || null,
         submittedAt: now,
         currentComment: toJsonString(steps),
       },
@@ -392,12 +411,20 @@ export class ApprovalService {
       .filter((l) => l.level > row.currentLevel)
       .sort((a, b) => a.level - b.level);
     const isFinished = nextLevels.length === 0;
-    return this.saveInstance(id, {
+    const result = await this.saveInstance(id, {
       status: isFinished ? 'approved' : 'pending',
       currentLevel: isFinished ? row.currentLevel : nextLevels[0].level,
       steps,
       finishedAt: isFinished ? new Date() : undefined,
     });
+    // 最后一关通过：把结果回写业务实体（如请假单 + 班表）
+    if (isFinished) {
+      await this.effects.sync(row.bizType, row.bizId, 'approved', {
+        id: user.id,
+        name: displayName(user),
+      });
+    }
+    return result;
   }
 
   async reject(
@@ -427,12 +454,17 @@ export class ApprovalService {
       comment,
       at: new Date().toISOString(),
     });
-    return this.saveInstance(id, {
+    const result = await this.saveInstance(id, {
       status: 'rejected',
       currentLevel: row.currentLevel,
       steps,
       finishedAt: new Date(),
     });
+    await this.effects.sync(row.bizType, row.bizId, 'rejected', {
+      id: user.id,
+      name: displayName(user),
+    });
+    return result;
   }
 
   async rollback(
@@ -472,6 +504,36 @@ export class ApprovalService {
       status: 'pending',
       currentLevel: prevLevels[0].level,
       steps,
+    });
+  }
+
+  /** 申请人撤回：只有本人（或管理员）可以撤回仍在流转中的申请 */
+  async cancel(id: string, user: AuthenticatedUser): Promise<ApprovalInstance> {
+    await this.migrateFromLegacy();
+    const row = await this.getInstanceRow(id);
+    if (row.status !== 'pending') {
+      throw new BadRequestException('该审批已结束');
+    }
+    const isApplicant = row.applicantId === user.id;
+    const isAdmin =
+      (user as any).roles?.includes?.('admin') || (user as any).role === 'admin';
+    if (!isApplicant && !isAdmin) {
+      throw new ForbiddenException('只有申请人可以撤回该申请');
+    }
+    const steps = fromJsonString<ApprovalStep[]>(row.currentComment || '[]', []);
+    steps.push({
+      level: row.currentLevel,
+      action: 'cancel',
+      userId: user.id,
+      userName: displayName(user),
+      comment: '申请人撤回',
+      at: new Date().toISOString(),
+    });
+    return this.saveInstance(id, {
+      status: 'cancelled',
+      currentLevel: row.currentLevel,
+      steps,
+      finishedAt: new Date(),
     });
   }
 
