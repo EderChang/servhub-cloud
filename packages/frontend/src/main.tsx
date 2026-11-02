@@ -22,6 +22,10 @@ if (typeof echarts?.registerTheme === 'function') {
   echarts.registerTheme('servhub-dark', echartsDarkTheme);
 }
 
+// 统一字体栈（系统字体，无内嵌/无 @font-face）
+const SERVHUB_FONT_FAMILY =
+  '-apple-system, BlinkMacSystemFont, "PingFang SC", "Microsoft YaHei", "Segoe UI", "Helvetica Neue", Arial, sans-serif';
+
 function getThemeTokens(scheme: ThemeScheme, mode: 'light' | 'dark') {
   const isDark = mode === 'dark';
 
@@ -37,8 +41,7 @@ function getThemeTokens(scheme: ThemeScheme, mode: 'light' | 'dark') {
         borderRadius: 8,
         borderRadiusSM: 4,
         borderRadiusLG: 12,
-        fontFamily:
-          "'PingFang SC', 'Microsoft YaHei', 'Hiragino Sans GB', 'WenQuanYi Micro Hei', 'Helvetica Neue', Arial, sans-serif",
+        fontFamily: SER VHUB_FONT_FAMILY,
         fontSize: 14,
         colorBgBase: isDark ? '#161616' : '#ffffff',
         colorTextBase: isDark ? '#eff1f4' : '#0e1115',
@@ -122,8 +125,7 @@ function getThemeTokens(scheme: ThemeScheme, mode: 'light' | 'dark') {
       borderRadius: 6,
       borderRadiusSM: 4,
       borderRadiusLG: 8,
-      fontFamily:
-        "'PingFang SC', 'Microsoft YaHei', 'Hiragino Sans GB', 'WenQuanYi Micro Hei', 'Helvetica Neue', Arial, sans-serif",
+      fontFamily: SERVHUB_FONT_FAMILY,
       fontSize: 14,
       colorBgBase: isDark ? '#141414' : '#ffffff',
       colorTextBase: isDark ? 'rgba(255, 255, 255, 0.85)' : 'rgba(0, 0, 0, 0.88)',

@@ -53,12 +53,19 @@
   /* 选中子项后父级分组标题的颜色（antd 深色菜单默认写死白色，浅色侧边栏下不可见） */
   --servhub-sidebar-group-active: #4285f4;
 
-  /* 字体栈 */
+  /*
+   * 字体栈：统一走系统字体（无内嵌/无 @font-face）
+   * -apple-system / BlinkMacSystemFont —— Apple 上让浏览器先命中系统 subpixel 渲染
+   * "PingFang SC"                     —— Apple / 苹方（简体中文）
+   * "Microsoft YaHei"                 —— Windows / 微软雅黑
+   * "Segoe UI"                        —— Windows 10+ 英文默认
+   * Helvetica Neue / Arial / sans-serif —— 最后兜底
+   */
   --servhub-font-sans:
-    'PingFang SC', 'Microsoft YaHei', 'Hiragino Sans GB', 'WenQuanYi Micro Hei',
-    'Helvetica Neue', Arial, sans-serif;
+    -apple-system, BlinkMacSystemFont, "PingFang SC", "Microsoft YaHei",
+    "Segoe UI", "Helvetica Neue", Arial, sans-serif;
   --servhub-font-mono:
-    'JetBrains Mono', 'SF Mono', 'Fira Code', 'Menlo', 'Consolas', monospace;
+    ui-monospace, "SF Mono", Menlo, Consolas, monospace;
 
   /* 圆角 */
   --servhub-radius-sm: 4px;
@@ -129,23 +136,7 @@ html[data-theme='dark'],
   --servhub-shadow-xl: 0 16px 40px rgba(0, 0, 0, 0.36);
 }
 
-/* macOS 苹方优先 */
-@supports (font: -apple-system-body) {
-  :root {
-    --servhub-font-sans:
-      'PingFang SC', -apple-system, BlinkMacSystemFont, 'Microsoft YaHei',
-      'Helvetica Neue', Arial, sans-serif;
-  }
-}
-
-/* Windows 微软雅黑优先 */
-@media screen and (-ms-high-contrast: active), (-ms-high-contrast: none) {
-  :root {
-    --servhub-font-sans:
-      'Microsoft YaHei', 'PingFang SC', 'Hiragino Sans GB',
-      'Helvetica Neue', Arial, sans-serif;
-  }
-}
+/* （字体栈已在 :root 中统一声明，不再按平台拆分 —— 浏览器自身 font matching 会在 Apple 上命中苹方、Windows 上命中微软雅黑） */
 
 /* 经典 Ant Design 主题（原主题）覆盖 */
 html[data-scheme='original'] {

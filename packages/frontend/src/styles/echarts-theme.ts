@@ -2,6 +2,10 @@
 // 在 main.tsx 中通过 echarts.registerTheme('servhub-light'/'servhub-dark', ...) 注册
 // 图表组件使用 init(el, 'servhub-light' | 'servhub-dark') 即可应用
 
+// 统一字体栈（与 main.tsx / design-tokens.css 同源，无内嵌字体）
+const SERVHUB_FONT_FAMILY =
+  '-apple-system, BlinkMacSystemFont, "PingFang SC", "Microsoft YaHei", "Segoe UI", "Helvetica Neue", Arial, sans-serif';
+
 export const echartsLightTheme = {
   color: [
     '#4285F4',
@@ -18,7 +22,7 @@ export const echartsLightTheme = {
   backgroundColor: 'transparent',
   textStyle: {
     color: '#0e1115',
-    fontFamily: "'PingFang SC', 'Microsoft YaHei', 'Hiragino Sans GB', 'WenQuanYi Micro Hei', 'Helvetica Neue', Arial, sans-serif",
+    fontFamily: SERVHUB_FONT_FAMILY,
     fontSize: 12,
   },
   title: {
@@ -87,7 +91,7 @@ export const echartsDarkTheme = {
   backgroundColor: 'transparent',
   textStyle: {
     color: '#eff1f4',
-    fontFamily: "'PingFang SC', 'Microsoft YaHei', 'Hiragino Sans GB', 'WenQuanYi Micro Hei', 'Helvetica Neue', Arial, sans-serif",
+    fontFamily: SERVHUB_FONT_FAMILY,
     fontSize: 12,
   },
   title: {
