@@ -167,7 +167,11 @@ function renderCell(
   const attrs: string[] = [];
   if (span.colSpan > 1) attrs.push(` colspan="${span.colSpan}"`);
   if (span.rowSpan > 1) attrs.push(` rowspan="${span.rowSpan}"`);
-  return `<${tag}${attrs.join('')}>${escapeHtml(value)}</${tag}>`;
+  // 单元格就是一整条链接时输出可点击的超链接（电子表格里的文档地址很常见）
+  const inner = /^https?:\/\/[^\s<>"']+$/i.test(value)
+    ? `<a href="${escapeHtml(value)}" target="_blank" rel="noreferrer">${escapeHtml(value)}</a>`
+    : escapeHtml(value);
+  return `<${tag}${attrs.join('')}>${inner}</${tag}>`;
 }
 
 /**
