@@ -135,10 +135,12 @@ export default function BarChart({
           itemStyle: {
             color: {
               type: 'linear',
-              x: horizontal ? 0 : 0,
+              // 竖向柱：(0,1) → (0,0) 自下而上；横向柱：(0,0) → (1,0) 自左而右。
+              // x 与 y2 两种方向下都是 0，无需写成恒等三元。
+              x: 0,
               y: horizontal ? 0 : 1,
               x2: horizontal ? 1 : 0,
-              y2: horizontal ? 0 : 0,
+              y2: 0,
               colorStops: [
                 { offset: 0, color },
                 { offset: 1, color: `${color}99` },

@@ -95,7 +95,8 @@ async function assertSafeTarget(target: URL) {
     throw new Error('仅允许不含账号信息的 HTTP/HTTPS 地址');
   }
   if (allowPrivateNetwork) return;
-  const host = target.hostname.replace(/^\[|\]$/g, '');
+  // 非捕获分组显式表达「去掉开头的 [ 或结尾的 ]」两个独立分支，避免 | 优先级歧义
+  const host = target.hostname.replace(/(?:^\[)|(?:\]$)/g, '');
   if (host === 'localhost' || host.endsWith('.localhost')) throw new Error('默认禁止代理本机地址');
   const addresses = isIP(host) ? [{ address: host }] : await lookup(host, { all: true, verbatim: true });
   if (!addresses.length || addresses.some((entry) => isPrivateIp(entry.address))) {

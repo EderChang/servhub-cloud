@@ -43,11 +43,8 @@ export class BiExportController {
     );
     res.setHeader('Access-Control-Expose-Headers', 'Content-Disposition');
 
-    if (typeof result.content === 'string') {
-      res.send(result.content);
-    } else {
-      res.send(result.content);
-    }
+    // string / Buffer 由 Express 的 res.send 自行分派，外层分支判断是冗余的
+    res.send(result.content);
   }
 
   @Post('snapshot')
@@ -87,10 +84,7 @@ export class BiExportController {
     );
     res.setHeader('Access-Control-Expose-Headers', 'Content-Disposition');
 
-    if (typeof result.content === 'string') {
-      res.send(result.content);
-    } else {
-      res.send(result.content);
-    }
+    // string / Buffer 由 Express 的 res.send 自行分派，外层分支判断是冗余的
+    res.send(result.content);
   }
 }

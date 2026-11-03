@@ -291,14 +291,15 @@ export class BiDataService {
     if (typeof value !== 'string') return this.tryGetNumericValue(value);
     const text = value.trim();
     if (!text) return null;
-    const isPercent = text.endsWith('%');
     const cleaned = text
       .replace(/[,，\s]/g, '')
       .replace(/(分钟|分|秒钟|秒|小时|时|minutes?|mins?|seconds?|secs?|hours?|hrs?)$/i, '')
       .replace(/%$/, '');
     const numeric = Number(cleaned);
     if (!Number.isFinite(numeric)) return null;
-    return isPercent ? numeric : numeric;
+    // 百分号已在上面去掉；0~1 的比例由 collectOverviewMetric 统一 ×100，
+    // 此处保持原数值，不要再除以 100（会让 >100% 的指标失真）。
+    return numeric;
   }
 
   async getKpiSummary(

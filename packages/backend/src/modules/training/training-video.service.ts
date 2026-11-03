@@ -612,7 +612,7 @@ export class TrainingVideoService {
       throw new BadRequestException('视频地址仅支持 http/https');
     }
     if (allowPrivate) return;
-    const host = url.hostname.replace(/^\[|\]$/g, '').toLowerCase();
+    const host = url.hostname.replace(/(?:^\[)|(?:\]$)/g, '').toLowerCase();
     if (host === 'localhost' || host.endsWith('.localhost') || host.endsWith('.internal') || host === '0.0.0.0') {
       throw new BadRequestException('出于安全限制，禁止访问内网地址（如确需请开启「允许内网地址」）');
     }
@@ -629,7 +629,7 @@ export class TrainingVideoService {
     if (allowPrivate) return;
     let host: string;
     try {
-      host = new URL(raw).hostname.replace(/^\[|\]$/g, '');
+      host = new URL(raw).hostname.replace(/(?:^\[)|(?:\]$)/g, '');
     } catch {
       return;
     }

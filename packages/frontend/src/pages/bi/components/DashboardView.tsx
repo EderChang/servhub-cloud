@@ -160,7 +160,7 @@ function layoutWidgetToDashboardWidget(lw: any): DashboardWidgetConfig {
     y: lw.position?.y ?? lw.y ?? 0,
     w: lw.position?.w ?? lw.w ?? 1,
     h: lw.position?.h ?? lw.h ?? 1,
-    config: lw.config || lw.config,
+    config: lw.config,
   };
 }
 
