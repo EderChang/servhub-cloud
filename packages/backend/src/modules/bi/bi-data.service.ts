@@ -1,3 +1,4 @@
+import { currentTenantId, isMultiTenant } from '../../common/tenant';
 import {
   Injectable,
   Logger,
@@ -1445,9 +1446,17 @@ export class BiDataService {
   private async validateShopScope(shopId: string) {
     if (!shopId) throw new BadRequestException('缺少 shopId 参数');
     if (shopId === ALL_BI_SHOPS) return { id: ALL_BI_SHOPS, name: '全部店铺' };
-    const shop = await this.prisma.biShop.findUnique({ where: { id: shopId }, select: { id: true, name: true } });
+    const shop = await this.prisma.biShop.findUnique({
+      where: { id: shopId },
+      select: { id: true, name: true, tenantId: true },
+    });
     if (!shop) throw new NotFoundException('店铺不存在');
-    return shop;
+    // 双重保险：Prisma 中间件在 multi 模式下已按 tenantId 过滤，
+    // 这里再显式比对一次，防止将来有查询走 raw SQL 绕过中间件时出现越权。
+    if (isMultiTenant() && shop.tenantId && shop.tenantId !== currentTenantId()) {
+      throw new NotFoundException('店铺不存在');
+    }
+    return { id: shop.id, name: shop.name };
   }
 
   /**

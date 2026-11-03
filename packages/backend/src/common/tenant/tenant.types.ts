@@ -18,6 +18,11 @@ export const TENANT_HEADER = 'x-tenant-id';
 export const PLATFORM_MODELS: ReadonlySet<string> = new Set([
   'Tenant',
   'TenantSubscription',
+  // 实例级授权：一套部署一份授权，与租户无关。
+  // 若参与租户过滤，multi 模式下会因授权行 tenantId=null 而查不到，直接判定未授权。
+  'SystemLicense',
+  'EmergencyLicenseRedemption',
+  'EmergencyLicenseAudit',
 ]);
 
 let cachedMode: DeployMode | null = null;

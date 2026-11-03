@@ -1,3 +1,4 @@
+import { currentTenantId } from '../../common/tenant';
 import {
   BadRequestException,
   ConflictException,
@@ -77,7 +78,7 @@ export class BiDashboardDefinitionService implements OnModuleInit {
       throw new NotFoundException('看板实体不存在');
     }
     await this.ensureBuiltinDefinitions();
-    const item = await this.prisma.biDashboardDefinition.findUnique({
+    const item = await this.prisma.biDashboardDefinition.findFirst({
       where: { key },
     });
     if (!item) {
@@ -90,7 +91,7 @@ export class BiDashboardDefinitionService implements OnModuleInit {
     if (dto.key === 'ad') {
       throw new BadRequestException('该看板标识已停用');
     }
-    const exists = await this.prisma.biDashboardDefinition.findUnique({
+    const exists = await this.prisma.biDashboardDefinition.findFirst({
       where: { key: dto.key },
       select: { id: true },
     });
@@ -175,7 +176,7 @@ export class BiDashboardDefinitionService implements OnModuleInit {
     ]);
     await Promise.all(BUILTIN_DASHBOARD_DEFINITIONS.map((definition) =>
       this.prisma.biDashboardDefinition.upsert({
-        where: { key: definition.key },
+        where: { tenantId_key: { tenantId: currentTenantId(), key: definition.key } },
         update: {},
         create: {
           key: definition.key,

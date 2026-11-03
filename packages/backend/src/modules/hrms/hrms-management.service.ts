@@ -4,6 +4,7 @@ import { z } from 'zod';
 import * as argon2 from 'argon2';
 import * as XLSX from 'xlsx';
 import { PrismaService } from '../../prisma/prisma.service';
+import { currentTenantId } from '../../common/tenant';
 import { AuthenticatedUser } from '../../common/decorators/current-user.decorator';
 import { HrmsAttendanceService, shanghaiDay } from './hrms-attendance.service';
 import { HrmsLeaveService } from './hrms-leave.service';
@@ -186,12 +187,12 @@ export class HrmsManagementService {
   }
 
   async settings() {
-    const row = await this.prisma.setting.findUnique({ where: { key: 'hrms.management.settings' } });
+    const row = await this.prisma.setting.findFirst({ where: { key: 'hrms.management.settings' } });
     return row ? { ...defaultSettings, ...JSON.parse(row.value) } as typeof defaultSettings : defaultSettings;
   }
   async saveSettings(body: unknown) {
     const data = parseInput(schemas.settingSchema, body);
-    await this.prisma.setting.upsert({ where: { key: 'hrms.management.settings' }, create: { key: 'hrms.management.settings', value: JSON.stringify(data), type: 'json' }, update: { value: JSON.stringify(data) } });
+    await this.prisma.setting.upsert({ where: { tenantId_key: { tenantId: currentTenantId(), key: 'hrms.management.settings' } }, create: { key: 'hrms.management.settings', value: JSON.stringify(data), type: 'json' }, update: { value: JSON.stringify(data) } });
     return data;
   }
   async snapshot(query: unknown, user?: AuthenticatedUser) {
@@ -314,7 +315,7 @@ export class HrmsManagementService {
     let code = '';
     for (let attempt = 0; attempt < 5; attempt += 1) {
       code = `PRJ-${Date.now().toString(36).toUpperCase()}${Math.floor(Math.random() * 1296).toString(36).toUpperCase().padStart(2, '0')}`;
-      if (!await tx.serviceProject.findUnique({ where: { code } })) break;
+      if (!await tx.serviceProject.findFirst({ where: { code } })) break;
     }
     await tx.serviceProject.create({ data: { ...shared, code, hrmsProjectId: project.id } });
   }
@@ -438,7 +439,7 @@ export class HrmsManagementService {
     const { password } = parseInput(z.object({ password: z.string().min(10).max(128) }), body);
     const hash = await argon2.hash(password);
     return this.prisma.$transaction(async tx => {
-      const employee = await tx.hrmsEmployee.findUnique({ where: { id } });
+      const employee = await tx.hrmsEmployee.findFirst({ where: { id } });
       if (!employee?.employeeNo) throw new BadRequestException('请先设置工号');
       if (employee.userId) {
         const roles = await tx.userRole.findMany({ where: { userId: employee.userId }, include: { role: true } });
@@ -446,7 +447,7 @@ export class HrmsManagementService {
         await tx.user.update({ where: { id: employee.userId }, data: { passwordHash: hash } });
         await tx.refreshToken.deleteMany({ where: { userId: employee.userId } });
       } else {
-        const role = await tx.role.upsert({ where: { name: 'hrms_employee' }, create: { name: 'hrms_employee', label: '员工门户', dataScope: 'self', isSystem: true }, update: {} });
+        const role = await tx.role.upsert({ where: { tenantId_name: { tenantId: currentTenantId(), name: 'hrms_employee' } }, create: { name: 'hrms_employee', label: '员工门户', dataScope: 'self', isSystem: true }, update: {} });
         const user = await tx.user.create({ data: { username: employee.employeeNo, email: `${employee.id}@hrms.local`, passwordHash: hash, firstName: employee.name, lastName: '', status: employee.isActive ? 'active' : 'inactive', roles: { create: { roleId: role.id } } } });
         await tx.hrmsEmployee.update({ where: { id }, data: { userId: user.id } });
       }
@@ -823,11 +824,11 @@ export class HrmsManagementService {
         if (kind === 'employees') {
           // 工号已存在时按更新处理：否则重复导入同一份员工表会全部报“工号重复”，无法批量维护。
           const employeeNo = row.employeeNo?.trim();
-          const existing = employeeNo ? await this.prisma.hrmsEmployee.findUnique({ where: { employeeNo }, select: { id: true } }) : null;
+          const existing = employeeNo ? await this.prisma.hrmsEmployee.findFirst({ where: { employeeNo }, select: { id: true } }) : null;
           await this.prisma.$transaction(tx => this.saveEmployee({ ...row, employeeNo: row.employeeNo || undefined, projectId: row.projectId || filter.projectId || null, departmentId: row.departmentId || null, positionId: row.positionId || null, hireDate: row.hireDate || null, gender: row.gender || 'unknown', shiftPreferences: row.shiftPreferences ? row.shiftPreferences.split('|') : [] }, existing?.id, tx));
         }
         else if (kind === 'schedules') {
-          const employee = await this.prisma.hrmsEmployee.findUnique({ where: { employeeNo: row.employeeNo } });
+          const employee = await this.prisma.hrmsEmployee.findFirst({ where: { employeeNo: row.employeeNo } });
           if (!employee || (filter.projectId && employee.projectId !== filter.projectId)) throw new BadRequestException('工号不存在或不属于当前项目');
           const shifts = await this.prisma.hrmsShiftTemplate.findMany({ where: { projectId: employee.projectId, isActive: true } });
           const items = Object.entries(row).filter(([key, value]) => key.startsWith(`${filter.month}-`) && value).map(([date, value]) => {

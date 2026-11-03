@@ -1,3 +1,5 @@
+import { tenantSingletonId } from '../../common/tenant';
+import { runAsPlatform, runForEachTenant } from '../../common/tenant';
 import {
   BadRequestException,
   ConflictException,
@@ -64,13 +66,39 @@ export class HrmsAttendanceService implements OnModuleInit, OnModuleDestroy {
   ) {}
 
   async onModuleInit() {
-    await this.ensureDefaultShift();
-    await this.ensureAttendanceSetting();
-    await this.syncAccountEmployees();
+    // 启动初始化与超时扫描都要覆盖全部租户：定时器运行在 ROOT 上下文，
+    // multi 模式下不逐个租户执行的话，只有 _default 的数据会被处理。
+    await runForEachTenant(
+      () => this.loadActiveTenantIds(),
+      async () => {
+        await this.ensureDefaultShift();
+        await this.ensureAttendanceSetting();
+        await this.syncAccountEmployees();
+      },
+    );
     this.sweepTimer = setInterval(() => {
-      void this.refreshTimedOutSessions();
+      void this.sweepAllTenants();
     }, SWEEP_INTERVAL_MS);
     this.sweepTimer.unref();
+  }
+
+  private loadActiveTenantIds(): Promise<string[]> {
+    return runAsPlatform(() =>
+      this.prisma.tenant.findMany({ where: { status: 'active' }, select: { id: true } }),
+    ).then((rows) => rows.map((row) => row.id));
+  }
+
+  private async sweepAllTenants() {
+    const results = await runForEachTenant(
+      () => this.loadActiveTenantIds(),
+      () => this.refreshTimedOutSessions(),
+    );
+    for (const result of results) {
+      if (!result.ok) {
+        const message = result.error instanceof Error ? result.error.message : String(result.error);
+        console.warn(`[tenant] 考勤超时扫描失败 tenant=${result.tenantId}: ${message}`);
+      }
+    }
   }
 
   onModuleDestroy() {
@@ -408,7 +436,7 @@ export class HrmsAttendanceService implements OnModuleInit, OnModuleDestroy {
       radius: 200,
       requireLocation: false,
     };
-    const row = await this.prisma.setting.findUnique({
+    const row = await this.prisma.setting.findFirst({
       where: { key: 'hrms.management.settings' },
     });
     if (!row?.value) return defaults;
@@ -496,16 +524,16 @@ export class HrmsAttendanceService implements OnModuleInit, OnModuleDestroy {
 
   async getAttendanceSetting() {
     return this.prisma.hrmsAttendanceSetting.upsert({
-      where: { id: 'default' },
-      create: { id: 'default', inactivityMinutes: 15 },
+      where: { id: tenantSingletonId() },
+      create: { id: tenantSingletonId(), inactivityMinutes: 15 },
       update: {},
     });
   }
 
   async updateAttendanceSetting(dto: UpdateAttendanceSettingDto) {
     return this.prisma.hrmsAttendanceSetting.upsert({
-      where: { id: 'default' },
-      create: { id: 'default', inactivityMinutes: dto.inactivityMinutes },
+      where: { id: tenantSingletonId() },
+      create: { id: tenantSingletonId(), inactivityMinutes: dto.inactivityMinutes },
       update: { inactivityMinutes: dto.inactivityMinutes },
     });
   }

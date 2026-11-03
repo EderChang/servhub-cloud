@@ -1,3 +1,4 @@
+import { currentTenantId } from '../../common/tenant';
 import {
   BadGatewayException,
   BadRequestException,
@@ -96,7 +97,7 @@ export class KnowledgeFeishuService {
   // ────────────────────────────── 配置 ──────────────────────────────
 
   private async readConfig(): Promise<FeishuKnowledgeConfig> {
-    const row = await this.prisma.knowledgeIntegration.findUnique({
+    const row = await this.prisma.knowledgeIntegration.findFirst({
       where: { type: 'feishu' },
     });
     return row ? fromJsonString<FeishuKnowledgeConfig>(row.config, {}) : {};
@@ -104,7 +105,7 @@ export class KnowledgeFeishuService {
 
   async getConfig() {
     const [row, config] = await Promise.all([
-      this.prisma.knowledgeIntegration.findUnique({ where: { type: 'feishu' } }),
+      this.prisma.knowledgeIntegration.findFirst({ where: { type: 'feishu' } }),
       this.readConfig(),
     ]);
     return {
@@ -141,7 +142,7 @@ export class KnowledgeFeishuService {
       next.apiBase = 'feishu';
     }
     await this.prisma.knowledgeIntegration.upsert({
-      where: { type: 'feishu' },
+      where: { tenantId_type: { tenantId: currentTenantId(), type: 'feishu' } },
       create: {
         type: 'feishu',
         config: toJsonString(next),
@@ -274,7 +275,7 @@ export class KnowledgeFeishuService {
       const config = await this.requireConfig();
       await this.tenantToken(config);
       const spaces = await this.listSpaces();
-      await this.prisma.knowledgeIntegration.update({
+      await this.prisma.knowledgeIntegration.updateMany({
         where: { type: 'feishu' },
         data: {
           status: 'active',
@@ -293,7 +294,7 @@ export class KnowledgeFeishuService {
     } catch (error) {
       const message = error instanceof Error ? error.message : String(error);
       await this.prisma.knowledgeIntegration
-        .update({ where: { type: 'feishu' }, data: { status: 'error', lastError: message.slice(0, 500) } })
+        .updateMany({ where: { type: 'feishu' }, data: { status: 'error', lastError: message.slice(0, 500) } })
         .catch(() => undefined);
       throw error;
     }

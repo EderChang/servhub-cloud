@@ -7,7 +7,7 @@ import { HttpExceptionFilter } from './common/filters/http-exception.filter';
 import { RequestLoggerInterceptor } from './common/interceptors/request-logger.interceptor';
 import { TransformInterceptor } from './common/interceptors/transform.interceptor';
 import { createEmbedProxyMiddleware } from './modules/embed/embed-proxy.runtime';
-import { getDeployMode } from './common/tenant';
+import { getDeployMode, runAsPlatform, runForEachTenant } from './common/tenant';
 
 async function bootstrap() {
   const logger = new Logger('Bootstrap');
@@ -72,11 +72,26 @@ async function bootstrap() {
 
   // 定时清理任务：每6小时执行一次
   const { CleanupService } = await import('./modules/cleanup/cleanup.service');
+  const { PrismaService } = await import('./prisma/prisma.service');
   const cleanupService = app.get(CleanupService);
+  const prisma = app.get(PrismaService);
+  const loadTenantIds = () =>
+    runAsPlatform(() =>
+      prisma.tenant.findMany({ where: { status: 'active' }, select: { id: true } }),
+    ).then((rows) => rows.map((row) => row.id));
   const runCleanup = async () => {
     try {
-      const result = await cleanupService.runAutoCleanup();
-      logger.log(`🧹 定时清理完成: 活动${result.activities.deleted}条, 通知${result.notifications.deleted}条, 工单归档${result.tickets.archived}条, 图片${result.images.deleted}个`);
+      // multi 模式下按租户逐个清理：定时器不在请求上下文，否则只清 _default。
+      const results = await runForEachTenant(loadTenantIds, async () => {
+        const result = await cleanupService.runAutoCleanup();
+        logger.log(`🧹 定时清理完成: 活动${result.activities.deleted}条, 通知${result.notifications.deleted}条, 工单归档${result.tickets.archived}条, 图片${result.images.deleted}个`);
+      });
+      for (const item of results) {
+        if (!item.ok) {
+          const message = item.error instanceof Error ? item.error.message : String(item.error);
+          logger.error(`定时清理任务失败 tenant=${item.tenantId}: ${message}`);
+        }
+      }
     } catch (err: any) {
       logger.error(`定时清理任务失败: ${err?.message ?? err}`);
     }

@@ -733,7 +733,7 @@ async getRecordActivities(entityName: string, id: string, user: AuthenticatedUse
       if (!entityMap.has(key)) {
         let entityLabel = key;
         try {
-          const targetEntity = await this.prisma.entityDef.findUnique({
+          const targetEntity = await this.prisma.entityDef.findFirst({
             where: { name: key },
             select: { labelSingular: true, label: true },
           });
@@ -1220,7 +1220,7 @@ async duplicateRecord(entityName: string, id: string, user: AuthenticatedUser) {
     }
   }
 private async getEntityDef(entityName: string) {
-    const entity = await this.prisma.entityDef.findUnique({
+    const entity = await this.prisma.entityDef.findFirst({
       where: { name: entityName },
       include: { fields: { orderBy: { order: 'asc' } } },
     });

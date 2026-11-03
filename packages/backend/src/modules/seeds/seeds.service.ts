@@ -1,3 +1,4 @@
+import { currentTenantId, tenantSingletonId } from '../../common/tenant';
 import { Injectable, Logger, OnModuleInit } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import { PrismaService } from '../../prisma/prisma.service';
@@ -38,7 +39,7 @@ export class SeedsService implements OnModuleInit {
   }
 
   async run(): Promise<void> {
-    const flag = await this.prisma.setting.findUnique({
+    const flag = await this.prisma.setting.findFirst({
       where: { key: 'seed.completed' },
     });
     if (flag?.value === '1') {
@@ -55,7 +56,7 @@ export class SeedsService implements OnModuleInit {
         await this.seedTicketEntity(tx);
         await this.seedCustomerEntity(tx);
         await tx.setting.upsert({
-          where: { key: 'seed.completed' },
+          where: { tenantId_key: { tenantId: currentTenantId(), key: 'seed.completed' } },
           create: { key: 'seed.completed', value: '1', type: 'string' },
           update: { value: '1' },
         });
@@ -473,7 +474,7 @@ private async seedCustomerEntity(tx: any) {
    */
   private async syncAdminPermissions(): Promise<void> {
     try {
-      const adminRole = await this.prisma.role.findUnique({ where: { name: 'admin' } });
+      const adminRole = await this.prisma.role.findFirst({ where: { name: 'admin' } });
       if (!adminRole) return;
 
       // 查询 admin 已有的权限实体
@@ -513,7 +514,7 @@ private async seedCustomerEntity(tx: any) {
   }
 
   async runBiV2Seed(): Promise<void> {
-    const flag = await this.prisma.setting.findUnique({
+    const flag = await this.prisma.setting.findFirst({
       where: { key: 'seed.bi.v2.completed' },
     });
     if (flag?.value === '1') {
@@ -526,7 +527,7 @@ private async seedCustomerEntity(tx: any) {
       await this.prisma.$transaction(async (tx) => {
         await this.seedBiV2Data(tx);
         await tx.setting.upsert({
-          where: { key: 'seed.bi.v2.completed' },
+          where: { tenantId_key: { tenantId: currentTenantId(), key: 'seed.bi.v2.completed' } },
           create: { key: 'seed.bi.v2.completed', value: '1', type: 'string' },
           update: { value: '1' },
         });
@@ -675,7 +676,7 @@ private async seedCustomerEntity(tx: any) {
   private async ensureWorkHoursSetting(): Promise<void> {
     try {
       const defaultRow = {
-        id: 'default',
+        id: tenantSingletonId(),
         workdays: '[1,2,3,4,5]',
         dailyStartTime: '09:00',
         dailyEndTime: '18:00',
@@ -684,7 +685,7 @@ private async seedCustomerEntity(tx: any) {
         extraWorkdays: '[]',
         timezone: 'Asia/Shanghai',
       };
-      const existed = await this.prisma.workHoursSetting.findUnique({ where: { id: 'default' } });
+      const existed = await this.prisma.workHoursSetting.findUnique({ where: { id: tenantSingletonId() } });
       if (!existed) {
         await this.prisma.workHoursSetting.create({ data: defaultRow as any });
         this.logger.log('🔧 已初始化 SLA 工作时间默认配置 (WorkHoursSetting id=default)');
@@ -703,7 +704,7 @@ private async seedCustomerEntity(tx: any) {
   private async ensureNavigationDefaults(): Promise<void> {
     try {
       const NAV_KEY = 'navigation.layout';
-      const saved = await this.prisma.setting.findUnique({ where: { key: NAV_KEY } });
+      const saved = await this.prisma.setting.findFirst({ where: { key: NAV_KEY } });
       if (!saved) return; // 没自定义就用前端默认，无需补齐
 
       let parsed: any = null;
@@ -797,7 +798,7 @@ private async seedCustomerEntity(tx: any) {
       this.logger.log(`🔧 更新导航菜单项: 补充 ${patchList.length} 个，移除旧入口 ${removedCount} 个`);
       const mergedItems = [...cleanedItems, ...patchList];
       const newValue = JSON.stringify({ ...parsed, items: mergedItems });
-      await this.prisma.setting.update({
+      await this.prisma.setting.updateMany({
         where: { key: NAV_KEY },
         data: { value: newValue, type: saved.type || 'json' },
       });
@@ -825,7 +826,7 @@ private async seedCustomerEntity(tx: any) {
       let upserted = 0;
       for (const b of badgeSeeds) {
         await this.prisma.trainingBadge.upsert({
-          where: { key: b.key },
+          where: { tenantId_key: { tenantId: currentTenantId(), key: b.key } },
           create: { ...b, status: 'published' },
           update: b,
         });

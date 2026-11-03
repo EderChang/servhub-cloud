@@ -1,5 +1,6 @@
 import { BadRequestException, Injectable, Logger, NotFoundException } from '@nestjs/common';
 import { PrismaService } from '../../prisma/prisma.service';
+import { currentTenantId } from '../../common/tenant';
 import {
   NavigationSettingsDto,
   SessionSecuritySettingsDto,
@@ -148,7 +149,7 @@ export class SettingsService {
     }
   }
   async get<T>(key: string, defaultValue: T): Promise<T> {
-    const setting = await this.prisma.setting.findUnique({ where: { key } });
+    const setting = await this.prisma.setting.findFirst({ where: { key } });
     if (!setting) return defaultValue;
     return this.castValue(setting.value, setting.type) as T;
   }
@@ -159,7 +160,7 @@ export class SettingsService {
     const serialized = this.serializeValue(value, finalType);
 
     await this.prisma.setting.upsert({
-      where: { key },
+      where: { tenantId_key: { tenantId: currentTenantId(), key } },
       create: { key, value: serialized, type: finalType },
       update: { value: serialized, type: finalType },
     });
@@ -174,7 +175,7 @@ export class SettingsService {
   }
   async getOne(key: string) {
     if (isProtectedKey(key)) throw new NotFoundException(`设置项 "${key}" 不存在`);
-    const setting = await this.prisma.setting.findUnique({ where: { key } });
+    const setting = await this.prisma.setting.findFirst({ where: { key } });
     if (!setting) {
       throw new NotFoundException(`设置项 "${key}" 不存在`);
     }
@@ -191,12 +192,12 @@ export class SettingsService {
     if (type) {
       finalType = type;
     } else {
-      const existing = await this.prisma.setting.findUnique({ where: { key } });
+      const existing = await this.prisma.setting.findFirst({ where: { key } });
       finalType = (existing?.type as SettingType) ?? 'string';
     }
 
     await this.prisma.setting.upsert({
-      where: { key },
+      where: { tenantId_key: { tenantId: currentTenantId(), key } },
       create: { key, value, type: finalType },
       update: { value, type: finalType },
     });
@@ -209,11 +210,11 @@ export class SettingsService {
   }
   async remove(key: string) {
     if (isProtectedKey(key)) throw new BadRequestException('该系统密钥不允许删除');
-    const setting = await this.prisma.setting.findUnique({ where: { key } });
+    const setting = await this.prisma.setting.findFirst({ where: { key } });
     if (!setting) {
       throw new NotFoundException(`设置项 "${key}" 不存在`);
     }
-    await this.prisma.setting.delete({ where: { key } });
+    await this.prisma.setting.deleteMany({ where: { key } });
     return { success: true, message: '设置已删除' };
   }
   async getPublicSettings(): Promise<Record<string, unknown>> {

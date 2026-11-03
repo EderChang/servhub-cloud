@@ -83,7 +83,7 @@ export class AuthService implements OnModuleInit {
     const username = dto.username.trim();
     const loginIp = this.getLoginClientIp(request);
     this.assertLoginRateLimit(username, loginIp);
-    const user = await this.prisma.user.findUnique({
+    const user = await this.prisma.user.findFirst({
       where: { username },
       include: {
         roles: {

@@ -1,3 +1,4 @@
+import { currentTenantId } from '../../common/tenant';
 import {
   BadRequestException,
   ConflictException,
@@ -95,7 +96,7 @@ export class CustomerOperationsService implements OnModuleInit {
 
   private async ensureDefaults() {
     await this.prisma.qualityInspectionTemplate.upsert({
-      where: { name: '客服服务质量标准' },
+      where: { tenantId_name: { tenantId: currentTenantId(), name: '客服服务质量标准' } },
       create: {
         name: '客服服务质量标准',
         description: '默认质检模板，可在质检考核页面调整或停用。',
@@ -155,7 +156,7 @@ export class CustomerOperationsService implements OnModuleInit {
     ];
     for (const rule of performanceRules) {
       await this.prisma.performanceRule.upsert({
-        where: { name: rule.name },
+        where: { tenantId_name: { tenantId: currentTenantId(), name: rule.name } },
         create: rule,
         update: {},
       });
@@ -195,7 +196,7 @@ export class CustomerOperationsService implements OnModuleInit {
     ];
     for (const rule of riskRules) {
       await this.prisma.riskRule.upsert({
-        where: { name: rule.name },
+        where: { tenantId_name: { tenantId: currentTenantId(), name: rule.name } },
         create: rule,
         update: {},
       });
@@ -780,7 +781,7 @@ export class CustomerOperationsService implements OnModuleInit {
   }
 
   private async ticketRecords(start: Date, end: Date, teamId?: string) {
-    const ticketEntity = await this.prisma.entityDef.findUnique({
+    const ticketEntity = await this.prisma.entityDef.findFirst({
       where: { name: 'Ticket' },
       select: { id: true },
     });
@@ -1630,7 +1631,7 @@ export class CustomerOperationsService implements OnModuleInit {
       }
       if (this.compare(rule.operator, value, rule.threshold)) {
         await this.prisma.riskEvent.upsert({
-          where: { fingerprint },
+          where: { tenantId_fingerprint: { tenantId: currentTenantId(), fingerprint } },
           create: {
             ruleId: rule.id,
             fingerprint,

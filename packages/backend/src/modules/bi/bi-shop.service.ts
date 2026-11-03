@@ -99,7 +99,7 @@ export class BiShopService {
     const project = await this.prisma.hrmsProject.findUnique({ where: { id: projectId }, select: { id: true, name: true } });
     if (!project) throw new BadRequestException('所属项目不存在');
     const shopKey = `auto_project_${project.id}`;
-    const existing = await this.prisma.biShop.findUnique({ where: { shopKey }, select: { id: true } });
+    const existing = await this.prisma.biShop.findFirst({ where: { shopKey }, select: { id: true } });
     if (existing) return existing.id;
     const created = await this.prisma.biShop.create({
       data: {
@@ -179,7 +179,7 @@ export class BiShopService {
 
   async create(dto: CreateShopDto, user: AuthenticatedUser) {
     const projectId = await this.resolveProjectId(dto.projectId, dto.config);
-    const exists = await this.prisma.biShop.findUnique({
+    const exists = await this.prisma.biShop.findFirst({
       where: { shopKey: dto.shopKey },
       select: { id: true },
     });

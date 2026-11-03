@@ -1,3 +1,4 @@
+import { currentTenantId } from '../../common/tenant';
 import { BadRequestException, Injectable, Logger } from '@nestjs/common';
 import { PrismaService } from '../../prisma/prisma.service';
 import { fromJsonString, toJsonString } from '../../common/utils';
@@ -296,7 +297,7 @@ export class TrainingLlmService {
   }
 
   async getRawConfig(): Promise<LlmConfig> {
-    const row = await this.prisma.setting.findUnique({ where: { key: SETTING_KEY } });
+    const row = await this.prisma.setting.findFirst({ where: { key: SETTING_KEY } });
     let saved: Partial<LlmConfig> = {};
     try {
       saved = fromJsonString<Partial<LlmConfig>>(row?.value ?? '{}', {});
@@ -406,7 +407,7 @@ export class TrainingLlmService {
     const current = await this.getRawConfig();
     const next = this.normalizeConfig(body, current);
     await this.prisma.setting.upsert({
-      where: { key: SETTING_KEY },
+      where: { tenantId_key: { tenantId: currentTenantId(), key: SETTING_KEY } },
       create: { key: SETTING_KEY, value: toJsonString(next), type: 'json' },
       update: { value: toJsonString(next), type: 'json' },
     });

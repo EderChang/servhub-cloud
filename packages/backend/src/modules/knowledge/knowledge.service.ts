@@ -68,7 +68,7 @@ export class KnowledgeService {
    * 迁移到新的 KnowledgeDoc 表，然后删除旧实体。
    */
   private async migrateFromRecordTable(): Promise<void> {
-    const oldEntity = await this.prisma.entityDef.findUnique({
+    const oldEntity = await this.prisma.entityDef.findFirst({
       where: { name: 'KnowledgeBase' },
     });
     if (!oldEntity) return;

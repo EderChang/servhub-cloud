@@ -1,3 +1,4 @@
+import { currentTenantId } from '../../common/tenant';
 import { Injectable, Logger, OnModuleInit } from '@nestjs/common';
 import { PrismaService } from '../../prisma/prisma.service';
 import { toJsonString } from '../../common/utils';
@@ -42,7 +43,7 @@ export class TrainingSeedService implements OnModuleInit {
 
     // ── 课程 + 课时 ──
     for (const [index, course] of SEED_COURSES.entries()) {
-      const existing = await this.prisma.trainingCourse.findUnique({
+      const existing = await this.prisma.trainingCourse.findFirst({
         where: { slug: course.slug },
         select: { id: true },
       });
@@ -84,7 +85,7 @@ export class TrainingSeedService implements OnModuleInit {
     // ── 题库（approved 可直接用于练习/考试）──
     // 只种一次：写入后打标记，管理员清空题库后重启服务不会再被灌回来。
     // （旧逻辑是「表里没题就种」，清空后一重启就复活，等于清不掉。）
-    const questionSeeded = await this.prisma.setting.findUnique({
+    const questionSeeded = await this.prisma.setting.findFirst({
       where: { key: QUESTION_SEED_FLAG },
       select: { key: true },
     });
@@ -119,7 +120,7 @@ export class TrainingSeedService implements OnModuleInit {
 
     // ── 实战场景 ──
     for (const [index, s] of SEED_SCENARIOS.entries()) {
-      const existing = await this.prisma.trainingScenario.findUnique({
+      const existing = await this.prisma.trainingScenario.findFirst({
         where: { slug: s.slug },
         select: { id: true },
       });
@@ -229,7 +230,7 @@ export class TrainingSeedService implements OnModuleInit {
 
     // ── 徽章定义存入 Setting（兼容旧版前端） ──
     await this.prisma.setting.upsert({
-      where: { key: 'training.badges' },
+      where: { tenantId_key: { tenantId: currentTenantId(), key: 'training.badges' } },
       create: { key: 'training.badges', value: toJsonString(BADGES), type: 'json' },
       update: { value: toJsonString(BADGES), type: 'json' },
     });

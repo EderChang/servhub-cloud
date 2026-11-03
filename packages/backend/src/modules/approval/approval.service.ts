@@ -6,6 +6,7 @@ import {
   ForbiddenException,
 } from '@nestjs/common';
 import { PrismaService } from '../../prisma/prisma.service';
+import { currentTenantId } from '../../common/tenant';
 import { AuthenticatedUser } from '../../common/decorators/current-user.decorator';
 import { fromJsonString, toJsonString } from '../../common/utils';
 import { ApprovalEffectsService } from './approval-effects.service';
@@ -85,13 +86,13 @@ export class ApprovalService {
     this.migrated = true;
 
     // 1. 迁移流程定义 (从 Setting 表)
-    const flowSetting = await this.prisma.setting.findUnique({
+    const flowSetting = await this.prisma.setting.findFirst({
       where: { key: 'approval.flow' },
     });
     if (flowSetting) {
       const oldFlows = fromJsonString<ApprovalFlow[]>(flowSetting.value, []);
       for (const flow of oldFlows) {
-        const exists = await this.prisma.approvalFlow.findUnique({
+        const exists = await this.prisma.approvalFlow.findFirst({
           where: { code: flow.id },
         });
         if (!exists) {
@@ -108,14 +109,14 @@ export class ApprovalService {
           });
         }
       }
-      await this.prisma.setting.delete({
+      await this.prisma.setting.deleteMany({
         where: { key: 'approval.flow' },
       }).catch(() => {});
       this.logger.log(`审批流程迁移完成: ${oldFlows.length} 条`);
     }
 
     // 2. 迁移审批实例 (从 Record 表, entity='Approval')
-    const oldEntity = await this.prisma.entityDef.findUnique({
+    const oldEntity = await this.prisma.entityDef.findFirst({
       where: { name: 'Approval' },
     });
     if (oldEntity) {
@@ -215,7 +216,7 @@ export class ApprovalService {
     const code = data.id || `flow_${Date.now()}`;
 
     await this.prisma.approvalFlow.upsert({
-      where: { code },
+      where: { tenantId_code: { tenantId: currentTenantId(), code } },
       create: {
         name: data.name,
         code,
@@ -231,19 +232,19 @@ export class ApprovalService {
       },
     });
 
-    const flow = await this.prisma.approvalFlow.findUnique({ where: { code } });
+    const flow = await this.prisma.approvalFlow.findFirst({ where: { code } });
     return this.flowTransform(flow!);
   }
 
   async deleteFlow(id: string): Promise<{ success: true }> {
     await this.migrateFromLegacy();
-    const flow = await this.prisma.approvalFlow.findUnique({
+    const flow = await this.prisma.approvalFlow.findFirst({
       where: { code: id },
     });
     if (!flow || flow.deletedAt) {
       throw new NotFoundException(`审批流程 '${id}' 不存在`);
     }
-    await this.prisma.approvalFlow.update({
+    await this.prisma.approvalFlow.updateMany({
       where: { code: id },
       data: { deletedAt: new Date(), isActive: false },
     });
@@ -319,7 +320,7 @@ export class ApprovalService {
     await this.migrateFromLegacy();
     if (!dto?.flowId) throw new BadRequestException('flowId 不能为空');
     if (!dto?.title?.trim()) throw new BadRequestException('审批标题不能为空');
-    const flow = await this.prisma.approvalFlow.findUnique({
+    const flow = await this.prisma.approvalFlow.findFirst({
       where: { code: dto.flowId },
     });
     if (!flow) throw new NotFoundException(`审批流程 '${dto.flowId}' 不存在`);

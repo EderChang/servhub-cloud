@@ -11,6 +11,7 @@ import {
 import { Prisma } from '@prisma/client';
 
 import { PrismaService } from '../../prisma/prisma.service';
+import { runAsPlatform, runForEachTenant } from '../../common/tenant';
 import { fromJsonString, toJsonString } from '../../common/utils';
 import { AuthenticatedUser } from '../../common/decorators/current-user.decorator';
 import {
@@ -428,14 +429,31 @@ export class BiApiSourceService implements OnModuleInit, OnModuleDestroy {
 
   private async runScheduledAutoSync() {
     try {
-      const result = await this.syncSourcesIfStale({});
-      if (result.synced) {
-        this.logger.log(
-          `定时同步完成：${result.items
-            .filter((item) => item.synced)
-            .map((item) => `${item.name}(${item.recordCount ?? 0} 条)`)
-            .join('、')}`,
-        );
+      // multi 模式下定时器不在请求上下文里，必须逐租户执行，
+      // 否则只有 _default 的过期数据源会被自动同步。
+      const results = await runForEachTenant(
+        () =>
+          runAsPlatform(() =>
+            this.prisma.tenant.findMany({ where: { status: 'active' }, select: { id: true } }),
+          ).then((rows) => rows.map((row) => row.id)),
+        async () => {
+          const result = await this.syncSourcesIfStale({});
+          if (result.synced) {
+            this.logger.log(
+              `定时同步完成：${result.items
+                .filter((item) => item.synced)
+                .map((item) => `${item.name}(${item.recordCount ?? 0} 条)`)
+                .join('、')}`,
+            );
+          }
+        },
+      );
+      for (const item of results) {
+        if (!item.ok) {
+          this.logger.warn(
+            `定时同步异常 tenant=${item.tenantId}: ${item.error instanceof Error ? item.error.message : String(item.error)}`,
+          );
+        }
       }
     } catch (error) {
       this.logger.warn(`定时同步异常：${error instanceof Error ? error.message : String(error)}`);
@@ -499,7 +517,7 @@ export class BiApiSourceService implements OnModuleInit, OnModuleDestroy {
     user: AuthenticatedUser,
   ): Promise<FetchRowsResult> {
     const entityName = this.stringValue(config.entityName);
-    const entity = await this.prisma.entityDef.findUnique({
+    const entity = await this.prisma.entityDef.findFirst({
       where: { name: entityName },
       select: { id: true, name: true, label: true, isActive: true },
     });
@@ -535,7 +553,7 @@ export class BiApiSourceService implements OnModuleInit, OnModuleDestroy {
     user: AuthenticatedUser,
   ) {
     const entityName = this.stringValue(config.entityName);
-    const entity = await this.prisma.entityDef.findUnique({
+    const entity = await this.prisma.entityDef.findFirst({
       where: { name: entityName },
       select: { id: true, isActive: true },
     });
@@ -825,7 +843,7 @@ export class BiApiSourceService implements OnModuleInit, OnModuleDestroy {
     }
     const [shop, dashboard] = await Promise.all([
       this.prisma.biShop.findUnique({ where: { id: shopId }, select: { id: true } }),
-      this.prisma.biDashboardDefinition.findUnique({
+      this.prisma.biDashboardDefinition.findFirst({
         where: { key: dashboardType },
         select: { id: true, isActive: true },
       }),

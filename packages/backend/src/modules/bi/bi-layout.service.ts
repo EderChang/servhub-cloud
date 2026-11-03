@@ -1,3 +1,4 @@
+import { tenantSingletonId } from '../../common/tenant';
 import {
   BadRequestException,
   ForbiddenException,
@@ -77,14 +78,14 @@ export class BiLayoutService {
   }
 
   async getSettings() {
-    const setting = await this.prisma.biSetting.findUnique({ where: { id: 'default' } });
+    const setting = await this.prisma.biSetting.findUnique({ where: { id: tenantSingletonId() } });
     return { adminTemplateEnabled: setting?.adminTemplateEnabled ?? false, updatedAt: setting?.updatedAt ?? null };
   }
 
   async updateSettings(adminTemplateEnabled: boolean, userId: string) {
     const setting = await this.prisma.biSetting.upsert({
-      where: { id: 'default' },
-      create: { id: 'default', adminTemplateEnabled, updatedById: userId },
+      where: { id: tenantSingletonId() },
+      create: { id: tenantSingletonId(), adminTemplateEnabled, updatedById: userId },
       update: { adminTemplateEnabled, updatedById: userId },
     });
     return { adminTemplateEnabled: setting.adminTemplateEnabled, updatedAt: setting.updatedAt };
@@ -132,7 +133,7 @@ export class BiLayoutService {
 
   private async isAdminTemplateEnabled() {
     const setting = await this.prisma.biSetting.findUnique({
-      where: { id: 'default' },
+      where: { id: tenantSingletonId() },
       select: { adminTemplateEnabled: true },
     });
     return setting?.adminTemplateEnabled ?? false;

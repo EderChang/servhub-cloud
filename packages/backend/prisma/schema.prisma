@@ -48,8 +48,8 @@ model TenantSubscription {
 model User {
   id           String    @id @default(cuid())
   tenantId     String? // 多租户归属；回填后收紧为必填
-  username     String    @unique
-  email        String    @unique
+  username     String
+  email        String
   passwordHash String
   firstName    String
   lastName     String
@@ -86,6 +86,8 @@ model User {
   hrmsEmployee             HrmsEmployee?
   hrmsOperationAudits      HrmsOperationAudit[]
 
+  @@unique([tenantId, username])
+  @@unique([tenantId, email])
   @@index([status])
   @@index([tenantId])
 }
@@ -93,7 +95,7 @@ model User {
 model Role {
   id          String   @id @default(cuid())
   tenantId    String? // 多租户归属；回填后收紧为必填
-  name        String   @unique
+  name        String
   label       String
   description String?
   // 可选的角色级默认范围；为空时完全按每个权限项的 scope 控制
@@ -105,41 +107,46 @@ model Role {
   users       UserRole[]
   permissions RolePermission[]
 
+  @@unique([tenantId, name])
   @@index([name])
   @@index([tenantId])
 }
 
 model UserRole {
-  userId String
-  roleId String
-  user   User   @relation(fields: [userId], references: [id], onDelete: Cascade)
-  role   Role   @relation(fields: [roleId], references: [id], onDelete: Cascade)
+  userId   String
+  tenantId String? // 多租户归属；回填后收紧为必填
+  roleId   String
+  user     User    @relation(fields: [userId], references: [id], onDelete: Cascade)
+  role     Role    @relation(fields: [roleId], references: [id], onDelete: Cascade)
 
   assignedAt DateTime @default(now())
 
   @@id([userId, roleId])
   @@index([roleId])
+  @@index([tenantId])
 }
 
 model RolePermission {
-  id     String  @id @default(cuid())
-  roleId String
-  entity String
-  action String // create | read | update | delete | export | assign | share
+  id       String  @id @default(cuid())
+  tenantId String? // 多租户归属；回填后收紧为必填
+  roleId   String
+  entity   String
+  action   String // create | read | update | delete | export | assign | share
   // 可按实体 + 操作分别设置；为空时按最小权限 self 处理
-  scope  String? // self | team | all
+  scope    String? // self | team | all
 
   role Role @relation(fields: [roleId], references: [id], onDelete: Cascade)
 
   @@unique([roleId, entity, action])
   @@index([roleId])
   @@index([entity, action])
+  @@index([tenantId])
 }
 
 model Team {
   id          String   @id @default(cuid())
   tenantId    String? // 多租户归属；回填后收紧为必填
-  name        String   @unique
+  name        String
   description String?
   createdAt   DateTime @default(now())
   updatedAt   DateTime @updatedAt
@@ -147,13 +154,15 @@ model Team {
   members         TeamMember[]
   assignedRecords Record[]     @relation("RecordAssignedTeam")
 
+  @@unique([tenantId, name])
   @@index([tenantId])
 }
 
 model TeamMember {
-  userId String
-  teamId String
-  role   String @default("member") // member | leader
+  userId   String
+  tenantId String? // 多租户归属；回填后收紧为必填
+  teamId   String
+  role     String  @default("member") // member | leader
 
   user User @relation(fields: [userId], references: [id], onDelete: Cascade)
   team Team @relation(fields: [teamId], references: [id], onDelete: Cascade)
@@ -162,11 +171,13 @@ model TeamMember {
 
   @@id([userId, teamId])
   @@index([teamId])
+  @@index([tenantId])
 }
 
 model EntityDef {
   id            String   @id @default(cuid())
-  name          String   @unique // 唯一标识, 如 'Ticket'
+  tenantId      String? // 多租户归属；回填后收紧为必填
+  name          String // 唯一标识, 如 'Ticket'
   label         String
   labelSingular String
   labelPlural   String
@@ -183,10 +194,14 @@ model EntityDef {
   layouts   LayoutDef[]
   workflows Workflow[]
   records   Record[]
+
+  @@unique([tenantId, name])
+  @@index([tenantId])
 }
 
 model FieldDef {
   id                String   @id @default(cuid())
+  tenantId          String? // 多租户归属；回填后收紧为必填
   entityId          String
   name              String
   label             String
@@ -209,10 +224,12 @@ model FieldDef {
 
   @@unique([entityId, name])
   @@index([entityId])
+  @@index([tenantId])
 }
 
 model LayoutDef {
   id        String   @id @default(cuid())
+  tenantId  String? // 多租户归属；回填后收紧为必填
   entityId  String
   type      String // detail | edit | list | massUpdate
   name      String
@@ -226,6 +243,7 @@ model LayoutDef {
 
   @@unique([entityId, type, name])
   @@index([entityId])
+  @@index([tenantId])
 }
 
 // 所有实体的记录统一存于此, data 字段存储自定义字段值
@@ -260,6 +278,7 @@ model Record {
 
 model Workflow {
   id                String   @id @default(cuid())
+  tenantId          String? // 多租户归属；回填后收紧为必填
   name              String
   description       String?
   entityId          String
@@ -278,22 +297,26 @@ model Workflow {
 
   @@index([entityId, isActive])
   @@index([triggerType])
+  @@index([tenantId])
 }
 
 model WorkflowAction {
-  id         String @id @default(cuid())
+  id         String  @id @default(cuid())
+  tenantId   String? // 多租户归属；回填后收紧为必填
   workflowId String
   type       String
   config     String // JSON: 动作配置
-  order      Int    @default(0)
+  order      Int     @default(0)
 
   workflow Workflow @relation(fields: [workflowId], references: [id], onDelete: Cascade)
 
   @@index([workflowId])
+  @@index([tenantId])
 }
 
 model WorkflowLog {
   id         String   @id @default(cuid())
+  tenantId   String? // 多租户归属；回填后收紧为必填
   workflowId String
   recordId   String
   entityName String
@@ -308,6 +331,7 @@ model WorkflowLog {
   @@index([workflowId, createdAt])
   @@index([recordId])
   @@index([entityName, createdAt])
+  @@index([tenantId])
 }
 
 model ApiUser {
@@ -329,7 +353,8 @@ model ApiUser {
 }
 
 model ApiUserScope {
-  id        String @id @default(cuid())
+  id        String  @id @default(cuid())
+  tenantId  String? // 多租户归属；回填后收紧为必填
   apiUserId String
   entity    String
   actions   String // JSON: string[] of actions
@@ -339,10 +364,12 @@ model ApiUserScope {
 
   @@index([apiUserId])
   @@index([entity])
+  @@index([tenantId])
 }
 
 model Activity {
   id          String   @id @default(cuid())
+  tenantId    String? // 多租户归属；回填后收紧为必填
   entityType  String
   entityId    String
   type        String
@@ -356,10 +383,12 @@ model Activity {
   @@index([entityType, entityId])
   @@index([userId, createdAt])
   @@index([createdAt])
+  @@index([tenantId])
 }
 
 model Attachment {
   id                String   @id @default(cuid())
+  tenantId          String? // 多租户归属；回填后收紧为必填
   name              String
   mimeType          String
   size              Int
@@ -372,10 +401,12 @@ model Attachment {
   uploadedBy User? @relation(fields: [uploadedById], references: [id], onDelete: SetNull)
 
   @@index([relatedEntityType, relatedEntityId])
+  @@index([tenantId])
 }
 
 model Comment {
   id          String   @id @default(cuid())
+  tenantId    String? // 多租户归属；回填后收紧为必填
   entityType  String
   entityId    String
   body        String
@@ -391,10 +422,12 @@ model Comment {
 
   @@index([entityType, entityId, createdAt])
   @@index([parentId])
+  @@index([tenantId])
 }
 
 model Notification {
   id             String    @id @default(cuid())
+  tenantId       String? // 多租户归属；回填后收紧为必填
   userId         String
   type           String
   title          String
@@ -414,11 +447,13 @@ model Notification {
 
   @@index([userId, isRead, createdAt])
   @@index([announcementId, acknowledgedAt])
+  @@index([tenantId])
 }
 
 // 通知公告（广播主体）。Notification 作为「每人一行」的投递与回执记录。
 model Announcement {
   id           String    @id @default(cuid())
+  tenantId     String? // 多租户归属；回填后收紧为必填
   title        String
   content      String    @default("") // 富文本 HTML
   summary      String?
@@ -439,11 +474,13 @@ model Announcement {
 
   @@index([status, publishAt])
   @@index([createdById])
+  @@index([tenantId])
 }
 
 // 个人便签
 model WorkbenchNote {
   id        String   @id @default(cuid())
+  tenantId  String? // 多租户归属；回填后收紧为必填
   userId    String
   content   String   @default("")
   color     String   @default("yellow")
@@ -453,11 +490,13 @@ model WorkbenchNote {
   updatedAt DateTime @updatedAt
 
   @@index([userId, pinned, updatedAt])
+  @@index([tenantId])
 }
 
 // 个人日程
 model WorkbenchSchedule {
   id        String    @id @default(cuid())
+  tenantId  String? // 多租户归属；回填后收紧为必填
   userId    String
   title     String
   note      String?
@@ -470,10 +509,12 @@ model WorkbenchSchedule {
   updatedAt DateTime  @updatedAt
 
   @@index([userId, startAt])
+  @@index([tenantId])
 }
 
 model BrowserPushSubscription {
   id        String   @id @default(cuid())
+  tenantId  String? // 多租户归属；回填后收紧为必填
   userId    String
   endpoint  String   @unique
   p256dh    String
@@ -485,10 +526,12 @@ model BrowserPushSubscription {
   user User @relation(fields: [userId], references: [id], onDelete: Cascade)
 
   @@index([userId])
+  @@index([tenantId])
 }
 
 model TicketReminderRule {
   id                String   @id @default(cuid())
+  tenantId          String? // 多租户归属；回填后收紧为必填
   name              String
   eventType         String   @default("ticket_created")
   recipientType     String
@@ -505,20 +548,24 @@ model TicketReminderRule {
   updatedAt         DateTime @updatedAt
 
   @@index([eventType, isEnabled])
+  @@index([tenantId])
 }
 
 model UserPresence {
   userId      String   @id
+  tenantId    String? // 多租户归属；回填后收紧为必填
   lastSeenAt  DateTime
   currentPath String?
   status      String   @default("online")
   updatedAt   DateTime @updatedAt
 
   @@index([lastSeenAt])
+  @@index([tenantId])
 }
 
 model RefreshToken {
   id             String    @id @default(cuid())
+  tenantId       String? // 多租户归属；回填后收紧为必填
   userId         String
   token          String    @unique
   expiresAt      DateTime
@@ -532,11 +579,13 @@ model RefreshToken {
 
   @@index([userId])
   @@index([userId, revokedAt])
+  @@index([tenantId])
 }
 
 // 两步验证 / 密码重置的一次性挑战：密码校验通过后签发，验证码校验通过才换取令牌
 model TwoFactorChallenge {
   id         String    @id @default(cuid())
+  tenantId   String? // 多租户归属；回填后收紧为必填
   userId     String
   purpose    String // login | reset | bind
   method     String // totp | email
@@ -551,13 +600,15 @@ model TwoFactorChallenge {
 
   @@index([userId])
   @@index([expiresAt])
+  @@index([tenantId])
 }
 
 // 审批流程定义 - 独立表
 model ApprovalFlow {
   id          String    @id @default(cuid())
+  tenantId    String? // 多租户归属；回填后收紧为必填
   name        String
-  code        String    @unique
+  code        String
   description String?
   config      String // JSON: levels, approvers, etc.
   isActive    Boolean   @default(true)
@@ -567,12 +618,15 @@ model ApprovalFlow {
   updatedAt   DateTime  @updatedAt
   deletedAt   DateTime?
 
+  @@unique([tenantId, code])
   @@index([code, deletedAt])
+  @@index([tenantId])
 }
 
 // 审批实例 - 独立表，记录每次审批申请
 model ApprovalInstance {
   id             String    @id @default(cuid())
+  tenantId       String? // 多租户归属；回填后收紧为必填
   flowId         String
   title          String
   content        String? // 审批内容
@@ -596,11 +650,13 @@ model ApprovalInstance {
   @@index([status, deletedAt])
   @@index([applicantId, deletedAt])
   @@index([bizType, bizId])
+  @@index([tenantId])
 }
 
 // 知识库文档 - 独立表，不依赖 EntityDef/Record
 model KnowledgeDoc {
   id             String    @id @default(cuid())
+  tenantId       String? // 多租户归属；回填后收紧为必填
   title          String
   content        String    @default("") // 富文本 HTML
   type           String    @default("document") // folder | document
@@ -630,12 +686,14 @@ model KnowledgeDoc {
   @@index([type, deletedAt])
   @@index([projectId, deletedAt])
   @@index([source, sourceToken])
+  @@index([tenantId])
 }
 
 // 知识库外部集成配置（当前支持飞书）
 model KnowledgeIntegration {
   id          String    @id @default(cuid())
-  type        String    @unique // feishu
+  tenantId    String? // 多租户归属；回填后收紧为必填
+  type        String // feishu
   config      String    @default("{}") // JSON: appId / appSecret / domain
   status      String    @default("inactive") // inactive | active | error
   lastError   String?
@@ -643,15 +701,19 @@ model KnowledgeIntegration {
   updatedById String?
   createdAt   DateTime  @default(now())
   updatedAt   DateTime  @updatedAt
+
+  @@unique([tenantId, type])
+  @@index([tenantId])
 }
 
 model Setting {
   id       String  @id @default(cuid())
   tenantId String? // 多租户归属；回填后收紧为必填
-  key      String  @unique
+  key      String
   value    String
   type     String  @default("string") // string | number | boolean | json
 
+  @@unique([tenantId, key])
   @@index([tenantId])
 }
 
@@ -660,7 +722,7 @@ model BiShop {
   id          String   @id @default(cuid())
   tenantId    String? // 多租户归属；回填后收紧为必填
   name        String // 店铺名称
-  shopKey     String   @unique // 店铺唯一标识（如天猫店铺ID）
+  shopKey     String // 店铺唯一标识（如天猫店铺ID）
   platform    String // 平台：tmall | taobao | jd | pdd | douyin | other
   status      String   @default("active") // active | inactive
   // 所属项目（HRMS 项目）：BI 中心按项目组织，项目下可挂多个店铺
@@ -679,6 +741,7 @@ model BiShop {
   anomalyRules     BiAnomalyRule[]
   apiSources       BiApiSource[]
 
+  @@unique([tenantId, shopKey])
   @@index([status])
   @@index([platform])
   @@index([projectId])
@@ -688,6 +751,7 @@ model BiShop {
 // 字段映射规则 - 按店铺+看板类型配置
 model BiFieldMapping {
   id            String   @id @default(cuid())
+  tenantId      String? // 多租户归属；回填后收紧为必填
   shopId        String
   dashboardType String // operation | service | custom key
   sourceField   String // 源字段名（Excel列名）
@@ -703,6 +767,7 @@ model BiFieldMapping {
 
   @@unique([shopId, dashboardType, sourceField])
   @@index([shopId, dashboardType])
+  @@index([tenantId])
 }
 
 // 数据集 - 每次上传生成一个数据集
@@ -710,6 +775,7 @@ model BiFieldMapping {
 // projectId 为空字符串表示该看板的全局默认，项目级配置优先
 model BiDimensionMapping {
   id            String   @id @default(cuid())
+  tenantId      String? // 多租户归属；回填后收紧为必填
   dashboardType String // operation | service | 自定义看板 key
   projectId     String   @default("")
   dimension     String // shopName | agentName | agentId
@@ -719,10 +785,12 @@ model BiDimensionMapping {
 
   @@unique([dashboardType, projectId, dimension])
   @@index([dashboardType])
+  @@index([tenantId])
 }
 
 model BiDataset {
   id            String   @id @default(cuid())
+  tenantId      String? // 多租户归属；回填后收紧为必填
   shopId        String
   // 所属项目（HRMS 项目）：上传时选择，整个数据集归属该项目
   projectId     String?
@@ -747,11 +815,13 @@ model BiDataset {
   @@index([apiSourceId])
   @@index([status])
   @@index([createdAt])
+  @@index([tenantId])
 }
 
 // 数据记录 - 结构化持久化的业务明细数据
 model BiDataRecord {
   id          String   @id @default(cuid())
+  tenantId    String? // 多租户归属；回填后收紧为必填
   shopId      String
   datasetId   String
   recordDate  DateTime // 日期（用于趋势分析）
@@ -768,11 +838,13 @@ model BiDataRecord {
   @@index([shopId, subjectKey])
   @@index([shopId, groupKey])
   @@index([datasetId])
+  @@index([tenantId])
 }
 
 // 看板布局配置 - 按店铺+版本+用户保存
 model BiDashboardLayout {
   id            String   @id @default(cuid())
+  tenantId      String? // 多租户归属；回填后收紧为必填
   shopId        String
   userId        String?
   dashboardType String // operation | service | custom key
@@ -789,6 +861,7 @@ model BiDashboardLayout {
   @@index([shopId, dashboardType])
   @@index([shopId, userId, dashboardType])
   @@index([dashboardType, isTemplate])
+  @@index([tenantId])
 }
 
 // BI 全局设置（单行，id 固定 default）
@@ -804,6 +877,7 @@ model BiSetting {
 
 model BiAnomalyRule {
   id            String   @id @default(cuid())
+  tenantId      String? // 多租户归属；回填后收紧为必填
   shopId        String
   dashboardType String // operation | service | custom key
   fieldKey      String // 检测的字段
@@ -820,11 +894,13 @@ model BiAnomalyRule {
   shop BiShop @relation(fields: [shopId], references: [id], onDelete: Cascade)
 
   @@index([shopId, dashboardType])
+  @@index([tenantId])
 }
 
 // 外部数据源配置（飞书多维表格/API等）
 model BiApiSource {
   id            String    @id @default(cuid())
+  tenantId      String? // 多租户归属；回填后收紧为必填
   shopId        String
   dashboardType String // operation | service | custom key
   sourceType    String // feishu_base | http_api
@@ -845,12 +921,14 @@ model BiApiSource {
 
   @@index([shopId, dashboardType])
   @@index([sourceType])
+  @@index([tenantId])
 }
 
 // 可自定义的数据看板实体
 model BiDashboardDefinition {
   id            String   @id @default(cuid())
-  key           String   @unique
+  tenantId      String? // 多租户归属；回填后收紧为必填
+  key           String
   name          String
   description   String?
   icon          String   @default("bar-chart")
@@ -863,12 +941,15 @@ model BiDashboardDefinition {
   createdAt     DateTime @default(now())
   updatedAt     DateTime @updatedAt
 
+  @@unique([tenantId, key])
   @@index([isActive])
   @@index([isSystem])
+  @@index([tenantId])
 }
 
 model HrmsDataBinding {
   id             String   @id @default(cuid())
+  tenantId       String? // 多租户归属；回填后收紧为必填
   name           String
   sourceKind     String // bi_dashboard | external_api
   metricRole     String   @default("combined") // business | reception | combined(legacy)
@@ -889,20 +970,25 @@ model HrmsDataBinding {
   @@index([isEnabled])
   @@index([shopId, dashboardType])
   @@index([apiSourceId])
+  @@index([tenantId])
 }
 
 model HrmsPredictionSetting {
   id                 String   @id @default("default")
+  tenantId           String? // 多租户归属；回填后收紧为必填
   dailyHistoryDays   Int      @default(30)
   monthlyHistoryDays Int      @default(60)
   maxPerPerson       Float    @default(250)
   bufferRate         Float    @default(0.2)
   priceWeight        Float    @default(0.5)
   updatedAt          DateTime @updatedAt
+
+  @@index([tenantId])
 }
 
 model HrmsPredictionRun {
   id             String   @id @default(cuid())
+  tenantId       String? // 多租户归属；回填后收紧为必填
   dimension      String
   periods        Int      @default(1)
   estimatedSales Float
@@ -915,10 +1001,12 @@ model HrmsPredictionRun {
 
   @@index([createdAt])
   @@index([createdById])
+  @@index([tenantId])
 }
 
 model CostComparisonSetting {
   id                              String   @id @default("default")
+  tenantId                        String? // 多租户归属；回填后收紧为必填
   headcount                       Int      @default(10)
   monthlyPayDays                  Float    @default(21.75)
   dailyWorkHours                  Float    @default(8)
@@ -944,10 +1032,13 @@ model CostComparisonSetting {
   customCategories                String   @default("[]") // JSON: 可自定义成本类别和明细
   qualitativeComparison           String
   updatedAt                       DateTime @updatedAt
+
+  @@index([tenantId])
 }
 
 model CostComparisonRun {
   id                    String   @id @default(cuid())
+  tenantId              String? // 多租户归属；回填后收紧为必填
   headcount             Int
   paramsSnapshot        String
   periodYear            Int
@@ -972,10 +1063,12 @@ model CostComparisonRun {
   @@index([createdAt])
   @@index([createdById])
   @@index([periodYear, periodMonth])
+  @@index([tenantId])
 }
 
 model HrmsShiftTemplate {
   id           String   @id @default(cuid())
+  tenantId     String? // 多租户归属；回填后收紧为必填
   name         String
   startTime    String
   endTime      String
@@ -990,13 +1083,14 @@ model HrmsShiftTemplate {
   schedules HrmsSchedule[]
 
   @@index([isActive])
+  @@index([tenantId])
 }
 
 model HrmsEmployee {
   id               String    @id @default(cuid())
   tenantId         String? // 多租户归属；回填后收紧为必填
   name             String
-  employeeNo       String?   @unique
+  employeeNo       String?
   department       String?
   employmentType   String    @default("internal") // internal | outsourced
   userId           String?   @unique
@@ -1022,6 +1116,7 @@ model HrmsEmployee {
   performances       HrmsPerformance[]
   attendanceSessions HrmsAttendanceSession[]
 
+  @@unique([tenantId, employeeNo])
   @@index([name, isActive])
   @@index([department, isActive])
   @@index([tenantId])
@@ -1029,6 +1124,7 @@ model HrmsEmployee {
 
 model HrmsSchedule {
   id               String   @id @default(cuid())
+  tenantId         String? // 多租户归属；回填后收紧为必填
   employeeId       String
   userId           String?
   shiftTemplateId  String?
@@ -1053,10 +1149,12 @@ model HrmsSchedule {
   @@index([userId, workDate])
   @@index([workDate, status])
   @@index([shiftTemplateId])
+  @@index([tenantId])
 }
 
 model HrmsProject {
   id                String         @id @default(cuid())
+  tenantId          String? // 多租户归属；回填后收紧为必填
   name              String
   shortName         String         @default("")
   customer          String         @default("")
@@ -1082,29 +1180,40 @@ model HrmsProject {
   employees         HrmsEmployee[]
   createdAt         DateTime       @default(now())
   updatedAt         DateTime       @updatedAt
+
+  @@index([tenantId])
 }
 
 model HrmsDepartment {
   id        String         @id @default(cuid())
-  name      String         @unique
+  tenantId  String? // 多租户归属；回填后收紧为必填
+  name      String
   managerId String?
   sortOrder Int            @default(0)
   employees HrmsEmployee[]
+
+  @@unique([tenantId, name])
+  @@index([tenantId])
 }
 
 model HrmsPosition {
   id          String         @id @default(cuid())
-  name        String         @unique
+  tenantId    String? // 多租户归属；回填后收紧为必填
+  name        String
   level       Int            @default(1)
   baseSalary  Float          @default(0)
   description String         @default("")
   employees   HrmsEmployee[]
+
+  @@unique([tenantId, name])
+  @@index([tenantId])
 }
 
 // 请假类型：可配置计薪方式，工资核算按这里的规则扣减
 model HrmsLeaveType {
   id                String   @id @default(cuid())
-  code              String   @unique
+  tenantId          String? // 多租户归属；回填后收紧为必填
+  code              String
   name              String
   paid              Boolean  @default(true)
   payRatio          Float    @default(1) // 请假期间计薪比例 0~1（1=全薪，0=无薪）
@@ -1122,11 +1231,14 @@ model HrmsLeaveType {
 
   leaves HrmsLeave[]
 
+  @@unique([tenantId, code])
   @@index([isActive, sortOrder])
+  @@index([tenantId])
 }
 
 model HrmsLeave {
   id           String         @id @default(cuid())
+  tenantId     String? // 多租户归属；回填后收紧为必填
   employeeId   String
   type         String // 兼容旧数据的类型编码
   typeId       String?
@@ -1151,10 +1263,12 @@ model HrmsLeave {
   @@index([employeeId, startDate])
   @@index([status, startDate])
   @@index([approvalId])
+  @@index([tenantId])
 }
 
 model HrmsPayroll {
   id             String       @id @default(cuid())
+  tenantId       String? // 多租户归属；回填后收紧为必填
   employeeId     String
   month          String
   baseSalary     Float        @default(0)
@@ -1170,22 +1284,26 @@ model HrmsPayroll {
   employee       HrmsEmployee @relation(fields: [employeeId], references: [id], onDelete: Restrict)
 
   @@unique([employeeId, month])
+  @@index([tenantId])
 }
 
 model HrmsPerformanceRule {
-  id          String @id @default(cuid())
+  id          String  @id @default(cuid())
+  tenantId    String? // 多租户归属；回填后收紧为必填
   projectId   String
   month       String
-  indicators  String @default("[]")
-  bonusBase   Float  @default(0)
-  coefficient Float  @default(1)
-  workingDays Int    @default(22)
+  indicators  String  @default("[]")
+  bonusBase   Float   @default(0)
+  coefficient Float   @default(1)
+  workingDays Int     @default(22)
 
   @@unique([projectId, month])
+  @@index([tenantId])
 }
 
 model HrmsPerformance {
   id         String       @id @default(cuid())
+  tenantId   String? // 多租户归属；回填后收紧为必填
   employeeId String
   month      String
   scores     String
@@ -1194,12 +1312,14 @@ model HrmsPerformance {
   employee   HrmsEmployee @relation(fields: [employeeId], references: [id], onDelete: Restrict)
 
   @@unique([employeeId, month])
+  @@index([tenantId])
 }
 
 // 统一考勤会话：一套考勤体系同时承载「页眉签到（心跳维护）」与「门户打卡（GPS+照片）」。
 // source=system 由心跳/无操作超时自动签退；source=portal 由员工手动打卡签退，跨天未签退按班次结束补齐。
 model HrmsAttendanceSession {
   id               String    @id @default(cuid())
+  tenantId         String? // 多租户归属；回填后收紧为必填
   userId           String?
   employeeId       String?
   scheduleId       String?
@@ -1238,16 +1358,21 @@ model HrmsAttendanceSession {
   @@index([lastHeartbeatAt])
   @@index([lastActivityAt])
   @@index([scheduleId])
+  @@index([tenantId])
 }
 
 model HrmsAttendanceSetting {
   id                String   @id @default("default")
+  tenantId          String? // 多租户归属；回填后收紧为必填
   inactivityMinutes Int      @default(15)
   updatedAt         DateTime @updatedAt
+
+  @@index([tenantId])
 }
 
 model HrmsOperationAudit {
   id         String   @id @default(cuid())
+  tenantId   String? // 多租户归属；回填后收紧为必填
   // 可空：外包员工门户打卡没有系统账号、系统启动回填等场景没有操作人
   userId     String?
   sessionId  String?
@@ -1265,6 +1390,7 @@ model HrmsOperationAudit {
   @@index([userId, createdAt])
   @@index([sessionId, createdAt])
   @@index([actionType, createdAt])
+  @@index([tenantId])
 }
 
 model SystemLicense {
@@ -1321,6 +1447,7 @@ model EmergencyLicenseAudit {
 /// SLA 策略：按工单类型/优先级配置响应和解决时限
 model SlaPolicy {
   id                 String   @id @default(cuid())
+  tenantId           String? // 多租户归属；回填后收紧为必填
   name               String
   ticketType         String? // question/incident/problem/change/complaint，null=全部
   priority           String? // low/medium/high/urgent，null=全部
@@ -1334,11 +1461,13 @@ model SlaPolicy {
 
   @@index([teamId])
   @@index([ticketType, priority])
+  @@index([tenantId])
 }
 
 /// 工作时间设置：SLA 工作时间计时依据 (不再依赖班表)
 model WorkHoursSetting {
   id             String   @id @default("default")
+  tenantId       String? // 多租户归属；回填后收紧为必填
   workdays       String   @default("[1,2,3,4,5]") // JSON 数组，工作日 0=周日..6=周六
   dailyStartTime String   @default("09:00") // 每日上班时间 HH:mm
   dailyEndTime   String   @default("18:00") // 每日下班时间 HH:mm
@@ -1347,23 +1476,30 @@ model WorkHoursSetting {
   extraWorkdays  String   @default("[]") // JSON 数组，调休工作日 "YYYY-MM-DD"
   timezone       String   @default("Asia/Shanghai")
   updatedAt      DateTime @updatedAt
+
+  @@index([tenantId])
 }
 
 /// 分析看板自定义计算字段（后端持久化公式）
 model AnalysisCustomField {
   id         String   @id @default(cuid())
-  name       String   @unique
+  tenantId   String? // 多租户归属；回填后收紧为必填
+  name       String
   label      String
   expression String // 表达式公式，如: [responseMins] + [resolveMins]
   returnType String   @default("number") // number | string | boolean
   isActive   Boolean  @default(true)
   createdAt  DateTime @default(now())
   updatedAt  DateTime @updatedAt
+
+  @@unique([tenantId, name])
+  @@index([tenantId])
 }
 
 /// 分析看板布局（每个用户每个视图独立保存）
 model AnalysisDashboardLayout {
   id        String   @id @default(cuid())
+  tenantId  String? // 多租户归属；回填后收紧为必填
   userId    String
   viewKey   String // sla / duration / slice / flow / timeseries / overview / employee
   widgets   String // JSON: 布局配置
@@ -1371,11 +1507,13 @@ model AnalysisDashboardLayout {
   updatedAt DateTime @updatedAt
 
   @@unique([userId, viewKey])
+  @@index([tenantId])
 }
 
 /// 效能分析 - 关键指标自定义设置（按用户+视图粒度）
 model AnalysisKpiSetting {
   id           String   @id @default(cuid())
+  tenantId     String? // 多租户归属；回填后收紧为必填
   userId       String
   viewKey      String // overview / sla / duration / employee / flow / timeseries / slice
   selectedKpis String // JSON string[] : 勾选展示的指标 ID
@@ -1386,6 +1524,7 @@ model AnalysisKpiSetting {
 
   @@unique([userId, viewKey])
   @@index([userId])
+  @@index([tenantId])
 }
 
 // ============================================================
@@ -1394,7 +1533,8 @@ model AnalysisKpiSetting {
 
 model QualityInspectionTemplate {
   id           String   @id @default(cuid())
-  name         String   @unique
+  tenantId     String? // 多租户归属；回填后收紧为必填
+  name         String
   description  String?
   passingScore Float    @default(80)
   criteria     String   @default("[]") // JSON: [{key,name,maxScore,description?}]
@@ -1405,11 +1545,14 @@ model QualityInspectionTemplate {
 
   inspections QualityInspection[]
 
+  @@unique([tenantId, name])
   @@index([isActive])
+  @@index([tenantId])
 }
 
 model QualityInspection {
   id                String   @id @default(cuid())
+  tenantId          String? // 多租户归属；回填后收紧为必填
   templateId        String
   agentId           String
   inspectorId       String?
@@ -1431,12 +1574,13 @@ model QualityInspection {
   @@index([templateId, inspectedAt])
   @@index([ticketId])
   @@index([passed, inspectedAt])
+  @@index([tenantId])
 }
 
 model ServiceProject {
   id                String    @id @default(cuid())
   tenantId          String? // 多租户归属；回填后收紧为必填
-  code              String    @unique
+  code              String
   name              String
   customerName      String
   ownerId           String?
@@ -1460,6 +1604,7 @@ model ServiceProject {
 
   contracts ServiceContract[]
 
+  @@unique([tenantId, code])
   @@index([status])
   @@index([endDate])
   @@index([tenantId])
@@ -1469,7 +1614,7 @@ model ServiceContract {
   id                String    @id @default(cuid())
   tenantId          String? // 多租户归属；回填后收紧为必填
   projectId         String?
-  contractNo        String    @unique
+  contractNo        String
   title             String
   customerName      String
   amount            Float     @default(0)
@@ -1485,6 +1630,7 @@ model ServiceContract {
 
   project ServiceProject? @relation(fields: [projectId], references: [id], onDelete: SetNull)
 
+  @@unique([tenantId, contractNo])
   @@index([projectId])
   @@index([status])
   @@index([endDate])
@@ -1493,7 +1639,8 @@ model ServiceContract {
 
 model PerformanceRule {
   id                 String           @id @default(cuid())
-  name               String           @unique
+  tenantId           String? // 多租户归属；回填后收紧为必填
+  name               String
   metricKey          String // quality_pass_rate | quality_avg_score | resolved_tickets | avg_response_mins | satisfaction_rate | attendance_rate | work_hours
   comparator         String           @default("gte") // gte | lte
   targetValue        Float
@@ -1510,14 +1657,17 @@ model PerformanceRule {
   createdAt          DateTime         @default(now())
   updatedAt          DateTime         @updatedAt
 
+  @@unique([tenantId, name])
   @@index([metricKey, isEnabled])
   @@index([planId])
+  @@index([tenantId])
 }
 
 // 绩效方案：按团队配置基础绩效金额、奖励金额及专属规则组
 model PerformancePlan {
   id          String   @id @default(cuid())
-  name        String   @unique
+  tenantId    String? // 多租户归属；回填后收紧为必填
+  name        String
   description String?
   // 为空表示默认方案（未配置专属方案的团队回退到此方案）
   teamId      String?
@@ -1532,12 +1682,15 @@ model PerformancePlan {
   rules       PerformanceRule[]
   settlements PerformanceSettlement[]
 
+  @@unique([tenantId, name])
   @@index([teamId])
   @@index([isActive])
+  @@index([tenantId])
 }
 
 model PerformanceSettlement {
   id              String           @id @default(cuid())
+  tenantId        String? // 多租户归属；回填后收紧为必填
   period          String // YYYY-MM
   agentId         String
   agentName       String
@@ -1563,11 +1716,13 @@ model PerformanceSettlement {
   @@index([period, status])
   @@index([agentId])
   @@index([teamId])
+  @@index([tenantId])
 }
 
 model RiskRule {
   id              String   @id @default(cuid())
-  name            String   @unique
+  tenantId        String? // 多租户归属；回填后收紧为必填
+  name            String
   sourceType      String // ticket_sla | bi_field | quality | contract | performance
   sourceConfig    String   @default("{}") // JSON: metricKey/fieldKey/shopId/dashboardType/aggregate/days
   operator        String   @default("gt") // gt | gte | lt | lte | eq
@@ -1582,13 +1737,16 @@ model RiskRule {
 
   events RiskEvent[]
 
+  @@unique([tenantId, name])
   @@index([sourceType, isEnabled])
+  @@index([tenantId])
 }
 
 model RiskEvent {
   id             String    @id @default(cuid())
+  tenantId       String? // 多租户归属；回填后收紧为必填
   ruleId         String?
-  fingerprint    String    @unique
+  fingerprint    String
   title          String
   severity       String
   sourceType     String
@@ -1605,9 +1763,11 @@ model RiskEvent {
 
   rule RiskRule? @relation(fields: [ruleId], references: [id], onDelete: SetNull)
 
+  @@unique([tenantId, fingerprint])
   @@index([status, severity])
   @@index([ruleId, occurredAt])
   @@index([sourceType, occurredAt])
+  @@index([tenantId])
 }
 
 // ============================================================
@@ -1618,7 +1778,8 @@ model RiskEvent {
 // 课程
 model TrainingCourse {
   id          String   @id @default(cuid())
-  slug        String   @unique // 唯一标识（seed 幂等用）
+  tenantId    String? // 多租户归属；回填后收紧为必填
+  slug        String // 唯一标识（seed 幂等用）
   title       String
   summary     String   @default("")
   category    String   @default("基础必修") // 基础必修 | 进阶提升 | 专家精选
@@ -1635,12 +1796,15 @@ model TrainingCourse {
 
   lessons TrainingLesson[]
 
+  @@unique([tenantId, slug])
   @@index([status, sortOrder])
+  @@index([tenantId])
 }
 
 // 课时
 model TrainingLesson {
   id          String   @id @default(cuid())
+  tenantId    String? // 多租户归属；回填后收紧为必填
   courseId    String
   title       String
   summary     String   @default("")
@@ -1666,11 +1830,13 @@ model TrainingLesson {
 
   @@index([courseId, sortOrder])
   @@index([sourceDocId])
+  @@index([tenantId])
 }
 
 // 题目
 model TrainingQuestion {
   id             String    @id @default(cuid())
+  tenantId       String? // 多租户归属；回填后收紧为必填
   type           String // single | judge | fill
   stem           String // 题干
   options        String    @default("[]") // JSON [{key,text}]（judge/fill 为空）
@@ -1691,11 +1857,13 @@ model TrainingQuestion {
 
   @@index([status, skillTag])
   @@index([sourceDocId])
+  @@index([tenantId])
 }
 
 // 试卷（认证考试）
 model TrainingExam {
   id          String   @id @default(cuid())
+  tenantId    String? // 多租户归属；回填后收紧为必填
   title       String
   description String   @default("")
   passScore   Int      @default(60)
@@ -1708,11 +1876,13 @@ model TrainingExam {
   updatedAt   DateTime @updatedAt
 
   @@index([status])
+  @@index([tenantId])
 }
 
 // 练习 / 考试作答记录
 model TrainingAttempt {
   id          String   @id @default(cuid())
+  tenantId    String? // 多租户归属；回填后收紧为必填
   userId      String
   examId      String?
   kind        String   @default("practice") // practice | exam
@@ -1727,12 +1897,14 @@ model TrainingAttempt {
   createdAt   DateTime @default(now())
 
   @@index([userId, createdAt])
+  @@index([tenantId])
 }
 
 // 六阶段实战对话场景
 model TrainingScenario {
   id           String   @id @default(cuid())
-  slug         String   @unique
+  tenantId     String? // 多租户归属；回填后收紧为必填
+  slug         String
   title        String
   intro        String   @default("")
   difficulty   Int      @default(2) // 1-3 星
@@ -1746,12 +1918,15 @@ model TrainingScenario {
   createdAt    DateTime @default(now())
   updatedAt    DateTime @updatedAt
 
+  @@unique([tenantId, slug])
   @@index([status, sortOrder])
+  @@index([tenantId])
 }
 
 // 实战训练记录
 model TrainingScenarioRecord {
   id         String   @id @default(cuid())
+  tenantId   String? // 多租户归属；回填后收紧为必填
   userId     String
   scenarioId String
   answers    String   @default("[]") // JSON [{stageIndex, optionIndex, score, maxScore}]
@@ -1761,11 +1936,13 @@ model TrainingScenarioRecord {
   createdAt  DateTime @default(now())
 
   @@index([userId, createdAt])
+  @@index([tenantId])
 }
 
 // 课时学习进度
 model TrainingLessonProgress {
   id          String    @id @default(cuid())
+  tenantId    String? // 多租户归属；回填后收紧为必填
   userId      String
   lessonId    String
   courseId    String
@@ -1779,23 +1956,27 @@ model TrainingLessonProgress {
 
   @@unique([userId, lessonId])
   @@index([userId, courseId])
+  @@index([tenantId])
 }
 
 // 经验值流水
 model TrainingXpLog {
   id        String   @id @default(cuid())
+  tenantId  String? // 多租户归属；回填后收紧为必填
   userId    String
   amount    Int
   reason    String
   createdAt DateTime @default(now())
 
   @@index([userId, createdAt])
+  @@index([tenantId])
 }
 
 // 成就徽章（管理员可自定义的徽章模板）
 model TrainingBadge {
   id          String   @id @default(cuid())
-  key         String   @unique // 徽章唯一标识（如 lesson1 / custom2026）
+  tenantId    String? // 多租户归属；回填后收紧为必填
+  key         String // 徽章唯一标识（如 lesson1 / custom2026）
   name        String
   description String   @default("")
   icon        String   @default("") // antd Icons 组件名（前端渲染时动态 import）或空字符串用默认图标
@@ -1805,23 +1986,28 @@ model TrainingBadge {
   createdAt   DateTime @default(now())
   updatedAt   DateTime @updatedAt
 
+  @@unique([tenantId, key])
   @@index([status, sortOrder])
+  @@index([tenantId])
 }
 
 // 用户实际获得的徽章记录
 model TrainingUserBadge {
   id       String   @id @default(cuid())
+  tenantId String? // 多租户归属；回填后收紧为必填
   userId   String
   badgeKey String
   earnedAt DateTime @default(now())
 
   @@unique([userId, badgeKey])
   @@index([userId])
+  @@index([tenantId])
 }
 
 // 学习路径偏好
 model TrainingPathPref {
   id          String   @id @default(cuid())
+  tenantId    String? // 多租户归属；回填后收紧为必填
   userId      String   @unique
   goal        String   @default("") // newbie | complaint | efficiency | manage
   level       String   @default("新手") // 新手 | 进阶 | 资深
@@ -1829,11 +2015,14 @@ model TrainingPathPref {
   weeklyHours Int      @default(3)
   createdAt   DateTime @default(now())
   updatedAt   DateTime @updatedAt
+
+  @@index([tenantId])
 }
 
 // 学习社区帖子
 model TrainingPost {
   id         String   @id @default(cuid())
+  tenantId   String? // 多租户归属；回填后收紧为必填
   userId     String
   authorName String   @default("")
   topic      String   @default("话术分享") // 新人报到 | 话术分享 | 案例复盘 | 求助问答 | 平台公告
@@ -1848,11 +2037,13 @@ model TrainingPost {
   comments TrainingComment[]
 
   @@index([createdAt])
+  @@index([tenantId])
 }
 
 // 学习社区评论
 model TrainingComment {
   id         String   @id @default(cuid())
+  tenantId   String? // 多租户归属；回填后收紧为必填
   postId     String
   userId     String
   authorName String   @default("")
@@ -1862,4 +2053,5 @@ model TrainingComment {
   post TrainingPost @relation(fields: [postId], references: [id], onDelete: Cascade)
 
   @@index([postId, createdAt])
+  @@index([tenantId])
 }

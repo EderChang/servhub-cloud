@@ -1,3 +1,4 @@
+import { tenantSingletonId } from '../../common/tenant';
 import {
   BadRequestException,
   Injectable,
@@ -529,16 +530,16 @@ export class HrmsService {
     // Use an atomic upsert so concurrent page requests cannot both observe a
     // missing default row and race to create it (which previously returned 409).
     return this.prisma.hrmsPredictionSetting.upsert({
-      where: { id: 'default' },
+      where: { id: tenantSingletonId() },
       update: {},
-      create: { id: 'default' },
+      create: { id: tenantSingletonId() },
     });
   }
 
   async updateSettings(dto: UpdateHrmsSettingsDto) {
     await this.getSettings();
     return this.prisma.hrmsPredictionSetting.update({
-      where: { id: 'default' },
+      where: { id: tenantSingletonId() },
       data: dto,
     });
   }
@@ -649,7 +650,7 @@ export class HrmsService {
     if (!input.dashboardType) {
       throw new BadRequestException('请选择数据看板');
     }
-    const dashboard = await this.prisma.biDashboardDefinition.findUnique({
+    const dashboard = await this.prisma.biDashboardDefinition.findFirst({
       where: { key: input.dashboardType },
     });
     if (!dashboard?.isActive) {

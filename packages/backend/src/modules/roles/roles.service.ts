@@ -109,7 +109,7 @@ async findOne(id: string) {
     };
   }
 async create(dto: CreateRoleDto) {
-    const exists = await this.prisma.role.findUnique({
+    const exists = await this.prisma.role.findFirst({
       where: { name: dto.name },
       select: { id: true },
     });
@@ -153,7 +153,7 @@ async update(id: string, dto: UpdateRoleDto) {
 
     // name 唯一性校验
     if (dto.name !== undefined && dto.name !== role.name) {
-      const existsName = await this.prisma.role.findUnique({
+      const existsName = await this.prisma.role.findFirst({
         where: { name: dto.name },
         select: { id: true },
       });

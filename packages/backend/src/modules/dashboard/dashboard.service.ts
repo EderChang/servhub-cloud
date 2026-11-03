@@ -1,3 +1,4 @@
+import { currentTenantId } from '../../common/tenant';
 import { BadRequestException, Injectable, Logger } from '@nestjs/common';
 import { PrismaService } from '../../prisma/prisma.service';
 import { AuthenticatedUser } from '../../common/decorators/current-user.decorator';
@@ -74,7 +75,7 @@ export class DashboardService {
 
   // 获取 Ticket 实体 ID (通过 EntityDef name = 'Ticket')
   private async getTicketEntityId(): Promise<string | null> {
-    const entity = await this.prisma.entityDef.findUnique({
+    const entity = await this.prisma.entityDef.findFirst({
       where: { name: 'Ticket' },
       select: { id: true },
     });
@@ -356,7 +357,7 @@ export class DashboardService {
   }
 
   async getLayout(userId: string) {
-    const setting = await this.prisma.setting.findUnique({
+    const setting = await this.prisma.setting.findFirst({
       where: { key: `dashboard.layout.${userId}` },
     });
     return {
@@ -393,7 +394,7 @@ export class DashboardService {
     });
 
     await this.prisma.setting.upsert({
-      where: { key: `dashboard.layout.${userId}` },
+      where: { tenantId_key: { tenantId: currentTenantId(), key: `dashboard.layout.${userId}` } },
       create: {
         key: `dashboard.layout.${userId}`,
         value: JSON.stringify(normalized),

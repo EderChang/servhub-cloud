@@ -1,3 +1,4 @@
+import { tenantSingletonId } from '../../common/tenant';
 import { Injectable, NotFoundException } from '@nestjs/common';
 import { Workbook } from 'exceljs';
 import { PrismaService } from '../../prisma/prisma.service';
@@ -176,8 +177,8 @@ export class CostComparisonService {
 
   async getSettings() {
     const setting = await this.prisma.costComparisonSetting.upsert({
-      where: { id: 'default' },
-      create: { id: 'default', ...DEFAULT_SETTINGS },
+      where: { id: tenantSingletonId() },
+      create: { id: tenantSingletonId(), ...DEFAULT_SETTINGS },
       update: {},
     });
     const parsedCategories = fromJsonString<CostComparisonCustomCategory[]>(
@@ -210,9 +211,9 @@ export class CostComparisonService {
         : {}),
     };
     await this.prisma.costComparisonSetting.upsert({
-      where: { id: 'default' },
+      where: { id: tenantSingletonId() },
       create: {
-        id: 'default',
+        id: tenantSingletonId(),
         ...DEFAULT_SETTINGS,
         ...data,
       },

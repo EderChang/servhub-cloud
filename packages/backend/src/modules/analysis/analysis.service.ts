@@ -1,3 +1,4 @@
+import { currentTenantId, tenantSingletonId } from '../../common/tenant';
 import {
   Injectable,
   Logger,
@@ -264,11 +265,14 @@ export class AnalysisService {
   private readonly analysisCache = new Map<string, { value: unknown; expiresAt: number }>();
 
   private async cachedAnalysis<T>(key: string, producer: () => Promise<T>): Promise<T> {
+    // 缓存 key 必须带租户前缀：这些都是全量统计结果，一旦跨租户复用，
+    // A 租户的工单量/质检分会被原样返回给 B 租户，属于最严重的数据泄露。
+    const scopedKey = `${currentTenantId()}::${key}`;
     const now = Date.now();
-    const hit = this.analysisCache.get(key);
+    const hit = this.analysisCache.get(scopedKey);
     if (hit && hit.expiresAt > now) return hit.value as T;
     const value = await producer();
-    this.analysisCache.set(key, { value, expiresAt: now + AnalysisService.ANALYSIS_CACHE_TTL_MS });
+    this.analysisCache.set(scopedKey, { value, expiresAt: now + AnalysisService.ANALYSIS_CACHE_TTL_MS });
     // 条目过多时顺手清掉已过期条目，防止缓存无限增长
     if (this.analysisCache.size > 64) {
       for (const [k, entry] of this.analysisCache) {
@@ -331,7 +335,7 @@ export class AnalysisService {
   }
 
   private async getTicketEntityId(): Promise<string | null> {
-    const entity = await this.prisma.entityDef.findUnique({
+    const entity = await this.prisma.entityDef.findFirst({
       where: { name: 'Ticket' },
       select: { id: true },
     });
@@ -533,7 +537,7 @@ export class AnalysisService {
   async getWorkHoursSetting(): Promise<WorkHoursConfig> {
     try {
       const row = await this.prisma.workHoursSetting.findUnique({
-        where: { id: 'default' },
+        where: { id: tenantSingletonId() },
       });
       if (row) {
         return {
@@ -565,8 +569,8 @@ export class AnalysisService {
       timezone: merged.timezone,
     };
     await this.prisma.workHoursSetting.upsert({
-      where: { id: 'default' },
-      create: { id: 'default', ...data },
+      where: { id: tenantSingletonId() },
+      create: { id: tenantSingletonId(), ...data },
       update: data,
     });
     return merged;

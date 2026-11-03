@@ -140,7 +140,7 @@ async findEntities(query?: PaginationDto) {
   }
 
   async findEntityByName(name: string) {
-    const entity = await this.prisma.entityDef.findUnique({
+    const entity = await this.prisma.entityDef.findFirst({
       where: { name },
       include: {
         fields: { orderBy: { order: 'asc' } },
@@ -161,7 +161,7 @@ async findEntities(query?: PaginationDto) {
   }
 
   async createEntity(dto: CreateEntityDto) {
-    const exists = await this.prisma.entityDef.findUnique({
+    const exists = await this.prisma.entityDef.findFirst({
       where: { name: dto.name },
       select: { id: true },
     });
@@ -196,7 +196,7 @@ async findEntities(query?: PaginationDto) {
 
     // 若修改 name 需校验唯一性
     if (dto.name && dto.name !== entity.name) {
-      const dup = await this.prisma.entityDef.findUnique({
+      const dup = await this.prisma.entityDef.findFirst({
         where: { name: dto.name },
         select: { id: true },
       });

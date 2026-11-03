@@ -109,7 +109,7 @@ async findOne(id: string) {
     };
   }
 async create(dto: CreateTeamDto) {
-    const exists = await this.prisma.team.findUnique({
+    const exists = await this.prisma.team.findFirst({
       where: { name: dto.name },
       select: { id: true },
     });
@@ -147,7 +147,7 @@ async update(id: string, dto: UpdateTeamDto) {
 
     // name 唯一性校验
     if (dto.name !== undefined && dto.name !== team.name) {
-      const existsName = await this.prisma.team.findUnique({
+      const existsName = await this.prisma.team.findFirst({
         where: { name: dto.name },
         select: { id: true },
       });

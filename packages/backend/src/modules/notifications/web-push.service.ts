@@ -1,3 +1,4 @@
+import { currentTenantId } from '../../common/tenant';
 import { Injectable, Logger } from '@nestjs/common';
 import webPush from 'web-push';
 import { PrismaService } from '../../prisma/prisma.service';
@@ -38,12 +39,12 @@ export class WebPushService {
       privateKey = generated.privateKey;
       await this.prisma.$transaction([
         this.prisma.setting.upsert({
-          where: { key: 'webPush.vapid.publicKey' },
+          where: { tenantId_key: { tenantId: currentTenantId(), key: 'webPush.vapid.publicKey' } },
           create: { key: 'webPush.vapid.publicKey', value: publicKey, type: 'string' },
           update: { value: publicKey, type: 'string' },
         }),
         this.prisma.setting.upsert({
-          where: { key: 'webPush.vapid.privateKey' },
+          where: { tenantId_key: { tenantId: currentTenantId(), key: 'webPush.vapid.privateKey' } },
           create: { key: 'webPush.vapid.privateKey', value: privateKey, type: 'string' },
           update: { value: privateKey, type: 'string' },
         }),

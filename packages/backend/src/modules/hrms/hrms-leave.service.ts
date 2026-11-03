@@ -1,3 +1,4 @@
+import { currentTenantId } from '../../common/tenant';
 import {
   BadRequestException,
   ConflictException,
@@ -147,7 +148,7 @@ export class HrmsLeaveService {
       return this.prisma.hrmsLeaveType.update({ where: { id }, data });
     }
     const code = input.code || `custom_${Date.now().toString(36)}`;
-    if (await this.prisma.hrmsLeaveType.findUnique({ where: { code } })) {
+    if (await this.prisma.hrmsLeaveType.findFirst({ where: { code } })) {
       throw new ConflictException('类型编码已存在');
     }
     return this.prisma.hrmsLeaveType.create({
@@ -561,7 +562,7 @@ export class HrmsLeaveService {
     id: string;
     departmentId: string | null;
   }): Promise<string | null> {
-    const exists = await this.prisma.approvalFlow.findUnique({
+    const exists = await this.prisma.approvalFlow.findFirst({
       where: { code: LEAVE_FLOW_CODE },
     });
     if (exists && !exists.deletedAt) return exists.code;
@@ -594,7 +595,7 @@ export class HrmsLeaveService {
       { level: 1, name: '直属审批', approverType: 'user', approverIds },
     ];
     const created = await this.prisma.approvalFlow.upsert({
-      where: { code: LEAVE_FLOW_CODE },
+      where: { tenantId_code: { tenantId: currentTenantId(), code: LEAVE_FLOW_CODE } },
       create: {
         code: LEAVE_FLOW_CODE,
         name: LEAVE_FLOW_NAME,
