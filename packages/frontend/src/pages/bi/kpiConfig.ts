@@ -179,6 +179,34 @@ export function pickMetricKey(
   return keys[0] || preferred;
 }
 
+/**
+ * 读取主体 metrics 里的指标值。
+ *
+ * 后端 subject-list 的 `metrics` 是 `Record<string, number>`（裸数值），
+ * 早期版本曾返回 `{ sum, avg, ... }` 结构。这里同时兼容两种形态：
+ * 只按 `.sum` 取会让所有主体恒为 0，结构分布因此显示「暂无数据」、排行画不出柱子。
+ */
+export function readSubjectMetric(
+  metrics: Record<string, unknown> | null | undefined,
+  key: string,
+): number {
+  if (!metrics || !key) return 0;
+  const raw = metrics[key];
+  if (typeof raw === 'number') return Number.isFinite(raw) ? raw : 0;
+  if (typeof raw === 'string') {
+    const parsed = Number(raw.replace(/[,，\s]/g, ''));
+    return Number.isFinite(parsed) ? parsed : 0;
+  }
+  if (raw && typeof raw === 'object') {
+    // 兼容旧结构：sum 优先，其次 value / avg / total
+    for (const field of ['sum', 'value', 'avg', 'total'] as const) {
+      const parsed = Number((raw as Record<string, unknown>)[field]);
+      if (Number.isFinite(parsed)) return parsed;
+    }
+  }
+  return 0;
+}
+
 export function calculateKpiChange(currentValue: number, previousValue: number | undefined) {
   if (!Number.isFinite(currentValue) || previousValue === undefined || !Number.isFinite(previousValue) || previousValue === 0) {
     return {

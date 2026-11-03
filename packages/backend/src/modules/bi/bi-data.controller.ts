@@ -98,6 +98,8 @@ export class BiDataController {
       query.filters,
       query.datasetId,
       query.projectId,
+      // 前端切换指标时显式指定要聚合的字段，避免字段没被采样推断到时主体指标全为 0
+      query.metricFields,
     );
   }
 

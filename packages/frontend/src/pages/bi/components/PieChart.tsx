@@ -43,14 +43,12 @@ function escapeHtml(text: string): string {
 }
 
 /**
- * 图例名称过长时从中间省略：店铺名的区分信息通常在结尾（华东一店 / 华南二店），
- * 只截尾部会让多个图例看起来一模一样。
+ * 图例名称过长时保留开头、省略结尾。
+ * 主体名的区分信息主要在开头（品牌 / 门店名），中间省略会把品牌一起截掉，
+ * 图例反而分不清是哪个主体；完整名称放在悬浮提示里。
  */
 function truncateLabel(text: string): string {
-  if (text.length <= LEGEND_LABEL_MAX) return text;
-  const head = text.slice(0, Math.ceil((LEGEND_LABEL_MAX - 1) / 2));
-  const tail = text.slice(-Math.floor((LEGEND_LABEL_MAX - 1) / 2));
-  return `${head}…${tail}`;
+  return text.length <= LEGEND_LABEL_MAX ? text : `${text.slice(0, LEGEND_LABEL_MAX - 1)}…`;
 }
 
 export default function PieChart({

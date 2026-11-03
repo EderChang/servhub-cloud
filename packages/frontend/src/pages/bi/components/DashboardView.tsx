@@ -311,6 +311,7 @@ export default function DashboardView({ dashboardType, definition, headerExtra, 
       { field: '__bi_agentName', operator: 'eq', value: selectedAgent } as FilterCondition,
     ];
   }, [activeFilters, selectedShopId, selectedAgent, dashboardType]);
+
   const [widgetDataCache, setWidgetDataCache] = useState<Record<string, any>>({});
   // 全局明细数据（用于默认表格组件）
   const [detailRecords, setDetailRecords] = useState<any[]>([]);
@@ -327,6 +328,19 @@ export default function DashboardView({ dashboardType, definition, headerExtra, 
   const [datasetsLoading, setDatasetsLoading] = useState(false);
   // 全局数据集选择（不传则汇总全部数据集）
   const [selectedDatasetId, setSelectedDatasetId] = useState<string>('');
+
+  // 分析视图切换趋势指标时要按新指标重查，这里把公共查询参数固化下来，
+  // 让子组件复用同一套口径（店铺/日期/筛选/数据集/项目）。
+  const analysisTrendBaseParams = useMemo<Record<string, unknown>>(() => ({
+    shopId: queryShopId,
+    dashboardType,
+    periodType,
+    startDate: effectiveDateRange[0].format('YYYY-MM-DD'),
+    endDate: effectiveDateRange[1].format('YYYY-MM-DD'),
+    filters: queryFilters.length > 0 ? queryFilters : undefined,
+    ...(selectedDatasetId ? { datasetId: selectedDatasetId } : {}),
+    ...(activeProjectId ? { projectId: activeProjectId } : {}),
+  }), [queryShopId, dashboardType, periodType, effectiveDateRange, queryFilters, selectedDatasetId, activeProjectId]);
   const loadFilterOptions = useCallback(async (field: string, search: string) => {
     const result = await biApi.getFilterOptions({
       shopId: queryShopId,
@@ -1845,6 +1859,7 @@ export default function DashboardView({ dashboardType, definition, headerExtra, 
           detailPageSize={detailPageSize}
           availableFields={availableFields}
           periodLabel={periodLabel}
+          trendBaseParams={analysisTrendBaseParams}
           activeFilters={activeFilters}
           selectedShopId={selectedShopId}
           selectedProjectId={selectedProjectId}

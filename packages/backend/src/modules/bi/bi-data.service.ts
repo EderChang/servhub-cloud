@@ -509,6 +509,7 @@ export class BiDataService {
     filters?: FieldFilterItem[],
     datasetId?: string,
     projectId?: string,
+    metricFields?: string[],
   ): Promise<SubjectListResult> {
     if (!shopId) {
       throw new BadRequestException('缺少 shopId 参数');
@@ -528,7 +529,12 @@ export class BiDataService {
     );
 
     const subjectMap = new Map<string, SubjectRankItem>();
-    const numericFields = this.inferNumericFields(records);
+    const inferredFields = this.inferNumericFields(records);
+    // 调用方显式指定指标时并入推断结果：字段在 schema 里是数值，
+    // 但可能因为采样区间内取值稀疏而没被推断到，只靠推断会让主体指标全是 0。
+    const numericFields = metricFields?.length
+      ? Array.from(new Set([...metricFields.filter(Boolean), ...inferredFields]))
+      : inferredFields;
     const subjectRecords = new Map<string, DataRecordWithData[]>();
 
     for (const record of records) {

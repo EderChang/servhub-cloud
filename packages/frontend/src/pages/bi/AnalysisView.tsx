@@ -48,6 +48,7 @@ import {
   calculateKpiChange,
   getPrimaryMetric,
   pickMetricKey,
+  readSubjectMetric,
   resolveKpiConfigs,
   subjectLabelOf,
 } from './kpiConfig';
@@ -68,6 +69,8 @@ import {
   type AnalysisKpiItem,
 } from './analysisState';
 import { exportDashboardSnapshot } from './snapshotExport';
+import { biApi } from '../../api';
+import { biCacheKey, requestWithCache } from './requestCache';
 import './analysis-view.css';
 
 const VIEWS_STORAGE_KEY = 'bi:analysis:views';
@@ -177,6 +180,8 @@ export interface AnalysisViewProps {
   detailPage: number;
   detailPageSize: number;
   availableFields: FilterField[];
+  /** 趋势查询的公共参数（店铺/看板/周期/日期/筛选/数据集/项目），用于按所选指标重新取数 */
+  trendBaseParams?: Record<string, unknown>;
   periodLabel: string;
   activeFilters: FilterCondition[];
   selectedShopId: string;
@@ -205,6 +210,7 @@ export default function AnalysisView(props: AnalysisViewProps) {
     detailTotal,
     detailPage,
     detailPageSize,
+    trendBaseParams,
     onDetailPageChange,
   } = props;
 
@@ -327,6 +333,73 @@ export default function AnalysisView(props: AnalysisViewProps) {
   ), [metricOptions]);
 
   const trendMetricOptions = withMetricFallback(effectiveTrendMetric);
+
+  // ── 趋势图数据：跟随「趋势指标」下拉重新取数 ──
+  // 父级只按默认主指标取了一次趋势；切换指标后必须按新指标重查，
+  // 否则图上画的是别的字段（例如把 0~1 的「三分钟响应率」当成「接待人数」）。
+  const [metricTrendData, setMetricTrendData] = useState<any>(null);
+  const [metricTrendLoading, setMetricTrendLoading] = useState(false);
+
+  useEffect(() => {
+    if (!trendBaseParams || !effectiveTrendMetric) return undefined;
+    const params = { ...trendBaseParams, metricField: effectiveTrendMetric };
+    let cancelled = false;
+    setMetricTrendLoading(true);
+    requestWithCache(
+      biCacheKey('trend', params),
+      () => biApi.getTrend(params),
+    )
+      .then((res) => {
+        if (!cancelled) setMetricTrendData(res);
+      })
+      .catch(() => {
+        if (!cancelled) setMetricTrendData(null);
+      })
+      .finally(() => {
+        if (!cancelled) setMetricTrendLoading(false);
+      });
+    return () => { cancelled = true; };
+  }, [trendBaseParams, effectiveTrendMetric]);
+
+  // 只有指标一致时才用新结果，避免切换瞬间把上一个指标的曲线画在新刻度上
+  const trendSource = metricTrendData?.metricField === effectiveTrendMetric
+    ? metricTrendData
+    : (trendData?.metricField === effectiveTrendMetric ? trendData : null);
+
+  // ── 主体聚合：按结构分布 / 主体排行当前选中的指标取数 ──
+  // 父级只按默认口径取过一次主体列表；这里显式带上当前指标重新聚合，
+  // 保证切换指标后两张图都有值（字段没被采样推断到时后端也能算）。
+  const [metricSubjectList, setMetricSubjectList] = useState<any[] | null>(null);
+  useEffect(() => {
+    if (!trendBaseParams) return undefined;
+    const metricFields = [effectivePieMetric, effectiveRankMetric].filter(Boolean);
+    if (metricFields.length === 0) return undefined;
+    const params = {
+      ...trendBaseParams,
+      limit: 50,
+      offset: 0,
+      sortBy: effectiveRankMetric,
+      sortOrder: 'desc',
+      metricFields,
+    };
+    let cancelled = false;
+    requestWithCache(
+      biCacheKey('subjectList', params),
+      () => biApi.getSubjectList(params),
+    )
+      .then((res: any) => {
+        if (!cancelled) setMetricSubjectList(Array.isArray(res?.items) ? res.items : null);
+      })
+      .catch(() => {
+        if (!cancelled) setMetricSubjectList(null);
+      });
+    return () => { cancelled = true; };
+  }, [trendBaseParams, effectivePieMetric, effectiveRankMetric]);
+
+  // 新结果没回来之前先用父级那份，避免图表闪空
+  const subjectRows = metricSubjectList && metricSubjectList.length > 0
+    ? metricSubjectList
+    : subjectList;
   const pieMetricOptions = withMetricFallback(effectivePieMetric);
   const rankMetricOptions = withMetricFallback(effectiveRankMetric);
 
@@ -409,10 +482,10 @@ export default function AnalysisView(props: AnalysisViewProps) {
   };
 
   const pieData = useMemo(() => {
-    const rows = [...subjectList]
+    const rows = [...subjectRows]
       .map((subject) => ({
         name: subject.subjectName || subject.subjectKey || '未命名',
-        value: Number(subject.metrics?.[effectivePieMetric]?.sum ?? 0),
+        value: readSubjectMetric(subject.metrics, effectivePieMetric),
       }))
       .filter((item) => Number.isFinite(item.value) && item.value > 0)
       .sort((a, b) => b.value - a.value);
@@ -423,14 +496,14 @@ export default function AnalysisView(props: AnalysisViewProps) {
     return othersTotal > 0
       ? [...top, { name: `其他 ${rest.length} 个${subjectLabel}`, value: othersTotal }]
       : top;
-  }, [subjectList, effectivePieMetric, subjectLabel]);
+  }, [subjectRows, effectivePieMetric, subjectLabel]);
 
   /** 把某个指标在主体列表里的全部取值取出来，用于判断百分比口径 */
   const subjectMetricValues = useCallback((metricKey: string) => (
-    (subjectList ?? [])
-      .map((subject) => Number(subject.metrics?.[metricKey]?.sum ?? 0))
+    (subjectRows ?? [])
+      .map((subject) => readSubjectMetric(subject.metrics, metricKey))
       .filter((value) => Number.isFinite(value))
-  ), [subjectList]);
+  ), [subjectRows]);
 
   const metricHintOf = useCallback((field: string, values: number[]): MetricFormatHint => {
     const meta = availableFields.find((item) => item.value === field);
@@ -442,16 +515,24 @@ export default function AnalysisView(props: AnalysisViewProps) {
     };
   }, [availableFields, metricLabel]);
 
+  // 不分组时后端把系列命名为「总计」，图例看不出是哪个指标，这里换成指标名
+  const trendChartSeries = useMemo(
+    () => (trendSource?.series ?? []).map((item: any) => (
+      item?.name === '总计' ? { ...item, name: metricLabel(effectiveTrendMetric) } : item
+    )),
+    [trendSource, effectiveTrendMetric, metricLabel],
+  );
+
   // 趋势 / 结构 / 排行三张图各自按当前指标字段格式化坐标轴与提示框
   const trendMetricHint = useMemo<MetricFormatHint>(() => {
     const values: number[] = [];
-    for (const item of trendData?.series ?? []) {
+    for (const item of trendSource?.series ?? []) {
       for (const value of item?.data ?? []) {
         if (Number.isFinite(Number(value))) values.push(Number(value));
       }
     }
     return metricHintOf(effectiveTrendMetric, values);
-  }, [trendData, effectiveTrendMetric, metricHintOf]);
+  }, [trendSource, effectiveTrendMetric, metricHintOf]);
 
   const pieMetricHint = useMemo<MetricFormatHint>(
     () => metricHintOf(effectivePieMetric, subjectMetricValues(effectivePieMetric)),
@@ -464,10 +545,10 @@ export default function AnalysisView(props: AnalysisViewProps) {
   );
 
   const rankData = useMemo(() => {
-    const rows = subjectList
+    const rows = subjectRows
       .map((subject) => ({
         name: subject.subjectName || subject.subjectKey || '未命名',
-        value: Number(subject.metrics?.[effectiveRankMetric]?.sum ?? 0),
+        value: readSubjectMetric(subject.metrics, effectiveRankMetric),
       }))
       .filter((item) => Number.isFinite(item.value))
       .sort((a, b) => b.value - a.value)
@@ -476,7 +557,7 @@ export default function AnalysisView(props: AnalysisViewProps) {
       categories: rows.map((row) => row.name),
       series: [{ name: metricLabel(effectiveRankMetric), data: rows.map((row) => row.value) }],
     };
-  }, [subjectList, effectiveRankMetric, metricLabel]);
+  }, [subjectRows, effectiveRankMetric, metricLabel]);
 
   const anomalyRows = useMemo(() => (anomalyData?.anomalies || []).slice(0, 50), [anomalyData]);
 
@@ -534,7 +615,7 @@ export default function AnalysisView(props: AnalysisViewProps) {
           dataIndex: key,
           key,
           width: detailColWidths[key] ?? (numeric ? 120 : 160),
-          align: numeric ? 'right' as const : 'left' as const,
+          align: 'center' as const,
           sorter: (left: any, right: any) => compareCellValues(left?.[key], right?.[key]),
           sortOrder: detailSort.key === key ? (detailSort.order ?? null) : undefined,
           render: (value: unknown) => formatTableValue(value, { percent: detailPercentModes.get(key) }),
@@ -907,20 +988,20 @@ export default function AnalysisView(props: AnalysisViewProps) {
             {trendChartType === 'bar' ? (
               <BarChart
                 plain
-                categories={trendData?.categories || []}
-                series={trendData?.series || []}
+                categories={trendSource?.categories || []}
+                series={trendChartSeries}
                 metric={trendMetricHint}
-                loading={loading}
+                loading={loading || metricTrendLoading}
               />
             ) : (
               <LineChart
                 plain
-                categories={trendData?.categories || []}
-                series={trendData?.series || []}
+                categories={trendSource?.categories || []}
+                series={trendChartSeries}
                 area={trendChartType === 'area'}
                 showArea={trendChartType === 'area'}
                 metric={trendMetricHint}
-                loading={loading}
+                loading={loading || metricTrendLoading}
               />
             )}
           </div>
@@ -1027,33 +1108,43 @@ export default function AnalysisView(props: AnalysisViewProps) {
             ) : (
               <Table
                 size="small"
+                // 面板会随窗口宽度伸缩：列宽给百分比（fixed 布局），跟着容器一起缩放，
+                // 不再用固定 px 把后几列挤到显示不全。
+                tableLayout="fixed"
                 rowKey={(row: any, index) => `${row.date}-${row.subjectKey}-${row.field}-${index}`}
                 dataSource={anomalyRows}
                 pagination={false}
                 scroll={{ y: 250 }}
                 columns={[
-                  { title: '日期', dataIndex: 'date', width: 110 },
-                  { title: subjectLabel, dataIndex: 'subjectName', width: 140, render: (value: unknown) => value || '全部' },
+                  { title: '日期', dataIndex: 'date', width: '23%', ellipsis: true },
+                  { title: subjectLabel, dataIndex: 'subjectName', width: '15%', ellipsis: true, render: (value: unknown) => value || '全部' },
                   {
                     title: '指标',
                     dataIndex: 'field',
+                    width: '22%',
+                    ellipsis: true,
                     render: (value: string) => <Tag color="blue">{value}</Tag>,
                   },
                   {
                     title: '当前值',
                     dataIndex: 'currentValue',
+                    width: '13%',
                     align: 'right',
+                    ellipsis: true,
                     render: (value: number) => formatTableValue(Number(value?.toFixed?.(2) ?? value)),
                   },
                   {
                     title: '上期值',
                     dataIndex: 'previousValue',
+                    width: '13%',
                     align: 'right',
+                    ellipsis: true,
                     render: (value: number) => formatTableValue(Number(value?.toFixed?.(2) ?? value)),
                   },
                   {
                     title: '变化',
                     dataIndex: 'changePercent',
+                    width: '14%',
                     align: 'right',
                     render: (value: number, row: any) => (
                       <span className={row.direction === 'up' ? 'bi-v2-delta bi-v2-delta--up' : 'bi-v2-delta bi-v2-delta--down'}>

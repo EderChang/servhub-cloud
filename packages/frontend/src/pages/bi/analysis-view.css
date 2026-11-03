@@ -224,6 +224,8 @@
 .bi-v2-panel--detail .ant-table-wrapper .ant-table .ant-table-container table > tbody > tr > td {
   white-space: nowrap !important;
   overflow: visible !important;
+  /* 明细数据统一居中，数值不再靠右 */
+  text-align: center !important;
 }
 /* 明细表头字段名居中 + 不换行（antd v5 用 CSS-in-JS 生成更高优先级选择器，必须加具体路径） */
 .bi-v2-panel--detail .ant-table-wrapper .ant-table .ant-table-container table > thead > tr > th.ant-table-cell,
@@ -232,11 +234,20 @@
   white-space: nowrap !important;
 }
 
+/* 异常波动：列宽用百分比跟随面板缩放，单元格内容一律不换行，
+   否则「变化」列的百分比图标和数字会被挤成两行。 */
+.bi-v2-panel--anomaly .ant-table-wrapper .ant-table .ant-table-container table > tbody > tr > td,
+.bi-v2-panel--anomaly .ant-table-wrapper .ant-table .ant-table-container table > thead > tr > th {
+  white-space: nowrap !important;
+  font-size: 12px;
+}
+
 .bi-v2-delta {
   display: inline-flex;
   align-items: center;
   gap: 2px;
   font-variant-numeric: tabular-nums;
+  white-space: nowrap;
 }
 
 .bi-v2-delta--up { color: #f5222d; }
