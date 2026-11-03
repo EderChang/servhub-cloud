@@ -1,6 +1,13 @@
 import { useMemo } from 'react';
 import { Card, Empty, theme } from 'antd';
 import VisibleEChart from './VisibleEChart';
+import {
+  createAxisFormatter,
+  createValueFormatter,
+  estimateTextWidth,
+  resolveAxisTickLabels,
+  type MetricFormatHint,
+} from '../chartFormat';
 
 interface LineChartProps {
   title?: string;
@@ -17,6 +24,8 @@ interface LineChartProps {
   height?: number | string;
   loading?: boolean;
   yAxisFormatter?: (value: number) => string;
+  /** 当前指标字段的类型信息，用于坐标轴按字段自适应（金额 / 百分比 / 计数） */
+  metric?: MetricFormatHint;
   /** 由外层卡片承载标题与操作时使用，仅渲染图表本体 */
   plain?: boolean;
 }
@@ -43,9 +52,35 @@ export default function LineChart({
   height = '100%',
   loading = false,
   yAxisFormatter,
+  metric,
   plain = false,
 }: LineChartProps) {
   const { token } = theme.useToken();
+
+  // 坐标轴刻度按当前指标字段自适应：百分比字段出百分数，金额上亿出「亿」，
+  // 小数量级保留小数，不再统一按「万」处理。
+  const axisFormatter = useMemo(
+    () => yAxisFormatter ?? createAxisFormatter(metric),
+    [yAxisFormatter, metric],
+  );
+  const formatValue = useMemo(
+    () => createValueFormatter(metric),
+    [metric],
+  );
+
+  // 左侧刻度宽度按格式化后的最长文本算，避免「1234.6万」被 50px 的固定边距截断
+  const gridLeft = useMemo(() => {
+    const values: number[] = [];
+    for (const item of series ?? []) {
+      for (const value of item.data ?? []) {
+        if (Number.isFinite(value)) values.push(Number(value));
+      }
+    }
+    const labels = resolveAxisTickLabels(values, axisFormatter);
+    const widest = labels.reduce((width, label) => Math.max(width, estimateTextWidth(label)), 0);
+    return Math.min(96, Math.max(44, widest + 16));
+  }, [series, axisFormatter]);
+
   const option = useMemo(() => {
     if (!categories || categories.length === 0 || !series || series.length === 0) {
       return {};
@@ -64,6 +99,8 @@ export default function LineChart({
         backgroundColor: 'rgba(15, 23, 42, 0.94)',
         borderWidth: 0,
         textStyle: { color: '#fff' },
+        // 提示框保留完整数值（带千分位 / 百分比），刻度才做缩写
+        valueFormatter: (value: unknown) => formatValue(Number(value)),
         axisPointer: {
           type: 'cross',
           label: {
@@ -80,7 +117,7 @@ export default function LineChart({
         textStyle: { color: token.colorTextSecondary },
       },
       grid: {
-        left: 50,
+        left: gridLeft,
         right: 20,
         top: 40,
         bottom: 40,
@@ -93,6 +130,7 @@ export default function LineChart({
           rotate: xAxisLabelRotate,
           fontSize: 11,
           color: token.colorTextSecondary,
+          hideOverlap: true,
         },
         axisTick: { show: false },
         axisLine: { lineStyle: { color: token.colorBorderSecondary } },
@@ -103,7 +141,7 @@ export default function LineChart({
         axisTick: { show: false },
         axisLabel: {
           color: token.colorTextSecondary,
-          formatter: yAxisFormatter || ((v: number) => (v >= 10000 ? `${(v / 10000).toFixed(1)}万` : v)),
+          formatter: axisFormatter,
         },
         splitLine: {
           lineStyle: {
@@ -147,7 +185,7 @@ export default function LineChart({
         };
       }),
     };
-  }, [categories, series, xAxisLabelRotate, smooth, showArea, area, yAxisFormatter, token]);
+  }, [categories, series, xAxisLabelRotate, smooth, showArea, area, axisFormatter, formatValue, gridLeft, token]);
 
   const hasData = categories.length > 0 && series.length > 0 && series.some((s) => s.data.length > 0);
 

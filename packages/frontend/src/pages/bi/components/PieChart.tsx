@@ -1,6 +1,7 @@
 import { useMemo } from 'react';
 import { Card, Empty, theme } from 'antd';
 import VisibleEChart from './VisibleEChart';
+import { createValueFormatter, formatMetricNumber, type MetricFormatHint } from '../chartFormat';
 
 interface PieChartProps {
   title?: string;
@@ -9,10 +10,16 @@ interface PieChartProps {
     value: number;
   }>;
   radius?: [string, string];
+  /** 饼图中心位置，给底部图例留出空间；默认略偏上 */
+  center?: [string, string];
   roseType?: boolean;
   height?: number | string;
   loading?: boolean;
   color?: string[];
+  /** 当前指标字段的类型信息，用于中心合计与提示框按字段格式化 */
+  metric?: MetricFormatHint;
+  /** 环形中心的合计文案，默认「合计」 */
+  totalLabel?: string;
   /** 由外层卡片承载标题与操作时使用，仅渲染图表本体 */
   plain?: boolean;
 }
@@ -28,17 +35,40 @@ const DEFAULT_COLORS = [
   '#2f54eb',
 ];
 
+/** 图例最多显示的字数：再长就把图例撑到环上，完整名称放在提示框里 */
+const LEGEND_LABEL_MAX = 12;
+
+function escapeHtml(text: string): string {
+  return text.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
+}
+
+/**
+ * 图例名称过长时从中间省略：店铺名的区分信息通常在结尾（华东一店 / 华南二店），
+ * 只截尾部会让多个图例看起来一模一样。
+ */
+function truncateLabel(text: string): string {
+  if (text.length <= LEGEND_LABEL_MAX) return text;
+  const head = text.slice(0, Math.ceil((LEGEND_LABEL_MAX - 1) / 2));
+  const tail = text.slice(-Math.floor((LEGEND_LABEL_MAX - 1) / 2));
+  return `${head}…${tail}`;
+}
+
 export default function PieChart({
   title,
   data,
   radius = ['40%', '70%'],
+  center = ['50%', '44%'],
   roseType = false,
   height = '100%',
   loading = false,
   color,
+  metric,
+  totalLabel = '合计',
   plain = false,
 }: PieChartProps) {
   const { token } = theme.useToken();
+  const formatValue = useMemo(() => createValueFormatter(metric), [metric]);
+
   const option = useMemo(() => {
     if (!data || data.length === 0) {
       return {};
@@ -52,7 +82,13 @@ export default function PieChart({
       animationEasing: 'cubicOut',
       tooltip: {
         trigger: 'item',
-        formatter: '{b}: {c} ({d}%)',
+        // 提示框显示完整名称与完整数值，图例里被截断的名称在这里能看全
+        formatter: (params: any) => {
+          const rawValue = Array.isArray(params.value) ? params.value[0] : params.value;
+          const name = escapeHtml(String(params.name ?? ''));
+          const percent = Number(params.percent ?? 0);
+          return `${name}<br/>${formatValue(Number(rawValue))}（${percent.toFixed(1)}%）`;
+        },
         // 与折线图一致：挂到 body，避免被卡片 overflow 裁掉
         confine: false,
         appendToBody: true,
@@ -63,30 +99,21 @@ export default function PieChart({
       },
       legend: {
         bottom: 0,
-        type: 'scroll',
-        textStyle: { color: token.colorTextSecondary },
+        // 不加 type:scroll：结构分布面板窄，滚动图例一次只能看到两三项，
+        // 改为自动换行，8 个主体能在底部完整铺开
+        icon: 'circle',
+        itemWidth: 8,
+        itemHeight: 8,
+        itemGap: 10,
+        textStyle: { color: token.colorTextSecondary, fontSize: 11 },
+        formatter: (name: string) => truncateLabel(name),
       },
       color: color || DEFAULT_COLORS,
-      graphic: radius[0] !== '0%'
-        ? {
-            type: 'text',
-            left: 'center',
-            top: 'middle',
-            silent: true,
-            style: {
-              text: `{value|${total.toLocaleString('zh-CN')}}\n{label|总计}`,
-              align: 'center',
-              verticalAlign: 'middle',
-              rich: {
-                value: { fill: token.colorText, fontSize: 18, fontWeight: 700, lineHeight: 25 },
-                label: { fill: token.colorTextSecondary, fontSize: 12, fontWeight: 400, lineHeight: 18 },
-              },
-            },
-          }
-        : undefined,
       series: [
         {
           type: 'pie',
+          // 中心可调，给底部图例留出空间，避免环体与图例重叠
+          center,
           radius,
           roseType,
           avoidLabelOverlap: false,
@@ -103,15 +130,33 @@ export default function PieChart({
             scaleSize: 8,
             label: {
               show: true,
-              fontSize: 14,
+              fontSize: 12,
               fontWeight: 'bold',
             },
           },
           data,
         },
       ],
+      graphic: radius[0] !== '0%'
+        ? {
+            type: 'text',
+            left: 'center',
+            top: center[1],
+            silent: true,
+            style: {
+              // 合计按指标口径缩写（1.2亿 / 88.5% / 1,234），长数字不再撑破环心
+              text: `{value|${formatMetricNumber(total, { compact: true })}}\n{label|${totalLabel}}`,
+              align: 'center',
+              verticalAlign: 'middle',
+              rich: {
+                value: { fill: token.colorText, fontSize: 18, fontWeight: 700, lineHeight: 25 },
+                label: { fill: token.colorTextSecondary, fontSize: 12, fontWeight: 400, lineHeight: 18 },
+              },
+            },
+          }
+        : undefined,
     };
-  }, [data, radius, roseType, color, token]);
+  }, [data, radius, center, roseType, color, metric, totalLabel, formatValue, token]);
 
   const hasData = data.length > 0 && data.some((item) => item.value > 0);
 

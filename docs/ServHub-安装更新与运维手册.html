@@ -85,7 +85,7 @@
         <div class="eyebrow">SERVHUB OPERATIONS HANDBOOK</div>
         <h1>安装、更新、备份恢复<br>与后期维护手册</h1>
         <p class="lead">面向 ServHub 生产服务器管理员，覆盖从新服务器部署到版本更新、日常巡检、数据保护、故障定位和应急恢复的完整生命周期。</p>
-        <div class="badge-row"><span class="badge">版本日期：2026-08-24</span><span class="badge">默认目录：/opt/sverhub</span><span class="badge">主站端口：8090</span><span class="badge">Docker Compose</span><span class="badge">PostgreSQL 16</span></div>
+        <div class="badge-row"><span class="badge">版本日期：2026-11-03</span><span class="badge">默认目录：/opt/sverhub</span><span class="badge">主站端口：8090</span><span class="badge">Docker Compose</span><span class="badge">PostgreSQL 16</span></div>
         <div class="quick-grid">
           <div class="quick"><b>安装</b><span>准备授权 Secret，运行设置向导或 deploy.sh，一次部署四项核心服务。</span></div>
           <div class="quick"><b>更新</b><span>先备份、记录提交号，再使用 fast-forward 拉取并重新构建。</span></div>
@@ -236,7 +236,7 @@ git credential-cache exit
 curl -fsS http://127.0.0.1:8090/api/health
 docker compose --project-name servhub --env-file .env.production -f docker-compose.yml logs --tail=120 backend
 docker compose --project-name servhub --env-file .env.production -f docker-compose.yml logs --tail=80 frontend</code></pre></div>
-        <ul class="checklist"><li>登录、刷新令牌和权限验证正常。</li><li>数据库没有 Prisma 同步错误。</li><li>新旧核心业务页面均可打开。</li><li>附件、邮件、BI 查询和后台任务正常。</li><li>浏览器强制刷新后资源版本正确。</li></ul>
+        <ul class="checklist"><li>登录、刷新令牌和权限验证正常。</li><li>数据库没有 Prisma 同步错误。</li><li>新旧核心业务页面均可打开。</li><li>附件、邮件、BI 查询和后台任务正常。</li><li>浏览器强制刷新后资源版本正确。</li><li>BI 分析视图的趋势、结构分布、主体排行三张图显示正常（刻度单位随指标自适应、长主体名不截断、饼图与图例不重叠）。</li></ul>
         <h3>5.5 只重建单个服务</h3>
         <div class="code-wrap"><button class="copy" type="button">复制</button><pre><code># 只更新前端
 docker compose --project-name servhub --env-file .env.production -f docker-compose.yml up -d --build --no-deps frontend
@@ -379,6 +379,23 @@ docker compose --project-name servhub --env-file .env.production -f docker-compo
         </ul>
         <div class="note"><strong>更新后检查：</strong>重新部署后打开客服运营总览，分别验证全部店铺、单店铺、团队筛选和字段映射；如状态显示为英文，先确认前端构建产物已更新。</div>
 
+        <h3>8.6 BI 分析视图图表显示规范</h3>
+        <p>分析视图中的趋势分析、结构分布、主体排行共用一套图表渲染逻辑，坐标轴与提示框会按当前选中的指标字段自适应，不再统一按「万」显示。字段类型来自 BI 字段映射，取值来自当前查询结果。</p>
+        <div class="table-scroll"><table><thead><tr><th>指标形态</th><th>识别依据</th><th>坐标轴刻度</th><th>悬浮提示</th></tr></thead><tbody>
+          <tr><td>金额 / 计数（≥ 1 亿）</td><td>数值量级</td><td><code>1.23亿</code></td><td><code>123,456,789</code></td></tr>
+          <tr><td>金额 / 计数（≥ 1 万）</td><td>数值量级</td><td><code>1234.6万</code></td><td><code>12,345,678</code></td></tr>
+          <tr><td>百分比（存比例 0~1）</td><td>字段类型 percent，取值 ≤ 1.5</td><td><code>12.5%</code></td><td><code>12.5%</code></td></tr>
+          <tr><td>百分比（已是百分数）</td><td>字段类型 percent，取值 &gt; 1.5 或源数据带 %</td><td><code>88.5%</code></td><td><code>88.5%</code></td></tr>
+          <tr><td>小数率（&lt; 1）</td><td>非百分比字段</td><td><code>0.033</code></td><td><code>0.0333</code></td></tr>
+        </tbody></table></div>
+        <ul>
+          <li><strong>趋势分析</strong>：纵轴刻度随指标口径变化，横轴日期过多时自动隐藏重叠标签；切换指标下拉后立即重新计算，无需刷新页面。</li>
+          <li><strong>主体排行</strong>：数值最大的主体固定显示在最上方；过长的店铺名按宽度自动换行并完整显示，不再被画布裁切；鼠标悬浮可看到全名与完整数值。</li>
+          <li><strong>结构分布</strong>：只展示占比前 8 的主体，其余合并为「其他 N 个主体」，环心合计与各项占比之和一致；图例名称过长时从中间省略并保留结尾（如「华东一店 / 华南二店」），悬浮可看全名。</li>
+        </ul>
+        <div class="note"><strong>更新后检查：</strong>打开 BI 看板 → 分析视图，依次切换趋势指标（金额类 / 百分比类）、查看主体排行最长的主体名称、核对结构分布环心合计与图例条目。</div>
+        <div class="warning"><strong>刻度仍是旧格式时：</strong>优先怀疑前端静态资源没有更新，而不是数据问题。依次执行浏览器强制刷新、确认前端镜像已重建（见 5.5）、清理外层 CDN 对 <code>index.html</code> 的缓存。若单个指标仍显示为普通小数，检查 BI 字段映射中该列的字段类型是否标记为百分比。</div>
+
         <h2 id="security">9. 安全运维</h2>
         <ul><li>主站优先通过 HTTPS 反向代理提供服务，不直接暴露数据库端口。</li><li><code>.env.production</code>、<code>.secrets</code> 和备份目录权限设为 600/700。</li><li>管理员密码、Gitee Token、SMTP 密码和授权 Secret 不进入聊天、工单截图或 Git。</li><li>安装向导端口只在安装期间对单个管理 IP 开放。</li><li>定期轮换管理员密码、API Token、JWT 和邮件密钥。</li><li>JWT 密钥轮换会使现有登录会话失效，应提前通知用户。</li><li>备份必须异地、加密并经过恢复验证。</li></ul>
         <h3>9.1 数据库密码轮换</h3>
@@ -454,6 +471,10 @@ docker compose --project-name servhub --env-file .env.production -f docker-compo
         <div class="fault"><h4>10.19 页面接口超时</h4><p><span class="label">检查</span>数据库慢查询、BI 数据量、CPU/内存、后端日志和外层代理超时。容器 Nginx API 读取超时为 300 秒，外层代理也应匹配业务需要。</p></div>
         <div class="fault"><h4>10.20 容器状态正常但业务数据异常</h4><p><span class="label">处理</span>立即停止自动更新和清理任务，记录时间范围，备份当前数据库，核对最近导入、同步、字段映射、权限和操作日志。不要先恢复旧备份覆盖证据。</p></div>
 
+        <div class="fault"><h4>10.21 BI 图表刻度单位不对、主体名被截断、饼图与图例重叠</h4><p><span class="label">原因</span>多为前端静态资源未更新（浏览器缓存、CDN、前端镜像未重建）；少数是字段映射把百分比列当成普通数值，或数据集中主体名称过长。</p><div class="code-wrap"><button class="copy" type="button">复制</button><pre><code>cd /opt/sverhub
+git rev-parse HEAD
+docker compose --project-name servhub --env-file .env.production -f docker-compose.yml up -d --build --no-deps frontend
+docker compose --project-name servhub --env-file .env.production -f docker-compose.yml logs --tail=80 frontend</code></pre></div><p>随后强制刷新浏览器。仍异常时，在分析视图各面板点「数据来源」核对指标字段与接口参数；百分比指标需在 BI 字段映射中把该列类型设为 percent，否则会按普通数值显示。</p></div>
         <h2 id="incident">11. 故障应急流程</h2>
         <ol><li><strong>确认影响：</strong>记录开始时间、受影响用户、页面、接口和数据范围。</li><li><strong>先止损：</strong>必要时停止后端或相关同步任务，避免继续写入错误数据。</li><li><strong>保留现场：</strong>保存容器状态、日志、版本号、磁盘和内存信息。</li><li><strong>分层定位：</strong>入口/证书 → 前端/Nginx → 后端 → 数据库 → 授权/第三方 → 主机资源。</li><li><strong>恢复服务：</strong>优先选择影响最小的配置修复或单服务重建；需要回滚时按第 6 章执行。</li><li><strong>业务验证：</strong>技术健康不等于业务恢复，必须验证关键流程和数据。</li><li><strong>复盘：</strong>记录根因、影响、修复、预防措施和负责人。</li></ol>
         <h3>11.1 一键采集非敏感故障信息</h3>
@@ -517,7 +538,7 @@ npm run db:seed
           <tr><td>停止并保留数据</td><td><code>docker compose --project-name servhub --env-file .env.production -f docker-compose.yml down</code></td></tr>
         </tbody></table></div>
         <div class="danger"><strong>最后提醒：</strong>不要执行 <code>docker compose down -v</code>。其中 <code>-v</code> 会删除数据库、附件和授权数据卷，属于不可逆的数据清除操作。</div>
-        <div class="footer">客策 ServHub 客服一体化平台 · 安装、更新与运维手册 · 版本日期 2026-08-24</div>
+        <div class="footer">客策 ServHub 客服一体化平台 · 安装、更新与运维手册 · 版本日期 2026-11-03</div>
       </article>
     </main>
   </div>

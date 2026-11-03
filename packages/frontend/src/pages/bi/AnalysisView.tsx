@@ -52,6 +52,7 @@ import {
   subjectLabelOf,
 } from './kpiConfig';
 import { flattenDetailRecord, formatTableValue, isNumericTableValue, pickDetailFieldKeys, resolvePercentMode } from './tableFormat';
+import type { MetricFormatHint } from './chartFormat';
 import {
   compareCellValues,
   normalizeColumnSettings,
@@ -407,16 +408,60 @@ export default function AnalysisView(props: AnalysisViewProps) {
     ]);
   };
 
-  const pieData = useMemo(() => (
-    [...subjectList]
+  const pieData = useMemo(() => {
+    const rows = [...subjectList]
       .map((subject) => ({
         name: subject.subjectName || subject.subjectKey || '未命名',
         value: Number(subject.metrics?.[effectivePieMetric]?.sum ?? 0),
       }))
       .filter((item) => Number.isFinite(item.value) && item.value > 0)
-      .sort((a, b) => b.value - a.value)
-      .slice(0, 8)
-  ), [subjectList, effectivePieMetric]);
+      .sort((a, b) => b.value - a.value);
+    const top = rows.slice(0, 8);
+    // 前 8 名之外的主体合并成「其他」，否则环图占比之和与中心的合计对不上
+    const rest = rows.slice(8);
+    const othersTotal = rest.reduce((sum, item) => sum + item.value, 0);
+    return othersTotal > 0
+      ? [...top, { name: `其他 ${rest.length} 个${subjectLabel}`, value: othersTotal }]
+      : top;
+  }, [subjectList, effectivePieMetric, subjectLabel]);
+
+  /** 把某个指标在主体列表里的全部取值取出来，用于判断百分比口径 */
+  const subjectMetricValues = useCallback((metricKey: string) => (
+    (subjectList ?? [])
+      .map((subject) => Number(subject.metrics?.[metricKey]?.sum ?? 0))
+      .filter((value) => Number.isFinite(value))
+  ), [subjectList]);
+
+  const metricHintOf = useCallback((field: string, values: number[]): MetricFormatHint => {
+    const meta = availableFields.find((item) => item.value === field);
+    return {
+      label: meta?.label ?? metricLabel(field),
+      fieldType: meta?.fieldType,
+      numericStats: meta?.numericStats ?? null,
+      values,
+    };
+  }, [availableFields, metricLabel]);
+
+  // 趋势 / 结构 / 排行三张图各自按当前指标字段格式化坐标轴与提示框
+  const trendMetricHint = useMemo<MetricFormatHint>(() => {
+    const values: number[] = [];
+    for (const item of trendData?.series ?? []) {
+      for (const value of item?.data ?? []) {
+        if (Number.isFinite(Number(value))) values.push(Number(value));
+      }
+    }
+    return metricHintOf(effectiveTrendMetric, values);
+  }, [trendData, effectiveTrendMetric, metricHintOf]);
+
+  const pieMetricHint = useMemo<MetricFormatHint>(
+    () => metricHintOf(effectivePieMetric, subjectMetricValues(effectivePieMetric)),
+    [metricHintOf, effectivePieMetric, subjectMetricValues],
+  );
+
+  const rankMetricHint = useMemo<MetricFormatHint>(
+    () => metricHintOf(effectiveRankMetric, subjectMetricValues(effectiveRankMetric)),
+    [metricHintOf, effectiveRankMetric, subjectMetricValues],
+  );
 
   const rankData = useMemo(() => {
     const rows = subjectList
@@ -864,6 +909,7 @@ export default function AnalysisView(props: AnalysisViewProps) {
                 plain
                 categories={trendData?.categories || []}
                 series={trendData?.series || []}
+                metric={trendMetricHint}
                 loading={loading}
               />
             ) : (
@@ -873,6 +919,7 @@ export default function AnalysisView(props: AnalysisViewProps) {
                 series={trendData?.series || []}
                 area={trendChartType === 'area'}
                 showArea={trendChartType === 'area'}
+                metric={trendMetricHint}
                 loading={loading}
               />
             )}
@@ -902,7 +949,15 @@ export default function AnalysisView(props: AnalysisViewProps) {
             </div>
           </div>
           <div className="bi-v2-chart-body">
-            <PieChart plain data={pieData} loading={loading} />
+            <PieChart
+              plain
+              data={pieData}
+              metric={pieMetricHint}
+              // 结构分布面板窄而矮：环体收小并上移，底部图例换行后不会压到环上
+              center={['50%', '40%']}
+              radius={['32%', '58%']}
+              loading={loading}
+            />
           </div>
         </section>
       );
@@ -929,7 +984,15 @@ export default function AnalysisView(props: AnalysisViewProps) {
             </div>
           </div>
           <div className="bi-v2-chart-body">
-            <BarChart plain horizontal categories={rankData.categories} series={rankData.series} loading={loading} />
+            <BarChart
+              plain
+              horizontal
+              inverseCategories
+              categories={rankData.categories}
+              series={rankData.series}
+              metric={rankMetricHint}
+              loading={loading}
+            />
           </div>
         </section>
       );
