@@ -1,10 +1,9 @@
-import {
-  useEffect,
-  useMemo,
-  useState,
-  type CSSProperties,
-  type PointerEvent as ReactPointerEvent,
-} from 'react';
+import { useEffect, useMemo, useState, type CSSProperties } from 'react';
+
+/** 启动阶段：身份校验 → 权限加载 → 组件预热 */
+export type StartupStage = 'identity' | 'permission' | 'warmup' | 'done';
+
+type StepState = 'done' | 'active' | 'pending';
 
 interface StartupLoadingMaskProps {
   visible: boolean;
@@ -12,9 +11,23 @@ interface StartupLoadingMaskProps {
   status?: string;
   detail?: string;
   progress?: number;
+  stage?: StartupStage;
 }
 
-const EXIT_DURATION_MS = 460;
+const EXIT_DURATION_MS = 420;
+
+const STEPS = ['身份校验', '权限加载', '组件预热'] as const;
+const STAGE_INDEX: Record<StartupStage, number> = {
+  identity: 0,
+  permission: 1,
+  warmup: 2,
+  done: STEPS.length,
+};
+const STATE_TEXT: Record<StepState, string> = {
+  done: '已完成',
+  active: '进行中',
+  pending: '待处理',
+};
 
 export default function StartupLoadingMask({
   visible,
@@ -22,6 +35,7 @@ export default function StartupLoadingMask({
   status = '正在启动企业服务工作台',
   detail = '正在加载安全组件与页面资源',
   progress = 18,
+  stage = 'identity',
 }: StartupLoadingMaskProps) {
   const [rendered, setRendered] = useState(visible);
 
@@ -35,30 +49,13 @@ export default function StartupLoadingMask({
   }, [visible]);
 
   const safeProgress = useMemo(
-    () => Math.max(6, Math.min(100, Math.round(progress))),
+    () => Math.max(4, Math.min(100, Math.round(progress))),
     [progress],
   );
 
+  const doneCount = Math.min(STAGE_INDEX[stage] ?? 0, STEPS.length);
+
   if (!rendered) return null;
-
-  const handlePointerMove = (event: ReactPointerEvent<HTMLDivElement>) => {
-    const element = event.currentTarget;
-    const rect = element.getBoundingClientRect();
-    const x = Math.max(0, Math.min(1, (event.clientX - rect.left) / rect.width));
-    const y = Math.max(0, Math.min(1, (event.clientY - rect.top) / rect.height));
-    element.style.setProperty('--loader-pointer-x', `${x * 100}%`);
-    element.style.setProperty('--loader-pointer-y', `${y * 100}%`);
-    element.style.setProperty('--loader-tilt-x', `${(0.5 - y) * 4}deg`);
-    element.style.setProperty('--loader-tilt-y', `${(x - 0.5) * 5}deg`);
-  };
-
-  const resetPointer = (event: ReactPointerEvent<HTMLDivElement>) => {
-    const element = event.currentTarget;
-    element.style.setProperty('--loader-pointer-x', '50%');
-    element.style.setProperty('--loader-pointer-y', '45%');
-    element.style.setProperty('--loader-tilt-x', '0deg');
-    element.style.setProperty('--loader-tilt-y', '0deg');
-  };
 
   return (
     <div
@@ -67,56 +64,42 @@ export default function StartupLoadingMask({
       role="status"
       aria-live="polite"
       aria-busy={visible}
-      onPointerMove={handlePointerMove}
-      onPointerLeave={resetPointer}
     >
-      <div className="saas-loader-grid" />
-      <div className="saas-loader-glow saas-loader-glow-one" />
-      <div className="saas-loader-glow saas-loader-glow-two" />
-
       <div className="saas-loader-card">
-        <div className="saas-loader-card-shine" />
-        <header className="saas-loader-brand">
-          <span className="saas-loader-brand-mark" aria-hidden="true">
-            <i />
-            <i />
-            <i />
+        <div className="saas-loader-head">
+          <span className="saas-loader-mark" aria-hidden="true">SH</span>
+          <span className="saas-loader-brand">{brandTitle}</span>
+          <span className="saas-loader-count">
+            {doneCount}/{STEPS.length}
           </span>
-          <span className="saas-loader-brand-copy">
-            <small>ENTERPRISE SERVICE CLOUD</small>
-            <strong>{brandTitle}</strong>
-          </span>
-          <span className="saas-loader-live"><i /> 安全连接</span>
-        </header>
-
-        <div className="saas-loader-engine" aria-hidden="true">
-          <span className="saas-loader-orbit orbit-one"><i /><i /><i /></span>
-          <span className="saas-loader-orbit orbit-two"><i /><i /></span>
-          <span className="saas-loader-core">
-            <b>SH</b>
-            <i />
-          </span>
-          <span className="saas-loader-chip chip-one">SECURE</span>
-          <span className="saas-loader-chip chip-two">SYNC</span>
-          <span className="saas-loader-chip chip-three">MEDIA</span>
         </div>
 
-        <div className="saas-loader-copy" key={status}>
-          <h1>{status}</h1>
-          <p>{detail}</p>
-        </div>
+        <div className="saas-loader-rule" />
 
-        <div className="saas-loader-progress" aria-hidden="true">
-          <span><i /></span>
-        </div>
-        <div className="saas-loader-progress-meta">
-          <span><i /> 企业级安全通道已建立</span>
-          <strong>{safeProgress}%</strong>
-        </div>
-      </div>
+        <ul className="saas-loader-steps">
+          {STEPS.map((label, index) => {
+            const state: StepState =
+              index < doneCount ? 'done' : index === doneCount && doneCount < STEPS.length ? 'active' : 'pending';
+            return (
+              <li key={label} className={`saas-loader-step is-${state}`}>
+                <span className="saas-loader-step-icon" aria-hidden="true" />
+                <span className="saas-loader-step-label">{label}</span>
+                <span className="saas-loader-step-state">{STATE_TEXT[state]}</span>
+              </li>
+            );
+          })}
+        </ul>
 
-      <div className="saas-loader-footnote">
-        <span /> 智能加载 · 指针移动可交互
+        <div className="saas-loader-foot">
+          <div className="saas-loader-status">
+            <span>{status}</span>
+            <strong>{safeProgress}%</strong>
+          </div>
+          <div className="saas-loader-progress" aria-hidden="true">
+            <span />
+          </div>
+          <div className="saas-loader-detail">{detail}</div>
+        </div>
       </div>
     </div>
   );

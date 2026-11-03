@@ -7,7 +7,7 @@ import { settingsApi } from '../api';
 import { DEFAULT_NAVIGATION_SETTINGS } from '../navigation/config';
 import AgreementModal from '../components/AgreementModal';
 import BackgroundMedia from '../components/BackgroundMedia';
-import StartupLoadingMask from '../components/StartupLoadingMask';
+import StartupLoadingMask, { type StartupStage } from '../components/StartupLoadingMask';
 
 const { Title, Text, Paragraph } = Typography;
 const { useBreakpoint } = Grid;
@@ -120,6 +120,15 @@ export default function Login() {
   const loadingDetail = !backgroundReady && backgroundSource
     ? '视频达到稳定播放状态后将自动进入登录页'
     : '正在校验资源完整性，请稍候';
+
+  // 遮罩上的三步状态必须反映真实进度，避免出现“已完成”但其实还在加载的情况
+  const startupStage: StartupStage = !documentReady || !brandingReady
+    ? 'identity'
+    : !fontsReady || !logoReady
+      ? 'permission'
+      : !backgroundReady
+        ? 'warmup'
+        : 'done';
 
   const defaultBgGradient = useMemo(
     () => 'linear-gradient(135deg, #1677ff 0%, #0958d9 50%, #003eb3 100%)',
@@ -369,6 +378,7 @@ export default function Login() {
         status={loadingStatus}
         detail={loadingDetail}
         progress={loadingProgress}
+        stage={pageReady ? 'done' : startupStage}
       />
       <div
       className={`servhub-login-page ${pageReady ? 'is-ready' : 'is-preparing'}`}
