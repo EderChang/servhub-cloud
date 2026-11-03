@@ -5,6 +5,7 @@ import { LockOutlined, UserOutlined, MailOutlined } from '@ant-design/icons';
 import { useAuthStore } from '../stores/auth';
 import { authApi } from '../api';
 import { fullName, getAvatarColor, getAvatarText } from '../utils';
+import TwoFactorAccountCard from '../components/TwoFactorAccountCard';
 
 export default function Profile() {
   const navigate = useNavigate();
@@ -60,6 +61,8 @@ export default function Profile() {
           </Descriptions.Item>
         </Descriptions>
       </Card>
+
+      <TwoFactorAccountCard />
 
       <Modal
         title="修改密码"

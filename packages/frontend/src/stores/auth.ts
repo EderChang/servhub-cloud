@@ -2,7 +2,34 @@
 import { create } from 'zustand';
 import type { AuthUser } from '@shared/types';
 import { request } from '../api/client';
-import type { SessionSecuritySettings } from '../api';
+import type { SessionSecuritySettings, TwoFactorChallengePayload } from '../api';
+
+interface SessionPayload {
+  accessToken: string;
+  refreshToken: string;
+  expiresIn: number;
+  sessionExpiresAt: string;
+  sessionPolicy: SessionSecuritySettings;
+  user: AuthUser;
+}
+
+/** 登录成功后的落地动作：写 session 并更新 store */
+function persistSession(
+  data: SessionPayload,
+  set: (partial: Partial<AuthState>) => void,
+): void {
+  sessionStorage.setItem('accessToken', data.accessToken);
+  sessionStorage.setItem('refreshToken', data.refreshToken);
+  sessionStorage.setItem('user', JSON.stringify(data.user));
+  sessionStorage.setItem('sessionPolicy', JSON.stringify(data.sessionPolicy));
+  sessionStorage.setItem('sessionExpiresAt', data.sessionExpiresAt);
+  set({
+    user: data.user,
+    isAuthenticated: true,
+    loading: false,
+    sessionPolicy: data.sessionPolicy,
+  });
+}
 
 interface AuthState {
   user: AuthUser | null;
@@ -10,8 +37,19 @@ interface AuthState {
   loading: boolean;
   sessionPolicy: SessionSecuritySettings | null;
   init: () => Promise<void>;
-  // 登录
-  login: (username: string, password: string) => Promise<AuthUser>;
+  // 登录：可能直接拿到会话，也可能返回两步验证挑战
+  login: (username: string, password: string) => Promise<AuthUser | TwoFactorChallengePayload>;
+  /** 两步验证第二步 */
+  completeTwoFactor: (
+    challengeId: string,
+    code: string,
+    method: 'totp' | 'email' | 'recovery',
+  ) => Promise<AuthUser | TwoFactorChallengePayload>;
+  /** 强制策略下首次登录绑定验证器 */
+  confirmTwoFactorBind: (
+    challengeId: string,
+    code: string,
+  ) => Promise<{ user: AuthUser; recoveryCodes: string[] }>;
   // 登出
   logout: () => Promise<void>;
   // 当前用户是否有权限
@@ -102,30 +140,56 @@ export const useAuthStore = create<AuthState>((set, get) => ({
   login: async (username, password) => {
     set({ loading: true });
     try {
-      const data = await request<{
-        accessToken: string;
-        refreshToken: string;
-        expiresIn: number;
-        sessionExpiresAt: string;
-        sessionPolicy: SessionSecuritySettings;
-        user: AuthUser;
-      }>({
+      const data = await request<SessionPayload | TwoFactorChallengePayload>({
         method: 'POST',
         url: '/auth/login',
         data: { username: username.trim(), password, deviceId: getOrCreateDeviceId() },
       });
-      sessionStorage.setItem('accessToken', data.accessToken);
-      sessionStorage.setItem('refreshToken', data.refreshToken);
-      sessionStorage.setItem('user', JSON.stringify(data.user));
-      sessionStorage.setItem('sessionPolicy', JSON.stringify(data.sessionPolicy));
-      sessionStorage.setItem('sessionExpiresAt', data.sessionExpiresAt);
-      set({
-        user: data.user,
-        isAuthenticated: true,
-        loading: false,
-        sessionPolicy: data.sessionPolicy,
-      });
+      if ('twoFactorRequired' in data) {
+        set({ loading: false });
+        return data;
+      }
+      persistSession(data, set);
       return data.user;
+    } catch (err) {
+      set({ loading: false });
+      throw err;
+    }
+  },
+
+  /** 两步验证：校验动态码 / 邮箱验证码 / 恢复码 */
+  completeTwoFactor: async (challengeId, code, method) => {
+    set({ loading: true });
+    try {
+      const data = await request<SessionPayload | TwoFactorChallengePayload>({
+        method: 'POST',
+        url: '/auth/2fa/verify',
+        data: { challengeId, code, method, deviceId: getOrCreateDeviceId() },
+      });
+      if ('twoFactorRequired' in data) {
+        // 强制绑定阶段：本次校验只是通过，还需要完成绑定
+        set({ loading: false });
+        return data;
+      }
+      persistSession(data, set);
+      return data.user;
+    } catch (err) {
+      set({ loading: false });
+      throw err;
+    }
+  },
+
+  /** 强制绑定：确认验证器动态码后直接登录 */
+  confirmTwoFactorBind: async (challengeId, code) => {
+    set({ loading: true });
+    try {
+      const data = await request<SessionPayload & { recoveryCodes: string[] }>({
+        method: 'POST',
+        url: '/auth/2fa/bind/confirm',
+        data: { challengeId, code, deviceId: getOrCreateDeviceId() },
+      });
+      persistSession(data, set);
+      return { user: data.user, recoveryCodes: data.recoveryCodes };
     } catch (err) {
       set({ loading: false });
       throw err;

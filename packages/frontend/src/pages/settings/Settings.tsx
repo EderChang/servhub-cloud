@@ -31,6 +31,7 @@ import {
   MailOutlined,
   ClearOutlined,
   SafetyCertificateOutlined,
+  SafetyOutlined,
   BgColorsOutlined,
   ClockCircleOutlined,
 } from '@ant-design/icons';
@@ -45,6 +46,7 @@ import LegalSettingsPanel from './LegalSettingsPanel';
 import NotificationSoundSettingsPanel from './NotificationSoundSettingsPanel';
 import MailSettingsPanel from './MailSettingsPanel';
 import SessionSecuritySettingsPanel from './SessionSecuritySettingsPanel';
+import TwoFactorPolicyPanel from './TwoFactorPolicyPanel';
 import ThemeSettingsPanel from './ThemeSettingsPanel';
 import AttendanceSettingsPanel from './AttendanceSettingsPanel';
 import './settings.css';
@@ -418,6 +420,16 @@ export default function Settings() {
               </Space>
             ),
             children: <SessionSecuritySettingsPanel />,
+          },
+          {
+            key: 'two-factor',
+            label: (
+              <Space size={6}>
+                <SafetyOutlined />
+                两步验证
+              </Space>
+            ),
+            children: <TwoFactorPolicyPanel />,
           },
           {
             key: 'theme',

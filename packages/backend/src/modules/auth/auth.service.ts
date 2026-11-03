@@ -16,6 +16,7 @@ import { LoginDto, ChangePasswordDto } from './dto';
 import * as argon2 from 'argon2';
 import { createHash, randomBytes } from 'crypto';
 import { SettingsService } from '../settings/settings.service';
+import { TwoFactorService, type TwoFactorMethod } from './two-factor.service';
 
 type UserWithRoles = {
   id: string;
@@ -51,6 +52,7 @@ export class AuthService implements OnModuleInit {
     private readonly prisma: PrismaService,
     private readonly jwtService: JwtService,
     private readonly settingsService: SettingsService,
+    private readonly twoFactor: TwoFactorService,
   ) {}
 
   async onModuleInit(): Promise<void> {
@@ -114,6 +116,131 @@ export class AuthService implements OnModuleInit {
     }
     this.usernameLoginFailures.delete(this.normalizeLoginKey(username));
 
+    // 两步验证策略命中的账号先不签发令牌，只返回一次性的验证挑战
+    const requirement = await this.twoFactor.requirementFor({
+      id: user.id,
+      twoFactorEnabled: user.twoFactorEnabled,
+      twoFactorConfirmedAt: user.twoFactorConfirmedAt,
+      twoFactorSecret: user.twoFactorSecret,
+      twoFactorMethod: user.twoFactorMethod,
+      roles: user.roles.map((item) => item.role.name),
+    });
+    if (requirement) {
+      const challenge = await this.twoFactor.createChallenge({
+        userId: user.id,
+        purpose: requirement.stage === 'bind' ? 'bind' : 'login',
+        method: 'totp',
+        clientIp: loginIp,
+      });
+      return {
+        twoFactorRequired: true as const,
+        stage: requirement.stage,
+        challengeId: challenge.id,
+        expiresAt: challenge.expiresAt.toISOString(),
+        methods: requirement.methods,
+        account: user.username,
+        emailHint: this.maskEmail(user.email),
+      };
+    }
+
+    return this.issueSession(user, dto, policy);
+  }
+
+  /** 完成第二步验证后签发正式令牌 */
+  async verifyTwoFactor(
+    challengeId: string,
+    code: string,
+    method: TwoFactorMethod | 'recovery',
+    deviceId?: string,
+  ) {
+    const challenge = await this.twoFactor.findChallenge(challengeId);
+    if (challenge.purpose === 'reset') {
+      throw new BadRequestException('该验证码用于重置密码，请回到重置流程');
+    }
+    if (!['totp', 'email', 'recovery'].includes(method)) {
+      throw new BadRequestException('不支持的验证方式');
+    }
+    await this.twoFactor.verifyCode({ ...challenge, method }, code);
+
+    const user = await this.loadUserWithRoles(challenge.userId);
+    if (!user || user.deletedAt) throw new UnauthorizedException('账号不存在');
+    if (user.status !== 'active') throw new UnauthorizedException('账号已被禁用');
+
+    if (challenge.purpose === 'bind') {
+      // 强制策略下首次登录：这一步只是确认动态码，绑定在 bind/confirm 里完成
+      return {
+        twoFactorRequired: true as const,
+        stage: 'bind' as const,
+        challengeId: challenge.id,
+        expiresAt: challenge.expiresAt.toISOString(),
+        methods: ['totp' as const],
+        account: user.username,
+        emailHint: this.maskEmail(user.email),
+      };
+    }
+
+    await this.twoFactor.touchVerified(user.id);
+    await this.twoFactor.consumeChallenge(challenge.id);
+    const policy = await this.settingsService.getSessionSecuritySettings();
+    return this.issueSession(user, { deviceId }, policy);
+  }
+
+  /** 两步验证选邮箱方式：给账号邮箱发验证码，并返回独立的邮箱挑战 ID */
+  async sendTwoFactorEmailCode(challengeId: string) {
+    const challenge = await this.twoFactor.findChallenge(challengeId);
+    if (challenge.purpose === 'reset') throw new BadRequestException('该请求用于重置密码');
+    const user = await this.prisma.user.findUnique({
+      where: { id: challenge.userId },
+      select: { email: true, deletedAt: true, status: true },
+    });
+    if (!user || user.deletedAt) throw new UnauthorizedException('账号不存在');
+    if (user.status !== 'active') throw new UnauthorizedException('账号已被禁用');
+    if (!user.email) throw new BadRequestException('账号未绑定邮箱，请使用验证器动态码');
+
+    const emailChallenge = await this.twoFactor.sendEmailCode({
+      userId: challenge.userId,
+      purpose: challenge.purpose as 'login' | 'bind',
+      email: user.email,
+    });
+    return {
+      success: true,
+      challengeId: emailChallenge.challengeId,
+      expiresAt: emailChallenge.expiresAt.toISOString(),
+      emailHint: this.maskEmail(user.email),
+    };
+  }
+
+  /** 强制绑定场景：下发 TOTP 密钥与 otpauth 链接 */
+  async beginTwoFactorBind(challengeId: string) {
+    const challenge = await this.twoFactor.findChallenge(challengeId);
+    if (challenge.purpose !== 'bind') throw new BadRequestException('当前请求不需要绑定两步验证');
+    const user = await this.prisma.user.findUnique({
+      where: { id: challenge.userId },
+      select: { username: true, email: true },
+    });
+    if (!user) throw new UnauthorizedException('账号不存在');
+    const setup = await this.twoFactor.beginTotpSetup(challenge.userId, user.username || user.email);
+    return { ...setup, account: user.username, issuer: process.env.TWO_FACTOR_ISSUER || 'ServHub' };
+  }
+
+  async confirmTwoFactorBind(challengeId: string, code: string, deviceId?: string) {
+    const challenge = await this.twoFactor.findChallenge(challengeId);
+    if (challenge.purpose !== 'bind') throw new BadRequestException('当前请求不需要绑定两步验证');
+    const recovery = await this.twoFactor.confirmTotpSetup(challenge.userId, code);
+    await this.twoFactor.consumeChallenge(challenge.id);
+    const user = await this.loadUserWithRoles(challenge.userId);
+    if (!user) throw new UnauthorizedException('账号不存在');
+    const policy = await this.settingsService.getSessionSecuritySettings();
+    const session = await this.issueSession(user, { deviceId } as LoginDto, policy);
+    return { ...session, recoveryCodes: recovery.recoveryCodes };
+  }
+
+  /** 登录成功后签发令牌：登录与两步验证校验共用 */
+  private async issueSession(
+    user: UserWithRoles & { id: string },
+    dto: { deviceId?: string },
+    policy: Awaited<ReturnType<SettingsService['getSessionSecuritySettings']>>,
+  ) {
     const tokens = await this.generateTokens(user, {
       deviceId: dto.deviceId,
       sessionValidityDays: policy.sessionValidityDays,
@@ -149,6 +276,28 @@ export class AuthService implements OnModuleInit {
     });
 
     return this.toPublicTokenResult(tokens, policy);
+  }
+
+  private maskEmail(email: string): string {
+    const [name, domain] = String(email || '').split('@');
+    if (!name || !domain) return '';
+    const head = name.slice(0, Math.min(2, name.length));
+    return `${head}${'*'.repeat(Math.max(1, name.length - head.length))}@${domain}`;
+  }
+
+  private async loadUserWithRoles(userId: string) {
+    return this.prisma.user.findUnique({
+      where: { id: userId },
+      include: {
+        roles: {
+          include: {
+            role: {
+              include: { permissions: true },
+            },
+          },
+        },
+      },
+    });
   }
 
   private assertPasswordLoginRequest(
@@ -617,6 +766,162 @@ export class AuthService implements OnModuleInit {
         permissions,
       },
     };
+  }
+
+  // ─────────────── 忘记密码 ───────────────
+  /**
+   * 自助重置第一步：按用户名或邮箱发验证码。
+   * 无论账号是否存在都返回同样的提示，避免被用来枚举账号。
+   */
+  async requestPasswordReset(account: string, clientIp?: string) {
+    const key = String(account ?? '').trim();
+    if (!key) throw new BadRequestException('请输入用户名或注册邮箱');
+    const user = await this.prisma.user.findFirst({
+      where: { OR: [{ username: key }, { email: key }], deletedAt: null },
+      select: { id: true, email: true, status: true },
+    });
+    if (user && user.email && user.status === 'active') {
+      try {
+        await this.twoFactor.sendEmailCode({
+          userId: user.id,
+          purpose: 'reset',
+          email: user.email,
+          clientIp,
+        });
+      } catch (error) {
+        this.logger.warn(`重置密码验证码发送失败 userId=${user.id}: ${(error as Error).message}`);
+      }
+    }
+    return {
+      success: true,
+      message: '如果该账号存在并已绑定邮箱，验证码已发送，请查收邮件',
+      emailReady: await this.twoFactor.isEmailDeliveryReady(),
+    };
+  }
+
+  /** 自助重置第二步：校验验证码并设置新密码 */
+  async resetPassword(account: string, code: string, newPassword: string, clientIp?: string) {
+    const key = String(account ?? '').trim();
+    const user = await this.prisma.user.findFirst({
+      where: { OR: [{ username: key }, { email: key }], deletedAt: null },
+      select: { id: true, status: true },
+    });
+    if (!user) throw new BadRequestException('验证码无效或已过期');
+    if (user.status !== 'active') throw new ForbiddenException('账号已被禁用，请联系管理员');
+
+    const challenge = await this.prisma.twoFactorChallenge.findFirst({
+      where: { userId: user.id, purpose: 'reset', method: 'email', consumedAt: null },
+      orderBy: { createdAt: 'desc' },
+    });
+    if (!challenge) throw new BadRequestException('验证码无效或已过期，请重新获取');
+    if (challenge.expiresAt.getTime() < Date.now()) {
+      throw new BadRequestException('验证码已过期，请重新获取');
+    }
+    await this.twoFactor.verifyCode(challenge, code);
+
+    const passwordHash = await argon2.hash(newPassword);
+    await this.prisma.$transaction(async (tx) => {
+      await tx.user.update({ where: { id: user.id }, data: { passwordHash } });
+      await tx.refreshToken.updateMany({
+        where: { userId: user.id, revokedAt: null },
+        data: { revokedAt: new Date(), revokedReason: 'password_reset' },
+      });
+      await tx.twoFactorChallenge.update({
+        where: { id: challenge.id },
+        data: { consumedAt: new Date() },
+      });
+    });
+    this.logger.log(`账号 ${user.id} 通过邮箱验证码重置了密码 ip=${clientIp ?? '-'}`);
+    return { success: true, message: '密码已重置，请使用新密码登录' };
+  }
+
+  /** 管理员重置：不传新密码则生成一次性临时密码，并强制该账号所有会话下线 */
+  async adminResetPassword(userId: string, newPassword?: string) {
+    const user = await this.prisma.user.findUnique({
+      where: { id: userId },
+      select: { id: true, username: true, deletedAt: true },
+    });
+    if (!user || user.deletedAt) throw new NotFoundException('用户不存在');
+    const tempPassword = newPassword?.trim() || `Sv${randomBytes(4).toString('hex')}!`;
+    if (tempPassword.length < 8) throw new BadRequestException('新密码至少 8 位');
+
+    const passwordHash = await argon2.hash(tempPassword);
+    await this.prisma.$transaction(async (tx) => {
+      await tx.user.update({ where: { id: userId }, data: { passwordHash } });
+      await tx.refreshToken.updateMany({
+        where: { userId, revokedAt: null },
+        data: { revokedAt: new Date(), revokedReason: 'admin_password_reset' },
+      });
+    });
+    return { success: true, username: user.username, temporaryPassword: tempPassword };
+  }
+
+  // ─────────────── 账号自身的两步验证设置 ───────────────
+  async getTwoFactorStatus(userId: string) {
+    return this.twoFactor.status(userId);
+  }
+
+  async setupTwoFactor(userId: string, method: TwoFactorMethod) {
+    const user = await this.prisma.user.findUnique({
+      where: { id: userId },
+      select: { username: true, email: true },
+    });
+    if (!user) throw new NotFoundException('用户不存在');
+    if (method === 'email') {
+      if (!user.email) throw new BadRequestException('账号未绑定邮箱，无法使用邮箱验证');
+      await this.twoFactor.sendEmailCode({ userId, purpose: 'bind', email: user.email });
+      return { method: 'email' as const, emailHint: this.maskEmail(user.email) };
+    }
+    const setup = await this.twoFactor.beginTotpSetup(userId, user.username || user.email);
+    return { method: 'totp' as const, ...setup, account: user.username };
+  }
+
+  async activateTwoFactor(userId: string, method: TwoFactorMethod, code: string) {
+    if (method === 'email') {
+      const challenge = await this.prisma.twoFactorChallenge.findFirst({
+        where: { userId, purpose: 'bind', method: 'email', consumedAt: null },
+        orderBy: { createdAt: 'desc' },
+      });
+      if (!challenge) throw new BadRequestException('请先获取邮箱验证码');
+      if (challenge.expiresAt.getTime() < Date.now()) throw new BadRequestException('验证码已过期，请重新获取');
+      await this.twoFactor.verifyCode(challenge, code);
+      await this.twoFactor.consumeChallenge(challenge.id);
+      return this.twoFactor.enableEmailMethod(userId);
+    }
+    return this.twoFactor.confirmTotpSetup(userId, code);
+  }
+
+  async disableTwoFactor(userId: string, password: string) {
+    const user = await this.prisma.user.findUnique({
+      where: { id: userId },
+      select: { passwordHash: true, twoFactorEnabled: true },
+    });
+    if (!user) throw new NotFoundException('用户不存在');
+    if (!user.twoFactorEnabled) return { success: true };
+    let valid = false;
+    try {
+      valid = await argon2.verify(user.passwordHash, password ?? '');
+    } catch {
+      valid = false;
+    }
+    if (!valid) throw new BadRequestException('密码不正确，无法关闭两步验证');
+    return this.twoFactor.disable(userId);
+  }
+
+  async regenerateRecoveryCodes(userId: string, password: string) {
+    const user = await this.prisma.user.findUnique({
+      where: { id: userId },
+      select: { passwordHash: true },
+    });
+    if (!user) throw new NotFoundException('用户不存在');
+    let valid = false;
+    try {
+      valid = await argon2.verify(user.passwordHash, password ?? '');
+    } catch {
+      valid = false;
+    }
+    if (!valid) throw new BadRequestException('密码不正确');
+    return this.twoFactor.regenerateRecoveryCodes(userId);
   }
 
   private toPublicTokenResult<T extends { sessionId: string }>(

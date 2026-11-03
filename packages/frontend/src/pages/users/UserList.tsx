@@ -5,6 +5,7 @@ import { Alert,
   Button,
   Card,
   Input,
+  Modal,
   Popconfirm,
   Space,
   Spin,
@@ -17,11 +18,13 @@ import type { TableColumnsType } from 'antd';
 import {
   DeleteOutlined,
   EditOutlined,
+  KeyOutlined,
   PlusOutlined,
   ReloadOutlined,
   SearchOutlined,
 } from '@ant-design/icons';
 import {
+  authApi,
   usersApi,
   type ServerListResponse,
   type UserWithRelations,
@@ -64,6 +67,10 @@ export default function UserList() {
   const [search, setSearch] = useState('');
   const [statusFilter, setStatusFilter] = useState<string | undefined>(undefined);
   const [removingId, setRemovingId] = useState<string | null>(null);
+  const [resetTarget, setResetTarget] = useState<UserWithRelations | null>(null);
+  const [resetInput, setResetInput] = useState('');
+  const [resetBusy, setResetBusy] = useState(false);
+  const [resetResult, setResetResult] = useState<{ username: string; temporaryPassword: string } | null>(null);
 
   const load = useCallback(async () => {
     setLoading(true);
@@ -109,6 +116,23 @@ export default function UserList() {
       message.error(err?.message ?? '删除失败');
     } finally {
       setRemovingId(null);
+    }
+  };
+
+  // 管理员重置密码：不填新密码则由后端生成一次性临时密码，同时踢掉该账号全部会话
+  const handleResetPassword = async () => {
+    if (!resetTarget) return;
+    setResetBusy(true);
+    try {
+      const result = await authApi.adminResetPassword({
+        userId: resetTarget.id,
+        newPassword: resetInput.trim() || undefined,
+      });
+      setResetResult({ username: result.username, temporaryPassword: result.temporaryPassword });
+    } catch (err) {
+      message.error(err instanceof Error && err.message ? err.message : '重置失败');
+    } finally {
+      setResetBusy(false);
     }
   };
 
@@ -212,6 +236,18 @@ export default function UserList() {
               size="small"
               icon={<EditOutlined />}
               onClick={() => navigate(`/users/${record.id}/edit`)}
+            />
+          </Tooltip>
+          <Tooltip title="重置密码">
+            <Button
+              type="text"
+              size="small"
+              icon={<KeyOutlined />}
+              onClick={() => {
+                setResetTarget(record);
+                setResetInput('');
+                setResetResult(null);
+              }}
             />
           </Tooltip>
           <Popconfirm
@@ -327,6 +363,47 @@ export default function UserList() {
           </Spin>
         </Card>
       )}
+
+      <Modal
+        title="重置登录密码"
+        open={Boolean(resetTarget)}
+        onCancel={() => { setResetTarget(null); setResetResult(null); }}
+        onOk={handleResetPassword}
+        confirmLoading={resetBusy}
+        okText={resetResult ? '完成' : '重置密码'}
+        cancelText="取消"
+        okButtonProps={{ disabled: Boolean(resetResult) }}
+      >
+        {resetResult ? (
+          <Alert
+            type="success"
+            showIcon
+            message={`账号 ${resetResult.username} 的密码已重置`}
+            description={(
+              <div style={{ marginTop: 8 }}>
+                <div>临时密码：<code style={{ fontSize: 14 }}>{resetResult.temporaryPassword}</code></div>
+                <div style={{ marginTop: 6, color: '#8c8c8c' }}>
+                  请通过安全渠道转告本人，登录后建议立即修改；该账号的所有登录会话已失效。
+                </div>
+              </div>
+            )}
+          />
+        ) : (
+          <>
+            <Alert
+              type="warning"
+              showIcon
+              style={{ marginBottom: 16 }}
+              message={`将为 ${resetTarget?.username ?? ''} 重置密码，该账号所有登录会话会立即失效`}
+            />
+            <Input.Password
+              value={resetInput}
+              onChange={(event) => setResetInput(event.target.value)}
+              placeholder="留空则自动生成一次性临时密码（至少 8 位）"
+            />
+          </>
+        )}
+      </Modal>
     </div>
   );
 }

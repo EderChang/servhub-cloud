@@ -328,6 +328,24 @@ body {
   white-space: nowrap;
 }
 
+/* 两步验证恢复码：等宽分栏展示，方便复制抄写 */
+.two-factor-recovery-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 8px;
+  padding: 14px 16px;
+  border: 1px solid var(--servhub-border, #e6e8ec);
+  border-radius: 10px;
+  background: var(--servhub-fill-soft, #fafafa);
+}
+
+.two-factor-recovery-grid code {
+  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+  font-size: 13px;
+  letter-spacing: 0.06em;
+  color: inherit;
+}
+
 @keyframes saas-loader-step-pulse {
   50% { transform: scale(0.62); opacity: 0.55; }
 }

@@ -7,7 +7,10 @@ import { settingsApi } from '../api';
 import { DEFAULT_NAVIGATION_SETTINGS } from '../navigation/config';
 import AgreementModal from '../components/AgreementModal';
 import BackgroundMedia from '../components/BackgroundMedia';
+import ForgotPasswordModal from '../components/ForgotPasswordModal';
+import TwoFactorPanel from '../components/TwoFactorPanel';
 import StartupLoadingMask, { type StartupStage } from '../components/StartupLoadingMask';
+import type { TwoFactorChallengePayload } from '../api';
 
 const { Title, Text, Paragraph } = Typography;
 const { useBreakpoint } = Grid;
@@ -22,6 +25,8 @@ export default function Login() {
   const [loginError, setLoginError] = useState<string | null>(null);
   const [agreed, setAgreed] = useState(false);
   const [agreementOpen, setAgreementOpen] = useState(false);
+  const [forgotOpen, setForgotOpen] = useState(false);
+  const [twoFactor, setTwoFactor] = useState<TwoFactorChallengePayload | null>(null);
   const [brandingReady, setBrandingReady] = useState(false);
   const [backgroundReady, setBackgroundReady] = useState(false);
   const [documentReady, setDocumentReady] = useState(document.readyState === 'complete');
@@ -227,7 +232,12 @@ export default function Login() {
     }
     setLoginError(null);
     try {
-      await login(values.username, values.password);
+      const result = await login(values.username, values.password);
+      // 命中两步验证策略时先不跳转，进入第二步校验
+      if (result && typeof result === 'object' && 'twoFactorRequired' in result) {
+        setTwoFactor(result as TwoFactorChallengePayload);
+        return;
+      }
       navigate('/');
     } catch (err: any) {
       const msg = err?.message || '';
@@ -278,12 +288,22 @@ export default function Login() {
         {!isMobile && (
           <div style={{ marginBottom: 28 }}>
             <Title level={4} style={{ marginBottom: 4 }}>
-              欢迎回来
+              {twoFactor ? '安全验证' : '欢迎回来'}
             </Title>
-            <Text type="secondary">请输入您的账号信息</Text>
+            <Text type="secondary">
+              {twoFactor ? '该账号已开启两步验证，请完成校验' : '请输入您的账号信息'}
+            </Text>
           </div>
         )}
 
+        {twoFactor ? (
+          <TwoFactorPanel
+            challenge={twoFactor}
+            onCancel={() => { setTwoFactor(null); setLoginError(null); }}
+            onDone={() => navigate('/')}
+          />
+        ) : (
+          <>
         {loginError && (
           <Alert
             type="error"
@@ -332,22 +352,24 @@ export default function Login() {
           </Form.Item>
 
           <Form.Item style={{ marginBottom: 12, marginTop: 8 }}>
-            <Checkbox
-              checked={agreed}
-              onChange={(e) => setAgreed(e.target.checked)}
-            >
-              我已阅读并同意
-              <a
-                onClick={(e) => {
-                  e.preventDefault();
-                  e.stopPropagation();
-                  setAgreementOpen(true);
-                }}
-                style={{ marginLeft: 4 }}
+            <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 12 }}>
+              <Checkbox
+                checked={agreed}
+                onChange={(e) => setAgreed(e.target.checked)}
               >
-                《用户使用协议》《隐私政策》《版权声明》
-              </a>
-            </Checkbox>
+                我已阅读并同意
+                <a
+                  onClick={(e) => {
+                    e.preventDefault();
+                    e.stopPropagation();
+                    setAgreementOpen(true);
+                  }}
+                  style={{ marginLeft: 4 }}
+                >
+                  《用户使用协议》《隐私政策》《版权声明》
+                </a>
+              </Checkbox>
+            </div>
           </Form.Item>
           <Form.Item style={{ marginBottom: 0 }}>
             <Button
@@ -361,8 +383,18 @@ export default function Login() {
             >
               {buttonText}
             </Button>
+            <div style={{ marginTop: 12, textAlign: 'right' }}>
+              <a
+                onClick={(e) => { e.preventDefault(); setForgotOpen(true); }}
+                style={{ fontSize: 13 }}
+              >
+                忘记密码？
+              </a>
+            </div>
           </Form.Item>
         </Form>
+          </>
+        )}
       </div>
     </div>
   );
@@ -427,6 +459,11 @@ export default function Login() {
         userAgreementContent={branding.userAgreementContent}
         privacyPolicyContent={branding.privacyPolicyContent}
         copyrightStatementContent={branding.copyrightStatementContent}
+      />
+      <ForgotPasswordModal
+        open={forgotOpen}
+        onCancel={() => setForgotOpen(false)}
+        defaultAccount={String(form.getFieldValue('username') ?? '')}
       />
       </div>
     </>

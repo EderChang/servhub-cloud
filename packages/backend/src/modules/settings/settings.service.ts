@@ -6,7 +6,10 @@ import {
   SettingType,
   ThemeSettingsDto,
   THEME_SCHEME_VALUES,
+  TwoFactorPolicyDto,
+  TWO_FACTOR_MODES,
   type ThemeScheme,
+  type TwoFactorMode,
 } from './dto';
 
 // 公开设置 key 前缀 (无需认证即可访问)
@@ -14,6 +17,7 @@ const PUBLIC_PREFIXES = ['public.', 'site.', 'app.'];
 const PROTECTED_PREFIXES = ['webPush.vapid.'];
 const NAVIGATION_SETTING_KEY = 'navigation.layout';
 const SESSION_SECURITY_SETTING_KEY = 'security.session';
+const TWO_FACTOR_SETTING_KEY = 'security.twoFactor';
 const THEME_SETTING_KEY = 'site.theme';
 const PRODUCT_BRAND_TITLE = '客策 ServHub 客服一体化平台';
 const PRODUCT_COLLAPSED_TITLE = '客策 ServHub';
@@ -27,6 +31,14 @@ export const DEFAULT_SESSION_SECURITY_SETTINGS: SessionSecuritySettingsDto = {
   idleLogoutEnabled: true,
   idleTimeoutMinutes: 30,
   allowExternalPasswordLogin: false,
+};
+
+export const DEFAULT_TWO_FACTOR_POLICY: TwoFactorPolicyDto = {
+  mode: 'optional',
+  enforcedRoles: [],
+  emailCodeTtlMinutes: 10,
+  maxAttempts: 5,
+  emailEnabled: true,
 };
 
 const DEFAULT_NAVIGATION_SETTINGS: NavigationSettingsDto = {
@@ -359,6 +371,52 @@ export class SettingsService {
     };
     await this.set(SESSION_SECURITY_SETTING_KEY, normalized, 'json');
     this.sessionSecurityCache = { value: normalized, expiresAt: Date.now() + 5_000 };
+    return normalized;
+  }
+
+  /** 两步验证策略：全局开关 + 按角色强制 + 验证码有效期 */
+  async getTwoFactorPolicy(): Promise<TwoFactorPolicyDto> {
+    const saved = await this.get<Partial<TwoFactorPolicyDto>>(TWO_FACTOR_SETTING_KEY, {});
+    const mode: TwoFactorMode = TWO_FACTOR_MODES.includes(saved?.mode as TwoFactorMode)
+      ? (saved?.mode as TwoFactorMode)
+      : DEFAULT_TWO_FACTOR_POLICY.mode;
+    return {
+      mode,
+      enforcedRoles: Array.isArray(saved?.enforcedRoles)
+        ? saved.enforcedRoles.map((item) => String(item)).filter(Boolean)
+        : DEFAULT_TWO_FACTOR_POLICY.enforcedRoles,
+      emailCodeTtlMinutes: this.clampInteger(
+        saved?.emailCodeTtlMinutes,
+        1,
+        30,
+        DEFAULT_TWO_FACTOR_POLICY.emailCodeTtlMinutes,
+      ),
+      maxAttempts: this.clampInteger(saved?.maxAttempts, 3, 10, DEFAULT_TWO_FACTOR_POLICY.maxAttempts),
+      emailEnabled:
+        typeof saved?.emailEnabled === 'boolean'
+          ? saved.emailEnabled
+          : DEFAULT_TWO_FACTOR_POLICY.emailEnabled,
+    };
+  }
+
+  async updateTwoFactorPolicy(settings: TwoFactorPolicyDto): Promise<TwoFactorPolicyDto> {
+    const normalized: TwoFactorPolicyDto = {
+      mode: TWO_FACTOR_MODES.includes(settings.mode) ? settings.mode : DEFAULT_TWO_FACTOR_POLICY.mode,
+      enforcedRoles: (Array.isArray(settings.enforcedRoles) ? settings.enforcedRoles : [])
+        .map((item) => String(item).trim())
+        .filter(Boolean)
+        .slice(0, 50),
+      emailCodeTtlMinutes: this.clampInteger(
+        settings.emailCodeTtlMinutes,
+        1,
+        30,
+        DEFAULT_TWO_FACTOR_POLICY.emailCodeTtlMinutes,
+      ),
+      maxAttempts: this.clampInteger(settings.maxAttempts, 3, 10, DEFAULT_TWO_FACTOR_POLICY.maxAttempts),
+      emailEnabled: settings.emailEnabled !== false,
+    };
+    await this.set(TWO_FACTOR_SETTING_KEY, normalized, 'json');
+    this.sessionSecurityCache = null;
     return normalized;
   }
 

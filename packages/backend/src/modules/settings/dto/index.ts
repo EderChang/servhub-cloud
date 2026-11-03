@@ -1,5 +1,6 @@
 export { UpdateSettingDto, SettingType } from './update-setting.dto';
 export { SessionSecuritySettingsDto } from './session-security-settings.dto';
+export { TwoFactorPolicyDto, TwoFactorMode, TWO_FACTOR_MODES } from './two-factor-policy.dto';
 export {
   IFRAME_PAGE_KEY_PATTERN,
   IframePageSettingDto,

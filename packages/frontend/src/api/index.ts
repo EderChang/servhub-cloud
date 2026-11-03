@@ -59,14 +59,101 @@ export interface AssignmentOptions {
     avatar?: string | null;
   }>;
 }
+export interface TwoFactorChallengePayload {
+  twoFactorRequired: true;
+  stage: 'verify' | 'bind';
+  challengeId: string;
+  expiresAt: string;
+  methods: Array<'totp' | 'email'>;
+  account: string;
+  emailHint: string;
+}
+
+export interface TwoFactorStatus {
+  enabled: boolean;
+  method: 'totp' | 'email' | null;
+  confirmedAt: string | null;
+  email: string;
+  remainingRecoveryCodes: number;
+  required: boolean;
+  policy: {
+    mode: 'disabled' | 'optional' | 'required';
+    enforcedRoles: string[];
+    emailCodeTtlMinutes: number;
+    maxAttempts: number;
+    emailEnabled?: boolean;
+  };
+}
+
 export const authApi = {
   login: (username: string, password: string) =>
+    request<
+      | {
+          accessToken: string;
+          refreshToken: string;
+          expiresIn: number;
+          user: AuthUser;
+        }
+      | TwoFactorChallengePayload
+    >({ method: 'POST', url: '/auth/login', data: { username, password } }),
+  verifyTwoFactor: (payload: { challengeId: string; code: string; method?: 'totp' | 'email' | 'recovery'; deviceId?: string }) =>
+    request<
+      | {
+          accessToken: string;
+          refreshToken: string;
+          expiresIn: number;
+          sessionExpiresAt: string;
+          sessionPolicy: SessionSecuritySettings;
+          user: AuthUser;
+        }
+      | TwoFactorChallengePayload
+    >({ method: 'POST', url: '/auth/2fa/verify', data: payload }),
+  sendTwoFactorEmailCode: (challengeId: string) =>
+    request<{ success: boolean; challengeId: string; expiresAt: string; emailHint: string }>({
+      method: 'POST', url: '/auth/2fa/email-code', data: { challengeId },
+    }),
+  beginTwoFactorBind: (challengeId: string) =>
+    request<{ secret: string; otpauthUrl: string; account: string; issuer: string }>({
+      method: 'POST', url: '/auth/2fa/bind', data: { challengeId },
+    }),
+  confirmTwoFactorBind: (payload: { challengeId: string; code: string; deviceId?: string }) =>
     request<{
       accessToken: string;
       refreshToken: string;
       expiresIn: number;
+      sessionExpiresAt: string;
+      sessionPolicy: SessionSecuritySettings;
       user: AuthUser;
-    }>({ method: 'POST', url: '/auth/login', data: { username, password } }),
+      recoveryCodes: string[];
+    }>({ method: 'POST', url: '/auth/2fa/bind/confirm', data: payload }),
+  twoFactorStatus: () => request<TwoFactorStatus>({ method: 'GET', url: '/auth/2fa/status' }),
+  setupTwoFactor: (method: 'totp' | 'email') =>
+    request<{ method: 'totp'; secret: string; otpauthUrl: string; account: string }
+      | { method: 'email'; emailHint: string }>({
+      method: 'POST', url: '/auth/2fa/setup', data: { method },
+    }),
+  activateTwoFactor: (method: 'totp' | 'email', code: string) =>
+    request<{ recoveryCodes: string[] }>({
+      method: 'POST', url: '/auth/2fa/activate', data: { method, code },
+    }),
+  disableTwoFactor: (password: string) =>
+    request<{ success: boolean }>({ method: 'POST', url: '/auth/2fa/disable', data: { password } }),
+  regenerateRecoveryCodes: (password: string) =>
+    request<{ recoveryCodes: string[] }>({
+      method: 'POST', url: '/auth/2fa/recovery-codes', data: { password },
+    }),
+  forgotPassword: (account: string) =>
+    request<{ success: boolean; message: string; emailReady: boolean }>({
+      method: 'POST', url: '/auth/forgot-password', data: { account },
+    }),
+  resetPassword: (payload: { account: string; code: string; newPassword: string }) =>
+    request<{ success: boolean; message: string }>({
+      method: 'POST', url: '/auth/reset-password', data: payload,
+    }),
+  adminResetPassword: (payload: { userId: string; newPassword?: string }) =>
+    request<{ success: boolean; username: string; temporaryPassword: string }>({
+      method: 'POST', url: '/auth/admin/reset-password', data: payload,
+    }),
   logout: () => request({ method: 'POST', url: '/auth/logout' }),
   refresh: (refreshToken: string) =>
     request<{ accessToken: string; refreshToken: string }>({
@@ -829,6 +916,15 @@ export interface SessionSecuritySettings {
 
 export type ThemeScheme = 'original' | 'current';
 
+/** 两步验证策略（管理员配置） */
+export interface TwoFactorPolicy {
+  mode: 'disabled' | 'optional' | 'required';
+  enforcedRoles: string[];
+  emailCodeTtlMinutes: number;
+  maxAttempts: number;
+  emailEnabled?: boolean;
+}
+
 export interface ThemeSettings {
   scheme: ThemeScheme;
 }
@@ -892,6 +988,17 @@ export const settingsApi = {
     request<SessionSecuritySettings>({
       method: 'PUT',
       url: '/settings/security/session',
+      data,
+    }),
+  getTwoFactorPolicy: () =>
+    request<TwoFactorPolicy>({
+      method: 'GET',
+      url: '/settings/security/two-factor',
+    }),
+  updateTwoFactorPolicy: (data: TwoFactorPolicy) =>
+    request<TwoFactorPolicy>({
+      method: 'PUT',
+      url: '/settings/security/two-factor',
       data,
     }),
   getTheme: () =>

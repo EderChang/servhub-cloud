@@ -2,9 +2,23 @@ import { Body, Controller, Get, HttpCode, Post, Req } from '@nestjs/common';
 import { ApiTags, ApiOperation, ApiBearerAuth } from '@nestjs/swagger';
 import type { Request } from 'express';
 import { AuthService } from './auth.service';
-import { LoginDto, ChangePasswordDto, RefreshTokenDto } from './dto';
+import {
+  LoginDto,
+  ChangePasswordDto,
+  RefreshTokenDto,
+  VerifyTwoFactorDto,
+  BindConfirmDto,
+  ResendEmailCodeDto,
+  ForgotPasswordDto,
+  ResetPasswordDto,
+  AdminResetPasswordDto,
+  TwoFactorSetupDto,
+  TwoFactorActivateDto,
+  PasswordConfirmDto,
+} from './dto';
 import { Public } from '../../common/decorators/public.decorator';
 import { CurrentUser, AuthenticatedUser } from '../../common/decorators/current-user.decorator';
+import { RequirePermissions } from '../../common/decorators/permissions.decorator';
 
 @ApiTags('认证')
 @Controller('auth')
@@ -25,6 +39,113 @@ export class AuthController {
   @ApiOperation({ summary: '刷新令牌' })
   async refresh(@Body() dto: RefreshTokenDto) {
     return this.authService.refresh(dto.refreshToken);
+  }
+
+  // ─────────────── 两步验证（登录第二步） ───────────────
+
+  @Public()
+  @Post('2fa/verify')
+  @HttpCode(200)
+  @ApiOperation({ summary: '两步验证：校验动态码 / 邮箱验证码 / 恢复码换取令牌' })
+  async verifyTwoFactor(@Body() dto: VerifyTwoFactorDto) {
+    return this.authService.verifyTwoFactor(
+      dto.challengeId,
+      dto.code,
+      dto.method ?? 'totp',
+      dto.deviceId,
+    );
+  }
+
+  @Public()
+  @Post('2fa/email-code')
+  @HttpCode(200)
+  @ApiOperation({ summary: '两步验证：向账号邮箱发送验证码' })
+  async sendTwoFactorEmail(@Body() dto: ResendEmailCodeDto) {
+    return this.authService.sendTwoFactorEmailCode(dto.challengeId);
+  }
+
+  @Public()
+  @Post('2fa/bind')
+  @HttpCode(200)
+  @ApiOperation({ summary: '强制绑定：获取 TOTP 密钥与 otpauth 链接' })
+  async beginTwoFactorBind(@Body() dto: ResendEmailCodeDto) {
+    return this.authService.beginTwoFactorBind(dto.challengeId);
+  }
+
+  @Public()
+  @Post('2fa/bind/confirm')
+  @HttpCode(200)
+  @ApiOperation({ summary: '强制绑定：校验动态码完成绑定并登录' })
+  async confirmTwoFactorBind(@Body() dto: BindConfirmDto) {
+    return this.authService.confirmTwoFactorBind(dto.challengeId, dto.code, dto.deviceId);
+  }
+
+  // ─────────────── 忘记密码 ───────────────
+
+  @Public()
+  @Post('forgot-password')
+  @HttpCode(200)
+  @ApiOperation({ summary: '忘记密码：向绑定邮箱发送重置验证码' })
+  async forgotPassword(@Req() request: Request, @Body() dto: ForgotPasswordDto) {
+    return this.authService.requestPasswordReset(dto.account, request.ip);
+  }
+
+  @Public()
+  @Post('reset-password')
+  @HttpCode(200)
+  @ApiOperation({ summary: '忘记密码：用邮箱验证码重置密码' })
+  async resetPassword(@Req() request: Request, @Body() dto: ResetPasswordDto) {
+    return this.authService.resetPassword(dto.account, dto.code, dto.newPassword, request.ip);
+  }
+
+  @Post('admin/reset-password')
+  @HttpCode(200)
+  @ApiBearerAuth('access-token')
+  @RequirePermissions({ entity: 'User', action: 'update' })
+  @ApiOperation({ summary: '管理员重置指定账号密码' })
+  async adminResetPassword(@Body() dto: AdminResetPasswordDto) {
+    return this.authService.adminResetPassword(dto.userId, dto.newPassword);
+  }
+
+  // ─────────────── 账号自身的两步验证设置 ───────────────
+
+  @Get('2fa/status')
+  @ApiBearerAuth('access-token')
+  @ApiOperation({ summary: '获取当前账号两步验证状态' })
+  async twoFactorStatus(@CurrentUser() user: AuthenticatedUser) {
+    return this.authService.getTwoFactorStatus(user.id);
+  }
+
+  @Post('2fa/setup')
+  @HttpCode(200)
+  @ApiBearerAuth('access-token')
+  @ApiOperation({ summary: '开启两步验证：获取密钥 / 发送邮箱验证码' })
+  async setupTwoFactor(@CurrentUser() user: AuthenticatedUser, @Body() dto: TwoFactorSetupDto) {
+    return this.authService.setupTwoFactor(user.id, dto.method);
+  }
+
+  @Post('2fa/activate')
+  @HttpCode(200)
+  @ApiBearerAuth('access-token')
+  @ApiOperation({ summary: '开启两步验证：校验验证码完成绑定' })
+  async activateTwoFactor(@CurrentUser() user: AuthenticatedUser, @Body() dto: TwoFactorActivateDto) {
+    return this.authService.activateTwoFactor(user.id, dto.method, dto.code);
+  }
+
+  @Post('2fa/disable')
+  @HttpCode(200)
+  @ApiBearerAuth('access-token')
+  @ApiOperation({ summary: '关闭两步验证' })
+  async disableTwoFactor(@CurrentUser() user: AuthenticatedUser, @Body() dto: PasswordConfirmDto) {
+    return this.authService.disableTwoFactor(user.id, dto.password);
+  }
+
+  @Post('2fa/recovery-codes')
+  @HttpCode(200)
+  @ApiBearerAuth('access-token')
+  @ApiOperation({ summary: '重新生成恢复码' })
+  async regenerateRecoveryCodes(@CurrentUser() user: AuthenticatedUser, @Body() dto: PasswordConfirmDto) {
+    return this.authService.regenerateRecoveryCodes(user.id, dto.password);
   }
 
   @Post('logout')

@@ -11,6 +11,7 @@ import { SettingsService } from './settings.service';
 import {
   NavigationSettingsDto,
   SessionSecuritySettingsDto,
+  TwoFactorPolicyDto,
   ThemeSettingsDto,
   UpdateSettingDto,
 } from './dto';
@@ -76,6 +77,20 @@ export class SettingsController {
   @RequirePermissions({ entity: 'Setting', action: 'update' })
   updateSessionSecuritySettings(@Body() dto: SessionSecuritySettingsDto) {
     return this.settingsService.updateSessionSecuritySettings(dto);
+  }
+
+  @Get('security/two-factor')
+  @ApiOperation({ summary: '获取两步验证策略' })
+  @RequirePermissions({ entity: 'Setting', action: 'read' })
+  getTwoFactorPolicy() {
+    return this.settingsService.getTwoFactorPolicy();
+  }
+
+  @Put('security/two-factor')
+  @ApiOperation({ summary: '更新两步验证策略（全局开关 + 按角色强制）' })
+  @RequirePermissions({ entity: 'Setting', action: 'update' })
+  updateTwoFactorPolicy(@Body() dto: TwoFactorPolicyDto) {
+    return this.settingsService.updateTwoFactorPolicy(dto);
   }
 
   @Put('theme')

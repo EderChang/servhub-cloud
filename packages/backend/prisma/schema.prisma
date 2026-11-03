@@ -28,6 +28,15 @@ model User {
   updatedAt    DateTime  @updatedAt
   deletedAt    DateTime?
 
+  // 两步验证：绑定状态与密钥。secret 采用 base32 TOTP 密钥，pendingSecret 为绑定确认前的临时密钥
+  twoFactorEnabled        Boolean   @default(false)
+  twoFactorMethod         String? // totp | email
+  twoFactorSecret         String?
+  twoFactorPendingSecret  String?
+  twoFactorConfirmedAt    DateTime?
+  twoFactorRecoveryCodes  String? // JSON: [{ hash, usedAt }]
+  twoFactorLastVerifiedAt DateTime?
+
   roles                    UserRole[]
   teams                    TeamMember[]
   assignedRecords          Record[]                  @relation("RecordAssignedTo")
@@ -39,6 +48,7 @@ model User {
   browserPushSubscriptions BrowserPushSubscription[]
   createdComments          Comment[]                 @relation("CommentCreatedBy")
   refreshTokens            RefreshToken[]
+  twoFactorChallenges      TwoFactorChallenge[]
   hrmsAttendanceSessions   HrmsAttendanceSession[]
   hrmsSchedules            HrmsSchedule[]
   hrmsEmployee             HrmsEmployee?
@@ -479,6 +489,25 @@ model RefreshToken {
 
   @@index([userId])
   @@index([userId, revokedAt])
+}
+
+// 两步验证 / 密码重置的一次性挑战：密码校验通过后签发，验证码校验通过才换取令牌
+model TwoFactorChallenge {
+  id         String    @id @default(cuid())
+  userId     String
+  purpose    String // login | reset | bind
+  method     String // totp | email
+  codeHash   String? // 邮箱验证码只存摘要
+  attempts   Int       @default(0)
+  expiresAt  DateTime
+  consumedAt DateTime?
+  clientIp   String?
+  createdAt  DateTime  @default(now())
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId])
+  @@index([expiresAt])
 }
 
 // 审批流程定义 - 独立表
