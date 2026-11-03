@@ -458,8 +458,14 @@ export class BiDataService {
       if (idx === undefined) continue;
 
       const value = this.getNumericValue(record.parsedData[metricField]);
+      // 分组名：先取「字段名 + Name」的展示列，再回退到原值。
+      // 注意空串也要落到「未分组」——用 ?? 只能兜住 null/undefined，
+      // 分组字段为空字符串时会在图例里生成一个空名字的系列。
+      const rawGroupName = groupField
+        ? (record.parsedData[`${groupField}Name`] ?? this.getRecordField(record, groupField))
+        : null;
       const groupName = groupField
-        ? String(record.parsedData[`${groupField}Name`] ?? this.getRecordField(record, groupField) ?? '未分组')
+        ? (String(rawGroupName ?? '').trim() || '未分组')
         : '总计';
 
       if (!seriesMap.has(groupName)) {

@@ -390,12 +390,14 @@ docker compose --project-name servhub --env-file .env.production -f docker-compo
         </tbody></table></div>
         <ul>
           <li><strong>趋势分析</strong>：纵轴刻度随指标口径变化，横轴日期过多时自动隐藏重叠标签。切换指标下拉后会按新指标<strong>重新向后端取数</strong>，图例显示当前指标名（不再是「总计」）；不分组时后端把系列命名为「总计」，前端已替换为指标名。</li>
+          <li><strong>趋势分组</strong>：「不分组 / 主体标识 / 主体名称 / 平台 / 店铺 / 账号名称」等选项会把趋势拆成多条曲线，切换分组同样会<strong>重新取数</strong>（请求带 <code>groupField</code>），图例按合计值从高到低排序、超出宽度时可翻页。分组字段为空的行归入「未分组」。</li>
           <li><strong>主体排行</strong>：按当前选中的指标重新聚合，数值最大的主体固定显示在最上方；过长的店铺名按宽度自动换行并完整显示，不再被画布裁切；鼠标悬浮可看到全名与完整数值。</li>
-          <li><strong>结构分布</strong>：同样按所选指标重新聚合，只展示占比前 8 的主体，其余合并为「其他 N 个主体」，环心合计与各项占比之和一致；图例名称过长时保留开头（品牌名）后省略，完整名称在悬浮提示里。</li>
+          <li><strong>结构分布</strong>：同样按所选指标重新聚合，只展示占比前 8 的主体，其余合并为「其他 N 个主体」，环心合计与各项占比之和一致。布局为<strong>左环右图例</strong>：环体固定在左侧 30% 处、半径按面板短边收在 46% 以内，图例竖排在右侧并可滚动，两者互不重叠；中心合计用扇区 <code>position:center</code> 渲染，始终落在环的空心正中；图例名称过长时保留开头（品牌名）后省略，完整名称在悬浮提示里。</li>
           <li><strong>异常波动</strong>：列宽使用百分比并随面板宽度缩放，窗口变窄时按比例压缩而不是把后几列挤出可视区。</li>
           <li><strong>明细数据</strong>：所有列（含数值列）统一居中显示，列宽仍可拖拽调整。</li>
         </ul>
         <p>指标取值的口径约定：<code>/bi/data/subject-list</code> 返回的 <code>metrics</code> 是「字段名 → 数值」的扁平对象（不是 <code>{ sum, avg }</code> 结构）。排查图表数值异常时，先看接口返回里目标字段是否存在于 <code>metrics</code>；分析视图会带上 <code>metricFields</code> 参数显式要求后端聚合当前指标，因此切换指标后必然有对应字段。</p>
+        <p>趋势分组的接口约定：<code>/bi/data/trend</code> 的分组由 <code>groupField</code> 决定，取值是字段名（如 <code>店铺</code>、<code>账号名称</code>、<code>platform</code>）。后端优先取该字段的「字段名 + Name」列（如选了 <code>店铺</code> 就取 <code>店铺Name</code>）作为系列名，取不到再回退到原值。修改分组下拉后若曲线没有变化，先确认请求 URL 里带了 <code>groupField</code>。</p>
         <div class="note"><strong>更新后检查：</strong>打开 BI 看板 → 分析视图，依次切换趋势指标（金额类 / 百分比类，核对纵轴量级与图例名称）、查看主体排行最长的主体名称与 Top1 是否置顶、核对结构分布环心合计与图例条目，最后缩放浏览器窗口确认异常波动表格列宽跟着变化。</div>
         <div class="warning"><strong>刻度仍是旧格式时：</strong>优先怀疑前端静态资源没有更新，而不是数据问题。依次执行浏览器强制刷新、确认前端镜像已重建（见 5.5）、清理外层 CDN 对 <code>index.html</code> 的缓存。若单个指标仍显示为普通小数，检查 BI 字段映射中该列的字段类型是否标记为百分比。</div>
         <div class="warning"><strong>某个面板显示「暂无数据」时：</strong>先确认该指标在当前查询区间内确实有值（切换时间范围到近 7 天复核）；再确认该面板下拉选中的指标在图例/提示里能正常显示。若只有结构分布或主体排行为空，检查后端是否已升级到包含 <code>metricFields</code> 参数支持的版本（<code>docker compose ... build backend</code> 后重启），仅更新前端镜像不会生效。</div>

@@ -10,8 +10,10 @@ interface PieChartProps {
     value: number;
   }>;
   radius?: [string, string];
-  /** 饼图中心位置，给底部图例留出空间；默认略偏上 */
+  /** 饼图中心位置；横向布局（图例在右）时通常是 ['30%', '50%'] */
   center?: [string, string];
+  /** 图例位置：面板又矮又宽时用 right，把图例竖排在右侧，避免环体被图例压住 */
+  legendPosition?: 'bottom' | 'right';
   roseType?: boolean;
   height?: number | string;
   loading?: boolean;
@@ -33,6 +35,10 @@ const DEFAULT_COLORS = [
   '#eb2f96',
   '#fa541c',
   '#2f54eb',
+  '#a0d911',
+  '#fa8c16',
+  '#08979c',
+  '#c41d7f',
 ];
 
 /** 图例最多显示的字数：再长就把图例撑到环上，完整名称放在提示框里 */
@@ -56,6 +62,7 @@ export default function PieChart({
   data,
   radius = ['40%', '70%'],
   center = ['50%', '44%'],
+  legendPosition = 'bottom',
   roseType = false,
   height = '100%',
   loading = false,
@@ -74,6 +81,21 @@ export default function PieChart({
 
     const total = data.reduce((sum, item) => sum + item.value, 0);
     if (total === 0) return {};
+
+    const legendBase = {
+      icon: 'circle',
+      itemWidth: 8,
+      itemHeight: 8,
+      itemGap: legendPosition === 'right' ? 8 : 10,
+      textStyle: { color: token.colorTextSecondary, fontSize: 11 },
+      formatter: (name: string) => truncateLabel(name),
+    };
+
+    const centerLabelRich = {
+      value: { fill: token.colorText, fontSize: 17, fontWeight: 700, lineHeight: 23 },
+      label: { fill: token.colorTextSecondary, fontSize: 11, fontWeight: 400, lineHeight: 16 },
+    };
+    const centerLabelText = `{value|${formatMetricNumber(total, { compact: true })}}\n{label|${totalLabel}}`;
 
     return {
       animationDuration: 700,
@@ -95,22 +117,26 @@ export default function PieChart({
         borderWidth: 0,
         textStyle: { color: '#fff' },
       },
-      legend: {
-        bottom: 0,
-        // 不加 type:scroll：结构分布面板窄，滚动图例一次只能看到两三项，
-        // 改为自动换行，8 个主体能在底部完整铺开
-        icon: 'circle',
-        itemWidth: 8,
-        itemHeight: 8,
-        itemGap: 10,
-        textStyle: { color: token.colorTextSecondary, fontSize: 11 },
-        formatter: (name: string) => truncateLabel(name),
-      },
+      legend: legendPosition === 'right'
+        ? {
+            ...legendBase,
+            // 面板窄而矮：竖排图例贴右边、整体垂直居中，环体固定在左侧，
+            // 两者各占一半宽度，谁都不会压到谁。
+            orient: 'vertical',
+            right: 0,
+            top: 'middle',
+            type: 'scroll',
+            itemGap: 8,
+          }
+        : {
+            ...legendBase,
+            // 不加 type:scroll：滚动图例一次只能看到两三项，改为自动换行
+            bottom: 0,
+          },
       color: color || DEFAULT_COLORS,
       series: [
         {
           type: 'pie',
-          // 中心可调，给底部图例留出空间，避免环体与图例重叠
           center,
           radius,
           roseType,
@@ -121,40 +147,34 @@ export default function PieChart({
             borderWidth: 2,
           },
           label: {
+            // 中心合计用首个扇区的 label 渲染：position:center 会自动跟随 center，
+            // 不像 graphic 的 top 百分比那样整体下沉、把数字压到环体上。
             show: false,
+            position: 'center',
           },
+          labelLine: { show: false },
           emphasis: {
             scale: true,
             scaleSize: 8,
-            label: {
-              show: true,
-              fontSize: 12,
-              fontWeight: 'bold',
-            },
+            // 中心已经放了合计，hover 时再显示扇区名会叠在同一位置；
+            // 名称和数值交给提示框，这里只放大扇区。
+            label: { show: false },
           },
-          data,
+          data: data.map((item, index) => (index === 0
+            ? {
+                ...item,
+                label: {
+                  show: true,
+                  position: 'center',
+                  formatter: centerLabelText,
+                  rich: centerLabelRich,
+                },
+              }
+            : item)),
         },
       ],
-      graphic: radius[0] !== '0%'
-        ? {
-            type: 'text',
-            left: 'center',
-            top: center[1],
-            silent: true,
-            style: {
-              // 合计按指标口径缩写（1.2亿 / 88.5% / 1,234），长数字不再撑破环心
-              text: `{value|${formatMetricNumber(total, { compact: true })}}\n{label|${totalLabel}}`,
-              align: 'center',
-              verticalAlign: 'middle',
-              rich: {
-                value: { fill: token.colorText, fontSize: 18, fontWeight: 700, lineHeight: 25 },
-                label: { fill: token.colorTextSecondary, fontSize: 12, fontWeight: 400, lineHeight: 18 },
-              },
-            },
-          }
-        : undefined,
     };
-  }, [data, radius, center, roseType, color, metric, totalLabel, formatValue, token]);
+  }, [data, radius, center, legendPosition, roseType, color, metric, totalLabel, formatValue, token]);
 
   const hasData = data.length > 0 && data.some((item) => item.value > 0);
 

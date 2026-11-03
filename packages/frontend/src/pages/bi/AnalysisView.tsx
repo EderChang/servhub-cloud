@@ -342,7 +342,13 @@ export default function AnalysisView(props: AnalysisViewProps) {
 
   useEffect(() => {
     if (!trendBaseParams || !effectiveTrendMetric) return undefined;
-    const params = { ...trendBaseParams, metricField: effectiveTrendMetric };
+    // groupField 必须一起带上：后端按该字段把趋势拆成多条系列，
+    // 只改下拉不重查的话图上永远是「总计」那一条，看起来就是「分组后不更新」。
+    const params = {
+      ...trendBaseParams,
+      metricField: effectiveTrendMetric,
+      ...(groupField ? { groupField } : {}),
+    };
     let cancelled = false;
     setMetricTrendLoading(true);
     requestWithCache(
@@ -359,7 +365,7 @@ export default function AnalysisView(props: AnalysisViewProps) {
         if (!cancelled) setMetricTrendLoading(false);
       });
     return () => { cancelled = true; };
-  }, [trendBaseParams, effectiveTrendMetric]);
+  }, [trendBaseParams, effectiveTrendMetric, groupField]);
 
   // 只有指标一致时才用新结果，避免切换瞬间把上一个指标的曲线画在新刻度上
   const trendSource = metricTrendData?.metricField === effectiveTrendMetric
@@ -1034,9 +1040,11 @@ export default function AnalysisView(props: AnalysisViewProps) {
               plain
               data={pieData}
               metric={pieMetricHint}
-              // 结构分布面板窄而矮：环体收小并上移，底部图例换行后不会压到环上
-              center={['50%', '40%']}
-              radius={['32%', '58%']}
+              // 结构分布面板又宽又矮：环体靠左、图例竖排在右，
+              // 半径按容器短边收在 46% 以内，环和文字都不会顶到面板边界
+              center={['30%', '50%']}
+              radius={['33%', '46%']}
+              legendPosition="right"
               loading={loading}
             />
           </div>
