@@ -19,6 +19,10 @@ export interface FilterField {
   options?: Array<{ value: string; label: string }>;
   optionsTruncated?: boolean;
   recommendedAggregation?: 'sum' | 'avg' | null;
+  /** 字段映射里的原始类型，percent 表示该列按百分比展示 */
+  fieldType?: string | null;
+  /** 数值列的取值区间，用于判断百分比列存的是比例（0~1）还是百分数（0~100） */
+  numericStats?: { min: number; max: number; avg: number } | null;
 }
 export type FilterOptionsLoader = (field: string, search: string) => Promise<Array<{ value: string; label: string }>>;
 interface FieldFilterProps {

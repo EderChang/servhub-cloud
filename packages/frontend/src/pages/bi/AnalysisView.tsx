@@ -45,19 +45,20 @@ import ColumnSettingsEditor from './components/ColumnSettingsEditor';
 import ServhubSelect from '../../components/ServhubSelect';
 import type { FilterCondition, FilterField } from './components/FieldFilter';
 import {
-  getKpiConfigs,
+  calculateKpiChange,
   getPrimaryMetric,
   pickMetricKey,
+  resolveKpiConfigs,
   subjectLabelOf,
 } from './kpiConfig';
-import { flattenDetailRecord, formatTableValue, isNumericTableValue, pickDetailFieldKeys } from './tableFormat';
+import { flattenDetailRecord, formatTableValue, isNumericTableValue, pickDetailFieldKeys, resolvePercentMode } from './tableFormat';
 import {
   compareCellValues,
   normalizeColumnSettings,
   type ColumnSetting,
   type ColumnSortOrder,
 } from './columnSettings';
-import { KPI_VALUE_FORMAT_OPTIONS, formatKpiValue } from './valueFormat';
+import { KPI_VALUE_FORMAT_OPTIONS, formatKpiValue, formatKpiValueText, type KpiValueFormatConfig } from './valueFormat';
 import {
   readAnalysisState,
   resolveAnalysisKpis,
@@ -270,8 +271,12 @@ export default function AnalysisView(props: AnalysisViewProps) {
     });
   }, [dashboardType]);
 
-  const kpiConfigs = useMemo(() => getKpiConfigs(dashboardType, definition), [dashboardType, definition]);
-  const primaryMetric = getPrimaryMetric(dashboardType, definition);
+  // 指标一律以当前数据集的真实数值字段为准，预设电商指标只用于继承标题/颜色
+  const kpiConfigs = useMemo(
+    () => resolveKpiConfigs(dashboardType, definition, availableFields),
+    [dashboardType, definition, availableFields],
+  );
+  const primaryMetric = kpiConfigs[0]?.field || getPrimaryMetric(dashboardType, definition);
   const subjectLabel = subjectLabelOf(dashboardType);
 
   // ── 面板指标与维度选项 ──
@@ -290,6 +295,11 @@ export default function AnalysisView(props: AnalysisViewProps) {
     });
   }, [availableFields, kpiConfigs]);
 
+  const metricFieldSet = useMemo(
+    () => new Set(metricOptions.map((option) => option.value.toLowerCase())),
+    [metricOptions],
+  );
+
   const groupOptions = useMemo(() => ([
     { value: '', label: '不分组' },
     ...availableFields
@@ -297,9 +307,13 @@ export default function AnalysisView(props: AnalysisViewProps) {
       .map((field) => ({ value: field.value, label: field.label })),
   ]), [availableFields]);
 
-  const effectiveTrendMetric = trendMetric || primaryMetric;
-  const effectivePieMetric = pickMetricKey(subjectList, pieMetric || primaryMetric);
-  const effectiveRankMetric = pickMetricKey(subjectList, rankMetric || primaryMetric);
+  // 面板指标也要闭环保留：保存过的字段可能已不存在（换数据源/换字段），此时回落到真实指标
+  const hasMetric = useCallback((field: string) => (
+    !field || metricFieldSet.has(field.toLowerCase())
+  ), [metricFieldSet]);
+  const effectiveTrendMetric = hasMetric(trendMetric) && trendMetric ? trendMetric : primaryMetric;
+  const effectivePieMetric = pickMetricKey(subjectList, hasMetric(pieMetric) && pieMetric ? pieMetric : primaryMetric);
+  const effectiveRankMetric = pickMetricKey(subjectList, hasMetric(rankMetric) && rankMetric ? rankMetric : primaryMetric);
 
   const metricLabel = useCallback((field: string) => (
     metricOptions.find((option) => option.value === field)?.label || field
@@ -317,8 +331,13 @@ export default function AnalysisView(props: AnalysisViewProps) {
 
   // ── KPI 卡片：指标 / 顺序 / 标题 / 显示格式均可自定义，改完自动保存在本地 ──
   const effectiveKpis = useMemo(
-    () => resolveAnalysisKpis(dashboardType, definition, kpiItems.length > 0 ? kpiItems : null),
-    [dashboardType, definition, kpiItems],
+    () => resolveAnalysisKpis(
+      dashboardType,
+      definition,
+      kpiItems.length > 0 ? kpiItems : null,
+      availableFields,
+    ),
+    [dashboardType, definition, kpiItems, availableFields],
   );
 
   const applyKpis = useCallback((next: AnalysisKpiItem[]) => {
@@ -426,6 +445,23 @@ export default function AnalysisView(props: AnalysisViewProps) {
     return key;
   }, [subjectLabel]);
 
+  // 明细表里的百分比列：和画布表格同一套口径，1 显示成 100% 而不是 1
+  const detailPercentModes = useMemo(() => {
+    const modes = new Map<string, 'ratio' | 'raw'>();
+    const flattened = detailRecords.map(flattenDetailRecord);
+    for (const key of detailAllKeys) {
+      const field = availableFields.find((item) => item.value === key);
+      const mode = resolvePercentMode({
+        values: flattened.map((row) => row[key]),
+        fieldType: field?.fieldType,
+        label: field?.label ?? key,
+        numericStats: field?.numericStats,
+      });
+      if (mode) modes.set(key, mode);
+    }
+    return modes;
+  }, [detailAllKeys, detailRecords, availableFields]);
+
   const detailColumns = useMemo(() => {
     if (detailAllKeys.length === 0) return [];
     const flattened = detailRecords.map(flattenDetailRecord);
@@ -442,10 +478,10 @@ export default function AnalysisView(props: AnalysisViewProps) {
           align: numeric ? 'right' as const : 'left' as const,
           sorter: (left: any, right: any) => compareCellValues(left?.[key], right?.[key]),
           sortOrder: detailSort.key === key ? (detailSort.order ?? null) : undefined,
-          render: (value: unknown) => formatTableValue(value),
+          render: (value: unknown) => formatTableValue(value, { percent: detailPercentModes.get(key) }),
         };
       });
-  }, [detailAllKeys, detailColumnState, detailRecords, detailColWidths, detailColumnLabel, detailSort]);
+  }, [detailAllKeys, detailColumnState, detailRecords, detailColWidths, detailColumnLabel, detailSort, detailPercentModes]);
 
   const flattenedDetailRecords = useMemo(
     () => detailRecords.map((record) => flattenDetailRecord(record)),
@@ -605,10 +641,16 @@ export default function AnalysisView(props: AnalysisViewProps) {
     if (key === 'kpi') {
       setSourceModal({
         title: meta.title,
-        logic: '指标值 = 选中指标在统计区间内的 SUM；环比 = 与上一个等长区间的 SUM 对比。',
+        logic: '指标值 = 选中指标在统计区间内的聚合，比率类字段（率 / 时长 / 均价）取均值，其余求和；环比 = 与上一个等长区间的同口径对比。',
         api: 'GET /bi/data/kpi',
         rows: commonRows,
-        params: { ...baseParams, metricFields: kpiConfigs.flatMap((config) => [config.field, ...config.aliases]) },
+        params: {
+          ...baseParams,
+          metricFields: Array.from(new Set([
+            ...effectiveKpis.map((item) => item.field),
+            ...kpiConfigs.map((config) => config.field),
+          ])),
+        },
       });
       return;
     }
@@ -704,28 +746,54 @@ export default function AnalysisView(props: AnalysisViewProps) {
           <div className="bi-v2-kpi-grid">
             {effectiveKpis.map((config) => {
               const field = config.field;
+              const fieldMeta = availableFields.find((item) => item.value === field);
               const metric = kpiData?.metrics?.[field];
-              const value = Number(metric?.sum ?? 0);
+              // 比率类字段（推荐口径是 avg）不能求和，否则 91 条记录各 100% 会算出 9100%
+              const useAvg = fieldMeta?.recommendedAggregation === 'avg';
+              const value = Number((useAvg ? metric?.avg : metric?.sum) ?? 0);
+              const percentMode = resolvePercentMode({
+                fieldType: fieldMeta?.fieldType,
+                label: fieldMeta?.label ?? field,
+                numericStats: fieldMeta?.numericStats,
+                values: [],
+              });
+              const explicitFormat = config.format && config.format !== 'auto' ? config.format : undefined;
+              const formatConfig: KpiValueFormatConfig = {
+                valueFormat: explicitFormat ?? (percentMode
+                  ? (percentMode === 'ratio' ? 'percent' : 'percentRaw')
+                  : 'auto'),
+                valueDecimals: config.decimals,
+              };
               const display = formatKpiValue(
                 value,
-                { valueFormat: config.format, valueDecimals: config.decimals },
-                Number.isInteger(value) ? 0 : 2,
+                formatConfig,
+                useAvg || percentMode ? 2 : (Number.isInteger(value) ? 0 : 2),
               );
+              // 均值口径的环比要按均值算，用后端按 sum 算出来的环比会失真
+              const comparison = useAvg
+                ? calculateKpiChange(value, metric?.prevAvg)
+                : {
+                    changePercent: metric?.changePercent ?? null,
+                    changeStatus: metric?.changeStatus ?? 'no_data',
+                  };
+              const avgText = typeof metric?.avg === 'number'
+                ? formatKpiValueText(metric.avg, formatConfig, 2)
+                : undefined;
               return (
                 <KpiCard
                   key={`${config.title}-${field}`}
                   title={config.title}
                   value={display.value}
-                  changePercent={metric?.changePercent ?? null}
-                  changeStatus={metric?.changeStatus ?? 'no_data'}
-                  avg={metric?.avg}
+                  changePercent={comparison.changePercent}
+                  changeStatus={comparison.changeStatus}
+                  avg={avgText}
                   count={metric?.count}
                   loading={loading && !kpiData}
                   color={config.color}
                   precision={display.precision}
                   valuePrefix={display.prefix}
                   valueSuffix={display.suffix}
-                  subLabel="合计"
+                  subLabel={useAvg ? '均值' : '合计'}
                   description={`当前指标字段：${field}`}
                 />
               );
@@ -754,7 +822,7 @@ export default function AnalysisView(props: AnalysisViewProps) {
             </div>
             <div className="bi-v2-panel-actions">
               <ServhubSelect
-                value={trendMetric || effectiveTrendMetric}
+                value={effectiveTrendMetric}
                 onChange={(value?: string) => setTrendMetric(value || primaryMetric)}
                 options={trendMetricOptions}
                 style={{ width: 150 }}
@@ -809,7 +877,7 @@ export default function AnalysisView(props: AnalysisViewProps) {
             </div>
             <div className="bi-v2-panel-actions">
               <ServhubSelect
-                value={pieMetric || effectivePieMetric}
+                value={effectivePieMetric}
                 onChange={(value?: string) => setPieMetric(value || primaryMetric)}
                 options={pieMetricOptions}
                 style={{ width: 130 }}
@@ -836,7 +904,7 @@ export default function AnalysisView(props: AnalysisViewProps) {
             </div>
             <div className="bi-v2-panel-actions">
               <ServhubSelect
-                value={rankMetric || effectiveRankMetric}
+                value={effectiveRankMetric}
                 onChange={(value?: string) => setRankMetric(value || primaryMetric)}
                 options={rankMetricOptions}
                 style={{ width: 130 }}

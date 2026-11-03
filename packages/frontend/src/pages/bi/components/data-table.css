@@ -18,6 +18,22 @@
   min-width: 80px;
 }
 
+/* 表头统一居中：数值列的表体要右对齐，但表头跟着右对齐会显得歪，
+   这里只覆盖表头（rc-table 用 inline style 写下 align，必须 !important）。 */
+.bi-data-table-card .ant-table-wrapper .ant-table-thead > tr > th,
+.bi-data-table-card .ant-table-wrapper .ant-table-thead > tr > th.ant-table-cell {
+  text-align: center !important;
+}
+
+.bi-data-table-card .ant-table-wrapper .ant-table-thead > tr > th .ant-table-column-sorters {
+  justify-content: center;
+}
+
+/* 手动设置的行高：td 的 height 在表格布局里等价于最小行高 */
+.bi-data-table-body .ant-table-wrapper .ant-table-tbody > tr > td {
+  height: var(--bi-table-row-height, auto);
+}
+
 /* 表格上方的独立工具条：「列设置」等入口放在这里，
    而不是卡片标题栏右上角——那块区域在编辑态会被组件悬浮操作栏覆盖。 */
 .bi-data-table-toolbar {

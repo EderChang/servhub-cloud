@@ -1,5 +1,5 @@
 import { Component, useState, useEffect, useCallback, useMemo, useRef, type ErrorInfo, type ReactNode } from 'react';
-import { Alert, Segmented, Spin, Empty, Button, Space, message, Modal, Table, Popconfirm, Dropdown, Popover } from 'antd';
+import { Alert, Segmented, Spin, Empty, Button, Space, message, Modal, Table, Popconfirm, Dropdown, Popover, InputNumber, Tooltip } from 'antd';
 import {
   AppstoreOutlined,
   CheckCircleFilled,
@@ -45,10 +45,11 @@ import {
   calculateKpiChange,
   getKpiConfigs,
   getPrimaryMetric,
+  resolveKpiConfigs,
   resolveKpiMetricField,
   subjectLabelOf,
 } from '../kpiConfig';
-import { formatTableValue, isNumericTableValue, pickDetailFieldKeys } from '../tableFormat';
+import { formatTableValue, isNumericTableValue, pickDetailFieldKeys, resolvePercentMode } from '../tableFormat';
 import { buildColumnSorter, normalizeColumnSettings } from '../columnSettings';
 import ColumnSettingsEditor from './ColumnSettingsEditor';
 import { evaluateKpiFormula, extractFormulaFields } from '../formula';
@@ -579,7 +580,14 @@ export default function DashboardView({ dashboardType, definition, headerExtra, 
       .getAnalysisSchema(fieldFetchParams)
       .then((res) => {
         if (cancelled) return;
-        setAvailableFields(res.fields.map((field) => ({ ...field, value: field.field })));
+        setAvailableFields((current) => {
+          const next = res.fields.map((field) => ({ ...field, value: field.field }));
+          // 内容没变就保留原引用，避免下游（取数 effect）因为数组换了个壳而重复请求
+          const signature = (list: FilterField[]) => list
+            .map((field) => `${field.value}:${field.type ?? ''}:${field.fieldType ?? ''}`)
+            .join('|');
+          return signature(current) === signature(next) ? current : next;
+        });
       })
       .catch(() => {
         if (cancelled) return;
@@ -691,9 +699,10 @@ export default function DashboardView({ dashboardType, definition, headerExtra, 
         ...(activeProjectId ? { projectId: activeProjectId } : {}),
       };
 
-      // 只传当前看板预设的指标字段，实现看板间数据隔离；
+      // 只传当前看板真实存在的指标字段，实现看板间数据隔离；
       // 分析视图里用户自定义的 KPI 指标字段也要带上，否则接口不会返回这些指标。
-      const kpiConfigs = getKpiConfigs(dashboardType, definition);
+      // 指标以数据集实际字段为准（预设电商指标只用于继承标题），避免非电商数据拿不到指标。
+      const kpiConfigs = resolveKpiConfigs(dashboardType, definition, availableFields);
       const presetMetricFields = Array.from(new Set([
         ...kpiConfigs.flatMap((c) => [c.field, ...c.aliases]),
         ...readAnalysisKpiFields(dashboardType),
@@ -768,7 +777,7 @@ export default function DashboardView({ dashboardType, definition, headerExtra, 
     } finally {
       if (requestId === dataRequestIdRef.current) setLoading(false);
     }
-  }, [queryShopId, dashboardType, definition, periodType, dateRange, queryFilters, selectedDatasetId, detailPage, detailPageSize, buildCacheKey, readCache, writeCache, activeProjectId]);
+  }, [queryShopId, dashboardType, definition, periodType, dateRange, queryFilters, selectedDatasetId, detailPage, detailPageSize, buildCacheKey, readCache, writeCache, activeProjectId, availableFields]);
 
   // 统一刷新入口：主数据 + 组件数据 + 店铺/客服候选一起更新
   const refreshDashboard = useCallback((silent = false) => {
@@ -975,17 +984,34 @@ export default function DashboardView({ dashboardType, definition, headerExtra, 
               })) };
             } else if (widget.type === 'table') {
               const tablePagination = widgetTablePagination[widget.id] ?? { page: 1, pageSize: 20 };
+              // 表头排序交给后端做，否则只排当前这一页，翻页后顺序又乱了
+              const subjectNameLabel = `${subjectLabelOf(dashboardType)}名称`;
+              const subjectKeyLabel = `${subjectLabelOf(dashboardType)}ID`;
+              const sortKeyConfig = widget.config?.sortKey;
+              const sortOrderConfig = widget.config?.sortOrder;
+              const sortBy = sortKeyConfig
+                ? sortKeyConfig === '日期'
+                  ? 'recordDate'
+                  : sortKeyConfig === subjectNameLabel
+                    ? 'subjectName'
+                    : sortKeyConfig === subjectKeyLabel
+                      ? 'subjectKey'
+                      : sortKeyConfig
+                : undefined;
+              const sortOrder = sortOrderConfig === 'ascend'
+                ? 'asc'
+                : sortOrderConfig === 'descend'
+                  ? 'desc'
+                  : undefined;
+              const detailParams = {
+                ...params,
+                limit: tablePagination.pageSize,
+                offset: (tablePagination.page - 1) * tablePagination.pageSize,
+                ...(sortBy && sortOrder ? { sortBy, sortOrder } : {}),
+              };
               const res = await requestWithCache(
-                biCacheKey('detail', {
-                  ...params,
-                  limit: tablePagination.pageSize,
-                  offset: (tablePagination.page - 1) * tablePagination.pageSize,
-                }),
-                () => biApi.getDetailRecords({
-                  ...params,
-                  limit: tablePagination.pageSize,
-                  offset: (tablePagination.page - 1) * tablePagination.pageSize,
-                }),
+                biCacheKey('detail', detailParams),
+                () => biApi.getDetailRecords(detailParams),
               );
               cache[widget.id] = { detail: res?.items || [], detailTotal: res?.total || 0 };
             }
@@ -1259,8 +1285,18 @@ export default function DashboardView({ dashboardType, definition, headerExtra, 
           : calcType === 'formula' && displayValue !== 0 && Math.abs(displayValue) < 1
             ? 4
             : 2;
+        // 百分比指标默认按百分比显示（1 → 100%），用户显式选过格式则以用户为准
+        const metricFieldMeta = availableFields.find((item) => item.value === metricField);
+        const metricPercentMode = resolvePercentMode({
+          fieldType: metricFieldMeta?.fieldType,
+          label: metricFieldMeta?.label ?? metricField,
+          numericStats: metricFieldMeta?.numericStats,
+          values: [],
+        });
         const formatConfig = {
-          valueFormat: widget.config?.valueFormat,
+          valueFormat: widget.config?.valueFormat ?? (metricPercentMode
+            ? (metricPercentMode === 'ratio' ? 'percent' : 'percentRaw')
+            : undefined),
           valueDecimals: widget.config?.valueDecimals ?? null,
           valuePrefix: widget.config?.valuePrefix,
           valueSuffix: widget.config?.valueSuffix,
@@ -1434,24 +1470,47 @@ export default function DashboardView({ dashboardType, definition, headerExtra, 
           handleWidgetsChange(next);
         };
 
+        const manualColumnWidth = widget.config?.tableColumnWidth;
+        const manualRowHeight = widget.config?.tableRowHeight;
+        // 列 key → 表头 sorter 的 columnKey（数值列是「字段_value」），点击表头时用它回写配置
+        const sorterKeyMap: Record<string, string> = {};
+
+        // 百分比列：字段映射里标了 percent 的按百分比渲染，避免 1 显示成 1 而不是 100%
+        const percentModes = new Map<string, 'ratio' | 'raw'>();
+        for (const key of visibleColumnKeys) {
+          if (baseLabelKeys.includes(key)) continue;
+          const field = availableFields.find((item) => item.value === key);
+          const mode = resolvePercentMode({
+            values: tableRows.map((row) => (row as any)[key]),
+            fieldType: field?.fieldType,
+            label: field?.label ?? columnLabelOf(key),
+            numericStats: field?.numericStats,
+          });
+          if (mode) percentModes.set(key, mode);
+        }
+
         const buildColumn = (key: string, isBase: boolean) => {
           const numeric = isBase
             ? false
             : tableRows.some((row) => isNumericTableValue((row as any)[key]));
           const sorter = buildColumnSorter<Record<string, unknown>>((row) => row[key]);
           const currentSort = sortKey === key ? (sortOrder as 'ascend' | 'descend') : undefined;
+          const percent = isBase ? undefined : percentModes.get(key);
+          const valueWidth = manualColumnWidth ?? 96;
           if (!numeric) {
+            sorterKeyMap[key] = key;
             return {
               title: isBase ? key : columnLabelOf(key),
               key,
               dataIndex: key,
-              width: isBase ? (key === '日期' ? 110 : 140) : 120,
+              width: manualColumnWidth ?? (isBase ? (key === '日期' ? 110 : 140) : 120),
               align: 'center' as const,
               sorter,
               sortOrder: currentSort,
-              render: (val: unknown) => formatTableValue(val),
+              render: (val: unknown) => formatTableValue(val, { percent }),
             };
           }
+          sorterKeyMap[`${key}_value`] = key;
           return {
             title: isBase ? key : columnLabelOf(key),
             key,
@@ -1461,7 +1520,7 @@ export default function DashboardView({ dashboardType, definition, headerExtra, 
                 title: '值',
                 dataIndex: key,
                 key: `${key}_value`,
-                width: 96,
+                width: valueWidth,
                 align: 'right' as const,
                 sorter,
                 sortOrder: currentSort,
@@ -1469,7 +1528,7 @@ export default function DashboardView({ dashboardType, definition, headerExtra, 
                   if (val === null || val === undefined || val === '') return '-';
                   return (
                     <span style={{ fontVariantNumeric: 'tabular-nums' }}>
-                      {formatTableValue(val)}
+                      {formatTableValue(val, { percent })}
                     </span>
                   );
                 },
@@ -1477,7 +1536,7 @@ export default function DashboardView({ dashboardType, definition, headerExtra, 
               {
                 title: '环比',
                 key: `${key}_compare`,
-                width: 84,
+                width: manualColumnWidth ? Math.max(72, Math.round(manualColumnWidth * 0.8)) : 84,
                 align: 'right' as const,
                 render: (_: unknown, row: any) => {
                   const compareInfo = row?.__record?.compare?.[key];
@@ -1513,14 +1572,55 @@ export default function DashboardView({ dashboardType, definition, headerExtra, 
                 trigger="click"
                 placement="bottomRight"
                 content={(
-                  <ColumnSettingsEditor
-                    columns={columnSettings}
-                    labelOf={(key) => columnLabelOf(key)}
-                    onChange={(next) => patchConfig({ columnSettings: next, visibleFields: undefined })}
-                    sortKey={sortKey}
-                    sortOrder={sortOrder ?? null}
-                    onSortChange={(key, order) => patchConfig({ sortKey: key, sortOrder: order ?? undefined })}
-                  />
+                  <div className="bi-table-config-pop">
+                    <div className="bi-table-size-block">
+                      <div className="bi-table-size-title">表格尺寸</div>
+                      <div className="bi-table-size-row">
+                        <span className="bi-table-size-label">行高</span>
+                        <InputNumber
+                          size="small"
+                          min={24}
+                          max={160}
+                          step={2}
+                          value={widget.config?.tableRowHeight ?? null}
+                          placeholder="自动"
+                          onChange={(value) => patchConfig({ tableRowHeight: typeof value === 'number' ? value : undefined })}
+                        />
+                        <span className="bi-table-size-unit">px</span>
+                      </div>
+                      <div className="bi-table-size-row">
+                        <span className="bi-table-size-label">列宽</span>
+                        <InputNumber
+                          size="small"
+                          min={60}
+                          max={600}
+                          step={10}
+                          value={widget.config?.tableColumnWidth ?? null}
+                          placeholder="自动"
+                          onChange={(value) => patchConfig({ tableColumnWidth: typeof value === 'number' ? value : undefined })}
+                        />
+                        <span className="bi-table-size-unit">px</span>
+                      </div>
+                      <Tooltip title="恢复各列默认宽度与默认行高">
+                        <Button
+                          size="small"
+                          type="link"
+                          disabled={!widget.config?.tableRowHeight && !widget.config?.tableColumnWidth}
+                          onClick={() => patchConfig({ tableRowHeight: undefined, tableColumnWidth: undefined })}
+                        >
+                          恢复自动
+                        </Button>
+                      </Tooltip>
+                    </div>
+                    <ColumnSettingsEditor
+                      columns={columnSettings}
+                      labelOf={(key) => columnLabelOf(key)}
+                      onChange={(next) => patchConfig({ columnSettings: next, visibleFields: undefined })}
+                      sortKey={sortKey}
+                      sortOrder={sortOrder ?? null}
+                      onSortChange={(key, order) => patchConfig({ sortKey: key, sortOrder: order ?? undefined })}
+                    />
+                  </div>
                 )}
               >
                 <Button size="small" type="text" icon={<SettingOutlined />}>
@@ -1554,6 +1654,25 @@ export default function DashboardView({ dashboardType, definition, headerExtra, 
             }}
             loading={widgetLoading || loading}
             height={getTableScrollHeight(widget.h)}
+            rowHeight={manualRowHeight}
+            onSorterChange={(columnKey, order) => {
+              const nextKey = columnKey ? sorterKeyMap[columnKey] : undefined;
+              const nextOrder = order ?? null;
+              if ((nextKey ?? null) === (sortKey ?? null) && nextOrder === (sortOrder ?? null)) return;
+              patchConfig({ sortKey: nextKey, sortOrder: order ?? undefined });
+              // 排序口径变了，回到第一页
+              if (usesWidgetCache) {
+                setWidgetTablePagination((current) => ({
+                  ...current,
+                  [widget.id]: {
+                    ...(current[widget.id] ?? { page: 1, pageSize: tablePagination.pageSize }),
+                    page: 1,
+                  },
+                }));
+              } else {
+                setDetailPage(1);
+              }
+            }}
           />
         );
       }

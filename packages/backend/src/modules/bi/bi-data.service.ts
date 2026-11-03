@@ -1134,6 +1134,9 @@ export class BiDataService {
             }
           : null,
         sourceField: mapping?.sourceField ?? null,
+        // 原始字段类型（number / percent / currency / date …）。上面的 type 已归一成
+        // 四大语义类型，百分比会退化成 number，明细表需要这个原始类型才能按百分比渲染。
+        fieldType: mapping?.fieldType ?? null,
         required: mapping?.isRequired ?? false,
       };
     });

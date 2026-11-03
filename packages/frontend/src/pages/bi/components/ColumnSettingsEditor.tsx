@@ -1,10 +1,11 @@
-import { useMemo } from 'react';
+import { useMemo, useState } from 'react';
 import { Button, Checkbox, Empty, Space, Tooltip } from 'antd';
 import {
   ArrowDownOutlined,
   ArrowUpOutlined,
   ClearOutlined,
   CheckSquareOutlined,
+  HolderOutlined,
   SortAscendingOutlined,
   SortDescendingOutlined,
 } from '@ant-design/icons';
@@ -43,11 +44,23 @@ export default function ColumnSettingsEditor({
     [columns],
   );
 
+  // 拖动调整列顺序：从 handle 或列名处按下都能拖，按钮和勾选框保持原有点击行为
+  const [dragIndex, setDragIndex] = useState<number | null>(null);
+  const [overIndex, setOverIndex] = useState<number | null>(null);
+
   const move = (index: number, direction: -1 | 1) => {
     const target = index + direction;
     if (index < 0 || target < 0 || target >= columns.length) return;
     const next = [...columns];
     [next[index], next[target]] = [next[target], next[index]];
+    onChange(next);
+  };
+
+  const reorder = (from: number, to: number) => {
+    if (from === to) return;
+    const next = [...columns];
+    const [moved] = next.splice(from, 1);
+    next.splice(to, 0, moved);
     onChange(next);
   };
 
@@ -107,11 +120,45 @@ export default function ColumnSettingsEditor({
       <div className="bi-column-settings-list" style={{ maxHeight }}>
         {columns.map((item, index) => {
           const active = sortKey === item.key;
+          const dragging = dragIndex === index;
+          const dropTarget = dragIndex !== null && overIndex === index && dragIndex !== index;
           return (
             <div
-              className={`bi-column-settings-row${item.visible ? '' : ' is-hidden'}${active ? ' is-sorted' : ''}`}
+              className={`bi-column-settings-row${item.visible ? '' : ' is-hidden'}${active ? ' is-sorted' : ''}${dragging ? ' is-dragging' : ''}${dropTarget ? ' is-drop-target' : ''}`}
               key={item.key}
+              draggable
+              onDragStart={(event) => {
+                // 勾选框和按钮上的拖动会误触发排序，直接忽略
+                const target = event.target as HTMLElement;
+                if (target.closest('button') || target.closest('.ant-checkbox-wrapper')) {
+                  event.preventDefault();
+                  return;
+                }
+                setDragIndex(index);
+                setOverIndex(index);
+                event.dataTransfer.effectAllowed = 'move';
+                event.dataTransfer.setData('text/plain', item.key);
+              }}
+              onDragOver={(event) => {
+                if (dragIndex === null) return;
+                event.preventDefault();
+                event.dataTransfer.dropEffect = 'move';
+                if (overIndex !== index) setOverIndex(index);
+              }}
+              onDrop={(event) => {
+                event.preventDefault();
+                if (dragIndex !== null) reorder(dragIndex, index);
+                setDragIndex(null);
+                setOverIndex(null);
+              }}
+              onDragEnd={() => {
+                setDragIndex(null);
+                setOverIndex(null);
+              }}
             >
+              <span className="bi-column-drag-handle" title="按住拖动调整列顺序">
+                <HolderOutlined />
+              </span>
               <Checkbox
                 checked={item.visible}
                 onChange={(event) => toggle(item.key, event.target.checked)}
@@ -169,7 +216,7 @@ export default function ColumnSettingsEditor({
       </div>
 
       <div className="bi-column-settings-tip">
-        勾选控制显隐，箭头调整顺序；点排序图标可设为默认排序列，也可直接点击表头排序。
+        勾选控制显隐，按住左侧把手可拖动排序（也可用箭头微调）；点排序图标可设为默认排序列，也可直接点击表头排序。
       </div>
     </div>
   );

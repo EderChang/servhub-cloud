@@ -1,6 +1,7 @@
 import type { KpiValueFormat } from './valueFormat';
 import type { ColumnSetting, ColumnSortOrder } from './columnSettings';
-import { getKpiConfigs } from './kpiConfig';
+import type { FilterField } from './components/FieldFilter';
+import { resolveKpiConfigs } from './kpiConfig';
 
 /**
  * 分析视图的可自定义项（自动保存在本地，不需要额外「保存视图」）：
@@ -78,12 +79,13 @@ export function emitAnalysisKpiFieldsChanged(): void {
   }
 }
 
-/** 默认 KPI 卡片：沿用看板预设指标（与经典看板同一套口径） */
+/** 默认 KPI 卡片：优先按当前数据集真实的数值字段生成，预设只用于继承标题与颜色 */
 export function defaultAnalysisKpis(
   dashboardType: string,
   definition?: any,
+  availableFields: FilterField[] = [],
 ): AnalysisKpiValue[] {
-  return getKpiConfigs(dashboardType, definition).map((config) => ({
+  return resolveKpiConfigs(dashboardType, definition, availableFields).map((config) => ({
     field: config.field,
     title: config.title,
     format: 'auto' as KpiValueFormat,
@@ -96,20 +98,36 @@ export function resolveAnalysisKpis(
   dashboardType: string,
   definition: any,
   saved?: AnalysisKpiItem[] | null,
+  availableFields: FilterField[] = [],
 ): AnalysisKpiValue[] {
-  if (!Array.isArray(saved) || saved.length === 0) return defaultAnalysisKpis(dashboardType, definition);
-  const defaults = defaultAnalysisKpis(dashboardType, definition);
+  const defaults = defaultAnalysisKpis(dashboardType, definition, availableFields);
+  if (!Array.isArray(saved) || saved.length === 0) return defaults;
+  // 数据源换过之后，老配置里的字段可能已经不存在，这类卡片直接丢掉，回落到当前字段
+  const metricKeys = new Set(
+    availableFields
+      .filter((field) => field.role === 'metric' || field.type === 'number')
+      .map((field) => field.value.toLowerCase()),
+  );
+  const validSaved = saved.filter((item) => (
+    item
+    && item.field
+    && (metricKeys.size === 0 || metricKeys.has(String(item.field).toLowerCase()))
+  ));
+  if (validSaved.length === 0) return defaults;
   const fallbackColor = (index: number) => defaults[index % Math.max(1, defaults.length)]?.color || '#1677ff';
-  return saved
-    .filter((item) => item && item.field)
-    .map((item, index) => {
-      const base = defaults.find((config) => config.field === item.field);
-      return {
-        field: item.field,
-        title: item.title?.trim() || base?.title || item.field,
-        format: item.format ?? base?.format ?? 'auto',
-        decimals: item.decimals ?? null,
-        color: item.color || base?.color || fallbackColor(index),
-      };
-    });
+  return validSaved.map((item, index) => {
+    const base = defaults.find((config) => config.field === item.field);
+    const fieldLabel = availableFields.find((field) => field.value === item.field)?.label;
+    const savedTitle = item.title?.trim();
+    return {
+      field: item.field,
+      // 标题没被用户改过（还是字段名本身）时，用真实字段名而不是裸 key
+      title: savedTitle && savedTitle !== item.field
+        ? savedTitle
+        : (base?.title || fieldLabel || item.field),
+      format: item.format ?? base?.format ?? 'auto',
+      decimals: item.decimals ?? null,
+      color: item.color || base?.color || fallbackColor(index),
+    };
+  });
 }

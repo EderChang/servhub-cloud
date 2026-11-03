@@ -1,4 +1,5 @@
 import type { BiDashboardDefinition } from '../../api';
+import type { FilterField } from './components/FieldFilter';
 
 /**
  * BI 看板 KPI 口径配置：经典看板与新版看板共用同一份配置，避免出现两套指标口径。
@@ -86,6 +87,62 @@ export function getPrimaryMetric(
   return PRIMARY_METRIC[dashboardType]
     || definition?.primaryMetric
     || getKpiConfigs(dashboardType, definition)[0].field;
+}
+
+/**
+ * 按「当前数据集真实存在的数值字段」解析 KPI 指标。
+ *
+ * 预设里那套电商指标（gmv / orders / clicks …）只用来继承标题和颜色：
+ * - 字段在数据集里存在 → 沿用预设标题；
+ * - 不存在 → 直接丢掉，绝不渲染空指标；
+ * - 不足 4 个时用数据集里的其它数值字段补齐。
+ * 这样无论上传的是电商表、客服表还是别的业务表，指标都跟着字段设置走。
+ */
+export function resolveKpiConfigs(
+  dashboardType: string,
+  definition: BiDashboardDefinition | undefined,
+  availableFields: FilterField[] = [],
+): KpiConfig[] {
+  const presets = getKpiConfigs(dashboardType, definition);
+  const metricFields = availableFields.filter((field) => (
+    field.role === 'metric' || field.type === 'number'
+  ));
+  // 字段画像还没加载完时先按预设渲染，避免 KPI 卡片闪一下再变
+  if (metricFields.length === 0) return presets;
+
+  const byLowerName = new Map(metricFields.map((field) => [field.value.toLowerCase(), field]));
+  const used = new Set<string>();
+  const result: KpiConfig[] = [];
+
+  for (const config of presets) {
+    const matched = [config.field, ...config.aliases]
+      .map((name) => byLowerName.get(String(name).toLowerCase()))
+      .find(Boolean);
+    if (!matched || used.has(matched.value)) continue;
+    used.add(matched.value);
+    result.push({
+      ...config,
+      field: matched.value,
+      // 上传表里的中文列名比预设标题更贴近实际口径；列名就是英文字段时沿用预设标题
+      title: matched.label && matched.label !== matched.value ? matched.label : config.title,
+      aggregation: (matched.recommendedAggregation as KpiConfig['aggregation']) ?? config.aggregation,
+    });
+  }
+
+  for (const field of metricFields) {
+    if (result.length >= Math.max(4, presets.length)) break;
+    if (used.has(field.value)) continue;
+    used.add(field.value);
+    result.push({
+      title: field.label || field.value,
+      field: field.value,
+      aliases: [],
+      color: FALLBACK_COLORS[result.length % FALLBACK_COLORS.length],
+      aggregation: (field.recommendedAggregation as KpiConfig['aggregation']) ?? 'sum',
+    });
+  }
+
+  return result.length > 0 ? result : presets;
 }
 
 // 维度口径：运营看板以店铺为维度，客服看板以客服为维度

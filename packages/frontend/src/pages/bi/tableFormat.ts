@@ -1,12 +1,32 @@
 import dayjs from 'dayjs';
 
 /**
+ * 百分比列的数值口径：
+ * - ratio：存的是比例，1 → 100%
+ * - raw：存的已是百分数，98.5 → 98.5%
+ */
+export type TablePercentMode = 'ratio' | 'raw';
+
+export interface TableFormatOptions {
+  /** 该列是百分比列时传入，数字会自动补 % */
+  percent?: TablePercentMode;
+}
+
+function formatPercent(value: number, mode: TablePercentMode): string {
+  const percent = mode === 'ratio' ? value * 100 : value;
+  if (!Number.isFinite(percent)) return '-';
+  return `${Number(percent.toFixed(2))}%`;
+}
+
+/**
  * BI 明细表格单元格格式化：经典看板与新版看板共用，保证同一份数据在两版里的显示口径一致。
  */
-export function formatTableValue(value: unknown): string | number {
+export function formatTableValue(value: unknown, options?: TableFormatOptions): string | number {
+  const percentMode = options?.percent;
   if (value == null || value === '') return '-';
   if (typeof value === 'number') {
     if (!Number.isFinite(value)) return '-';
+    if (percentMode) return formatPercent(value, percentMode);
     return Number.isInteger(value) ? value : Number(value.toFixed(4));
   }
   if (typeof value === 'string') {
@@ -16,10 +36,16 @@ export function formatTableValue(value: unknown): string | number {
     if (/[.eE]/.test(normalized) && /^[-+]?(?:\d+\.?\d*|\.\d+)(?:[eE][-+]?\d+)?$/.test(normalized)) {
       const parsed = Number(normalized);
       if (Number.isFinite(parsed)) {
+        // 百分比列：源数据本身带 % 时按「已是百分数」处理，避免再乘 100
+        if (percentMode) return formatPercent(parsed, isPercent ? 'raw' : percentMode);
         const rounded = Number(parsed.toFixed(4));
         return isPercent ? `${rounded}%` : rounded;
       }
       return '-';
+    }
+    if (percentMode && /^[-+]?\d+(?:\.\d+)?$/.test(normalized)) {
+      const parsed = Number(normalized);
+      if (Number.isFinite(parsed)) return formatPercent(parsed, isPercent ? 'raw' : percentMode);
     }
     return value;
   }
@@ -54,6 +80,57 @@ export function isNumericTableValue(value: unknown): boolean {
   if (typeof value !== 'string') return false;
   const cleaned = value.replace(/[,，\s]/g, '').replace(/%$/, '');
   return cleaned !== '' && Number.isFinite(Number(cleaned));
+}
+
+const PERCENT_NAME_PATTERN = /(率|占比|百分比|percentage|percent|ratio|rate)/i;
+
+/**
+ * 判断某个数值列是否按百分比展示，以及它的数值口径。
+ *
+ * 依据优先级：
+ * 1. 字段映射里配的 fieldType === 'percent'；
+ * 2. 没有映射时，按字段名（率 / 占比 / rate …）加取值范围兜底；
+ * 3. 口径看实际数值：绝对值都不超过 1.5 视为比例（1 → 100%），否则视为已是百分数。
+ */
+export function resolvePercentMode(params: {
+  values?: unknown[];
+  fieldType?: string | null;
+  label?: string;
+  numericStats?: { min: number; max: number } | null;
+}): TablePercentMode | undefined {
+  const { values = [], fieldType, label = '', numericStats } = params;
+  const byMapping = fieldType === 'percent' || fieldType === 'percentage';
+  const byName = !fieldType
+    && PERCENT_NAME_PATTERN.test(label)
+    && !!numericStats
+    && numericStats.min >= 0
+    && numericStats.max <= 1.5;
+  if (!byMapping && !byName) return undefined;
+
+  let sawPercentSign = false;
+  const numbers: number[] = [];
+  for (const value of values) {
+    if (typeof value === 'number' && Number.isFinite(value)) numbers.push(value);
+    else if (typeof value === 'string') {
+      const text = value.trim();
+      if (!text) continue;
+      if (text.endsWith('%')) {
+        sawPercentSign = true;
+        const parsed = Number(text.replace(/[,，\s]/g, '').replace(/%$/, ''));
+        if (Number.isFinite(parsed)) numbers.push(parsed);
+        continue;
+      }
+      const parsed = Number(text.replace(/[,，\s]/g, ''));
+      if (Number.isFinite(parsed)) numbers.push(parsed);
+    }
+  }
+  if (sawPercentSign) return 'raw';
+
+  const maxAbs = numbers.reduce((max, value) => Math.max(max, Math.abs(value)), 0);
+  if (maxAbs > 1.5) return 'raw';
+  if (maxAbs > 0) return 'ratio';
+  // 全 0 / 全空：按字段配置口径判断，映射为百分比时默认是比例
+  return numericStats && Math.abs(numericStats.max) > 1.5 ? 'raw' : 'ratio';
 }
 
 /** 把后端 detail records 拍平：把 record.data 里的字段展开到顶层，去掉 __bi_ 前缀的内部字段。

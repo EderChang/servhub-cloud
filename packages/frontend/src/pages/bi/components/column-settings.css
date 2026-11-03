@@ -7,6 +7,57 @@
   gap: 8px;
 }
 
+/* 表格设置弹层：尺寸设置 + 列配置 */
+.bi-table-config-pop {
+  width: 320px;
+  max-width: 100%;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.bi-table-size-block {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 6px 8px;
+  padding-bottom: 8px;
+  border-bottom: 1px solid var(--bi-border-soft, #eef2f8);
+}
+
+.bi-table-size-title {
+  width: 100%;
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--bi-ink, #14213d);
+}
+
+.bi-table-size-row {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.bi-table-size-label {
+  font-size: 12px;
+  color: var(--bi-muted, #68758a);
+}
+
+.bi-table-size-unit {
+  font-size: 11px;
+  color: var(--bi-muted, #68758a);
+}
+
+.bi-table-size-row .ant-input-number {
+  width: 88px;
+}
+
+.bi-table-size-block .ant-btn-link {
+  height: 22px;
+  padding: 0 2px;
+  font-size: 12px;
+}
+
 .bi-column-settings-head {
   display: flex;
   align-items: center;
@@ -39,6 +90,31 @@
   border-radius: 8px;
 }
 
+/* 拖动排序把手 */
+.bi-column-drag-handle {
+  display: inline-flex;
+  flex: 0 0 14px;
+  align-items: center;
+  justify-content: center;
+  color: var(--bi-muted, #98a4b8);
+  font-size: 12px;
+  cursor: grab;
+}
+
+.bi-column-drag-handle:active {
+  cursor: grabbing;
+}
+
+.bi-column-settings-row.is-dragging {
+  opacity: 0.5;
+  background: var(--bi-soft, #f4f7fb);
+}
+
+.bi-column-settings-row.is-drop-target {
+  border-color: #1677ff;
+  box-shadow: inset 0 2px 0 #1677ff;
+}
+
 .bi-column-settings-row:hover {
   background: var(--bi-soft, #f4f7fb);
 }
@@ -64,6 +140,7 @@
 }
 
 .bi-column-settings-row .ant-checkbox-wrapper {
+  flex: 1 1 auto;
   min-width: 0;
   align-items: center;
 }

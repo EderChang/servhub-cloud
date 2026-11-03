@@ -1,4 +1,4 @@
-import type { ReactNode } from 'react';
+import type { CSSProperties, ReactNode } from 'react';
 import { Card, Table } from 'antd';
 import type { TableProps } from 'antd';
 import './data-table.css';
@@ -20,6 +20,10 @@ interface DataTableProps<RecordType extends Record<string, unknown> = Record<str
   loading?: boolean;
   height?: number;
   size?: 'small' | 'middle' | 'large';
+  /** 手动设置的行高（px），不传按 antd 默认 */
+  rowHeight?: number;
+  /** 表头点击排序回调；传了才会把点击结果回写到组件配置 */
+  onSorterChange?: (columnKey: string | null, order: 'ascend' | 'descend' | null) => void;
 }
 
 export default function DataTable<
@@ -35,6 +39,8 @@ export default function DataTable<
   loading = false,
   height,
   size = 'small',
+  rowHeight,
+  onSorterChange,
 }: DataTableProps<RecordType>) {
   return (
     <Card
@@ -56,7 +62,10 @@ export default function DataTable<
       }}
     >
       {toolbar ? <div className="bi-data-table-toolbar">{toolbar}</div> : null}
-      <div className="bi-data-table-body">
+      <div
+        className="bi-data-table-body"
+        style={rowHeight ? ({ '--bi-table-row-height': `${rowHeight}px` } as CSSProperties) : undefined}
+      >
         <Table<RecordType>
           columns={columns}
           dataSource={dataSource}
@@ -65,6 +74,15 @@ export default function DataTable<
           size={size}
           scroll={{ x: 'max-content', ...(height ? { y: height } : {}) }}
           sticky={height ? { offsetHeader: 0, offsetScroll: 0 } : false}
+          onChange={(_pagination, _filters, sorter) => {
+            if (!onSorterChange) return;
+            const single = Array.isArray(sorter) ? sorter[0] : sorter;
+            if (!single) return;
+            onSorterChange(
+              single.columnKey != null ? String(single.columnKey) : null,
+              (single.order as 'ascend' | 'descend' | undefined) ?? null,
+            );
+          }}
         />
       </div>
     </Card>

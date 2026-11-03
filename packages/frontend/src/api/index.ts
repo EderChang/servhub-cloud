@@ -1217,6 +1217,8 @@ export interface BiAnalysisFieldProfile {
   samples: unknown[];
   numericStats: { min: number; max: number; avg: number } | null;
   sourceField?: string | null;
+  /** 字段映射里配置的原始类型（percent / currency / number …），用于明细表按口径渲染 */
+  fieldType?: string | null;
   required: boolean;
   filterControl?: 'select' | 'number' | 'date' | 'input';
   options?: Array<{ value: string; label: string }>;

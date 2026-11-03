@@ -34,6 +34,10 @@ export interface WidgetConfig {
   /** 表格默认排序列 */
   sortKey?: string;
   sortOrder?: ColumnSortOrder | null;
+  /** 表格手动行高（px），不填按 antd 默认 */
+  tableRowHeight?: number;
+  /** 表格手动列宽（px），不填按各列默认宽度 */
+  tableColumnWidth?: number;
   metricCalcType?: MetricCalcType;
   formula?: string;
   color?: string;
