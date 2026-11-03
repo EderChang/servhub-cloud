@@ -53,6 +53,10 @@ export default function PieChart({
       tooltip: {
         trigger: 'item',
         formatter: '{b}: {c} ({d}%)',
+        // 与折线图一致：挂到 body，避免被卡片 overflow 裁掉
+        confine: false,
+        appendToBody: true,
+        extraCssText: 'max-width: 360px; white-space: normal; z-index: 10000;',
         backgroundColor: 'rgba(15, 23, 42, 0.94)',
         borderWidth: 0,
         textStyle: { color: '#fff' },

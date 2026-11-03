@@ -56,6 +56,11 @@ export default function LineChart({
       animationEasing: 'cubicOut',
       tooltip: {
         trigger: 'axis',
+        // 图表容器是 overflow:hidden，tooltip 留在容器里时，内容一多就会被裁掉。
+        // 挂到 body 上并限制最大宽度，长店铺名换行而不是撑到容器外。
+        confine: false,
+        appendToBody: true,
+        extraCssText: 'max-width: 380px; white-space: normal; z-index: 10000;',
         backgroundColor: 'rgba(15, 23, 42, 0.94)',
         borderWidth: 0,
         textStyle: { color: '#fff' },

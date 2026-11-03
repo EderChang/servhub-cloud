@@ -56,6 +56,7 @@ export default function BarChart({
         trigger: 'item',
         confine: false,
         appendToBody: true,
+        extraCssText: 'max-width: 380px; white-space: normal; z-index: 10000;',
         backgroundColor: 'rgba(15, 23, 42, 0.94)',
         borderWidth: 0,
         textStyle: { color: '#fff' },
