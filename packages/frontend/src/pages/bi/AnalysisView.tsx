@@ -374,6 +374,20 @@ export default function AnalysisView(props: AnalysisViewProps) {
     setKpiDraft((current) => current.map((item, i) => (i === index ? { ...item, ...patch } : item)));
   };
 
+  /**
+   * 切换指标字段时，标题如果还是旧字段名（用户没手动改过），跟着换成新字段名，
+   * 否则会出现「字段是 好评率，标题还写着 总成交金额」的错位。
+   */
+  const changeKpiDraftField = (index: number, nextField: string) => {
+    setKpiDraft((current) => current.map((item, i) => {
+      if (i !== index) return item;
+      const oldLabel = metricOptions.find((option) => option.value === item.field)?.label || item.field;
+      const nextLabel = metricOptions.find((option) => option.value === nextField)?.label || nextField;
+      const titleUntouched = !item.title || item.title.trim() === oldLabel;
+      return { ...item, field: nextField, title: titleUntouched ? nextLabel : item.title };
+    }));
+  };
+
   const moveKpiDraft = (index: number, direction: -1 | 1) => {
     setKpiDraft((current) => {
       const target = index + direction;
@@ -1237,7 +1251,7 @@ export default function AnalysisView(props: AnalysisViewProps) {
                 options={metricOptions}
                 placeholder="选择指标字段"
                 style={{ width: 168 }}
-                onChange={(value?: string) => updateKpiDraft(index, { field: String(value || '') })}
+                onChange={(value?: string) => changeKpiDraftField(index, String(value || ''))}
               />
               <Input
                 value={item.title ?? ''}

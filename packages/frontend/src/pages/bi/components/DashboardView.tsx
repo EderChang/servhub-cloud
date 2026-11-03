@@ -1826,6 +1826,8 @@ export default function DashboardView({ dashboardType, definition, headerExtra, 
         extraActions={dataOperationAction}
       />
 
+      {/* 分析视图需要完整字段画像（含数值指标）来生成 KPI / 趋势 / 结构分布，
+          不能传 dimensionFilterFields——那份只保留维度字段，会让指标全部回落到预设电商口径。 */}
       {viewMode === 'analysis' ? (
         <AnalysisView
           dashboardType={dashboardType}
@@ -1841,7 +1843,7 @@ export default function DashboardView({ dashboardType, definition, headerExtra, 
           detailTotal={detailTotal}
           detailPage={detailPage}
           detailPageSize={detailPageSize}
-          availableFields={dimensionFilterFields}
+          availableFields={availableFields}
           periodLabel={periodLabel}
           activeFilters={activeFilters}
           selectedShopId={selectedShopId}
