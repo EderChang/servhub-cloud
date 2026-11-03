@@ -360,6 +360,53 @@ export interface TrainingAdminCourse {
   updatedAt: string;
 }
 
+/** 题库导入 / 导出的单条题目结构（与后端 exportQuestions、importQuestions 一致） */
+export interface QuestionTransferItem {
+  type: string;
+  stem: string;
+  options: Array<{ key: string; text: string }>;
+  answer: string;
+  explanation?: string;
+  difficulty?: number;
+  skillTag?: string;
+  status?: string;
+  sourceType?: string;
+  sourceDocTitle?: string | null;
+}
+
+export interface QuestionExportBundle {
+  version: number;
+  exportedAt: string;
+  count: number;
+  items: QuestionTransferItem[];
+}
+
+export interface QuestionImportResult {
+  total: number;
+  created: number;
+  updated: number;
+  skipped: number;
+  errors: Array<{ row: number; reason: string }>;
+}
+
+export interface LlmConfigView {
+  configured: boolean;
+  baseUrl: string;
+  model: string;
+  temperature: number;
+  timeoutMs: number;
+  apiKeyMasked: string;
+  fromEnv: boolean;
+}
+
+export interface AiPreviewResult {
+  items: Array<QuestionTransferItem & { type: 'single' | 'judge' | 'fill' }>;
+  model: string;
+  usage: { total_tokens?: number } | null;
+  docs: string[];
+  requested: number;
+}
+
 export interface TrainingAdminQuestion {
   id: string;
   type: string;
@@ -583,7 +630,27 @@ export const trainingAdminApi = {
     request<TrainingAdminQuestion>({ method: 'POST', url: `/training/admin/questions/${id}/review`, data: { action } }),
   batchApprove: (ids: string[]) =>
     request<{ approved: number }>({ method: 'POST', url: '/training/admin/questions/batch-approve', data: { ids } }),
+  batchDeleteQuestions: (ids: string[]) =>
+    request<{ deleted: number }>({ method: 'POST', url: '/training/admin/questions/batch-delete', data: { ids } }),
   deleteQuestion: (id: string) => request<{ deleted: boolean }>({ method: 'DELETE', url: `/training/admin/questions/${id}` }),
+
+  exportQuestions: (params?: { status?: string; skillTag?: string; sourceType?: string; search?: string }) =>
+    request<QuestionExportBundle>({ method: 'GET', url: '/training/admin/questions/export', params }),
+  importQuestions: (data: { items: QuestionTransferItem[]; mode?: 'skip' | 'overwrite' | 'append'; sourceType?: string }) =>
+    request<QuestionImportResult>({ method: 'POST', url: '/training/admin/questions/import', data }),
+
+  llmConfig: () => request<LlmConfigView>({ method: 'GET', url: '/training/admin/llm/config' }),
+  saveLlmConfig: (data: { baseUrl: string; apiKey: string; model: string; temperature?: number; timeoutMs?: number }) =>
+    request<LlmConfigView>({ method: 'PUT', url: '/training/admin/llm/config', data }),
+  testLlm: () =>
+    request<{ ok: boolean; model: string; latencyMs: number; reply: string }>({
+      method: 'POST', url: '/training/admin/llm/test', timeout: 180_000,
+    }),
+  aiPreview: (data: {
+    docIds?: string[]; text?: string; count?: number; types?: string[]; difficulty?: number; skillTag?: string;
+  }) => request<AiPreviewResult>({
+    method: 'POST', url: '/training/admin/questions/ai-preview', data, timeout: 180_000,
+  }),
 
   listExams: () => request<TrainingAdminExam[]>({ method: 'GET', url: '/training/admin/exams' }),
   upsertExam: (data: {

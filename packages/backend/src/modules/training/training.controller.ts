@@ -16,6 +16,7 @@ import { TrainingService } from './training.service';
 import { TrainingAdminService } from './training-admin.service';
 import { TrainingQuizgenService } from './training-quizgen.service';
 import { TrainingVideoService } from './training-video.service';
+import { TrainingLlmService } from './training-llm.service';
 import {
   CurrentUser,
   AuthenticatedUser,
@@ -304,6 +305,7 @@ export class TrainingAdminController {
     private readonly adminService: TrainingAdminService,
     private readonly quizgenService: TrainingQuizgenService,
     private readonly videoService: TrainingVideoService,
+    private readonly llmService: TrainingLlmService,
   ) {}
 
   @Get('dashboard')
@@ -451,6 +453,33 @@ export class TrainingAdminController {
     return this.adminService.skillTags();
   }
 
+  @Get('questions/export')
+  @ApiOperation({ summary: '按当前筛选条件导出题库（不分页）' })
+  @RequirePermissions({ entity: 'Training', action: 'update' })
+  exportQuestions(
+    @Query('status') status?: string,
+    @Query('skillTag') skillTag?: string,
+    @Query('sourceType') sourceType?: string,
+    @Query('search') search?: string,
+  ) {
+    return this.adminService.exportQuestions({
+      status: status || undefined,
+      skillTag: skillTag || undefined,
+      sourceType: sourceType || undefined,
+      search: search || undefined,
+    });
+  }
+
+  @Post('questions/import')
+  @ApiOperation({ summary: '批量导入题目（草稿/覆盖/追加）' })
+  @RequirePermissions({ entity: 'Training', action: 'update' })
+  importQuestions(
+    @Body() body: { items: Array<Record<string, unknown>>; mode?: 'skip' | 'overwrite' | 'append'; sourceType?: string },
+    @CurrentUser() user?: AuthenticatedUser,
+  ) {
+    return this.adminService.importQuestions(user as AuthenticatedUser, body);
+  }
+
   @Put('questions')
   @ApiOperation({ summary: '新增/编辑题目' })
   @RequirePermissions({ entity: 'Training', action: 'update' })
@@ -482,11 +511,49 @@ export class TrainingAdminController {
     return this.adminService.batchApprove(user as AuthenticatedUser, body?.ids ?? []);
   }
 
+  @Post('questions/batch-delete')
+  @ApiOperation({ summary: '批量删除题目' })
+  @RequirePermissions({ entity: 'Training', action: 'delete' })
+  batchDeleteQuestions(@Body() body: { ids: string[] }) {
+    return this.adminService.batchDeleteQuestions(body?.ids ?? []);
+  }
+
   @Delete('questions/:id')
   @ApiOperation({ summary: '删除题目' })
   @RequirePermissions({ entity: 'Training', action: 'delete' })
   deleteQuestion(@Param('id') id: string) {
     return this.adminService.deleteQuestion(id);
+  }
+
+  // ── LLM 智能出题 ──
+  @Get('llm/config')
+  @ApiOperation({ summary: '读取 LLM 配置（密钥脱敏）' })
+  @RequirePermissions({ entity: 'Training', action: 'update' })
+  llmConfig() {
+    return this.llmService.publicConfig();
+  }
+
+  @Put('llm/config')
+  @ApiOperation({ summary: '保存 LLM 配置' })
+  @RequirePermissions({ entity: 'Training', action: 'update' })
+  saveLlmConfig(@Body() body: { baseUrl?: string; apiKey?: string; model?: string; temperature?: number; timeoutMs?: number }) {
+    return this.llmService.saveConfig(body);
+  }
+
+  @Post('llm/test')
+  @ApiOperation({ summary: '测试 LLM 连通性' })
+  @RequirePermissions({ entity: 'Training', action: 'update' })
+  testLlm() {
+    return this.llmService.test();
+  }
+
+  @Post('questions/ai-preview')
+  @ApiOperation({ summary: 'LLM 智能出题预览（不落库）' })
+  @RequirePermissions({ entity: 'Training', action: 'update' })
+  aiPreview(@Body() body: {
+    docIds?: string[]; text?: string; count?: number; types?: string[]; difficulty?: number; skillTag?: string;
+  }) {
+    return this.llmService.preview(body);
   }
 
   // ── 试卷管理 ──

@@ -8,6 +8,7 @@ import {
   Col,
   ColorPicker,
   Drawer,
+  Dropdown,
   Empty,
   Form,
   Input,
@@ -30,8 +31,10 @@ import {
 import type { ColumnsType } from 'antd/es/table';
 import {
   BookOutlined,
+  BulbOutlined,
   CheckOutlined,
   DeleteOutlined,
+  DownloadOutlined,
   EditOutlined,
   EyeOutlined,
   FileAddOutlined,
@@ -43,6 +46,7 @@ import {
   QuestionCircleOutlined,
   ReloadOutlined,
   RocketOutlined,
+  SettingOutlined,
   StopOutlined,
   TeamOutlined,
   TrophyOutlined,
@@ -70,6 +74,8 @@ import {
 import { KIND_LABELS, LEVEL_NAMES, QUESTION_TYPE_LABELS, Stars, formatDateTime } from './shared';
 import TrainingVideoPlayer from './TrainingVideoPlayer';
 import { COURSE_ICON_OPTIONS, CourseIcon, THEME_COLOR_OPTIONS } from './course-icons';
+import { AiQuestionModal, ImportQuestionsModal, LlmConfigModal } from './QuestionTools';
+import { downloadQuestions } from './question-io';
 
 const STATUS_COLORS: Record<string, string> = {
   draft: 'orange',
@@ -1139,6 +1145,10 @@ function QuestionTab() {
   const [editing, setEditing] = useState<TrainingAdminQuestion | null>(null);
   const [savingQuestion, setSavingQuestion] = useState(false);
   const [form] = Form.useForm();
+  const [importOpen, setImportOpen] = useState(false);
+  const [aiOpen, setAiOpen] = useState(false);
+  const [llmOpen, setLlmOpen] = useState(false);
+  const [exporting, setExporting] = useState(false);
 
   const load = useCallback(() => {
     setLoading(true);
@@ -1152,6 +1162,35 @@ function QuestionTab() {
   useEffect(() => {
     trainingAdminApi.skillTags().then(setTags).catch(() => undefined);
   }, []);
+
+  const doExport = async (format: 'json' | 'csv') => {
+    setExporting(true);
+    try {
+      const res = await trainingAdminApi.exportQuestions({
+        status: filters.status,
+        skillTag: filters.skillTag,
+        sourceType: filters.sourceType,
+        search: filters.search,
+      });
+      downloadQuestions(res.items, format);
+      message.success(`已导出 ${res.count} 道题（按当前筛选条件）`);
+    } catch {
+      message.error('导出失败');
+    } finally {
+      setExporting(false);
+    }
+  };
+
+  const doBatchDelete = async () => {
+    try {
+      const res = await trainingAdminApi.batchDeleteQuestions(selectedKeys as string[]);
+      message.success(`已删除 ${res.deleted} 道题`);
+      setSelectedKeys([]);
+      load();
+    } catch {
+      message.error('批量删除失败');
+    }
+  };
 
   const doPreview = async (docIds: string[]) => {
     setPendingDocIds(docIds);
@@ -1350,6 +1389,31 @@ function QuestionTab() {
         >
           批量通过（{selectedKeys.length}）
         </Button>
+        <Popconfirm
+          title={`确定删除选中的 ${selectedKeys.length} 道题？`}
+          description="删除后不可恢复；若这些题已被考试选用，考试中的对应题目会失效，请重新配题。"
+          onConfirm={doBatchDelete}
+          okText="确认删除"
+          okButtonProps={{ danger: true }}
+        >
+          <Button danger icon={<DeleteOutlined />} disabled={selectedKeys.length === 0}>
+            批量删除（{selectedKeys.length}）
+          </Button>
+        </Popconfirm>
+        <Button icon={<UploadOutlined />} onClick={() => setImportOpen(true)}>导入</Button>
+        <Dropdown
+          menu={{
+            items: [
+              { key: 'json', label: '导出 JSON（可再导入）' },
+              { key: 'csv', label: '导出 CSV（Excel 可编辑）' },
+            ],
+            onClick: ({ key }) => doExport(key as 'json' | 'csv'),
+          }}
+        >
+          <Button icon={<DownloadOutlined />} loading={exporting}>导出</Button>
+        </Dropdown>
+        <Button icon={<BulbOutlined />} onClick={() => setAiOpen(true)}>AI 智能出题</Button>
+        <Button icon={<SettingOutlined />} onClick={() => setLlmOpen(true)}>AI 设置</Button>
       </Space>
 
       <Table
@@ -1357,7 +1421,8 @@ function QuestionTab() {
         loading={loading}
         dataSource={data?.items ?? []}
         columns={columns}
-        rowSelection={{ selectedRowKeys: selectedKeys, onChange: setSelectedKeys, getCheckboxProps: (q) => ({ disabled: q.status !== 'draft' }) }}
+        // 批量删除要能选中任意状态；批量通过由后端只对 draft 生效
+        rowSelection={{ selectedRowKeys: selectedKeys, onChange: setSelectedKeys }}
         pagination={{
           current: data?.pagination.page ?? filters.page,
           // 每页条数必须跟着筛选状态走：写死 pageSize 时切到 100 条/页会让分页器与数据错位，表格变空白
@@ -1497,6 +1562,16 @@ function QuestionTab() {
           </Form.Item>
         </Form>
       </Modal>
+
+      {/* 导入 / 导出使用同一套题目结构，可先导出再改完导回来 */}
+      <ImportQuestionsModal open={importOpen} onCancel={() => setImportOpen(false)} onDone={load} />
+      <LlmConfigModal open={llmOpen} onCancel={() => setLlmOpen(false)} onSaved={() => undefined} />
+      <AiQuestionModal
+        open={aiOpen}
+        onCancel={() => setAiOpen(false)}
+        onDone={load}
+        onOpenSettings={() => setLlmOpen(true)}
+      />
     </div>
   );
 }

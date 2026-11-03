@@ -11,6 +11,63 @@ interface AuthUser {
   roles?: string[];
 }
 
+/** 导入题目逐条规范化；不合规的单条跳过并给出原因，不影响其余题目 */
+function normalizeImportQuestion(raw: Record<string, unknown>):
+  | { ok: true; item: { type: string; stem: string; options: string; answer: string; explanation: string; difficulty: number; skillTag: string; status: string; sourceDocTitle: string | null } }
+  | { ok: false; reason: string } {
+  const type = String(raw?.type ?? '').toLowerCase();
+  if (!['single', 'judge', 'fill'].includes(type)) return { ok: false, reason: '题型必须是 single / judge / fill' };
+  const stem = String(raw.stem ?? '').trim();
+  const answer = String(raw.answer ?? '').trim();
+  if (!stem) return { ok: false, reason: '题干为空' };
+  if (!answer) return { ok: false, reason: '答案为空' };
+
+  let optionsRaw: unknown = raw.options;
+  if (typeof optionsRaw === 'string') {
+    try { optionsRaw = JSON.parse(optionsRaw); } catch { optionsRaw = []; }
+  }
+  const options = (Array.isArray(optionsRaw) ? optionsRaw : [])
+    .map((o, i) => {
+      const obj = (o && typeof o === 'object' ? o : { text: String(o) }) as Record<string, unknown>;
+      return { key: String(obj.key ?? 'ABCD'[i] ?? i + 1).toUpperCase(), text: String(obj.text ?? '').trim() };
+    })
+    .filter((o) => o.text);
+
+  let finalAnswer = answer;
+  if (type === 'single') {
+    const normalized = options.map((o, i) => ({ key: 'ABCD'[i] ?? o.key, text: o.text })).slice(0, 4);
+    if (normalized.length < 2) return { ok: false, reason: '单选题至少需要 2 个选项' };
+    finalAnswer = answer.toUpperCase().replace(/[^A-D]/g, '');
+    if (!normalized.some((o) => o.key === finalAnswer)) return { ok: false, reason: '单选题答案必须对应某个选项 key（A-D）' };
+    options.length = 0;
+    options.push(...normalized);
+  } else {
+    options.length = 0;
+    if (type === 'judge') {
+      const yes = ['对', '正确', 'true', 'yes', '√'].includes(answer.toLowerCase());
+      const no = ['错', '错误', 'false', 'no', '×'].includes(answer.toLowerCase());
+      if (!yes && !no) return { ok: false, reason: '判断题答案只能是「对」或「错」' };
+      finalAnswer = yes ? '对' : '错';
+    }
+  }
+
+  const status = ['draft', 'approved', 'disabled'].includes(String(raw.status ?? '')) ? String(raw.status) : 'draft';
+  return {
+    ok: true,
+    item: {
+      type,
+      stem: stem.slice(0, 500),
+      options: toJsonString(options),
+      answer: finalAnswer.slice(0, 200),
+      explanation: String(raw.explanation ?? '').trim().slice(0, 500),
+      difficulty: Math.min(Math.max(Number(raw.difficulty) || 1, 1), 3),
+      skillTag: String(raw.skillTag ?? '').trim() || '通用',
+      status,
+      sourceDocTitle: raw.sourceDocTitle ? String(raw.sourceDocTitle).slice(0, 200) : null,
+    },
+  };
+}
+
 @Injectable()
 export class TrainingAdminService {
   constructor(
@@ -329,14 +386,19 @@ export class TrainingAdminService {
 
   // ──────────────────── 题库管理 ────────────────────
 
-  async listQuestions(query: { status?: string; skillTag?: string; sourceType?: string; search?: string; page?: number; pageSize?: number }) {
-    const page = Math.max(query.page ?? 1, 1);
-    const pageSize = Math.min(Math.max(query.pageSize ?? 20, 1), 100);
+  private buildQuestionWhere(query: { status?: string; skillTag?: string; sourceType?: string; search?: string }) {
     const where: Record<string, unknown> = {};
     if (query.status) where.status = query.status;
     if (query.skillTag) where.skillTag = query.skillTag;
     if (query.sourceType) where.sourceType = query.sourceType;
     if (query.search) where.stem = { contains: query.search };
+    return where;
+  }
+
+  async listQuestions(query: { status?: string; skillTag?: string; sourceType?: string; search?: string; page?: number; pageSize?: number }) {
+    const page = Math.max(query.page ?? 1, 1);
+    const pageSize = Math.min(Math.max(query.pageSize ?? 20, 1), 100);
+    const where = this.buildQuestionWhere(query);
     const [total, items] = await Promise.all([
       this.prisma.trainingQuestion.count({ where }),
       this.prisma.trainingQuestion.findMany({
@@ -407,6 +469,86 @@ export class TrainingAdminService {
       data: { status: 'approved', reviewedById: user.id, reviewedAt: new Date() },
     });
     return { approved: result.count };
+  }
+
+  async batchDeleteQuestions(ids: string[]) {
+    if (!ids?.length) throw new BadRequestException('请选择要删除的题目');
+    const result = await this.prisma.trainingQuestion.deleteMany({ where: { id: { in: ids } } });
+    return { deleted: result.count };
+  }
+
+  /** 导出：按当前筛选条件全量输出（不分页），前端再选择 JSON / CSV 落盘 */
+  async exportQuestions(query: { status?: string; skillTag?: string; sourceType?: string; search?: string }) {
+    const rows = await this.prisma.trainingQuestion.findMany({
+      where: this.buildQuestionWhere(query),
+      orderBy: { createdAt: 'asc' },
+    });
+    return {
+      version: 1,
+      exportedAt: new Date().toISOString(),
+      count: rows.length,
+      items: rows.map((q) => ({
+        type: q.type,
+        stem: q.stem,
+        options: fromJsonString<Array<{ key: string; text: string }>>(q.options, []),
+        answer: q.answer,
+        explanation: q.explanation,
+        difficulty: q.difficulty,
+        skillTag: q.skillTag,
+        status: q.status,
+        sourceType: q.sourceType,
+        sourceDocTitle: q.sourceDocTitle,
+      })),
+    };
+  }
+
+  /** 导入：逐条校验，支持跳过重复 / 覆盖 / 全部追加，返回逐条错误而不是整批失败 */
+  async importQuestions(
+    user: AuthUser,
+    body: {
+      items: Array<Record<string, unknown>>;
+      mode?: 'skip' | 'overwrite' | 'append';
+      sourceType?: string;
+    },
+  ) {
+    const items = Array.isArray(body.items) ? body.items : [];
+    if (items.length === 0) throw new BadRequestException('没有可导入的题目');
+    if (items.length > 1000) throw new BadRequestException('单次最多导入 1000 道题，请分批导入');
+    const mode = body.mode ?? 'skip';
+    const sourceType = String(body.sourceType || 'import');
+
+    const existing = await this.prisma.trainingQuestion.findMany({ select: { id: true, type: true, stem: true } });
+    const index = new Map(existing.map((q) => [`${q.type}::${q.stem}`, q.id]));
+    const errors: Array<{ row: number; reason: string }> = [];
+    let created = 0;
+    let updated = 0;
+    let skipped = 0;
+
+    for (const [i, raw] of items.entries()) {
+      const parsed = normalizeImportQuestion(raw);
+      if (!parsed.ok) {
+        errors.push({ row: i + 1, reason: parsed.reason });
+        continue;
+      }
+      const item = parsed.item;
+      const key = `${item.type}::${item.stem}`;
+      const duplicateId = mode === 'append' ? undefined : index.get(key);
+      if (duplicateId) {
+        if (mode === 'skip') {
+          skipped += 1;
+          continue;
+        }
+        await this.prisma.trainingQuestion.update({ where: { id: duplicateId }, data: item });
+        updated += 1;
+        continue;
+      }
+      const createdRow = await this.prisma.trainingQuestion.create({
+        data: { ...item, sourceType, createdById: user?.id ?? null },
+      });
+      index.set(key, createdRow.id);
+      created += 1;
+    }
+    return { total: items.length, created, updated, skipped, errors };
   }
 
   async deleteQuestion(id: string) {
