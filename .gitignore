@@ -63,6 +63,9 @@ pids/
 .local/
 .secrets/
 
+# Code quality assessment reports are kept outside the repository on purpose
+docs/code-review/
+
 # SSH / Deploy keys
 ssh_deploy_key
 *.pem
