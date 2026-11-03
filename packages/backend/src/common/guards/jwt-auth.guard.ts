@@ -1,4 +1,4 @@
-import { ExecutionContext, Injectable, UnauthorizedException } from '@nestjs/common';
+import { ExecutionContext, ForbiddenException, Injectable, UnauthorizedException } from '@nestjs/common';
 import { Reflector } from '@nestjs/core';
 import { JwtService } from '@nestjs/jwt';
 import { PrismaService } from '../../prisma/prisma.service';
@@ -6,6 +6,12 @@ import { IS_PUBLIC_KEY } from '../decorators/public.decorator';
 import { AuthenticatedUser } from '../decorators/current-user.decorator';
 import { fromJsonString } from '../utils';
 import { SettingsService } from '../../modules/settings/settings.service';
+import {
+  currentTenantId,
+  DEFAULT_TENANT_ID,
+  isMultiTenant,
+  setCurrentTenantId,
+} from '../tenant';
 
 // 全局 JWT 认证守卫
 // 同时支持 JWT (Authorization: Bearer xxx) 和 API Token (X-API-Token: xxx)
@@ -48,6 +54,22 @@ export class JwtAuthGuard {
     if (!user) {
       throw new UnauthorizedException('未授权访问，请先登录');
     }
+
+    // 以服务端数据库里的真实归属为准，覆盖请求头声明的租户。
+    // 即使客户端伪造 X-Tenant-Id，也只能拿到自己租户的数据。
+    const expectedTenantId = currentTenantId();
+    const actualTenantId = user.tenantId ?? DEFAULT_TENANT_ID;
+    if (
+      isMultiTenant() &&
+      expectedTenantId !== DEFAULT_TENANT_ID &&
+      expectedTenantId !== actualTenantId
+    ) {
+      throw new ForbiddenException({
+        code: 'TENANT_MISMATCH',
+        message: '登录账号与当前访问的租户不匹配',
+      });
+    }
+    setCurrentTenantId(actualTenantId);
 
     request.user = user;
     return true;
@@ -162,6 +184,7 @@ export class JwtAuthGuard {
         roles: user.roles.map((ur) => ur.role.name),
         permissions,
         type: 'user',
+        tenantId: user.tenantId ?? DEFAULT_TENANT_ID,
         sessionId: session.id,
       };
     } catch (error) {
@@ -209,6 +232,7 @@ export class JwtAuthGuard {
       roles: ['api_user'],
       permissions,
       type: 'api_user',
+      tenantId: apiUser.tenantId ?? DEFAULT_TENANT_ID,
       apiUserId: apiUser.id,
     };
   }

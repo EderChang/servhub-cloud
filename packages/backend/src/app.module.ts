@@ -1,4 +1,4 @@
-import { Module } from '@nestjs/common';
+import { MiddlewareConsumer, Module, NestModule } from '@nestjs/common';
 import { ConfigModule } from '@nestjs/config';
 import { APP_GUARD } from '@nestjs/core';
 
@@ -38,6 +38,8 @@ import { WorkbenchModule } from './modules/workbench/workbench.module';
 import { LicenseGuard } from './modules/license/license.guard';
 import { JwtAuthGuard } from './common/guards/jwt-auth.guard';
 import { PermissionGuard } from './common/guards/permission.guard';
+import { TenantSubscriptionGuard } from './common/guards/tenant-subscription.guard';
+import { TenantMiddleware } from './common/tenant';
 
 @Module({
   imports: [
@@ -85,6 +87,10 @@ import { PermissionGuard } from './common/guards/permission.guard';
     },
     {
       provide: APP_GUARD,
+      useClass: TenantSubscriptionGuard,
+    },
+    {
+      provide: APP_GUARD,
       useClass: JwtAuthGuard,
     },
     {
@@ -93,4 +99,9 @@ import { PermissionGuard } from './common/guards/permission.guard';
     },
   ],
 })
-export class AppModule {}
+export class AppModule implements NestModule {
+  configure(consumer: MiddlewareConsumer): void {
+    // 必须在所有 Guard 之前建立 AsyncLocalStorage 上下文
+    consumer.apply(TenantMiddleware).forRoutes('*');
+  }
+}

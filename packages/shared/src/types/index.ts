@@ -61,6 +61,8 @@ export interface AuthUser {
   lastName: string;
   roles: string[];
   permissions: Permission[];
+  /** 服务端认定的租户归属；single 模式恒为 _default */
+  tenantId?: string;
 }
 
 export interface Role extends BaseEntity {

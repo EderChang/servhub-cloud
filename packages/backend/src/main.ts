@@ -7,6 +7,7 @@ import { HttpExceptionFilter } from './common/filters/http-exception.filter';
 import { RequestLoggerInterceptor } from './common/interceptors/request-logger.interceptor';
 import { TransformInterceptor } from './common/interceptors/transform.interceptor';
 import { createEmbedProxyMiddleware } from './modules/embed/embed-proxy.runtime';
+import { getDeployMode } from './common/tenant';
 
 async function bootstrap() {
   const logger = new Logger('Bootstrap');
@@ -26,7 +27,7 @@ async function bootstrap() {
     origin: process.env.CORS_ORIGIN?.split(',') ?? true,
     credentials: true,
     methods: ['GET', 'POST', 'PUT', 'PATCH', 'DELETE', 'OPTIONS'],
-    allowedHeaders: ['Content-Type', 'Authorization', 'X-Requested-With'],
+    allowedHeaders: ['Content-Type', 'Authorization', 'X-Requested-With', 'X-Tenant-Id'],
   });
   app.useGlobalPipes(
     new ValidationPipe({
@@ -66,6 +67,7 @@ async function bootstrap() {
   await app.listen(port, host);
 
   logger.log(`🚀 Backend started at http://${host}:${port}`);
+  logger.log(`🏢 Deploy mode: ${getDeployMode()}${getDeployMode() === 'multi' ? ' (multi-tenant, tenant isolation ON)' : ' (single instance)'}`);
   logger.log(`📚 API docs: http://${host}:${port}/api/docs`);
 
   // 定时清理任务：每6小时执行一次

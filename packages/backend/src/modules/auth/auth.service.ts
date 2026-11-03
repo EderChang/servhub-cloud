@@ -24,6 +24,8 @@ type UserWithRoles = {
   email: string;
   firstName: string;
   lastName: string;
+  /** 租户归属；single 模式为 _default，历史数据回填前可能为 null */
+  tenantId?: string | null;
   roles: Array<{
     role: {
       name: string;
@@ -703,6 +705,7 @@ export class AuthService implements OnModuleInit {
         role: tm.role,
       })),
       permissions,
+      tenantId: user.tenantId ?? '_default',
     };
   }
 
@@ -764,6 +767,7 @@ export class AuthService implements OnModuleInit {
         lastName: user.lastName,
         roles: user.roles.map((ur) => ur.role.name),
         permissions,
+        tenantId: user.tenantId ?? '_default',
       },
     };
   }

@@ -3,6 +3,7 @@ import { create } from 'zustand';
 import type { AuthUser } from '@shared/types';
 import { request } from '../api/client';
 import type { SessionSecuritySettings, TwoFactorChallengePayload } from '../api';
+import { clearTenantScopedCaches, setCurrentTenantId } from '../utils/tenantStorage';
 
 interface SessionPayload {
   accessToken: string;
@@ -23,6 +24,8 @@ function persistSession(
   sessionStorage.setItem('user', JSON.stringify(data.user));
   sessionStorage.setItem('sessionPolicy', JSON.stringify(data.sessionPolicy));
   sessionStorage.setItem('sessionExpiresAt', data.sessionExpiresAt);
+  // 租户归属由服务端登录响应下发，前端只做透传，不自行推断
+  setCurrentTenantId(data.user?.tenantId ?? '_default');
   set({
     user: data.user,
     isAuthenticated: true,
@@ -52,6 +55,8 @@ interface AuthState {
   ) => Promise<{ user: AuthUser; recoveryCodes: string[] }>;
   // 登出
   logout: () => Promise<void>;
+  /** 切换租户：清掉所有视图偏好缓存，避免把上个租户的看板状态带过去 */
+  switchTenant: (tenantId: string) => void;
   // 当前用户是否有权限
   hasPermission: (entity: string, action: string) => boolean;
   // 后台静默刷新权限 (管理员修改角色权限后, 无需重新登录即可生效)
@@ -212,7 +217,13 @@ export const useAuthStore = create<AuthState>((set, get) => ({
     sessionStorage.removeItem('user');
     sessionStorage.removeItem('sessionPolicy');
     sessionStorage.removeItem('sessionExpiresAt');
+    sessionStorage.removeItem('tenantId');
     set({ user: null, isAuthenticated: false, sessionPolicy: null });
+  },
+
+  switchTenant: (tenantId: string) => {
+    clearTenantScopedCaches();
+    setCurrentTenantId(tenantId);
   },
 
   hasPermission: (entity, action) => {

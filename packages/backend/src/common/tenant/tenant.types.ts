@@ -1,0 +1,44 @@
+/**
+ * 双模式运行开关与租户常量。
+ *
+ * DEPLOY_MODE=single（默认）：一客户一套实例。所有请求固定归属 _default，
+ *   数据库中间件不注入查询过滤，行为与改造前完全一致。
+ * DEPLOY_MODE=multi：一套实例承载多租户。按 tenantId 逻辑隔离。
+ *
+ * 模式在启动期读取一次并缓存，运行期不可变：避免请求中途切换导致半隔离状态。
+ */
+
+export const DEFAULT_TENANT_ID = '_default';
+
+export type DeployMode = 'single' | 'multi';
+
+export const TENANT_HEADER = 'x-tenant-id';
+
+/** 平台级元数据表：不带隔离语义，中间件必须跳过 */
+export const PLATFORM_MODELS: ReadonlySet<string> = new Set([
+  'Tenant',
+  'TenantSubscription',
+]);
+
+let cachedMode: DeployMode | null = null;
+
+export function getDeployMode(): DeployMode {
+  if (cachedMode) return cachedMode;
+  const raw = (process.env.DEPLOY_MODE ?? 'single').trim().toLowerCase();
+  if (raw !== 'single' && raw !== 'multi') {
+    throw new Error(
+      `[tenant] 无效的 DEPLOY_MODE="${raw}"，只允许 single 或 multi`,
+    );
+  }
+  cachedMode = raw;
+  return cachedMode;
+}
+
+export function isMultiTenant(): boolean {
+  return getDeployMode() === 'multi';
+}
+
+/** 仅供测试与启动期自检使用，生产运行期不要调用 */
+export function resetDeployModeCache(): void {
+  cachedMode = null;
+}

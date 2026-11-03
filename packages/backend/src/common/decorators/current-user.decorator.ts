@@ -13,6 +13,8 @@ export interface AuthenticatedUser {
     scope: string | null;
   }>;
   type: 'user' | 'api_user';
+  /** 服务端认定的租户归属，不接受客户端声明覆盖 */
+  tenantId: string;
   apiUserId?: string;
   sessionId?: string;
 }

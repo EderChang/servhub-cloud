@@ -52,6 +52,11 @@ client.interceptors.request.use(
     if (apiToken) {
       config.headers.set('X-API-Token', apiToken);
     }
+    // 多租户模式下的租户标识。single 模式后端会忽略该请求头，固定使用内置租户。
+    const tenantId = sessionStorage.getItem('tenantId');
+    if (tenantId) {
+      config.headers.set('X-Tenant-Id', tenantId);
+    }
     return config;
   },
   (err) => Promise.reject(err),
