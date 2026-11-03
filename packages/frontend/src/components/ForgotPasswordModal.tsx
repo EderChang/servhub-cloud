@@ -40,7 +40,7 @@ export default function ForgotPasswordModal({ open, onCancel, defaultAccount }: 
   }, [countdown]);
 
   const sendCode = async () => {
-    const value = String(form.getFieldValue('account') ?? '').trim();
+    const value = String(form.getFieldValue('account') ?? account ?? '').trim();
     if (!value) {
       message.warning('请先填写用户名或注册邮箱');
       return;
@@ -49,10 +49,18 @@ export default function ForgotPasswordModal({ open, onCancel, defaultAccount }: 
     try {
       const result = await authApi.forgotPassword(value);
       setAccount(value);
-      setEmailReady(result.emailReady !== false);
+      const ready = result.emailReady !== false;
+      setEmailReady(ready);
+      if (!ready) {
+        // 未启用 SMTP 时停留在第一步，避免用户进到输入验证码的无效页面
+        setStep(0);
+        setCountdown(0);
+        message.warning('当前未配置邮件服务，验证码无法发出，请联系管理员重置密码');
+        return;
+      }
       setStep(1);
       setCountdown(60);
-      message.success(result.message);
+      message.success(result.message || '验证码已发送，请查收邮件');
     } catch (error) {
       message.error(error instanceof Error && error.message ? error.message : '发送失败，请稍后重试');
     } finally {
