@@ -1,0 +1,225 @@
+{
+  "scanAt": "2026-11-03 12:16",
+  "commit": "6355a3a",
+  "sonar": "SonarQube 9.9.8 LTS (Community Edition)",
+  "facts": {
+    "ncloc": 114303,
+    "files": 412,
+    "functions": 8784,
+    "classes": 299,
+    "complexity": 23058,
+    "cog": 17518,
+    "smells": 762,
+    "bugs": 13,
+    "vulns": 0,
+    "hotspots": 43,
+    "hotspots_reviewed": 0.0,
+    "dup_density": 2.5,
+    "dup_lines": 3190,
+    "dup_blocks": 162,
+    "dup_files": 49,
+    "coverage": 0.0,
+    "lines_to_cover": 26507,
+    "comment_density": 2.4,
+    "debt_h": 134.5,
+    "debt_d": 16.8,
+    "debt_ratio": 0.2,
+    "rel": "C",
+    "sec": "A",
+    "maint": "A",
+    "smell_per_kloc": 6.7,
+    "issues_total": 775,
+    "top_cog_file": "packages/backend/src/modules/bi/bi-data.service.ts"
+  },
+  "severity": {
+    "MINOR": 145,
+    "CRITICAL": 273,
+    "MAJOR": 356,
+    "INFO": 1
+  },
+  "rules": {
+    "typescript:S4325": 52,
+    "typescript:S3776": 253,
+    "typescript:S3358": 238,
+    "typescript:S4323": 7,
+    "typescript:S4624": 25,
+    "typescript:S1854": 21,
+    "typescript:S1871": 2,
+    "typescript:S6479": 19,
+    "typescript:S6478": 5,
+    "typescript:S4138": 3,
+    "typescript:S1874": 10,
+    "typescript:S1128": 45,
+    "typescript:S4043": 3,
+    "typescript:S3923": 6,
+    "typescript:S1764": 1,
+    "typescript:S6397": 10,
+    "typescript:S6324": 2,
+    "typescript:S6353": 25,
+    "typescript:S1788": 1,
+    "typescript:S4623": 1,
+    "typescript:S6481": 1,
+    "typescript:S3735": 16,
+    "typescript:S3863": 3,
+    "typescript:S3699": 1,
+    "typescript:S2310": 3,
+    "python:S3776": 1,
+    "typescript:S5843": 3,
+    "typescript:S107": 8,
+    "typescript:S5850": 3,
+    "typescript:S4165": 1,
+    "typescript:S1121": 1,
+    "typescript:S1135": 1,
+    "typescript:S5869": 2,
+    "css:S4666": 2
+  },
+  "modules": {
+    "frontend": {
+      "ncloc": 67360,
+      "smells": 430,
+      "bugs": 7,
+      "cog": 8293,
+      "files": 187,
+      "issues": 437
+    },
+    "backend": {
+      "ncloc": 46488,
+      "smells": 332,
+      "bugs": 6,
+      "cog": 9225,
+      "files": 221,
+      "issues": 338
+    },
+    "shared": {
+      "ncloc": 455,
+      "smells": 0,
+      "bugs": 0,
+      "cog": 0,
+      "files": 4,
+      "issues": 0
+    }
+  },
+  "topFiles": [
+    [
+      "packages/backend/src/modules/tickets/tickets.service.ts",
+      46
+    ],
+    [
+      "packages/backend/src/modules/bi/bi-data.service.ts",
+      38
+    ],
+    [
+      "packages/frontend/src/pages/bi/components/DashboardView.tsx",
+      35
+    ],
+    [
+      "packages/backend/src/modules/records/records.service.ts",
+      23
+    ],
+    [
+      "packages/frontend/src/pages/entities/EntityBuilder.tsx",
+      21
+    ],
+    [
+      "packages/frontend/src/pages/training/TrainingAdmin.tsx",
+      15
+    ],
+    [
+      "packages/frontend/src/pages/bi/AnalysisView.tsx",
+      14
+    ],
+    [
+      "packages/backend/src/modules/hrms/hrms.service.ts",
+      14
+    ],
+    [
+      "packages/frontend/src/pages/hrms/HrmsManagement.tsx",
+      13
+    ],
+    [
+      "packages/backend/src/modules/bi/bi-upload.service.ts",
+      13
+    ],
+    [
+      "packages/backend/src/modules/hrms/hrms-management.service.ts",
+      13
+    ],
+    [
+      "packages/backend/src/modules/customer-operations/customer-operations.service.ts",
+      12
+    ],
+    [
+      "packages/frontend/src/pages/bi/components/FieldFilter.tsx",
+      11
+    ],
+    [
+      "packages/frontend/src/pages/records/RecordList.tsx",
+      11
+    ],
+    [
+      "packages/frontend/src/layouts/MainLayout.tsx",
+      10
+    ]
+  ],
+  "hotspotCategories": {
+    "dos": 26,
+    "rce": 2,
+    "weak-cryptography": 11,
+    "encrypt-data": 2,
+    "others": 2
+  },
+  "hotspotProbability": {
+    "MEDIUM": 39,
+    "LOW": 4
+  },
+  "gate": {
+    "status": "ERROR",
+    "conditions": [
+      {
+        "status": "ERROR",
+        "metricKey": "new_reliability_rating",
+        "comparator": "GT",
+        "periodIndex": 1,
+        "errorThreshold": "1",
+        "actualValue": "3"
+      },
+      {
+        "status": "OK",
+        "metricKey": "new_security_rating",
+        "comparator": "GT",
+        "periodIndex": 1,
+        "errorThreshold": "1",
+        "actualValue": "1"
+      },
+      {
+        "status": "OK",
+        "metricKey": "new_maintainability_rating",
+        "comparator": "GT",
+        "periodIndex": 1,
+        "errorThreshold": "1",
+        "actualValue": "1"
+      },
+      {
+        "status": "ERROR",
+        "metricKey": "new_security_hotspots_reviewed",
+        "comparator": "LT",
+        "periodIndex": 1,
+        "errorThreshold": "100",
+        "actualValue": "0.0"
+      }
+    ],
+    "periods": [
+      {
+        "index": 1,
+        "mode": "PREVIOUS_VERSION",
+        "date": "2026-11-03T03:48:21+0000"
+      }
+    ],
+    "ignoredConditions": false,
+    "period": {
+      "mode": "PREVIOUS_VERSION",
+      "date": "2026-11-03T03:48:21+0000"
+    },
+    "caycStatus": "compliant"
+  }
+}

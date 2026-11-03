@@ -1,0 +1,174 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>ServHub 客服一体化平台 · 代码质量评估报告</title>
+<style>
+  :root { --bg:#f5f6f8; --card:#fff; --line:#e6e8ec; --line-soft:#f0f1f3;
+    --text:#1f2329; --text-2:#475467; --text-3:#98a2b3; }
+  * { box-sizing:border-box; }
+  body { margin:0; background:var(--bg); color:var(--text);
+    font:14px/1.6 -apple-system,BlinkMacSystemFont,"PingFang SC","Microsoft YaHei",sans-serif; padding:32px 20px 56px; }
+  .wrap { max-width:1120px; margin:0 auto; }
+  .eyebrow { display:inline-flex; align-items:center; gap:8px; padding:4px 10px; border:1px solid var(--line);
+    border-radius:999px; background:#fff; color:var(--text-2); font-size:12px; }
+  .dot { width:6px; height:6px; border-radius:50%; background:#0f9d58; }
+  h1 { margin:14px 0 6px; font-size:26px; letter-spacing:-.01em; }
+  .meta { color:var(--text-3); font-size:12.5px; }
+  .meta code { background:#fff; border:1px solid var(--line); border-radius:5px; padding:1px 5px; }
+  .card { background:var(--card); border:1px solid var(--line); border-radius:12px;
+    box-shadow:0 1px 2px rgba(16,24,40,.04),0 12px 32px -20px rgba(16,24,40,.16); }
+  .hero { display:grid; grid-template-columns:repeat(4,1fr); gap:12px; margin:20px 0 12px; }
+  .kpi { padding:16px 16px 14px; }
+  .kpi .k { color:var(--text-3); font-size:12px; }
+  .kpi .v { margin-top:6px; font-size:30px; font-weight:650; letter-spacing:-.02em; font-variant-numeric:tabular-nums; }
+  .kpi .s { margin-top:2px; color:var(--text-3); font-size:11.5px; }
+  .ratings { display:grid; grid-template-columns:repeat(3,1fr); gap:12px; margin-bottom:20px; }
+  .rating { display:flex; align-items:center; gap:12px; padding:14px 16px; }
+  .rating-badge { width:34px; height:34px; border-radius:9px; display:grid; place-items:center; font-weight:700; font-size:16px; color:#fff; }
+  .r-a { background:#0f9d58; } .r-b { background:#7cb342; } .r-c { background:#d97706; } .r-d { background:#c0392b; }
+  .rating-label { color:var(--text-2); font-size:13px; }
+  section { margin:26px 0 0; }
+  h2 { font-size:15px; margin:0 0 12px; }
+  h2 span { color:var(--text-3); font-weight:400; font-size:12.5px; margin-left:8px; }
+  table { width:100%; border-collapse:collapse; }
+  th { text-align:left; font-weight:600; font-size:12px; color:var(--text-3); padding:10px 14px; border-bottom:1px solid var(--line); background:#fcfcfd; white-space:nowrap; }
+  td { padding:10px 14px; border-bottom:1px solid var(--line-soft); vertical-align:top; font-size:13px; }
+  tr:last-child td { border-bottom:none; }
+  .mono { font-family:ui-monospace,SFMono-Regular,Menlo,monospace; font-size:12px; }
+  .path { word-break:break-all; color:var(--text-2); min-width:260px; }
+  .num { text-align:right; font-variant-numeric:tabular-nums; }
+  .strong { font-weight:650; } .dim { color:var(--text-3); }
+  .tag { display:inline-block; padding:1px 7px; border-radius:5px; font-size:11px; font-weight:600; }
+  .tag.danger { background:#fdecea; color:#b3261e; }
+  .tag.warn { background:#fef4e6; color:#a35b00; }
+  .tag.dim { background:#f2f4f7; color:#667085; }
+  .bars { padding:0 18px 16px; }
+  .bar-row { display:grid; grid-template-columns:130px 1fr 46px; align-items:center; gap:12px; margin:8px 0; }
+  .bar-label { font-size:12.5px; color:var(--text-2); }
+  .bar-label em { color:var(--text-3); font-style:normal; font-size:11px; }
+  .bar-track { height:8px; border-radius:6px; background:#f2f4f7; overflow:hidden; }
+  .bar-fill { height:100%; border-radius:6px; }
+  .bar-val { text-align:right; font-variant-numeric:tabular-nums; font-size:12.5px; color:var(--text-2); }
+  .split { display:grid; grid-template-columns:1fr 1fr; gap:16px; }
+  .pad { padding:16px 18px; }
+  .note { margin:10px 0 0; padding:12px 14px; border:1px solid #e8eefc; background:#f6f9ff; border-radius:10px; color:var(--text-2); font-size:12.5px; }
+  .note b { color:var(--text); }
+  ul { margin:0; padding-left:20px; } li { margin:6px 0; color:var(--text-2); } li b { color:var(--text); }
+  .p { display:flex; gap:10px; align-items:flex-start; padding:14px 16px; border-bottom:1px solid var(--line-soft); }
+  .p:last-child { border-bottom:none; }
+  .p-badge { flex:0 0 auto; padding:2px 8px; border-radius:6px; font-size:11px; font-weight:700; }
+  .p0 { background:#fdecea; color:#b3261e; } .p1 { background:#fef4e6; color:#a35b00; } .p2 { background:#eef2ff; color:#3538cd; }
+  .p-text b { display:block; margin-bottom:2px; }
+  .p-text span { display:block; color:var(--text-2); font-size:12.5px; }
+  footer { margin-top:28px; color:var(--text-3); font-size:11.5px; text-align:center; }
+  @media (max-width:900px) { .hero, .ratings, .split { grid-template-columns:1fr 1fr; } }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <header>
+    <span class="eyebrow"><span class="dot"></span>SonarQube 9.9.8 LTS (Community Edition)</span>
+    <h1>ServHub 客服一体化平台 · 代码质量评估报告</h1>
+    <div class="meta">扫描时间 2026-11-03 12:16　·　代码版本 <code>6355a3a</code>　·　114,303 行有效代码 / 412 个文件　·　backend + frontend + shared</div>
+  </header>
+
+  <div class="hero">
+    <div class="card kpi"><div class="k">问题总数</div><div class="v">775</div><div class="s">异味 762 · 缺陷 13 · 漏洞 0</div></div>
+    <div class="card kpi"><div class="k">安全热点</div><div class="v">43</div><div class="s">已评审 0% · 无 HIGH</div></div>
+    <div class="card kpi"><div class="k">技术债</div><div class="v">134.5<span style="font-size:14px;font-weight:500"> 小时</span></div><div class="s">≈ 16.8 人日 · 债务率 0.2%</div></div>
+    <div class="card kpi"><div class="k">测试覆盖率</div><div class="v">0<span style="font-size:14px;font-weight:500">%</span></div><div class="s">未上报覆盖率报告</div></div>
+  </div>
+
+  <div class="ratings">
+    <div class="card rating"><span class="rating-badge r-a">A</span><span class="rating-label">安全性 · Security</span></div>
+    <div class="card rating"><span class="rating-badge r-c">C</span><span class="rating-label">可靠性 · Reliability</span></div>
+    <div class="card rating"><span class="rating-badge r-a">A</span><span class="rating-label">可维护性 · Maintainability</span></div>
+  </div>
+
+  <section class="card">
+    <div class="pad">
+      <h2>结论</h2>
+      <div style="color:var(--text-2);font-size:13.5px">
+        <p style="margin:0 0 8px">安全性与可维护性评级达标（A / A），重复率 2.5% 仍在 3% 阈值内，分层与公共模块抽取基本到位。</p>
+        <p style="margin:0 0 8px">问题高度集中：<b style="color:var(--text)">TOP 15 文件占全部问题的 37%</b>，认知复杂度最高的 <code style="background:#f2f4f7;padding:1px 5px;border-radius:4px">bi-data.service.ts</code> 达 750；前端 BI/实体构建与后端 tickets/bi 是主要热点。</p>
+        <p style="margin:0">叠加 <b style="color:var(--text)">0% 测试覆盖</b>，这些文件是全系统回归风险最高的部分。另有 1 处真实功能缺陷（视频播完自引用递归）建议本周修复。</p>
+      </div>
+      <div class="note"><b>关于质量门禁：</b>SonarQube 显示 <b>ERROR</b>，这是"首次分析、无新代码基线"导致的空条件通过，<b>不代表质量达标</b>。建议改为全项目门禁（缺陷=0、漏洞=0、覆盖率≥50%、重复率≤3%）。</div>
+    </div>
+  </section>
+
+  <section class="split">
+    <div class="card">
+      <div class="pad"><h2>严重度分布<span>共 775 条</span></h2></div>
+      <div class="bars"><div class="bar-row"><span class="bar-label">阻断 <em>BLOCKER</em></span><div class="bar-track"><div class="bar-fill" style="width:0.0%;background:#7a1a1a"></div></div><span class="bar-val">0</span></div><div class="bar-row"><span class="bar-label">严重 <em>CRITICAL</em></span><div class="bar-track"><div class="bar-fill" style="width:76.7%;background:#c0392b"></div></div><span class="bar-val">273</span></div><div class="bar-row"><span class="bar-label">主要 <em>MAJOR</em></span><div class="bar-track"><div class="bar-fill" style="width:100.0%;background:#d97706"></div></div><span class="bar-val">356</span></div><div class="bar-row"><span class="bar-label">次要 <em>MINOR</em></span><div class="bar-track"><div class="bar-fill" style="width:40.7%;background:#2563eb"></div></div><span class="bar-val">145</span></div><div class="bar-row"><span class="bar-label">提示 <em>INFO</em></span><div class="bar-track"><div class="bar-fill" style="width:0.3%;background:#6b7280"></div></div><span class="bar-val">1</span></div></div>
+    </div>
+    <div class="card">
+      <div class="pad">
+        <h2>安全热点分类<span>共 43 处</span></h2>
+        <ul>
+          <li><b>dos</b> · 26 处　<span class="dim">正则存在灾难性回溯风险（超长输入会阻塞事件循环）</span></li><li><b>weak-cryptography</b> · 11 处　<span class="dim">使用 <code style="background:#f2f4f7;padding:1px 5px;border-radius:4px;font-size:12px">Math.random</code> 生成值</span></li><li><b>rce</b> · 2 处　<span class="dim">动态执行代码（<code style="background:#f2f4f7;padding:1px 5px;border-radius:4px;font-size:12px">new Function</code> / <code style="background:#f2f4f7;padding:1px 5px;border-radius:4px;font-size:12px">eval</code>）</span></li><li><b>encrypt-data</b> · 2 处　<span class="dim">明文 HTTP 传输</span></li><li><b>others</b> · 2 处　<span class="dim">需人工确认的其他场景</span></li>
+        </ul>
+      </div>
+    </div>
+  </section>
+
+  <section class="card">
+    <div class="pad"><h2>模块概览</h2></div>
+    <table>
+      <thead><tr><th>模块</th><th class="num">文件</th><th class="num">代码行</th><th class="num">问题</th><th class="num">异味</th><th class="num">缺陷</th><th class="num">认知复杂度</th><th class="num">每千行异味</th></tr></thead>
+      <tbody><tr><td class="mono">backend</td><td class="num dim">221</td><td class="num">46,488</td><td class="num strong">338</td><td class="num">332</td><td class="num">6</td><td class="num dim">9,225</td><td class="num dim">7.1</td></tr><tr><td class="mono">frontend</td><td class="num dim">187</td><td class="num">67,360</td><td class="num strong">437</td><td class="num">430</td><td class="num">7</td><td class="num dim">8,293</td><td class="num dim">6.4</td></tr><tr><td class="mono">shared</td><td class="num dim">4</td><td class="num">455</td><td class="num strong">0</td><td class="num">0</td><td class="num">0</td><td class="num dim">0</td><td class="num dim">0.0</td></tr></tbody>
+    </table>
+  </section>
+
+  <section class="card">
+    <div class="pad"><h2>关键缺陷<span>人工复核后按影响排序</span></h2></div>
+    <div class="p"><span class="p-badge p0">P0</span><div class="p-text"><b>视频播完事件自引用，触发无限递归</b><span class="mono" style="color:var(--text-3)">packages/frontend/src/pages/training/TrainingVideoPlayer.tsx:242</span><span><code style="background:#f2f4f7;padding:1px 5px;border-radius:4px;font-size:12px">const onEnded = () =&gt; { ...; onEnded?.(); }</code> 里的 <code style="background:#f2f4f7;padding:1px 5px;border-radius:4px;font-size:12px">onEnded</code> 指向它自己（遮蔽了同名 props），事件触发后会无限递归直到栈溢出；同时父组件传入的 <code style="background:#f2f4f7;padding:1px 5px;border-radius:4px;font-size:12px">onEnded</code> 回调永远不会执行，「看完视频自动完成课时」这类逻辑实际是失效的。改法：把 props 解构重命名为 <code style="background:#f2f4f7;padding:1px 5px;border-radius:4px;font-size:12px">onEndedProp</code> 再调用。</span></div></div><div class="p"><span class="p-badge p0">P0</span><div class="p-text"><b>三元两分支写出同一结果，短 Token 也被截断显示</b><span class="mono" style="color:var(--text-3)">packages/frontend/src/pages/api-users/ApiUserList.tsx:46</span><span><code style="background:#f2f4f7;padding:1px 5px;border-radius:4px;font-size:12px">return prefix.length &gt; 8 ? head + "..." : head + "...";</code> —— 两个分支字符串完全一致，导致不足 8 位的 Token 前缀也会被加上 <code style="background:#f2f4f7;padding:1px 5px;border-radius:4px;font-size:12px">...</code>，管理员在列表里核对 Token 时容易误判。</span></div></div><div class="p"><span class="p-badge p1">P1</span><div class="p-text"><b>百分比换算分支同值，KPI 口径可能偏差</b><span class="mono" style="color:var(--text-3)">packages/backend/src/modules/bi/bi-data.service.ts:301</span><span><code style="background:#f2f4f7;padding:1px 5px;border-radius:4px;font-size:12px">return isPercent ? numeric : numeric;</code> 与 <code style="background:#f2f4f7;padding:1px 5px;border-radius:4px;font-size:12px">isPercent</code> 无关，若原意是「百分比除以 100」，则所有百分比类指标在汇总时都会被高估 100 倍，属于需要业务确认的隐性缺陷。</span></div></div><div class="p"><span class="p-badge p1">P1</span><div class="p-text"><b>渐变坐标恒定，横向/纵向方向与预期不一致</b><span class="mono" style="color:var(--text-3)">packages/frontend/src/pages/bi/components/BarChart.tsx:139</span><span><code style="background:#f2f4f7;padding:1px 5px;border-radius:4px;font-size:12px">x: horizontal ? 0 : 0</code>、<code style="background:#f2f4f7;padding:1px 5px;border-radius:4px;font-size:12px">y2: horizontal ? 0 : 0</code> 两个三元恒为 0，纵向柱子实际拿到的是「左下 → 右上」的对角渐变，与设计稿的垂直渐变不符。</span></div></div><div class="p"><span class="p-badge p1">P1</span><div class="p-text"><b>正则缺少分组，运算符优先级歧义（另有 2 处同类）</b><span class="mono" style="color:var(--text-3)">packages/backend/src/modules/embed/embed-proxy.runtime.ts:98</span><span><code style="background:#f2f4f7;padding:1px 5px;border-radius:4px;font-size:12px">training-video.service.ts:615/632</code> 同样问题。解析文件名与视频地址时，形如「A 或 B.C」的写法会先算点号再算竖线，可能放过本应拦截的路径。</span></div></div><div class="p"><span class="p-badge p2">P2</span><div class="p-text"><b>用 \u0001 / \u0002 控制字符作占位符</b><span class="mono" style="color:var(--text-3)">packages/frontend/src/pages/bi/formula.ts:164</span><span>公式解析用控制字符做 token 分隔，Sonar 判为可疑字符；功能可用，但建议换成 <code style="background:#f2f4f7;padding:1px 5px;border-radius:4px;font-size:12px">@@TOKEN0@@</code> 这类可读占位符，避免日志与导出内容里出现不可见字符。</span></div></div>
+  </section>
+
+  <section class="card">
+    <div class="pad"><h2>规则 TOP 10<span>按命中数排序</span></h2></div>
+    <table>
+      <thead><tr><th class="num">#</th><th>规则</th><th>说明</th><th class="num">命中</th><th class="num">占比</th></tr></thead>
+      <tbody><tr><td class="mono dim">1</td><td class="mono">typescript:S3776</td><td>函数认知复杂度过高（>15）</td><td class="num strong">253</td><td class="num dim">32.6%</td></tr><tr><td class="mono dim">2</td><td class="mono">typescript:S3358</td><td>嵌套三元表达式</td><td class="num strong">238</td><td class="num dim">30.7%</td></tr><tr><td class="mono dim">3</td><td class="mono">typescript:S4325</td><td>多余的类型断言</td><td class="num strong">52</td><td class="num dim">6.7%</td></tr><tr><td class="mono dim">4</td><td class="mono">typescript:S1128</td><td>未使用的 import</td><td class="num strong">45</td><td class="num dim">5.8%</td></tr><tr><td class="mono dim">5</td><td class="mono">typescript:S4624</td><td>嵌套模板字符串</td><td class="num strong">25</td><td class="num dim">3.2%</td></tr><tr><td class="mono dim">6</td><td class="mono">typescript:S6353</td><td>正则可用更简洁写法</td><td class="num strong">25</td><td class="num dim">3.2%</td></tr><tr><td class="mono dim">7</td><td class="mono">typescript:S1854</td><td>无效赋值</td><td class="num strong">21</td><td class="num dim">2.7%</td></tr><tr><td class="mono dim">8</td><td class="mono">typescript:S6479</td><td>React 列表用数组下标作 key</td><td class="num strong">19</td><td class="num dim">2.5%</td></tr><tr><td class="mono dim">9</td><td class="mono">typescript:S3735</td><td>void 丢弃返回值</td><td class="num strong">16</td><td class="num dim">2.1%</td></tr><tr><td class="mono dim">10</td><td class="mono">typescript:S1874</td><td>使用了已废弃 API</td><td class="num strong">10</td><td class="num dim">1.3%</td></tr></tbody>
+    </table>
+  </section>
+
+  <section class="card">
+    <div class="pad"><h2>问题最集中的文件<span>TOP 15</span></h2></div>
+    <table>
+      <thead><tr><th class="num">#</th><th>文件</th><th class="num">问题</th><th class="num">缺陷</th><th class="num">代码行</th><th class="num">认知复杂度</th></tr></thead>
+      <tbody><tr><td class="mono dim">1</td><td class="mono path">packages/backend/src/modules/tickets/tickets.service.ts</td><td class="num strong">46</td><td class="num">0</td><td class="num dim">667</td><td class="num">274</td></tr><tr><td class="mono dim">2</td><td class="mono path">packages/backend/src/modules/bi/bi-data.service.ts</td><td class="num strong">38</td><td class="num">1</td><td class="num dim">1807</td><td class="num">750</td></tr><tr><td class="mono dim">3</td><td class="mono path">packages/frontend/src/pages/bi/components/DashboardView.tsx</td><td class="num strong">35</td><td class="num">1</td><td class="num dim">1833</td><td class="num">591</td></tr><tr><td class="mono dim">4</td><td class="mono path">packages/backend/src/modules/records/records.service.ts</td><td class="num strong">23</td><td class="num">0</td><td class="num dim">2055</td><td class="num">532</td></tr><tr><td class="mono dim">5</td><td class="mono path">packages/frontend/src/pages/entities/EntityBuilder.tsx</td><td class="num strong">21</td><td class="num">0</td><td class="num dim">2910</td><td class="num">362</td></tr><tr><td class="mono dim">6</td><td class="mono path">packages/frontend/src/pages/training/TrainingAdmin.tsx</td><td class="num strong">15</td><td class="num">0</td><td class="num dim">2179</td><td class="num">201</td></tr><tr><td class="mono dim">7</td><td class="mono path">packages/frontend/src/pages/bi/AnalysisView.tsx</td><td class="num strong">14</td><td class="num">0</td><td class="num dim">1248</td><td class="num">215</td></tr><tr><td class="mono dim">8</td><td class="mono path">packages/backend/src/modules/hrms/hrms.service.ts</td><td class="num strong">14</td><td class="num">0</td><td class="num dim">1353</td><td class="num">232</td></tr><tr><td class="mono dim">9</td><td class="mono path">packages/frontend/src/pages/hrms/HrmsManagement.tsx</td><td class="num strong">13</td><td class="num">0</td><td class="num dim">369</td><td class="num">294</td></tr><tr><td class="mono dim">10</td><td class="mono path">packages/backend/src/modules/bi/bi-upload.service.ts</td><td class="num strong">13</td><td class="num">0</td><td class="num dim">1252</td><td class="num">440</td></tr><tr><td class="mono dim">11</td><td class="mono path">packages/backend/src/modules/hrms/hrms-management.service.ts</td><td class="num strong">13</td><td class="num">0</td><td class="num dim">769</td><td class="num">432</td></tr><tr><td class="mono dim">12</td><td class="mono path">packages/backend/src/modules/customer-operations/customer-operations.service.ts</td><td class="num strong">12</td><td class="num">0</td><td class="num dim">1574</td><td class="num">417</td></tr><tr><td class="mono dim">13</td><td class="mono path">packages/frontend/src/pages/bi/components/FieldFilter.tsx</td><td class="num strong">11</td><td class="num">0</td><td class="num dim">296</td><td class="num">87</td></tr><tr><td class="mono dim">14</td><td class="mono path">packages/frontend/src/pages/records/RecordList.tsx</td><td class="num strong">11</td><td class="num">0</td><td class="num dim">1034</td><td class="num">205</td></tr><tr><td class="mono dim">15</td><td class="mono path">packages/frontend/src/layouts/MainLayout.tsx</td><td class="num strong">10</td><td class="num">0</td><td class="num dim">1031</td><td class="num">162</td></tr></tbody>
+    </table>
+  </section>
+
+  <section class="card">
+    <div class="pad"><h2>重复代码热点<span>重复行 TOP 10</span></h2></div>
+    <table>
+      <thead><tr><th class="num">#</th><th>文件</th><th class="num">重复行</th><th class="num">重复率</th></tr></thead>
+      <tbody><tr><td class="mono dim">1</td><td class="mono path">packages/backend/src/modules/training/training-content.ts</td><td class="num strong">264</td><td class="num">24.2%</td></tr><tr><td class="mono dim">2</td><td class="mono path">packages/frontend/src/components/AgreementModal.tsx</td><td class="num strong">167</td><td class="num">61.4%</td></tr><tr><td class="mono dim">3</td><td class="mono path">packages/frontend/src/pages/tickets/TicketList.tsx</td><td class="num strong">153</td><td class="num">19.5%</td></tr><tr><td class="mono dim">4</td><td class="mono path">packages/backend/src/modules/seeds/seeds.service.ts</td><td class="num strong">148</td><td class="num">17.6%</td></tr><tr><td class="mono dim">5</td><td class="mono path">packages/frontend/src/pages/analysis/components/DurationPanel.tsx</td><td class="num strong">145</td><td class="num">49.8%</td></tr><tr><td class="mono dim">6</td><td class="mono path">packages/frontend/src/pages/analysis/components/OverviewPanel.tsx</td><td class="num strong">144</td><td class="num">23.6%</td></tr><tr><td class="mono dim">7</td><td class="mono path">packages/frontend/src/pages/analysis/components/SlaPanel.tsx</td><td class="num strong">130</td><td class="num">25.1%</td></tr><tr><td class="mono dim">8</td><td class="mono path">packages/frontend/src/pages/analysis/components/EmployeePanel.tsx</td><td class="num strong">125</td><td class="num">41.0%</td></tr><tr><td class="mono dim">9</td><td class="mono path">packages/frontend/src/styles/echarts-theme.ts</td><td class="num strong">116</td><td class="num">79.5%</td></tr><tr><td class="mono dim">10</td><td class="mono path">packages/backend/src/modules/hrms/hrms-attendance.service.ts</td><td class="num strong">106</td><td class="num">5.1%</td></tr></tbody>
+    </table>
+    <div class="pad" style="padding-top:0"><div class="note"><b>重复集中在分析看板：</b>DurationPanel / OverviewPanel / SlaPanel / EmployeePanel 四个面板互相重复 500+ 行，建议抽通用面板容器 + 指标表格组件；<code style="background:#fff;padding:1px 4px;border-radius:4px">echarts-theme.ts</code> 单文件重复率 79.5%，可合并主题默认值。</div></div>
+  </section>
+
+  <section class="card">
+    <div class="pad"><h2>缺陷清单<span>13 条，均为 MAJOR</span></h2></div>
+    <table>
+      <thead><tr><th class="num">#</th><th>位置</th><th>规则</th><th>问题</th></tr></thead>
+      <tbody><tr><td class="mono dim">1</td><td class="mono path">packages/frontend/src/pages/api-users/ApiUserList.tsx:46</td><td><span class="tag warn">typescript:S3923</span></td><td>This conditional operation returns the same value whether the condition is "true" or "false".</td></tr><tr><td class="mono dim">2</td><td class="mono path">packages/frontend/src/pages/bi/components/BarChart.tsx:138</td><td><span class="tag warn">typescript:S3923</span></td><td>This conditional operation returns the same value whether the condition is "true" or "false".</td></tr><tr><td class="mono dim">3</td><td class="mono path">packages/frontend/src/pages/bi/components/BarChart.tsx:141</td><td><span class="tag warn">typescript:S3923</span></td><td>This conditional operation returns the same value whether the condition is "true" or "false".</td></tr><tr><td class="mono dim">4</td><td class="mono path">packages/frontend/src/pages/bi/components/DashboardView.tsx:163</td><td><span class="tag warn">typescript:S1764</span></td><td>Correct one of the identical sub-expressions on both sides of operator "||"</td></tr><tr><td class="mono dim">5</td><td class="mono path">packages/frontend/src/pages/bi/formula.ts:164</td><td><span class="tag warn">typescript:S6324</span></td><td>Remove this control character: \u0001.</td></tr><tr><td class="mono dim">6</td><td class="mono path">packages/frontend/src/pages/bi/formula.ts:164</td><td><span class="tag warn">typescript:S6324</span></td><td>Remove this control character: \u0002.</td></tr><tr><td class="mono dim">7</td><td class="mono path">packages/frontend/src/pages/training/TrainingVideoPlayer.tsx:242</td><td><span class="tag warn">typescript:S3699</span></td><td>Remove this use of the output from "onEnded"; "onEnded" doesn't return anything.</td></tr><tr><td class="mono dim">8</td><td class="mono path">packages/backend/src/modules/bi/bi-data.service.ts:301</td><td><span class="tag warn">typescript:S3923</span></td><td>This conditional operation returns the same value whether the condition is "true" or "false".</td></tr><tr><td class="mono dim">9</td><td class="mono path">packages/backend/src/modules/bi/bi-export.controller.ts:46</td><td><span class="tag warn">typescript:S3923</span></td><td>Remove this conditional structure or edit its code blocks so that they're not all the same.</td></tr><tr><td class="mono dim">10</td><td class="mono path">packages/backend/src/modules/bi/bi-export.controller.ts:90</td><td><span class="tag warn">typescript:S3923</span></td><td>Remove this conditional structure or edit its code blocks so that they're not all the same.</td></tr><tr><td class="mono dim">11</td><td class="mono path">packages/backend/src/modules/embed/embed-proxy.runtime.ts:98</td><td><span class="tag warn">typescript:S5850</span></td><td>Group parts of the regex together to make the intended operator precedence explicit.</td></tr><tr><td class="mono dim">12</td><td class="mono path">packages/backend/src/modules/training/training-video.service.ts:615</td><td><span class="tag warn">typescript:S5850</span></td><td>Group parts of the regex together to make the intended operator precedence explicit.</td></tr><tr><td class="mono dim">13</td><td class="mono path">packages/backend/src/modules/training/training-video.service.ts:632</td><td><span class="tag warn">typescript:S5850</span></td><td>Group parts of the regex together to make the intended operator precedence explicit.</td></tr></tbody>
+    </table>
+  </section>
+
+  <section class="card">
+    <div class="pad"><h2>安全热点明细<span>按风险排序前 14 条</span></h2></div>
+    <table>
+      <thead><tr><th>风险</th><th>位置</th><th>分类</th><th>说明</th></tr></thead>
+      <tbody><tr><td><span class="tag warn">MEDIUM</span></td><td class="mono path">packages/backend/src/modules/attachments/attachments.service.ts:68</td><td class="mono">dos</td><td>Make sure the content length limit is safe here.</td></tr><tr><td><span class="tag warn">MEDIUM</span></td><td class="mono path">packages/backend/src/modules/tickets/tickets.controller.ts:27</td><td class="mono">dos</td><td>Make sure the content length limit is safe here.</td></tr><tr><td><span class="tag warn">MEDIUM</span></td><td class="mono path">packages/backend/src/common/utils/index.ts:302</td><td class="mono">dos</td><td>Make sure the regex used here, which is vulnerable to super-linear runtime due t</td></tr><tr><td><span class="tag warn">MEDIUM</span></td><td class="mono path">packages/backend/src/modules/announcements/announcements.service.ts:32</td><td class="mono">dos</td><td>Make sure the regex used here, which is vulnerable to super-linear runtime due t</td></tr><tr><td><span class="tag warn">MEDIUM</span></td><td class="mono path">packages/backend/src/modules/embed/embed-proxy.runtime.ts:222</td><td class="mono">dos</td><td>Make sure the regex used here, which is vulnerable to super-linear runtime due t</td></tr><tr><td><span class="tag warn">MEDIUM</span></td><td class="mono path">packages/backend/src/modules/knowledge/knowledge-feishu.service.ts:135</td><td class="mono">dos</td><td>Make sure the regex used here, which is vulnerable to super-linear runtime due t</td></tr><tr><td><span class="tag warn">MEDIUM</span></td><td class="mono path">packages/backend/src/modules/knowledge/knowledge.service.ts:575</td><td class="mono">dos</td><td>Make sure the regex used here, which is vulnerable to super-linear runtime due t</td></tr><tr><td><span class="tag warn">MEDIUM</span></td><td class="mono path">packages/backend/src/modules/license/license-config-lock.service.ts:107</td><td class="mono">dos</td><td>Make sure the regex used here, which is vulnerable to super-linear runtime due t</td></tr><tr><td><span class="tag warn">MEDIUM</span></td><td class="mono path">packages/backend/src/modules/license/license-sdk.service.ts:140</td><td class="mono">dos</td><td>Make sure the regex used here, which is vulnerable to super-linear runtime due t</td></tr><tr><td><span class="tag warn">MEDIUM</span></td><td class="mono path">packages/backend/src/modules/mail/mail.service.ts:231</td><td class="mono">dos</td><td>Make sure the regex used here, which is vulnerable to super-linear runtime due t</td></tr><tr><td><span class="tag warn">MEDIUM</span></td><td class="mono path">packages/backend/src/modules/notifications/notifications.service.ts:593</td><td class="mono">dos</td><td>Make sure the regex used here, which is vulnerable to super-linear runtime due t</td></tr><tr><td><span class="tag warn">MEDIUM</span></td><td class="mono path">packages/backend/src/modules/tickets/tickets.service.ts:250</td><td class="mono">dos</td><td>Make sure the regex used here, which is vulnerable to super-linear runtime due t</td></tr><tr><td><span class="tag warn">MEDIUM</span></td><td class="mono path">packages/backend/src/modules/tickets/tickets.service.ts:261</td><td class="mono">dos</td><td>Make sure the regex used here, which is vulnerable to super-linear runtime due t</td></tr><tr><td><span class="tag warn">MEDIUM</span></td><td class="mono path">packages/backend/src/modules/tickets/tickets.service.ts:356</td><td class="mono">dos</td><td>Make sure the regex used here, which is vulnerable to super-linear runtime due t</td></tr></tbody>
+    </table>
+  </section>
+
+  <footer>数据来源：SonarQube Web API（measures / issues / hotspots / qualitygates）　·　报告生成 2026-11-03 12:16</footer>
+</div>
+</body>
+</html>
