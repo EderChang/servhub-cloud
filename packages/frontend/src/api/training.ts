@@ -389,14 +389,55 @@ export interface QuestionImportResult {
   errors: Array<{ row: number; reason: string }>;
 }
 
+/** LLM 厂商。各家参数口径不同，后端 buildBody 会按此下发 thinking / max_tokens 等字段 */
+export type LlmProvider =
+  | 'deepseek' | 'openai' | 'qwen' | 'zhipu' | 'moonshot' | 'volcengine' | 'ollama' | 'custom';
+
 export interface LlmConfigView {
   configured: boolean;
+  provider: LlmProvider;
   baseUrl: string;
   model: string;
+  /** 开放平台 Key 的标识，仅用于日志/用量关联，不参与鉴权 */
+  trackingId: string;
   temperature: number;
+  /** 厂商的 temperature 上限（智谱为 1） */
+  temperatureMax: number;
   timeoutMs: number;
+  jsonMode: boolean;
+  disableThinking: boolean;
+  maxTokensField: 'auto' | 'max_tokens' | 'max_completion_tokens';
+  extraHeaders: Record<string, string>;
+  supportsThinking: boolean;
+  /** Ollama 这类本地部署可以不填 Key */
+  keyOptional: boolean;
   apiKeyMasked: string;
   fromEnv: boolean;
+}
+
+export type LlmConfigInput = {
+  provider?: LlmProvider;
+  baseUrl: string;
+  apiKey: string;
+  model: string;
+  trackingId?: string;
+  temperature?: number;
+  timeoutMs?: number;
+  jsonMode?: boolean;
+  disableThinking?: boolean;
+  maxTokensField?: 'auto' | 'max_tokens' | 'max_completion_tokens';
+  extraHeaders?: Record<string, string>;
+};
+
+export interface LlmTestResult {
+  ok: boolean;
+  provider: LlmProvider;
+  model: string;
+  latencyMs: number;
+  reply: string;
+  trackingId: string | null;
+  jsonMode: boolean;
+  thinking: 'enabled' | 'disabled' | null;
 }
 
 export interface AiPreviewResult {
@@ -640,11 +681,12 @@ export const trainingAdminApi = {
     request<QuestionImportResult>({ method: 'POST', url: '/training/admin/questions/import', data }),
 
   llmConfig: () => request<LlmConfigView>({ method: 'GET', url: '/training/admin/llm/config' }),
-  saveLlmConfig: (data: { baseUrl: string; apiKey: string; model: string; temperature?: number; timeoutMs?: number }) =>
+  saveLlmConfig: (data: LlmConfigInput) =>
     request<LlmConfigView>({ method: 'PUT', url: '/training/admin/llm/config', data }),
-  testLlm: () =>
-    request<{ ok: boolean; model: string; latencyMs: number; reply: string }>({
-      method: 'POST', url: '/training/admin/llm/test', timeout: 180_000,
+  /** 传入未保存的配置可直接测当前这份表单，便于“先测通再保存” */
+  testLlm: (data?: LlmConfigInput) =>
+    request<LlmTestResult>({
+      method: 'POST', url: '/training/admin/llm/test', data, timeout: 180_000,
     }),
   aiPreview: (data: {
     docIds?: string[]; text?: string; count?: number; types?: string[]; difficulty?: number; skillTag?: string;
