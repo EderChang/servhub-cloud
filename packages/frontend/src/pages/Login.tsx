@@ -401,12 +401,14 @@ export default function Login() {
 
   const defaultCopyright = `© ${new Date().getFullYear()} ${branding.brandTitle || 'ServHub'}. 保留所有权利。`;
   const copyrightText = branding.copyright || defaultCopyright;
+  // 启动遮罩的品牌文案保持固定，避免品牌配置异步加载完成时卡片文字跳变
+  const bootBrand = '客策 ServHub';
 
   return (
     <>
       <StartupLoadingMask
         visible={!pageReady}
-        brandTitle={branding.brandTitle || '客策 ServHub'}
+        brandTitle={bootBrand}
         status={loadingStatus}
         detail={loadingDetail}
         progress={loadingProgress}
