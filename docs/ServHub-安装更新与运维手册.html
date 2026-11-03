@@ -389,12 +389,16 @@ docker compose --project-name servhub --env-file .env.production -f docker-compo
           <tr><td>小数率（&lt; 1）</td><td>非百分比字段</td><td><code>0.033</code></td><td><code>0.0333</code></td></tr>
         </tbody></table></div>
         <ul>
-          <li><strong>趋势分析</strong>：纵轴刻度随指标口径变化，横轴日期过多时自动隐藏重叠标签；切换指标下拉后立即重新计算，无需刷新页面。</li>
-          <li><strong>主体排行</strong>：数值最大的主体固定显示在最上方；过长的店铺名按宽度自动换行并完整显示，不再被画布裁切；鼠标悬浮可看到全名与完整数值。</li>
-          <li><strong>结构分布</strong>：只展示占比前 8 的主体，其余合并为「其他 N 个主体」，环心合计与各项占比之和一致；图例名称过长时从中间省略并保留结尾（如「华东一店 / 华南二店」），悬浮可看全名。</li>
+          <li><strong>趋势分析</strong>：纵轴刻度随指标口径变化，横轴日期过多时自动隐藏重叠标签。切换指标下拉后会按新指标<strong>重新向后端取数</strong>，图例显示当前指标名（不再是「总计」）；不分组时后端把系列命名为「总计」，前端已替换为指标名。</li>
+          <li><strong>主体排行</strong>：按当前选中的指标重新聚合，数值最大的主体固定显示在最上方；过长的店铺名按宽度自动换行并完整显示，不再被画布裁切；鼠标悬浮可看到全名与完整数值。</li>
+          <li><strong>结构分布</strong>：同样按所选指标重新聚合，只展示占比前 8 的主体，其余合并为「其他 N 个主体」，环心合计与各项占比之和一致；图例名称过长时保留开头（品牌名）后省略，完整名称在悬浮提示里。</li>
+          <li><strong>异常波动</strong>：列宽使用百分比并随面板宽度缩放，窗口变窄时按比例压缩而不是把后几列挤出可视区。</li>
+          <li><strong>明细数据</strong>：所有列（含数值列）统一居中显示，列宽仍可拖拽调整。</li>
         </ul>
-        <div class="note"><strong>更新后检查：</strong>打开 BI 看板 → 分析视图，依次切换趋势指标（金额类 / 百分比类）、查看主体排行最长的主体名称、核对结构分布环心合计与图例条目。</div>
+        <p>指标取值的口径约定：<code>/bi/data/subject-list</code> 返回的 <code>metrics</code> 是「字段名 → 数值」的扁平对象（不是 <code>{ sum, avg }</code> 结构）。排查图表数值异常时，先看接口返回里目标字段是否存在于 <code>metrics</code>；分析视图会带上 <code>metricFields</code> 参数显式要求后端聚合当前指标，因此切换指标后必然有对应字段。</p>
+        <div class="note"><strong>更新后检查：</strong>打开 BI 看板 → 分析视图，依次切换趋势指标（金额类 / 百分比类，核对纵轴量级与图例名称）、查看主体排行最长的主体名称与 Top1 是否置顶、核对结构分布环心合计与图例条目，最后缩放浏览器窗口确认异常波动表格列宽跟着变化。</div>
         <div class="warning"><strong>刻度仍是旧格式时：</strong>优先怀疑前端静态资源没有更新，而不是数据问题。依次执行浏览器强制刷新、确认前端镜像已重建（见 5.5）、清理外层 CDN 对 <code>index.html</code> 的缓存。若单个指标仍显示为普通小数，检查 BI 字段映射中该列的字段类型是否标记为百分比。</div>
+        <div class="warning"><strong>某个面板显示「暂无数据」时：</strong>先确认该指标在当前查询区间内确实有值（切换时间范围到近 7 天复核）；再确认该面板下拉选中的指标在图例/提示里能正常显示。若只有结构分布或主体排行为空，检查后端是否已升级到包含 <code>metricFields</code> 参数支持的版本（<code>docker compose ... build backend</code> 后重启），仅更新前端镜像不会生效。</div>
 
         <h2 id="security">9. 安全运维</h2>
         <ul><li>主站优先通过 HTTPS 反向代理提供服务，不直接暴露数据库端口。</li><li><code>.env.production</code>、<code>.secrets</code> 和备份目录权限设为 600/700。</li><li>管理员密码、Gitee Token、SMTP 密码和授权 Secret 不进入聊天、工单截图或 Git。</li><li>安装向导端口只在安装期间对单个管理 IP 开放。</li><li>定期轮换管理员密码、API Token、JWT 和邮件密钥。</li><li>JWT 密钥轮换会使现有登录会话失效，应提前通知用户。</li><li>备份必须异地、加密并经过恢复验证。</li></ul>
