@@ -1079,22 +1079,29 @@ export class BiDataService {
       const looksLikeCode = profile.samples.some((value) => /^0\d+$/.test(String(value).trim()));
       // 字段映射允许选细分类型（金额/百分比/日期时间等），这里统一归一到四大语义类型
       const mappedType = mapping ? normalizeFieldType(mapping.fieldType) : undefined;
+      // 布尔列（是否…）在 JSON 里是 true/false，tryGetNumericValue 会把它当成 1/0，
+      // 必须先按布尔判定，否则会被当成数值指标去求和。
+      const allBoolean = profile.nonNullCount > 0 && profile.booleanCount === profile.nonNullCount;
       const inferredType = field === 'recordDate'
         ? 'date'
-        : isDimensionField(field) || ['subjectKey', 'subjectName', 'groupKey'].includes(field)
-          ? 'string'
-          : numericRatio >= 0.95 && !looksLikeCode && mappedType !== 'date'
-            ? 'number'
-            : mappedType === 'string' && dateRatio >= 0.95
-              ? 'date'
-              : mappedType
-          ?? (profile.nonNullCount > 0 && profile.booleanCount === profile.nonNullCount
-            ? 'boolean'
-            : profile.nonNullCount > 0 && profile.numericCount / profile.nonNullCount >= 0.8
+        : allBoolean
+          ? 'boolean'
+          : isDimensionField(field) || ['subjectKey', 'subjectName', 'groupKey'].includes(field)
+            ? 'string'
+            : numericRatio >= 0.95 && !looksLikeCode && mappedType !== 'date'
               ? 'number'
-              : profile.nonNullCount > 0 && profile.dateCount / profile.nonNullCount >= 0.8
+              : mappedType === 'string' && dateRatio >= 0.95
                 ? 'date'
-                : 'string');
+                : mappedType
+            ?? (profile.nonNullCount > 0 && profile.booleanCount === profile.nonNullCount
+              ? 'boolean'
+              // 前导零的编号（工号 001、订单号 0001）即使全是数字也必须留在文本维度，
+              // 否则会被当成数值指标参与求和，筛选也会退化成数值区间。
+              : profile.nonNullCount > 0 && profile.numericCount / profile.nonNullCount >= 0.8 && !looksLikeCode
+                ? 'number'
+                : profile.nonNullCount > 0 && profile.dateCount / profile.nonNullCount >= 0.8
+                  ? 'date'
+                  : 'string');
       const nullRate = totalRows > 0
         ? Math.round((1 - profile.nonNullCount / totalRows) * 10_000) / 100
         : 0;

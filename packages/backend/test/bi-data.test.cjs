@@ -33,6 +33,8 @@ function fixture(records) {
         && (!where.recordDate?.lte || item.recordDate <= where.recordDate.lte));
     } },
     biFieldMapping: { findMany: async () => [] },
+    // 维度映射表由「看板维度取数配置」引入，默认无自定义映射时回到字段名默认值
+    biDimensionMapping: { findMany: async () => [] },
   };
   return { service: new BiDataService(prisma), prisma, calls };
 }
@@ -64,7 +66,10 @@ test('schema identifies select, numeric, date, boolean and free-text controls', 
   assert.equal(fields.businessDate.filterControl, 'date');
   assert.equal(fields.recordDate.filterControl, 'date');
   assert.equal(fields.conversionRate.recommendedAggregation, 'avg');
-  assert.equal(fields.__bi_project.options[0].label, 'Project One');
+  // 项目内部键不进入字段列表（改用顶部项目筛选器），选项由 getFilterOptions 提供
+  assert.equal(fields.__bi_project, undefined);
+  const projectOptions = await service.getFilterOptions('__all__', 'service', '__bi_project', 'Project One');
+  assert.equal(projectOptions.options[0].label, 'Project One');
 });
 
 test('all-shop scope preserves same-name agents and project boundaries', async () => {
@@ -98,7 +103,9 @@ test('weighted rate averages agree across KPI, trends, ranking and analysis', as
   const trend = await service.getTrendData('s1', 'service', 'conversionRate', '__bi_project');
   assert.equal(trend.series[0].name, 'Project One');
   assert.equal(trend.series[0].data[0], 25);
-  const rank = await service.getSubjectList('s1', 'service', 'conversionRate');
+  // 排名接口默认取「近 30 天」，夹具数据固定为 2026-10-01，必须显式传日期区间，
+  // 否则用例会随系统时间推移而失效。
+  const rank = await service.getSubjectList('s1', 'service', 'conversionRate', 'desc', 20, 0, '2026-10-01', '2026-10-01');
   assert.equal(rank.items[0].metrics.conversionRate, 25);
   const analysis = await service.analyze({ shopId: 's1', dashboardType: 'service', dimensions: [], metrics: [{ field: 'conversionRate', aggregation: 'avg', alias: 'rate' }] });
   assert.equal(analysis.totals.rate, 25);
@@ -114,15 +121,19 @@ test('export shares dashboard filtering including dataset and date bounds', asyn
   assert.equal((await service.getExportRecords('__all__', 'service', '2026-10-02')).length, 0);
 });
 
-test('large categorical fields expose remote options with name search', async () => {
+test('large categorical fields fall back to remote options with name search', async () => {
   const { service } = fixture(Array.from({ length: 250 }, (_, i) => row(`r${i}`, 'd1', { agentId: String(i), agentName: `Agent ${i}` }, { subjectKey: String(i), subjectName: `Agent ${i}` })));
   const schema = await service.getAnalysisSchema('s1', 'service');
-  const agents = schema.fields.find((field) => field.field === '__bi_agent');
-  assert.equal(agents.options.length, 200);
-  assert.equal(agents.optionsTruncated, true);
+  // 客服内部标识（店铺::工号 复合键）不再对外暴露为字段，筛选统一走顶部客服筛选器
+  assert.equal(schema.fields.some((field) => field.field === '__bi_agent'), false);
+  // 取值超过 200 的类别字段只内联前 200 个选项并置 optionsTruncated，其余交给 getFilterOptions 远程搜索
+  const agentId = schema.fields.find((field) => field.field === 'agentId');
+  assert.equal(agentId.filterControl, 'select');
+  assert.equal(agentId.options.length, 200);
+  assert.equal(agentId.optionsTruncated, true);
   const result = await service.getFilterOptions('s1', 'service', '__bi_agent', 'Agent 249');
   assert.equal(result.total, 1);
-  assert.equal(result.options[0].label, 'Agent 249 (Shop One)');
+  assert.equal(result.options[0].label, 'Agent 249');
 });
 
 test('unassigned project stays explicit and invalid project configuration is rejected', async () => {
@@ -139,7 +150,11 @@ test('cross-shop layout does not replace or fall back into single-shop layout', 
     { id: 'single', userId: 'u1', isDefault: true, createdAt: new Date('2026-10-01'), widgets: '[]', layout: '{}' },
     { id: 'all', userId: 'u1', isDefault: false, createdAt: new Date('2026-10-02'), widgets: '[]', layout: '{"scope":"all"}' },
   ];
-  const service = new BiLayoutService({ biDashboardLayout: { findMany: async () => layouts } });
+  const service = new BiLayoutService({
+    biDashboardLayout: { findMany: async () => layouts },
+    // 管理员模板开关读取 BI 看板设置，未写入时按默认（关闭）处理
+    biSetting: { findUnique: async () => null },
+  });
   assert.equal((await service.getDefaultLayout('s1', 'service', 'u1')).id, 'single');
   assert.equal((await service.getDefaultLayout('s1', 'service', 'u1', 'all')).id, 'all');
   layouts.shift();
