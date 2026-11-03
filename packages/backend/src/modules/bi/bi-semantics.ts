@@ -114,7 +114,8 @@ export function isDimensionField(field: string): boolean {
 }
 
 export function metricAggregation(field: string): 'sum' | 'avg' {
-  return /(?:rate$|ratio$|average|^avg|_avg(?:_|$)|percent|duration$|responseTime$|responseMins$|时长|时效|均价|客单价|满意度|率)/i.test(field) ? 'avg' : 'sum';
+  // 「平均」「均值」「首响」「时长」「率」这类字段按均值聚合，求和会得到无意义的累计值
+  return /(?:rate$|ratio$|average|^avg|_avg(?:_|$)|percent|duration$|responseTime$|responseMins$|时长|时效|均价|客单价|满意度|率|平均|均值|首响)/i.test(field) ? 'avg' : 'sum';
 }
 
 export function metricWeight(field: string, data: Record<string, unknown>): number | null {
