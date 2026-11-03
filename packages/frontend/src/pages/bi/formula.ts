@@ -10,13 +10,15 @@
  *
  * 现在改为「长名优先 + 字面替换成占位符」：
  * 1. 先把每个字段的所有别名按长度倒序排列；
- * 2. 逐个在表达式里做字面替换，换成不可与字段名冲突的占位符（\u0001n\u0002）；
+ * 2. 逐个在表达式里做字面替换，换成不可与字段名冲突的占位符（\uE000n\uE001）；
  * 3. 最后把占位符统一换成数值，表达式里只剩数字和运算符。
  * 这样既绕开了词边界问题，也不会把「总评价数量」里的「评价数量」提前替换掉。
  */
 
-const TOKEN_OPEN = '\u0001';
-const TOKEN_CLOSE = '\u0002';
+// 用 Unicode 私有区字符代替 C0 控制字符：同样不会与字段名冲突，
+// 但不会污染日志 / 导出内容，也不会被文本处理环节当成不可见控制符。
+const TOKEN_OPEN = '\uE000';
+const TOKEN_CLOSE = '\uE001';
 
 export type FormulaValueKey = 'sum' | 'prevSum';
 
@@ -161,7 +163,7 @@ export function evaluateKpiFormula({
   }
 
   const referencedFields: string[] = [];
-  const calc = work.replace(/\u0001(\d+)\u0002/g, (_match, indexText: string) => {
+  const calc = work.replace(/\uE000(\d+)\uE001/g, (_match, indexText: string) => {
     const entry = tokens[Number(indexText)];
     if (!entry) return _match;
     if (!referencedFields.includes(entry.field)) referencedFields.push(entry.field);

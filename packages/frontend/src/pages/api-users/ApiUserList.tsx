@@ -43,7 +43,7 @@ const { Title, Text, Paragraph } = Typography;
 function formatTokenPrefix(prefix?: string): string {
   if (!prefix) return '-';
   const head = prefix.slice(0, 8);
-  return prefix.length > 8 ? `${head}...` : `${head}...`;
+  return prefix.length > 8 ? `${head}...` : head;
 }
 
 export default function ApiUserList() {

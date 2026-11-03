@@ -236,7 +236,9 @@ export default function TrainingVideoPlayer({ lessonId, info: preset, onEnded, h
       setVolume(video.volume);
       setMuted(video.muted);
     };
-    const onEnded = () => {
+    // 局部处理器不可与 props 的 onEnded 同名：同名会遮蔽 props，
+    // onEnded?.() 变成调用自身，视频播完会无限递归直到栈溢出。
+    const handleEnded = () => {
       setPlaying(false);
       writePos(lessonId, 0);
       onEnded?.();
@@ -253,7 +255,7 @@ export default function TrainingVideoPlayer({ lessonId, info: preset, onEnded, h
     video.addEventListener('waiting', onWaiting);
     video.addEventListener('playing', onPlaying);
     video.addEventListener('volumechange', onVolume);
-    video.addEventListener('ended', onEnded);
+    video.addEventListener('ended', handleEnded);
     video.addEventListener('error', onError);
     return () => {
       video.removeEventListener('loadedmetadata', onMeta);
@@ -263,7 +265,7 @@ export default function TrainingVideoPlayer({ lessonId, info: preset, onEnded, h
       video.removeEventListener('waiting', onWaiting);
       video.removeEventListener('playing', onPlaying);
       video.removeEventListener('volumechange', onVolume);
-      video.removeEventListener('ended', onEnded);
+      video.removeEventListener('ended', handleEnded);
       video.removeEventListener('error', onError);
     };
   }, [lessonId, onEnded]);
