@@ -15,12 +15,49 @@ const SETTING_KEY = 'training.llm';
 const MAX_INPUT_CHARS = 12000;
 const ALLOWED_TYPES = new Set(['single', 'judge', 'fill']);
 
+/**
+ * 已对接的厂商。各家都提供 OpenAI 兼容的 /chat/completions，但默认地址、
+ * 模型名、以及「思考模式 / max_tokens 字段」等细节并不完全一致，
+ * 所以这里按厂商区分，避免把某家的参数发给另一家。
+ */
+export type LlmProvider =
+  | 'deepseek'
+  | 'openai'
+  | 'qwen'
+  | 'zhipu'
+  | 'moonshot'
+  | 'volcengine'
+  | 'ollama'
+  | 'custom';
+
+const PROVIDERS: LlmProvider[] = ['deepseek', 'openai', 'qwen', 'zhipu', 'moonshot', 'volcengine', 'ollama', 'custom'];
+/** 支持 thinking 开关的厂商：DeepSeek / 火山方舟用 thinking.type，通义千问用 enable_thinking */
+const THINKING_PROVIDERS = new Set<LlmProvider>(['deepseek', 'volcengine', 'qwen']);
+/** 需要密钥才能调用的厂商（本地 Ollama 可以留空） */
+const KEYLESS_PROVIDERS = new Set<LlmProvider>(['ollama']);
+/** 禁止用户自定义覆盖的请求头，避免鉴权/编码被改坏 */
+const RESERVED_HEADERS = new Set(['authorization', 'content-type', 'host', 'content-length']);
+
 export interface LlmConfig {
+  provider: LlmProvider;
   baseUrl: string;
   apiKey: string;
   model: string;
+  /**
+   * 厂商控制台里的追踪标识。DeepSeek 开放平台的 API Key 列表会展示 Tracking ID，
+   * 它只是这把 Key 在平台侧的标识，官方 API 只校验 API Key、不读取该字段；
+   * 这里保存下来用于服务端日志关联与用量核对，不会改变鉴权方式。
+   */
+  trackingId: string;
   temperature: number;
   timeoutMs: number;
+  /** 用 response_format=json_object 约束模型输出；厂商不支持时自动降级重试 */
+  jsonMode: boolean;
+  /** 关闭思考模式：DeepSeek V4 默认开启，会把 max_tokens 消耗在 reasoning 上，导致内容为空 */
+  disableThinking: boolean;
+  maxTokensField: 'auto' | 'max_tokens' | 'max_completion_tokens';
+  /** 厂商要求的额外请求头，如火山方舟的 X-Client-Request-Id */
+  extraHeaders: Record<string, string>;
 }
 
 export interface AiGeneratedQuestion {
@@ -44,12 +81,78 @@ export interface AiPreviewBody {
 }
 
 const DEFAULT_CONFIG: LlmConfig = {
+  provider: 'custom',
   baseUrl: '',
   apiKey: '',
   model: '',
+  trackingId: '',
   temperature: 0.7,
   timeoutMs: 120_000,
+  jsonMode: true,
+  disableThinking: true,
+  maxTokensField: 'auto',
+  extraHeaders: {},
 };
+
+/** 没存厂商时按接口地址反推，兼容历史配置 */
+export function inferProvider(baseUrl: string): LlmProvider {
+  let host = '';
+  try {
+    host = new URL(baseUrl).hostname.toLowerCase();
+  } catch {
+    return 'custom';
+  }
+  if (host.endsWith('deepseek.com')) return 'deepseek';
+  if (host.endsWith('openai.com')) return 'openai';
+  if (host.includes('aliyuncs.com') || host.includes('dashscope')) return 'qwen';
+  if (host.includes('bigmodel.cn')) return 'zhipu';
+  if (host.includes('moonshot.cn') || host.includes('platform.kimi.com')) return 'moonshot';
+  if (host.includes('volces.com') || host.includes('volcengine')) return 'volcengine';
+  if (host.includes('11434') || host === 'localhost' || host === '127.0.0.1' || host === 'host.docker.internal') return 'ollama';
+  return 'custom';
+}
+
+/** 智谱文档明确 temperature 取值 0~1，其余厂商按 OpenAI 的 0~2 */
+export function temperatureMax(provider: LlmProvider): number {
+  return provider === 'zhipu' ? 1 : 2;
+}
+
+/** OpenAI 的 o 系列 / gpt-5 以上推理模型不接受 temperature 与 max_tokens */
+function isOpenAiReasoningModel(provider: LlmProvider, model: string): boolean {
+  if (provider !== 'openai') return false;
+  return /^(?:o[1-9]|gpt-5|gpt-6)/i.test(model.trim());
+}
+
+function normalizeProvider(value: unknown, baseUrl: string): LlmProvider {
+  const raw = String(value ?? '').trim() as LlmProvider;
+  if (PROVIDERS.includes(raw)) return raw;
+  return inferProvider(baseUrl);
+}
+
+function clampNumber(value: unknown, min: number, max: number, fallback: number): number {
+  const parsed = Number(value);
+  if (!Number.isFinite(parsed)) return fallback;
+  return Math.min(Math.max(parsed, min), max);
+}
+
+function parseExtraHeaders(value: unknown): Record<string, string> {
+  const source = typeof value === 'string'
+    ? (() => { try { return JSON.parse(value); } catch { return {}; } })()
+    : value;
+  if (!source || typeof source !== 'object' || Array.isArray(source)) return {};
+  const result: Record<string, string> = {};
+  for (const [rawKey, rawValue] of Object.entries(source as Record<string, unknown>)) {
+    const key = String(rawKey ?? '').trim();
+    const headerValue = String(rawValue ?? '').trim();
+    if (!/^[A-Za-z0-9-]{1,64}$/.test(key)) continue;
+    if (RESERVED_HEADERS.has(key.toLowerCase())) continue;
+    if (!headerValue || /[\r\n]/.test(headerValue)) continue;
+    result[key] = headerValue.slice(0, 512);
+    if (Object.keys(result).length >= 20) break;
+  }
+  return result;
+}
+
 
 const SYSTEM_PROMPT = `你是企业培训题库编辑，负责根据给定资料编写可用于员工考核的题目。
 必须只输出一个 JSON 数组，不要输出任何解释文字，不要使用 markdown 代码块。
@@ -177,12 +280,18 @@ export class TrainingLlmService {
   constructor(private readonly prisma: PrismaService) {}
 
   private envConfig(): Partial<LlmConfig> {
+    const flag = (raw?: string) => (raw ? !/^(0|false|no|off)$/i.test(raw) : undefined);
     return {
+      provider: process.env.LLM_PROVIDER as LlmProvider | undefined,
       baseUrl: process.env.LLM_BASE_URL || undefined,
       apiKey: process.env.LLM_API_KEY || undefined,
       model: process.env.LLM_MODEL || undefined,
+      trackingId: process.env.LLM_TRACKING_ID || undefined,
       temperature: process.env.LLM_TEMPERATURE ? Number(process.env.LLM_TEMPERATURE) : undefined,
       timeoutMs: process.env.LLM_TIMEOUT_MS ? Number(process.env.LLM_TIMEOUT_MS) : undefined,
+      jsonMode: flag(process.env.LLM_JSON_MODE),
+      disableThinking: flag(process.env.LLM_DISABLE_THINKING),
+      extraHeaders: process.env.LLM_EXTRA_HEADERS ? parseExtraHeaders(process.env.LLM_EXTRA_HEADERS) : undefined,
     };
   }
 
@@ -195,12 +304,29 @@ export class TrainingLlmService {
       saved = {};
     }
     const env = this.envConfig();
+    const baseUrl = String(saved.baseUrl || env.baseUrl || '').trim().replace(/\/+$/, '');
+    // 历史配置没有 provider，按地址反推，保证老配置也能拿到正确的厂商参数
+    const provider = normalizeProvider(saved.provider || env.provider, baseUrl);
+    const maxTokensField = String(saved.maxTokensField ?? 'auto');
     return {
-      baseUrl: String(saved.baseUrl || env.baseUrl || '').trim(),
+      provider,
+      baseUrl,
       apiKey: String(saved.apiKey || env.apiKey || '').trim(),
       model: String(saved.model || env.model || '').trim(),
-      temperature: Number(saved.temperature ?? env.temperature ?? DEFAULT_CONFIG.temperature),
-      timeoutMs: Number(saved.timeoutMs ?? env.timeoutMs ?? DEFAULT_CONFIG.timeoutMs),
+      trackingId: String(saved.trackingId ?? env.trackingId ?? '').trim(),
+      temperature: clampNumber(
+        saved.temperature ?? env.temperature,
+        0,
+        temperatureMax(provider),
+        DEFAULT_CONFIG.temperature,
+      ),
+      timeoutMs: clampNumber(saved.timeoutMs ?? env.timeoutMs, 10_000, 300_000, DEFAULT_CONFIG.timeoutMs),
+      jsonMode: saved.jsonMode ?? env.jsonMode ?? DEFAULT_CONFIG.jsonMode,
+      disableThinking: saved.disableThinking ?? env.disableThinking ?? DEFAULT_CONFIG.disableThinking,
+      maxTokensField: maxTokensField === 'max_tokens' || maxTokensField === 'max_completion_tokens'
+        ? maxTokensField
+        : 'auto',
+      extraHeaders: parseExtraHeaders(saved.extraHeaders ?? env.extraHeaders),
     };
   }
 
@@ -209,40 +335,76 @@ export class TrainingLlmService {
     const c = await this.getRawConfig();
     const env = this.envConfig();
     return {
-      configured: Boolean(c.baseUrl && c.apiKey && c.model),
+      configured: this.isConfigured(c),
+      provider: c.provider,
       baseUrl: c.baseUrl,
       model: c.model,
+      trackingId: c.trackingId,
       temperature: c.temperature,
+      temperatureMax: temperatureMax(c.provider),
       timeoutMs: c.timeoutMs,
+      jsonMode: c.jsonMode,
+      disableThinking: c.disableThinking,
+      maxTokensField: c.maxTokensField,
+      extraHeaders: c.extraHeaders,
+      supportsThinking: THINKING_PROVIDERS.has(c.provider),
+      keyOptional: KEYLESS_PROVIDERS.has(c.provider),
       apiKeyMasked: maskKey(c.apiKey),
       fromEnv: Boolean(env.apiKey && c.apiKey === env.apiKey),
     };
   }
 
-  async saveConfig(body: {
-    baseUrl?: string;
-    apiKey?: string;
-    model?: string;
-    temperature?: number;
-    timeoutMs?: number;
-  }) {
-    const current = await this.getRawConfig();
-    const baseUrl = String(body.baseUrl ?? current.baseUrl).trim();
-    const model = String(body.model ?? current.model).trim();
-    // 前端回显的是脱敏串，没改动就继续用旧密钥
-    const keyChanged = body.apiKey && !String(body.apiKey).includes('****');
-    const apiKey = keyChanged ? String(body.apiKey).trim() : current.apiKey;
+  private isConfigured(cfg: LlmConfig): boolean {
+    return Boolean(cfg.baseUrl && cfg.model && (cfg.apiKey || KEYLESS_PROVIDERS.has(cfg.provider)));
+  }
+
+  /** 把前端/环境变量给的部分配置规范成完整配置，顺便做校验 */
+  private normalizeConfig(body: Partial<LlmConfig>, current: LlmConfig): LlmConfig {
+    const baseUrl = String(body.baseUrl ?? current.baseUrl ?? '').trim().replace(/\/+$/, '');
     if (!/^https?:\/\//i.test(baseUrl)) {
-      throw new BadRequestException('接口地址必须是 http:// 或 https:// 开头');
+      throw new BadRequestException('接口地址必须是 http:// 或 https:// 开头，例如 https://api.deepseek.com');
     }
-    if (!model) throw new BadRequestException('请填写模型名称');
-    const next: LlmConfig = {
-      baseUrl: baseUrl.replace(/\/+$/, ''),
+    const provider = normalizeProvider(body.provider ?? current.provider, baseUrl);
+    const model = String(body.model ?? current.model ?? '').trim();
+    if (!model) {
+      throw new BadRequestException('请填写模型名称（火山方舟可填模型 ID 或接入点 ID）');
+    }
+    // 前端回显的是脱敏串，没改动就继续用旧密钥
+    const rawKey = body.apiKey;
+    const keyChanged = typeof rawKey === 'string' && rawKey.trim() !== '' && !rawKey.includes('****');
+    const apiKey = keyChanged ? String(rawKey).trim() : current.apiKey;
+    if (!apiKey && !KEYLESS_PROVIDERS.has(provider)) {
+      throw new BadRequestException('请填写 API Key（本地 Ollama 可以留空）');
+    }
+    const maxTokensField = String(body.maxTokensField ?? current.maxTokensField ?? 'auto');
+    return {
+      provider,
+      baseUrl,
       apiKey,
       model,
-      temperature: Math.min(Math.max(Number(body.temperature ?? current.temperature) || 0.7, 0), 2),
-      timeoutMs: Math.min(Math.max(Number(body.timeoutMs ?? current.timeoutMs) || 120_000, 10_000), 300_000),
+      trackingId: String(body.trackingId ?? current.trackingId ?? '')
+        .replace(/[\r\n]/g, '')
+        .trim()
+        .slice(0, 128),
+      temperature: clampNumber(
+        body.temperature ?? current.temperature,
+        0,
+        temperatureMax(provider),
+        DEFAULT_CONFIG.temperature,
+      ),
+      timeoutMs: clampNumber(body.timeoutMs ?? current.timeoutMs, 10_000, 300_000, DEFAULT_CONFIG.timeoutMs),
+      jsonMode: body.jsonMode ?? current.jsonMode,
+      disableThinking: body.disableThinking ?? current.disableThinking,
+      maxTokensField: maxTokensField === 'max_tokens' || maxTokensField === 'max_completion_tokens'
+        ? maxTokensField
+        : 'auto',
+      extraHeaders: parseExtraHeaders(body.extraHeaders ?? current.extraHeaders),
     };
+  }
+
+  async saveConfig(body: Partial<LlmConfig>) {
+    const current = await this.getRawConfig();
+    const next = this.normalizeConfig(body, current);
     await this.prisma.setting.upsert({
       where: { key: SETTING_KEY },
       create: { key: SETTING_KEY, value: toJsonString(next), type: 'json' },
@@ -255,68 +417,203 @@ export class TrainingLlmService {
     return /\/chat\/completions$/i.test(baseUrl) ? baseUrl : `${baseUrl}/chat/completions`;
   }
 
+  /**
+   * 组装请求体。各家差异集中在这里：
+   * - OpenAI o 系列 / gpt-5 以上推理模型不接受 temperature 和 max_tokens，要用 max_completion_tokens；
+   * - DeepSeek V4 默认开启思考模式，会把 max_tokens 全用在 reasoning_content 上导致内容为空；
+   * - 通义千问用 enable_thinking，DeepSeek / 火山方舟用 thinking.type。
+   */
+  private buildBody(
+    cfg: LlmConfig,
+    messages: Array<{ role: 'system' | 'user'; content: string }>,
+    maxTokens: number,
+  ): Record<string, unknown> {
+    const reasoningModel = isOpenAiReasoningModel(cfg.provider, cfg.model);
+    const body: Record<string, unknown> = { model: cfg.model, messages, stream: false };
+    const maxField = cfg.maxTokensField === 'auto'
+      ? (reasoningModel ? 'max_completion_tokens' : 'max_tokens')
+      : cfg.maxTokensField;
+    body[maxField] = maxTokens;
+    if (!reasoningModel) {
+      body.temperature = cfg.temperature;
+    }
+    if (cfg.jsonMode) {
+      body.response_format = { type: 'json_object' };
+    }
+    if (THINKING_PROVIDERS.has(cfg.provider)) {
+      if (cfg.provider === 'qwen') {
+        body.enable_thinking = !cfg.disableThinking;
+      } else {
+        body.thinking = { type: cfg.disableThinking ? 'disabled' : 'enabled' };
+      }
+    }
+    return body;
+  }
+
+  private post(cfg: LlmConfig, body: Record<string, unknown>, signal: AbortSignal): Promise<Response> {
+    const headers: Record<string, string> = {
+      'Content-Type': 'application/json',
+      ...cfg.extraHeaders,
+    };
+    // 本地 Ollama 不需要密钥，带上空 Authorization 反而可能被网关拒绝
+    if (cfg.apiKey) headers.Authorization = `Bearer ${cfg.apiKey}`;
+    return fetch(this.endpoint(cfg.baseUrl), {
+      method: 'POST',
+      headers,
+      body: JSON.stringify(body),
+      signal,
+    });
+  }
+
+  /** 厂商不认识的可选参数（json_object / thinking / max_tokens）降级重试一次 */
+  private stripUnsupported(body: Record<string, unknown>, detail: string): Record<string, unknown> | null {
+    const next = { ...body };
+    let changed = false;
+    if ('response_format' in next && /response_format|json_object|json mode|json mode|json 模式/i.test(detail)) {
+      delete next.response_format;
+      changed = true;
+    }
+    if ('enable_thinking' in next && /enable_thinking|thinking|reasoning/i.test(detail)) {
+      delete next.enable_thinking;
+      changed = true;
+    }
+    if ('thinking' in next && /thinking|reasoning/i.test(detail)) {
+      delete next.thinking;
+      changed = true;
+    }
+    if ('temperature' in next && /temperature/i.test(detail)) {
+      delete next.temperature;
+      changed = true;
+    }
+    if ('max_tokens' in next && /max_tokens/i.test(detail)) {
+      next.max_completion_tokens = next.max_tokens;
+      delete next.max_tokens;
+      changed = true;
+    } else if ('max_completion_tokens' in next && /max_completion_tokens/i.test(detail)) {
+      next.max_tokens = next.max_completion_tokens;
+      delete next.max_completion_tokens;
+      changed = true;
+    }
+    return changed ? next : null;
+  }
+
+  private httpError(status: number, detail: string, cfg: LlmConfig): BadRequestException {
+    const providerName = cfg.provider === 'custom' ? '模型服务' : cfg.provider;
+    if (status === 401 || status === 403) {
+      return new BadRequestException(
+        `${providerName} 拒绝了密钥（${status}），请确认 API Key 与接口地址属于同一平台/地域`,
+      );
+    }
+    if (status === 402) {
+      return new BadRequestException(`${providerName} 账户余额不足（402），请先充值`);
+    }
+    if (status === 404) {
+      return new BadRequestException(
+        `接口地址可能不对（404）：Base URL 应填到版本前缀为止，如 https://api.deepseek.com 或 https://api.deepseek.com/v1`,
+      );
+    }
+    if (status === 429) {
+      return new BadRequestException(`${providerName} 限流或额度用尽（429），请稍后重试`);
+    }
+    return new BadRequestException(`${providerName} 返回 ${status}：${detail || '无响应内容'}`);
+  }
+
   /** OpenAI 兼容 chat/completions 调用 */
-  async chat(messages: Array<{ role: 'system' | 'user'; content: string }>, maxTokens?: number) {
-    const cfg = await this.getRawConfig();
-    if (!cfg.baseUrl || !cfg.apiKey || !cfg.model) {
-      throw new BadRequestException('尚未配置 LLM，请先在「AI 设置」中填写接口地址、密钥与模型');
+  async chat(
+    messages: Array<{ role: 'system' | 'user'; content: string }>,
+    maxTokens?: number,
+    configOverride?: LlmConfig,
+  ) {
+    const cfg = configOverride ?? await this.getRawConfig();
+    if (!this.isConfigured(cfg)) {
+      throw new BadRequestException(
+        KEYLESS_PROVIDERS.has(cfg.provider)
+          ? '尚未配置 LLM，请先在「AI 设置」中填写接口地址与模型名称'
+          : '尚未配置 LLM，请先在「AI 设置」中填写接口地址、密钥与模型',
+      );
     }
     const controller = new AbortController();
     const timer = setTimeout(() => controller.abort(), cfg.timeoutMs);
     let response: Response;
     try {
-      response = await fetch(this.endpoint(cfg.baseUrl), {
-        method: 'POST',
-        headers: {
-          'Content-Type': 'application/json',
-          Authorization: `Bearer ${cfg.apiKey}`,
-        },
-        body: JSON.stringify({
-          model: cfg.model,
-          messages,
-          temperature: cfg.temperature,
-          max_tokens: maxTokens ?? 4000,
-          stream: false,
-        }),
-        signal: controller.signal,
-      });
+      const body = this.buildBody(cfg, messages, maxTokens ?? 4000);
+      response = await this.post(cfg, body, controller.signal);
+      // 某些厂商/模型不支持 response_format、thinking、max_completion_tokens，按报错自动降级一次
+      if (response.status === 400) {
+        const detail = (await response.text().catch(() => '')).slice(0, 600);
+        const retryBody = this.stripUnsupported(body, detail);
+        if (retryBody) {
+          this.logger.warn(`模型不接受部分可选参数，降级重试：${detail.slice(0, 160)}`);
+          response = await this.post(cfg, retryBody, controller.signal);
+        } else {
+          throw this.httpError(400, detail, cfg);
+        }
+      }
     } catch (err) {
+      if (err instanceof BadRequestException) throw err;
       const aborted = (err as Error)?.name === 'AbortError';
-      throw new BadRequestException(aborted ? `模型响应超时（${Math.round(cfg.timeoutMs / 1000)} 秒），可调大超时或换更快的模型` : `无法连接模型服务：${(err as Error)?.message ?? '网络错误'}`);
+      throw new BadRequestException(
+        aborted
+          ? `模型响应超时（${Math.round(cfg.timeoutMs / 1000)} 秒），可调大超时或换更快的模型`
+          : `无法连接模型服务：${(err as Error)?.message ?? '网络错误'}`,
+      );
     } finally {
       clearTimeout(timer);
     }
     if (!response.ok) {
       const detail = (await response.text().catch(() => '')).slice(0, 300);
-      if (response.status === 401 || response.status === 403) {
-        throw new BadRequestException('模型服务拒绝了密钥（401/403），请检查 API Key');
-      }
-      if (response.status === 429) {
-        throw new BadRequestException('模型服务限流（429），请稍后重试');
-      }
-      throw new BadRequestException(`模型服务返回 ${response.status}：${detail || '无响应内容'}`);
+      throw this.httpError(response.status, detail, cfg);
     }
     const json = (await response.json()) as {
-      choices?: Array<{ message?: { content?: string } }>;
+      choices?: Array<{
+        finish_reason?: string;
+        message?: { content?: string; reasoning_content?: string };
+      }>;
       usage?: { total_tokens?: number };
     };
-    const content = json?.choices?.[0]?.message?.content;
-    if (!content) throw new BadRequestException('模型返回内容为空，请重试');
+    const choice = json?.choices?.[0];
+    const content = choice?.message?.content;
+    if (!content) {
+      // DeepSeek V4 默认开启思考：max_tokens 被 reasoning 吃掉时 content 为空且 finish_reason=length
+      if (choice?.finish_reason === 'length' && choice?.message?.reasoning_content) {
+        throw new BadRequestException(
+          '模型把 max_tokens 用在了思考过程上，没有产出正文：请在「AI 设置」里关闭思考模式，或调大最大输出 token',
+        );
+      }
+      throw new BadRequestException('模型返回内容为空，请重试');
+    }
+    this.logger.log(
+      `LLM 调用成功 provider=${cfg.provider} model=${cfg.model} tracking=${cfg.trackingId || '-'} tokens=${json.usage?.total_tokens ?? '-'}`,
+    );
     return { content, usage: json.usage ?? null, model: cfg.model };
   }
 
-  /** 连通性自检：发一个极小的请求，返回延迟 */
-  async test() {
+  /** 连通性自检：默认用已保存配置，也支持用页面上尚未保存的配置直接测 */
+  async test(override?: Partial<LlmConfig>) {
+    const cfg = override && Object.keys(override).length > 0
+      ? this.normalizeConfig(override, await this.getRawConfig())
+      : await this.getRawConfig();
     const started = Date.now();
     const { content, model } = await this.chat(
       [
         { role: 'system', content: '只回复两个字：正常' },
         { role: 'user', content: '连通性测试' },
       ],
-      16,
+      128,
+      cfg,
     );
-    return { ok: true, model, latencyMs: Date.now() - started, reply: content.trim().slice(0, 50) };
+    return {
+      ok: true,
+      provider: cfg.provider,
+      model,
+      latencyMs: Date.now() - started,
+      reply: content.trim().slice(0, 50),
+      trackingId: cfg.trackingId || null,
+      jsonMode: cfg.jsonMode,
+      thinking: THINKING_PROVIDERS.has(cfg.provider) ? (cfg.disableThinking ? 'disabled' : 'enabled') : null,
+    };
   }
+
 
   /** 智能出题预览：不落库，返回规范化后的题目 */
   async preview(body: AiPreviewBody) {
@@ -363,7 +660,7 @@ export class TrainingLlmService {
     const { content, usage, model } = await this.chat([
       { role: 'system', content: SYSTEM_PROMPT },
       { role: 'user', content: userPrompt },
-    ]);
+    ], 8000);
     const items = normalizeQuestions(extractJsonArray(content), {
       difficulty,
       skillTag,

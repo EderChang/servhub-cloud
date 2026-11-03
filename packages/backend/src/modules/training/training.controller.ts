@@ -16,7 +16,7 @@ import { TrainingService } from './training.service';
 import { TrainingAdminService } from './training-admin.service';
 import { TrainingQuizgenService } from './training-quizgen.service';
 import { TrainingVideoService } from './training-video.service';
-import { TrainingLlmService } from './training-llm.service';
+import { TrainingLlmService, type LlmConfig } from './training-llm.service';
 import {
   CurrentUser,
   AuthenticatedUser,
@@ -536,15 +536,15 @@ export class TrainingAdminController {
   @Put('llm/config')
   @ApiOperation({ summary: '保存 LLM 配置' })
   @RequirePermissions({ entity: 'Training', action: 'update' })
-  saveLlmConfig(@Body() body: { baseUrl?: string; apiKey?: string; model?: string; temperature?: number; timeoutMs?: number }) {
-    return this.llmService.saveConfig(body);
+  saveLlmConfig(@Body() body: Partial<LlmConfig>) {
+    return this.llmService.saveConfig(body ?? {});
   }
 
   @Post('llm/test')
-  @ApiOperation({ summary: '测试 LLM 连通性' })
+  @ApiOperation({ summary: '测试 LLM 连通性（可传未保存的配置）' })
   @RequirePermissions({ entity: 'Training', action: 'update' })
-  testLlm() {
-    return this.llmService.test();
+  testLlm(@Body() body?: Partial<LlmConfig>) {
+    return this.llmService.test(body);
   }
 
   @Post('questions/ai-preview')
