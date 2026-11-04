@@ -97,15 +97,21 @@ private async seedRoles(tx: any) {
     ];
 
     for (const r of roles) {
-      await tx.role.upsert({
-        where: { name: r.name },
-        create: r,
-        update: { label: r.label, description: r.description },
-      });
+      // 业务唯一键已改为 [tenantId, name] 复合唯一，upsert 需带租户；
+      // 这里用 findFirst + 按 id 更新，避免依赖当前租户是否已回填。
+      const existing = await tx.role.findFirst({ where: { name: r.name } });
+      if (existing) {
+        await tx.role.update({
+          where: { id: existing.id },
+          data: { label: r.label, description: r.description },
+        });
+      } else {
+        await tx.role.create({ data: r });
+      }
     }
 
     // 管理员拥有所有系统实体的全部权限
-    const adminRole = await tx.role.findUnique({ where: { name: 'admin' } });
+    const adminRole = await tx.role.findFirst({ where: { name: 'admin' } });
     if (!adminRole) return;
 
     const entities = ADMIN_PERMISSION_ENTITIES;
@@ -122,7 +128,7 @@ private async seedRoles(tx: any) {
         });
       }
     }
-    const managerRole = await tx.role.findUnique({ where: { name: 'manager' } });
+    const managerRole = await tx.role.findFirst({ where: { name: 'manager' } });
     if (managerRole) {
       for (const action of ['create', 'read', 'update', 'delete', 'export', 'assign']) {
         await tx.rolePermission.upsert({
@@ -141,7 +147,7 @@ private async seedRoles(tx: any) {
         });
       }
     }
-    const agentRole = await tx.role.findUnique({ where: { name: 'agent' } });
+    const agentRole = await tx.role.findFirst({ where: { name: 'agent' } });
     if (agentRole) {
       for (const action of ['create', 'read', 'update', 'assign']) {
         await tx.rolePermission.upsert({
@@ -167,11 +173,12 @@ private async seedAdminUser(tx: any) {
     const email = this.config.get<string>('ADMIN_EMAIL', 'admin@example.com');
     const fullName = this.config.get<string>('ADMIN_NAME', '超级管理员');
 
-    const existing = await tx.user.findUnique({ where: { username } });
+    // 唯一键已是 [tenantId, username]，这里按租户内查找（middleware 已限租户）
+    const existing = await tx.user.findFirst({ where: { username } });
     if (existing) return;
 
     const passwordHash = await argon2.hash(password);
-    const adminRole = await tx.role.findUnique({ where: { name: 'admin' } });
+    const adminRole = await tx.role.findFirst({ where: { name: 'admin' } });
 
     // 拆分姓名
     const parts = fullName.split(/\s+/);
@@ -201,15 +208,19 @@ private async seedTeams(tx: any) {
       { name: 'dev', description: '开发团队' },
     ];
     for (const t of teams) {
-      await tx.team.upsert({
-        where: { name: t.name },
-        create: t,
-        update: { description: t.description },
-      });
+      const existing = await tx.team.findFirst({ where: { name: t.name } });
+      if (existing) {
+        await tx.team.update({
+          where: { id: existing.id },
+          data: { description: t.description },
+        });
+      } else {
+        await tx.team.create({ data: t });
+      }
     }
   }
 private async seedTicketEntity(tx: any) {
-    const existing = await tx.entityDef.findUnique({ where: { name: 'Ticket' } });
+    const existing = await tx.entityDef.findFirst({ where: { name: 'Ticket' } });
     if (existing) return;
 
     const entity = await tx.entityDef.create({
@@ -358,7 +369,7 @@ private async seedTicketEntity(tx: any) {
     });
   }
 private async seedCustomerEntity(tx: any) {
-    const existing = await tx.entityDef.findUnique({ where: { name: 'Customer' } });
+    const existing = await tx.entityDef.findFirst({ where: { name: 'Customer' } });
     if (existing) return;
 
     const entity = await tx.entityDef.create({
@@ -548,7 +559,7 @@ private async seedCustomerEntity(tx: any) {
 
     const createdShops: Array<{ id: string; name: string; shopKey: string }> = [];
     for (const shop of shops) {
-      const existing = await tx.biShop.findUnique({ where: { shopKey: shop.shopKey } });
+      const existing = await tx.biShop.findFirst({ where: { shopKey: shop.shopKey } });
       if (existing) {
         createdShops.push({ id: existing.id, name: existing.name, shopKey: existing.shopKey });
         continue;

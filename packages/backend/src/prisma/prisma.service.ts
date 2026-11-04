@@ -1,12 +1,16 @@
 import { Injectable, Logger, OnModuleInit, OnModuleDestroy } from '@nestjs/common';
 import { Prisma, PrismaClient } from '@prisma/client';
+// 直接引具体文件，不走 ../common/tenant 桶文件：
+// 桶文件会 re-export tenant.middleware，而中间件又 import 本服务，
+// 形成 prisma.service → index → tenant.middleware → prisma.service 的循环。
+// 循环会让装饰器元数据拿到 undefined，Nest 启动即报
+// "Nest can't resolve dependencies of the TenantMiddleware (?)"。
+import { currentTenantStore, runAsPlatform } from '../common/tenant/tenant-context';
 import {
-  currentTenantStore,
   getDeployMode,
   isMultiTenant,
   PLATFORM_MODELS,
-  runAsPlatform,
-} from '../common/tenant';
+} from '../common/tenant/tenant.types';
 
 /**
  * 支持 where 条件的 Prisma 操作白名单。
