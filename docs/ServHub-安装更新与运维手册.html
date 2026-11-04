@@ -85,7 +85,7 @@
         <div class="eyebrow">SERVHUB OPERATIONS HANDBOOK</div>
         <h1>安装、更新、备份恢复<br>与后期维护手册</h1>
         <p class="lead">面向 ServHub 生产服务器管理员，覆盖从新服务器部署到版本更新、日常巡检、数据保护、故障定位和应急恢复的完整生命周期。</p>
-        <div class="badge-row"><span class="badge">版本日期：2026-11-03</span><span class="badge">默认目录：/opt/sverhub</span><span class="badge">主站端口：8090</span><span class="badge">Docker Compose</span><span class="badge">PostgreSQL 16</span></div>
+        <div class="badge-row"><span class="badge">版本日期：2026-11-04</span><span class="badge">默认目录：/opt/sverhub</span><span class="badge">主站端口：8090</span><span class="badge">Docker Compose</span><span class="badge">PostgreSQL 16</span></div>
         <div class="quick-grid">
           <div class="quick"><b>安装</b><span>准备授权 Secret，运行设置向导或 deploy.sh，一次部署四项核心服务。</span></div>
           <div class="quick"><b>更新</b><span>先备份、记录提交号，再使用 fast-forward 拉取并重新构建。</span></div>
@@ -161,15 +161,38 @@ stat -c '%a %n' .secrets .secrets/license-client-key</code></pre></div>
         <div class="warning">不要创建空文件，不要用随机字符串替代供应商 Secret，也不要把该文件提交到 Git。</div>
 
         <h2 id="wizard-install">2. 可视化向导安装（推荐）</h2>
+        <p>一条命令启动浏览器安装向导：<strong>Client Key、授权码、管理员账户、数据盘</strong>全部在网页里填写，安装完成后自动激活，不需要在终端输入参数。</p>
         <h3>2.1 启动向导</h3>
         <div class="code-wrap"><button class="copy" type="button">复制</button><pre><code>cd /opt/sverhub
-chmod +x setup-wizard.sh deploy.sh
-NGINX_DISABLE=1 RUN_NATIVE=1 WIZARD_PORT=8787 ./setup-wizard.sh</code></pre></div>
-        <p>脚本会输出包含随机 <code>#token=...</code> 的完整访问地址。远程访问时只对当前管理员公网 IP 临时开放 8787/TCP。</p>
-        <ol><li>设置主站端口、嵌入代理端口和访问地址。</li><li>设置管理员账号、强密码和邮箱。</li><li>检查授权凭据状态；授权参数本身不可在页面修改。</li><li>按需填写 SMTP 邮件配置。</li><li>执行一键部署并等待健康检查完成。</li></ol>
-        <div class="success">看到部署步骤全部完成，并且 <code>/api/health</code> 返回 200 后，才能关闭向导和 8787 端口。</div>
-        <h3>2.2 关闭向导访问</h3>
-        <p>完成后在云安全组、系统防火墙和宝塔面板中关闭 8787。若向导仍在前台运行，按 <code>Ctrl+C</code> 结束即可。</p>
+chmod +x install-online.sh
+sudo bash install-online.sh</code></pre></div>
+        <p>脚本会自动完成：缺失时安装 Docker、检查 Compose v2、确认代码目录、启动安装向导（默认 8099），并输出完整访问地址：</p>
+        <div class="code-wrap"><button class="copy" type="button">复制</button><pre><code>请在浏览器打开： http://&lt;服务器IP&gt;:8099/?token=xxxxxxxx</code></pre></div>
+        <div class="warning">地址必须完整带 <code>?token=</code>。令牌每次启动都不同，用于防止他人调用安装接口；缺失会返回 401。</div>
+        <h3>2.2 向导五步</h3>
+        <div class="table-scroll"><table><thead><tr><th>步骤</th><th>填写内容</th><th>说明</th></tr></thead><tbody>
+          <tr><td>1. 环境检查</td><td>无需填写</td><td>检查 Docker/Compose 版本、端口占用、可用数据盘；不通过无法继续。</td></tr>
+          <tr><td>2. 授权信息</td><td>Client Key、授权码</td><td>Client Key 只写入 <code>.secrets/license-client-key</code>（600），不进日志；授权码安装完成后自动激活。</td></tr>
+          <tr><td>3. 管理员账户</td><td>用户名、邮箱、密码、确认密码</td><td>安装时即创建，密码至少 8 位；已有数据库时不会重建管理员。</td></tr>
+          <tr><td>4. 数据位置</td><td>选择磁盘卡片</td><td>自动列出独立磁盘与剩余空间，选中后写入数据目录；也可选系统盘默认目录。</td></tr>
+          <tr><td>5. 安装</td><td>无需填写</td><td>构建镜像 → 启动容器 → 健康检查 → 自动激活，日志实时滚动。</td></tr>
+        </tbody></table></div>
+        <div class="success">完成页会给出访问地址、管理员账号、初始密码、数据目录与激活结果（席位与到期时间）。</div>
+        <h3>2.3 向导背后执行的步骤</h3>
+        <ol><li>写入 Client Key 到 <code>.secrets</code>，权限 600。</li><li>基于 <code>.env.example</code> 生成 <code>.env.production</code>，数据库密码、JWT 与邮件密钥全部随机生成。</li><li>创建并校验数据目录，写入 <code>DATA_ROOT</code>，容器内挂载为 <code>/data</code>。</li><li><code>docker compose build</code> 与 <code>up -d</code>，轮询 <code>/api/health</code> 直到就绪。</li><li>调用 <code>/api/license/activate</code> 用授权码激活；失败不阻断安装，可登录后在「设置 → 授权管理」重试。</li></ol>
+        <h3>2.4 关闭向导</h3>
+        <div class="code-wrap"><button class="copy" type="button">复制</button><pre><code>fuser -k 8099/tcp          # 结束向导，容器继续运行
+tail -f /tmp/servhub-installer.log   # 需要排查时查看向导日志</code></pre></div>
+        <p>随后在云安全组、系统防火墙和面板中关闭 8099，只保留 8090 对外。</p>
+        <h3>2.5 安装阶段常见问题</h3>
+        <div class="table-scroll"><table><thead><tr><th>现象</th><th>处理</th></tr></thead><tbody>
+          <tr><td>8099 打不开</td><td>安全组/防火墙未放行，或向导未启动：<code>ss -lnt | grep 8099</code>。</td></tr>
+          <tr><td>提示安装令牌无效</td><td>向导重启过，使用新打印的完整地址（含 token）。</td></tr>
+          <tr><td>提示已有安装</td><td>存在 <code>.env.production</code>，需勾选“确认覆盖配置”；覆盖不会删除数据库数据。</td></tr>
+          <tr><td>管理员登录不了</td><td>检测到已有数据库时不重建管理员，请用原账号；确认失败可重置：见 10.2。</td></tr>
+          <tr><td>激活失败</td><td>确认服务器可访问授权服务器、授权码未被其他设备绑定；可稍后在设置中重试。</td></tr>
+          <tr><td>看不到数据盘</td><td>磁盘需先格式化并挂载（<code>mkfs</code> + <code>mount</code>），向导只识别已挂载的盘。</td></tr>
+        </tbody></table></div>
 
         <h2 id="cli-install">3. 命令行安装</h2>
         <h3>3.1 生成生产配置</h3>
@@ -402,6 +425,16 @@ docker compose --project-name servhub --env-file .env.production -f docker-compo
         <div class="warning"><strong>刻度仍是旧格式时：</strong>优先怀疑前端静态资源没有更新，而不是数据问题。依次执行浏览器强制刷新、确认前端镜像已重建（见 5.5）、清理外层 CDN 对 <code>index.html</code> 的缓存。若单个指标仍显示为普通小数，检查 BI 字段映射中该列的字段类型是否标记为百分比。</div>
         <div class="warning"><strong>某个面板显示「暂无数据」时：</strong>先确认该指标在当前查询区间内确实有值（切换时间范围到近 7 天复核）；再确认该面板下拉选中的指标在图例/提示里能正常显示。若只有结构分布或主体排行为空，检查后端是否已升级到包含 <code>metricFields</code> 参数支持的版本（<code>docker compose ... build backend</code> 后重启），仅更新前端镜像不会生效。</div>
 
+        <h3>8.7 文件存储与数据盘</h3>
+        <p>附件等文件的位置在「系统设置 → 存储设置」里可视化切换，不需要改配置或进服务器。</p>
+        <ul><li>安装时 <code>deploy.sh</code> 会自动挑选剩余空间最大的独立磁盘（ext4/xfs/btrfs，剩余 ≥ 10G），在其下创建 <code>servhub-data</code> 并写入 <code>DATA_ROOT</code>。</li><li>界面会把挂载点翻译成「服务器数据目录 / 默认位置（系统盘）」卡片，点选即可，显示剩余容量。</li><li>保存前强制校验：路径必须在持久化挂载上，写在容器可写层或 tmpfs 会被拒绝；校验通过才允许保存。</li><li>勾选「迁移已有文件」会先复制到新目录（不删旧文件），后台执行并显示进度。</li><li>数据库目录由 <code>db_data</code> 卷决定，界面只提供只读说明，换盘需维护窗口操作。</li></ul>
+        <div class="code-wrap"><button class="copy" type="button">复制</button><pre><code># 查看当前存储配置与挂载
+docker exec servhub_backend sh -c 'df -h /data /app/uploads'
+docker exec servhub_db psql -U servhub -d servhub_system -c 'SELECT key, value FROM "PlatformSetting";'</code></pre></div>
+        <h3>8.8 授权与席位核对</h3>
+        <p>「系统设置 → 授权管理」展示：激活码（脱敏可展开）、授权类型、席位占用、到期时间、激活时间、最近心跳、授权服务器地址与运行 IP、实例与设备标识。</p>
+        <ul><li>席位有两层：激活码限制整套部署的有效坐席总量，租户订阅限制每个客户；两层同时生效。</li><li>计数口径为「有效账号」（<code>status=active</code> 且未删除），停用即释放。</li><li>「平台管理 → 租户详情」可查看每个租户的席位与数据量，并调整上限。</li></ul>
+
         <h2 id="security">9. 安全运维</h2>
         <ul><li>主站优先通过 HTTPS 反向代理提供服务，不直接暴露数据库端口。</li><li><code>.env.production</code>、<code>.secrets</code> 和备份目录权限设为 600/700。</li><li>管理员密码、Gitee Token、SMTP 密码和授权 Secret 不进入聊天、工单截图或 Git。</li><li>安装向导端口只在安装期间对单个管理 IP 开放。</li><li>定期轮换管理员密码、API Token、JWT 和邮件密钥。</li><li>JWT 密钥轮换会使现有登录会话失效，应提前通知用户。</li><li>备份必须异地、加密并经过恢复验证。</li></ul>
         <h3>9.1 数据库密码轮换</h3>
@@ -544,7 +577,7 @@ npm run db:seed
           <tr><td>停止并保留数据</td><td><code>docker compose --project-name servhub --env-file .env.production -f docker-compose.yml down</code></td></tr>
         </tbody></table></div>
         <div class="danger"><strong>最后提醒：</strong>不要执行 <code>docker compose down -v</code>。其中 <code>-v</code> 会删除数据库、附件和授权数据卷，属于不可逆的数据清除操作。</div>
-        <div class="footer">客策 ServHub 客服一体化平台 · 安装、更新与运维手册 · 版本日期 2026-11-03</div>
+        <div class="footer">客策 ServHub 客服一体化平台 · 安装、更新与运维手册 · 版本日期 2026-11-04</div>
       </article>
     </main>
   </div>
