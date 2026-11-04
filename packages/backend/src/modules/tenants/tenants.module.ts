@@ -2,15 +2,19 @@ import { Module } from '@nestjs/common';
 import { TenantsController } from './tenants.controller';
 import { TenantsService } from './tenants.service';
 import { PlatformAdminGuard } from './platform-admin.guard';
+import { PlatformModule } from '../platform/platform.module';
 
 /**
  * 平台租户管理模块。
  *
- * 仅在 DEPLOY_MODE=multi 下提供功能（守卫会拒绝 single 模式的请求），
- * single 模式下路由仍注册但返回 403，前端也不渲染入口。
+ * 接口只对「归属 _default 租户的平台管理员」开放；single 模式下可读列表，
+ * 但开通租户会被拒绝并提示先切换运行模式。
+ * TenantsService 对外导出，供用户创建时校验租户席位上限。
  */
 @Module({
+  imports: [PlatformModule],
   controllers: [TenantsController],
   providers: [TenantsService, PlatformAdminGuard],
+  exports: [TenantsService],
 })
 export class TenantsModule {}

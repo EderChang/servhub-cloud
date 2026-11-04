@@ -7,6 +7,7 @@ import {
 } from '@nestjs/common';
 import { PrismaService } from '../../prisma/prisma.service';
 import {
+  isMultiTenant,
   runAsPlatform,
   runWithTenant,
 } from '../../common/tenant';
@@ -110,6 +111,13 @@ export class TenantsService {
    * 平台不保存明文，忘记密码只能重置。
    */
   async create(dto: CreateTenantDto) {
+    // 单租户实例里开新租户没有意义：先让平台管理员在「运行模式」里切换，
+    // 这样不会出现「有租户数据但隔离没开」的静默错误。
+    if (!isMultiTenant()) {
+      throw new BadRequestException(
+        '当前为单租户模式，请先在「运行模式」切换到多租户并重启后端，再开通租户',
+      );
+    }
     const code = dto.code.trim().toLowerCase();
     if (RESERVED_TENANT_CODES.has(code)) {
       throw new BadRequestException('该短码为平台保留字，请换一个');
@@ -284,6 +292,184 @@ export class TenantsService {
       password,
       generated: !dto.newPassword?.trim(),
     };
+  }
+
+  // ─────────────── 租户详情 / 账号 ───────────────
+
+  /** 租户详情：订阅、席位用量、数据规模、管理员账号。 */
+  async detail(id: string) {
+    const tenant = await runAsPlatform(() =>
+      this.prisma.tenant.findFirst({ where: { id } }),
+    );
+    if (!tenant) throw new NotFoundException('租户不存在');
+
+    const subscription = await runAsPlatform(() =>
+      this.prisma.tenantSubscription.findFirst({ where: { tenantId: id } }),
+    );
+
+    const [users, activeUsers, records, tickets, shops, roleCount, adminRows] =
+      await runAsPlatform(async () => {
+        const where = { tenantId: id, deletedAt: null };
+        return Promise.all([
+          this.prisma.user.count({ where }),
+          this.prisma.user.count({ where: { ...where, status: 'active' } }),
+          this.prisma.biDataRecord.count({ where: { tenantId: id } }),
+          this.prisma.record.count({ where: { tenantId: id, deletedAt: null } }),
+          this.prisma.biShop.count({ where: { tenantId: id } }),
+          this.prisma.role.count({ where: { tenantId: id } }),
+          this.prisma.user.findMany({
+            where: {
+              tenantId: id,
+              deletedAt: null,
+              roles: { some: { role: { name: 'admin' } } },
+            },
+            orderBy: { createdAt: 'asc' },
+            select: { id: true, username: true, email: true, status: true },
+          }),
+        ]);
+      });
+
+    return {
+      id: tenant.id,
+      code: tenant.code,
+      name: tenant.name,
+      status: tenant.status,
+      createdAt: tenant.createdAt.toISOString(),
+      updatedAt: tenant.updatedAt.toISOString(),
+      subscription: subscription
+        ? {
+            plan: subscription.plan,
+            seatsLimit: subscription.seatsLimit,
+            modules: this.parseModules(subscription.modules),
+            status: subscription.status,
+            expiresAt: subscription.expiresAt?.toISOString() ?? null,
+          }
+        : null,
+      stats: { users, activeUsers, biRecords: records, bizRecords: tickets, shops, roles: roleCount },
+      admins: adminRows,
+    };
+  }
+
+  /** 租户内账号列表（平台运维排查用）。 */
+  async users(id: string, keyword?: string) {
+    const tenant = await runAsPlatform(() =>
+      this.prisma.tenant.findFirst({ where: { id }, select: { id: true } }),
+    );
+    if (!tenant) throw new NotFoundException('租户不存在');
+
+    const kw = keyword?.trim();
+    const rows = await runAsPlatform(() =>
+      this.prisma.user.findMany({
+        where: {
+          tenantId: id,
+          deletedAt: null,
+          ...(kw
+            ? {
+                OR: [
+                  { username: { contains: kw } },
+                  { email: { contains: kw } },
+                  { firstName: { contains: kw } },
+                  { lastName: { contains: kw } },
+                ],
+              }
+            : {}),
+        },
+        orderBy: [{ createdAt: 'asc' }],
+        take: 300,
+        select: {
+          id: true,
+          username: true,
+          email: true,
+          firstName: true,
+          lastName: true,
+          status: true,
+          lastLoginAt: true,
+          createdAt: true,
+          twoFactorEnabled: true,
+          roles: { select: { role: { select: { name: true, label: true } } } },
+        },
+      }),
+    );
+
+    return rows.map((row) => ({
+      id: row.id,
+      username: row.username,
+      email: row.email,
+      name: `${row.firstName ?? ''}${row.lastName ?? ''}`.trim(),
+      status: row.status,
+      lastLoginAt: row.lastLoginAt?.toISOString() ?? null,
+      createdAt: row.createdAt.toISOString(),
+      twoFactorEnabled: row.twoFactorEnabled,
+      roles: row.roles.map((item) => item.role.label || item.role.name),
+    }));
+  }
+
+  /** 启用 / 停用租户内账号。停用最后一个管理员会被拒绝，避免租户锁死。 */
+  async setUserStatus(id: string, userId: string, status: string) {
+    if (!['active', 'inactive', 'suspended'].includes(status)) {
+      throw new BadRequestException('非法的账号状态');
+    }
+    const user = await runAsPlatform(() =>
+      this.prisma.user.findFirst({
+        where: { id: userId, tenantId: id, deletedAt: null },
+        select: {
+          id: true,
+          username: true,
+          roles: { select: { role: { select: { name: true } } } },
+        },
+      }),
+    );
+    if (!user) throw new NotFoundException('账号不存在或不属于该租户');
+
+    const isAdmin = user.roles.some((item) => item.role.name === 'admin');
+    if (isAdmin && status !== 'active') {
+      const otherAdmins = await runAsPlatform(() =>
+        this.prisma.user.count({
+          where: {
+            tenantId: id,
+            deletedAt: null,
+            status: 'active',
+            id: { not: userId },
+            roles: { some: { role: { name: 'admin' } } },
+          },
+        }),
+      );
+      if (otherAdmins === 0) {
+        throw new BadRequestException('该账号是本租户唯一可用管理员，停用会导致租户无法登录');
+      }
+    }
+
+    await runAsPlatform(() =>
+      this.prisma.user.update({ where: { id: userId }, data: { status } }),
+    );
+    this.logger.log(`租户 ${id} 账号 ${user.username} 状态改为 ${status}`);
+    return { id: userId, status };
+  }
+
+  /**
+   * 席位校验：multi 模式下新建账号不得超过订阅席位。
+   * single 模式不限制 —— 私有化部署的席位由实例授权（LicenseService）负责。
+   */
+  async assertSeatAvailable(tenantId: string): Promise<void> {
+    if (!isMultiTenant()) return;
+    const subscription = await runAsPlatform(() =>
+      this.prisma.tenantSubscription.findFirst({
+        where: { tenantId },
+        select: { seatsLimit: true, plan: true },
+      }),
+    );
+    if (!subscription || subscription.seatsLimit <= 0) return;
+
+    const used = await runAsPlatform(() =>
+      this.prisma.user.count({
+        where: { tenantId, deletedAt: null, status: 'active' },
+      }),
+    );
+    if (used >= subscription.seatsLimit) {
+      throw new BadRequestException(
+        `席位已用完（${used}/${subscription.seatsLimit}），请在「平台管理 → 租户详情」调整席位上限`,
+      );
+    }
   }
 
   // ─────────────── 内部 ───────────────

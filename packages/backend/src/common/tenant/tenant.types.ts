@@ -18,6 +18,8 @@ export const TENANT_HEADER = 'x-tenant-id';
 export const PLATFORM_MODELS: ReadonlySet<string> = new Set([
   'Tenant',
   'TenantSubscription',
+  // 平台级配置（部署模式等）：与租户无关，两种模式下都要能读写
+  'PlatformSetting',
   // 实例级授权：一套部署一份授权，与租户无关。
   // 若参与租户过滤，multi 模式下会因授权行 tenantId=null 而查不到，直接判定未授权。
   'SystemLicense',
@@ -32,18 +34,43 @@ let cachedMode: DeployMode | null = null;
 
 export function getDeployMode(): DeployMode {
   if (cachedMode) return cachedMode;
-  const raw = (process.env.DEPLOY_MODE ?? 'single').trim().toLowerCase();
-  if (raw !== 'single' && raw !== 'multi') {
-    throw new Error(
-      `[tenant] 无效的 DEPLOY_MODE="${raw}"，只允许 single 或 multi`,
-    );
-  }
-  cachedMode = raw;
+  cachedMode = getEnvDeployMode();
   return cachedMode;
+}
+
+/** 环境变量给出的模式（未设置时按 single） */
+export function getEnvDeployMode(): DeployMode {
+  return normalizeDeployMode(process.env.DEPLOY_MODE, 'DEPLOY_MODE');
 }
 
 export function isMultiTenant(): boolean {
   return getDeployMode() === 'multi';
+}
+
+/** 平台配置里保存的模式键；运行期不可变，改动后需重启进程生效 */
+export const DEPLOY_MODE_SETTING_KEY = 'platform.deploy_mode';
+
+/**
+ * 启动期用数据库里的平台配置覆盖环境变量。
+ *
+ * 只应在 bootstrap 阶段调用一次（PrismaService 实例化之前），
+ * 这样「界面上切换模式」就不需要改 .env、也不需要进服务器操作。
+ * 运行期不提供热切换：隔离语义中途变化会让同一进程里的请求处于半隔离状态。
+ */
+export function setDeployModeFromDb(raw: string | null | undefined): void {
+  if (!raw || !raw.trim()) return;
+  cachedMode = normalizeDeployMode(raw, DEPLOY_MODE_SETTING_KEY);
+}
+
+export function normalizeDeployMode(
+  raw: string | null | undefined,
+  source = 'DEPLOY_MODE',
+): DeployMode {
+  const value = (raw ?? 'single').trim().toLowerCase();
+  if (value !== 'single' && value !== 'multi') {
+    throw new Error(`[tenant] 无效的 ${source}="${value}"，只允许 single 或 multi`);
+  }
+  return value;
 }
 
 /** 仅供测试与启动期自检使用，生产运行期不要调用 */

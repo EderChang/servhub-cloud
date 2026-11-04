@@ -3668,3 +3668,115 @@ export const tenantsApi = {
       data: { newPassword },
     }),
 };
+
+// ─────────────── 平台控制台（运行模式 / 平台总览） ───────────────
+
+export interface PlatformRuntime {
+  mode: 'single' | 'multi';
+  modeLabel: string;
+  envMode: 'single' | 'multi';
+  pendingMode: 'single' | 'multi' | null;
+  restartRequired: boolean;
+  startedAt: string;
+  uptimeSeconds: number;
+  version: string;
+  tenants: { total: number; active: number };
+  seats: { used: number; limit: number };
+}
+
+export interface PlatformOverview {
+  tenants: { total: number; active: number; suspended: number; archived: number };
+  seats: {
+    used: number;
+    limit: number;
+    byTenant: Array<{
+      tenantId: string;
+      code: string;
+      name: string;
+      used: number;
+      limit: number;
+      plan: string;
+    }>;
+  };
+  users: { total: number };
+  data: { biRecords: number; bizRecords: number; shops: number };
+  expiringSoon: Array<{
+    id: string;
+    code: string;
+    name: string;
+    expiresAt: string | null;
+    expired: boolean;
+  }>;
+  recentTenants: Array<{
+    id: string;
+    code: string;
+    name: string;
+    status: string;
+    createdAt: string;
+  }>;
+}
+
+export interface TenantDetail {
+  id: string;
+  code: string;
+  name: string;
+  status: string;
+  createdAt: string;
+  updatedAt: string;
+  subscription: {
+    plan: string;
+    seatsLimit: number;
+    modules: string[];
+    status: string;
+    expiresAt: string | null;
+  } | null;
+  stats: {
+    users: number;
+    activeUsers: number;
+    biRecords: number;
+    bizRecords: number;
+    shops: number;
+    roles: number;
+  };
+  admins: Array<{ id: string; username: string; email: string; status: string }>;
+}
+
+export interface TenantUserRow {
+  id: string;
+  username: string;
+  email: string;
+  name: string;
+  status: string;
+  lastLoginAt: string | null;
+  createdAt: string;
+  twoFactorEnabled: boolean;
+  roles: string[];
+}
+
+export const platformApi = {
+  runtime: () => request<PlatformRuntime>({ method: 'GET', url: '/platform/runtime' }),
+  setMode: (mode: 'single' | 'multi') =>
+    request<PlatformRuntime>({ method: 'PATCH', url: '/platform/runtime/mode', data: { mode } }),
+  restart: () =>
+    request<{ restarting: boolean; mode: 'single' | 'multi' }>({
+      method: 'POST',
+      url: '/platform/runtime/restart',
+    }),
+  overview: () => request<PlatformOverview>({ method: 'GET', url: '/platform/overview' }),
+};
+
+export const tenantsApiDetail = {
+  detail: (id: string) => request<TenantDetail>({ method: 'GET', url: `/tenants/${id}` }),
+  users: (id: string, keyword?: string) =>
+    request<TenantUserRow[]>({
+      method: 'GET',
+      url: `/tenants/${id}/users`,
+      params: keyword ? { keyword } : undefined,
+    }),
+  setUserStatus: (id: string, userId: string, status: string) =>
+    request<{ id: string; status: string }>({
+      method: 'PATCH',
+      url: `/tenants/${id}/users/${userId}`,
+      data: { status },
+    }),
+};

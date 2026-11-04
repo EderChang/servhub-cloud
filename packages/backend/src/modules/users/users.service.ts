@@ -19,6 +19,9 @@ import {
 } from './dto';
 import type { PaginationDto } from '../../common/dto/pagination.dto';
 import { LicenseService } from '../license/license.service';
+import { TenantsService } from '../tenants/tenants.service';
+import { currentTenantId } from '../../common/tenant/tenant-context';
+import { DEFAULT_TENANT_ID } from '../../common/tenant/tenant.types';
 
 // 允许排序的字段白名单
 const ALLOWED_ORDER_FIELDS = new Set([
@@ -43,6 +46,7 @@ export class UsersService {
   constructor(
     private readonly prisma: PrismaService,
     private readonly licenseService: LicenseService,
+    private readonly tenantsService: TenantsService,
   ) {}
 
   private async withAccountMutationLock<T>(operation: () => Promise<T>): Promise<T> {
@@ -185,6 +189,11 @@ async create(dto: CreateUserDto) {
 
     const passwordHash = await argon2.hash(dto.password);
     const userId = randomUUID();
+    // multi 模式：先校验租户订阅席位，再占用实例级席位
+    const tenantId = currentTenantId();
+    if (tenantId && tenantId !== DEFAULT_TENANT_ID) {
+      await this.tenantsService.assertSeatAvailable(tenantId);
+    }
     await this.licenseService.assertAccountCapacity();
     await this.licenseService.registerAccount(
       userId,

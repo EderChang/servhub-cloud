@@ -1,6 +1,7 @@
 import { ApiProperty, ApiPropertyOptional } from '@nestjs/swagger';
 import {
   IsDateString,
+  IsIn,
   IsInt,
   IsOptional,
   IsString,
@@ -113,4 +114,11 @@ export class ResetTenantAdminPasswordDto {
   @MinLength(8)
   @MaxLength(64)
   newPassword?: string;
+}
+
+export class SetTenantUserStatusDto {
+  @ApiProperty({ description: '账号状态：active | inactive | suspended' })
+  @IsString()
+  @IsIn(['active', 'inactive', 'suspended'])
+  status!: string;
 }

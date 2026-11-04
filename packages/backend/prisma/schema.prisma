@@ -45,6 +45,16 @@ model TenantSubscription {
   tenant Tenant @relation(fields: [tenantId], references: [id], onDelete: Cascade)
 }
 
+/// 平台级配置（与租户无关）：部署模式、平台公告等。
+/// 归属 PLATFORM_MODELS，不参与租户过滤，可在 single/multi 两种模式下读写。
+model PlatformSetting {
+  id        String   @id @default(cuid())
+  key       String   @unique
+  value     String
+  updatedAt DateTime @updatedAt
+  createdAt DateTime @default(now())
+}
+
 model User {
   id           String    @id @default(cuid())
   tenantId     String? // 多租户归属；回填后收紧为必填

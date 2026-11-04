@@ -8,9 +8,34 @@ import { RequestLoggerInterceptor } from './common/interceptors/request-logger.i
 import { TransformInterceptor } from './common/interceptors/transform.interceptor';
 import { createEmbedProxyMiddleware } from './modules/embed/embed-proxy.runtime';
 import { getDeployMode, runAsPlatform, runForEachTenant } from './common/tenant';
+import { setDeployModeFromDb, DEPLOY_MODE_SETTING_KEY } from './common/tenant/tenant.types';
+
+/**
+ * 启动期读取平台配置里的部署模式。
+ *
+ * 必须在 NestFactory.create 之前完成：PrismaService 构造时就按模式决定
+ * 是否注入租户过滤，晚于它读取会让第一个连接用错模式。
+ * 读不到（表不存在 / 配置为空 / 数据库暂时不可用）时保持环境变量语义。
+ */
+async function resolveDeployModeFromDb(): Promise<void> {
+  const { PrismaClient } = await import('@prisma/client');
+  const client = new PrismaClient({ log: [] });
+  try {
+    const row = await client.platformSetting.findFirst({
+      where: { key: DEPLOY_MODE_SETTING_KEY },
+      select: { value: true },
+    });
+    setDeployModeFromDb(row?.value);
+  } catch {
+    // 未执行迁移的老库：表不存在属于预期情况，按环境变量运行
+  } finally {
+    await client.$disconnect().catch(() => undefined);
+  }
+}
 
 async function bootstrap() {
   const logger = new Logger('Bootstrap');
+  await resolveDeployModeFromDb();
   const app = await NestFactory.create(AppModule, { bodyParser: false });
 
   // /embed/:token 兼容嵌入反代挂载点：

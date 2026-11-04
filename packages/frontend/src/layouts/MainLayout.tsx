@@ -55,7 +55,6 @@ import {
   announcementsApi,
   biApi,
   settingsApi,
-  tenantsApi,
   type AnnouncementPendingItem,
   type BiDashboardDefinition,
   type IframePageSetting,
@@ -80,19 +79,6 @@ type MenuItem = Required<MenuProps>['items'][number];
 
 const NAVIGATION_CACHE_KEY = 'servhub:navigation-settings';
 const DASHBOARD_DEFINITION_CACHE_KEY = 'servhub:dashboard-definitions';
-
-// 部署模式（single/multi）进程内缓存：登录页与主布局各问一次，失败按 single 处理
-let tenantModeCache: boolean | null = null;
-async function fetchMultiTenantMode(): Promise<boolean> {
-  if (tenantModeCache !== null) return tenantModeCache;
-  try {
-    const result = await tenantsApi.mode();
-    tenantModeCache = Boolean(result?.multi);
-  } catch {
-    tenantModeCache = false;
-  }
-  return tenantModeCache;
-}
 
 function readCachedNavigationSettings(): NavigationSettings {
   try {
@@ -173,11 +159,6 @@ export default function MainLayout() {
   const { token } = theme.useToken();
   const [helpOpen, setHelpOpen] = useState(false);
   const isAdmin = hasRole('admin');
-  // 多租户模式：single 部署下租户管理入口完全隐藏
-  const [multiTenant, setMultiTenant] = useState(false);
-  useEffect(() => {
-    void fetchMultiTenantMode().then(setMultiTenant);
-  }, []);
   // 强通知闸门：只要还有未确认的通知，就在任意页面弹不可关闭的确认框
   const [pendingAnnouncements, setPendingAnnouncements] = useState<AnnouncementPendingItem[]>([]);
 
@@ -808,10 +789,12 @@ export default function MainLayout() {
     );
     addAdminItem(
       '/tenants',
-      '租户管理',
+      '平台管理',
       50,
       <ApartmentOutlined />,
-      multiTenant && isAdmin,
+      // 平台管理员（归属默认租户）在 single 模式下也要能进入，
+      // 否则界面上就没有任何入口把实例切换到多租户。
+      isAdmin && user?.tenantId === '_default',
     );
     addAdminItem(
       '/settings',
@@ -868,7 +851,6 @@ export default function MainLayout() {
     hasPermission,
     navigationSettings,
     user,
-    multiTenant,
   ]);
 
   // 用户下拉菜单

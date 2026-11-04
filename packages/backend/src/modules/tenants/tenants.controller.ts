@@ -1,10 +1,11 @@
-import { Body, Controller, Get, HttpCode, Param, Patch, Post, UseGuards } from '@nestjs/common';
+import { Body, Controller, Get, HttpCode, Param, Patch, Post, Query, UseGuards } from '@nestjs/common';
 import { ApiBearerAuth, ApiOperation, ApiTags } from '@nestjs/swagger';
 import { TenantsService, type TenantSummary } from './tenants.service';
 import { PlatformAdminGuard } from './platform-admin.guard';
 import {
   CreateTenantDto,
   ResetTenantAdminPasswordDto,
+  SetTenantUserStatusDto,
   UpdateTenantDto,
   UpdateTenantSubscriptionDto,
 } from './dto/tenants.dto';
@@ -33,6 +34,28 @@ export class TenantsController {
   @ApiOperation({ summary: '开通租户（自动播种角色与管理员账号）' })
   async create(@Body() dto: CreateTenantDto) {
     return this.tenantsService.create(dto);
+  }
+
+  @Get(':id')
+  @ApiOperation({ summary: '租户详情（订阅 / 席位 / 数据规模 / 管理员）' })
+  async detail(@Param('id') id: string) {
+    return this.tenantsService.detail(id);
+  }
+
+  @Get(':id/users')
+  @ApiOperation({ summary: '租户内账号列表' })
+  async users(@Param('id') id: string, @Query('keyword') keyword?: string) {
+    return this.tenantsService.users(id, keyword);
+  }
+
+  @Patch(':id/users/:userId')
+  @ApiOperation({ summary: '启用 / 停用租户内账号' })
+  async setUserStatus(
+    @Param('id') id: string,
+    @Param('userId') userId: string,
+    @Body() dto: SetTenantUserStatusDto,
+  ) {
+    return this.tenantsService.setUserStatus(id, userId, dto.status);
   }
 
   @Patch(':id')
