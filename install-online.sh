@@ -19,10 +19,11 @@ AUTO_PROXY=false
 for arg in "$@"; do
   case "$arg" in
     --proxy) AUTO_PROXY=true ;;
-    --help|-h) echo "用法：sudo bash install-online.sh [--proxy]"; exit 0 ;;
+    --port) shift; INSTALLER_PORT="${1:-}" ;;
+    --help|-h) echo "用法：sudo bash install-online.sh [--proxy] [--port 8099]"; exit 0 ;;
   esac
 done
-INSTALLER_PORT="${INSTALLER_PORT:-8099}"
+INSTALLER_PORT="${INSTALLER_PORT:-}"
 GITEE_OWNER="${GITEE_OWNER:-xelloss-zhanggangan}"
 REPO_NAME="${REPO_NAME:-servhub-cloud}"
 REPO_URL="https://gitee.com/${GITEE_OWNER}/${REPO_NAME}.git"
@@ -179,7 +180,11 @@ PY
 # ── 5. 启动向导 ────────────────────────────────────────────
 start_wizard() {
   cd "$INSTALL_DIR"
-  choose_port
+  if [[ -n "${INSTALLER_PORT}" ]]; then
+    ok "安装向导使用指定端口 ${INSTALLER_PORT}"
+  else
+    choose_port
+  fi
   open_firewall "$INSTALLER_PORT"
   # 清理可能残留的旧向导
   pkill -f "installer/server.py" >/dev/null 2>&1 || true
