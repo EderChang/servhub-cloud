@@ -39,6 +39,29 @@
 | 部署 | Docker Compose（Nginx + 后端 + PostgreSQL + Redis） |
 | 项目结构 | npm workspaces monorepo |
 
+## 快速开始（一条命令 + 浏览器向导）
+
+服务器上以 root 执行：
+
+```bash
+sudo bash install-online.sh
+```
+
+脚本会自动装 Docker、拉代码，然后启动安装向导并打印一个带令牌的地址：
+
+```
+请在浏览器打开： http://<服务器IP>:8099/?token=xxxxxxxx
+```
+
+向导里依次完成：环境检查 → 填 Client Key 与授权码 → 设管理员账号 →
+选数据盘 → 一键安装。安装过程实时显示日志，结束时给出访问地址、
+管理员账号与初始密码，**授权码会自动激活**。
+
+安装完成后向导可关闭（`pkill -f installer/server.py`），系统继续运行。
+授权未激活时也可登录后在「系统设置 → 授权管理」重新激活。
+
+### 传统方式
+
 ## 快速开始
 
 本项目使用 Gitee 私有仓库。全新服务器请先使用 Git HTTPS 和临时内存凭据缓存克隆安装程序，再运行一键安装器。不要使用未认证的 raw 地址，也不要把 Token 拼进仓库 URL。

@@ -1,0 +1,428 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+<title>客策 ServHub · 安装向导</title>
+<style>
+  :root {
+    --brand: #1677ff;
+    --brand-soft: #e8f2ff;
+    --text: #1f2937;
+    --muted: #6b7280;
+    --line: #e5e9f0;
+    --ok: #16a34a;
+    --warn: #d97706;
+    --err: #dc2626;
+    --bg: #f5f7fa;
+  }
+  * { box-sizing: border-box; }
+  body {
+    margin: 0; background: var(--bg); color: var(--text); font-size: 14px; line-height: 1.65;
+    font-family: -apple-system, BlinkMacSystemFont, "PingFang SC", "Microsoft YaHei", "Segoe UI", Arial, sans-serif;
+  }
+  .wrap { max-width: 860px; margin: 0 auto; padding: 28px 20px 60px; }
+  header.top { display: flex; align-items: center; gap: 12px; margin-bottom: 22px; }
+  .logo { width: 40px; height: 40px; border-radius: 12px; background: var(--brand); color: #fff;
+    display: grid; place-items: center; font-size: 18px; font-weight: 700; }
+  header h1 { font-size: 19px; margin: 0; }
+  header p { margin: 2px 0 0; color: var(--muted); font-size: 13px; }
+
+  .steps { display: flex; gap: 8px; margin-bottom: 20px; flex-wrap: wrap; }
+  .step-chip {
+    flex: 1 1 120px; display: flex; align-items: center; gap: 8px; padding: 9px 12px;
+    background: #fff; border: 1px solid var(--line); border-radius: 9px; color: var(--muted); font-size: 13px;
+  }
+  .step-chip b { width: 20px; height: 20px; border-radius: 50%; background: #eef1f6; color: var(--muted);
+    display: grid; place-items: center; font-size: 12px; font-weight: 600; }
+  .step-chip.active { border-color: #bcd8ff; background: var(--brand-soft); color: var(--brand); font-weight: 600; }
+  .step-chip.active b { background: var(--brand); color: #fff; }
+  .step-chip.done b { background: var(--ok); color: #fff; }
+
+  .panel { background: #fff; border: 1px solid var(--line); border-radius: 12px; padding: 22px; }
+  .panel h2 { margin: 0 0 4px; font-size: 16px; }
+  .panel .hint { color: var(--muted); font-size: 13px; margin: 0 0 18px; }
+  .field { margin-bottom: 16px; }
+  .field label { display: block; font-size: 13px; margin-bottom: 6px; color: #374151; }
+  .field .extra { color: var(--muted); font-size: 12px; margin-top: 4px; }
+  input[type=text], input[type=password], input[type=email], input[type=number] {
+    width: 100%; padding: 10px 12px; border: 1px solid var(--line); border-radius: 8px;
+    font: inherit; outline: none; background: #fff;
+  }
+  input:focus { border-color: var(--brand); box-shadow: 0 0 0 3px rgba(22,119,255,.12); }
+  .row2 { display: grid; grid-template-columns: 1fr 1fr; gap: 14px; }
+  @media (max-width: 640px) { .row2 { grid-template-columns: 1fr; } }
+
+  .btn { display: inline-flex; align-items: center; gap: 6px; padding: 9px 16px; border-radius: 8px;
+    border: 1px solid var(--line); background: #fff; cursor: pointer; font: inherit; }
+  .btn:hover { background: #fafbfc; }
+  .btn.primary { background: var(--brand); border-color: var(--brand); color: #fff; }
+  .btn.primary:hover { background: #0f6ae0; }
+  .btn:disabled { opacity: .55; cursor: not-allowed; }
+  .actions { display: flex; justify-content: space-between; margin-top: 22px; gap: 12px; }
+
+  .check-list { display: grid; gap: 10px; }
+  .check-item { display: flex; align-items: center; gap: 10px; padding: 10px 12px;
+    border: 1px solid var(--line); border-radius: 9px; }
+  .dot { width: 8px; height: 8px; border-radius: 50%; flex: none; }
+  .dot.ok { background: var(--ok); }
+  .dot.warn { background: var(--warn); }
+  .dot.err { background: var(--err); }
+  .check-item .val { margin-left: auto; color: var(--muted); font-size: 12px; }
+
+  .alert { border-radius: 9px; padding: 12px 14px; font-size: 13px; margin-bottom: 16px; border: 1px solid; }
+  .alert.info { background: #f6f9ff; border-color: #d7e6ff; color: #274c77; }
+  .alert.warn { background: #fff8ea; border-color: #fadfae; color: #8a5300; }
+  .alert.err { background: #fdf0f0; border-color: #f5c2c2; color: #9b1c1c; }
+  .alert.ok { background: #eefaf1; border-color: #b7e4c7; color: #14663a; }
+
+  .disk-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }
+  @media (max-width: 640px) { .disk-grid { grid-template-columns: 1fr; } }
+  .disk { border: 1px solid var(--line); border-radius: 10px; padding: 14px; cursor: pointer; background: #fff; }
+  .disk:hover { border-color: #bcd8ff; }
+  .disk.selected { border-color: var(--brand); box-shadow: 0 0 0 2px rgba(22,119,255,.12); }
+  .disk .name { font-weight: 600; display: flex; align-items: center; gap: 8px; }
+  .disk .meta { color: var(--muted); font-size: 12px; margin-top: 4px; }
+  .tag { font-size: 11px; padding: 1px 7px; border-radius: 20px; border: 1px solid; }
+  .tag.rec { color: var(--brand); border-color: #bcd8ff; background: var(--brand-soft); }
+  .tag.cur { color: var(--ok); border-color: #b7e4c7; background: #eefaf1; }
+
+  pre.log { background: #0f172a; color: #cbd5e1; border-radius: 10px; padding: 14px;
+    height: 340px; overflow: auto; font-size: 12px; line-height: 1.6; margin: 0;
+    font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; white-space: pre-wrap; }
+  .progress-head { display: flex; align-items: center; gap: 10px; margin-bottom: 12px; font-size: 14px; }
+  .spinner { width: 16px; height: 16px; border: 2px solid #dbe3ee; border-top-color: var(--brand);
+    border-radius: 50%; animation: spin .8s linear infinite; }
+  @keyframes spin { to { transform: rotate(360deg); } }
+
+  .result-grid { display: grid; gap: 12px; }
+  .result-item { display: flex; gap: 12px; align-items: flex-start; padding: 12px 14px;
+    border: 1px solid var(--line); border-radius: 10px; }
+  .result-item .label { color: var(--muted); width: 96px; flex: none; font-size: 13px; }
+  .result-item .value { font-family: ui-monospace, monospace; word-break: break-all; }
+  code { background: #f5f7fa; border: 1px solid var(--line); border-radius: 5px; padding: 1px 6px; font-size: 12px; }
+  .foot { text-align: center; color: var(--muted); font-size: 12px; margin-top: 20px; }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <header class="top">
+    <div class="logo">S</div>
+    <div>
+      <h1>客策 ServHub 安装向导</h1>
+      <p>填写授权信息即可完成部署，全程无需输入命令</p>
+    </div>
+  </header>
+
+  <div class="steps" id="steps">
+    <div class="step-chip active" data-step="1"><b>1</b>环境检查</div>
+    <div class="step-chip" data-step="2"><b>2</b>授权信息</div>
+    <div class="step-chip" data-step="3"><b>3</b>管理员</div>
+    <div class="step-chip" data-step="4"><b>4</b>数据位置</div>
+    <div class="step-chip" data-step="5"><b>5</b>安装</div>
+  </div>
+
+  <!-- 1 环境检查 -->
+  <section class="panel" id="p1">
+    <h2>环境检查</h2>
+    <p class="hint">确认服务器具备运行条件，全部通过后进入下一步</p>
+    <div class="check-list" id="checkList"><div class="check-item">正在检查…</div></div>
+    <div id="installedAlert"></div>
+    <div class="actions">
+      <button class="btn" onclick="recheck()">重新检查</button>
+      <button class="btn primary" id="next1" disabled onclick="go(2)">下一步</button>
+    </div>
+  </section>
+
+  <!-- 2 授权 -->
+  <section class="panel" id="p2" hidden>
+    <h2>授权信息</h2>
+    <p class="hint">这两项由厂商提供，用于激活本套系统</p>
+    <div class="field">
+      <label>Client Key</label>
+      <input type="password" id="clientKey" placeholder="粘贴厂商提供的 Client Key" autocomplete="off" />
+      <div class="extra">授权客户端密钥，仅写入本机 .secrets 目录，不会展示在界面或日志中</div>
+    </div>
+    <div class="field">
+      <label>授权码（激活码）</label>
+      <input type="text" id="licenseCode" placeholder="例如 SH-XXXX-XXXX-XXXX-XXXX 或激活码原文" autocomplete="off" />
+      <div class="extra">安装完成后会自动激活；激活失败可在系统设置里重试</div>
+    </div>
+    <div class="actions">
+      <button class="btn" onclick="go(1)">上一步</button>
+      <button class="btn primary" onclick="go(3)">下一步</button>
+    </div>
+  </section>
+
+  <!-- 3 管理员 -->
+  <section class="panel" id="p3" hidden>
+    <h2>管理员与访问地址</h2>
+    <p class="hint">用于首次登录，请妥善保存</p>
+    <div class="row2">
+      <div class="field">
+        <label>管理员账号</label>
+        <input type="text" id="adminUsername" value="admin" />
+      </div>
+      <div class="field">
+        <label>管理员邮箱</label>
+        <input type="email" id="adminEmail" placeholder="admin@example.com" />
+      </div>
+    </div>
+    <div class="row2">
+      <div class="field">
+        <label>管理员密码</label>
+        <input type="password" id="adminPassword" placeholder="至少 8 位" autocomplete="new-password" />
+      </div>
+      <div class="field">
+        <label>确认密码</label>
+        <input type="password" id="adminPassword2" placeholder="再输入一次" autocomplete="new-password" />
+      </div>
+    </div>
+    <div class="field">
+      <label>访问地址</label>
+      <input type="text" id="publicUrl" />
+      <div class="extra">带域名的填 https 地址；没有域名就用服务器 IP</div>
+    </div>
+    <div class="row2">
+      <div class="field">
+        <label>网站端口</label>
+        <input type="number" id="httpPort" value="8090" />
+      </div>
+      <div class="field">
+        <label>嵌入代理端口</label>
+        <input type="number" id="embedPort" value="4100" />
+        <div class="extra">iframe 嵌入第三方页面时使用，一般不用改</div>
+      </div>
+    </div>
+    <div class="actions">
+      <button class="btn" onclick="go(2)">上一步</button>
+      <button class="btn primary" onclick="go(4)">下一步</button>
+    </div>
+  </section>
+
+  <!-- 4 数据位置 -->
+  <section class="panel" id="p4" hidden>
+    <h2>数据位置</h2>
+    <p class="hint">附件等文件保存在哪里。选独立磁盘可以避免占满系统盘</p>
+    <div class="disk-grid" id="diskGrid"></div>
+    <div class="field" style="margin-top:16px">
+      <label>数据目录</label>
+      <input type="text" id="dataRoot" readonly />
+      <div class="extra">由上面的选择自动填入；清空则使用系统默认目录</div>
+    </div>
+    <div class="actions">
+      <button class="btn" onclick="go(3)">上一步</button>
+      <button class="btn primary" id="startBtn" onclick="startInstall()">开始安装</button>
+    </div>
+  </section>
+
+  <!-- 5 安装 -->
+  <section class="panel" id="p5" hidden>
+    <div class="progress-head" id="progressHead"><span class="spinner"></span><span id="progressText">正在准备…</span></div>
+    <pre class="log" id="logBox"></pre>
+    <div id="resultBox"></div>
+    <div class="actions" id="installActions" hidden>
+      <span></span>
+      <a class="btn primary" id="openSite" href="#" target="_blank" rel="noopener">打开系统</a>
+    </div>
+  </section>
+
+  <div class="foot">安装完成后可关闭本向导页面，系统会继续运行</div>
+</div>
+
+<script>
+const TOKEN = new URLSearchParams(location.search).get('token') || '';
+let env = null;
+let diskChoice = null;
+let pollTimer = null;
+
+function $(id) { return document.getElementById(id); }
+function h(text) {
+  return String(text == null ? '' : text).replace(/[&<>"']/g, (c) => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+}
+function bytes(v) {
+  if (v == null) return '—';
+  const units = ['B','KB','MB','GB','TB']; let n = v, i = 0;
+  while (n >= 1024 && i < units.length - 1) { n /= 1024; i++; }
+  return n.toFixed(n >= 10 || i === 0 ? 0 : 1) + ' ' + units[i];
+}
+
+async function api(path, options) {
+  options = options || {};
+  const res = await fetch(path, {
+    method: options.method || 'GET',
+    headers: Object.assign({ 'Content-Type': 'application/json', 'X-Install-Token': TOKEN }, options.headers),
+    body: options.body ? JSON.stringify(options.body) : undefined,
+  });
+  const data = await res.json().catch(() => ({}));
+  if (!res.ok) throw new Error(data.message || '请求失败');
+  return data;
+}
+
+function go(step) {
+  if (step === 3 && !validateAuth()) return;
+  if (step === 4) { renderDisks(); }
+  for (let i = 1; i <= 5; i++) $('p' + i).hidden = i !== step;
+  document.querySelectorAll('.step-chip').forEach((chip) => {
+    const n = Number(chip.dataset.step);
+    chip.classList.toggle('active', n === step);
+    chip.classList.toggle('done', n < step);
+  });
+  if (step === 4) fillDataRoot();
+}
+
+function validateAuth() {
+  const key = $('clientKey').value.trim();
+  const code = $('licenseCode').value.trim();
+  if (!key) { alert('请填写 Client Key'); return false; }
+  if (key.length < 8) { alert('Client Key 看起来不完整'); return false; }
+  if (!code) { alert('请填写授权码'); return false; }
+  return true;
+}
+
+async function recheck() {
+  $('checkList').innerHTML = '<div class="check-item">正在检查…</div>';
+  try {
+    env = await api('/api/check');
+    const items = [
+      { ok: env.docker, text: 'Docker', val: env.dockerVersion || '未安装', hint: '未安装请先执行安装脚本' },
+      { ok: Boolean(env.composeVersion), text: 'Docker Compose', val: env.composeVersion || '缺失', hint: '需要 v2' },
+      { ok: env.disks.length > 0, text: '独立数据盘', val: env.disks.length ? env.disks.length + ' 块可用' : '仅系统盘', hint: '没有也可安装，文件放系统盘' },
+    ];
+    $('checkList').innerHTML = items.map((item) => `
+      <div class="check-item">
+        <span class="dot ${item.ok ? 'ok' : 'warn'}"></span>
+        <span>${h(item.text)}</span>
+        <span class="val">${h(item.val)}</span>
+      </div>`).join('') + `
+      <div class="check-item">
+        <span class="dot ${env.portsFree['8090'] ? 'ok' : 'err'}"></span>
+        <span>端口 8090</span>
+        <span class="val">${env.portsFree['8090'] ? '可用' : '被占用'}</span>
+      </div>`;
+
+    $('installedAlert').innerHTML = env.installed
+      ? `<div class="alert warn" style="margin-top:16px">
+           检测到本目录已有安装（存在 .env.production）。继续安装会覆盖配置，但不会删除数据库数据。
+           <label style="display:block;margin-top:8px">
+             <input type="checkbox" id="overwrite" /> 我确认覆盖现有配置
+           </label>
+         </div>`
+      : '';
+
+    $('publicUrl').value = $('publicUrl').value || env.suggestedUrl;
+    $('adminEmail').value = $('adminEmail').value || ('admin@' + (location.hostname || 'example.com'));
+    $('next1').disabled = !(env.docker && env.composeVersion);
+  } catch (error) {
+    $('checkList').innerHTML = `<div class="alert err">检查失败：${h(error.message)}</div>`;
+  }
+}
+
+function renderDisks() {
+  const disks = (env && env.disks) || [];
+  const cards = disks.map((disk, index) => `
+    <div class="disk ${diskChoice === disk.target ? 'selected' : ''}" data-target="${h(disk.target)}">
+      <div class="name">数据盘 ${h(disk.path)} ${index === 0 ? '<span class="tag rec">推荐</span>' : ''}</div>
+      <div class="meta">剩余 ${bytes(disk.free)} / 共 ${bytes(disk.total)}</div>
+      <div class="meta">文件将保存到 ${h(disk.target)}</div>
+    </div>`).join('');
+  const system = `
+    <div class="disk ${diskChoice === '' ? 'selected' : ''}" data-target="">
+      <div class="name">系统盘默认目录</div>
+      <div class="meta">开箱即用；文件与系统同盘，容量有限</div>
+      <div class="meta">适合试用或没有独立数据盘的情况</div>
+    </div>`;
+  $('diskGrid').innerHTML = cards + system;
+  $('diskGrid').querySelectorAll('.disk').forEach((node) => {
+    node.onclick = () => { diskChoice = node.dataset.target; renderDisks(); fillDataRoot(); };
+  });
+  if (diskChoice === null) diskChoice = disks.length ? disks[0].target : '';
+  fillDataRoot();
+}
+
+function fillDataRoot() {
+  $('dataRoot').value = diskChoice || '';
+}
+
+async function startInstall() {
+  const password = $('adminPassword').value;
+  if (password.length < 8) return alert('管理员密码至少 8 位');
+  if (password !== $('adminPassword2').value) return alert('两次输入的密码不一致');
+  if (!$('adminUsername').value.trim()) return alert('请填写管理员账号');
+  if (!$('adminEmail').value.trim()) return alert('请填写管理员邮箱');
+
+  const overwrite = $('overwrite') ? $('overwrite').checked : false;
+  if (env && env.installed && !overwrite) return alert('请先勾选“确认覆盖现有配置”');
+
+  const payload = {
+    clientKey: $('clientKey').value.trim(),
+    licenseCode: $('licenseCode').value.trim(),
+    adminUsername: $('adminUsername').value.trim(),
+    adminPassword: password,
+    adminEmail: $('adminEmail').value.trim(),
+    publicUrl: $('publicUrl').value.trim(),
+    httpPort: Number($('httpPort').value),
+    embedPort: Number($('embedPort').value),
+    dataRoot: $('dataRoot').value.trim(),
+    overwrite,
+  };
+
+  go(5);
+  $('logBox').textContent = '';
+  $('progressText').textContent = '正在启动安装…';
+  try {
+    await api('/api/install', { method: 'POST', body: payload });
+    poll();
+  } catch (error) {
+    $('progressHead').innerHTML = '<span class="dot err"></span><span>安装未能启动</span>';
+    $('logBox').textContent = error.message;
+    $('startBtn').disabled = false;
+  }
+}
+
+function poll() {
+  clearTimeout(pollTimer);
+  api('/api/state').then((state) => {
+    $('logBox').textContent = (state.logs || []).join('\n');
+    $('logBox').scrollTop = $('logBox').scrollHeight;
+    if (state.status === 'running') {
+      $('progressText').textContent = state.step || '安装中…';
+      pollTimer = setTimeout(poll, 1500);
+      return;
+    }
+    if (state.status === 'done') {
+      renderDone(state.result);
+      return;
+    }
+    if (state.status === 'failed') {
+      $('progressHead').innerHTML = '<span class="dot err"></span><span>安装失败，请查看下方日志</span>';
+      return;
+    }
+    pollTimer = setTimeout(poll, 1500);
+  }).catch(() => { pollTimer = setTimeout(poll, 2000); });
+}
+
+function renderDone(result) {
+  $('progressHead').innerHTML = '<span class="dot ok"></span><span>安装完成，系统已启动</span>';
+  const act = result.activation || {};
+  const actText = act.error
+    ? `<span style="color:var(--warn)">未激活：${h(act.error)}</span>`
+    : `已激活，席位 ${h(act.seatsLimit ?? '—')}，到期 ${h(act.expiresAt || '长期')}`;
+  $('resultBox').innerHTML = `
+    <div class="alert ok" style="margin-top:16px">安装完成，请保存以下信息</div>
+    <div class="result-grid">
+      <div class="result-item"><span class="label">访问地址</span><span class="value"><a href="${h(result.url)}" target="_blank" rel="noopener">${h(result.url)}</a></span></div>
+      <div class="result-item"><span class="label">管理员</span><span class="value">${h(result.adminUsername)}</span></div>
+      <div class="result-item"><span class="label">初始密码</span><span class="value">${h(result.adminPassword)}</span></div>
+      <div class="result-item"><span class="label">数据目录</span><span class="value">${h(result.dataRoot || '系统默认目录')}</span></div>
+      <div class="result-item"><span class="label">授权状态</span><span class="value">${actText}</span></div>
+    </div>`;
+  $('installActions').hidden = false;
+  $('openSite').href = result.url;
+  document.querySelectorAll('.step-chip').forEach((chip) => chip.classList.add('done'));
+}
+
+recheck();
+</script>
+</body>
+</html>
