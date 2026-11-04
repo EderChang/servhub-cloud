@@ -493,8 +493,9 @@ def main():
     lan_ip = detect_lan_ip()
     print("=" * 64)
     print("  客策 ServHub · 可视化安装向导已启动")
-    print(f"  请在浏览器打开： http://{lan_ip}:{args.port}/?token={TOKEN}")
-    print(f"  本机访问：       http://127.0.0.1:{args.port}/?token={TOKEN}")
+    suffix = "" if args.port == 80 else f":{args.port}"
+    print(f"  请在浏览器打开： http://{lan_ip}{suffix}/?token={TOKEN}")
+    print(f"  本机访问：       http://127.0.0.1{suffix}/?token={TOKEN}")
     print("  安装完成后按 Ctrl+C 关闭向导（容器会继续运行）")
     print("=" * 64)
     sys.stdout.flush()

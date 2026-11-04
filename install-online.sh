@@ -15,6 +15,13 @@
 set -Eeuo pipefail
 
 INSTALL_DIR="${INSTALL_DIR:-/opt/sverhub}"
+AUTO_PROXY=false
+for arg in "$@"; do
+  case "$arg" in
+    --proxy) AUTO_PROXY=true ;;
+    --help|-h) echo "用法：sudo bash install-online.sh [--proxy]"; exit 0 ;;
+  esac
+done
 INSTALLER_PORT="${INSTALLER_PORT:-8099}"
 GITEE_OWNER="${GITEE_OWNER:-xelloss-zhanggangan}"
 REPO_NAME="${REPO_NAME:-servhub-cloud}"
@@ -63,19 +70,121 @@ ensure_source() {
     return
   fi
 
+  # 离线/内网场景：优先使用本地源码包，免去私有仓库认证
+  local tarball="${SERVHUB_SRC_TARBALL:-/root/servhub-src.tar.gz}"
+  if [[ -f "$tarball" ]]; then
+    info "使用本地源码包：$tarball"
+    mkdir -p "$INSTALL_DIR"
+    tar -xzf "$tarball" -C "$(dirname "$INSTALL_DIR")"
+    [[ -f "$INSTALL_DIR/installer/server.py" ]] || die "源码包内容不完整"
+    ok "代码就绪（本地包解压）"
+    return
+  fi
+
   info "克隆代码到 $INSTALL_DIR（私有仓库，请在提示处输入 Gitee 用户名与令牌）"
   mkdir -p "$(dirname "$INSTALL_DIR")"
   git clone "$REPO_URL" "$INSTALL_DIR"
   ok "代码就绪"
 }
 
-# ── 3. 启动向导 ────────────────────────────────────────────
+# ── 3. 端口与防火墙 ───────────────────────────────────────
+port_free() {
+  python3 - "$1" <<'PY' 2>/dev/null
+import socket, sys
+port = int(sys.argv[1])
+s = socket.socket()
+s.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
+try:
+    s.bind(("0.0.0.0", port))
+    sys.exit(0)
+except OSError:
+    sys.exit(1)
+finally:
+    s.close()
+PY
+}
+
+choose_port() {
+  # 安装时系统通常还没有站点，80 端口是空的；先占 80 可避免客户额外开端口
+  local candidate
+  for candidate in 80 8080 8099; do
+    if port_free "$candidate"; then
+      INSTALLER_PORT="$candidate"
+      ok "安装向导使用端口 ${INSTALLER_PORT}（优先使用 80，免去安全组放行）"
+      return
+    fi
+  done
+  die "80/8080/8099 均被占用，请用 --port 指定空闲端口（需自行放行）"
+}
+
+open_firewall() {
+  local port="$1"
+  local opened=false
+  if command -v ufw >/dev/null 2>&1 && ufw status 2>/dev/null | grep -q "Status: active"; then
+    ufw allow "${port}/tcp" >/dev/null 2>&1 && opened=true
+  fi
+  if command -v firewall-cmd >/dev/null 2>&1 && firewall-cmd --state >/dev/null 2>&1; then
+    firewall-cmd --add-port="${port}/tcp" --permanent >/dev/null 2>&1
+    firewall-cmd --reload >/dev/null 2>&1 && opened=true
+  fi
+  # 宝塔/裸 iptables：INPUT 常为 DROP，直接在链首放行（重启后失效，够安装用）
+  if command -v iptables >/dev/null 2>&1; then
+    if ! iptables -C INPUT -p tcp --dport "$port" -j ACCEPT >/dev/null 2>&1; then
+      iptables -I INPUT 1 -p tcp --dport "$port" -j ACCEPT >/dev/null 2>&1 && opened=true
+    else
+      opened=true
+    fi
+  fi
+  if [[ "$opened" == true ]]; then
+    ok "已尝试在主机防火墙上放行 ${port}/tcp（云安全组仍需确认）"
+  fi
+}
+
+# ── 4. 已有站点：自动挂载到 nginx 的 /install/ ──────────────
+setup_nginx_proxy() {
+  local port="$1"
+  local vhost_dir="/www/server/panel/vhost/nginx"
+  [[ -d "$vhost_dir" ]] || return 1
+  python3 - "$vhost_dir" "$port" <<'PY'
+import glob, re, sys
+vhost_dir, port = sys.argv[1], sys.argv[2]
+for path in sorted(glob.glob(f"{vhost_dir}/*.conf")):
+    text = open(path, encoding="utf-8", errors="ignore").read()
+    if "server_name" not in text or "listen       80" not in text and "listen 80" not in text:
+        continue
+    if "/install/" in text:
+        print(path)
+        raise SystemExit(0)
+    block = f"""
+    # 安装向导（安装完成后可删除本段）
+    location ^~ /install/ {{
+        proxy_pass http://127.0.0.1:{port}/;
+        proxy_set_header Host $http_host;
+        proxy_set_header X-Real-IP $remote_addr;
+        proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
+        proxy_set_header X-Forwarded-Proto $scheme;
+    }}
+
+"""
+    idx = text.find("location / {")
+    if idx < 0:
+        continue
+    open(path, "w", encoding="utf-8").write(text[:idx] + block + text[idx:])
+    print(path)
+    raise SystemExit(0)
+raise SystemExit(1)
+PY
+}
+
+# ── 5. 启动向导 ────────────────────────────────────────────
 start_wizard() {
   cd "$INSTALL_DIR"
+  choose_port
+  open_firewall "$INSTALLER_PORT"
   # 清理可能残留的旧向导
   pkill -f "installer/server.py" >/dev/null 2>&1 || true
   info "启动可视化安装向导，端口 $INSTALLER_PORT"
-  nohup python3 installer/server.py --port "$INSTALLER_PORT" >/tmp/servhub-installer.log 2>&1 &
+  setsid nohup python3 installer/server.py --port "$INSTALLER_PORT" >/tmp/servhub-installer.log 2>&1 < /dev/null &
   local pid=$!
   sleep 2
   if ! kill -0 "$pid" 2>/dev/null; then
@@ -84,23 +193,52 @@ start_wizard() {
   fi
 
   local ip
-  ip="$(python3 - <<'PY'
-import socket
+  ip="$(python3 -c '
+import os, re, socket, urllib.request
+configured = (os.environ.get("SERVHUB_PUBLIC_IP") or "").strip()
+if configured:
+    print(configured); raise SystemExit
+try:
+    with urllib.request.urlopen("https://api.ipify.org", timeout=4) as r:
+        ip = r.read().decode().strip()
+        if re.match(r"^\d{1,3}(\.\d{1,3}){3}$", ip):
+            print(ip); raise SystemExit
+except Exception:
+    pass
 try:
     s = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
     s.connect(("8.8.8.8", 80))
     print(s.getsockname()[0])
 except Exception:
     print("127.0.0.1")
-PY
-)"
+')"
   local token
   token="$(grep -oE 'token=[A-Za-z0-9_-]+' /tmp/servhub-installer.log | head -1 | cut -d= -f2 || true)"
 
   echo
   echo "════════════════════════════════════════════════════════════"
   echo "  安装向导已启动"
-  echo "  请在浏览器打开： http://${ip}:${INSTALLER_PORT}/?token=${token}"
+  if [[ "$INSTALLER_PORT" == "80" ]]; then
+    echo "  请在浏览器打开： http://${ip}/?token=${token}"
+  else
+    echo "  请在浏览器打开： http://${ip}:${INSTALLER_PORT}/?token=${token}"
+  fi
+  echo
+  if [[ "$AUTO_PROXY" == true ]]; then
+    local vhost
+    if vhost="$(setup_nginx_proxy "$INSTALLER_PORT")"; then
+      nginx -t >/dev/null 2>&1 && nginx -s reload >/dev/null 2>&1
+      echo "  已挂到现有站点： https://<你的域名>/install/?token=${token}"
+      echo "  （配置文件：${vhost}，安装完成后可删除该 location）"
+      echo
+    else
+      warn "未找到可用的 nginx 站点，--proxy 未生效"
+    fi
+  fi
+
+  echo "  若该地址打不开（云安全组/主机防火墙未放行），可让运维在 nginx 站点配置里加："
+  echo "    location ^~ /install/ { proxy_pass http://127.0.0.1:${INSTALLER_PORT}/; }"
+  echo "  之后访问 https://<域名>/install/ 即可"
   echo
   echo "  向导里需要填写：Client Key、授权码、管理员账号、数据位置"
   echo "  安装过程可实时查看日志，完成后页面会给出访问地址"

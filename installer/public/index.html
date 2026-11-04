@@ -250,7 +250,9 @@ function bytes(v) {
 
 async function api(path, options) {
   options = options || {};
-  const res = await fetch(path, {
+  // 使用相对路径：直接访问（:8099/）与反向代理子路径（/install/）都能工作
+  const target = String(path).replace(/^\//, '');
+  const res = await fetch(target, {
     method: options.method || 'GET',
     headers: Object.assign({ 'Content-Type': 'application/json', 'X-Install-Token': TOKEN }, options.headers),
     body: options.body ? JSON.stringify(options.body) : undefined,
