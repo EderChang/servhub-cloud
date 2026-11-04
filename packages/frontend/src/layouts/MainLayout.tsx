@@ -77,12 +77,15 @@ const { Header, Sider, Content } = Layout;
 
 type MenuItem = Required<MenuProps>['items'][number];
 
-const NAVIGATION_CACHE_KEY = 'servhub:navigation-settings';
-const DASHBOARD_DEFINITION_CACHE_KEY = 'servhub:dashboard-definitions';
+import { tenantKey } from '../utils/tenantStorage';
+
+// 导航与看板定义缓存按租户隔离：不同租户的菜单/品牌不同，不能共用 localStorage 键
+const navCacheKey = () => tenantKey('servhub:navigation-settings');
+const dashboardDefinitionKey = () => tenantKey('servhub:dashboard-definitions');
 
 function readCachedNavigationSettings(): NavigationSettings {
   try {
-    return normalizeNavigationSettings(JSON.parse(localStorage.getItem(NAVIGATION_CACHE_KEY) || 'null'));
+    return normalizeNavigationSettings(JSON.parse(localStorage.getItem(navCacheKey()) || 'null'));
   } catch {
     return DEFAULT_NAVIGATION_SETTINGS;
   }
@@ -90,7 +93,7 @@ function readCachedNavigationSettings(): NavigationSettings {
 
 function readCachedDashboardDefinitions(): BiDashboardDefinition[] {
   try {
-    const parsed = JSON.parse(sessionStorage.getItem(DASHBOARD_DEFINITION_CACHE_KEY) || '[]');
+    const parsed = JSON.parse(sessionStorage.getItem(dashboardDefinitionKey()) || '[]');
     return Array.isArray(parsed) ? parsed : [];
   } catch {
     return [];
@@ -202,7 +205,7 @@ export default function MainLayout() {
       return biApi
         .getDashboardDefinitions({ includeInactive: true })
         .then((items) => {
-          sessionStorage.setItem(DASHBOARD_DEFINITION_CACHE_KEY, JSON.stringify(items));
+          sessionStorage.setItem(dashboardDefinitionKey(), JSON.stringify(items));
           setDashboardDefinitions(items);
         })
         .catch(() => undefined);
@@ -212,7 +215,7 @@ export default function MainLayout() {
         .getNavigation()
         .then((value) => {
           const normalized = normalizeNavigationSettings(value);
-          localStorage.setItem(NAVIGATION_CACHE_KEY, JSON.stringify(normalized));
+          localStorage.setItem(navCacheKey(), JSON.stringify(normalized));
           setNavigationSettings(normalized);
           // 仅在用户没有手动切换过时才应用「默认收起」，避免设置刷新把手动展开状态重置
           if (!collapsedTouched.current) {

@@ -63,10 +63,12 @@ function isCommerceDashboardType(value: string | null): value is CommerceDashboa
   return value === 'operation' || value === 'service';
 }
 
-const VIEW_MODE_STORAGE_KEY = 'bi:view-mode';
+import { tenantKey } from '../../utils/tenantStorage';
+
+const viewModeKey = () => tenantKey('bi:view-mode');
 
 function readViewMode(): BiViewMode {
-  const saved = window.localStorage.getItem(VIEW_MODE_STORAGE_KEY);
+  const saved = window.localStorage.getItem(viewModeKey());
   return saved === 'analysis' ? 'analysis' : 'canvas';
 }
 
@@ -90,7 +92,7 @@ export default function CommerceDashboard() {
 
   useEffect(() => {
     try {
-      window.localStorage.setItem(VIEW_MODE_STORAGE_KEY, viewMode);
+      window.localStorage.setItem(viewModeKey(), viewMode);
     } catch {
       /* 本地存储不可用时静默跳过 */
     }

@@ -43,14 +43,21 @@ const VIEW_PREFERENCE_PREFIXES = [
   't:',
 ];
 
-/** 切换租户时调用：清掉所有视图偏好，防止跨租户串看板状态 */
+/**
+ * 切换租户时调用：清理「历史无前缀」视图偏好，避免带出上一个租户的状态。
+ * 新版 key 已统一走 tenantKey()（t:<tenantId>:...），天然按租户隔离，不会被清理。
+ */
 export function clearTenantScopedCaches(): void {
-  const keys: string[] = [];
-  for (let i = 0; i < localStorage.length; i += 1) {
-    const key = localStorage.key(i);
-    if (key && VIEW_PREFERENCE_PREFIXES.some((prefix) => key.startsWith(prefix))) {
-      keys.push(key);
+  const stores: Array<Storage> = [localStorage, sessionStorage];
+  for (const store of stores) {
+    const keys: string[] = [];
+    for (let i = 0; i < store.length; i += 1) {
+      const key = store.key(i);
+      if (!key) continue;
+      // 带租户前缀的新键跳过，只清历史遗留键
+      if (key.startsWith('t:')) continue;
+      if (VIEW_PREFERENCE_PREFIXES.some((prefix) => key.startsWith(prefix))) keys.push(key);
     }
+    keys.forEach((key) => store.removeItem(key));
   }
-  keys.forEach((key) => localStorage.removeItem(key));
 }

@@ -1,5 +1,6 @@
 import { create } from 'zustand';
 import { entitiesApi, type EntityDef } from '../api';
+import { tenantKey } from '../utils/tenantStorage';
 
 interface EntityState {
   entities: EntityDef[];
@@ -9,12 +10,13 @@ interface EntityState {
   updateEntity: (entity: EntityDef) => void;
 }
 
-const ENTITY_CACHE_KEY = 'servhub:accessible-entities';
+// 实体可见性按租户隔离：同浏览器切租户或多标签不能复用上一租户的实体列表
+const entityCacheKey = () => tenantKey('servhub:accessible-entities');
 
 function readEntityCache(): EntityDef[] {
   if (typeof window === 'undefined') return [];
   try {
-    const parsed = JSON.parse(sessionStorage.getItem(ENTITY_CACHE_KEY) || '[]');
+    const parsed = JSON.parse(sessionStorage.getItem(entityCacheKey()) || '[]');
     return Array.isArray(parsed) ? parsed : [];
   } catch {
     return [];
@@ -35,7 +37,7 @@ export const useEntityStore = create<EntityState>((set, get) => ({
     set({ loading: true });
     try {
       const res = await entitiesApi.accessible({ pageSize: 200 });
-      sessionStorage.setItem(ENTITY_CACHE_KEY, JSON.stringify(res.items));
+      sessionStorage.setItem(entityCacheKey(), JSON.stringify(res.items));
       set({ entities: res.items, loaded: true, loading: false });
     } catch {
       set({ loading: false });

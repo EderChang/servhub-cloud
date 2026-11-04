@@ -59,12 +59,14 @@ import { ANALYSIS_KPI_FIELDS_EVENT, readAnalysisKpiFields } from '../analysisSta
 import { biCacheKey, clearBiRequestCache, requestWithCache } from '../requestCache';
 import AnalysisView from '../AnalysisView';
 
-const AUTO_REFRESH_STORAGE_KEY = 'bi:auto-refresh-seconds';
+import { tenantKey } from '../../../utils/tenantStorage';
+
+const autoRefreshKey = () => tenantKey('bi:auto-refresh-seconds');
 /** 前端触发「自动同步」的最小间隔，避免来回切页面反复调用 */
 const AUTO_SYNC_FRONTEND_GAP = 10 * 60 * 1000;
 const AUTO_REFRESH_CHOICES = [0, 30, 60, 300, 600];
 function readAutoRefreshSeconds(): number {
-  const saved = Number(window.localStorage.getItem(AUTO_REFRESH_STORAGE_KEY));
+  const saved = Number(window.localStorage.getItem(autoRefreshKey()));
   return AUTO_REFRESH_CHOICES.includes(saved) ? saved : 60;
 }
 
@@ -807,7 +809,7 @@ export default function DashboardView({ dashboardType, definition, headerExtra, 
 
   // 自动刷新：仅在页面可见时轮询，避免后台标签页空跑请求
   useEffect(() => {
-    window.localStorage.setItem(AUTO_REFRESH_STORAGE_KEY, String(autoRefreshSeconds));
+    window.localStorage.setItem(autoRefreshKey(), String(autoRefreshSeconds));
     if (!autoRefreshSeconds) return undefined;
     const timer = window.setInterval(() => {
       if (document.visibilityState === 'visible') refreshRef.current(true);

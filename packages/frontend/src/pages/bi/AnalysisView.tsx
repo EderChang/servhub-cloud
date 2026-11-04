@@ -73,7 +73,9 @@ import { biApi } from '../../api';
 import { biCacheKey, requestWithCache } from './requestCache';
 import './analysis-view.css';
 
-const VIEWS_STORAGE_KEY = 'bi:analysis:views';
+import { tenantKey } from '../../utils/tenantStorage';
+
+const viewsStorageKey = () => tenantKey('bi:analysis:views');
 const ACTIVE_VIEW_KEY = 'bi:analysis:active-view';
 
 type PanelKey = 'kpi' | 'trend' | 'structure' | 'rank' | 'anomaly' | 'detail';
@@ -135,7 +137,7 @@ const ANOMALY_THRESHOLD_OPTIONS = [
 
 function readViews(): SavedView[] {
   try {
-    const raw = window.localStorage.getItem(VIEWS_STORAGE_KEY);
+    const raw = window.localStorage.getItem(viewsStorageKey());
     if (!raw) return [];
     const parsed = JSON.parse(raw);
     if (!Array.isArray(parsed)) return [];
@@ -147,7 +149,7 @@ function readViews(): SavedView[] {
 
 function writeViews(views: SavedView[]) {
   try {
-    window.localStorage.setItem(VIEWS_STORAGE_KEY, JSON.stringify(views));
+    window.localStorage.setItem(viewsStorageKey(), JSON.stringify(views));
   } catch {
     message.warning('自定义视图保存失败：本地存储不可用');
   }

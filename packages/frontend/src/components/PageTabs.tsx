@@ -12,8 +12,11 @@ export interface TabItem {
 }
 
 const HOME_PATH = '/';
-const STORAGE_KEY = 'servhub:page-tabs';
-const DASHBOARD_CACHE_KEY = 'servhub:dashboard-definitions';
+import { tenantKey } from '../utils/tenantStorage';
+
+// 页签与看板名称缓存按租户隔离
+const storageKey = () => tenantKey('servhub:page-tabs');
+const dashboardCacheKey = () => tenantKey('servhub:dashboard-definitions');
 const MAX_TABS = 20;
 
 const PATH_LABELS: Record<string, string> = {
@@ -90,7 +93,7 @@ export function normalizePath(pathname: string): string {
 
 function readDashboardName(key: string): string | undefined {
   try {
-    const list = JSON.parse(sessionStorage.getItem(DASHBOARD_CACHE_KEY) || '[]');
+    const list = JSON.parse(sessionStorage.getItem(dashboardCacheKey()) || '[]');
     if (!Array.isArray(list)) return undefined;
     return list.find((item: any) => item?.key === key)?.name;
   } catch {
@@ -150,7 +153,7 @@ function createHomeTab(): TabItem {
 
 function loadPersistedTabs(): TabItem[] | null {
   try {
-    const raw = sessionStorage.getItem(STORAGE_KEY);
+    const raw = sessionStorage.getItem(storageKey());
     if (!raw) return null;
     const parsed = JSON.parse(raw);
     if (!Array.isArray(parsed)) return null;
@@ -202,7 +205,7 @@ class TabStore {
 
   private persist() {
     try {
-      sessionStorage.setItem(STORAGE_KEY, JSON.stringify(this.state.tabs));
+      sessionStorage.setItem(storageKey(), JSON.stringify(this.state.tabs));
     } catch {}
   }
 
