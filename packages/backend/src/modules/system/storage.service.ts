@@ -425,49 +425,70 @@ async function listWritableMounts(): Promise<StorageInfo['mounts']> {
 /**
  * 推荐存储位置：把「技术路径」翻译成「选哪块盘」。
  *
- * 1. /host-disks/*       宿主机 /mnt 下的数据盘（推荐，容量通常最大）
- * 2. /data/...           compose 内置的数据目录
- * 3. /app/uploads        系统默认卷（当前默认）
+ * 候选来源：
+ *   1. /host-disks/*   宿主机数据盘（默认挂载宿主机 /mnt）
+ *   2. 其它可写挂载点   如 /data、独立挂载的备份盘
+ *   3. /data           部署时预留的数据目录
+ *   4. /app/uploads    系统默认卷（当前默认）
+ *
+ * 落在容器可写层或 tmpfs 上的候选会被剔除，保证列表里每一项都能长期保存。
  */
 async function listSuggestions(currentRoot: string): Promise<StorageInfo['suggestions']> {
   const out: StorageInfo['suggestions'] = [];
   const seen = new Set<string>();
 
   const add = async (target: string, label: string, hint: string) => {
-    if (seen.has(target)) return;
-    seen.add(target);
-    const inspection = await inspectMount(target);
-    const disk = await statfsSafe(inspection.persists ? target : path.dirname(target));
+    const resolved = path.resolve(target);
+    if (seen.has(resolved)) return;
+    seen.add(resolved);
+    const inspection = await inspectMount(resolved);
+    if (!inspection.persists) return;
+    const disk = await statfsSafe(inspection.mountPath || resolved);
     out.push({
-      path: target,
+      path: resolved,
       label,
       hint,
       totalBytes: disk?.totalBytes ?? null,
       freeBytes: disk?.freeBytes ?? null,
-      persists: inspection.persists,
-      current: path.resolve(target) === path.resolve(currentRoot),
+      persists: true,
+      current: resolved === path.resolve(currentRoot),
     });
   };
 
-  // 宿主机数据盘：/host-disks 下的每个子目录
+  // 1) 宿主机 /mnt 下的每个数据盘目录
   try {
     const entries = await fsp.readdir('/host-disks', { withFileTypes: true });
     for (const entry of entries) {
       if (!entry.isDirectory()) continue;
       const candidate = path.join('/host-disks', entry.name);
-      const writable = await fsp.access(candidate, fs.constants.W_OK).then(() => true).catch(() => false);
+      const writable = await fsp
+        .access(candidate, fs.constants.W_OK)
+        .then(() => true)
+        .catch(() => false);
       if (!writable) continue;
-      const inspection = await inspectMount(candidate);
-      // 跳过落在容器可写层的（没挂上数据盘时 /host-disks 本身可能在里面）
-      if (!inspection.persists) continue;
       await add(path.join(candidate, 'servhub-files'), `数据盘 ${entry.name}`, '推荐：容量大、独立于系统盘');
     }
   } catch {
     // 没有 /host-disks 或不可读，忽略
   }
 
+  // 2) 其它可写挂载点
+  for (const mount of await listWritableMounts()) {
+    if (mount.path.startsWith('/app')) continue;
+    await add(path.join(mount.path, 'servhub-files'), `数据盘 ${path.basename(mount.path) || mount.path}`, '推荐：容量大、独立于系统盘');
+  }
+
+  // 3) 部署预留的数据目录
+  const dataWritable = await fsp
+    .access('/data', fs.constants.W_OK)
+    .then(() => true)
+    .catch(() => false);
+  if (dataWritable) {
+    await add('/data/servhub-files', '服务器数据目录', '由部署时预留的数据目录承载');
+  }
+
+  // 4) 系统默认卷
   await add('/app/uploads', '系统默认存储', '随实例创建，容量与系统盘共用');
 
-  // 按剩余空间排序，大的在前
   return out.sort((a, b) => (b.freeBytes ?? 0) - (a.freeBytes ?? 0)).slice(0, 6);
 }
