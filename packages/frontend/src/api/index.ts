@@ -3830,6 +3830,15 @@ export interface StorageInfo {
   /** 是否位于持久化存储（否则为容器可写层或 tmpfs，禁止保存） */
   persists: boolean;
   persistReason: string | null;
+  suggestions: Array<{
+    path: string;
+    label: string;
+    hint: string;
+    totalBytes: number | null;
+    freeBytes: number | null;
+    persists: boolean;
+    current: boolean;
+  }>;
 }
 
 export interface StorageMigrationState {

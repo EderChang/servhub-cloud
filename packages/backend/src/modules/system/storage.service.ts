@@ -47,6 +47,16 @@ export interface StorageInfo {
   persists: boolean;
   /** 不可持久时的原因 */
   persistReason: string | null;
+  /** 可直接选择的存储位置（面向非技术用户，不用手填路径） */
+  suggestions: Array<{
+    path: string;
+    label: string;
+    hint: string;
+    totalBytes: number | null;
+    freeBytes: number | null;
+    persists: boolean;
+    current: boolean;
+  }>;
 }
 
 export interface MigrationState {
@@ -146,6 +156,7 @@ export class StorageService implements OnModuleInit {
         : null,
       persists: inspection.persists,
       persistReason: inspection.reason,
+      suggestions: await listSuggestions(root),
     };
   }
 
@@ -192,6 +203,7 @@ export class StorageService implements OnModuleInit {
         mount: { path: inspection.mountPath, fs: inspection.fs, source: inspection.source },
         persists: inspection.persists,
         persistReason: inspection.reason,
+        suggestions: [],
       },
     };
   }
@@ -408,4 +420,54 @@ async function listWritableMounts(): Promise<StorageInfo['mounts']> {
     // 非 Linux 或权限不足：返回空列表即可
   }
   return result.slice(0, 12);
+}
+
+/**
+ * 推荐存储位置：把「技术路径」翻译成「选哪块盘」。
+ *
+ * 1. /host-disks/*       宿主机 /mnt 下的数据盘（推荐，容量通常最大）
+ * 2. /data/...           compose 内置的数据目录
+ * 3. /app/uploads        系统默认卷（当前默认）
+ */
+async function listSuggestions(currentRoot: string): Promise<StorageInfo['suggestions']> {
+  const out: StorageInfo['suggestions'] = [];
+  const seen = new Set<string>();
+
+  const add = async (target: string, label: string, hint: string) => {
+    if (seen.has(target)) return;
+    seen.add(target);
+    const inspection = await inspectMount(target);
+    const disk = await statfsSafe(inspection.persists ? target : path.dirname(target));
+    out.push({
+      path: target,
+      label,
+      hint,
+      totalBytes: disk?.totalBytes ?? null,
+      freeBytes: disk?.freeBytes ?? null,
+      persists: inspection.persists,
+      current: path.resolve(target) === path.resolve(currentRoot),
+    });
+  };
+
+  // 宿主机数据盘：/host-disks 下的每个子目录
+  try {
+    const entries = await fsp.readdir('/host-disks', { withFileTypes: true });
+    for (const entry of entries) {
+      if (!entry.isDirectory()) continue;
+      const candidate = path.join('/host-disks', entry.name);
+      const writable = await fsp.access(candidate, fs.constants.W_OK).then(() => true).catch(() => false);
+      if (!writable) continue;
+      const inspection = await inspectMount(candidate);
+      // 跳过落在容器可写层的（没挂上数据盘时 /host-disks 本身可能在里面）
+      if (!inspection.persists) continue;
+      await add(path.join(candidate, 'servhub-files'), `数据盘 ${entry.name}`, '推荐：容量大、独立于系统盘');
+    }
+  } catch {
+    // 没有 /host-disks 或不可读，忽略
+  }
+
+  await add('/app/uploads', '系统默认存储', '随实例创建，容量与系统盘共用');
+
+  // 按剩余空间排序，大的在前
+  return out.sort((a, b) => (b.freeBytes ?? 0) - (a.freeBytes ?? 0)).slice(0, 6);
 }

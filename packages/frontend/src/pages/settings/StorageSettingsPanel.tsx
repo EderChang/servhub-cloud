@@ -3,10 +3,13 @@ import {
   Alert,
   Button,
   Card,
+  Collapse,
   Descriptions,
   Form,
   Input,
   Progress,
+  Row,
+  Col,
   Select,
   Space,
   Spin,
@@ -180,22 +183,8 @@ export default function StorageSettingsPanel() {
         type="info"
         showIcon
         style={{ marginBottom: 16 }}
-        message="修改前请确认目录已挂载进容器"
-        description={
-          <div style={{ fontSize: 13 }}>
-            <div>
-              Docker 部署时，容器只能看到被挂载的目录。若客户的数据盘挂在宿主机
-              <Text code style={{ margin: '0 4px' }}>/mnt/data</Text>
-              请在服务器 <Text code>.env.production</Text> 配置
-              <Text code style={{ margin: '0 4px' }}>DATA_ROOT=/mnt/data</Text>
-              并重建容器（compose 已内置 <Text code>/data</Text> 挂载），然后在这里填
-              <Text code style={{ margin: '0 4px' }}>/data/uploads</Text>。
-            </div>
-            <div style={{ marginTop: 6 }}>
-              直接填一个未挂载的容器内路径，文件会写进容器可写层，容器重建后丢失。
-            </div>
-          </div>
-        }
+        message="在下面的位置里选一个就行，不用填路径"
+        description="列表里都是可以长期保存文件的磁盘。选中后点保存即可生效。看不到你的数据盘时，请让运维把数据盘挂载到服务器的 /mnt（只需一次），刷新本页就会自动出现。"
       />
 
       <Card size="small" title="当前存储" style={{ marginBottom: 16 }} loading={loading && !info}>
@@ -275,33 +264,78 @@ export default function StorageSettingsPanel() {
           layout="vertical"
           onValuesChange={() => setValidated(null)}
         >
-          {info?.mounts?.length ? (
-            <Form.Item label="检测到的可写挂载点">
-              <Select
-                placeholder="选择挂载点可直接填入下方路径"
-                options={info.mounts.map((mount) => ({
-                  value: mount.path,
-                  label: `${mount.path}（${mount.fs}，剩余 ${formatBytes(mount.freeBytes)}）`,
-                }))}
-                onChange={(value) => form.setFieldsValue({ path: value })}
-                allowClear
-              />
-            </Form.Item>
-          ) : null}
-          <Form.Item
-            name="path"
-            label="文件根目录"
-            extra="绝对路径；会自动创建不存在的目录并做写入测试"
-            rules={[{ required: true, message: '请填写目录' }]}
-          >
-            <Input
-              placeholder="/data/uploads"
-              onBlur={() => {
-                const value = (form.getFieldValue('path') || '').trim();
-                if (value && value !== info?.root) void handleValidate();
-              }}
+          <div style={{ marginBottom: 8, fontWeight: 500 }}>选择存储位置</div>
+          <Row gutter={[12, 12]} style={{ marginBottom: 8 }}>
+            {(info?.suggestions ?? []).filter((s) => s.persists).map((item) => {
+              const active = watchedPath === item.path;
+              const isCurrent = item.current;
+              return (
+                <Col xs={24} md={12} key={item.path}>
+                  <Card
+                    size="small"
+                    hoverable
+                    onClick={() => {
+                      form.setFieldsValue({ path: item.path });
+                      setValidated(null);
+                      void handleValidate();
+                    }}
+                    style={{
+                      cursor: 'pointer',
+                      borderColor: active ? '#1677ff' : undefined,
+                      boxShadow: active ? '0 0 0 2px rgba(22,119,255,0.12)' : undefined,
+                    }}
+                  >
+                    <Space direction="vertical" size={2} style={{ width: '100%' }}>
+                      <Space size={8} wrap>
+                        <Text strong>{item.label}</Text>
+                        {isCurrent && <Tag color="blue">当前使用</Tag>}
+                        {active && !isCurrent && <Tag color="processing">已选中</Tag>}
+                      </Space>
+                      <Text type="secondary" style={{ fontSize: 12 }}>{item.hint}</Text>
+                      <Text style={{ fontSize: 13 }}>
+                        剩余 {formatBytes(item.freeBytes)} / 共 {formatBytes(item.totalBytes)}
+                      </Text>
+                    </Space>
+                  </Card>
+                </Col>
+              );
+            })}
+          </Row>
+          {!info?.suggestions?.length && (
+            <Alert
+              type="warning"
+              showIcon
+              style={{ marginBottom: 12 }}
+              message="暂未发现可用的数据盘"
+              description="当前只能使用系统默认存储。若服务器有独立数据盘，请让运维挂载到 /mnt 后刷新本页。"
             />
-          </Form.Item>
+          )}
+          <Collapse
+            ghost
+            style={{ marginBottom: 8 }}
+            items={[
+              {
+                key: 'advanced',
+                label: '高级：手动输入路径（运维使用）',
+                children: (
+                  <Form.Item
+                    name="path"
+                    label="文件根目录"
+                    extra="必须是已挂载的绝对路径；保存前会自动校验是否可持久保存"
+                    rules={[{ required: true, message: '请填写目录' }]}
+                  >
+                    <Input
+                      placeholder="/data/uploads"
+                      onBlur={() => {
+                        const value = (form.getFieldValue('path') || '').trim();
+                        if (value && value !== info?.root) void handleValidate();
+                      }}
+                    />
+                  </Form.Item>
+                ),
+              },
+            ]}
+          />
           <Form.Item label="切换时迁移已有文件">
             <Space size={12}>
               <Switch checked={migrateFiles} onChange={setMigrateFiles} />

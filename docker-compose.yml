@@ -92,6 +92,9 @@ services:
       # 数据盘挂载点：客户把 DATA_ROOT 指到自己的数据盘（如 /mnt/data），
       # 再在「系统设置 → 存储设置」里把文件目录切到 /data/uploads
       - ${DATA_ROOT:-./data}:/data
+      # 宿主机数据盘目录（默认 /mnt）：整体挂进容器，界面可直接列出并切换，
+      # 客户无需改配置或进服务器；没有该目录时 Docker 会自动建空目录。
+      - ${HOST_DISKS_DIR:-/mnt}:/host-disks
     secrets:
       - servhub_license_client_key
     logging: *servhub-logging
