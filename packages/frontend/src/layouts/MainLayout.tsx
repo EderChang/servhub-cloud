@@ -162,6 +162,8 @@ export default function MainLayout() {
   const { token } = theme.useToken();
   const [helpOpen, setHelpOpen] = useState(false);
   const isAdmin = hasRole('admin');
+  // 嵌入页（/iframe/*）使用更小的内容边距
+  const isIframeRoute = location.pathname.startsWith('/iframe/');
   // 强通知闸门：只要还有未确认的通知，就在任意页面弹不可关闭的确认框
   const [pendingAnnouncements, setPendingAnnouncements] = useState<AnnouncementPendingItem[]>([]);
 
@@ -1074,7 +1076,10 @@ export default function MainLayout() {
               flex: 1,
               minHeight: 0,
               margin: 0,
-              padding: isNarrow ? '16px 10px 8px' : '20px 20px 12px',
+              // 嵌入页尽量铺满：只象征性留一点边距，避免 iframe 里再套一层空白
+              padding: isIframeRoute
+                ? (isNarrow ? '6px' : '8px')
+                : (isNarrow ? '16px 10px 8px' : '20px 20px 12px'),
               overflow: 'auto',
               scrollbarGutter: 'stable',
               background: token.colorBgLayout,
