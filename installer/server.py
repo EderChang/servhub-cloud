@@ -146,6 +146,14 @@ def detect_disks():
     return disks[:6]
 
 
+def has_database_volume():
+    """已存在数据库卷时，首次启动的种子不会重跑，管理员账号不会被覆盖"""
+    code, output = run(["docker", "volume", "ls", "--format", "{{.Name}}"], timeout=15)
+    if code != 0:
+        return False
+    return any("servhub" in line and "db_data" in line for line in output.splitlines())
+
+
 def check_environment():
     docker_ok = shutil.which("docker") is not None
     code, docker_version = run(["docker", "--version"]) if docker_ok else (1, "未安装")
@@ -160,6 +168,7 @@ def check_environment():
         "dockerVersion": docker_version.strip() if docker_ok else "",
         "composeVersion": compose_version,
         "installed": ENV_FILE.exists(),
+        "hasDatabase": has_database_volume(),
         "root": str(ROOT),
         "lanIp": lan_ip,
         "disks": detect_disks(),

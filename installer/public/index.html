@@ -157,7 +157,8 @@
   <!-- 3 管理员 -->
   <section class="panel" id="p3" hidden>
     <h2>管理员与访问地址</h2>
-    <p class="hint">用于首次登录，请妥善保存</p>
+    <p class="hint">安装时即创建管理员账户，请妥善保存；密码至少 8 位</p>
+    <div id="adminDbAlert"></div>
     <div class="row2">
       <div class="field">
         <label>管理员账号</label>
@@ -261,6 +262,11 @@ async function api(path, options) {
 
 function go(step) {
   if (step === 3 && !validateAuth()) return;
+  if (step === 3) {
+    $('adminDbAlert').innerHTML = (env && env.hasDatabase)
+      ? '<div class="alert warn">检测到已有数据库：本次安装不会重建管理员账号，请使用原有账号登录。如需新增管理员，可登录后在「用户管理」里创建。</div>'
+      : '';
+  }
   if (step === 4) { renderDisks(); }
   for (let i = 1; i <= 5; i++) $('p' + i).hidden = i !== step;
   document.querySelectorAll('.step-chip').forEach((chip) => {
