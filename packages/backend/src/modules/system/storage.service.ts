@@ -12,7 +12,7 @@ import { runAsPlatform } from '../../common/tenant/tenant-context';
 import {
   getCurrentStorageRoot,
   setCurrentStorageRoot,
-} from '../../common/storage/storage-root';
+} from '../../common/file-storage/storage-root';
 
 const STORAGE_ROOT_KEY = 'storage.root';
 const FORBIDDEN_PREFIXES = ['/proc', '/sys', '/dev', '/etc', '/bin', '/sbin', '/boot', '/usr', '/var/lib/docker'];

@@ -1,4 +1,4 @@
-import { getCurrentStorageRoot } from '../../common/storage/storage-root';
+import { getCurrentStorageRoot } from '../../common/file-storage/storage-root';
 import {
   Injectable,
   Logger,
