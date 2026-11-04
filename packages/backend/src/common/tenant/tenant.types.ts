@@ -23,6 +23,9 @@ export const PLATFORM_MODELS: ReadonlySet<string> = new Set([
   'SystemLicense',
   'EmergencyLicenseRedemption',
   'EmergencyLicenseAudit',
+  // 两步验证挑战：登录时租户尚未确定就先创建挑战，验证时才补齐归属；
+  // 记录以随机 id 为键、只关联 userId，不含业务数据，跨租户按 id 查找是安全的。
+  'TwoFactorChallenge',
 ]);
 
 let cachedMode: DeployMode | null = null;

@@ -1,9 +1,9 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { Navigate, useNavigate } from 'react-router-dom';
-import { Button, Checkbox, Form, Input, Typography, Alert, Grid } from 'antd';
-import { LockOutlined, UserOutlined } from '@ant-design/icons';
+import { Button, Checkbox, Form, Input, Typography, Alert, Grid, Tooltip } from 'antd';
+import { LockOutlined, UserOutlined, ApartmentOutlined } from '@ant-design/icons';
 import { useAuthStore } from '../stores/auth';
-import { settingsApi } from '../api';
+import { settingsApi, tenantsApi } from '../api';
 import { DEFAULT_NAVIGATION_SETTINGS } from '../navigation/config';
 import AgreementModal from '../components/AgreementModal';
 import BackgroundMedia from '../components/BackgroundMedia';
@@ -20,7 +20,9 @@ export default function Login() {
   const screens = useBreakpoint();
   const isMobile = !screens.md;
   const { login, isAuthenticated, loading } = useAuthStore();
-  const [form] = Form.useForm<{ username: string; password: string }>();
+  const [form] = Form.useForm<{ username: string; password: string; tenantCode?: string }>();
+  /** 多租户模式：显示可选的租户标识输入，帮助定位账号所属租户 */
+  const [multiTenant, setMultiTenant] = useState(false);
   const [branding, setBranding] = useState(DEFAULT_NAVIGATION_SETTINGS);
   const [loginError, setLoginError] = useState<string | null>(null);
   const [agreed, setAgreed] = useState(false);
@@ -53,6 +55,14 @@ export default function Login() {
       })
       .catch(() => undefined)
       .finally(() => setBrandingReady(true));
+  }, []);
+
+  // 探测运行模式：multi 才显示租户标识输入（失败默认 single，不影响私有化登录）
+  useEffect(() => {
+    void tenantsApi
+      .mode()
+      .then((res) => setMultiTenant(res.multi === true))
+      .catch(() => setMultiTenant(false));
   }, []);
 
   const subtitle = branding.loginSubtitle || '一站式客服与工单数字化管理平台';
@@ -225,12 +235,19 @@ export default function Login() {
     return <Navigate to="/" replace />;
   }
 
-  const handleSubmit = async (values: { username: string; password: string }) => {
+  const handleSubmit = async (values: { username: string; password: string; tenantCode?: string }) => {
     if (!agreed) {
       setAgreementOpen(true);
       return;
     }
     setLoginError(null);
+    // 多租户模式：用户填了租户标识就随请求头发给后端，用于在同名账号间定位租户；
+    // 登录成功后会被服务端下发的真实租户归属覆盖
+    if (multiTenant && values.tenantCode?.trim()) {
+      sessionStorage.setItem('tenantId', values.tenantCode.trim());
+    } else {
+      sessionStorage.removeItem('tenantId');
+    }
     try {
       const result = await login(values.username, values.password);
       // 命中两步验证策略时先不跳转，进入第二步校验
@@ -241,7 +258,10 @@ export default function Login() {
       navigate('/');
     } catch (err: any) {
       const msg = err?.message || '';
-      if (msg.includes('401') || msg.includes('status code 401')) {
+      if (msg.includes('多个租户') || (multiTenant && msg.includes('租户'))) {
+        // 后端明确要求补租户标识时，原样透出提示
+        setLoginError(msg);
+      } else if (msg.includes('401') || msg.includes('status code 401')) {
         setLoginError('用户名或密码错误');
       } else {
         setLoginError('登录失败，请检查用户名和密码');
@@ -323,6 +343,28 @@ export default function Login() {
           size="large"
           style={{ marginTop: 4 }}
         >
+          {multiTenant && (
+            <Form.Item
+              name="tenantCode"
+              style={{ marginBottom: 16 }}
+              normalize={(v: string) => (v ?? '').trim().toLowerCase()}
+            >
+              <Tooltip
+                title="账号归属多个租户或无法定位时填写；留空则按用户名自动匹配"
+                placement="topLeft"
+              >
+                <Input
+                  name="servhub-login-tenant"
+                  autoComplete="off"
+                  data-lpignore="true"
+                  data-1p-ignore="true"
+                  prefix={<ApartmentOutlined style={{ color: '#bfbfbf' }} />}
+                  placeholder="租户标识（选填）"
+                  allowClear
+                />
+              </Tooltip>
+            </Form.Item>
+          )}
           <Form.Item
             name="username"
             rules={[{ required: true, message: '请输入用户名' }]}

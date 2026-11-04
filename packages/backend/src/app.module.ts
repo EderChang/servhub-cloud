@@ -34,6 +34,7 @@ import { AnalysisModule } from './modules/analysis/analysis.module';
 import { CustomerOperationsModule } from './modules/customer-operations/customer-operations.module';
 import { AnnouncementsModule } from './modules/announcements/announcements.module';
 import { WorkbenchModule } from './modules/workbench/workbench.module';
+import { TenantsModule } from './modules/tenants/tenants.module';
 
 import { LicenseGuard } from './modules/license/license.guard';
 import { JwtAuthGuard } from './common/guards/jwt-auth.guard';
@@ -69,6 +70,7 @@ import { TenantMiddleware } from './common/tenant';
     CustomerOperationsModule,
     AnnouncementsModule,
     WorkbenchModule,
+    TenantsModule,
     TicketsModule,
     SettingsModule,
     SeedsModule,

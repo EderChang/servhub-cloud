@@ -19,11 +19,19 @@ import {
 import { Public } from '../../common/decorators/public.decorator';
 import { CurrentUser, AuthenticatedUser } from '../../common/decorators/current-user.decorator';
 import { RequirePermissions } from '../../common/decorators/permissions.decorator';
+import { isMultiTenant } from '../../common/tenant';
 
 @ApiTags('认证')
 @Controller('auth')
 export class AuthController {
   constructor(private readonly authService: AuthService) {}
+
+  @Public()
+  @Get('tenant-mode')
+  @ApiOperation({ summary: '运行模式：是否多租户（登录页据此决定是否显示租户标识）' })
+  async tenantMode() {
+    return { multi: isMultiTenant() };
+  }
 
   @Public()
   @Post('login')

@@ -6,7 +6,8 @@ import { toJsonString } from '../../common/utils';
 import * as argon2 from 'argon2';
 
 // admin 角色拥有的全部权限实体（新增模块时在此补充，增量同步逻辑会自动补权）
-const ADMIN_PERMISSION_ENTITIES = [
+// 导出供租户开通（tenants.service）复用，保证新租户的管理员权限与主租户一致
+export const ADMIN_PERMISSION_ENTITIES = [
   'Ticket', 'Customer', 'User', 'Role', 'Team', 'Entity', 'Workflow',
   'ApiUser', 'Activity', 'Attachment', 'Notification', 'Comment', 'Setting',
   'BiDashboard', 'BiDashboardLayout', 'BiConfig',
@@ -18,7 +19,7 @@ const ADMIN_PERMISSION_ENTITIES = [
   'PerformanceSettlement', 'RiskControl',
   'Approval', 'KnowledgeBase', 'Training', 'Announcement',
 ];
-const ADMIN_PERMISSION_ACTIONS = ['create', 'read', 'update', 'delete', 'export', 'assign', 'share'];
+export const ADMIN_PERMISSION_ACTIONS = ['create', 'read', 'update', 'delete', 'export', 'assign', 'share'];
 
 @Injectable()
 export class SeedsService implements OnModuleInit {

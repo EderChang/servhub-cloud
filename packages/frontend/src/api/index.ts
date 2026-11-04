@@ -3600,3 +3600,71 @@ export const announcementsApi = {
 
 export * from './customerOperations';
 export * from './training';
+
+// ─────────────── 多租户（平台租户管理，仅 DEPLOY_MODE=multi 时可用） ───────────────
+
+export interface TenantSummary {
+  id: string;
+  code: string;
+  name: string;
+  status: 'active' | 'suspended' | 'archived' | string;
+  createdAt: string;
+  updatedAt: string;
+  subscription: {
+    plan: string;
+    seatsLimit: number;
+    modules: string[];
+    status: string;
+    expiresAt: string | null;
+  } | null;
+  activeUsers: number;
+}
+
+export interface CreateTenantResult {
+  id: string;
+  code: string;
+  name: string;
+  status: string;
+  createdAt: string;
+  subscription: { plan: string; seatsLimit: number; expiresAt: string | null };
+  admin: { username: string; password: string; generated: boolean };
+}
+
+export const tenantsApi = {
+  /** 运行模式探测：登录页据此决定是否显示租户标识输入 */
+  mode: () => request<{ multi: boolean }>({ method: 'GET', url: '/auth/tenant-mode' }),
+  list: () => request<TenantSummary[]>({ method: 'GET', url: '/tenants' }),
+  create: (data: {
+    code: string;
+    name: string;
+    plan?: string;
+    seatsLimit?: number;
+    expiresAt?: string;
+    adminUsername?: string;
+    adminPassword?: string;
+    adminEmail?: string;
+  }) => request<CreateTenantResult>({ method: 'POST', url: '/tenants', data }),
+  update: (id: string, data: { name?: string; status?: string }) =>
+    request<TenantSummary>({ method: 'PATCH', url: `/tenants/${id}`, data }),
+  updateSubscription: (
+    id: string,
+    data: {
+      plan?: string;
+      seatsLimit?: number;
+      modules?: string;
+      status?: string;
+      expiresAt?: string;
+    },
+  ) =>
+    request<TenantSummary['subscription']>({
+      method: 'PATCH',
+      url: `/tenants/${id}/subscription`,
+      data,
+    }),
+  resetAdminPassword: (id: string, newPassword?: string) =>
+    request<{ username: string; password: string; generated: boolean }>({
+      method: 'POST',
+      url: `/tenants/${id}/reset-admin-password`,
+      data: { newPassword },
+    }),
+};

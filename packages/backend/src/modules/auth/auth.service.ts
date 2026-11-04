@@ -17,6 +17,13 @@ import * as argon2 from 'argon2';
 import { createHash, randomBytes } from 'crypto';
 import { SettingsService } from '../settings/settings.service';
 import { TwoFactorService, type TwoFactorMethod } from './two-factor.service';
+import {
+  currentTenantId,
+  currentTenantStore,
+  isMultiTenant,
+  runAsPlatform,
+  setCurrentTenantId,
+} from '../../common/tenant';
 
 type UserWithRoles = {
   id: string;
@@ -38,6 +45,16 @@ type UserWithRoles = {
 type LoginFailureState = {
   failures: number;
   resetAt: number;
+};
+
+/** 登录候选账号：含密码哈希与两步验证状态（findLoginUser 的命中结果） */
+type LoginCandidate = UserWithRoles & {
+  passwordHash: string;
+  status: string;
+  twoFactorEnabled: boolean;
+  twoFactorConfirmedAt: Date | null;
+  twoFactorSecret: string | null;
+  twoFactorMethod: string | null;
 };
 
 @Injectable()
@@ -83,38 +100,22 @@ export class AuthService implements OnModuleInit {
     const username = dto.username.trim();
     const loginIp = this.getLoginClientIp(request);
     this.assertLoginRateLimit(username, loginIp);
-    const user = await this.prisma.user.findFirst({
-      where: { username },
-      include: {
-        roles: {
-          include: {
-            role: {
-              include: { permissions: true },
-            },
-          },
-        },
-      },
-    });
 
-    if (!user || user.deletedAt) {
+    const resolved = await this.findLoginUser(username, dto.password);
+    if (!resolved) {
       this.recordLoginFailure(username, loginIp);
       throw new UnauthorizedException('用户名或密码错误');
     }
+    if ('ambiguous' in resolved) {
+      this.recordLoginFailure(username, loginIp);
+      throw new UnauthorizedException(
+        '该账号同时存在于多个租户，请在登录时填写租户标识后重试',
+      );
+    }
+    const user = resolved;
     if (user.status !== 'active') {
       this.recordLoginFailure(username, loginIp);
       throw new UnauthorizedException('账号已被禁用');
-    }
-
-    let passwordValid = false;
-    try {
-      passwordValid = await argon2.verify(user.passwordHash, dto.password);
-    } catch {
-      // 避免历史异常哈希导致登录接口 500；统一按凭据错误处理。
-      passwordValid = false;
-    }
-    if (!passwordValid) {
-      this.recordLoginFailure(username, loginIp);
-      throw new UnauthorizedException('用户名或密码错误');
     }
     this.usernameLoginFailures.delete(this.normalizeLoginKey(username));
 
@@ -243,6 +244,12 @@ export class AuthService implements OnModuleInit {
     dto: { deviceId?: string },
     policy: Awaited<ReturnType<SettingsService['getSessionSecuritySettings']>>,
   ) {
+    // 2FA 二次验证 / 强制绑定等路径走到这里时，请求上下文可能仍是解析阶段的
+    // 猜测租户（_default）；会话与刷新令牌必须落在用户真实租户，这里统一校正。
+    if (isMultiTenant() && user.tenantId && user.tenantId !== currentTenantId()) {
+      setCurrentTenantId(user.tenantId, 'token');
+    }
+
     const tokens = await this.generateTokens(user, {
       deviceId: dto.deviceId,
       sessionValidityDays: policy.sessionValidityDays,
@@ -285,6 +292,70 @@ export class AuthService implements OnModuleInit {
     if (!name || !domain) return '';
     const head = name.slice(0, Math.min(2, name.length));
     return `${head}${'*'.repeat(Math.max(1, name.length - head.length))}@${domain}`;
+  }
+
+  /**
+   * 登录用户查找：multi 模式下解析租户并用密码校验消歧。
+   *
+   * 请求头/子域名已给出租户时（登录页填了租户标识），只在该租户内查找；
+   * 未给标识时跨租户收集同名账号，用密码校验消歧：
+   *   - 恰好一个通过 → 命中，并把请求上下文切到该用户真实租户
+   *     （后续 issueSession 写会话、登出踢旧会话都落在正确租户）；
+   *   - 多个通过 → ambiguous，要求填写租户标识，不泄露具体有哪些租户；
+   *   - 零个 → 按用户名或密码错误处理。
+   *
+   * single 模式维持原有行为：当前租户（恒为 _default）内查找。
+   */
+  private async findLoginUser(
+    username: string,
+    password: string,
+  ): Promise<
+    | { ambiguous: true }
+    | LoginCandidate
+    | null
+  > {
+    const include = {
+      roles: { include: { role: { include: { permissions: true } } } },
+    } as const;
+
+    const candidates: LoginCandidate[] = [];
+
+    const crossTenant =
+      isMultiTenant() &&
+      currentTenantId() === '_default' &&
+      currentTenantStore().source === 'explicit';
+
+    if (crossTenant) {
+      const rows = await runAsPlatform(() =>
+        this.prisma.user.findMany({ where: { username, deletedAt: null }, include }),
+      );
+      candidates.push(...rows);
+    } else {
+      const row = await this.prisma.user.findFirst({
+        where: { username, deletedAt: null },
+        include,
+      });
+      if (row) candidates.push(row);
+    }
+
+    const matches: LoginCandidate[] = [];
+    for (const row of candidates) {
+      try {
+        if (await argon2.verify(row.passwordHash, password)) matches.push(row);
+      } catch {
+        // 历史异常哈希按凭据错误处理，避免登录接口 500
+      }
+    }
+
+    if (matches.length === 0) return null;
+    if (matches.length > 1) return { ambiguous: true };
+
+    const user = matches[0];
+    // 命中后把上下文切到该用户的真实租户，覆盖解析阶段的猜测值
+    if (isMultiTenant() && user.tenantId) {
+      setCurrentTenantId(user.tenantId, 'token');
+    }
+    return user;
   }
 
   private async loadUserWithRoles(userId: string) {
