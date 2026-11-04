@@ -1633,10 +1633,13 @@ export class LicenseService implements OnModuleInit {
         serverTime: new Date().toISOString(),
         nodeEnv: process.env.NODE_ENV ?? 'development',
       },
-      // 席位口径：有效账号（status=active 且未删除），与 SeatPolicyService 一致
-      activeAccounts: await this.prisma.user
-        .count({ where: { deletedAt: null, status: 'active' } })
-        .catch(() => 0),
+      // 席位口径：有效账号（status=active 且未删除），与 SeatPolicyService 一致。
+      // 实例授权是跨租户概念，这里必须绕过租户过滤，否则平台租户只看到自己那部分。
+      activeAccounts: await runAsPlatform(() =>
+        this.prisma.user
+          .count({ where: { deletedAt: null, status: 'active' } })
+          .catch(() => 0),
+      ),
     };
   }
 
