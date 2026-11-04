@@ -95,6 +95,19 @@ def port_free(port):
 
 
 def detect_lan_ip():
+    """优先返回公网 IP，取不到再回落内网 IP（安装向导要给出可访问地址）"""
+    configured = (os.environ.get("SERVHUB_PUBLIC_IP") or "").strip()
+    if configured:
+        return configured
+
+    try:
+        with urllib.request.urlopen("https://api.ipify.org", timeout=4) as response:
+            public_ip = response.read().decode("utf-8").strip()
+            if re.match(r"^\d{1,3}(\.\d{1,3}){3}$", public_ip):
+                return public_ip
+    except Exception:  # noqa: BLE001
+        pass
+
     try:
         with socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as sock:
             sock.connect(("8.8.8.8", 80))
