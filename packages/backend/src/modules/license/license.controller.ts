@@ -2,6 +2,7 @@ import { Controller, Get, Post, Body, HttpException, HttpStatus, Logger, Req } f
 import { ApiTags, ApiOperation } from '@nestjs/swagger';
 import type { Request } from 'express';
 import { Public } from '../../common/decorators/public.decorator';
+import { RequirePermissions } from '../../common/decorators/permissions.decorator';
 import { LicenseService } from './license.service';
 import { ActivateEmergencyLicenseDto, ActivateLicenseDto, UnlockLicenseConfigDto } from './dto';
 import { LicenseConfigLockService } from './license-config-lock.service';
@@ -43,6 +44,13 @@ export class LicenseController {
       }
       return { activated: false, status: 'config_invalid' as const };
     }
+  }
+
+  @ApiOperation({ summary: '授权运行时信息（激活码 / 席位 / 服务器 IP）' })
+  @RequirePermissions({ entity: 'Setting', action: 'read' })
+  @Get('runtime')
+  async runtime() {
+    return this.licenseService.getRuntimeInfo();
   }
 
   @Public()

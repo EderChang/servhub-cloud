@@ -269,7 +269,11 @@ export default function Login() {
     }
   };
 
-  const LoginFormPanel = () => (
+  // 注意：这里必须是「JSX 变量」而不是内部定义的组件。
+  // 若写成 const LoginFormPanel = () => (...)，每次父组件重渲染都会产生新的组件类型，
+  // React 会卸载并重建整棵子树 —— 输入框失焦、已输入的验证码被清空，
+  // 表现为「密码打着打着光标跳出去」「两步验证码要输好几遍」。
+  const loginFormPanel = (
     <div
       style={{
         flex: isMobile ? '0 0 auto' : '1 1 50%',
@@ -477,7 +481,7 @@ export default function Login() {
         }}
       >
         {brandPanel}
-        <LoginFormPanel />
+        {loginFormPanel}
       </div>
       <footer
         style={{

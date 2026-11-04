@@ -2,6 +2,7 @@ import { Module } from '@nestjs/common';
 import { BiModule } from '../bi/bi.module';
 import { SettingsModule } from '../settings/settings.module';
 import { ApprovalModule } from '../approval/approval.module';
+import { SeatModule } from '../seats/seat.module';
 import { HrmsController } from './hrms.controller';
 import { HrmsService } from './hrms.service';
 import { HrmsAttendanceService } from './hrms-attendance.service';
@@ -15,7 +16,7 @@ import {
 } from './hrms-management.controller';
 
 @Module({
-  imports: [BiModule, SettingsModule, ApprovalModule],
+  imports: [BiModule, SettingsModule, ApprovalModule, SeatModule],
   controllers: [
     HrmsController,
     HrmsManagementController,

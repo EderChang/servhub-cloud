@@ -10,8 +10,10 @@ import { ConfigService } from '@nestjs/config';
 import { PrismaService } from '../../prisma/prisma.service';
 import * as crypto from 'crypto';
 import * as os from 'os';
+import * as https from 'https';
 import * as fs from 'fs';
 import { LicenseConfigLockService } from './license-config-lock.service';
+import { runAsPlatform } from '../../common/tenant/tenant-context';
 import { LicenseAccountListResult, LicenseAccountResult, LicenseSdkService } from './license-sdk.service';
 import { TRUSTED_EMERGENCY_LICENSE_PUBLIC_KEYS } from './trusted-emergency-license-keys';
 
@@ -63,6 +65,26 @@ const EMERGENCY_DOMAIN = 'servhub-emergency-license:v1\n';
 const EMERGENCY_DURATION_DAYS = 7;
 const EMERGENCY_MAX_REDEEM_WINDOW_MS = 24 * 60 * 60 * 1000;
 const EMERGENCY_FUTURE_SKEW_MS = 5 * 60 * 1000;
+
+
+/** 激活码脱敏：保留首尾便于人工核对，中间隐藏 */
+function maskLicenseCode(code: string): string {
+  const value = (code ?? '').trim();
+  if (!value) return '';
+  if (value.length <= 16) return `${value.slice(0, 4)}****${value.slice(-4)}`;
+  return `${value.slice(0, 10)}********${value.slice(-8)}`;
+}
+
+/** 本机 IPv4 地址（不含回环），用于在设置页展示「授权服务器运行 IP」 */
+function listLocalIps(): string[] {
+  const result = new Set<string>();
+  for (const infos of Object.values(os.networkInterfaces())) {
+    for (const info of infos ?? []) {
+      if (info.family === 'IPv4' && !info.internal) result.add(info.address);
+    }
+  }
+  return Array.from(result);
+}
 
 @Injectable()
 export class LicenseService implements OnModuleInit {
@@ -903,15 +925,23 @@ export class LicenseService implements OnModuleInit {
     return license;
   }
 
+  /**
+   * 实例层席位校验。
+   *
+   * 计数口径与租户层保持一致：只统计「有效账号」（status=active 且未删除）。
+   * 停用账号即释放席位，避免客户因离职/换人导致席位被永久占死。
+   */
   async assertAccountCapacity(): Promise<void> {
     const license = await this.getActiveLicenseForAccountOperation();
-    const usedSeats = await this.prisma.user.count({
-      where: { deletedAt: null },
-    });
+    // 实例授权管的是整套部署的有效坐席，必须跨租户统计：
+    // 直接 count 会被租户中间件加上 tenantId 过滤，只算当前租户，导致总量被打穿。
+    const usedSeats = await runAsPlatform(() =>
+      this.prisma.user.count({ where: { deletedAt: null, status: 'active' } }),
+    );
     if (license.seatsLimit <= 0 || usedSeats >= license.seatsLimit) {
       throw new ConflictException({
         code: 'LICENSE_SEAT_LIMIT_REACHED',
-        message: `授权账号数已达上限（${usedSeats}/${license.seatsLimit}），无法创建更多账号`,
+        message: `授权席位已用完（${usedSeats}/${license.seatsLimit} 个有效坐席），请停用不用的账号或升级授权`,
       });
     }
   }
@@ -1547,4 +1577,108 @@ export class LicenseService implements OnModuleInit {
         : 0,
     };
   }
+  // ─────────────── 授权运行时信息（设置页展示） ───────────────
+
+  /** 出口 IP 缓存，避免每次打开设置页都外呼 */
+  private outboundIpCache: { value: string | null; at: number } | null = null;
+
+  /**
+   * 当前实例的授权运行状态。
+   *
+   * 与公开的 /license/status 的区别：这里包含激活码、设备标识与服务器地址，
+   * 只允许具备 Setting:read 权限的管理员读取。
+   */
+  async getRuntimeInfo() {
+    let status: Awaited<ReturnType<LicenseService['getStatus']>> | null = null;
+    try {
+      status = await this.getStatus();
+    } catch {
+      status = null;
+    }
+
+    const record = await this.prisma.systemLicense
+      .findFirst({ where: { id: 'default' } })
+      .catch(() => null);
+    const fileLicense = this.loadLicenseFromFile();
+    const licenseCode = record?.token ?? fileLicense?.token ?? '';
+    const quota = status && 'seatLimit' in status
+      ? {
+          limit: Number((status as { seatLimit?: number }).seatLimit ?? 0),
+          used: Number((status as { usedSeats?: number }).usedSeats ?? 0),
+          remaining: Number((status as { remainingSeats?: number }).remainingSeats ?? 0),
+        }
+      : { limit: record?.seatsLimit ?? 0, used: 0, remaining: 0 };
+
+    return {
+      activated: Boolean(status?.activated),
+      status: status?.status ?? 'unknown',
+      codeType: (status as { codeType?: string } | null)?.codeType ?? record?.codeType ?? null,
+      seats: quota,
+      expiresAt:
+        (status as { expiresAt?: string } | null)?.expiresAt ??
+        record?.expiresAt?.toISOString() ??
+        null,
+      expiresInDays:
+        (status as { expiresInDays?: number } | null)?.expiresInDays ?? null,
+      activatedAt: record?.activatedAt?.toISOString() ?? null,
+      lastHeartbeatAt: record?.lastHeartbeatAt?.toISOString() ?? null,
+      deviceId: record?.deviceId ?? null,
+      instanceId: record?.instanceId ?? null,
+      licenseCode,
+      licenseCodeMasked: maskLicenseCode(licenseCode),
+      server: {
+        licenseBaseUrl: this.config.get<string>('LICENSE_BASE_URL') ?? '',
+        outboundIp: await this.resolveOutboundIp(),
+        localIps: listLocalIps(),
+        serverTime: new Date().toISOString(),
+        nodeEnv: process.env.NODE_ENV ?? 'development',
+      },
+      // 席位口径：有效账号（status=active 且未删除），与 SeatPolicyService 一致
+      activeAccounts: await this.prisma.user
+        .count({ where: { deletedAt: null, status: 'active' } })
+        .catch(() => 0),
+    };
+  }
+
+  /** 服务器出口 IP：优先环境变量，其次外呼公共服务，失败不影响页面 */
+  private async resolveOutboundIp(): Promise<string | null> {
+    const configured =
+      process.env.LICENSE_PUBLIC_IP?.trim() || process.env.SERVER_PUBLIC_IP?.trim();
+    if (configured) return configured;
+
+    const now = Date.now();
+    if (this.outboundIpCache && now - this.outboundIpCache.at < 10 * 60 * 1000) {
+      return this.outboundIpCache.value;
+    }
+
+    const value = await new Promise<string | null>((resolve) => {
+      const req = https.get(
+        'https://api.ipify.org?format=json',
+        { timeout: 4000 },
+        (res) => {
+          let body = '';
+          res.on('data', (chunk) => {
+            body += chunk;
+          });
+          res.on('end', () => {
+            try {
+              const ip = JSON.parse(body)?.ip;
+              resolve(typeof ip === 'string' ? ip : null);
+            } catch {
+              resolve(null);
+            }
+          });
+        },
+      );
+      req.on('timeout', () => {
+        req.destroy();
+        resolve(null);
+      });
+      req.on('error', () => resolve(null));
+    });
+
+    this.outboundIpCache = { value, at: now };
+    return value;
+  }
+
 }

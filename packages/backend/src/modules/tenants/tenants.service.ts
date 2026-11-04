@@ -6,11 +6,8 @@ import {
   NotFoundException,
 } from '@nestjs/common';
 import { PrismaService } from '../../prisma/prisma.service';
-import {
-  isMultiTenant,
-  runAsPlatform,
-  runWithTenant,
-} from '../../common/tenant';
+import { isMultiTenant, runAsPlatform, runWithTenant } from '../../common/tenant';
+import { SeatPolicyService } from '../seats/seat-policy.service';
 import {
   ADMIN_PERMISSION_ACTIONS,
   ADMIN_PERMISSION_ENTITIES,
@@ -56,7 +53,10 @@ function randomPassword(): string {
 export class TenantsService {
   private readonly logger = new Logger(TenantsService.name);
 
-  constructor(private readonly prisma: PrismaService) {}
+  constructor(
+    private readonly prisma: PrismaService,
+    private readonly seatPolicy: SeatPolicyService,
+  ) {}
 
   /** 租户列表 + 订阅 + 席位用量。Tenant/TenantSubscription 是平台表，天然不被租户过滤。 */
   async list(): Promise<TenantSummary[]> {
@@ -439,37 +439,16 @@ export class TenantsService {
       }
     }
 
+    // 停用账号恢复为有效账号会重新占用席位，必须先校验上限
+    if (status === 'active') {
+      await this.seatPolicy.assertCanActivateAccount(id, userId);
+    }
+
     await runAsPlatform(() =>
       this.prisma.user.update({ where: { id: userId }, data: { status } }),
     );
     this.logger.log(`租户 ${id} 账号 ${user.username} 状态改为 ${status}`);
     return { id: userId, status };
-  }
-
-  /**
-   * 席位校验：multi 模式下新建账号不得超过订阅席位。
-   * single 模式不限制 —— 私有化部署的席位由实例授权（LicenseService）负责。
-   */
-  async assertSeatAvailable(tenantId: string): Promise<void> {
-    if (!isMultiTenant()) return;
-    const subscription = await runAsPlatform(() =>
-      this.prisma.tenantSubscription.findFirst({
-        where: { tenantId },
-        select: { seatsLimit: true, plan: true },
-      }),
-    );
-    if (!subscription || subscription.seatsLimit <= 0) return;
-
-    const used = await runAsPlatform(() =>
-      this.prisma.user.count({
-        where: { tenantId, deletedAt: null, status: 'active' },
-      }),
-    );
-    if (used >= subscription.seatsLimit) {
-      throw new BadRequestException(
-        `席位已用完（${used}/${subscription.seatsLimit}），请在「平台管理 → 租户详情」调整席位上限`,
-      );
-    }
   }
 
   // ─────────────── 内部 ───────────────

@@ -3780,3 +3780,32 @@ export const tenantsApiDetail = {
       data: { status },
     }),
 };
+
+// ─────────────── 授权运行时信息（设置页「授权管理」） ───────────────
+
+export interface LicenseRuntime {
+  activated: boolean;
+  status: string;
+  codeType: string | null;
+  seats: { limit: number; used: number; remaining: number };
+  expiresAt: string | null;
+  expiresInDays: number | null;
+  activatedAt: string | null;
+  lastHeartbeatAt: string | null;
+  deviceId: string | null;
+  instanceId: string | null;
+  licenseCode: string;
+  licenseCodeMasked: string;
+  server: {
+    licenseBaseUrl: string;
+    outboundIp: string | null;
+    localIps: string[];
+    serverTime: string;
+    nodeEnv: string;
+  };
+  activeAccounts: number;
+}
+
+export const licenseRuntimeApi = {
+  get: () => request<LicenseRuntime>({ method: 'GET', url: '/license/runtime' }),
+};

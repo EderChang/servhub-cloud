@@ -2,17 +2,32 @@ import { useCallback, useEffect, useState } from 'react';
 import {
   Alert,
   Button,
+  Card,
   Descriptions,
+  Divider,
   Space,
   Spin,
   Tag,
+  Tooltip,
   Typography,
   message,
 } from 'antd';
-import { CloudSyncOutlined, ReloadOutlined } from '@ant-design/icons';
-import { licenseApi, type LicenseStatus } from '../../api';
+import {
+  CloudSyncOutlined,
+  CopyOutlined,
+  EyeInvisibleOutlined,
+  EyeOutlined,
+  GlobalOutlined,
+  ReloadOutlined,
+} from '@ant-design/icons';
+import {
+  licenseApi,
+  licenseRuntimeApi,
+  type LicenseRuntime,
+  type LicenseStatus,
+} from '../../api';
 
-const { Text } = Typography;
+const { Text, Paragraph } = Typography;
 
 const STATUS_TAG_MAP: Record<string, { color: string; label: string }> = {
   active: { color: 'green', label: '已激活' },
@@ -20,21 +35,52 @@ const STATUS_TAG_MAP: Record<string, { color: string; label: string }> = {
   revoked: { color: 'red', label: '已撤销' },
   none: { color: 'default', label: '未激活' },
   config_invalid: { color: 'red', label: '配置异常' },
+  config_locked: { color: 'red', label: '配置已锁定' },
+  unknown: { color: 'default', label: '未知' },
 };
+
+const CODE_TYPE_LABEL: Record<string, string> = {
+  subscription: '订阅授权',
+  perpetual: '永久授权',
+  trial: '试用授权',
+  emergency: '应急离线码',
+};
+
+function formatTime(value?: string | null): string {
+  if (!value) return '—';
+  const date = new Date(value);
+  if (Number.isNaN(date.getTime())) return '—';
+  return date.toLocaleString('zh-CN');
+}
 
 export default function LicenseSettingsPanel() {
   const [loading, setLoading] = useState(false);
   const [syncing, setSyncing] = useState(false);
   const [status, setStatus] = useState<LicenseStatus | null>(null);
+  const [runtime, setRuntime] = useState<LicenseRuntime | null>(null);
+  const [runtimeError, setRuntimeError] = useState<string | null>(null);
   const [syncMsg, setSyncMsg] = useState<string | null>(null);
+  const [revealCode, setRevealCode] = useState(false);
 
   const load = useCallback(async () => {
     setLoading(true);
     try {
-      const s = await licenseApi.getStatus();
-      setStatus(s);
-    } catch {
-      setStatus(null);
+      // 公开状态与管理员运行时信息并行取：前者失败不影响后者
+      const [publicStatus, runtimeInfo] = await Promise.all([
+        licenseApi.getStatus().catch(() => null),
+        licenseRuntimeApi
+          .get()
+          .then((value) => {
+            setRuntimeError(null);
+            return value;
+          })
+          .catch((error) => {
+            setRuntimeError(error instanceof Error ? error.message : '授权信息读取失败');
+            return null;
+          }),
+      ]);
+      setStatus(publicStatus);
+      setRuntime(runtimeInfo);
     } finally {
       setLoading(false);
     }
@@ -69,10 +115,26 @@ export default function LicenseSettingsPanel() {
     }
   };
 
-  const tag = status ? (STATUS_TAG_MAP[status.status] || STATUS_TAG_MAP.none) : STATUS_TAG_MAP.none;
+  const copy = useCallback(
+    (text: string, label = '内容') => {
+      if (!text) return;
+      void navigator.clipboard?.writeText(text).then(
+        () => message.success(`${label}已复制`),
+        () => message.warning('复制失败，请手动选择'),
+      );
+    },
+    [],
+  );
+
+  const statusKey = runtime?.status ?? status?.status ?? 'none';
+  const tag = STATUS_TAG_MAP[statusKey] ?? STATUS_TAG_MAP.unknown;
+  const codeType = runtime?.codeType ?? status?.codeType;
+  const seatLimit = runtime?.seats.limit ?? status?.seatsLimit ?? 0;
+  const usedSeats = runtime?.seats.used ?? status?.usedSeats ?? 0;
+  const activeAccounts = runtime?.activeAccounts ?? usedSeats;
 
   return (
-    <div style={{ maxWidth: 720 }}>
+    <div style={{ maxWidth: 860 }}>
       <div
         style={{
           display: 'flex',
@@ -85,9 +147,11 @@ export default function LicenseSettingsPanel() {
       >
         <div>
           <Typography.Title level={5} style={{ margin: 0 }}>
-            授权状态
+            授权与激活
           </Typography.Title>
-          <Text type="secondary">同步云端授权信息，确认激活状态是否一致</Text>
+          <Text type="secondary">
+            查看当前实例使用的激活码、席位占用与授权服务器运行状态
+          </Text>
         </div>
         <Space>
           <Button icon={<ReloadOutlined />} onClick={load} loading={loading}>
@@ -115,40 +179,135 @@ export default function LicenseSettingsPanel() {
         />
       )}
 
+      {runtimeError && (
+        <Alert
+          showIcon
+          type="error"
+          style={{ marginBottom: 16 }}
+          message="授权运行时信息读取失败"
+          description={runtimeError}
+        />
+      )}
+
       <Spin spinning={loading}>
-        {status ? (
+        <Card size="small" title="授权概况" style={{ marginBottom: 16 }}>
           <Descriptions bordered column={1} size="small">
             <Descriptions.Item label="激活状态">
-              <Tag color={tag.color}>{tag.label}</Tag>
+              <Space size={8}>
+                <Tag color={tag.color}>{tag.label}</Tag>
+                {runtime && !runtime.activated && (
+                  <Text type="secondary" style={{ fontSize: 12 }}>
+                    系统当前未激活，新建账号会受席位限制
+                  </Text>
+                )}
+              </Space>
             </Descriptions.Item>
-            {status.codeType && (
-              <Descriptions.Item label="授权类型">{status.codeType}</Descriptions.Item>
-            )}
-            {status.seatsLimit != null && (
-              <Descriptions.Item label="账号配额">
-                {status.usedSeats ?? 0} / {status.seatsLimit}
-                {status.remainingSeats != null ? `（剩余 ${status.remainingSeats}）` : ''}
-              </Descriptions.Item>
-            )}
-            {status.expiresAt && (
-              <Descriptions.Item label="到期时间">
-                {new Date(status.expiresAt).toLocaleString('zh-CN')}
-              </Descriptions.Item>
-            )}
-            {status.expiresInDays != null && status.activated && (
-              <Descriptions.Item label="剩余天数">
-                {status.expiresInDays > 0 ? `${status.expiresInDays} 天` : '已到期'}
-              </Descriptions.Item>
-            )}
+            <Descriptions.Item label="授权类型">
+              {codeType ? CODE_TYPE_LABEL[codeType] ?? codeType : '—'}
+            </Descriptions.Item>
+            <Descriptions.Item label="激活码">
+              {runtime?.licenseCode ? (
+                <Space size={6} wrap>
+                  <Text code style={{ wordBreak: 'break-all' }}>
+                    {revealCode ? runtime.licenseCode : runtime.licenseCodeMasked}
+                  </Text>
+                  <Tooltip title={revealCode ? '隐藏激活码' : '显示完整激活码'}>
+                    <Button
+                      type="text"
+                      size="small"
+                      icon={revealCode ? <EyeInvisibleOutlined /> : <EyeOutlined />}
+                      onClick={() => setRevealCode((value) => !value)}
+                    />
+                  </Tooltip>
+                  <Button
+                    type="text"
+                    size="small"
+                    icon={<CopyOutlined />}
+                    onClick={() => copy(runtime.licenseCode, '激活码')}
+                  />
+                </Space>
+              ) : (
+                <Text type="secondary">未绑定激活码</Text>
+              )}
+            </Descriptions.Item>
+            <Descriptions.Item label="席位占用">
+              <Space size={12} wrap>
+                <Text>
+                  {usedSeats} / {seatLimit || '不限'}
+                </Text>
+                <Text type="secondary" style={{ fontSize: 12 }}>
+                  有效账号 {activeAccounts} 个（停用账号不占席位）
+                </Text>
+              </Space>
+            </Descriptions.Item>
+            <Descriptions.Item label="到期时间">
+              {formatTime(runtime?.expiresAt ?? status?.expiresAt)}
+              {runtime?.expiresInDays != null && runtime.activated && (
+                <Text type="secondary" style={{ marginLeft: 8, fontSize: 12 }}>
+                  （剩余 {runtime.expiresInDays} 天）
+                </Text>
+              )}
+            </Descriptions.Item>
+            <Descriptions.Item label="激活时间">
+              {formatTime(runtime?.activatedAt)}
+            </Descriptions.Item>
+            <Descriptions.Item label="最近心跳">
+              {formatTime(runtime?.lastHeartbeatAt)}
+            </Descriptions.Item>
           </Descriptions>
-        ) : (
-          <Alert
-            type="info"
-            showIcon
-            message="暂无授权信息"
-            description="系统尚未激活，请先在激活页面输入激活码。"
-          />
-        )}
+        </Card>
+
+        <Card size="small" title="授权服务器">
+          <Descriptions bordered column={1} size="small">
+            <Descriptions.Item label="服务器地址">
+              {runtime?.server.licenseBaseUrl ? (
+                <Text code>{runtime.server.licenseBaseUrl}</Text>
+              ) : (
+                <Text type="secondary">未配置 LICENSE_BASE_URL</Text>
+              )}
+            </Descriptions.Item>
+            <Descriptions.Item label="运行 IP">
+              <Space size={8} wrap>
+                <GlobalOutlined style={{ color: '#1677ff' }} />
+                <Text strong>{runtime?.server.outboundIp ?? '未获取到公网 IP'}</Text>
+                {runtime?.server.outboundIp && (
+                  <Button
+                    type="text"
+                    size="small"
+                    icon={<CopyOutlined />}
+                    onClick={() => copy(runtime.server.outboundIp!, 'IP')}
+                  />
+                )}
+                {runtime?.server.localIps?.length ? (
+                  <Text type="secondary" style={{ fontSize: 12 }}>
+                    内网：{runtime.server.localIps.join('、')}
+                  </Text>
+                ) : null}
+              </Space>
+            </Descriptions.Item>
+            <Descriptions.Item label="服务器时间">
+              {formatTime(runtime?.server.serverTime)}
+              <Text type="secondary" style={{ marginLeft: 8, fontSize: 12 }}>
+                {runtime?.server.nodeEnv ? `运行环境 ${runtime.server.nodeEnv}` : ''}
+              </Text>
+            </Descriptions.Item>
+            <Descriptions.Item label="实例标识">
+              <Space direction="vertical" size={2}>
+                <Text copyable={Boolean(runtime?.instanceId)} style={{ fontSize: 12 }}>
+                  实例：{runtime?.instanceId || '—'}
+                </Text>
+                <Text copyable={Boolean(runtime?.deviceId)} style={{ fontSize: 12 }}>
+                  设备：{runtime?.deviceId || '—'}
+                </Text>
+              </Space>
+            </Descriptions.Item>
+          </Descriptions>
+          <Divider style={{ margin: '12px 0' }} />
+          <Paragraph type="secondary" style={{ fontSize: 12, margin: 0 }}>
+            运行 IP 为服务器出口地址（优先取 LICENSE_PUBLIC_IP 环境变量，未配置时通过公共接口探测并缓存 10 分钟）。
+            更换服务器或公网 IP 后，如激活码绑定了设备指纹，需要联系厂商重新签发。
+          </Paragraph>
+        </Card>
       </Spin>
     </div>
   );

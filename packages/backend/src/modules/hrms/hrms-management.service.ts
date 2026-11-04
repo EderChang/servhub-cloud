@@ -4,6 +4,7 @@ import { z } from 'zod';
 import * as argon2 from 'argon2';
 import * as XLSX from 'xlsx';
 import { PrismaService } from '../../prisma/prisma.service';
+import { SeatPolicyService } from '../seats/seat-policy.service';
 import { currentTenantId } from '../../common/tenant';
 import { AuthenticatedUser } from '../../common/decorators/current-user.decorator';
 import { HrmsAttendanceService, shanghaiDay } from './hrms-attendance.service';
@@ -53,6 +54,7 @@ function employeeWhere(filter: Filter): Prisma.HrmsEmployeeWhereInput {
 export class HrmsManagementService {
   constructor(
     private readonly prisma: PrismaService,
+    private readonly seatPolicy: SeatPolicyService,
     private readonly attendance: HrmsAttendanceService,
     private readonly leaveService: HrmsLeaveService,
   ) {}
@@ -447,6 +449,8 @@ export class HrmsManagementService {
         await tx.user.update({ where: { id: employee.userId }, data: { passwordHash: hash } });
         await tx.refreshToken.deleteMany({ where: { userId: employee.userId } });
       } else {
+        // 员工门户账号同样占用席位，必须与普通建号走同一准入判断
+        await this.seatPolicy.assertCanCreateAccount();
         const role = await tx.role.upsert({ where: { tenantId_name: { tenantId: currentTenantId(), name: 'hrms_employee' } }, create: { name: 'hrms_employee', label: '员工门户', dataScope: 'self', isSystem: true }, update: {} });
         const user = await tx.user.create({ data: { username: employee.employeeNo, email: `${employee.id}@hrms.local`, passwordHash: hash, firstName: employee.name, lastName: '', status: employee.isActive ? 'active' : 'inactive', roles: { create: { roleId: role.id } } } });
         await tx.hrmsEmployee.update({ where: { id }, data: { userId: user.id } });

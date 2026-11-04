@@ -3,6 +3,7 @@ import { TenantsController } from './tenants.controller';
 import { TenantsService } from './tenants.service';
 import { PlatformAdminGuard } from './platform-admin.guard';
 import { PlatformModule } from '../platform/platform.module';
+import { SeatModule } from '../seats/seat.module';
 
 /**
  * 平台租户管理模块。
@@ -12,7 +13,7 @@ import { PlatformModule } from '../platform/platform.module';
  * TenantsService 对外导出，供用户创建时校验租户席位上限。
  */
 @Module({
-  imports: [PlatformModule],
+  imports: [PlatformModule, SeatModule],
   controllers: [TenantsController],
   providers: [TenantsService, PlatformAdminGuard],
   exports: [TenantsService],
