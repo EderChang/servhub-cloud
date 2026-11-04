@@ -32,7 +32,6 @@ export class SeedsService implements OnModuleInit {
 
   async onModuleInit() {
     await this.run();
-    await this.runBiV2Seed();
     // 无论是否首次启动，都增量同步 admin 权限 + 必需基准数据，确保新增模块不会被遗漏
     await this.syncAdminPermissions();
     await this.ensureWorkHoursSetting();
@@ -53,7 +52,6 @@ export class SeedsService implements OnModuleInit {
       await this.prisma.$transaction(async (tx) => {
         await this.seedRoles(tx);
         await this.seedAdminUser(tx);
-        await this.seedTeams(tx);
         await this.seedTicketEntity(tx);
         await this.seedCustomerEntity(tx);
         await tx.setting.upsert({
@@ -202,23 +200,6 @@ private async seedAdminUser(tx: any) {
       });
     }
   }
-private async seedTeams(tx: any) {
-    const teams = [
-      { name: 'support', description: '客服支持团队' },
-      { name: 'dev', description: '开发团队' },
-    ];
-    for (const t of teams) {
-      const existing = await tx.team.findFirst({ where: { name: t.name } });
-      if (existing) {
-        await tx.team.update({
-          where: { id: existing.id },
-          data: { description: t.description },
-        });
-      } else {
-        await tx.team.create({ data: t });
-      }
-    }
-  }
 private async seedTicketEntity(tx: any) {
     const existing = await tx.entityDef.findFirst({ where: { name: 'Ticket' } });
     if (existing) return;
@@ -231,7 +212,6 @@ private async seedTicketEntity(tx: any) {
         labelPlural: '工单',
         description: '客户服务工单',
         icon: 'ticket',
-        color: '#1890ff',
         isSystem: true,
         isActive: true,
       },
@@ -380,7 +360,6 @@ private async seedCustomerEntity(tx: any) {
         labelPlural: '客户',
         description: '客户信息',
         icon: 'user',
-        color: '#52c41a',
         isSystem: true,
         isActive: true,
       },
@@ -525,166 +504,6 @@ private async seedCustomerEntity(tx: any) {
     }
   }
 
-  async runBiV2Seed(): Promise<void> {
-    const flag = await this.prisma.setting.findFirst({
-      where: { key: 'seed.bi.v2.completed' },
-    });
-    if (flag?.value === '1') {
-      return;
-    }
-
-    this.logger.log('🌱 开始初始化 BI V2 种子数据（店铺/字段映射/数据集/数据记录）...');
-
-    try {
-      await this.prisma.$transaction(async (tx) => {
-        await this.seedBiV2Data(tx);
-        await tx.setting.upsert({
-          where: { tenantId_key: { tenantId: currentTenantId(), key: 'seed.bi.v2.completed' } },
-          create: { key: 'seed.bi.v2.completed', value: '1', type: 'string' },
-          update: { value: '1' },
-        });
-      });
-      this.logger.log('✅ BI V2 种子数据初始化完成');
-    } catch (err) {
-      this.logger.error(`BI V2 种子数据初始化失败: ${err}`);
-    }
-  }
-
-  private async seedBiV2Data(tx: any) {
-    // 1. 创建店铺
-    const shops = [
-      { name: '天猫旗舰店', shopKey: 'tmall_flagship', platform: 'tmall' },
-      { name: '京东自营店', shopKey: 'jd_self', platform: 'jd' },
-    ];
-
-    const createdShops: Array<{ id: string; name: string; shopKey: string }> = [];
-    for (const shop of shops) {
-      const existing = await tx.biShop.findFirst({ where: { shopKey: shop.shopKey } });
-      if (existing) {
-        createdShops.push({ id: existing.id, name: existing.name, shopKey: existing.shopKey });
-        continue;
-      }
-      const created = await tx.biShop.create({
-        data: {
-          name: shop.name,
-          shopKey: shop.shopKey,
-          platform: shop.platform,
-          status: 'active',
-        },
-      });
-      createdShops.push({ id: created.id, name: created.name, shopKey: created.shopKey });
-    }
-
-    // 2. 创建字段映射（每个店铺 × 2 个看板类型）
-    const dashboardTypes = ['operation', 'service'];
-    const fieldMappings = [
-      { sourceField: '日期', targetField: 'date', fieldType: 'date', formatHint: 'YYYY-MM-DD', isRequired: true },
-      { sourceField: '展现量', targetField: 'impressions', fieldType: 'number' },
-      { sourceField: '点击量', targetField: 'clicks', fieldType: 'number' },
-      { sourceField: '成交金额', targetField: 'gmv', fieldType: 'number' },
-      { sourceField: '成交订单数', targetField: 'orders', fieldType: 'number' },
-      { sourceField: '转化数', targetField: 'conversions', fieldType: 'number' },
-    ];
-
-    for (const shop of createdShops) {
-      for (const dt of dashboardTypes) {
-        for (let i = 0; i < fieldMappings.length; i++) {
-          const fm = fieldMappings[i];
-          await tx.biFieldMapping.upsert({
-            where: {
-              shopId_dashboardType_sourceField: {
-                shopId: shop.id,
-                dashboardType: dt,
-                sourceField: fm.sourceField,
-              },
-            },
-            create: {
-              shopId: shop.id,
-              dashboardType: dt,
-              sourceField: fm.sourceField,
-              targetField: fm.targetField,
-              fieldType: fm.fieldType,
-              formatHint: fm.formatHint ?? null,
-              isRequired: fm.isRequired ?? false,
-              sortOrder: i,
-            },
-            update: {},
-          });
-        }
-      }
-    }
-
-    // 3. 创建天猫旗舰店的运营和客服示例数据
-    const tmallShop = createdShops.find((s) => s.shopKey === 'tmall_flagship');
-    if (!tmallShop) return;
-
-    const subjects = [
-      { subjectKey: 'product_001', subjectName: '主推商品' },
-      { subjectKey: 'product_002', subjectName: '新品商品' },
-      { subjectKey: 'product_003', subjectName: '常销商品' },
-    ];
-
-    for (const dt of dashboardTypes) {
-      const existingDataset = await tx.biDataset.findFirst({
-        where: { shopId: tmallShop.id, dashboardType: dt, name: `${dt}_demo_dataset` },
-      });
-      if (existingDataset) continue;
-
-      const dataset = await tx.biDataset.create({
-        data: {
-          shopId: tmallShop.id,
-          dashboardType: dt,
-          name: `${dt}_demo_dataset`,
-          sourceType: 'excel',
-          sourceName: `${dt}_demo.xlsx`,
-          rowCount: subjects.length * 7,
-          status: 'completed',
-        },
-      });
-
-      // 生成最近 7 天的数据
-      const now = new Date();
-      for (let dayOffset = 6; dayOffset >= 0; dayOffset--) {
-        const date = new Date(now);
-        date.setDate(date.getDate() - dayOffset);
-        date.setHours(0, 0, 0, 0);
-
-        for (const subject of subjects) {
-          // 生成有波动但合理的随机数据
-          const baseImpressions = 7500 + Math.random() * 30000;
-          const baseClicks = baseImpressions * (0.02 + Math.random() * 0.03);
-          const baseOrders = Math.floor(baseClicks * (0.03 + Math.random() * 0.04));
-          const baseConversions = Math.floor(baseOrders * 0.8);
-          const baseGmv = baseOrders * (80 + Math.random() * 240);
-
-          await tx.biDataRecord.create({
-            data: {
-              shopId: tmallShop.id,
-              datasetId: dataset.id,
-              recordDate: date,
-              subjectKey: subject.subjectKey,
-              subjectName: subject.subjectName,
-              groupKey: dt,
-              data: JSON.stringify({
-                impressions: Math.round(baseImpressions),
-                clicks: Math.round(baseClicks),
-                gmv: Math.round(baseGmv * 100) / 100,
-                orders: baseOrders,
-                conversions: baseConversions,
-              }),
-            },
-          });
-        }
-      }
-    }
-  }
-
-  /**
-   * 确保 WorkHoursSetting 基准行存在（SLA 工作时间计算的基础）。
-   * Prisma 模型里的 @default("default") 只在 create 时作为字段默认值生效，
-   * 数据库层不会自动插入 id='default' 的那一行，所以必须手动 upsert。
-   * 老库升级场景也会在此处被一次性修复。
-   */
   private async ensureWorkHoursSetting(): Promise<void> {
     try {
       const defaultRow = {

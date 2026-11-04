@@ -27,6 +27,9 @@ export class TrainingSeedService implements OnModuleInit {
   constructor(private readonly prisma: PrismaService) {}
 
   async onModuleInit() {
+    // 产品默认不携带任何展示内容（课程/题库/考试/社区帖）。
+    // 需要演示数据时显式设置 SEED_DEMO_DATA=true。
+    if (process.env.SEED_DEMO_DATA !== 'true') return;
     try {
       await this.seed();
     } catch (err) {
