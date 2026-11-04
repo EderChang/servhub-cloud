@@ -1,0 +1,360 @@
+import {
+  BadRequestException,
+  Injectable,
+  Logger,
+  OnModuleInit,
+} from '@nestjs/common';
+import * as fs from 'node:fs';
+import fsp from 'node:fs/promises';
+import * as path from 'node:path';
+import { PrismaService } from '../../prisma/prisma.service';
+import { runAsPlatform } from '../../common/tenant/tenant-context';
+import {
+  getCurrentStorageRoot,
+  setCurrentStorageRoot,
+} from '../../common/storage/storage-root';
+
+const STORAGE_ROOT_KEY = 'storage.root';
+const FORBIDDEN_PREFIXES = ['/proc', '/sys', '/dev', '/etc', '/bin', '/sbin', '/boot', '/usr', '/var/lib/docker'];
+
+export interface StorageInfo {
+  /** 当前生效的文件根目录（绝对路径） */
+  root: string;
+  /** 配置来源：platform=界面设置，env=环境变量，default=默认值 */
+  source: 'platform' | 'env' | 'default';
+  exists: boolean;
+  writable: boolean;
+  /** 磁盘容量（字节），statfs 不可用时为 null */
+  totalBytes: number | null;
+  freeBytes: number | null;
+  /** 根目录已占用（近似值，超过扫描上限会标记 truncated） */
+  usedBytes: number;
+  fileCount: number;
+  truncated: boolean;
+  /** 容器内检测到的可写挂载点，便于挂载数据盘后直接选择 */
+  mounts: Array<{ path: string; fs: string; totalBytes: number | null; freeBytes: number | null }>;
+  /** 运行在容器内时给出挂载提示 */
+  inContainer: boolean;
+  envRoot: string;
+}
+
+export interface MigrationState {
+  status: 'idle' | 'running' | 'done' | 'failed';
+  from?: string;
+  to?: string;
+  copiedFiles: number;
+  copiedBytes: number;
+  skippedFiles: number;
+  error?: string;
+  startedAt?: string;
+  finishedAt?: string;
+}
+
+@Injectable()
+export class StorageService implements OnModuleInit {
+  private readonly logger = new Logger(StorageService.name);
+  private migration: MigrationState = {
+    status: 'idle',
+    copiedFiles: 0,
+    copiedBytes: 0,
+    skippedFiles: 0,
+  };
+
+  constructor(private readonly prisma: PrismaService) {}
+
+  async onModuleInit(): Promise<void> {
+    const info = await this.resolveRoot();
+    setCurrentStorageRoot(info.root);
+    await fsp.mkdir(info.root, { recursive: true }).catch((error) => {
+      this.logger.error(`存储目录不可创建：${info.root}，${error instanceof Error ? error.message : error}`);
+    });
+    this.logger.log(`[storage] 文件根目录 ${info.root}（来源 ${info.source}）`);
+  }
+
+  /** 读取配置并解析出当前根目录 */
+  private async resolveRoot(): Promise<Pick<StorageInfo, 'root' | 'source' | 'envRoot'>> {
+    const envRoot = (process.env.STORAGE_ROOT || process.env.UPLOAD_DIR || '').trim();
+    let platformRoot = '';
+    try {
+      const row = await runAsPlatform(() =>
+        this.prisma.platformSetting.findFirst({
+          where: { key: STORAGE_ROOT_KEY },
+          select: { value: true },
+        }),
+      );
+      platformRoot = row?.value?.trim() || '';
+    } catch {
+      // 未执行迁移的老库：表不存在时按环境变量处理
+    }
+    if (platformRoot) {
+      return { root: path.resolve(platformRoot), source: 'platform', envRoot };
+    }
+    if (envRoot) {
+      return { root: path.resolve(envRoot), source: 'env', envRoot };
+    }
+    return { root: path.resolve('./uploads'), source: 'default', envRoot };
+  }
+
+  async getInfo(): Promise<StorageInfo> {
+    const resolved = await this.resolveRoot();
+    const root = resolved.root;
+    setCurrentStorageRoot(root);
+
+    const exists = fs.existsSync(root);
+    let writable = false;
+    if (exists) {
+      writable = await fsp
+        .access(root, fs.constants.W_OK)
+        .then(() => true)
+        .catch(() => false);
+    }
+
+    const disk = await statfsSafe(root);
+    const usage = await measureUsage(root);
+
+    return {
+      ...resolved,
+      exists,
+      writable,
+      totalBytes: disk?.totalBytes ?? null,
+      freeBytes: disk?.freeBytes ?? null,
+      usedBytes: usage.bytes,
+      fileCount: usage.files,
+      truncated: usage.truncated,
+      mounts: await listWritableMounts(),
+      inContainer: fs.existsSync('/.dockerenv'),
+    };
+  }
+
+  /** 校验候选目录：绝对路径、可创建、可写、非系统目录 */
+  async validate(target: string): Promise<{ ok: boolean; message: string; info?: StorageInfo }> {
+    const error = this.precheck(target);
+    if (error) throw new BadRequestException(error);
+
+    const absolute = path.resolve(target.trim());
+    try {
+      await fsp.mkdir(absolute, { recursive: true });
+      const probe = path.join(absolute, `.write-test-${process.pid}`);
+      await fsp.writeFile(probe, 'ok');
+      await fsp.rm(probe, { force: true });
+    } catch (cause) {
+      throw new BadRequestException(
+        `目录不可写：${cause instanceof Error ? cause.message : String(cause)}`,
+      );
+    }
+
+    const disk = await statfsSafe(absolute);
+    return {
+      ok: true,
+      message: '目录可用',
+      info: {
+        root: absolute,
+        source: 'platform',
+        exists: true,
+        writable: true,
+        totalBytes: disk?.totalBytes ?? null,
+        freeBytes: disk?.freeBytes ?? null,
+        usedBytes: 0,
+        fileCount: 0,
+        truncated: false,
+        mounts: [],
+        inContainer: fs.existsSync('/.dockerenv'),
+        envRoot: (process.env.STORAGE_ROOT || process.env.UPLOAD_DIR || '').trim(),
+      },
+    };
+  }
+
+  /**
+   * 修改文件根目录。
+   *
+   * migrate=true 时先把旧目录内容复制到新目录（不删除旧文件），
+   * 复制完成后再切换配置；复制在后台执行，可用 getMigration() 查询进度。
+   */
+  async setRoot(target: string, migrate: boolean): Promise<{ info: StorageInfo; migration?: MigrationState }> {
+    await this.validate(target);
+    const absolute = path.resolve(target.trim());
+    const current = await this.resolveRoot();
+
+    if (absolute === current.root) {
+      return { info: await this.getInfo() };
+    }
+
+    if (migrate) {
+      if (this.migration.status === 'running') {
+        throw new BadRequestException('已有迁移任务在进行，请等待完成');
+      }
+      this.startMigration(current.root, absolute);
+      return { info: await this.getInfo(), migration: { ...this.migration } };
+    }
+
+    await this.persistRoot(absolute);
+    setCurrentStorageRoot(absolute);
+    this.logger.log(`[storage] 文件根目录切换为 ${absolute}（未迁移历史文件）`);
+    return { info: await this.getInfo() };
+  }
+
+  private async persistRoot(absolute: string): Promise<void> {
+    await runAsPlatform(() =>
+      this.prisma.platformSetting.upsert({
+        where: { key: STORAGE_ROOT_KEY },
+        create: { key: STORAGE_ROOT_KEY, value: absolute },
+        update: { value: absolute },
+      }),
+    );
+  }
+
+  /** 复制旧目录到新目录，跳过同名同大小的文件，幂等可重跑 */
+  private startMigration(from: string, to: string): void {
+    this.migration = {
+      status: 'running',
+      from,
+      to,
+      copiedFiles: 0,
+      copiedBytes: 0,
+      skippedFiles: 0,
+      startedAt: new Date().toISOString(),
+    };
+
+    void (async () => {
+      try {
+        if (fs.existsSync(from)) {
+          await this.copyTree(from, to, 0);
+        }
+        await this.persistRoot(to);
+        setCurrentStorageRoot(to);
+        this.migration.status = 'done';
+        this.migration.finishedAt = new Date().toISOString();
+        this.logger.log(
+          `[storage] 迁移完成：${this.migration.copiedFiles} 个文件，跳过 ${this.migration.skippedFiles} 个`,
+        );
+      } catch (error) {
+        this.migration.status = 'failed';
+        this.migration.error = error instanceof Error ? error.message : String(error);
+        this.migration.finishedAt = new Date().toISOString();
+        this.logger.error(`[storage] 迁移失败：${this.migration.error}`);
+      }
+    })();
+  }
+
+  private async copyTree(from: string, to: string, depth: number): Promise<void> {
+    if (depth > 12) return; // 防御异常的目录层级
+    const entries = await fsp.readdir(from, { withFileTypes: true });
+    await fsp.mkdir(to, { recursive: true });
+    for (const entry of entries) {
+      const src = path.join(from, entry.name);
+      const dest = path.join(to, entry.name);
+      if (entry.isDirectory()) {
+        await this.copyTree(src, dest, depth + 1);
+      } else if (entry.isFile()) {
+        const stat = await fsp.stat(src);
+        const destStat = await fsp.stat(dest).catch(() => null);
+        if (destStat && destStat.size === stat.size) {
+          this.migration.skippedFiles += 1;
+          continue;
+        }
+        await fsp.copyFile(src, dest);
+        this.migration.copiedFiles += 1;
+        this.migration.copiedBytes += stat.size;
+      }
+    }
+  }
+
+  getMigration(): MigrationState {
+    return { ...this.migration };
+  }
+
+  private precheck(target?: string): string | null {
+    const value = (target || '').trim();
+    if (!value) return '请填写目录路径';
+    if (!path.isAbsolute(value)) return '请填写绝对路径，例如 /data/uploads';
+    const normalized = path.resolve(value);
+    if (normalized === '/') return '不能使用根目录，请指定子目录';
+    if (FORBIDDEN_PREFIXES.some((prefix) => normalized === prefix || normalized.startsWith(`${prefix}/`))) {
+      return `不能使用系统目录：${normalized}`;
+    }
+    return null;
+  }
+}
+
+/** statfs 不可用时返回 null，不影响页面展示 */
+async function statfsSafe(dir: string): Promise<{ totalBytes: number; freeBytes: number } | null> {
+  try {
+    const stats = await fsp.statfs(dir);
+    return {
+      totalBytes: Number(stats.blocks) * Number(stats.bsize),
+      freeBytes: Number(stats.bavail) * Number(stats.bsize),
+    };
+  } catch {
+    return null;
+  }
+}
+
+/** 统计目录占用（最多扫描 5 万个文件，避免大目录拖慢接口） */
+async function measureUsage(root: string): Promise<{ bytes: number; files: number; truncated: boolean }> {
+  if (!fs.existsSync(root)) return { bytes: 0, files: 0, truncated: false };
+  let bytes = 0;
+  let files = 0;
+  let truncated = false;
+  const stack = [root];
+  while (stack.length) {
+    const dir = stack.pop() as string;
+    let entries: fs.Dirent[];
+    try {
+      entries = await fsp.readdir(dir, { withFileTypes: true });
+    } catch {
+      continue;
+    }
+    for (const entry of entries) {
+      if (files >= 50_000) {
+        truncated = true;
+        break;
+      }
+      const full = path.join(dir, entry.name);
+      if (entry.isDirectory()) {
+        stack.push(full);
+      } else if (entry.isFile()) {
+        const stat = await fsp.stat(full).catch(() => null);
+        if (stat) {
+          bytes += stat.size;
+          files += 1;
+        }
+      }
+    }
+    if (truncated) break;
+  }
+  return { bytes, files, truncated };
+}
+
+/** 列出可写挂载点：客户挂载数据盘后可直接在下拉里选择 */
+async function listWritableMounts(): Promise<StorageInfo['mounts']> {
+  const result: StorageInfo['mounts'] = [];
+  try {
+    const raw = await fsp.readFile('/proc/mounts', 'utf8');
+    const seen = new Set<string>();
+    for (const line of raw.split('\n')) {
+      const [device, mountPoint, fsType] = line.split(' ');
+      if (!mountPoint || seen.has(mountPoint)) continue;
+      if (!mountPoint.startsWith('/')) continue;
+      if (['proc', 'sysfs', 'devpts', 'tmpfs', 'cgroup', 'cgroup2', 'mqueue', 'overlay'].includes(fsType)) continue;
+      if (FORBIDDEN_PREFIXES.some((prefix) => mountPoint === prefix || mountPoint.startsWith(`${prefix}/`))) continue;
+      if (mountPoint.startsWith('/var/lib/docker')) continue;
+      const writable = await fsp
+        .access(mountPoint, fs.constants.W_OK)
+        .then(() => true)
+        .catch(() => false);
+      if (!writable) continue;
+      seen.add(mountPoint);
+      const disk = await statfsSafe(mountPoint);
+      result.push({
+        path: mountPoint,
+        fs: `${fsType}`,
+        totalBytes: disk?.totalBytes ?? null,
+        freeBytes: disk?.freeBytes ?? null,
+      });
+      void device;
+    }
+  } catch {
+    // 非 Linux 或权限不足：返回空列表即可
+  }
+  return result.slice(0, 12);
+}

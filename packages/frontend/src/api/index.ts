@@ -3809,3 +3809,50 @@ export interface LicenseRuntime {
 export const licenseRuntimeApi = {
   get: () => request<LicenseRuntime>({ method: 'GET', url: '/license/runtime' }),
 };
+
+// ─────────────── 文件存储设置（实例级） ───────────────
+
+export interface StorageInfo {
+  root: string;
+  source: 'platform' | 'env' | 'default';
+  exists: boolean;
+  writable: boolean;
+  totalBytes: number | null;
+  freeBytes: number | null;
+  usedBytes: number;
+  fileCount: number;
+  truncated: boolean;
+  mounts: Array<{ path: string; fs: string; totalBytes: number | null; freeBytes: number | null }>;
+  inContainer: boolean;
+  envRoot: string;
+}
+
+export interface StorageMigrationState {
+  status: 'idle' | 'running' | 'done' | 'failed';
+  from?: string;
+  to?: string;
+  copiedFiles: number;
+  copiedBytes: number;
+  skippedFiles: number;
+  error?: string;
+  startedAt?: string;
+  finishedAt?: string;
+}
+
+export const storageApi = {
+  info: () => request<StorageInfo>({ method: 'GET', url: '/system/storage' }),
+  validate: (path: string) =>
+    request<{ ok: boolean; message: string; info?: StorageInfo }>({
+      method: 'POST',
+      url: '/system/storage/validate',
+      data: { path },
+    }),
+  set: (path: string, migrate: boolean) =>
+    request<{ info: StorageInfo; migration?: StorageMigrationState }>({
+      method: 'PUT',
+      url: '/system/storage',
+      data: { path, migrate },
+    }),
+  migration: () =>
+    request<StorageMigrationState>({ method: 'GET', url: '/system/storage/migration' }),
+};

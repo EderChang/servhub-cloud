@@ -33,6 +33,7 @@ import {
   SafetyCertificateOutlined,
   SafetyOutlined,
   BgColorsOutlined,
+  FolderOpenOutlined,
   ClockCircleOutlined,
 } from '@ant-design/icons';
 
@@ -42,6 +43,7 @@ import TicketReminderSettings from './TicketReminderSettings';
 import AttachmentSettingsPanel from './AttachmentSettingsPanel';
 import CleanupSettingsPanel from './CleanupSettingsPanel';
 import LicenseSettingsPanel from './LicenseSettingsPanel';
+import StorageSettingsPanel from './StorageSettingsPanel';
 import LegalSettingsPanel from './LegalSettingsPanel';
 import NotificationSoundSettingsPanel from './NotificationSoundSettingsPanel';
 import MailSettingsPanel from './MailSettingsPanel';
@@ -450,6 +452,16 @@ export default function Settings() {
               </Space>
             ),
             children: <LicenseSettingsPanel />,
+          },
+          {
+            key: 'storage',
+            label: (
+              <Space size={6}>
+                <FolderOpenOutlined />
+                存储设置
+              </Space>
+            ),
+            children: <StorageSettingsPanel />,
           },
           {
             key: 'advanced',

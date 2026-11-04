@@ -89,6 +89,9 @@ services:
     volumes:
       - uploads:/app/uploads
       - license_data:/app/data
+      # 数据盘挂载点：客户把 DATA_ROOT 指到自己的数据盘（如 /mnt/data），
+      # 再在「系统设置 → 存储设置」里把文件目录切到 /data/uploads
+      - ${DATA_ROOT:-./data}:/data
     secrets:
       - servhub_license_client_key
     logging: *servhub-logging

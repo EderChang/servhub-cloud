@@ -36,6 +36,7 @@ import { AnnouncementsModule } from './modules/announcements/announcements.modul
 import { WorkbenchModule } from './modules/workbench/workbench.module';
 import { TenantsModule } from './modules/tenants/tenants.module';
 import { PlatformModule } from './modules/platform/platform.module';
+import { StorageModule } from './modules/system/storage.module';
 
 import { LicenseGuard } from './modules/license/license.guard';
 import { JwtAuthGuard } from './common/guards/jwt-auth.guard';
@@ -73,6 +74,7 @@ import { TenantMiddleware } from './common/tenant';
     WorkbenchModule,
     TenantsModule,
     PlatformModule,
+    StorageModule,
     TicketsModule,
     SettingsModule,
     SeedsModule,

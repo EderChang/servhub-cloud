@@ -1,3 +1,4 @@
+import { getCurrentStorageRoot } from '../../common/storage/storage-root';
 import {
   Injectable,
   Logger,
@@ -28,9 +29,9 @@ const AUTHENTICATED_READ_ATTACHMENT_TYPES = new Set([
   'TicketReminderSound',
 ]);
 
-// 读取上传根目录 (优先环境变量)
+// 读取上传根目录：由「系统设置 → 存储设置」决定，未配置时回落环境变量
 export function getUploadDir(): string {
-  return process.env.UPLOAD_DIR || './uploads';
+  return getCurrentStorageRoot();
 }
 
 // 构造日期子目录 (YYYY/MM/DD), 并确保目录存在
