@@ -249,6 +249,74 @@ create_env_if_missing() {
   run_setup_wizard "$generated_admin_password"
 }
 
+
+# ───────────────────────────── 数据盘自动识别 ─────────────────────────────
+# 客户服务器常带独立数据盘（/www、/data、/mnt/xxx 等挂载点各不相同）。
+# 安装时自动挑「剩余空间最大的独立磁盘」，在其下建 servhub-data 目录并写入
+# DATA_ROOT，界面里就会出现「服务器数据目录」卡片，客户点选即可，无需人工配置。
+DATA_DIR_MIN_FREE_GB="${SERVHUB_MIN_DATA_FREE_GB:-10}"
+
+detect_best_data_mount() {
+  local min_kb=$(( DATA_DIR_MIN_FREE_GB * 1024 * 1024 ))
+
+  if command -v findmnt >/dev/null 2>&1; then
+    findmnt -rno TARGET,FSTYPE,AVAIL 2>/dev/null | awk -v min="$min_kb" '
+      $2 !~ /^(ext4|ext3|xfs|btrfs)$/ { next }
+      $1 == "/" { next }
+      $1 ~ /^\/(boot|dev|proc|sys|run|snap)/ { next }
+      {
+        avail = $3
+        if (avail ~ /[A-Za-z]$/) {
+          num = substr(avail, 1, length(avail) - 1) + 0
+          unit = substr(avail, length(avail), 1)
+          mult = (unit == "T") ? 1073741824 : (unit == "G") ? 1048576 : (unit == "M") ? 1024 : 1
+          kb = num * mult
+        } else {
+          kb = avail + 0
+        }
+        if (kb >= min && kb > best) { best = kb; path = $1 }
+      }
+      END { if (path != "") print path }
+    '
+    return 0
+  fi
+
+  # 兜底：没有 findmnt 时用 df -Pk（块大小 1K，第 4 列为可用块）
+  df -Pk 2>/dev/null | awk -v min="$min_kb" '
+    NR == 1 { next }
+    $1 == "/" { next }
+    $6 ~ /^\/(boot|dev|proc|sys|run|snap)/ { next }
+    $4 >= min && $4 > best { best = $4; path = $6 }
+    END { if (path != "") print path }
+  '
+}
+
+prepare_data_dir() {
+  local current mount target free
+  current="$(get_env DATA_ROOT)"
+
+  if [[ -n "$current" ]]; then
+    info "数据目录已配置：$current"
+    return
+  fi
+
+  mount="$(detect_best_data_mount)"
+  if [[ -z "$mount" ]]; then
+    info "未发现剩余空间 ${DATA_DIR_MIN_FREE_GB}G 以上的独立数据盘，文件将使用系统盘默认目录"
+    return
+  fi
+
+  target="${mount%/}/servhub-data"
+  if ! mkdir -p "$target" 2>/dev/null; then
+    info "无法创建数据目录 $target（权限不足），跳过自动配置"
+    return
+  fi
+  chmod 755 "$target" 2>/dev/null || true
+  free="$(df -h "$target" 2>/dev/null | awk 'NR==2 { print $4 }')"
+  set_env DATA_ROOT "$target"
+  info "已自动选择数据盘：$target（剩余 ${free:-未知}）"
+}
+
 validate_env() {
   local key value
   local required=(
@@ -494,6 +562,7 @@ ensure_git_remote_anonymous
 
 create_env_if_missing
 apply_official_license_config
+prepare_data_dir
 if [[ "$SETUP_ONLY" == true ]]; then
   print_summary
   exit 0
