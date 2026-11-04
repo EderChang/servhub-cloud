@@ -50,7 +50,10 @@ export default function StorageSettingsPanel() {
   const [info, setInfo] = useState<StorageInfo | null>(null);
   const [migration, setMigration] = useState<StorageMigrationState | null>(null);
   const [migrateFiles, setMigrateFiles] = useState(true);
+  // 只有「当前输入路径」通过校验才允许保存，避免误填容器可写层
+  const [validated, setValidated] = useState<{ path: string; ok: boolean; message: string } | null>(null);
   const [form] = Form.useForm<{ path: string }>();
+  const watchedPath = Form.useWatch('path', form) || '';
   const pollTimer = useRef<number | null>(null);
 
   const load = useCallback(async () => {
@@ -63,6 +66,7 @@ export default function StorageSettingsPanel() {
       setInfo(data);
       setMigration(migrationState);
       form.setFieldsValue({ path: data.root });
+      setValidated({ path: data.root, ok: true, message: '当前目录' });
     } catch {
       // 拦截器已提示
     } finally {
@@ -106,9 +110,12 @@ export default function StorageSettingsPanel() {
     setValidating(true);
     try {
       const result = await storageApi.validate(target);
-      if (result.ok) message.success(`目录可用：${target}`);
-    } catch {
-      // 拦截器已提示
+      setValidated({ path: target, ok: true, message: result.message });
+      message.success(result.message || `目录可用：${target}`);
+    } catch (error) {
+      const reason = error instanceof Error ? error.message : '目录不可用';
+      setValidated({ path: target, ok: false, message: reason });
+      message.error(reason);
     } finally {
       setValidating(false);
     }
@@ -118,6 +125,9 @@ export default function StorageSettingsPanel() {
     const target = (form.getFieldValue('path') || '').trim();
     if (!target) return message.warning('请先填写目录');
     if (info && target === info.root) return message.info('目录未变化');
+    if (!validated || validated.path !== target || !validated.ok) {
+      return message.warning('请先点击「校验目录」，通过后才能保存');
+    }
     setSaving(true);
     try {
       const result = await storageApi.set(target, migrateFiles);
@@ -197,6 +207,11 @@ export default function StorageSettingsPanel() {
               <Tag color={source.color}>{source.label}</Tag>
               {info && !info.exists && <Tag color="red">目录不存在</Tag>}
               {info && info.exists && !info.writable && <Tag color="red">不可写</Tag>}
+              {info && (
+                <Tag color={info.persists ? 'green' : 'red'}>
+                  {info.persists ? '持久化存储' : '容器可写层（重启丢失）'}
+                </Tag>
+              )}
             </Space>
           </Descriptions.Item>
           <Descriptions.Item label="磁盘占用">
@@ -218,6 +233,22 @@ export default function StorageSettingsPanel() {
               <Text type="secondary">无法读取磁盘信息</Text>
             )}
           </Descriptions.Item>
+          {info?.mount && (
+            <Descriptions.Item label="挂载点">
+              <Space size={8} wrap>
+                <Text code>{info.mount.path}</Text>
+                <Text type="secondary" style={{ fontSize: 12 }}>
+                  {info.mount.fs}
+                  {info.mount.source ? ` · ${info.mount.source}` : ''}
+                </Text>
+              </Space>
+            </Descriptions.Item>
+          )}
+          {info && !info.persists && (
+            <Descriptions.Item label="风险">
+              <Text type="danger">{info.persistReason}</Text>
+            </Descriptions.Item>
+          )}
           <Descriptions.Item label="文件占用">
             <Space size={12} wrap>
               <Text>{formatBytes(info?.usedBytes)}</Text>
@@ -239,7 +270,11 @@ export default function StorageSettingsPanel() {
       </Card>
 
       <Card size="small" title="修改目录">
-        <Form form={form} layout="vertical">
+        <Form
+          form={form}
+          layout="vertical"
+          onValuesChange={() => setValidated(null)}
+        >
           {info?.mounts?.length ? (
             <Form.Item label="检测到的可写挂载点">
               <Select
@@ -259,7 +294,13 @@ export default function StorageSettingsPanel() {
             extra="绝对路径；会自动创建不存在的目录并做写入测试"
             rules={[{ required: true, message: '请填写目录' }]}
           >
-            <Input placeholder="/data/uploads" />
+            <Input
+              placeholder="/data/uploads"
+              onBlur={() => {
+                const value = (form.getFieldValue('path') || '').trim();
+                if (value && value !== info?.root) void handleValidate();
+              }}
+            />
           </Form.Item>
           <Form.Item label="切换时迁移已有文件">
             <Space size={12}>
@@ -269,11 +310,39 @@ export default function StorageSettingsPanel() {
               </Text>
             </Space>
           </Form.Item>
+          {validated && !validated.ok && (
+            <Alert
+              type="error"
+              showIcon
+              style={{ marginBottom: 14 }}
+              message="该目录不可用于存放业务文件"
+              description={validated.message}
+            />
+          )}
+          {validated?.ok && validated.path !== info?.root && (
+            <Alert
+              type="success"
+              showIcon
+              style={{ marginBottom: 14 }}
+              message={validated.message}
+              description="校验通过，保存后新文件将写入该目录"
+            />
+          )}
           <Space>
             <Button onClick={handleValidate} loading={validating}>
               校验目录
             </Button>
-            <Button type="primary" icon={<SaveOutlined />} onClick={handleSave} loading={saving}>
+            <Button
+              type="primary"
+              icon={<SaveOutlined />}
+              onClick={handleSave}
+              loading={saving}
+              disabled={
+                !validated ||
+                !validated.ok ||
+                validated.path !== watchedPath
+              }
+            >
               保存
             </Button>
           </Space>

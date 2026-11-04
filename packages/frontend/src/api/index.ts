@@ -3825,6 +3825,11 @@ export interface StorageInfo {
   mounts: Array<{ path: string; fs: string; totalBytes: number | null; freeBytes: number | null }>;
   inContainer: boolean;
   envRoot: string;
+  /** 所在挂载点 */
+  mount: { path: string; fs: string; source: string } | null;
+  /** 是否位于持久化存储（否则为容器可写层或 tmpfs，禁止保存） */
+  persists: boolean;
+  persistReason: string | null;
 }
 
 export interface StorageMigrationState {

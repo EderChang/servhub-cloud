@@ -13,6 +13,11 @@ import {
   getCurrentStorageRoot,
   setCurrentStorageRoot,
 } from '../../common/file-storage/storage-root';
+import {
+  inspectMount,
+  persistenceCheckDisabled,
+  type MountInspection,
+} from '../../common/file-storage/mount-check';
 
 const STORAGE_ROOT_KEY = 'storage.root';
 const FORBIDDEN_PREFIXES = ['/proc', '/sys', '/dev', '/etc', '/bin', '/sbin', '/boot', '/usr', '/var/lib/docker'];
@@ -36,6 +41,12 @@ export interface StorageInfo {
   /** 运行在容器内时给出挂载提示 */
   inContainer: boolean;
   envRoot: string;
+  /** 根目录所在挂载点信息 */
+  mount: { path: string; fs: string; source: string } | null;
+  /** 是否落在持久化存储（非容器可写层、非 tmpfs） */
+  persists: boolean;
+  /** 不可持久时的原因 */
+  persistReason: string | null;
 }
 
 export interface MigrationState {
@@ -68,7 +79,13 @@ export class StorageService implements OnModuleInit {
     await fsp.mkdir(info.root, { recursive: true }).catch((error) => {
       this.logger.error(`存储目录不可创建：${info.root}，${error instanceof Error ? error.message : error}`);
     });
-    this.logger.log(`[storage] 文件根目录 ${info.root}（来源 ${info.source}）`);
+    const inspection = await inspectSafely(info.root);
+    this.logger.log(
+      `[storage] 文件根目录 ${info.root}（来源 ${info.source}，挂载 ${inspection.mountPath || '未知'}，${inspection.fs}）`,
+    );
+    if (!inspection.persists) {
+      this.logger.error(`[storage] 当前目录不可持久：${inspection.reason}`);
+    }
   }
 
   /** 读取配置并解析出当前根目录 */
@@ -111,6 +128,7 @@ export class StorageService implements OnModuleInit {
 
     const disk = await statfsSafe(root);
     const usage = await measureUsage(root);
+    const inspection = await inspectSafely(root);
 
     return {
       ...resolved,
@@ -122,7 +140,12 @@ export class StorageService implements OnModuleInit {
       fileCount: usage.files,
       truncated: usage.truncated,
       mounts: await listWritableMounts(),
-      inContainer: fs.existsSync('/.dockerenv'),
+      inContainer: inspection.inContainer,
+      mount: inspection.mountPath
+        ? { path: inspection.mountPath, fs: inspection.fs, source: inspection.source }
+        : null,
+      persists: inspection.persists,
+      persistReason: inspection.reason,
     };
   }
 
@@ -143,10 +166,16 @@ export class StorageService implements OnModuleInit {
       );
     }
 
+    const inspection = await inspectSafely(absolute);
+    if (!inspection.persists && !persistenceCheckDisabled()) {
+      // 关键拦截：能写但不可持久 = 定时炸弹，直接拒绝
+      throw new BadRequestException(inspection.reason || '该目录不可持久，禁止用于存放业务文件');
+    }
+
     const disk = await statfsSafe(absolute);
     return {
       ok: true,
-      message: '目录可用',
+      message: `目录可用（挂载点 ${inspection.mountPath}，${inspection.fs}）`,
       info: {
         root: absolute,
         source: 'platform',
@@ -158,8 +187,11 @@ export class StorageService implements OnModuleInit {
         fileCount: 0,
         truncated: false,
         mounts: [],
-        inContainer: fs.existsSync('/.dockerenv'),
+        inContainer: inspection.inContainer,
         envRoot: (process.env.STORAGE_ROOT || process.env.UPLOAD_DIR || '').trim(),
+        mount: { path: inspection.mountPath, fs: inspection.fs, source: inspection.source },
+        persists: inspection.persists,
+        persistReason: inspection.reason,
       },
     };
   }
@@ -275,6 +307,25 @@ export class StorageService implements OnModuleInit {
     return null;
   }
 }
+
+/** 挂载检测异常时不阻断业务（返回「持久」以免误伤裸机部署） */
+async function inspectSafely(target: string): Promise<MountInspection> {
+  try {
+    return await inspectMount(target);
+  } catch {
+    return {
+      mountPath: '',
+      fs: 'unknown',
+      source: 'unknown',
+      inContainer: false,
+      onContainerRoot: false,
+      volatile: false,
+      persists: true,
+      reason: null,
+    };
+  }
+}
+
 
 /** statfs 不可用时返回 null，不影响页面展示 */
 async function statfsSafe(dir: string): Promise<{ totalBytes: number; freeBytes: number } | null> {
