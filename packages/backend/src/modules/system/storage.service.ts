@@ -472,10 +472,15 @@ async function listSuggestions(currentRoot: string): Promise<StorageInfo['sugges
     // 没有 /host-disks 或不可读，忽略
   }
 
-  // 2) 其它可写挂载点
+  // 2) 其它可写挂载点（/host-disks 与 /data 已单独处理，避免出现技术名标签）
   for (const mount of await listWritableMounts()) {
     if (mount.path.startsWith('/app')) continue;
-    await add(path.join(mount.path, 'servhub-files'), `数据盘 ${path.basename(mount.path) || mount.path}`, '推荐：容量大、独立于系统盘');
+    if (mount.path === '/host-disks' || mount.path === '/data') continue;
+    await add(
+      path.join(mount.path, 'servhub-files'),
+      `数据盘 ${path.basename(mount.path) || '扩展盘'}`,
+      '推荐：容量大、独立于系统盘',
+    );
   }
 
   // 3) 部署预留的数据目录
@@ -484,11 +489,11 @@ async function listSuggestions(currentRoot: string): Promise<StorageInfo['sugges
     .then(() => true)
     .catch(() => false);
   if (dataWritable) {
-    await add('/data/servhub-files', '服务器数据目录', '由部署时预留的数据目录承载');
+    await add('/data/servhub-files', '服务器数据目录', '推荐：独立于系统盘，容量更可控');
   }
 
   // 4) 系统默认卷
-  await add('/app/uploads', '系统默认存储', '随实例创建，容量与系统盘共用');
+  await add('/app/uploads', '默认位置（系统盘）', '开箱即用，容量与系统盘共用');
 
   return out.sort((a, b) => (b.freeBytes ?? 0) - (a.freeBytes ?? 0)).slice(0, 6);
 }
