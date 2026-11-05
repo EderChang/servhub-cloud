@@ -5,7 +5,7 @@ import { useNavigate, useParams } from 'react-router-dom';
 import dayjs from 'dayjs';
 import ReactECharts from 'echarts-for-react';
 import { COVERAGE_MODE_OPTIONS, WEEKDAY_OPTIONS, coverageModeText } from '../../utils/coverage';
-import { hrmsApi, type HrmsAttendanceLog, type HrmsMonthlyStats, type HrmsOnlineBoard } from '../../api';
+import { hrmsApi, teamsApi, type HrmsAttendanceLog, type HrmsMonthlyStats, type HrmsOnlineBoard } from '../../api';
 import { managementRequest, type Snapshot, type Employee, type Payroll, type Attendance, type Project, type Shift } from './management-api';
 import { useProject } from './ProjectContext';
 import AttendanceScreenshot from '../../components/AttendanceScreenshot';
@@ -62,6 +62,13 @@ export default function HrmsManagement() {
   // 员工-项目绑定：按项目筛选 + 批量改派
   const [employeeProject, setEmployeeProject] = useState<string>();
   const [selectedEmployees, setSelectedEmployees] = useState<string[]>([]);
+  // 项目成员绑定：团队成员或个人，保存时按差集改派
+  const [memberProject, setMemberProject] = useState<Project | null>(null);
+  const [memberIds, setMemberIds] = useState<string[]>([]);
+  const [memberInitialIds, setMemberInitialIds] = useState<string[]>([]);
+  const [boundTeams, setBoundTeams] = useState<string[]>([]);
+  const [teamOptions, setTeamOptions] = useState<Array<{ value: string; label: string }>>([]);
+  const [memberSaving, setMemberSaving] = useState(false);
   // 绩效批量录入弹窗：values[employeeId][indicatorKey] = 分数
   const [batchScoresOpen, setBatchScoresOpen] = useState(false);
   const [batchValues, setBatchValues] = useState<Record<string, Record<string, number | null>>>({});
@@ -287,7 +294,14 @@ export default function HrmsManagement() {
           </div>
         </aside>
         <section className="hrms-split-main">
-          {focused ? <Card size="small" title={<Space><span className="hrms-project-dot" style={{ background: focused.color }} />{focused.name}</Space>} extra={<Button icon={<EditOutlined />} onClick={() => openEditor('projects', focused)}>编辑项目</Button>}>
+          {focused ? <Card size="small" title={<Space><span className="hrms-project-dot" style={{ background: focused.color }} />{focused.name}</Space>} extra={<Space><Button icon={<EditOutlined />} onClick={() => openEditor('projects', focused)}>编辑项目</Button><Button onClick={() => {
+              const initial = data.employees.filter(item => item.projectId === focused.id).map(item => item.id);
+              setMemberProject(focused);
+              setMemberIds(initial);
+              setMemberInitialIds(initial);
+              setBoundTeams([]);
+              void teamsApi.list({ page: 1, pageSize: 200 }).then(res => setTeamOptions((res.items ?? []).map(team => ({ value: team.id, label: team.name })))).catch(() => setTeamOptions([]));
+            }}>成员</Button></Space>}>
             <div className="hrms-project-facts">
               <span>客户：{focused.customer || '—'}</span>
               <span>每日工时：{focused.dailyHours} 小时</span>
@@ -302,9 +316,69 @@ export default function HrmsManagement() {
           </Card> : <Empty description="请选择左侧项目" />}
         </section>
       </div>
+      <Modal
+        open={Boolean(memberProject)}
+        title={`项目成员 · ${memberProject?.name ?? ''}`}
+        onCancel={() => setMemberProject(null)}
+        confirmLoading={memberSaving}
+        okText="保存"
+        onOk={() => void (async () => {
+          if (!memberProject) return;
+          setMemberSaving(true);
+          try {
+            const added = memberIds.filter(id => !memberInitialIds.includes(id));
+            const removed = memberInitialIds.filter(id => !memberIds.includes(id));
+            if (added.length) await managementRequest('employees/projects', 'POST', { employeeIds: added, projectId: memberProject.id });
+            if (removed.length) await managementRequest('employees/projects', 'POST', { employeeIds: removed, projectId: null });
+            message.success(`已更新项目成员：新增 ${added.length} 人，移出 ${removed.length} 人`);
+            setMemberProject(null);
+            await load();
+          } finally { setMemberSaving(false); }
+        })()}
+      >
+        <Space direction="vertical" size={12} style={{ width: '100%' }}>
+          <div>
+            <Typography.Text type="secondary">按团队快速添加</Typography.Text>
+            <Select
+              mode="multiple"
+              style={{ width: '100%', marginTop: 6 }}
+              placeholder="选择一个或多个团队，自动加入其成员"
+              value={boundTeams}
+              options={teamOptions}
+              onChange={(teamIds) => void (async () => {
+                setBoundTeams(teamIds);
+                const details = await Promise.all(teamIds.map(id => teamsApi.get(id).catch(() => null)));
+                const userIds = new Set<string>();
+                details.forEach(team => (team?.members ?? []).forEach((member: { userId?: string; id?: string }) => {
+                  const userId = member?.userId ?? member?.id;
+                  if (userId) userIds.add(userId);
+                }));
+                const employeeIds = data.employees.filter(item => item.userId && userIds.has(item.userId)).map(item => item.id);
+                if (employeeIds.length) setMemberIds(prev => Array.from(new Set([...prev, ...employeeIds])));
+              })()}
+            />
+          </div>
+          <div>
+            <Typography.Text type="secondary">项目成员（个人）</Typography.Text>
+            <Select
+              mode="multiple"
+              showSearch
+              optionFilterProp="label"
+              style={{ width: '100%', marginTop: 6 }}
+              placeholder="选择员工"
+              value={memberIds}
+              options={data.employees.map(item => ({ value: item.id, label: `${item.name}${item.employeeNo ? `（${item.employeeNo}）` : ''}` }))}
+              onChange={setMemberIds}
+            />
+          </div>
+          <Typography.Text type="secondary" style={{ fontSize: 12 }}>
+            保存后会把选中人员归属到本项目，取消勾选的人员移出项目（暂不归属）。历史排班仍保留在原项目。
+          </Typography.Text>
+        </Space>
+      </Modal>
     </>;
   }
-  if (section === 'employees') content = <><Space wrap>{add()}{csvTools()}<Input.Search placeholder="姓名 / 工号" value={search} onChange={event => setSearch(event.target.value)} style={{ width: 200 }} /><Select placeholder="项目" allowClear value={employeeProject} options={options('projects')} onChange={setEmployeeProject} style={{ width: 170 }} /><Select placeholder="部门" allowClear options={options('departments')} onChange={setDepartmentId} style={{ width: 150 }} /><Select placeholder="在职状态" allowClear options={[{ value: 'active', label: '在职' }, { value: 'inactive', label: '离职' }]} onChange={setStatus} style={{ width: 130 }} /><Dropdown disabled={!selectedEmployees.length} menu={{ items: [...data.projects.map(item => ({ key: item.id, label: item.name })), { type: 'divider' as const }, { key: '__none__', label: '移出项目（暂不归属）' }], onClick: ({ key }) => void run(async () => { const result = await managementRequest<{ count: number }>('employees/projects', 'POST', { employeeIds: selectedEmployees, projectId: key === '__none__' ? null : key }); setSelectedEmployees([]); message.success(`已更新 ${result.count} 人的项目`); }) }}><Button disabled={!selectedEmployees.length}>批量归属项目{selectedEmployees.length ? `（${selectedEmployees.length}）` : ''}</Button></Dropdown></Space><Typography.Text type="secondary">人员与项目的绑定以员工档案为准：排班按所属项目取班次与覆盖时间，工资与绩效按所属项目取考核规则。改派后历史排班仍留在原项目（报表按班次所属项目统计工时）。</Typography.Text>{table(employees.map(toRecord), [{ title: '工号', dataIndex: 'employeeNo' }, { title: '姓名', dataIndex: 'name' }, { title: '项目', render: (_, record) => (record.project as Employee['project'])?.name ?? '—' }, { title: '部门', render: (_, record) => (record.organization as Employee['organization'])?.name ?? '—' }, { title: '岗位', render: (_, record) => (record.position as Employee['position'])?.name ?? '—' }, { title: '手机号', dataIndex: 'phone' }, { title: '入职日期', dataIndex: 'hireDate', render: value => value?.slice(0, 10) }, { title: '状态', dataIndex: 'isActive', render: value => <Tag color={value ? 'green' : 'default'}>{value ? '在职' : '离职'}</Tag> }, operationColumn(section)], undefined, { rowSelection: { selectedRowKeys: selectedEmployees, onChange: keys => setSelectedEmployees(keys.map(String)), preserveSelectedRowKeys: true } })}</>;
+  if (section === 'employees') content = <><Space wrap>{add()}{csvTools()}<Button onClick={() => void run(async () => { const result = await managementRequest<{ total: number; linked: number; failed: string[] }>('employees/sync-accounts', 'POST'); Modal[result.failed.length ? 'warning' : 'success']({ title: '账号同步完成', content: <div><p>员工 {result.total} 人，已开通/已对齐 {result.linked} 人</p>{result.failed.map(text => <p key={text}>{text}</p>)}</div> }); })}>同步账号</Button><Input.Search placeholder="姓名 / 工号" value={search} onChange={event => setSearch(event.target.value)} style={{ width: 200 }} /><Select placeholder="项目" allowClear value={employeeProject} options={options('projects')} onChange={setEmployeeProject} style={{ width: 170 }} /><Select placeholder="部门" allowClear options={options('departments')} onChange={setDepartmentId} style={{ width: 150 }} /><Select placeholder="在职状态" allowClear options={[{ value: 'active', label: '在职' }, { value: 'inactive', label: '离职' }]} onChange={setStatus} style={{ width: 130 }} /><Dropdown disabled={!selectedEmployees.length} menu={{ items: [...data.projects.map(item => ({ key: item.id, label: item.name })), { type: 'divider' as const }, { key: '__none__', label: '移出项目（暂不归属）' }], onClick: ({ key }) => void run(async () => { const result = await managementRequest<{ count: number }>('employees/projects', 'POST', { employeeIds: selectedEmployees, projectId: key === '__none__' ? null : key }); setSelectedEmployees([]); message.success(`已更新 ${result.count} 人的项目`); }) }}><Button disabled={!selectedEmployees.length}>批量归属项目{selectedEmployees.length ? `（${selectedEmployees.length}）` : ''}</Button></Dropdown></Space><Typography.Text type="secondary">人员与项目的绑定以员工档案为准：排班按所属项目取班次与覆盖时间，工资与绩效按所属项目取考核规则。改派后历史排班仍留在原项目（报表按班次所属项目统计工时）。</Typography.Text>{table(employees.map(toRecord), [{ title: '工号', dataIndex: 'employeeNo' }, { title: '姓名', dataIndex: 'name' }, { title: '项目', render: (_, record) => (record.project as Employee['project'])?.name ?? '—' }, { title: '部门', render: (_, record) => (record.organization as Employee['organization'])?.name ?? '—' }, { title: '岗位', render: (_, record) => (record.position as Employee['position'])?.name ?? '—' }, { title: '手机号', dataIndex: 'phone' }, { title: '入职日期', dataIndex: 'hireDate', render: value => value?.slice(0, 10) }, { title: '状态', dataIndex: 'isActive', render: value => <Tag color={value ? 'green' : 'default'}>{value ? '在职' : '离职'}</Tag> }, { title: '登录账号', render: (_, record) => { const account = (record as { user?: { username?: string; status?: string } }).user; return account?.username ? <Tag color={account.status === 'active' ? 'blue' : 'default'}>{account.username}</Tag> : <Tag>未开通</Tag>; } }, operationColumn(section)], undefined, { rowSelection: { selectedRowKeys: selectedEmployees, onChange: keys => setSelectedEmployees(keys.map(String)), preserveSelectedRowKeys: true } })}</>;
   if (section === 'departments') content = <>{add()}{table(departmentRows.map(toRecord), [{ title: '部门', dataIndex: 'name' }, { title: '负责人', dataIndex: 'manager' }, { title: '在职人数', dataIndex: 'count' }, { title: '排序', dataIndex: 'sortOrder' }, operationColumn(section)])}</>;
   if (section === 'positions') content = <>{add()}{table(data.positions.map(item => toRecord({ ...item, count: data.employees.filter(employee => employee.isActive && employee.positionId === item.id).length })), [{ title: '岗位', dataIndex: 'name' }, { title: '级别', dataIndex: 'level' }, { title: '底薪', dataIndex: 'baseSalary', render: cash }, { title: '在职人数', dataIndex: 'count' }, { title: '描述', dataIndex: 'description' }, operationColumn(section)])}</>;
   if (section === 'schedules') {

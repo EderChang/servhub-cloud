@@ -25,12 +25,17 @@ export class SeatPolicyService {
   ) {}
 
   /** 新建账号前调用（新账号默认 active 时，调用方需先确认状态） */
+  /** 本地开发/测试：显式 LICENSE_BYPASS=true 且非生产环境时不做授权席位校验 */
+  private licenseEnforced(): boolean {
+    return !(process.env.NODE_ENV !== 'production' && process.env.LICENSE_BYPASS === 'true');
+  }
+
   async assertCanCreateAccount(): Promise<void> {
     const tenantId = currentTenantId();
     if (isMultiTenant() && tenantId && tenantId !== DEFAULT_TENANT_ID) {
       await this.assertTenantSeats(tenantId);
     }
-    await this.licenseService.assertAccountCapacity();
+    if (this.licenseEnforced()) await this.licenseService.assertAccountCapacity();
   }
 
   /**
@@ -41,7 +46,7 @@ export class SeatPolicyService {
     if (isMultiTenant() && tenantId !== DEFAULT_TENANT_ID) {
       await this.assertTenantSeats(tenantId, userId);
     }
-    await this.licenseService.assertAccountCapacity();
+    if (this.licenseEnforced()) await this.licenseService.assertAccountCapacity();
   }
 
   /** 租户席位用量（有效账号），供界面与校验共用同一口径 */

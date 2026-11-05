@@ -54,6 +54,9 @@ export class HrmsManagementController {
   // 左侧项目列表的人数/班次数统计
   @Get('projects/summary') projectStats() { return this.service.projectStats(); }
   // 人员-项目绑定：批量改派
+  // 人员-账号同步：给历史员工补开账号 / 校正姓名与状态
+  @Post('employees/sync-accounts') @RequirePermissions({ entity: 'HrmsManagement', action: 'update' })
+  syncAccounts() { return this.service.syncEmployeeAccounts(); }
   @Post('employees/projects') @RequirePermissions({ entity: 'HrmsManagement', action: 'update' })
   assignProject(@Body() body: unknown, @CurrentUser() user: AuthenticatedUser) { return this.service.assignEmployeesProject(body, user); }
   @Patch('payrolls/:id') @RequirePermissions({ entity: 'HrmsManagement', action: 'update' })

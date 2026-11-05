@@ -2,6 +2,7 @@ import { BadRequestException, ConflictException, ForbiddenException, Injectable,
 import { Prisma, HrmsEmployee, HrmsPosition, HrmsProject, HrmsShiftTemplate } from '@prisma/client';
 import { z } from 'zod';
 import * as argon2 from 'argon2';
+import { randomUUID } from 'crypto';
 import * as XLSX from 'xlsx';
 import { PrismaService } from '../../prisma/prisma.service';
 import { SeatPolicyService } from '../seats/seat-policy.service';
@@ -12,7 +13,12 @@ import { HrmsLeaveService } from './hrms-leave.service';
 import * as schemas from './hrms-management.schemas';
 import { ALL_WEEK_DAYS, allocateMonth, coverageWorkDays, dayCoverageSatisfied, netSalary, parseCoverageDays, resolveCoverageDays, ratingFor, roundMoney } from './hrms-management.domain';
 
-const employeeInclude = { project: true, organization: true, position: true } as const;
+const employeeInclude = {
+  project: true,
+  organization: true,
+  position: true,
+  user: { select: { id: true, username: true, status: true } },
+} as const;
 const defaultSettings = { companyName: '公司', workTime: '09:00-18:00', graceMinutes: 10, lateThreshold: 30, latitude: 0, longitude: 0, radius: 200, requireLocation: false, insuranceRate: 0.105, taxRate: 0, taxAllowance: 5000 };
 type Filter = z.infer<typeof schemas.filterSchema>;
 type Tx = Prisma.TransactionClient;
@@ -280,7 +286,10 @@ export class HrmsManagementService {
         if (id && await this.prisma.hrmsSchedule.count({ where: { shiftTemplateId: id } })) throw new ConflictException('已使用的班次不可更改，请新增班次');
         return id ? await this.prisma.hrmsShiftTemplate.update({ where: { id }, data }) : await this.prisma.hrmsShiftTemplate.create({ data });
       }
-      if (kind === 'employees') return await this.saveEmployee(body, id);
+      if (kind === 'employees') {
+        // 员工档案与账号必须同成败：开账号失败不能留下没有账号的孤儿员工
+        return await this.prisma.$transaction((tx) => this.saveEmployee(body, id, tx));
+      }
       throw new BadRequestException('未知管理类型');
     } catch (error) { this.databaseError(error); }
   }
@@ -329,7 +338,84 @@ export class HrmsManagementService {
     }
     throw error;
   }
-  private async saveEmployee(body: unknown, id?: string, tx: Tx = this.prisma) {
+
+  /**
+   * 人员 ↔ 用户账号同步。
+   *
+   * 员工档案是人事侧的唯一事实来源：姓名、邮箱、在职状态都以此为准；
+   * 账号不存在时按工号自动开通员工门户账号（仅首次需要密码，使用随机值，
+   * 管理员可通过「重置密码」下发；也可后续接入短信/邮件通知）。
+   */
+  private async ensureEmployeeAccount(employee: HrmsEmployee, tx: Tx): Promise<HrmsEmployee> {
+    const username = (employee.employeeNo ?? '').trim();
+    if (!username) return employee;
+
+    const email = (employee.email ?? '').trim();
+    let user = employee.userId
+      ? await tx.user.findUnique({ where: { id: employee.userId } })
+      : await tx.user.findFirst({ where: { username } });
+
+    if (!user) {
+      await this.seatPolicy.assertCanCreateAccount();
+      const role = await tx.role.upsert({
+        where: { tenantId_name: { tenantId: currentTenantId(), name: 'hrms_employee' } },
+        create: { name: 'hrms_employee', label: '员工门户', dataScope: 'self', isSystem: true },
+        update: {},
+      });
+      // 邮箱被其他账号占用时回落到内部邮箱，避免唯一键冲突导致整个保存失败
+      const duplicated = email ? await tx.user.findFirst({ where: { email } }) : null;
+      user = await tx.user.create({
+        data: {
+          username,
+          email: duplicated || !email ? `${employee.id}@hrms.local` : email,
+          passwordHash: await argon2.hash(randomUUID()),
+          firstName: employee.name,
+          lastName: '',
+          status: employee.isActive ? 'active' : 'inactive',
+          roles: { create: { roleId: role.id } },
+        },
+      });
+    } else {
+      const duplicated = email
+        ? await tx.user.findFirst({ where: { email, id: { not: user.id } } })
+        : null;
+      await tx.user.update({
+        where: { id: user.id },
+        data: {
+          firstName: employee.name,
+          lastName: '',
+          ...(email && !duplicated ? { email } : {}),
+          status: employee.isActive ? 'active' : 'inactive',
+        },
+      });
+    }
+
+    if (employee.userId !== user.id) {
+      return tx.hrmsEmployee.update({ where: { id: employee.id }, data: { userId: user.id } });
+    }
+    return employee;
+  }
+
+  /** 批量补开/校正账号：给历史员工补账号，一次性对齐 */
+  async syncEmployeeAccounts() {
+    const employees = await this.prisma.hrmsEmployee.findMany({
+      where: { employeeNo: { not: null } },
+    });
+    let linked = 0;
+    const failed: string[] = [];
+    for (const employee of employees) {
+      try {
+        const updated = await this.prisma.$transaction((tx) => this.ensureEmployeeAccount(employee, tx));
+        if (updated.userId) linked += 1;
+      } catch (error) {
+        failed.push(`${employee.employeeNo ?? employee.name}: ${error instanceof Error ? error.message : '同步失败'}`);
+      }
+    }
+    return { total: employees.length, linked, failed };
+  }
+
+
+    private async saveEmployee(body: unknown, id?: string, tx: Tx = this.prisma) {
     const input = parseInput(schemas.employeeSchema, body);
     const department = input.departmentId ? await tx.hrmsDepartment.findUnique({ where: { id: input.departmentId } }) : null;
     if (input.departmentId && !department) throw new BadRequestException('部门不存在');
@@ -345,8 +431,8 @@ export class HrmsManagementService {
       projectId: input.projectId ?? null, departmentId: input.departmentId ?? null, positionId: input.positionId ?? null,
       hireDate: input.hireDate ? new Date(input.hireDate) : null, shiftPreferences: JSON.stringify(input.shiftPreferences) };
     const employee = id ? await tx.hrmsEmployee.update({ where: { id }, data }) : await tx.hrmsEmployee.create({ data });
-    if (employee.userId && current?.isActive !== employee.isActive) await tx.user.update({ where: { id: employee.userId }, data: { status: employee.isActive ? 'active' : 'inactive' } });
-    return employee;
+    // 人员与用户账号保持同步：新增员工自动开通员工门户账号，改名/停用/邮箱变更同步到账号
+    return this.ensureEmployeeAccount(employee, tx);
   }
   async deleteOrganization(kind: string, id: string, user?: AuthenticatedUser) {
     const scope = await this.resolveScope(user);

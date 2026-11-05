@@ -144,7 +144,8 @@ export default function MainLayout() {
   );
   // 记录用户是否手动改过折叠状态：导航设置异步刷新时不要覆盖用户意图
   const collapsedTouched = useRef(false);
-  const [menuOpenKeys, setMenuOpenKeys] = useState<string[]>(['group-entities']);
+  // 默认不展开任何分组：此前写死展开「实体」，每次进入系统侧边栏都挤占一屏
+  const [menuOpenKeys, setMenuOpenKeys] = useState<string[]>([]);
   const [dashboardDefinitions, setDashboardDefinitions] = useState<BiDashboardDefinition[]>(readCachedDashboardDefinitions);
   const [navigationSettings, setNavigationSettings] =
     useState<NavigationSettings>(cachedNavigationSettings);
