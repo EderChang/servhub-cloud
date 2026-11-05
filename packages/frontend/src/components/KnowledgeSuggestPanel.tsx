@@ -9,6 +9,8 @@ import {
   SearchOutlined,
 } from '@ant-design/icons';
 import { knowledgeApi, type KnowledgeAskResult, type KnowledgeSuggestItem } from '../api';
+// 与「培训学院 → AI 设置」共用同一个弹窗与同一份配置（Setting: training.llm）
+import { LlmConfigModal } from '../pages/training/QuestionTools';
 
 const { Text } = Typography;
 
@@ -76,6 +78,7 @@ export default function KnowledgeSuggestPanel({
   const [createContent, setCreateContent] = useState('');
   const [createTags, setCreateTags] = useState('');
   const [creating, setCreating] = useState(false);
+  const [llmOpen, setLlmOpen] = useState(false);
   const requestSeq = useRef(0);
 
   // 上下文变化时同步到输入框（用户手动改过则不覆盖）
@@ -302,7 +305,17 @@ export default function KnowledgeSuggestPanel({
           message={aiError ? '无法生成' : 'AI 建议回复（草稿）'}
           description={
             aiError ? (
-              aiError
+              <div>
+                <div>{aiError}</div>
+                <div style={{ marginTop: 8 }}>
+                  <Button size="small" onClick={() => setLlmOpen(true)}>
+                    配置模型
+                  </Button>
+                  <span style={{ marginLeft: 8, fontSize: 12, color: 'var(--servhub-muted-foreground)' }}>
+                    与「培训学院 → AI 设置」是同一份配置，改一次两边都生效
+                  </span>
+                </div>
+              </div>
             ) : (
               <div>
                 <div style={{ whiteSpace: 'pre-wrap', lineHeight: 1.7 }}>{aiResult?.answer}</div>
@@ -491,6 +504,16 @@ export default function KnowledgeSuggestPanel({
       <Text type="secondary" style={{ fontSize: 12, marginTop: 8 }}>
         召回依据：标题、正文、分类、标签；越常用的知识越容易被命中。
       </Text>
+
+      <LlmConfigModal
+        open={llmOpen}
+        onCancel={() => setLlmOpen(false)}
+        onSaved={() => {
+          setLlmOpen(false);
+          setAiError('');
+          message.success('模型配置已保存，可以再点一次「AI 建议回复」');
+        }}
+      />
 
       <Modal
         open={Boolean(preview)}
