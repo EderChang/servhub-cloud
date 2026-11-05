@@ -1,4 +1,4 @@
-import type { CSSProperties, ReactNode } from 'react';
+import { useEffect, useRef, useState, type CSSProperties, type ReactNode } from 'react';
 import { Card, Table } from 'antd';
 import type { TableProps } from 'antd';
 import './data-table.css';
@@ -42,6 +42,39 @@ export default function DataTable<
   rowHeight,
   onSorterChange,
 }: DataTableProps<RecordType>) {
+  /**
+   * 滚动态高度按「容器实际可用高度」计算，而不是按组件行数估算。
+   * 估算值常常大于卡片可视高度，导致外层 .bi-data-table-body 也开始滚动，
+   * 表头被一起滚走（拉到底就看不到表头）。这里量一次：容器高 - 表头 - 分页。
+   */
+  const bodyRef = useRef<HTMLDivElement>(null);
+  const [measuredScrollY, setMeasuredScrollY] = useState<number | undefined>();
+
+  useEffect(() => {
+    const element = bodyRef.current;
+    if (!element) return;
+    const measure = () => {
+      const header = element.querySelector<HTMLElement>('.ant-table-thead');
+      const paginationEl = element.querySelector<HTMLElement>('.ant-table-pagination');
+      const headerHeight = header?.offsetHeight ?? 0;
+      const paginationHeight = paginationEl ? paginationEl.offsetHeight + 16 : 0;
+      const available = element.clientHeight - headerHeight - paginationHeight;
+      if (available <= 80) return;
+      setMeasuredScrollY((previous) =>
+        previous !== undefined && Math.abs(previous - available) < 2
+          ? previous
+          : Math.floor(available),
+      );
+    };
+    measure();
+    const observer = new ResizeObserver(measure);
+    observer.observe(element);
+    return () => observer.disconnect();
+  }, [columns, dataSource.length, height, pagination]);
+
+  // 量不到（首帧 / 隐藏状态）时回落到调用方给的估算高度
+  const scrollY = measuredScrollY ?? height;
+
   return (
     <Card
       className="bi-visual-card bi-data-table-card"
@@ -63,6 +96,7 @@ export default function DataTable<
     >
       {toolbar ? <div className="bi-data-table-toolbar">{toolbar}</div> : null}
       <div
+        ref={bodyRef}
         className="bi-data-table-body"
         style={rowHeight ? ({ '--bi-table-row-height': `${rowHeight}px` } as CSSProperties) : undefined}
       >
@@ -72,8 +106,8 @@ export default function DataTable<
           rowKey={rowKey}
           pagination={pagination}
           size={size}
-          scroll={{ x: 'max-content', ...(height ? { y: height } : {}) }}
-          sticky={height ? { offsetHeader: 0, offsetScroll: 0 } : false}
+          scroll={{ x: 'max-content', ...(scrollY ? { y: scrollY } : {}) }}
+          sticky={scrollY ? { offsetHeader: 0, offsetScroll: 0 } : false}
           onChange={(_pagination, _filters, sorter) => {
             if (!onSorterChange) return;
             const single = Array.isArray(sorter) ? sorter[0] : sorter;

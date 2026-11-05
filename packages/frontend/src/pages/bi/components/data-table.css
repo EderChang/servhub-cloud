@@ -29,9 +29,18 @@
   justify-content: center;
 }
 
-/* 手动设置的行高：td 的 height 在表格布局里等价于最小行高 */
+/* 行高：默认 36px 比 antd small 更紧凑；手动设置的行高通过变量覆盖 */
 .bi-data-table-body .ant-table-wrapper .ant-table-tbody > tr > td {
-  height: var(--bi-table-row-height, auto);
+  height: var(--bi-table-row-height, 36px);
+  padding-top: 4px;
+  padding-bottom: 4px;
+  line-height: 24px;
+}
+
+/* 表头单元格同时收紧，避免表头过高把明细区挤小 */
+.bi-data-table-card .ant-table-wrapper .ant-table-thead > tr > th {
+  padding-top: 6px;
+  padding-bottom: 6px;
 }
 
 /* 表格上方的独立工具条：「列设置」等入口放在这里，
@@ -86,7 +95,9 @@ html[data-theme='dark'] .bi-data-table-card {
 
 .bi-data-table-card .ant-table-wrapper .ant-table .ant-table-container {
   border-radius: 10px;
-  overflow: hidden;
+  /* overflow: hidden 会创建一个永不滚动的滚动容器，粘性表头相对它定位后就失效；
+     clip 同样裁圆角，但不创建滚动容器，表头能正常吸附在滚动区顶部。 */
+  overflow: clip;
 }
 
 /* 表头：底色 + 更粗的分隔线 */
@@ -96,6 +107,16 @@ html[data-theme='dark'] .bi-data-table-card {
   border-bottom: 1px solid var(--bi-table-line) !important;
   color: var(--bi-ink, #14213d);
   font-weight: 600;
+  /* 表头吸附在滚动区顶部：拉到底也能看到列名 */
+  position: sticky;
+  top: 0;
+  z-index: 3;
+}
+
+/* 分组表头：第二行（值 / 环比）吸附在第一行下面，避免两行重叠 */
+.bi-data-table-card .ant-table-wrapper .ant-table-thead > tr:nth-child(2) > th {
+  top: var(--bi-table-head-row-height, 40px);
+  z-index: 2;
 }
 
 .bi-data-table-card .ant-table-wrapper .ant-table-thead > tr > th + th {
