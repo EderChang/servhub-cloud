@@ -104,7 +104,7 @@ export default function GuideTourRunner({
     onStep?.(index);
   }, [tour, visible, index, onStep]);
 
-  const measure = useCallback(() => {
+  const measure = useCallback((allowScroll = false) => {
     if (!step) return;
     const next = rectOf(step.target);
     setRect(next);
@@ -114,13 +114,13 @@ export default function GuideTourRunner({
     const drawerEl = targetEl?.closest('.ant-drawer-content') as HTMLElement | null;
     setInDrawer(Boolean(drawerEl));
     setDrawerLeft(drawerEl ? drawerEl.getBoundingClientRect().left : null);
-    if (next) {
-      const el = targetEl;
-      if (el && typeof el.scrollIntoView === 'function') {
-        const viewportH = window.innerHeight;
-        if (next.top < 60 || next.bottom > viewportH - 60) {
-          el.scrollIntoView({ block: 'center', behavior: 'smooth' });
-        }
+    // 只有"切到这一步"时才允许自动滚动。
+    // 滚动监听里绝不能调 scrollIntoView：平滑滚动会再触发 scroll 事件，
+    // 和用户的手势互相拉扯，表现就是滑到底再往上滑时整页抖。
+    if (allowScroll && next && targetEl && typeof targetEl.scrollIntoView === 'function') {
+      const viewportH = window.innerHeight;
+      if (next.top < 60 || next.bottom > viewportH - 60) {
+        targetEl.scrollIntoView({ block: 'center', behavior: 'smooth' });
       }
     }
   }, [step]);
@@ -162,7 +162,7 @@ export default function GuideTourRunner({
       if (cancelled) return;
       if (exists()) {
         setWaiting(false);
-        measure();
+        measure(true);
         return;
       }
       if (index === 0) {
@@ -196,9 +196,9 @@ export default function GuideTourRunner({
 
   useEffect(() => {
     if (!tour) return undefined;
-    measure();
-    const timer = window.setTimeout(measure, 320);
-    const onResize = () => measure();
+    measure(true);
+    const timer = window.setTimeout(() => measure(false), 320);
+    const onResize = () => measure(false);
     window.addEventListener('resize', onResize);
     window.addEventListener('scroll', onResize, true);
     return () => {

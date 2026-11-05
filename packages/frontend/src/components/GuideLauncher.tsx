@@ -218,13 +218,13 @@ export default function GuideLauncher() {
       >
         <div
           onClick={() => setExpanded(isExpanded ? null : flow.id)}
-          style={{ padding: '9px 11px', cursor: 'pointer' }}
+          style={{ padding: '11px 13px', cursor: 'pointer' }}
         >
           <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
-            <span style={{ fontWeight: 500, flex: 1, minWidth: 0, fontSize: 13 }}>{flow.name}</span>
-            {done && <Tag bordered={false} color="green" style={{ margin: 0, fontSize: 11 }}>已完成</Tag>}
-            {isActive && <Tag bordered={false} color="blue" style={{ margin: 0, fontSize: 11 }}>进行中</Tag>}
-            <Text type="secondary" style={{ fontSize: 11 }}>
+            <span style={{ fontWeight: 600, flex: 1, minWidth: 0, fontSize: 15 }}>{flow.name}</span>
+            {done && <Tag bordered={false} color="green" style={{ margin: 0, fontSize: 12 }}>已完成</Tag>}
+            {isActive && <Tag bordered={false} color="blue" style={{ margin: 0, fontSize: 12 }}>进行中</Tag>}
+            <Text type="secondary" style={{ fontSize: 12 }}>
               {flow.steps.length} 步
             </Text>
             {isExpanded ? (
@@ -236,10 +236,10 @@ export default function GuideLauncher() {
           {flow.description && (
             <div
               style={{
-                fontSize: 11.5,
+                fontSize: 13,
                 color: 'var(--servhub-muted-foreground)',
-                marginTop: 3,
-                lineHeight: 1.55,
+                marginTop: 4,
+                lineHeight: 1.65,
               }}
             >
               {flow.description}
@@ -248,7 +248,7 @@ export default function GuideLauncher() {
           {(flow.tags ?? []).length > 0 && (
             <div style={{ display: 'flex', flexWrap: 'wrap', gap: 4, marginTop: 5 }}>
               {(flow.tags ?? []).map((tag) => (
-                <Tag key={tag} bordered={false} style={{ margin: 0, fontSize: 10 }}>
+                <Tag key={tag} bordered={false} style={{ margin: 0, fontSize: 12 }}>
                   {tag}
                 </Tag>
               ))}
@@ -268,7 +268,7 @@ export default function GuideLauncher() {
                     display: 'flex',
                     gap: 8,
                     alignItems: 'flex-start',
-                    padding: '5px 4px',
+                    padding: '7px 6px',
                     borderRadius: 6,
                     cursor: 'pointer',
                     background: state === 'current' ? 'rgba(22,119,255,0.08)' : undefined,
@@ -276,15 +276,15 @@ export default function GuideLauncher() {
                 >
                   <span
                     style={{
-                      width: 18,
-                      height: 18,
-                      borderRadius: 9,
+                      width: 20,
+                      height: 20,
+                      borderRadius: 10,
                       flex: 'none',
                       marginTop: 1,
                       display: 'inline-flex',
                       alignItems: 'center',
                       justifyContent: 'center',
-                      fontSize: 11,
+                      fontSize: 12,
                       color: state === 'done' ? '#fff' : state === 'current' ? '#1677ff' : '#8c8c8c',
                       background: state === 'done' ? '#52c41a' : state === 'current' ? '#e6f0ff' : '#f2f2f2',
                       border: state === 'current' ? '1px solid #1677ff' : '1px solid transparent',
@@ -298,8 +298,8 @@ export default function GuideLauncher() {
                   </span>
                   <span
                     style={{
-                      fontSize: 12,
-                      lineHeight: 1.55,
+                      fontSize: 14,
+                      lineHeight: 1.65,
                       flex: 1,
                       minWidth: 0,
                       color: state === 'todo' ? 'var(--servhub-muted-foreground)' : 'inherit',
@@ -308,12 +308,12 @@ export default function GuideLauncher() {
                   >
                     {step.title}
                     {step.target && (
-                      <Text type="secondary" style={{ fontSize: 10, marginLeft: 6 }}>
+                      <Text type="secondary" style={{ fontSize: 11, marginLeft: 6 }}>
                         需点击
                       </Text>
                     )}
                     {step.externalUrl && (
-                      <Text type="secondary" style={{ fontSize: 10, marginLeft: 6 }}>
+                      <Text type="secondary" style={{ fontSize: 11, marginLeft: 6 }}>
                         系统外
                       </Text>
                     )}
@@ -356,8 +356,8 @@ export default function GuideLauncher() {
             position: 'fixed',
             right: 24,
             bottom: 84,
-            width: 372,
-            maxHeight: 'calc(100vh - 140px)',
+            width: 460,
+            maxHeight: 'calc(100vh - 120px)',
             display: 'flex',
             flexDirection: 'column',
             background: 'var(--servhub-card, #fff)',
@@ -375,16 +375,16 @@ export default function GuideLauncher() {
               display: 'flex',
               alignItems: 'center',
               gap: 8,
-              padding: '10px 12px',
+              padding: '12px 14px',
               borderBottom: '1px solid var(--servhub-border, #f0f0f0)',
             }}
           >
             <CompassOutlined style={{ color: '#1677ff' }} />
-            <span style={{ fontWeight: 600, flex: 1 }}>
+            <span style={{ fontWeight: 600, flex: 1, fontSize: 16 }}>
               {activeFlow ? activeFlow.name : '流程助手'}
             </span>
             {activeFlow && (
-              <Text type="secondary" style={{ fontSize: 12 }}>
+              <Text type="secondary" style={{ fontSize: 14 }}>
                 {index + 1}/{activeFlow.steps.length}
               </Text>
             )}
@@ -471,7 +471,7 @@ export default function GuideLauncher() {
             }}
           >
             <Text
-              style={{ fontSize: 12, color: 'var(--servhub-primary, #1677ff)', cursor: 'pointer' }}
+              style={{ fontSize: 13, color: 'var(--servhub-primary, #1677ff)', cursor: 'pointer' }}
               onClick={() => {
                 setOpen(false);
                 navigate('/guide');
@@ -500,21 +500,21 @@ export default function GuideLauncher() {
             <div
               style={{
                 borderTop: '1px solid var(--servhub-border, #f0f0f0)',
-                padding: '10px 12px 12px',
+                padding: '12px 14px 14px',
                 background: 'var(--servhub-muted, #fafafa)',
               }}
             >
-              <div style={{ fontSize: 13, fontWeight: 600, marginBottom: 4 }}>
+              <div style={{ fontSize: 15.5, fontWeight: 600, marginBottom: 6 }}>
                 第 {index + 1} 步 · {currentStep.title}
               </div>
               {currentStep.content && (
                 <div
                   style={{
-                    fontSize: 12,
-                    lineHeight: 1.65,
+                    fontSize: 14,
+                    lineHeight: 1.7,
                     color: 'var(--servhub-muted-foreground)',
                     whiteSpace: 'pre-wrap',
-                    maxHeight: 110,
+                    maxHeight: 140,
                     overflow: 'auto',
                   }}
                 >
