@@ -86,15 +86,15 @@ export default function AnnouncementComposer({ open, onClose, onCreated }: Annou
       .catch(() => setTeamOptions([]));
   }, [open]);
 
-  // 人员列表（按需拉取，最多 500；搜索走本地过滤，避免频繁打接口）
+  // 人员列表（按需全量拉取；搜索走本地过滤，避免频繁打接口）
   const loadUsers = () => {
     if (userOptions.length > 0 || userLoading) return;
     setUserLoading(true);
     usersApi
-      .list({ page: 1, pageSize: 500 })
-      .then((res) => {
+      .listAll()
+      .then((users) => {
         setUserOptions(
-          res.items.map((user) => ({
+          users.map((user) => ({
             label: [user.lastName, user.firstName].filter(Boolean).join('') || user.username,
             value: user.id,
           })),

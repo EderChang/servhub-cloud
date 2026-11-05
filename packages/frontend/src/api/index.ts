@@ -215,6 +215,25 @@ export const usersApi = {
       url: '/users',
       params,
     }),
+  /**
+   * 拉取全部账号（每页 200 自动翻页，最多 20 页 = 4000 个）。
+   * 用于人员/接收人下拉：后端单页上限 200，直接传 500 会被校验拒绝。
+   */
+  listAll: async (
+    params: Omit<QueryParams, 'page' | 'pageSize'> = {},
+  ): Promise<UserWithRelations[]> => {
+    const collected: UserWithRelations[] = [];
+    for (let page = 1; page <= 20; page += 1) {
+      const result = await request<ServerListResponse<UserWithRelations>>({
+        method: 'GET',
+        url: '/users',
+        params: { ...params, page, pageSize: 200 },
+      });
+      collected.push(...(result.items ?? []));
+      if (!result.pagination?.hasNext) break;
+    }
+    return collected;
+  },
   get: (id: string) => request<UserWithRelations>({ method: 'GET', url: `/users/${id}` }),
   create: (data: Partial<UserWithRelations> & { password?: string }) =>
     request<UserWithRelations>({ method: 'POST', url: '/users', data }),

@@ -89,12 +89,17 @@ export default function HrmsManagement() {
   useEffect(() => { void load(); }, [load]);
   // 加载系统账号，供员工表单手动关联（留空时按工号自动开通）
   useEffect(() => {
-    void usersApi.list({ page: 1, pageSize: 500 })
-      .then(result => setAccountOptions((result.items ?? []).map(user => ({
-        value: user.id,
-        label: `${(user.lastName ?? '') + (user.firstName ?? '')}`.trim() + `（${user.username}）`,
-      }))))
-      .catch(() => setAccountOptions([]));
+    let cancelled = false;
+    void usersApi.listAll()
+      .then(users => {
+        if (cancelled) return;
+        setAccountOptions(users.map(user => ({
+          value: user.id,
+          label: `${(user.lastName ?? '') + (user.firstName ?? '')}`.trim() + `（${user.username}）`,
+        })));
+      })
+      .catch(() => { if (!cancelled) setAccountOptions([]); });
+    return () => { cancelled = true; };
   }, []);
   useEffect(() => { setSearch(''); setStatus(undefined); setDate(undefined); setLeaveType(undefined); setAttendanceTab('daily'); }, [section]);
   // 考勤分区的实时数据：在线看板按 15 秒刷新，明细与月度统计按月加载
