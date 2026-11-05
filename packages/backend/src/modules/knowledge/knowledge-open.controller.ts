@@ -2,6 +2,8 @@ import {
   Body,
   Controller,
   Get,
+  HttpCode,
+  HttpStatus,
   Param,
   Post,
   Query,
@@ -40,6 +42,7 @@ export class KnowledgeOpenController {
   ) {}
 
   @Post('search')
+  @HttpCode(HttpStatus.OK)
   @ApiOperation({ summary: '知识检索（按关键词召回，返回摘要与得分）' })
   @RequirePermissions({ entity: 'KnowledgeBase', action: 'read' })
   search(
@@ -58,6 +61,7 @@ export class KnowledgeOpenController {
   }
 
   @Post('ask')
+  @HttpCode(HttpStatus.OK)
   @ApiOperation({ summary: '基于知识库回答（回答带资料引用，资料不足返回 no_knowledge）' })
   @RequirePermissions({ entity: 'KnowledgeBase', action: 'read' })
   ask(

@@ -9,6 +9,7 @@ import {
   Query,
   Res,
   UploadedFile,
+  UseGuards,
   UseInterceptors,
   BadRequestException,
 } from '@nestjs/common';
@@ -25,10 +26,16 @@ import {
 } from '../../common/decorators/current-user.decorator';
 import { RequirePermissions } from '../../common/decorators/permissions.decorator';
 import { Public } from '../../common/decorators/public.decorator';
+import {
+  SessionUserOnly,
+  SessionUserOnlyGuard,
+} from '../../common/guards/api-user-only.guard';
 
 @ApiTags('知识库')
 @ApiBearerAuth('access-token')
 @Controller('knowledge')
+@SessionUserOnly()
+@UseGuards(SessionUserOnlyGuard)
 export class KnowledgeController {
   constructor(
     private readonly knowledgeService: KnowledgeService,
