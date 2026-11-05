@@ -99,6 +99,12 @@ client.interceptors.response.use(
     };
     const status = err.response?.status;
     const url = err.config?.url ?? '';
+
+    // 主动取消（上传取消、页面卸载等）：静默拒绝，由调用方更新自己的状态
+    if (axios.isCancel(err) || err.code === 'ERR_CANCELED') {
+      return Promise.reject(err);
+    }
+
     const silentError =
       err.config?.headers?.get?.('X-Silent-Error') === '1'
       || err.config?.headers?.['X-Silent-Error'] === '1';

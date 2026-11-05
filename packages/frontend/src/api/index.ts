@@ -24,6 +24,36 @@ import type {
 
 
 const BULK_REQUEST_TIMEOUT = 300_000;
+
+/** 上传类请求的可选参数：进度、取消、超时 */
+export interface UploadRequestOptions {
+  /** 上传进度回调（已上传字节数 / 总字节数） */
+  onProgress?: (loaded: number, total: number) => void;
+  /** 取消信号，用于「取消上传」 */
+  signal?: AbortSignal;
+  /** 覆盖默认超时；传 0 表示不限时（由界面自行提供取消） */
+  timeout?: number;
+  /** 不弹全局错误提示（由上传进度卡片展示原因）。默认在带 onProgress 时启用 */
+  silent?: boolean;
+}
+
+/** 上传请求的静默策略：带进度条时由卡片展示失败原因，避免重复弹窗 */
+function buildUploadHeaders(
+  options: UploadRequestOptions | undefined,
+  base?: Record<string, string>,
+): Record<string, string> | undefined {
+  const silent = options?.silent ?? Boolean(options?.onProgress);
+  if (!silent) return base;
+  return { ...(base ?? {}), 'X-Silent-Error': '1' };
+}
+
+function buildUploadProgressHandler(onProgress?: UploadRequestOptions['onProgress']) {
+  if (!onProgress) return undefined;
+  return (event: { loaded: number; total?: number }) => {
+    onProgress(event.loaded, event.total && event.total > 0 ? event.total : event.loaded);
+  };
+}
+
 export interface QueryParams {
   page?: number;
   pageSize?: number;
@@ -588,7 +618,17 @@ export const attachmentsApi = {
       url: '/attachments/config',
       data: { maxSizeMb },
     }),
-  upload: (file: File, relatedEntityType: string, relatedEntityId: string) => {
+  /**
+   * 上传单个附件。
+   * 传入 options.onProgress 时默认不设超时（由界面提供取消/继续等待），
+   * 避免大文件在慢网络下被超时直接中断。
+   */
+  upload: (
+    file: File,
+    relatedEntityType: string,
+    relatedEntityId: string,
+    options?: UploadRequestOptions,
+  ) => {
     const formData = new FormData();
     formData.append('file', file);
     formData.append('relatedEntityType', relatedEntityType);
@@ -597,11 +637,18 @@ export const attachmentsApi = {
       method: 'POST',
       url: '/attachments/upload',
       data: formData,
-      headers: { 'Content-Type': 'multipart/form-data' },
-      timeout: LONG_REQUEST_TIMEOUT,
+      headers: buildUploadHeaders(options, { 'Content-Type': 'multipart/form-data' }),
+      timeout: options?.timeout ?? (options?.onProgress ? 0 : LONG_REQUEST_TIMEOUT),
+      signal: options?.signal,
+      onUploadProgress: buildUploadProgressHandler(options?.onProgress),
     });
   },
-  uploadMultiple: (files: File[], relatedEntityType: string, relatedEntityId: string) => {
+  uploadMultiple: (
+    files: File[],
+    relatedEntityType: string,
+    relatedEntityId: string,
+    options?: UploadRequestOptions,
+  ) => {
     const formData = new FormData();
     files.forEach((f) => formData.append('files', f));
     formData.append('relatedEntityType', relatedEntityType);
@@ -610,8 +657,10 @@ export const attachmentsApi = {
       method: 'POST',
       url: '/attachments/upload-multiple',
       data: formData,
-      headers: { 'Content-Type': 'multipart/form-data' },
-      timeout: LONG_REQUEST_TIMEOUT,
+      headers: buildUploadHeaders(options, { 'Content-Type': 'multipart/form-data' }),
+      timeout: options?.timeout ?? (options?.onProgress ? 0 : LONG_REQUEST_TIMEOUT),
+      signal: options?.signal,
+      onUploadProgress: buildUploadProgressHandler(options?.onProgress),
     });
   },
   list: (
@@ -975,11 +1024,15 @@ export const settingsApi = {
       method: 'GET',
       url: '/settings/navigation/layout',
     }),
-  updateNavigation: (data: NavigationSettings) =>
+  updateNavigation: (data: NavigationSettings, options?: UploadRequestOptions) =>
     request<NavigationSettings>({
       method: 'PUT',
       url: '/settings/navigation/layout',
       data,
+      headers: buildUploadHeaders(options),
+      signal: options?.signal,
+      timeout: options?.timeout ?? (options?.onProgress ? 0 : undefined),
+      onUploadProgress: buildUploadProgressHandler(options?.onProgress),
     }),
   getSessionSecurity: () =>
     request<SessionSecuritySettings>({

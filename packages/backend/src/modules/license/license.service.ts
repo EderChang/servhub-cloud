@@ -902,6 +902,14 @@ export class LicenseService implements OnModuleInit {
   }
 
   private async getActiveLicenseForAccountOperation(): Promise<LicenseWithSignature> {
+    // 本地开发/联调：非生产环境且显式 LICENSE_BYPASS=true 时跳过授权校验
+    if (process.env.NODE_ENV !== 'production' && process.env.LICENSE_BYPASS === 'true') {
+      return {
+        status: 'active',
+        expiresAt: new Date(Date.now() + 365 * 24 * 3600 * 1000),
+        seatLimit: 9999,
+      } as unknown as LicenseWithSignature;
+    }
     const license = await this.getLicenseWithSignature();
     if (!license || license.status !== 'active' || license.expiresAt <= new Date()) {
       throw new ConflictException({

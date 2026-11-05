@@ -38,6 +38,7 @@ import {
 } from '../../api';
 import type { Team } from '@shared/types';
 import ServhubSelect from '../../components/ServhubSelect';
+import { UploadTaskList, useUploadTasks } from '../../components/UploadProgress';
 
 const { Text, Title } = Typography;
 
@@ -90,6 +91,7 @@ export default function TicketReminderSettings() {
   const [historyLoading, setHistoryLoading] = useState(false);
   const [saving, setSaving] = useState(false);
   const [uploading, setUploading] = useState(false);
+  const uploads = useUploadTasks();
   const [editing, setEditing] = useState<TicketReminderRule | null>(null);
   const [modalOpen, setModalOpen] = useState(false);
   const [form] = Form.useForm<RuleFormValue>();
@@ -191,20 +193,19 @@ export default function TicketReminderSettings() {
       return;
     }
     setUploading(true);
-    try {
-      const attachment = await attachmentsApi.upload(
-        selected,
-        'TicketReminderSound',
-        'shared',
-      );
-      form.setFieldValue('soundAttachmentId', attachment.id);
-      message.success('提醒声音已上传');
-      onSuccess?.(attachment);
-    } catch (error) {
-      onError?.(error as Error);
-    } finally {
-      setUploading(false);
+    const attachment = await uploads.start(
+      { name: selected.name, size: selected.size, scope: 'ticket-reminder-sound' },
+      ({ signal, onProgress }) =>
+        attachmentsApi.upload(selected, 'TicketReminderSound', 'shared', { signal, onProgress }),
+    );
+    setUploading(false);
+    if (!attachment) {
+      onError?.(new Error('提醒声音上传未完成'));
+      return;
     }
+    form.setFieldValue('soundAttachmentId', attachment.id);
+    message.success('提醒声音已上传');
+    onSuccess?.(attachment);
   };
 
   const teamOptions = useMemo(
@@ -567,6 +568,16 @@ export default function TicketReminderSettings() {
               使用默认声音
             </Button>
           </Space>
+
+          <UploadTaskList
+            tasks={uploads.tasksFor('ticket-reminder-sound')}
+            onCancel={uploads.cancel}
+            onRetry={uploads.retry}
+            onKeepWaiting={uploads.keepWaiting}
+            onDismiss={uploads.dismiss}
+            compact
+            style={{ marginBottom: 8 }}
+          />
 
           <div style={{ display: 'grid', gridTemplateColumns: 'minmax(0, 1fr) minmax(0, 1fr)', gap: 12 }}>
             <Form.Item name="toastTitle" label="通知标题">

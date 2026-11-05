@@ -33,6 +33,7 @@ import {
   SaveOutlined,
   UploadOutlined,
 } from '@ant-design/icons';
+import { UploadTaskList, useUploadTasks } from '../../components/UploadProgress';
 import {
   attachmentsApi,
   rolesApi,
@@ -50,6 +51,16 @@ import GroupManagementPanel from './GroupManagementPanel';
 import ServhubSelect from '../../components/ServhubSelect';
 
 const { Text, Title } = Typography;
+
+/** 读取文件为 DataURL（品牌图以 base64 存入导航配置） */
+function readFileAsDataUrl(file: File): Promise<string> {
+  return new Promise((resolve, reject) => {
+    const reader = new FileReader();
+    reader.onload = () => resolve(String(reader.result || ''));
+    reader.onerror = () => reject(reader.error ?? new Error('读取图片失败'));
+    reader.readAsDataURL(file);
+  });
+}
 
 const BUILTIN_GROUP_OPTIONS = [
   { value: 'root', label: '一级导航' },
@@ -103,6 +114,8 @@ export default function NavigationSettingsPanel() {
   const [iframeForm] = Form.useForm<IframePageSetting>();
   const [announcementText, setAnnouncementText] = useState('');
   const [attachmentMaxSizeMb, setAttachmentMaxSizeMb] = useState(10);
+  // 品牌图 / 背景图上传：带进度、可取消、失败可见原因
+  const uploads = useUploadTasks();
   const accessMode = Form.useWatch('accessMode', iframeForm);
 
   const load = useCallback(async () => {
@@ -178,21 +191,91 @@ export default function NavigationSettingsPanel() {
     [config.items],
   );
 
-  const save = async (nextConfig = config): Promise<boolean> => {
+  const save = async (
+    nextConfig = config,
+    options?: {
+      signal?: AbortSignal;
+      onProgress?: (loaded: number, total: number) => void;
+      /** 由上传卡片接管提示与错误展示，内部错误向上抛 */
+      viaUpload?: boolean;
+    },
+  ): Promise<boolean> => {
     setSaving(true);
     try {
-      const saved = await settingsApi.updateNavigation(nextConfig);
+      const saved = await settingsApi.updateNavigation(nextConfig, {
+        signal: options?.signal,
+        onProgress: options?.onProgress,
+        silent: options?.viaUpload,
+      });
       setConfig(normalizeNavigationSettings(saved));
       window.dispatchEvent(new Event('navigation-config-changed'));
-      message.success('导航布局已保存');
+      if (!options?.viaUpload) message.success('导航布局已保存');
       return true;
     } catch (error) {
+      // 上传卡片负责展示失败原因，这里不再弹全局提示
+      if (options?.viaUpload) throw error;
       const err = error as { message?: string };
       message.error(err.message || '保存失败');
       return false;
     } finally {
       setSaving(false);
     }
+  };
+
+  /** 品牌图（Logo / 深色 Logo / 标签页图标）以 base64 存入导航配置 */
+  const uploadBrandingImage = async (
+    field: 'logoUrl' | 'logoDarkUrl' | 'faviconUrl',
+    label: string,
+    file: File,
+    maxBytes = 2 * 1024 * 1024,
+  ) => {
+    if (file.size > maxBytes) {
+      message.error(`${label}不能超过 ${Math.round((maxBytes / 1024 / 1024) * 100) / 100}MB`);
+      return;
+    }
+    const saved = await uploads.start(
+      { name: `${label} · ${file.name}`, size: file.size, scope: 'branding' },
+      async ({ signal, onProgress }) => {
+        const dataUrl = await readFileAsDataUrl(file);
+        return save({ ...config, [field]: dataUrl }, { signal, onProgress, viaUpload: true });
+      },
+    );
+    if (saved) message.success(`${label}已更新`);
+  };
+
+  /** 登录页 / 激活页背景：先传附件，再写入配置 */
+  const uploadLoginBackground = async (file: File) => {
+    const isVideo = file.type.startsWith('video/');
+    const isImage = file.type.startsWith('image/');
+    if (!isVideo && !isImage) {
+      message.error('请选择支持的图片或视频文件');
+      return;
+    }
+    if (file.size > attachmentMaxSizeMb * 1024 * 1024) {
+      message.error(`背景${isVideo ? '视频' : '图片'}不能超过附件设置中的 ${attachmentMaxSizeMb}MB 限制`);
+      return;
+    }
+    const saved = await uploads.start(
+      {
+        name: `${isVideo ? '背景视频' : '背景图片'} · ${file.name}`,
+        size: file.size,
+        scope: 'branding-background',
+      },
+      async ({ signal, onProgress }) => {
+        const attachment = await attachmentsApi.upload(
+          file,
+          'BrandingBackground',
+          'login-activation',
+          { signal, onProgress },
+        );
+        if (!attachment) throw new Error('背景文件上传未完成');
+        return save(
+          { ...config, loginBackgroundUrl: `/api/attachments/branding-background/${attachment.id}` },
+          { signal, viaUpload: true },
+        );
+      },
+    );
+    if (saved) message.success('背景已更新');
   };
 
   const openIframeModal = (item?: IframePageSetting) => {
@@ -681,16 +764,8 @@ export default function NavigationSettingsPanel() {
                   maxCount={1}
                   showUploadList={false}
                   beforeUpload={(file) => {
-                    if (file.size > 2 * 1024 * 1024) {
-                      message.error('Logo 文件不能超过 2MB');
-                      return Upload.LIST_IGNORE;
-                    }
-                    const reader = new FileReader();
-                    reader.onload = () => {
-                      void save({ ...config, logoUrl: String(reader.result || '') });
-                    };
-                    reader.readAsDataURL(file);
-                    return false;
+                    void uploadBrandingImage('logoUrl', '页眉 Logo', file);
+                    return Upload.LIST_IGNORE;
                   }}
                 >
                   <Button icon={<UploadOutlined />}>上传 Logo</Button>
@@ -711,16 +786,8 @@ export default function NavigationSettingsPanel() {
                   maxCount={1}
                   showUploadList={false}
                   beforeUpload={(file) => {
-                    if (file.size > 2 * 1024 * 1024) {
-                      message.error('Logo 文件不能超过 2MB');
-                      return Upload.LIST_IGNORE;
-                    }
-                    const reader = new FileReader();
-                    reader.onload = () => {
-                      void save({ ...config, logoDarkUrl: String(reader.result || '') });
-                    };
-                    reader.readAsDataURL(file);
-                    return false;
+                    void uploadBrandingImage('logoDarkUrl', '深色 Logo', file);
+                    return Upload.LIST_IGNORE;
                   }}
                 >
                   <Button icon={<UploadOutlined />}>上传深色 Logo</Button>
@@ -761,16 +828,8 @@ export default function NavigationSettingsPanel() {
                   maxCount={1}
                   showUploadList={false}
                   beforeUpload={(file) => {
-                    if (file.size > 512 * 1024) {
-                      message.error('标签页图标不能超过 512KB');
-                      return Upload.LIST_IGNORE;
-                    }
-                    const reader = new FileReader();
-                    reader.onload = () => {
-                      void save({ ...config, faviconUrl: String(reader.result || '') });
-                    };
-                    reader.readAsDataURL(file);
-                    return false;
+                    void uploadBrandingImage('faviconUrl', '标签页图标', file, 512 * 1024);
+                    return Upload.LIST_IGNORE;
                   }}
                 >
                   <Button icon={<UploadOutlined />}>上传图标</Button>
@@ -786,6 +845,16 @@ export default function NavigationSettingsPanel() {
               </div>
             </Col>
           </Row>
+
+          <UploadTaskList
+            tasks={uploads.tasksFor('branding')}
+            onCancel={uploads.cancel}
+            onRetry={uploads.retry}
+            onKeepWaiting={uploads.keepWaiting}
+            onDismiss={uploads.dismiss}
+            compact
+            style={{ marginTop: 12 }}
+          />
 
           <div style={{ marginTop: 24, marginBottom: 8 }}>
             <Title level={5} style={{ margin: 0 }}>
@@ -846,26 +915,8 @@ export default function NavigationSettingsPanel() {
                   accept="image/png,image/jpeg,image/webp,video/mp4,video/webm,video/ogg"
                   maxCount={1}
                   showUploadList={false}
-                  beforeUpload={async (file) => {
-                    const isVideo = file.type.startsWith('video/');
-                    const isImage = file.type.startsWith('image/');
-                    if (!isVideo && !isImage) {
-                      message.error('请选择支持的图片或视频文件');
-                      return Upload.LIST_IGNORE;
-                    }
-                    if (file.size > attachmentMaxSizeMb * 1024 * 1024) {
-                      message.error(`背景${isVideo ? '视频' : '图片'}不能超过附件设置中的 ${attachmentMaxSizeMb}MB 限制`);
-                      return Upload.LIST_IGNORE;
-                    }
-                    try {
-                      const attachment = await attachmentsApi.upload(file, 'BrandingBackground', 'login-activation');
-                      await save({
-                        ...config,
-                        loginBackgroundUrl: `/api/attachments/branding-background/${attachment.id}`,
-                      });
-                    } catch (error) {
-                      message.error((error as { message?: string }).message ?? '背景上传失败');
-                    }
+                  beforeUpload={(file) => {
+                    void uploadLoginBackground(file);
                     return Upload.LIST_IGNORE;
                   }}
                 >
@@ -884,6 +935,15 @@ export default function NavigationSettingsPanel() {
               <div style={{ color: '#8c8c8c', fontSize: 12, marginTop: 4 }}>
                 图片支持 JPG、PNG、WebP；视频支持 MP4、WebM、OGG。当前单文件上限与附件设置同步，为 {attachmentMaxSizeMb}MB，建议使用 1920×1080。
               </div>
+              <UploadTaskList
+                tasks={uploads.tasksFor('branding-background')}
+                onCancel={uploads.cancel}
+                onRetry={uploads.retry}
+                onKeepWaiting={uploads.keepWaiting}
+                onDismiss={uploads.dismiss}
+                compact
+                style={{ marginTop: 8 }}
+              />
             </Col>
           </Row>
 

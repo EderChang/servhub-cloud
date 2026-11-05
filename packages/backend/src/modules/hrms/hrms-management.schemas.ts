@@ -41,6 +41,8 @@ export const employeeSchema = z.object({
   name: text, employeeNo: z.string().trim().max(50).nullable().optional(), gender: z.enum(['male', 'female', 'unknown']).default('unknown'),
   phone: z.string().max(30).nullable().optional(), email: z.union([z.string().email(), z.literal('')]).nullable().optional(),
   projectId: text.nullable().optional(), departmentId: text.nullable().optional(), positionId: text.nullable().optional(),
+  // 关联系统账号：人员与用户匹配的核心字段，留空时按工号自动开通/关联
+  userId: z.string().trim().max(64).nullable().optional(),
   hireDate: dateSchema.nullable().optional(), shiftPreferences: z.array(text).max(20).default([]), isActive: z.boolean().default(true),
   // 人员类型：内部员工走账号绑定与门户打卡，外包员工仅建档排班
   employmentType: z.enum(['internal', 'outsourced']).default('internal'),

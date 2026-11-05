@@ -18,6 +18,7 @@ import {
   UpdateUserStatusDto,
 } from './dto';
 import type { PaginationDto } from '../../common/dto/pagination.dto';
+import { ensureEmployeeProfile } from '../hrms/employee-profile';
 import { LicenseService } from '../license/license.service';
 import { SeatPolicyService } from '../seats/seat-policy.service';
 
@@ -39,6 +40,38 @@ const SEARCH_FIELDS = ['username', 'email', 'firstName', 'lastName'];
 @Injectable()
 export class UsersService {
   private readonly logger = new Logger(UsersService.name);
+
+  /** 账号变更后对齐人事档案：失败只记日志，不影响账号操作 */
+  private async syncEmployeeProfile(user: {
+    id: string;
+    username?: string | null;
+    firstName?: string | null;
+    lastName?: string | null;
+    email?: string | null;
+    status?: string | null;
+  }) {
+    try {
+      const profile = await this.prisma.user.findFirst({
+        where: { id: user.id },
+        select: {
+          id: true,
+          username: true,
+          firstName: true,
+          lastName: true,
+          email: true,
+          status: true,
+        },
+      });
+      if (!profile) return;
+      await this.prisma.$transaction((tx) => ensureEmployeeProfile(tx, profile));
+    } catch (error) {
+      this.logger.warn(
+        `账号 ${user.username ?? user.id} 的人事档案同步失败：${
+          error instanceof Error ? error.message : error
+        }`,
+      );
+    }
+  }
   private accountMutationQueue: Promise<void> = Promise.resolve();
 
   constructor(
@@ -227,6 +260,9 @@ async create(dto: CreateUserDto) {
       throw error;
     }
 
+    // 人事档案同步：账号建好后自动补建人员档案，人事管理里立刻能选到人
+    await this.syncEmployeeProfile(user);
+
     return this.transformUserDetail(user);
   });
   }
@@ -283,6 +319,8 @@ async update(id: string, dto: UpdateUserDto) {
       return result;
     });
 
+    await this.syncEmployeeProfile(updated);
+
     return this.transformUserDetail(updated);
   }
 async updateStatus(id: string, dto: UpdateUserStatusDto) {
@@ -300,6 +338,8 @@ async updateStatus(id: string, dto: UpdateUserStatusDto) {
       data: { status: dto.status },
       select: { id: true, status: true },
     });
+
+    await this.syncEmployeeProfile({ id: updated.id });
 
     return updated;
   }

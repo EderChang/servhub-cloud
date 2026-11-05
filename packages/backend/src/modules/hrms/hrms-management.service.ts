@@ -1,4 +1,5 @@
 import { BadRequestException, ConflictException, ForbiddenException, Injectable, NotFoundException } from '@nestjs/common';
+import { ensureEmployeeProfile } from './employee-profile';
 import { Prisma, HrmsEmployee, HrmsPosition, HrmsProject, HrmsShiftTemplate } from '@prisma/client';
 import { z } from 'zod';
 import * as argon2 from 'argon2';
@@ -396,6 +397,49 @@ export class HrmsManagementService {
     return employee;
   }
 
+  /**
+   * 反向同步：把系统用户补成人员档案。
+   * 之前只能在人事里建人再开账号，用户管理里新建的账号在排班、考勤、绩效里选不到。
+   */
+  async syncEmployeesFromUsers() {
+    const users = await this.prisma.user.findMany({
+      where: { deletedAt: null },
+      select: {
+        id: true,
+        username: true,
+        firstName: true,
+        lastName: true,
+        email: true,
+        status: true,
+      },
+      orderBy: { username: 'asc' },
+    });
+
+    let created = 0;
+    let linked = 0;
+    let updated = 0;
+    const failed: string[] = [];
+
+    for (const user of users) {
+      try {
+        const result = await this.prisma.$transaction((tx) => ensureEmployeeProfile(tx, user));
+        if (result.conflict) {
+          failed.push(`${user.username}: 工号已被其他人员占用，请先调整工号`);
+        } else if (result.created) {
+          created += 1;
+        } else if (result.linked) {
+          linked += 1;
+        } else {
+          updated += 1;
+        }
+      } catch (error) {
+        failed.push(`${user.username}: ${error instanceof Error ? error.message : '同步失败'}`);
+      }
+    }
+
+    return { total: users.length, created, linked, updated, failed };
+  }
+
   /** 批量补开/校正账号：给历史员工补账号，一次性对齐 */
   async syncEmployeeAccounts() {
     const employees = await this.prisma.hrmsEmployee.findMany({
@@ -423,11 +467,26 @@ export class HrmsManagementService {
     if (input.positionId && !await tx.hrmsPosition.findUnique({ where: { id: input.positionId } })) throw new BadRequestException('岗位不存在');
     const current = id ? await tx.hrmsEmployee.findUnique({ where: { id } }) : null;
     if (id && !current) throw new NotFoundException('员工不存在');
+
+    // 手动关联系统账号：校验账号存在且未绑定其他人员
+    const requestedUserId = input.userId?.trim() || null;
+    if (requestedUserId) {
+      const account = await tx.user.findFirst({
+        where: { id: requestedUserId, deletedAt: null },
+        select: { id: true },
+      });
+      if (!account) throw new BadRequestException('关联的系统账号不存在');
+      const bound = await tx.hrmsEmployee.findFirst({
+        where: { userId: requestedUserId, ...(id ? { NOT: { id } } : {}) },
+        select: { id: true, name: true },
+      });
+      if (bound) throw new BadRequestException(`该账号已关联人员「${bound.name}」，请先解除绑定`);
+    }
     // 允许员工改派项目：历史排班保留（排班带着班次，报表按班次所属项目归集工时），
     // 之前「有排班就不能改项目」会让入职后再调整归属完全走不通。
     const numbers = !input.employeeNo && !current?.employeeNo ? await tx.hrmsEmployee.findMany({ select: { employeeNo: true } }) : [];
     const next = numbers.reduce((max, item) => Math.max(max, /^HR\d+$/.test(item.employeeNo ?? '') ? Number(item.employeeNo!.slice(2)) : 0), 0) + 1;
-    const data = { ...input, employeeNo: input.employeeNo || current?.employeeNo || `HR${String(next).padStart(3, '0')}`, department: department?.name ?? null,
+    const data = { ...input, userId: requestedUserId ?? current?.userId ?? null, employeeNo: input.employeeNo || current?.employeeNo || `HR${String(next).padStart(3, '0')}`, department: department?.name ?? null,
       projectId: input.projectId ?? null, departmentId: input.departmentId ?? null, positionId: input.positionId ?? null,
       hireDate: input.hireDate ? new Date(input.hireDate) : null, shiftPreferences: JSON.stringify(input.shiftPreferences) };
     const employee = id ? await tx.hrmsEmployee.update({ where: { id }, data }) : await tx.hrmsEmployee.create({ data });

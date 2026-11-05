@@ -57,6 +57,9 @@ export class HrmsManagementController {
   // 人员-账号同步：给历史员工补开账号 / 校正姓名与状态
   @Post('employees/sync-accounts') @RequirePermissions({ entity: 'HrmsManagement', action: 'update' })
   syncAccounts() { return this.service.syncEmployeeAccounts(); }
+  // 反向：把系统用户补成人员档案
+  @Post('employees/sync-users') @RequirePermissions({ entity: 'HrmsManagement', action: 'update' })
+  syncUsers() { return this.service.syncEmployeesFromUsers(); }
   @Post('employees/projects') @RequirePermissions({ entity: 'HrmsManagement', action: 'update' })
   assignProject(@Body() body: unknown, @CurrentUser() user: AuthenticatedUser) { return this.service.assignEmployeesProject(body, user); }
   @Patch('payrolls/:id') @RequirePermissions({ entity: 'HrmsManagement', action: 'update' })

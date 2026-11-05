@@ -3,6 +3,7 @@ import { Button, Card, Space, Spin, Typography, Upload, message, type UploadProp
 import { DeleteOutlined, PlayCircleOutlined, SaveOutlined, UploadOutlined } from '@ant-design/icons';
 import { attachmentsApi, settingsApi, type NavigationSettings } from '../../api';
 import { normalizeNavigationSettings } from '../../navigation/config';
+import { UploadTaskList, useUploadTasks } from '../../components/UploadProgress';
 
 const { Text, Title } = Typography;
 
@@ -47,6 +48,8 @@ export default function NotificationSoundSettingsPanel() {
   const [saving, setSaving] = useState(false);
   const [uploadingKey, setUploadingKey] = useState<SoundKey | null>(null);
   const [maxSizeMb, setMaxSizeMb] = useState(10);
+  // 上传进度：支持取消、失败原因与「继续等待」
+  const uploads = useUploadTasks();
 
   const load = useCallback(async () => {
     setLoading(true);
@@ -87,16 +90,20 @@ export default function NotificationSoundSettingsPanel() {
       return;
     }
     setUploadingKey(key);
-    try {
-      const attachment = await attachmentsApi.upload(selected, 'NotificationSound', 'global');
-      setConfig((current) => current ? { ...current, [key]: attachment.id } : current);
-      message.success('铃声已上传，请点击保存配置');
-      onSuccess?.(attachment);
-    } catch (error) {
-      onError?.(error as Error);
-    } finally {
-      setUploadingKey(null);
+    const attachment = await uploads.start(
+      { name: selected.name, size: selected.size, scope: `sound:${key}` },
+      ({ signal, onProgress }) =>
+        attachmentsApi.upload(selected, 'NotificationSound', 'global', { signal, onProgress }),
+    );
+    setUploadingKey(null);
+    if (!attachment) {
+      // 失败原因已显示在进度卡片里，这里只复位 Upload 自身的状态
+      onError?.(new Error('铃声上传未完成'));
+      return;
     }
+    setConfig((current) => current ? { ...current, [key]: attachment.id } : current);
+    message.success('铃声已上传，请点击保存配置');
+    onSuccess?.(attachment);
   };
 
   const preview = async (attachmentId?: string) => {
@@ -184,6 +191,15 @@ export default function NotificationSoundSettingsPanel() {
                     </Button>
                   </Space>
                 </div>
+                <UploadTaskList
+                  tasks={uploads.tasksFor(`sound:${item.key}`)}
+                  onCancel={uploads.cancel}
+                  onRetry={uploads.retry}
+                  onKeepWaiting={uploads.keepWaiting}
+                  onDismiss={uploads.dismiss}
+                  compact
+                  style={{ marginTop: 10 }}
+                />
               </Card>
             );
           })}

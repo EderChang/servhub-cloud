@@ -30,6 +30,7 @@ import {
   UploadOutlined,
 } from '@ant-design/icons';
 import { attachmentsApi, type Attachment } from '../api';
+import { UploadTaskList, useUploadTasks } from './UploadProgress';
 import { extractClipboardImageFiles } from '../utils/clipboardFiles';
 
 const { Text } = Typography;
@@ -163,6 +164,9 @@ const AttachmentPanel = forwardRef<AttachmentPanelHandle, AttachmentPanelProps>(
   const [items, setItems] = useState<Attachment[]>([]);
   const [loading, setLoading] = useState(false);
   const [uploading, setUploading] = useState(false);
+  // 每个文件独立进度/取消/失败原因；某个文件失败不影响其余文件继续上传
+  const uploads = useUploadTasks();
+  const uploadScope = useRef(`attachments-${Math.random().toString(36).slice(2, 8)}`);
   const [maxSizeMb, setMaxSizeMb] = useState(10);
   const [maxFilesPerUpload, setMaxFilesPerUpload] = useState(10);
 
@@ -224,10 +228,24 @@ const AttachmentPanel = forwardRef<AttachmentPanelHandle, AttachmentPanelProps>(
     }
 
     setUploading(true);
+    let uploadedCount = 0;
+    let failedCount = 0;
     try {
-      await attachmentsApi.uploadMultiple(limited, entityType, entityId);
-      message.success(`已上传 ${limited.length} 个附件`);
-      await load();
+      // 逐个上传：每个文件都有自己的进度条，可单独取消；单个失败不中断整批
+      for (const file of limited) {
+        const result = await uploads.start(
+          { name: file.name, size: file.size, scope: uploadScope.current },
+          ({ signal, onProgress }) =>
+            attachmentsApi.upload(file, entityType, entityId, { signal, onProgress }),
+        );
+        if (result) uploadedCount += 1;
+        else failedCount += 1;
+      }
+      if (uploadedCount > 0) {
+        const suffix = failedCount > 0 ? `，${failedCount} 个未完成（可在下方重试）` : '';
+        message.success(`已上传 ${uploadedCount} 个附件${suffix}`);
+        await load();
+      }
     } finally {
       setUploading(false);
     }
@@ -309,6 +327,16 @@ const AttachmentPanel = forwardRef<AttachmentPanelHandle, AttachmentPanelProps>(
           }}
         />
       </div>
+
+      <UploadTaskList
+        tasks={uploads.tasksFor(uploadScope.current)}
+        onCancel={uploads.cancel}
+        onRetry={uploads.retry}
+        onKeepWaiting={uploads.keepWaiting}
+        onDismiss={uploads.dismiss}
+        compact
+        style={{ marginBottom: 10 }}
+      />
 
       <div
         tabIndex={0}
