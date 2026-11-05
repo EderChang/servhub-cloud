@@ -6,6 +6,7 @@ import { Alert,
   Card,
   Col,
   Descriptions,
+  Drawer,
   Empty,
   Input,
   List,
@@ -21,6 +22,7 @@ import { Alert,
   message, } from 'antd';
 import {
   BellOutlined,
+  BookOutlined,
   CopyOutlined,
   DeleteOutlined,
   EditOutlined,
@@ -67,6 +69,7 @@ import {
   getAvatarText,
 } from '../../utils';
 import ServhubSelect from '../../components/ServhubSelect';
+import KnowledgeSuggestPanel from '../../components/KnowledgeSuggestPanel';
 
 const STATUS_OPTIONS = Object.entries(STATUS_LABELS).map(([value, label]) => ({
   value,
@@ -113,6 +116,7 @@ export default function TicketDetail() {
   const [remindReason, setRemindReason] = useState('');
   const [reminding, setReminding] = useState(false);
   const [savingStatus, setSavingStatus] = useState(false);
+  const [knowledgeOpen, setKnowledgeOpen] = useState(false);
   
   const load = useCallback(async () => {
     if (!id) return;
@@ -404,6 +408,18 @@ export default function TicketDetail() {
       f.name !== 'resolution',
   );
   const detailLayout = getDefaultLayout(entity?.layouts, 'detail');
+
+  // 知识速查的检索上下文：工单标题 + 问题描述类字段（避免把状态/优先级之类的枚举值带进去）
+  const knowledgeQuery = (() => {
+    if (!ticket) return '';
+    const parts: string[] = [ticket.name ?? ''];
+    for (const field of entity?.fields ?? []) {
+      if (!/问题|描述|内容|需求|备注|咨询|故障|反馈|详情/.test(field.label ?? '')) continue;
+      const value = data[field.name];
+      if (typeof value === 'string' && value.trim()) parts.push(value.trim());
+    }
+    return parts.join(' ').replace(/\s+/g, ' ').slice(0, 200);
+  })();
   const detailPanels = getLayoutPanels(detailLayout)
     .map((panel) => ({
       ...panel,
@@ -615,6 +631,12 @@ export default function TicketDetail() {
             {canAssign && <Button icon={<UserOutlined />} onClick={openAssignModal}>
               分配
             </Button>}
+            <Button
+              icon={<BookOutlined />}
+              onClick={() => setKnowledgeOpen(true)}
+            >
+              知识速查
+            </Button>
             <Button
               icon={<CopyOutlined />}
               onClick={handleCopyContent}
@@ -870,6 +892,25 @@ export default function TicketDetail() {
           </div>
         </Space>
       </Modal>
+
+      <Drawer
+        title="知识速查"
+        placement="right"
+        width={460}
+        open={knowledgeOpen}
+        onClose={() => setKnowledgeOpen(false)}
+        styles={{ body: { display: 'flex', flexDirection: 'column' } }}
+      >
+        <KnowledgeSuggestPanel
+          query={knowledgeQuery}
+          ticketId={ticket?.id}
+          projectId={null}
+          onInsert={(text) => {
+            setCommentInput((prev) => (prev ? `${prev}\n${text}` : text));
+            setKnowledgeOpen(false);
+          }}
+        />
+      </Drawer>
     </div>
   );
 }

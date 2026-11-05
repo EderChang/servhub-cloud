@@ -2790,6 +2790,9 @@ export interface KnowledgeTreeNode {
   isPinned: boolean;
   category?: string;
   tags?: string[];
+  /** 版本号：保存时回传做乐观锁 */
+  version?: number;
+  excerpt?: string;
   source: 'local' | 'feishu' | string;
   sourceUrl: string | null;
   sourceObjType: string | null;
@@ -2821,6 +2824,40 @@ export interface KnowledgeProjectOverview {
 
 export interface KnowledgeListItem extends KnowledgeTreeNode {
   excerpt: string;
+}
+
+/** 工单侧知识速查返回项 */
+export interface KnowledgeSuggestItem {
+  id: string;
+  title: string;
+  snippet: string;
+  category: string | null;
+  tags: string[];
+  projectId: string | null;
+  pinned: boolean;
+  version: number;
+  updatedAt: string;
+  score: number;
+}
+
+export interface KnowledgeVersionItem {
+  id: string;
+  version: number;
+  title: string;
+  editorId: string | null;
+  editorName: string | null;
+  createdAt: string;
+}
+
+export interface KnowledgeVersionDetail extends KnowledgeVersionItem {
+  content: string;
+  excerpt: string;
+}
+
+export interface KnowledgeTrashItem extends KnowledgeTreeNode {
+  deletedAt: string | null;
+  /** 父节点也一起进了回收站 */
+  withParent: boolean;
 }
 
 export interface FeishuKnowledgeConfig {
@@ -2872,6 +2909,7 @@ export const knowledgeApi = {
     pageSize?: number;
     search?: string;
     category?: string;
+    tags?: string[];
     parentId?: string | null;
     projectId?: string;
     source?: string;
@@ -2905,6 +2943,7 @@ export const knowledgeApi = {
       isPinned: boolean;
       type: 'folder' | 'document';
       sortOrder: number;
+      expectedVersion?: number;
     }>,
   ) => request<KnowledgeTreeNode>({ method: 'PUT', url: `/knowledge/${id}`, data }),
   move: (id: string, parentId: string | null, sortOrder?: number) =>
@@ -2924,6 +2963,66 @@ export const knowledgeApi = {
       timeout: LONG_REQUEST_TIMEOUT,
     }),
   categories: () => request<string[]>({ method: 'GET', url: '/knowledge/categories' }),
+  tags: () => request<Array<{ tag: string; count: number }>>({ method: 'GET', url: '/knowledge/tags' }),
+
+  /** 工单侧知识速查 */
+  suggest: (params: {
+    q: string;
+    projectId?: string;
+    limit?: number;
+    ticketId?: string;
+    scene?: string;
+  }) => request<KnowledgeSuggestItem[]>({ method: 'GET', url: '/knowledge/suggest', params }),
+
+  /** 使用埋点：曝光 / 点击 / 插入 / 反馈 */
+  usage: (data: {
+    event: 'expose' | 'click' | 'insert' | 'feedback';
+    docId?: string;
+    query?: string;
+    scene?: string;
+    ticketId?: string;
+    helpful?: boolean;
+  }) => request({ method: 'POST', url: '/knowledge/usage', data }),
+
+  /** 正文图片上传（替代 base64 内嵌） */
+  uploadImage: (file: File) => {
+    const formData = new FormData();
+    formData.append('file', file);
+    return request<{ name: string; url: string }>({
+      method: 'POST',
+      url: '/knowledge/upload',
+      data: formData,
+      headers: { 'Content-Type': 'multipart/form-data' },
+      timeout: LONG_REQUEST_TIMEOUT,
+    });
+  },
+
+  versions: (id: string) =>
+    request<KnowledgeVersionItem[]>({ method: 'GET', url: `/knowledge/${id}/versions` }),
+  versionDetail: (id: string, versionId: string) =>
+    request<KnowledgeVersionDetail>({
+      method: 'GET',
+      url: `/knowledge/${id}/versions/${versionId}`,
+    }),
+  rollback: (id: string, versionId: string) =>
+    request<KnowledgeDocDetail>({
+      method: 'POST',
+      url: `/knowledge/${id}/rollback/${versionId}`,
+    }),
+
+  trash: (params?: { page?: number; pageSize?: number }) =>
+    request<{ items: KnowledgeTrashItem[]; pagination: any }>({
+      method: 'GET',
+      url: '/knowledge/trash',
+      params,
+    }),
+  restore: (ids: string[]) =>
+    request<{ success: boolean; restored: number }>({
+      method: 'POST',
+      url: '/knowledge/restore',
+      data: { ids },
+    }),
+  purge: (id: string) => request({ method: 'DELETE', url: `/knowledge/trash/${id}` }),
 
   feishu: {
     getConfig: () => request<FeishuKnowledgeConfig>({ method: 'GET', url: '/knowledge/feishu/config' }),

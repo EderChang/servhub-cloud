@@ -21,6 +21,7 @@ import {
   CloudSyncOutlined,
   DeleteOutlined,
   FileAddOutlined,
+  RestOutlined,
   FileTextOutlined,
   FolderAddOutlined,
   FolderOutlined,
@@ -38,6 +39,7 @@ import {
 import DocEditor from './DocEditor';
 import DocLibrary from './DocLibrary';
 import FeishuSyncModal from './FeishuSyncModal';
+import TrashDrawer from './TrashDrawer';
 import { countDocuments, findNode, groupRootsByProject } from './treeUtils';
 import './knowledge.css';
 
@@ -66,6 +68,7 @@ export default function KnowledgeBase() {
   const [expandedKeys, setExpandedKeys] = useState<React.Key[]>([]);
   const [keyword, setKeyword] = useState('');
   const [feishuOpen, setFeishuOpen] = useState(false);
+  const [trashOpen, setTrashOpen] = useState(false);
   const [libraryRevision, setLibraryRevision] = useState(0);
   const [newNode, setNewNode] = useState<NewNodeState>({
     open: false,
@@ -332,6 +335,9 @@ export default function KnowledgeBase() {
             <Tooltip title="从飞书同步">
               <Button type="text" size="small" icon={<CloudSyncOutlined />} onClick={() => setFeishuOpen(true)} />
             </Tooltip>
+            <Tooltip title="回收站">
+              <Button type="text" size="small" icon={<RestOutlined />} onClick={() => setTrashOpen(true)} />
+            </Tooltip>
             <Dropdown
               trigger={['click']}
               menu={{
@@ -535,6 +541,15 @@ export default function KnowledgeBase() {
           )}
         </Space>
       </Modal>
+
+      <TrashDrawer
+        open={trashOpen}
+        onClose={() => setTrashOpen(false)}
+        onChanged={() => {
+          void loadData();
+          setLibraryRevision((value) => value + 1);
+        }}
+      />
 
       <FeishuSyncModal
         open={feishuOpen}

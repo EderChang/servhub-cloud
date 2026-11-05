@@ -40,11 +40,23 @@ export default function DocLibrary({
   const [keyword, setKeyword] = useState('');
   const [search, setSearch] = useState('');
   const [source, setSource] = useState('all');
+  const [selectedTags, setSelectedTags] = useState<string[]>([]);
+  const [tagOptions, setTagOptions] = useState<Array<{ value: string; label: string }>>([]);
   const [orderBy, setOrderBy] = useState<'updatedAt' | 'createdAt' | 'title'>('updatedAt');
   const [page, setPage] = useState(1);
   const [items, setItems] = useState<KnowledgeListItem[]>([]);
   const [total, setTotal] = useState(0);
   const [loading, setLoading] = useState(false);
+
+  // 标签云：用于筛选（以前标签只是展示，服务端没法按标签过滤）
+  useEffect(() => {
+    knowledgeApi
+      .tags()
+      .then((list) =>
+        setTagOptions(list.map((item) => ({ value: item.tag, label: `${item.tag} (${item.count})` }))),
+      )
+      .catch(() => setTagOptions([]));
+  }, [revision]);
 
   // 搜索防抖
   useEffect(() => {
@@ -69,6 +81,7 @@ export default function DocLibrary({
         search: search || undefined,
         projectId: projectFilter === 'all' ? undefined : projectFilter,
         source: source === 'all' ? undefined : source,
+        tags: selectedTags.length > 0 ? selectedTags : undefined,
       });
       const sorted = [...result.items];
       if (orderBy === 'title') {
@@ -82,7 +95,7 @@ export default function DocLibrary({
     } finally {
       setLoading(false);
     }
-  }, [orderBy, page, projectFilter, search, source]);
+  }, [orderBy, page, projectFilter, search, selectedTags, source]);
 
   useEffect(() => {
     void load();
@@ -127,6 +140,19 @@ export default function DocLibrary({
             { value: 'local', label: '平台内创建' },
             { value: 'feishu', label: '飞书同步' },
           ]}
+        />
+        <Select
+          mode="multiple"
+          allowClear
+          style={{ width: 180 }}
+          placeholder="按标签筛选"
+          value={selectedTags}
+          onChange={(value) => {
+            setSelectedTags(value);
+            setPage(1);
+          }}
+          options={tagOptions}
+          maxTagCount="responsive"
         />
         <Select
           style={{ width: 140 }}

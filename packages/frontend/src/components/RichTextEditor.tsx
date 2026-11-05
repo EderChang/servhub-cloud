@@ -37,7 +37,40 @@ import {
   UndoOutlined,
   UnorderedListOutlined,
 } from '@ant-design/icons';
+import { knowledgeApi } from '../api';
 import './rich-text.css';
+
+/**
+ * 上传前在浏览器侧压图：长边 ≤1600px、转 webp。
+ * 不压的话原图直接进正文（旧实现是 base64 内嵌），会把文档和列表查询一起拖慢。
+ */
+async function compressImage(file: File, maxEdge = 1600, quality = 0.85): Promise<File> {
+  if (!/^image\/(png|jpeg|jpg|webp)$/i.test(file.type)) return file;
+  try {
+    const bitmap = await createImageBitmap(file);
+    const scale = Math.min(1, maxEdge / Math.max(bitmap.width, bitmap.height));
+    if (scale === 1 && file.size <= 400 * 1024) {
+      bitmap.close?.();
+      return file;
+    }
+    const canvas = document.createElement('canvas');
+    canvas.width = Math.max(1, Math.round(bitmap.width * scale));
+    canvas.height = Math.max(1, Math.round(bitmap.height * scale));
+    const ctx = canvas.getContext('2d');
+    if (!ctx) return file;
+    ctx.drawImage(bitmap, 0, 0, canvas.width, canvas.height);
+    bitmap.close?.();
+    const blob = await new Promise<Blob | null>((resolve) =>
+      canvas.toBlob(resolve, 'image/webp', quality),
+    );
+    if (!blob) return file;
+    return new File([blob], file.name.replace(/\.[^.]+$/, '') + '.webp', {
+      type: 'image/webp',
+    });
+  } catch {
+    return file;
+  }
+}
 
 export interface RichTextEditorProps {
   value?: string;
@@ -398,21 +431,29 @@ export default function RichTextEditor({
     [insertHtml],
   );
 
-  const beforeUpload: UploadProps['beforeUpload'] = (file) => {
+  const [uploading, setUploading] = useState(false);
+  const beforeUpload: UploadProps['beforeUpload'] = async (file) => {
     if (!file.type.startsWith('image/')) {
       message.warning('请选择图片文件');
       return Upload.LIST_IGNORE;
     }
-    if (file.size > 1.5 * 1024 * 1024) {
-      message.warning('图片需小于 1.5MB，建议先压缩或使用图片链接');
+    if (file.size > 10 * 1024 * 1024) {
+      message.warning('图片不能超过 10MB，请压缩后再上传');
       return Upload.LIST_IGNORE;
     }
-    const reader = new FileReader();
-    reader.onload = () => {
-      insertImage(String(reader.result ?? ''), file.name);
+    setUploading(true);
+    try {
+      const compressed = await compressImage(file);
+      const result = await knowledgeApi.uploadImage(compressed);
+      insertImage(result.url, file.name);
       setImageOpen(false);
-    };
-    reader.readAsDataURL(file);
+    } catch (error) {
+      message.error(
+        '图片上传失败：' + (error instanceof Error ? error.message : '请稍后重试'),
+      );
+    } finally {
+      setUploading(false);
+    }
     return false;
   };
 
@@ -646,6 +687,8 @@ export default function RichTextEditor({
             className="kb-editor__btn"
             type="text"
             icon={<PictureOutlined />}
+            loading={uploading}
+            disabled={uploading}
             onMouseDown={(e) => e.preventDefault()}
             onClick={() => {
               saveSelection();
@@ -780,9 +823,11 @@ export default function RichTextEditor({
             value={imageUrl}
             onChange={(e) => setImageUrl(e.target.value)}
           />
-          <Divider style={{ margin: '4px 0' }}>或上传本地图片（≤1.5MB）</Divider>
+          <Divider style={{ margin: '4px 0' }}>或上传本地图片（自动压缩为 webp，≤10MB）</Divider>
           <Upload beforeUpload={beforeUpload} showUploadList={false} accept="image/*">
-            <Button icon={<PictureOutlined />}>选择图片</Button>
+            <Button icon={<PictureOutlined />} loading={uploading} disabled={uploading}>
+              选择图片
+            </Button>
           </Upload>
         </Space>
       </Modal>
