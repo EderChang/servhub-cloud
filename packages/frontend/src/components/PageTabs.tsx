@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useMemo, useSyncExternalStore } from 'react';
 import { useLocation, useNavigate, useOutlet } from 'react-router-dom';
-import { Tabs, theme, Tooltip } from 'antd';
-import { CloseOutlined, ReloadOutlined } from '@ant-design/icons';
+import { Button, Divider, Tabs, theme, Tooltip } from 'antd';
+import { CloseCircleOutlined, CloseOutlined, ReloadOutlined } from '@ant-design/icons';
 import { useEntityStore } from '../stores/entity';
 
 export interface TabItem {
@@ -293,6 +293,16 @@ class TabStore {
     return fallback;
   }
 
+  /** 关闭所有可关闭的标签，只保留首页标签 */
+  closeAll(): TabItem {
+    const home = this.state.tabs.find((tab) => !tab.closable) ?? createHomeTab();
+    // 当前页即将被移除，阻止 ensure 在过渡期间把它补回来
+    this.closingKey = this.activeKey;
+    this.activeKey = home.key;
+    this.commit({ tabs: [home] });
+    return home;
+  }
+
   /** 实体列表、看板定义异步加载完成后重算已有标签名称 */
   refreshLabels() {
     const tabs = this.state.tabs.map((tab) => {
@@ -413,6 +423,32 @@ export default function PageTabs() {
     [navigate],
   );
 
+  const closeAllTabs = useCallback(() => {
+    const home = tabStore.closeAll();
+    navigate(home.path);
+  }, [navigate]);
+
+  // 标签溢出后的「更多」下拉：保留隐藏标签列表，末尾追加一键关闭。
+  // rc-dropdown 4.x 运行时支持 dropdownRender，但 antd 的 MoreProps 未声明该字段。
+  const moreMenuProps = {
+    trigger: ['click'],
+    dropdownRender: (origin: React.ReactNode) => (
+      <>
+        {origin}
+        <Divider style={{ margin: '4px 0' }} />
+        <Button
+          type="text"
+          block
+          size="small"
+          icon={<CloseCircleOutlined />}
+          onClick={closeAllTabs}
+        >
+          关闭所有标签页
+        </Button>
+      </>
+    ),
+  } as unknown as NonNullable<React.ComponentProps<typeof Tabs>['more']>;
+
   // 渲染标签 label（含 hover 刷新按钮）
   const renderLabel = useCallback(
     (tab: TabItem) => (
@@ -463,6 +499,7 @@ export default function PageTabs() {
       }}
     >
       <Tabs
+        className="page-tabs"
         activeKey={currentPath}
         onChange={handleChange}
         onEdit={handleEdit}
@@ -470,6 +507,7 @@ export default function PageTabs() {
         hideAdd
         size="small"
         tabPosition="top"
+        more={moreMenuProps}
         items={tabs.map((tab) => ({
           key: tab.key,
           label: renderLabel(tab),

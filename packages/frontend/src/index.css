@@ -1470,3 +1470,29 @@ html[data-theme='dark'] .bi-filter-active-count {
 .ant-menu-submenu-popup .ant-menu-submenu-selected > .ant-menu-submenu-title {
   color: var(--servhub-sidebar-group-active, #ffffff) !important;
 }
+
+/* 顶部标签页：统一卡片宽度，超长标题省略，避免标签参差不齐 */
+.page-tabs .ant-tabs-tab {
+  width: 132px;
+  display: flex;
+  align-items: center;
+}
+
+.page-tabs .ant-tabs-tab .ant-tabs-tab-btn {
+  flex: 1 1 auto;
+  min-width: 0;
+  overflow: hidden;
+}
+
+.page-tabs .page-tab-label {
+  width: 100%;
+  min-width: 0;
+}
+
+.page-tabs .page-tab-label > span {
+  flex: 1 1 auto;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}

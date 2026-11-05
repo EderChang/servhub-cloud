@@ -8,6 +8,7 @@ import {
   List,
   Space,
   Typography,
+  notification,
   theme,
 } from 'antd';
 import {
@@ -53,6 +54,8 @@ export default function NotificationCenter() {
   const navigate = useNavigate();
   const location = useLocation();
   const { token } = theme.useToken();
+  // 站内信主动弹出（与工单提醒一致的右下角提醒条）
+  const [notify, notifyHolder] = notification.useNotification();
 
   const stopSound = useCallback(() => {
     soundRequest.current += 1;
@@ -98,6 +101,60 @@ export default function NotificationCenter() {
       if (shouldNavigate && item.data?.route) navigate(item.data.route);
     },
     [navigate, stopSound],
+  );
+
+  /** 站内信主动弹出：任意类型的新通知都在右下角提醒，点击直达详情并标记已读 */
+  const showNotificationPopup = useCallback(
+    (item: NotificationItem) => {
+      const description = item.data?.description || item.message || '';
+      notify.open({
+        key: `notification-popup-${item.id}`,
+        placement: 'bottomRight',
+        duration: 8,
+        icon: <BellOutlined style={{ color: token.colorPrimary }} />,
+        message: (
+          <span style={{ fontWeight: 600, color: token.colorText }}>
+            {item.title || '新通知'}
+          </span>
+        ),
+        description: (
+          <div style={{ maxWidth: 320 }}>
+            <div
+              style={{
+                color: token.colorTextSecondary,
+                fontSize: 13,
+                display: '-webkit-box',
+                WebkitLineClamp: 3,
+                WebkitBoxOrient: 'vertical',
+                overflow: 'hidden',
+              }}
+            >
+              {description}
+            </div>
+            <div style={{ marginTop: 8, textAlign: 'right' }}>
+              <Button
+                type="link"
+                size="small"
+                style={{ padding: 0 }}
+                onClick={(event) => {
+                  event.stopPropagation();
+                  notify.destroy(`notification-popup-${item.id}`);
+                  void acknowledge(item);
+                }}
+              >
+                查看详情
+              </Button>
+            </div>
+          </div>
+        ),
+        onClick: () => {
+          notify.destroy(`notification-popup-${item.id}`);
+          void acknowledge(item);
+        },
+        style: { cursor: 'pointer' },
+      });
+    },
+    [acknowledge, notify, token.colorPrimary, token.colorText, token.colorTextSecondary],
   );
 
   const playBeep = useCallback(() => {
@@ -216,21 +273,15 @@ export default function NotificationCenter() {
       seen.current.add(item.id);
       const createdAt = new Date(item.createdAt).getTime();
       const isRecent = Number.isFinite(createdAt) && Date.now() - createdAt < 30_000;
-      const soundKeyByType: Record<string, keyof NavigationSettings> = {
-        help_request: 'helpNotificationSoundAttachmentId',
-        ticket_reminder: 'ticketNotificationSoundAttachmentId',
-        announcement: 'announcementNotificationSoundAttachmentId',
-        todo_assigned: 'todoNotificationSoundAttachmentId',
-      };
-      const soundKey = soundKeyByType[item.type];
-      if (isRecent && !item.isRead && soundKey) {
-        const configured = soundConfig[soundKey];
-        const soundId = item.data?.soundAttachmentId
-          || (typeof configured === 'string' ? configured : '');
-        if (soundId) void playSound(soundId);
-      }
+      if (!isRecent || item.isRead) return;
+
+      // 所有站内信统一使用「通知公告铃声」（未配置时回落到内置提示音）
+      const configured = soundConfig.announcementNotificationSoundAttachmentId;
+      void playSound(typeof configured === 'string' ? configured : '');
+      // 主动弹出提醒，不再只在铃铛图标里累积红点
+      showNotificationPopup(item);
     });
-  }, [items, loaded, playSound]);
+  }, [items, loaded, playSound, showNotificationPopup, soundConfig]);
 
   useEffect(() => {
     void refresh();

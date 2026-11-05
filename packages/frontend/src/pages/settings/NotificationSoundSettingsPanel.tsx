@@ -16,29 +16,10 @@ type SoundKey =
 
 const SOUND_ITEMS: Array<{ key: SoundKey; title: string; description: string }> = [
   {
-    key: 'helpNotificationSoundAttachmentId',
-    title: '在线求助铃声',
-    description: '同事发起在线求助时播放。',
-  },
-  {
-    key: 'ticketNotificationSoundAttachmentId',
-    title: '新工单默认铃声',
-    description: '工单提醒规则没有单独指定铃声时播放。',
-  },
-  {
-    key: 'ticketReminderSoundAttachmentId',
-    title: '工单催办铃声',
-    description: '有人点击工单“催办”后，接收人收到提醒时播放。',
-  },
-  {
     key: 'announcementNotificationSoundAttachmentId',
-    title: '通知公告铃声',
-    description: '收到新的通知/公告时播放。',
-  },
-  {
-    key: 'todoNotificationSoundAttachmentId',
-    title: '待办下发铃声',
-    description: '收到新下发的待办任务时播放（单次与每日循环都生效）。',
+    title: '统一通知铃声',
+    description:
+      '所有站内通知统一使用该铃声：公告、工单提醒、工单催办、在线求助、待办下发。未上传时使用系统内置提示音。',
   },
 ];
 
