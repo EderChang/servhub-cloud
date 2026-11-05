@@ -457,13 +457,6 @@ export const recordsApi = {
       timeout: LONG_REQUEST_TIMEOUT,
     });
   },
-  importTemplate: (entityName: string) =>
-    request<Blob>({
-      method: 'GET',
-      url: `/records/${entityName}/import/template`,
-      responseType: 'blob',
-      timeout: LONG_REQUEST_TIMEOUT,
-    }),
   importPreview: (entityName: string, file: File) => {
     const formData = new FormData();
     formData.append('file', file);
@@ -952,8 +945,23 @@ export interface IframePageSetting {
   sandbox: boolean;
   allowFullscreen: boolean;
   compatibilityMode?: boolean;
-  /** Excel 导入目标实体（空则不启用导入） */
-  importEntity?: string;
+}
+
+/** iframe 页面 Excel 导入结果：按行返回新增 / 更新 / 跳过 */
+export interface IframeImportRow {
+  row: number;
+  key: string;
+  name: string;
+  action: 'created' | 'updated' | 'skipped';
+  message?: string;
+}
+
+export interface IframeImportResult {
+  total: number;
+  created: number;
+  updated: number;
+  skipped: number;
+  rows: IframeImportRow[];
 }
 
 export interface NavigationSettings {
@@ -1039,6 +1047,28 @@ export interface ThemeSettings {
 }
 
 export const settingsApi = {
+  /** 下载 iframe 页面导入模板（xlsx） */
+  iframeTemplate: () =>
+    request<Blob>({
+      method: 'GET',
+      url: '/settings/navigation/iframe/template',
+      responseType: 'blob',
+      timeout: LONG_REQUEST_TIMEOUT,
+    }),
+  /** 从 Excel 批量导入 iframe 页面配置 */
+  importIframePages: (file: File, options?: UploadRequestOptions) => {
+    const formData = new FormData();
+    formData.append('file', file);
+    return request<IframeImportResult>({
+      method: 'POST',
+      url: '/settings/navigation/iframe/import',
+      data: formData,
+      headers: buildUploadHeaders(options, { 'Content-Type': 'multipart/form-data' }),
+      signal: options?.signal,
+      timeout: options?.timeout ?? (options?.onProgress ? 0 : LONG_REQUEST_TIMEOUT),
+      onUploadProgress: buildUploadProgressHandler(options?.onProgress),
+    });
+  },
   public: () =>
     request<Record<string, unknown>>({
       method: 'GET',
