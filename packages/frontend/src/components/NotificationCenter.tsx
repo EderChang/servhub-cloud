@@ -56,6 +56,8 @@ export default function NotificationCenter() {
   // 复用一个 AudioContext：浏览器要求先有用户手势才允许播放，
   // 每次新建都处于 suspended，这就是"从来没响过"的原因。
   const audioCtxRef = useRef<AudioContext | null>(null);
+  // 铃声缓存：attachmentId → objectURL，预加载后后续通知零等待
+  const ringtoneCache = useRef(new Map<string, string>());
   const navigate = useNavigate();
   const location = useLocation();
   const { token } = theme.useToken();
@@ -219,33 +221,71 @@ export default function NotificationCenter() {
     }
   }, [stopSound]);
 
-  const playSound = useCallback(async (attachmentId?: string | null) => {
-    stopSound();
-    const requestId = soundRequest.current;
-    if (!attachmentId) {
-      playBeep();
-      return;
-    }
-    try {
-      const blob = await attachmentsApi.previewBlob(attachmentId);
+  /** 播放已缓存的铃声 URL（不 revoke，缓存要复用） */
+  const playFromUrl = useCallback(
+    (url: string) => {
+      try {
+        const audio = new Audio(url);
+        activeAudio.current = audio;
+        audio.addEventListener(
+          'ended',
+          () => {
+            if (activeAudio.current === audio) activeAudio.current = null;
+          },
+          { once: true },
+        );
+        void audio.play().catch(() => playBeep());
+      } catch {
+        playBeep();
+      }
+    },
+    [playBeep],
+  );
+
+  /** 预加载铃声：设置加载完就取回来，别等通知到了才开始下载 */
+  const primeRingtone = useCallback(async (attachmentId: string) => {
+    const cached = ringtoneCache.current.get(attachmentId);
+    if (cached) return cached;
+    const blob = await attachmentsApi.previewBlob(attachmentId);
+    const url = URL.createObjectURL(blob);
+    ringtoneCache.current.set(attachmentId, url);
+    return url;
+  }, []);
+
+  const playSound = useCallback(
+    async (attachmentId?: string | null) => {
+      stopSound();
+      const requestId = soundRequest.current;
+      if (!attachmentId) {
+        playBeep();
+        return;
+      }
+
+      // 已预加载：直接播，零等待
+      const cached = ringtoneCache.current.get(attachmentId);
+      if (cached) {
+        playFromUrl(cached);
+        return;
+      }
+
+      // 未预加载：最多等 1.2 秒；超时先响内置提示音，
+      // 下载继续在后台完成，下一次通知就能直接播。
+      const timeout = new Promise<'timeout'>((resolve) =>
+        window.setTimeout(() => resolve('timeout'), 1200),
+      );
+      const result = await Promise.race([
+        primeRingtone(attachmentId).catch(() => null),
+        timeout,
+      ]);
       if (requestId !== soundRequest.current) return;
-      const url = URL.createObjectURL(blob);
-      const audio = new Audio(url);
-      activeAudio.current = audio;
-      activeAudioUrl.current = url;
-      audio.addEventListener('ended', () => {
-        if (activeAudio.current === audio) activeAudio.current = null;
-        if (activeAudioUrl.current === url) {
-          URL.revokeObjectURL(url);
-          activeAudioUrl.current = null;
-        }
-      }, { once: true });
-      await audio.play();
-    } catch {
-      // Fallback to beep if attachment playback fails.
-      if (requestId === soundRequest.current) playBeep();
-    }
-  }, [playBeep, stopSound]);
+      if (result === 'timeout' || !result) {
+        playBeep();
+        return;
+      }
+      playFromUrl(String(result));
+    },
+    [playBeep, playFromUrl, primeRingtone, stopSound],
+  );
 
   useEffect(() => {
     // Navigating to the notification detail/list is an implicit “查看” action.
@@ -258,13 +298,29 @@ export default function NotificationCenter() {
     return () => window.removeEventListener('notification-viewed', handleViewed);
   }, [stopSound]);
 
-  useEffect(() => () => stopSound(), [stopSound]);
+  useEffect(
+    () => () => {
+      stopSound();
+      ringtoneCache.current.forEach((url) => URL.revokeObjectURL(url));
+      ringtoneCache.current.clear();
+    },
+    [stopSound],
+  );
 
   useEffect(() => {
     void settingsApi
       .getNavigation()
-      .then((config) => setSoundConfig(config))
+      .then((config) => {
+        setSoundConfig(config);
+        // 拿到配置就预加载铃声，避免通知到了才开始下载
+        const id = config.announcementNotificationSoundAttachmentId;
+        if (typeof id === 'string' && id) {
+          void primeRingtone(id).catch(() => undefined);
+        }
+      })
       .catch(() => undefined);
+    // primeRingtone 是稳定的 useCallback，无需重复执行
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
   useEffect(() => {

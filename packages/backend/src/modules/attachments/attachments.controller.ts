@@ -177,6 +177,9 @@ export class AttachmentsController {
   ) {
     const { absolutePath, attachment } =
       await this.attachmentsService.getFilePathForUser(id, user);
+    // 附件内容只增不改（替换会换 id），给足浏览器缓存，
+    // 否则铃声这种每次通知都要重新下载，网速一慢就来不及响。
+    res.setHeader('Cache-Control', 'private, max-age=2592000, immutable');
     const inlineTypes = ['image/', 'application/pdf'];
     const isInline = inlineTypes.some((t) => attachment.mimeType.startsWith(t));
     if (isInline) {
