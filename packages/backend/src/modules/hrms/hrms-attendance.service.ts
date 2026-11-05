@@ -4,6 +4,7 @@ import {
   BadRequestException,
   ConflictException,
   Injectable,
+  Logger,
   NotFoundException,
   OnModuleDestroy,
   OnModuleInit,
@@ -59,11 +60,44 @@ export interface PortalClockInput {
 @Injectable()
 export class HrmsAttendanceService implements OnModuleInit, OnModuleDestroy {
   private sweepTimer?: NodeJS.Timeout;
+  private readonly logger = new Logger(HrmsAttendanceService.name);
 
   constructor(
     private readonly prisma: PrismaService,
     private readonly settingsService: SettingsService,
   ) {}
+
+  /**
+   * 排班日期自检：workDate 必须是「UTC 零点」的纯日期。
+   * 历史版本曾按本地零点写入 timestamp 列，容器时区为 +08 时会整体偏一天
+   * （页面把 11-01 显示成 10-31，月末一天"消失"）。这里在启动时扫一遍并告警，
+   * 避免升级后的实例带着错位数据静默运行。
+   */
+  private async auditScheduleDates() {
+    try {
+      const sample = await this.prisma.hrmsSchedule.findMany({
+        select: { workDate: true },
+        orderBy: { workDate: 'desc' },
+        take: 5000,
+      });
+      const offset = sample.filter((item) => {
+        const date = item.workDate;
+        return (
+          date.getUTCHours() !== 0
+          || date.getUTCMinutes() !== 0
+          || date.getUTCSeconds() !== 0
+        );
+      }).length;
+      if (offset > 0) {
+        this.logger.warn(
+          `检测到 ${offset} 条排班日期不是 UTC 零点（历史时区写入），页面日期可能整体偏移一天。`
+          + ` 回填语句：UPDATE "HrmsSchedule" SET "workDate" = date_trunc('day', "workDate" + interval '8 hours');`,
+        );
+      }
+    } catch (error) {
+      this.logger.warn(`排班日期自检失败：${error instanceof Error ? error.message : error}`);
+    }
+  }
 
   async onModuleInit() {
     // 启动初始化与超时扫描都要覆盖全部租户：定时器运行在 ROOT 上下文，
@@ -74,6 +108,7 @@ export class HrmsAttendanceService implements OnModuleInit, OnModuleDestroy {
         await this.ensureDefaultShift();
         await this.ensureAttendanceSetting();
         await this.syncAccountEmployees();
+        await this.auditScheduleDates();
       },
     );
     this.sweepTimer = setInterval(() => {
