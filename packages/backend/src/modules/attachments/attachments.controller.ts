@@ -168,6 +168,23 @@ export class AttachmentsController {
     });
   }
 
+  @Get(':id/ringtone')
+  @ApiOperation({ summary: '铃声（转成 96kbps 单声道 mp3，体积小、弱网也能及时响）' })
+  async ringtone(
+    @Param('id') id: string,
+    @CurrentUser() user: AuthenticatedUser,
+    @Res() res: Response,
+  ) {
+    const { absolutePath, mimeType } =
+      await this.attachmentsService.getRingtonePathForUser(id, user);
+    res.setHeader('Content-Type', mimeType);
+    // 转码结果按附件 id 固定，可长期缓存
+    res.setHeader('Cache-Control', 'private, max-age=2592000, immutable');
+    res.sendFile(absolutePath, (err) => {
+      if (err && !res.headersSent) res.status(404).end();
+    });
+  }
+
   @Get(':id/preview')
   @ApiOperation({ summary: '预览文件 (图片/PDF 直接返回, 其他触发下载)' })
   async preview(

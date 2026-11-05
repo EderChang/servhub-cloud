@@ -246,7 +246,8 @@ export default function NotificationCenter() {
   const primeRingtone = useCallback(async (attachmentId: string) => {
     const cached = ringtoneCache.current.get(attachmentId);
     if (cached) return cached;
-    const blob = await attachmentsApi.previewBlob(attachmentId);
+    // 用转码后的 mp3（96kbps 单声道），比原文件小一个数量级
+    const blob = await attachmentsApi.ringtoneBlob(attachmentId);
     const url = URL.createObjectURL(blob);
     ringtoneCache.current.set(attachmentId, url);
     return url;

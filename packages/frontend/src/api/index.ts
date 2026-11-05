@@ -708,6 +708,13 @@ export const attachmentsApi = {
       url: `/attachments/${id}/preview`,
       responseType: 'blob',
     }),
+  /** 铃声：服务端转成 96kbps 单声道 mp3，体积小、弱网也能及时响 */
+  ringtoneBlob: (id: string) =>
+    request<Blob>({
+      method: 'GET',
+      url: `/attachments/${id}/ringtone`,
+      responseType: 'blob',
+    }),
   remove: (id: string) => request({ method: 'DELETE', url: `/attachments/${id}` }),
 };
 export interface TicketsExtractResult {
