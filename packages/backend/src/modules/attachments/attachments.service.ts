@@ -13,6 +13,7 @@ import { calculatePagination } from '../../common/utils/index';
 import { promises as fs } from 'fs';
 import * as path from 'path';
 import { randomUUID } from 'crypto';
+import { spawn } from 'child_process';
 import { diskStorage, StorageEngine } from 'multer';
 import { SettingsService } from '../settings/settings.service';
 
@@ -301,6 +302,51 @@ export class AttachmentsService {
       ['read'],
     );
     return result;
+  }
+
+  /**
+   * 铃声：转成 96kbps 单声道 mp3 再返回。
+   *
+   * 通知铃声对音质要求不高，但体积直接决定"能不能及时响"。
+   * 原文件常见是 wav/m4a（几百 KB 到几 MB），转码后一般只有几十 KB，
+   * 弱网下也能在几百毫秒内取回。转码结果按附件 id 缓存在 uploads/ringtone-cache，
+   * 同一附件只转一次；转码失败或没有 ffmpeg 时回退原文件，不影响可用性。
+   */
+  async getRingtonePathForUser(id: string, user: AuthenticatedUser) {
+    const { absolutePath, attachment } = await this.getFilePathForUser(id, user);
+    const mime = attachment.mimeType || '';
+    if (!mime.startsWith('audio/')) {
+      return { absolutePath, mimeType: mime || 'application/octet-stream' };
+    }
+
+    const cacheDir = path.join(getCurrentStorageRoot(), 'ringtone-cache');
+    const cachedPath = path.join(cacheDir, `${attachment.id}.mp3`);
+    try {
+      await fs.access(cachedPath);
+      return { absolutePath: cachedPath, mimeType: 'audio/mpeg' };
+    } catch {
+      // 还没有缓存，继续转码
+    }
+
+    try {
+      await fs.mkdir(cacheDir, { recursive: true });
+      await new Promise<void>((resolve, reject) => {
+        const proc = spawn(
+          'ffmpeg',
+          ['-y', '-i', absolutePath, '-vn', '-ac', '1', '-ar', '44100', '-b:a', '96k', '-f', 'mp3', cachedPath],
+          { stdio: 'ignore' },
+        );
+        proc.on('error', reject);
+        proc.on('close', (code) => {
+          if (code === 0) resolve();
+          else reject(new Error(`ffmpeg exited with ${code}`));
+        });
+      });
+      return { absolutePath: cachedPath, mimeType: 'audio/mpeg' };
+    } catch (error) {
+      this.logger.warn(`铃声转码失败，回退原文件: ${String(error)}`);
+      return { absolutePath, mimeType: mime };
+    }
   }
 
   async getBrandingBackgroundPath(id: string) {

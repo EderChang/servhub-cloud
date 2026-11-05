@@ -1,0 +1,594 @@
+import { useCallback, useEffect, useMemo, useState } from 'react';
+import { Badge, Button, Tag, Tooltip, Typography, message } from 'antd';
+const { CheckableTag } = Tag;
+import {
+  CheckCircleFilled,
+  CloseOutlined,
+  CompassOutlined,
+  DownOutlined,
+  LinkOutlined,
+  ReloadOutlined,
+  RightOutlined,
+  UpOutlined,
+} from '@ant-design/icons';
+import GuideTourRunner, { type GuideTour, type GuideStep } from './GuideTour';
+import { guideApi, type GuideFlowItem } from '../api';
+import { useAuthStore } from '../stores/auth';
+import { useLocation, useNavigate } from 'react-router-dom';
+import { guidePageLabel } from './guide-pages';
+
+const { Text } = Typography;
+
+/** 任一入口唤起流程助手用的全局事件 */
+export const GUIDE_OPEN_EVENT = 'servhub:guide:open';
+
+export function openGuideAssistant(flowId?: string, stepIndex?: number) {
+  window.dispatchEvent(new CustomEvent(GUIDE_OPEN_EVENT, { detail: { flowId, stepIndex } }));
+}
+
+/** 服务端流程 → 引导引擎能跑的剧本 */
+function toTour(flow: GuideFlowItem): GuideTour {
+  return {
+    key: flow.id,
+    name: flow.name,
+    route: '',
+    description: flow.description,
+    steps: flow.steps.map((step) => ({
+      title: step.title,
+      content: step.content ?? '',
+      target: step.target || undefined,
+      route: step.route || undefined,
+      externalUrl: step.externalUrl || undefined,
+      advanceOn: step.advanceOn === 'click' ? 'click' : 'next',
+      placement: (step.placement || undefined) as GuideStep['placement'],
+    })),
+  };
+}
+
+/**
+ * 流程助手：右下角常驻悬浮窗。
+ *
+ * - 窗内是可视图（流程节点），点任意节点就从那一步开始，不必从头
+ * - 走到需要点控件的步骤时，页面上打光高亮，说明留在窗里
+ * - 执行进度写服务端，管理端能看到完成率与卡点
+ */
+export default function GuideLauncher() {
+  const location = useLocation();
+  const navigate = useNavigate();
+  const hasPermission = useAuthStore((state) => state.hasPermission);
+  const canManage = hasPermission('GuideFlow', 'update');
+  const [flows, setFlows] = useState<GuideFlowItem[]>([]);
+  const [loading, setLoading] = useState(false);
+  const [open, setOpen] = useState(false);
+  const [activeId, setActiveId] = useState<string | null>(null);
+  const [runId, setRunId] = useState<string | null>(null);
+  const [index, setIndex] = useState(0);
+  const [jumpKey, setJumpKey] = useState(0);
+  const [expanded, setExpanded] = useState<string | null>(null);
+  const [tagFilter, setTagFilter] = useState<string | null>(null);
+
+  const activeFlow = useMemo(
+    () => flows.find((flow) => flow.id === activeId) ?? null,
+    [flows, activeId],
+  );
+
+  const load = useCallback(async () => {
+    setLoading(true);
+    try {
+      const list = await guideApi.available();
+      setFlows(list);
+      // 有进行中的流程 → 接着上次那一步
+      const running = list.find((flow) => flow.progress?.status === 'active');
+      if (running) {
+        setActiveId((prev) => prev ?? running.id);
+        setRunId((prev) => prev ?? running.progress!.runId);
+        setIndex((prev) => (prev === 0 ? running.progress!.currentIndex : prev));
+      }
+    } catch {
+      setFlows([]);
+    } finally {
+      setLoading(false);
+    }
+  }, []);
+
+  useEffect(() => {
+    void load();
+  }, [load]);
+
+
+  /** 从某一步开始（或跳到某一步） */
+  const enterStep = useCallback(
+    async (flow: GuideFlowItem, stepIndex: number) => {
+      try {
+        let id = runId;
+        if (!id || activeId !== flow.id) {
+          const run = await guideApi.start(flow.id);
+          id = run.id;
+          setRunId(run.id);
+        }
+        const safe = Math.max(0, Math.min(stepIndex, flow.steps.length - 1));
+        setActiveId(flow.id);
+        setIndex(safe);
+        setJumpKey((value) => value + 1);
+        void guideApi.advance(id, safe);
+      } catch (error: any) {
+        message.error(error?.message ?? '流程启动失败');
+      }
+    },
+    [activeId, runId],
+  );
+
+  const exitFlow = useCallback(() => {
+    if (runId) void guideApi.finish(runId, 'abandoned');
+    setActiveId(null);
+    setRunId(null);
+    setIndex(0);
+    void load();
+  }, [load, runId]);
+
+  const handleStep = useCallback(
+    (next: number) => {
+      setIndex(next);
+      if (runId) void guideApi.advance(runId, next);
+    },
+    [runId],
+  );
+
+  // 页面上按 Esc：只收起聚光，流程仍留在窗里
+  const handleClose = useCallback(() => {
+    setJumpKey((value) => value + 1);
+  }, []);
+
+  useEffect(() => {
+    const handler = (event: Event) => {
+      setOpen(true);
+      const detail = (event as CustomEvent<{ flowId?: string; stepIndex?: number }>).detail;
+      const flowId = detail?.flowId;
+      if (!flowId) return;
+      // 从链路页/我的流程点进来：展开该流程，并停在下发来的那一步
+      setExpanded(flowId);
+      const target = flows.find((flow) => flow.id === flowId);
+      if (target) {
+        const at = typeof detail?.stepIndex === 'number'
+          ? detail.stepIndex
+          : target.progress?.currentIndex ?? 0;
+        window.setTimeout(() => void enterStep(target, at), 120);
+      }
+    };
+    window.addEventListener(GUIDE_OPEN_EVENT, handler);
+    return () => window.removeEventListener(GUIDE_OPEN_EVENT, handler);
+  }, [flows, enterStep]);
+
+  const activeTour = activeFlow ? toTour(activeFlow) : null;
+  const currentStep = activeFlow?.steps[index];
+  const spotlight = Boolean(activeFlow && currentStep?.target);
+  const stepRouteBase = currentStep?.route ? currentStep.route.replace(/\/:.*$/, '') : '';
+  const onStepPage = stepRouteBase
+    ? location.pathname === stepRouteBase || location.pathname.startsWith(`${stepRouteBase}/`)
+    : true;
+
+  const allTags = useMemo(
+    () => [...new Set(flows.flatMap((flow) => flow.tags ?? []))].slice(0, 12),
+    [flows],
+  );
+
+  const visibleFlows = useMemo(
+    () => (tagFilter ? flows.filter((flow) => (flow.tags ?? []).includes(tagFilter)) : flows),
+    [flows, tagFilter],
+  );
+
+  const grouped = useMemo(() => {
+    const map = new Map<string, GuideFlowItem[]>();
+    for (const flow of visibleFlows) {
+      const key = flow.category?.trim() || '未分类';
+      map.set(key, [...(map.get(key) ?? []), flow]);
+    }
+    return [...map.entries()];
+  }, [visibleFlows]);
+
+  const unfinished = flows.filter(
+    (flow) => flow.progress?.status !== 'completed' && flow.steps.length > 0,
+  ).length;
+
+  const stepState = (flow: GuideFlowItem, i: number): 'done' | 'current' | 'todo' => {
+    if (flow.id === activeId && i === index) return 'current';
+    const progress = flow.progress;
+    if (!progress) return 'todo';
+    if (progress.status === 'completed') return 'done';
+    if (i < progress.currentIndex) return 'done';
+    if (i === progress.currentIndex) return 'current';
+    return 'todo';
+  };
+
+  const renderFlowCard = (flow: GuideFlowItem) => {
+    const isActive = flow.id === activeId;
+    const progress = flow.progress;
+    const done = progress?.status === 'completed';
+    const isExpanded = expanded === flow.id;
+
+    return (
+      <div
+        key={flow.id}
+        style={{
+          border: `1px solid ${isActive ? 'rgba(22,119,255,0.45)' : 'var(--servhub-border, #f0f0f0)'}`,
+          borderRadius: 10,
+          background: isActive ? 'rgba(22,119,255,0.04)' : 'var(--servhub-card, #fff)',
+          overflow: 'hidden',
+        }}
+      >
+        <div
+          onClick={() => setExpanded(isExpanded ? null : flow.id)}
+          style={{ padding: '11px 13px', cursor: 'pointer' }}
+        >
+          <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
+            <span style={{ fontWeight: 600, flex: 1, minWidth: 0, fontSize: 15 }}>{flow.name}</span>
+            {done && <Tag bordered={false} color="green" style={{ margin: 0, fontSize: 12 }}>已完成</Tag>}
+            {isActive && <Tag bordered={false} color="blue" style={{ margin: 0, fontSize: 12 }}>进行中</Tag>}
+            <Text type="secondary" style={{ fontSize: 12 }}>
+              {flow.steps.length} 步
+            </Text>
+            {isExpanded ? (
+              <UpOutlined style={{ fontSize: 10 }} />
+            ) : (
+              <DownOutlined style={{ fontSize: 10 }} />
+            )}
+          </div>
+          {flow.description && (
+            <div
+              style={{
+                fontSize: 13,
+                color: 'var(--servhub-muted-foreground)',
+                marginTop: 4,
+                lineHeight: 1.65,
+              }}
+            >
+              {flow.description}
+            </div>
+          )}
+          {(flow.tags ?? []).length > 0 && (
+            <div style={{ display: 'flex', flexWrap: 'wrap', gap: 4, marginTop: 5 }}>
+              {(flow.tags ?? []).map((tag) => (
+                <Tag key={tag} bordered={false} style={{ margin: 0, fontSize: 12 }}>
+                  {tag}
+                </Tag>
+              ))}
+            </div>
+          )}
+        </div>
+
+        {isExpanded && (
+          <div style={{ padding: '2px 11px 10px' }}>
+            {flow.steps.map((step, i) => {
+              const state = stepState(flow, i);
+              return (
+                <div
+                  key={step.id ?? i}
+                  onClick={() => void enterStep(flow, i)}
+                  style={{
+                    display: 'flex',
+                    gap: 8,
+                    alignItems: 'flex-start',
+                    padding: '7px 6px',
+                    borderRadius: 6,
+                    cursor: 'pointer',
+                    background: state === 'current' ? 'rgba(22,119,255,0.08)' : undefined,
+                  }}
+                >
+                  <span
+                    style={{
+                      width: 20,
+                      height: 20,
+                      borderRadius: 10,
+                      flex: 'none',
+                      marginTop: 1,
+                      display: 'inline-flex',
+                      alignItems: 'center',
+                      justifyContent: 'center',
+                      fontSize: 12,
+                      color: state === 'done' ? '#fff' : state === 'current' ? '#1677ff' : '#8c8c8c',
+                      background: state === 'done' ? '#52c41a' : state === 'current' ? '#e6f0ff' : '#f2f2f2',
+                      border: state === 'current' ? '1px solid #1677ff' : '1px solid transparent',
+                    }}
+                  >
+                    {state === 'done' ? (
+                      <CheckCircleFilled style={{ fontSize: 12, color: '#fff' }} />
+                    ) : (
+                      i + 1
+                    )}
+                  </span>
+                  <span
+                    style={{
+                      fontSize: 14,
+                      lineHeight: 1.65,
+                      flex: 1,
+                      minWidth: 0,
+                      color: state === 'todo' ? 'var(--servhub-muted-foreground)' : 'inherit',
+                      textDecoration: state === 'done' ? 'line-through' : undefined,
+                    }}
+                  >
+                    {step.title}
+                    {step.target && (
+                      <Text type="secondary" style={{ fontSize: 11, marginLeft: 6 }}>
+                        需点击
+                      </Text>
+                    )}
+                    {step.externalUrl && (
+                      <Text type="secondary" style={{ fontSize: 11, marginLeft: 6 }}>
+                        系统外
+                      </Text>
+                    )}
+                  </span>
+                  <RightOutlined style={{ fontSize: 10, color: '#bfbfbf', marginTop: 4 }} />
+                </div>
+              );
+            })}
+          </div>
+        )}
+      </div>
+    );
+  };
+
+  return (
+    <>
+      <Tooltip title={open ? undefined : '流程助手（随时看下一步做什么）'} placement="left">
+        <Badge count={unfinished} size="small" offset={[-4, 4]}>
+          <Button
+            type="primary"
+            shape="circle"
+            size="large"
+            aria-label="流程助手"
+            icon={<CompassOutlined />}
+            onClick={() => setOpen((value) => !value)}
+            style={{
+              position: 'fixed',
+              right: 24,
+              bottom: 24,
+              zIndex: 2210,
+              boxShadow: '0 6px 16px rgba(22,119,255,0.35)',
+            }}
+          />
+        </Badge>
+      </Tooltip>
+
+      {open && (
+        <div
+          style={{
+            position: 'fixed',
+            right: 24,
+            bottom: 84,
+            width: 460,
+            maxHeight: 'calc(100vh - 120px)',
+            display: 'flex',
+            flexDirection: 'column',
+            background: 'var(--servhub-card, #fff)',
+            color: 'var(--servhub-foreground, #1f1f1f)',
+            borderRadius: 14,
+            boxShadow: '0 12px 40px rgba(0,0,0,0.22)',
+            border: '1px solid var(--servhub-border, #f0f0f0)',
+            // 高于引导蒙层：聚光时窗内仍可操作
+            zIndex: 2220,
+            overflow: 'hidden',
+          }}
+        >
+          <div
+            style={{
+              display: 'flex',
+              alignItems: 'center',
+              gap: 8,
+              padding: '12px 14px',
+              borderBottom: '1px solid var(--servhub-border, #f0f0f0)',
+            }}
+          >
+            <CompassOutlined style={{ color: '#1677ff' }} />
+            <span style={{ fontWeight: 600, flex: 1, fontSize: 16 }}>
+              {activeFlow ? activeFlow.name : '流程助手'}
+            </span>
+            {activeFlow && (
+              <Text type="secondary" style={{ fontSize: 14 }}>
+                {index + 1}/{activeFlow.steps.length}
+              </Text>
+            )}
+            <Button
+              type="text"
+              size="small"
+              icon={<ReloadOutlined />}
+              onClick={() => void load()}
+              aria-label="刷新流程"
+            />
+            <Button
+              type="text"
+              size="small"
+              icon={<CloseOutlined />}
+              onClick={() => setOpen(false)}
+              aria-label="收起"
+            />
+          </div>
+
+          <div
+            style={{
+              padding: 12,
+              overflow: 'auto',
+              flex: 1,
+              display: 'flex',
+              flexDirection: 'column',
+              gap: 8,
+            }}
+          >
+            {loading && flows.length === 0 ? (
+              <Text type="secondary" style={{ fontSize: 12 }}>
+                加载中…
+              </Text>
+            ) : flows.length === 0 ? (
+              <Text type="secondary" style={{ fontSize: 12 }}>
+                还没有下发给你流程。管理员在「流程编排」发布后，这里就会出现。
+              </Text>
+            ) : (
+              <>
+                {allTags.length > 0 && (
+                  <div style={{ display: 'flex', flexWrap: 'wrap', gap: 6, paddingBottom: 2 }}>
+                    <CheckableTag checked={!tagFilter} onChange={() => setTagFilter(null)}>
+                      全部
+                    </CheckableTag>
+                    {allTags.map((tag) => (
+                      <CheckableTag
+                        key={tag}
+                        checked={tagFilter === tag}
+                        onChange={() => setTagFilter(tagFilter === tag ? null : tag)}
+                      >
+                        {tag}
+                      </CheckableTag>
+                    ))}
+                  </div>
+                )}
+                {grouped.length === 0 ? (
+                  <Text type="secondary" style={{ fontSize: 12 }}>
+                    这个标签下还没有流程
+                  </Text>
+                ) : (
+                  grouped.map(([category, items]) => (
+                    <div
+                      key={category}
+                      style={{ display: 'flex', flexDirection: 'column', gap: 8, marginTop: 2 }}
+                    >
+                      <div style={{ fontSize: 11.5, fontWeight: 500, color: 'var(--servhub-muted-foreground)' }}>
+                        {category} · {items.length}
+                      </div>
+                      {items.map(renderFlowCard)}
+                    </div>
+                  ))
+                )}
+              </>
+            )}
+          </div>
+
+          <div
+            style={{
+              borderTop: '1px solid var(--servhub-border, #f0f0f0)',
+              padding: '7px 12px',
+              display: 'flex',
+              alignItems: 'center',
+              gap: 12,
+            }}
+          >
+            <Text
+              style={{ fontSize: 13, color: 'var(--servhub-primary, #1677ff)', cursor: 'pointer' }}
+              onClick={() => {
+                setOpen(false);
+                navigate('/guide');
+              }}
+            >
+              流程中心
+            </Text>
+            {canManage && (
+              <Text
+                style={{ fontSize: 12, color: 'var(--servhub-primary, #1677ff)', cursor: 'pointer' }}
+                onClick={() => {
+                  setOpen(false);
+                  navigate('/guide/admin');
+                }}
+              >
+                流程编排
+              </Text>
+            )}
+            <span style={{ flex: 1 }} />
+            <Text type="secondary" style={{ fontSize: 11 }}>
+              共 {flows.length} 条
+            </Text>
+          </div>
+
+          {activeFlow && currentStep && (
+            <div
+              style={{
+                borderTop: '1px solid var(--servhub-border, #f0f0f0)',
+                padding: '12px 14px 14px',
+                background: 'var(--servhub-muted, #fafafa)',
+              }}
+            >
+              <div style={{ fontSize: 15.5, fontWeight: 600, marginBottom: 6 }}>
+                第 {index + 1} 步 · {currentStep.title}
+              </div>
+              {currentStep.content && (
+                <div
+                  style={{
+                    fontSize: 14,
+                    lineHeight: 1.7,
+                    color: 'var(--servhub-muted-foreground)',
+                    whiteSpace: 'pre-wrap',
+                    maxHeight: 140,
+                    overflow: 'auto',
+                  }}
+                >
+                  {currentStep.content}
+                </div>
+              )}
+              {currentStep.externalUrl && (
+                <Button
+                  size="small"
+                  type="link"
+                  style={{ paddingLeft: 0 }}
+                  icon={<LinkOutlined />}
+                  href={currentStep.externalUrl}
+                  target="_blank"
+                  rel="noreferrer"
+                >
+                  打开外部系统
+                </Button>
+              )}
+
+              <div style={{ display: 'flex', alignItems: 'center', gap: 8, marginTop: 8 }}>
+                <Button size="small" type="text" onClick={exitFlow}>
+                  退出流程
+                </Button>
+                <span style={{ flex: 1 }} />
+                {!onStepPage && stepRouteBase ? (
+                  <Button
+                    size="small"
+                    onClick={() => navigate(stepRouteBase)}
+                  >
+                    先去{guidePageLabel(currentStep.route)}
+                  </Button>
+                ) : (
+                  currentStep.target && (
+                    <Text type="secondary" style={{ fontSize: 11 }}>
+                      请在页面上点高亮处
+                    </Text>
+                  )
+                )}
+                <Button
+                  size="small"
+                  type="primary"
+                  onClick={() => {
+                    if (index + 1 >= activeFlow.steps.length) {
+                      if (runId) void guideApi.finish(runId, 'completed');
+                      message.success('流程已走完');
+                      setActiveId(null);
+                      setRunId(null);
+                      void load();
+                      return;
+                    }
+                    const next = index + 1;
+                    setIndex(next);
+                    setJumpKey((value) => value + 1);
+                    if (runId) void guideApi.advance(runId, next);
+                  }}
+                >
+                  {index + 1 >= activeFlow.steps.length ? '完成' : '已完成，下一步'}
+                </Button>
+              </div>
+            </div>
+          )}
+        </div>
+      )}
+
+      {/* 聚光层：只打光不弹卡片，说明留在窗里 */}
+      <GuideTourRunner
+        key={`${activeId ?? 'none'}-${jumpKey}`}
+        tour={spotlight ? activeTour : null}
+        variant="spotlight"
+        initialIndex={index}
+        onStep={handleStep}
+        onClose={handleClose}
+      />
+    </>
+  );
+}

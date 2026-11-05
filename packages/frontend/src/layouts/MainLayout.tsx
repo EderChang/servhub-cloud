@@ -47,6 +47,7 @@ import {
   EditOutlined,
   RiseOutlined,
   TrophyOutlined,
+  CompassOutlined,
 } from '@ant-design/icons';
 import { useAuthStore } from '../stores/auth';
 import { useEntityStore } from '../stores/entity';
@@ -70,6 +71,8 @@ import OnlineHelp from '../components/OnlineHelp';
 import PageTabs, { KeepAliveContent } from '../components/PageTabs';
 import { useThemeStore } from '../stores/theme';
 import HeaderAttendance from '../components/HeaderAttendance';
+import GlobalSearch, { flattenMenuFeatures } from '../components/GlobalSearch';
+import GuideLauncher, { openGuideAssistant } from '../components/GuideLauncher';
 import AttendanceGuard from '../components/AttendanceGuard';
 import { iframePermissionKey } from '../permissions/catalog';
 
@@ -442,6 +445,20 @@ export default function MainLayout() {
           key: '/',
           icon: <HomeOutlined />,
           label: <Link to="/">{workbenchSetting.label}</Link>,
+        },
+      });
+    }
+    // 流程中心提到一级：藏在「工作协作」二级里没人找得到，
+    // 而这是客服每天要开的东西。流程编排作为页内页签，有权限的人能看到。
+    const guideSetting = setting('/guide', '流程中心', 1);
+    if (guideSetting.visible && hasPermission('GuideFlow', 'read')) {
+      topLevelItems.push({
+        key: '/guide',
+        order: guideSetting.order,
+        item: {
+          key: '/guide',
+          icon: <CompassOutlined />,
+          label: <Link to="/guide">{guideSetting.label}</Link>,
         },
       });
     }
@@ -877,6 +894,12 @@ export default function MainLayout() {
     user,
   ]);
 
+  // 全局搜索的功能清单：直接复用上面按权限/导航设置过滤后的菜单
+  const searchFeatures = useMemo(
+    () => flattenMenuFeatures(menuItems as unknown as unknown[]),
+    [menuItems],
+  );
+
   // 用户下拉菜单
   const userMenuItems: MenuProps['items'] = [
     {
@@ -994,6 +1017,17 @@ export default function MainLayout() {
           )}
         </div>
         <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'flex-end', gap: isNarrow ? 4 : 8 }}>
+            <Tooltip title="流程助手：卡住时看下一步该点哪儿">
+              <Button
+                type="text"
+                icon={<CompassOutlined />}
+                onClick={() => openGuideAssistant()}
+                aria-label="流程助手"
+              >
+                {!isNarrow && '流程助手'}
+              </Button>
+            </Tooltip>
+            <GlobalSearch features={searchFeatures} compact={isNarrow} />
             <HeaderAttendance compact={isNarrow} />
             <Tooltip title={mode === 'dark' ? '切换为亮色主题' : '切换为暗色主题'}>
               <Button
@@ -1129,6 +1163,7 @@ export default function MainLayout() {
       </Layout>
       <OnlineHelp open={helpOpen} onToggle={() => setHelpOpen((v) => !v)} />
       <AttendanceGuard />
+      <GuideLauncher />
       <AnnouncementGate items={pendingAnnouncements} onAck={ackAnnouncement} onRefresh={loadPendingAnnouncements} />
     </Layout>
   );

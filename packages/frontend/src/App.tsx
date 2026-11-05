@@ -52,6 +52,9 @@ const HrmsAuditLog = lazy(() => import('./pages/hrms/HrmsAuditLog'));
 const NotificationList = lazy(() => import('./pages/notifications/NotificationList'));
 const ApprovalCenter = lazy(() => import('./pages/approval/ApprovalCenter'));
 const KnowledgeBase = lazy(() => import('./pages/knowledge/KnowledgeBase'));
+const GuideCenter = lazy(() => import('./pages/guide/GuideCenter'));
+const FlowDetail = lazy(() => import('./pages/guide/FlowDetail'));
+const GuideDesign = lazy(() => import('./pages/guide/GuideDesign'));
 const TrainingAcademyHome = lazy(() => import('./pages/training/AcademyHome'));
 const TrainingCourseList = lazy(() => import('./pages/training/CourseList'));
 const TrainingCourseDetail = lazy(() => import('./pages/training/CourseDetail'));
@@ -270,6 +273,10 @@ export default function App() {
               <Route path="approval" element={<RequirePermission entity="Approval" action="read"><ApprovalCenter /></RequirePermission>} />
               <Route path="todos" element={<TodoPage />} />
               <Route path="knowledge" element={<RequirePermission entity="KnowledgeBase" action="read"><KnowledgeBase /></RequirePermission>} />
+              <Route path="guide" element={<RequirePermission entity="GuideFlow" action="read"><GuideCenter /></RequirePermission>} />
+              <Route path="guide/admin" element={<RequirePermission entity="GuideFlow" action="update"><GuideCenter /></RequirePermission>} />
+              <Route path="guide/flow/:id" element={<RequirePermission entity="GuideFlow" action="read"><FlowDetail /></RequirePermission>} />
+              <Route path="guide/design/:id" element={<RequirePermission entity="GuideFlow" action="update"><GuideDesign /></RequirePermission>} />
               {/* 培训学院：学习端登录即可，管理端需要 Training 权限 */}
               <Route path="training" element={<TrainingAcademyHome />} />
               <Route path="training/courses" element={<TrainingCourseList />} />

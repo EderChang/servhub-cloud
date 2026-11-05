@@ -708,6 +708,13 @@ export const attachmentsApi = {
       url: `/attachments/${id}/preview`,
       responseType: 'blob',
     }),
+  /** 铃声：服务端转成 96kbps 单声道 mp3，体积小、弱网也能及时响 */
+  ringtoneBlob: (id: string) =>
+    request<Blob>({
+      method: 'GET',
+      url: `/attachments/${id}/ringtone`,
+      responseType: 'blob',
+    }),
   remove: (id: string) => request({ method: 'DELETE', url: `/attachments/${id}` }),
 };
 export interface TicketsExtractResult {
@@ -2820,6 +2827,9 @@ export interface KnowledgeTreeNode {
   isPinned: boolean;
   category?: string;
   tags?: string[];
+  /** 版本号：保存时回传做乐观锁 */
+  version?: number;
+  excerpt?: string;
   source: 'local' | 'feishu' | string;
   sourceUrl: string | null;
   sourceObjType: string | null;
@@ -2851,6 +2861,62 @@ export interface KnowledgeProjectOverview {
 
 export interface KnowledgeListItem extends KnowledgeTreeNode {
   excerpt: string;
+}
+
+/** 工单侧知识速查返回项 */
+export interface KnowledgeSuggestItem {
+  id: string;
+  title: string;
+  snippet: string;
+  category: string | null;
+  tags: string[];
+  projectId: string | null;
+  pinned: boolean;
+  version: number;
+  updatedAt: string;
+  score: number;
+}
+
+export interface KnowledgeInsights {
+  days: number;
+  docs: { total: number; updatedInRange: number; freshness: number };
+  usage: {
+    exposes: number;
+    clicks: number;
+    inserts: number;
+    clickRate: number;
+    insertRate: number;
+    misses: number;
+  };
+  topMisses: Array<{ query: string; count: number }>;
+  topInserted: Array<{ docId: string | null; title: string; count: number }>;
+}
+
+export interface KnowledgeAskResult {
+  answer: string;
+  sources: Array<{ id: string; title: string; snippet: string; score: number }>;
+  model?: string;
+  reason?: 'no_knowledge';
+}
+
+export interface KnowledgeVersionItem {
+  id: string;
+  version: number;
+  title: string;
+  editorId: string | null;
+  editorName: string | null;
+  createdAt: string;
+}
+
+export interface KnowledgeVersionDetail extends KnowledgeVersionItem {
+  content: string;
+  excerpt: string;
+}
+
+export interface KnowledgeTrashItem extends KnowledgeTreeNode {
+  deletedAt: string | null;
+  /** 父节点也一起进了回收站 */
+  withParent: boolean;
 }
 
 export interface FeishuKnowledgeConfig {
@@ -2902,6 +2968,7 @@ export const knowledgeApi = {
     pageSize?: number;
     search?: string;
     category?: string;
+    tags?: string[];
     parentId?: string | null;
     projectId?: string;
     source?: string;
@@ -2935,6 +3002,7 @@ export const knowledgeApi = {
       isPinned: boolean;
       type: 'folder' | 'document';
       sortOrder: number;
+      expectedVersion?: number;
     }>,
   ) => request<KnowledgeTreeNode>({ method: 'PUT', url: `/knowledge/${id}`, data }),
   move: (id: string, parentId: string | null, sortOrder?: number) =>
@@ -2954,6 +3022,79 @@ export const knowledgeApi = {
       timeout: LONG_REQUEST_TIMEOUT,
     }),
   categories: () => request<string[]>({ method: 'GET', url: '/knowledge/categories' }),
+  tags: () => request<Array<{ tag: string; count: number }>>({ method: 'GET', url: '/knowledge/tags' }),
+
+  /** 工单侧知识速查 */
+  suggest: (params: {
+    q: string;
+    projectId?: string;
+    limit?: number;
+    ticketId?: string;
+    scene?: string;
+  }) => request<KnowledgeSuggestItem[]>({ method: 'GET', url: '/knowledge/suggest', params }),
+
+  /** 使用埋点：曝光 / 点击 / 插入 / 反馈 */
+  usage: (data: {
+    event: 'expose' | 'click' | 'insert' | 'feedback';
+    docId?: string;
+    query?: string;
+    scene?: string;
+    ticketId?: string;
+    helpful?: boolean;
+  }) => request({ method: 'POST', url: '/knowledge/usage', data }),
+
+  /** 知识运营概览 */
+  insights: (days = 30) =>
+    request<KnowledgeInsights>({ method: 'GET', url: '/knowledge/insights', params: { days } }),
+
+  /** 基于知识库的 AI 问答 / 建议回复 */
+  ask: (data: { q: string; projectId?: string; ticketId?: string; mode?: 'answer' | 'reply' }) =>
+    request<KnowledgeAskResult>({
+      method: 'POST',
+      url: '/knowledge/ask',
+      data,
+      timeout: LONG_REQUEST_TIMEOUT,
+    }),
+
+  /** 正文图片上传（替代 base64 内嵌） */
+  uploadImage: (file: File) => {
+    const formData = new FormData();
+    formData.append('file', file);
+    return request<{ name: string; url: string }>({
+      method: 'POST',
+      url: '/knowledge/upload',
+      data: formData,
+      headers: { 'Content-Type': 'multipart/form-data' },
+      timeout: LONG_REQUEST_TIMEOUT,
+    });
+  },
+
+  versions: (id: string) =>
+    request<KnowledgeVersionItem[]>({ method: 'GET', url: `/knowledge/${id}/versions` }),
+  versionDetail: (id: string, versionId: string) =>
+    request<KnowledgeVersionDetail>({
+      method: 'GET',
+      url: `/knowledge/${id}/versions/${versionId}`,
+    }),
+  rollback: (id: string, versionId: string) =>
+    request<KnowledgeDocDetail>({
+      method: 'POST',
+      url: `/knowledge/${id}/rollback/${versionId}`,
+    }),
+
+  trash: (params?: { page?: number; pageSize?: number }) =>
+    request<{ items: KnowledgeTrashItem[]; pagination: any }>({
+      method: 'GET',
+      url: '/knowledge/trash',
+      params,
+    }),
+  restore: (ids: string[]) =>
+    request<{ success: boolean; restored: number }>({
+      method: 'POST',
+      url: '/knowledge/restore',
+      data: { ids },
+    }),
+  purge: (id: string) => request({ method: 'DELETE', url: `/knowledge/trash/${id}` }),
 
   feishu: {
     getConfig: () => request<FeishuKnowledgeConfig>({ method: 'GET', url: '/knowledge/feishu/config' }),
@@ -4093,4 +4234,131 @@ export const todoApi = {
       url: '/todos/logs',
       params: { ...(taskId ? { taskId } : {}), ...(params ?? {}) },
     }),
+};
+
+// ────────────────────── 流程编排 ──────────────────────
+
+export interface GuideFlowStep {
+  id?: string;
+  sortOrder?: number;
+  title: string;
+  content?: string;
+  route?: string;
+  target?: string;
+  externalUrl?: string;
+  advanceOn?: 'next' | 'click';
+  placement?: string;
+}
+
+export interface GuideFlowItem {
+  id: string;
+  name: string;
+  description: string;
+  category: string;
+  tags: string[];
+  icon: string;
+  status: 'draft' | 'published' | 'archived';
+  version: number;
+  targetAll: boolean;
+  targetRoles: string[];
+  targetTeams: string[];
+  steps: GuideFlowStep[];
+  updatedAt: string;
+  stats?: {
+    total: number;
+    completed: number;
+    active: number;
+    abandoned: number;
+    completionRate: number;
+  };
+  progress?: {
+    runId: string;
+    status: 'active' | 'completed' | 'abandoned';
+    currentIndex: number;
+    totalSteps: number;
+  } | null;
+}
+
+export interface GuideFlowStats {
+  total: number;
+  completed: number;
+  active: number;
+  abandoned: number;
+  completionRate: number;
+  avgSeconds: number;
+  steps: Array<{ index: number; title: string; reached: number; dropped: number }>;
+  dropOff: Array<{ index: number; stepTitle: string; count: number }>;
+}
+
+export const guideApi = {
+  /** 我能用的流程（按全员/角色/团队下发） */
+  available: () => request<GuideFlowItem[]>({ method: 'GET', url: '/guide/available' }),
+
+  options: () =>
+    request<{
+      roles: Array<{ value: string; label: string }>;
+      teams: Array<{ value: string; label: string }>;
+      categories: Array<{ value: string; label: string }>;
+      tags: Array<{ value: string; label: string }>;
+    }>({
+      method: 'GET',
+      url: '/guide/options',
+    }),
+
+  /** 下载 Excel 导入模板 */
+  template: () =>
+    request<Blob>({ method: 'GET', url: '/guide/template', responseType: 'blob' }),
+
+  /** 导入流程：一行一个步骤，同名合并为一条 */
+  importFlows: (file: File) => {
+    const formData = new FormData();
+    formData.append('file', file);
+    return request<{
+      created: number;
+      flows: Array<{ id: string; name: string; steps: number }>;
+      errors: Array<{ row: number; message: string }>;
+      hint: string;
+    }>({
+      method: 'POST',
+      url: '/guide/import',
+      data: formData,
+      headers: { 'Content-Type': 'multipart/form-data' },
+      timeout: 60000,
+    });
+  },
+
+  list: (params?: { status?: string; search?: string }) =>
+    request<GuideFlowItem[]>({ method: 'GET', url: '/guide/flows', params }),
+
+  detail: (id: string) => request<GuideFlowItem>({ method: 'GET', url: `/guide/flows/${id}` }),
+
+  create: (data: Partial<GuideFlowItem>) =>
+    request<GuideFlowItem>({ method: 'POST', url: '/guide/flows', data }),
+
+  update: (id: string, data: Partial<GuideFlowItem>) =>
+    request<GuideFlowItem>({ method: 'PUT', url: `/guide/flows/${id}`, data }),
+
+  remove: (id: string) => request({ method: 'DELETE', url: `/guide/flows/${id}` }),
+
+  publish: (id: string, published: boolean) =>
+    request<{ success: boolean; status: string }>({
+      method: 'POST',
+      url: `/guide/flows/${id}/publish`,
+      data: { published },
+    }),
+
+  stats: (id: string) => request<GuideFlowStats>({ method: 'GET', url: `/guide/flows/${id}/stats` }),
+
+  start: (flowId: string) =>
+    request<{ id: string; totalSteps: number; currentIndex: number }>({
+      method: 'POST',
+      url: `/guide/flows/${flowId}/start`,
+      data: {},
+    }),
+
+  advance: (runId: string, index: number) =>
+    request({ method: 'POST', url: `/guide/runs/${runId}/advance`, data: { index } }),
+
+  finish: (runId: string, status: 'completed' | 'abandoned') =>
+    request({ method: 'POST', url: `/guide/runs/${runId}/finish`, data: { status } }),
 };

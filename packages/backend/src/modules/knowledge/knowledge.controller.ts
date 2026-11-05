@@ -8,25 +8,39 @@ import {
   Put,
   Query,
   Res,
+  UploadedFile,
+  UseGuards,
+  UseInterceptors,
+  BadRequestException,
 } from '@nestjs/common';
+import { FileInterceptor } from '@nestjs/platform-express';
+import { memoryStorage } from 'multer';
 import { Response } from 'express';
 import { ApiTags, ApiOperation, ApiBearerAuth, ApiQuery } from '@nestjs/swagger';
 import { KnowledgeService } from './knowledge.service';
 import { KnowledgeFeishuService } from './knowledge-feishu.service';
+import { KnowledgeAiService } from './knowledge-ai.service';
 import {
   CurrentUser,
   AuthenticatedUser,
 } from '../../common/decorators/current-user.decorator';
 import { RequirePermissions } from '../../common/decorators/permissions.decorator';
 import { Public } from '../../common/decorators/public.decorator';
+import {
+  SessionUserOnly,
+  SessionUserOnlyGuard,
+} from '../../common/guards/api-user-only.guard';
 
 @ApiTags('知识库')
 @ApiBearerAuth('access-token')
 @Controller('knowledge')
+@SessionUserOnly()
+@UseGuards(SessionUserOnlyGuard)
 export class KnowledgeController {
   constructor(
     private readonly knowledgeService: KnowledgeService,
     private readonly feishuService: KnowledgeFeishuService,
+    private readonly aiService: KnowledgeAiService,
   ) {}
 
   @Get('tree')
@@ -59,6 +73,7 @@ export class KnowledgeController {
   @ApiQuery({ name: 'parentId', required: false, type: String })
   @ApiQuery({ name: 'projectId', required: false, type: String })
   @ApiQuery({ name: 'source', required: false, type: String })
+  @ApiQuery({ name: 'tags', required: false, type: String, description: '标签筛选，逗号分隔' })
   findAll(
     @Query('page') page?: number,
     @Query('pageSize') pageSize?: number,
@@ -67,6 +82,7 @@ export class KnowledgeController {
     @Query('parentId') parentId?: string,
     @Query('projectId') projectId?: string,
     @Query('source') source?: string,
+    @Query('tags') tags?: string,
     @CurrentUser() user?: AuthenticatedUser,
   ) {
     let normalizedParentId: string | null | undefined = undefined;
@@ -82,6 +98,12 @@ export class KnowledgeController {
         parentId: normalizedParentId,
         projectId,
         source,
+        tags: tags
+          ? tags
+              .split(',')
+              .map((tag) => tag.trim())
+              .filter(Boolean)
+          : undefined,
       },
       user as AuthenticatedUser,
     );
@@ -200,6 +222,158 @@ export class KnowledgeController {
     return this.feishuService.syncAll(user as AuthenticatedUser);
   }
 
+  // ────────────────────── 检索 / 埋点 / 上传 ──────────────────────
+  // 注意：这些静态路由必须声明在 @Get(':id') 之前，否则会被当成 id 匹配
+
+  @Get('suggest')
+  @ApiOperation({
+    summary: '知识速查（工单侧边栏用）：按工单标题/客户描述召回相关知识',
+  })
+  @RequirePermissions({ entity: 'KnowledgeBase', action: 'read' })
+  @ApiQuery({ name: 'q', required: true, type: String })
+  @ApiQuery({ name: 'projectId', required: false, type: String })
+  @ApiQuery({ name: 'limit', required: false, type: Number })
+  @ApiQuery({ name: 'ticketId', required: false, type: String })
+  @ApiQuery({ name: 'scene', required: false, type: String })
+  suggest(
+    @Query('q') q: string,
+    @Query('projectId') projectId?: string,
+    @Query('limit') limit?: string,
+    @Query('ticketId') ticketId?: string,
+    @Query('scene') scene?: string,
+    @CurrentUser() user?: AuthenticatedUser,
+  ) {
+    return this.knowledgeService.suggest(
+      { q, projectId, limit: limit ? Number(limit) : undefined, ticketId, scene },
+      user as AuthenticatedUser,
+    );
+  }
+
+  @Post('usage')
+  @ApiOperation({ summary: '知识使用埋点（曝光/点击/插入/反馈）' })
+  @RequirePermissions({ entity: 'KnowledgeBase', action: 'read' })
+  logUsage(
+    @Body()
+    body: {
+      event?: string;
+      docId?: string;
+      query?: string;
+      scene?: string;
+      ticketId?: string;
+      helpful?: boolean;
+    },
+    @CurrentUser() user?: AuthenticatedUser,
+  ) {
+    return this.knowledgeService.logUsage(body, user as AuthenticatedUser);
+  }
+
+  @Post('ask')
+  @ApiOperation({
+    summary: '基于知识库的 AI 问答 / 建议回复（先关键词召回，再让模型依据资料作答）',
+  })
+  @RequirePermissions({ entity: 'KnowledgeBase', action: 'read' })
+  ask(
+    @Body()
+    body: { q?: string; projectId?: string; ticketId?: string; mode?: 'answer' | 'reply' },
+    @CurrentUser() user?: AuthenticatedUser,
+  ) {
+    return this.aiService.ask(body ?? {}, user as AuthenticatedUser);
+  }
+
+  @Get('tags')
+  @ApiOperation({ summary: '全部标签及使用次数（列表页筛选用）' })
+  @RequirePermissions({ entity: 'KnowledgeBase', action: 'read' })
+  listTags(@CurrentUser() user?: AuthenticatedUser) {
+    return this.knowledgeService.listTags(user as AuthenticatedUser);
+  }
+
+  @Post('upload')
+  @ApiOperation({ summary: '上传知识库正文图片（返回可直接插入的 URL）' })
+  @RequirePermissions({ entity: 'KnowledgeBase', action: 'create' })
+  @UseInterceptors(
+    FileInterceptor('file', {
+      storage: memoryStorage(),
+      limits: { fileSize: 8 * 1024 * 1024, files: 1 },
+    }),
+  )
+  async uploadImage(
+    @UploadedFile() file?: { buffer?: Buffer; mimetype?: string; originalname?: string },
+  ) {
+    if (!file?.buffer) {
+      throw new BadRequestException('未接收到图片文件');
+    }
+    return this.feishuService.saveLocalImage(file.buffer, file.mimetype);
+  }
+
+  // ────────────────────── 回收站 ──────────────────────
+
+  @Get('insights')
+  @ApiOperation({ summary: '知识运营概览：新鲜度、命中率、无结果词、高频引用' })
+  @RequirePermissions({ entity: 'KnowledgeBase', action: 'read' })
+  @ApiQuery({ name: 'days', required: false, type: Number })
+  insights(@Query('days') days?: string) {
+    return this.knowledgeService.insights({ days: days ? Number(days) : undefined });
+  }
+
+  @Get('trash')
+  @ApiOperation({ summary: '回收站列表（已软删的知识条目）' })
+  @RequirePermissions({ entity: 'KnowledgeBase', action: 'delete' })
+  @ApiQuery({ name: 'page', required: false, type: Number })
+  @ApiQuery({ name: 'pageSize', required: false, type: Number })
+  listDeleted(
+    @Query('page') page?: string,
+    @Query('pageSize') pageSize?: string,
+  ) {
+    return this.knowledgeService.listDeleted({
+      page: page ? Number(page) : undefined,
+      pageSize: pageSize ? Number(pageSize) : undefined,
+    });
+  }
+
+  @Post('restore')
+  @ApiOperation({ summary: '从回收站恢复（自动恢复父级链与子节点）' })
+  @RequirePermissions({ entity: 'KnowledgeBase', action: 'delete' })
+  restore(
+    @Body() body: { ids?: string[] },
+    @CurrentUser() user?: AuthenticatedUser,
+  ) {
+    return this.knowledgeService.restore(body?.ids ?? [], user as AuthenticatedUser);
+  }
+
+  @Delete('trash/:id')
+  @ApiOperation({ summary: '彻底删除（连带子节点与历史版本）' })
+  @RequirePermissions({ entity: 'KnowledgeBase', action: 'delete' })
+  purge(@Param('id') id: string) {
+    return this.knowledgeService.purge(id);
+  }
+
+  // ────────────────────── 版本 ──────────────────────
+
+  @Get(':id/versions')
+  @ApiOperation({ summary: '历史版本列表' })
+  @RequirePermissions({ entity: 'KnowledgeBase', action: 'read' })
+  listVersions(@Param('id') id: string) {
+    return this.knowledgeService.listVersions(id);
+  }
+
+  @Get(':id/versions/:versionId')
+  @ApiOperation({ summary: '历史版本详情（含正文）' })
+  @RequirePermissions({ entity: 'KnowledgeBase', action: 'read' })
+  getVersion(@Param('id') id: string, @Param('versionId') versionId: string) {
+    return this.knowledgeService.getVersion(id, versionId);
+  }
+
+  @Post(':id/rollback/:versionId')
+  @ApiOperation({ summary: '回滚到指定历史版本' })
+  @RequirePermissions({ entity: 'KnowledgeBase', action: 'update' })
+  rollback(
+    @Param('id') id: string,
+    @Param('versionId') versionId: string,
+    @CurrentUser() user?: AuthenticatedUser,
+  ) {
+    return this.knowledgeService.rollback(id, versionId, user as AuthenticatedUser);
+  }
+
   // ────────────────────── 文档 CRUD ──────────────────────
 
   @Get(':id')
@@ -270,10 +444,15 @@ export class KnowledgeController {
       isPinned: boolean;
       type: 'folder' | 'document';
       sortOrder: number;
+      /** 打开文档时拿到的版本号；传了就会做乐观锁校验 */
+      expectedVersion: number;
     }>,
     @CurrentUser() user?: AuthenticatedUser,
   ) {
-    return this.knowledgeService.update(id, data, user as AuthenticatedUser);
+    const { expectedVersion, ...patch } = data;
+    return this.knowledgeService.update(id, patch, user as AuthenticatedUser, {
+      expectedVersion,
+    });
   }
 
   @Put(':id/move')

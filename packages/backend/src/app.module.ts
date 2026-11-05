@@ -25,6 +25,7 @@ import { CleanupModule } from './modules/cleanup/cleanup.module';
 import { LicenseModule } from './modules/license/license.module';
 import { ApprovalModule } from './modules/approval/approval.module';
 import { KnowledgeModule } from './modules/knowledge/knowledge.module';
+import { GuideModule } from './modules/guide/guide.module';
 import { TrainingModule } from './modules/training/training.module';
 import { MailModule } from './modules/mail/mail.module';
 import { EmbedModule } from './modules/embed/embed.module';
@@ -83,6 +84,7 @@ import { TenantMiddleware } from './common/tenant';
     CleanupModule,
     ApprovalModule,
     KnowledgeModule,
+    GuideModule,
     TrainingModule,
     MailModule,
     EmbedModule,

@@ -1,6 +1,8 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
+  Alert,
   Button,
+  Drawer,
   Dropdown,
   Empty,
   Input,
@@ -18,6 +20,8 @@ import {
   CloudSyncOutlined,
   DeleteOutlined,
   EditOutlined,
+  HistoryOutlined,
+  RollbackOutlined,
   FileAddOutlined,
   FileTextOutlined,
   FolderAddOutlined,
@@ -28,7 +32,14 @@ import {
   CheckOutlined,
   SettingOutlined,
 } from '@ant-design/icons';
-import { knowledgeApi, type KnowledgeDocDetail, type KnowledgeProjectStat, type KnowledgeTreeNode } from '../../api';
+import {
+  knowledgeApi,
+  type KnowledgeDocDetail,
+  type KnowledgeProjectStat,
+  type KnowledgeTreeNode,
+  type KnowledgeVersionDetail,
+  type KnowledgeVersionItem,
+} from '../../api';
 import RichTextEditor from '../../components/RichTextEditor';
 import { formatDateTime } from '../../utils';
 import { buildParentOptions, collectSelfAndDescendantIds, findNode, findPath, withHeadingIds } from './treeUtils';
@@ -46,6 +57,14 @@ interface DocEditorProps {
   onTreeChanged: () => void;
   onDeleted: (id: string) => void;
   onCreated: (id: string) => void;
+}
+
+/** 后端 409 与错误文案双重判定，避免包装层吞掉 status */
+function isVersionConflict(error: any): boolean {
+  const status = error?.response?.status ?? error?.status;
+  if (status === 409) return true;
+  const text = String(error?.message ?? '');
+  return text.includes('已被他人修改') || text.includes('请刷新后再编辑');
 }
 
 const EMOJIS = ['📄', '📘', '📗', '📙', '📕', '🗂️', '📌', '🧭', '🛠️', '📊', '🧩', '💡', '⚠️', '✅', '🔍', '🎯'];
@@ -71,11 +90,21 @@ export default function DocEditor({
   const [moveTarget, setMoveTarget] = useState<string | undefined>(undefined);
   const [metaOpen, setMetaOpen] = useState(false);
   const [syncing, setSyncing] = useState(false);
+  // 历史版本
+  const [historyOpen, setHistoryOpen] = useState(false);
+  const [historyLoading, setHistoryLoading] = useState(false);
+  const [versions, setVersions] = useState<KnowledgeVersionItem[]>([]);
+  const [versionPreview, setVersionPreview] = useState<KnowledgeVersionDetail | null>(null);
+  // 并发冲突：别人先保存了，当前编辑内容可能覆盖对方
+  const [conflict, setConflict] = useState(false);
 
   const pendingRef = useRef<Record<string, unknown> | null>(null);
   const timerRef = useRef<number | undefined>(undefined);
   const docIdRef = useRef(docId);
   const titleRef = useRef<HTMLTextAreaElement>(null);
+  // 服务端版本号，保存时回传做乐观锁
+  const versionRef = useRef<number>(1);
+  const conflictPatchRef = useRef<Record<string, unknown> | null>(null);
 
   // 标题多行自适应高度
   useEffect(() => {
@@ -92,13 +121,117 @@ export default function DocEditor({
     pendingRef.current = null;
     setSaveState('saving');
     try {
-      await knowledgeApi.update(current, patch);
+      const updated = await knowledgeApi.update(current, {
+        ...patch,
+        expectedVersion: versionRef.current,
+      });
+      versionRef.current = updated.version ?? versionRef.current + 1;
+      setDoc((prev) => (prev ? { ...prev, ...updated, content: prev.content } : prev));
       setSaveState('saved');
       setSavedAt(new Date());
-    } catch {
+    } catch (error: any) {
       setSaveState('error');
+      if (isVersionConflict(error)) {
+        // 保留这次改动，供用户选择「覆盖」时回放
+        conflictPatchRef.current = patch;
+        setConflict(true);
+      }
     }
   }, []);
+
+  /** 重新拉取最新内容（冲突后二选一：放弃本地改动） */
+  const reloadDoc = useCallback(async () => {
+    const current = docIdRef.current;
+    if (!current) return;
+    try {
+      const fresh = await knowledgeApi.get(current);
+      versionRef.current = fresh.version ?? 1;
+      setDoc(fresh);
+      setTitle(fresh.title);
+      setContent(fresh.content ?? '');
+      pendingRef.current = null;
+      conflictPatchRef.current = null;
+      setConflict(false);
+      setSaveState('saved');
+      message.success('已加载最新内容');
+    } catch (error: any) {
+      message.error(error?.message ?? '刷新失败');
+    }
+  }, []);
+
+  /** 冲突后选择用自己的版本覆盖（不带版本号强写） */
+  const overwriteDoc = useCallback(async () => {
+    const current = docIdRef.current;
+    const patch = conflictPatchRef.current;
+    if (!current) return;
+    try {
+      const updated = await knowledgeApi.update(current, {
+        ...(patch ?? {}),
+        ...(patch?.content === undefined ? { content } : {}),
+        ...(patch?.title === undefined ? { title } : {}),
+        expectedVersion: undefined,
+      });
+      versionRef.current = updated.version ?? versionRef.current + 1;
+      setDoc((prev) => (prev ? { ...prev, ...updated } : prev));
+      conflictPatchRef.current = null;
+      setConflict(false);
+      setSaveState('saved');
+      setSavedAt(new Date());
+      message.success('已用当前内容覆盖');
+    } catch (error: any) {
+      message.error(error?.message ?? '保存失败');
+    }
+  }, [content, title]);
+
+  const openHistory = useCallback(async () => {
+    setHistoryOpen(true);
+    setVersionPreview(null);
+    setHistoryLoading(true);
+    try {
+      const list = await knowledgeApi.versions(docIdRef.current);
+      setVersions(list);
+    } catch (error: any) {
+      message.error(error?.message ?? '历史版本加载失败');
+      setVersions([]);
+    } finally {
+      setHistoryLoading(false);
+    }
+  }, []);
+
+  const previewVersion = useCallback(async (versionId: string) => {
+    try {
+      const detail = await knowledgeApi.versionDetail(docIdRef.current, versionId);
+      setVersionPreview(detail);
+    } catch (error: any) {
+      message.error(error?.message ?? '版本详情加载失败');
+    }
+  }, []);
+
+  const rollbackVersion = useCallback(
+    (version: KnowledgeVersionItem) => {
+      Modal.confirm({
+        title: `回滚到 v${version.version}？`,
+        content: '当前内容会先存成一份历史版本，然后再写回该版本内容，可再次回滚。',
+        okText: '回滚',
+        cancelText: '取消',
+        onOk: async () => {
+          try {
+            const updated = await knowledgeApi.rollback(docIdRef.current, version.id);
+            versionRef.current = updated.version ?? versionRef.current + 1;
+            setDoc(updated);
+            setTitle(updated.title);
+            setContent(updated.content ?? '');
+            setHistoryOpen(false);
+            onTreeChanged();
+            message.success(`已回滚到 v${version.version}`);
+          } catch (error: any) {
+            message.error(error?.message ?? '回滚失败');
+          }
+        },
+      });
+    },
+    [onTreeChanged],
+  );
 
   const scheduleSave = useCallback(
     (patch: Record<string, unknown>) => {
@@ -133,6 +266,10 @@ export default function DocEditor({
         setDoc(data);
         setTitle(data.title);
         setContent(data.content ?? '');
+        versionRef.current = data.version ?? 1;
+        // 刚建的空文档直接进编辑态：新建的目的就是写内容，
+        // 否则打开是只读空状态，还得再点一次「编辑」。
+        if (!(data.content ?? '').trim() && data.type !== 'folder') setEditMode(true);
       })
       .catch((error) => {
         if (!cancelled) message.error(error?.message ?? '文档加载失败');
@@ -332,6 +469,7 @@ export default function DocEditor({
         </div>
         <div className="kb-doc__title-row">
           <textarea
+            data-tour="kb-doc-title"
             ref={titleRef}
             className="kb-doc__title"
             value={title}
@@ -398,6 +536,7 @@ export default function DocEditor({
               menu={{
                 items: [
                   { key: 'meta', label: '文档属性', icon: <SettingOutlined /> },
+                  { key: 'history', label: '历史版本', icon: <HistoryOutlined /> },
                   { key: 'duplicate', label: '创建副本' },
                   { key: 'move', label: '移动到…' },
                   { key: 'child-doc', label: '新建子文档', icon: <FileAddOutlined /> },
@@ -408,6 +547,7 @@ export default function DocEditor({
                 onClick: ({ key, domEvent }) => {
                   domEvent.stopPropagation();
                   if (key === 'meta') setMetaOpen(true);
+                  if (key === 'history') void openHistory();
                   if (key === 'duplicate') void handleDuplicate();
                   if (key === 'move') {
                     setMoveTarget(doc.parentId ?? undefined);
@@ -455,9 +595,32 @@ export default function DocEditor({
         </div>
       </div>
 
+      {conflict && (
+        <Alert
+          type="warning"
+          showIcon
+          style={{ margin: '0 24px 12px' }}
+          message="这篇文档刚刚被其他人保存过"
+          description="直接保存会覆盖对方的修改。建议先刷新查看最新内容，再决定是否保留自己的版本。"
+          action={
+            <Space direction="vertical" size={6}>
+              <Button size="small" type="primary" onClick={() => void reloadDoc()}>
+                刷新最新内容
+              </Button>
+              <Button size="small" danger onClick={() => void overwriteDoc()}>
+                用我的版本覆盖
+              </Button>
+            </Space>
+          }
+          closable
+          onClose={() => setConflict(false)}
+        />
+      )}
+
       <div className="kb-doc__body">
         <div className={`kb-doc__content ${editMode ? 'kb-doc__content--edit' : ''}`}>
           {editMode ? (
+            <div data-tour="kb-doc-content">
             <RichTextEditor
               value={content}
               onChange={handleContentChange}
@@ -473,6 +636,7 @@ export default function DocEditor({
                 </Button>
               }
             />
+            </div>
           ) : content?.trim() ? (
             <div
               className="kb-rich-text kb-doc__readonly"
@@ -510,6 +674,81 @@ export default function DocEditor({
           </div>
         )}
       </div>
+
+      <Drawer
+        open={historyOpen}
+        onClose={() => {
+          setHistoryOpen(false);
+          setVersionPreview(null);
+        }}
+        title="历史版本"
+        width={620}
+        destroyOnHidden
+      >
+        {historyLoading ? (
+          <div style={{ padding: 40, textAlign: 'center' }}>
+            <Spin />
+          </div>
+        ) : versions.length === 0 ? (
+          <Empty
+            image={Empty.PRESENTED_IMAGE_SIMPLE}
+            description="还没有历史版本，内容修改后会自动留档"
+          />
+        ) : (
+          <Space direction="vertical" size={8} style={{ width: '100%' }}>
+            {versions.map((item) => (
+              <div
+                key={item.id}
+                style={{
+                  border: '1px solid var(--servhub-border, #f0f0f0)',
+                  borderRadius: 8,
+                  padding: '10px 12px',
+                  background: versionPreview?.id === item.id ? 'rgba(22,119,255,0.06)' : undefined,
+                }}
+              >
+                <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
+                  <Tag color="blue" bordered={false}>v{item.version}</Tag>
+                  <span style={{ flex: 1, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
+                    {item.title}
+                  </span>
+                  <span style={{ color: 'var(--servhub-muted-foreground)', fontSize: 12 }}>
+                    {formatDateTime(item.createdAt)}
+                  </span>
+                </div>
+                <div style={{ marginTop: 6, display: 'flex', alignItems: 'center', gap: 8 }}>
+                  <Text type="secondary" style={{ flex: 1, fontSize: 12 }}>
+                    {item.editorName || '未知编辑者'}
+                  </Text>
+                  <Button size="small" type="link" onClick={() => void previewVersion(item.id)}>
+                    查看
+                  </Button>
+                  <Button
+                    size="small"
+                    type="link"
+                    icon={<RollbackOutlined />}
+                    onClick={() => rollbackVersion(item)}
+                  >
+                    回滚
+                  </Button>
+                </div>
+                {versionPreview?.id === item.id && (
+                  <div
+                    className="kb-rich-text"
+                    style={{
+                      marginTop: 8,
+                      maxHeight: 260,
+                      overflow: 'auto',
+                      borderTop: '1px dashed var(--servhub-border, #f0f0f0)',
+                      paddingTop: 8,
+                    }}
+                    dangerouslySetInnerHTML={{ __html: versionPreview.content }}
+                  />
+                )}
+              </div>
+            ))}
+          </Space>
+        )}
+      </Drawer>
 
       <Modal
         open={moveOpen}

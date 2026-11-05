@@ -17,10 +17,12 @@ import {
 import type { DataNode } from 'antd/es/tree';
 import {
   AppstoreOutlined,
+  BarChartOutlined,
   BookOutlined,
   CloudSyncOutlined,
   DeleteOutlined,
   FileAddOutlined,
+  RestOutlined,
   FileTextOutlined,
   FolderAddOutlined,
   FolderOutlined,
@@ -32,12 +34,14 @@ import {
 } from '@ant-design/icons';
 import {
   knowledgeApi,
+  type KnowledgeInsights,
   type KnowledgeProjectOverview,
   type KnowledgeTreeNode,
 } from '../../api';
 import DocEditor from './DocEditor';
 import DocLibrary from './DocLibrary';
 import FeishuSyncModal from './FeishuSyncModal';
+import TrashDrawer from './TrashDrawer';
 import { countDocuments, findNode, groupRootsByProject } from './treeUtils';
 import './knowledge.css';
 
@@ -66,6 +70,10 @@ export default function KnowledgeBase() {
   const [expandedKeys, setExpandedKeys] = useState<React.Key[]>([]);
   const [keyword, setKeyword] = useState('');
   const [feishuOpen, setFeishuOpen] = useState(false);
+  const [trashOpen, setTrashOpen] = useState(false);
+  const [insightsOpen, setInsightsOpen] = useState(false);
+  const [insights, setInsights] = useState<KnowledgeInsights | null>(null);
+  const [insightsLoading, setInsightsLoading] = useState(false);
   const [libraryRevision, setLibraryRevision] = useState(0);
   const [newNode, setNewNode] = useState<NewNodeState>({
     open: false,
@@ -75,6 +83,20 @@ export default function KnowledgeBase() {
     title: '',
     category: '',
   });
+
+  // 同一页面内 URL 上的 doc 变化（例如从页眉全局搜索再选一篇）也要跟着切换
+  const handledDocParamRef = useRef<string | null>(searchParams.get('doc'));
+  useEffect(() => {
+    const docId = searchParams.get('doc');
+    if (!docId || docId === handledDocParamRef.current) return;
+    handledDocParamRef.current = docId;
+    deepLinkDocRef.current = docId;
+    const target = findNode(tree, docId);
+    if (target) {
+      setSelectedId(docId);
+      deepLinkDocRef.current = null;
+    }
+  }, [searchParams, tree]);
 
   const loadData = useCallback(async () => {
     setLoading(true);
@@ -315,6 +337,19 @@ export default function KnowledgeBase() {
     if (path.length) setExpandedKeys((prev) => Array.from(new Set([...prev, ...path])));
   };
 
+  const openInsights = async () => {
+    setInsightsOpen(true);
+    setInsightsLoading(true);
+    try {
+      setInsights(await knowledgeApi.insights(30));
+    } catch (error: any) {
+      message.error(error?.message ?? '运营数据加载失败');
+      setInsights(null);
+    } finally {
+      setInsightsLoading(false);
+    }
+  };
+
   const totalDocs = countDocuments(tree);
 
   return (
@@ -332,23 +367,38 @@ export default function KnowledgeBase() {
             <Tooltip title="从飞书同步">
               <Button type="text" size="small" icon={<CloudSyncOutlined />} onClick={() => setFeishuOpen(true)} />
             </Tooltip>
+            <Tooltip title="运营数据">
+              <Button type="text" size="small" icon={<BarChartOutlined />} onClick={() => void openInsights()} />
+            </Tooltip>
+            <Tooltip title="回收站">
+              <Button data-tour="kb-trash" type="text" size="small" icon={<RestOutlined />} onClick={() => setTrashOpen(true)} />
+            </Tooltip>
             <Dropdown
               trigger={['click']}
               menu={{
                 items: [
-                  { key: 'doc', label: '新建文档', icon: <FileAddOutlined /> },
+                  {
+                    key: 'doc',
+                    label: <span data-tour="kb-new-doc">新建文档</span>,
+                    icon: <FileAddOutlined />,
+                  },
                   { key: 'folder', label: '新建文件夹', icon: <FolderAddOutlined /> },
                 ],
-                onClick: ({ key }) => openNewNode(key as 'document' | 'folder', null, null),
+                // 菜单 key 是 'doc' / 'folder'，而记录类型是 'document' / 'folder'。
+                // 以前直接把 key 当类型传，新建出来的文档 type='doc'，后续判断全不成立
+                // （典型表现：创建后不进编辑器）。
+                onClick: ({ key }) =>
+                  openNewNode(key === 'folder' ? 'folder' : 'document', null, null),
               }}
             >
-              <Button type="primary" size="small" icon={<PlusOutlined />} />
+              <Button data-tour="kb-new" type="primary" size="small" icon={<PlusOutlined />} />
             </Dropdown>
           </Space>
         </div>
 
         <div className="kb-sidebar__filters">
           <Input
+            data-tour="kb-search"
             allowClear
             size="small"
             prefix={<SearchOutlined style={{ color: 'var(--servhub-muted-foreground)' }} />}
@@ -483,6 +533,7 @@ export default function KnowledgeBase() {
         open={newNode.open}
         title={newNode.type === 'folder' ? '新建文件夹' : '新建文档'}
         okText="创建"
+        okButtonProps={{ ...({ 'data-tour': 'kb-new-submit' } as any) }}
         cancelText="取消"
         onCancel={() => setNewNode((prev) => ({ ...prev, open: false }))}
         onOk={handleCreate}
@@ -494,6 +545,7 @@ export default function KnowledgeBase() {
               {newNode.type === 'folder' ? '文件夹名称' : '文档标题'}
             </Text>
             <Input
+              data-tour="kb-new-title"
               autoFocus
               style={{ marginTop: 4 }}
               value={newNode.title}
@@ -535,6 +587,107 @@ export default function KnowledgeBase() {
           )}
         </Space>
       </Modal>
+
+      <Modal
+        open={insightsOpen}
+        title="知识运营（近 30 天）"
+        footer={null}
+        width={720}
+        onCancel={() => setInsightsOpen(false)}
+        destroyOnHidden
+      >
+        {insightsLoading ? (
+          <div style={{ padding: 40, textAlign: 'center' }}>
+            <Spin />
+          </div>
+        ) : !insights ? (
+          <Empty image={Empty.PRESENTED_IMAGE_SIMPLE} description="暂无数据" />
+        ) : (
+          <div>
+            <div style={{ display: 'flex', gap: 12 }}>
+              {[
+                { label: '文档总数', value: insights.docs.total },
+                { label: '30 天内更新', value: `${insights.docs.freshness}%` },
+                { label: '召回命中率', value: `${insights.usage.clickRate}%` },
+                { label: '插入使用率', value: `${insights.usage.insertRate}%` },
+              ].map((item) => (
+                <div
+                  key={item.label}
+                  style={{
+                    flex: 1,
+                    border: '1px solid var(--servhub-border, #f0f0f0)',
+                    borderRadius: 8,
+                    padding: '12px 14px',
+                    textAlign: 'center',
+                  }}
+                >
+                  <div style={{ fontSize: 22, fontWeight: 600 }}>{item.value}</div>
+                  <div style={{ fontSize: 12, color: 'var(--servhub-muted-foreground)' }}>
+                    {item.label}
+                  </div>
+                </div>
+              ))}
+            </div>
+
+            <div style={{ display: 'flex', gap: 16, marginTop: 16 }}>
+              <div style={{ flex: 1 }}>
+                <div style={{ fontWeight: 500, marginBottom: 8 }}>
+                  搜不到的知识（Top 10）
+                </div>
+                {insights.topMisses.length === 0 ? (
+                  <Text type="secondary" style={{ fontSize: 12 }}>
+                    这段时间没有检索落空，挺健康
+                  </Text>
+                ) : (
+                  <Space direction="vertical" size={6} style={{ width: '100%' }}>
+                    {insights.topMisses.map((item) => (
+                      <div key={item.query} style={{ display: 'flex', gap: 8, fontSize: 12 }}>
+                        <span style={{ flex: 1, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
+                          {item.query}
+                        </span>
+                        <span style={{ color: 'var(--servhub-muted-foreground)' }}>{item.count} 次</span>
+                      </div>
+                    ))}
+                  </Space>
+                )}
+              </div>
+              <div style={{ flex: 1 }}>
+                <div style={{ fontWeight: 500, marginBottom: 8 }}>被引用最多的知识</div>
+                {insights.topInserted.length === 0 ? (
+                  <Text type="secondary" style={{ fontSize: 12 }}>
+                    还没有坐席从工单里插入知识
+                  </Text>
+                ) : (
+                  <Space direction="vertical" size={6} style={{ width: '100%' }}>
+                    {insights.topInserted.map((item) => (
+                      <div key={item.docId ?? item.title} style={{ display: 'flex', gap: 8, fontSize: 12 }}>
+                        <span style={{ flex: 1, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
+                          {item.title}
+                        </span>
+                        <span style={{ color: 'var(--servhub-muted-foreground)' }}>{item.count} 次</span>
+                      </div>
+                    ))}
+                  </Space>
+                )}
+              </div>
+            </div>
+
+            <Text type="secondary" style={{ fontSize: 12, display: 'block', marginTop: 16 }}>
+              曝光 {insights.usage.exposes} · 点击 {insights.usage.clicks} · 插入{' '}
+              {insights.usage.inserts} · 无结果 {insights.usage.misses}
+            </Text>
+          </div>
+        )}
+      </Modal>
+
+      <TrashDrawer
+        open={trashOpen}
+        onClose={() => setTrashOpen(false)}
+        onChanged={() => {
+          void loadData();
+          setLibraryRevision((value) => value + 1);
+        }}
+      />
 
       <FeishuSyncModal
         open={feishuOpen}
