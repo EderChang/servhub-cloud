@@ -84,6 +84,20 @@ export default function KnowledgeBase() {
     category: '',
   });
 
+  // 同一页面内 URL 上的 doc 变化（例如从页眉全局搜索再选一篇）也要跟着切换
+  const handledDocParamRef = useRef<string | null>(searchParams.get('doc'));
+  useEffect(() => {
+    const docId = searchParams.get('doc');
+    if (!docId || docId === handledDocParamRef.current) return;
+    handledDocParamRef.current = docId;
+    deepLinkDocRef.current = docId;
+    const target = findNode(tree, docId);
+    if (target) {
+      setSelectedId(docId);
+      deepLinkDocRef.current = null;
+    }
+  }, [searchParams, tree]);
+
   const loadData = useCallback(async () => {
     setLoading(true);
     try {

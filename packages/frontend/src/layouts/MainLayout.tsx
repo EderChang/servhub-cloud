@@ -70,6 +70,7 @@ import OnlineHelp from '../components/OnlineHelp';
 import PageTabs, { KeepAliveContent } from '../components/PageTabs';
 import { useThemeStore } from '../stores/theme';
 import HeaderAttendance from '../components/HeaderAttendance';
+import GlobalSearch, { flattenMenuFeatures } from '../components/GlobalSearch';
 import AttendanceGuard from '../components/AttendanceGuard';
 import { iframePermissionKey } from '../permissions/catalog';
 
@@ -877,6 +878,12 @@ export default function MainLayout() {
     user,
   ]);
 
+  // 全局搜索的功能清单：直接复用上面按权限/导航设置过滤后的菜单
+  const searchFeatures = useMemo(
+    () => flattenMenuFeatures(menuItems as unknown as unknown[]),
+    [menuItems],
+  );
+
   // 用户下拉菜单
   const userMenuItems: MenuProps['items'] = [
     {
@@ -994,6 +1001,7 @@ export default function MainLayout() {
           )}
         </div>
         <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'flex-end', gap: isNarrow ? 4 : 8 }}>
+            <GlobalSearch features={searchFeatures} compact={isNarrow} />
             <HeaderAttendance compact={isNarrow} />
             <Tooltip title={mode === 'dark' ? '切换为亮色主题' : '切换为暗色主题'}>
               <Button
