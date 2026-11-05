@@ -30,6 +30,7 @@ import {
   type PerformanceSettlement,
 } from '../../api';
 import { useAuthStore } from '../../stores/auth';
+import HrmsRulesCard from './HrmsRulesCard';
 
 const metricLabels: Record<PerformanceMetricKey, string> = {
   quality_pass_rate: '质检通过率（%）',
@@ -222,6 +223,8 @@ export default function PerformancePanel() {
           <Typography.Text type="secondary">支持按团队配置绩效方案（金额 + 专属规则）；质检指标直接读取质检考核系统。</Typography.Text>
         </Space>
       </Card>
+
+      <HrmsRulesCard />
 
       <Card title="绩效扣分与金额规则">
         <Table<PerformanceRule>
