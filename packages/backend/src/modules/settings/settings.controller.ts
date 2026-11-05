@@ -1,11 +1,18 @@
 import {
+  BadRequestException,
   Controller,
   Get,
   Put,
   Delete,
   Param,
   Body,
+  Post,
+  Res,
+  UploadedFile,
+  UseInterceptors,
 } from '@nestjs/common';
+import { FileInterceptor } from '@nestjs/platform-express';
+import type { Response } from 'express';
 import { ApiTags, ApiBearerAuth, ApiOperation } from '@nestjs/swagger';
 import { SettingsService } from './settings.service';
 import {
@@ -63,6 +70,28 @@ export class SettingsController {
   @RequirePermissions({ entity: 'Setting', action: 'update' })
   updateNavigationSettings(@Body() dto: NavigationSettingsDto) {
     return this.settingsService.updateNavigationSettings(dto);
+  }
+
+  @Get('navigation/iframe/template')
+  @ApiOperation({ summary: '下载 iframe 页面导入模板' })
+  async iframeTemplate(@Res() res: Response) {
+    const result = await this.settingsService.getIframeImportTemplate();
+    res.setHeader('Content-Type', result.mimeType);
+    res.setHeader(
+      'Content-Disposition',
+      `attachment; filename="${encodeURIComponent(result.filename)}"`,
+    );
+    res.setHeader('Access-Control-Expose-Headers', 'Content-Disposition');
+    res.send(result.content);
+  }
+
+  @Post('navigation/iframe/import')
+  @ApiOperation({ summary: '从 Excel 批量导入 iframe 页面配置' })
+  @RequirePermissions({ entity: 'Setting', action: 'update' })
+  @UseInterceptors(FileInterceptor('file'))
+  importIframe(@UploadedFile() file?: Express.Multer.File) {
+    if (!file?.buffer?.length) throw new BadRequestException('请选择要导入的 Excel 文件');
+    return this.settingsService.importIframePages(file.buffer);
   }
 
   @Get('security/session')

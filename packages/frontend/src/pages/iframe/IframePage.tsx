@@ -4,26 +4,19 @@ import {
   Alert,
   Badge,
   Button,
-  Progress,
   Result,
   Space,
   Spin,
   Tooltip,
-  Upload,
-  message,
 } from 'antd';
 import {
-  CloseCircleOutlined,
-  DownloadOutlined,
   ExportOutlined,
   FullscreenOutlined,
   LoginOutlined,
   ReloadOutlined,
-  UploadOutlined,
 } from '@ant-design/icons';
 import {
   embedApi,
-  recordsApi,
   settingsApi,
   type IframePageSetting,
 } from '../../api';
@@ -140,53 +133,6 @@ export default function IframePage() {
     }, 15000);
     return () => window.clearTimeout(timeout);
   }, [frameSrc, frameVersion, loadingFrame, page]);
-
-  // Excel 导入（模板由系统按目标实体字段生成）
-  const [importing, setImporting] = useState(false);
-  const [importPercent, setImportPercent] = useState(0);
-  const importController = useRef<AbortController | null>(null);
-
-  const downloadTemplate = async (entityName: string) => {
-    try {
-      const blob = await recordsApi.importTemplate(entityName);
-      const url = URL.createObjectURL(blob);
-      const link = document.createElement('a');
-      link.href = url;
-      link.download = `${entityName}_导入模板.xlsx`;
-      document.body.appendChild(link);
-      link.click();
-      link.remove();
-      window.setTimeout(() => URL.revokeObjectURL(url), 1000);
-    } catch {
-      // 请求层已提示
-    }
-  };
-
-  const importExcel = async (entityName: string, file: File) => {
-    setImporting(true);
-    setImportPercent(0);
-    const controller = new AbortController();
-    importController.current = controller;
-    try {
-      const result = await recordsApi.import(entityName, file, {
-        signal: controller.signal,
-        onProgress: (loaded, total) => {
-          setImportPercent(total > 0 ? Math.min(99, Math.round((loaded / total) * 100)) : 0);
-        },
-      });
-      setImportPercent(100);
-      message.success(result.message || `已导入 ${result.count} 条记录`);
-      await reloadFrame();
-    } catch (error) {
-      if (!controller.signal.aborted) {
-        message.error((error as { message?: string }).message || '导入失败');
-      }
-    } finally {
-      importController.current = null;
-      setImporting(false);
-      setImportPercent(0);
-    }
-  };
 
   const reloadFrame = async () => {
     if (!page) return;
@@ -329,50 +275,6 @@ export default function IframePage() {
         >
           <Badge status={loadingFrame ? 'processing' : loadFailed ? 'error' : 'success'} />
           <Tooltip title={`聚焦 ${page.name}（${hostname}）`}><Button size="small" type="text" icon={<LoginOutlined />} onClick={() => frameRef.current?.focus()} /></Tooltip>
-          {page.importEntity && (
-            <>
-              <Tooltip title={`下载「${page.importEntity}」导入模板`}>
-                <Button
-                  size="small"
-                  type="text"
-                  icon={<DownloadOutlined />}
-                  onClick={() => void downloadTemplate(page.importEntity as string)}
-                />
-              </Tooltip>
-              <Upload
-                accept=".xlsx,.xls"
-                showUploadList={false}
-                customRequest={({ file, onSuccess, onError }) => {
-                  void importExcel(page.importEntity as string, file as File)
-                    .then(() => onSuccess?.({}))
-                    .catch((error) => onError?.(error as Error));
-                }}
-              >
-                <Tooltip title={`导入 Excel 到「${page.importEntity}」`}>
-                  <Button size="small" type="text" icon={<UploadOutlined />} loading={importing} />
-                </Tooltip>
-              </Upload>
-              {importing && (
-                <>
-                  <Progress
-                    percent={importPercent}
-                    size="small"
-                    style={{ width: 90, marginBottom: 0 }}
-                    showInfo
-                  />
-                  <Tooltip title="取消导入">
-                    <Button
-                      size="small"
-                      type="text"
-                      danger
-                      icon={<CloseCircleOutlined />}
-                      onClick={() => importController.current?.abort()}
-                    />
-                  </Tooltip>
-                </>
-              )}
-            </>
-          )}
           <Tooltip title="刷新"><Button size="small" type="text" icon={<ReloadOutlined />} onClick={reloadFrame} /></Tooltip>
           {page.allowFullscreen && <Tooltip title="全屏"><Button size="small" type="text" icon={<FullscreenOutlined />} onClick={requestFullscreen} /></Tooltip>}
           <Tooltip title="兼容性备用：在新窗口打开"><Button size="small" type="text" icon={<ExportOutlined />} href={page.url} target="_blank" rel="noopener noreferrer" /></Tooltip>
