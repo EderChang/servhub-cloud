@@ -166,7 +166,8 @@ export default function GuideLauncher() {
             style={{
               position: 'fixed',
               right: 24,
-              bottom: 88,
+              // 放在「在线求助」面板（bottom:84）下方，避免展开时被压住
+              bottom: 24,
               zIndex: 2000,
               boxShadow: '0 6px 16px rgba(22,119,255,0.35)',
             }}
