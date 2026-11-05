@@ -672,11 +672,19 @@ model KnowledgeDoc {
   tenantId       String? // 多租户归属；回填后收紧为必填
   title          String
   content        String    @default("") // 富文本 HTML
+  /// 纯文本摘要：保存时从 content 提取，列表/搜索直接读，避免把整篇正文查出来
+  excerpt        String    @default("")
   type           String    @default("document") // folder | document
   parentId       String? // 父级 ID（null=根级）
   sortOrder      Int       @default(0)
   category       String?
-  tags           String? // JSON array
+  tags           String? // JSON array（历史字段，保留兼容）
+  /// 标签检索串："|售后|物流|"，用于跨库（sqlite/postgres）精确筛选
+  tagsText       String    @default("")
+  /// 检索镜像：标题+正文+分类+标签的小写纯文本，跨库大小写不敏感搜索靠它
+  searchText     String    @default("")
+  /// 版本号：每次保存 +1，用于乐观锁与版本快照
+  version        Int       @default(1)
   // 多项目：null/空 = 公共知识（所有项目可见）
   projectId      String?
   icon           String? // emoji，树与卡片展示
@@ -700,6 +708,41 @@ model KnowledgeDoc {
   @@index([projectId, deletedAt])
   @@index([source, sourceToken])
   @@index([tenantId])
+}
+
+/// 文档版本快照：保存节流写入，支持对比与回滚
+model KnowledgeDocVersion {
+  id        String   @id @default(cuid())
+  docId     String
+  tenantId  String?
+  version   Int
+  title     String
+  content   String
+  editorId  String?
+  editorName String?
+  createdAt DateTime @default(now())
+
+  @@unique([docId, version])
+  @@index([docId, version])
+  @@index([tenantId])
+}
+
+/// 知识使用埋点：曝光/点击/插入/反馈，喂给运营看板
+model KnowledgeUsageLog {
+  id        String   @id @default(cuid())
+  tenantId  String?
+  event     String // expose | click | insert | feedback
+  docId     String?
+  query     String?
+  scene     String? // ticket | search | library | ask
+  ticketId  String?
+  userId    String?
+  helpful   Boolean?
+  createdAt DateTime @default(now())
+
+  @@index([docId, createdAt])
+  @@index([event, createdAt])
+  @@index([tenantId, createdAt])
 }
 
 // 知识库外部集成配置（当前支持飞书）

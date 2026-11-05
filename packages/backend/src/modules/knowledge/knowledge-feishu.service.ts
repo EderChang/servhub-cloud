@@ -74,6 +74,8 @@ const BITABLE_PAGE_SIZE = 200;
 /** 单篇文档最多落盘的图片数（防止超大文档拖慢同步） */
 const MAX_IMAGES_PER_DOC = 120;
 const MAX_IMAGE_BYTES = 12 * 1024 * 1024;
+/** 平台内上传图片上限（前端会先压到 1600px webp，这里只兜底） */
+const MAX_LOCAL_IMAGE_BYTES = 5 * 1024 * 1024;
 /** 图片落盘目录（在 uploads 卷内，容器重建不丢） */
 const MEDIA_SUBDIR = 'knowledge';
 const REQUEST_TIMEOUT_MS = 20_000;
@@ -999,6 +1001,34 @@ export class KnowledgeFeishuService {
       throw new NotFoundException('图片不存在');
     }
     return { absolutePath, mimeType: sniffImageMime(head) };
+  }
+
+  /**
+   * 保存平台内上传的知识库图片（原来编辑器把图片转成 base64 塞进正文，会把内容撑爆）。
+   * 与飞书图片共用同一目录与 URL 规则：文件名不带扩展名 + 按文件头识别 mime，
+   * 避免被 nginx 的 `location ~* \.(png|jpg)$` 静态规则截走。
+   */
+  async saveLocalImage(buffer: Buffer, mimeHint?: string): Promise<{ name: string; url: string }> {
+    if (!buffer?.byteLength) {
+      throw new BadRequestException('图片内容为空');
+    }
+    if (buffer.byteLength > MAX_LOCAL_IMAGE_BYTES) {
+      throw new BadRequestException('图片不能超过 5MB，请压缩后再上传');
+    }
+    const mimeType = buffer.byteLength > 16 ? sniffImageMime(buffer) : '';
+    const accepted = mimeType.startsWith('image/') && mimeType !== 'image/svg+xml';
+    if (!accepted) {
+      // 少数浏览器/图片格式文件头不规范，退回到声明类型
+      const hint = (mimeHint ?? '').toLowerCase();
+      if (!hint.startsWith('image/') || hint === 'image/svg+xml') {
+        throw new BadRequestException('仅支持 PNG / JPG / WebP / GIF 图片');
+      }
+    }
+    const dir = path.join(getUploadDir(), MEDIA_SUBDIR);
+    await fs.mkdir(dir, { recursive: true });
+    const name = randomUUID().replace(/-/g, '').slice(0, 24);
+    await fs.writeFile(path.join(dir, name), buffer);
+    return { name, url: `/api/knowledge/media/${name}` };
   }
 }
 
