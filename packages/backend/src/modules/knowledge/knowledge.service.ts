@@ -866,6 +866,19 @@ export class KnowledgeService {
       .sort((a, b) => b.score - a.score)
       .slice(0, limit);
 
+    // 零命中也要留痕：无结果词是「该写什么」的直接依据
+    if (scored.length === 0) {
+      await this.logUsageRows([
+        {
+          event: 'search_miss',
+          query: rawQuery,
+          scene: params.scene || 'ticket',
+          ticketId: params.ticketId,
+          userId: user?.id,
+        },
+      ]);
+    }
+
     // 曝光埋点：内部已 try/catch，写失败只告警不影响检索结果
     if (scored.length > 0) {
       await this.logUsageRows(
@@ -939,6 +952,91 @@ export class KnowledgeService {
         `写入知识库使用埋点失败：${error instanceof Error ? error.message : error}`,
       );
     }
+  }
+
+  /**
+   * 知识运营概览：覆盖率、命中率、无结果词、高频引用文档。
+   * 数据来自 KnowledgeUsageLog，口径写在这里，避免各处各算一套。
+   */
+  async insights(params: { days?: number } = {}) {
+    const days = Math.min(Math.max(Number(params.days) || 30, 1), 180);
+    const since = new Date(Date.now() - days * 86400000);
+
+    const [totalDocs, freshDocs, eventGroups, missRows, topInserted] = await Promise.all([
+      this.prisma.knowledgeDoc.count({ where: { deletedAt: null, type: 'document' } }),
+      this.prisma.knowledgeDoc.count({
+        where: { deletedAt: null, type: 'document', updatedAt: { gte: since } },
+      }),
+      this.prisma.knowledgeUsageLog.groupBy({
+        by: ['event'],
+        where: { createdAt: { gte: since } },
+        _count: { _all: true },
+      }),
+      this.prisma.knowledgeUsageLog.findMany({
+        where: { event: 'search_miss', createdAt: { gte: since }, query: { not: null } },
+        select: { query: true },
+        orderBy: { createdAt: 'desc' },
+        take: 300,
+      }),
+      this.prisma.knowledgeUsageLog.groupBy({
+        by: ['docId'],
+        where: { event: 'insert', createdAt: { gte: since }, docId: { not: null } },
+        _count: { _all: true },
+        orderBy: { _count: { docId: 'desc' } },
+        take: 10,
+      }),
+    ]);
+
+    const countOf = (event: string) =>
+      eventGroups.find((group) => group.event === event)?._count._all ?? 0;
+    const exposes = countOf('expose');
+    const clicks = countOf('click');
+    const inserts = countOf('insert');
+
+    // 无结果词按出现次数聚合
+    const missCounter = new Map<string, number>();
+    for (const row of missRows) {
+      const keyword = (row.query ?? '').trim();
+      if (!keyword) continue;
+      missCounter.set(keyword, (missCounter.get(keyword) ?? 0) + 1);
+    }
+    const topMisses = [...missCounter.entries()]
+      .map(([query, count]) => ({ query, count }))
+      .sort((a, b) => b.count - a.count)
+      .slice(0, 10);
+
+    const docIds = topInserted.map((item) => item.docId).filter(Boolean) as string[];
+    const docs = docIds.length
+      ? await this.prisma.knowledgeDoc.findMany({
+          where: { id: { in: docIds } },
+          select: { id: true, title: true },
+        })
+      : [];
+    const titleMap = new Map(docs.map((doc) => [doc.id, doc.title]));
+
+    return {
+      days,
+      docs: {
+        total: totalDocs,
+        updatedInRange: freshDocs,
+        // 新鲜度：周期内更新过的文档占比
+        freshness: totalDocs === 0 ? 0 : Math.round((freshDocs / totalDocs) * 100),
+      },
+      usage: {
+        exposes,
+        clicks,
+        inserts,
+        clickRate: exposes === 0 ? 0 : Math.round((clicks / exposes) * 100),
+        insertRate: exposes === 0 ? 0 : Math.round((inserts / exposes) * 100),
+        misses: countOf('search_miss'),
+      },
+      topMisses,
+      topInserted: topInserted.map((item) => ({
+        docId: item.docId,
+        title: titleMap.get(item.docId as string) ?? '（已删除）',
+        count: item._count._all,
+      })),
+    };
   }
 
   /** 标签云：给列表页做筛选下拉（聚合在内存里做，避免 unnest 原生 SQL 绕过租户隔离） */

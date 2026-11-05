@@ -17,6 +17,6 @@ import { TrainingLlmService } from './training-llm.service';
     TrainingVideoService,
     TrainingLlmService,
   ],
-  exports: [TrainingService],
+  exports: [TrainingService, TrainingLlmService],
 })
 export class TrainingModule {}

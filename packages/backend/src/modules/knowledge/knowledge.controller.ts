@@ -18,6 +18,7 @@ import { Response } from 'express';
 import { ApiTags, ApiOperation, ApiBearerAuth, ApiQuery } from '@nestjs/swagger';
 import { KnowledgeService } from './knowledge.service';
 import { KnowledgeFeishuService } from './knowledge-feishu.service';
+import { KnowledgeAiService } from './knowledge-ai.service';
 import {
   CurrentUser,
   AuthenticatedUser,
@@ -32,6 +33,7 @@ export class KnowledgeController {
   constructor(
     private readonly knowledgeService: KnowledgeService,
     private readonly feishuService: KnowledgeFeishuService,
+    private readonly aiService: KnowledgeAiService,
   ) {}
 
   @Get('tree')
@@ -258,6 +260,19 @@ export class KnowledgeController {
     return this.knowledgeService.logUsage(body, user as AuthenticatedUser);
   }
 
+  @Post('ask')
+  @ApiOperation({
+    summary: '基于知识库的 AI 问答 / 建议回复（先关键词召回，再让模型依据资料作答）',
+  })
+  @RequirePermissions({ entity: 'KnowledgeBase', action: 'read' })
+  ask(
+    @Body()
+    body: { q?: string; projectId?: string; ticketId?: string; mode?: 'answer' | 'reply' },
+    @CurrentUser() user?: AuthenticatedUser,
+  ) {
+    return this.aiService.ask(body ?? {}, user as AuthenticatedUser);
+  }
+
   @Get('tags')
   @ApiOperation({ summary: '全部标签及使用次数（列表页筛选用）' })
   @RequirePermissions({ entity: 'KnowledgeBase', action: 'read' })
@@ -284,6 +299,14 @@ export class KnowledgeController {
   }
 
   // ────────────────────── 回收站 ──────────────────────
+
+  @Get('insights')
+  @ApiOperation({ summary: '知识运营概览：新鲜度、命中率、无结果词、高频引用' })
+  @RequirePermissions({ entity: 'KnowledgeBase', action: 'read' })
+  @ApiQuery({ name: 'days', required: false, type: Number })
+  insights(@Query('days') days?: string) {
+    return this.knowledgeService.insights({ days: days ? Number(days) : undefined });
+  }
 
   @Get('trash')
   @ApiOperation({ summary: '回收站列表（已软删的知识条目）' })

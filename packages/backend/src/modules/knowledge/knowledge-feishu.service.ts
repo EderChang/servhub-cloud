@@ -15,6 +15,7 @@ import { promises as fs } from 'fs';
 import * as path from 'path';
 import { randomUUID } from 'crypto';
 import { getUploadDir } from '../attachments/attachments.service';
+import { buildExcerpt, buildSearchText } from './knowledge.service';
 
 /** 飞书集成配置（存在 KnowledgeIntegration.config 里） */
 export interface FeishuKnowledgeConfig {
@@ -79,6 +80,16 @@ const MAX_LOCAL_IMAGE_BYTES = 5 * 1024 * 1024;
 /** 图片落盘目录（在 uploads 卷内，容器重建不丢） */
 const MEDIA_SUBDIR = 'knowledge';
 const REQUEST_TIMEOUT_MS = 20_000;
+/**
+ * 飞书写入时同步维护派生列：excerpt（列表摘要）与 searchText（检索镜像）。
+ * 少了这一步，同步进来的文档在知识库里搜不到、列表也不显示摘要。
+ */
+function derivedContent(title: string, content: string) {
+  return {
+    excerpt: buildExcerpt(content, undefined, 300),
+    searchText: buildSearchText({ title, content }),
+  };
+}
 const IMAGE_EXT: Record<string, string> = {
   'image/png': 'png',
   'image/jpeg': 'jpg',
@@ -441,7 +452,7 @@ export class KnowledgeFeishuService {
             where: { id: existing.id },
             data: {
               title: node.title,
-              ...(content !== null ? { content } : {}),
+              ...(content !== null ? { content, ...derivedContent(node.title, content) } : {}),
               sourceObjToken: node.obj_token,
               sourceObjType: node.obj_type,
               sourceUrl: this.docUrl(config, node),
@@ -460,6 +471,7 @@ export class KnowledgeFeishuService {
             data: {
               title: node.title,
               content,
+              ...derivedContent(node.title, content),
               type: 'document',
               parentId: targetParentId,
               projectId: input.projectId || null,
@@ -633,6 +645,7 @@ export class KnowledgeFeishuService {
         data: {
           title,
           content,
+          ...derivedContent(title, content),
           sourceObjType: parsed.kind,
           sourceUrl,
           syncedAt: new Date(),
@@ -645,6 +658,7 @@ export class KnowledgeFeishuService {
         data: {
           title,
           content,
+          ...derivedContent(title, content),
           type: 'document',
           parentId,
           projectId: input.projectId || null,
@@ -683,7 +697,13 @@ export class KnowledgeFeishuService {
           : doc.title;
       const updated = await this.prisma.knowledgeDoc.update({
         where: { id: doc.id },
-        data: { title, content, syncedAt: new Date(), updatedById: user?.id ?? null },
+        data: {
+          title,
+          content,
+          ...derivedContent(title, content),
+          syncedAt: new Date(),
+          updatedById: user?.id ?? null,
+        },
       });
       return { success: true, title: updated.title, updatedAt: updated.updatedAt };
     }
@@ -694,6 +714,7 @@ export class KnowledgeFeishuService {
       data: {
         title: node.title || doc.title,
         content,
+        ...derivedContent(node.title || doc.title, content),
         sourceObjToken: node.obj_token,
         sourceObjType: node.obj_type,
         sourceUrl: this.docUrl(config, node),
