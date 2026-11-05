@@ -44,6 +44,8 @@ export default function NotificationCenter() {
   const [pushState, setPushState] = useState<BrowserPushState>('checking');
   const [pushBusy, setPushBusy] = useState(false);
   const seen = useRef(new Set<string>());
+  // 首屏加载不弹旧通知
+  const initialized = useRef(false);
   // 通知/待办的铃声来自系统设置；通知里若已带 soundAttachmentId 则优先使用
   const [soundConfig, setSoundConfig] = useState<Partial<NavigationSettings>>({});
   const activeAudio = useRef<HTMLAudioElement | null>(null);
@@ -51,11 +53,38 @@ export default function NotificationCenter() {
   const activeAudioContext = useRef<AudioContext | null>(null);
   const activeOscillator = useRef<OscillatorNode | null>(null);
   const soundRequest = useRef(0);
+  // 复用一个 AudioContext：浏览器要求先有用户手势才允许播放，
+  // 每次新建都处于 suspended，这就是"从来没响过"的原因。
+  const audioCtxRef = useRef<AudioContext | null>(null);
   const navigate = useNavigate();
   const location = useLocation();
   const { token } = theme.useToken();
   // 站内信主动弹出（与工单提醒一致的右下角提醒条）
   const [notify, notifyHolder] = notification.useNotification();
+
+  // 首次点击/按键时解锁音频，之后通知来了才能真的响
+  useEffect(() => {
+    const unlock = () => {
+      try {
+        const AudioCtx =
+          window.AudioContext ||
+          (window as unknown as { webkitAudioContext: typeof AudioContext }).webkitAudioContext;
+        if (!AudioCtx) return;
+        if (!audioCtxRef.current || audioCtxRef.current.state === 'closed') {
+          audioCtxRef.current = new AudioCtx();
+        }
+        void audioCtxRef.current.resume().catch(() => undefined);
+      } catch {
+        // 忽略：仍然可能被策略拦住
+      }
+    };
+    window.addEventListener('pointerdown', unlock);
+    window.addEventListener('keydown', unlock);
+    return () => {
+      window.removeEventListener('pointerdown', unlock);
+      window.removeEventListener('keydown', unlock);
+    };
+  }, []);
 
   const stopSound = useCallback(() => {
     soundRequest.current += 1;
@@ -160,13 +189,20 @@ export default function NotificationCenter() {
   const playBeep = useCallback(() => {
     stopSound();
     try {
-      const AudioCtx = window.AudioContext || (window as unknown as { webkitAudioContext: typeof AudioContext }).webkitAudioContext;
-      const ctx = new AudioCtx();
+      const AudioCtx =
+        window.AudioContext ||
+        (window as unknown as { webkitAudioContext: typeof AudioContext }).webkitAudioContext;
+      if (!AudioCtx) return;
+      if (!audioCtxRef.current || audioCtxRef.current.state === 'closed') {
+        audioCtxRef.current = new AudioCtx();
+      }
+      const ctx = audioCtxRef.current;
+      // 被自动播放策略挂起时先尝试恢复（用户之前点过页面就能成功）
+      if (ctx.state === 'suspended') void ctx.resume().catch(() => undefined);
       const oscillator = ctx.createOscillator();
       const gain = ctx.createGain();
       oscillator.connect(gain);
       gain.connect(ctx.destination);
-      activeAudioContext.current = ctx;
       activeOscillator.current = oscillator;
       oscillator.frequency.setValueAtTime(880, ctx.currentTime);
       oscillator.frequency.setValueAtTime(1100, ctx.currentTime + 0.12);
@@ -177,8 +213,6 @@ export default function NotificationCenter() {
       oscillator.stop(ctx.currentTime + 0.3);
       oscillator.addEventListener('ended', () => {
         if (activeOscillator.current === oscillator) activeOscillator.current = null;
-        if (activeAudioContext.current === ctx) activeAudioContext.current = null;
-        void ctx.close().catch(() => undefined);
       }, { once: true });
     } catch {
       // Browsers may block audio until the user has interacted with the page.
@@ -268,28 +302,38 @@ export default function NotificationCenter() {
 
   useEffect(() => {
     if (!loaded) return;
-    [...items].reverse().forEach((item) => {
-      if (seen.current.has(item.id)) return;
-      seen.current.add(item.id);
-      const createdAt = new Date(item.createdAt).getTime();
-      const isRecent = Number.isFinite(createdAt) && Date.now() - createdAt < 30_000;
-      if (!isRecent || item.isRead) return;
+    const fresh = items.filter((item) => !seen.current.has(item.id));
+    fresh.forEach((item) => seen.current.add(item.id));
 
-      // 所有站内信统一使用「通知公告铃声」（未配置时回落到内置提示音）
-      const configured = soundConfig.announcementNotificationSoundAttachmentId;
-      void playSound(typeof configured === 'string' ? configured : '');
-      // 主动弹出提醒，不再只在铃铛图标里累积红点
-      showNotificationPopup(item);
-    });
+    // 首屏只记录不弹，避免一进系统就把历史通知全弹一遍
+    if (!initialized.current) {
+      initialized.current = true;
+      return;
+    }
+
+    fresh
+      .filter((item) => !item.isRead)
+      .reverse()
+      .forEach((item) => {
+        // 所有站内信统一使用「通知公告铃声」（未配置时回落到内置提示音）
+        const configured = soundConfig.announcementNotificationSoundAttachmentId;
+        void playSound(typeof configured === 'string' ? configured : '');
+        showNotificationPopup(item);
+      });
   }, [items, loaded, playSound, showNotificationPopup, soundConfig]);
 
   useEffect(() => {
     void refresh();
-    // 原为 5 秒全量轮询，与考勤心跳、实体刷新叠加后请求过密；
-    // 放宽到 15 秒，并在页面隐藏时暂停，回到前台立即补一次。
+    // 15 秒太慢，站内信要等半分钟才冒出来；即时性比请求频率更重要。
+    // 6 秒一轮；标签页在后台时降到约 18 秒一轮而不是完全停掉，
+    // 否则切走再切回来之前收到的通知会一直不弹。
+    let ticks = 0;
     const timer = window.setInterval(() => {
-      if (document.visibilityState === 'visible') void refresh();
-    }, 15_000);
+      ticks += 1;
+      const hidden = document.visibilityState !== 'visible';
+      if (hidden && ticks % 3 !== 0) return;
+      void refresh();
+    }, 6_000);
     const onVisibility = () => { if (document.visibilityState === 'visible') void refresh(); };
     window.addEventListener('online', refresh);
     document.addEventListener('visibilitychange', onVisibility);
@@ -529,6 +573,8 @@ export default function NotificationCenter() {
           <Button type="text" icon={<BellOutlined />} aria-label="通知" />
         </Badge>
       </Dropdown>
+      {/* 右下角提醒条必须挂载，否则 notify.open() 只是入队、页面什么都不显示 */}
+      {notifyHolder}
     </>
   );
 }
