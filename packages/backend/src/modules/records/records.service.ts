@@ -1127,6 +1127,66 @@ async duplicateRecord(entityName: string, id: string, user: AuthenticatedUser) {
     return { success: true, count: created.length, message: `成功导入 ${created.length} 条记录` };
   }
 
+  /**
+   * 导入模板：表头按「名称 + 字段标签」生成，导入时按字段名或标签匹配。
+   * 第二个工作表列出字段类型、必填与可选项，方便填表。
+   */
+  async getImportTemplate(entityName: string): Promise<{
+    filename: string;
+    content: Buffer;
+    mimeType: string;
+  }> {
+    const entityDef = await this.getEntityDef(entityName);
+    const fields = entityDef.fields.filter((field) => field.name !== 'name');
+
+    const workbook = new Workbook();
+    const sheet = workbook.addWorksheet('导入模板');
+    const headers = ['名称', ...fields.map((field) => field.label || field.name)];
+    sheet.columns = headers.map((header, index) => ({
+      key: `c${index}`,
+      width: Math.max(14, Math.min(32, header.length * 2 + 8)),
+    }));
+    sheet.addRow(headers);
+    sheet.getRow(1).font = { bold: true };
+    sheet.views = [{ state: 'frozen', ySplit: 1 }];
+
+    const guide = workbook.addWorksheet('填写说明');
+    guide.columns = [
+      { header: '字段', key: 'label', width: 24 },
+      { header: '是否必填', key: 'required', width: 12 },
+      { header: '类型', key: 'type', width: 14 },
+      { header: '可选项 / 说明', key: 'options', width: 60 },
+    ];
+    guide.getRow(1).font = { bold: true };
+    guide.addRow({
+      label: '名称',
+      required: '是',
+      type: 'text',
+      options: '记录的显示名称，导入时作为主名称写入',
+    });
+    for (const field of fields) {
+      const options = fromJsonString<{ options?: string[]; choices?: string[] }>(
+        field.options as string | null,
+        {},
+      );
+      const list = options.options ?? options.choices ?? [];
+      guide.addRow({
+        label: field.label || field.name,
+        required: field.isRequired ? '是' : '否',
+        type: field.type,
+        options: list.length ? list.join(' / ') : '',
+      });
+    }
+
+    const content = Buffer.from(await workbook.xlsx.writeBuffer());
+    const safeName = (entityDef.labelPlural || entityDef.name).replace(/[\\/:*?"<>|]/g, '_');
+    return {
+      filename: `${safeName}_导入模板.xlsx`,
+      content,
+      mimeType: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
+    };
+  }
+
   private async parseImportFile(
     entityName: string,
     file: Express.Multer.File,

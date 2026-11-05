@@ -8,6 +8,7 @@ import { Alert,
   Modal,
   Popconfirm,
   Row,
+  Select,
   Space,
   Spin,
   Switch,
@@ -36,6 +37,7 @@ import {
 import { UploadTaskList, useUploadTasks } from '../../components/UploadProgress';
 import {
   attachmentsApi,
+  entitiesApi,
   rolesApi,
   settingsApi,
   type IframePageSetting,
@@ -107,6 +109,8 @@ export default function NavigationSettingsPanel() {
   const [draggingBuiltInKey, setDraggingBuiltInKey] = useState<string | null>(null);
   const [draggingIframeKey, setDraggingIframeKey] = useState<string | null>(null);
   const [roleOptions, setRoleOptions] = useState<Array<{ value: string; label: string }>>([]);
+  // iframe 页面 Excel 导入的目标实体
+  const [importEntityOptions, setImportEntityOptions] = useState<Array<{ value: string; label: string }>>([]);
   const builtInDragSourceRef = useRef<string | null>(null);
   const builtInDragTargetRef = useRef<string | null>(null);
   const iframeDragSourceRef = useRef<string | null>(null);
@@ -144,6 +148,17 @@ export default function NavigationSettingsPanel() {
         );
       })
       .catch(() => setRoleOptions([]));
+    void entitiesApi
+      .list({ page: 1, pageSize: 200 })
+      .then((result) => {
+        setImportEntityOptions(
+          (result.items ?? []).map((entity) => ({
+            value: entity.name,
+            label: `${entity.label || entity.name}（${entity.name}）`,
+          })),
+        );
+      })
+      .catch(() => setImportEntityOptions([]));
   }, [load]);
 
   useEffect(() => {
@@ -1264,6 +1279,21 @@ export default function NavigationSettingsPanel() {
               />
             </Form.Item>
           )}
+          <Form.Item
+            name="importEntity"
+            label="Excel 导入目标实体"
+            tooltip="配置后，该嵌入页右下角会出现「下载模板」「导入 Excel」按钮，按模板批量写入所选实体的记录"
+            extra="留空表示不启用导入。模板表头由系统按实体字段自动生成。"
+          >
+            <Select
+              allowClear
+              showSearch
+              optionFilterProp="label"
+              placeholder="不启用导入"
+              options={importEntityOptions}
+            />
+          </Form.Item>
+
           <Row gutter={16}>
             <Col span={8}>
               <Form.Item name="enabled" label="启用" valuePropName="checked">

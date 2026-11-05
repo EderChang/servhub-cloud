@@ -118,6 +118,12 @@ export class IframePageSettingDto {
   @IsOptional()
   @IsBoolean()
   compatibilityMode?: boolean;
+
+  // Excel 导入目标实体：配置后嵌入页右下角提供「下载模板 / 导入 Excel」
+  @IsOptional()
+  @IsString()
+  @MaxLength(64)
+  importEntity?: string;
 }
 
 export class NavigationSettingsDto {

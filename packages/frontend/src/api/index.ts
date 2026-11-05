@@ -457,6 +457,13 @@ export const recordsApi = {
       timeout: LONG_REQUEST_TIMEOUT,
     });
   },
+  importTemplate: (entityName: string) =>
+    request<Blob>({
+      method: 'GET',
+      url: `/records/${entityName}/import/template`,
+      responseType: 'blob',
+      timeout: LONG_REQUEST_TIMEOUT,
+    }),
   importPreview: (entityName: string, file: File) => {
     const formData = new FormData();
     formData.append('file', file);
@@ -474,15 +481,17 @@ export const recordsApi = {
       timeout: BULK_REQUEST_TIMEOUT,
     });
   },
-  import: (entityName: string, file: File) => {
+  import: (entityName: string, file: File, options?: UploadRequestOptions) => {
     const formData = new FormData();
     formData.append('file', file);
     return request<{ success: boolean; count: number; message: string }>({
       method: 'POST',
       url: `/records/${entityName}/import`,
       data: formData,
-      headers: { 'Content-Type': 'multipart/form-data' },
-      timeout: BULK_REQUEST_TIMEOUT,
+      headers: buildUploadHeaders(options, { 'Content-Type': 'multipart/form-data' }),
+      signal: options?.signal,
+      timeout: options?.timeout ?? (options?.onProgress ? 0 : BULK_REQUEST_TIMEOUT),
+      onUploadProgress: buildUploadProgressHandler(options?.onProgress),
     });
   },
   activities: (entityName: string, id: string) =>
@@ -943,6 +952,8 @@ export interface IframePageSetting {
   sandbox: boolean;
   allowFullscreen: boolean;
   compatibilityMode?: boolean;
+  /** Excel 导入目标实体（空则不启用导入） */
+  importEntity?: string;
 }
 
 export interface NavigationSettings {
