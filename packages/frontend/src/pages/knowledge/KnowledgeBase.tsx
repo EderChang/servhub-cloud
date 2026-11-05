@@ -377,10 +377,18 @@ export default function KnowledgeBase() {
               trigger={['click']}
               menu={{
                 items: [
-                  { key: 'doc', label: '新建文档', icon: <FileAddOutlined /> },
+                  {
+                    key: 'doc',
+                    label: <span data-tour="kb-new-doc">新建文档</span>,
+                    icon: <FileAddOutlined />,
+                  },
                   { key: 'folder', label: '新建文件夹', icon: <FolderAddOutlined /> },
                 ],
-                onClick: ({ key }) => openNewNode(key as 'document' | 'folder', null, null),
+                // 菜单 key 是 'doc' / 'folder'，而记录类型是 'document' / 'folder'。
+                // 以前直接把 key 当类型传，新建出来的文档 type='doc'，后续判断全不成立
+                // （典型表现：创建后不进编辑器）。
+                onClick: ({ key }) =>
+                  openNewNode(key === 'folder' ? 'folder' : 'document', null, null),
               }}
             >
               <Button data-tour="kb-new" type="primary" size="small" icon={<PlusOutlined />} />
@@ -525,6 +533,7 @@ export default function KnowledgeBase() {
         open={newNode.open}
         title={newNode.type === 'folder' ? '新建文件夹' : '新建文档'}
         okText="创建"
+        okButtonProps={{ ...({ 'data-tour': 'kb-new-submit' } as any) }}
         cancelText="取消"
         onCancel={() => setNewNode((prev) => ({ ...prev, open: false }))}
         onOk={handleCreate}
@@ -536,6 +545,7 @@ export default function KnowledgeBase() {
               {newNode.type === 'folder' ? '文件夹名称' : '文档标题'}
             </Text>
             <Input
+              data-tour="kb-new-title"
               autoFocus
               style={{ marginTop: 4 }}
               value={newNode.title}

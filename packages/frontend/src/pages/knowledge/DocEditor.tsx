@@ -267,6 +267,9 @@ export default function DocEditor({
         setTitle(data.title);
         setContent(data.content ?? '');
         versionRef.current = data.version ?? 1;
+        // 刚建的空文档直接进编辑态：新建的目的就是写内容，
+        // 否则打开是只读空状态，还得再点一次「编辑」。
+        if (!(data.content ?? '').trim() && data.type !== 'folder') setEditMode(true);
       })
       .catch((error) => {
         if (!cancelled) message.error(error?.message ?? '文档加载失败');

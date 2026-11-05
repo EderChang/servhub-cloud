@@ -491,6 +491,7 @@ export default function KnowledgeSuggestPanel({
                     />
                   </Tooltip>
                   <Button
+                    data-tour="knowledge-insert"
                     size="small"
                     type="primary"
                     ghost
