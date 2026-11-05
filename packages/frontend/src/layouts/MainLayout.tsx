@@ -358,6 +358,10 @@ export default function MainLayout() {
     if (segs[0] === 'hrms' || segs[0] === 'cost-comparison') {
       out.push('group-hrms');
     }
+    // 工作协作页面展开工作协作分组（待办、审批、知识库、通知）
+    if (['todos', 'approval', 'knowledge', 'announcements'].includes(segs[0])) {
+      out.push('group-collab');
+    }
     // 效能分析页面展开效能分析分组
     if (segs[0] === 'analysis') {
       out.push('group-analysis');
@@ -645,6 +649,20 @@ export default function MainLayout() {
         },
       });
     };
+    // 待办任务：人人都要收待办，菜单不做权限过滤；
+    // 「下发待办」按钮另由 Todo.create 权限控制
+    const todoSetting = setting('/todos', '待办任务', 5);
+    if (todoSetting.visible) {
+      collabChildren.push({
+        key: '/todos',
+        order: todoSetting.order,
+        item: {
+          key: '/todos',
+          icon: <UnorderedListOutlined />,
+          label: <Link to="/todos">{todoSetting.label}</Link>,
+        },
+      });
+    }
     addCollabItem('/approval', '审批中心', 0, <AuditOutlined />, 'Approval');
     addCollabItem('/knowledge', '知识库', 10, <BookOutlined />, 'KnowledgeBase');
     addCollabItem('/announcements', '通知管理', 20, <BellOutlined />, 'Announcement');
