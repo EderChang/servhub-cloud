@@ -1,7 +1,13 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { Button, Empty, Input, Space, Spin, Tag, Tooltip, Typography, message } from 'antd';
-import { BookOutlined, CopyOutlined, ImportOutlined, SearchOutlined } from '@ant-design/icons';
-import { knowledgeApi, type KnowledgeSuggestItem } from '../api';
+import { Alert, Button, Empty, Input, Space, Spin, Tag, Tooltip, Typography, message } from 'antd';
+import {
+  BookOutlined,
+  CopyOutlined,
+  ImportOutlined,
+  RobotOutlined,
+  SearchOutlined,
+} from '@ant-design/icons';
+import { knowledgeApi, type KnowledgeAskResult, type KnowledgeSuggestItem } from '../api';
 
 const { Text } = Typography;
 
@@ -39,6 +45,10 @@ export default function KnowledgeSuggestPanel({
   const [loading, setLoading] = useState(false);
   const [activeQuery, setActiveQuery] = useState('');
   const [insertingId, setInsertingId] = useState<string | null>(null);
+  // AI 建议回复
+  const [aiLoading, setAiLoading] = useState(false);
+  const [aiResult, setAiResult] = useState<KnowledgeAskResult | null>(null);
+  const [aiError, setAiError] = useState('');
   const requestSeq = useRef(0);
 
   // 上下文变化时同步到输入框（用户手动改过则不覆盖）
@@ -56,6 +66,8 @@ export default function KnowledgeSuggestPanel({
       }
       const seq = ++requestSeq.current;
       setLoading(true);
+      setAiResult(null);
+      setAiError('');
       try {
         const result = await knowledgeApi.suggest({
           q: text,
@@ -117,6 +129,40 @@ export default function KnowledgeSuggestPanel({
     }
   };
 
+  const generateReply = async () => {
+    const text = keyword.trim();
+    if (text.length < 2) {
+      message.warning('先输入问题或让工单内容带出来');
+      return;
+    }
+    setAiLoading(true);
+    setAiError('');
+    setAiResult(null);
+    try {
+      const result = await knowledgeApi.ask({
+        q: text,
+        mode: 'reply',
+        ticketId,
+        projectId: projectId ?? undefined,
+      });
+      if (result.reason === 'no_knowledge') {
+        setAiError('知识库里没有可用的资料，先补一篇再来生成');
+        return;
+      }
+      setAiResult(result);
+      void knowledgeApi.usage({ event: 'click', query: text, scene: 'ask', ticketId });
+    } catch (error: any) {
+      const text2 = String(error?.message ?? 'AI 生成失败');
+      setAiError(
+        text2.includes('尚未配置')
+          ? '还没有配置大模型：到「培训学院 → AI 设置」填好接口地址与模型即可使用'
+          : text2,
+      );
+    } finally {
+      setAiLoading(false);
+    }
+  };
+
   const hint = useMemo(() => {
     if (loading) return '检索中…';
     if (items.length > 0) return `找到 ${items.length} 篇相关知识`;
@@ -135,7 +181,66 @@ export default function KnowledgeSuggestPanel({
         onPressEnter={() => void search(keyword)}
       />
 
-      <div style={{ margin: '10px 0 6px', fontSize: 12, color: 'var(--servhub-muted-foreground)' }}>
+      <div style={{ margin: '8px 0 4px', display: 'flex', alignItems: 'center', gap: 8 }}>
+        <Button
+          size="small"
+          icon={<RobotOutlined />}
+          loading={aiLoading}
+          onClick={() => void generateReply()}
+        >
+          AI 建议回复
+        </Button>
+        <span style={{ fontSize: 12, color: 'var(--servhub-muted-foreground)' }}>
+          依据召回的资料生成话术草稿，需人工确认后发出
+        </span>
+      </div>
+
+      {(aiResult || aiError) && (
+        <Alert
+          type={aiError ? 'warning' : 'info'}
+          showIcon
+          style={{ margin: '8px 0 4px' }}
+          message={aiError ? '无法生成' : 'AI 建议回复（草稿）'}
+          description={
+            aiError ? (
+              aiError
+            ) : (
+              <div>
+                <div style={{ whiteSpace: 'pre-wrap', lineHeight: 1.7 }}>{aiResult?.answer}</div>
+                <div style={{ marginTop: 8, display: 'flex', gap: 6, alignItems: 'center', flexWrap: 'wrap' }}>
+                  <span style={{ fontSize: 12, color: 'var(--servhub-muted-foreground)' }}>
+                    参考资料：
+                  </span>
+                  {(aiResult?.sources ?? []).map((source) => (
+                    <Tag key={source.id} bordered={false}>
+                      {source.title}
+                    </Tag>
+                  ))}
+                  <Button
+                    size="small"
+                    type="primary"
+                    onClick={() => {
+                      if (aiResult?.answer) {
+                        onInsert(aiResult.answer);
+                        message.success('已插入到回复框');
+                      }
+                    }}
+                  >
+                    插入回复
+                  </Button>
+                </div>
+              </div>
+            )
+          }
+          closable
+          onClose={() => {
+            setAiResult(null);
+            setAiError('');
+          }}
+        />
+      )}
+
+      <div style={{ margin: '6px 0', fontSize: 12, color: 'var(--servhub-muted-foreground)' }}>
         {hint}
       </div>
 

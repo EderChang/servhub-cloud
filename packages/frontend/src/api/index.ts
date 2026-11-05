@@ -2840,6 +2840,28 @@ export interface KnowledgeSuggestItem {
   score: number;
 }
 
+export interface KnowledgeInsights {
+  days: number;
+  docs: { total: number; updatedInRange: number; freshness: number };
+  usage: {
+    exposes: number;
+    clicks: number;
+    inserts: number;
+    clickRate: number;
+    insertRate: number;
+    misses: number;
+  };
+  topMisses: Array<{ query: string; count: number }>;
+  topInserted: Array<{ docId: string | null; title: string; count: number }>;
+}
+
+export interface KnowledgeAskResult {
+  answer: string;
+  sources: Array<{ id: string; title: string; snippet: string; score: number }>;
+  model?: string;
+  reason?: 'no_knowledge';
+}
+
 export interface KnowledgeVersionItem {
   id: string;
   version: number;
@@ -2983,6 +3005,19 @@ export const knowledgeApi = {
     ticketId?: string;
     helpful?: boolean;
   }) => request({ method: 'POST', url: '/knowledge/usage', data }),
+
+  /** 知识运营概览 */
+  insights: (days = 30) =>
+    request<KnowledgeInsights>({ method: 'GET', url: '/knowledge/insights', params: { days } }),
+
+  /** 基于知识库的 AI 问答 / 建议回复 */
+  ask: (data: { q: string; projectId?: string; ticketId?: string; mode?: 'answer' | 'reply' }) =>
+    request<KnowledgeAskResult>({
+      method: 'POST',
+      url: '/knowledge/ask',
+      data,
+      timeout: LONG_REQUEST_TIMEOUT,
+    }),
 
   /** 正文图片上传（替代 base64 内嵌） */
   uploadImage: (file: File) => {
