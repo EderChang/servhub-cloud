@@ -38,24 +38,54 @@ const IFRAME_IMPORT_COLUMNS = [
   { key: 'compatibilityMode', label: '兼容模式', required: false, hint: '是 / 否，留空为否；目标站点拒绝 iframe 时开启' },
 ] as const;
 
+// 内置分组（导航默认就有的），label 与前端分组选项保持一致
+const IFRAME_BUILTIN_GROUPS: Array<{ key: string; label: string }> = [
+  { key: 'root', label: '一级导航' },
+  { key: 'entities', label: '实体分组' },
+  { key: 'bi', label: '数据看板' },
+  { key: 'analysis', label: '效能分析' },
+  { key: 'hrms', label: 'HRMS' },
+  { key: 'collab', label: '工作协作' },
+  { key: 'admin', label: '管理' },
+];
+
+// 常见写法归一：模板说明里用过「xxx分组」，用户也可能照抄
 const IFRAME_GROUP_ALIASES: Record<string, string> = {
   '一级导航': 'root',
   '根导航': 'root',
   '实体分组': 'entities',
-  '实体': 'entities',
   '数据看板分组': 'bi',
-  '数据看板': 'bi',
   '看板分组': 'bi',
   '效能分析分组': 'analysis',
-  '效能分析': 'analysis',
   'HRMS 分组': 'hrms',
   'HRMS分组': 'hrms',
   '人事分组': 'hrms',
   '工作协作分组': 'collab',
-  '工作协作': 'collab',
   '管理分组': 'admin',
-  '管理': 'admin',
 };
+
+/**
+ * 当前系统真实可用的分组：内置分组 + 导航里用户自己加的分组（group-xxx）。
+ * 模板按这份清单生成，导入时也只认这些，避免页面挂到不存在或已删除的分组下。
+ */
+function buildIframeGroupCatalog(settings: { items?: Array<{ key: string; label?: string }> }) {
+  const catalog = [...IFRAME_BUILTIN_GROUPS];
+  const seen = new Set(catalog.map((group) => group.key));
+  for (const item of settings.items ?? []) {
+    const key = String(item.key ?? '');
+    if (!key.startsWith('group-')) continue;
+    const groupKey = key.slice('group-'.length);
+    if (!groupKey || seen.has(groupKey)) continue;
+    seen.add(groupKey);
+    catalog.push({ key: groupKey, label: item.label || groupKey });
+  }
+  return catalog;
+}
+
+/** 归一化分组写法：去空格、转小写，便于「孚德客服登记表」与「孚德 客服登记表」都能匹配 */
+function normalizeGroupToken(value: string): string {
+  return String(value ?? '').replace(/\s+/g, '').toLowerCase();
+}
 
 const IFRAME_ICON_ALIASES: Record<string, string> = {
   '链接': 'link',
@@ -330,6 +360,9 @@ export class SettingsService {
     content: Buffer;
     mimeType: string;
   }> {
+    const settings = await this.getNavigationSettings();
+    const groups = buildIframeGroupCatalog(settings);
+    const groupLabels = groups.map((group) => group.label).join(' / ');
     const workbook = XLSX.utils.book_new();
     const sheet = XLSX.utils.aoa_to_sheet([
       IFRAME_IMPORT_COLUMNS.map((column) => column.label),
@@ -346,7 +379,9 @@ export class SettingsService {
       ...IFRAME_IMPORT_COLUMNS.map((column) => [
         column.label,
         column.required ? '必填' : '选填',
-        column.hint,
+        column.key === 'group'
+          ? `可填分组名称或分组标识，留空为一级导航。当前可用：${groupLabels}（标识：${groups.map((group) => group.key).join(' / ')}）`
+          : column.hint,
       ]),
       [],
       ['导入规则', '', '按「页面标识」匹配：已存在则更新该项配置，不存在则新增'],
@@ -357,6 +392,14 @@ export class SettingsService {
     const guide = XLSX.utils.aoa_to_sheet(guideRows);
     guide['!cols'] = [{ wch: 14 }, { wch: 10 }, { wch: 90 }];
     XLSX.utils.book_append_sheet(workbook, guide, '填写说明');
+
+    // 第三张表：当前分组清单，直接复制到「所在分组」列即可
+    const groupSheet = XLSX.utils.aoa_to_sheet([
+      ['分组标识', '分组名称（可直接填这一列）'],
+      ...groups.map((group) => [group.key, group.label]),
+    ]);
+    groupSheet['!cols'] = [{ wch: 26 }, { wch: 32 }];
+    XLSX.utils.book_append_sheet(workbook, groupSheet, '可选分组');
 
     const content = XLSX.write(workbook, { type: 'buffer', bookType: 'xlsx' }) as Buffer;
     return {
@@ -418,6 +461,18 @@ export class SettingsService {
       );
     }
 
+    // 分组索引：标识与名称都能匹配；历史模板里的「xxx分组」写法也兼容
+    const groups = buildIframeGroupCatalog(settings);
+    const groupLabels = groups.map((group) => group.label).join(' / ');
+    const groupIndex = new Map<string, string>();
+    for (const group of groups) {
+      groupIndex.set(normalizeGroupToken(group.key), group.key);
+      groupIndex.set(normalizeGroupToken(group.label), group.key);
+    }
+    for (const [alias, groupKey] of Object.entries(IFRAME_GROUP_ALIASES)) {
+      groupIndex.set(normalizeGroupToken(alias), groupKey);
+    }
+
     const rows: Array<{
       row: number;
       key: string;
@@ -442,9 +497,9 @@ export class SettingsService {
         return '';
       };
 
-      const key = pick('页面标识', 'key', '标识');
+      const rawKey = pick('页面标识', 'key', '标识');
       const name = pick('页面名称', 'name', '名称');
-      const url = pick('访问网址', 'url', '网址', '地址');
+      const rawUrl = pick('访问网址', 'url', '网址', '地址');
       const groupRaw = pick('所在分组', 'group', '分组');
       const sortRaw = pick('排序', 'sortOrder');
       const iconRaw = pick('图标', 'icon');
@@ -460,27 +515,63 @@ export class SettingsService {
         rows.push({ row: rowNo, key, name, action: 'skipped', message });
       };
 
-      if (!key || !name || !url) {
-        fail('页面标识、页面名称、访问网址为必填项');
-        return;
-      }
-      if (!IFRAME_PAGE_KEY_PATTERN.test(key)) {
-        fail('页面标识格式不正确：需小写字母开头，2-40 位，仅含小写字母、数字、下划线或短横线');
-        return;
-      }
-      if (!/^https?:\/\/[^\s]+$/i.test(url)) {
-        fail('访问网址必须以 http:// 或 https:// 开头');
+      if (!name) {
+        fail('页面名称为必填项');
         return;
       }
       if (name.length > 50) {
         fail('页面名称不能超过 50 个字符');
         return;
       }
-
-      let group = groupRaw ? (IFRAME_GROUP_ALIASES[groupRaw] ?? groupRaw.toLowerCase()) : 'root';
-      if (!IFRAME_PAGE_GROUP_PATTERN.test(group)) {
-        fail(`所在分组「${groupRaw}」无法识别，请填写一级导航 / 实体分组 / 数据看板分组 / 效能分析分组 / HRMS 分组 / 工作协作分组 / 管理分组`);
+      if (!rawUrl) {
+        fail('访问网址为必填项');
         return;
+      }
+
+      // 标识容错：大写/空格/中文符号自动规范成合法标识，而不是整行丢弃
+      const notes: string[] = [];
+      let key = String(rawKey ?? '')
+        .trim()
+        .toLowerCase()
+        .replace(/[^a-z0-9_-]+/g, '-')
+        .replace(/-{2,}/g, '-')
+        .replace(/^-+|-+$/g, '');
+      if (!key) {
+        fail('页面标识为必填项：小写字母开头，可用数字、下划线、短横线，例如 ops-board');
+        return;
+      }
+      if (!/^[a-z]/.test(key)) key = `page-${key}`;
+      key = key.slice(0, 40).replace(/-+$/, '');
+      if (!IFRAME_PAGE_KEY_PATTERN.test(key)) {
+        fail(`页面标识「${rawKey}」规范化后仍不合法（需小写字母开头，2-40 位）`);
+        return;
+      }
+      if (rawKey && rawKey !== key) notes.push(`标识已规范为「${key}」`);
+
+      // 网址容错：漏写协议时自动补 https://
+      let url = String(rawUrl).trim();
+      if (!/^[a-z][a-z0-9+.-]*:\/\//i.test(url) && /^[\w-]+(\.[\w-]+)+/.test(url)) {
+        notes.push('网址已补全为 https://');
+        url = `https://${url}`;
+      }
+      if (!/^https?:\/\/[^\s]+$/i.test(url)) {
+        fail(`访问网址「${rawUrl}」不合法，必须以 http:// 或 https:// 开头`);
+        return;
+      }
+
+      // 分组：按当前系统真实分组匹配（标识或名称都认），不存在则拒绝并列出可用值
+      const groupToken = normalizeGroupToken(groupRaw);
+      let group = 'root';
+      if (groupToken) {
+        const matched = groupIndex.get(groupToken);
+        if (matched) {
+          group = matched;
+        } else {
+          fail(
+            `所在分组「${groupRaw}」不存在。可用：${groupLabels}（也可填分组标识，如 ${groups[0]?.key ?? 'root'}）`,
+          );
+          return;
+        }
       }
 
       const icon = iconRaw ? IFRAME_ICON_ALIASES[iconRaw] ?? iconRaw.toLowerCase() : 'global';
@@ -555,11 +646,11 @@ export class SettingsService {
       if (existingIndex >= 0) {
         pages[existingIndex] = { ...pages[existingIndex], ...nextPage };
         updated += 1;
-        rows.push({ row: rowNo, key, name, action: 'updated' });
+        rows.push({ row: rowNo, key, name, action: 'updated', message: notes.join('；') || undefined });
       } else {
         pages.push(nextPage);
         created += 1;
-        rows.push({ row: rowNo, key, name, action: 'created' });
+        rows.push({ row: rowNo, key, name, action: 'created', message: notes.join('；') || undefined });
       }
     });
 
