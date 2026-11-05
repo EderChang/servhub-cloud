@@ -146,7 +146,10 @@ export class AuthService implements OnModuleInit {
       };
     }
 
-    return this.issueSession(user, dto, policy);
+    return this.issueSession(user, dto, policy, {
+      ip: loginIp,
+      userAgent: this.readUserAgent(request),
+    });
   }
 
   /** 完成第二步验证后签发正式令牌 */
@@ -155,6 +158,7 @@ export class AuthService implements OnModuleInit {
     code: string,
     method: TwoFactorMethod | 'recovery',
     deviceId?: string,
+    context?: { ip?: string; userAgent?: string },
   ) {
     const challenge = await this.twoFactor.findChallenge(challengeId);
     if (challenge.purpose === 'reset') {
@@ -185,7 +189,7 @@ export class AuthService implements OnModuleInit {
     await this.twoFactor.touchVerified(user.id);
     await this.twoFactor.consumeChallenge(challenge.id);
     const policy = await this.settingsService.getSessionSecuritySettings();
-    return this.issueSession(user, { deviceId }, policy);
+    return this.issueSession(user, { deviceId }, policy, context);
   }
 
   /** 两步验证选邮箱方式：给账号邮箱发验证码，并返回独立的邮箱挑战 ID */
@@ -226,7 +230,12 @@ export class AuthService implements OnModuleInit {
     return { ...setup, account: user.username, issuer: process.env.TWO_FACTOR_ISSUER || 'ServHub' };
   }
 
-  async confirmTwoFactorBind(challengeId: string, code: string, deviceId?: string) {
+  async confirmTwoFactorBind(
+    challengeId: string,
+    code: string,
+    deviceId?: string,
+    context?: { ip?: string; userAgent?: string },
+  ) {
     const challenge = await this.twoFactor.findChallenge(challengeId);
     if (challenge.purpose !== 'bind') throw new BadRequestException('当前请求不需要绑定两步验证');
     const recovery = await this.twoFactor.confirmTotpSetup(challenge.userId, code);
@@ -234,7 +243,7 @@ export class AuthService implements OnModuleInit {
     const user = await this.loadUserWithRoles(challenge.userId);
     if (!user) throw new UnauthorizedException('账号不存在');
     const policy = await this.settingsService.getSessionSecuritySettings();
-    const session = await this.issueSession(user, { deviceId } as LoginDto, policy);
+    const session = await this.issueSession(user, { deviceId } as LoginDto, policy, context);
     return { ...session, recoveryCodes: recovery.recoveryCodes };
   }
 
@@ -243,6 +252,7 @@ export class AuthService implements OnModuleInit {
     user: UserWithRoles & { id: string },
     dto: { deviceId?: string },
     policy: Awaited<ReturnType<SettingsService['getSessionSecuritySettings']>>,
+    context?: { ip?: string; userAgent?: string },
   ) {
     // 2FA 二次验证 / 强制绑定等路径走到这里时，请求上下文可能仍是解析阶段的
     // 猜测租户（_default）；会话与刷新令牌必须落在用户真实租户，这里统一校正。
@@ -254,6 +264,8 @@ export class AuthService implements OnModuleInit {
       deviceId: dto.deviceId,
       sessionValidityDays: policy.sessionValidityDays,
       accessTokenMinutes: policy.accessTokenMinutes,
+      ip: context?.ip,
+      userAgent: context?.userAgent,
     });
 
     // 单设备登录：吊销同一 deviceId 下的旧会话以及没有 deviceId 的历史旧会话。
@@ -278,6 +290,32 @@ export class AuthService implements OnModuleInit {
         revokedReason: 'replaced_by_new_login',
       },
     });
+
+    // 同时在线设备数上限：0 表示不限制。
+    // 超限时下线最早登录的会话，保证本次登录能进去（否则会出现「登录成功即被踢」）。
+    const maxDevices = policy.maxDevicesPerUser ?? 0;
+    if (maxDevices > 0) {
+      const activeSessions = await this.prisma.refreshToken.findMany({
+        where: {
+          userId: user.id,
+          id: { not: tokens.sessionId },
+          revokedAt: null,
+          expiresAt: { gt: new Date() },
+        },
+        orderBy: { createdAt: 'asc' },
+        select: { id: true },
+      });
+      const overflow = activeSessions.length - (maxDevices - 1);
+      if (overflow > 0) {
+        await this.prisma.refreshToken.updateMany({
+          where: {
+            id: { in: activeSessions.slice(0, overflow).map((item) => item.id) },
+            revokedAt: null,
+          },
+          data: { revokedAt: new Date(), revokedReason: 'device_limit_exceeded' },
+        });
+      }
+    }
 
     await this.prisma.user.update({
       where: { id: user.id },
@@ -611,9 +649,14 @@ export class AuthService implements OnModuleInit {
     }
     if (token.revokedAt) {
       const replaced = token.revokedReason === 'replaced_by_new_login';
+      const overLimit = token.revokedReason === 'device_limit_exceeded';
       throw new UnauthorizedException({
-        code: replaced ? 'SESSION_REPLACED' : 'SESSION_REVOKED',
-        message: replaced ? '该账号已在其他设备登录，当前设备已下线' : '登录会话已失效',
+        code: replaced || overLimit ? 'SESSION_REPLACED' : 'SESSION_REVOKED',
+        message: overLimit
+          ? '该账号同时在线设备数已达上限，本设备已下线'
+          : replaced
+            ? '该账号已在其他设备登录，当前设备已下线'
+            : '登录会话已失效',
       });
     }
     if (token.expiresAt <= new Date()) {
@@ -787,6 +830,8 @@ export class AuthService implements OnModuleInit {
       sessionValidityDays?: number;
       sessionExpiresAt?: Date;
       accessTokenMinutes: number;
+      ip?: string;
+      userAgent?: string;
     },
   ) {
     const permissions = user.roles.flatMap((ur) =>
@@ -808,6 +853,8 @@ export class AuthService implements OnModuleInit {
         expiresAt,
         lastActivityAt: new Date(),
         deviceId: options.deviceId?.trim() || null,
+        ip: options.ip?.trim() || null,
+        userAgent: options.userAgent?.slice(0, 500) || null,
       },
     });
 
@@ -1005,6 +1052,60 @@ export class AuthService implements OnModuleInit {
   ): Omit<T, 'sessionId'> & { sessionPolicy: typeof sessionPolicy } {
     const { sessionId: _sessionId, ...publicTokens } = tokens;
     return { ...publicTokens, sessionPolicy };
+  }
+
+  /** 我的登录设备：只返回仍有效的会话，current 标记当前设备 */
+  async listSessions(user: { id: string; sessionId?: string }) {
+    const sessions = await this.prisma.refreshToken.findMany({
+      where: { userId: user.id, revokedAt: null, expiresAt: { gt: new Date() } },
+      orderBy: { createdAt: 'desc' },
+      select: {
+        id: true,
+        deviceId: true,
+        ip: true,
+        userAgent: true,
+        createdAt: true,
+        lastActivityAt: true,
+        expiresAt: true,
+      },
+    });
+    return sessions.map((item) => ({ ...item, current: item.id === user.sessionId }));
+  }
+
+  /** 下线自己的指定设备会话（不能操作他人会话） */
+  async revokeSessionById(user: { id: string; sessionId?: string }, sessionId: string) {
+    const target = await this.prisma.refreshToken.findFirst({
+      where: { id: sessionId, userId: user.id },
+      select: { id: true, revokedAt: true },
+    });
+    if (!target) throw new NotFoundException('登录设备不存在或已下线');
+    if (!target.revokedAt) {
+      await this.prisma.refreshToken.update({
+        where: { id: target.id },
+        data: { revokedAt: new Date(), revokedReason: 'manual_logout' },
+      });
+    }
+    return { success: true, current: target.id === user.sessionId };
+  }
+
+  /** 下线其他所有设备，保留当前会话 */
+  async revokeOtherSessions(user: { id: string; sessionId?: string }) {
+    const result = await this.prisma.refreshToken.updateMany({
+      where: {
+        userId: user.id,
+        revokedAt: null,
+        ...(user.sessionId ? { id: { not: user.sessionId } } : {}),
+      },
+      data: { revokedAt: new Date(), revokedReason: 'logout_other_devices' },
+    });
+    return { success: true, revoked: result.count };
+  }
+
+  /** 读取 UA，仅用于登录设备列表展示 */
+  private readUserAgent(request?: Request): string | undefined {
+    const raw = request?.headers?.['user-agent'];
+    const value = Array.isArray(raw) ? raw[0] : raw;
+    return value ? String(value).slice(0, 500) : undefined;
   }
 
   private async revokeSession(sessionId: string, reason: string): Promise<void> {

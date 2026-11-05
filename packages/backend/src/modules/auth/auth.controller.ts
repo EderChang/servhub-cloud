@@ -1,4 +1,4 @@
-import { Body, Controller, Get, HttpCode, Post, Req } from '@nestjs/common';
+import { Body, Controller, Delete, Get, HttpCode, Param, Post, Req } from '@nestjs/common';
 import { ApiTags, ApiOperation, ApiBearerAuth } from '@nestjs/swagger';
 import type { Request } from 'express';
 import { AuthService } from './auth.service';
@@ -55,12 +55,13 @@ export class AuthController {
   @Post('2fa/verify')
   @HttpCode(200)
   @ApiOperation({ summary: '两步验证：校验动态码 / 邮箱验证码 / 恢复码换取令牌' })
-  async verifyTwoFactor(@Body() dto: VerifyTwoFactorDto) {
+  async verifyTwoFactor(@Req() request: Request, @Body() dto: VerifyTwoFactorDto) {
     return this.authService.verifyTwoFactor(
       dto.challengeId,
       dto.code,
       dto.method ?? 'totp',
       dto.deviceId,
+      this.requestContext(request),
     );
   }
 
@@ -84,8 +85,13 @@ export class AuthController {
   @Post('2fa/bind/confirm')
   @HttpCode(200)
   @ApiOperation({ summary: '强制绑定：校验动态码完成绑定并登录' })
-  async confirmTwoFactorBind(@Body() dto: BindConfirmDto) {
-    return this.authService.confirmTwoFactorBind(dto.challengeId, dto.code, dto.deviceId);
+  async confirmTwoFactorBind(@Req() request: Request, @Body() dto: BindConfirmDto) {
+    return this.authService.confirmTwoFactorBind(
+      dto.challengeId,
+      dto.code,
+      dto.deviceId,
+      this.requestContext(request),
+    );
   }
 
   // ─────────────── 忘记密码 ───────────────
@@ -179,6 +185,39 @@ export class AuthController {
   @ApiOperation({ summary: '获取当前账号会话策略' })
   async sessionPolicy() {
     return this.authService.getSessionPolicy();
+  }
+
+  @Get('sessions')
+  @ApiBearerAuth('access-token')
+  @ApiOperation({ summary: '我的登录设备列表' })
+  async sessions(@CurrentUser() user: AuthenticatedUser) {
+    return this.authService.listSessions(user);
+  }
+
+  @Delete('sessions/:id')
+  @HttpCode(200)
+  @ApiBearerAuth('access-token')
+  @ApiOperation({ summary: '下线指定登录设备' })
+  async revokeSession(@CurrentUser() user: AuthenticatedUser, @Param('id') id: string) {
+    return this.authService.revokeSessionById(user, id);
+  }
+
+  @Delete('sessions')
+  @HttpCode(200)
+  @ApiBearerAuth('access-token')
+  @ApiOperation({ summary: '下线其他所有设备' })
+  async revokeOtherSessions(@CurrentUser() user: AuthenticatedUser) {
+    return this.authService.revokeOtherSessions(user);
+  }
+
+  /** 登录来源：IP 与 UA，仅用于设备列表 */
+  private requestContext(request: Request) {
+    const raw = request?.headers?.['user-agent'];
+    const userAgent = Array.isArray(raw) ? raw[0] : raw;
+    return {
+      ip: request?.ip,
+      userAgent: userAgent ? String(userAgent).slice(0, 500) : undefined,
+    };
   }
 
   @Post('activity')

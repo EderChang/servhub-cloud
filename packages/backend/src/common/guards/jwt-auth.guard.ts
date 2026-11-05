@@ -108,9 +108,14 @@ export class JwtAuthGuard {
       }
       if (session.revokedAt) {
         const replaced = session.revokedReason === 'replaced_by_new_login';
+        const overLimit = session.revokedReason === 'device_limit_exceeded';
         throw new UnauthorizedException({
-          code: replaced ? 'SESSION_REPLACED' : 'SESSION_REVOKED',
-          message: replaced ? '该账号已在其他设备登录，当前设备已下线' : '登录会话已失效',
+          code: replaced || overLimit ? 'SESSION_REPLACED' : 'SESSION_REVOKED',
+          message: overLimit
+            ? '该账号同时在线设备数已达上限，本设备已下线'
+            : replaced
+              ? '该账号已在其他设备登录，当前设备已下线'
+              : '登录会话已失效',
         });
       }
       const now = new Date();

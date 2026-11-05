@@ -6,6 +6,7 @@ import { useAuthStore } from '../stores/auth';
 import { authApi } from '../api';
 import { fullName, getAvatarColor, getAvatarText } from '../utils';
 import TwoFactorAccountCard from '../components/TwoFactorAccountCard';
+import LoginDevicesCard from '../components/LoginDevicesCard';
 
 export default function Profile() {
   const navigate = useNavigate();
@@ -63,6 +64,8 @@ export default function Profile() {
       </Card>
 
       <TwoFactorAccountCard />
+
+      <LoginDevicesCard />
 
       <Modal
         title="修改密码"

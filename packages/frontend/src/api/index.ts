@@ -982,7 +982,35 @@ export interface SessionSecuritySettings {
   idleLogoutEnabled: boolean;
   idleTimeoutMinutes: number;
   allowExternalPasswordLogin: boolean;
+  /** 同时在线设备数上限，0 表示不限制 */
+  maxDevicesPerUser?: number;
 }
+
+/** 登录设备（会话） */
+export interface LoginSession {
+  id: string;
+  deviceId: string | null;
+  ip: string | null;
+  userAgent: string | null;
+  createdAt: string;
+  lastActivityAt: string;
+  expiresAt: string;
+  current: boolean;
+}
+
+export const sessionsApi = {
+  list: () => request<LoginSession[]>({ method: 'GET', url: '/auth/sessions' }),
+  revoke: (id: string) =>
+    request<{ success: boolean; current: boolean }>({
+      method: 'DELETE',
+      url: `/auth/sessions/${id}`,
+    }),
+  revokeOthers: () =>
+    request<{ success: boolean; revoked: number }>({
+      method: 'DELETE',
+      url: '/auth/sessions',
+    }),
+};
 
 export type ThemeScheme = 'original' | 'current';
 

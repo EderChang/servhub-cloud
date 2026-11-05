@@ -111,6 +111,14 @@ export default function SessionSecuritySettingsPanel() {
             </Form.Item>
 
             <Form.Item
+              name="maxDevicesPerUser"
+              label="同时在线设备数上限"
+              extra="0 表示不限制。超出上限时，最早登录的设备会被自动下线，当前登录设备保留。"
+            >
+              <InputNumber min={0} max={50} addonAfter="台" style={{ width: 220 }} />
+            </Form.Item>
+
+            <Form.Item
               name="allowExternalPasswordLogin"
               label="允许第三方调用账号密码登录接口"
               valuePropName="checked"

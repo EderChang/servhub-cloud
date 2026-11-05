@@ -32,6 +32,7 @@ export const DEFAULT_SESSION_SECURITY_SETTINGS: SessionSecuritySettingsDto = {
   idleLogoutEnabled: true,
   idleTimeoutMinutes: 30,
   allowExternalPasswordLogin: false,
+  maxDevicesPerUser: 0,
 };
 
 export const DEFAULT_TWO_FACTOR_POLICY: TwoFactorPolicyDto = {
@@ -360,6 +361,12 @@ export class SettingsService {
         typeof saved?.allowExternalPasswordLogin === 'boolean'
           ? saved.allowExternalPasswordLogin
           : DEFAULT_SESSION_SECURITY_SETTINGS.allowExternalPasswordLogin,
+      maxDevicesPerUser: this.clampInteger(
+        saved?.maxDevicesPerUser,
+        0,
+        50,
+        DEFAULT_SESSION_SECURITY_SETTINGS.maxDevicesPerUser ?? 0,
+      ),
     };
     this.sessionSecurityCache = { value: normalized, expiresAt: Date.now() + 5_000 };
     return normalized;
@@ -375,6 +382,7 @@ export class SettingsService {
       idleLogoutEnabled: Boolean(settings.idleLogoutEnabled),
       idleTimeoutMinutes: this.clampInteger(settings.idleTimeoutMinutes, 5, 1440, 30),
       allowExternalPasswordLogin: Boolean(settings.allowExternalPasswordLogin),
+      maxDevicesPerUser: this.clampInteger(settings.maxDevicesPerUser, 0, 50, 0),
     };
     await this.set(SESSION_SECURITY_SETTING_KEY, normalized, 'json');
     this.sessionSecurityCache = { value: normalized, expiresAt: Date.now() + 5_000 };

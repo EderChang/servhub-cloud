@@ -581,6 +581,9 @@ model RefreshToken {
   expiresAt      DateTime
   lastActivityAt DateTime  @default(now())
   deviceId       String?
+  // 登录来源，用于「登录设备」列表展示与异常登录排查
+  ip             String?
+  userAgent      String?
   revokedAt      DateTime?
   revokedReason  String?
   createdAt      DateTime  @default(now())
