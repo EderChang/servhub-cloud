@@ -215,7 +215,7 @@ export default function TicketReminderSettings() {
     () =>
       users.map((user) => ({
         value: user.id,
-        label: `${user.firstName}${user.lastName} (${user.username})`,
+        label: `${user.lastName ?? ''}${user.firstName ?? ''} (${user.username})`,
       })),
     [users],
   );
@@ -279,7 +279,7 @@ export default function TicketReminderSettings() {
                     ? rule.teamIds.map((id) => teams.find((team) => team.id === id)?.name ?? id).join('、')
                     : rule.userIds.map((id) => {
                         const user = users.find((item) => item.id === id);
-                        return user ? `${user.firstName}${user.lastName}` : id;
+                        return user ? `${user.lastName ?? ''}${user.firstName ?? ''}` : id;
                       }).join('、')}
                 </Text>
               </Space>
@@ -373,7 +373,7 @@ export default function TicketReminderSettings() {
                     title: '接收人',
                     render: (_, item) =>
                       item.user
-                        ? `${item.user.firstName}${item.user.lastName} (${item.user.username})`
+                        ? `${item.user.lastName ?? ''}${item.user.firstName ?? ''} (${item.user.username})`
                         : item.userId,
                   },
                   { title: '标题', dataIndex: 'title' },

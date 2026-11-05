@@ -9,7 +9,9 @@ const { Text, Title } = Typography;
 type SoundKey =
   | 'helpNotificationSoundAttachmentId'
   | 'ticketNotificationSoundAttachmentId'
-  | 'ticketReminderSoundAttachmentId';
+  | 'ticketReminderSoundAttachmentId'
+  | 'announcementNotificationSoundAttachmentId'
+  | 'todoNotificationSoundAttachmentId';
 
 const SOUND_ITEMS: Array<{ key: SoundKey; title: string; description: string }> = [
   {
@@ -26,6 +28,16 @@ const SOUND_ITEMS: Array<{ key: SoundKey; title: string; description: string }> 
     key: 'ticketReminderSoundAttachmentId',
     title: '工单催办铃声',
     description: '有人点击工单“催办”后，接收人收到提醒时播放。',
+  },
+  {
+    key: 'announcementNotificationSoundAttachmentId',
+    title: '通知公告铃声',
+    description: '收到新的通知/公告时播放。',
+  },
+  {
+    key: 'todoNotificationSoundAttachmentId',
+    title: '待办下发铃声',
+    description: '收到新下发的待办任务时播放（单次与每日循环都生效）。',
   },
 ];
 

@@ -66,6 +66,8 @@ const DEFAULT_NAVIGATION_SETTINGS: NavigationSettingsDto = {
   copyrightStatementContent: '',
   helpNotificationSoundAttachmentId: '',
   ticketNotificationSoundAttachmentId: '',
+  announcementNotificationSoundAttachmentId: '',
+  todoNotificationSoundAttachmentId: '',
   ticketReminderSoundAttachmentId: '',
   copyright: PRODUCT_COPYRIGHT,
 };
@@ -279,6 +281,8 @@ export class SettingsService {
       copyrightStatementContent: typeof saved?.copyrightStatementContent === 'string' ? saved.copyrightStatementContent : '',
       helpNotificationSoundAttachmentId: typeof saved?.helpNotificationSoundAttachmentId === 'string' ? saved.helpNotificationSoundAttachmentId : '',
       ticketNotificationSoundAttachmentId: typeof saved?.ticketNotificationSoundAttachmentId === 'string' ? saved.ticketNotificationSoundAttachmentId : '',
+      announcementNotificationSoundAttachmentId: typeof saved?.announcementNotificationSoundAttachmentId === 'string' ? saved.announcementNotificationSoundAttachmentId : '',
+      todoNotificationSoundAttachmentId: typeof saved?.todoNotificationSoundAttachmentId === 'string' ? saved.todoNotificationSoundAttachmentId : '',
       ticketReminderSoundAttachmentId: typeof saved?.ticketReminderSoundAttachmentId === 'string' ? saved.ticketReminderSoundAttachmentId : '',
       copyright: normalizeLegacyText(savedObject.copyright, PRODUCT_COPYRIGHT),
     };
@@ -308,6 +312,8 @@ export class SettingsService {
       copyrightStatementContent: settings.copyrightStatementContent ?? '',
       helpNotificationSoundAttachmentId: settings.helpNotificationSoundAttachmentId ?? '',
       ticketNotificationSoundAttachmentId: settings.ticketNotificationSoundAttachmentId ?? '',
+      announcementNotificationSoundAttachmentId: settings.announcementNotificationSoundAttachmentId ?? '',
+      todoNotificationSoundAttachmentId: settings.todoNotificationSoundAttachmentId ?? '',
       ticketReminderSoundAttachmentId: settings.ticketReminderSoundAttachmentId ?? '',
       copyright: normalizeLegacyText(settings.copyright, PRODUCT_COPYRIGHT),
     };

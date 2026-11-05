@@ -37,8 +37,13 @@ export function fullName(user?: {
   username?: string;
 } | null): string {
   if (!user) return '-';
-  const name = `${user.firstName ?? ''} ${user.lastName ?? ''}`.trim();
-  return name || user.username || '-';
+  const first = (user.firstName ?? '').trim();
+  const last = (user.lastName ?? '').trim();
+  if (!first && !last) return user.username || '-';
+  // 中文姓名：库里的 lastName 是姓、firstName 是名，需按「姓名」顺序且不加空格
+  const hasCjk = /[\u4e00-\u9fa5]/.test(first + last);
+  if (hasCjk) return `${last}${first}`.trim();
+  return `${first} ${last}`.trim();
 }
 
 // 文件大小格式化

@@ -121,7 +121,7 @@ export default function ApprovalCenter() {
       setUsers(
         (u.items || []).map((x) => ({
           id: x.id,
-          label: `${x.firstName || ''} ${x.lastName || ''}`.trim() || x.username,
+          label: `${x.lastName || ''}${x.firstName || ''}`.trim() || x.username,
         })),
       );
       setTeams((t.items || []).map((x) => ({ id: x.id, label: x.name })));

@@ -235,6 +235,16 @@ export class NavigationSettingsDto {
   @IsOptional()
   @IsString()
   @MaxLength(100)
+  announcementNotificationSoundAttachmentId?: string;
+
+  @IsOptional()
+  @IsString()
+  @MaxLength(100)
+  todoNotificationSoundAttachmentId?: string;
+
+  @IsOptional()
+  @IsString()
+  @MaxLength(100)
   ticketReminderSoundAttachmentId?: string;
 
   @IsOptional()

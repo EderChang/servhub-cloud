@@ -2065,3 +2065,40 @@ model TrainingComment {
   @@index([postId, createdAt])
   @@index([tenantId])
 }
+
+// ─────────────── 待办任务 ───────────────
+// 下发一条任务生成多条 TodoItem（按人、按天），完成状态记在 Item 上，
+// 每日循环任务由服务定时补齐当天 Item（唯一键保证幂等）。
+model TodoTask {
+  id          String    @id @default(cuid())
+  tenantId    String?
+  title       String
+  description String    @default("")
+  recurrence  String    @default("once") // once | daily
+  startDate   DateTime
+  endDate     DateTime?
+  assigneeIds String    @default("[]") // JSON 数组
+  status      String    @default("active") // active | stopped
+  createdById String?
+  createdAt   DateTime  @default(now())
+  updatedAt   DateTime  @updatedAt
+
+  @@index([tenantId, status])
+}
+
+model TodoItem {
+  id            String    @id @default(cuid())
+  tenantId      String?
+  taskId        String
+  title         String
+  description   String    @default("")
+  assigneeId    String
+  scheduledDate DateTime
+  status        String    @default("pending") // pending | done
+  completedAt   DateTime?
+  createdAt     DateTime  @default(now())
+
+  @@unique([taskId, assigneeId, scheduledDate])
+  @@index([tenantId, assigneeId, scheduledDate])
+  @@index([tenantId, status])
+}

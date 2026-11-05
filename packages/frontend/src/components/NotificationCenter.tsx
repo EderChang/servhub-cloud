@@ -23,6 +23,8 @@ import { useLocation, useNavigate } from 'react-router-dom';
 import {
   attachmentsApi,
   notificationsApi,
+  settingsApi,
+  type NavigationSettings,
   type NotificationItem,
 } from '../api';
 import {
@@ -41,6 +43,8 @@ export default function NotificationCenter() {
   const [pushState, setPushState] = useState<BrowserPushState>('checking');
   const [pushBusy, setPushBusy] = useState(false);
   const seen = useRef(new Set<string>());
+  // 通知/待办的铃声来自系统设置；通知里若已带 soundAttachmentId 则优先使用
+  const [soundConfig, setSoundConfig] = useState<Partial<NavigationSettings>>({});
   const activeAudio = useRef<HTMLAudioElement | null>(null);
   const activeAudioUrl = useRef<string | null>(null);
   const activeAudioContext = useRef<AudioContext | null>(null);
@@ -166,6 +170,13 @@ export default function NotificationCenter() {
   useEffect(() => () => stopSound(), [stopSound]);
 
   useEffect(() => {
+    void settingsApi
+      .getNavigation()
+      .then((config) => setSoundConfig(config))
+      .catch(() => undefined);
+  }, []);
+
+  useEffect(() => {
     void getBrowserPushState()
       .then(setPushState)
       .catch(() => setPushState('default'));
@@ -205,12 +216,18 @@ export default function NotificationCenter() {
       seen.current.add(item.id);
       const createdAt = new Date(item.createdAt).getTime();
       const isRecent = Number.isFinite(createdAt) && Date.now() - createdAt < 30_000;
-      if (
-        isRecent
-        && !item.isRead
-        && ['ticket_reminder', 'help_request'].includes(item.type)
-      ) {
-        void playSound(item.data?.soundAttachmentId);
+      const soundKeyByType: Record<string, keyof NavigationSettings> = {
+        help_request: 'helpNotificationSoundAttachmentId',
+        ticket_reminder: 'ticketNotificationSoundAttachmentId',
+        announcement: 'announcementNotificationSoundAttachmentId',
+        todo_assigned: 'todoNotificationSoundAttachmentId',
+      };
+      const soundKey = soundKeyByType[item.type];
+      if (isRecent && !item.isRead && soundKey) {
+        const configured = soundConfig[soundKey];
+        const soundId = item.data?.soundAttachmentId
+          || (typeof configured === 'string' ? configured : '');
+        if (soundId) void playSound(soundId);
       }
     });
   }, [items, loaded, playSound]);

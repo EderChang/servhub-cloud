@@ -13,6 +13,7 @@ import { licenseApi } from './api';
 import { iframePermissionKey } from './permissions/catalog';
 import Login from './pages/Login';
 import Activation from './pages/Activation';
+import TodoPage from './pages/todos/TodoPage';
 import MainLayout from './layouts/MainLayout';
 import SessionSecurityGuard from './components/SessionSecurityGuard';
 import ErrorBoundary from './components/ErrorBoundary';
@@ -267,6 +268,7 @@ export default function App() {
               <Route path="notifications" element={<RequirePermission entity="Notification" action="read"><NotificationList /></RequirePermission>} />
               <Route path="announcements" element={<RequirePermission entity="Announcement" action="read"><AnnouncementManage /></RequirePermission>} />
               <Route path="approval" element={<RequirePermission entity="Approval" action="read"><ApprovalCenter /></RequirePermission>} />
+              <Route path="todos" element={<TodoPage />} />
               <Route path="knowledge" element={<RequirePermission entity="KnowledgeBase" action="read"><KnowledgeBase /></RequirePermission>} />
               {/* 培训学院：学习端登录即可，管理端需要 Training 权限 */}
               <Route path="training" element={<TrainingAcademyHome />} />

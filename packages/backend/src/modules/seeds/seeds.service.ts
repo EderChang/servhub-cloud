@@ -17,7 +17,7 @@ export const ADMIN_PERMISSION_ENTITIES = [
   'CostComparison',
   'CustomerOperationsDashboard', 'QualityInspection', 'ProjectContract',
   'PerformanceSettlement', 'RiskControl',
-  'Approval', 'KnowledgeBase', 'Training', 'Announcement',
+  'Approval', 'KnowledgeBase', 'Training', 'Announcement', 'Todo',
 ];
 export const ADMIN_PERMISSION_ACTIONS = ['create', 'read', 'update', 'delete', 'export', 'assign', 'share'];
 

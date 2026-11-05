@@ -901,6 +901,8 @@ export interface NavigationSettings {
   copyrightStatementContent?: string;
   helpNotificationSoundAttachmentId?: string;
   ticketNotificationSoundAttachmentId?: string;
+  announcementNotificationSoundAttachmentId?: string;
+  todoNotificationSoundAttachmentId?: string;
   ticketReminderSoundAttachmentId?: string;
   copyright?: string;
 }
@@ -3869,4 +3871,64 @@ export const storageApi = {
     }),
   migration: () =>
     request<StorageMigrationState>({ method: 'GET', url: '/system/storage/migration' }),
+};
+
+// ─────────────── 待办任务 ───────────────
+
+export interface TodoItemRecord {
+  id: string;
+  taskId: string;
+  title: string;
+  description: string;
+  status: 'pending' | 'done';
+  scheduledDate: string;
+  completedAt: string | null;
+  recurrence: 'once' | 'daily';
+}
+
+export interface TodoDayResult {
+  date: string;
+  counts: { total: number; pending: number; done: number };
+  items: TodoItemRecord[];
+}
+
+export interface TodoTaskSummary {
+  id: string;
+  title: string;
+  description: string;
+  recurrence: 'once' | 'daily';
+  startDate: string;
+  endDate: string | null;
+  status: 'active' | 'stopped';
+  assigneeCount: number;
+  todayDone: number;
+  todayTotal: number;
+  doneTotal: number;
+  itemTotal: number;
+  createdAt: string;
+}
+
+export interface CreateTodoPayload {
+  title: string;
+  description?: string;
+  assigneeIds: string[];
+  recurrence: 'once' | 'daily';
+  startDate?: string;
+  endDate?: string | null;
+}
+
+export const todoApi = {
+  my: (date?: string) =>
+    request<TodoDayResult>({ method: 'GET', url: '/todos/my', params: date ? { date } : undefined }),
+  toggle: (id: string, done: boolean) =>
+    request<{ id: string; status: string; completedAt: string | null }>({
+      method: 'PATCH',
+      url: `/todos/items/${id}`,
+      data: { done },
+    }),
+  tasks: () => request<TodoTaskSummary[]>({ method: 'GET', url: '/todos/tasks' }),
+  create: (data: CreateTodoPayload) =>
+    request<TodoTaskSummary>({ method: 'POST', url: '/todos/tasks', data }),
+  stop: (id: string) =>
+    request<{ success: boolean }>({ method: 'POST', url: `/todos/tasks/${id}/stop` }),
 };

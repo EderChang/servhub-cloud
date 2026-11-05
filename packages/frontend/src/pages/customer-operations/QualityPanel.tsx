@@ -35,7 +35,7 @@ import { useAuthStore } from '../../stores/auth';
 import { useThemeStore } from '../../stores/theme';
 
 function userLabel(user: UserWithRelations) {
-  return [user.firstName, user.lastName].filter(Boolean).join('') || user.username;
+  return [user.lastName, user.firstName].filter(Boolean).join('') || user.username;
 }
 
 export default function QualityPanel() {

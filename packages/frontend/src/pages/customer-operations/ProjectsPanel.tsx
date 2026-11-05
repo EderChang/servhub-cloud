@@ -68,7 +68,7 @@ function coverageLabel(row: { coverageStartTime?: string | null; coverageEndTime
 }
 
 function userName(user: UserWithRelations) {
-  return [user.firstName, user.lastName].filter(Boolean).join('') || user.username;
+  return [user.lastName, user.firstName].filter(Boolean).join('') || user.username;
 }
 
 export default function ProjectsPanel() {
