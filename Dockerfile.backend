@@ -40,7 +40,7 @@ FROM node:20-alpine AS runner
 WORKDIR /app
 
 # 安装 dumb-init (用于正确处理信号) + OpenSSL (Prisma 运行时需要)
-RUN sed -i 's/dl-cdn.alpinelinux.org/mirrors.aliyun.com/g' /etc/apk/repositories && apk add --no-cache dumb-init openssl
+RUN sed -i 's/dl-cdn.alpinelinux.org/mirrors.aliyun.com/g' /etc/apk/repositories && apk add --no-cache dumb-init openssl tzdata
 
 # 复制 package.json
 COPY package.json package-lock.json ./

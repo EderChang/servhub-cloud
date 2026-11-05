@@ -54,7 +54,7 @@ services:
       # 双模式开关：默认 single（一客户一套实例）。启用 multi 前必须先完成历史数据回填。
       DEPLOY_MODE: ${DEPLOY_MODE:-single}
       # 业务日期按北京时间计算（服务器/容器默认 UTC，凌晨会算成前一天）
-      TZ: ${TZ:-Asia/Shanghai}
+      TZ: ${TZ:-CST-8}
       TENANT_ROOT_DOMAIN: ${TENANT_ROOT_DOMAIN:-}
       DATABASE_URL: postgresql://${POSTGRES_USER:-servhub}:${POSTGRES_PASSWORD:?POSTGRES_PASSWORD is required}@db:5432/${POSTGRES_DB:-servhub_system}?schema=public&connection_limit=${DATABASE_CONNECTION_LIMIT:-3}&pool_timeout=10
       PRISMA_SCHEMA_SYNC: ${PRISMA_SCHEMA_SYNC:-auto}
@@ -133,7 +133,7 @@ services:
       # 与 backend 保持一致，避免同实例两进程模式不一致
       DEPLOY_MODE: ${DEPLOY_MODE:-single}
       # 业务日期按北京时间计算（服务器/容器默认 UTC，凌晨会算成前一天）
-      TZ: ${TZ:-Asia/Shanghai}
+      TZ: ${TZ:-CST-8}
       PRISMA_SCHEMA_SYNC: "off"
       JWT_ACCESS_SECRET: ${JWT_ACCESS_SECRET:?JWT_ACCESS_SECRET is required}
       EMBED_PROXY_SECRET: ${EMBED_PROXY_SECRET:?EMBED_PROXY_SECRET is required}
