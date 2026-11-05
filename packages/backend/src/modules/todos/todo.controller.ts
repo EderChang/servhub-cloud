@@ -1,4 +1,4 @@
-import { Body, Controller, Get, Param, Patch, Post, Query } from '@nestjs/common';
+import { Body, Controller, Delete, Get, Param, Patch, Post, Query } from '@nestjs/common';
 import { ApiBearerAuth, ApiOperation, ApiTags } from '@nestjs/swagger';
 import { TodoService, type CreateTodoInput } from './todo.service';
 import { AuthenticatedUser, CurrentUser } from '../../common/decorators/current-user.decorator';
@@ -45,5 +45,28 @@ export class TodoController {
   @ApiOperation({ summary: '停止循环下发' })
   stop(@Param('id') id: string, @CurrentUser() user: AuthenticatedUser) {
     return this.todoService.stopTask(id, user);
+  }
+
+  @Delete('tasks/:id')
+  @RequirePermissions({ entity: 'Todo', action: 'delete' })
+  @ApiOperation({ summary: '删除待办（含已生成的待办记录）' })
+  remove(@Param('id') id: string, @CurrentUser() user: AuthenticatedUser) {
+    return this.todoService.deleteTask(id, user);
+  }
+
+  @Get('logs')
+  @RequirePermissions({ entity: 'Todo', action: 'read' })
+  @ApiOperation({ summary: '待办操作日志' })
+  logs(
+    @CurrentUser() user: AuthenticatedUser,
+    @Query('taskId') taskId?: string,
+    @Query('page') page?: string,
+    @Query('pageSize') pageSize?: string,
+  ) {
+    return this.todoService.listLogs(user, {
+      taskId,
+      page: page ? Number(page) : undefined,
+      pageSize: pageSize ? Number(pageSize) : undefined,
+    });
   }
 }

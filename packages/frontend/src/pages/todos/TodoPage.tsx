@@ -10,9 +10,11 @@ import {
   Form,
   Input,
   Modal,
+  Popconfirm,
   Radio,
   Select,
   Space,
+  Spin,
   Table,
   Tabs,
   Tag,
@@ -22,16 +24,40 @@ import {
 import {
   CalendarOutlined,
   CheckCircleOutlined,
+  DeleteOutlined,
+  HistoryOutlined,
   PlusOutlined,
   ReloadOutlined,
   StopOutlined,
 } from '@ant-design/icons';
 import dayjs, { type Dayjs } from 'dayjs';
-import { todoApi, usersApi, type TodoDayResult, type TodoItemRecord, type TodoTaskSummary } from '../../api';
+import { todoApi, usersApi, type TodoDayResult, type TodoItemRecord, type TodoLogItem, type TodoTaskSummary } from '../../api';
 import { useAuthStore } from '../../stores/auth';
 import { fullName } from '../../utils';
 
 const { Text, Title, Paragraph } = Typography;
+
+const RECURRENCE_LABEL: Record<string, string> = {
+  once: '单次',
+  daily: '每日',
+  weekly: '每周',
+  monthly: '每月',
+};
+
+const LOG_ACTION_LABEL: Record<string, string> = {
+  created: '下发',
+  stopped: '停止',
+  deleted: '删除',
+  completed: '完成',
+  reopened: '取消完成',
+};
+
+const RECURRENCE_COLOR: Record<string, string> = {
+  once: 'default',
+  daily: 'blue',
+  weekly: 'purple',
+  monthly: 'gold',
+};
 
 export default function TodoPage() {
   const hasPermission = useAuthStore((state) => state.hasPermission);
@@ -46,6 +72,11 @@ export default function TodoPage() {
   const [tasksLoading, setTasksLoading] = useState(false);
   const [createOpen, setCreateOpen] = useState(false);
   const [submitting, setSubmitting] = useState(false);
+  // 操作日志
+  const [logsOpen, setLogsOpen] = useState(false);
+  const [logs, setLogs] = useState<TodoLogItem[]>([]);
+  const [logsLoading, setLogsLoading] = useState(false);
+  const [logsTitle, setLogsTitle] = useState('待办操作日志');
   const [users, setUsers] = useState<Array<{ id: string; username: string; firstName?: string; lastName?: string }>>([]);
   const [form] = Form.useForm();
 
@@ -119,10 +150,10 @@ export default function TodoPage() {
         description: values.description,
         assigneeIds: values.assigneeIds,
         recurrence: values.recurrence,
-        startDate: values.recurrence === 'daily'
-          ? values.range?.[0]?.format('YYYY-MM-DD')
-          : values.startDate?.format('YYYY-MM-DD'),
-        endDate: values.recurrence === 'daily' ? values.range?.[1]?.format('YYYY-MM-DD') : null,
+        startDate: values.recurrence === 'once'
+          ? values.startDate?.format('YYYY-MM-DD')
+          : values.range?.[0]?.format('YYYY-MM-DD'),
+        endDate: values.recurrence === 'once' ? null : values.range?.[1]?.format('YYYY-MM-DD'),
       });
       message.success('已下发');
       setCreateOpen(false);
@@ -131,6 +162,28 @@ export default function TodoPage() {
       if (error && typeof error === 'object' && 'errorFields' in error) return;
     } finally {
       setSubmitting(false);
+    }
+  };
+
+  const deleteTask = async (task: TodoTaskSummary) => {
+    try {
+      await todoApi.remove(task.id);
+      message.success('待办已删除');
+      await loadTasks();
+    } catch {
+      // 拦截器已提示
+    }
+  };
+
+  const openLogs = async (task?: TodoTaskSummary) => {
+    setLogsTitle(task ? `操作日志 · ${task.title}` : '待办操作日志');
+    setLogsOpen(true);
+    setLogsLoading(true);
+    try {
+      const result = await todoApi.logs(task?.id, { page: 1, pageSize: 100 });
+      setLogs(result.items ?? []);
+    } finally {
+      setLogsLoading(false);
     }
   };
 
@@ -249,7 +302,7 @@ export default function TodoPage() {
           title="我下发的待办"
           styles={{ body: { padding: 12 } }}
           style={{ borderRadius: 12 }}
-          extra={<Button size="small" icon={<ReloadOutlined />} onClick={() => void loadTasks()} loading={tasksLoading}>刷新</Button>}
+          extra={<Space size={8}><Button size="small" icon={<HistoryOutlined />} onClick={() => void openLogs()}>操作日志</Button><Button size="small" icon={<ReloadOutlined />} onClick={() => void loadTasks()} loading={tasksLoading}>刷新</Button></Space>}
         >
           <Table<TodoTaskSummary>
             rowKey="id"
@@ -266,9 +319,9 @@ export default function TodoPage() {
                   <Space direction="vertical" size={0}>
                     <Text strong>{value}</Text>
                     <Text type="secondary" style={{ fontSize: 12 }}>
-                      {record.recurrence === 'daily'
-                        ? `每日 · ${record.startDate}${record.endDate ? ` 至 ${record.endDate}` : ' 起'}`
-                        : `单次 · ${record.startDate}`}
+                      {record.recurrence === 'once'
+                        ? `单次 · ${record.startDate}`
+                        : `${RECURRENCE_LABEL[record.recurrence] ?? '循环'} · ${record.startDate}${record.endDate ? ` 至 ${record.endDate}` : ' 起'}`}
                     </Text>
                   </Space>
                 ),
@@ -298,13 +351,26 @@ export default function TodoPage() {
               },
               {
                 title: '操作',
-                width: 100,
+                width: 200,
                 render: (_: unknown, record) => (
-                  record.status === 'active' ? (
-                    <Button size="small" danger icon={<StopOutlined />} onClick={() => void stopTask(record)}>
-                      停止
-                    </Button>
-                  ) : <Text type="secondary">—</Text>
+                  <Space size={4}>
+                    {record.status === 'active' && (
+                      <Button size="small" icon={<StopOutlined />} onClick={() => void stopTask(record)}>
+                        停止
+                      </Button>
+                    )}
+                    <Button size="small" icon={<HistoryOutlined />} onClick={() => void openLogs(record)} />
+                    <Popconfirm
+                      title="删除该待办？"
+                      description="已下发的待办记录会一并删除，操作日志保留。"
+                      okText="删除"
+                      okButtonProps={{ danger: true }}
+                      cancelText="取消"
+                      onConfirm={() => void deleteTask(record)}
+                    >
+                      <Button size="small" danger icon={<DeleteOutlined />} />
+                    </Popconfirm>
+                  </Space>
                 ),
               },
             ]}
@@ -333,7 +399,11 @@ export default function TodoPage() {
               <Tag color={detail.status === 'done' ? 'green' : 'orange'}>
                 {detail.status === 'done' ? '已完成' : '未完成'}
               </Tag>
-              {detail.recurrence === 'daily' && <Tag color="blue">每日循环</Tag>}
+              {detail.recurrence !== 'once' && (
+                <Tag color={RECURRENCE_COLOR[detail.recurrence] ?? 'blue'}>
+                  {RECURRENCE_LABEL[detail.recurrence] ?? '循环'}循环
+                </Tag>
+              )}
               <Text type="secondary">{detail.scheduledDate}</Text>
             </Space>
             {detail.completedAt && (
@@ -380,19 +450,27 @@ export default function TodoPage() {
             />
           </Form.Item>
           <Form.Item name="recurrence" label="下发方式">
-            <Radio.Group>
-              <Radio.Button value="once">单次待办</Radio.Button>
-              <Radio.Button value="daily">每日循环</Radio.Button>
+            <Radio.Group optionType="button" buttonStyle="solid">
+              <Radio.Button value="once">单次</Radio.Button>
+              <Radio.Button value="daily">每日</Radio.Button>
+              <Radio.Button value="weekly">每周</Radio.Button>
+              <Radio.Button value="monthly">每月</Radio.Button>
             </Radio.Group>
           </Form.Item>
           <Form.Item noStyle shouldUpdate={(prev, next) => prev.recurrence !== next.recurrence}>
             {({ getFieldValue }) => (
-              getFieldValue('recurrence') === 'daily' ? (
+              getFieldValue('recurrence') !== 'once' ? (
                 <Form.Item
                   name="range"
                   label="循环日期"
                   rules={[{ required: true, message: '请选择日期范围' }]}
-                  extra="每天 00:00 后自动生成当天待办，用户当天勾选完成"
+                  extra={
+                    getFieldValue('recurrence') === 'daily'
+                      ? '每天自动生成当天待办，用户当天勾选完成'
+                      : getFieldValue('recurrence') === 'weekly'
+                        ? '按开始日期所在的星期几，每周自动生成一次'
+                        : '按开始日期所在的「日」每月自动生成一次；29/30/31 号在短月按当月最后一天生成'
+                  }
                 >
                   <DatePicker.RangePicker style={{ width: '100%' }} />
                 </Form.Item>
@@ -408,6 +486,46 @@ export default function TodoPage() {
             )}
           </Form.Item>
         </Form>
+      </Modal>
+
+      <Modal
+        open={logsOpen}
+        title={logsTitle}
+        onCancel={() => setLogsOpen(false)}
+        width={620}
+        footer={<Button onClick={() => setLogsOpen(false)}>关闭</Button>}
+      >
+        <Spin spinning={logsLoading}>
+          {logs.length === 0 ? (
+            <Empty image={Empty.PRESENTED_IMAGE_SIMPLE} description="暂无操作日志" />
+          ) : (
+            <div
+              style={{
+                maxHeight: 460,
+                overflow: 'auto',
+                display: 'flex',
+                flexDirection: 'column',
+                gap: 10,
+              }}
+            >
+              {logs.map((log) => (
+                <div key={log.id} style={{ paddingBottom: 8, borderBottom: '1px solid #f0f0f0' }}>
+                  <Space size={8} wrap>
+                    <Tag color={log.action === 'deleted' ? 'red' : log.action === 'completed' ? 'green' : 'blue'}>
+                      {LOG_ACTION_LABEL[log.action] ?? log.action}
+                    </Tag>
+                    <Text>{log.detail}</Text>
+                  </Space>
+                  <div>
+                    <Text type="secondary" style={{ fontSize: 12 }}>
+                      {log.operatorName || '系统'} · {dayjs(log.createdAt).format('YYYY-MM-DD HH:mm:ss')}
+                    </Text>
+                  </div>
+                </div>
+              ))}
+            </div>
+          )}
+        </Spin>
       </Modal>
     </div>
   );

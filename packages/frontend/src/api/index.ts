@@ -3983,7 +3983,20 @@ export interface TodoItemRecord {
   status: 'pending' | 'done';
   scheduledDate: string;
   completedAt: string | null;
-  recurrence: 'once' | 'daily';
+  recurrence: TodoRecurrence;
+}
+
+/** 待办循环方式：单次 / 每日 / 每周 / 每月 */
+export type TodoRecurrence = 'once' | 'daily' | 'weekly' | 'monthly';
+
+export interface TodoLogItem {
+  id: string;
+  taskId: string;
+  itemId: string | null;
+  action: 'created' | 'stopped' | 'deleted' | 'completed' | 'reopened' | string;
+  detail: string;
+  operatorName: string;
+  createdAt: string;
 }
 
 export interface TodoDayResult {
@@ -3996,7 +4009,7 @@ export interface TodoTaskSummary {
   id: string;
   title: string;
   description: string;
-  recurrence: 'once' | 'daily';
+  recurrence: TodoRecurrence;
   startDate: string;
   endDate: string | null;
   status: 'active' | 'stopped';
@@ -4012,7 +4025,7 @@ export interface CreateTodoPayload {
   title: string;
   description?: string;
   assigneeIds: string[];
-  recurrence: 'once' | 'daily';
+  recurrence: TodoRecurrence;
   startDate?: string;
   endDate?: string | null;
 }
@@ -4031,4 +4044,12 @@ export const todoApi = {
     request<TodoTaskSummary>({ method: 'POST', url: '/todos/tasks', data }),
   stop: (id: string) =>
     request<{ success: boolean }>({ method: 'POST', url: `/todos/tasks/${id}/stop` }),
+  remove: (id: string) =>
+    request<{ success: boolean; removed: number }>({ method: 'DELETE', url: `/todos/tasks/${id}` }),
+  logs: (taskId?: string, params?: { page?: number; pageSize?: number }) =>
+    request<{ items: TodoLogItem[]; total: number }>({
+      method: 'GET',
+      url: '/todos/logs',
+      params: { ...(taskId ? { taskId } : {}), ...(params ?? {}) },
+    }),
 };

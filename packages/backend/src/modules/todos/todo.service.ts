@@ -23,13 +23,41 @@ function dayKey(date: Date): string {
   return date.toISOString().slice(0, 10);
 }
 
+export type TodoRecurrence = 'once' | 'daily' | 'weekly' | 'monthly';
+
 export interface CreateTodoInput {
   title: string;
   description?: string;
   assigneeIds: string[];
-  recurrence?: 'once' | 'daily';
+  recurrence?: TodoRecurrence;
   startDate?: string;
   endDate?: string | null;
+}
+
+/** 周期描述，用于通知与日志文案 */
+const RECURRENCE_LABEL: Record<TodoRecurrence, string> = {
+  once: '单次',
+  daily: '每日循环',
+  weekly: '每周循环',
+  monthly: '每月循环',
+};
+
+/**
+ * 判断某一天是否命中循环规则：
+ * - weekly  与起始日期同星期几
+ * - monthly 与起始日期同一「日」；起始日为 29/30/31 时，短月按当月最后一天执行
+ */
+function matchesRecurrence(recurrence: string, start: Date, date: Date): boolean {
+  const sameDay = dayKey(date) === dayKey(start);
+  if (recurrence === 'once') return sameDay;
+  if (recurrence === 'daily') return true;
+  if (recurrence === 'weekly') return date.getUTCDay() === start.getUTCDay();
+  if (recurrence === 'monthly') {
+    if (date.getUTCDate() === start.getUTCDate()) return true;
+    const lastDay = new Date(Date.UTC(date.getUTCFullYear(), date.getUTCMonth() + 1, 0)).getUTCDate();
+    return start.getUTCDate() > lastDay && date.getUTCDate() === lastDay;
+  }
+  return sameDay;
 }
 
 @Injectable()
@@ -65,7 +93,10 @@ export class TodoService implements OnModuleInit {
     );
     if (!assigneeIds.length) throw new BadRequestException('请选择接收人');
 
-    const recurrence = input.recurrence === 'daily' ? 'daily' : 'once';
+    const allowed: TodoRecurrence[] = ['once', 'daily', 'weekly', 'monthly'];
+    const recurrence: TodoRecurrence = allowed.includes(input.recurrence as TodoRecurrence)
+      ? (input.recurrence as TodoRecurrence)
+      : 'once';
     const startDate = parseDay(input.startDate);
     const endDate = input.endDate ? parseDay(input.endDate) : null;
     if (endDate && endDate < startDate) throw new BadRequestException('结束日期不能早于开始日期');
@@ -90,13 +121,24 @@ export class TodoService implements OnModuleInit {
         userIds: assigneeIds,
         type: 'todo_assigned',
         title: `新待办：${title}`,
-        message: recurrence === 'daily' ? '每日循环待办，请在「我的待办」中处理' : '请在「我的待办」中处理',
+        message:
+          recurrence === 'once'
+            ? '请在「我的待办」中处理'
+            : `${RECURRENCE_LABEL[recurrence]}待办，请在「我的待办」中处理`,
         createdById: user.id,
         data: { event: 'todo_assigned', taskId: task.id, route: '/todos' },
       })
       .catch((error) => {
         this.logger.warn(`待办通知发送失败：${error instanceof Error ? error.message : error}`);
       });
+
+    await this.writeLog({
+      taskId: task.id,
+      ownerId: user.id,
+      action: 'created',
+      detail: `下发${RECURRENCE_LABEL[recurrence]}待办「${title}」，接收人 ${assigneeIds.length} 人`,
+      user,
+    });
 
     return this.withStats(task);
   }
@@ -165,7 +207,62 @@ export class TodoService implements OnModuleInit {
     if (!task) throw new NotFoundException('待办不存在');
     if (task.createdById !== user.id) throw new ForbiddenException('只能停止自己下发的待办');
     await this.prisma.todoTask.update({ where: { id }, data: { status: 'stopped' } });
+    await this.writeLog({
+      taskId: task.id,
+      ownerId: task.createdById,
+      action: 'stopped',
+      detail: `停止循环下发「${task.title}」`,
+      user,
+    });
     return { success: true };
+  }
+
+  /** 删除待办（含已生成的待办项）；日志保留以便追溯 */
+  async deleteTask(id: string, user: AuthenticatedUser) {
+    const task = await this.prisma.todoTask.findUnique({ where: { id } });
+    if (!task) throw new NotFoundException('待办不存在');
+    const isAdmin = user.roles?.includes('admin');
+    if (task.createdById !== user.id && !isAdmin) {
+      throw new ForbiddenException('只能删除自己下发的待办');
+    }
+    const removed = await this.prisma.todoItem.count({ where: { taskId: id } });
+    await this.prisma.$transaction([
+      this.prisma.todoItem.deleteMany({ where: { taskId: id } }),
+      this.prisma.todoTask.delete({ where: { id } }),
+    ]);
+    await this.writeLog({
+      taskId: task.id,
+      ownerId: task.createdById,
+      action: 'deleted',
+      detail: `删除待办「${task.title}」及 ${removed} 条待办记录`,
+      user,
+    });
+    return { success: true, removed };
+  }
+
+  /** 操作日志：管理员可看全部，普通用户只看自己下发的 */
+  async listLogs(
+    user: AuthenticatedUser,
+    options?: { taskId?: string; page?: number; pageSize?: number },
+  ) {
+    const page = Math.max(1, Number(options?.page) || 1);
+    const pageSize = Math.min(100, Math.max(1, Number(options?.pageSize) || 20));
+    const isAdmin = user.roles?.includes('admin');
+
+    const where: Record<string, unknown> = {};
+    if (options?.taskId) where.taskId = options.taskId;
+    if (!isAdmin) where.ownerId = user.id;
+
+    const [items, total] = await Promise.all([
+      this.prisma.todoLog.findMany({
+        where,
+        orderBy: { createdAt: 'desc' },
+        skip: (page - 1) * pageSize,
+        take: pageSize,
+      }),
+      this.prisma.todoLog.count({ where }),
+    ]);
+    return { items, total, page, pageSize };
   }
 
   /** 我的待办：按日期查询，返回已完成/未完成 */
@@ -213,10 +310,51 @@ export class TodoService implements OnModuleInit {
       where: { id },
       data: { status: done ? 'done' : 'pending', completedAt: done ? new Date() : null },
     });
+    const task = await this.prisma.todoTask.findUnique({
+      where: { id: item.taskId },
+      select: { title: true, createdById: true },
+    });
+    await this.writeLog({
+      taskId: item.taskId,
+      itemId: item.id,
+      ownerId: task?.createdById ?? null,
+      action: updated.status === 'done' ? 'completed' : 'reopened',
+      detail: `${updated.status === 'done' ? '完成' : '取消完成'}待办「${item.title}」（${dayKey(item.scheduledDate)}）`,
+      user,
+    });
+
     return { id: updated.id, status: updated.status, completedAt: updated.completedAt };
   }
 
   // ─────────────── 内部 ───────────────
+
+  /** 写操作日志：失败不影响主流程 */
+  private async writeLog(entry: {
+    taskId: string;
+    itemId?: string;
+    ownerId?: string | null;
+    action: string;
+    detail: string;
+    user: AuthenticatedUser;
+  }) {
+    const name =
+      [entry.user.lastName, entry.user.firstName].filter(Boolean).join('') || entry.user.username;
+    try {
+      await this.prisma.todoLog.create({
+        data: {
+          taskId: entry.taskId,
+          itemId: entry.itemId,
+          ownerId: entry.ownerId ?? null,
+          action: entry.action,
+          detail: entry.detail,
+          operatorId: entry.user.id,
+          operatorName: name,
+        },
+      });
+    } catch (error) {
+      this.logger.warn(`待办日志写入失败：${error instanceof Error ? error.message : error}`);
+    }
+  }
 
   private parseAssignees(raw: string): string[] {
     try {
@@ -258,7 +396,7 @@ export class TodoService implements OnModuleInit {
     if (task.status !== 'active') return;
     if (date < task.startDate) return;
     if (task.endDate && date > task.endDate) return;
-    if (task.recurrence !== 'daily' && dayKey(date) !== dayKey(task.startDate)) return;
+    if (!matchesRecurrence(task.recurrence, task.startDate, date)) return;
 
     const assignees = this.parseAssignees(task.assigneeIds);
     if (!assignees.length) return;

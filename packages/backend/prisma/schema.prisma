@@ -2105,3 +2105,23 @@ model TodoItem {
   @@index([tenantId, assigneeId, scheduledDate])
   @@index([tenantId, status])
 }
+
+// ─────────────── 待办操作日志 ───────────────
+// 下发、停止、删除、完成/取消完成都留痕，便于管理员追溯「谁在什么时候改了什么」。
+// 不建外键：任务删除后日志仍需保留。
+model TodoLog {
+  id           String   @id @default(cuid())
+  tenantId     String?
+  taskId       String
+  itemId       String?
+  // 任务所有者的用户 id，用于按「我下发的」过滤，任务删除后仍可查
+  ownerId      String?
+  action       String // created | stopped | deleted | completed | reopened
+  detail       String   @default("")
+  operatorId   String?
+  operatorName String   @default("")
+  createdAt    DateTime @default(now())
+
+  @@index([tenantId, taskId])
+  @@index([tenantId, ownerId, createdAt])
+}
