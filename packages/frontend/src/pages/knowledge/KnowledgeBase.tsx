@@ -371,7 +371,7 @@ export default function KnowledgeBase() {
               <Button type="text" size="small" icon={<BarChartOutlined />} onClick={() => void openInsights()} />
             </Tooltip>
             <Tooltip title="回收站">
-              <Button type="text" size="small" icon={<RestOutlined />} onClick={() => setTrashOpen(true)} />
+              <Button data-tour="kb-trash" type="text" size="small" icon={<RestOutlined />} onClick={() => setTrashOpen(true)} />
             </Tooltip>
             <Dropdown
               trigger={['click']}
@@ -383,13 +383,14 @@ export default function KnowledgeBase() {
                 onClick: ({ key }) => openNewNode(key as 'document' | 'folder', null, null),
               }}
             >
-              <Button type="primary" size="small" icon={<PlusOutlined />} />
+              <Button data-tour="kb-new" type="primary" size="small" icon={<PlusOutlined />} />
             </Dropdown>
           </Space>
         </div>
 
         <div className="kb-sidebar__filters">
           <Input
+            data-tour="kb-search"
             allowClear
             size="small"
             prefix={<SearchOutlined style={{ color: 'var(--servhub-muted-foreground)' }} />}

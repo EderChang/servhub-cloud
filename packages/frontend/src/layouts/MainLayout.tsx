@@ -71,6 +71,7 @@ import PageTabs, { KeepAliveContent } from '../components/PageTabs';
 import { useThemeStore } from '../stores/theme';
 import HeaderAttendance from '../components/HeaderAttendance';
 import GlobalSearch, { flattenMenuFeatures } from '../components/GlobalSearch';
+import GuideLauncher from '../components/GuideLauncher';
 import AttendanceGuard from '../components/AttendanceGuard';
 import { iframePermissionKey } from '../permissions/catalog';
 
@@ -1137,6 +1138,7 @@ export default function MainLayout() {
       </Layout>
       <OnlineHelp open={helpOpen} onToggle={() => setHelpOpen((v) => !v)} />
       <AttendanceGuard />
+      <GuideLauncher />
       <AnnouncementGate items={pendingAnnouncements} onAck={ackAnnouncement} onRefresh={loadPendingAnnouncements} />
     </Layout>
   );

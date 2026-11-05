@@ -282,6 +282,7 @@ export default function KnowledgeSuggestPanel({
 
       <div style={{ margin: '8px 0 4px', display: 'flex', alignItems: 'center', gap: 8 }}>
         <Button
+          data-tour="knowledge-ai-reply"
           size="small"
           icon={<RobotOutlined />}
           loading={aiLoading}
@@ -289,7 +290,12 @@ export default function KnowledgeSuggestPanel({
         >
           AI 建议回复
         </Button>
-        <Button size="small" icon={<PlusOutlined />} onClick={() => setCreateOpen((v) => !v)}>
+        <Button
+          data-tour="knowledge-new-doc"
+          size="small"
+          icon={<PlusOutlined />}
+          onClick={() => setCreateOpen((v) => !v)}
+        >
           新建知识
         </Button>
         <span style={{ fontSize: 12, color: 'var(--servhub-muted-foreground)' }}>

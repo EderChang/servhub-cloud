@@ -514,6 +514,7 @@ export default function TicketDetail() {
       )}
       <div style={{ marginTop: 12 }}>
         <Input.TextArea
+          data-tour="ticket-comment-input"
           value={commentInput}
           onChange={(event) => setCommentInput(event.target.value)}
           onPaste={handleDynamicPaste}
@@ -606,6 +607,7 @@ export default function TicketDetail() {
             ) : (
               <Tooltip title={canUpdate ? '点击快速修改状态' : '当前角色仅可查看'}>
                 <Tag
+                  data-tour="ticket-status"
                   color={STATUS_COLORS[status] ?? 'default'}
                   style={{ cursor: canUpdate ? 'pointer' : 'default', userSelect: 'none' }}
                   onClick={(e) => {
@@ -632,6 +634,7 @@ export default function TicketDetail() {
               分配
             </Button>}
             <Button
+              data-tour="ticket-knowledge"
               icon={<BookOutlined />}
               onClick={() => setKnowledgeOpen(true)}
             >

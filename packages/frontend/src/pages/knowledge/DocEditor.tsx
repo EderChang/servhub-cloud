@@ -466,6 +466,7 @@ export default function DocEditor({
         </div>
         <div className="kb-doc__title-row">
           <textarea
+            data-tour="kb-doc-title"
             ref={titleRef}
             className="kb-doc__title"
             value={title}
@@ -616,6 +617,7 @@ export default function DocEditor({
       <div className="kb-doc__body">
         <div className={`kb-doc__content ${editMode ? 'kb-doc__content--edit' : ''}`}>
           {editMode ? (
+            <div data-tour="kb-doc-content">
             <RichTextEditor
               value={content}
               onChange={handleContentChange}
@@ -631,6 +633,7 @@ export default function DocEditor({
                 </Button>
               }
             />
+            </div>
           ) : content?.trim() ? (
             <div
               className="kb-rich-text kb-doc__readonly"
