@@ -830,8 +830,12 @@ export class HrmsAttendanceService implements OnModuleInit, OnModuleDestroy {
         continue;
       }
       const employee = matchedEmployees[0];
-      const workDate = date.startOf('day');
-      const times = this.buildScheduleTimes(workDate.format('YYYY-MM-DD'), shift);
+      // 排班日期统一存成「UTC 零点的纯日期」：与自动排班（scheduleData）保持一致，
+      // 也不能用本地零点——容器时区为 Asia/Shanghai 时本地零点会变成前一天 16:00Z，
+      // 前端按 YYYY-MM-DD 前缀取日期就会整体错一天。
+      const dayText = date.format('YYYY-MM-DD');
+      const workDate = new Date(`${dayText}T00:00:00Z`);
+      const times = this.buildScheduleTimes(dayText, shift);
       const expectedText = expectedColumn
         ? row.getCell(expectedColumn).text.trim()
         : '';
@@ -860,7 +864,7 @@ export class HrmsAttendanceService implements OnModuleInit, OnModuleDestroy {
       const uniqueWhere = {
         employeeId_workDate: {
           employeeId: employee.id,
-          workDate: workDate.toDate(),
+          workDate,
         },
       };
       const exists = await this.prisma.hrmsSchedule.findUnique({
@@ -873,7 +877,7 @@ export class HrmsAttendanceService implements OnModuleInit, OnModuleDestroy {
           employeeId: employee.id,
           userId: employee.userId,
           shiftTemplateId: shift.id,
-          workDate: workDate.toDate(),
+          workDate,
           startAt: times.startAt,
           endAt: times.endAt,
           scheduledMinutes,
@@ -974,8 +978,9 @@ export class HrmsAttendanceService implements OnModuleInit, OnModuleDestroy {
           continue;
         }
 
-        const workDate = date.startOf('day');
-        const times = this.buildScheduleTimes(workDate.format('YYYY-MM-DD'), shift);
+        const dayText = date.format('YYYY-MM-DD');
+        const workDate = new Date(`${dayText}T00:00:00Z`);
+        const times = this.buildScheduleTimes(dayText, shift);
         // 休息班次不计工时；工作日按员工所属项目的每日工时计
         const dailyMinutes = employee.projectId
           ? projectDailyMinutes.get(employee.projectId) ?? 0
@@ -986,7 +991,7 @@ export class HrmsAttendanceService implements OnModuleInit, OnModuleDestroy {
         const uniqueWhere = {
           employeeId_workDate: {
             employeeId: employee.id,
-            workDate: workDate.toDate(),
+            workDate,
           },
         };
         const exists = await this.prisma.hrmsSchedule.findUnique({
@@ -999,7 +1004,7 @@ export class HrmsAttendanceService implements OnModuleInit, OnModuleDestroy {
             employeeId: employee.id,
             userId: employee.userId,
             shiftTemplateId: shift.id,
-            workDate: workDate.toDate(),
+            workDate,
             startAt: times.startAt,
             endAt: times.endAt,
             scheduledMinutes: minutes,
