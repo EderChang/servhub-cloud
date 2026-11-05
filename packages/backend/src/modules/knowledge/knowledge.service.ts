@@ -76,6 +76,40 @@ export class KnowledgeService {
   constructor(private readonly prisma: PrismaService) {}
 
   /**
+   * API 用户的数据范围。
+   *
+   * ApiUserScope.scope 有 self / team / all 三种（见 API 用户页签）。
+   * 知识库没有「团队」归属字段，因此只区分：
+   *   all        → 全部可见
+   *   self       → 只看自己（该 API 用户）创建的文档
+   *   team       → 知识库无团队维度，按 self 保守处理，并在日志里提示
+   * 内部登录用户不受影响（沿用原有行为，避免把 UI 上的文档突然藏掉）。
+   */
+  private apiScopeOf(user: AuthenticatedUser): 'all' | 'self' {
+    if (user?.type !== 'api_user') return 'all';
+    const grants = (user.permissions ?? []).filter(
+      (item) => item.entity === 'KnowledgeBase' || item.entity === '*',
+    );
+    if (grants.length === 0) return 'all';
+    const scopes = grants.map((item) => item.scope);
+    // 未显式配范围（null）按 all 处理，与其它模块的历史行为一致
+    if (scopes.some((value) => !value || value === 'all')) {
+      return 'all';
+    }
+    if (scopes.includes('team')) {
+      this.logger.warn(
+        `API 用户 ${user.username} 的知识库权限配了 team 范围，知识库没有团队维度，已按 self 处理`,
+      );
+    }
+    return 'self';
+  }
+
+  /** API 用户可见性条件（内部用户返回空对象） */
+  private apiScopeWhere(user: AuthenticatedUser): Record<string, unknown> {
+    return this.apiScopeOf(user) === 'self' ? { createdById: user.id } : {};
+  }
+
+  /**
    * 一次性数据迁移：如果旧的 KnowledgeBase 实体存在且有 Record 数据，
    * 迁移到新的 KnowledgeDoc 表，然后删除旧实体。
    */
@@ -284,7 +318,10 @@ export class KnowledgeService {
     const page = params.page ?? 1;
     const pageSize = Math.min(params.pageSize ?? 20, 200);
 
-    const where: Record<string, unknown> = { deletedAt: null };
+    const where: Record<string, unknown> = {
+      deletedAt: null,
+      ...this.apiScopeWhere(_user),
+    };
 
     const keyword = params.search?.trim();
     if (keyword) {
@@ -349,6 +386,39 @@ export class KnowledgeService {
       })),
       pagination: calculatePagination(total, page, pageSize),
     };
+  }
+
+  /** 对外开放面：目录树（受 API 用户数据范围约束） */
+  async getTreeForApi(
+    user: AuthenticatedUser,
+    projectId?: string,
+  ): Promise<KnowledgeTreeNode[]> {
+    const tree = await this.getTree(user, { projectId: projectId ?? 'all' });
+    if (this.apiScopeOf(user) === 'all') return tree;
+
+    // self 范围：先取自己创建的文档 id，再按「保留自己创建的节点及其祖先链」裁剪
+    const owned = await this.prisma.knowledgeDoc.findMany({
+      where: { deletedAt: null, createdById: user.id },
+      select: { id: true },
+    });
+    const ownedIds = new Set(owned.map((doc) => doc.id));
+    const prune = (nodes: KnowledgeTreeNode[]): KnowledgeTreeNode[] =>
+      nodes
+        .map((node) => ({ ...node, children: prune(node.children ?? []) }))
+        .filter((node) => ownedIds.has(node.id) || node.children.length > 0);
+    return prune(tree);
+  }
+
+  /** 对外开放面：文档详情（受 API 用户数据范围约束） */
+  async findOneForApi(id: string, user: AuthenticatedUser): Promise<KnowledgeDocDetail> {
+    if (this.apiScopeOf(user) === 'self') {
+      const owned = await this.prisma.knowledgeDoc.count({
+        where: { id, createdById: user.id, deletedAt: null },
+      });
+      // 统一返回「不存在」，不暴露其它租户/他人的文档是否存在
+      if (owned === 0) throw new NotFoundException('文档不存在');
+    }
+    return this.findOne(id, user);
   }
 
   async findOne(id: string, _user: AuthenticatedUser): Promise<KnowledgeDocDetail> {
@@ -779,6 +849,7 @@ export class KnowledgeService {
       deletedAt: null,
       type: 'document',
       OR: or,
+      ...this.apiScopeWhere(user),
     };
     if (params.projectId && params.projectId !== 'all') {
       if (params.projectId === 'shared') {

@@ -204,6 +204,32 @@ export class ApiUsersService {
   // 使用日志 (简化: 返回该 API 用户的关键信息, 含 lastUsedAt)
   async getLogs(id: string) {
     const apiUser = await this.findOne(id);
+
+    // 知识库开放接口的调用记录（scene=open-api）。
+    // 目前只有知识库把 API 用户的调用写进了埋点表，其它模块后续接同一张表即可。
+    const [recent, grouped] = await Promise.all([
+      this.prisma.knowledgeUsageLog.findMany({
+        where: { userId: id, scene: 'open-api' },
+        orderBy: { createdAt: 'desc' },
+        take: 20,
+        select: {
+          event: true,
+          query: true,
+          docId: true,
+          createdAt: true,
+        },
+      }),
+      this.prisma.knowledgeUsageLog.groupBy({
+        by: ['event'],
+        where: { userId: id, scene: 'open-api' },
+        _count: { _all: true },
+      }),
+    ]);
+
+    const stats = Object.fromEntries(
+      grouped.map((item) => [item.event, item._count._all]),
+    );
+
     return {
       id: apiUser.id,
       name: apiUser.name,
@@ -214,6 +240,9 @@ export class ApiUsersService {
       createdAt: apiUser.createdAt,
       updatedAt: apiUser.updatedAt,
       scopes: apiUser.scopes,
+      /** 知识库开放接口调用统计：expose / click / insert / search_miss */
+      knowledgeCalls: stats,
+      recentCalls: recent,
     };
   }
 }

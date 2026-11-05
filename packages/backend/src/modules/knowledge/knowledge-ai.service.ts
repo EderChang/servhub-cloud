@@ -48,6 +48,8 @@ export class KnowledgeAiService {
       ticketId?: string;
       /** answer = 给坐席看的解答；reply = 可直接发给客户的话术 */
       mode?: 'answer' | 'reply';
+      /** 调用来源，用于埋点区分（ticket / open-api / ask） */
+      scene?: string;
     },
     user: AuthenticatedUser,
   ): Promise<KnowledgeAskResult> {
@@ -62,7 +64,7 @@ export class KnowledgeAiService {
         projectId: params.projectId,
         ticketId: params.ticketId,
         limit: 5,
-        scene: 'ask',
+        scene: params.scene ?? 'ask',
       },
       user,
     );

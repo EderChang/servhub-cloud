@@ -29,6 +29,7 @@ const DEFAULT_ENTITIES = [
   '*',
   'Ticket',
   'Customer',
+  'KnowledgeBase',
   'User',
   'Role',
   'Team',
