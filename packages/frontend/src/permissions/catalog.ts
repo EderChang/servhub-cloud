@@ -67,6 +67,7 @@ export const SYSTEM_PERMISSION_RESOURCES: PermissionResource[] = [
   { key: 'Approval', label: '审批中心', group: '工作协作', description: '发起、查看和处理分级审批申请与流程', actions: ['create', 'read', 'update', 'delete'], usesDataScope: true },
   { key: 'KnowledgeBase', label: '知识库', group: '工作协作', description: '创建和维护知识库文档与文件夹结构', actions: ['create', 'read', 'update', 'delete'], usesDataScope: true },
   { key: 'Training', label: '培训学院管理', group: '工作协作', description: '管理培训课程、题库、试卷与学习者数据', actions: MANAGE },
+  { key: 'GuideFlow', label: '流程编排', group: '工作协作', description: '配置并下发客服标准流程，查看执行情况', actions: MANAGE },
 ];
 
 export function iframePermissionKey(pageKey: string) {

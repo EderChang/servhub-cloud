@@ -6,6 +6,7 @@ import {
   CloseOutlined,
   CompassOutlined,
   CheckCircleFilled,
+  LinkOutlined,
 } from '@ant-design/icons';
 
 export type GuidePlacement = 'right' | 'left' | 'bottom' | 'top';
@@ -13,6 +14,10 @@ export type GuidePlacement = 'right' | 'left' | 'bottom' | 'top';
 export interface GuideStep {
   /** 对应元素的 data-tour 值；不填则为居中说明卡片 */
   target?: string;
+  /** 该步骤所在页面（管理端配置），与当前路径不同则自动跳转 */
+  route?: string;
+  /** 外部系统地址：步骤在系统外完成时给出入口 */
+  externalUrl?: string;
   title: string;
   content: string;
   placement?: GuidePlacement;
@@ -34,6 +39,15 @@ export interface GuideTour {
 interface GuideTourRunnerProps {
   tour: GuideTour | null;
   onClose: (finished: boolean) => void;
+  /** 进入某一步时回调，用于管理端统计执行进度 */
+  onStep?: (index: number) => void;
+  /** 从第几步开始（悬浮窗里点任意节点进入） */
+  initialIndex?: number;
+  /**
+   * card：自带气泡卡片（独立使用）
+   * spotlight：只在页面上打光+挡板，说明文字交给右下角悬浮窗
+   */
+  variant?: 'card' | 'spotlight';
 }
 
 const PAD = 6;
@@ -55,20 +69,53 @@ function rectOf(target: string | undefined): DOMRect | null {
  * 交互：关键步骤要求真实点中目标才前进；其余可「下一步」。
  * 安全：非目标区域的点击被四个挡板吃掉，避免误触真实业务按钮。
  */
-export default function GuideTourRunner({ tour, onClose }: GuideTourRunnerProps) {
-  const [index, setIndex] = useState(0);
+export default function GuideTourRunner({
+  tour,
+  onClose,
+  onStep,
+  initialIndex = 0,
+  variant = 'card',
+}: GuideTourRunnerProps) {
+  const [index, setIndex] = useState(initialIndex);
   const [rect, setRect] = useState<DOMRect | null>(null);
+  // 目标是否位于右侧抽屉内（抽屉占右半屏，气泡再放右边会压住正文）
+  const [inDrawer, setInDrawer] = useState(false);
+  // 抽屉左边界：气泡要以抽屉为锚点排布，否则会压住抽屉 10px 左右
+  const [drawerLeft, setDrawerLeft] = useState<number | null>(null);
   const [visible, setVisible] = useState(false);
+  // 首步目标不在当前页（例如从工作台启动工单流程，先落到列表页）→ 等用户打开具体页面
+  const [waiting, setWaiting] = useState(false);
   const step = tour?.steps[index];
   const total = tour?.steps.length ?? 0;
   const advanceTimer = useRef<number | undefined>(undefined);
+
+  // 步骤所属页面与当前不同 → 自动跳转（流程可跨页）
+  useEffect(() => {
+    if (!step?.route) return;
+    const target = step.route;
+    const current = window.location.pathname;
+    if (current === target || current.startsWith(`${target}/`)) return;
+    window.history.pushState({}, '', target);
+    window.dispatchEvent(new PopStateEvent('popstate'));
+  }, [step]);
+
+  useEffect(() => {
+    if (!tour || !visible) return;
+    onStep?.(index);
+  }, [tour, visible, index, onStep]);
 
   const measure = useCallback(() => {
     if (!step) return;
     const next = rectOf(step.target);
     setRect(next);
+    const targetEl = step.target
+      ? document.querySelector(`[data-tour="${step.target}"]`)
+      : null;
+    const drawerEl = targetEl?.closest('.ant-drawer-content') as HTMLElement | null;
+    setInDrawer(Boolean(drawerEl));
+    setDrawerLeft(drawerEl ? drawerEl.getBoundingClientRect().left : null);
     if (next) {
-      const el = document.querySelector(`[data-tour="${step.target}"]`);
+      const el = targetEl;
       if (el && typeof el.scrollIntoView === 'function') {
         const viewportH = window.innerHeight;
         if (next.top < 60 || next.bottom > viewportH - 60) {
@@ -84,27 +131,68 @@ export default function GuideTourRunner({ tour, onClose }: GuideTourRunnerProps)
       setVisible(false);
       return undefined;
     }
-    setIndex(0);
+    setIndex(initialIndex);
     setVisible(true);
     return undefined;
+    // initialIndex 变化由外层换 key 触发重挂载
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [tour]);
 
-  // 目标不存在（例如抽屉没打开、列表页没有详情控件）→ 自动跳过该步
+  // 目标不存在时的处理：
+  //  - 第 1 步：多半是还没进到能操作的页面（列表页没有详情控件），等一下用户，
+  //    期间展示「打开一张工单后自动继续」，最多等 60 秒
+  //  - 后续步骤：抽屉/弹窗没打开，跳过该步
   useEffect(() => {
     if (!tour || !step) return undefined;
-    if (!step.target) return undefined;
-    const el = document.querySelector(`[data-tour="${step.target}"]`);
-    if (el) return undefined;
-    const timer = window.setTimeout(() => {
+    if (!step.target) {
+      setWaiting(false);
+      return undefined;
+    }
+    const exists = () => Boolean(document.querySelector(`[data-tour="${step.target}"]`));
+    if (exists()) {
+      setWaiting(false);
+      return undefined;
+    }
+
+    let cancelled = false;
+    let timer: number | undefined;
+    let tries = 0;
+
+    const tick = () => {
+      if (cancelled) return;
+      if (exists()) {
+        setWaiting(false);
+        measure();
+        return;
+      }
+      if (index === 0) {
+        setWaiting(true);
+        tries += 1;
+        if (tries > 75) {
+          setWaiting(false);
+          setVisible(false);
+          onClose(false);
+          return;
+        }
+        timer = window.setTimeout(tick, 800);
+        return;
+      }
+      setWaiting(false);
       if (index + 1 < total) {
         setIndex((prev) => prev + 1);
       } else {
         setVisible(false);
         onClose(false);
       }
-    }, 80);
-    return () => window.clearTimeout(timer);
-  }, [tour, step, index, total, onClose]);
+    };
+
+    // 动画缓冲：抽屉/弹窗展开约 300ms，给足时间再判定
+    timer = window.setTimeout(tick, 700);
+    return () => {
+      cancelled = true;
+      window.clearTimeout(timer);
+    };
+  }, [tour, step, index, total, onClose, measure]);
 
   useEffect(() => {
     if (!tour) return undefined;
@@ -179,6 +267,8 @@ export default function GuideTourRunner({ tour, onClose }: GuideTourRunnerProps)
 
   const placement = useMemo<GuidePlacement>(() => {
     if (!rect) return 'bottom';
+    // 抽屉内的目标优先放左侧，避免气泡盖住刚打开的正文
+    if (inDrawer && rect.left > 340) return 'left';
     const prefer = step?.placement ?? 'right';
     const spaceRight = window.innerWidth - rect.right;
     const spaceLeft = rect.left;
@@ -191,9 +281,11 @@ export default function GuideTourRunner({ tour, onClose }: GuideTourRunnerProps)
     if (spaceBottom > 220) return 'bottom';
     if (spaceLeft > 360) return 'left';
     return 'top';
-  }, [rect, step]);
+  }, [rect, step, inDrawer]);
 
   if (!tour || !step || !visible) return null;
+  // 聚光模式找不到目标 = 这一步的页面还没打开，交给悬浮窗提示，别铺挡板锁死页面
+  if (variant === 'spotlight' && !rect) return null;
 
   const CARD_W = 320;
   const GAP = 14;
@@ -209,7 +301,12 @@ export default function GuideTourRunner({ tour, onClose }: GuideTourRunnerProps)
     if (placement === 'right') {
       cardStyle = { ...cardStyle, left: Math.min(rect.right + GAP, window.innerWidth - CARD_W - 12), top: Math.min(Math.max(12, rect.top), window.innerHeight - 210) };
     } else if (placement === 'left') {
-      cardStyle = { ...cardStyle, left: Math.max(12, rect.left - CARD_W - GAP), top: Math.min(Math.max(12, rect.top), window.innerHeight - 210) };
+      const anchor = inDrawer && drawerLeft ? drawerLeft : rect.left;
+      cardStyle = {
+        ...cardStyle,
+        left: Math.max(12, anchor - CARD_W - GAP),
+        top: Math.min(Math.max(12, rect.top), window.innerHeight - 210),
+      };
     } else if (placement === 'bottom') {
       cardStyle = { ...cardStyle, left: Math.min(Math.max(12, rect.left), window.innerWidth - CARD_W - 12), top: Math.min(rect.bottom + GAP, window.innerHeight - 210) };
     } else {
@@ -255,6 +352,7 @@ export default function GuideTourRunner({ tour, onClose }: GuideTourRunnerProps)
         <div key={i} style={{ ...style, background: 'transparent' }} />
       ))}
 
+      {variant === 'card' && (
       <div
         style={{
           ...cardStyle,
@@ -285,13 +383,29 @@ export default function GuideTourRunner({ tour, onClose }: GuideTourRunnerProps)
         </div>
 
         <div style={{ fontSize: 13, lineHeight: 1.7, color: 'var(--servhub-muted-foreground, #595959)', whiteSpace: 'pre-wrap' }}>
-          {step.content}
+          {waiting
+            ? `${step.title}\n\n先打开一张工单（或进入对应页面），我会自动接着往下指引。`
+            : step.content}
         </div>
 
-        {isClickStep && (
+        {isClickStep && !waiting && (
           <div style={{ marginTop: 8, fontSize: 12, color: '#1677ff', display: 'flex', alignItems: 'center', gap: 6 }}>
             <CheckCircleFilled /> 点一下高亮位置继续
           </div>
+        )}
+
+        {step.externalUrl && (
+          <Button
+            size="small"
+            type="link"
+            style={{ paddingLeft: 0 }}
+            icon={<LinkOutlined />}
+            href={step.externalUrl}
+            target="_blank"
+            rel="noreferrer"
+          >
+            打开外部系统
+          </Button>
         )}
 
         <div style={{ marginTop: 12, display: 'flex', alignItems: 'center', gap: 8 }}>
@@ -299,6 +413,12 @@ export default function GuideTourRunner({ tour, onClose }: GuideTourRunnerProps)
             跳过
           </Button>
           <span style={{ flex: 1 }} />
+          {waiting ? (
+            <Button size="small" type="primary" onClick={() => finish(false)}>
+              知道了
+            </Button>
+          ) : (
+          <>
           <Button
             size="small"
             icon={<ArrowLeftOutlined />}
@@ -311,8 +431,11 @@ export default function GuideTourRunner({ tour, onClose }: GuideTourRunnerProps)
             {isLast ? '完成' : isClickStep ? '我已点击，下一步' : '下一步'}
             {!isLast && <ArrowRightOutlined />}
           </Button>
+          </>
+          )}
         </div>
       </div>
+      )}
     </div>
   );
 }

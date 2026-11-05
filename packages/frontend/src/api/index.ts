@@ -4228,3 +4228,130 @@ export const todoApi = {
       params: { ...(taskId ? { taskId } : {}), ...(params ?? {}) },
     }),
 };
+
+// ────────────────────── 流程编排 ──────────────────────
+
+export interface GuideFlowStep {
+  id?: string;
+  sortOrder?: number;
+  title: string;
+  content?: string;
+  route?: string;
+  target?: string;
+  externalUrl?: string;
+  advanceOn?: 'next' | 'click';
+  placement?: string;
+}
+
+export interface GuideFlowItem {
+  id: string;
+  name: string;
+  description: string;
+  category: string;
+  tags: string[];
+  icon: string;
+  status: 'draft' | 'published' | 'archived';
+  version: number;
+  targetAll: boolean;
+  targetRoles: string[];
+  targetTeams: string[];
+  steps: GuideFlowStep[];
+  updatedAt: string;
+  stats?: {
+    total: number;
+    completed: number;
+    active: number;
+    abandoned: number;
+    completionRate: number;
+  };
+  progress?: {
+    runId: string;
+    status: 'active' | 'completed' | 'abandoned';
+    currentIndex: number;
+    totalSteps: number;
+  } | null;
+}
+
+export interface GuideFlowStats {
+  total: number;
+  completed: number;
+  active: number;
+  abandoned: number;
+  completionRate: number;
+  avgSeconds: number;
+  steps: Array<{ index: number; title: string; reached: number; dropped: number }>;
+  dropOff: Array<{ index: number; stepTitle: string; count: number }>;
+}
+
+export const guideApi = {
+  /** 我能用的流程（按全员/角色/团队下发） */
+  available: () => request<GuideFlowItem[]>({ method: 'GET', url: '/guide/available' }),
+
+  options: () =>
+    request<{
+      roles: Array<{ value: string; label: string }>;
+      teams: Array<{ value: string; label: string }>;
+      categories: Array<{ value: string; label: string }>;
+      tags: Array<{ value: string; label: string }>;
+    }>({
+      method: 'GET',
+      url: '/guide/options',
+    }),
+
+  /** 下载 Excel 导入模板 */
+  template: () =>
+    request<Blob>({ method: 'GET', url: '/guide/template', responseType: 'blob' }),
+
+  /** 导入流程：一行一个步骤，同名合并为一条 */
+  importFlows: (file: File) => {
+    const formData = new FormData();
+    formData.append('file', file);
+    return request<{
+      created: number;
+      flows: Array<{ id: string; name: string; steps: number }>;
+      errors: Array<{ row: number; message: string }>;
+      hint: string;
+    }>({
+      method: 'POST',
+      url: '/guide/import',
+      data: formData,
+      headers: { 'Content-Type': 'multipart/form-data' },
+      timeout: 60000,
+    });
+  },
+
+  list: (params?: { status?: string; search?: string }) =>
+    request<GuideFlowItem[]>({ method: 'GET', url: '/guide/flows', params }),
+
+  detail: (id: string) => request<GuideFlowItem>({ method: 'GET', url: `/guide/flows/${id}` }),
+
+  create: (data: Partial<GuideFlowItem>) =>
+    request<GuideFlowItem>({ method: 'POST', url: '/guide/flows', data }),
+
+  update: (id: string, data: Partial<GuideFlowItem>) =>
+    request<GuideFlowItem>({ method: 'PUT', url: `/guide/flows/${id}`, data }),
+
+  remove: (id: string) => request({ method: 'DELETE', url: `/guide/flows/${id}` }),
+
+  publish: (id: string, published: boolean) =>
+    request<{ success: boolean; status: string }>({
+      method: 'POST',
+      url: `/guide/flows/${id}/publish`,
+      data: { published },
+    }),
+
+  stats: (id: string) => request<GuideFlowStats>({ method: 'GET', url: `/guide/flows/${id}/stats` }),
+
+  start: (flowId: string) =>
+    request<{ id: string; totalSteps: number; currentIndex: number }>({
+      method: 'POST',
+      url: `/guide/flows/${flowId}/start`,
+      data: {},
+    }),
+
+  advance: (runId: string, index: number) =>
+    request({ method: 'POST', url: `/guide/runs/${runId}/advance`, data: { index } }),
+
+  finish: (runId: string, status: 'completed' | 'abandoned') =>
+    request({ method: 'POST', url: `/guide/runs/${runId}/finish`, data: { status } }),
+};

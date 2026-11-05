@@ -2168,3 +2168,78 @@ model TodoLog {
   @@index([tenantId, taskId])
   @@index([tenantId, ownerId, createdAt])
 }
+
+/// 流程编排：管理端下发、客服按步骤执行的工作流引导
+/// 与"教程"不同，这里的每一步可以绑定系统内页面/控件，也可以是系统外动作（点"已完成"继续）
+model GuideFlow {
+  id          String    @id @default(cuid())
+  tenantId    String? // 多租户归属
+  name        String
+  description String    @default("")
+  category    String    @default("") // 分类：工单 / 售后 / 新人
+  /// 标签（JSON 数组），用于跨分类的横向筛选
+  tags        String    @default("")
+  icon        String    @default("")
+  status      String    @default("draft") // draft | published | archived
+  version     Int       @default(1)
+  /// 下发范围：全公司
+  targetAll   Boolean   @default(true)
+  /// 下发范围：指定角色（JSON 数组，Role.id）
+  targetRoles String    @default("")
+  /// 下发范围：指定团队（JSON 数组，Team.id）
+  targetTeams String    @default("")
+  createdById String?
+  updatedById String?
+  createdAt   DateTime  @default(now())
+  updatedAt   DateTime  @updatedAt
+  deletedAt   DateTime?
+
+  steps GuideFlowStep[]
+  runs  GuideFlowRun[]
+
+  @@index([status, deletedAt])
+  @@index([tenantId])
+}
+
+/// 流程步骤：页面 + 锚点 + 说明，三者都可空（可空即"系统外动作"）
+model GuideFlowStep {
+  id          String  @id @default(cuid())
+  tenantId    String?
+  flowId      String
+  sortOrder   Int     @default(0)
+  title       String
+  content     String  @default("")
+  /// 系统内页面路径，例如 /tickets/:id；留空表示不跳页
+  route       String  @default("")
+  /// 目标控件锚点（data-tour 值）；留空表示不需要点击，只需人工确认
+  target      String  @default("")
+  /// 外部系统地址（客服要去别的系统操作时给出入口）
+  externalUrl String  @default("")
+  /// next=人工点"已完成"；click=必须点中目标控件
+  advanceOn   String  @default("next")
+  placement   String  @default("")
+  flow        GuideFlow @relation(fields: [flowId], references: [id], onDelete: Cascade)
+
+  @@index([flowId, sortOrder])
+  @@index([tenantId])
+}
+
+/// 执行记录：谁在什么时候走到第几步、有没有走完
+model GuideFlowRun {
+  id            String    @id @default(cuid())
+  tenantId      String?
+  flowId        String
+  userId        String
+  status        String    @default("active") // active | completed | abandoned
+  currentIndex  Int       @default(0)
+  farthestIndex Int       @default(0)
+  totalSteps    Int       @default(0)
+  startedAt     DateTime  @default(now())
+  updatedAt     DateTime  @updatedAt
+  finishedAt    DateTime?
+  flow          GuideFlow @relation(fields: [flowId], references: [id], onDelete: Cascade)
+
+  @@index([flowId, userId])
+  @@index([tenantId, userId])
+  @@index([status])
+}
