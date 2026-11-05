@@ -113,15 +113,22 @@ export default function HrmsRulesCard() {
       message.success(editing ? '考核规则已更新' : '考核规则已保存');
       setOpen(false);
       await load();
+    } catch (error) {
+      // 已评分周期的规则不允许改动，这里把后端原因原样展示
+      message.error((error as { message?: string }).message || '保存失败');
     } finally {
       setSaving(false);
     }
   };
 
   const remove = async (rule: Rule) => {
-    await managementRequest(`rules/${rule.id}`, 'DELETE');
-    message.success('考核规则已删除');
-    await load();
+    try {
+      await managementRequest(`rules/${rule.id}`, 'DELETE');
+      message.success('考核规则已删除');
+      await load();
+    } catch (error) {
+      message.error((error as { message?: string }).message || '删除失败');
+    }
   };
 
   const columns: TableColumnsType<Rule> = [

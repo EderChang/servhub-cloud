@@ -68,6 +68,11 @@ export class HrmsManagementController {
   confirm(@Param('id') id: string, @CurrentUser() user: AuthenticatedUser) { return this.service.confirmPayroll(id, user); }
   @Post('rules') @RequirePermissions({ entity: 'HrmsManagement', action: 'update' })
   rule(@Body() body: unknown) { return this.service.saveRule(body); }
+  // 编辑/删除必须走专用路由：通用 :kind/:id 只处理组织与员工，rules 会落到「未知管理类型」
+  @Patch('rules/:id') @RequirePermissions({ entity: 'HrmsManagement', action: 'update' })
+  updateRule(@Param('id') id: string, @Body() body: unknown) { return this.service.updateRule(id, body); }
+  @Delete('rules/:id') @RequirePermissions({ entity: 'HrmsManagement', action: 'update' })
+  removeRule(@Param('id') id: string) { return this.service.deleteRule(id); }
   @Post('performances') @RequirePermissions({ entity: 'HrmsManagement', action: 'update' })
   performance(@Body() body: unknown, @CurrentUser() user: AuthenticatedUser) { return this.service.savePerformance(body, user); }
   // 批量录入绩效评分：逐条保存，失败原因汇总返回

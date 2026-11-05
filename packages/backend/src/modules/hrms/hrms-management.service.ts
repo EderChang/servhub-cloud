@@ -826,6 +826,42 @@ export class HrmsManagementService {
     const data = { ...input, indicators: JSON.stringify(input.indicators) };
     return this.prisma.hrmsPerformanceRule.upsert({ where: { projectId_month: { projectId: input.projectId, month: input.month } }, create: data, update: data });
   }
+  /** 按 id 编辑考核规则：项目/周期可改，但目标组合不能被其它规则占用 */
+  async updateRule(id: string, body: unknown) {
+    const existing = await this.prisma.hrmsPerformanceRule.findUnique({ where: { id } });
+    if (!existing) throw new NotFoundException('考核规则不存在');
+    const input = parseInput(schemas.ruleSchema, body);
+    if (!await this.prisma.hrmsProject.findUnique({ where: { id: input.projectId } })) {
+      throw new BadRequestException('项目不存在');
+    }
+    // 已有评分的周期不允许改规则：权重变化会让已出分的口径与总评不一致
+    const scored = await this.prisma.hrmsPerformance.count({
+      where: { month: existing.month, employee: { projectId: existing.projectId } },
+    });
+    if (scored) throw new ConflictException(`该周期已有 ${scored} 条评分，不能修改规则`);
+    const conflict = await this.prisma.hrmsPerformanceRule.findFirst({
+      where: { projectId: input.projectId, month: input.month, NOT: { id } },
+      select: { id: true },
+    });
+    if (conflict) throw new ConflictException('该项目该周期已有考核规则，请直接编辑现有规则');
+    return this.prisma.hrmsPerformanceRule.update({
+      where: { id },
+      data: { ...input, indicators: JSON.stringify(input.indicators) },
+    });
+  }
+
+  /** 删除考核规则：已有评分的周期不允许删除，避免评分失去口径 */
+  async deleteRule(id: string) {
+    const rule = await this.prisma.hrmsPerformanceRule.findUnique({ where: { id } });
+    if (!rule) throw new NotFoundException('考核规则不存在');
+    const scored = await this.prisma.hrmsPerformance.count({
+      where: { month: rule.month, employee: { projectId: rule.projectId } },
+    });
+    if (scored) throw new ConflictException(`该周期已有 ${scored} 条评分，不能删除规则`);
+    await this.prisma.hrmsPerformanceRule.delete({ where: { id } });
+    return { success: true, id };
+  }
+
   private async upsertPerformance(employeeId: string, month: string, scores: Record<string, number>, tx: Tx = this.prisma) {
     const employee = await tx.hrmsEmployee.findUnique({ where: { id: employeeId } });
     if (!employee?.projectId) throw new BadRequestException('员工未分配项目');
