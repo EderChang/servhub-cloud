@@ -849,3 +849,33 @@ html[data-theme='dark'] .wb-note--pink {
   .wb-quote { flex-wrap: wrap; gap: 6px; }
   .wb-quote__date { width: 100%; }
 }
+
+/* 每日一言右侧的动态时钟：固定北京时间，等宽数字避免秒跳动时抖动 */
+.wb-quote__datetime {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+  gap: 2px;
+  white-space: nowrap;
+}
+
+.wb-quote__clock {
+  font-size: 20px;
+  font-weight: 600;
+  line-height: 1.1;
+  color: var(--servhub-foreground, #0e1115);
+  font-variant-numeric: tabular-nums;
+  letter-spacing: 0.5px;
+}
+
+.wb-quote__clock em {
+  font-style: normal;
+  font-size: 13px;
+  font-weight: 500;
+  color: var(--servhub-muted-foreground, #7f8d9f);
+}
+
+.wb-quote__date {
+  font-size: 11px;
+  color: var(--servhub-muted-foreground, #7f8d9f);
+}
