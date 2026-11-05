@@ -7,6 +7,7 @@ import {
 } from '@nestjs/common';
 import { Reflector } from '@nestjs/core';
 import { AuthenticatedUser } from '../decorators/current-user.decorator';
+import { IS_PUBLIC_KEY } from '../decorators/public.decorator';
 
 export const API_USER_ONLY_KEY = 'api_user_only';
 export const SESSION_USER_ONLY_KEY = 'session_user_only';
@@ -25,6 +26,14 @@ export class ApiUserOnlyGuard implements CanActivate {
   constructor(private readonly reflector: Reflector) {}
 
   canActivate(context: ExecutionContext): boolean {
+    // @Public() 表示该路由本来就不需要身份，自然也不该被「只允许某类用户」拦住
+    // （典型场景：知识库正文图片 <img src>，浏览器不会带 Authorization 头）
+    const isPublic = this.reflector.getAllAndOverride<boolean>(IS_PUBLIC_KEY, [
+      context.getHandler(),
+      context.getClass(),
+    ]);
+    if (isPublic) return true;
+
     const required = this.reflector.getAllAndOverride<boolean>(API_USER_ONLY_KEY, [
       context.getHandler(),
       context.getClass(),
@@ -58,6 +67,14 @@ export class SessionUserOnlyGuard implements CanActivate {
   constructor(private readonly reflector: Reflector) {}
 
   canActivate(context: ExecutionContext): boolean {
+    // @Public() 优先：公开路由没有登录态，用「必须是登录用户」的守卫去卡它，
+    // 会把本应匿名可读的资源（知识库图片等）直接变成 403。
+    const isPublic = this.reflector.getAllAndOverride<boolean>(IS_PUBLIC_KEY, [
+      context.getHandler(),
+      context.getClass(),
+    ]);
+    if (isPublic) return true;
+
     const required = this.reflector.getAllAndOverride<boolean>(SESSION_USER_ONLY_KEY, [
       context.getHandler(),
       context.getClass(),

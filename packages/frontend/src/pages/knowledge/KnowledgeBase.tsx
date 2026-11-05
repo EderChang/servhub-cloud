@@ -49,6 +49,22 @@ const { Text } = Typography;
 
 const LIBRARY_KEY = '__library__';
 
+/** 左侧树栏宽度：可拖拽调整，记忆到本地，默认比原来宽一些，避免深层目录被压成省略号 */
+const SIDEBAR_WIDTH_KEY = 'kb.sidebar.width';
+const SIDEBAR_DEFAULT = 340;
+const SIDEBAR_MIN = 260;
+const SIDEBAR_MAX = 640;
+
+function readSidebarWidth(): number {
+  try {
+    const value = Number(window.localStorage.getItem(SIDEBAR_WIDTH_KEY));
+    if (Number.isFinite(value) && value >= SIDEBAR_MIN && value <= SIDEBAR_MAX) return value;
+  } catch {
+    /* localStorage 不可用时用默认值 */
+  }
+  return SIDEBAR_DEFAULT;
+}
+
 interface NewNodeState {
   open: boolean;
   type: 'document' | 'folder';
@@ -83,6 +99,39 @@ export default function KnowledgeBase() {
     title: '',
     category: '',
   });
+  const [sidebarWidth, setSidebarWidth] = useState<number>(readSidebarWidth);
+
+  useEffect(() => {
+    try {
+      window.localStorage.setItem(SIDEBAR_WIDTH_KEY, String(sidebarWidth));
+    } catch {
+      /* 忽略隐私模式下的写入失败 */
+    }
+  }, [sidebarWidth]);
+
+  /** 拖拽分栏：限制在 [260, 640] 且给右侧正文至少留 420px */
+  const startSidebarResize = (event: {
+    clientX: number;
+    preventDefault: () => void;
+  }) => {
+    event.preventDefault();
+    const startX = event.clientX;
+    const startWidth = sidebarWidth;
+    document.body.classList.add('kb-resizing');
+
+    const handleMove = (moveEvent: MouseEvent) => {
+      const upper = Math.min(SIDEBAR_MAX, Math.max(SIDEBAR_MIN, window.innerWidth - 420));
+      const next = Math.min(Math.max(startWidth + moveEvent.clientX - startX, SIDEBAR_MIN), upper);
+      setSidebarWidth(next);
+    };
+    const handleUp = () => {
+      document.body.classList.remove('kb-resizing');
+      document.removeEventListener('mousemove', handleMove);
+      document.removeEventListener('mouseup', handleUp);
+    };
+    document.addEventListener('mousemove', handleMove);
+    document.addEventListener('mouseup', handleUp);
+  };
 
   // 同一页面内 URL 上的 doc 变化（例如从页眉全局搜索再选一篇）也要跟着切换
   const handledDocParamRef = useRef<string | null>(searchParams.get('doc'));
@@ -172,8 +221,8 @@ export default function KnowledgeBase() {
       return {
         key: node.id,
         title: (
-          <div className={`kb-tree-node ${node.source === 'feishu' ? 'is-source-feishu' : ''}`}>
-            <span style={{ display: 'inline-flex', alignItems: 'center', width: 16, justifyContent: 'center' }}>
+          <div className="kb-tree-node">
+            <span className="kb-tree-node__icon">
               {node.icon ? (
                 <span>{node.icon}</span>
               ) : isFolder ? (
@@ -184,10 +233,17 @@ export default function KnowledgeBase() {
                 <FileTextOutlined style={{ color: 'var(--servhub-muted-foreground)' }} />
               )}
             </span>
-            <span className="kb-tree-node__label" title={node.title}>
-              {node.title}
-            </span>
-            {node.isPinned && <StarFilled style={{ color: '#fbbc05', fontSize: 11 }} />}
+            {/* 窄栏 + 深层缩进时标题必被截断，统一用 Tooltip 悬浮展示完整名称 */}
+            <Tooltip
+              title={node.source === 'feishu' ? `飞书同步 · ${node.title}` : node.title}
+              placement="right"
+              mouseEnterDelay={0.35}
+              overlayStyle={{ maxWidth: 460 }}
+            >
+              <span className="kb-tree-node__label">{node.title}</span>
+            </Tooltip>
+            {node.source === 'feishu' && <span className="kb-tree-node__badge">飞书</span>}
+            {node.isPinned && <StarFilled style={{ color: '#fbbc05', fontSize: 11, flex: 'none' }} />}
             <span className="kb-tree-node__actions" onClick={(e) => e.stopPropagation()}>
               {isFolder && (
                 <Tooltip title="新建子文档">
@@ -354,7 +410,10 @@ export default function KnowledgeBase() {
 
   return (
     <div className="kb-page">
-      <aside className="kb-sidebar">
+      <aside
+        className="kb-sidebar"
+        style={{ width: sidebarWidth, minWidth: sidebarWidth, maxWidth: sidebarWidth }}
+      >
         <div className="kb-sidebar__head">
           <span className="kb-sidebar__title">
             <BookOutlined style={{ color: 'var(--servhub-primary)' }} />
@@ -476,6 +535,16 @@ export default function KnowledgeBase() {
           <span>共 {totalDocs} 篇文档</span>
           <span>飞书同步 {feishuCount} 篇</span>
         </div>
+
+        <div
+          className="kb-sidebar__resizer"
+          role="separator"
+          aria-orientation="vertical"
+          aria-label="调整知识库侧栏宽度"
+          title="拖动调整宽度，双击恢复默认"
+          onMouseDown={startSidebarResize}
+          onDoubleClick={() => setSidebarWidth(SIDEBAR_DEFAULT)}
+        />
       </aside>
 
       <main className="kb-main">
