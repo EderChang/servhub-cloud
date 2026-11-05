@@ -111,20 +111,6 @@ export class RecordsController {
     res.send(result.content);
   }
 
-  @Get(':entityName/import/template')
-  @ApiOperation({ summary: '下载实体记录导入模板' })
-  @DynamicEntityPermission('read')
-  async importTemplate(@Param('entityName') entityName: string, @Res() res: Response) {
-    const result = await this.recordsService.getImportTemplate(entityName);
-    res.setHeader('Content-Type', result.mimeType);
-    res.setHeader(
-      'Content-Disposition',
-      `attachment; filename="${encodeURIComponent(result.filename)}"`,
-    );
-    res.setHeader('Access-Control-Expose-Headers', 'Content-Disposition');
-    res.send(result.content);
-  }
-
   @Post(':entityName/import/preview')
   @ApiOperation({ summary: '预览实体记录导入' })
   @DynamicEntityPermission('read')

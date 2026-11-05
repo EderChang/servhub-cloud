@@ -3,6 +3,7 @@ export { SessionSecuritySettingsDto } from './session-security-settings.dto';
 export { TwoFactorPolicyDto, TwoFactorMode, TWO_FACTOR_MODES } from './two-factor-policy.dto';
 export {
   IFRAME_PAGE_KEY_PATTERN,
+  IFRAME_PAGE_GROUP_PATTERN,
   IframePageSettingDto,
   NavigationItemSettingDto,
   NavigationSettingsDto,

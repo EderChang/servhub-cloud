@@ -23,6 +23,7 @@ import {
   AppstoreOutlined,
   DashboardOutlined,
   DeleteOutlined,
+  DownloadOutlined,
   EditOutlined,
   ExportOutlined,
   FileTextOutlined,
@@ -37,9 +38,9 @@ import {
 import { UploadTaskList, useUploadTasks } from '../../components/UploadProgress';
 import {
   attachmentsApi,
-  entitiesApi,
   rolesApi,
   settingsApi,
+  type IframeImportResult,
   type IframePageSetting,
   type NavigationItemSetting,
   type NavigationSettings,
@@ -109,13 +110,14 @@ export default function NavigationSettingsPanel() {
   const [draggingBuiltInKey, setDraggingBuiltInKey] = useState<string | null>(null);
   const [draggingIframeKey, setDraggingIframeKey] = useState<string | null>(null);
   const [roleOptions, setRoleOptions] = useState<Array<{ value: string; label: string }>>([]);
-  // iframe 页面 Excel 导入的目标实体
-  const [importEntityOptions, setImportEntityOptions] = useState<Array<{ value: string; label: string }>>([]);
   const builtInDragSourceRef = useRef<string | null>(null);
   const builtInDragTargetRef = useRef<string | null>(null);
   const iframeDragSourceRef = useRef<string | null>(null);
   const iframeDragTargetRef = useRef<string | null>(null);
   const [iframeForm] = Form.useForm<IframePageSetting>();
+  // iframe 页面 Excel 批量导入
+  const [iframeImporting, setIframeImporting] = useState(false);
+  const [iframeImportResult, setIframeImportResult] = useState<IframeImportResult | null>(null);
   const [announcementText, setAnnouncementText] = useState('');
   const [attachmentMaxSizeMb, setAttachmentMaxSizeMb] = useState(10);
   // 品牌图 / 背景图上传：带进度、可取消、失败可见原因
@@ -148,17 +150,6 @@ export default function NavigationSettingsPanel() {
         );
       })
       .catch(() => setRoleOptions([]));
-    void entitiesApi
-      .list({ page: 1, pageSize: 200 })
-      .then((result) => {
-        setImportEntityOptions(
-          (result.items ?? []).map((entity) => ({
-            value: entity.name,
-            label: `${entity.label || entity.name}（${entity.name}）`,
-          })),
-        );
-      })
-      .catch(() => setImportEntityOptions([]));
   }, [load]);
 
   useEffect(() => {
@@ -291,6 +282,40 @@ export default function NavigationSettingsPanel() {
       },
     );
     if (saved) message.success('背景已更新');
+  };
+
+  /** 下载 iframe 页面导入模板 */
+  const downloadIframeTemplate = async () => {
+    try {
+      const blob = await settingsApi.iframeTemplate();
+      const url = URL.createObjectURL(blob);
+      const link = document.createElement('a');
+      link.href = url;
+      link.download = 'iframe页面_导入模板.xlsx';
+      document.body.appendChild(link);
+      link.click();
+      link.remove();
+      window.setTimeout(() => URL.revokeObjectURL(url), 1000);
+    } catch (error) {
+      message.error((error as { message?: string }).message || '模板下载失败');
+    }
+  };
+
+  /** 导入 Excel：按「页面标识」覆盖或新增，结果逐行展示 */
+  const importIframeFile = async (file: File) => {
+    setIframeImporting(true);
+    try {
+      const result = await settingsApi.importIframePages(file);
+      setIframeImportResult(result);
+      if (result.created || result.updated) {
+        await load();
+        window.dispatchEvent(new Event('navigation-config-changed'));
+      }
+    } catch (error) {
+      message.error((error as { message?: string }).message || '导入失败');
+    } finally {
+      setIframeImporting(false);
+    }
   };
 
   const openIframeModal = (item?: IframePageSetting) => {
@@ -1076,13 +1101,31 @@ export default function NavigationSettingsPanel() {
               </Title>
               <Text type="secondary">可直接访问、按角色开放，并支持拖动排序。</Text>
             </div>
-            <Button
-              type="primary"
-              icon={<PlusOutlined />}
-              onClick={() => openIframeModal()}
-            >
-              新增 iframe
-            </Button>
+            <Space size={8} wrap>
+              <Button icon={<DownloadOutlined />} onClick={() => void downloadIframeTemplate()}>
+                下载模板
+              </Button>
+              <Upload
+                accept=".xlsx,.xls"
+                showUploadList={false}
+                customRequest={({ file, onSuccess, onError }) => {
+                  void importIframeFile(file as File)
+                    .then(() => onSuccess?.({}))
+                    .catch((error) => onError?.(error as Error));
+                }}
+              >
+                <Button icon={<UploadOutlined />} loading={iframeImporting}>
+                  导入 Excel
+                </Button>
+              </Upload>
+              <Button
+                type="primary"
+                icon={<PlusOutlined />}
+                onClick={() => openIframeModal()}
+              >
+                新增 iframe
+              </Button>
+            </Space>
           </div>
           <Alert
             type="info"
@@ -1279,21 +1322,6 @@ export default function NavigationSettingsPanel() {
               />
             </Form.Item>
           )}
-          <Form.Item
-            name="importEntity"
-            label="Excel 导入目标实体"
-            tooltip="配置后，该嵌入页右下角会出现「下载模板」「导入 Excel」按钮，按模板批量写入所选实体的记录"
-            extra="留空表示不启用导入。模板表头由系统按实体字段自动生成。"
-          >
-            <Select
-              allowClear
-              showSearch
-              optionFilterProp="label"
-              placeholder="不启用导入"
-              options={importEntityOptions}
-            />
-          </Form.Item>
-
           <Row gutter={16}>
             <Col span={8}>
               <Form.Item name="enabled" label="启用" valuePropName="checked">
@@ -1321,6 +1349,62 @@ export default function NavigationSettingsPanel() {
             </Col>
           </Row>
         </Form>
+      </Modal>
+
+      <Modal
+        open={Boolean(iframeImportResult)}
+        title="iframe 页面导入结果"
+        onCancel={() => setIframeImportResult(null)}
+        footer={<Button onClick={() => setIframeImportResult(null)}>知道了</Button>}
+        width={680}
+      >
+        {iframeImportResult && (
+          <>
+            <Space size={16} style={{ marginBottom: 12 }} wrap>
+              <Text>共读取 <Text strong>{iframeImportResult.total}</Text> 行</Text>
+              <Tag color="green">新增 {iframeImportResult.created}</Tag>
+              <Tag color="blue">更新 {iframeImportResult.updated}</Tag>
+              <Tag color={iframeImportResult.skipped ? 'red' : 'default'}>
+                跳过 {iframeImportResult.skipped}
+              </Tag>
+            </Space>
+            {iframeImportResult.skipped > 0 && (
+              <Alert
+                type="warning"
+                showIcon
+                style={{ marginBottom: 12 }}
+                message="有行未导入"
+                description="按下方原因修正 Excel 后可再次导入，已成功的行不会重复新增。"
+              />
+            )}
+            <Table
+              rowKey={(row) => `${row.row}-${row.key}`}
+              size="small"
+              pagination={false}
+              scroll={{ y: 320 }}
+              dataSource={iframeImportResult.rows}
+              columns={[
+                { title: '行', dataIndex: 'row', width: 60 },
+                { title: '页面标识', dataIndex: 'key', width: 140 },
+                { title: '页面名称', dataIndex: 'name', width: 160 },
+                {
+                  title: '结果',
+                  dataIndex: 'action',
+                  width: 90,
+                  render: (action: string) =>
+                    action === 'created' ? <Tag color="green">新增</Tag>
+                      : action === 'updated' ? <Tag color="blue">更新</Tag>
+                        : <Tag color="red">跳过</Tag>,
+                },
+                {
+                  title: '说明',
+                  dataIndex: 'message',
+                  render: (value?: string) => value || '—',
+                },
+              ]}
+            />
+          </>
+        )}
       </Modal>
     </Spin>
   );

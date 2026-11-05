@@ -1,6 +1,7 @@
 import { BadRequestException, Injectable, Logger, NotFoundException } from '@nestjs/common';
 import { PrismaService } from '../../prisma/prisma.service';
 import { currentTenantId } from '../../common/tenant';
+import * as XLSX from 'xlsx';
 import {
   NavigationSettingsDto,
   SessionSecuritySettingsDto,
@@ -9,6 +10,8 @@ import {
   THEME_SCHEME_VALUES,
   TwoFactorPolicyDto,
   TWO_FACTOR_MODES,
+  IFRAME_PAGE_KEY_PATTERN,
+  IFRAME_PAGE_GROUP_PATTERN,
   type ThemeScheme,
   type TwoFactorMode,
 } from './dto';
@@ -17,6 +20,106 @@ import {
 const PUBLIC_PREFIXES = ['public.', 'site.', 'app.'];
 const PROTECTED_PREFIXES = ['webPush.vapid.'];
 const NAVIGATION_SETTING_KEY = 'navigation.layout';
+
+// ── iframe 页面 Excel 批量导入 ──
+// 表头同时接受中文与英文字段名，便于运维直接改模板
+const IFRAME_IMPORT_COLUMNS = [
+  { key: 'key', label: '页面标识', required: true, hint: '小写字母开头，2-40 位，可含数字、下划线、短横线，例如 ops-board' },
+  { key: 'name', label: '页面名称', required: true, hint: '显示在侧边栏的名称，例如 运营看板' },
+  { key: 'url', label: '访问网址', required: true, hint: '必须以 http:// 或 https:// 开头' },
+  { key: 'group', label: '所在分组', required: false, hint: '一级导航 / 实体分组 / 数据看板分组 / 效能分析分组 / HRMS 分组 / 工作协作分组 / 管理分组，留空为一级导航' },
+  { key: 'sortOrder', label: '排序', required: false, hint: '数字，越小越靠前；留空自动排到分组末尾' },
+  { key: 'icon', label: '图标', required: false, hint: '链接 / 地球 / 文件 / 应用 / 看板，留空为地球' },
+  { key: 'enabled', label: '是否启用', required: false, hint: '是 / 否，留空为是' },
+  { key: 'accessMode', label: '访问范围', required: false, hint: '全部 / 管理员 / 指定角色，留空为全部' },
+  { key: 'allowedRoles', label: '允许角色', required: false, hint: '访问范围为「指定角色」时填写，多个用逗号分隔，可填角色名称或标识' },
+  { key: 'allowFullscreen', label: '允许全屏', required: false, hint: '是 / 否，留空为是' },
+  { key: 'sandbox', label: '沙箱模式', required: false, hint: '是 / 否，留空为否' },
+  { key: 'compatibilityMode', label: '兼容模式', required: false, hint: '是 / 否，留空为否；目标站点拒绝 iframe 时开启' },
+] as const;
+
+// 内置分组（导航默认就有的），label 与前端分组选项保持一致
+const IFRAME_BUILTIN_GROUPS: Array<{ key: string; label: string }> = [
+  { key: 'root', label: '一级导航' },
+  { key: 'entities', label: '实体分组' },
+  { key: 'bi', label: '数据看板' },
+  { key: 'analysis', label: '效能分析' },
+  { key: 'hrms', label: 'HRMS' },
+  { key: 'collab', label: '工作协作' },
+  { key: 'admin', label: '管理' },
+];
+
+// 常见写法归一：模板说明里用过「xxx分组」，用户也可能照抄
+const IFRAME_GROUP_ALIASES: Record<string, string> = {
+  '一级导航': 'root',
+  '根导航': 'root',
+  '实体分组': 'entities',
+  '数据看板分组': 'bi',
+  '看板分组': 'bi',
+  '效能分析分组': 'analysis',
+  'HRMS 分组': 'hrms',
+  'HRMS分组': 'hrms',
+  '人事分组': 'hrms',
+  '工作协作分组': 'collab',
+  '管理分组': 'admin',
+};
+
+/**
+ * 当前系统真实可用的分组：内置分组 + 导航里用户自己加的分组（group-xxx）。
+ * 模板按这份清单生成，导入时也只认这些，避免页面挂到不存在或已删除的分组下。
+ */
+function buildIframeGroupCatalog(settings: { items?: Array<{ key: string; label?: string }> }) {
+  const catalog = [...IFRAME_BUILTIN_GROUPS];
+  const seen = new Set(catalog.map((group) => group.key));
+  for (const item of settings.items ?? []) {
+    const key = String(item.key ?? '');
+    if (!key.startsWith('group-')) continue;
+    const groupKey = key.slice('group-'.length);
+    if (!groupKey || seen.has(groupKey)) continue;
+    seen.add(groupKey);
+    catalog.push({ key: groupKey, label: item.label || groupKey });
+  }
+  return catalog;
+}
+
+/** 归一化分组写法：去空格、转小写，便于「孚德客服登记表」与「孚德 客服登记表」都能匹配 */
+function normalizeGroupToken(value: string): string {
+  return String(value ?? '').replace(/\s+/g, '').toLowerCase();
+}
+
+const IFRAME_ICON_ALIASES: Record<string, string> = {
+  '链接': 'link',
+  'link': 'link',
+  '地球': 'global',
+  '全球': 'global',
+  'global': 'global',
+  '文件': 'file',
+  'file': 'file',
+  '应用': 'app',
+  'app': 'app',
+  '看板': 'dashboard',
+  'dashboard': 'dashboard',
+};
+
+const IFRAME_ACCESS_ALIASES: Record<string, string> = {
+  '全部': 'all',
+  '所有人': 'all',
+  'all': 'all',
+  '管理员': 'admin',
+  'admin': 'admin',
+  '指定角色': 'roles',
+  '按角色': 'roles',
+  'roles': 'roles',
+};
+
+/** 是/否 解析：留空走默认值，无法识别时报错由调用方处理 */
+function parseChineseBoolean(value: unknown, fallback: boolean): boolean | null {
+  const text = String(value ?? '').trim().toLowerCase();
+  if (!text) return fallback;
+  if (['是', 'y', 'yes', 'true', '1', '启用', '开启', '开'].includes(text)) return true;
+  if (['否', 'n', 'no', 'false', '0', '停用', '关闭', '关'].includes(text)) return false;
+  return null;
+}
 const SESSION_SECURITY_SETTING_KEY = 'security.session';
 const TWO_FACTOR_SETTING_KEY = 'security.twoFactor';
 const THEME_SETTING_KEY = 'site.theme';
@@ -249,6 +352,313 @@ export class SettingsService {
       copyrightStatementContent: navigation.copyrightStatementContent || '',
       copyright: navigation.copyright || '',
     };
+  }
+
+  /** iframe 页面导入模板：表头 + 填写说明两个工作表 */
+  async getIframeImportTemplate(): Promise<{
+    filename: string;
+    content: Buffer;
+    mimeType: string;
+  }> {
+    const settings = await this.getNavigationSettings();
+    const groups = buildIframeGroupCatalog(settings);
+    const groupLabels = groups.map((group) => group.label).join(' / ');
+    const workbook = XLSX.utils.book_new();
+    const sheet = XLSX.utils.aoa_to_sheet([
+      IFRAME_IMPORT_COLUMNS.map((column) => column.label),
+    ]);
+    sheet['!cols'] = IFRAME_IMPORT_COLUMNS.map((column) => ({
+      wch: Math.max(14, column.label.length * 2 + 6),
+    }));
+    // 冻结首行，方便逐行填写
+    sheet['!freeze'] = { xSplit: '0', ySplit: '1' };
+    XLSX.utils.book_append_sheet(workbook, sheet, 'iframe页面');
+
+    const guideRows = [
+      ['字段', '是否必填', '填写说明'],
+      ...IFRAME_IMPORT_COLUMNS.map((column) => [
+        column.label,
+        column.required ? '必填' : '选填',
+        column.key === 'group'
+          ? `可填分组名称或分组标识，留空为一级导航。当前可用：${groupLabels}（标识：${groups.map((group) => group.key).join(' / ')}）`
+          : column.hint,
+      ]),
+      [],
+      ['导入规则', '', '按「页面标识」匹配：已存在则更新该项配置，不存在则新增'],
+      ['导入规则', '', '同一文件内页面标识重复时，后面的行会覆盖前面的行'],
+      ['导入规则', '', '校验不通过的行会被跳过，导入结果里会列出原因'],
+      ['示例', '', 'ops-board | 运营看板 | https://bi.example.com/dashboard | 数据看板分组 | 10 | 看板 | 是 | 全部 | | 是 | 否 | 否'],
+    ];
+    const guide = XLSX.utils.aoa_to_sheet(guideRows);
+    guide['!cols'] = [{ wch: 14 }, { wch: 10 }, { wch: 90 }];
+    XLSX.utils.book_append_sheet(workbook, guide, '填写说明');
+
+    // 第三张表：当前分组清单，直接复制到「所在分组」列即可
+    const groupSheet = XLSX.utils.aoa_to_sheet([
+      ['分组标识', '分组名称（可直接填这一列）'],
+      ...groups.map((group) => [group.key, group.label]),
+    ]);
+    groupSheet['!cols'] = [{ wch: 26 }, { wch: 32 }];
+    XLSX.utils.book_append_sheet(workbook, groupSheet, '可选分组');
+
+    const content = XLSX.write(workbook, { type: 'buffer', bookType: 'xlsx' }) as Buffer;
+    return {
+      filename: 'iframe页面_导入模板.xlsx',
+      content,
+      mimeType: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
+    };
+  }
+
+  /**
+   * 批量导入 iframe 页面配置。
+   * 以「页面标识」为唯一键：存在则更新，不存在则新增，校验失败逐行跳过并给出原因。
+   */
+  async importIframePages(buffer: Buffer): Promise<{
+    total: number;
+    created: number;
+    updated: number;
+    skipped: number;
+    rows: Array<{
+      row: number;
+      key: string;
+      name: string;
+      action: 'created' | 'updated' | 'skipped';
+      message?: string;
+    }>;
+  }> {
+    let workbook: ReturnType<typeof XLSX.read>;
+    try {
+      workbook = XLSX.read(buffer, { type: 'buffer' });
+    } catch {
+      throw new BadRequestException('无法解析该文件，请使用 .xlsx 或 .xls 格式');
+    }
+    const sheetName = workbook.SheetNames[0];
+    const sheet = sheetName ? workbook.Sheets[sheetName] : undefined;
+    if (!sheet) throw new BadRequestException('Excel 中没有可读取的工作表');
+
+    const rawRows = XLSX.utils.sheet_to_json<Record<string, unknown>>(sheet, {
+      defval: '',
+      raw: false,
+    });
+    if (!rawRows.length) throw new BadRequestException('Excel 中没有数据行');
+
+    const settings = await this.getNavigationSettings();
+    const pages = [...(settings.iframePages ?? [])];
+
+    // 角色名称 / 标识 → 角色标识（iframe 配置里存的是 role.name）
+    const roles = await this.prisma.role.findMany({ select: { name: true, label: true } });
+    const roleAlias = new Map<string, string>();
+    for (const role of roles) {
+      roleAlias.set(role.name.toLowerCase(), role.name);
+      if (role.label) roleAlias.set(role.label.toLowerCase(), role.name);
+    }
+
+    const maxSortByGroup = new Map<string, number>();
+    for (const page of pages) {
+      maxSortByGroup.set(
+        page.group,
+        Math.max(maxSortByGroup.get(page.group) ?? -10, Number(page.sortOrder) || 0),
+      );
+    }
+
+    // 分组索引：标识与名称都能匹配；历史模板里的「xxx分组」写法也兼容
+    const groups = buildIframeGroupCatalog(settings);
+    const groupLabels = groups.map((group) => group.label).join(' / ');
+    const groupIndex = new Map<string, string>();
+    for (const group of groups) {
+      groupIndex.set(normalizeGroupToken(group.key), group.key);
+      groupIndex.set(normalizeGroupToken(group.label), group.key);
+    }
+    for (const [alias, groupKey] of Object.entries(IFRAME_GROUP_ALIASES)) {
+      groupIndex.set(normalizeGroupToken(alias), groupKey);
+    }
+
+    const rows: Array<{
+      row: number;
+      key: string;
+      name: string;
+      action: 'created' | 'updated' | 'skipped';
+      message?: string;
+    }> = [];
+    let created = 0;
+    let updated = 0;
+    let skipped = 0;
+
+    rawRows.forEach((raw, index) => {
+      const rowNo = index + 2;
+      // 表头兼容中英文
+      const pick = (...names: string[]): string => {
+        for (const name of names) {
+          const value = raw[name];
+          if (value !== undefined && value !== null && String(value).trim() !== '') {
+            return String(value).trim();
+          }
+        }
+        return '';
+      };
+
+      const rawKey = pick('页面标识', 'key', '标识');
+      const name = pick('页面名称', 'name', '名称');
+      const rawUrl = pick('访问网址', 'url', '网址', '地址');
+      const groupRaw = pick('所在分组', 'group', '分组');
+      const sortRaw = pick('排序', 'sortOrder');
+      const iconRaw = pick('图标', 'icon');
+      const enabledRaw = pick('是否启用', 'enabled', '启用');
+      const accessRaw = pick('访问范围', 'accessMode');
+      const rolesRaw = pick('允许角色', 'allowedRoles');
+      const fullscreenRaw = pick('允许全屏', 'allowFullscreen');
+      const sandboxRaw = pick('沙箱模式', 'sandbox');
+      const compatRaw = pick('兼容模式', 'compatibilityMode');
+
+      const fail = (message: string) => {
+        skipped += 1;
+        rows.push({ row: rowNo, key, name, action: 'skipped', message });
+      };
+
+      if (!name) {
+        fail('页面名称为必填项');
+        return;
+      }
+      if (name.length > 50) {
+        fail('页面名称不能超过 50 个字符');
+        return;
+      }
+      if (!rawUrl) {
+        fail('访问网址为必填项');
+        return;
+      }
+
+      // 标识容错：大写/空格/中文符号自动规范成合法标识，而不是整行丢弃
+      const notes: string[] = [];
+      let key = String(rawKey ?? '')
+        .trim()
+        .toLowerCase()
+        .replace(/[^a-z0-9_-]+/g, '-')
+        .replace(/-{2,}/g, '-')
+        .replace(/^-+|-+$/g, '');
+      if (!key) {
+        fail('页面标识为必填项：小写字母开头，可用数字、下划线、短横线，例如 ops-board');
+        return;
+      }
+      if (!/^[a-z]/.test(key)) key = `page-${key}`;
+      key = key.slice(0, 40).replace(/-+$/, '');
+      if (!IFRAME_PAGE_KEY_PATTERN.test(key)) {
+        fail(`页面标识「${rawKey}」规范化后仍不合法（需小写字母开头，2-40 位）`);
+        return;
+      }
+      if (rawKey && rawKey !== key) notes.push(`标识已规范为「${key}」`);
+
+      // 网址容错：漏写协议时自动补 https://
+      let url = String(rawUrl).trim();
+      if (!/^[a-z][a-z0-9+.-]*:\/\//i.test(url) && /^[\w-]+(\.[\w-]+)+/.test(url)) {
+        notes.push('网址已补全为 https://');
+        url = `https://${url}`;
+      }
+      if (!/^https?:\/\/[^\s]+$/i.test(url)) {
+        fail(`访问网址「${rawUrl}」不合法，必须以 http:// 或 https:// 开头`);
+        return;
+      }
+
+      // 分组：按当前系统真实分组匹配（标识或名称都认），不存在则拒绝并列出可用值
+      const groupToken = normalizeGroupToken(groupRaw);
+      let group = 'root';
+      if (groupToken) {
+        const matched = groupIndex.get(groupToken);
+        if (matched) {
+          group = matched;
+        } else {
+          fail(
+            `所在分组「${groupRaw}」不存在。可用：${groupLabels}（也可填分组标识，如 ${groups[0]?.key ?? 'root'}）`,
+          );
+          return;
+        }
+      }
+
+      const icon = iconRaw ? IFRAME_ICON_ALIASES[iconRaw] ?? iconRaw.toLowerCase() : 'global';
+      if (!['link', 'global', 'file', 'app', 'dashboard'].includes(icon)) {
+        fail(`图标「${iconRaw}」无法识别，可用：链接 / 地球 / 文件 / 应用 / 看板`);
+        return;
+      }
+
+      const enabled = parseChineseBoolean(enabledRaw, true);
+      const allowFullscreen = parseChineseBoolean(fullscreenRaw, true);
+      const sandbox = parseChineseBoolean(sandboxRaw, false);
+      const compatibilityMode = parseChineseBoolean(compatRaw, false);
+      if (enabled === null || allowFullscreen === null || sandbox === null || compatibilityMode === null) {
+        fail('是否启用 / 允许全屏 / 沙箱模式 / 兼容模式 只能填「是」或「否」');
+        return;
+      }
+
+      const accessMode = accessRaw ? IFRAME_ACCESS_ALIASES[accessRaw] ?? accessRaw.toLowerCase() : 'all';
+      if (!['all', 'admin', 'roles'].includes(accessMode)) {
+        fail(`访问范围「${accessRaw}」无法识别，可用：全部 / 管理员 / 指定角色`);
+        return;
+      }
+      let allowedRoles: string[] = [];
+      if (accessMode === 'roles') {
+        const parts = rolesRaw.split(/[,，;；\s]+/).map((item) => item.trim()).filter(Boolean);
+        const unknown: string[] = [];
+        allowedRoles = parts.map((part) => {
+          const resolved = roleAlias.get(part.toLowerCase());
+          if (!resolved) unknown.push(part);
+          return resolved ?? '';
+        }).filter(Boolean);
+        if (unknown.length) {
+          fail(`允许角色中这些角色不存在：${unknown.join('、')}`);
+          return;
+        }
+        if (!allowedRoles.length) {
+          fail('访问范围为「指定角色」时必须填写允许角色');
+          return;
+        }
+      }
+
+      let sortOrder: number;
+      if (sortRaw) {
+        const parsed = Number(sortRaw);
+        if (!Number.isFinite(parsed)) {
+          fail('排序必须是数字');
+          return;
+        }
+        sortOrder = Math.max(-1000, Math.min(1000, Math.round(parsed)));
+      } else {
+        sortOrder = (maxSortByGroup.get(group) ?? -10) + 10;
+      }
+      maxSortByGroup.set(group, Math.max(maxSortByGroup.get(group) ?? -10, sortOrder));
+
+      const nextPage = {
+        key,
+        name,
+        url,
+        icon: icon as 'link' | 'global' | 'file' | 'app' | 'dashboard',
+        group,
+        sortOrder,
+        enabled,
+        adminOnly: accessMode === 'admin',
+        accessMode: accessMode as 'all' | 'admin' | 'roles',
+        allowedRoles,
+        sandbox,
+        allowFullscreen,
+        compatibilityMode,
+      };
+
+      const existingIndex = pages.findIndex((page) => page.key === key);
+      if (existingIndex >= 0) {
+        pages[existingIndex] = { ...pages[existingIndex], ...nextPage };
+        updated += 1;
+        rows.push({ row: rowNo, key, name, action: 'updated', message: notes.join('；') || undefined });
+      } else {
+        pages.push(nextPage);
+        created += 1;
+        rows.push({ row: rowNo, key, name, action: 'created', message: notes.join('；') || undefined });
+      }
+    });
+
+    if (created || updated) {
+      await this.updateNavigationSettings({ ...settings, iframePages: pages });
+    }
+
+    return { total: rawRows.length, created, updated, skipped, rows };
   }
 
   async getNavigationSettings(): Promise<NavigationSettingsDto> {
