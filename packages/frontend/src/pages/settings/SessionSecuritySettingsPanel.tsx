@@ -16,6 +16,7 @@ const DEFAULTS: SessionSecuritySettings = {
   idleLogoutEnabled: true,
   idleTimeoutMinutes: 30,
   allowExternalPasswordLogin: false,
+  maxDevicesPerUser: 0,
 };
 
 export default function SessionSecuritySettingsPanel() {
