@@ -375,6 +375,22 @@ export class AttachmentsService {
     return result;
   }
 
+  /**
+   * 培训课时 HTML 课件（<iframe src> 无法携带 JWT，同视频走公开端点；
+   * 附件 ID 本身即随机凭证，仅允许挂到课时上的 text/html 附件）
+   */
+  async getTrainingDocPath(id: string) {
+    const result = await this.getFilePath(id);
+    if (result.attachment.relatedEntityType !== 'TrainingLesson') {
+      throw new NotFoundException('课时课件不存在');
+    }
+    const mime = (result.attachment.mimeType ?? '').toLowerCase();
+    if (!mime.includes('html')) {
+      throw new BadRequestException('该附件不是 HTML 课件');
+    }
+    return result;
+  }
+
   // 删除附件 (同时删除物理文件)
   async remove(id: string, user: AuthenticatedUser) {
     const attachment = await this.findOne(id);

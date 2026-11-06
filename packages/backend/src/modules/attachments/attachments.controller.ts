@@ -67,6 +67,19 @@ export class AttachmentsController {
     });
   }
 
+  @Public()
+  @Get('training-doc/:id')
+  @ApiOperation({ summary: '公开读取培训课时 HTML 课件（iframe 嵌入播放，保留原始交互）' })
+  async trainingDoc(@Param('id') id: string, @Res() res: Response) {
+    const { absolutePath, attachment } =
+      await this.attachmentsService.getTrainingDocPath(id);
+    res.setHeader('Content-Type', 'text/html; charset=utf-8');
+    res.setHeader('Cache-Control', 'private, max-age=3600');
+    res.sendFile(absolutePath, (err) => {
+      if (err && !res.headersSent) res.status(404).end();
+    });
+  }
+
   @Post('upload')
   @ApiOperation({ summary: '上传单个文件' })
   @ApiConsumes('multipart/form-data')

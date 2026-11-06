@@ -620,6 +620,13 @@ const VIDEO_SOURCE_LABEL: Record<string, string> = {
   api: '接口',
 };
 
+/** 整份 HTML 课件页的标记格式：<!--servhub-htmldoc:附件ID--> */
+const HTMLDOC_PREFIX = '<!--servhub-htmldoc:';
+const HTMLDOC_SUFFIX = '-->';
+const isHtmlDocSlide = (entry: string) => entry.startsWith(HTMLDOC_PREFIX) && entry.endsWith(HTMLDOC_SUFFIX);
+const htmlDocId = (entry: string) => entry.slice(HTMLDOC_PREFIX.length, entry.length - HTMLDOC_SUFFIX.length);
+const IS_FULL_HTML_DOC = /<!doctype\s+html|<html[\s>]/i;
+
 /**
  * 把上传的 HTML 文件转成一页幻灯片：
  * 提取 <style> 内联到页首（导出的 HTML 样式都在 head 里），取 <body> 内容，
@@ -696,6 +703,7 @@ function LessonDrawer({ course, onClose, onChanged }: { course: TrainingAdminCou
   const [previewKey, setPreviewKey] = useState(0);
   const [slides, setSlides] = useState<string[]>([]);
   const [slidesLoading, setSlidesLoading] = useState(false);
+  const [uploadingDoc, setUploadingDoc] = useState(false);
   const [form] = Form.useForm();
 
   if (!course) return <Drawer open={false} onClose={onClose} />;
@@ -1256,6 +1264,25 @@ function LessonDrawer({ course, onClose, onChanged }: { course: TrainingAdminCou
                 extra={
                   <Space size={6} wrap>
                     <Upload
+                      accept=".html,.htm"
+                      showUploadList={false}
+                      disabled={uploadingDoc}
+                      beforeUpload={(file) => {
+                        setUploadingDoc(true);
+                        attachmentsApi
+                          .upload(file as File, 'TrainingLesson', editing?.id ?? course.id)
+                          .then((att) => {
+                            setSlides((prev) => [...prev, `${HTMLDOC_PREFIX}${att.id}${HTMLDOC_SUFFIX}`]);
+                            message.success('HTML 课件已上传，将整份嵌入播放');
+                          })
+                          .catch(() => message.error('课件上传失败，请检查文件大小限制'))
+                          .finally(() => setUploadingDoc(false));
+                        return false;
+                      }}
+                    >
+                      <Button size="small" icon={<UploadOutlined />} loading={uploadingDoc}>上传整份 HTML 课件</Button>
+                    </Upload>
+                    <Upload
                       multiple
                       accept=".html,.htm"
                       showUploadList={false}
@@ -1265,11 +1292,29 @@ function LessonDrawer({ course, onClose, onChanged }: { course: TrainingAdminCou
                           void (async () => {
                             try {
                               const pages: string[] = [];
+                              let skippedDocs = 0;
                               for (const f of fileList) {
-                                pages.push(await readHtmlFile(f as File));
+                                const raw = await new Promise<string>((resolve, reject) => {
+                                  const reader = new FileReader();
+                                  reader.onload = () => resolve(String(reader.result ?? ''));
+                                  reader.onerror = () => reject(reader.error);
+                                  reader.readAsText(f as File, 'utf-8');
+                                });
+                                // 完整 HTML 课件（自带翻页/缩放）必须走附件嵌入，拆页会丢失交互
+                                if (IS_FULL_HTML_DOC.test(raw)) {
+                                  skippedDocs += 1;
+                                  continue;
+                                }
+                                pages.push(extractSlideHtml(raw));
                               }
-                              setSlides((prev) => [...prev, ...pages]);
-                              message.success(`已从 HTML 文件导入 ${pages.length} 页`);
+                              if (pages.length) setSlides((prev) => [...prev, ...pages]);
+                              if (skippedDocs > 0) {
+                                message.warning(
+                                  `${skippedDocs} 个完整 HTML 课件已跳过：请用「上传整份 HTML 课件」导入，才能保留翻页交互`,
+                                );
+                              } else if (pages.length) {
+                                message.success(`已从 HTML 文件导入 ${pages.length} 页`);
+                              }
                             } catch {
                               message.error('导入 HTML 文件失败');
                             }
@@ -1320,12 +1365,31 @@ function LessonDrawer({ course, onClose, onChanged }: { course: TrainingAdminCou
                       </Space>
                     }
                   >
-                    <Input.TextArea
-                      value={html}
-                      onChange={(e) => setSlides((prev) => prev.map((v, i) => (i === idx ? e.target.value : v)))}
-                      autoSize={{ minRows: 4, maxRows: 14 }}
-                      placeholder={'<h2>页面标题</h2>\n<ul><li>要点一</li><li>要点二</li></ul>\n<img src="https://..." style="max-width:100%" />'}
-                    />
+                    {isHtmlDocSlide(html) ? (
+                      <>
+                        <iframe
+                          title={`课件预览 ${idx + 1}`}
+                          src={`/api/attachments/training-doc/${htmlDocId(html)}`}
+                          style={{
+                            width: '100%',
+                            height: 240,
+                            border: '1px solid var(--servhub-divider, #eee)',
+                            borderRadius: 6,
+                            background: '#fff',
+                          }}
+                        />
+                        <Typography.Text type="secondary" style={{ fontSize: 12, display: 'block', marginTop: 6 }}>
+                          整份 HTML 课件（附件 {htmlDocId(html)}），学员端原样嵌入播放，保留课件自带的翻页与缩放。
+                        </Typography.Text>
+                      </>
+                    ) : (
+                      <Input.TextArea
+                        value={html}
+                        onChange={(e) => setSlides((prev) => prev.map((v, i) => (i === idx ? e.target.value : v)))}
+                        autoSize={{ minRows: 4, maxRows: 14 }}
+                        placeholder={'<h2>页面标题</h2>\n<ul><li>要点一</li><li>要点二</li></ul>\n<img src="https://..." style="max-width:100%" />'}
+                      />
+                    )}
                   </Card>
                 ))}
               </Card>

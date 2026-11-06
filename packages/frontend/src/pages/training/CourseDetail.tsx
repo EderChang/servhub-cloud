@@ -20,6 +20,7 @@ import {
   VideoCameraOutlined,
 } from '@ant-design/icons';
 import { trainingApi, type TrainingCourseCommentItem, type TrainingCourseDetail, type TrainingLessonItem } from '../../api';
+import { useAuthStore } from '../../stores/auth';
 import { BADGE_NAME_MAP, KIND_LABELS, LEVEL_NAMES, celebrateBadges } from './shared';
 import TrainingVideoPlayer from './TrainingVideoPlayer';
 import { CourseIcon } from './course-icons';
@@ -47,6 +48,8 @@ function fmtSec(total: number): string {
 export default function CourseDetail() {
   const { id } = useParams<{ id: string }>();
   const navigate = useNavigate();
+  const user = useAuthStore((state) => state.user);
+  const watermarkName = `${user?.lastName ?? ''}${user?.firstName ?? ''}` || user?.username || '';
   const [course, setCourse] = useState<TrainingCourseDetail | null>(null);
   const [loading, setLoading] = useState(true);
   const [activeId, setActiveId] = useState<string | null>(null);
@@ -348,7 +351,7 @@ export default function CourseDetail() {
               {/* HTML PPT：逐页幻灯片放映 */}
               {active.kind === 'slides' && (
                 active.content.trim() ? (
-                  <SlidesViewer content={active.content} />
+                  <SlidesViewer content={active.content} watermarkText={watermarkName} />
                 ) : (
                   <Alert
                     style={{ marginBottom: 16 }}
@@ -525,18 +528,35 @@ function AudioLessonPlayer({ lessonId, onEnded }: { lessonId: string; onEnded?: 
 }
 
 
+/** 整份 HTML 课件页标记（与 TrainingAdmin.tsx 保持一致） */
+const HTMLDOC_PREFIX = '<!--servhub-htmldoc:';
+const HTMLDOC_SUFFIX = '-->';
+type SlidePage = { type: 'html'; html: string } | { type: 'doc'; attachmentId: string };
+
+function parseSlidePage(entry: string): SlidePage | null {
+  if (entry.startsWith(HTMLDOC_PREFIX) && entry.endsWith(HTMLDOC_SUFFIX)) {
+    const attachmentId = entry.slice(HTMLDOC_PREFIX.length, entry.length - HTMLDOC_SUFFIX.length);
+    return attachmentId ? { type: 'doc', attachmentId } : null;
+  }
+  return entry.trim() ? { type: 'html', html: entry } : null;
+}
+
 /** HTML PPT 放映器：逐页渲染幻灯片，支持左右方向键 / 按钮 / 进度点翻页 */
-function SlidesViewer({ content }: { content: string }) {
-  const slides = useMemo(() => {
+function SlidesViewer({ content, watermarkText }: { content: string; watermarkText: string }) {
+  const slides = useMemo<SlidePage[]>(() => {
+    let entries: string[];
     try {
       const parsed = JSON.parse(content) as unknown;
       if (Array.isArray(parsed)) {
-        return parsed.filter((x): x is string => typeof x === 'string' && x.trim().length > 0);
+        entries = parsed.filter((x): x is string => typeof x === 'string' && x.trim().length > 0);
+      } else {
+        entries = [content];
       }
     } catch {
       // 非 JSON：按单页 HTML 兼容旧数据
+      entries = [content];
     }
-    return content.trim() ? [content] : [];
+    return entries.map(parseSlidePage).filter((x): x is SlidePage => x !== null);
   }, [content]);
 
   const [idx, setIdx] = useState(0);
@@ -559,30 +579,70 @@ function SlidesViewer({ content }: { content: string }) {
   }, [idx, total]);
 
   if (total === 0) return null;
-  const html = slides[Math.min(idx, total - 1)] ?? '';
-  const isHtml = /<\w+[^>]*>/.test(html);
+  const page = slides[Math.min(idx, total - 1)];
 
   return (
     <div style={{ marginBottom: 16 }}>
-      <div
-        style={{
-          border: '1px solid var(--servhub-divider, #f0f0f0)',
-          borderRadius: 10,
-          background: '#fff',
-          minHeight: 320,
-          padding: '28px 36px',
-          display: 'flex',
-          alignItems: 'center',
-          justifyContent: 'center',
-          overflow: 'auto',
-        }}
-      >
+      {page.type === 'doc' ? (
+        /* 整份 HTML 课件：iframe 原样嵌入，保留课件自带的翻页/缩放/动画 */
         <div
-          className="rich-text-content"
-          style={{ width: '100%' }}
-          {...(isHtml ? { dangerouslySetInnerHTML: { __html: html } } : { children: html })}
-        />
-      </div>
+          style={{
+            position: 'relative',
+            border: '1px solid var(--servhub-divider, #f0f0f0)',
+            borderRadius: 10,
+            background: '#fff',
+            aspectRatio: '16 / 9',
+            maxHeight: 'calc(100dvh - 260px)',
+            minHeight: 320,
+            overflow: 'hidden',
+          }}
+        >
+          <iframe
+            key={page.attachmentId}
+            title={`HTML 课件 ${idx + 1}`}
+            src={`/api/attachments/training-doc/${page.attachmentId}`}
+            allowFullScreen
+            style={{ position: 'absolute', inset: 0, width: '100%', height: '100%', border: 0, display: 'block' }}
+          />
+          {/* 防拷贝水印：学习人 + 日期 */}
+          <div style={{ position: 'absolute', top: 0, left: 0, right: 0, pointerEvents: 'none', zIndex: 6 }}>
+            <div
+              style={{
+                margin: '8px 10px',
+                display: 'flex',
+                justifyContent: 'space-between',
+                fontSize: 12,
+                color: 'rgba(0,0,0,0.28)',
+              }}
+            >
+              <span>{watermarkText}</span>
+              <span>{new Date().toLocaleDateString('zh-CN')}</span>
+            </div>
+          </div>
+        </div>
+      ) : (
+        <div
+          style={{
+            border: '1px solid var(--servhub-divider, #f0f0f0)',
+            borderRadius: 10,
+            background: '#fff',
+            minHeight: 320,
+            padding: '28px 36px',
+            display: 'flex',
+            alignItems: 'center',
+            justifyContent: 'center',
+            overflow: 'auto',
+          }}
+        >
+          <div
+            className="rich-text-content"
+            style={{ width: '100%' }}
+            {...(/<\w+[^>]*>/.test(page.html)
+              ? { dangerouslySetInnerHTML: { __html: page.html } }
+              : { children: page.html })}
+          />
+        </div>
+      )}
 
       {/* 翻页控制条 */}
       <div
