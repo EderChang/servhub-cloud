@@ -22,9 +22,11 @@ if (typeof echarts?.registerTheme === 'function') {
   echarts.registerTheme('servhub-dark', echartsDarkTheme);
 }
 
-// 统一字体栈（系统字体，无内嵌/无 @font-face）
+// 统一字体栈（系统字体，无内嵌/无 @font-face）：
+// 苹果 → 苹方-简；Windows → 微软雅黑；Linux/Android → 思源黑体。
+// 不放 -apple-system / Segoe UI，避免英文数字与中文用两种字体。
 const SERVHUB_FONT_FAMILY =
-  '-apple-system, BlinkMacSystemFont, "PingFang SC", "Microsoft YaHei", "Segoe UI", "Helvetica Neue", Arial, sans-serif';
+  '"PingFang SC", "Microsoft YaHei", "微软雅黑", "Noto Sans CJK SC", "Source Han Sans SC", "Hiragino Sans GB", "Heiti SC", Arial, sans-serif';
 
 /**
  * Meta 设计语言的 antd 令牌。

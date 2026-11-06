@@ -198,9 +198,11 @@
 }
 
 .bi-v2-chart-body {
-  flex: 1;
+  /* flex:1 的 basis 会覆盖固定 height，之前在 grid 里被压成一条缝。
+     改成按内容撑开 + 视口自适应最小高度，面板同排再拉伸对齐。 */
+  flex: 1 1 auto;
   min-width: 0;
-  height: 300px;
+  min-height: clamp(240px, 32vh, 380px);
   display: flex;
 }
 

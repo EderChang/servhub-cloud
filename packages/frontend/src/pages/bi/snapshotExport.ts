@@ -69,7 +69,7 @@ export function exportDashboardSnapshot(
 <style>
 ${documentStyles}
 html,body{margin:0;min-width:${sourceWidth}px;background:#f0f2f5;overflow:auto}
-body{padding:16px;font-family:-apple-system,BlinkMacSystemFont,"Segoe UI","PingFang SC","Microsoft YaHei",sans-serif}
+body{padding:16px;font-family:"PingFang SC","Microsoft YaHei","微软雅黑","Noto Sans CJK SC","Source Han Sans SC",Arial,sans-serif}
 .bi-dashboard-page,.bi-v2-page{min-height:0!important;margin:0 auto;animation:none!important}
 .bi-dashboard-page::before{display:none!important}
 .dashboard-widget-shell{animation:none!important}

@@ -219,7 +219,7 @@ export default function AnalysisDashboard() {
 <style>
 ${documentStyles}
 html,body{margin:0;min-width:${width}px;background:#f0f2f5;overflow:auto}
-body{padding:16px;font-family:-apple-system,BlinkMacSystemFont,"Segoe UI","PingFang SC","Microsoft YaHei",sans-serif}
+body{padding:16px;font-family:"PingFang SC","Microsoft YaHei","微软雅黑","Noto Sans CJK SC","Source Han Sans SC",Arial,sans-serif}
 .ant-tabs-nav{pointer-events:none!important}
 .ant-tabs-tab{pointer-events:none!important}
 .ant-table-cell{pointer-events:none!important}

@@ -586,7 +586,8 @@ html[data-theme='dark'] .wb-note--pink {
 
 .wb-subquote__mark {
   color: var(--servhub-primary, #4285f4);
-  font-family: Georgia, 'Times New Roman', serif;
+  /* 全站统一无衬线：引号也用苹方 / 雅黑，避免中英混排出现第三种字形 */
+  font-family: var(--servhub-font-sans);
   opacity: 0.45;
 }
 

@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   Alert,
   Button,
@@ -123,6 +123,25 @@ const DEFAULT_PANELS: PanelSetting[] = [
   { key: 'detail', visible: true },
 ];
 
+/**
+ * 恢复本地保存的面板配置：只认当前版本存在的 key，
+ * 旧配置缺面板时补默认，避免升级后整块内容消失。
+ */
+function restorePanels(saved?: Array<{ key: string; visible: boolean }>): PanelSetting[] | null {
+  if (!Array.isArray(saved) || saved.length === 0) return null;
+  const known = new Set(DEFAULT_PANELS.map((panel) => panel.key as string));
+  const list: PanelSetting[] = [];
+  for (const item of saved) {
+    if (!item || !known.has(String(item.key))) continue;
+    list.push({ key: item.key as PanelKey, visible: Boolean(item.visible) });
+  }
+  if (list.length === 0) return null;
+  for (const panel of DEFAULT_PANELS) {
+    if (!list.some((item) => item.key === panel.key)) list.push(panel);
+  }
+  return list;
+}
+
 const PANEL_TYPE_OPTIONS = [
   { value: 'line', label: '折线' },
   { value: 'area', label: '面积' },
@@ -239,6 +258,8 @@ export default function AnalysisView(props: AnalysisViewProps) {
   const [kpiDraft, setKpiDraft] = useState<AnalysisKpiItem[]>([]);
   const [detailColumnSettings, setDetailColumnSettings] = useState<ColumnSetting[] | undefined>(undefined);
   const [detailSort, setDetailSort] = useState<{ key?: string; order?: ColumnSortOrder | null }>({});
+  // 上一次写入本地存储的配置快照，用来区分「用户改动」与「初始化恢复」
+  const savedSnapshotRef = useRef('');
 
   const [sourceModal, setSourceModal] = useState<{
     title: string;
@@ -278,7 +299,49 @@ export default function AnalysisView(props: AnalysisViewProps) {
       key: savedState.detailSortKey,
       order: savedState.detailSortOrder ?? null,
     });
+
+    // 图表配置也自动恢复（面板显隐、趋势指标/图形/分组、结构/排行指标、异常阈值），
+    // 否则用户调完图表，一刷新就被这里的初始化重置回默认值。
+    const restoredPanels = restorePanels(savedState.panels);
+    if (restoredPanels) setPanels(restoredPanels);
+    if (savedState.trendChartType) setTrendChartType(savedState.trendChartType);
+    if (typeof savedState.anomalyThreshold === 'number') {
+      setAnomalyThreshold(savedState.anomalyThreshold);
+    }
+    if (typeof savedState.trendMetric === 'string') setTrendMetric(savedState.trendMetric);
+    if (typeof savedState.groupField === 'string') setGroupField(savedState.groupField);
+    if (typeof savedState.pieMetric === 'string') setPieMetric(savedState.pieMetric);
+    if (typeof savedState.rankMetric === 'string') setRankMetric(savedState.rankMetric);
+    // 让下一轮渲染把恢复后的状态当成「当前快照」，避免立刻回写
+    savedSnapshotRef.current = '';
   }, [dashboardType]);
+
+  // 图表配置改动后自动落盘：刷新 / 重进页面保持上次的分析视图
+  useEffect(() => {
+    const snapshot = JSON.stringify({
+      panels,
+      trendMetric,
+      trendChartType,
+      groupField,
+      pieMetric,
+      rankMetric,
+      anomalyThreshold,
+    });
+    if (savedSnapshotRef.current === snapshot) return;
+    const firstRun = !savedSnapshotRef.current;
+    savedSnapshotRef.current = snapshot;
+    // 首帧只记录不写入：此时初始化 effect 可能还没把本地配置恢复回来
+    if (firstRun) return;
+    writeAnalysisState(dashboardType, {
+      panels: panels.map((panel) => ({ key: panel.key, visible: panel.visible })),
+      trendMetric,
+      trendChartType,
+      groupField,
+      pieMetric,
+      rankMetric,
+      anomalyThreshold,
+    });
+  }, [dashboardType, panels, trendMetric, trendChartType, groupField, pieMetric, rankMetric, anomalyThreshold]);
 
   // 指标一律以当前数据集的真实数值字段为准，预设电商指标只用于继承标题/颜色
   const kpiConfigs = useMemo(

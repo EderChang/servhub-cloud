@@ -2,9 +2,10 @@
 // 在 main.tsx 中通过 echarts.registerTheme('servhub-light'/'servhub-dark', ...) 注册
 // 图表组件使用 init(el, 'servhub-light' | 'servhub-dark') 即可应用
 
-// 统一字体栈（与 main.tsx / design-tokens.css 同源，无内嵌字体）
+// 统一字体栈（与 main.tsx / design-tokens.css 同源，无内嵌字体）：
+// 图表里的坐标轴、图例、tooltip 也用苹方 / 微软雅黑，和页面文字保持一致
 const SERVHUB_FONT_FAMILY =
-  '-apple-system, BlinkMacSystemFont, "PingFang SC", "Microsoft YaHei", "Segoe UI", "Helvetica Neue", Arial, sans-serif';
+  '"PingFang SC", "Microsoft YaHei", "微软雅黑", "Noto Sans CJK SC", "Source Han Sans SC", "Hiragino Sans GB", "Heiti SC", Arial, sans-serif';
 
 export const echartsLightTheme = {
   color: [

@@ -33,6 +33,18 @@ export interface AnalysisState {
   detailColumns?: ColumnSetting[];
   detailSortKey?: string;
   detailSortOrder?: ColumnSortOrder | null;
+  /** 面板显隐与顺序 */
+  panels?: Array<{ key: string; visible: boolean }>;
+  /** 趋势分析：指标 / 图形类型 / 分组 */
+  trendMetric?: string;
+  trendChartType?: 'line' | 'area' | 'bar';
+  groupField?: string;
+  /** 结构分布指标 */
+  pieMetric?: string;
+  /** 主体排行指标 */
+  rankMetric?: string;
+  /** 异常波动阈值（百分比） */
+  anomalyThreshold?: number;
 }
 
 const STATE_KEY_PREFIX = 'bi:analysis:state';
