@@ -1,9 +1,9 @@
 import { ApiProperty } from '@nestjs/swagger';
 import { IsIn, IsOptional } from 'class-validator';
 
-export type ThemeScheme = 'original' | 'current';
+export type ThemeScheme = 'original' | 'current' | 'meta' | 'starbucks';
 
-export const THEME_SCHEME_VALUES: ThemeScheme[] = ['original', 'current'];
+export const THEME_SCHEME_VALUES: ThemeScheme[] = ['original', 'current', 'meta', 'starbucks'];
 
 export class ThemeSettingsDto {
   @ApiProperty({

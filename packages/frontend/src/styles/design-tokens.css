@@ -173,7 +173,7 @@ html[data-scheme='original'] {
   --servhub-divider: #e8e8e8;
 
   --servhub-sidebar: #001529;
-  --servhub-sidebar-foreground: rgba(255, 255, 255, 0.85);
+  --servhub-sidebar-foreground: rgba(255, 255, 255, 0.92);
   --servhub-sidebar-primary: #1677ff;
   --servhub-sidebar-primary-foreground: #ffffff;
   --servhub-sidebar-accent: #1890ff;
@@ -222,7 +222,7 @@ html[data-scheme='original'][data-theme='dark'] {
   --servhub-divider: #303030;
 
   --servhub-sidebar: #001529;
-  --servhub-sidebar-foreground: rgba(255, 255, 255, 0.85);
+  --servhub-sidebar-foreground: rgba(255, 255, 255, 0.92);
   --servhub-sidebar-primary: #1677ff;
   --servhub-sidebar-primary-foreground: #ffffff;
   --servhub-sidebar-accent: #1890ff;
@@ -235,4 +235,209 @@ html[data-scheme='original'][data-theme='dark'] {
   --servhub-shadow-md: 0 3px 6px rgba(0, 0, 0, 0.28);
   --servhub-shadow-lg: 0 6px 16px rgba(0, 0, 0, 0.32);
   --servhub-shadow-xl: 0 8px 24px rgba(0, 0, 0, 0.36);
+}
+
+/* ============================================================
+ * 主题三：Meta — 饱和钴蓝 + 纯黑主行动
+ * 来源：awesome-design-md / design-md/meta/DESIGN.md
+ * ============================================================ */
+html[data-scheme='meta'] {
+  --servhub-primary: #0064e0;
+  --servhub-primary-hover: #0457cb;
+  --servhub-primary-active: #0348a6;
+  --servhub-primary-light: #e5f1fd;
+  --servhub-primary-foreground: #ffffff;
+
+  --servhub-success: #31a24c;
+  --servhub-warning: #f2a918;
+  --servhub-error: #e41e3f;
+  --servhub-info: #0064e0;
+
+  --servhub-chart-1: #0064e0;
+  --servhub-chart-2: #e41e3f;
+  --servhub-chart-3: #31a24c;
+  --servhub-chart-4: #a121ce;
+  --servhub-chart-5: #f2a918;
+
+  --servhub-background: #ffffff;
+  --servhub-foreground: #1c1e21;
+  --servhub-card: #ffffff;
+  --servhub-card-foreground: #1c1e21;
+  --servhub-muted: #f1f4f7;
+  --servhub-muted-foreground: #5d6c7b;
+  --servhub-border: #ced0d4;
+  --servhub-input: #ced0d4;
+  --servhub-ring: #0064e0;
+  --servhub-surface: #ffffff;
+  --servhub-fill: #f1f4f7;
+  --servhub-fill-soft: #f7f9fb;
+  --servhub-fill-info: #e5f1fd;
+  --servhub-divider: #dee3e9;
+
+  --servhub-sidebar: #ffffff;
+  --servhub-sidebar-foreground: #1c1e21;
+  --servhub-sidebar-primary: #0064e0;
+  --servhub-sidebar-primary-foreground: #ffffff;
+  --servhub-sidebar-accent: #e5f1fd;
+  --servhub-sidebar-accent-foreground: #0457cb;
+  --servhub-sidebar-border: #dee3e9;
+  --servhub-sidebar-group-active: #0457cb;
+
+  --servhub-shadow-sm: 0 1px 2px rgba(10, 19, 23, 0.06);
+  --servhub-shadow: 0 1px 3px rgba(10, 19, 23, 0.07);
+  --servhub-shadow-md: 0 4px 12px rgba(10, 19, 23, 0.09);
+  --servhub-shadow-lg: 0 10px 26px rgba(10, 19, 23, 0.1);
+  --servhub-shadow-xl: 0 18px 40px rgba(10, 19, 23, 0.12);
+}
+
+html[data-scheme='meta'][data-theme='dark'] {
+  --servhub-primary: #0091ff;
+  --servhub-primary-hover: #33a7ff;
+  --servhub-primary-active: #0064e0;
+  --servhub-primary-light: #0b2b4d;
+  --servhub-primary-foreground: #ffffff;
+
+  --servhub-success: #45b862;
+  --servhub-warning: #f7b928;
+  --servhub-error: #f0435f;
+  --servhub-info: #0091ff;
+
+  --servhub-chart-1: #0091ff;
+  --servhub-chart-2: #f0435f;
+  --servhub-chart-3: #45b862;
+  --servhub-chart-4: #b968de;
+  --servhub-chart-5: #f7b928;
+
+  --servhub-background: #0a1317;
+  --servhub-foreground: #f5f6f7;
+  --servhub-card: #1c1e21;
+  --servhub-card-foreground: #f5f6f7;
+  --servhub-muted: #2a2d31;
+  --servhub-muted-foreground: #8595a4;
+  --servhub-border: #3a3d42;
+  --servhub-input: #3a3d42;
+  --servhub-ring: #0091ff;
+  --servhub-surface: #1c1e21;
+  --servhub-fill: #1c1e21;
+  --servhub-fill-soft: #121518;
+  --servhub-fill-info: #0b2b4d;
+  --servhub-divider: #2a2d31;
+
+  --servhub-sidebar: #0a1317;
+  --servhub-sidebar-foreground: #f5f6f7;
+  --servhub-sidebar-primary: #0091ff;
+  --servhub-sidebar-primary-foreground: #ffffff;
+  --servhub-sidebar-accent: #0b2b4d;
+  --servhub-sidebar-accent-foreground: #7cc0ff;
+  --servhub-sidebar-border: #2a2d31;
+  --servhub-sidebar-group-active: #7cc0ff;
+
+  --servhub-shadow-sm: 0 1px 2px rgba(0, 0, 0, 0.4);
+  --servhub-shadow: 0 1px 3px rgba(0, 0, 0, 0.45);
+  --servhub-shadow-md: 0 4px 12px rgba(0, 0, 0, 0.5);
+  --servhub-shadow-lg: 0 10px 26px rgba(0, 0, 0, 0.55);
+  --servhub-shadow-xl: 0 18px 40px rgba(0, 0, 0, 0.6);
+}
+
+/* ============================================================
+ * 主题四：Starbucks — 暖奶油画布 + 四层大地绿
+ * 来源：awesome-design-md / design-md/starbucks/DESIGN.md
+ * 不追求克制：深绿侧边栏 + 胶囊按钮 + 金色奖励点缀
+ * ============================================================ */
+html[data-scheme='starbucks'] {
+  --servhub-primary: #00754a;
+  --servhub-primary-hover: #00623e;
+  --servhub-primary-active: #004d31;
+  --servhub-primary-light: #d4e9e2;
+  --servhub-primary-foreground: #ffffff;
+
+  --servhub-success: #00754a;
+  --servhub-warning: #fbbc05;
+  --servhub-error: #c82014;
+  --servhub-info: #006241;
+
+  --servhub-chart-1: #00754a;
+  --servhub-chart-2: #cba258;
+  --servhub-chart-3: #1e3932;
+  --servhub-chart-4: #c82014;
+  --servhub-chart-5: #2b5148;
+
+  --servhub-background: #f2f0eb;
+  --servhub-foreground: rgba(0, 0, 0, 0.87);
+  --servhub-card: #ffffff;
+  --servhub-card-foreground: rgba(0, 0, 0, 0.87);
+  --servhub-muted: #edebe9;
+  --servhub-muted-foreground: rgba(0, 0, 0, 0.58);
+  --servhub-border: #ded9d0;
+  --servhub-input: #d7d2c9;
+  --servhub-ring: #00754a;
+  --servhub-surface: #ffffff;
+  --servhub-fill: #edebe9;
+  --servhub-fill-soft: #f9f9f9;
+  --servhub-fill-info: #d4e9e2;
+  --servhub-divider: #e4e0d8;
+
+  --servhub-sidebar: #1e3932;
+  --servhub-sidebar-foreground: rgba(255, 255, 255, 0.94);
+  --servhub-sidebar-primary: #00754a;
+  --servhub-sidebar-primary-foreground: #ffffff;
+  --servhub-sidebar-accent: #2b5148;
+  --servhub-sidebar-accent-foreground: #d4e9e2;
+  --servhub-sidebar-border: #2b5148;
+  --servhub-sidebar-group-active: #d4e9e2;
+
+  --servhub-shadow-sm: 0 1px 2px rgba(30, 57, 50, 0.06);
+  --servhub-shadow: 0 1px 3px rgba(30, 57, 50, 0.08);
+  --servhub-shadow-md: 0 4px 12px rgba(30, 57, 50, 0.1);
+  --servhub-shadow-lg: 0 8px 24px rgba(30, 57, 50, 0.12);
+  --servhub-shadow-xl: 0 16px 40px rgba(30, 57, 50, 0.14);
+}
+
+html[data-scheme='starbucks'][data-theme='dark'] {
+  --servhub-primary: #2f9e6f;
+  --servhub-primary-hover: #39b37f;
+  --servhub-primary-active: #00754a;
+  --servhub-primary-light: #1f3b33;
+  --servhub-primary-foreground: #ffffff;
+
+  --servhub-success: #39b37f;
+  --servhub-warning: #fbbc05;
+  --servhub-error: #e5544a;
+  --servhub-info: #4db58a;
+
+  --servhub-chart-1: #39b37f;
+  --servhub-chart-2: #d9b978;
+  --servhub-chart-3: #7fb3a0;
+  --servhub-chart-4: #e5544a;
+  --servhub-chart-5: #a8c9bd;
+
+  --servhub-background: #16211d;
+  --servhub-foreground: #f2efe9;
+  --servhub-card: #223330;
+  --servhub-card-foreground: #f2efe9;
+  --servhub-muted: #2a3b36;
+  --servhub-muted-foreground: #9aada6;
+  --servhub-border: #35473f;
+  --servhub-input: #35473f;
+  --servhub-ring: #39b37f;
+  --servhub-surface: #223330;
+  --servhub-fill: #1e2c27;
+  --servhub-fill-soft: #1a2622;
+  --servhub-fill-info: #1f3b33;
+  --servhub-divider: #2a3b36;
+
+  --servhub-sidebar: #121b18;
+  --servhub-sidebar-foreground: #e6e2da;
+  --servhub-sidebar-primary: #39b37f;
+  --servhub-sidebar-primary-foreground: #10201a;
+  --servhub-sidebar-accent: #1f3b33;
+  --servhub-sidebar-accent-foreground: #a8d9c4;
+  --servhub-sidebar-border: #253731;
+  --servhub-sidebar-group-active: #a8d9c4;
+
+  --servhub-shadow-sm: 0 1px 2px rgba(0, 0, 0, 0.35);
+  --servhub-shadow: 0 1px 3px rgba(0, 0, 0, 0.4);
+  --servhub-shadow-md: 0 4px 12px rgba(0, 0, 0, 0.45);
+  --servhub-shadow-lg: 0 8px 24px rgba(0, 0, 0, 0.5);
+  --servhub-shadow-xl: 0 16px 40px rgba(0, 0, 0, 0.55);
 }

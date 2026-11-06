@@ -1038,7 +1038,7 @@ export const sessionsApi = {
     }),
 };
 
-export type ThemeScheme = 'original' | 'current';
+export type ThemeScheme = 'original' | 'current' | 'meta' | 'starbucks';
 
 /** 两步验证策略（管理员配置） */
 export interface TwoFactorPolicy {

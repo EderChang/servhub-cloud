@@ -8,7 +8,7 @@ import 'dayjs/locale/zh-cn';
 import App from './App';
 import './styles/design-tokens.css';
 import './index.css';
-import { useThemeStore, type ThemeScheme } from './stores/theme';
+import { useThemeStore, normalizeScheme, type ThemeScheme } from './stores/theme';
 import { settingsApi } from './api';
 import { echartsLightTheme, echartsDarkTheme } from './styles/echarts-theme';
 import * as echarts from 'echarts';
@@ -26,8 +26,146 @@ if (typeof echarts?.registerTheme === 'function') {
 const SERVHUB_FONT_FAMILY =
   '-apple-system, BlinkMacSystemFont, "PingFang SC", "Microsoft YaHei", "Segoe UI", "Helvetica Neue", Arial, sans-serif';
 
+/**
+ * Meta 设计语言的 antd 令牌。
+ * 色值必须与 design-tokens.css 中同名 scheme 保持一致，
+ * 否则会出现「antd 组件」与「CSS 变量驱动的手写样式」对不上的情况。
+ */
+const MODERN_SCHEMES: Record<
+  'meta' | 'starbucks',
+  {
+    light: {
+      primary: string; info: string; success: string; warning: string; error: string;
+      bgBase: string; text: string; border: string;
+      headerBg: string; siderBg: string; bodyBg: string; footerBg: string;
+      menuSelected: string; menuHover: string; menuHoverColor: string; menuItem: string; menuSub: string;
+    };
+    dark: {
+      primary: string; info: string; success: string; warning: string; error: string;
+      bgBase: string; text: string; border: string;
+      headerBg: string; siderBg: string; bodyBg: string; footerBg: string;
+      menuSelected: string; menuHover: string; menuHoverColor: string; menuItem: string; menuSub: string;
+    };
+    radius: { base: number; sm: number; lg: number; btn: number; card: number; overlay: number };
+  }
+> = {
+  meta: {
+    light: {
+      primary: '#0064e0', info: '#0064e0', success: '#31a24c', warning: '#f2a918', error: '#e41e3f',
+      bgBase: '#ffffff', text: '#1c1e21', border: '#ced0d4',
+      headerBg: '#ffffff', siderBg: '#ffffff', bodyBg: '#f1f4f7', footerBg: '#ffffff',
+      menuSelected: '#0064e0', menuHover: '#e5f1fd', menuHoverColor: '#0457cb', menuItem: '#1c1e21', menuSub: '#f1f4f7',
+    },
+    dark: {
+      primary: '#0091ff', info: '#0091ff', success: '#45b862', warning: '#f7b928', error: '#f0435f',
+      bgBase: '#0a1317', text: '#f5f6f7', border: '#3a3d42',
+      headerBg: '#1c1e21', siderBg: '#0a1317', bodyBg: '#0a1317', footerBg: '#1c1e21',
+      menuSelected: '#0091ff', menuHover: '#0b2b4d', menuHoverColor: '#7cc0ff', menuItem: '#f5f6f7', menuSub: '#1c1e21',
+    },
+    // Meta：主行动按钮为 100px 胶囊，卡片 20px 大圆角
+    radius: { base: 10, sm: 4, lg: 16, btn: 100, card: 20, overlay: 20 },
+  },
+  starbucks: {
+    light: {
+      primary: '#00754a', info: '#006241', success: '#00754a', warning: '#fbbc05', error: '#c82014',
+      bgBase: '#f2f0eb', text: 'rgba(0, 0, 0, 0.87)', border: '#ded9d0',
+      headerBg: '#ffffff', siderBg: '#1e3932', bodyBg: '#f2f0eb', footerBg: '#ffffff',
+      menuSelected: '#00754a', menuHover: '#2b5148', menuHoverColor: '#d4e9e2', menuItem: 'rgba(255, 255, 255, 0.9)', menuSub: '#1e3932',
+    },
+    dark: {
+      primary: '#2f9e6f', info: '#4db58a', success: '#39b37f', warning: '#fbbc05', error: '#c82014',
+      bgBase: '#16211d', text: '#f2efe9', border: '#35473f',
+      headerBg: '#223330', siderBg: '#121b18', bodyBg: '#16211d', footerBg: '#223330',
+      menuSelected: '#2f9e6f', menuHover: '#1f3b33', menuHoverColor: '#a8d9c4', menuItem: '#e6e2da', menuSub: '#1f3b33',
+    },
+    // 50px 全胶囊按钮 + 12px 卡片，Starbucks 的标志性圆角
+    radius: { base: 10, sm: 6, lg: 14, btn: 50, card: 12, overlay: 16 },
+  },
+};
+
+function getModernTokens(scheme: 'meta' | 'starbucks', mode: 'light' | 'dark') {
+  const cfg = MODERN_SCHEMES[scheme];
+  const c = mode === 'dark' ? cfg.dark : cfg.light;
+  const isDark = mode === 'dark';
+
+  return {
+    algorithm: isDark ? theme.darkAlgorithm : theme.defaultAlgorithm,
+    token: {
+      colorPrimary: c.primary,
+      colorInfo: c.info,
+      colorSuccess: c.success,
+      colorWarning: c.warning,
+      colorError: c.error,
+      borderRadius: cfg.radius.base,
+      borderRadiusSM: cfg.radius.sm,
+      borderRadiusLG: cfg.radius.lg,
+      fontFamily: SERVHUB_FONT_FAMILY,
+      fontSize: 14,
+      colorBgBase: c.bgBase,
+      colorTextBase: c.text,
+      colorBorder: c.border,
+    },
+    components: {
+      Layout: {
+        headerBg: c.headerBg,
+        headerHeight: 56,
+        headerPadding: '0 16px',
+        siderBg: c.siderBg,
+        bodyBg: c.bodyBg,
+        footerBg: c.footerBg,
+      },
+      Menu: {
+        darkItemBg: c.siderBg,
+        darkSubMenuItemBg: c.menuSub,
+        darkItemSelectedBg: c.menuSelected,
+        darkItemSelectedColor: '#ffffff',
+        darkItemHoverBg: c.menuHover,
+        darkItemHoverColor: c.menuHoverColor,
+        darkItemColor: c.menuItem,
+        darkSubMenuItemSelectedColor: '#ffffff',
+        darkSubMenuItemSelectedBg: c.menuSelected,
+        darkSubMenuItemColor: c.menuItem,
+        darkSubMenuItemHoverColor: c.menuHoverColor,
+        darkSubMenuItemHoverBg: c.menuHover,
+        darkItemActiveBg: c.menuSelected,
+      },
+      Card: {
+        borderRadiusLG: cfg.radius.card,
+        borderRadius: cfg.radius.card,
+        colorBorderSecondary: c.border,
+      },
+      Button: {
+        borderRadius: cfg.radius.btn,
+        borderRadiusLG: cfg.radius.btn,
+        borderRadiusSM: cfg.radius.btn,
+      },
+      Table: {
+        borderRadius: cfg.radius.base,
+        borderRadiusLG: cfg.radius.lg,
+        headerBg: 'var(--servhub-muted)',
+        headerColor: 'var(--servhub-foreground)',
+        rowHoverBg: 'var(--servhub-sidebar-accent)',
+      },
+      Input: {
+        borderRadius: cfg.radius.base,
+        colorBorder: c.border,
+      },
+      Select: { borderRadius: cfg.radius.base },
+      DatePicker: { borderRadius: cfg.radius.base },
+      Modal: { borderRadiusLG: cfg.radius.overlay },
+      Drawer: { borderRadiusLG: cfg.radius.overlay },
+      Tabs: { borderRadius: cfg.radius.base },
+      Tag: { borderRadiusSM: 4 },
+    },
+  };
+}
+
 function getThemeTokens(scheme: ThemeScheme, mode: 'light' | 'dark') {
   const isDark = mode === 'dark';
+
+  if (scheme === 'meta' || scheme === 'starbucks') {
+    return getModernTokens(scheme, mode);
+  }
 
   if (scheme === 'current') {
     return {
@@ -147,7 +285,18 @@ function getThemeTokens(scheme: ThemeScheme, mode: 'light' | 'dark') {
         darkItemSelectedColor: '#ffffff',
         darkItemHoverBg: '#1890ff',
         darkItemHoverColor: '#ffffff',
-        darkItemColor: 'rgba(255, 255, 255, 0.85)',
+        // 原主题侧边栏是近黑的 #001529：白字用 0.85 不透明度时
+        // 实际落在 #d9d9d9 附近，14px 常规字重下会显得发灰、笔画薄。
+        // 提到 0.92 并显式指定子项/分组标题（antd 默认值未定义会继承到更弱的色），
+        // 保证菜单在任何层级都有足够对比度。
+        darkItemColor: 'rgba(255, 255, 255, 0.92)',
+        darkGroupTitleColor: 'rgba(255, 255, 255, 0.92)',
+        darkSubMenuItemColor: 'rgba(255, 255, 255, 0.92)',
+        darkSubMenuItemSelectedColor: '#ffffff',
+        darkSubMenuItemSelectedBg: '#1677ff',
+        darkSubMenuItemHoverColor: '#ffffff',
+        darkSubMenuItemHoverBg: '#000c17',
+        darkItemActiveBg: '#1677ff',
       },
       Card: {
         borderRadiusLG: 8,
@@ -212,8 +361,7 @@ function Root() {
       .getTheme()
       .then((res) => {
         if (!active) return;
-        const serverScheme = res?.scheme === 'current' ? 'current' : 'original';
-        setScheme(serverScheme);
+        setScheme(normalizeScheme(res?.scheme));
       })
       .catch(() => {
         // 离线或权限失败时保持本地缓存方案
