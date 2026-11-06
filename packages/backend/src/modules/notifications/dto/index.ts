@@ -3,7 +3,10 @@ import {
   IsArray,
   IsBoolean,
   IsIn,
+  IsInt,
+  Max,
   MaxLength,
+  Min,
   IsOptional,
   IsString,
   ValidateNested,
@@ -132,4 +135,18 @@ export class RemoveBrowserPushSubscriptionDto {
   @IsString()
   @MaxLength(4000)
   endpoint!: string;
+}
+
+/**
+ * 通知弹窗显示设置。
+ * 通用通知一律持久显示（等人工关闭）；工单提醒可单独选择持久或浮动 N 秒。
+ */
+export class NotificationPopupSettingsDto {
+  @IsIn(['persistent', 'timed'])
+  ticketReminderMode!: 'persistent' | 'timed';
+
+  @IsInt()
+  @Min(3)
+  @Max(300)
+  ticketReminderSeconds!: number;
 }

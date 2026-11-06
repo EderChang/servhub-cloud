@@ -27,6 +27,7 @@ import {
   settingsApi,
   type NavigationSettings,
   type NotificationItem,
+  type NotificationPopupSettings,
 } from '../api';
 import {
   disableBrowserPush,
@@ -63,6 +64,24 @@ export default function NotificationCenter() {
   const { token } = theme.useToken();
   // 站内信主动弹出（与工单提醒一致的右下角提醒条）
   const [notify, notifyHolder] = notification.useNotification();
+  // 通用通知一律持久显示；工单提醒按设置决定持久还是浮动 N 秒
+  const [popupSettings, setPopupSettings] = useState<NotificationPopupSettings>({
+    ticketReminderMode: 'persistent',
+    ticketReminderSeconds: 10,
+  });
+
+  useEffect(() => {
+    let cancelled = false;
+    void notificationsApi
+      .popupSettings()
+      .then((value) => {
+        if (!cancelled && value) setPopupSettings(value);
+      })
+      .catch(() => undefined);
+    return () => {
+      cancelled = true;
+    };
+  }, []);
 
   // 首次点击/按键时解锁音频，之后通知来了才能真的响
   useEffect(() => {
@@ -138,10 +157,17 @@ export default function NotificationCenter() {
   const showNotificationPopup = useCallback(
     (item: NotificationItem) => {
       const description = item.data?.description || item.message || '';
+      const popupKey = `notification-popup-${item.id}`;
+      // duration = 0 表示不自动关闭，必须人工点「知道了 / 查看详情 / 关闭」。
+      // 只有工单提醒允许在设置里改成浮动 N 秒（提醒量大时避免糊满屏）。
+      const duration =
+        item.type === 'ticket_reminder' && popupSettings.ticketReminderMode === 'timed'
+          ? popupSettings.ticketReminderSeconds
+          : 0;
       notify.open({
-        key: `notification-popup-${item.id}`,
+        key: popupKey,
         placement: 'bottomRight',
-        duration: 8,
+        duration,
         icon: <BellOutlined style={{ color: token.colorPrimary }} />,
         message: (
           <span style={{ fontWeight: 600, color: token.colorText }}>
@@ -162,30 +188,53 @@ export default function NotificationCenter() {
             >
               {description}
             </div>
-            <div style={{ marginTop: 8, textAlign: 'right' }}>
+            <div
+              style={{ marginTop: 8, display: 'flex', justifyContent: 'flex-end', gap: 6 }}
+            >
               <Button
                 type="link"
                 size="small"
                 style={{ padding: 0 }}
                 onClick={(event) => {
                   event.stopPropagation();
-                  notify.destroy(`notification-popup-${item.id}`);
+                  notify.destroy(popupKey);
                   void acknowledge(item);
                 }}
               >
                 查看详情
               </Button>
+              <Button
+                size="small"
+                onClick={(event) => {
+                  event.stopPropagation();
+                  // 人工确认：关闭弹窗并标记已读，不跳转
+                  notify.destroy(popupKey);
+                  void acknowledge(item, false);
+                }}
+              >
+                知道了
+              </Button>
             </div>
           </div>
         ),
         onClick: () => {
-          notify.destroy(`notification-popup-${item.id}`);
+          notify.destroy(popupKey);
           void acknowledge(item);
         },
+        // 关闭（含浮动到时）就停铃，避免没人管的铃声一直响
+        onClose: () => stopSound(),
         style: { cursor: 'pointer' },
       });
     },
-    [acknowledge, notify, token.colorPrimary, token.colorText, token.colorTextSecondary],
+    [
+      acknowledge,
+      notify,
+      popupSettings,
+      stopSound,
+      token.colorPrimary,
+      token.colorText,
+      token.colorTextSecondary,
+    ],
   );
 
   const playBeep = useCallback(() => {

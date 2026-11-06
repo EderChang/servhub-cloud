@@ -784,6 +784,12 @@ export interface ReminderCondition {
   value?: string;
 }
 
+/** 通知弹窗显示设置：通用通知固定持久显示，工单提醒可单独配置 */
+export interface NotificationPopupSettings {
+  ticketReminderMode: 'persistent' | 'timed';
+  ticketReminderSeconds: number;
+}
+
 export interface TicketReminderRule {
   id: string;
   name: string;
@@ -887,6 +893,17 @@ export const notificationsApi = {
       data,
     }),
   removeReminderRule: (id: string) => request({ method: 'DELETE', url: `/notifications/reminder-rules/${id}` }),
+  popupSettings: () =>
+    request<NotificationPopupSettings>({
+      method: 'GET',
+      url: '/notifications/popup-settings',
+    }),
+  updatePopupSettings: (data: NotificationPopupSettings) =>
+    request<NotificationPopupSettings>({
+      method: 'PUT',
+      url: '/notifications/popup-settings',
+      data,
+    }),
   reminderHistory: (params: { page?: number; pageSize?: number } = {}) =>
     request<
       ServerListResponse<

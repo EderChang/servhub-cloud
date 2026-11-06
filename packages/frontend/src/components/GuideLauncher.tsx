@@ -384,7 +384,7 @@ export default function GuideLauncher() {
                       flex: 1,
                       minWidth: 0,
                       color: state === 'todo' ? 'var(--servhub-muted-foreground)' : 'inherit',
-                      textDecoration: state === 'done' ? 'line-through' : undefined,
+                      // 流程是可反复使用的指引，走完不做删除线，避免看起来像作废
                     }}
                   >
                     {step.title}

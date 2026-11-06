@@ -18,6 +18,15 @@ import { toJsonString, fromJsonString, calculatePagination } from '../../common/
 import { AttachmentsService } from '../attachments/attachments.service';
 import { SettingsService } from '../settings/settings.service';
 import { WebPushService } from './web-push.service';
+import { currentTenantId } from '../../common/tenant';
+
+/** 工单提醒弹窗显示方式存在 Setting 表，按租户隔离 */
+const NOTIFICATION_POPUP_SETTING_KEY = 'notification.popup';
+
+interface NotificationPopupValue {
+  ticketReminderMode: 'persistent' | 'timed';
+  ticketReminderSeconds: number;
+}
 
 interface TicketCreatedPayload {
   id: string;
@@ -237,6 +246,49 @@ export class NotificationsService {
       orderBy: { createdAt: 'desc' },
     });
     return items.map((item) => this.transformRule(item));
+  }
+
+  // ────────────────────── 通知弹窗显示设置 ──────────────────────
+
+  /** 工单提醒弹窗的显示方式；其它通知前端固定为持久显示 */
+  async getPopupSettings() {
+    const row = await this.prisma.setting.findFirst({
+      where: { key: NOTIFICATION_POPUP_SETTING_KEY },
+    });
+    const saved = row
+      ? fromJsonString<Partial<NotificationPopupValue>>(row.value, {})
+      : {};
+    const seconds = Number(saved.ticketReminderSeconds);
+    return {
+      ticketReminderMode: saved.ticketReminderMode === 'timed' ? 'timed' : 'persistent',
+      ticketReminderSeconds:
+        Number.isFinite(seconds) && seconds >= 3 && seconds <= 300 ? Math.round(seconds) : 10,
+    } as const;
+  }
+
+  async updatePopupSettings(
+    dto: { ticketReminderMode?: string; ticketReminderSeconds?: number },
+    user: AuthenticatedUser,
+  ) {
+    this.assertPermission(user, 'Setting', 'update');
+    const seconds = Number(dto?.ticketReminderSeconds);
+    const value: NotificationPopupValue = {
+      ticketReminderMode: dto?.ticketReminderMode === 'timed' ? 'timed' : 'persistent',
+      ticketReminderSeconds:
+        Number.isFinite(seconds) && seconds >= 3 && seconds <= 300 ? Math.round(seconds) : 10,
+    };
+    await this.prisma.setting.upsert({
+      where: {
+        tenantId_key: { tenantId: currentTenantId(), key: NOTIFICATION_POPUP_SETTING_KEY },
+      },
+      create: {
+        key: NOTIFICATION_POPUP_SETTING_KEY,
+        value: toJsonString(value),
+        type: 'json',
+      },
+      update: { value: toJsonString(value), type: 'json' },
+    });
+    return value;
   }
 
   async createReminderRule(dto: UpsertTicketReminderRuleDto, user: AuthenticatedUser) {

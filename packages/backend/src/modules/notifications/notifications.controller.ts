@@ -2,6 +2,7 @@ import {
   Controller,
   Get,
   Post,
+  Put,
   Patch,
   Delete,
   Body,
@@ -11,6 +12,7 @@ import {
 import { ApiTags, ApiBearerAuth, ApiOperation } from '@nestjs/swagger';
 import { NotificationsService } from './notifications.service';
 import {
+  NotificationPopupSettingsDto,
   PresenceHeartbeatDto,
   QueryNotificationDto,
   RemoveBrowserPushSubscriptionDto,
@@ -74,6 +76,26 @@ export class NotificationsController {
     @Query('pageSize') pageSize?: number,
   ) {
     return this.notificationsService.reminderHistory(user, page, pageSize);
+  }
+
+  /**
+   * 弹窗显示设置：GET 不限制权限，客服也要按这个设置决定弹窗停留多久；
+   * 修改仍然只允许有 Setting:update 的管理员。
+   */
+  @Get('popup-settings')
+  @ApiOperation({ summary: '通知弹窗显示设置（工单提醒持久化 / 浮动秒数）' })
+  popupSettings() {
+    return this.notificationsService.getPopupSettings();
+  }
+
+  @Put('popup-settings')
+  @ApiOperation({ summary: '保存通知弹窗显示设置' })
+  @RequirePermissions({ entity: 'Setting', action: 'update' })
+  updatePopupSettings(
+    @Body() dto: NotificationPopupSettingsDto,
+    @CurrentUser() user: AuthenticatedUser,
+  ) {
+    return this.notificationsService.updatePopupSettings(dto, user);
   }
 
   @Get('push/config')

@@ -2,8 +2,10 @@ import { useCallback, useEffect, useMemo, useState } from 'react';
 import { Alert,
   AutoComplete,
   Button,
+  Card,
   Form,
   Input,
+  InputNumber,
   Modal,
   Popconfirm,
   Radio,
@@ -32,6 +34,7 @@ import {
   teamsApi,
   usersApi,
   type NotificationItem,
+  type NotificationPopupSettings,
   type ReminderCondition,
   type TicketReminderRule,
   type UserWithRelations,
@@ -94,6 +97,12 @@ export default function TicketReminderSettings() {
   const uploads = useUploadTasks();
   const [editing, setEditing] = useState<TicketReminderRule | null>(null);
   const [modalOpen, setModalOpen] = useState(false);
+  // 工单提醒弹窗：持久显示，或浮动 N 秒后自动消失
+  const [popupSettings, setPopupSettings] = useState<NotificationPopupSettings>({
+    ticketReminderMode: 'persistent',
+    ticketReminderSeconds: 10,
+  });
+  const [popupSaving, setPopupSaving] = useState(false);
   const [form] = Form.useForm<RuleFormValue>();
   const recipientType = Form.useWatch('recipientType', form);
   const triggerMode = Form.useWatch('triggerMode', form);
@@ -108,6 +117,28 @@ export default function TicketReminderSettings() {
     }
   }, []);
 
+  const loadPopupSettings = useCallback(async () => {
+    try {
+      const value = await notificationsApi.popupSettings();
+      if (value) setPopupSettings(value);
+    } catch {
+      // 读取失败时保持默认（持久显示）
+    }
+  }, []);
+
+  const savePopupSettings = async () => {
+    setPopupSaving(true);
+    try {
+      const saved = await notificationsApi.updatePopupSettings(popupSettings);
+      setPopupSettings(saved);
+      message.success('提醒弹窗显示设置已保存');
+    } catch (error: any) {
+      message.error(error?.message ?? '保存失败');
+    } finally {
+      setPopupSaving(false);
+    }
+  };
+
   const loadHistory = useCallback(async () => {
     setHistoryLoading(true);
     try {
@@ -120,6 +151,7 @@ export default function TicketReminderSettings() {
 
   useEffect(() => {
     void loadRules();
+    void loadPopupSettings();
     void Promise.all([
       teamsApi.list({ page: 1, pageSize: 100 }),
       usersApi.list({ page: 1, pageSize: 100 }),
@@ -349,6 +381,62 @@ export default function TicketReminderSettings() {
 
   return (
     <div>
+      <Card size="small" style={{ marginBottom: 12 }}>
+        <div style={{ display: 'flex', alignItems: 'center', gap: 12, flexWrap: 'wrap' }}>
+          <div style={{ minWidth: 260 }}>
+            <Text strong>提醒弹窗显示</Text>
+            <div>
+              <Text type="secondary" style={{ fontSize: 12 }}>
+                工单提醒弹窗默认持久显示，需人工点「知道了」才关闭；也可以改成浮动几秒后自动消失。
+                其它站内通知始终持久显示。
+              </Text>
+            </div>
+          </div>
+          <Space style={{ marginLeft: 'auto' }} wrap>
+            <Radio.Group
+              optionType="button"
+              buttonStyle="solid"
+              value={popupSettings.ticketReminderMode}
+              onChange={(event) =>
+                setPopupSettings((prev) => ({
+                  ...prev,
+                  ticketReminderMode: event.target.value,
+                }))
+              }
+              options={[
+                { value: 'persistent', label: '持久显示' },
+                { value: 'timed', label: '浮动显示' },
+              ]}
+            />
+            {popupSettings.ticketReminderMode === 'timed' && (
+              <Space size={4}>
+                <InputNumber
+                  min={3}
+                  max={300}
+                  value={popupSettings.ticketReminderSeconds}
+                  onChange={(value) =>
+                    setPopupSettings((prev) => ({
+                      ...prev,
+                      ticketReminderSeconds: Number(value) || 10,
+                    }))
+                  }
+                  style={{ width: 80 }}
+                />
+                <Text type="secondary" style={{ fontSize: 12 }}>秒后自动关闭</Text>
+              </Space>
+            )}
+            <Button
+              type="primary"
+              size="small"
+              loading={popupSaving}
+              onClick={() => void savePopupSettings()}
+            >
+              保存
+            </Button>
+          </Space>
+        </div>
+      </Card>
+
       <Tabs
         defaultActiveKey="rules"
         onChange={(key) => {
