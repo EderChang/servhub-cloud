@@ -57,6 +57,7 @@ import {
   attachmentsApi,
   knowledgeApi,
   trainingAdminApi,
+  trainingApi,
   type KnowledgeTreeNode,
   type Paginated,
   type QuizgenPreviewItem,
@@ -662,6 +663,8 @@ function LessonDrawer({ course, onClose, onChanged }: { course: TrainingAdminCou
   const [testError, setTestError] = useState('');
   const [preview, setPreview] = useState<TrainingLessonPlayInfo | null>(null);
   const [previewKey, setPreviewKey] = useState(0);
+  const [slides, setSlides] = useState<string[]>([]);
+  const [slidesLoading, setSlidesLoading] = useState(false);
   const [form] = Form.useForm();
 
   if (!course) return <Drawer open={false} onClose={onClose} />;
@@ -670,6 +673,26 @@ function LessonDrawer({ course, onClose, onChanged }: { course: TrainingAdminCou
     setEditing(lesson);
     setPreview(null);
     setTestError('');
+    setSlides([]);
+    // HTML PPT：管理列表不带回正文，按需拉课程详情解析幻灯片
+    if (lesson?.kind === 'slides' && course) {
+      setSlidesLoading(true);
+      trainingApi
+        .courseDetail(course.id)
+        .then((detail) => {
+          const hit = detail.lessons.find((l) => l.id === lesson.id);
+          if (hit) {
+            try {
+              const parsed = JSON.parse(hit.content) as unknown;
+              setSlides(Array.isArray(parsed) ? parsed.filter((x): x is string => typeof x === 'string') : [hit.content]);
+            } catch {
+              setSlides(hit.content.trim() ? [hit.content] : []);
+            }
+          }
+        })
+        .catch(() => undefined)
+        .finally(() => setSlidesLoading(false));
+    }
     if (lesson) {
       const cfg = lesson.videoConfig ?? {};
       setVideoSource(lesson.videoSource ?? 'upload');
@@ -716,8 +739,9 @@ function LessonDrawer({ course, onClose, onChanged }: { course: TrainingAdminCou
   };
 
   const handleVideoUpload = async (file: File) => {
-    if (!file.type.startsWith('video/')) {
-      message.error('请选择视频文件');
+    const isAudio = form.getFieldValue('kind') === 'audio';
+    if (!file.type.startsWith(isAudio ? 'audio/' : 'video/')) {
+      message.error(isAudio ? '请选择音频文件' : '请选择视频文件');
       return;
     }
     setUploading(true);
@@ -726,9 +750,9 @@ function LessonDrawer({ course, onClose, onChanged }: { course: TrainingAdminCou
       const att = await attachmentsApi.upload(file, 'TrainingLesson', editing?.id ?? course.id);
       form.setFieldsValue({ videoUrl: att.id });
       setVideoName(file.name);
-      message.success('视频上传成功');
+      message.success(isAudio ? '音频上传成功' : '视频上传成功');
     } catch {
-      message.error('视频上传失败，请检查文件大小限制');
+      message.error(isAudio ? '音频上传失败，请检查文件大小限制' : '视频上传失败，请检查文件大小限制');
     } finally {
       setUploading(false);
     }
@@ -792,12 +816,18 @@ function LessonDrawer({ course, onClose, onChanged }: { course: TrainingAdminCou
 
   const handleSave = async () => {
     const v = await form.validateFields();
+    const kindNow = String(v.kind ?? 'reading');
+    if (kindNow === 'slides' && !slides.some((x) => x.trim())) {
+      message.warning('请至少编写一页幻灯片');
+      return;
+    }
     setSaving(true);
     try {
       await trainingAdminApi.upsertLesson({
         id: editing?.id,
         courseId: course.id,
         ...v,
+        ...(kindNow === 'slides' ? { content: JSON.stringify(slides.filter((x) => x.trim())) } : {}),
         videoSource,
         videoUrl: v.videoUrl || null,
         videoConfig: buildConfig(),
@@ -914,20 +944,32 @@ function LessonDrawer({ course, onClose, onChanged }: { course: TrainingAdminCou
           <Form.Item name="summary" label="课时摘要">
             <Input.TextArea autoSize={{ minRows: 1, maxRows: 3 }} maxLength={200} />
           </Form.Item>
-          <Form.Item name="content" label="正文内容（HTML/纯文本）" extra="编辑已有课时留空则不修改正文；支持 HTML 富文本">
-            <Input.TextArea autoSize={{ minRows: 6, maxRows: 16 }} />
+          <Form.Item noStyle shouldUpdate={(p, c) => p.kind !== c.kind}>
+            {({ getFieldValue }) => getFieldValue('kind') === 'slides' ? null : (
+              <Form.Item name="content" label="正文内容（HTML/纯文本）" extra="编辑已有课时留空则不修改正文；支持 HTML 富文本">
+                <Input.TextArea autoSize={{ minRows: 6, maxRows: 16 }} />
+              </Form.Item>
+            )}
           </Form.Item>
 
           {/* 视频课时：上传 / 直链 / m3u8 / 接口取址 */}
           <Form.Item name="videoUrl" hidden><Input /></Form.Item>
 
           <Form.Item noStyle shouldUpdate={(p, c) => p.kind !== c.kind}>
-            {({ getFieldValue }) => (getFieldValue('kind') === 'video' ? (
-              <Card size="small" title="课时视频" style={{ marginBottom: 16 }}>
+            {({ getFieldValue }) => {
+              const mediaKind = getFieldValue('kind') as 'video' | 'audio' | 'slides' | string;
+              const isAudioKind = mediaKind === 'audio';
+              const mediaOptions = isAudioKind
+                ? VIDEO_SOURCE_OPTIONS.filter((o) => o.value === 'upload' || o.value === 'url')
+                : VIDEO_SOURCE_OPTIONS;
+              const mediaLabel = isAudioKind ? '课时音频' : '课时视频';
+              if (mediaKind !== 'video' && mediaKind !== 'audio') return null;
+              return (
+              <Card size="small" title={mediaLabel} style={{ marginBottom: 16 }} loading={isAudioKind ? false : false}>
                 <Segmented
                   block
-                  options={VIDEO_SOURCE_OPTIONS}
-                  value={videoSource}
+                  options={mediaOptions}
+                  value={mediaOptions.some((o) => o.value === videoSource) ? videoSource : 'upload'}
                   onChange={(v) => {
                     const next = v as TrainingVideoSource;
                     setVideoSource(next);
@@ -945,7 +987,7 @@ function LessonDrawer({ course, onClose, onChanged }: { course: TrainingAdminCou
                   {videoSource === 'upload' && (
                     <>
                       <Upload.Dragger
-                        accept="video/*"
+                        accept={isAudioKind ? 'audio/*' : 'video/*'}
                         maxCount={1}
                         showUploadList={false}
                         customRequest={({ file, onSuccess, onError }) => {
@@ -958,8 +1000,8 @@ function LessonDrawer({ course, onClose, onChanged }: { course: TrainingAdminCou
                         <p style={{ fontSize: 26, color: '#1677ff', margin: '8px 0' }}>
                           {uploading ? <ReloadOutlined spin /> : <VideoCameraOutlined />}
                         </p>
-                        <p style={{ fontWeight: 600 }}>{uploading ? '上传中…' : '点击或拖拽视频到此处上传'}</p>
-                        <p style={{ color: '#8c8c8c', fontSize: 12 }}>支持 MP4/WebM 等常见格式，大小受系统附件限制</p>
+                        <p style={{ fontWeight: 600 }}>{uploading ? '上传中…' : isAudioKind ? '点击或拖拽音频到此处上传' : '点击或拖拽视频到此处上传'}</p>
+                        <p style={{ color: '#8c8c8c', fontSize: 12 }}>{isAudioKind ? '支持 MP3/M4A/WAV 等常见音频格式' : '支持 MP4/WebM 等常见格式'}，大小受系统附件限制</p>
                       </Upload.Dragger>
                       {videoName && (
                         <Space style={{ marginTop: 8 }}>
@@ -1168,7 +1210,68 @@ function LessonDrawer({ course, onClose, onChanged }: { course: TrainingAdminCou
                   </div>
                 )}
               </Card>
-            ) : null)}
+              );
+            }}
+          </Form.Item>
+
+          {/* HTML PPT：逐页 HTML 幻灯片编辑 */}
+          <Form.Item noStyle shouldUpdate={(p, c) => p.kind !== c.kind}>
+            {({ getFieldValue }) => getFieldValue('kind') === 'slides' ? (
+              <Card
+                size="small"
+                title={`HTML 幻灯片（${slides.length} 页）`}
+                style={{ marginBottom: 16 }}
+                loading={slidesLoading}
+                extra={
+                  <Button
+                    size="small"
+                    type="primary"
+                    icon={<PlusOutlined />}
+                    onClick={() => setSlides((prev) => [...prev, '<h2>新幻灯片标题</h2>\n<p>这一页的内容…</p>'])}
+                  >
+                    添加一页
+                  </Button>
+                }
+              >
+                {slides.length === 0 && (
+                  <Typography.Text type="secondary">
+                    还没有幻灯片。点击「添加一页」，每页写一段 HTML（支持标题、列表、图片、表格等任意 HTML），
+                    学员端用左右方向键或按钮翻页。
+                  </Typography.Text>
+                )}
+                {slides.map((html, idx) => (
+                  <Card
+                    key={idx}
+                    type="inner"
+                    size="small"
+                    title={`第 ${idx + 1} 页`}
+                    style={{ marginBottom: 10 }}
+                    extra={
+                      <Space size={0}>
+                        <Button size="small" type="link" disabled={idx === 0} onClick={() => setSlides((prev) => {
+                          const next = [...prev];
+                          [next[idx - 1], next[idx]] = [next[idx], next[idx - 1]];
+                          return next;
+                        })}>上移</Button>
+                        <Button size="small" type="link" disabled={idx === slides.length - 1} onClick={() => setSlides((prev) => {
+                          const next = [...prev];
+                          [next[idx + 1], next[idx]] = [next[idx], next[idx + 1]];
+                          return next;
+                        })}>下移</Button>
+                        <Button size="small" type="link" danger onClick={() => setSlides((prev) => prev.filter((_, i) => i !== idx))}>删除</Button>
+                      </Space>
+                    }
+                  >
+                    <Input.TextArea
+                      value={html}
+                      onChange={(e) => setSlides((prev) => prev.map((v, i) => (i === idx ? e.target.value : v)))}
+                      autoSize={{ minRows: 4, maxRows: 14 }}
+                      placeholder={'<h2>页面标题</h2>\n<ul><li>要点一</li><li>要点二</li></ul>\n<img src="https://..." style="max-width:100%" />'}
+                    />
+                  </Card>
+                ))}
+              </Card>
+            ) : null}
           </Form.Item>
         </Form>
       </Modal>

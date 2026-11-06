@@ -4,12 +4,14 @@ import { useNavigate, useParams } from 'react-router-dom';
 import { Alert, Button, Card, Empty, Input, Rate, Skeleton, Tag, Typography, message } from 'antd';
 import {
   ArrowLeftOutlined,
+  ArrowRightOutlined,
   BookOutlined,
   CheckCircleOutlined,
   CheckOutlined,
   ClockCircleOutlined,
   CustomerServiceOutlined,
   EditOutlined,
+  FileAddOutlined,
   FileTextOutlined,
   FormOutlined,
   MessageOutlined,
@@ -27,6 +29,8 @@ import '../../components/rich-text.css';
 const KIND_ICON: Record<string, React.ReactNode> = {
   reading: <BookOutlined />,
   video: <VideoCameraOutlined />,
+  audio: <CustomerServiceOutlined />,
+  slides: <FileAddOutlined />,
   dialogue: <CustomerServiceOutlined />,
   quiz: <FormOutlined />,
 };
@@ -341,6 +345,21 @@ export default function CourseDetail() {
                 )
               )}
 
+              {/* HTML PPT：逐页幻灯片放映 */}
+              {active.kind === 'slides' && (
+                active.content.trim() ? (
+                  <SlidesViewer content={active.content} />
+                ) : (
+                  <Alert
+                    style={{ marginBottom: 16 }}
+                    type="info"
+                    showIcon
+                    message="HTML PPT 课时"
+                    description="该课件还没有编写幻灯片，请联系培训管理员在「培训管理 → 课时管理」中添加。"
+                  />
+                )
+              )}
+
               {/* 正文：HTML 富文本渲染；纯文本内容按原样换行展示 */}
               {contentIsHtml ? (
                 <div
@@ -502,5 +521,105 @@ function AudioLessonPlayer({ lessonId, onEnded }: { lessonId: string; onEnded?: 
     >
       您的浏览器不支持音频播放
     </audio>
+  );
+}
+
+
+/** HTML PPT 放映器：逐页渲染幻灯片，支持左右方向键 / 按钮 / 进度点翻页 */
+function SlidesViewer({ content }: { content: string }) {
+  const slides = useMemo(() => {
+    try {
+      const parsed = JSON.parse(content) as unknown;
+      if (Array.isArray(parsed)) {
+        return parsed.filter((x): x is string => typeof x === 'string' && x.trim().length > 0);
+      }
+    } catch {
+      // 非 JSON：按单页 HTML 兼容旧数据
+    }
+    return content.trim() ? [content] : [];
+  }, [content]);
+
+  const [idx, setIdx] = useState(0);
+  const total = slides.length;
+
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === 'ArrowRight' || e.key === 'ArrowDown' || e.key === 'PageDown') {
+        setIdx((v) => Math.min(v + 1, total - 1));
+      } else if (e.key === 'ArrowLeft' || e.key === 'ArrowUp' || e.key === 'PageUp') {
+        setIdx((v) => Math.max(v - 1, 0));
+      }
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, [total]);
+
+  useEffect(() => {
+    if (idx > total - 1) setIdx(Math.max(total - 1, 0));
+  }, [idx, total]);
+
+  if (total === 0) return null;
+  const html = slides[Math.min(idx, total - 1)] ?? '';
+  const isHtml = /<\w+[^>]*>/.test(html);
+
+  return (
+    <div style={{ marginBottom: 16 }}>
+      <div
+        style={{
+          border: '1px solid var(--servhub-divider, #f0f0f0)',
+          borderRadius: 10,
+          background: '#fff',
+          minHeight: 320,
+          padding: '28px 36px',
+          display: 'flex',
+          alignItems: 'center',
+          justifyContent: 'center',
+          overflow: 'auto',
+        }}
+      >
+        <div
+          className="rich-text-content"
+          style={{ width: '100%' }}
+          {...(isHtml ? { dangerouslySetInnerHTML: { __html: html } } : { children: html })}
+        />
+      </div>
+
+      {/* 翻页控制条 */}
+      <div
+        style={{
+          display: 'flex',
+          alignItems: 'center',
+          justifyContent: 'space-between',
+          marginTop: 10,
+          gap: 12,
+          flexWrap: 'wrap',
+        }}
+      >
+        <Button icon={<ArrowLeftOutlined />} disabled={idx === 0} onClick={() => setIdx((v) => v - 1)}>
+          上一页
+        </Button>
+        <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap', justifyContent: 'center' }}>
+          {slides.map((_, i) => (
+            <span
+              key={i}
+              onClick={() => setIdx(i)}
+              style={{
+                width: 8,
+                height: 8,
+                borderRadius: 4,
+                cursor: 'pointer',
+                background: i === idx ? 'var(--servhub-primary, #1677ff)' : 'var(--servhub-divider, #e0e0e0)',
+              }}
+            />
+          ))}
+          <Typography.Text type="secondary" style={{ fontSize: 13, marginInlineStart: 8 }}>
+            {idx + 1} / {total}（← → 方向键翻页）
+          </Typography.Text>
+        </div>
+        <Button disabled={idx >= total - 1} onClick={() => setIdx((v) => v + 1)}>
+          下一页 <ArrowRightOutlined style={{ marginInlineStart: 4 }} />
+        </Button>
+      </div>
+    </div>
   );
 }

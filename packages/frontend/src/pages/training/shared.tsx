@@ -8,6 +8,7 @@ export const KIND_LABELS: Record<string, string> = {
   reading: '图文',
   video: '视频',
   audio: '音频',
+  slides: 'HTML PPT',
   dialogue: '演练',
   quiz: '测验',
 };
