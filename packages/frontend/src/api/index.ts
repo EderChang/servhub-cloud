@@ -264,6 +264,12 @@ export interface RoleWithPermissions extends Role {
   permissionCount?: number;
 }
 export const rolesApi = {
+  /** 自动扫描后端所有 @RequirePermissions 生成的权限目录 */
+  permissionCatalog: () =>
+    request<Array<{ entity: string; actions: string[] }>>({
+      method: 'GET',
+      url: '/roles/permission-catalog',
+    }),
   list: (params: QueryParams) =>
     request<ServerListResponse<RoleWithPermissions>>({
       method: 'GET',

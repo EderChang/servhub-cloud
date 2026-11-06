@@ -1,21 +1,23 @@
-import { useCallback, useEffect, useState } from 'react';
+// 角色权限编辑：分组折叠矩阵 + 搜索 + 行级快捷预设 + 自动发现权限合并
+import { useCallback, useEffect, useMemo, useState } from 'react';
 import { useNavigate, useParams } from 'react-router-dom';
-import { Button,
+import {
+  Button,
   Card,
   Checkbox,
   Col,
+  Collapse,
   Form,
   Input,
   Result,
   Row,
   Space,
   Spin,
-  Table,
   Tag,
   Typography,
-  message, } from 'antd';
-import type { TableColumnsType } from 'antd';
-import { CloseOutlined, SaveOutlined } from '@ant-design/icons';
+  message,
+} from 'antd';
+import { CloseOutlined, SaveOutlined, SearchOutlined } from '@ant-design/icons';
 import {
   entitiesApi,
   rolesApi,
@@ -62,6 +64,22 @@ function emptyMatrix(resources: PermissionResource[]): MatrixState {
   return m;
 }
 
+/** 行级快捷预设 */
+function presetActions(resource: PermissionResource, preset: 'read' | 'common' | 'all'): Record<string, boolean> {
+  const actions: Record<string, boolean> = {};
+  for (const a of ACTIONS) actions[a] = false;
+  if (preset === 'read') actions.read = true;
+  if (preset === 'common') {
+    ['read', 'create', 'update'].forEach((a) => {
+      if (resource.actions.includes(a as PermissionAction)) actions[a] = true;
+    });
+  }
+  if (preset === 'all') {
+    for (const a of resource.actions) actions[a] = true;
+  }
+  return actions;
+}
+
 export default function RoleEdit() {
   const { id } = useParams<{ id: string }>();
   const navigate = useNavigate();
@@ -79,20 +97,29 @@ export default function RoleEdit() {
   const [matrix, setMatrix] = useState<MatrixState>(() =>
     emptyMatrix(SYSTEM_PERMISSION_RESOURCES),
   );
+  const [search, setSearch] = useState('');
+  const [autoDiscovered, setAutoDiscovered] = useState(0);
 
   const load = useCallback(async () => {
     setLoading(true);
     setError(null);
     try {
-      const [entityResult, navigationResult] = await Promise.allSettled([
+      const [entityResult, navigationResult, catalogResult] = await Promise.allSettled([
         entitiesApi.list({ page: 1, pageSize: 200 }),
         settingsApi.getNavigation(),
+        rolesApi.permissionCatalog(),
       ]);
+      const scanned =
+        catalogResult.status === 'fulfilled' ? catalogResult.value : [];
       const nextResources = buildPermissionResources(
         entityResult.status === 'fulfilled' ? entityResult.value.items : [],
         navigationResult.status === 'fulfilled' ? navigationResult.value.iframePages : [],
+        scanned,
       );
       setResources(nextResources);
+      setAutoDiscovered(
+        nextResources.filter((r) => r.group === '自动发现').length,
+      );
 
       if (id) {
         const role: RoleWithPermissions = await rolesApi.get(id);
@@ -168,39 +195,66 @@ export default function RoleEdit() {
     }));
   };
 
-  const selectAll = () => {
+  const applyRowPreset = (resource: PermissionResource, preset: 'read' | 'common' | 'all' | 'none') => {
+    setMatrix((prev) => ({
+      ...prev,
+      [resource.key]: {
+        ...prev[resource.key],
+        actions: preset === 'none' ? emptyMatrix([resource])[resource.key].actions : presetActions(resource, preset),
+      },
+    }));
+  };
+
+  const applyGroupPreset = (
+    groupResources: PermissionResource[],
+    preset: 'all' | 'none' | 'read',
+  ) => {
     setMatrix((prev) => {
-      const next: MatrixState = {};
-      for (const resource of resources) {
-        const actions: Record<string, boolean> = {};
-        for (const a of ACTIONS) actions[a] = resource.actions.includes(a);
+      const next = { ...prev };
+      for (const resource of groupResources) {
         next[resource.key] = {
-          actions,
-          scopes: { ...(prev[resource.key]?.scopes ?? {}) },
+          ...next[resource.key],
+          actions:
+            preset === 'none'
+              ? emptyMatrix([resource])[resource.key].actions
+              : presetActions(resource, preset),
         };
       }
       return next;
     });
   };
 
-  const invertAll = () => {
-    setMatrix((prev) => {
-      const next: MatrixState = {};
-      for (const resource of resources) {
-        const actions: Record<string, boolean> = {};
-        for (const a of ACTIONS) {
-          actions[a] = resource.actions.includes(a)
-            ? !prev[resource.key]?.actions[a]
-            : false;
-        }
-        next[resource.key] = {
-          actions,
-          scopes: { ...(prev[resource.key]?.scopes ?? {}) },
-        };
-      }
-      return next;
-    });
-  };
+  // 搜索过滤（按名称/分组/描述，不区分大小写）
+  const filteredResources = useMemo(() => {
+    const kw = search.trim().toLowerCase();
+    if (!kw) return resources;
+    return resources.filter(
+      (r) =>
+        r.key.toLowerCase().includes(kw) ||
+        r.label.toLowerCase().includes(kw) ||
+        r.group.toLowerCase().includes(kw) ||
+        (r.description ?? '').toLowerCase().includes(kw),
+    );
+  }, [resources, search]);
+
+  // 按分组聚合（保持目录顺序）
+  const grouped = useMemo(() => {
+    const map = new Map<string, PermissionResource[]>();
+    for (const r of filteredResources) {
+      if (!map.has(r.group)) map.set(r.group, []);
+      map.get(r.group)!.push(r);
+    }
+    return Array.from(map.entries());
+  }, [filteredResources]);
+
+  const checkedCount = useMemo(
+    () =>
+      Object.values(matrix).reduce(
+        (sum, row) => sum + Object.values(row.actions).filter(Boolean).length,
+        0,
+      ),
+    [matrix],
+  );
 
   const handleSave = async () => {
     let values: Record<string, unknown>;
@@ -243,9 +297,7 @@ export default function RoleEdit() {
               entity: resource.key,
               action: a,
               // 操作级范围优先；没有设置时由后端继承角色默认范围。
-              ...(permissionScope
-                ? { scope: permissionScope }
-                : {}),
+              ...(permissionScope ? { scope: permissionScope } : {}),
             });
           }
         }
@@ -270,7 +322,9 @@ export default function RoleEdit() {
   if (loading) {
     return (
       <div style={{ textAlign: 'center', padding: '80px 0' }}>
-        <Spin size="large" tip={isEdit ? '加载角色...' : '加载表单...'}><span /></Spin>
+        <Spin size="large" tip={isEdit ? '加载角色...' : '加载表单...'}>
+          <span />
+        </Spin>
       </div>
     );
   }
@@ -290,91 +344,99 @@ export default function RoleEdit() {
     );
   }
 
-  const matrixRows = resources;
-
-  const matrixColumns: TableColumnsType<PermissionResource> = [
-    {
-      title: '功能模块',
-      key: 'resource',
-      width: 260,
-      fixed: 'left',
-      render: (_: unknown, resource) => (
-        <div>
-          <Space size={6} wrap>
-            <Text strong>{resource.label}</Text>
-            <Tag>{resource.group}</Tag>
-          </Space>
-          <div>
-            <Text type="secondary" style={{ fontSize: 12 }}>
-              {resource.description}
+  const scopeColumn = (resource: PermissionResource) => {
+    const row = matrix[resource.key];
+    const selectedActions = row
+      ? resource.actions.filter((action) => row.actions[action])
+      : [];
+    if (!resource.usesDataScope) {
+      return <Text type="secondary">不适用</Text>;
+    }
+    if (selectedActions.length === 0) {
+      return <Text type="secondary">-</Text>;
+    }
+    const inheritLabel = defaultDataScope
+      ? `跟随默认（${DATA_SCOPE_LABELS[defaultDataScope] ?? defaultDataScope}）`
+      : '未设置（按仅本人处理）';
+    const permissionScopeOptions = [
+      { value: '', label: inheritLabel },
+      ...Object.entries(DATA_SCOPE_LABELS).map(([value, label]) => ({
+        value,
+        label,
+      })),
+    ];
+    return (
+      <Space direction="vertical" size={4} style={{ width: '100%' }}>
+        {selectedActions.map((action) => (
+          <Space key={action} size={6}>
+            <Text type="secondary" style={{ width: 44, fontSize: 12 }}>
+              {ACTION_LABELS[action]}
             </Text>
-          </div>
+            <ServhubSelect
+              size="small"
+              value={row.scopes[action] || ''}
+              onChange={(scope) => setPermissionScope(resource.key, action, scope)}
+              options={permissionScopeOptions}
+              style={{ width: 170 }}
+            />
+          </Space>
+        ))}
+      </Space>
+    );
+  };
+
+  const renderResourceRow = (resource: PermissionResource) => (
+    <div
+      key={resource.key}
+      style={{
+        display: 'flex',
+        alignItems: 'flex-start',
+        gap: 12,
+        padding: '10px 4px',
+        borderBottom: '1px solid var(--servhub-divider, #f2f2f2)',
+      }}
+    >
+      {/* 功能名 + 快捷预设 */}
+      <div style={{ width: 250, flexShrink: 0 }}>
+        <div>
+          <Text strong>{resource.label}</Text>
         </div>
-      ),
-    },
-    ...ACTIONS.map((a) => ({
-      title: ACTION_LABELS[a],
-      key: a,
-      width: 80,
-      align: 'center' as const,
-      render: (_: unknown, resource: PermissionResource) =>
-        resource.actions.includes(a) ? (
+        <Text type="secondary" style={{ fontSize: 12 }}>
+          {resource.description}
+        </Text>
+        <Space size={0} style={{ marginTop: 4 }}>
+          <Button size="small" type="link" style={{ padding: '0 6px', fontSize: 12 }} onClick={() => applyRowPreset(resource, 'read')}>
+            只读
+          </Button>
+          <Button size="small" type="link" style={{ padding: '0 6px', fontSize: 12 }} onClick={() => applyRowPreset(resource, 'common')}>
+            常用
+          </Button>
+          <Button size="small" type="link" style={{ padding: '0 6px', fontSize: 12 }} onClick={() => applyRowPreset(resource, 'all')}>
+            全部
+          </Button>
+          <Button size="small" type="link" style={{ padding: '0 6px', fontSize: 12 }} onClick={() => applyRowPreset(resource, 'none')}>
+            清空
+          </Button>
+        </Space>
+      </div>
+
+      {/* 动作勾选 */}
+      <div style={{ display: 'flex', gap: 14, flexWrap: 'wrap', flex: 1, paddingTop: 2 }}>
+        {resource.actions.map((a) => (
           <Checkbox
+            key={a}
             checked={matrix[resource.key]?.actions[a] ?? false}
             onChange={(e) => toggleAction(resource.key, a, e.target.checked)}
-          />
-        ) : (
-          <Text type="secondary">-</Text>
-        ),
-    })),
-    {
-      title: '数据范围',
-      key: 'scope',
-      width: 260,
-      render: (_: unknown, resource: PermissionResource) => {
-        const row = matrix[resource.key];
-        const selectedActions = row
-          ? resource.actions.filter((action) => row.actions[action])
-          : [];
-        if (!resource.usesDataScope) {
-          return <Text type="secondary">不适用</Text>;
-        }
-        if (selectedActions.length === 0) {
-          return <Text type="secondary">-</Text>;
-        }
-        const inheritLabel = defaultDataScope
-          ? `跟随默认（${DATA_SCOPE_LABELS[defaultDataScope] ?? defaultDataScope}）`
-          : '未设置（按仅本人处理）';
-        const permissionScopeOptions = [
-          { value: '', label: inheritLabel },
-          ...Object.entries(DATA_SCOPE_LABELS).map(([value, label]) => ({
-            value,
-            label,
-          })),
-        ];
-        return (
-          <Space direction="vertical" size={4} style={{ width: '100%' }}>
-            {selectedActions.map((action) => (
-              <Space key={action} size={6}>
-                <Text type="secondary" style={{ width: 44, fontSize: 12 }}>
-                  {ACTION_LABELS[action]}
-                </Text>
-                <ServhubSelect
-                  size="small"
-                  value={row.scopes[action] || ''}
-                  onChange={(scope) =>
-                    setPermissionScope(resource.key, action, scope)
-                  }
-                  options={permissionScopeOptions}
-                  style={{ width: 180 }}
-                />
-              </Space>
-            ))}
-          </Space>
-        );
-      },
-    },
-  ];
+          >
+            <span style={{ fontSize: 13 }}>{ACTION_LABELS[a]}</span>
+          </Checkbox>
+        ))}
+      </div>
+
+      {/* 数据范围 */}
+      <div style={{ width: 240, flexShrink: 0 }}>{scopeColumn(resource)}</div>
+    </div>
+  );
 
   return (
     <div>
@@ -419,32 +481,64 @@ export default function RoleEdit() {
       </Card>
 
       <Card
-        title="权限矩阵"
-        size="small"
-        extra={
-          <Space>
-            <Button size="small" onClick={selectAll}>
-              全选
-            </Button>
-            <Button size="small" onClick={invertAll}>
-              反选
-            </Button>
+        title={
+          <Space size={12} wrap>
+            <span>功能权限（{checkedCount} 项已勾选）</span>
+            {autoDiscovered > 0 && (
+              <Tag color="cyan" bordered={false}>
+                自动发现 {autoDiscovered} 项
+              </Tag>
+            )}
           </Space>
         }
+        size="small"
+        extra={
+          <Input
+            allowClear
+            prefix={<SearchOutlined style={{ color: '#bbb' }} />}
+            placeholder="搜索功能 / 分组"
+            value={search}
+            onChange={(e) => setSearch(e.target.value)}
+            style={{ width: 220 }}
+          />
+        }
       >
-        <div style={{ marginBottom: 12 }}>
+        <div style={{ marginBottom: 10 }}>
           <Text type="secondary">
-            功能、业务实体及嵌入网页会自动加入此处。嵌入网页勾选“查看”后，该角色才能看到并访问对应页面。
+            每行可用「只读 / 常用 / 全部 / 清空」一键设置；分组标题旁可整组套用。
+            功能、业务实体、嵌入网页以及后端新上线的权限（自动发现）都会出现在这里。
           </Text>
         </div>
-        <Table<PermissionResource>
-          rowKey="key"
-          columns={matrixColumns}
-          dataSource={matrixRows}
-          pagination={false}
-          size="small"
-          scroll={{ x: 1160 }}
-        />
+        {grouped.length === 0 ? (
+          <Text type="secondary">没有匹配「{search}」的权限项</Text>
+        ) : (
+          <Collapse
+            defaultActiveKey={grouped.slice(0, 2).map(([group]) => group)}
+            items={grouped.map(([group, items]) => ({
+              key: group,
+              label: (
+                <Space size={10} wrap>
+                  <Text strong>{group}</Text>
+                  <Text type="secondary" style={{ fontSize: 12 }}>
+                    {items.length} 项
+                  </Text>
+                  <Space size={0} onClick={(e) => e.stopPropagation()}>
+                    <Button size="small" type="link" style={{ fontSize: 12 }} onClick={() => applyGroupPreset(items, 'read')}>
+                      全组只读
+                    </Button>
+                    <Button size="small" type="link" style={{ fontSize: 12 }} onClick={() => applyGroupPreset(items, 'all')}>
+                      全组勾选
+                    </Button>
+                    <Button size="small" type="link" style={{ fontSize: 12 }} onClick={() => applyGroupPreset(items, 'none')}>
+                      全组清空
+                    </Button>
+                  </Space>
+                </Space>
+              ),
+              children: <div>{items.map(renderResourceRow)}</div>,
+            }))}
+          />
+        )}
       </Card>
 
       <div style={{ textAlign: 'right', marginTop: 16 }}>
@@ -452,12 +546,7 @@ export default function RoleEdit() {
           <Button icon={<CloseOutlined />} onClick={handleCancel}>
             取消
           </Button>
-          <Button
-            type="primary"
-            icon={<SaveOutlined />}
-            loading={saving}
-            onClick={handleSave}
-          >
+          <Button type="primary" icon={<SaveOutlined />} loading={saving} onClick={handleSave}>
             保存
           </Button>
         </Space>

@@ -33,6 +33,13 @@ export class RolesController {
     return this.rolesService.findAll(query);
   }
 
+  @Get('permission-catalog')
+  @ApiOperation({ summary: '自动扫描的权限目录（所有 @RequirePermissions 实体与动作）' })
+  @RequirePermissions({ entity: 'Role', action: 'read' })
+  permissionCatalog() {
+    return this.rolesService.buildPermissionCatalog();
+  }
+
   @Get(':id')
   @ApiOperation({ summary: '角色详情 (包含 permissions)' })
   @RequirePermissions({ entity: 'Role', action: 'read' })

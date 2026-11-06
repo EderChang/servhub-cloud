@@ -4,7 +4,10 @@ import {
   Injectable,
   NotFoundException,
 } from '@nestjs/common';
+import { DiscoveryService, MetadataScanner, Reflector } from '@nestjs/core';
 import { Prisma } from '@prisma/client';
+
+import { PERMISSIONS_KEY, type RequiredPermission } from '../../common/decorators/permissions.decorator';
 
 import { PrismaService } from '../../prisma/prisma.service';
 import { buildWhereClause, calculatePagination } from '../../common/utils';
@@ -30,7 +33,45 @@ const SUPER_ADMIN_ROLE_NAME = 'admin';
 
 @Injectable()
 export class RolesService {
-  constructor(private readonly prisma: PrismaService) {}
+  constructor(
+    private readonly prisma: PrismaService,
+    private readonly discovery: DiscoveryService,
+    private readonly metadataScanner: MetadataScanner,
+    private readonly reflector: Reflector,
+  ) {}
+
+  /**
+   * 自动扫描全部控制器上的 @RequirePermissions 元数据，生成权限目录。
+   *
+   * 这是权限清单「自动收录新功能」的唯一机制：任何新模块只要在路由上挂了
+   * @RequirePermissions({ entity: 'Xxx', action: 'yyy' })，无需改前端代码，
+   * 下一次打开角色编辑页就会出现在权限矩阵里。
+   */
+  buildPermissionCatalog(): Array<{ entity: string; actions: string[] }> {
+    const map = new Map<string, Set<string>>();
+    for (const wrapper of this.discovery.getControllers()) {
+      const instance = wrapper.instance as Record<string, unknown> | null;
+      const metatype = wrapper.metatype;
+      if (!instance || !metatype) continue;
+      const prototype = Object.getPrototypeOf(instance) as Record<string, unknown>;
+      for (const methodName of this.metadataScanner.getAllMethodNames(prototype)) {
+        const callback = prototype[methodName] as Function;
+        const perms = this.reflector.getAllAndOverride<RequiredPermission[]>(
+          PERMISSIONS_KEY,
+          [callback, metatype as Function],
+        );
+        if (!perms?.length) continue;
+        for (const perm of perms) {
+          if (!perm?.entity || !perm?.action) continue;
+          if (!map.has(perm.entity)) map.set(perm.entity, new Set());
+          map.get(perm.entity)!.add(perm.action);
+        }
+      }
+    }
+    return Array.from(map.entries())
+      .map(([entity, actions]) => ({ entity, actions: Array.from(actions).sort() }))
+      .sort((a, b) => a.entity.localeCompare(b.entity));
+  }
 async findAll(query: PaginationDto) {
     const page = query.page ?? 1;
     const pageSize = query.pageSize ?? 20;

@@ -59,6 +59,10 @@ export const SYSTEM_PERMISSION_RESOURCES: PermissionResource[] = [
   { key: 'ProjectContract', label: '项目与合同', group: '客服运营', description: '维护客服项目、合同金额和续约提醒', actions: MANAGE },
   { key: 'PerformanceSettlement', label: '绩效与结算', group: '客服运营', description: '配置绩效扣分扣款规则、计算绩效并完成结算', actions: MANAGE },
   { key: 'RiskControl', label: '数据风控', group: '客服运营', description: '配置 BI 字段、工单 SLA 等风险规则并处理风险待办', actions: MANAGE },
+  { key: 'Ticket', label: '工单中心', group: '实体与工单', description: '查看与处理客户工单', actions: ['create', 'read', 'update', 'delete'], usesDataScope: true },
+  { key: 'Todo', label: '待办任务', group: '工作协作', description: '查看和处理自己的待办（下发待办需要 Todo 创建权限）', actions: ['create', 'read', 'update', 'delete'] },
+  { key: 'Announcement', label: '公告通知', group: '工作台', description: '发布公告并管理确认情况', actions: MANAGE },
+  { key: 'Dashboard', label: '工作台仪表盘', group: '工作台', description: '查看首页考勤、日程、待办等仪表盘数据', actions: READ },
   { key: 'User', label: '用户管理', group: '系统管理', description: '维护系统账号及角色分配', actions: [...MANAGE, 'assign'] },
   { key: 'Role', label: '角色权限', group: '系统管理', description: '维护角色及其功能、数据权限', actions: MANAGE },
   { key: 'Team', label: '团队管理', group: '系统管理', description: '维护团队及团队成员', actions: [...MANAGE, 'assign'] },
@@ -74,9 +78,18 @@ export function iframePermissionKey(pageKey: string) {
   return `Iframe:${pageKey}`;
 }
 
+/**
+ * 合并权限资源：
+ * 1. 系统预置目录（catalog.ts 维护中文标签）；
+ * 2. 动态业务实体与嵌入网页；
+ * 3. 后端 /roles/permission-catalog 自动扫描结果 —— 任何新模块只要挂了
+ *    @RequirePermissions 就会被收录，漏配中文标签时也能出现在矩阵里，
+ *    保证「新增功能自动进权限清单」。
+ */
 export function buildPermissionResources(
   entities: EntityDef[],
   iframePages: IframePageSetting[],
+  scanned?: Array<{ entity: string; actions: string[] }>,
 ): PermissionResource[] {
   const resources = [...SYSTEM_PERMISSION_RESOURCES];
   const known = new Set(resources.map((item) => item.key));
@@ -104,6 +117,30 @@ export function buildPermissionResources(
       group: '嵌入网页',
       description: `访问嵌入网页 /iframe/${page.key}`,
       actions: READ,
+    });
+  });
+
+  (scanned ?? []).forEach(({ entity, actions }) => {
+    if (known.has(entity)) {
+      // 已在目录里的实体，把后端实际用到但目录没列的动作补上
+      const hit = resources.find((r) => r.key === entity);
+      if (hit) {
+        actions.forEach((a) => {
+          if (!hit.actions.includes(a as PermissionAction)) {
+            hit.actions.push(a as PermissionAction);
+          }
+        });
+      }
+      return;
+    }
+    known.add(entity);
+    resources.push({
+      key: entity,
+      label: entity,
+      group: '自动发现',
+      description: '由后端自动扫描收录的功能权限（可正常授予）',
+      actions: actions as PermissionAction[],
+      usesDataScope: true,
     });
   });
 
