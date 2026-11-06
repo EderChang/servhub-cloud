@@ -1658,3 +1658,21 @@ html[data-scheme='starbucks'] .ant-menu-submenu-popup .ant-menu-submenu-title .a
     flex-direction: column !important;
   }
 }
+
+/* 课程详情：手机上三列改纵向堆叠，两侧卡片取消固定 */
+@media (max-width: 768px) {
+  .course-side-card {
+    position: static !important;
+    width: 100% !important;
+    max-height: none !important;
+  }
+}
+
+/* 课程详情：手机上三列改纵向堆叠，两侧卡片取消固定 */
+@media (max-width: 768px) {
+  .course-side-card {
+    position: static !important;
+    width: 100% !important;
+    max-height: none !important;
+  }
+}

@@ -242,11 +242,20 @@ export default function CourseDetail() {
       )}
 
       <div style={{ display: 'flex', gap: 16, alignItems: 'flex-start' }}>
-        {/* 课时目录 */}
+        {/* 课时目录：滚动时固定在左侧，列表过长时内部滚动 */}
         <Card
           title={`课时目录（${course.lessons.length}）`}
-          styles={{ body: { padding: '8px 0' } }}
-          style={{ width: 320, flexShrink: 0 }}
+          styles={{ body: { padding: '8px 0', maxHeight: 'calc(100dvh - 190px)', overflowY: 'auto' } }}
+          className="course-side-card"
+          style={{
+            width: 320,
+            flexShrink: 0,
+            position: 'sticky',
+            top: 0,
+            zIndex: 2,
+            maxHeight: 'calc(100dvh - 190px)',
+            overflowY: 'auto',
+          }}
         >
           {course.lessons.map((l, i) => (
             <div
@@ -406,8 +415,20 @@ export default function CourseDetail() {
           )}
         </Card>
 
-        {/* 课程评价 */}
-        <Card title={<span><MessageOutlined /> 课程评价（{comments.length}）</span>} style={{ marginTop: 16 }}>
+        {/* 课程评价：滚动时固定在右侧 */}
+        <Card
+          title={<span><MessageOutlined /> 课程评价（{comments.length}）</span>}
+          className="course-side-card"
+          style={{
+            width: 300,
+            flexShrink: 0,
+            position: 'sticky',
+            top: 0,
+            zIndex: 2,
+            maxHeight: 'calc(100dvh - 190px)',
+            overflowY: 'auto',
+          }}
+        >
           <div style={{ display: 'flex', gap: 12, marginBottom: 12, alignItems: 'flex-start', flexWrap: 'wrap' }}>
             <Rate value={myRating} onChange={setMyRating} />
             <Input
