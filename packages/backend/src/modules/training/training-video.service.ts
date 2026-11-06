@@ -17,9 +17,9 @@ import { fromJsonString } from '../../common/utils';
 // ───────────────────────────── 类型 ─────────────────────────────
 
 /** 视频来源：上传附件 / 直链 / HLS(m3u8) / 接口取址 */
-export type VideoSource = 'upload' | 'url' | 'hls' | 'api';
+export type VideoSource = 'upload' | 'url' | 'hls' | 'api' | 'bilibili';
 
-export const VIDEO_SOURCES: VideoSource[] = ['upload', 'url', 'hls', 'api'];
+export const VIDEO_SOURCES: VideoSource[] = ['upload', 'url', 'hls', 'api', 'bilibili'];
 
 /**
  * 课时视频配置（存 TrainingLesson.videoConfig 的 JSON）
@@ -53,7 +53,7 @@ export interface LessonPlayInfo {
   lessonId: string;
   source: VideoSource;
   /** file=本站附件流；hls=m3u8；mp4=普通视频文件 */
-  playType: 'file' | 'hls' | 'mp4';
+  playType: 'file' | 'hls' | 'mp4' | 'iframe';
   url: string;
   poster: string | null;
   /** 上游播放地址的过期时间（接口返回时透出） */
@@ -226,6 +226,26 @@ export class TrainingVideoService {
         expiresAt: null,
         proxied: false,
         cached: false,
+      };
+    }
+
+    // 哔哩哔哩：解析 BV 号（支持完整链接 / 分P），走 B 站官方 iframe 播放器
+    if (source === 'bilibili') {
+      const { bvid, page } = this.parseBilibiliRef(lesson.videoUrl);
+      return {
+        lessonId: lesson.id,
+        source,
+        playType: 'iframe',
+        url:
+          `https://player.bilibili.com/player.html?bvid=${bvid}&page=${page}` +
+          `&autoplay=0&danmaku=0&high_quality=1`,
+        poster: lesson.videoPoster || config.poster || null,
+        expiresAt: null,
+        proxied: false,
+        cached: false,
+        upstreamUrl: opts.forTest
+          ? `https://www.bilibili.com/video/${bvid}${page > 1 ? `?p=${page}` : ''}`
+          : undefined,
       };
     }
 
@@ -595,7 +615,7 @@ export class TrainingVideoService {
 
   normalizeSource(value: string | null | undefined): VideoSource {
     const v = (value ?? '').trim().toLowerCase();
-    if (v === 'url' || v === 'hls' || v === 'api' || v === 'upload') return v;
+    if (v === 'url' || v === 'hls' || v === 'api' || v === 'upload' || v === 'bilibili' || v === 'bili') return v === 'bili' ? 'bilibili' : v;
     // 历史数据：老课时只有 videoUrl（附件 ID），按上传处理
     if (v === 'file' || v === 'attachment' || v === '') return 'upload';
     throw new BadRequestException(`不支持的视频来源：${value}`);
@@ -707,6 +727,21 @@ export class TrainingVideoService {
     return cur;
   }
 
+  /**
+   * 从 BV 号或 B 站视频页链接中解析 bvid 与分P页码。
+   * 接受：BV1xx411c7mD / https://www.bilibili.com/video/BV1xx411c7mD?p=2 / 带 av 号链接不支持。
+   */
+  private parseBilibiliRef(raw: string | null | undefined): { bvid: string; page: number } {
+    const text = (raw ?? '').trim();
+    const bvMatch = text.match(/BV[0-9A-Za-z]{10}/);
+    if (!bvMatch) {
+      throw new BadRequestException('请填写哔哩哔哩的 BV 号或视频页链接（形如 BV1xx411c7mD）');
+    }
+    const pMatch = text.match(/[?&]p=(\d+)/);
+    const page = pMatch ? Math.max(1, Math.min(Number(pMatch[1]), 999)) : 1;
+    return { bvid: bvMatch[0], page };
+  }
+
   /** 配置校验（保存课时时调用，尽早把错误暴露给管理员） */
   validate(source: VideoSource, videoUrl: string | null | undefined, config: VideoConfig): void {
     const url = (videoUrl ?? '').trim();
@@ -717,6 +752,10 @@ export class TrainingVideoService {
       if (config.body && (config.method ?? 'GET').toUpperCase() !== 'POST') {
         throw new BadRequestException('只有 POST 请求才能填写请求体');
       }
+      return;
+    }
+    if (source === 'bilibili') {
+      this.parseBilibiliRef(url);
       return;
     }
     if (!url) throw new BadRequestException('请填写视频地址');

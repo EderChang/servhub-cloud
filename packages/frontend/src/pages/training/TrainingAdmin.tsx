@@ -605,6 +605,7 @@ function CourseTab() {
 
 const VIDEO_SOURCE_OPTIONS: Array<{ label: string; value: TrainingVideoSource }> = [
   { label: '上传文件', value: 'upload' },
+  { label: '哔哩哔哩', value: 'bilibili' },
   { label: '视频直链', value: 'url' },
   { label: 'm3u8 流', value: 'hls' },
   { label: '接口获取', value: 'api' },
@@ -612,6 +613,7 @@ const VIDEO_SOURCE_OPTIONS: Array<{ label: string; value: TrainingVideoSource }>
 
 const VIDEO_SOURCE_LABEL: Record<string, string> = {
   upload: '上传',
+  bilibili: 'B站',
   url: '直链',
   hls: 'm3u8',
   api: '接口',
@@ -994,6 +996,28 @@ function LessonDrawer({ course, onClose, onChanged }: { course: TrainingAdminCou
                       extra="浏览器不能直接播放 m3u8，系统会用内置播放器（hls.js）加载；默认走服务端代理以规避跨域与防盗链"
                     >
                       <Input placeholder="https://vod.example.com/live/lesson1/index.m3u8" />
+                    </Form.Item>
+                  )}
+
+                  {videoSource === 'bilibili' && (
+                    <Form.Item
+                      name="videoUrl"
+                      label="B 站视频"
+                      rules={[{ required: true, message: '请填写 BV 号或视频链接' }]}
+                      extra="粘贴 B 站视频页完整链接（https://www.bilibili.com/video/BV…?p=2）或直接填 BV 号；分P 链接会自动识别页码。使用 B 站官方嵌入播放器，自动带上 UP 主信息"
+                    >
+                      <Input placeholder="https://www.bilibili.com/video/BV1xx411c7mD 或 BV1xx411c7mD" />
+                    </Form.Item>
+                  )}
+
+                  {videoSource === 'bilibili' && (
+                    <Form.Item
+                      name="videoUrl"
+                      label="B 站视频"
+                      rules={[{ required: true, message: '请填写 BV 号或视频链接' }]}
+                      extra="粘贴 B 站视频页完整链接（https://www.bilibili.com/video/BV…?p=2）或直接填 BV 号；分P 链接会自动识别页码。使用 B 站官方嵌入播放器，自动带上 UP 主信息"
+                    >
+                      <Input placeholder="https://www.bilibili.com/video/BV1xx411c7mD 或 BV1xx411c7mD" />
                     </Form.Item>
                   )}
 

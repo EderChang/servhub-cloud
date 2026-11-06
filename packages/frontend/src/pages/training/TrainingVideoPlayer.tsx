@@ -440,6 +440,38 @@ export default function TrainingVideoPlayer({ lessonId, info: preset, onEnded, h
     );
   }
 
+  // 第三方嵌入播放器（哔哩哔哩等）：官方 iframe 播放 + 平台水印
+  if (info?.playType === 'iframe') {
+    return (
+      <div ref={wrapRef} style={{ ...boxStyle, height: height ?? undefined, outline: 'none' }}>
+        <iframe
+          src={info.url}
+          title="课程视频"
+          allow="accelerometer; clipboard-write; encrypted-media; gyroscope; picture-in-picture; fullscreen"
+          allowFullScreen
+          referrerPolicy="no-referrer-when-downgrade"
+          style={{ position: 'absolute', inset: 0, width: '100%', height: '100%', border: 0, display: 'block' }}
+        />
+        {/* 防拷贝水印：学习人 + 日期（不可交互，浮在 iframe 上层边缘区域） */}
+        <div style={{ position: 'absolute', top: 0, left: 0, right: 0, pointerEvents: 'none', zIndex: 6 }}>
+          <div
+            style={{
+              margin: '8px 10px',
+              display: 'flex',
+              justifyContent: 'space-between',
+              fontSize: 12,
+              color: 'rgba(255,255,255,0.55)',
+              textShadow: '0 1px 2px rgba(0,0,0,0.6)',
+            }}
+          >
+            <span>{watermarkText}</span>
+            <span>{new Date().toLocaleDateString('zh-CN')}</span>
+          </div>
+        </div>
+      </div>
+    );
+  }
+
   return (
     <div
       ref={wrapRef}

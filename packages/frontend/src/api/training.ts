@@ -88,7 +88,7 @@ export interface TrainingLessonItem {
 
 // ── 课时视频 ──
 
-export type TrainingVideoSource = 'upload' | 'url' | 'hls' | 'api';
+export type TrainingVideoSource = 'upload' | 'url' | 'hls' | 'api' | 'bilibili';
 
 /** 课时视频配置（存 lesson.videoConfig） */
 export interface TrainingVideoConfig {
@@ -112,8 +112,8 @@ export interface TrainingVideoConfig {
 export interface TrainingLessonPlayInfo {
   lessonId: string;
   source: TrainingVideoSource;
-  /** file=本站附件流；hls=m3u8；mp4=普通视频文件 */
-  playType: 'file' | 'hls' | 'mp4';
+  /** file=本站附件流；hls=m3u8；mp4=普通视频文件；iframe=第三方嵌入播放器（B 站等） */
+  playType: 'file' | 'hls' | 'mp4' | 'iframe';
   url: string;
   poster: string | null;
   expiresAt: string | null;
