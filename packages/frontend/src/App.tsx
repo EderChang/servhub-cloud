@@ -301,7 +301,7 @@ export default function App() {
               <Route path="bi/service" element={<RequirePermission entity="BiDashboard" action="read"><Navigate to="/bi/commerce?view=service" replace /></RequirePermission>} />
               <Route path="bi/custom/:dashboardType" element={<RequirePermission entity="BiDashboard" action="read"><CustomDashboard /></RequirePermission>} />
               <Route path="bi/config" element={<RequirePermission entity="BiConfig" action="read"><BiConfig /></RequirePermission>} />
-              <Route path="hrms" element={<Navigate to="/hrms/manage/overview" replace />} />
+              <Route path="hrms" element={<Navigate to="/hrms/manage/projects" replace />} />
               <Route path="hrms/manage/:section" element={<RequirePermission entity="HrmsManagement" action="read"><HrmsManagement /></RequirePermission>} />
               <Route path="hrms/prediction" element={<RequirePermission entity="HrmsPrediction" action="read"><HrmsPrediction /></RequirePermission>} />
               <Route path="hrms/data-sources" element={<RequirePermission entity="HrmsDataSource" action="read"><HrmsDataSources /></RequirePermission>} />

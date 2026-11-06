@@ -70,7 +70,6 @@ export default function TodoPanel({ todos, loading }: TodoPanelProps) {
   return (
     <section className="wb-card">
       <div className="wb-card__head">
-        <span className="wb-card__head-icon"><CheckSquareOutlined /></span>
         <span className="wb-card__title">我的待办</span>
         <div className="wb-card__extra">
           <Segmented

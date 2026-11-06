@@ -15,7 +15,6 @@ import {
 } from '../../api';
 import { useAuthStore } from '../../stores/auth';
 import ProfileHero from './ProfileHero';
-import DailyQuote from './DailyQuote';
 import TodoPanel from './TodoPanel';
 import AttendancePanel from './AttendancePanel';
 import WeekSchedulePanel from './WeekSchedulePanel';
@@ -273,7 +272,6 @@ export default function Workbench() {
         }
       />
 
-      <DailyQuote />
 
       <div className="wb-grid">
         <div className="wb-span-5">

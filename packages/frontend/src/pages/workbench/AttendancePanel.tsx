@@ -1,12 +1,6 @@
 import { useState } from 'react';
 import { Avatar, Button, Empty, Progress, Segmented, Select, Tag, Tooltip } from 'antd';
-import {
-  ArrowRightOutlined,
-  ClockCircleOutlined,
-  LoginOutlined,
-  TeamOutlined,
-  UserOutlined,
-} from '@ant-design/icons';
+import { ArrowRightOutlined, LoginOutlined, TeamOutlined, UserOutlined } from '@ant-design/icons';
 import { useNavigate } from 'react-router-dom';
 import type { WorkbenchAttendance, WorkbenchHr } from '../../api';
 import { formatClock, formatHours, formatMinutes, initials } from './format';
@@ -51,7 +45,6 @@ export default function AttendancePanel({
   return (
     <section className="wb-card">
       <div className="wb-card__head">
-        <span className="wb-card__head-icon"><ClockCircleOutlined /></span>
         <span className="wb-card__title">考勤</span>
         <div className="wb-card__extra">
           {canSwitch ? (
@@ -174,11 +167,16 @@ export default function AttendancePanel({
                     '今日未排班'
                   )}
                 </div>
-                <div className="wb-att__clock">
-                  {data?.self.today.checkedIn
-                    ? formatClock(data.self.today.checkInAt) +
-                      (data.self.today.checkOutAt ? ` - ${formatClock(data.self.today.checkOutAt)}` : ' 起')
-                    : '--:--'}
+                <div className="wb-att__first">
+                  <span className="wb-att__first-label">首次打卡</span>
+                  <span className="wb-att__clock">
+                    {data?.self.today.checkedIn ? formatClock(data.self.today.checkInAt) : '--:--'}
+                  </span>
+                  {data?.self.today.checkOutAt && (
+                    <span className="wb-att__first-label">
+                      签退 {formatClock(data.self.today.checkOutAt)}
+                    </span>
+                  )}
                 </div>
                 <div className="wb-att__hint">
                   {data?.self.today.online
@@ -199,8 +197,8 @@ export default function AttendancePanel({
                 </div>
               </div>
               <div style={{ textAlign: 'right' }}>
-                <div style={{ fontSize: 12, color: 'var(--servhub-muted-foreground)' }}>今日工时</div>
-                <div style={{ fontSize: 16, fontWeight: 600 }}>{formatMinutes(data?.self.today.todayMinutes)}</div>
+                <div className="wb-att__stat-label">今日工时</div>
+                <div className="wb-att__stat-value">{formatMinutes(data?.self.today.todayMinutes)}</div>
                 <Button
                   type="primary"
                   size="small"
@@ -216,7 +214,7 @@ export default function AttendancePanel({
             <div className="wb-att__stats">
               <div className="wb-att__stat">
                 <div className="wb-att__stat-label">本月工时</div>
-                <div className="wb-att__stat-value">{formatHours(month?.actualMinutes)}</div>
+                <div className="wb-att__stat-value">{formatMinutes(month?.actualMinutes)}</div>
               </div>
               <div className="wb-att__stat">
                 <div className="wb-att__stat-label">出勤率</div>
@@ -247,9 +245,6 @@ export default function AttendancePanel({
       <div className="wb-card__foot">
         <span>{scope === 'department' ? '部门考勤按本月汇总' : `${month?.month ?? ''} 个人考勤`}</span>
         <span style={{ display: 'inline-flex', gap: 4 }}>
-          <Button type="link" size="small" icon={<LoginOutlined />} onClick={onClock}>
-            去打卡
-          </Button>
           <Button type="link" size="small" onClick={() => setDetailOpen(true)}>
             考勤明细 <ArrowRightOutlined />
           </Button>

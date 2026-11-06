@@ -313,7 +313,7 @@ export default function MainLayout() {
       return [`/bi/${segs[1]}`];
     }
     if (segs[0] === 'hrms' && segs[1] === 'manage') {
-      return ['/hrms/manage/overview'];
+      return ['/hrms/manage/projects'];
     }
     if (segs[0] === 'hrms' && segs[1]) {
       return [`/hrms/${segs[1]}`];
@@ -626,7 +626,7 @@ export default function MainLayout() {
         },
       });
     };
-    addHrmsItem('/hrms/manage/overview', '人事管理', 0, <TeamOutlined />, 'HrmsManagement');
+    addHrmsItem('/hrms/manage/projects', '人事管理', 0, <TeamOutlined />, 'HrmsManagement');
     addHrmsItem('/hrms/prediction', '人力测算', 10, <LineChartOutlined />, 'HrmsPrediction');
     addHrmsItem('/hrms/audits', '员工操作日志', 30, <AuditOutlined />, 'HrmsAudit');
     addHrmsItem('/hrms/data-sources', '数据接入', 40, <CloudUploadOutlined />, 'HrmsDataSource');
@@ -1020,7 +1020,6 @@ export default function MainLayout() {
             <Tooltip title="流程助手：卡住时看下一步该点哪儿">
               <Button
                 type="text"
-                icon={<CompassOutlined />}
                 onClick={() => openGuideAssistant()}
                 aria-label="流程助手"
               >
@@ -1067,8 +1066,8 @@ export default function MainLayout() {
                           marginLeft: 6,
                           padding: '1px 6px',
                           fontSize: 11,
-                          background: '#1677ff',
-                          color: '#fff',
+                          background: 'var(--servhub-primary)',
+                          color: 'var(--servhub-primary-foreground)',
                           borderRadius: 4,
                         }}
                       >

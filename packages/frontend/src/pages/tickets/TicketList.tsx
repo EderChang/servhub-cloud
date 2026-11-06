@@ -16,16 +16,7 @@ import { Alert,
   Typography,
   message, } from 'antd';
 import type { TableColumnsType, TableProps } from 'antd';
-import {
-  CopyOutlined,
-  DeleteOutlined,
-  DownloadOutlined,
-  EditOutlined,
-  PlusOutlined,
-  ReloadOutlined,
-  SearchOutlined,
-  TeamOutlined,
-} from '@ant-design/icons';
+import { CopyOutlined, DeleteOutlined, EditOutlined, ReloadOutlined, TeamOutlined } from '@ant-design/icons';
 import {
   entitiesApi,
   recordsApi,
@@ -402,7 +393,7 @@ export default function TicketList() {
           render: (_value: unknown, record: DynamicRecord) =>
             record.assignedTeam ? (
               <Space size={6}>
-                <TeamOutlined style={{ color: '#1677ff' }} />
+                <TeamOutlined style={{ color: 'var(--servhub-primary)' }} />
                 <span>{record.assignedTeam.name}</span>
               </Space>
             ) : (
@@ -605,7 +596,6 @@ export default function TicketList() {
         <Space>
           {canCreate && <Button
             type="primary"
-            icon={<PlusOutlined />}
             onClick={() => navigate('/tickets/new')}
           >
             创建工单
@@ -620,7 +610,7 @@ export default function TicketList() {
           description={error}
           showIcon
           action={
-            <Button size="small" onClick={load} icon={<ReloadOutlined />}>
+            <Button size="small" onClick={load}>
               重试
             </Button>
           }
@@ -650,7 +640,6 @@ export default function TicketList() {
             placeholder="搜索工单名称..."
             allowClear
             style={{ width: 300, maxWidth: '100%' }}
-            prefix={<SearchOutlined style={{ color: '#999' }} />}
           />
           <ServhubSelect
             mode="multiple"
@@ -680,7 +669,7 @@ export default function TicketList() {
               loading={loading}
             />
           </Tooltip>
-          {canExport && <Button icon={<DownloadOutlined />} onClick={handleExport}>
+          {canExport && <Button onClick={handleExport}>
             导出
           </Button>}
           <div style={{ flex: 1 }} />
@@ -691,7 +680,6 @@ export default function TicketList() {
               </Text>
               <Button
                 danger
-                icon={<DeleteOutlined />}
                 onClick={handleBatchDelete}
                 loading={batchDeleting}
               >

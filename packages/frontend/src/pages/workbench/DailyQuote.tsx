@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useMemo } from 'react';
 
 interface Quote {
   text: string;
@@ -55,83 +55,37 @@ const QUOTES: Quote[] = [
   { text: '士不可以不弘毅，任重而道远。', author: '《论语·泰伯》' },
 ];
 
-const BEIJING_TIME_ZONE = 'Asia/Shanghai';
-
-interface BeijingMoment {
-  month: number;
-  day: number;
-  weekday: string;
-  hour: string;
-  minute: string;
-  second: string;
-  /** 北京日期对应的 UTC 零点毫秒数，用于按北京时间取当日名言 */
-  dayStamp: number;
+/** 按北京时间取「年内第几天」，避免客户端时区导致换日不一致 */
+function beijingDayStamp(date: Date): number {
+  const parts = new Intl.DateTimeFormat('en-CA', {
+    timeZone: 'Asia/Shanghai',
+    year: 'numeric',
+    month: '2-digit',
+    day: '2-digit',
+  }).formatToParts(date);
+  const map = new Map(parts.map((part) => [part.type, part.value]));
+  return Date.UTC(Number(map.get('year')), Number(map.get('month')) - 1, Number(map.get('day')));
 }
 
 /**
- * 固定按北京时间（UTC+8）解析，不依赖浏览器/系统时区：
- * 客户设备时区设错或服务器在 UTC 时，时钟与「今天」仍然正确。
+ * 每日一言：渲染为行内副标题，由调用方决定放在哪里。
+ * 不再包含时钟与日期（右侧时区信息已移除）。
  */
-function formatBeijingMoment(date: Date): BeijingMoment {
-  const formatter = new Intl.DateTimeFormat('zh-CN', {
-    timeZone: BEIJING_TIME_ZONE,
-    year: 'numeric',
-    month: 'numeric',
-    day: 'numeric',
-    weekday: 'short',
-    hour: '2-digit',
-    minute: '2-digit',
-    second: '2-digit',
-    hour12: false,
-  });
-  const parts = new Map(formatter.formatToParts(date).map((part) => [part.type, part.value]));
-  const year = Number(parts.get('year'));
-  const month = Number(parts.get('month'));
-  const day = Number(parts.get('day'));
-  // 部分浏览器在 hour12:false 下会把零点输出成 24
-  const rawHour = Number(parts.get('hour'));
-  return {
-    month,
-    day,
-    weekday: parts.get('weekday') ?? '',
-    hour: String(rawHour === 24 ? 0 : rawHour).padStart(2, '0'),
-    minute: parts.get('minute') ?? '00',
-    second: parts.get('second') ?? '00',
-    dayStamp: Date.UTC(year, month - 1, day),
-  };
-}
-
 export default function DailyQuote() {
-  const [moment, setMoment] = useState(() => formatBeijingMoment(new Date()));
-
-  useEffect(() => {
-    // 秒级刷新时钟；跨过北京时间零点时自动切换当日名言
-    const timer = window.setInterval(() => setMoment(formatBeijingMoment(new Date())), 1000);
-    return () => window.clearInterval(timer);
+  const quote = useMemo(() => {
+    const dayStamp = beijingDayStamp(new Date());
+    const startOfYear = Date.UTC(new Date(dayStamp).getUTCFullYear(), 0, 1);
+    const dayIndex = Math.floor((dayStamp - startOfYear) / 86_400_000);
+    return QUOTES[((dayIndex % QUOTES.length) + QUOTES.length) % QUOTES.length];
   }, []);
 
-  const startOfYear = Date.UTC(new Date(moment.dayStamp).getUTCFullYear(), 0, 1);
-  const dayIndex = Math.floor((moment.dayStamp - startOfYear) / 86_400_000);
-  const quote = QUOTES[((dayIndex % QUOTES.length) + QUOTES.length) % QUOTES.length];
-
   return (
-    <section className="wb-quote" aria-label="每日一言">
-      <span className="wb-quote__mark" aria-hidden>
+    <span className="wb-subquote">
+      <span className="wb-subquote__mark" aria-hidden>
         “
       </span>
-      <div className="wb-quote__main">
-        <span className="wb-quote__text">{quote.text}</span>
-        <span className="wb-quote__author">—— {quote.author}</span>
-      </div>
-      <div className="wb-quote__datetime">
-        <span className="wb-quote__clock" aria-label="北京时间">
-          {moment.hour}:{moment.minute}
-          <em>:{moment.second}</em>
-        </span>
-        <span className="wb-quote__date">
-          {moment.month} 月 {moment.day} 日 · {moment.weekday} · 北京时间
-        </span>
-      </div>
-    </section>
+      <span className="wb-subquote__text">{quote.text}</span>
+      <span className="wb-subquote__author">—— {quote.author}</span>
+    </span>
   );
 }

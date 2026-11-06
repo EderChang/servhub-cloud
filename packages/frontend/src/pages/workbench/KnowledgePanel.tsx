@@ -1,5 +1,5 @@
 import { Badge, Button, Empty, Tag, Tooltip } from 'antd';
-import { BookOutlined, FileTextOutlined, RightOutlined } from '@ant-design/icons';
+import { FileTextOutlined, RightOutlined } from '@ant-design/icons';
 import { useNavigate } from 'react-router-dom';
 import type { WorkbenchKnowledgeItem } from '../../api';
 import { relativeTime } from './format';
@@ -37,7 +37,6 @@ export default function KnowledgePanel({ items, loading }: KnowledgePanelProps) 
   return (
     <section className="wb-card">
       <div className="wb-card__head">
-        <span className="wb-card__head-icon"><BookOutlined /></span>
         <span className="wb-card__title">知识库更新</span>
         {freshCount > 0 && (
           <Badge count={`${freshCount} 新`} size="small" style={{ backgroundColor: 'var(--servhub-success, #34a853)' }} />

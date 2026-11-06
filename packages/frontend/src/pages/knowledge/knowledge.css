@@ -433,12 +433,11 @@ body.kb-resizing {
   padding: 12px 14px;
   cursor: pointer;
   background: var(--servhub-surface);
-  transition: border-color 0.15s, box-shadow 0.15s, transform 0.15s;
+  transition: border-color var(--servhub-motion), box-shadow var(--servhub-motion);
 }
 .kb-folder__item:hover {
   border-color: var(--servhub-primary);
   box-shadow: 0 4px 14px rgba(0, 0, 0, 0.06);
-  transform: translateY(-1px);
 }
 .kb-folder__item-title {
   display: flex;
@@ -485,12 +484,11 @@ body.kb-resizing {
   flex-direction: column;
   gap: 8px;
   min-height: 150px;
-  transition: border-color 0.15s, box-shadow 0.15s, transform 0.15s;
+  transition: border-color var(--servhub-motion), box-shadow var(--servhub-motion);
 }
 .kb-card:hover {
   border-color: var(--servhub-primary);
   box-shadow: 0 6px 18px rgba(0, 0, 0, 0.07);
-  transform: translateY(-2px);
 }
 .kb-card__title {
   font-size: 14px;

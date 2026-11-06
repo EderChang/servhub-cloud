@@ -1,10 +1,5 @@
 import { Badge, Button, Drawer, Empty, Tag, Tooltip, message } from 'antd';
-import {
-  BellOutlined,
-  CheckOutlined,
-  PlusOutlined,
-  SettingOutlined,
-} from '@ant-design/icons';
+import { CheckOutlined, PlusOutlined, SettingOutlined } from '@ant-design/icons';
 import { useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { announcementsApi, type AnnouncementActiveItem } from '../../api';
@@ -93,7 +88,6 @@ export default function AnnouncementPanel({
   return (
     <section className="wb-card">
       <div className="wb-card__head">
-        <span className="wb-card__head-icon"><BellOutlined /></span>
         <span className="wb-card__title">通知动态</span>
         {unread > 0 && (
           <Badge count={unread} size="small" style={{ backgroundColor: 'var(--servhub-error, #ea4335)' }} />

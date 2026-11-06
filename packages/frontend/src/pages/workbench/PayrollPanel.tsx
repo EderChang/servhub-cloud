@@ -1,6 +1,6 @@
 import { useState } from 'react';
 import { Drawer, Empty, Skeleton, Tag, Tooltip } from 'antd';
-import { WalletOutlined } from '@ant-design/icons';
+
 import type { WorkbenchHr } from '../../api';
 
 interface PayrollPanelProps {
@@ -46,9 +46,6 @@ export default function PayrollPanel({ hr, loading }: PayrollPanelProps) {
   return (
     <section className="wb-card">
       <header className="wb-card__head">
-        <span className="wb-card__head-icon">
-          <WalletOutlined />
-        </span>
         <span className="wb-card__title">我的薪酬</span>
         <div className="wb-card__extra">
           {payroll?.status === 'draft' && (

@@ -177,7 +177,7 @@ body {
   height: 30px;
   flex: 0 0 auto;
   border-radius: 8px;
-  background: #1677ff;
+  background: var(--servhub-primary);
   color: #fff;
   font-size: 11px;
   font-weight: 700;
@@ -241,14 +241,14 @@ body {
   transition: border-color 220ms ease, background-color 220ms ease;
 }
 
-.saas-loader-step.is-active .saas-loader-step-icon { border-color: #1677ff; }
+.saas-loader-step.is-active .saas-loader-step-icon { border-color: var(--servhub-primary); }
 
 .saas-loader-step.is-active .saas-loader-step-icon::after {
   content: '';
   width: 6px;
   height: 6px;
   border-radius: 50%;
-  background: #1677ff;
+  background: var(--servhub-primary);
   animation: saas-loader-step-pulse 1.15s ease-in-out infinite;
 }
 
@@ -274,7 +274,7 @@ body {
 }
 
 .saas-loader-step.is-done .saas-loader-step-state { color: #98a2b3; }
-.saas-loader-step.is-active .saas-loader-step-state { color: #1677ff; }
+.saas-loader-step.is-active .saas-loader-step-state { color: var(--servhub-primary); }
 
 .saas-loader-foot { padding: 8px 18px 16px; }
 
@@ -315,7 +315,7 @@ body {
   width: var(--loader-progress);
   height: 100%;
   border-radius: inherit;
-  background: #1677ff;
+  background: var(--servhub-primary);
   transition: width 420ms cubic-bezier(0.22, 1, 0.36, 1);
 }
 
@@ -512,9 +512,12 @@ a {
   to { transform: translateX(-100%); }
 }
 
-/* 全局交互动效：保持轻量，避免影响密集业务操作。 */
-.servhub-page-stage.is-active {
-  animation: servhub-page-enter 280ms cubic-bezier(0.22, 1, 0.36, 1) both;
+/* 页面切换：不加整页入场动画。
+   页签容器用 display 切换且保持挂载，若每次激活都重放淡入，
+   会被感知为「页面重新加载」式的闪动。 */
+
+.servhub-page-stage {
+  min-height: 100%;
 }
 
 .servhub-sider,
@@ -532,13 +535,9 @@ a {
     background-color 180ms ease,
     border-color 180ms ease,
     box-shadow 220ms ease,
-    transform 220ms cubic-bezier(0.22, 1, 0.36, 1),
     opacity 180ms ease;
 }
 
-.ant-btn:not(:disabled):active {
-  transform: scale(0.97);
-}
 
 .ant-card:not(.ant-card-bordered):hover,
 .dashboard-widget-shell > div > .ant-card:hover {
@@ -546,6 +545,71 @@ a {
 }
 
 /* table hover transform 已移除：translateY 会导致行抖动闪烁 */
+
+/* ============================================================
+ * 提示与标签：去掉「彩色描边 + 圆角浅色块」的模板感
+ * 提示改用左侧细竖线 + 透明底，标签去掉彩色描边
+ * ============================================================ */
+.ant-alert {
+  align-items: flex-start;
+  padding: 4px 0 4px 13px;
+  border: none;
+  border-left: 2px solid var(--servhub-primary);
+  border-radius: 0;
+  background: transparent;
+}
+
+.ant-alert-with-description {
+  padding: 4px 0 4px 13px;
+}
+
+.ant-alert-info {
+  border-left-color: var(--servhub-primary);
+  background: transparent;
+}
+
+.ant-alert-success {
+  border-left-color: var(--servhub-success);
+  background: transparent;
+}
+
+.ant-alert-warning {
+  border-left-color: var(--servhub-warning);
+  background: transparent;
+}
+
+.ant-alert-error {
+  border-left-color: var(--servhub-error);
+  background: transparent;
+}
+
+.ant-alert .ant-alert-icon {
+  margin-top: 3px;
+  color: var(--servhub-muted-foreground);
+  font-size: 13px;
+}
+
+.ant-alert-message {
+  font-size: 13px;
+  font-weight: 500;
+  line-height: 1.5;
+}
+
+.ant-alert-description {
+  color: var(--servhub-muted-foreground);
+  font-size: 12px;
+  line-height: 1.6;
+}
+
+.ant-alert .ant-alert-action {
+  margin-top: 2px;
+}
+
+.ant-tag {
+  border-color: transparent !important;
+  border-radius: 4px;
+}
+
 
 /* 弹层入场动画已移除：transform+opacity 动画在某些 Windows 浏览器上会导致弹窗闪烁 */
 
@@ -565,8 +629,8 @@ a {
   overflow-x: clip;
   color: var(--bi-ink);
   background:
-    radial-gradient(circle at 92% 0%, rgba(22, 119, 255, 0.08), transparent 28%),
-    linear-gradient(180deg, #f8faff 0%, #f5f7fb 100%);
+    radial-gradient(circle at 92% 0%, color-mix(in srgb, var(--servhub-primary) 7%, transparent), transparent 28%),
+    var(--servhub-background);
 }
 
 .bi-dashboard-page > * {
@@ -580,38 +644,14 @@ a {
   display: flex;
   min-width: 0;
   flex-direction: column;
-  gap: 10px;
-  margin-bottom: 12px;
-  padding: 14px 16px;
-  overflow: hidden;
+  margin-bottom: 10px;
+  padding: 8px 14px;
   border: 1px solid var(--bi-border);
-  border-radius: 14px;
+  border-radius: 10px;
   background: var(--bi-surface);
-  box-shadow: 0 8px 28px rgba(24, 39, 75, 0.055);
 }
 
-.bi-dashboard-hero::before {
-  position: absolute;
-  top: 0;
-  right: 0;
-  left: 0;
-  height: 3px;
-  background: linear-gradient(90deg, #1677ff 0%, #36cfc9 58%, #69b1ff 100%);
-  content: '';
-}
 
-.bi-dashboard-hero-main {
-  display: flex;
-  min-width: 0;
-  flex-wrap: nowrap;
-  align-items: center;
-  gap: 12px;
-}
-
-.bi-dashboard-hero-copy {
-  flex: 1;
-  min-width: 0;
-}
 
 .bi-dashboard-title-row {
   display: flex;
@@ -619,7 +659,6 @@ a {
   flex-wrap: nowrap;
   align-items: center;
   gap: 12px;
-  margin-top: 2px;
 }
 
 .bi-dashboard-title-row .ant-typography {
@@ -627,8 +666,8 @@ a {
   margin: 0;
   overflow: hidden;
   color: var(--bi-ink);
-  font-size: clamp(18px, 1.4vw, 21px);
-  font-weight: 720;
+  font-size: clamp(16px, 1.2vw, 18px);
+  font-weight: 700;
   line-height: 1.25;
   letter-spacing: -0.02em;
   text-overflow: ellipsis;
@@ -676,33 +715,7 @@ a {
   font-weight: 600;
 }
 
-.bi-dashboard-hero-icon {
-  display: flex;
-  width: 38px;
-  height: 38px;
-  flex: 0 0 38px;
-  align-items: center;
-  justify-content: center;
-  border: 1px solid color-mix(in srgb, var(--bi-accent) 45%, white);
-  border-radius: 11px;
-  color: #fff;
-  font-size: 17px;
-  background: linear-gradient(145deg, color-mix(in srgb, var(--bi-accent) 82%, white), var(--bi-accent));
-  box-shadow: 0 8px 18px color-mix(in srgb, var(--bi-accent) 22%, transparent);
-}
 
-.bi-dashboard-eyebrow {
-  display: flex;
-  align-items: center;
-  gap: 6px;
-  overflow: hidden;
-  color: #2563eb;
-  font-size: 12px;
-  font-weight: 750;
-  letter-spacing: 0.12em;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
 
 .bi-dashboard-description.ant-typography {
   max-width: 100%;
@@ -776,7 +789,7 @@ a {
   align-items: center;
   justify-content: center;
   border-radius: 7px;
-  color: #1677ff;
+  color: var(--servhub-primary);
   font-size: 12px;
   background: #eaf3ff;
 }
@@ -987,7 +1000,7 @@ a {
 }
 
 .bi-analysis-eyebrow {
-  color: #1677ff;
+  color: var(--servhub-primary);
   font-size: 12px;
   font-weight: 750;
   letter-spacing: 0.16em;
@@ -1061,7 +1074,7 @@ a {
 }
 
 .bi-analysis-widget-count .anticon {
-  color: #1677ff;
+  color: var(--servhub-primary);
 }
 
 .bi-dashboard-empty {
@@ -1086,9 +1099,8 @@ a {
 
 .bi-kpi-card:hover,
 .bi-visual-card:hover {
-  border-color: rgba(22, 119, 255, 0.26) !important;
+  border-color: color-mix(in srgb, var(--servhub-primary) 30%, transparent) !important;
   box-shadow: 0 12px 28px rgba(24, 39, 75, 0.09);
-  transform: translateY(-1px);
 }
 
 .bi-visual-card .ant-card-head {
@@ -1122,7 +1134,7 @@ a {
 
 .dashboard-widget-shell {
   min-width: 0;
-  animation: bi-widget-enter 420ms cubic-bezier(0.22, 1, 0.36, 1) both;
+  animation: bi-widget-enter var(--servhub-motion) both;
 }
 
 .dashboard-widget-shell > div {
@@ -1212,19 +1224,14 @@ html[data-theme='dark'] .bi-filter-active-count {
   background: rgba(22, 119, 255, 0.16);
 }
 
-@keyframes servhub-page-enter {
-  from { opacity: 0; transform: translateY(7px); }
-  to { opacity: 1; transform: translateY(0); }
-}
-
 @keyframes servhub-overlay-enter {
-  from { opacity: 0; transform: translateY(5px) scale(0.99); }
-  to { opacity: 1; transform: translateY(0) scale(1); }
+  from { opacity: 0; }
+  to { opacity: 1; }
 }
 
 @keyframes bi-widget-enter {
-  from { opacity: 0; transform: translateY(10px) scale(0.992); }
-  to { opacity: 1; transform: translateY(0) scale(1); }
+  from { opacity: 0; }
+  to { opacity: 1; }
 }
 
 @media (max-width: 1120px) {
@@ -1433,6 +1440,33 @@ html[data-theme='dark'] .bi-filter-active-count {
   font-size: 14px !important;
 }
 
+/* 深色侧边栏（原主题 #001529 / Starbucks #1e3932）下的中文菜单：
+   14px + 400 字重的浅色字在近黑底上笔画偏薄、观感发灰。
+   加半档字重（苹方/雅黑都有 Medium），并把图标提到 15px 与文字视觉等重，
+   长时间盯屏时识别成本明显降低。浅底主题不在此列，避免文字变糊。 */
+html[data-scheme='original'] .servhub-sider .ant-menu-item,
+html[data-scheme='original'] .servhub-sider .ant-menu-submenu-title,
+html[data-scheme='original'] .ant-menu-submenu-popup .ant-menu-item,
+html[data-scheme='original'] .ant-menu-submenu-popup .ant-menu-submenu-title,
+html[data-scheme='starbucks'] .servhub-sider .ant-menu-item,
+html[data-scheme='starbucks'] .servhub-sider .ant-menu-submenu-title,
+html[data-scheme='starbucks'] .ant-menu-submenu-popup .ant-menu-item,
+html[data-scheme='starbucks'] .ant-menu-submenu-popup .ant-menu-submenu-title {
+  font-weight: 500;
+  letter-spacing: 0.01em;
+}
+
+html[data-scheme='original'] .servhub-sider .ant-menu-item .anticon,
+html[data-scheme='original'] .servhub-sider .ant-menu-submenu-title .anticon,
+html[data-scheme='original'] .ant-menu-submenu-popup .ant-menu-item .anticon,
+html[data-scheme='original'] .ant-menu-submenu-popup .ant-menu-submenu-title .anticon,
+html[data-scheme='starbucks'] .servhub-sider .ant-menu-item .anticon,
+html[data-scheme='starbucks'] .servhub-sider .ant-menu-submenu-title .anticon,
+html[data-scheme='starbucks'] .ant-menu-submenu-popup .ant-menu-item .anticon,
+html[data-scheme='starbucks'] .ant-menu-submenu-popup .ant-menu-submenu-title .anticon {
+  font-size: 15px;
+}
+
 /* 侧边栏收起时弹出的子菜单（antd v5 弹层容器自身同时带
    ant-menu-submenu-popup 与 ant-menu-dark，且挂在 body 下，必须用复合选择器）。
    桌面收起与手机窄屏都会走这里：配色跟随当前主题的侧边栏令牌，
@@ -1495,4 +1529,26 @@ html[data-theme='dark'] .bi-filter-active-count {
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
+}
+
+
+/* 页签下划线：不做滑动动画，切换后立即定位到当前页签。
+   切换会触发路由跳转，下划线从旧位置滑过去会与已切换的内容错位。 */
+.ant-tabs-ink-bar {
+  transition: none !important;
+}
+
+.ant-tabs-tab {
+  cursor: pointer;
+}
+
+/* ============================================================
+ * 动效统一：全站单一时长与缓动，且只过渡颜色类属性
+ * 移除所有位移/缩放动画（卡片浮起、按钮按压回弹）
+ * ============================================================ */
+*,
+*::before,
+*::after {
+  transition-duration: var(--servhub-motion-duration);
+  transition-timing-function: var(--servhub-motion-ease);
 }

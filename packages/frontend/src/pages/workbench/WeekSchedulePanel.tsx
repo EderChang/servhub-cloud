@@ -1,4 +1,4 @@
-import { CalendarOutlined } from '@ant-design/icons';
+
 import { Skeleton, Tooltip } from 'antd';
 import type { WorkbenchHrScheduleItem } from '../../api';
 import { formatDayLabel } from './format';
@@ -40,9 +40,6 @@ export default function WeekSchedulePanel({
   return (
     <section className="wb-card">
       <header className="wb-card__head">
-        <span className="wb-card__head-icon">
-          <CalendarOutlined />
-        </span>
         <span className="wb-card__title">我的班表</span>
         <div className="wb-card__extra">
           <span className="wb-card__hint">本周</span>

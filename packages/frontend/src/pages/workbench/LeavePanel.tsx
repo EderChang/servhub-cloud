@@ -12,7 +12,7 @@ import {
   Tooltip,
   message,
 } from 'antd';
-import { AuditOutlined, PlusOutlined, SettingOutlined } from '@ant-design/icons';
+import { PlusOutlined, SettingOutlined } from '@ant-design/icons';
 import type { Dayjs } from 'dayjs';
 import { leaveApi, type WorkbenchHr, type WorkbenchLeaveItem } from '../../api';
 import { formatDayLabel } from './format';
@@ -112,9 +112,6 @@ export default function LeavePanel({
   return (
     <section className="wb-card">
       <header className="wb-card__head">
-        <span className="wb-card__head-icon">
-          <AuditOutlined />
-        </span>
         <span className="wb-card__title">我的请假</span>
         <div className="wb-card__extra">
           {canManageTypes && (

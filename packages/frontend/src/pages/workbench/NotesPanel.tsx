@@ -1,14 +1,6 @@
 import { useEffect, useState } from 'react';
 import { Button, Dropdown, Empty, Input, Popconfirm, Tooltip, message } from 'antd';
-import {
-  BgColorsOutlined,
-  CheckOutlined,
-  DeleteOutlined,
-  EditOutlined,
-  PlusOutlined,
-  PushpinFilled,
-  PushpinOutlined,
-} from '@ant-design/icons';
+import { BgColorsOutlined, CheckOutlined, DeleteOutlined, PlusOutlined, PushpinFilled, PushpinOutlined } from '@ant-design/icons';
 import type { WorkbenchNote } from '../../api';
 import { relativeTime } from './format';
 
@@ -126,7 +118,6 @@ export default function NotesPanel({
   return (
     <section className="wb-card">
       <div className="wb-card__head">
-        <span className="wb-card__head-icon"><EditOutlined /></span>
         <span className="wb-card__title">便签</span>
         <span style={{ fontSize: 11, color: 'var(--servhub-muted-foreground)' }}>
           {items.length > 0 ? `${items.length} / ${MAX_NOTES}` : ''}

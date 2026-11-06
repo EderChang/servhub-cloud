@@ -60,8 +60,7 @@ export default function KpiCard({
         height: '100%',
         minWidth: 0,
         overflow: 'hidden',
-        borderTop: `3px solid ${color}`,
-        background: `linear-gradient(145deg, ${color}18 0%, transparent 48%), ${token.colorBgContainer}`,
+        background: `linear-gradient(160deg, color-mix(in srgb, var(--servhub-primary) 7%, transparent) 0%, transparent 45%), ${token.colorBgContainer}`,
       }}
       styles={{
         body: {

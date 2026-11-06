@@ -701,7 +701,7 @@ export default function DashboardGrid({
                   zIndex: 20,
                   opacity: 0,
                   transition: 'opacity 0.2s',
-                  background: 'linear-gradient(to bottom, rgba(22,119,255,0.15), transparent)',
+                  background: 'linear-gradient(to bottom, color-mix(in srgb, var(--servhub-primary) 18%, transparent), transparent)',
                   borderTopLeftRadius: 8,
                   borderTopRightRadius: 8,
                 }}

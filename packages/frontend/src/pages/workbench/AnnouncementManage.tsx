@@ -16,16 +16,7 @@ import {
   message,
 } from 'antd';
 import type { ColumnsType } from 'antd/es/table';
-import {
-  BellOutlined,
-  CheckCircleOutlined,
-  DeleteOutlined,
-  EyeOutlined,
-  PlusOutlined,
-  ReloadOutlined,
-  StopOutlined,
-  TeamOutlined,
-} from '@ant-design/icons';
+import { CheckCircleOutlined, DeleteOutlined, EyeOutlined, PlusOutlined, ReloadOutlined, StopOutlined } from '@ant-design/icons';
 import {
   announcementsApi,
   type AnnouncementManageItem,
@@ -333,9 +324,6 @@ export default function AnnouncementManage() {
   return (
     <div className="wb-page">
       <div style={{ display: 'flex', alignItems: 'center', gap: 12, flexWrap: 'wrap' }}>
-        <span className="wb-card__head-icon" style={{ width: 32, height: 32, fontSize: 16 }}>
-          <BellOutlined />
-        </span>
         <div style={{ flex: 1, minWidth: 0 }}>
           <Title level={4} style={{ margin: 0 }}>
             通知管理
@@ -358,7 +346,6 @@ export default function AnnouncementManage() {
 
       <div className="wb-card">
         <div className="wb-card__head">
-          <span className="wb-card__head-icon"><TeamOutlined /></span>
           <span className="wb-card__title">通知列表</span>
           <div className="wb-card__extra">
             <Segmented
