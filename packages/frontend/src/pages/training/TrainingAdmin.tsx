@@ -620,6 +620,37 @@ const VIDEO_SOURCE_LABEL: Record<string, string> = {
   api: '接口',
 };
 
+/**
+ * 把上传的 HTML 文件转成一页幻灯片：
+ * 提取 <style> 内联到页首（导出的 HTML 样式都在 head 里），取 <body> 内容，
+ * 去掉 script 与文档骨架标签，保证在放映画布里正常显示。
+ */
+function extractSlideHtml(raw: string): string {
+  const text = raw ?? '';
+  const styleBlocks: string[] = [];
+  const styleRe = /<style[^>]*>([\s\S]*?)<\/style>/gi;
+  let m: RegExpExecArray | null;
+  while ((m = styleRe.exec(text)) !== null) styleBlocks.push(m[1]);
+  const bodyMatch = text.match(/<body[^>]*>([\s\S]*?)<\/body>/i);
+  let body = bodyMatch ? bodyMatch[1] : text;
+  body = body.replace(/<script[\s\S]*?<\/script>/gi, '');
+  body = body.replace(/<!doctype[^>]*>/gi, '');
+  body = body.replace(/<\/?html[^>]*>/gi, '').replace(/<\/?head[^>]*>/gi, '').replace(/<\/?body[^>]*>/gi, '');
+  const styleBlock = styleBlocks.join('\n').trim();
+  const out = (styleBlock ? `<style>${styleBlock}</style>\n` : '') + body.trim();
+  return out || text.trim();
+}
+
+/** 读取本地 HTML 文本文件（UTF-8） */
+function readHtmlFile(file: File): Promise<string> {
+  return new Promise((resolve, reject) => {
+    const reader = new FileReader();
+    reader.onload = () => resolve(extractSlideHtml(String(reader.result ?? '')));
+    reader.onerror = () => reject(reader.error);
+    reader.readAsText(file, 'utf-8');
+  });
+}
+
 /** "Key: Value" 每行一条 → 对象（请求头） */
 function parseHeaderText(text: string): Record<string, string> {
   const out: Record<string, string> = {};
@@ -1223,20 +1254,47 @@ function LessonDrawer({ course, onClose, onChanged }: { course: TrainingAdminCou
                 style={{ marginBottom: 16 }}
                 loading={slidesLoading}
                 extra={
-                  <Button
-                    size="small"
-                    type="primary"
-                    icon={<PlusOutlined />}
-                    onClick={() => setSlides((prev) => [...prev, '<h2>新幻灯片标题</h2>\n<p>这一页的内容…</p>'])}
-                  >
-                    添加一页
-                  </Button>
+                  <Space size={6} wrap>
+                    <Upload
+                      multiple
+                      accept=".html,.htm"
+                      showUploadList={false}
+                      beforeUpload={(file, fileList) => {
+                        // 只在首个文件触发整批处理，保证按选择顺序追加（每个文件一页）
+                        if (file === fileList[0]) {
+                          void (async () => {
+                            try {
+                              const pages: string[] = [];
+                              for (const f of fileList) {
+                                pages.push(await readHtmlFile(f as File));
+                              }
+                              setSlides((prev) => [...prev, ...pages]);
+                              message.success(`已从 HTML 文件导入 ${pages.length} 页`);
+                            } catch {
+                              message.error('导入 HTML 文件失败');
+                            }
+                          })();
+                        }
+                        return false;
+                      }}
+                    >
+                      <Button size="small" icon={<UploadOutlined />}>导入 HTML 文件</Button>
+                    </Upload>
+                    <Button
+                      size="small"
+                      type="primary"
+                      icon={<PlusOutlined />}
+                      onClick={() => setSlides((prev) => [...prev, '<h2>新幻灯片标题</h2>\n<p>这一页的内容…</p>'])}
+                    >
+                      添加一页
+                    </Button>
+                  </Space>
                 }
               >
                 {slides.length === 0 && (
                   <Typography.Text type="secondary">
-                    还没有幻灯片。点击「添加一页」，每页写一段 HTML（支持标题、列表、图片、表格等任意 HTML），
-                    学员端用左右方向键或按钮翻页。
+                    还没有幻灯片。点击「导入 HTML 文件」上传做好的 .html（每个文件一页，可多选按顺序导入），
+                    或「添加一页」手写 HTML；学员端用左右方向键或按钮翻页。
                   </Typography.Text>
                 )}
                 {slides.map((html, idx) => (
