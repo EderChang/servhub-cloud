@@ -9,6 +9,7 @@ import {
   Empty,
   Form,
   Input,
+  InputNumber,
   Modal,
   Popconfirm,
   Radio,
@@ -31,7 +32,7 @@ import {
   StopOutlined,
 } from '@ant-design/icons';
 import dayjs, { type Dayjs } from 'dayjs';
-import { todoApi, usersApi, type TodoDayResult, type TodoItemRecord, type TodoLogItem, type TodoTaskSummary } from '../../api';
+import { todoApi, usersApi, type TodoDayResult, type TodoItemRecord, type TodoLogItem, type TodoRecurrence, type TodoTaskSummary } from '../../api';
 import { useAuthStore } from '../../stores/auth';
 import { fullName } from '../../utils';
 
@@ -118,9 +119,22 @@ export default function TodoPage() {
 
   const toggle = async (item: TodoItemRecord, next: boolean) => {
     try {
-      await todoApi.toggle(item.id, next);
-      message.success(next ? '已完成' : '已恢复为未完成');
-      if (detail?.id === item.id) setDetail({ ...item, status: next ? 'done' : 'pending' });
+      const result = await todoApi.toggle(item.id, next);
+      if (result.status === 'done') {
+        message.success('已完成');
+      } else if (result.completedCount > 0) {
+        message.success(`已记录 ${result.completedCount}/${result.targetCount} 次`);
+      } else {
+        message.success('已恢复为未完成');
+      }
+      if (detail?.id === item.id) {
+        setDetail({
+          ...item,
+          status: result.status === 'done' ? 'done' : 'pending',
+          completedCount: result.completedCount,
+          completedAt: result.completedAt,
+        });
+      }
       await Promise.all([loadDay(date), loadTasks()]);
     } catch {
       // 拦截器已提示
@@ -129,7 +143,7 @@ export default function TodoPage() {
 
   const openCreate = async () => {
     form.resetFields();
-    form.setFieldsValue({ recurrence: 'once', startDate: dayjs() });
+    form.setFieldsValue({ recurrence: 'once', startDate: dayjs(), dailyRepeat: 1 });
     setCreateOpen(true);
     if (!users.length) {
       try {
@@ -144,18 +158,37 @@ export default function TodoPage() {
   const submit = async () => {
     try {
       const values = await form.validateFields();
+      // 一行一条：直接粘贴检查清单，批量生成多条待办
+      const titles = String(values.title ?? '')
+        .split(/\r?\n/)
+        .map((line) => line.trim())
+        .filter(Boolean);
+      if (!titles.length) {
+        message.warning('请填写待办内容');
+        return;
+      }
+      if (titles.length > 100) {
+        message.warning('一次最多添加 100 条');
+        return;
+      }
       setSubmitting(true);
-      await todoApi.create({
-        title: values.title,
+      const base = {
         description: values.description,
         assigneeIds: values.assigneeIds,
-        recurrence: values.recurrence,
+        recurrence: values.recurrence as TodoRecurrence,
+        dailyRepeat: values.recurrence === 'daily' ? Number(values.dailyRepeat) || 1 : 1,
         startDate: values.recurrence === 'once'
           ? values.startDate?.format('YYYY-MM-DD')
           : values.range?.[0]?.format('YYYY-MM-DD'),
         endDate: values.recurrence === 'once' ? null : values.range?.[1]?.format('YYYY-MM-DD'),
-      });
-      message.success('已下发');
+      };
+      if (titles.length === 1) {
+        await todoApi.create({ ...base, title: titles[0] });
+        message.success('已下发');
+      } else {
+        const result = await todoApi.createBatch(titles.map((title) => ({ ...base, title })));
+        message.success(`已下发 ${result.created} 条待办`);
+      }
       setCreateOpen(false);
       await Promise.all([loadDay(date), loadTasks()]);
     } catch (error) {
@@ -224,6 +257,11 @@ export default function TodoPage() {
             {item.title}
           </Text>
           {item.recurrence === 'daily' && <Tag color="blue">每日</Tag>}
+          {item.targetCount > 1 && (
+            <Tag color={item.status === 'done' ? 'green' : 'orange'}>
+              {item.completedCount}/{item.targetCount} 次
+            </Tag>
+          )}
           {item.status === 'done' && item.completedAt && (
             <Text type="secondary" style={{ fontSize: 12 }}>
               {dayjs(item.completedAt).format('HH:mm')} 完成
@@ -310,6 +348,7 @@ export default function TodoPage() {
             loading={tasksLoading}
             dataSource={tasks}
             pagination={{ pageSize: 10, hideOnSinglePage: true }}
+            scroll={{ x: 760 }}
             locale={{ emptyText: '还没有下发过待办' }}
             columns={[
               {
@@ -321,7 +360,11 @@ export default function TodoPage() {
                     <Text type="secondary" style={{ fontSize: 12 }}>
                       {record.recurrence === 'once'
                         ? `单次 · ${record.startDate}`
-                        : `${RECURRENCE_LABEL[record.recurrence] ?? '循环'} · ${record.startDate}${record.endDate ? ` 至 ${record.endDate}` : ' 起'}`}
+                        : `${RECURRENCE_LABEL[record.recurrence] ?? '循环'}${
+                            record.recurrence === 'daily' && record.dailyRepeat > 1
+                              ? ` × ${record.dailyRepeat} 次/天`
+                              : ''
+                          } · ${record.startDate}${record.endDate ? ` 至 ${record.endDate}` : ' 起'}`}
                     </Text>
                   </Space>
                 ),
@@ -389,7 +432,11 @@ export default function TodoPage() {
             icon={<CheckCircleOutlined />}
             onClick={() => void toggle(detail, detail.status !== 'done')}
           >
-            {detail.status === 'done' ? '取消完成' : '标记完成'}
+            {detail.status === 'done'
+              ? '取消完成'
+              : detail.targetCount > 1
+                ? '完成一次'
+                : '标记完成'}
           </Button>
         )}
       >
@@ -406,6 +453,17 @@ export default function TodoPage() {
               )}
               <Text type="secondary">{detail.scheduledDate}</Text>
             </Space>
+            {detail.targetCount > 1 && (
+              <div>
+                <Text type="secondary" style={{ fontSize: 12 }}>
+                  当日进度
+                </Text>
+                <div style={{ marginTop: 4 }}>
+                  <Text strong style={{ fontSize: 18 }}>{detail.completedCount}</Text>
+                  <Text type="secondary"> / {detail.targetCount} 次</Text>
+                </div>
+              </div>
+            )}
             {detail.completedAt && (
               <Text type="secondary" style={{ fontSize: 12 }}>
                 完成时间：{dayjs(detail.completedAt).format('YYYY-MM-DD HH:mm')}
@@ -431,8 +489,18 @@ export default function TodoPage() {
         destroyOnClose
       >
         <Form form={form} layout="vertical" preserve={false}>
-          <Form.Item name="title" label="待办标题" rules={[{ required: true, message: '请填写标题' }]}>
-            <Input placeholder="例如：每日回访昨日新增客户" maxLength={200} showCount />
+          <Form.Item
+            name="title"
+            label="待办内容（一行一条，可批量添加）"
+            rules={[{ required: true, message: '请填写待办内容' }]}
+            extra="直接粘贴多行文本，每行生成一条独立待办；每日检查清单可以一次贴完"
+          >
+            <Input.TextArea
+              autoSize={{ minRows: 3, maxRows: 8 }}
+              placeholder={'例如：\n检查库存预警\n回复待处理工单\n整理当日退款单'}
+              maxLength={4000}
+              showCount
+            />
           </Form.Item>
           <Form.Item name="description" label="详细说明">
             <Input.TextArea rows={3} placeholder="补充要求、验收标准等（选填）" maxLength={1000} showCount />
@@ -456,6 +524,19 @@ export default function TodoPage() {
               <Radio.Button value="weekly">每周</Radio.Button>
               <Radio.Button value="monthly">每月</Radio.Button>
             </Radio.Group>
+          </Form.Item>
+          <Form.Item noStyle shouldUpdate={(prev, next) => prev.recurrence !== next.recurrence}>
+            {({ getFieldValue }) =>
+              getFieldValue('recurrence') === 'daily' ? (
+                <Form.Item
+                  name="dailyRepeat"
+                  label="当日循环次数"
+                  extra="例如每天巡店 3 次就填 3；每完成一次点一下，做满 3 次才算完成"
+                >
+                  <InputNumber min={1} max={99} style={{ width: '100%' }} />
+                </Form.Item>
+              ) : null
+            }
           </Form.Item>
           <Form.Item noStyle shouldUpdate={(prev, next) => prev.recurrence !== next.recurrence}>
             {({ getFieldValue }) => (

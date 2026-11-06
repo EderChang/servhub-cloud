@@ -110,7 +110,10 @@ export default function FlowDetail() {
   }
 
   return (
-    <div style={{ padding: '16px 24px 40px', maxWidth: 960, margin: '0 auto' }}>
+    <div
+      className="guide-flow-detail"
+      style={{ padding: '16px 24px 40px', maxWidth: 960, margin: '0 auto' }}
+    >
       <div style={{ display: 'flex', alignItems: 'center', gap: 8, marginBottom: 4 }}>
         <Button type="text" size="small" icon={<ArrowLeftOutlined />} onClick={() => navigate('/guide')}>
           流程中心
@@ -127,7 +130,7 @@ export default function FlowDetail() {
         )}
       </div>
 
-      <div style={{ display: 'flex', alignItems: 'center', gap: 10, marginTop: 6 }}>
+      <div style={{ display: 'flex', alignItems: 'center', gap: 10, marginTop: 6, flexWrap: 'wrap' }}>
         <Title level={4} style={{ margin: 0 }}>
           <CompassOutlined style={{ marginRight: 8, color: '#1677ff' }} />
           {flow.name}

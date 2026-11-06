@@ -30,6 +30,8 @@ export interface CreateTodoInput {
   description?: string;
   assigneeIds: string[];
   recurrence?: TodoRecurrence;
+  /** 当日循环次数：检查清单每天要做几次，只有 daily 生效 */
+  dailyRepeat?: number;
   startDate?: string;
   endDate?: string | null;
 }
@@ -82,8 +84,12 @@ export class TodoService implements OnModuleInit {
     setTimeout(tick, 20_000).unref?.();
   }
 
-  /** 下发待办（单次 / 每日循环） */
-  async createTask(input: CreateTodoInput, user: AuthenticatedUser) {
+  /** 下发待办（单次 / 每日循环）；notify=false 供批量添加时合并通知 */
+  async createTask(
+    input: CreateTodoInput,
+    user: AuthenticatedUser,
+    options?: { notify?: boolean },
+  ) {
     const title = String(input.title ?? '').trim();
     if (!title) throw new BadRequestException('请填写待办标题');
     if (title.length > 200) throw new BadRequestException('标题不能超过 200 字');
@@ -97,6 +103,12 @@ export class TodoService implements OnModuleInit {
     const recurrence: TodoRecurrence = allowed.includes(input.recurrence as TodoRecurrence)
       ? (input.recurrence as TodoRecurrence)
       : 'once';
+    // 当日循环次数只对「每日」有意义；其它循环强制 1 次
+    const rawRepeat = Math.round(Number(input.dailyRepeat));
+    const dailyRepeat =
+      recurrence === 'daily' && Number.isFinite(rawRepeat)
+        ? Math.min(99, Math.max(1, rawRepeat))
+        : 1;
     const startDate = parseDay(input.startDate);
     const endDate = input.endDate ? parseDay(input.endDate) : null;
     if (endDate && endDate < startDate) throw new BadRequestException('结束日期不能早于开始日期');
@@ -106,6 +118,7 @@ export class TodoService implements OnModuleInit {
         title,
         description: String(input.description ?? ''),
         recurrence,
+        dailyRepeat,
         startDate,
         endDate,
         assigneeIds: JSON.stringify(assigneeIds),
@@ -116,31 +129,84 @@ export class TodoService implements OnModuleInit {
     // 今天的（含今天开始的单次）立即生成，未来的交给定时任务
     await this.ensureTaskItems(task, parseDay());
 
-    await this.notifications
-      .createMany({
-        userIds: assigneeIds,
-        type: 'todo_assigned',
-        title: `新待办：${title}`,
-        message:
-          recurrence === 'once'
-            ? '请在「我的待办」中处理'
-            : `${RECURRENCE_LABEL[recurrence]}待办，请在「我的待办」中处理`,
-        createdById: user.id,
-        data: { event: 'todo_assigned', taskId: task.id, route: '/todos' },
-      })
-      .catch((error) => {
-        this.logger.warn(`待办通知发送失败：${error instanceof Error ? error.message : error}`);
-      });
+    if (options?.notify !== false) {
+      await this.notifications
+        .createMany({
+          userIds: assigneeIds,
+          type: 'todo_assigned',
+          title: `新待办：${title}`,
+          message:
+            recurrence === 'once'
+              ? '请在「我的待办」中处理'
+              : `${RECURRENCE_LABEL[recurrence]}待办${
+                  dailyRepeat > 1 ? `（每日 ${dailyRepeat} 次）` : ''
+                }，请在「我的待办」中处理`,
+          createdById: user.id,
+          data: { event: 'todo_assigned', taskId: task.id, route: '/todos' },
+        })
+        .catch((error) => {
+          this.logger.warn(`待办通知发送失败：${error instanceof Error ? error.message : error}`);
+        });
+    }
 
     await this.writeLog({
       taskId: task.id,
       ownerId: user.id,
       action: 'created',
-      detail: `下发${RECURRENCE_LABEL[recurrence]}待办「${title}」，接收人 ${assigneeIds.length} 人`,
+      detail: `下发${RECURRENCE_LABEL[recurrence]}待办「${title}」${
+        dailyRepeat > 1 ? `（每日 ${dailyRepeat} 次）` : ''
+      }，接收人 ${assigneeIds.length} 人`,
       user,
     });
 
     return this.withStats(task);
+  }
+
+  /**
+   * 批量下发：一行一条待办（检查清单常见用法）。
+   * 每条独立成任务，通知合并成一条，避免一次粘贴 20 行就弹 20 次。
+   */
+  async createTasksBatch(inputs: CreateTodoInput[], user: AuthenticatedUser) {
+    const list = (inputs ?? []).filter((item) => String(item?.title ?? '').trim());
+    if (!list.length) throw new BadRequestException('请填写待办内容');
+    if (list.length > 100) throw new BadRequestException('一次最多添加 100 条待办');
+
+    const created: Array<{ id: string; title: string; assigneeIds: string }> = [];
+    for (const input of list) {
+      const task = await this.createTask(input, user, { notify: false });
+      created.push({
+        id: String(task.id),
+        title: String(task.title),
+        assigneeIds: String(task.assigneeIds ?? '[]'),
+      });
+    }
+
+    const userIds = Array.from(
+      new Set(created.flatMap((task) => this.parseAssignees(task.assigneeIds))),
+    );
+    if (userIds.length) {
+      await this.notifications
+        .createMany({
+          userIds,
+          type: 'todo_assigned',
+          title: `新增 ${created.length} 条待办`,
+          message: created
+            .slice(0, 3)
+            .map((task) => task.title)
+            .join('、') + (created.length > 3 ? ` 等 ${created.length} 条` : ''),
+          createdById: user.id,
+          data: { event: 'todo_assigned', route: '/todos' },
+        })
+        .catch((error) => {
+          this.logger.warn(`待办通知发送失败：${error instanceof Error ? error.message : error}`);
+        });
+    }
+
+    return {
+      created: created.length,
+      assigneeCount: userIds.length,
+      tasks: created.map((task) => ({ id: task.id, title: task.title })),
+    };
   }
 
   /** 我下发的待办（含今日完成进度） */
@@ -188,6 +254,7 @@ export class TodoService implements OnModuleInit {
         title: task.title,
         description: task.description,
         recurrence: task.recurrence,
+        dailyRepeat: task.dailyRepeat,
         startDate: dayKey(task.startDate),
         endDate: task.endDate ? dayKey(task.endDate) : null,
         status: task.status,
@@ -296,34 +363,56 @@ export class TodoService implements OnModuleInit {
         status: item.status,
         scheduledDate: dayKey(item.scheduledDate),
         completedAt: item.completedAt,
+        targetCount: item.targetCount,
+        completedCount: item.completedCount,
         recurrence: taskMap.get(item.taskId)?.recurrence ?? 'once',
       })),
     };
   }
 
-  /** 勾选完成 / 取消完成 */
+  /** 勾选完成 / 取消完成：当日循环 N 次的清单每点一次记 1 次 */
   async toggleItem(id: string, user: AuthenticatedUser, done: boolean) {
     const item = await this.prisma.todoItem.findUnique({ where: { id } });
     if (!item) throw new NotFoundException('待办不存在');
     if (item.assigneeId !== user.id) throw new ForbiddenException('只能处理自己的待办');
+
+    const target = Math.max(1, item.targetCount ?? 1);
+    const current = Math.max(
+      0,
+      item.completedCount ?? (item.status === 'done' ? target : 0),
+    );
+    const nextCount = done ? Math.min(target, current + 1) : Math.max(0, current - 1);
+    const status = nextCount >= target ? 'done' : 'pending';
+
     const updated = await this.prisma.todoItem.update({
       where: { id },
-      data: { status: done ? 'done' : 'pending', completedAt: done ? new Date() : null },
+      data: {
+        completedCount: nextCount,
+        status,
+        completedAt: status === 'done' ? item.completedAt ?? new Date() : null,
+      },
     });
     const task = await this.prisma.todoTask.findUnique({
       where: { id: item.taskId },
       select: { title: true, createdById: true },
     });
+    const times = target > 1 ? `（${nextCount}/${target} 次）` : '';
     await this.writeLog({
       taskId: item.taskId,
       itemId: item.id,
       ownerId: task?.createdById ?? null,
       action: updated.status === 'done' ? 'completed' : 'reopened',
-      detail: `${updated.status === 'done' ? '完成' : '取消完成'}待办「${item.title}」（${dayKey(item.scheduledDate)}）`,
+      detail: `${updated.status === 'done' ? '完成' : '取消完成'}待办「${item.title}」${times}（${dayKey(item.scheduledDate)}）`,
       user,
     });
 
-    return { id: updated.id, status: updated.status, completedAt: updated.completedAt };
+    return {
+      id: updated.id,
+      status: updated.status,
+      completedAt: updated.completedAt,
+      completedCount: updated.completedCount,
+      targetCount: target,
+    };
   }
 
   // ─────────────── 内部 ───────────────
@@ -365,7 +454,7 @@ export class TodoService implements OnModuleInit {
     }
   }
 
-  private async withStats(task: { id: string; [key: string]: unknown }) {
+  private async withStats<T extends { id: string }>(task: T) {
     const counts = await this.prisma.todoItem.groupBy({
       by: ['status'],
       where: { taskId: task.id },
@@ -390,7 +479,7 @@ export class TodoService implements OnModuleInit {
   }
 
   private async ensureTaskItems(
-    task: { id: string; title: string; description: string; recurrence: string; startDate: Date; endDate: Date | null; status: string; assigneeIds: string },
+    task: { id: string; title: string; description: string; recurrence: string; dailyRepeat: number; startDate: Date; endDate: Date | null; status: string; assigneeIds: string },
     date: Date,
   ) {
     if (task.status !== 'active') return;
@@ -414,6 +503,7 @@ export class TodoService implements OnModuleInit {
           description: task.description,
           assigneeId,
           scheduledDate: date,
+          targetCount: Math.max(1, task.dailyRepeat ?? 1),
         },
         update: {},
       });

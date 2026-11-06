@@ -589,3 +589,65 @@ body.kb-resizing {
     display: none;
   }
 }
+
+/* ───────── 手机版：侧栏改为上方可横滑的树，正文占满宽度 ───────── */
+@media (max-width: 768px) {
+  .kb-page {
+    flex-direction: column;
+    height: calc(100dvh - 132px);
+    min-height: 420px;
+  }
+  .kb-sidebar {
+    width: 100% !important;
+    min-width: 0 !important;
+    max-width: none !important;
+    flex: 0 0 auto;
+    max-height: 42vh;
+    border-right: none;
+    border-bottom: 1px solid var(--servhub-divider);
+  }
+  .kb-sidebar__resizer {
+    display: none;
+  }
+  .kb-sidebar__foot {
+    display: none;
+  }
+  .kb-sidebar__scroll {
+    padding: 2px 4px 8px;
+  }
+  .kb-tree .ant-tree-indent-unit {
+    width: 10px;
+  }
+  .kb-tree-node__badge {
+    display: none;
+  }
+  .kb-main {
+    min-height: 0;
+  }
+  .kb-doc {
+    min-height: 0;
+  }
+  .kb-doc__body {
+    padding: 12px 12px 28px;
+    gap: 12px;
+  }
+  .kb-doc__content {
+    max-width: none;
+  }
+  .kb-doc__outline {
+    display: none;
+  }
+  .kb-doc__head {
+    padding: 12px 12px 8px;
+  }
+  .kb-doc__title {
+    font-size: 18px;
+  }
+  .kb-doc__title-row {
+    flex-wrap: wrap;
+    gap: 8px;
+  }
+  .kb-doc__actions {
+    flex-wrap: wrap;
+  }
+}

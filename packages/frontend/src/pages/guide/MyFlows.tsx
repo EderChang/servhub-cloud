@@ -53,7 +53,7 @@ export default function MyFlows({ embedded = false }: { embedded?: boolean } = {
 
   return (
     <div style={{ padding: embedded ? '4px 0 20px' : 20 }}>
-      <div style={{ display: 'flex', alignItems: 'center', marginBottom: 16 }}>
+      <div style={{ display: 'flex', alignItems: 'center', marginBottom: 16, flexWrap: 'wrap', gap: 8 }}>
         <Title level={4} style={{ margin: 0 }}>
           <CompassOutlined style={{ marginRight: 8, color: '#1677ff' }} />
           我的流程
@@ -91,7 +91,7 @@ export default function MyFlows({ embedded = false }: { embedded?: boolean } = {
           {grouped.map(([category, items]) => (
             <div key={category}>
               <div style={{ fontSize: 13, fontWeight: 500, marginBottom: 10 }}>{category}</div>
-              <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(320px, 1fr))', gap: 12 }}>
+              <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(min(100%, 320px), 1fr))', gap: 12 }}>
                 {items.map((flow) => {
                   const progress = flow.progress;
                   const done = progress?.status === 'completed';

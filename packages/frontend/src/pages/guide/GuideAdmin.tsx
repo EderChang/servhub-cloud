@@ -292,7 +292,7 @@ export default function GuideAdmin({ embedded = false }: { embedded?: boolean } 
 
   return (
     <div style={{ padding: embedded ? '4px 0 20px' : 20 }}>
-      <div style={{ display: 'flex', alignItems: 'center', marginBottom: 16 }}>
+      <div style={{ display: 'flex', alignItems: 'center', marginBottom: 16, flexWrap: 'wrap', gap: 8 }}>
         <Typography.Title level={4} style={{ margin: 0 }}>
           流程编排
         </Typography.Title>
@@ -360,6 +360,7 @@ export default function GuideAdmin({ embedded = false }: { embedded?: boolean } 
         loading={loading}
         dataSource={flows}
         pagination={false}
+        scroll={{ x: 980 }}
         rowSelection={{
           selectedRowKeys: selectedIds,
           onChange: (keys) => setSelectedIds(keys.map(String)),

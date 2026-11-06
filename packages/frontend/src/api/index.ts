@@ -4182,6 +4182,10 @@ export interface TodoItemRecord {
   status: 'pending' | 'done';
   scheduledDate: string;
   completedAt: string | null;
+  /** 当日目标次数（每日检查清单可 > 1） */
+  targetCount: number;
+  /** 当日已完成次数 */
+  completedCount: number;
   recurrence: TodoRecurrence;
 }
 
@@ -4209,6 +4213,7 @@ export interface TodoTaskSummary {
   title: string;
   description: string;
   recurrence: TodoRecurrence;
+  dailyRepeat: number;
   startDate: string;
   endDate: string | null;
   status: 'active' | 'stopped';
@@ -4225,6 +4230,8 @@ export interface CreateTodoPayload {
   description?: string;
   assigneeIds: string[];
   recurrence: TodoRecurrence;
+  /** 当日循环次数，仅 recurrence=daily 生效 */
+  dailyRepeat?: number;
   startDate?: string;
   endDate?: string | null;
 }
@@ -4233,7 +4240,13 @@ export const todoApi = {
   my: (date?: string) =>
     request<TodoDayResult>({ method: 'GET', url: '/todos/my', params: date ? { date } : undefined }),
   toggle: (id: string, done: boolean) =>
-    request<{ id: string; status: string; completedAt: string | null }>({
+    request<{
+      id: string;
+      status: string;
+      completedAt: string | null;
+      completedCount: number;
+      targetCount: number;
+    }>({
       method: 'PATCH',
       url: `/todos/items/${id}`,
       data: { done },
@@ -4241,6 +4254,13 @@ export const todoApi = {
   tasks: () => request<TodoTaskSummary[]>({ method: 'GET', url: '/todos/tasks' }),
   create: (data: CreateTodoPayload) =>
     request<TodoTaskSummary>({ method: 'POST', url: '/todos/tasks', data }),
+  /** 批量下发：一行一条，后端合并通知 */
+  createBatch: (items: CreateTodoPayload[]) =>
+    request<{ created: number; assigneeCount: number; tasks: Array<{ id: string; title: string }> }>({
+      method: 'POST',
+      url: '/todos/tasks/batch',
+      data: { items },
+    }),
   stop: (id: string) =>
     request<{ success: boolean }>({ method: 'POST', url: `/todos/tasks/${id}/stop` }),
   remove: (id: string) =>

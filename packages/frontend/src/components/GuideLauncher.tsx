@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { Badge, Button, Tag, Tooltip, Typography, message } from 'antd';
+import { Badge, Button, Grid, Tag, Tooltip, Typography, message } from 'antd';
 const { CheckableTag } = Tag;
 import {
   CheckCircleFilled,
@@ -73,6 +73,9 @@ export default function GuideLauncher() {
   const navigate = useNavigate();
   const hasPermission = useAuthStore((state) => state.hasPermission);
   const canManage = hasPermission('GuideFlow', 'update');
+  const screens = Grid.useBreakpoint();
+  // <768px 视为手机：悬浮窗铺满可用宽度，按钮避开底部安全区
+  const isMobile = !screens.md;
   const [flows, setFlows] = useState<GuideFlowItem[]>([]);
   const [loading, setLoading] = useState(false);
   const [open, setOpen] = useState(false);
@@ -422,8 +425,10 @@ export default function GuideLauncher() {
             onClick={() => setOpen((value) => !value)}
             style={{
               position: 'fixed',
-              right: 24,
-              bottom: 24,
+              right: isMobile ? 16 : 24,
+              bottom: isMobile
+                ? 'calc(16px + env(safe-area-inset-bottom, 0px))'
+                : 24,
               zIndex: 2210,
               boxShadow: '0 6px 16px rgba(22,119,255,0.35)',
             }}
@@ -435,10 +440,14 @@ export default function GuideLauncher() {
         <div
           style={{
             position: 'fixed',
-            right: 24,
-            bottom: 84,
-            width: 460,
-            maxHeight: 'calc(100vh - 120px)',
+            right: isMobile ? 8 : 24,
+            bottom: isMobile
+              ? 'calc(72px + env(safe-area-inset-bottom, 0px))'
+              : 84,
+            width: isMobile ? 'calc(100vw - 16px)' : 460,
+            maxHeight: isMobile
+              ? 'calc(100dvh - 96px - env(safe-area-inset-bottom, 0px))'
+              : 'calc(100vh - 120px)',
             display: 'flex',
             flexDirection: 'column',
             background: 'var(--servhub-card, #fff)',

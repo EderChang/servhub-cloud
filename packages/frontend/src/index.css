@@ -1552,3 +1552,78 @@ html[data-scheme='starbucks'] .ant-menu-submenu-popup .ant-menu-submenu-title .a
   transition-duration: var(--servhub-motion-duration);
   transition-timing-function: var(--servhub-motion-ease);
 }
+
+/* ============================================================
+ * 手机版适配（≤768px）
+ * 目标：弹窗不溢出、表格可横滑、留白收紧、触控区域够大
+ * ============================================================ */
+@media (max-width: 768px) {
+  /* 弹窗 / 抽屉 / 通知条不超出屏幕 */
+  .ant-modal {
+    max-width: calc(100vw - 16px) !important;
+    margin: 8px auto !important;
+    top: 8px !important;
+    padding-bottom: 8px;
+  }
+  .ant-modal .ant-modal-content {
+    padding: 16px;
+    max-height: calc(100dvh - 32px);
+    overflow: auto;
+  }
+  .ant-drawer-content-wrapper {
+    max-width: 100vw !important;
+  }
+  .ant-notification {
+    width: calc(100vw - 16px) !important;
+    max-width: calc(100vw - 16px) !important;
+    right: 8px !important;
+    left: auto !important;
+    margin: 0 !important;
+  }
+  .ant-notification-notice {
+    width: 100% !important;
+  }
+
+  /* 表格：窄屏改为横向滚动，不把页面撑宽 */
+  .ant-table-wrapper .ant-table-content,
+  .ant-table-wrapper .ant-table-body {
+    overflow-x: auto !important;
+    -webkit-overflow-scrolling: touch;
+  }
+  .ant-table-wrapper .ant-table {
+    min-width: 560px;
+  }
+
+  /* 卡片与表单留白收紧 */
+  .ant-card-body {
+    padding: 12px !important;
+  }
+  .ant-form-item {
+    margin-bottom: 14px;
+  }
+  .ant-tabs-nav {
+    margin-bottom: 10px !important;
+  }
+
+  /* 触控目标不小于 40px，避免点不中 */
+  .ant-btn-sm {
+    min-height: 30px;
+  }
+  .ant-checkbox-wrapper,
+  .ant-radio-wrapper {
+    padding: 2px 0;
+  }
+
+  /* 页签栏：横向滚动，隐藏悬浮刷新图标（触屏没有 hover） */
+  .page-tabs .ant-tabs-nav-wrap {
+    overflow-x: auto;
+  }
+  .page-tab-refresh {
+    display: none !important;
+  }
+
+  /* 流程链路页 */
+  .guide-flow-detail {
+    padding: 12px 12px 32px !important;
+  }
+}

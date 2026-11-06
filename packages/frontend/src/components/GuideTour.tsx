@@ -287,7 +287,8 @@ export default function GuideTourRunner({
   // 聚光模式找不到目标 = 这一步的页面还没打开，交给悬浮窗提示，别铺挡板锁死页面
   if (variant === 'spotlight' && !rect) return null;
 
-  const CARD_W = 320;
+  // 手机窄屏时卡片不能超出屏幕（统一按可用宽度夹一下）
+  const CARD_W = Math.min(320, Math.max(240, window.innerWidth - 24));
   const GAP = 14;
   let cardStyle: React.CSSProperties = {
     position: 'fixed',
@@ -295,6 +296,8 @@ export default function GuideTourRunner({
     left: `calc(50% - ${CARD_W / 2}px)`,
     top: '30%',
     zIndex: 2101,
+    maxHeight: 'calc(100dvh - 24px)',
+    overflowY: 'auto',
   };
 
   if (rect) {

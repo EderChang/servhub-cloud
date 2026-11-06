@@ -35,9 +35,19 @@ export class TodoController {
 
   @Post('tasks')
   @RequirePermissions({ entity: 'Todo', action: 'create' })
-  @ApiOperation({ summary: '下发待办（单次 / 每日循环）' })
+  @ApiOperation({ summary: '下发待办（单次 / 每日循环，可设当日循环次数）' })
   create(@Body() body: CreateTodoInput, @CurrentUser() user: AuthenticatedUser) {
     return this.todoService.createTask(body, user);
+  }
+
+  @Post('tasks/batch')
+  @RequirePermissions({ entity: 'Todo', action: 'create' })
+  @ApiOperation({ summary: '批量下发待办（一行一条，通知合并）' })
+  createBatch(
+    @Body() body: { items?: CreateTodoInput[] },
+    @CurrentUser() user: AuthenticatedUser,
+  ) {
+    return this.todoService.createTasksBatch(body?.items ?? [], user);
   }
 
   @Post('tasks/:id/stop')

@@ -2121,6 +2121,7 @@ model TodoTask {
   title       String
   description String    @default("")
   recurrence  String    @default("once") // once | daily
+  dailyRepeat Int       @default(1) // 当日需完成的次数（检查清单，1 = 每天一次）
   startDate   DateTime
   endDate     DateTime?
   assigneeIds String    @default("[]") // JSON 数组
@@ -2133,16 +2134,18 @@ model TodoTask {
 }
 
 model TodoItem {
-  id            String    @id @default(cuid())
-  tenantId      String?
-  taskId        String
-  title         String
-  description   String    @default("")
-  assigneeId    String
-  scheduledDate DateTime
-  status        String    @default("pending") // pending | done
-  completedAt   DateTime?
-  createdAt     DateTime  @default(now())
+  id             String    @id @default(cuid())
+  tenantId       String?
+  taskId         String
+  title          String
+  description    String    @default("")
+  assigneeId     String
+  scheduledDate  DateTime
+  status         String    @default("pending") // pending | done
+  targetCount    Int       @default(1) // 当天目标次数
+  completedCount Int       @default(0) // 当天已完成次数
+  completedAt    DateTime?
+  createdAt      DateTime  @default(now())
 
   @@unique([taskId, assigneeId, scheduledDate])
   @@index([tenantId, assigneeId, scheduledDate])
