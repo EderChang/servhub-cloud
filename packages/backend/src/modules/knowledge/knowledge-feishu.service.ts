@@ -437,22 +437,33 @@ export class KnowledgeFeishuService {
       }
 
       try {
-        const existing = await this.prisma.knowledgeDoc.findFirst({
+        // 先按「同一空间 + node_token」找；找不到再跨空间找一次：
+        // 飞书里把节点挪到别的知识空间时 node_token 不变，不该重复建一份
+        let existing = await this.prisma.knowledgeDoc.findFirst({
           where: {
             deletedAt: null,
             sourceToken: node.node_token,
             sourceSpaceId: spaceId,
           },
         });
+        if (!existing) {
+          existing = await this.prisma.knowledgeDoc.findFirst({
+            where: { deletedAt: null, source: 'feishu', sourceToken: node.node_token },
+          });
+        }
 
         let docId: string;
         if (existing) {
           const content = await this.buildContent(config, node).catch(() => null);
+          // 飞书里挪过目录：按本次导入选择的目标父级更新，避免层级不同步
+          const parentChanged = (existing.parentId ?? null) !== (targetParentId ?? null);
           await this.prisma.knowledgeDoc.update({
             where: { id: existing.id },
             data: {
               title: node.title,
               ...(content !== null ? { content, ...derivedContent(node.title, content) } : {}),
+              ...(parentChanged ? { parentId: targetParentId } : {}),
+              sourceSpaceId: spaceId,
               sourceObjToken: node.obj_token,
               sourceObjType: node.obj_type,
               sourceUrl: this.docUrl(config, node),
@@ -709,12 +720,18 @@ export class KnowledgeFeishuService {
     }
     const node = await this.getNode(config, doc.sourceToken);
     const content = await this.buildContent(config, node);
+    // 飞书里改过目录层级：把平台内的 parentId 跟着挪到对应的父文档下
+    const nextParentId = await this.resolveFeishuParentId(doc, node);
     const updated = await this.prisma.knowledgeDoc.update({
       where: { id: doc.id },
       data: {
         title: node.title || doc.title,
         content,
         ...derivedContent(node.title || doc.title, content),
+        ...(nextParentId !== undefined ? { parentId: nextParentId } : {}),
+        ...(node.space_id && node.space_id !== doc.sourceSpaceId
+          ? { sourceSpaceId: node.space_id }
+          : {}),
         sourceObjToken: node.obj_token,
         sourceObjType: node.obj_type,
         sourceUrl: this.docUrl(config, node),
@@ -723,6 +740,46 @@ export class KnowledgeFeishuService {
       },
     });
     return { success: true, title: updated.title, updatedAt: updated.updatedAt };
+  }
+
+  /**
+   * 把飞书节点的父节点映射成平台内的父文档 id。
+   *
+   * 返回 undefined = 不改动当前层级（父节点没导入平台 / 会形成环 / 飞书上是根节点
+   * 但平台内是手动挂载的，保持原位更安全）。
+   */
+  private async resolveFeishuParentId(
+    doc: { id: string; parentId: string | null; sourceSpaceId: string | null },
+    node: FeishuNode,
+  ): Promise<string | null | undefined> {
+    if (!node.parent_node_token) return undefined;
+    const parent = await this.prisma.knowledgeDoc.findFirst({
+      where: {
+        deletedAt: null,
+        source: 'feishu',
+        sourceToken: node.parent_node_token,
+        ...(doc.sourceSpaceId ? { sourceSpaceId: doc.sourceSpaceId } : {}),
+      },
+      select: { id: true },
+    });
+    if (!parent || parent.id === doc.id) return undefined;
+    if (await this.wouldCreateCycle(doc.id, parent.id)) return undefined;
+    return parent.id;
+  }
+
+  /** 防止飞书层级变化后把文档挂到自己的后代下，导致知识树成环 */
+  private async wouldCreateCycle(id: string, parentId: string): Promise<boolean> {
+    let cursor: string | null = parentId;
+    for (let depth = 0; depth < 50 && cursor; depth += 1) {
+      const current: string = cursor;
+      if (current === id) return true;
+      const row: { parentId: string | null } | null = await this.prisma.knowledgeDoc.findUnique({
+        where: { id: current },
+        select: { parentId: true },
+      });
+      cursor = row?.parentId ?? null;
+    }
+    return false;
   }
 
   /** 重新同步所有飞书文档（上限 100 篇，逐个进行） */

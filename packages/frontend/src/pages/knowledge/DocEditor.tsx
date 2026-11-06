@@ -394,6 +394,8 @@ export default function DocEditor({
       setTitle(fresh.title);
       setContent(fresh.content ?? '');
       onDocUpdated(docId, { title: fresh.title, syncedAt: fresh.syncedAt });
+      // 飞书里可能挪过目录，同步后刷新左侧树让层级跟着变
+      onTreeChanged();
       message.success(`已从飞书同步：${result.title}`);
     } catch (error: any) {
       message.error(error?.message ?? '同步失败');
