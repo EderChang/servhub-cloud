@@ -274,10 +274,7 @@ export default function Workbench() {
 
 
       <div className="wb-grid">
-        <div className="wb-span-5">
-          <TodoPanel todos={todos} loading={todosLoading || (loading && !todos)} />
-        </div>
-
+        {/* 第一排：考勤 + 日程 */}
         <div className="wb-span-7">
           <AttendancePanel
             data={attendance}
@@ -291,6 +288,21 @@ export default function Workbench() {
           />
         </div>
 
+        <div className="wb-span-5">
+          <SchedulePanel
+            schedules={schedules}
+            loading={loading && schedules.length === 0}
+            onCreate={createSchedule}
+            onToggle={toggleSchedule}
+            onDelete={deleteSchedule}
+          />
+        </div>
+
+        {/* 第二排：待办 + 通知 */}
+        <div className="wb-span-5">
+          <TodoPanel todos={todos} loading={todosLoading || (loading && !todos)} />
+        </div>
+
         <div className="wb-span-7">
           <AnnouncementPanel
             items={announcements}
@@ -301,16 +313,6 @@ export default function Workbench() {
             onOpenManage={() => navigate('/announcements')}
             onAck={ack}
             onRefresh={() => void loadAnnouncements()}
-          />
-        </div>
-
-        <div className="wb-span-5">
-          <SchedulePanel
-            schedules={schedules}
-            loading={loading && schedules.length === 0}
-            onCreate={createSchedule}
-            onToggle={toggleSchedule}
-            onDelete={deleteSchedule}
           />
         </div>
 
