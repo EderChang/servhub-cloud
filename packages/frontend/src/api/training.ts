@@ -184,6 +184,8 @@ export interface TrainingExamDetail {
   description: string;
   passScore: number;
   durationMin: number;
+  /** 补考限制：null=不限次数；0=已用完 */
+  retakesLeft?: number | null;
   questions: TrainingQuestionItem[];
 }
 
@@ -332,6 +334,7 @@ export interface TrainingAdminDashboard {
 
 export interface TrainingAdminCourse {
   id: string;
+  projectId?: string | null;
   slug: string;
   title: string;
   summary: string;
@@ -450,6 +453,7 @@ export interface AiPreviewResult {
 
 export interface TrainingAdminQuestion {
   id: string;
+  projectId?: string | null;
   type: string;
   stem: string;
   options: Array<{ key: string; text: string }>;
@@ -475,6 +479,7 @@ export interface QuizgenPreviewItem {
 
 export interface TrainingAdminExam {
   id: string;
+  projectId?: string | null;
   title: string;
   description: string;
   passScore: number;
@@ -482,6 +487,8 @@ export interface TrainingAdminExam {
   questionIds: string[];
   questionCount: number;
   level: number;
+  retakeLimit?: number;
+  shuffle?: boolean;
   status: string;
 }
 
@@ -519,6 +526,130 @@ export interface TrainingAdminPost {
   commentCount: number;
   createdAt: string;
 }
+
+
+// ── 培训任务 / 证书 / 评论 / 问卷 / 报表 ──
+
+export interface TrainingAdminTask {
+  id: string;
+  title: string;
+  description: string;
+  kind: 'course' | 'exam' | 'scenario' | string;
+  kindLabel: string;
+  targetId: string;
+  targetTitle: string;
+  userIds: string[];
+  projectIds: string[];
+  newbieOnly: boolean;
+  newbieDays: number;
+  required: boolean;
+  dueDate: string | null;
+  status: string;
+  createdAt: string;
+  learnerTotal: number;
+  doneTotal: number;
+  overdue: boolean;
+}
+
+export interface TrainingAdminTaskLearner {
+  id: string;
+  userId: string;
+  name: string;
+  projectId: string | null;
+  done: boolean;
+  doneAt: string | null;
+  progress: number;
+  overdue: boolean;
+}
+
+export interface TrainingMyTask {
+  id: string;
+  taskId: string;
+  title: string;
+  description: string;
+  kind: string;
+  kindLabel: string;
+  targetId: string;
+  targetTitle: string;
+  required: boolean;
+  dueDate: string | null;
+  done: boolean;
+  doneAt: string | null;
+  progress: number;
+  overdue: boolean;
+  newbie: boolean;
+}
+
+export interface TrainingCertificateItem {
+  id: string;
+  userId: string;
+  sourceType: 'course' | 'exam' | string;
+  sourceId: string;
+  sourceTitle: string;
+  score: number | null;
+  serialNo: string;
+  issuedAt: string;
+  userName?: string;
+}
+
+export interface TrainingCourseCommentItem {
+  id: string;
+  courseId: string;
+  courseTitle?: string;
+  userId: string;
+  authorName: string;
+  rating: number;
+  body: string;
+  reply: string | null;
+  repliedAt: string | null;
+  status: string;
+  createdAt: string;
+}
+
+export interface TrainingSurveyQuestion {
+  id: string;
+  type: 'single' | 'multi' | 'text' | string;
+  title: string;
+  options?: string[];
+  required?: boolean;
+}
+
+export interface TrainingAdminSurvey {
+  id: string;
+  title: string;
+  description: string;
+  questionCount: number;
+  responseCount: number;
+  status: string;
+  createdAt: string;
+}
+
+export interface TrainingSurveyDetail {
+  id: string;
+  title: string;
+  description: string;
+  questions: TrainingSurveyQuestion[];
+}
+
+export interface TrainingSurveyResult {
+  survey: TrainingSurveyDetail;
+  stats: Array<{ id: string; title: string; options: Array<{ text: string; count: number }> }>;
+  responses: Array<{
+    id: string;
+    userName: string;
+    answers: Array<{ id: string; value: string | string[] }>;
+    createdAt: string;
+  }>;
+}
+
+export interface TrainingProjectOption {
+  id: string;
+  name: string;
+  code: string;
+  status: string;
+}
+
+export type TrainingReportRow = Record<string, string | number>;
 
 export interface Paginated<T> {
   items: T[];
@@ -586,6 +717,17 @@ export const trainingApi = {
       url: `/training/community/posts/${id}/comments`,
       data: { body },
     }),
+
+  // 我的培训任务 / 证书 / 课程评论 / 问卷
+  myTasks: () => request<TrainingMyTask[]>({ method: 'GET', url: '/training/tasks' }),
+  myCertificates: () => request<TrainingCertificateItem[]>({ method: 'GET', url: '/training/certificates' }),
+  courseComments: (courseId: string) =>
+    request<TrainingCourseCommentItem[]>({ method: 'GET', url: `/training/courses/${courseId}/comments` }),
+  postCourseComment: (courseId: string, data: { rating?: number; body: string }) =>
+    request<TrainingCourseCommentItem>({ method: 'POST', url: `/training/courses/${courseId}/comments`, data }),
+  listSurveys: () => request<TrainingSurveyDetail[]>({ method: 'GET', url: '/training/surveys' }),
+  submitSurvey: (id: string, answers: Array<{ id: string; value: string | string[] }>) =>
+    request<{ success: boolean }>({ method: 'POST', url: `/training/surveys/${id}/submit`, data: { answers } }),
 };
 
 // ──────────────────── 管理端 API ────────────────────
@@ -593,7 +735,8 @@ export const trainingApi = {
 export const trainingAdminApi = {
   dashboard: () => request<TrainingAdminDashboard>({ method: 'GET', url: '/training/admin/dashboard' }),
 
-  listCourses: () => request<TrainingAdminCourse[]>({ method: 'GET', url: '/training/admin/courses' }),
+  listCourses: (params?: { projectId?: string }) =>
+    request<TrainingAdminCourse[]>({ method: 'GET', url: '/training/admin/courses', params }),
   upsertCourse: (data: {
     id?: string;
     title: string;
@@ -604,6 +747,7 @@ export const trainingAdminApi = {
     icon?: string;
     color?: string;
     status?: string;
+    projectId?: string | null;
   }) => request<TrainingAdminCourse>({ method: 'PUT', url: '/training/admin/courses', data }),
   deleteCourse: (id: string) => request<{ deleted: boolean }>({ method: 'DELETE', url: `/training/admin/courses/${id}` }),
   batchCourses: (data: { ids: string[]; action: 'publish' | 'hide' | 'delete' | 'update'; category?: string; level?: number }) =>
@@ -652,6 +796,7 @@ export const trainingAdminApi = {
     skillTag?: string;
     sourceType?: string;
     search?: string;
+    projectId?: string;
     page?: number;
     pageSize?: number;
   }) => request<Paginated<TrainingAdminQuestion>>({ method: 'GET', url: '/training/admin/questions', params }),
@@ -666,6 +811,7 @@ export const trainingAdminApi = {
     difficulty?: number;
     skillTag?: string;
     status?: string;
+    projectId?: string | null;
   }) => request<TrainingAdminQuestion>({ method: 'PUT', url: '/training/admin/questions', data }),
   reviewQuestion: (id: string, action: 'approve' | 'reject') =>
     request<TrainingAdminQuestion>({ method: 'POST', url: `/training/admin/questions/${id}/review`, data: { action } }),
@@ -694,7 +840,8 @@ export const trainingAdminApi = {
     method: 'POST', url: '/training/admin/questions/ai-preview', data, timeout: 180_000,
   }),
 
-  listExams: () => request<TrainingAdminExam[]>({ method: 'GET', url: '/training/admin/exams' }),
+  listExams: (params?: { projectId?: string }) =>
+    request<TrainingAdminExam[]>({ method: 'GET', url: '/training/admin/exams', params }),
   upsertExam: (data: {
     id?: string;
     title: string;
@@ -703,7 +850,10 @@ export const trainingAdminApi = {
     durationMin?: number;
     questionIds: string[];
     level?: number;
+    retakeLimit?: number;
+    shuffle?: boolean;
     status?: string;
+    projectId?: string | null;
   }) => request<TrainingAdminExam>({ method: 'PUT', url: '/training/admin/exams', data }),
   deleteExam: (id: string) => request<{ deleted: boolean }>({ method: 'DELETE', url: `/training/admin/exams/${id}` }),
 
@@ -721,4 +871,52 @@ export const trainingAdminApi = {
   deletePost: (id: string) => request<{ deleted: boolean }>({ method: 'DELETE', url: `/training/admin/posts/${id}` }),
   batchPosts: (data: { ids: string[]; action: 'delete' | 'pin' | 'hide'; pinned?: boolean; topic?: string }) =>
     request<{ affected: number }>({ method: 'POST', url: '/training/admin/posts/batch', data }),
+
+  // 项目 / 任务 / 证书 / 评论 / 问卷 / 报表
+  listProjects: () => request<TrainingProjectOption[]>({ method: 'GET', url: '/training/admin/projects' }),
+
+  listTasks: () => request<TrainingAdminTask[]>({ method: 'GET', url: '/training/admin/tasks' }),
+  upsertTask: (data: {
+    id?: string;
+    title: string;
+    description?: string;
+    kind?: string;
+    targetId?: string;
+    userIds?: string[];
+    projectIds?: string[];
+    newbieOnly?: boolean;
+    newbieDays?: number;
+    required?: boolean;
+    dueDate?: string | null;
+    status?: string;
+  }) => request<{ id: string }>({ method: 'PUT', url: '/training/admin/tasks', data }),
+  taskLearners: (id: string) =>
+    request<TrainingAdminTaskLearner[]>({ method: 'GET', url: `/training/admin/tasks/${id}/learners` }),
+  remindTask: (id: string) =>
+    request<{ reminded: number }>({ method: 'POST', url: `/training/admin/tasks/${id}/remind` }),
+  deleteTask: (id: string) => request<{ deleted: boolean }>({ method: 'DELETE', url: `/training/admin/tasks/${id}` }),
+
+  listCertificates: (params?: { userId?: string; sourceType?: string }) =>
+    request<TrainingCertificateItem[]>({ method: 'GET', url: '/training/admin/certificates', params }),
+
+  listComments: (params?: { courseId?: string; status?: string }) =>
+    request<TrainingCourseCommentItem[]>({ method: 'GET', url: '/training/admin/comments', params }),
+  reviewComment: (id: string, data: { action: 'reply' | 'hide' | 'show'; reply?: string }) =>
+    request<TrainingCourseCommentItem>({ method: 'POST', url: `/training/admin/comments/${id}/review`, data }),
+
+  listSurveys: () => request<TrainingAdminSurvey[]>({ method: 'GET', url: '/training/admin/surveys' }),
+  upsertSurvey: (data: {
+    id?: string;
+    title: string;
+    description?: string;
+    questions?: TrainingSurveyQuestion[];
+    status?: string;
+  }) => request<{ id: string }>({ method: 'PUT', url: '/training/admin/surveys', data }),
+  surveyResponses: (id: string) =>
+    request<TrainingSurveyResult>({ method: 'GET', url: `/training/admin/surveys/${id}/responses` }),
+  deleteSurvey: (id: string) => request<{ deleted: boolean }>({ method: 'DELETE', url: `/training/admin/surveys/${id}` }),
+
+  reportCourses: () => request<TrainingReportRow[]>({ method: 'GET', url: '/training/admin/reports/courses' }),
+  reportExams: () => request<TrainingReportRow[]>({ method: 'GET', url: '/training/admin/reports/exams' }),
+  reportLearners: () => request<TrainingReportRow[]>({ method: 'GET', url: '/training/admin/reports/learners' }),
 };

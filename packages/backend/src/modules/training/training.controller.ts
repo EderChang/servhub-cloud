@@ -17,6 +17,7 @@ import { TrainingAdminService } from './training-admin.service';
 import { TrainingQuizgenService } from './training-quizgen.service';
 import { TrainingVideoService } from './training-video.service';
 import { TrainingLlmService, type LlmConfig } from './training-llm.service';
+import { TrainingTaskService } from './training-task.service';
 import {
   CurrentUser,
   AuthenticatedUser,
@@ -35,6 +36,7 @@ export class TrainingController {
     private readonly trainingService: TrainingService,
     private readonly quizgenService: TrainingQuizgenService,
     private readonly videoService: TrainingVideoService,
+    private readonly taskService: TrainingTaskService,
   ) {}
 
   // ── 工作台 ──
@@ -292,6 +294,54 @@ export class TrainingController {
   ) {
     return this.trainingService.commentPost(user as AuthenticatedUser, id, body?.body);
   }
+
+  // ── 我的培训任务 ──
+  @Get('tasks')
+  @ApiOperation({ summary: '我的培训任务' })
+  myTasks(@CurrentUser() user?: AuthenticatedUser) {
+    return this.taskService.myTasks(user as AuthenticatedUser);
+  }
+
+  // ── 我的证书 ──
+  @Get('certificates')
+  @ApiOperation({ summary: '我的证书' })
+  myCertificates(@CurrentUser() user?: AuthenticatedUser) {
+    return this.taskService.myCertificates(user as AuthenticatedUser);
+  }
+
+  // ── 课程评论 ──
+  @Get('courses/:id/comments')
+  @ApiOperation({ summary: '课程评论列表' })
+  courseComments(@Param('id') id: string) {
+    return this.taskService.listCourseComments(id);
+  }
+
+  @Post('courses/:id/comments')
+  @ApiOperation({ summary: '发表/更新课程评价' })
+  postCourseComment(
+    @Param('id') id: string,
+    @Body() body: { rating?: number; body: string },
+    @CurrentUser() user?: AuthenticatedUser,
+  ) {
+    return this.taskService.postCourseComment(user as AuthenticatedUser, id, body);
+  }
+
+  // ── 问卷 ──
+  @Get('surveys')
+  @ApiOperation({ summary: '可参与问卷列表' })
+  listSurveys() {
+    return this.taskService.listSurveysForMe();
+  }
+
+  @Post('surveys/:id/submit')
+  @ApiOperation({ summary: '提交问卷' })
+  submitSurvey(
+    @Param('id') id: string,
+    @Body() body: { answers: Array<{ id: string; value: string | string[] }> },
+    @CurrentUser() user?: AuthenticatedUser,
+  ) {
+    return this.taskService.submitSurvey(user as AuthenticatedUser, id, body?.answers ?? []);
+  }
 }
 
 /**
@@ -306,6 +356,7 @@ export class TrainingAdminController {
     private readonly quizgenService: TrainingQuizgenService,
     private readonly videoService: TrainingVideoService,
     private readonly llmService: TrainingLlmService,
+    private readonly taskService: TrainingTaskService,
   ) {}
 
   @Get('dashboard')
@@ -319,15 +370,15 @@ export class TrainingAdminController {
   @Get('courses')
   @ApiOperation({ summary: '课程管理列表' })
   @RequirePermissions({ entity: 'Training', action: 'update' })
-  listCourses() {
-    return this.adminService.listCourses();
+  listCourses(@Query('projectId') projectId?: string) {
+    return this.adminService.listCourses(projectId || undefined);
   }
 
   @Put('courses')
   @ApiOperation({ summary: '新增/更新课程' })
   @RequirePermissions({ entity: 'Training', action: 'update' })
   upsertCourse(
-    @Body() body: { id?: string; title: string; summary?: string; category?: string; level?: number; skills?: string[]; icon?: string; color?: string; status?: string },
+    @Body() body: { id?: string; title: string; summary?: string; category?: string; level?: number; skills?: string[]; icon?: string; color?: string; status?: string; projectId?: string | null },
     @CurrentUser() user?: AuthenticatedUser,
   ) {
     return this.adminService.upsertCourse(user as AuthenticatedUser, body);
@@ -433,6 +484,7 @@ export class TrainingAdminController {
     @Query('skillTag') skillTag?: string,
     @Query('sourceType') sourceType?: string,
     @Query('search') search?: string,
+    @Query('projectId') projectId?: string,
     @Query('page') page?: number,
     @Query('pageSize') pageSize?: number,
   ) {
@@ -441,6 +493,7 @@ export class TrainingAdminController {
       skillTag: skillTag || undefined,
       sourceType: sourceType || undefined,
       search: search || undefined,
+      projectId: projectId || undefined,
       page: page ? Number(page) : undefined,
       pageSize: pageSize ? Number(pageSize) : undefined,
     });
@@ -560,15 +613,15 @@ export class TrainingAdminController {
   @Get('exams')
   @ApiOperation({ summary: '试卷管理列表' })
   @RequirePermissions({ entity: 'Training', action: 'update' })
-  listExams() {
-    return this.adminService.listExams();
+  listExams(@Query('projectId') projectId?: string) {
+    return this.adminService.listExams(projectId || undefined);
   }
 
   @Put('exams')
   @ApiOperation({ summary: '新增/更新试卷' })
   @RequirePermissions({ entity: 'Training', action: 'update' })
   upsertExam(
-    @Body() body: { id?: string; title: string; description?: string; passScore?: number; durationMin?: number; questionIds: string[]; level?: number; status?: string },
+    @Body() body: { id?: string; title: string; description?: string; passScore?: number; durationMin?: number; questionIds: string[]; level?: number; retakeLimit?: number; shuffle?: boolean; status?: string; projectId?: string | null },
     @CurrentUser() user?: AuthenticatedUser,
   ) {
     return this.adminService.upsertExam(user as AuthenticatedUser, body);
@@ -652,5 +705,132 @@ export class TrainingAdminController {
     @Body() body: { ids: string[]; action: 'delete' | 'pin' | 'hide'; pinned?: boolean; topic?: string },
   ) {
     return this.adminService.batchPosts(body);
+  }
+
+  // ── 项目下拉 ──
+  @Get('projects')
+  @ApiOperation({ summary: '项目列表（归属/覆盖范围选择用）' })
+  @RequirePermissions({ entity: 'Training', action: 'read' })
+  listProjects() {
+    return this.taskService.listProjects();
+  }
+
+  // ── 培训任务管理 ──
+  @Get('tasks')
+  @ApiOperation({ summary: '培训任务列表（含完成统计）' })
+  @RequirePermissions({ entity: 'Training', action: 'update' })
+  listTasks() {
+    return this.taskService.listTasks();
+  }
+
+  @Put('tasks')
+  @ApiOperation({ summary: '新建/更新培训任务' })
+  @RequirePermissions({ entity: 'Training', action: 'update' })
+  upsertTask(
+    @Body() body: {
+      id?: string; title: string; description?: string; kind?: string; targetId?: string;
+      userIds?: string[]; projectIds?: string[]; newbieOnly?: boolean; newbieDays?: number;
+      required?: boolean; dueDate?: string | null; status?: string;
+    },
+    @CurrentUser() user?: AuthenticatedUser,
+  ) {
+    return this.taskService.upsertTask(user as AuthenticatedUser, body);
+  }
+
+  @Get('tasks/:id/learners')
+  @ApiOperation({ summary: '任务学员完成明细' })
+  @RequirePermissions({ entity: 'Training', action: 'read' })
+  taskLearners(@Param('id') id: string) {
+    return this.taskService.taskLearners(id);
+  }
+
+  @Post('tasks/:id/remind')
+  @ApiOperation({ summary: '提醒未完成学员' })
+  @RequirePermissions({ entity: 'Training', action: 'update' })
+  remindTask(@Param('id') id: string, @CurrentUser() user?: AuthenticatedUser) {
+    return this.taskService.remindTask(id, user as AuthenticatedUser);
+  }
+
+  @Delete('tasks/:id')
+  @ApiOperation({ summary: '删除培训任务' })
+  @RequirePermissions({ entity: 'Training', action: 'delete' })
+  deleteTask(@Param('id') id: string) {
+    return this.taskService.deleteTask(id);
+  }
+
+  // ── 证书管理 ──
+  @Get('certificates')
+  @ApiOperation({ summary: '证书列表' })
+  @RequirePermissions({ entity: 'Training', action: 'read' })
+  listCertificates(@Query('userId') userId?: string, @Query('sourceType') sourceType?: string) {
+    return this.taskService.listCertificates({ userId: userId || undefined, sourceType: sourceType || undefined });
+  }
+
+  // ── 课程评论管理 ──
+  @Get('comments')
+  @ApiOperation({ summary: '课程评论列表（含隐藏）' })
+  @RequirePermissions({ entity: 'Training', action: 'read' })
+  listAllComments(@Query('courseId') courseId?: string, @Query('status') status?: string) {
+    return this.taskService.listAllComments({ courseId: courseId || undefined, status: status || undefined });
+  }
+
+  @Post('comments/:id/review')
+  @ApiOperation({ summary: '回复 / 隐藏 / 显示评论' })
+  @RequirePermissions({ entity: 'Training', action: 'update' })
+  reviewComment(@Param('id') id: string, @Body() body: { action: 'reply' | 'hide' | 'show'; reply?: string }) {
+    return this.taskService.reviewComment(id, body?.action ?? 'hide', body?.reply);
+  }
+
+  // ── 问卷管理 ──
+  @Get('surveys')
+  @ApiOperation({ summary: '问卷列表' })
+  @RequirePermissions({ entity: 'Training', action: 'read' })
+  listSurveys() {
+    return this.taskService.listSurveys();
+  }
+
+  @Put('surveys')
+  @ApiOperation({ summary: '新建/更新问卷' })
+  @RequirePermissions({ entity: 'Training', action: 'update' })
+  upsertSurvey(
+    @Body() body: { id?: string; title: string; description?: string; questions?: Array<Record<string, unknown>>; status?: string },
+  ) {
+    return this.taskService.upsertSurvey(body as never);
+  }
+
+  @Get('surveys/:id/responses')
+  @ApiOperation({ summary: '问卷回收与统计' })
+  @RequirePermissions({ entity: 'Training', action: 'read' })
+  surveyResponses(@Param('id') id: string) {
+    return this.taskService.surveyResponses(id);
+  }
+
+  @Delete('surveys/:id')
+  @ApiOperation({ summary: '删除问卷' })
+  @RequirePermissions({ entity: 'Training', action: 'delete' })
+  deleteSurvey(@Param('id') id: string) {
+    return this.taskService.deleteSurvey(id);
+  }
+
+  // ── 报表 ──
+  @Get('reports/courses')
+  @ApiOperation({ summary: '课程学习报表' })
+  @RequirePermissions({ entity: 'Training', action: 'read' })
+  reportCourses() {
+    return this.taskService.reportCourses();
+  }
+
+  @Get('reports/exams')
+  @ApiOperation({ summary: '考试报表' })
+  @RequirePermissions({ entity: 'Training', action: 'read' })
+  reportExams() {
+    return this.taskService.reportExams();
+  }
+
+  @Get('reports/learners')
+  @ApiOperation({ summary: '学员学习报表' })
+  @RequirePermissions({ entity: 'Training', action: 'read' })
+  reportLearners() {
+    return this.taskService.reportLearners();
   }
 }

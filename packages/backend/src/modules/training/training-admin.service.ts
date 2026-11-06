@@ -68,6 +68,13 @@ function normalizeImportQuestion(raw: Record<string, unknown>):
   };
 }
 
+/** 管理端按项目筛选：undefined/all=全部，shared=仅通用（projectId=null），其它=指定项目 */
+function adminProjectWhere(projectId?: string): Record<string, unknown> | undefined {
+  if (!projectId || projectId === 'all') return undefined;
+  if (projectId === 'shared') return { projectId: null };
+  return { projectId };
+}
+
 @Injectable()
 export class TrainingAdminService {
   constructor(
@@ -132,13 +139,16 @@ export class TrainingAdminService {
 
   // ──────────────────── 课程管理 ────────────────────
 
-  async listCourses() {
+  async listCourses(projectId?: string) {
+    const scope = adminProjectWhere(projectId);
     const courses = await this.prisma.trainingCourse.findMany({
+      ...(scope ? { where: scope } : {}),
       orderBy: [{ sortOrder: 'asc' }, { createdAt: 'asc' }],
       include: { lessons: { orderBy: { sortOrder: 'asc' } } },
     });
     return courses.map((c) => ({
       id: c.id,
+      projectId: c.projectId,
       slug: c.slug,
       title: c.title,
       summary: c.summary,
@@ -180,10 +190,12 @@ export class TrainingAdminService {
       icon?: string;
       color?: string;
       status?: string;
+      projectId?: string | null;
     },
   ) {
     if (!body.title?.trim()) throw new BadRequestException('课程标题不能为空');
     const data = {
+      projectId: body.projectId || null,
       title: body.title.trim(),
       summary: body.summary ?? '',
       category: body.category ?? '基础必修',
@@ -386,16 +398,18 @@ export class TrainingAdminService {
 
   // ──────────────────── 题库管理 ────────────────────
 
-  private buildQuestionWhere(query: { status?: string; skillTag?: string; sourceType?: string; search?: string }) {
+  private buildQuestionWhere(query: { status?: string; skillTag?: string; sourceType?: string; search?: string; projectId?: string }) {
     const where: Record<string, unknown> = {};
     if (query.status) where.status = query.status;
     if (query.skillTag) where.skillTag = query.skillTag;
     if (query.sourceType) where.sourceType = query.sourceType;
     if (query.search) where.stem = { contains: query.search };
+    const scope = adminProjectWhere(query.projectId);
+    if (scope) Object.assign(where, scope);
     return where;
   }
 
-  async listQuestions(query: { status?: string; skillTag?: string; sourceType?: string; search?: string; page?: number; pageSize?: number }) {
+  async listQuestions(query: { status?: string; skillTag?: string; sourceType?: string; search?: string; projectId?: string; page?: number; pageSize?: number }) {
     const page = Math.max(query.page ?? 1, 1);
     const pageSize = Math.min(Math.max(query.pageSize ?? 20, 1), 100);
     const where = this.buildQuestionWhere(query);
@@ -429,6 +443,7 @@ export class TrainingAdminService {
       difficulty?: number;
       skillTag?: string;
       status?: string;
+      projectId?: string | null;
     },
   ) {
     if (!body.stem?.trim()) throw new BadRequestException('题干不能为空');
@@ -442,6 +457,7 @@ export class TrainingAdminService {
       difficulty: body.difficulty ?? 1,
       skillTag: body.skillTag || '通用',
       status: body.status ?? 'draft',
+      projectId: body.projectId || null,
     };
     if (body.id) {
       return this.prisma.trainingQuestion.update({ where: { id: body.id }, data });
@@ -563,8 +579,12 @@ export class TrainingAdminService {
 
   // ──────────────────── 试卷管理 ────────────────────
 
-  async listExams() {
-    const exams = await this.prisma.trainingExam.findMany({ orderBy: [{ level: 'asc' }, { createdAt: 'asc' }] });
+  async listExams(projectId?: string) {
+    const scope = adminProjectWhere(projectId);
+    const exams = await this.prisma.trainingExam.findMany({
+      ...(scope ? { where: scope } : {}),
+      orderBy: [{ level: 'asc' }, { createdAt: 'asc' }],
+    });
     return exams.map((e) => ({
       ...e,
       questionIds: fromJsonString<string[]>(e.questionIds, []),
@@ -582,7 +602,10 @@ export class TrainingAdminService {
       durationMin?: number;
       questionIds: string[];
       level?: number;
+      retakeLimit?: number;
+      shuffle?: boolean;
       status?: string;
+      projectId?: string | null;
     },
   ) {
     if (!body.title?.trim()) throw new BadRequestException('试卷标题不能为空');
@@ -594,7 +617,10 @@ export class TrainingAdminService {
       durationMin: body.durationMin ?? 30,
       questionIds: toJsonString(body.questionIds),
       level: body.level ?? 1,
+      retakeLimit: Math.max(body.retakeLimit ?? 0, 0),
+      shuffle: Boolean(body.shuffle),
       status: body.status ?? 'published',
+      projectId: body.projectId || null,
     };
     if (body.id) {
       return this.prisma.trainingExam.update({ where: { id: body.id }, data });

@@ -3,6 +3,7 @@ import { PrismaService } from '../../prisma/prisma.service';
 import { fromJsonString, toJsonString } from '../../common/utils';
 import { BADGES, PATH_GOALS, XP_LEVELS } from './training-content';
 import { ensureBadgeCatalog } from './training-seed.service';
+import { TrainingTaskService } from './training-task.service';
 
 interface AuthUser {
   id: string;
@@ -12,9 +13,26 @@ interface AuthUser {
 
 @Injectable()
 export class TrainingService {
-  constructor(private readonly prisma: PrismaService) {}
+  constructor(
+    private readonly prisma: PrismaService,
+    private readonly taskService: TrainingTaskService,
+  ) {}
 
   // ──────────────────── 通用工具 ────────────────────
+
+  /**
+   * 学员可见范围：全体通用（projectId 为空）+ 自己所在项目。
+   * 没有员工档案 / 未绑定项目时只看通用内容。
+   */
+  private async visibleProjectScope(userId: string): Promise<Record<string, unknown>> {
+    const employee = await this.prisma.hrmsEmployee.findFirst({
+      where: { userId },
+      select: { projectId: true },
+    });
+    const projectId = employee?.projectId?.trim();
+    if (!projectId) return { projectId: null };
+    return { OR: [{ projectId: null }, { projectId }] };
+  }
 
   private levelOf(xp: number) {
     let current = XP_LEVELS[0];
@@ -181,8 +199,9 @@ export class TrainingService {
   // ──────────────────── 课程 ────────────────────
 
   async listCourses(user: AuthUser) {
+    const scope = await this.visibleProjectScope(user.id);
     const courses = await this.prisma.trainingCourse.findMany({
-      where: { status: 'published' },
+      where: { status: 'published', ...scope },
       orderBy: [{ sortOrder: 'asc' }, { createdAt: 'asc' }],
       include: { lessons: { where: { status: 'published' }, select: { id: true }, orderBy: { sortOrder: 'asc' } } },
     });
@@ -200,6 +219,7 @@ export class TrainingService {
       const doneCount = done ? c.lessons.filter((l) => done.has(l.id)).length : 0;
       return {
         id: c.id,
+        projectId: c.projectId,
         slug: c.slug,
         title: c.title,
         summary: c.summary,
@@ -217,8 +237,12 @@ export class TrainingService {
   }
 
   async courseDetail(user: AuthUser, courseId: string) {
+    const scope = await this.visibleProjectScope(user.id);
     const course = await this.prisma.trainingCourse.findFirst({
-      where: { OR: [{ id: courseId }, { slug: courseId }], status: 'published' },
+      where: {
+        status: 'published',
+        AND: [{ OR: [{ id: courseId }, { slug: courseId }] }, scope],
+      },
       include: {
         lessons: { where: { status: 'published' }, orderBy: { sortOrder: 'asc' } },
       },
@@ -301,6 +325,7 @@ export class TrainingService {
     });
     await this.grantXp(user.id, lesson.xpReward, `完成课时「${lesson.title}」`);
     const newBadges = await this.checkBadges(user.id);
+    void this.taskService.syncCourseLessonDone(user.id, lesson.courseId);
     return { alreadyDone: false, xpGained: lesson.xpReward, newBadges };
   }
 
@@ -327,8 +352,10 @@ export class TrainingService {
 
   async practiceQuestions(user: AuthUser, query: { courseId?: string; skillTag?: string; limit?: number }) {
     const limit = Math.min(Math.max(query.limit ?? 10, 1), 30);
-    const where: Record<string, unknown> = { status: 'approved' };
-    if (query.skillTag) where.skillTag = query.skillTag;
+    const scope = await this.visibleProjectScope(user.id);
+    const conditions: Record<string, unknown>[] = [scope];
+    const where: Record<string, unknown> = { status: 'approved', AND: conditions };
+    if (query.skillTag) conditions.push({ skillTag: query.skillTag });
     if (query.courseId) {
       const course = await this.prisma.trainingCourse.findFirst({
         where: { OR: [{ id: query.courseId }, { slug: query.courseId }] },
@@ -338,14 +365,14 @@ export class TrainingService {
       const skills = fromJsonString<string[]>(course.skills, []);
       // 优先按课程能力标签抽题
       const bySkill = await this.prisma.trainingQuestion.findMany({
-        where: { status: 'approved', skillTag: { in: skills } },
+        where: { status: 'approved', AND: [scope, { skillTag: { in: skills } }] },
         take: limit,
         orderBy: { updatedAt: 'desc' },
       });
       if (bySkill.length >= Math.min(5, limit)) {
         return this.shuffle(bySkill).slice(0, limit).map((q) => this.toClientQuestion(q));
       }
-      where.OR = [{ skillTag: { in: skills } }, { skillTag: '通用' }];
+      conditions.push({ OR: [{ skillTag: { in: skills } }, { skillTag: '通用' }] });
     }
     const questions = await this.prisma.trainingQuestion.findMany({
       where,
@@ -416,8 +443,9 @@ export class TrainingService {
   // ──────────────────── 考试 ────────────────────
 
   async listExams(user: AuthUser) {
+    const scope = await this.visibleProjectScope(user.id);
     const exams = await this.prisma.trainingExam.findMany({
-      where: { status: 'published' },
+      where: { status: 'published', ...scope },
       orderBy: { level: 'asc' },
     });
     const attempts = await this.prisma.trainingAttempt.findMany({
@@ -428,6 +456,7 @@ export class TrainingService {
       const mine = attempts.filter((a) => a.examId === e.id);
       return {
         id: e.id,
+        projectId: e.projectId,
         title: e.title,
         description: e.description,
         passScore: e.passScore,
@@ -443,30 +472,67 @@ export class TrainingService {
   }
 
   async examDetail(user: AuthUser, examId: string) {
+    const scope = await this.visibleProjectScope(user.id);
     const exam = await this.prisma.trainingExam.findFirst({
-      where: { OR: [{ id: examId }], status: 'published' },
+      where: { id: examId, status: 'published', ...scope },
     });
     if (!exam) throw new NotFoundException('考试不存在');
+
+    // 补考限制：retakeLimit>0 时统计已用次数
+    let retakesLeft: number | null = null;
+    if (exam.retakeLimit > 0) {
+      const used = await this.prisma.trainingAttempt.count({
+        where: { userId: user.id, examId: exam.id, kind: 'exam' },
+      });
+      retakesLeft = Math.max(exam.retakeLimit - used, 0);
+      if (retakesLeft === 0) {
+        const best = await this.prisma.trainingAttempt.findFirst({
+          where: { userId: user.id, examId: exam.id, kind: 'exam' },
+          orderBy: { score: 'desc' },
+          select: { score: true, passed: true },
+        });
+        throw new BadRequestException(
+          `考试次数已用完（最多 ${exam.retakeLimit} 次）${best ? `，最好成绩 ${best.score} 分${best.passed ? '（已通过）' : ''}` : ''}`,
+        );
+      }
+    }
+
     const ids = fromJsonString<string[]>(exam.questionIds, []);
-    const questions = await this.prisma.trainingQuestion.findMany({ where: { id: { in: ids } } });
-    const ordered = ids
+    let orderedIds = [...ids];
+    // Fisher-Yates 打乱题目顺序
+    const shuffleArr = <T>(arr: T[]): T[] => {
+      const a = [...arr];
+      for (let i = a.length - 1; i > 0; i -= 1) {
+        const j = Math.floor(Math.random() * (i + 1));
+        [a[i], a[j]] = [a[j], a[i]];
+      }
+      return a;
+    };
+    if (exam.shuffle) orderedIds = shuffleArr(ids);
+    const questions = await this.prisma.trainingQuestion.findMany({ where: { id: { in: orderedIds } } });
+    let resultQuestions = orderedIds
       .map((id) => questions.find((q) => q.id === id))
       .filter(Boolean)
       .map((q) => this.toClientQuestion(q!));
-    void user;
+    // 乱序时选项也打乱（保留 key，打乱展示顺序）
+    if (exam.shuffle) {
+      resultQuestions = resultQuestions.map((q) => ({ ...q, options: shuffleArr(q.options) }));
+    }
     return {
       id: exam.id,
       title: exam.title,
       description: exam.description,
       passScore: exam.passScore,
       durationMin: exam.durationMin,
-      questions: ordered,
+      retakesLeft,
+      questions: resultQuestions,
     };
   }
 
   async submitExam(user: AuthUser, examId: string, body: { answers: Array<{ questionId: string; answer: string }>; durationSec?: number }) {
+    const scope = await this.visibleProjectScope(user.id);
     const exam = await this.prisma.trainingExam.findFirst({
-      where: { id: examId, status: 'published' },
+      where: { id: examId, status: 'published', ...scope },
     });
     if (!exam) throw new NotFoundException('考试不存在');
     const ids = fromJsonString<string[]>(exam.questionIds, []);
@@ -501,14 +567,16 @@ export class TrainingService {
     const xpGained = passed ? 50 + (score >= 90 ? 20 : 0) : Math.round(correct * 2);
     await this.grantXp(user.id, xpGained, `考试「${exam.title}」${passed ? '通过' : '未通过'} ${score} 分`);
     const newBadges = await this.checkBadges(user.id);
+    if (passed) await this.taskService.syncExamPassed(user.id, exam.id, score);
     return { score, passed, passScore: exam.passScore, total, correct, xpGained, details, newBadges };
   }
 
   // ──────────────────── 实战训练 ────────────────────
 
   async listScenarios(user: AuthUser) {
+    const scope = await this.visibleProjectScope(user.id);
     const scenarios = await this.prisma.trainingScenario.findMany({
-      where: { status: 'published' },
+      where: { status: 'published', ...scope },
       orderBy: { sortOrder: 'asc' },
     });
     const records = await this.prisma.trainingScenarioRecord.findMany({
@@ -520,6 +588,7 @@ export class TrainingService {
       const best = mine.reduce((m, r) => Math.max(m, r.stars), 0);
       return {
         id: s.id,
+        projectId: s.projectId,
         slug: s.slug,
         title: s.title,
         intro: s.intro,
@@ -536,8 +605,12 @@ export class TrainingService {
   }
 
   async scenarioDetail(user: AuthUser, scenarioId: string) {
+    const scope = await this.visibleProjectScope(user.id);
     const s = await this.prisma.trainingScenario.findFirst({
-      where: { OR: [{ id: scenarioId }, { slug: scenarioId }], status: 'published' },
+      where: {
+        status: 'published',
+        AND: [{ OR: [{ id: scenarioId }, { slug: scenarioId }] }, scope],
+      },
     });
     if (!s) throw new NotFoundException('场景不存在');
     void user;

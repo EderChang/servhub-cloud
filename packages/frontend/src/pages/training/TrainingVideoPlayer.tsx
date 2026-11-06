@@ -1,6 +1,7 @@
 // 培训课时内置播放器：HLS(m3u8) + 普通视频文件，自定义控制条 / 倍速 / 清晰度 / 续播记忆
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Button, Dropdown, Spin, Tooltip, message } from 'antd';
+import { useAuthStore } from '../../stores/auth';
 import {
   CompressOutlined,
   ExpandOutlined,
@@ -63,6 +64,8 @@ export interface TrainingVideoPlayerProps {
 }
 
 export default function TrainingVideoPlayer({ lessonId, info: preset, onEnded, height }: TrainingVideoPlayerProps) {
+  const user = useAuthStore((state) => state.user);
+  const watermarkText = `${user?.lastName ?? ''}${user?.firstName ?? ''}` || user?.username || '';
   const wrapRef = useRef<HTMLDivElement>(null);
   const videoRef = useRef<HTMLVideoElement>(null);
   // hls.js 是动态引入的，用 any 存实例，避免把类型依赖带进主包
@@ -452,6 +455,24 @@ export default function TrainingVideoPlayer({ lessonId, info: preset, onEnded, h
         onClick={toggle}
         style={{ position: 'absolute', inset: 0, width: '100%', height: '100%', display: 'block', background: '#000', objectFit: 'contain' }}
       />
+
+      {/* 防拷贝水印：学习人 + 时间（不可交互） */}
+      <div style={{ position: 'absolute', inset: 0, pointerEvents: 'none', zIndex: 6, overflow: 'hidden' }}>
+        <div
+          style={{
+            position: 'absolute', inset: -80, display: 'grid',
+            gridTemplateColumns: 'repeat(3, 1fr)', gap: 56,
+            alignContent: 'space-around', justifyItems: 'center',
+            transform: 'rotate(-20deg)', opacity: 0.3,
+          }}
+        >
+          {Array.from({ length: 12 }).map((_, i) => (
+            <span key={i} style={{ color: '#fff', fontSize: 13, whiteSpace: 'nowrap' }}>
+              {watermarkText} · {new Date().toLocaleDateString('zh-CN')}
+            </span>
+          ))}
+        </div>
+      </div>
 
       {/* 暂停态的大播放按钮 */}
       {!playing && !mediaError && (

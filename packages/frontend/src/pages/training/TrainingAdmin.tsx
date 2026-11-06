@@ -76,6 +76,16 @@ import TrainingVideoPlayer from './TrainingVideoPlayer';
 import { COURSE_ICON_OPTIONS, CourseIcon, THEME_COLOR_OPTIONS } from './course-icons';
 import { AiQuestionModal, ImportQuestionsModal, LlmConfigModal } from './QuestionTools';
 import { downloadQuestions } from './question-io';
+import {
+  CertificateTab,
+  CommentTab,
+  ProjectSelect,
+  ReportTab,
+  SurveyTab,
+  TaskTab,
+  useProjects,
+} from './TrainingAdminExtra';
+import type { TrainingProjectOption } from '../../api';
 
 const STATUS_COLORS: Record<string, string> = {
   draft: 'orange',
@@ -286,10 +296,14 @@ function CourseTab() {
   const [batchLoading, setBatchLoading] = useState(false);
   const [form] = Form.useForm();
   const [batchForm] = Form.useForm();
+  const projects = useProjects();
+  const [projectFilter, setProjectFilter] = useState<string | undefined>();
 
   const load = useCallback(() => {
-    trainingAdminApi.listCourses().then(setCourses).catch(() => message.error('课程加载失败'));
-  }, []);
+    trainingAdminApi.listCourses(projectFilter ? { projectId: projectFilter } : undefined)
+      .then(setCourses)
+      .catch(() => message.error('课程加载失败'));
+  }, [projectFilter]);
 
   useEffect(() => { load(); }, [load]);
 
@@ -315,6 +329,7 @@ function CourseTab() {
       form.setFieldsValue({
         title: c.title, summary: c.summary, category: c.category, level: c.level,
         skills: c.skills?.join(', '), icon: c.icon, color: c.color, status: c.status, sortOrder: c.sortOrder,
+        projectId: c.projectId ?? undefined,
       });
     } else {
       form.resetFields();
@@ -330,6 +345,7 @@ function CourseTab() {
       await trainingAdminApi.upsertCourse({
         id: editing?.id,
         ...v,
+        projectId: v.projectId || null,
         skills: typeof v.skills === 'string'
           ? v.skills.split(/[,，]/).map((s: string) => s.trim()).filter(Boolean)
           : v.skills,
@@ -388,6 +404,7 @@ function CourseTab() {
       ),
     },
     { title: '分类', dataIndex: 'category', width: 110 },
+    { title: '归属', dataIndex: 'projectId', width: 130, ellipsis: true, render: (v: string | null) => v ? <Tag bordered={false} color="purple">{projects.find((p) => p.id === v)?.name ?? '项目'}</Tag> : <Tag bordered={false}>通用</Tag> },
     { title: '难度', dataIndex: 'level', width: 100, render: (l: number) => <Tag color="blue">{LEVEL_NAMES[l] ?? `L${l}`}</Tag> },
     { title: '课时', dataIndex: 'lessonCount', width: 70, render: (v: number) => `${v} 节` },
     {
@@ -417,6 +434,7 @@ function CourseTab() {
       <Space wrap style={{ marginBottom: 12 }}>
         <Button type="primary" icon={<PlusOutlined />} onClick={() => openEdit(null)}>新建课程</Button>
         <Button icon={<RocketOutlined />} onClick={() => setFromDocOpen(true)}>从知识库一键转课</Button>
+        <ProjectSelect projects={projects} allowShared value={projectFilter} onChange={setProjectFilter} />
         <Button icon={<ReloadOutlined />} onClick={load} />
         {selectedKeys.length > 0 && (
           <>
@@ -468,6 +486,15 @@ function CourseTab() {
           </Form.Item>
           <Form.Item name="summary" label="课程简介">
             <Input.TextArea autoSize={{ minRows: 2, maxRows: 4 }} maxLength={300} />
+          </Form.Item>
+          <Form.Item name="projectId" label="所属项目" extra="不选 = 全体客服通用；选项目后仅该项目成员可见">
+            <Select
+              allowClear
+              showSearch
+              optionFilterProp="label"
+              placeholder="全体客服通用"
+              options={projects.map((pr) => ({ value: pr.id, label: `${pr.name}（${pr.code}）` }))}
+            />
           </Form.Item>
           <Row gutter={12}>
             <Col span={8}>
@@ -1149,14 +1176,16 @@ function QuestionTab() {
   const [aiOpen, setAiOpen] = useState(false);
   const [llmOpen, setLlmOpen] = useState(false);
   const [exporting, setExporting] = useState(false);
+  const projects = useProjects();
+  const [projectFilter, setProjectFilter] = useState<string | undefined>();
 
   const load = useCallback(() => {
     setLoading(true);
-    trainingAdminApi.listQuestions({ ...filters })
+    trainingAdminApi.listQuestions({ ...filters, projectId: projectFilter })
       .then(setData)
       .catch(() => message.error('题目加载失败'))
       .finally(() => setLoading(false));
-  }, [filters]);
+  }, [filters, projectFilter]);
 
   useEffect(() => { load(); }, [load]);
   useEffect(() => {
@@ -1226,6 +1255,7 @@ function QuestionTab() {
       form.setFieldsValue({
         type: q.type, stem: q.stem, answer: q.answer, explanation: q.explanation,
         difficulty: q.difficulty, skillTag: q.skillTag, status: q.status,
+        projectId: q.projectId ?? undefined,
       });
     } else {
       form.resetFields();
@@ -1262,6 +1292,7 @@ function QuestionTab() {
         difficulty: v.difficulty,
         skillTag: v.skillTag,
         status: v.status,
+        projectId: v.projectId || null,
       });
       message.success('题目已保存');
       setEditOpen(false);
@@ -1287,6 +1318,10 @@ function QuestionTab() {
     {
       title: '题目',
       dataIndex: 'stem',
+      // 显式列宽 + 单元格省略：不写 width 时浏览器按内容抢宽度，
+      // 长题干会把「来源」等列挤到屏幕外，表格看起来像错位
+      width: 360,
+      ellipsis: true,
       render: (_, q) => (
         <Space size={6}>
           <Tag bordered={false} color="geekblue">{QUESTION_TYPE_LABELS[q.type] ?? q.type}</Tag>
@@ -1294,7 +1329,7 @@ function QuestionTab() {
         </Space>
       ),
     },
-    { title: '技能标签', dataIndex: 'skillTag', width: 100, render: (t: string) => t ? <Tag color="cyan" bordered={false}>{t}</Tag> : '-' },
+    { title: '技能标签', dataIndex: 'skillTag', width: 100, ellipsis: true, render: (t: string) => t ? <Tag color="cyan" bordered={false}>{t}</Tag> : '-' },
     { title: '难度', dataIndex: 'difficulty', width: 70, render: (d: number) => <Stars value={Math.min(d, 3)} /> },
     {
       title: '状态',
@@ -1304,18 +1339,20 @@ function QuestionTab() {
     },
     {
       title: '来源',
-      width: 140,
+      width: 150,
+      ellipsis: true,
       render: (_, q) => (
-        <Typography.Text type="secondary" style={{ fontSize: 12 }} ellipsis>
+        <Typography.Text type="secondary" style={{ fontSize: 12 }}>
           {q.sourceType === 'feishu' ? '飞书' : q.sourceType === 'local' ? '本地知识' : q.sourceType === 'manual' ? '手动' : q.sourceType}
           {q.sourceDocTitle ? ` · ${q.sourceDocTitle}` : ''}
         </Typography.Text>
       ),
     },
-    { title: '创建时间', dataIndex: 'createdAt', width: 140, render: (v: string) => <Typography.Text type="secondary" style={{ fontSize: 12 }}>{formatDateTime(v)}</Typography.Text> },
+    { title: '创建时间', dataIndex: 'createdAt', width: 150, render: (v: string) => <Typography.Text type="secondary" style={{ fontSize: 12 }}>{formatDateTime(v)}</Typography.Text> },
     {
       title: '操作',
-      width: 230,
+      width: 240,
+      fixed: 'right',
       render: (_, q) => (
         <Space size={0}>
           <Button size="small" type="link" icon={<EditOutlined />} onClick={() => openEdit(q)}>编辑</Button>
@@ -1339,6 +1376,7 @@ function QuestionTab() {
   return (
     <div>
       <Space wrap style={{ marginBottom: 12 }}>
+        <ProjectSelect projects={projects} allowShared value={projectFilter} onChange={setProjectFilter} />
         <Select
           placeholder="状态"
           allowClear
@@ -1421,6 +1459,8 @@ function QuestionTab() {
         loading={loading}
         dataSource={data?.items ?? []}
         columns={columns}
+        // 固定列宽总和，窄屏横向滚动，避免列被内容挤到屏幕外
+        scroll={{ x: 1160 }}
         // 批量删除要能选中任意状态；批量通过由后端只对 draft 生效
         rowSelection={{ selectedRowKeys: selectedKeys, onChange: setSelectedKeys }}
         pagination={{
@@ -1585,10 +1625,14 @@ function ExamTab() {
   const [editing, setEditing] = useState<TrainingAdminExam | null>(null);
   const [saving, setSaving] = useState(false);
   const [form] = Form.useForm();
+  const projects = useProjects();
+  const [projectFilter, setProjectFilter] = useState<string | undefined>();
 
   const load = useCallback(() => {
-    trainingAdminApi.listExams().then(setExams).catch(() => message.error('试卷加载失败'));
-  }, []);
+    trainingAdminApi.listExams(projectFilter ? { projectId: projectFilter } : undefined)
+      .then(setExams)
+      .catch(() => message.error('试卷加载失败'));
+  }, [projectFilter]);
 
   useEffect(() => { load(); }, [load]);
   useEffect(() => {
@@ -1604,10 +1648,11 @@ function ExamTab() {
       form.setFieldsValue({
         title: e.title, description: e.description, passScore: e.passScore,
         durationMin: e.durationMin, level: e.level, status: e.status, questionIds: e.questionIds,
+        retakeLimit: e.retakeLimit ?? 0, shuffle: Boolean(e.shuffle), projectId: e.projectId ?? undefined,
       });
     } else {
       form.resetFields();
-      form.setFieldsValue({ passScore: 60, durationMin: 30, level: 1, status: 'published' });
+      form.setFieldsValue({ passScore: 60, durationMin: 30, level: 1, status: 'published', retakeLimit: 0, shuffle: false });
     }
     setEditOpen(true);
   };
@@ -1629,8 +1674,9 @@ function ExamTab() {
 
   return (
     <div>
-      <Space style={{ marginBottom: 12 }}>
+      <Space wrap style={{ marginBottom: 12 }}>
         <Button type="primary" icon={<PlusOutlined />} onClick={() => openEdit(null)}>新建试卷</Button>
+        <ProjectSelect projects={projects} allowShared value={projectFilter} onChange={setProjectFilter} />
         <Button icon={<ReloadOutlined />} onClick={load} />
       </Space>
       <Table
@@ -1652,6 +1698,23 @@ function ExamTab() {
           { title: '题数', dataIndex: 'questionCount', width: 80 },
           { title: '及格分', dataIndex: 'passScore', width: 90 },
           { title: '限时', dataIndex: 'durationMin', width: 90, render: (v: number) => `${v} 分钟` },
+          {
+            title: '规则',
+            width: 150,
+            render: (_, e) => (
+              <Space size={2} wrap>
+                {(e.retakeLimit ?? 0) > 0 ? <Tag bordered={false} color="orange">限{e.retakeLimit}次</Tag> : <Tag bordered={false}>不限次</Tag>}
+                {e.shuffle && <Tag bordered={false} color="cyan">乱序</Tag>}
+              </Space>
+            ),
+          },
+          {
+            title: '归属',
+            dataIndex: 'projectId',
+            width: 110,
+            ellipsis: true,
+            render: (v: string | null) => v ? <Tag bordered={false} color="purple">{projects.find((p) => p.id === v)?.name ?? '项目'}</Tag> : <Tag bordered={false}>通用</Tag>,
+          },
           { title: '难度', dataIndex: 'level', width: 90, render: (l: number) => <Tag color="blue">{LEVEL_NAMES[l] ?? `L${l}`}</Tag> },
           {
             title: '状态',
@@ -1695,23 +1758,42 @@ function ExamTab() {
           <Form.Item name="description" label="试卷说明">
             <Input.TextArea autoSize={{ minRows: 2, maxRows: 4 }} maxLength={300} />
           </Form.Item>
+          <Form.Item name="projectId" label="所属项目" extra="不选 = 全体客服通用；选项目后仅该项目成员可考">
+            <Select
+              allowClear
+              showSearch
+              optionFilterProp="label"
+              placeholder="全体客服通用"
+              options={projects.map((pr) => ({ value: pr.id, label: `${pr.name}（${pr.code}）` }))}
+            />
+          </Form.Item>
           <Row gutter={12}>
-            <Col span={6}>
+            <Col span={4}>
               <Form.Item name="passScore" label="及格分" initialValue={60}>
                 <InputNumber min={1} max={100} style={{ width: '100%' }} />
               </Form.Item>
             </Col>
-            <Col span={6}>
+            <Col span={4}>
               <Form.Item name="durationMin" label="限时（分钟）" initialValue={30}>
                 <InputNumber min={5} max={180} style={{ width: '100%' }} />
               </Form.Item>
             </Col>
-            <Col span={6}>
+            <Col span={4}>
               <Form.Item name="level" label="难度" initialValue={1}>
                 <Select options={[1, 2, 3, 4].map((n) => ({ value: n, label: LEVEL_NAMES[n] }))} />
               </Form.Item>
             </Col>
-            <Col span={6}>
+            <Col span={4}>
+              <Form.Item name="retakeLimit" label="补考次数" initialValue={0} extra="0=不限">
+                <InputNumber min={0} max={99} style={{ width: '100%' }} />
+              </Form.Item>
+            </Col>
+            <Col span={4}>
+              <Form.Item name="shuffle" label="题目乱序" valuePropName="checked" initialValue={false}>
+                <Switch />
+              </Form.Item>
+            </Col>
+            <Col span={4}>
               <Form.Item name="status" label="状态" initialValue="published">
                 <Select options={[{ value: 'published', label: '已发布' }, { value: 'hidden', label: '隐藏' }]} />
               </Form.Item>
@@ -2251,41 +2333,115 @@ function CommunityTab() {
   );
 }
 
-// ════════════════════ 主页面 ════════════════════
+// ════════════════════ 主页面（PlayEdu 风格：左侧分组菜单 + 右侧内容区） ════════════════════
+
+const ADMIN_MENU = [
+  {
+    group: '数据总览',
+    children: [{ key: 'dashboard', label: '总览统计', icon: <BulbOutlined /> }],
+  },
+  {
+    group: '内容管理',
+    children: [
+      { key: 'courses', label: '课程管理', icon: <BookOutlined /> },
+      { key: 'questions', label: '题库审核', icon: <QuestionCircleOutlined /> },
+      { key: 'exams', label: '试卷管理', icon: <FileAddOutlined /> },
+    ],
+  },
+  {
+    group: '培训运营',
+    children: [
+      { key: 'tasks', label: '培训任务', icon: <RocketOutlined /> },
+      { key: 'certificates', label: '证书管理', icon: <TrophyOutlined /> },
+      { key: 'surveys', label: '问卷管理', icon: <FileTextOutlined /> },
+      { key: 'comments', label: '课程评论', icon: <MessageOutlined /> },
+    ],
+  },
+  {
+    group: '学员与互动',
+    children: [
+      { key: 'learners', label: '学习者数据', icon: <TeamOutlined /> },
+      { key: 'reports', label: '报表导出', icon: <DownloadOutlined /> },
+      { key: 'badges', label: '成就徽章', icon: <StopOutlined /> },
+      { key: 'community', label: '学习社区', icon: <LikeOutlined /> },
+    ],
+  },
+];
 
 export default function TrainingAdmin() {
   const [tab, setTab] = useState<string>('dashboard');
 
   return (
-    <div>
-      <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 16 }}>
-        <h2 style={{ margin: 0 }}>
-          <BookOutlined /> 培训学院管理
-        </h2>
+    <div className="training-admin-layout" style={{ display: 'flex', gap: 16, alignItems: 'flex-start' }}>
+      {/* 左侧菜单（对齐 PlayEdu 后台） */}
+      <div
+        className="training-admin-sider"
+        style={{
+          width: 200,
+          minWidth: 200,
+          background: 'var(--servhub-card, #fff)',
+          border: '1px solid var(--servhub-divider, #f0f0f0)',
+          borderRadius: 12,
+          padding: '12px 8px',
+          position: 'sticky',
+          top: 16,
+        }}
+      >
+        <div style={{ padding: '4px 12px 12px', fontWeight: 700, fontSize: 15, display: 'flex', alignItems: 'center', gap: 8 }}>
+          <BookOutlined style={{ color: 'var(--servhub-primary, #1677ff)' }} />
+          培训后台
+        </div>
+        {ADMIN_MENU.map((section) => (
+          <div key={section.group} style={{ marginBottom: 8 }}>
+            <div style={{ padding: '6px 12px', fontSize: 11, color: 'var(--servhub-muted-foreground, #999)', letterSpacing: 1 }}>
+              {section.group}
+            </div>
+            {section.children.map((item) => {
+              const active = tab === item.key;
+              return (
+                <div
+                  key={item.key}
+                  onClick={() => setTab(item.key)}
+                  style={{
+                    display: 'flex',
+                    alignItems: 'center',
+                    gap: 8,
+                    padding: '8px 12px',
+                    margin: '2px 4px',
+                    borderRadius: 8,
+                    cursor: 'pointer',
+                    fontSize: 13,
+                    fontWeight: active ? 600 : 400,
+                    color: active ? 'var(--servhub-primary, #1677ff)' : 'inherit',
+                    background: active ? 'var(--servhub-primary-light, rgba(22,119,255,0.08))' : 'transparent',
+                  }}
+                >
+                  {item.icon}
+                  {item.label}
+                </div>
+              );
+            })}
+          </div>
+        ))}
       </div>
-      <Card styles={{ body: { paddingTop: 12 } }}>
-        <Segmented
-          value={tab}
-          onChange={(v) => setTab(v as string)}
-          options={[
-            { value: 'dashboard', label: '总览统计' },
-            { value: 'courses', label: '课程管理' },
-            { value: 'questions', label: '题库审核' },
-            { value: 'exams', label: '试卷管理' },
-            { value: 'learners', label: '学习者数据' },
-            { value: 'badges', label: '成就徽章' },
-            { value: 'community', label: '学习社区' },
-          ]}
-          style={{ marginBottom: 16 }}
-        />
-        {tab === 'dashboard' && <DashboardTab />}
-        {tab === 'courses' && <CourseTab />}
-        {tab === 'questions' && <QuestionTab />}
-        {tab === 'exams' && <ExamTab />}
-        {tab === 'learners' && <LearnerTab />}
-        {tab === 'badges' && <BadgeTab />}
-        {tab === 'community' && <CommunityTab />}
-      </Card>
+
+      {/* 右侧内容 */}
+      <div style={{ flex: 1, minWidth: 0 }}>
+        <Card styles={{ body: { paddingTop: 16 } }}>
+          {tab === 'dashboard' && <DashboardTab />}
+          {tab === 'courses' && <CourseTab />}
+          {tab === 'questions' && <QuestionTab />}
+          {tab === 'exams' && <ExamTab />}
+          {tab === 'learners' && <LearnerTab />}
+          {tab === 'badges' && <BadgeTab />}
+          {tab === 'community' && <CommunityTab />}
+          {tab === 'tasks' && <TaskTab />}
+          {tab === 'certificates' && <CertificateTab />}
+          {tab === 'surveys' && <SurveyTab />}
+          {tab === 'comments' && <CommentTab />}
+          {tab === 'reports' && <ReportTab />}
+        </Card>
+      </div>
     </div>
   );
 }

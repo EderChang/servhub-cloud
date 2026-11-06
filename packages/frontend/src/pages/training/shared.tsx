@@ -7,6 +7,7 @@ export const LEVEL_COLORS = ['#8c8c8c', '#1677ff', '#13c2c2', '#722ed1', '#fa8c1
 export const KIND_LABELS: Record<string, string> = {
   reading: '图文',
   video: '视频',
+  audio: '音频',
   dialogue: '演练',
   quiz: '测验',
 };

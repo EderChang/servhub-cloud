@@ -1,7 +1,7 @@
 // 课程详情：左侧课时目录 + 右侧正文阅读区（HTML 渲染 / 视频播放 / 学习计时）
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { useNavigate, useParams } from 'react-router-dom';
-import { Alert, Button, Card, Empty, Input, Skeleton, Tag, Typography, message } from 'antd';
+import { Alert, Button, Card, Empty, Input, Rate, Skeleton, Tag, Typography, message } from 'antd';
 import {
   ArrowLeftOutlined,
   BookOutlined,
@@ -17,7 +17,7 @@ import {
   QuestionCircleOutlined,
   VideoCameraOutlined,
 } from '@ant-design/icons';
-import { trainingApi, type TrainingCourseDetail, type TrainingLessonItem } from '../../api';
+import { trainingApi, type TrainingCourseCommentItem, type TrainingCourseDetail, type TrainingLessonItem } from '../../api';
 import { BADGE_NAME_MAP, KIND_LABELS, LEVEL_NAMES, celebrateBadges } from './shared';
 import TrainingVideoPlayer from './TrainingVideoPlayer';
 import { CourseIcon } from './course-icons';
@@ -179,6 +179,35 @@ export default function CourseDetail() {
 
   const contentIsHtml = active ? /<\w+[^>]*>/.test(active.content) : false;
 
+  // ── 课程评价 ──
+  const [comments, setComments] = useState<TrainingCourseCommentItem[]>([]);
+  const [myRating, setMyRating] = useState<number>(5);
+  const [myBody, setMyBody] = useState('');
+  const [posting, setPosting] = useState(false);
+
+  const loadComments = useRef(() => {
+    trainingApi.courseComments(id ?? '').then(setComments).catch(() => undefined);
+  });
+  useEffect(() => { loadComments.current(); }, [id]);
+
+  const submitComment = async () => {
+    if (!myBody.trim()) {
+      message.warning('写两句评价再提交吧');
+      return;
+    }
+    setPosting(true);
+    try {
+      await trainingApi.postCourseComment(id ?? '', { rating: myRating, body: myBody.trim() });
+      message.success('评价已提交');
+      setMyBody('');
+      trainingApi.courseComments(id ?? '').then(setComments).catch(() => undefined);
+    } catch {
+      message.error('提交失败');
+    } finally {
+      setPosting(false);
+    }
+  };
+
   return (
     <div>
       <div style={{ display: 'flex', alignItems: 'center', gap: 12, marginBottom: 16 }}>
@@ -288,6 +317,21 @@ export default function CourseDetail() {
                 )
               )}
 
+              {/* 音频课时：复用视频取址链路，前端用原生音频控件 */}
+              {active.kind === 'audio' && (
+                (active.hasVideo ?? Boolean(active.videoUrl)) ? (
+                  <AudioLessonPlayer lessonId={active.id} onEnded={() => handleComplete()} />
+                ) : (
+                  <Alert
+                    style={{ marginBottom: 16 }}
+                    type="info"
+                    showIcon
+                    message="音频课时"
+                    description="该课时还没有配置音频，请联系培训管理员在「培训管理 → 课时管理」中上传音频文件。"
+                  />
+                )
+              )}
+
               {/* 正文：HTML 富文本渲染；纯文本内容按原样换行展示 */}
               {contentIsHtml ? (
                 <div
@@ -361,7 +405,81 @@ export default function CourseDetail() {
             <Empty description="请选择左侧课时开始学习" />
           )}
         </Card>
+
+        {/* 课程评价 */}
+        <Card title={<span><MessageOutlined /> 课程评价（{comments.length}）</span>} style={{ marginTop: 16 }}>
+          <div style={{ display: 'flex', gap: 12, marginBottom: 12, alignItems: 'flex-start', flexWrap: 'wrap' }}>
+            <Rate value={myRating} onChange={setMyRating} />
+            <Input
+              value={myBody}
+              onChange={(e) => setMyBody(e.target.value)}
+              placeholder="这门课对你有帮助吗？写点评价吧（每人一条，可修改）"
+              style={{ flex: 1, minWidth: 240 }}
+              maxLength={300}
+              onPressEnter={submitComment}
+            />
+            <Button type="primary" loading={posting} onClick={submitComment}>提交评价</Button>
+          </div>
+          {comments.length === 0 ? (
+            <Typography.Text type="secondary">还没有评价，来抢沙发</Typography.Text>
+          ) : (
+            <div style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
+              {comments.map((c) => (
+                <div key={c.id} style={{ borderBottom: '1px solid var(--servhub-divider, #f0f0f0)', paddingBottom: 8 }}>
+                  <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
+                    <span style={{ fontWeight: 600, fontSize: 13 }}>{c.authorName || '学员'}</span>
+                    <Rate disabled value={c.rating} style={{ fontSize: 12 }} />
+                    <Typography.Text type="secondary" style={{ fontSize: 12 }}>
+                      {new Date(c.createdAt).toLocaleDateString()}
+                    </Typography.Text>
+                  </div>
+                  <div style={{ fontSize: 13, marginTop: 2 }}>{c.body}</div>
+                  {c.reply && (
+                    <div style={{ marginTop: 6, padding: '6px 10px', background: 'var(--servhub-fill-soft, #f8f9fa)', borderRadius: 8, fontSize: 12 }}>
+                      <b>讲师回复：</b>{c.reply}
+                    </div>
+                  )}
+                </div>
+              ))}
+            </div>
+          )}
+        </Card>
       </div>
     </div>
+  );
+}
+
+
+/** 音频课时播放器：走与视频相同的取址接口，展示原生音频控件 + 播放状态 */
+function AudioLessonPlayer({ lessonId, onEnded }: { lessonId: string; onEnded?: () => void }) {
+  const [src, setSrc] = useState<string | null>(null);
+  const [error, setError] = useState('');
+
+  useEffect(() => {
+    let alive = true;
+    trainingApi
+      .lessonVideo(lessonId)
+      .then((info) => {
+        if (!alive) return;
+        setSrc(info.url);
+      })
+      .catch(() => alive && setError('音频地址解析失败'));
+    return () => {
+      alive = false;
+    };
+  }, [lessonId]);
+
+  if (error) return <Alert type="warning" showIcon message={error} />;
+  if (!src) return <Skeleton.Input active style={{ width: '100%' }} />;
+  return (
+    <audio
+      controls
+      autoPlay={false}
+      src={src}
+      onEnded={onEnded}
+      style={{ width: '100%', marginBottom: 16 }}
+    >
+      您的浏览器不支持音频播放
+    </audio>
   );
 }

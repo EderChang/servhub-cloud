@@ -14,8 +14,10 @@ import {
   Statistic,
   Tag,
   Typography,
+  Watermark,
   message,
 } from 'antd';
+import { useAuthStore } from '../../stores/auth';
 import {
   CheckCircleFilled,
   CloseCircleFilled,
@@ -98,6 +100,8 @@ function QuestionCard({
 export default function ExamTake() {
   const { id } = useParams<{ id: string }>();
   const navigate = useNavigate();
+  const user = useAuthStore((state) => state.user);
+  const watermarkName = `${user?.lastName ?? ''}${user?.firstName ?? ''}` || user?.username || '';
   const [exam, setExam] = useState<TrainingExamDetail | null>(null);
   const [loading, setLoading] = useState(true);
   const [answers, setAnswers] = useState<Record<string, string>>({});
@@ -239,9 +243,22 @@ export default function ExamTake() {
     );
   }
 
-  // 答题页
+  // 答题页（带用户信息水印，防截屏外传）
   return (
-    <div style={{ maxWidth: 900, margin: '0 auto' }}>
+    <Watermark
+      content={[watermarkName, new Date().toLocaleString('zh-CN')]}
+      style={{ minHeight: '100%' }}
+      font={{ fontSize: 13, color: 'rgba(0,0,0,0.06)' }}
+    >
+      <div style={{ maxWidth: 900, margin: '0 auto' }}>
+      {typeof exam.retakesLeft === 'number' && (
+        <Alert
+          style={{ marginBottom: 12 }}
+          type={exam.retakesLeft === 0 ? 'error' : 'info'}
+          showIcon
+          message={exam.retakesLeft === 0 ? '本场考试次数已用完，本次成绩将无法再次考试' : `本场考试最多可考 ${exam.retakesLeft} 次，请认真作答`}
+        />
+      )}
       <Card style={{ marginBottom: 16, position: 'sticky', top: 0, zIndex: 10 }}>
         <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: 12 }}>
           <div>
@@ -308,6 +325,7 @@ export default function ExamTake() {
           交卷
         </Button>
       </div>
-    </div>
+      </div>
+    </Watermark>
   );
 }

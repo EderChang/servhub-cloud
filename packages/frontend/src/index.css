@@ -1630,3 +1630,31 @@ html[data-scheme='starbucks'] .ant-menu-submenu-popup .ant-menu-submenu-title .a
     padding: 12px 12px 32px !important;
   }
 }
+
+/* 培训后台：手机上侧栏改为顶部横向滚动菜单 */
+@media (max-width: 768px) {
+  .training-admin-sider {
+    position: static !important;
+    width: 100% !important;
+    min-width: 0 !important;
+    max-height: 46vh;
+    overflow: auto;
+  }
+  .training-admin-layout {
+    flex-direction: column !important;
+  }
+}
+
+/* 培训后台：手机上侧栏改为顶部横向滚动菜单 */
+@media (max-width: 768px) {
+  .training-admin-sider {
+    position: static !important;
+    width: 100% !important;
+    min-width: 0 !important;
+    max-height: 46vh;
+    overflow: auto;
+  }
+  .training-admin-layout {
+    flex-direction: column !important;
+  }
+}

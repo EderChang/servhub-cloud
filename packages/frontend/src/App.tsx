@@ -68,6 +68,9 @@ const TrainingAchievements = lazy(() => import('./pages/training/Achievements'))
 const TrainingLeaderboard = lazy(() => import('./pages/training/Leaderboard'));
 const TrainingCommunity = lazy(() => import('./pages/training/Community'));
 const TrainingAdmin = lazy(() => import('./pages/training/TrainingAdmin'));
+const TrainingMyTasks = lazy(() => import('./pages/training/TrainingStudentExtra').then((m) => ({ default: m.MyTasksPage })));
+const TrainingMyCertificates = lazy(() => import('./pages/training/TrainingStudentExtra').then((m) => ({ default: m.MyCertificatesPage })));
+const TrainingSurveys = lazy(() => import('./pages/training/TrainingStudentExtra').then((m) => ({ default: m.SurveysPage })));
 const CostComparison = lazy(() => import('./pages/cost-comparison/CostComparison'));
 const CostComparisonTrend = lazy(() => import('./pages/cost-comparison/CostComparisonTrend'));
 const AnalysisDashboard = lazy(() => import('./pages/analysis/AnalysisDashboard'));
@@ -290,6 +293,9 @@ export default function App() {
               <Route path="training/achievements" element={<TrainingAchievements />} />
               <Route path="training/leaderboard" element={<TrainingLeaderboard />} />
               <Route path="training/community" element={<TrainingCommunity />} />
+              <Route path="training/tasks" element={<TrainingMyTasks />} />
+              <Route path="training/certificates" element={<TrainingMyCertificates />} />
+              <Route path="training/surveys" element={<TrainingSurveys />} />
               <Route path="training/admin" element={<RequirePermission entity="Training" action="update"><TrainingAdmin /></RequirePermission>} />
               <Route path="record/:entityName" element={<RequireRecordPermission action="read"><RecordList /></RequireRecordPermission>} />
               <Route path="record/:entityName/new" element={<RequireRecordPermission action="create"><RecordEdit /></RequireRecordPermission>} />

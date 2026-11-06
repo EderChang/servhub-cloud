@@ -1835,6 +1835,7 @@ model RiskEvent {
 model TrainingCourse {
   id          String   @id @default(cuid())
   tenantId    String? // 多租户归属；回填后收紧为必填
+  projectId   String? // 所属项目；null = 全体客服通用
   slug        String // 唯一标识（seed 幂等用）
   title       String
   summary     String   @default("")
@@ -1854,6 +1855,7 @@ model TrainingCourse {
 
   @@unique([tenantId, slug])
   @@index([status, sortOrder])
+  @@index([projectId])
   @@index([tenantId])
 }
 
@@ -1893,6 +1895,7 @@ model TrainingLesson {
 model TrainingQuestion {
   id             String    @id @default(cuid())
   tenantId       String? // 多租户归属；回填后收紧为必填
+  projectId      String? // 所属项目；null = 全体客服通用
   type           String // single | judge | fill
   stem           String // 题干
   options        String    @default("[]") // JSON [{key,text}]（judge/fill 为空）
@@ -1913,6 +1916,7 @@ model TrainingQuestion {
 
   @@index([status, skillTag])
   @@index([sourceDocId])
+  @@index([projectId])
   @@index([tenantId])
 }
 
@@ -1920,18 +1924,22 @@ model TrainingQuestion {
 model TrainingExam {
   id          String   @id @default(cuid())
   tenantId    String? // 多租户归属；回填后收紧为必填
+  projectId   String? // 所属项目；null = 全体客服通用
   title       String
   description String   @default("")
   passScore   Int      @default(60)
   durationMin Int      @default(30)
   questionIds String   @default("[]") // JSON string[]
   level       Int      @default(1)
+  retakeLimit Int      @default(0) // 0=不限次数，>0=最多可考 N 次
+  shuffle     Boolean  @default(false) // 每次进入考试打乱题目与选项顺序
   status      String   @default("published") // draft | published | archived
   createdById String?
   createdAt   DateTime @default(now())
   updatedAt   DateTime @updatedAt
 
   @@index([status])
+  @@index([projectId])
   @@index([tenantId])
 }
 
@@ -1960,6 +1968,7 @@ model TrainingAttempt {
 model TrainingScenario {
   id           String   @id @default(cuid())
   tenantId     String? // 多租户归属；回填后收紧为必填
+  projectId    String? // 所属项目；null = 全体客服通用
   slug         String
   title        String
   intro        String   @default("")
@@ -1976,6 +1985,7 @@ model TrainingScenario {
 
   @@unique([tenantId, slug])
   @@index([status, sortOrder])
+  @@index([projectId])
   @@index([tenantId])
 }
 
@@ -2111,6 +2121,120 @@ model TrainingComment {
   @@index([postId, createdAt])
   @@index([tenantId])
 }
+// ──────────────────── 培训任务（指派课程/考试/情景） ────────────────────
+model TrainingTask {
+  id          String    @id @default(cuid())
+  tenantId    String?
+  title       String
+  description String    @default("")
+  // 任务内容类型：course=课程 exam=考试 scenario=情景
+  kind        String    @default("course")
+  targetId    String
+  // 覆盖范围：userIds 精确名单 ∪ projectIds 项目成员；两者都空 = 全体客服
+  userIds     String    @default("[]") // JSON string[]
+  projectIds  String    @default("[]") // JSON string[]
+  // 新人任务：true 时自动覆盖近 newbieDays 天入职的员工
+  newbieOnly  Boolean   @default(false)
+  newbieDays  Int       @default(30)
+  required    Boolean   @default(true) // 必修 | 选修
+  dueDate     DateTime?
+  status      String    @default("published") // draft | published | archived
+  createdById String?
+  createdAt   DateTime  @default(now())
+  updatedAt   DateTime  @updatedAt
+
+  items TrainingTaskItem[]
+
+  @@index([status])
+  @@index([tenantId])
+}
+
+// 任务-学员完成记录（读到时按覆盖范围幂等补齐）
+model TrainingTaskItem {
+  id         String    @id @default(cuid())
+  tenantId   String?
+  taskId     String
+  userId     String
+  done       Boolean   @default(false)
+  doneAt     DateTime?
+  progress   Int       @default(0) // 0-100
+  remindedAt DateTime?
+  createdAt  DateTime  @default(now())
+  updatedAt  DateTime  @updatedAt
+
+  task TrainingTask @relation(fields: [taskId], references: [id], onDelete: Cascade)
+
+  @@unique([taskId, userId])
+  @@index([userId, done])
+  @@index([tenantId])
+}
+
+// 培训证书（考试通过 / 课程学完自动发放）
+model TrainingCertificate {
+  id          String   @id @default(cuid())
+  tenantId    String?
+  userId      String
+  sourceType  String // course | exam
+  sourceId    String
+  sourceTitle String
+  score       Int?
+  serialNo    String
+  issuedAt    DateTime @default(now())
+
+  @@unique([userId, sourceType, sourceId])
+  @@index([userId])
+  @@index([sourceType, sourceId])
+  @@index([tenantId])
+}
+
+// 课程评论（学员评价 + 管理员回复）
+model TrainingCourseComment {
+  id         String    @id @default(cuid())
+  tenantId   String?
+  courseId   String
+  userId     String
+  authorName String    @default("")
+  rating     Int       @default(5) // 1-5 星
+  body       String
+  reply      String?
+  repliedAt  DateTime?
+  status     String    @default("visible") // visible | hidden
+  createdAt  DateTime  @default(now())
+
+  @@index([courseId, createdAt])
+  @@index([userId])
+  @@index([tenantId])
+}
+
+// 培训问卷（满意度 / 培训需求 / 考后评估）
+model TrainingSurvey {
+  id          String   @id @default(cuid())
+  tenantId    String?
+  title       String
+  description String   @default("")
+  questions   String   @default("[]") // JSON [{id,type:single|multi|text,title,options?,required}]
+  status      String   @default("published") // draft | published | archived
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+
+  @@index([status])
+  @@index([tenantId])
+}
+
+model TrainingSurveyResponse {
+  id        String   @id @default(cuid())
+  tenantId  String?
+  surveyId  String
+  userId    String
+  userName  String   @default("")
+  answers   String   @default("[]") // JSON [{id,value:string|string[]}]
+  createdAt DateTime @default(now())
+
+  @@unique([surveyId, userId])
+  @@index([surveyId])
+  @@index([tenantId])
+}
+
 
 // ─────────────── 待办任务 ───────────────
 // 下发一条任务生成多条 TodoItem（按人、按天），完成状态记在 Item 上，
