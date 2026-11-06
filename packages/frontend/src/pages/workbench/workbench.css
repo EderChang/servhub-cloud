@@ -861,3 +861,21 @@ html[data-theme='dark'] .wb-note--pink {
     font-size: 21px;
   }
 }
+
+/* 已完成待办折叠条：默认收起，点一下展开 */
+.wb-todo-done-toggle {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 9px 14px;
+  font-size: 12px;
+  color: var(--servhub-muted-foreground);
+  background: var(--servhub-fill-soft, #fafafa);
+  border-top: 1px dashed var(--servhub-divider, #ebebeb);
+  cursor: pointer;
+  user-select: none;
+}
+.wb-todo-done-toggle:hover {
+  color: var(--servhub-foreground);
+}

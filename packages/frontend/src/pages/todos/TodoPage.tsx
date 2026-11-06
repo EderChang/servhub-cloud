@@ -117,27 +117,52 @@ export default function TodoPage() {
   const done = useMemo(() => (day?.items ?? []).filter((item) => item.status === 'done'), [day]);
   const visible = activeTab === 'pending' ? pending : done;
 
+  /** 局部更新某条待办（含待完成/已完成计数），避免整页刷新导致列表跳动 */
+  const applyItemPatch = useCallback((id: string, patch: Partial<TodoItemRecord>) => {
+    setDay((prev) => {
+      if (!prev) return prev;
+      const items = prev.items.map((row) => (row.id === id ? { ...row, ...patch } : row));
+      const doneCount = items.filter((row) => row.status === 'done').length;
+      return {
+        ...prev,
+        items,
+        counts: { total: items.length, pending: items.length - doneCount, done: doneCount },
+      };
+    });
+    setDetail((prev) => (prev && prev.id === id ? { ...prev, ...patch } : prev));
+  }, []);
+
   const toggle = async (item: TodoItemRecord, next: boolean) => {
+    // 先乐观更新：点一下立刻看到剩余次数变化，不等接口回来
+    const target = Math.max(1, item.targetCount || 1);
+    const optimisticCount = next
+      ? Math.min(target, (item.completedCount ?? 0) + 1)
+      : Math.max(0, (item.completedCount ?? 0) - 1);
+    applyItemPatch(item.id, {
+      completedCount: optimisticCount,
+      status: optimisticCount >= target ? 'done' : 'pending',
+    });
+
     try {
       const result = await todoApi.toggle(item.id, next);
+      // 以服务端结果为准校正（并发点击 / 别的端已操作）
+      applyItemPatch(item.id, {
+        completedCount: result.completedCount,
+        status: result.status === 'done' ? 'done' : 'pending',
+        completedAt: result.completedAt,
+      });
+      const remain = Math.max(0, result.targetCount - result.completedCount);
       if (result.status === 'done') {
         message.success('已完成');
       } else if (result.completedCount > 0) {
-        message.success(`已记录 ${result.completedCount}/${result.targetCount} 次`);
+        message.success(`已记 ${result.completedCount}/${result.targetCount} 次，还剩 ${remain} 次`);
       } else {
         message.success('已恢复为未完成');
       }
-      if (detail?.id === item.id) {
-        setDetail({
-          ...item,
-          status: result.status === 'done' ? 'done' : 'pending',
-          completedCount: result.completedCount,
-          completedAt: result.completedAt,
-        });
-      }
-      await Promise.all([loadDay(date), loadTasks()]);
+      void loadTasks();
     } catch {
-      // 拦截器已提示
+      // 失败回滚到服务端真实状态
+      await loadDay(date);
     }
   };
 
@@ -243,6 +268,8 @@ export default function TodoPage() {
     >
       <Checkbox
         checked={item.status === 'done'}
+        // 记过次数但还没做满：显示半选，避免「点了没反应」的错觉
+        indeterminate={item.status !== 'done' && item.completedCount > 0}
         onChange={(event) => void toggle(item, event.target.checked)}
       />
       <div
@@ -259,7 +286,9 @@ export default function TodoPage() {
           {item.recurrence === 'daily' && <Tag color="blue">每日</Tag>}
           {item.targetCount > 1 && (
             <Tag color={item.status === 'done' ? 'green' : 'orange'}>
-              {item.completedCount}/{item.targetCount} 次
+              {item.status === 'done'
+                ? '已完成'
+                : `剩 ${Math.max(0, item.targetCount - item.completedCount)} 次`}
             </Tag>
           )}
           {item.status === 'done' && item.completedAt && (
@@ -461,6 +490,11 @@ export default function TodoPage() {
                 <div style={{ marginTop: 4 }}>
                   <Text strong style={{ fontSize: 18 }}>{detail.completedCount}</Text>
                   <Text type="secondary"> / {detail.targetCount} 次</Text>
+                  {detail.status !== 'done' && (
+                    <Text type="secondary" style={{ marginLeft: 6 }}>
+                      · 还剩 {Math.max(0, detail.targetCount - detail.completedCount)} 次
+                    </Text>
+                  )}
                 </div>
               </div>
             )}

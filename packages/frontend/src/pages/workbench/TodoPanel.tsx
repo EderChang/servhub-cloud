@@ -1,8 +1,9 @@
 import { Badge, Button, Checkbox, Segmented, Spin, Tag } from 'antd';
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import {
   CheckSquareOutlined,
   ClockCircleOutlined,
+  DownOutlined,
   FileDoneOutlined,
   RightOutlined,
 } from '@ant-design/icons';
@@ -27,6 +28,8 @@ export default function TodoPanel({ todos, loading }: TodoPanelProps) {
   const [taskCounts, setTaskCounts] = useState({ pending: 0, done: 0, total: 0 });
   const [taskLoading, setTaskLoading] = useState(false);
   const [toggling, setToggling] = useState<string | null>(null);
+  // 已完成默认折叠，避免占满整块待办区域
+  const [showDone, setShowDone] = useState(false);
 
   const loadTasks = useCallback(async () => {
     setTaskLoading(true);
@@ -45,10 +48,42 @@ export default function TodoPanel({ todos, loading }: TodoPanelProps) {
     void loadTasks();
   }, [loadTasks]);
 
+  /** 供 applyTaskPatch 读取最新列表（避免把 tasks 放进依赖里反复重建） */
+  const tasksRef = useRef<TodoItemRecord[]>([]);
+  useEffect(() => {
+    tasksRef.current = tasks;
+  }, [tasks]);
+
+  /** 局部更新一条待办与计数，点击后立即看到剩余次数变化 */
+  const applyTaskPatch = useCallback((id: string, patch: Partial<TodoItemRecord>) => {
+    const nextTasks = tasksRef.current.map((row) => (row.id === id ? { ...row, ...patch } : row));
+    tasksRef.current = nextTasks;
+    setTasks(nextTasks);
+    const done = nextTasks.filter((row) => row.status === 'done').length;
+    setTaskCounts({ total: nextTasks.length, done, pending: nextTasks.length - done });
+  }, []);
+
   const toggleTask = async (item: TodoItemRecord) => {
+    const next = item.status !== 'done';
+    const target = Math.max(1, item.targetCount || 1);
+    // 乐观更新：先按 +1 / -1 显示，接口回来再以服务端为准
+    const optimistic = next
+      ? Math.min(target, (item.completedCount ?? 0) + 1)
+      : Math.max(0, (item.completedCount ?? 0) - 1);
+    applyTaskPatch(item.id, {
+      completedCount: optimistic,
+      status: optimistic >= target ? 'done' : 'pending',
+    });
+
     setToggling(item.id);
     try {
-      await todoApi.toggle(item.id, item.status !== 'done');
+      const result = await todoApi.toggle(item.id, next);
+      applyTaskPatch(item.id, {
+        completedCount: result.completedCount,
+        status: result.status === 'done' ? 'done' : 'pending',
+        completedAt: result.completedAt,
+      });
+    } catch {
       await loadTasks();
     } finally {
       setToggling(null);
@@ -58,6 +93,68 @@ export default function TodoPanel({ todos, loading }: TodoPanelProps) {
   const ticketCount = todos?.tickets.total ?? 0;
   const approvalCount = todos?.approvals.total ?? 0;
   const pendingTasks = tasks.filter((item) => item.status !== 'done');
+  const doneTasks = tasks.filter((item) => item.status === 'done');
+
+  const renderTask = (item: TodoItemRecord) => {
+    const target = Math.max(1, item.targetCount ?? 1);
+    const remain = Math.max(0, target - (item.completedCount ?? 0));
+    const unfinished = item.status !== 'done';
+    return (
+      <div key={item.id} className="wb-list__item" style={{ cursor: 'default' }}>
+        <Checkbox
+          checked={!unfinished}
+          // 记过次数但没做满：半选，提示「还差几次」
+          indeterminate={unfinished && (item.completedCount ?? 0) > 0}
+          disabled={toggling === item.id}
+          onChange={() => void toggleTask(item)}
+          style={{ marginInlineEnd: 2 }}
+        />
+        <div className="wb-list__main" onClick={() => navigate('/todos')}>
+          <div
+            className="wb-list__title"
+            title={item.title}
+            style={
+              unfinished
+                ? undefined
+                : { textDecoration: 'line-through', opacity: 0.6 }
+            }
+          >
+            {item.title}
+          </div>
+          <div className="wb-list__sub">
+            <Tag bordered={false} color={item.recurrence === 'daily' ? 'blue' : 'default'}>
+              {item.recurrence === 'daily' ? '每日' : '单次'}
+            </Tag>
+            {item.description && (
+              <span
+                style={{
+                  overflow: 'hidden',
+                  textOverflow: 'ellipsis',
+                  whiteSpace: 'nowrap',
+                  maxWidth: 220,
+                }}
+              >
+                {item.description}
+              </span>
+            )}
+          </div>
+        </div>
+        <span
+          style={{
+            fontSize: 11,
+            flex: 'none',
+            color: unfinished
+              ? target > 1
+                ? '#fa8c16'
+                : 'var(--servhub-muted-foreground)'
+              : 'var(--servhub-muted-foreground)',
+          }}
+        >
+          {unfinished ? (target > 1 ? `还剩 ${remain} 次` : '待完成') : '已完成'}
+        </span>
+      </div>
+    );
+  };
 
   useEffect(() => {
     if (loading || taskLoading) return;
@@ -93,49 +190,36 @@ export default function TodoPanel({ todos, loading }: TodoPanelProps) {
               <div className="wb-empty">今天没有待办任务</div>
             ) : (
               <div className="wb-list">
-                {tasks.map((item) => (
-                  <div key={item.id} className="wb-list__item" style={{ cursor: 'default' }}>
-                    <Checkbox
-                      checked={item.status === 'done'}
-                      disabled={toggling === item.id}
-                      onChange={() => void toggleTask(item)}
-                      style={{ marginInlineEnd: 2 }}
-                    />
-                    <div className="wb-list__main" onClick={() => navigate('/todos')}>
-                      <div
-                        className="wb-list__title"
-                        title={item.title}
-                        style={
-                          item.status === 'done'
-                            ? { textDecoration: 'line-through', opacity: 0.6 }
-                            : undefined
-                        }
-                      >
-                        {item.title}
-                      </div>
-                      <div className="wb-list__sub">
-                        <Tag bordered={false} color={item.recurrence === 'daily' ? 'blue' : 'default'}>
-                          {item.recurrence === 'daily' ? '每日' : '单次'}
-                        </Tag>
-                        {item.description && (
-                          <span
-                            style={{
-                              overflow: 'hidden',
-                              textOverflow: 'ellipsis',
-                              whiteSpace: 'nowrap',
-                              maxWidth: 220,
-                            }}
-                          >
-                            {item.description}
-                          </span>
-                        )}
-                      </div>
-                    </div>
-                    <span style={{ fontSize: 11, color: 'var(--servhub-muted-foreground)' }}>
-                      {item.status === 'done' ? '已完成' : '待完成'}
-                    </span>
+                {pendingTasks.length === 0 ? (
+                  <div className="wb-empty" style={{ padding: '12px 14px' }}>
+                    今天的待办都完成了
                   </div>
-                ))}
+                ) : (
+                  pendingTasks.map(renderTask)
+                )}
+
+                {/* 已完成折叠，默认收起，需要时再展开 */}
+                {doneTasks.length > 0 && (
+                  <div
+                    className="wb-todo-done-toggle"
+                    role="button"
+                    tabIndex={0}
+                    onClick={() => setShowDone((value) => !value)}
+                    onKeyDown={(event) => {
+                      if (event.key === 'Enter') setShowDone((value) => !value);
+                    }}
+                  >
+                    <span>已完成 {doneTasks.length} 项</span>
+                    <DownOutlined
+                      style={{
+                        fontSize: 10,
+                        transform: showDone ? 'rotate(180deg)' : undefined,
+                        transition: 'transform 0.2s',
+                      }}
+                    />
+                  </div>
+                )}
+                {showDone && doneTasks.map(renderTask)}
               </div>
             )}
           </Spin>
