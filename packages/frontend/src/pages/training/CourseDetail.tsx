@@ -1,5 +1,5 @@
 // 课程详情：左侧课时目录 + 右侧正文阅读区（HTML 渲染 / 视频播放 / 学习计时）
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useNavigate, useParams } from 'react-router-dom';
 import { Alert, Button, Card, Empty, Input, Rate, Skeleton, Tag, Typography, message } from 'antd';
 import {
@@ -135,6 +135,17 @@ export default function CourseDetail() {
     return () => window.clearInterval(timer);
   }, []);
 
+  // ── 课程评价（hooks 必须在提前 return 之前，否则触发 React #310） ──
+  const [comments, setComments] = useState<TrainingCourseCommentItem[]>([]);
+  const [myRating, setMyRating] = useState<number>(5);
+  const [myBody, setMyBody] = useState('');
+  const [posting, setPosting] = useState(false);
+
+  const loadComments = useCallback(() => {
+    trainingApi.courseComments(id ?? '').then(setComments).catch(() => undefined);
+  }, [id]);
+  useEffect(() => { loadComments(); }, [loadComments]);
+
   if (loading && !course) return <Skeleton active paragraph={{ rows: 10 }} />;
   if (!course) return <Empty description="课程不存在或已下架" />;
 
@@ -179,17 +190,6 @@ export default function CourseDetail() {
 
   const contentIsHtml = active ? /<\w+[^>]*>/.test(active.content) : false;
 
-  // ── 课程评价 ──
-  const [comments, setComments] = useState<TrainingCourseCommentItem[]>([]);
-  const [myRating, setMyRating] = useState<number>(5);
-  const [myBody, setMyBody] = useState('');
-  const [posting, setPosting] = useState(false);
-
-  const loadComments = useRef(() => {
-    trainingApi.courseComments(id ?? '').then(setComments).catch(() => undefined);
-  });
-  useEffect(() => { loadComments.current(); }, [id]);
-
   const submitComment = async () => {
     if (!myBody.trim()) {
       message.warning('写两句评价再提交吧');
@@ -200,7 +200,7 @@ export default function CourseDetail() {
       await trainingApi.postCourseComment(id ?? '', { rating: myRating, body: myBody.trim() });
       message.success('评价已提交');
       setMyBody('');
-      trainingApi.courseComments(id ?? '').then(setComments).catch(() => undefined);
+      loadComments();
     } catch {
       message.error('提交失败');
     } finally {
