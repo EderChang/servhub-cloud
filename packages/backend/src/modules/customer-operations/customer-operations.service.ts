@@ -10,6 +10,7 @@ import {
 import dayjs from 'dayjs';
 import { Workbook } from 'exceljs';
 import { PrismaService } from '../../prisma/prisma.service';
+import { formatPersonName } from '../../common/utils';
 import { AnalysisService } from '../analysis/analysis.service';
 import { BiDataService, type CustomerServiceOverviewMetrics } from '../bi/bi-data.service';
 import { HrmsAttendanceService } from '../hrms/hrms-attendance.service';
@@ -91,7 +92,7 @@ export class CustomerOperationsService implements OnModuleInit {
     lastName?: string | null;
   } | null) {
     if (!user) return '';
-    return [user.firstName, user.lastName].filter(Boolean).join('') || user.username;
+    return formatPersonName(user, user.username);
   }
 
   private async ensureDefaults() {

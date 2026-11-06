@@ -4347,6 +4347,22 @@ export const guideApi = {
       data: { published },
     }),
 
+  /** 批量发布 / 下架 */
+  batchPublish: (ids: string[], published: boolean) =>
+    request<{ total: number; updated: number; skipped: number; status: string }>({
+      method: 'POST',
+      url: '/guide/flows/batch/publish',
+      data: { ids, published },
+    }),
+
+  /** 批量删除（软删） */
+  batchRemove: (ids: string[]) =>
+    request<{ total: number; updated: number; skipped: number }>({
+      method: 'POST',
+      url: '/guide/flows/batch/delete',
+      data: { ids },
+    }),
+
   stats: (id: string) => request<GuideFlowStats>({ method: 'GET', url: `/guide/flows/${id}/stats` }),
 
   start: (flowId: string) =>

@@ -17,6 +17,27 @@ export function fromJsonString<T = unknown>(value: string | null | undefined, fa
   }
 }
 export type JsonValue = Prisma.InputJsonValue;
+
+/**
+ * 姓名展示：中文按「姓+名」（张 + 文超 = 张文超），
+ * 英文/其他按「名 姓」（John Doe）。
+ * 库里 firstName 是名、lastName 是姓，直接拼会导致中文显示成「名姓」。
+ */
+export function formatPersonName(
+  user?: {
+    firstName?: string | null;
+    lastName?: string | null;
+    username?: string | null;
+  } | null,
+  fallback = '',
+): string {
+  if (!user) return fallback;
+  const first = (user.firstName ?? '').trim();
+  const last = (user.lastName ?? '').trim();
+  if (!first && !last) return user.username || fallback;
+  const hasCjk = /[\u4e00-\u9fa5]/.test(`${first}${last}`);
+  return hasCjk ? `${last}${first}`.trim() : [first, last].filter(Boolean).join(' ');
+}
 export function buildWhereClause(
   filters: Array<{ field: string; operator: string; value?: unknown }> | undefined,
   searchFields?: string[],

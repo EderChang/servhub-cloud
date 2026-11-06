@@ -202,6 +202,46 @@ export class GuideService {
     return { success: true, status: published ? 'published' : 'draft' };
   }
 
+  /** 批量发布 / 下架：没配步骤的流程不发布，计入 skipped */
+  async batchPublish(ids: string[], published: boolean) {
+    const unique = [...new Set((ids ?? []).filter(Boolean))].slice(0, 200);
+    if (!unique.length) throw new BadRequestException('请选择要操作的流程');
+    const rows = await this.prisma.guideFlow.findMany({
+      where: { id: { in: unique }, deletedAt: null },
+      select: { id: true, _count: { select: { steps: true } } },
+    });
+    const ready = rows
+      .filter((row) => !published || row._count.steps > 0)
+      .map((row) => row.id);
+    if (ready.length) {
+      await this.prisma.guideFlow.updateMany({
+        where: { id: { in: ready } },
+        data: { status: published ? 'published' : 'draft' },
+      });
+    }
+    return {
+      total: unique.length,
+      updated: ready.length,
+      skipped: unique.length - ready.length,
+      status: published ? 'published' : 'draft',
+    };
+  }
+
+  /** 批量删除：与单条一致，只做软删 + 归档 */
+  async batchRemove(ids: string[]) {
+    const unique = [...new Set((ids ?? []).filter(Boolean))].slice(0, 200);
+    if (!unique.length) throw new BadRequestException('请选择要删除的流程');
+    const result = await this.prisma.guideFlow.updateMany({
+      where: { id: { in: unique }, deletedAt: null },
+      data: { deletedAt: new Date(), status: 'archived' },
+    });
+    return {
+      total: unique.length,
+      updated: result.count,
+      skipped: unique.length - result.count,
+    };
+  }
+
   /** 卡点分析：走到哪一步放弃的人最多 */
   async stats(id: string) {
     const flow = await this.prisma.guideFlow.findFirst({

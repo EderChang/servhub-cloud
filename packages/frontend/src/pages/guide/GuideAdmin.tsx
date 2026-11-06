@@ -96,6 +96,8 @@ export default function GuideAdmin({ embedded = false }: { embedded?: boolean } 
   }>({ roles: [], teams: [], categories: [], tags: [] });
   const [statsOpen, setStatsOpen] = useState(false);
   const [stats, setStats] = useState<GuideFlowStats | null>(null);
+  const [selectedIds, setSelectedIds] = useState<string[]>([]);
+  const [batching, setBatching] = useState(false);
 
   const load = useCallback(async () => {
     setLoading(true);
@@ -258,6 +260,36 @@ export default function GuideAdmin({ embedded = false }: { embedded?: boolean } 
     return parts.join(' · ') || '未配置';
   };
 
+  const runBatch = async (action: 'publish' | 'unpublish' | 'delete') => {
+    const ids = selectedIds.map(String);
+    if (!ids.length) return;
+    setBatching(true);
+    try {
+      if (action === 'delete') {
+        const result = await guideApi.batchRemove(ids);
+        message.success(
+          `已删除 ${result.updated} 条流程${result.skipped ? `，${result.skipped} 条已不存在` : ''}`,
+        );
+      } else {
+        const published = action === 'publish';
+        const result = await guideApi.batchPublish(ids, published);
+        message.success(
+          `${published ? '已发布' : '已下架'} ${result.updated} 条流程${
+            result.skipped
+              ? `，${result.skipped} 条${published ? '没有步骤或已不存在，已跳过' : '已不存在'}`
+              : ''
+          }`,
+        );
+      }
+      setSelectedIds([]);
+      void load();
+    } catch (error: any) {
+      message.error(error?.message ?? '批量操作失败');
+    } finally {
+      setBatching(false);
+    }
+  };
+
   return (
     <div style={{ padding: embedded ? '4px 0 20px' : 20 }}>
       <div style={{ display: 'flex', alignItems: 'center', marginBottom: 16 }}>
@@ -284,11 +316,55 @@ export default function GuideAdmin({ embedded = false }: { embedded?: boolean } 
         </Space>
       </div>
 
+      {selectedIds.length > 0 && (
+        <div
+          style={{
+            display: 'flex',
+            alignItems: 'center',
+            gap: 8,
+            marginBottom: 10,
+            padding: '8px 12px',
+            borderRadius: 8,
+            background: 'var(--servhub-primary-light, #e6f0ff)',
+            flexWrap: 'wrap',
+          }}
+        >
+          <span style={{ fontSize: 13 }}>已选 {selectedIds.length} 条流程</span>
+          <span style={{ flex: 1 }} />
+          <Button size="small" loading={batching} onClick={() => void runBatch('publish')}>
+            批量发布
+          </Button>
+          <Button size="small" loading={batching} onClick={() => void runBatch('unpublish')}>
+            批量下架
+          </Button>
+          <Popconfirm
+            title={`删除选中的 ${selectedIds.length} 条流程？`}
+            description="删除后客服将看不到这些流程，历史执行记录保留。"
+            okText="删除"
+            okType="danger"
+            cancelText="取消"
+            onConfirm={() => void runBatch('delete')}
+          >
+            <Button size="small" danger loading={batching}>
+              批量删除
+            </Button>
+          </Popconfirm>
+          <Button size="small" type="text" onClick={() => setSelectedIds([])}>
+            取消选择
+          </Button>
+        </div>
+      )}
+
       <Table<GuideFlowItem>
         rowKey="id"
         loading={loading}
         dataSource={flows}
         pagination={false}
+        rowSelection={{
+          selectedRowKeys: selectedIds,
+          onChange: (keys) => setSelectedIds(keys.map(String)),
+          columnWidth: 44,
+        }}
         columns={[
           {
             title: '流程',

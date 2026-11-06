@@ -4,7 +4,7 @@ import { ApprovalService } from '../approval/approval.service';
 import { HrmsManagementService } from '../hrms/hrms-management.service';
 import { HrmsAttendanceService } from '../hrms/hrms-attendance.service';
 import { AuthenticatedUser } from '../../common/decorators/current-user.decorator';
-import { fromJsonString } from '../../common/utils';
+import { fromJsonString, formatPersonName } from '../../common/utils';
 
 const CLOSED_STATUSES = ['closed', 'resolved'];
 const TZ_OFFSET_MINUTES = 480;
@@ -163,10 +163,7 @@ export class WorkbenchService {
       }));
     }
 
-    const fullName =
-      `${dbUser?.firstName ?? ''}${dbUser?.lastName ?? ''}`.trim() ||
-      employee?.name ||
-      user.username;
+    const fullName = formatPersonName(dbUser) || employee?.name || user.username;
 
     return {
       id: user.id,

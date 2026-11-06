@@ -121,6 +121,21 @@ export class GuideController {
     return this.guideService.createFlow(body, user as AuthenticatedUser);
   }
 
+  // 批量路由必须排在 flows/:id 之前，否则 "batch" 会被当成流程 id 命中单条接口
+  @Post('flows/batch/publish')
+  @ApiOperation({ summary: '批量发布 / 下架' })
+  @RequirePermissions({ entity: 'GuideFlow', action: 'update' })
+  batchPublish(@Body() body: { ids?: string[]; published?: boolean }) {
+    return this.guideService.batchPublish(body?.ids ?? [], Boolean(body?.published));
+  }
+
+  @Post('flows/batch/delete')
+  @ApiOperation({ summary: '批量删除流程（下架并软删）' })
+  @RequirePermissions({ entity: 'GuideFlow', action: 'delete' })
+  batchRemove(@Body() body: { ids?: string[] }) {
+    return this.guideService.batchRemove(body?.ids ?? []);
+  }
+
   @Get('flows/:id')
   @ApiOperation({ summary: '流程详情（含步骤）' })
   @RequirePermissions({ entity: 'GuideFlow', action: 'read' })

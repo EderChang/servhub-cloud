@@ -8,7 +8,7 @@ import {
 import { PrismaService } from '../../prisma/prisma.service';
 import { currentTenantId } from '../../common/tenant';
 import { AuthenticatedUser } from '../../common/decorators/current-user.decorator';
-import { fromJsonString, toJsonString } from '../../common/utils';
+import { formatPersonName, fromJsonString, toJsonString } from '../../common/utils';
 import { ApprovalEffectsService } from './approval-effects.service';
 
 export interface ApprovalLevel {
@@ -63,8 +63,7 @@ export interface ApprovalInstance extends ApprovalInstanceData {
 }
 
 function displayName(user: AuthenticatedUser): string {
-  const name = `${user.firstName ?? ''} ${user.lastName ?? ''}`.trim();
-  return name || user.username;
+  return formatPersonName(user, user.username);
 }
 
 @Injectable()

@@ -139,6 +139,12 @@ export function pathToLabel(pathname: string): string {
     return TRAINING_LABELS[segs[1]] || '培训学院';
   }
   if (segs[0] === 'iframe') return '嵌入页';
+  if (segs[0] === 'guide') {
+    if (segs[1] === 'admin') return '流程编排';
+    if (segs[1] === 'flow') return '流程链路';
+    if (segs[1] === 'design') return segs[2] === 'new' ? '新建流程' : '画布编排';
+    return '流程中心';
+  }
   return PATH_LABELS[segs[0]] || segs[0];
 }
 
@@ -523,6 +529,24 @@ export default function PageTabs() {
           borderBottom: 'none',
         }}
       />
+
+      {/* 一键关闭所有标签页：常驻小按钮，比藏在「更多」下拉里好找 */}
+      {tabs.some((tab) => tab.closable) && (
+        <Tooltip title="关闭所有标签页" placement="bottomRight">
+          <Button
+            type="text"
+            size="small"
+            aria-label="关闭所有标签页"
+            icon={<CloseCircleOutlined style={{ fontSize: 13 }} />}
+            onClick={closeAllTabs}
+            style={{
+              flex: 'none',
+              marginLeft: 4,
+              color: token.colorTextTertiary,
+            }}
+          />
+        </Tooltip>
+      )}
     </div>
   );
 }

@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Badge, Button, Tag, Tooltip, Typography, message } from 'antd';
 const { CheckableTag } = Tag;
 import {
@@ -22,8 +22,24 @@ const { Text } = Typography;
 /** 任一入口唤起流程助手用的全局事件 */
 export const GUIDE_OPEN_EVENT = 'servhub:guide:open';
 
-export function openGuideAssistant(flowId?: string, stepIndex?: number) {
-  window.dispatchEvent(new CustomEvent(GUIDE_OPEN_EVENT, { detail: { flowId, stepIndex } }));
+export interface GuideOpenOptions {
+  /**
+   * 静默模式：不打开右下角悬浮窗，改用页面上的引导卡片。
+   * 链路页（/guide/flow/:id）用它，避免刚点开始就被窗口挡住目标页面。
+   */
+  silent?: boolean;
+}
+
+export function openGuideAssistant(
+  flowId?: string,
+  stepIndex?: number,
+  options?: GuideOpenOptions,
+) {
+  window.dispatchEvent(
+    new CustomEvent(GUIDE_OPEN_EVENT, {
+      detail: { flowId, stepIndex, silent: Boolean(options?.silent) },
+    }),
+  );
 }
 
 /** 服务端流程 → 引导引擎能跑的剧本 */
@@ -66,6 +82,10 @@ export default function GuideLauncher() {
   const [jumpKey, setJumpKey] = useState(0);
   const [expanded, setExpanded] = useState<string | null>(null);
   const [tagFilter, setTagFilter] = useState<string | null>(null);
+  /** spotlight：打光 + 说明留在悬浮窗；card：页面上直接显示引导卡片（链路页用） */
+  const [tourMode, setTourMode] = useState<'spotlight' | 'card'>('spotlight');
+  const listRef = useRef<HTMLDivElement | null>(null);
+  const currentStepRef = useRef<HTMLDivElement | null>(null);
 
   const activeFlow = useMemo(
     () => flows.find((flow) => flow.id === activeId) ?? null,
@@ -123,6 +143,7 @@ export default function GuideLauncher() {
     setActiveId(null);
     setRunId(null);
     setIndex(0);
+    setTourMode('spotlight');
     void load();
   }, [load, runId]);
 
@@ -139,10 +160,39 @@ export default function GuideLauncher() {
     setJumpKey((value) => value + 1);
   }, []);
 
+  /** 引导卡片关闭：走完则结束流程，中途跳过则保留进度，可随时从浮标继续 */
+  const handleTourClose = useCallback(
+    (finished: boolean) => {
+      if (tourMode === 'card') {
+        if (finished) {
+          if (runId) void guideApi.finish(runId, 'completed');
+          message.success('流程已走完');
+          setActiveId(null);
+          setRunId(null);
+          setIndex(0);
+        }
+        setTourMode('spotlight');
+        setJumpKey((value) => value + 1);
+        void load();
+        return;
+      }
+      // 聚光模式：Esc/点遮罩只收起聚光，说明仍在悬浮窗里
+      setJumpKey((value) => value + 1);
+    },
+    [tourMode, runId, load],
+  );
+
   useEffect(() => {
     const handler = (event: Event) => {
-      setOpen(true);
-      const detail = (event as CustomEvent<{ flowId?: string; stepIndex?: number }>).detail;
+      const detail = (event as CustomEvent<{
+        flowId?: string;
+        stepIndex?: number;
+        silent?: boolean;
+      }>).detail;
+      const silent = Boolean(detail?.silent);
+      // 静默模式（链路页点开始）不弹悬浮窗，改用页面上的引导卡片
+      setTourMode(silent ? 'card' : 'spotlight');
+      setOpen(!silent);
       const flowId = detail?.flowId;
       if (!flowId) return;
       // 从链路页/我的流程点进来：展开该流程，并停在下发来的那一步
@@ -166,6 +216,26 @@ export default function GuideLauncher() {
   const onStepPage = stepRouteBase
     ? location.pathname === stepRouteBase || location.pathname.startsWith(`${stepRouteBase}/`)
     : true;
+
+  // 打开悬浮窗/切步骤时，把当前步骤自动滚到可视区中间，
+  // 免得从「我的流程」点开始后还要自己上下滑半天找走到哪了。
+  useEffect(() => {
+    if (!open || !activeId) return undefined;
+    const container = listRef.current;
+    const stepEl = currentStepRef.current;
+    if (!container || !stepEl) return undefined;
+    const frame = window.requestAnimationFrame(() => {
+      const box = container.getBoundingClientRect();
+      const rect = stepEl.getBoundingClientRect();
+      const outOfView = rect.top < box.top + 8 || rect.bottom > box.bottom - 8;
+      if (!outOfView) return;
+      container.scrollTo({
+        top: container.scrollTop + (rect.top - box.top) - box.height / 2 + rect.height / 2,
+        behavior: 'smooth',
+      });
+    });
+    return () => window.cancelAnimationFrame(frame);
+  }, [open, activeId, index, expanded, flows]);
 
   const allTags = useMemo(
     () => [...new Set(flows.flatMap((flow) => flow.tags ?? []))].slice(0, 12),
@@ -263,7 +333,18 @@ export default function GuideLauncher() {
               return (
                 <div
                   key={step.id ?? i}
-                  onClick={() => void enterStep(flow, i)}
+                  ref={
+                    flow.id === activeId && i === index
+                      ? (node) => {
+                          currentStepRef.current = node;
+                        }
+                      : undefined
+                  }
+                  onClick={() => {
+                    // 从窗里点步骤 → 回到「打光 + 窗内说明」模式
+                    setTourMode('spotlight');
+                    void enterStep(flow, i);
+                  }}
                   style={{
                     display: 'flex',
                     gap: 8,
@@ -405,6 +486,7 @@ export default function GuideLauncher() {
           </div>
 
           <div
+            ref={listRef}
             style={{
               padding: 12,
               overflow: 'auto',
@@ -558,6 +640,8 @@ export default function GuideLauncher() {
                   size="small"
                   type="primary"
                   onClick={() => {
+                    // 在窗里推进 → 回到聚光模式
+                    setTourMode('spotlight');
                     if (index + 1 >= activeFlow.steps.length) {
                       if (runId) void guideApi.finish(runId, 'completed');
                       message.success('流程已走完');
@@ -580,14 +664,18 @@ export default function GuideLauncher() {
         </div>
       )}
 
-      {/* 聚光层：只打光不弹卡片，说明留在窗里 */}
+      {/*
+        引导层：
+        - spotlight：只在有目标时打光，说明留在悬浮窗（默认）
+        - card：页面上的独立卡片，带「下一步」；链路页进入时用它，不弹悬浮窗
+      */}
       <GuideTourRunner
-        key={`${activeId ?? 'none'}-${jumpKey}`}
-        tour={spotlight ? activeTour : null}
-        variant="spotlight"
+        key={`${activeId ?? 'none'}-${jumpKey}-${tourMode}`}
+        tour={tourMode === 'card' ? activeTour : spotlight ? activeTour : null}
+        variant={tourMode}
         initialIndex={index}
         onStep={handleStep}
-        onClose={handleClose}
+        onClose={handleTourClose}
       />
     </>
   );

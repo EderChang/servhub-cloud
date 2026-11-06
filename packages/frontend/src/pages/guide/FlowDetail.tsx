@@ -8,10 +8,11 @@ import {
   LinkOutlined,
   PlayCircleOutlined,
 } from '@ant-design/icons';
-import { useNavigate, useParams } from 'react-router-dom';
+import { useNavigate, useParams, useLocation } from 'react-router-dom';
 import { guideApi, type GuideFlowItem } from '../../api';
 import { guidePageLabel } from '../../components/guide-pages';
 import { openGuideAssistant } from '../../components/GuideLauncher';
+import { tabStore } from '../../components/PageTabs';
 import { useAuthStore } from '../../stores/auth';
 
 const { Text, Title } = Typography;
@@ -23,6 +24,7 @@ const { Text, Title } = Typography;
 export default function FlowDetail() {
   const { id = '' } = useParams();
   const navigate = useNavigate();
+  const location = useLocation();
   const hasPermission = useAuthStore((state) => state.hasPermission);
   const canManage = hasPermission('GuideFlow', 'update');
 
@@ -35,19 +37,20 @@ export default function FlowDetail() {
     try {
       const list = await guideApi.available();
       const hit = list.find((item) => item.id === id);
-      if (hit) {
-        setFlow(hit);
-      } else {
-        // 未下发给自己但仍是管理员 → 用详情接口兜底
-        const detail = await guideApi.detail(id);
-        setFlow({ ...detail, progress: null });
-      }
+      // 未下发给自己但仍是管理员 → 用详情接口兜底
+      const loaded: GuideFlowItem = hit ?? { ...(await guideApi.detail(id)), progress: null };
+      setFlow(loaded);
+      // 标签页显示流程名，而不是路由里的 "guide"
+      tabStore.setPathLabel(
+        location.pathname,
+        loaded.name.length > 20 ? `${loaded.name.slice(0, 20)}…` : loaded.name,
+      );
     } catch (error: any) {
       message.error(error?.message ?? '流程加载失败');
     } finally {
       setLoading(false);
     }
-  }, [id]);
+  }, [id, location.pathname]);
 
   useEffect(() => {
     void load();
@@ -59,8 +62,9 @@ export default function FlowDetail() {
     try {
       const run = await guideApi.start(flow.id);
       await guideApi.advance(run.id, index);
-      openGuideAssistant(flow.id, index);
-      message.success(`已从第 ${index + 1} 步开始，按右下角窗里的提示操作`);
+      // 链路页本身不弹悬浮窗：直接用页面上的引导卡片，避免窗口挡住刚打开的页面
+      openGuideAssistant(flow.id, index, { silent: true });
+      message.success(`已从第 ${index + 1} 步开始，按页面上的提示操作`);
       void load();
     } catch (error: any) {
       message.error(error?.message ?? '进入流程失败');
