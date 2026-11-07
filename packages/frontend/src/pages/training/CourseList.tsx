@@ -10,6 +10,7 @@ import {
 import { trainingApi, type TrainingCourseListItem } from '../../api';
 import { LEVEL_NAMES } from './shared';
 import { CourseIcon } from './course-icons';
+import { coverImgStyle } from './cover-crop';
 
 /** 卡片背景图地址：附件 ID → 公开读取地址（按图片真实 MIME 输出） */
 export function coverUrl(attachmentId?: string | null): string | null {
@@ -101,17 +102,7 @@ export default function CourseList() {
                       alt=""
                       aria-hidden
                       draggable={false}
-                      style={{
-                        position: 'absolute',
-                        left: '50%',
-                        top: '50%',
-                        width: '100%',
-                        height: '100%',
-                        objectFit: 'cover',
-                        transform: `translate(calc(-50% + ${c.coverCrop?.offsetX ?? 0}px), calc(-50% + ${c.coverCrop?.offsetY ?? 0}px)) scale(${(c.coverCrop?.scale ?? 100) / 100})`,
-                        pointerEvents: 'none',
-                        userSelect: 'none',
-                      }}
+                      style={coverImgStyle(c.coverCrop)}
                     />
                   )}
                   <span style={{ marginRight: 12, display: 'inline-flex', position: 'relative' }}>

@@ -3,6 +3,7 @@ import { useCallback, useEffect, useMemo, useState } from 'react';
 import ReactECharts from 'echarts-for-react';
 import {
   Alert,
+  AutoComplete,
   Button,
   Card,
   Col,
@@ -78,6 +79,7 @@ import {
 } from '../../api';
 import { KIND_LABELS, LEVEL_NAMES, QUESTION_TYPE_LABELS, Stars, formatDateTime } from './shared';
 import CoverUploader from './CoverUploader';
+import { BANNER_ASPECT, COURSE_COVER_ASPECT, type CoverCropParams } from './cover-crop';
 import TrainingVideoPlayer from './TrainingVideoPlayer';
 import { COURSE_ICON_OPTIONS, CourseIcon, THEME_COLOR_OPTIONS } from './course-icons';
 import { AiQuestionModal, ImportQuestionsModal, LlmConfigModal } from './QuestionTools';
@@ -298,7 +300,7 @@ function CourseTab() {
   const [bannerOpen, setBannerOpen] = useState(false);
   const [banner, setBanner] = useState<{
     attachmentId: string | null;
-    crop: { scale?: number; offsetX?: number; offsetY?: number } | null;
+    crop: CoverCropParams | null;
   }>({ attachmentId: null, crop: null });
   // 报名管理
   const [enrollOpen, setEnrollOpen] = useState(false);
@@ -349,7 +351,8 @@ function CourseTab() {
         skills: c.skills?.join(', '), icon: c.icon, color: c.color, status: c.status, sortOrder: c.sortOrder,
         projectId: c.projectId ?? undefined,
         coverAttachmentId: c.coverAttachmentId ?? undefined,
-        coverCrop: undefined,
+        // 一定要回填已保存的裁剪参数：否则点开编辑再保存会把裁剪重置成「铺满居中」
+        coverCrop: c.coverCrop ?? undefined,
         enrollmentMode: c.enrollmentMode ?? 'open',
         requireApproval: c.requireApproval ?? false,
         maxEnrollments: c.maxEnrollments ?? undefined,
@@ -580,10 +583,11 @@ function CourseTab() {
               </Form.Item>
             </Col>
           </Row>
-          <Form.Item label="卡片背景图" extra="上传后可用鼠标拖动调整裁剪位置，适配课程卡片尺寸">
+          <Form.Item label="卡片背景图" extra="上传后可用鼠标拖动调整取景，裁剪框比例即课程卡封面的实际比例">
             <CoverUploader
               value={form.getFieldValue('coverAttachmentId') ?? null}
               crop={form.getFieldValue('coverCrop') ?? null}
+              aspectRatio={COURSE_COVER_ASPECT}
               onUpload={async (f) => {
                 const att = await attachmentsApi.upload(f, 'TrainingCourse', editing?.id ?? 'pending');
                 form.setFieldsValue({ coverAttachmentId: att.id });
@@ -592,7 +596,9 @@ function CourseTab() {
               onChange={(v) => {
                 form.setFieldsValue({
                   coverAttachmentId: v?.attachmentId ?? null,
-                  coverCrop: v ? { scale: v.scale, offsetX: v.offsetX, offsetY: v.offsetY } : undefined,
+                  coverCrop: v
+                    ? { scale: v.scale, offsetX: v.offsetX, offsetY: v.offsetY, fit: v.fit }
+                    : undefined,
                 });
               }}
               srcUrl={(id) => `/api/attachments/training-image/${id}`}
@@ -655,19 +661,21 @@ function CourseTab() {
         }}
         okText="保存"
         cancelText="取消"
-        width={560}
+        width={680}
         destroyOnClose
       >
         <Alert
           type="info"
           showIcon
           style={{ marginBottom: 16 }}
-          message="上传后可用鼠标拖动调整裁剪位置，适配首页横幅的显示尺寸"
+          message="横幅固定按 6:1 显示，裁剪框的比例与学员端完全一致"
+          description="导入普通照片建议「铺满裁切」；导入长条图 / 全景图会自动切换为「完整显示」，按宽度铺开，不再被放大裁掉。"
         />
         <CoverUploader
           value={banner.attachmentId}
           crop={banner.crop}
-          height={120}
+          aspectRatio={BANNER_ASPECT}
+          thumbWidth={260}
           onUpload={async (f) => {
             const att = await attachmentsApi.upload(f, 'TrainingHomeBanner', 'home-banner');
             setBanner((b) => ({ ...b, attachmentId: att.id }));
@@ -676,7 +684,9 @@ function CourseTab() {
           onChange={(v) =>
             setBanner({
               attachmentId: v?.attachmentId ?? null,
-              crop: v ? { scale: v.scale, offsetX: v.offsetX, offsetY: v.offsetY } : null,
+              crop: v
+                ? { scale: v.scale, offsetX: v.offsetX, offsetY: v.offsetY, fit: v.fit }
+                : null,
             })
           }
           srcUrl={(id) => `/api/attachments/training-image/${id}`}
@@ -1572,6 +1582,10 @@ function QuestionTab() {
   const [aiOpen, setAiOpen] = useState(false);
   const [llmOpen, setLlmOpen] = useState(false);
   const [exporting, setExporting] = useState(false);
+  // 批量编辑
+  const [batchEditOpen, setBatchEditOpen] = useState(false);
+  const [batchSaving, setBatchSaving] = useState(false);
+  const [batchFormInst] = Form.useForm();
   const projects = useProjects();
   const [projectFilter, setProjectFilter] = useState<string | undefined>();
 
@@ -1614,6 +1628,47 @@ function QuestionTab() {
       load();
     } catch {
       message.error('批量删除失败');
+    }
+  };
+
+  /** 批量编辑：只把填写过的项提交给后端，留空的保持原样 */
+  const doBatchEdit = async () => {
+    const v = await batchFormInst.validateFields();
+    const ids = selectedKeys as string[];
+    if (ids.length === 0) return;
+    const payload: {
+      ids: string[];
+      type?: string;
+      difficulty?: number;
+      skillTag?: string;
+      status?: string;
+      projectId?: string | null;
+    } = { ids };
+    if (v.type) payload.type = v.type;
+    if (typeof v.difficulty === 'number') payload.difficulty = v.difficulty;
+    if (typeof v.skillTag === 'string' && v.skillTag.trim()) payload.skillTag = v.skillTag.trim();
+    if (v.status) payload.status = v.status;
+    if (v.projectId && v.projectId !== '__keep__') {
+      payload.projectId = v.projectId === 'shared' ? null : v.projectId;
+    }
+    const touched = ['type', 'difficulty', 'skillTag', 'status']
+      .some((k) => payload[k as keyof typeof payload] !== undefined);
+    if (!touched && payload.projectId === undefined) {
+      message.warning('请至少填写一项要修改的内容');
+      return;
+    }
+    setBatchSaving(true);
+    try {
+      const res = await trainingAdminApi.batchUpdateQuestions(payload);
+      message.success(`已更新 ${res.updated} 道题目`);
+      setBatchEditOpen(false);
+      batchFormInst.resetFields();
+      setSelectedKeys([]);
+      load();
+    } catch (e) {
+      message.error((e as { message?: string })?.message || '批量编辑失败');
+    } finally {
+      setBatchSaving(false);
     }
   };
 
@@ -1823,6 +1878,17 @@ function QuestionTab() {
         >
           批量通过（{selectedKeys.length}）
         </Button>
+        <Button
+          icon={<EditOutlined />}
+          disabled={selectedKeys.length === 0}
+          onClick={() => {
+            batchFormInst.resetFields();
+            batchFormInst.setFieldsValue({ projectId: '__keep__' });
+            setBatchEditOpen(true);
+          }}
+        >
+          批量编辑（{selectedKeys.length}）
+        </Button>
         <Popconfirm
           title={`确定删除选中的 ${selectedKeys.length} 道题？`}
           description="删除后不可恢复；若这些题已被考试选用，考试中的对应题目会失效，请重新配题。"
@@ -1993,8 +2059,96 @@ function QuestionTab() {
           <Form.Item name="explanation" label="答案解析">
             <Input.TextArea autoSize={{ minRows: 2, maxRows: 5 }} maxLength={500} />
           </Form.Item>
-          <Form.Item name="status" label="状态" initialValue="draft">
-            <Select options={[{ value: 'draft', label: '草稿' }, { value: 'approved', label: '已通过' }, { value: 'disabled', label: '禁用' }]} />
+          <Row gutter={12}>
+            <Col span={12}>
+              <Form.Item name="projectId" label="所属项目" extra="不选 = 全体客服通用；选项目后只在该项目的练习/考试里出现">
+                <Select
+                  allowClear
+                  showSearch
+                  optionFilterProp="label"
+                  placeholder="全体客服通用"
+                  options={projects.map((pr) => ({ value: pr.id, label: `${pr.name}（${pr.code}）` }))}
+                />
+              </Form.Item>
+            </Col>
+            <Col span={12}>
+              <Form.Item name="status" label="状态" initialValue="draft">
+                <Select options={[{ value: 'draft', label: '草稿' }, { value: 'approved', label: '已通过' }, { value: 'disabled', label: '禁用' }]} />
+              </Form.Item>
+            </Col>
+          </Row>
+        </Form>
+      </Modal>
+
+      {/* 批量编辑题目：留空的字段保持原样 */}
+      <Modal
+        title={`批量编辑题目（已选 ${selectedKeys.length} 道）`}
+        open={batchEditOpen}
+        onCancel={() => setBatchEditOpen(false)}
+        onOk={doBatchEdit}
+        confirmLoading={batchSaving}
+        okText="应用修改"
+        cancelText="取消"
+        width={560}
+        destroyOnClose
+      >
+        <Alert
+          type="info"
+          showIcon
+          style={{ marginBottom: 16 }}
+          message="只修改填写过的项目，留空的保持原样"
+        />
+        <Form form={batchFormInst} layout="vertical" preserve={false}>
+          <Row gutter={12}>
+            <Col span={12}>
+              <Form.Item name="type" label="题型">
+                <Select
+                  allowClear
+                  placeholder="不修改"
+                  options={Object.entries(QUESTION_TYPE_LABELS).map(([v, l]) => ({ value: v, label: l }))}
+                />
+              </Form.Item>
+            </Col>
+            <Col span={12}>
+              <Form.Item name="difficulty" label="难度（1-5）">
+                <InputNumber min={1} max={5} style={{ width: '100%' }} placeholder="不修改" />
+              </Form.Item>
+            </Col>
+          </Row>
+          <Row gutter={12}>
+            <Col span={12}>
+              <Form.Item name="skillTag" label="技能标签">
+                <AutoComplete
+                  allowClear
+                  placeholder="不修改"
+                  options={tags.map((t) => ({ value: t }))}
+                  filterOption={(input, option) => String(option?.value ?? '').includes(input)}
+                />
+              </Form.Item>
+            </Col>
+            <Col span={12}>
+              <Form.Item name="status" label="状态">
+                <Select
+                  allowClear
+                  placeholder="不修改"
+                  options={[
+                    { value: 'draft', label: '草稿' },
+                    { value: 'approved', label: '已通过' },
+                    { value: 'disabled', label: '禁用' },
+                  ]}
+                />
+              </Form.Item>
+            </Col>
+          </Row>
+          <Form.Item name="projectId" label="所属项目" extra="选「全体客服通用」会清空这些题原有的项目归属">
+            <Select
+              placeholder="不修改"
+              options={[
+                { value: '__keep__', label: '不修改' },
+                { value: 'shared', label: '全体客服通用' },
+                ...projects.map((pr) => ({ value: pr.id, label: `${pr.name}（${pr.code}）` })),
+              ]}
+            />
           </Form.Item>
         </Form>
       </Modal>

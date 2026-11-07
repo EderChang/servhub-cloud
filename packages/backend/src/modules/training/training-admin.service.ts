@@ -204,7 +204,7 @@ export class TrainingAdminService {
       status?: string;
       projectId?: string | null;
       coverAttachmentId?: string | null;
-      coverCrop?: { scale?: number; offsetX?: number; offsetY?: number } | null;
+      coverCrop?: { scale?: number; offsetX?: number; offsetY?: number; fit?: 'cover' | 'width' } | null;
       enrollmentMode?: string;
       requireApproval?: boolean;
       maxEnrollments?: number | null;
@@ -244,7 +244,7 @@ export class TrainingAdminService {
   /** 培训学院首页顶部横幅的背景图配置（存在 Setting 表） */
   async getHomeBanner(): Promise<{
     attachmentId: string | null;
-    crop: { scale?: number; offsetX?: number; offsetY?: number } | null;
+    crop: { scale?: number; offsetX?: number; offsetY?: number; fit?: 'cover' | 'width' } | null;
   }> {
     const row = await this.prisma.setting.findFirst({
       where: { key: HOME_BANNER_KEY },
@@ -253,7 +253,7 @@ export class TrainingAdminService {
     try {
       const parsed = JSON.parse(row.value) as {
         attachmentId?: string | null;
-        crop?: { scale?: number; offsetX?: number; offsetY?: number } | null;
+        crop?: { scale?: number; offsetX?: number; offsetY?: number; fit?: 'cover' | 'width' } | null;
       };
       return {
         attachmentId: parsed.attachmentId ?? null,
@@ -267,7 +267,7 @@ export class TrainingAdminService {
   /** 保存首页横幅背景图配置 */
   async saveHomeBanner(body: {
     attachmentId?: string | null;
-    crop?: { scale?: number; offsetX?: number; offsetY?: number } | null;
+    crop?: { scale?: number; offsetX?: number; offsetY?: number; fit?: 'cover' | 'width' } | null;
   }) {
     const value = JSON.stringify({
       attachmentId: body.attachmentId ?? null,
@@ -635,6 +635,48 @@ export class TrainingAdminService {
       data: { status: 'approved', reviewedById: user.id, reviewedAt: new Date() },
     });
     return { approved: result.count };
+  }
+
+  /**
+   * 批量编辑：只往前端真正提交的字段上写，没提交的一律保持原样。
+   * projectId 传 null 表示改为「全体通用」，不传表示不改项目归属。
+   */
+  async batchUpdateQuestions(
+    user: AuthUser,
+    body: {
+      ids: string[];
+      difficulty?: number;
+      skillTag?: string;
+      status?: string;
+      type?: string;
+      projectId?: string | null;
+    },
+  ) {
+    if (!body.ids?.length) throw new BadRequestException('请选择要修改的题目');
+    const data: Record<string, unknown> = {};
+    if (body.type) {
+      if (!['single', 'judge', 'fill'].includes(body.type)) throw new BadRequestException('题型不正确');
+      data.type = body.type;
+    }
+    if (typeof body.difficulty === 'number') {
+      data.difficulty = Math.min(Math.max(Math.round(body.difficulty), 1), 5);
+    }
+    if (body.skillTag?.trim()) data.skillTag = body.skillTag.trim();
+    if (body.status) {
+      if (!['draft', 'approved', 'disabled'].includes(body.status)) throw new BadRequestException('状态不正确');
+      data.status = body.status;
+      if (body.status === 'approved') {
+        data.reviewedById = user.id;
+        data.reviewedAt = new Date();
+      }
+    }
+    if (body.projectId !== undefined) data.projectId = body.projectId || null;
+    if (Object.keys(data).length === 0) throw new BadRequestException('请至少填写一项要修改的内容');
+    const result = await this.prisma.trainingQuestion.updateMany({
+      where: { id: { in: body.ids } },
+      data,
+    });
+    return { updated: result.count };
   }
 
   async batchDeleteQuestions(ids: string[]) {

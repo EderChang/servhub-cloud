@@ -26,6 +26,7 @@ import {
 } from '@ant-design/icons';
 import { trainingApi, type TrainingOverview } from '../../api';
 import { LevelTag } from './shared';
+import { BANNER_ASPECT, coverImgStyle, type CoverCropParams } from './cover-crop';
 
 export default function AcademyHome() {
   const navigate = useNavigate();
@@ -34,7 +35,7 @@ export default function AcademyHome() {
   // 顶部横幅背景（管理员可上传并裁剪）
   const [banner, setBanner] = useState<{
     attachmentId: string | null;
-    crop: { scale?: number; offsetX?: number; offsetY?: number } | null;
+    crop: CoverCropParams | null;
   }>({ attachmentId: null, crop: null });
 
   useEffect(() => {
@@ -59,15 +60,30 @@ export default function AcademyHome() {
 
   return (
     <div>
-      {/* 顶部：等级与经验（背景图等比 cover 铺满，缩放/偏移在其上叠加） */}
+      {/* 顶部：等级与经验（横幅固定 6:1，与管理端裁剪框完全一致，所见即所得） */}
       <Card
         style={{
           position: 'relative',
           overflow: 'hidden',
+          // 宽高比与 CoverUploader 共用 BANNER_ASPECT：裁剪框看到的比例 = 这里的实际比例
+          aspectRatio: `${BANNER_ASPECT} / 1`,
+          minHeight: 176,
           background: banner.attachmentId ? 'transparent' : 'linear-gradient(135deg, #1677ff 0%, #4096ff 60%, #69b1ff 100%)',
           borderColor: 'transparent',
         }}
-        styles={{ body: { padding: '28px 32px', position: 'relative', zIndex: 1 } }}
+        styles={{
+          body: {
+            // 绝对定位铺满卡片：卡片高度只由 6:1 宽高比决定，
+            // 内容多少不会把横幅撑高，背景图的裁剪比例才稳定
+            position: 'absolute',
+            inset: 0,
+            padding: '24px 32px',
+            boxSizing: 'border-box',
+            display: 'flex',
+            alignItems: 'center',
+            zIndex: 1,
+          },
+        }}
       >
         {banner.attachmentId && (
           <img
@@ -75,21 +91,10 @@ export default function AcademyHome() {
             alt=""
             aria-hidden
             draggable={false}
-            style={{
-              position: 'absolute',
-              left: '50%',
-              top: '50%',
-              width: '100%',
-              height: '100%',
-              objectFit: 'cover',
-              transform: `translate(calc(-50% + ${banner.crop?.offsetX ?? 0}px), calc(-50% + ${banner.crop?.offsetY ?? 0}px)) scale(${(banner.crop?.scale ?? 100) / 100})`,
-              zIndex: 0,
-              pointerEvents: 'none',
-              userSelect: 'none',
-            }}
+            style={{ ...coverImgStyle(banner.crop), zIndex: 0 }}
           />
         )}
-        <Row align="middle" gutter={24}>
+        <Row align="middle" gutter={24} style={{ width: '100%' }}>
           <Col flex="auto">
             <Typography.Title level={3} style={{ color: banner.attachmentId ? '#1f1f1f' : '#fff', margin: 0 }}>
               你好，欢迎来到培训学院

@@ -64,8 +64,8 @@ export interface TrainingCourseListItem {
   color: string;
   /** 卡片背景图附件 ID */
   coverAttachmentId?: string | null;
-  /** 背景图裁剪参数：scale=缩放比例(100=原图)，offsetX/offsetY=裁剪偏移(px) */
-  coverCrop?: { scale?: number; offsetX?: number; offsetY?: number } | null;
+  /** 背景图裁剪参数：scale=缩放百分比，offsetX/offsetY=相对容器的百分比，fit=基准适配方式 */
+  coverCrop?: { scale?: number; offsetX?: number; offsetY?: number; fit?: 'cover' | 'width' } | null;
   /** 报名模式：open=自由报名 approval=需审核 closed=不开放 */
   enrollmentMode?: 'open' | 'approval' | 'closed' | string;
   /** 是否需要管理员审核后才可学习 */
@@ -155,8 +155,8 @@ export interface TrainingCourseDetail {
   color: string;
   /** 卡片背景图附件 ID */
   coverAttachmentId?: string | null;
-  /** 背景图裁剪参数：scale=缩放比例(100=原图)，offsetX/offsetY=裁剪偏移(px) */
-  coverCrop?: { scale?: number; offsetX?: number; offsetY?: number } | null;
+  /** 背景图裁剪参数：scale=缩放百分比，offsetX/offsetY=相对容器的百分比，fit=基准适配方式 */
+  coverCrop?: { scale?: number; offsetX?: number; offsetY?: number; fit?: 'cover' | 'width' } | null;
   /** 报名模式：open=自由报名 approval=需审核 closed=不开放 */
   enrollmentMode?: 'open' | 'approval' | 'closed' | string;
   /** 是否需要管理员审核后才可学习 */
@@ -412,8 +412,8 @@ export interface TrainingAdminCourse {
   color: string;
   /** 卡片背景图附件 ID */
   coverAttachmentId?: string | null;
-  /** 背景图裁剪参数：scale=缩放比例(100=原图)，offsetX/offsetY=裁剪偏移(px) */
-  coverCrop?: { scale?: number; offsetX?: number; offsetY?: number } | null;
+  /** 背景图裁剪参数：scale=缩放百分比，offsetX/offsetY=相对容器的百分比，fit=基准适配方式 */
+  coverCrop?: { scale?: number; offsetX?: number; offsetY?: number; fit?: 'cover' | 'width' } | null;
   /** 报名模式：open / approval / closed */
   enrollmentMode?: string;
   requireApproval?: boolean;
@@ -754,7 +754,7 @@ export const trainingApi = {
   homeBanner: () =>
     request<{
       attachmentId: string | null;
-      crop: { scale?: number; offsetX?: number; offsetY?: number } | null;
+      crop: { scale?: number; offsetX?: number; offsetY?: number; fit?: 'cover' | 'width' } | null;
     }>({ method: 'GET', url: '/training/home-banner' }),
   /** 我的报名记录 */
   myEnrollments: () =>
@@ -866,11 +866,11 @@ export const trainingAdminApi = {
   getHomeBanner: () =>
     request<{
       attachmentId: string | null;
-      crop: { scale?: number; offsetX?: number; offsetY?: number } | null;
+      crop: { scale?: number; offsetX?: number; offsetY?: number; fit?: 'cover' | 'width' } | null;
     }>({ method: 'GET', url: '/training/admin/home-banner' }),
   saveHomeBanner: (data: {
     attachmentId?: string | null;
-    crop?: { scale?: number; offsetX?: number; offsetY?: number } | null;
+    crop?: { scale?: number; offsetX?: number; offsetY?: number; fit?: 'cover' | 'width' } | null;
   }) => request({ method: 'PUT', url: '/training/admin/home-banner', data }),
 
   // ── 实战演练场景管理 ──
@@ -968,6 +968,16 @@ export const trainingAdminApi = {
     request<TrainingAdminQuestion>({ method: 'POST', url: `/training/admin/questions/${id}/review`, data: { action } }),
   batchApprove: (ids: string[]) =>
     request<{ approved: number }>({ method: 'POST', url: '/training/admin/questions/batch-approve', data: { ids } }),
+  /** 批量编辑：只提交需要修改的字段，其余保持不变 */
+  batchUpdateQuestions: (data: {
+    ids: string[];
+    difficulty?: number;
+    skillTag?: string;
+    status?: string;
+    type?: string;
+    /** shared 表示改为全体通用（清空项目归属） */
+    projectId?: string | null;
+  }) => request<{ updated: number }>({ method: 'POST', url: '/training/admin/questions/batch-update', data }),
   batchDeleteQuestions: (ids: string[]) =>
     request<{ deleted: number }>({ method: 'POST', url: '/training/admin/questions/batch-delete', data: { ids } }),
   deleteQuestion: (id: string) => request<{ deleted: boolean }>({ method: 'DELETE', url: `/training/admin/questions/${id}` }),

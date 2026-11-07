@@ -444,7 +444,7 @@ export class TrainingAdminController {
   saveHomeBanner(
     @Body() body: {
       attachmentId?: string | null;
-      crop?: { scale?: number; offsetX?: number; offsetY?: number } | null;
+      crop?: { scale?: number; offsetX?: number; offsetY?: number; fit?: 'cover' | 'width' } | null;
     },
   ) {
     return this.adminService.saveHomeBanner(body);
@@ -656,6 +656,31 @@ export class TrainingAdminController {
     @CurrentUser() user?: AuthenticatedUser,
   ) {
     return this.adminService.batchApprove(user as AuthenticatedUser, body?.ids ?? []);
+  }
+
+  @Post('questions/batch-update')
+  @ApiOperation({ summary: '批量编辑题目（难度/技能标签/状态/题型/所属项目）' })
+  @RequirePermissions({ entity: 'Training', action: 'update' })
+  batchUpdateQuestions(
+    @Body()
+    body: {
+      ids: string[];
+      difficulty?: number;
+      skillTag?: string;
+      status?: string;
+      type?: string;
+      projectId?: string | null;
+    },
+    @CurrentUser() user?: AuthenticatedUser,
+  ) {
+    return this.adminService.batchUpdateQuestions(user as AuthenticatedUser, {
+      ids: body?.ids ?? [],
+      difficulty: body?.difficulty,
+      skillTag: body?.skillTag,
+      status: body?.status,
+      type: body?.type,
+      projectId: body?.projectId,
+    });
   }
 
   @Post('questions/batch-delete')

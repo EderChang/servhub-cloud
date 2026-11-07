@@ -1,78 +1,131 @@
-// 背景图上传 + 裁剪：上传后可用鼠标拖动调整裁剪位置，输出适配目标比例的裁剪结果
-import { useCallback, useEffect, useRef, useState } from 'react';
-import { Button, Modal, Slider, Space, Typography, Upload, message } from 'antd';
-import { InboxOutlined, ScissorOutlined } from '@ant-design/icons';
+// 背景图上传 + 裁剪
+//
+// 设计要点（修的就是「裁剪框和实际尺寸不相符、长条图一导入就被放大」）：
+// 1. 裁剪框本身按目标宽高比（横幅 6:1、课程卡 3:1）绘制，框内所见 = 页面上所得；
+// 2. 图片基准尺寸有两种：铺满裁切（cover）/ 完整显示（width）。长条图默认走「完整显示」，
+//    按宽度铺开、不会被 cover 放大好几倍；
+// 3. 偏移量按容器百分比存储，同一组参数在 1280 和 1920 宽的屏幕上观感一致。
+import { useEffect, useRef, useState } from 'react';
+import { Button, Modal, Segmented, Slider, Space, Tooltip, Typography, Upload, message } from 'antd';
+import { InboxOutlined, ScissorOutlined, UndoOutlined } from '@ant-design/icons';
+import {
+  COURSE_COVER_ASPECT,
+  COVER_FIT_HINTS,
+  COVER_FIT_LABELS,
+  coverImgStyle,
+  normalizeCrop,
+  suggestFit,
+  type CoverCropParams,
+  type CoverFit,
+} from './cover-crop';
 
-export interface CoverCropValue {
+export type { CoverCropParams };
+
+export interface CoverCropValue extends CoverCropParams {
   /** 背景图附件 ID */
   attachmentId: string;
-  /** 裁剪参数：相对于原图的偏移与缩放（百分比） */
-  scale: number;
-  offsetX: number;
-  offsetY: number;
 }
 
 interface Props {
   /** 当前附件 ID */
   value?: string | null;
   /** 裁剪参数 */
-  crop?: { scale?: number; offsetX?: number; offsetY?: number } | null;
-  /** 目标显示比例（宽/高），默认卡片 96 高、宽度自适应 */
+  crop?: CoverCropParams | null;
+  /** 目标显示比例（宽/高）。必须与真实渲染处一致，否则裁剪框会和实际尺寸错位 */
   aspectRatio?: number;
   /** 上传回调：返回附件 ID */
   onUpload: (file: File) => Promise<string>;
   onChange?: (value: CoverCropValue | null) => void;
   /** 预览用取图地址 */
   srcUrl?: (attachmentId: string) => string;
-  height?: number;
+  /** 缩略图宽度 */
+  thumbWidth?: number;
   label?: string;
 }
 
-/**
- * 背景图裁剪器。
- *
- * 上传原图后，用一个与目标比例一致的裁剪框预览，
- * 用户可拖动画面调整裁剪区域、拖动滑块缩放，
- * 最终把裁剪参数（scale/offsetX/offsetY）交给上层保存。
- */
+const OFFSET_LIMIT = 120; // 偏移百分比上限，避免把图拖到完全看不见
+
+function clampPct(v: number) {
+  return Math.min(Math.max(v, -OFFSET_LIMIT), OFFSET_LIMIT);
+}
+
 export default function CoverUploader({
   value,
   crop,
+  aspectRatio = COURSE_COVER_ASPECT,
   onUpload,
   onChange,
   srcUrl,
-  height = 96,
+  thumbWidth = 240,
   label = '背景图',
 }: Props) {
   const [file, setFile] = useState<File | null>(null);
   const [previewUrl, setPreviewUrl] = useState<string | null>(null);
   const [scale, setScale] = useState(100);
   const [offset, setOffset] = useState({ x: 0, y: 0 });
-  const [drag, setDrag] = useState<{ x: number; y: number; ox: number; oy: number } | null>(null);
+  const [fit, setFit] = useState<CoverFit>('cover');
+  const [naturalRatio, setNaturalRatio] = useState<number | null>(null);
   const [uploading, setUploading] = useState(false);
   const [open, setOpen] = useState(false);
-  const imgRef = useRef<HTMLImageElement | null>(null);
+  const frameRef = useRef<HTMLDivElement | null>(null);
+  const dragRef = useRef<{ x: number; y: number; ox: number; oy: number; w: number; h: number } | null>(null);
+  /** 附件 ID 用 ref 同步：上传成功的瞬间 value 还没回流，拖拽/滑块要用最新值 */
+  const idRef = useRef<string | null>(value ?? null);
+  /** 首次载入原图时按图片比例自动选适配方式，用户手动改过就不再覆盖 */
+  const autoFitRef = useRef(true);
+
+  useEffect(() => {
+    idRef.current = value ?? null;
+  }, [value]);
 
   // 已有附件：直接用附件地址预览
   useEffect(() => {
-    if (value && srcUrl && !previewUrl) {
-      setPreviewUrl(srcUrl(value));
-    }
+    if (value && srcUrl && !previewUrl) setPreviewUrl(srcUrl(value));
   }, [value, srcUrl, previewUrl]);
 
+  // 弹窗关闭时把上层传来的裁剪参数同步到本地，保证缩略图与已保存配置一致
   useEffect(() => {
-    if (crop) {
-      setScale(crop.scale ?? 100);
-      setOffset({ x: crop.offsetX ?? 0, y: crop.offsetY ?? 0 });
+    if (open) return;
+    const c = normalizeCrop(crop);
+    setScale(c.scale);
+    setOffset({ x: c.offsetX, y: c.offsetY });
+    setFit(c.fit);
+    autoFitRef.current = !crop?.fit;
+  }, [crop?.scale, crop?.offsetX, crop?.offsetY, crop?.fit, open]);
+
+  /** 统一出口：状态与上层表单一起更新 */
+  const apply = (patch: Partial<{ scale: number; x: number; y: number; fit: CoverFit }>) => {
+    const next = {
+      scale: patch.scale ?? scale,
+      x: patch.x ?? offset.x,
+      y: patch.y ?? offset.y,
+      fit: patch.fit ?? fit,
+    };
+    if (patch.scale !== undefined) setScale(next.scale);
+    if (patch.x !== undefined || patch.y !== undefined) setOffset({ x: next.x, y: next.y });
+    if (patch.fit !== undefined) setFit(next.fit);
+    const id = idRef.current;
+    if (id) {
+      onChange?.({
+        attachmentId: id,
+        scale: next.scale,
+        offsetX: next.x,
+        offsetY: next.y,
+        fit: next.fit,
+      });
     }
-  }, [crop?.scale, crop?.offsetX, crop?.offsetY]);
+  };
 
-  const emit = useCallback((s: number, o: { x: number; y: number }) => {
-    if (!value) return;
-    onChange?.({ attachmentId: value, scale: s, offsetX: o.x, offsetY: o.y });
-  }, [value, onChange]);
+  /** 打开裁剪弹窗时把已保存的裁剪参数灌进本地状态 */
+  const openEditor = () => {
+    const c = normalizeCrop(crop);
+    setScale(c.scale);
+    setOffset({ x: c.offsetX, y: c.offsetY });
+    setFit(c.fit);
+    autoFitRef.current = !crop?.fit;
+    setOpen(true);
+  };
 
-  /** 选择文件：本地预览，尚未上传 */
   const handlePick = (f: File) => {
     if (!f.type.startsWith('image/')) {
       message.error('请选择图片文件');
@@ -83,17 +136,23 @@ export default function CoverUploader({
     setPreviewUrl(URL.createObjectURL(f));
     setScale(100);
     setOffset({ x: 0, y: 0 });
+    setFit('cover');
+    setNaturalRatio(null);
+    autoFitRef.current = true;
     setOpen(true);
     return false;
   };
 
-  /** 上传并保存裁剪参数 */
   const handleUpload = async () => {
-    if (!file) return;
+    if (!file) {
+      setOpen(false);
+      return;
+    }
     setUploading(true);
     try {
       const id = await onUpload(file);
-      onChange?.({ attachmentId: id, scale, offsetX: offset.x, offsetY: offset.y });
+      idRef.current = id;
+      onChange?.({ attachmentId: id, scale, offsetX: offset.x, offsetY: offset.y, fit });
       message.success('背景图已上传');
       setOpen(false);
       setFile(null);
@@ -104,34 +163,47 @@ export default function CoverUploader({
     }
   };
 
+  /** 原图加载完：按真实比例决定默认适配方式（长条图 = 完整显示，不会一进来就放大） */
+  const handleImgLoad = (e: React.SyntheticEvent<HTMLImageElement>) => {
+    const el = e.currentTarget;
+    const ratio = el.naturalWidth / el.naturalHeight;
+    setNaturalRatio(ratio);
+    if (!autoFitRef.current) return;
+    autoFitRef.current = false;
+    const suggested = suggestFit(ratio, aspectRatio);
+    if (suggested !== fit) apply({ fit: suggested });
+  };
+
   const onPointerDown = (e: React.PointerEvent) => {
-    (e.target as HTMLElement).setPointerCapture?.(e.pointerId);
-    setDrag({ x: e.clientX, y: e.clientY, ox: offset.x, oy: offset.y });
+    const box = frameRef.current?.getBoundingClientRect();
+    if (!box) return;
+    (e.currentTarget as HTMLElement).setPointerCapture?.(e.pointerId);
+    dragRef.current = { x: e.clientX, y: e.clientY, ox: offset.x, oy: offset.y, w: box.width, h: box.height };
   };
   const onPointerMove = (e: React.PointerEvent) => {
-    if (!drag) return;
-    const dx = e.clientX - drag.x;
-    const dy = e.clientY - drag.y;
-    const next = { x: drag.ox + dx, y: drag.oy + dy };
-    setOffset(next);
-    emit(scale, next);
+    const d = dragRef.current;
+    if (!d) return;
+    const nx = clampPct(d.ox + ((e.clientX - d.x) / d.w) * 100);
+    const ny = clampPct(d.oy + ((e.clientY - d.y) / d.h) * 100);
+    apply({ x: nx, y: ny });
   };
   const onPointerUp = () => {
-    if (drag) setDrag(null);
+    dragRef.current = null;
   };
 
   const currentSrc = previewUrl;
+  const previewCrop = { scale, offsetX: offset.x, offsetY: offset.y, fit };
 
   return (
     <div>
       <div style={{ display: 'flex', gap: 12, alignItems: 'flex-start' }}>
         <div
           style={{
-            width: 180,
-            height,
+            width: thumbWidth,
+            aspectRatio: `${aspectRatio} / 1`,
             borderRadius: 8,
             overflow: 'hidden',
-            background: currentSrc ? 'transparent' : 'linear-gradient(135deg, #1677ff 0%, #69b1ff 100%)',
+            background: currentSrc ? '#f5f5f5' : 'linear-gradient(135deg, #1677ff 0%, #69b1ff 100%)',
             border: '1px solid #f0f0f0',
             flexShrink: 0,
             display: 'flex',
@@ -143,56 +215,31 @@ export default function CoverUploader({
           }}
         >
           {currentSrc ? (
-            // 与横幅/课程卡实际渲染完全一致：object-fit cover 铺满 + 缩放/偏移
-            <img
-              src={currentSrc}
-              alt="背景图缩略图"
-              draggable={false}
-              style={{
-                position: 'absolute',
-                inset: 0,
-                width: '100%',
-                height: '100%',
-                objectFit: 'cover',
-                transform: `translate(${offset.x}px, ${offset.y}px) scale(${scale / 100})`,
-                pointerEvents: 'none',
-                userSelect: 'none',
-              }}
-            />
+            // 与实际横幅/卡片同一套渲染样式，缩略图所见即最终效果
+            <img src={currentSrc} alt="背景图缩略图" draggable={false} style={coverImgStyle(previewCrop)} />
           ) : (
             '未设置'
           )}
         </div>
         <div style={{ flex: 1 }}>
           <Space direction="vertical" size={6} style={{ width: '100%' }}>
-            <Upload
-              accept="image/*"
-              showUploadList={false}
-              beforeUpload={handlePick}
-              maxCount={1}
-            >
-              <Button icon={<InboxOutlined />}>上传背景图</Button>
+            <Upload accept="image/*" showUploadList={false} beforeUpload={handlePick} maxCount={1}>
+              <Button icon={<InboxOutlined />}>上传{label}</Button>
             </Upload>
             {currentSrc && (
               <>
-                <Button
-                  icon={<ScissorOutlined />}
-                  onClick={() => setOpen(true)}
-                  size="small"
-                >
+                <Button icon={<ScissorOutlined />} onClick={openEditor} size="small">
                   调整裁剪
                 </Button>
                 <Button
                   size="small"
                   onClick={() => {
-                    // 自适应：等比铺满容器、居中显示，不做手动裁剪
-                    setScale(100);
-                    setOffset({ x: 0, y: 0 });
-                    emit(100, { x: 0, y: 0 });
-                    message.success('已切换为自适应（等比铺满、居中显示）');
+                    // 复位：铺满裁切、居中、不缩放
+                    apply({ scale: 100, x: 0, y: 0, fit: 'cover' });
+                    message.success('已复位为铺满裁切、居中显示');
                   }}
                 >
-                  自适应
+                  复位
                 </Button>
               </>
             )}
@@ -201,7 +248,10 @@ export default function CoverUploader({
                 danger
                 size="small"
                 onClick={() => {
+                  if (previewUrl?.startsWith('blob:')) URL.revokeObjectURL(previewUrl);
+                  idRef.current = null;
                   setPreviewUrl(null);
+                  setFile(null);
                   onChange?.(null);
                 }}
               >
@@ -209,22 +259,25 @@ export default function CoverUploader({
               </Button>
             )}
             <Typography.Text type="secondary" style={{ fontSize: 12 }}>
-              上传后可拖动画面调整裁剪位置，缩放滑块调整取景范围
+              显示比例 {aspectRatio}:1，上传后可拖动画面调整取景
             </Typography.Text>
           </Space>
         </div>
       </div>
 
       <Modal
-        title="裁剪背景图"
+        title={`裁剪${label}（显示区域 ${aspectRatio}:1）`}
         open={open}
         onCancel={() => setOpen(false)}
         onOk={handleUpload}
         okText={file ? '上传并保存' : '确定'}
         confirmLoading={uploading}
+        width={aspectRatio >= 5 ? 900 : 720}
         destroyOnClose
       >
+        {/* 裁剪框 = 最终显示区域：宽度占满，高度由目标比例决定 */}
         <div
+          ref={frameRef}
           onPointerDown={onPointerDown}
           onPointerMove={onPointerMove}
           onPointerUp={onPointerUp}
@@ -232,73 +285,74 @@ export default function CoverUploader({
           style={{
             position: 'relative',
             width: '100%',
-            height: 260,
+            aspectRatio: `${aspectRatio} / 1`,
             overflow: 'hidden',
             borderRadius: 8,
-            background: '#f5f5f5',
-            cursor: 'move',
+            background:
+              'repeating-conic-gradient(#f0f0f0 0% 25%, #fafafa 0% 50%) 50% / 16px 16px',
+            cursor: 'grab',
             touchAction: 'none',
             userSelect: 'none',
+            outline: '1px dashed #1677ff',
+            outlineOffset: -1,
           }}
         >
           {currentSrc && (
             <img
-              ref={imgRef}
               src={currentSrc}
               alt="背景图预览"
               draggable={false}
-              style={{
-                position: 'absolute',
-                left: '50%',
-                top: '50%',
-                // 与横幅/课程卡实际渲染一致：等比 cover 铺满，缩放/偏移叠加
-                width: '100%',
-                height: '100%',
-                objectFit: 'cover',
-                transform: `translate(calc(-50% + ${offset.x}px), calc(-50% + ${offset.y}px)) scale(${scale / 100})`,
-                transformOrigin: 'center',
-                maxWidth: 'none',
-                pointerEvents: 'none',
-                userSelect: 'none',
-              }}
+              onLoad={handleImgLoad}
+              style={coverImgStyle(previewCrop)}
             />
           )}
-          {/* 裁剪框 */}
-          <div
-            style={{
-              position: 'absolute',
-              inset: 16,
-              border: '2px dashed #1677ff',
-              borderRadius: 6,
-              pointerEvents: 'none',
-              boxShadow: '0 0 0 9999px rgba(0,0,0,0.25)',
-            }}
-          />
         </div>
-        <div style={{ marginTop: 14, display: 'flex', gap: 8, alignItems: 'center' }}>
+
+        <div style={{ marginTop: 12, display: 'flex', gap: 10, alignItems: 'center', flexWrap: 'wrap' }}>
+          <Typography.Text type="secondary" style={{ fontSize: 12 }}>
+            适配方式
+          </Typography.Text>
+          <Segmented
+            size="small"
+            value={fit}
+            onChange={(v) => apply({ fit: v as CoverFit })}
+            options={(['cover', 'width'] as CoverFit[]).map((k) => ({
+              value: k,
+              label: (
+                <Tooltip title={COVER_FIT_HINTS[k]}>
+                  <span>{COVER_FIT_LABELS[k]}</span>
+                </Tooltip>
+              ),
+            }))}
+          />
+          <Button
+            size="small"
+            icon={<UndoOutlined />}
+            onClick={() => apply({ scale: 100, x: 0, y: 0 })}
+          >
+            居中复位
+          </Button>
+          <Typography.Text type="secondary" style={{ fontSize: 12, marginLeft: 'auto' }}>
+            {naturalRatio ? `原图 ${naturalRatio.toFixed(2)}:1` : ''}
+          </Typography.Text>
+        </div>
+
+        <div style={{ marginTop: 8, display: 'flex', gap: 8, alignItems: 'center' }}>
           <Typography.Text type="secondary">缩放</Typography.Text>
           <Slider
             min={100}
             max={300}
             value={scale}
-            onChange={(v) => {
-              setScale(v);
-              emit(v, offset);
-            }}
-            onChangeComplete={(v) => emit(v, offset)}
+            onChange={(v) => apply({ scale: v })}
             style={{ flex: 1 }}
+            tooltip={{ formatter: (v) => `${v}%` }}
           />
-          <Button
-            size="small"
-            onClick={() => {
-              setScale(100);
-              setOffset({ x: 0, y: 0 });
-              emit(100, { x: 0, y: 0 });
-            }}
-          >
-            自适应
-          </Button>
         </div>
+
+        <Typography.Text type="secondary" style={{ fontSize: 12 }}>
+          虚线框内就是学员实际看到的区域；拖动画面可微调位置。
+          {fit === 'width' ? '当前为完整显示：整张图按宽度铺开，超出高度的部分会被裁掉。' : '当前为铺满裁切：图片等比填满整个区域。'}
+        </Typography.Text>
       </Modal>
     </div>
   );
