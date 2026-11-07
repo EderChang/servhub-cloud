@@ -131,15 +131,7 @@ export default function CoverUploader({
             height,
             borderRadius: 8,
             overflow: 'hidden',
-            backgroundImage: currentSrc
-              ? `url(${currentSrc})`
-              : 'linear-gradient(135deg, #1677ff 0%, #69b1ff 100%)',
-            // 与课程卡/横幅的实际渲染保持一致：scale% 宽度自适应 + 偏移定位
-            backgroundSize: currentSrc ? `${scale}% auto` : undefined,
-            backgroundPosition: currentSrc
-              ? `calc(50% + ${offset.x}px) calc(50% + ${offset.y}px)`
-              : undefined,
-            backgroundRepeat: currentSrc ? 'no-repeat' : undefined,
+            background: currentSrc ? 'transparent' : 'linear-gradient(135deg, #1677ff 0%, #69b1ff 100%)',
             border: '1px solid #f0f0f0',
             flexShrink: 0,
             display: 'flex',
@@ -147,9 +139,29 @@ export default function CoverUploader({
             justifyContent: 'center',
             color: 'rgba(255,255,255,0.9)',
             fontSize: 12,
+            position: 'relative',
           }}
         >
-          {!currentSrc && '未设置'}
+          {currentSrc ? (
+            // 与横幅/课程卡实际渲染完全一致：object-fit cover 铺满 + 缩放/偏移
+            <img
+              src={currentSrc}
+              alt="背景图缩略图"
+              draggable={false}
+              style={{
+                position: 'absolute',
+                inset: 0,
+                width: '100%',
+                height: '100%',
+                objectFit: 'cover',
+                transform: `translate(${offset.x}px, ${offset.y}px) scale(${scale / 100})`,
+                pointerEvents: 'none',
+                userSelect: 'none',
+              }}
+            />
+          ) : (
+            '未设置'
+          )}
         </div>
         <div style={{ flex: 1 }}>
           <Space direction="vertical" size={6} style={{ width: '100%' }}>
@@ -173,11 +185,11 @@ export default function CoverUploader({
                 <Button
                   size="small"
                   onClick={() => {
-                    // 自适应：宽度铺满容器、居中显示，不做手动裁剪
+                    // 自适应：等比铺满容器、居中显示，不做手动裁剪
                     setScale(100);
                     setOffset({ x: 0, y: 0 });
                     emit(100, { x: 0, y: 0 });
-                    message.success('已切换为自适应（宽度铺满、居中显示）');
+                    message.success('已切换为自适应（等比铺满、居中显示）');
                   }}
                 >
                   自适应
@@ -239,8 +251,10 @@ export default function CoverUploader({
                 position: 'absolute',
                 left: '50%',
                 top: '50%',
-                // 宽度铺满预览框 = 100%，与实际卡片渲染语义一致（scale 相对自适应宽度）
+                // 与横幅/课程卡实际渲染一致：等比 cover 铺满，缩放/偏移叠加
                 width: '100%',
+                height: '100%',
+                objectFit: 'cover',
                 transform: `translate(calc(-50% + ${offset.x}px), calc(-50% + ${offset.y}px)) scale(${scale / 100})`,
                 transformOrigin: 'center',
                 maxWidth: 'none',

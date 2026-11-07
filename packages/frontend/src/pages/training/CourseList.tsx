@@ -86,35 +86,48 @@ export default function CourseList() {
                 <div style={{
                   height: 96,
                   borderRadius: '8px 8px 0 0',
-                  // 上传了背景图就用背景图（应用管理员设定的裁剪），否则回退到主题色渐变
-                  backgroundImage: bg
-                    ? `url(${bg})`
-                    : `linear-gradient(135deg, ${c.color || '#1677ff'} 0%, #69b1ff 100%)`,
-                  backgroundSize: bg ? `${100 * ((c.coverCrop?.scale ?? 100) / 100)}% auto` : undefined,
-                  backgroundPosition: bg
-                    ? `calc(50% + ${c.coverCrop?.offsetX ?? 0}px) calc(50% + ${c.coverCrop?.offsetY ?? 0}px)`
-                    : undefined,
-                  backgroundRepeat: bg ? 'no-repeat' : undefined,
+                  // 上传了背景图就用背景图（等比 cover 铺满 + 管理员裁剪参数），否则回退到主题色渐变
+                  background: bg ? 'transparent' : `linear-gradient(135deg, ${c.color || '#1677ff'} 0%, #69b1ff 100%)`,
                   display: 'flex',
                   alignItems: 'center',
                   padding: '0 18px',
                   color: '#fff',
                   position: 'relative',
+                  overflow: 'hidden',
                 }}>
-                  <span style={{ marginRight: 12, display: 'inline-flex' }}>
+                  {bg && (
+                    <img
+                      src={bg}
+                      alt=""
+                      aria-hidden
+                      draggable={false}
+                      style={{
+                        position: 'absolute',
+                        left: '50%',
+                        top: '50%',
+                        width: '100%',
+                        height: '100%',
+                        objectFit: 'cover',
+                        transform: `translate(calc(-50% + ${c.coverCrop?.offsetX ?? 0}px), calc(-50% + ${c.coverCrop?.offsetY ?? 0}px)) scale(${(c.coverCrop?.scale ?? 100) / 100})`,
+                        pointerEvents: 'none',
+                        userSelect: 'none',
+                      }}
+                    />
+                  )}
+                  <span style={{ marginRight: 12, display: 'inline-flex', position: 'relative' }}>
                     <CourseIcon name={c.icon} size={34} style={{ color: '#fff' }} />
                   </span>
-                  <div style={{ minWidth: 0 }}>
+                  <div style={{ minWidth: 0, position: 'relative' }}>
                     <Tag color="white" style={{ color: c.color, fontWeight: 600, marginBottom: 4 }}>
                       {LEVEL_NAMES[c.level] ?? `L${c.level}`}
                     </Tag>
-                    <div style={{ fontWeight: 700, fontSize: 15, lineHeight: 1.3 }}>{c.title}</div>
+                    <div style={{ fontWeight: 700, fontSize: 15, lineHeight: 1.3, color: bg ? '#1f1f1f' : '#fff' }}>{c.title}</div>
                   </div>
                   {/* 报名人数 */}
                   {(c.enrolledCount ?? 0) > 0 && (
                     <Tooltip title={`已报名 ${c.enrolledCount} 人${c.maxEnrollments ? ` / 上限 ${c.maxEnrollments} 人` : ''}`}>
                       <span style={{
-                        position: 'absolute', right: 12, top: 10,
+                        position: 'absolute', right: 12, top: 10, zIndex: 1,
                         background: 'rgba(255,255,255,0.22)', borderRadius: 10,
                         padding: '1px 8px', fontSize: 11, display: 'inline-flex', alignItems: 'center', gap: 4,
                       }}>

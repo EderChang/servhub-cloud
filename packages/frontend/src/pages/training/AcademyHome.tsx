@@ -59,43 +59,56 @@ export default function AcademyHome() {
 
   return (
     <div>
-      {/* 顶部：等级与经验 */}
+      {/* 顶部：等级与经验（背景图等比 cover 铺满，缩放/偏移在其上叠加） */}
       <Card
         style={{
-          background: banner.attachmentId
-            ? `url(/api/attachments/training-image/${banner.attachmentId})`
-            : 'linear-gradient(135deg, #1677ff 0%, #4096ff 60%, #69b1ff 100%)',
-          backgroundSize: banner.attachmentId
-            ? `${100 * ((banner.crop?.scale ?? 100) / 100)}% auto`
-            : undefined,
-          backgroundPosition: banner.attachmentId
-            ? `calc(50% + ${banner.crop?.offsetX ?? 0}px) calc(50% + ${banner.crop?.offsetY ?? 0}px)`
-            : undefined,
-          backgroundRepeat: banner.attachmentId ? 'no-repeat' : undefined,
+          position: 'relative',
+          overflow: 'hidden',
+          background: banner.attachmentId ? 'transparent' : 'linear-gradient(135deg, #1677ff 0%, #4096ff 60%, #69b1ff 100%)',
           borderColor: 'transparent',
         }}
-        styles={{ body: { padding: '28px 32px' } }}
+        styles={{ body: { padding: '28px 32px', position: 'relative', zIndex: 1 } }}
       >
+        {banner.attachmentId && (
+          <img
+            src={`/api/attachments/training-image/${banner.attachmentId}`}
+            alt=""
+            aria-hidden
+            draggable={false}
+            style={{
+              position: 'absolute',
+              left: '50%',
+              top: '50%',
+              width: '100%',
+              height: '100%',
+              objectFit: 'cover',
+              transform: `translate(calc(-50% + ${banner.crop?.offsetX ?? 0}px), calc(-50% + ${banner.crop?.offsetY ?? 0}px)) scale(${(banner.crop?.scale ?? 100) / 100})`,
+              zIndex: 0,
+              pointerEvents: 'none',
+              userSelect: 'none',
+            }}
+          />
+        )}
         <Row align="middle" gutter={24}>
           <Col flex="auto">
-            <Typography.Title level={3} style={{ color: '#fff', margin: 0 }}>
+            <Typography.Title level={3} style={{ color: banner.attachmentId ? '#1f1f1f' : '#fff', margin: 0 }}>
               你好，欢迎来到培训学院
             </Typography.Title>
-            <div style={{ color: 'rgba(255,255,255,0.85)', marginTop: 8 }}>
+            <div style={{ color: banner.attachmentId ? 'rgba(0,0,0,0.65)' : 'rgba(255,255,255,0.85)', marginTop: 8 }}>
               学课程 · 刷练习 · 考认证 · 练实战，一步步成为金牌客服
             </div>
             <div style={{ marginTop: 16, maxWidth: 480 }}>
-              <div style={{ display: 'flex', justifyContent: 'space-between', color: '#fff', fontSize: 13, marginBottom: 4 }}>
+              <div style={{ display: 'flex', justifyContent: 'space-between', color: banner.attachmentId ? 'rgba(0,0,0,0.75)' : '#fff', fontSize: 13, marginBottom: 4 }}>
                 <span>当前 {data.level.name} · {data.level.xp} XP</span>
                 {data.level.nextLevel && (
                   <span>下一级 {data.level.nextLevel.name} 还差 {Math.max(0, data.level.nextLevel.min - data.level.xp)} XP</span>
                 )}
               </div>
-              <Progress percent={xpPct} showInfo={false} strokeColor="#ffe58f" trailColor="rgba(255,255,255,0.25)" size="small" />
+              <Progress percent={xpPct} showInfo={false} strokeColor="#fa541c" trailColor={banner.attachmentId ? 'rgba(0,0,0,0.12)' : 'rgba(255,255,255,0.25)'} size="small" />
             </div>
           </Col>
           <Col>
-            <div style={{ textAlign: 'center', color: '#fff' }}>
+            <div style={{ textAlign: 'center', color: banner.attachmentId ? '#1f1f1f' : '#fff' }}>
               <TrophyOutlined style={{ fontSize: 42 }} />
               <div style={{ fontSize: 20, fontWeight: 700, marginTop: 4 }}>Lv.{data.level.level}</div>
               <div style={{ fontSize: 13, opacity: 0.85 }}>{data.level.name}</div>
