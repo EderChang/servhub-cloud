@@ -412,6 +412,24 @@ export class AttachmentsService {
     return result;
   }
 
+  /**
+   * 培训相关图片（课程卡背景 / 首页横幅 / 课时配图）。
+   * 与 HTML 课件相同：<img>/CSS background 无法携带 JWT，走公开端点；
+   * 附件 ID 本身即随机凭证，仅允许培训实体的图片附件。
+   */
+  async getTrainingImagePath(id: string) {
+    const result = await this.getFilePath(id);
+    const allowed = ['TrainingLesson', 'TrainingCourse', 'TrainingHomeBanner'];
+    if (!allowed.includes(result.attachment.relatedEntityType)) {
+      throw new NotFoundException('培训图片不存在');
+    }
+    const mime = (result.attachment.mimeType ?? '').toLowerCase();
+    if (!mime.startsWith('image/')) {
+      throw new BadRequestException('该附件不是图片');
+    }
+    return result;
+  }
+
   // 删除附件 (同时删除物理文件)
   async remove(id: string, user: AuthenticatedUser) {
     const attachment = await this.findOne(id);

@@ -63,7 +63,7 @@ export default function AcademyHome() {
       <Card
         style={{
           background: banner.attachmentId
-            ? `url(/api/attachments/training-doc/${banner.attachmentId})`
+            ? `url(/api/attachments/training-image/${banner.attachmentId})`
             : 'linear-gradient(135deg, #1677ff 0%, #4096ff 60%, #69b1ff 100%)',
           backgroundSize: banner.attachmentId
             ? `${100 * ((banner.crop?.scale ?? 100) / 100)}% auto`

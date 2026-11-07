@@ -22,12 +22,48 @@ export class ApprovalEffectsService {
     try {
       if (bizType === 'hrms_leave') {
         await this.syncLeave(bizId, status, operator);
+      } else if (bizType === 'training_enrollment') {
+        await this.syncTrainingEnrollment(bizId, status, operator);
       }
     } catch (error) {
       // 业务回写失败不回滚审批流转，但要留下可排查日志
       this.logger.error(
         `审批结果回写失败 bizType=${bizType} bizId=${bizId} status=${status}: ${(error as Error).message}`,
       );
+    }
+  }
+
+  /**
+   * 课程报名：审批通过 → 报名记录置为 approved 并把课程报名人数 +1；
+   * 拒绝 → 置为 rejected。仅 pending → approved/rejected 单向流转，避免与管理端直审重复计数。
+   */
+  private async syncTrainingEnrollment(
+    enrollmentId: string,
+    status: 'approved' | 'rejected',
+    operator?: { id?: string; name?: string },
+  ): Promise<void> {
+    const enrollment = await this.prisma.trainingEnrollment.findUnique({ where: { id: enrollmentId } });
+    if (!enrollment) return;
+    // 学员已取消报名的不再回写
+    if (enrollment.status === 'cancelled') return;
+    // 仅 pending 状态流转，防止重复回写
+    if (enrollment.status !== 'pending') return;
+
+    await this.prisma.trainingEnrollment.update({
+      where: { id: enrollment.id },
+      data: {
+        status,
+        reviewedById: operator?.id ?? null,
+        reviewedAt: new Date(),
+        reviewNote: status === 'approved' ? '审批中心通过' : '审批中心驳回',
+        updatedAt: new Date(),
+      },
+    });
+    if (status === 'approved') {
+      await this.prisma.trainingCourse.update({
+        where: { id: enrollment.courseId },
+        data: { enrolledCount: { increment: 1 } },
+      });
     }
   }
 

@@ -1,5 +1,6 @@
 import { Module } from '@nestjs/common';
 import { NotificationsModule } from '../notifications/notifications.module';
+import { ApprovalModule } from '../approval/approval.module';
 import { TrainingController, TrainingAdminController } from './training.controller';
 import { TrainingService } from './training.service';
 import { TrainingAdminService } from './training-admin.service';
@@ -10,7 +11,7 @@ import { TrainingLlmService } from './training-llm.service';
 import { TrainingTaskService } from './training-task.service';
 
 @Module({
-  imports: [NotificationsModule],
+  imports: [NotificationsModule, ApprovalModule],
   controllers: [TrainingController, TrainingAdminController],
   providers: [
     TrainingService,

@@ -134,10 +134,12 @@ export default function CoverUploader({
             backgroundImage: currentSrc
               ? `url(${currentSrc})`
               : 'linear-gradient(135deg, #1677ff 0%, #69b1ff 100%)',
-            backgroundSize: currentSrc ? 'cover' : undefined,
+            // 与课程卡/横幅的实际渲染保持一致：scale% 宽度自适应 + 偏移定位
+            backgroundSize: currentSrc ? `${scale}% auto` : undefined,
             backgroundPosition: currentSrc
               ? `calc(50% + ${offset.x}px) calc(50% + ${offset.y}px)`
               : undefined,
+            backgroundRepeat: currentSrc ? 'no-repeat' : undefined,
             border: '1px solid #f0f0f0',
             flexShrink: 0,
             display: 'flex',
@@ -160,13 +162,27 @@ export default function CoverUploader({
               <Button icon={<InboxOutlined />}>上传背景图</Button>
             </Upload>
             {currentSrc && (
-              <Button
-                icon={<ScissorOutlined />}
-                onClick={() => setOpen(true)}
-                size="small"
-              >
-                调整裁剪
-              </Button>
+              <>
+                <Button
+                  icon={<ScissorOutlined />}
+                  onClick={() => setOpen(true)}
+                  size="small"
+                >
+                  调整裁剪
+                </Button>
+                <Button
+                  size="small"
+                  onClick={() => {
+                    // 自适应：宽度铺满容器、居中显示，不做手动裁剪
+                    setScale(100);
+                    setOffset({ x: 0, y: 0 });
+                    emit(100, { x: 0, y: 0 });
+                    message.success('已切换为自适应（宽度铺满、居中显示）');
+                  }}
+                >
+                  自适应
+                </Button>
+              </>
             )}
             {value && (
               <Button
@@ -223,6 +239,8 @@ export default function CoverUploader({
                 position: 'absolute',
                 left: '50%',
                 top: '50%',
+                // 宽度铺满预览框 = 100%，与实际卡片渲染语义一致（scale 相对自适应宽度）
+                width: '100%',
                 transform: `translate(calc(-50% + ${offset.x}px), calc(-50% + ${offset.y}px)) scale(${scale / 100})`,
                 transformOrigin: 'center',
                 maxWidth: 'none',
@@ -243,7 +261,7 @@ export default function CoverUploader({
             }}
           />
         </div>
-        <div style={{ marginTop: 14 }}>
+        <div style={{ marginTop: 14, display: 'flex', gap: 8, alignItems: 'center' }}>
           <Typography.Text type="secondary">缩放</Typography.Text>
           <Slider
             min={100}
@@ -254,7 +272,18 @@ export default function CoverUploader({
               emit(v, offset);
             }}
             onChangeComplete={(v) => emit(v, offset)}
+            style={{ flex: 1 }}
           />
+          <Button
+            size="small"
+            onClick={() => {
+              setScale(100);
+              setOffset({ x: 0, y: 0 });
+              emit(100, { x: 0, y: 0 });
+            }}
+          >
+            自适应
+          </Button>
         </div>
       </Modal>
     </div>

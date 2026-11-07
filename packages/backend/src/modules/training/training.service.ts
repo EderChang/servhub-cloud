@@ -1,9 +1,11 @@
-import { BadRequestException, Injectable, NotFoundException } from '@nestjs/common';
+import { BadRequestException, Injectable, Logger, NotFoundException } from '@nestjs/common';
 import { PrismaService } from '../../prisma/prisma.service';
 import { fromJsonString, toJsonString } from '../../common/utils';
 import { BADGES, PATH_GOALS, XP_LEVELS } from './training-content';
 import { ensureBadgeCatalog } from './training-seed.service';
 import { TrainingTaskService } from './training-task.service';
+import { ApprovalService, type ApprovalLevel } from '../approval/approval.service';
+import type { AuthenticatedUser } from '../../common/decorators/current-user.decorator';
 
 interface AuthUser {
   id: string;
@@ -11,11 +13,18 @@ interface AuthUser {
   lastName?: string | null;
 }
 
+/** 报名审批流程 code（审批中心 ApprovalFlow.code） */
+const ENROLLMENT_FLOW_CODE = 'training_enrollment';
+const ENROLLMENT_FLOW_NAME = '课程报名审批';
+
 @Injectable()
 export class TrainingService {
+  private readonly logger = new Logger(TrainingService.name);
+
   constructor(
     private readonly prisma: PrismaService,
     private readonly taskService: TrainingTaskService,
+    private readonly approval: ApprovalService,
   ) {}
 
   // ──────────────────── 通用工具 ────────────────────
@@ -23,15 +32,22 @@ export class TrainingService {
   /**
    * 学员可见范围：全体通用（projectId 为空）+ 自己所在项目。
    * 没有员工档案 / 未绑定项目时只看通用内容。
+   * 显式传入 projectId 时按指定项目筛选：'shared' = 仅通用，其他值 = 指定项目。
    */
-  private async visibleProjectScope(userId: string): Promise<Record<string, unknown>> {
+  private async visibleProjectScope(
+    userId: string,
+    projectId?: string,
+  ): Promise<Record<string, unknown>> {
+    // 显式指定项目时按项目筛选（'shared' = 仅全体通用）
+    if (projectId === 'shared') return { projectId: null };
+    if (projectId) return { projectId };
     const employee = await this.prisma.hrmsEmployee.findFirst({
       where: { userId },
       select: { projectId: true },
     });
-    const projectId = employee?.projectId?.trim();
-    if (!projectId) return { projectId: null };
-    return { OR: [{ projectId: null }, { projectId }] };
+    const mine = employee?.projectId?.trim();
+    if (!mine) return { projectId: null };
+    return { OR: [{ projectId: null }, { projectId: mine }] };
   }
 
   private levelOf(xp: number) {
@@ -243,45 +259,124 @@ export class TrainingService {
     const existing = await this.prisma.trainingEnrollment.findUnique({
       where: { userId_courseId: { userId: user.id, courseId: course.id } },
     });
-    if (existing) {
-      if (existing.status === 'cancelled' || existing.status === 'rejected') {
-        // 允许重新报名
-        const status = course.requireApproval ? 'pending' : 'approved';
-        await this.prisma.trainingEnrollment.update({
-          where: { id: existing.id },
-          data: { status, note: note?.trim() ?? '', updatedAt: new Date() },
-        });
-        if (status === 'approved') {
-          await this.prisma.trainingCourse.update({
-            where: { id: course.id },
-            data: { enrolledCount: { increment: 1 } },
-          });
-        }
-        return { status, message: '报名成功' };
-      }
+    if (existing && existing.status !== 'cancelled' && existing.status !== 'rejected') {
       return { status: existing.status, message: '你已报名该课程' };
     }
 
-    const status = course.requireApproval ? 'pending' : 'approved';
-    await this.prisma.trainingEnrollment.create({
-      data: {
-        courseId: course.id,
-        userId: user.id,
-        userName: `${user.lastName ?? ''}${user.firstName ?? ''}`.trim() || user.id,
-        status,
-        note: note?.trim() ?? '',
-      },
-    });
-    if (status === 'approved') {
-      await this.prisma.trainingCourse.update({
-        where: { id: course.id },
-        data: { enrolledCount: { increment: 1 } },
+    // 需审核：先落 pending 记录，再提交审批中心流转（审批结果由 approval-effects 回写）
+    if (course.requireApproval) {
+      const enrollmentId = existing?.id
+        ?? (
+          await this.prisma.trainingEnrollment.create({
+            data: {
+              courseId: course.id,
+              userId: user.id,
+              userName: `${user.lastName ?? ''}${user.firstName ?? ''}`.trim() || user.id,
+              status: 'pending',
+              note: note?.trim() ?? '',
+            },
+          })
+        ).id;
+      if (existing) {
+        await this.prisma.trainingEnrollment.update({
+          where: { id: existing.id },
+          data: { status: 'pending', note: note?.trim() ?? '', reviewedAt: null, reviewedById: null, reviewNote: null, updatedAt: new Date() },
+        });
+      }
+
+      const flowCode = await this.ensureEnrollmentFlow();
+      if (!flowCode) {
+        // 没有可用审批人：退化为自动通过（与请假审批同一策略）
+        await this.prisma.trainingEnrollment.update({
+          where: { id: enrollmentId },
+          data: { status: 'approved', reviewedAt: new Date(), reviewNote: '无可用审批人，自动通过' },
+        });
+        await this.prisma.trainingCourse.update({
+          where: { id: course.id },
+          data: { enrolledCount: { increment: 1 } },
+        });
+        return { status: 'approved', message: '报名成功，可以开始学习了' };
+      }
+
+      const userName = `${user.lastName ?? ''}${user.firstName ?? ''}`.trim() || user.id;
+      const instance = await this.approval.submitApproval(
+        {
+          flowId: flowCode,
+          title: `${userName} 报名「${course.title}」的审批`,
+          content: [
+            `课程：${course.title}`,
+            note?.trim() ? `留言：${note.trim()}` : '',
+            '来源：培训学院 · 课程报名',
+          ].filter(Boolean).join('\n'),
+          bizType: 'training_enrollment',
+          bizId: enrollmentId,
+        },
+        user as unknown as AuthenticatedUser,
+      );
+      await this.prisma.trainingEnrollment.update({
+        where: { id: enrollmentId },
+        data: { approvalId: instance.id },
+      });
+      return { status: 'pending', message: '报名已提交，进入审批流程，审核通过后即可开始学习' };
+    }
+
+    // 自由报名：报名即通过
+    if (existing) {
+      await this.prisma.trainingEnrollment.update({
+        where: { id: existing.id },
+        data: { status: 'approved', enrolledAt: new Date(), note: note?.trim() ?? '', updatedAt: new Date() },
+      });
+    } else {
+      await this.prisma.trainingEnrollment.create({
+        data: {
+          courseId: course.id,
+          userId: user.id,
+          userName: `${user.lastName ?? ''}${user.firstName ?? ''}`.trim() || user.id,
+          status: 'approved',
+          note: note?.trim() ?? '',
+        },
       });
     }
-    return {
-      status,
-      message: status === 'pending' ? '报名已提交，等待管理员审核' : '报名成功，可以开始学习了',
-    };
+    await this.prisma.trainingCourse.update({
+      where: { id: course.id },
+      data: { enrolledCount: { increment: 1 } },
+    });
+    return { status: 'approved', message: '报名成功，可以开始学习了' };
+  }
+
+  /**
+   * 确保存在「课程报名审批」流程定义（与请假审批同一套策略：部门负责人 → 管理员兜底）。
+   * 返回流程 code；没有可用审批人时返回 null。
+   */
+  private async ensureEnrollmentFlow(): Promise<string | null> {
+    const exists = await this.prisma.approvalFlow.findFirst({
+      where: { code: ENROLLMENT_FLOW_CODE },
+    });
+    if (exists && !exists.deletedAt) return exists.code;
+
+    const admins = await this.prisma.userRole.findMany({
+      where: { role: { name: 'admin' } },
+      select: { userId: true },
+      take: 3,
+    });
+    const approverIds = admins.map((item) => item.userId);
+    if (!approverIds.length) return null;
+
+    const { currentTenantId } = await import('../../common/tenant');
+    const levels: ApprovalLevel[] = [
+      { level: 1, name: '报名审核', approverType: 'user', approverIds },
+    ];
+    await this.prisma.approvalFlow.upsert({
+      where: { tenantId_code: { tenantId: currentTenantId(), code: ENROLLMENT_FLOW_CODE } },
+      create: {
+        code: ENROLLMENT_FLOW_CODE,
+        name: ENROLLMENT_FLOW_NAME,
+        description: '培训学院课程报名审核（报名需审核的课程自动进入该流程）',
+        config: toJsonString(levels),
+      },
+      update: { deletedAt: null, isActive: true, config: toJsonString(levels) },
+    });
+    return ENROLLMENT_FLOW_CODE;
   }
 
   /** 取消报名 */
@@ -292,6 +387,14 @@ export class TrainingService {
     if (!enrollment) throw new NotFoundException('尚未报名该课程');
     if (enrollment.status === 'cancelled') return { status: 'cancelled' };
     const wasApproved = enrollment.status === 'approved';
+    if (enrollment.approvalId && enrollment.status === 'pending') {
+      // 同步撤销审批中心里还在流转的实例
+      try {
+        await this.approval.cancel(enrollment.approvalId, user as unknown as AuthenticatedUser);
+      } catch (error) {
+        this.logger.warn(`撤销报名审批失败：${(error as Error).message}`);
+      }
+    }
     await this.prisma.trainingEnrollment.update({
       where: { id: enrollment.id },
       data: { status: 'cancelled', updatedAt: new Date() },
@@ -511,9 +614,9 @@ export class TrainingService {
 
   // ──────────────────── 练习 ────────────────────
 
-  async practiceQuestions(user: AuthUser, query: { courseId?: string; skillTag?: string; limit?: number }) {
+  async practiceQuestions(user: AuthUser, query: { courseId?: string; skillTag?: string; limit?: number; projectId?: string }) {
     const limit = Math.min(Math.max(query.limit ?? 10, 1), 30);
-    const scope = await this.visibleProjectScope(user.id);
+    const scope = await this.visibleProjectScope(user.id, query.projectId);
     const conditions: Record<string, unknown>[] = [scope];
     const where: Record<string, unknown> = { status: 'approved', AND: conditions };
     if (query.skillTag) conditions.push({ skillTag: query.skillTag });
@@ -604,8 +707,8 @@ export class TrainingService {
 
   // ──────────────────── 考试 ────────────────────
 
-  async listExams(user: AuthUser) {
-    const scope = await this.visibleProjectScope(user.id);
+  async listExams(user: AuthUser, query: { projectId?: string } = {}) {
+    const scope = await this.visibleProjectScope(user.id, query.projectId);
     const exams = await this.prisma.trainingExam.findMany({
       where: { status: 'published', ...scope },
       orderBy: { level: 'asc' },
@@ -735,8 +838,8 @@ export class TrainingService {
 
   // ──────────────────── 实战训练 ────────────────────
 
-  async listScenarios(user: AuthUser) {
-    const scope = await this.visibleProjectScope(user.id);
+  async listScenarios(user: AuthUser, query: { projectId?: string } = {}) {
+    const scope = await this.visibleProjectScope(user.id, query.projectId);
     const scenarios = await this.prisma.trainingScenario.findMany({
       where: { status: 'published', ...scope },
       orderBy: { sortOrder: 'asc' },

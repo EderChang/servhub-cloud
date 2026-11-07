@@ -9,6 +9,7 @@ import {
   Input,
   Radio,
   Result,
+  Select,
   Skeleton,
   Tag,
   Typography,
@@ -41,6 +42,8 @@ export default function Practice() {
   const [submitting, setSubmitting] = useState(false);
   const [result, setResult] = useState<PracticeResult | null>(null);
   const [loadingFirst, setLoadingFirst] = useState(true);
+  // 项目切换：undefined=我的项目范围（通用+所在项目），'shared'=仅通用，其他=指定项目
+  const [projectId, setProjectId] = useState<string | undefined>(undefined);
   const projects = useTrainingProjects();
   // 题目的归属项目：练习接口按项目过滤后返回，这里取首题的项目标识用于展示
   const projectTagId = questions?.[0]?.projectId ?? null;
@@ -49,10 +52,10 @@ export default function Practice() {
     setLoadingFirst(true);
     setAnswers({});
     setResult(null);
-    trainingApi.practiceQuestions({ courseId, skillTag, limit: LIMIT })
+    trainingApi.practiceQuestions({ courseId, skillTag, limit: LIMIT, projectId })
       .then((qs) => {
         setQuestions(qs);
-        if (qs.length === 0) message.info('暂无可用题目');
+        if (qs.length === 0) message.info('当前范围暂无可用题目');
       })
       .catch(() => {
         setQuestions([]);
@@ -64,7 +67,7 @@ export default function Practice() {
   useEffect(() => {
     load();
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [courseId, skillTag]);
+  }, [courseId, skillTag, projectId]);
 
   const answeredCount = useMemo(
     () => (questions ?? []).filter((q) => (answers[q.id] ?? '').trim()).length,
@@ -234,13 +237,26 @@ export default function Practice() {
 
   return (
     <div style={{ maxWidth: 900, margin: '0 auto' }}>
-      <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 16 }}>
+      <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 16, flexWrap: 'wrap', gap: 12 }}>
         <h2 style={{ margin: 0 }}>
           <EditOutlined /> 刷题练习
           {skillTag && <Tag color="blue" style={{ marginLeft: 8 }}>{skillTag}</Tag>}
           <ProjectTag projectId={projectTagId} projects={projects} />
         </h2>
-        <Tag color="processing">已答 {answeredCount} / {questions.length}</Tag>
+        <div style={{ display: 'flex', alignItems: 'center', gap: 12 }}>
+          <span style={{ color: '#8c8c8c', fontSize: 13 }}>练习范围：</span>
+          <Select
+            style={{ width: 200 }}
+            value={projectId ?? 'mine'}
+            onChange={(v) => setProjectId(v === 'mine' ? undefined : v)}
+            options={[
+              { value: 'mine', label: '我的项目范围' },
+              { value: 'shared', label: '全体客服通用' },
+              ...projects.map((p) => ({ value: p.id, label: `${p.name}（${p.code}）` })),
+            ]}
+          />
+          <Tag color="processing">已答 {answeredCount} / {questions.length}</Tag>
+        </div>
       </div>
 
       {courseId && (

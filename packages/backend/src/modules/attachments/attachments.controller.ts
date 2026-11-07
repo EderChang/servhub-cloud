@@ -80,6 +80,19 @@ export class AttachmentsController {
     });
   }
 
+  @Public()
+  @Get('training-image/:id')
+  @ApiOperation({ summary: '公开读取培训图片（课程卡背景 / 首页横幅，按附件真实 MIME 输出）' })
+  async trainingImage(@Param('id') id: string, @Res() res: Response) {
+    const { absolutePath, attachment } =
+      await this.attachmentsService.getTrainingImagePath(id);
+    res.setHeader('Content-Type', attachment.mimeType || 'image/png');
+    res.setHeader('Cache-Control', 'private, max-age=3600');
+    res.sendFile(absolutePath, (err) => {
+      if (err && !res.headersSent) res.status(404).end();
+    });
+  }
+
   @Post('upload')
   @ApiOperation({ summary: '上传单个文件' })
   @ApiConsumes('multipart/form-data')

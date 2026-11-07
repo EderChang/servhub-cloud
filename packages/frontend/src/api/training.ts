@@ -781,17 +781,19 @@ export const trainingApi = {
       headers: { 'X-Silent-Error': '1' },
     }),
 
-  practiceQuestions: (params?: { courseId?: string; skillTag?: string; limit?: number }) =>
+  practiceQuestions: (params?: { courseId?: string; skillTag?: string; limit?: number; projectId?: string }) =>
     request<TrainingQuestionItem[]>({ method: 'GET', url: '/training/practice/questions', params }),
   submitPractice: (data: { title?: string; skillTags?: string[]; answers: Array<{ questionId: string; answer: string }> }) =>
     request<PracticeResult>({ method: 'POST', url: '/training/practice/submit', data }),
 
-  listExams: () => request<TrainingExamListItem[]>({ method: 'GET', url: '/training/exams' }),
+  listExams: (params?: { projectId?: string }) =>
+    request<TrainingExamListItem[]>({ method: 'GET', url: '/training/exams', params }),
   examDetail: (id: string) => request<TrainingExamDetail>({ method: 'GET', url: `/training/exams/${id}` }),
   submitExam: (id: string, data: { answers: Array<{ questionId: string; answer: string }>; durationSec?: number }) =>
     request<ExamResult>({ method: 'POST', url: `/training/exams/${id}/submit`, data }),
 
-  listScenarios: () => request<TrainingScenarioListItem[]>({ method: 'GET', url: '/training/scenarios' }),
+  listScenarios: (params?: { projectId?: string }) =>
+    request<TrainingScenarioListItem[]>({ method: 'GET', url: '/training/scenarios', params }),
   scenarioDetail: (id: string) => request<TrainingScenarioDetail>({ method: 'GET', url: `/training/scenarios/${id}` }),
   submitScenario: (id: string, data: { answers: Array<{ stageIndex: number; optionIndex: number }> }) =>
     request<ScenarioResult>({ method: 'POST', url: `/training/scenarios/${id}/submit`, data }),

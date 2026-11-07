@@ -1884,6 +1884,8 @@ model TrainingEnrollment {
   reviewedById String?
   reviewedAt  DateTime?
   reviewNote  String?
+  // 审批中心实例 ID（报名需审核时自动提交到审批中心流转）
+  approvalId  String?
   enrolledAt  DateTime  @default(now())
   createdAt   DateTime  @default(now())
   updatedAt   DateTime  @updatedAt

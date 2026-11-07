@@ -11,10 +11,10 @@ import { trainingApi, type TrainingCourseListItem } from '../../api';
 import { LEVEL_NAMES } from './shared';
 import { CourseIcon } from './course-icons';
 
-/** 卡片背景图地址：附件 ID → 公开读取地址 */
+/** 卡片背景图地址：附件 ID → 公开读取地址（按图片真实 MIME 输出） */
 export function coverUrl(attachmentId?: string | null): string | null {
   if (!attachmentId) return null;
-  return `/api/attachments/training-doc/${attachmentId}`;
+  return `/api/attachments/training-image/${attachmentId}`;
 }
 
 export default function CourseList() {
@@ -72,13 +72,15 @@ export default function CourseList() {
         {filtered.map((c) => {
           const pct = c.lessonTotal > 0 ? Math.round((c.lessonDone / c.lessonTotal) * 100) : 0;
           const bg = coverUrl(c.coverAttachmentId);
-          const needEnroll = c.requireApproval && c.enrollmentStatus !== 'approved';
+          // 报名入口：未报名（且开放报名）的 course 一律显示报名按钮；open 即报即过，approval 进入审批
+          const needEnroll = c.enrollmentMode !== 'closed' && c.enrollmentStatus !== 'approved';
           const status = c.enrollmentStatus;
           return (
             <Col xs={24} sm={12} lg={8} xl={6} key={c.id}>
               <Card
                 hoverable
                 onClick={() => navigate(`/training/courses/${c.id}`)}
+                style={{ height: '100%' }}
                 styles={{ body: { padding: 0, display: 'flex', flexDirection: 'column', height: '100%' } }}
               >
                 <div style={{
@@ -122,12 +124,23 @@ export default function CourseList() {
                   )}
                 </div>
                 <div style={{ padding: '12px 16px 16px', flex: 1, display: 'flex', flexDirection: 'column' }}>
-                  <div style={{ color: '#595959', fontSize: 13, minHeight: 60, flex: 1 }}>
-                    {c.summary?.length > 60 ? `${c.summary.slice(0, 60)}...` : c.summary}
+                  {/* 简介固定 3 行高度，保证所有课程卡等高 */}
+                  <div style={{
+                    color: '#595959',
+                    fontSize: 13,
+                    lineHeight: '20px',
+                    height: 60,
+                    overflow: 'hidden',
+                    display: 'flex',
+                    flexDirection: 'column',
+                    flex: 1,
+                  }}>
+                    {c.summary?.length > 75 ? `${c.summary.slice(0, 75)}...` : c.summary}
                   </div>
-                  <div style={{ marginTop: 10, display: 'flex', gap: 4, flexWrap: 'wrap' }}>
-                    {c.skills.map((s) => <Tag key={s} bordered={false} color="blue">{s}</Tag>)}
-                    <Tag bordered={false}>{c.lessonTotal} 课时</Tag>
+                  {/* 技能标签固定一行高度，超出隐藏，避免卡片高低不一 */}
+                  <div style={{ marginTop: 10, display: 'flex', gap: 4, flexWrap: 'nowrap', overflow: 'hidden', height: 22 }}>
+                    {c.skills.map((s) => <Tag key={s} bordered={false} color="blue" style={{ flexShrink: 0 }}>{s}</Tag>)}
+                    <Tag bordered={false} style={{ flexShrink: 0 }}>{c.lessonTotal} 课时</Tag>
                   </div>
                   {c.finished ? (
                     <Tag color="success" style={{ marginTop: 10, width: 'fit-content' }}>已学完</Tag>
@@ -145,12 +158,12 @@ export default function CourseList() {
                         size="small"
                         block
                         loading={busyId === c.id}
-                        icon={status === 'pending' ? <ClockCircleOutlined /> : <CheckCircleOutlined />}
+                        icon={c.enrollmentStatus === 'pending' ? <ClockCircleOutlined /> : <CheckCircleOutlined />}
                         onClick={(e) => { e.stopPropagation(); handleEnroll(c); }}
                       >
-                        {status === 'pending' ? '审核中（点击取消）'
-                          : status === 'rejected' ? '重新报名'
-                            : '报名学习'}
+                        {c.enrollmentStatus === 'pending' ? '审核中（点击取消）'
+                          : c.enrollmentStatus === 'rejected' ? '重新报名'
+                            : c.requireApproval ? '报名学习（需审核）' : '报名学习'}
                       </Button>
                     </div>
                   )}

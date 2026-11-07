@@ -183,12 +183,14 @@ export class TrainingController {
     @Query('courseId') courseId?: string,
     @Query('skillTag') skillTag?: string,
     @Query('limit') limit?: number,
+    @Query('projectId') projectId?: string,
     @CurrentUser() user?: AuthenticatedUser,
   ) {
     return this.trainingService.practiceQuestions(user as AuthenticatedUser, {
       courseId: courseId || undefined,
       skillTag: skillTag || undefined,
       limit: limit ? Number(limit) : undefined,
+      projectId: projectId || undefined,
     });
   }
 
@@ -203,9 +205,12 @@ export class TrainingController {
 
   // ── 考试 ──
   @Get('exams')
-  @ApiOperation({ summary: '认证考试列表' })
-  listExams(@CurrentUser() user?: AuthenticatedUser) {
-    return this.trainingService.listExams(user as AuthenticatedUser);
+  @ApiOperation({ summary: '认证考试列表（可按项目筛选）' })
+  listExams(
+    @Query('projectId') projectId?: string,
+    @CurrentUser() user?: AuthenticatedUser,
+  ) {
+    return this.trainingService.listExams(user as AuthenticatedUser, { projectId: projectId || undefined });
   }
 
   @Get('exams/:id')
@@ -229,9 +234,12 @@ export class TrainingController {
 
   // ── 实战训练 ──
   @Get('scenarios')
-  @ApiOperation({ summary: '实战训练场景列表' })
-  listScenarios(@CurrentUser() user?: AuthenticatedUser) {
-    return this.trainingService.listScenarios(user as AuthenticatedUser);
+  @ApiOperation({ summary: '实战训练场景列表（可按项目筛选）' })
+  listScenarios(
+    @Query('projectId') projectId?: string,
+    @CurrentUser() user?: AuthenticatedUser,
+  ) {
+    return this.trainingService.listScenarios(user as AuthenticatedUser, { projectId: projectId || undefined });
   }
 
   @Get('scenarios/:id')

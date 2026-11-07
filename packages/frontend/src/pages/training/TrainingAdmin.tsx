@@ -595,7 +595,7 @@ function CourseTab() {
                   coverCrop: v ? { scale: v.scale, offsetX: v.offsetX, offsetY: v.offsetY } : undefined,
                 });
               }}
-              srcUrl={(id) => `/api/attachments/training-doc/${id}`}
+              srcUrl={(id) => `/api/attachments/training-image/${id}`}
             />
           </Form.Item>
           <Form.Item name="skills" label="技能标签（逗号分隔）">
@@ -679,7 +679,7 @@ function CourseTab() {
               crop: v ? { scale: v.scale, offsetX: v.offsetX, offsetY: v.offsetY } : null,
             })
           }
-          srcUrl={(id) => `/api/attachments/training-doc/${id}`}
+          srcUrl={(id) => `/api/attachments/training-image/${id}`}
         />
       </Modal>
 

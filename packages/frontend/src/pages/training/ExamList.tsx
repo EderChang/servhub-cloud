@@ -1,7 +1,7 @@
 // 认证考试列表
 import { useEffect, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
-import { Button, Card, Col, Empty, Row, Skeleton, Tag } from 'antd';
+import { Button, Card, Col, Empty, Row, Select, Skeleton, Tag } from 'antd';
 import {
   CheckCircleOutlined,
   ClockCircleOutlined,
@@ -16,20 +16,34 @@ import { ProjectTag, useTrainingProjects } from './project-scope';
 export default function ExamList() {
   const navigate = useNavigate();
   const [exams, setExams] = useState<TrainingExamListItem[] | null>(null);
+  const [projectId, setProjectId] = useState<string | undefined>(undefined);
   const projects = useTrainingProjects();
 
   useEffect(() => {
-    trainingApi.listExams().then(setExams).catch(() => setExams([]));
-  }, []);
+    trainingApi.listExams({ projectId }).then(setExams).catch(() => setExams([]));
+  }, [projectId]);
 
   if (!exams) return <Skeleton active paragraph={{ rows: 8 }} />;
 
   return (
     <div style={{ maxWidth: 1100, margin: '0 auto' }}>
-      <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 16 }}>
+      <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 16, flexWrap: 'wrap', gap: 12 }}>
         <h2 style={{ margin: 0 }}>
           <SafetyCertificateOutlined /> 认证考试
         </h2>
+        <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
+          <span style={{ color: '#8c8c8c', fontSize: 13 }}>项目：</span>
+          <Select
+            style={{ width: 200 }}
+            value={projectId ?? 'mine'}
+            onChange={(v) => setProjectId(v === 'mine' ? undefined : v)}
+            options={[
+              { value: 'mine', label: '我的项目范围' },
+              { value: 'shared', label: '全体客服通用' },
+              ...projects.map((p) => ({ value: p.id, label: `${p.name}（${p.code}）` })),
+            ]}
+          />
+        </div>
       </div>
       {exams.length === 0 && <Empty description="暂无可参加的考试" />}
       <Row gutter={[16, 16]}>

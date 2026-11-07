@@ -1,7 +1,7 @@
 // 实战演练列表
 import { useEffect, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
-import { Button, Card, Col, Empty, Row, Skeleton, Tag } from 'antd';
+import { Button, Card, Col, Empty, Row, Select, Skeleton, Tag } from 'antd';
 import { CommentOutlined, ThunderboltOutlined } from '@ant-design/icons';
 import { trainingApi, type TrainingScenarioListItem } from '../../api';
 import { Stars } from './shared';
@@ -17,23 +17,39 @@ const DIFF_LABELS: Record<number, { text: string; color: string }> = {
 export default function ScenarioList() {
   const navigate = useNavigate();
   const [list, setList] = useState<TrainingScenarioListItem[] | null>(null);
+  const [projectId, setProjectId] = useState<string | undefined>(undefined);
   const projects = useTrainingProjects();
 
   useEffect(() => {
-    trainingApi.listScenarios().then(setList).catch(() => setList([]));
-  }, []);
+    trainingApi.listScenarios({ projectId }).then(setList).catch(() => setList([]));
+  }, [projectId]);
 
   if (!list) return <Skeleton active paragraph={{ rows: 8 }} />;
 
   return (
     <div style={{ maxWidth: 1100, margin: '0 auto' }}>
-      <div style={{ marginBottom: 16 }}>
-        <h2 style={{ margin: 0 }}>
-          <ThunderboltOutlined /> 实战演练
-        </h2>
-        <p style={{ color: '#8c8c8c', margin: '8px 0 0' }}>
-          扮演客服，与模拟客户进行多轮对话。每个阶段选择你的应对话术，系统会即时给出反馈与评分。
-        </p>
+      <div style={{ marginBottom: 16, display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', flexWrap: 'wrap', gap: 12 }}>
+        <div>
+          <h2 style={{ margin: 0 }}>
+            <ThunderboltOutlined /> 实战演练
+          </h2>
+          <p style={{ color: '#8c8c8c', margin: '8px 0 0' }}>
+            扮演客服，与模拟客户进行多轮对话。每个阶段选择你的应对话术，系统会即时给出反馈与评分。
+          </p>
+        </div>
+        <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
+          <span style={{ color: '#8c8c8c', fontSize: 13 }}>项目：</span>
+          <Select
+            style={{ width: 200 }}
+            value={projectId ?? 'mine'}
+            onChange={(v) => setProjectId(v === 'mine' ? undefined : v)}
+            options={[
+              { value: 'mine', label: '我的项目范围' },
+              { value: 'shared', label: '全体客服通用' },
+              ...projects.map((p) => ({ value: p.id, label: `${p.name}（${p.code}）` })),
+            ]}
+          />
+        </div>
       </div>
       {list.length === 0 && <Empty description="暂无实战训练场景" />}
       <Row gutter={[16, 16]}>

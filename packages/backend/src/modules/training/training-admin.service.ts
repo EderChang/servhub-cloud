@@ -3,6 +3,8 @@ import { PrismaService } from '../../prisma/prisma.service';
 import { fromJsonString, toJsonString } from '../../common/utils';
 import { TrainingVideoService, type VideoConfig } from './training-video.service';
 import { ensureBadgeCatalog } from './training-seed.service';
+import { ApprovalService } from '../approval/approval.service';
+import type { AuthenticatedUser } from '../../common/decorators/current-user.decorator';
 
 /** 培训学院首页横幅背景图的设置键 */
 const HOME_BANNER_KEY = 'training.home.banner';
@@ -83,6 +85,7 @@ export class TrainingAdminService {
   constructor(
     private readonly prisma: PrismaService,
     private readonly videoService: TrainingVideoService,
+    private readonly approval: ApprovalService,
   ) {}
 
   // ──────────────────── 管理统计 ────────────────────
@@ -315,6 +318,14 @@ export class TrainingAdminService {
       where: { id },
     });
     if (!enrollment) throw new NotFoundException('报名记录不存在');
+    // 报名还在审批中心流转时，管理端直接审核要同步撤销实例，避免审批结果再次回写造成重复计数
+    if (enrollment.approvalId && enrollment.status === 'pending') {
+      try {
+        await this.approval.cancel(enrollment.approvalId, user as unknown as AuthenticatedUser);
+      } catch {
+        // 审批已流转结束时忽略
+      }
+    }
     const status = action === 'approve' ? 'approved' : 'rejected';
     const wasApproved = enrollment.status === 'approved';
     await this.prisma.trainingEnrollment.update({

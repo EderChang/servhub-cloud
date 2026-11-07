@@ -1,7 +1,7 @@
 // 课程详情：左侧课时目录 + 右侧正文阅读区（HTML 渲染 / 视频播放 / 学习计时）
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useNavigate, useParams } from 'react-router-dom';
-import { Alert, Button, Card, Empty, Input, Rate, Skeleton, Space, Tag, Typography, message } from 'antd';
+import { Alert, Button, Card, Empty, Input, Rate, Skeleton, Space, Tag, Tooltip, Typography, message } from 'antd';
 import {
   ArrowLeftOutlined,
   ArrowRightOutlined,
@@ -228,6 +228,10 @@ export default function CourseDetail() {
 
   const contentIsHtml = active ? /<\w+[^>]*>/.test(active.content) : false;
 
+  // 课时完成门控：学习时长（历史累计 + 本次会话）达到课时标注时长后才允许点击「完成本课时」
+  const requiredSec = (active?.durationMin ?? 0) * 60;
+  const completeBlocked = Boolean(active) && !active?.done && requiredSec > 0 && totalSec < requiredSec;
+
   const submitComment = async () => {
     if (!myBody.trim()) {
       message.warning('写两句评价再提交吧');
@@ -279,21 +283,41 @@ export default function CourseDetail() {
         />
       )}
 
-      {/* 报名区块：课程对所有人员可见，但需报名（可能需审核）后才能学习 */}
-      {course.requireApproval && !course.canLearn && (
+      {/* 报名区块：课程对所有人员可见，报名（可能需审核）后加入学习。
+          open=自由报名即通过；approval=需审批中心审核；closed=不开放报名 */}
+      {course.enrollmentMode === 'closed' ? (
+        <Alert showIcon style={{ marginBottom: 16 }} message="本课程当前未开放报名" />
+      ) : course.enrollmentStatus === 'approved' || course.canLearn ? (
+        course.enrollmentStatus === 'approved' && (
+          <Alert
+            type="success"
+            showIcon
+            style={{ marginBottom: 16 }}
+            message="你已报名本课程"
+            action={<Button size="small" onClick={handleCancelEnroll}>取消报名</Button>}
+          />
+        )
+      ) : (
         <Alert
-          type="warning"
+          type={course.enrollmentStatus === 'pending' ? 'warning' : course.enrollmentStatus === 'rejected' ? 'error' : 'info'}
           showIcon
           style={{ marginBottom: 16 }}
-          message={course.enrollmentStatus === 'pending' ? '报名已提交，等待审核' : '需要报名后才能学习本课程'}
+          message={
+            course.enrollmentStatus === 'pending' ? '报名已提交，等待审核'
+              : course.enrollmentStatus === 'rejected' ? '你之前的报名未通过'
+                : course.requireApproval ? '本课程采用报名制（需审核），报名通过后即可学习'
+                  : '报名后即可开始学习本课程'
+          }
           description={
             <div>
               <div style={{ marginBottom: 10 }}>
                 {course.enrollmentStatus === 'pending'
-                  ? '管理员审核通过后即可开始学习。审核期间可以先浏览课程目录。'
+                  ? '报名已进入审批流程，审批通过后即可开始学习。审核期间可以先浏览课程目录。'
                   : course.enrollmentStatus === 'rejected'
-                    ? '你之前的报名未通过，可重新报名。'
-                    : '本课程采用报名制，报名通过后即可学习全部课时。'}
+                    ? '可重新提交报名，通过审核后开始学习。'
+                    : course.requireApproval
+                      ? '提交报名后将进入系统审批流程，审核通过即可学习全部课时。'
+                      : '点击下方按钮即可完成报名，立即开始学习。'}
                 {(course.enrolledCount ?? 0) > 0 && (
                   <>已有 {course.enrolledCount} 人报名{course.maxEnrollments ? `，名额上限 ${course.maxEnrollments} 人` : ''}。</>
                 )}
@@ -306,7 +330,8 @@ export default function CourseDetail() {
                   onClick={handleEnroll}
                 >
                   {course.enrollmentStatus === 'pending' ? '重新提交报名'
-                    : course.enrollmentStatus === 'rejected' ? '重新报名' : '立即报名'}
+                    : course.enrollmentStatus === 'rejected' ? '重新报名'
+                      : course.requireApproval ? '提交报名（需审核）' : '立即报名'}
                 </Button>
                 {course.enrollmentStatus === 'pending' && (
                   <Button onClick={handleCancelEnroll}>取消报名</Button>
@@ -316,33 +341,14 @@ export default function CourseDetail() {
           }
         />
       )}
-      {course.requireApproval && course.canLearn && (
-        <Alert
-          type="success"
-          showIcon
-          style={{ marginBottom: 16 }}
-          message="你已报名本课程"
-          action={
-            <Button size="small" onClick={handleCancelEnroll}>取消报名</Button>
-          }
-        />
-      )}
 
       <div style={{ display: 'flex', gap: 16, alignItems: 'flex-start' }}>
         {/* 课时目录：滚动时固定在左侧，列表过长时内部滚动 */}
         <Card
           title={`课时目录（${course.lessons.length}）`}
-          styles={{ body: { padding: '8px 0', maxHeight: 'calc(100dvh - 190px)', overflowY: 'auto' } }}
+          styles={{ body: { padding: '8px 0' } }}
           className="course-side-card"
-          style={{
-            width: 320,
-            flexShrink: 0,
-            position: 'sticky',
-            top: 0,
-            zIndex: 2,
-            maxHeight: 'calc(100dvh - 190px)',
-            overflowY: 'auto',
-          }}
+          style={{ width: 320, flexShrink: 0 }}
         >
           {course.lessons.map((l, i) => (
             <div
@@ -523,15 +529,25 @@ export default function CourseDetail() {
                     )}
                   </div>
                 ) : (
-                  <Button
-                    type="primary"
-                    size="large"
-                    icon={<CheckCircleOutlined />}
-                    loading={completing}
-                    onClick={handleComplete}
-                  >
-                    完成本课时（+{active.xpReward} XP）
-                  </Button>
+                  <>
+                    <Tooltip title={completeBlocked ? `需学习满 ${active.durationMin} 分钟后才能完成本课时（当前累计 ${fmtSec(totalSec)}）` : ''}>
+                      <Button
+                        type="primary"
+                        size="large"
+                        icon={<CheckCircleOutlined />}
+                        loading={completing}
+                        disabled={completeBlocked}
+                        onClick={handleComplete}
+                      >
+                        完成本课时（+{active.xpReward} XP）
+                      </Button>
+                    </Tooltip>
+                    {completeBlocked && (
+                      <Typography.Text type="secondary" style={{ marginLeft: 12 }}>
+                        还需学习 {fmtSec(Math.max(0, requiredSec - totalSec))} 才能完成本课时
+                      </Typography.Text>
+                    )}
+                  </>
                 )}
                 {!isLast && active.done && (
                   <Button style={{ marginLeft: 12 }} onClick={goNext}>下一课时 →</Button>
@@ -547,15 +563,7 @@ export default function CourseDetail() {
         <Card
           title={<span><MessageOutlined /> 课程评价（{comments.length}）</span>}
           className="course-side-card"
-          style={{
-            width: 300,
-            flexShrink: 0,
-            position: 'sticky',
-            top: 0,
-            zIndex: 2,
-            maxHeight: 'calc(100dvh - 190px)',
-            overflowY: 'auto',
-          }}
+          style={{ width: 300, flexShrink: 0 }}
         >
           <div style={{ display: 'flex', gap: 12, marginBottom: 12, alignItems: 'flex-start', flexWrap: 'wrap' }}>
             <Rate value={myRating} onChange={setMyRating} />
