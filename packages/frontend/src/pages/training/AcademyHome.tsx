@@ -26,7 +26,8 @@ import {
 } from '@ant-design/icons';
 import { trainingApi, type TrainingOverview } from '../../api';
 import { LevelTag } from './shared';
-import { BANNER_ASPECT, coverImgStyle, type CoverCropParams } from './cover-crop';
+import { BANNER_ASPECT, type CoverCropParams } from './cover-crop';
+import CoverImage from './CoverImage';
 
 export default function AcademyHome() {
   const navigate = useNavigate();
@@ -86,12 +87,11 @@ export default function AcademyHome() {
         }}
       >
         {banner.attachmentId && (
-          <img
+          <CoverImage
             src={`/api/attachments/training-image/${banner.attachmentId}`}
-            alt=""
-            aria-hidden
-            draggable={false}
-            style={{ ...coverImgStyle(banner.crop), zIndex: 0 }}
+            crop={banner.crop}
+            aspectRatio={BANNER_ASPECT}
+            style={{ zIndex: 0 }}
           />
         )}
         <Row align="middle" gutter={24} style={{ width: '100%' }}>

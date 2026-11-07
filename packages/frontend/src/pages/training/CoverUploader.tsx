@@ -8,6 +8,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { Button, Modal, Segmented, Slider, Space, Tooltip, Typography, Upload, message } from 'antd';
 import { InboxOutlined, ScissorOutlined, UndoOutlined } from '@ant-design/icons';
+import CoverImage from './CoverImage';
 import {
   COURSE_COVER_ASPECT,
   COVER_FIT_HINTS,
@@ -216,7 +217,7 @@ export default function CoverUploader({
         >
           {currentSrc ? (
             // 与实际横幅/卡片同一套渲染样式，缩略图所见即最终效果
-            <img src={currentSrc} alt="背景图缩略图" draggable={false} style={coverImgStyle(previewCrop)} />
+            <CoverImage src={currentSrc} crop={previewCrop} aspectRatio={aspectRatio} />
           ) : (
             '未设置'
           )}
@@ -298,13 +299,30 @@ export default function CoverUploader({
           }}
         >
           {currentSrc && (
-            <img
-              src={currentSrc}
-              alt="背景图预览"
-              draggable={false}
-              onLoad={handleImgLoad}
-              style={coverImgStyle(previewCrop)}
-            />
+            <>
+              {/* 与页面一致：完整显示时长条图上下空出的部分用模糊铺底补上 */}
+              {fit === 'width' && (
+                <img
+                  src={currentSrc}
+                  alt=""
+                  aria-hidden
+                  draggable={false}
+                  style={{
+                    ...coverImgStyle({ fit: 'cover' }),
+                    transform: 'translate(-50%, -50%) scale(1.15)',
+                    filter: 'blur(28px) saturate(1.15)',
+                    opacity: 0.9,
+                  }}
+                />
+              )}
+              <img
+                src={currentSrc}
+                alt="背景图预览"
+                draggable={false}
+                onLoad={handleImgLoad}
+                style={coverImgStyle(previewCrop)}
+              />
+            </>
           )}
         </div>
 
@@ -351,7 +369,7 @@ export default function CoverUploader({
 
         <Typography.Text type="secondary" style={{ fontSize: 12 }}>
           虚线框内就是学员实际看到的区域；拖动画面可微调位置。
-          {fit === 'width' ? '当前为完整显示：整张图按宽度铺开，超出高度的部分会被裁掉。' : '当前为铺满裁切：图片等比填满整个区域。'}
+          {fit === 'width' ? '当前为完整显示：整张图按宽度铺开，上下用同图模糊铺底。' : '当前为铺满裁切：图片等比填满整个区域。'}
         </Typography.Text>
       </Modal>
     </div>

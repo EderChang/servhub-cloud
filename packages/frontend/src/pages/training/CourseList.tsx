@@ -10,7 +10,8 @@ import {
 import { trainingApi, type TrainingCourseListItem } from '../../api';
 import { LEVEL_NAMES } from './shared';
 import { CourseIcon } from './course-icons';
-import { coverImgStyle } from './cover-crop';
+import { COURSE_COVER_ASPECT } from './cover-crop';
+import CoverImage from './CoverImage';
 
 /** 卡片背景图地址：附件 ID → 公开读取地址（按图片真实 MIME 输出） */
 export function coverUrl(attachmentId?: string | null): string | null {
@@ -97,13 +98,7 @@ export default function CourseList() {
                   overflow: 'hidden',
                 }}>
                   {bg && (
-                    <img
-                      src={bg}
-                      alt=""
-                      aria-hidden
-                      draggable={false}
-                      style={coverImgStyle(c.coverCrop)}
-                    />
+                    <CoverImage src={bg} crop={c.coverCrop} aspectRatio={COURSE_COVER_ASPECT} />
                   )}
                   <span style={{ marginRight: 12, display: 'inline-flex', position: 'relative' }}>
                     <CourseIcon name={c.icon} size={34} style={{ color: '#fff' }} />

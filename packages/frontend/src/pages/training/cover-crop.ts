@@ -21,7 +21,7 @@ export const COVER_FIT_LABELS: Record<CoverFit, string> = {
 
 export const COVER_FIT_HINTS: Record<CoverFit, string> = {
   cover: '图片铺满整个区域，超出部分被裁掉（适合普通照片）',
-  width: '按宽度完整显示整张图，上下可能留出底色（适合长条图 / 全景图）',
+  width: '按宽度完整显示整张图，上下空出的部分用同图模糊铺底（适合长条图 / 全景图）',
 };
 
 export interface CoverCropParams {
