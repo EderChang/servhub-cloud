@@ -37,6 +37,7 @@ export class TrainingController {
     private readonly quizgenService: TrainingQuizgenService,
     private readonly videoService: TrainingVideoService,
     private readonly taskService: TrainingTaskService,
+    private readonly adminService: TrainingAdminService,
   ) {}
 
   // ── 工作台 ──

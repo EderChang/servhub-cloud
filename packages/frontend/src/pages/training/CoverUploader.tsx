@@ -16,7 +16,7 @@ interface Props {
   /** 当前附件 ID */
   value?: string | null;
   /** 裁剪参数 */
-  crop?: { scale: number; offsetX: number; offsetY: number } | null;
+  crop?: { scale?: number; offsetX?: number; offsetY?: number } | null;
   /** 目标显示比例（宽/高），默认卡片 96 高、宽度自适应 */
   aspectRatio?: number;
   /** 上传回调：返回附件 ID */
@@ -62,8 +62,8 @@ export default function CoverUploader({
 
   useEffect(() => {
     if (crop) {
-      setScale(crop.scale);
-      setOffset({ x: crop.offsetX, y: crop.offsetY });
+      setScale(crop.scale ?? 100);
+      setOffset({ x: crop.offsetX ?? 0, y: crop.offsetY ?? 0 });
     }
   }, [crop?.scale, crop?.offsetX, crop?.offsetY]);
 

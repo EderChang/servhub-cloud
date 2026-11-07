@@ -200,6 +200,7 @@ export interface PracticeResult {
 
 export interface TrainingExamListItem {
   id: string;
+  projectId: string | null;
   title: string;
   description: string;
   passScore: number;
@@ -231,6 +232,7 @@ export interface ExamResult extends PracticeResult {
 
 export interface TrainingScenarioListItem {
   id: string;
+  projectId: string | null;
   slug: string;
   title: string;
   intro: string;

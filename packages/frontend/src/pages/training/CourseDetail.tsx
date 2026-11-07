@@ -1,7 +1,7 @@
 // 课程详情：左侧课时目录 + 右侧正文阅读区（HTML 渲染 / 视频播放 / 学习计时）
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useNavigate, useParams } from 'react-router-dom';
-import { Alert, Button, Card, Empty, Input, Rate, Skeleton, Tag, Typography, message } from 'antd';
+import { Alert, Button, Card, Empty, Input, Rate, Skeleton, Space, Tag, Typography, message } from 'antd';
 import {
   ArrowLeftOutlined,
   ArrowRightOutlined,
