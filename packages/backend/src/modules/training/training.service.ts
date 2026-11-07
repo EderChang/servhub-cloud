@@ -198,10 +198,140 @@ export class TrainingService {
 
   // ──────────────────── 课程 ────────────────────
 
-  async listCourses(user: AuthUser) {
-    const scope = await this.visibleProjectScope(user.id);
+  /**
+   * 判断学员对某门课是否已获准学习。
+   * 规则：
+   * - 不需要报名的课程（enrollmentMode=closed 表示不开放报名，但课程本身仍可学）→ 直接可学
+   * - 自由报名（open）：报名即通过
+   * - 需审核（requireApproval）：状态为 approved 才可学
+   * 课程本身对所有人员可见，是否能学由报名状态决定。
+   */
+  private async canLearnCourse(
+    userId: string,
+    courseId: string,
+    requireApproval: boolean,
+  ): Promise<{ allowed: boolean; status: string | null }> {
+    if (!requireApproval) return { allowed: true, status: null };
+    const enrollment = await this.prisma.trainingEnrollment.findUnique({
+      where: { userId_courseId: { userId, courseId } },
+      select: { status: true },
+    });
+    if (!enrollment) return { allowed: false, status: null };
+    return { allowed: enrollment.status === 'approved', status: enrollment.status };
+  }
+
+  /** 学员报名课程 */
+  async enrollCourse(user: AuthUser, courseId: string, note?: string) {
+    const course = await this.prisma.trainingCourse.findFirst({
+      where: { status: 'published', AND: [{ OR: [{ id: courseId }, { slug: courseId }] }] },
+      select: {
+        id: true, title: true, enrollmentMode: true, requireApproval: true,
+        maxEnrollments: true, enrolledCount: true,
+      },
+    });
+    if (!course) throw new NotFoundException('课程不存在');
+    if (course.enrollmentMode === 'closed') {
+      throw new BadRequestException('该课程当前未开放报名');
+    }
+    if (
+      course.maxEnrollments != null
+      && course.enrolledCount >= course.maxEnrollments
+    ) {
+      throw new BadRequestException('该课程报名人数已满');
+    }
+
+    const existing = await this.prisma.trainingEnrollment.findUnique({
+      where: { userId_courseId: { userId: user.id, courseId: course.id } },
+    });
+    if (existing) {
+      if (existing.status === 'cancelled' || existing.status === 'rejected') {
+        // 允许重新报名
+        const status = course.requireApproval ? 'pending' : 'approved';
+        await this.prisma.trainingEnrollment.update({
+          where: { id: existing.id },
+          data: { status, note: note?.trim() ?? '', updatedAt: new Date() },
+        });
+        if (status === 'approved') {
+          await this.prisma.trainingCourse.update({
+            where: { id: course.id },
+            data: { enrolledCount: { increment: 1 } },
+          });
+        }
+        return { status, message: '报名成功' };
+      }
+      return { status: existing.status, message: '你已报名该课程' };
+    }
+
+    const status = course.requireApproval ? 'pending' : 'approved';
+    await this.prisma.trainingEnrollment.create({
+      data: {
+        courseId: course.id,
+        userId: user.id,
+        userName: `${user.lastName ?? ''}${user.firstName ?? ''}`.trim() || user.id,
+        status,
+        note: note?.trim() ?? '',
+      },
+    });
+    if (status === 'approved') {
+      await this.prisma.trainingCourse.update({
+        where: { id: course.id },
+        data: { enrolledCount: { increment: 1 } },
+      });
+    }
+    return {
+      status,
+      message: status === 'pending' ? '报名已提交，等待管理员审核' : '报名成功，可以开始学习了',
+    };
+  }
+
+  /** 取消报名 */
+  async cancelEnrollment(user: AuthUser, courseId: string) {
+    const enrollment = await this.prisma.trainingEnrollment.findUnique({
+      where: { userId_courseId: { userId: user.id, courseId } },
+    });
+    if (!enrollment) throw new NotFoundException('尚未报名该课程');
+    if (enrollment.status === 'cancelled') return { status: 'cancelled' };
+    const wasApproved = enrollment.status === 'approved';
+    await this.prisma.trainingEnrollment.update({
+      where: { id: enrollment.id },
+      data: { status: 'cancelled', updatedAt: new Date() },
+    });
+    if (wasApproved) {
+      await this.prisma.trainingCourse.update({
+        where: { id: courseId },
+        data: { enrolledCount: { decrement: 1 } },
+      });
+    }
+    return { status: 'cancelled' };
+  }
+
+  /** 我的报名列表 */
+  async myEnrollments(user: AuthUser) {
+    const rows = await this.prisma.trainingEnrollment.findMany({
+      where: { userId: user.id },
+      orderBy: { updatedAt: 'desc' },
+    });
+    const courseIds = [...new Set(rows.map((r) => r.courseId))];
     const courses = await this.prisma.trainingCourse.findMany({
-      where: { status: 'published', ...scope },
+      where: { id: { in: courseIds } },
+      select: { id: true, title: true, icon: true, color: true, category: true, level: true },
+    });
+    const map = new Map(courses.map((c) => [c.id, c]));
+    return rows.map((r) => ({
+      id: r.id,
+      courseId: r.courseId,
+      status: r.status,
+      note: r.note,
+      reviewNote: r.reviewNote,
+      enrolledAt: r.enrolledAt,
+      course: map.get(r.courseId) ?? null,
+    }));
+  }
+
+  async listCourses(user: AuthUser) {
+    // 课程对所有人员可见（不分项目），能否学习由报名状态决定
+    const courses = await this.prisma.trainingCourse.findMany({
+      where: { status: 'published' },
       orderBy: [{ sortOrder: 'asc' }, { createdAt: 'asc' }],
       include: { lessons: { where: { status: 'published' }, select: { id: true }, orderBy: { sortOrder: 'asc' } } },
     });
@@ -214,9 +344,18 @@ export class TrainingService {
       if (!doneByCourse.has(p.courseId)) doneByCourse.set(p.courseId, new Set());
       doneByCourse.get(p.courseId)!.add(p.lessonId);
     }
+    const enrollments = await this.prisma.trainingEnrollment.findMany({
+      where: { userId: user.id },
+      select: { courseId: true, status: true },
+    });
+    const enrollMap = new Map(enrollments.map((e) => [e.courseId, e.status]));
     return courses.map((c) => {
       const done = doneByCourse.get(c.id);
       const doneCount = done ? c.lessons.filter((l) => done.has(l.id)).length : 0;
+      const enrollmentStatus = enrollMap.get(c.id) ?? null;
+      const requireApproval = c.requireApproval;
+      const canLearn = !requireApproval
+        || enrollmentStatus === 'approved';
       return {
         id: c.id,
         projectId: c.projectId,
@@ -228,6 +367,14 @@ export class TrainingService {
         skills: fromJsonString<string[]>(c.skills, []),
         icon: c.icon,
         color: c.color,
+        coverAttachmentId: c.coverAttachmentId,
+        coverCrop: c.coverCrop ? fromJsonString<Record<string, number>>(c.coverCrop, {}) : null,
+        enrollmentMode: c.enrollmentMode,
+        requireApproval,
+        enrolledCount: c.enrolledCount,
+        maxEnrollments: c.maxEnrollments,
+        enrollmentStatus,
+        canLearn,
         lessonTotal: c.lessons.length,
         lessonDone: doneCount,
         finished: c.lessons.length > 0 && doneCount >= c.lessons.length,
@@ -237,17 +384,23 @@ export class TrainingService {
   }
 
   async courseDetail(user: AuthUser, courseId: string) {
-    const scope = await this.visibleProjectScope(user.id);
+    // 课程对所有人员可见；能否学习取决于报名状态
     const course = await this.prisma.trainingCourse.findFirst({
       where: {
         status: 'published',
-        AND: [{ OR: [{ id: courseId }, { slug: courseId }] }, scope],
+        AND: [{ OR: [{ id: courseId }, { slug: courseId }] }],
       },
       include: {
         lessons: { where: { status: 'published' }, orderBy: { sortOrder: 'asc' } },
       },
     });
     if (!course) throw new NotFoundException('课程不存在');
+    const enrollment = await this.prisma.trainingEnrollment.findUnique({
+      where: { userId_courseId: { userId: user.id, courseId: course.id } },
+      select: { status: true },
+    });
+    const enrollmentStatus = enrollment?.status ?? null;
+    const canLearn = !course.requireApproval || enrollmentStatus === 'approved';
     const progress = await this.prisma.trainingLessonProgress.findMany({
       where: { userId: user.id, courseId: course.id },
     });
@@ -263,6 +416,14 @@ export class TrainingService {
       objectives: fromJsonString<string[]>(course.objectives, []),
       icon: course.icon,
       color: course.color,
+      coverAttachmentId: course.coverAttachmentId,
+      coverCrop: course.coverCrop ? fromJsonString<Record<string, number>>(course.coverCrop, {}) : null,
+      enrollmentMode: course.enrollmentMode,
+      requireApproval: course.requireApproval,
+      enrolledCount: course.enrolledCount,
+      maxEnrollments: course.maxEnrollments,
+      enrollmentStatus,
+      canLearn,
       lessons: course.lessons.map((l) => ({
         id: l.id,
         title: l.title,
@@ -391,11 +552,12 @@ export class TrainingService {
     return copy;
   }
 
-  private toClientQuestion(q: { id: string; type: string; stem: string; options: string }) {
+  private toClientQuestion(q: { id: string; type: string; stem: string; options: string; projectId?: string | null }) {
     return {
       id: q.id,
       type: q.type,
       stem: q.stem,
+      projectId: q.projectId ?? null,
       options: fromJsonString<Array<{ key: string; text: string }>>(q.options, []),
     };
   }

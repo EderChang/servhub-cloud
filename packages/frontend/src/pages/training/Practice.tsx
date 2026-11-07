@@ -26,6 +26,7 @@ import {
   type TrainingQuestionItem,
 } from '../../api';
 import { BADGE_NAME_MAP, QUESTION_TYPE_LABELS, celebrateBadges } from './shared';
+import { ProjectTag, useTrainingProjects } from './project-scope';
 
 const LIMIT = 10;
 
@@ -40,6 +41,9 @@ export default function Practice() {
   const [submitting, setSubmitting] = useState(false);
   const [result, setResult] = useState<PracticeResult | null>(null);
   const [loadingFirst, setLoadingFirst] = useState(true);
+  const projects = useTrainingProjects();
+  // 题目的归属项目：练习接口按项目过滤后返回，这里取首题的项目标识用于展示
+  const projectTagId = questions?.[0]?.projectId ?? null;
 
   const load = () => {
     setLoadingFirst(true);
@@ -234,6 +238,7 @@ export default function Practice() {
         <h2 style={{ margin: 0 }}>
           <EditOutlined /> 刷题练习
           {skillTag && <Tag color="blue" style={{ marginLeft: 8 }}>{skillTag}</Tag>}
+          <ProjectTag projectId={projectTagId} projects={projects} />
         </h2>
         <Tag color="processing">已答 {answeredCount} / {questions.length}</Tag>
       </div>

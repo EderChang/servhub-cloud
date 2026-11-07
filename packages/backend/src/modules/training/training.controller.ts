@@ -68,6 +68,39 @@ export class TrainingController {
     return this.trainingService.courseDetail(user as AuthenticatedUser, id);
   }
 
+  // ── 课程报名 ──
+
+  @Post('courses/:id/enroll')
+  @ApiOperation({ summary: '报名课程' })
+  enrollCourse(
+    @Param('id') id: string,
+    @Body() body: { note?: string },
+    @CurrentUser() user?: AuthenticatedUser,
+  ) {
+    return this.trainingService.enrollCourse(user as AuthenticatedUser, id, body?.note);
+  }
+
+  @Post('courses/:id/cancel-enrollment')
+  @ApiOperation({ summary: '取消报名' })
+  cancelEnrollment(
+    @Param('id') id: string,
+    @CurrentUser() user?: AuthenticatedUser,
+  ) {
+    return this.trainingService.cancelEnrollment(user as AuthenticatedUser, id);
+  }
+
+  @Get('enrollments/mine')
+  @ApiOperation({ summary: '我的报名记录' })
+  myEnrollments(@CurrentUser() user?: AuthenticatedUser) {
+    return this.trainingService.myEnrollments(user as AuthenticatedUser);
+  }
+
+  @Get('home-banner')
+  @ApiOperation({ summary: '读取培训学院首页横幅背景（学员可见）' })
+  homeBanner() {
+    return this.adminService.getHomeBanner();
+  }
+
   @Post('lessons/:id/complete')
   @ApiOperation({ summary: '完成课时（获得经验）' })
   completeLesson(
@@ -378,10 +411,62 @@ export class TrainingAdminController {
   @ApiOperation({ summary: '新增/更新课程' })
   @RequirePermissions({ entity: 'Training', action: 'update' })
   upsertCourse(
-    @Body() body: { id?: string; title: string; summary?: string; category?: string; level?: number; skills?: string[]; icon?: string; color?: string; status?: string; projectId?: string | null },
+    @Body() body: {
+      id?: string; title: string; summary?: string; category?: string; level?: number;
+      skills?: string[]; icon?: string; color?: string; status?: string; projectId?: string | null;
+      coverAttachmentId?: string | null; enrollmentMode?: string; requireApproval?: boolean;
+      maxEnrollments?: number | null;
+    },
     @CurrentUser() user?: AuthenticatedUser,
   ) {
     return this.adminService.upsertCourse(user as AuthenticatedUser, body);
+  }
+
+  @Get('home-banner')
+  @ApiOperation({ summary: '读取培训学院首页横幅背景配置' })
+  @RequirePermissions({ entity: 'Training', action: 'update' })
+  getHomeBanner() {
+    return this.adminService.getHomeBanner();
+  }
+
+  @Put('home-banner')
+  @ApiOperation({ summary: '保存培训学院首页横幅背景配置' })
+  @RequirePermissions({ entity: 'Training', action: 'update' })
+  saveHomeBanner(
+    @Body() body: {
+      attachmentId?: string | null;
+      crop?: { scale?: number; offsetX?: number; offsetY?: number } | null;
+    },
+  ) {
+    return this.adminService.saveHomeBanner(body);
+  }
+
+  @Get('courses/:id/enrollments')
+  @ApiOperation({ summary: '课程报名名单' })
+  @RequirePermissions({ entity: 'Training', action: 'update' })
+  listEnrollments(@Param('id') id: string, @Query('status') status?: string) {
+    return this.adminService.listEnrollments(id, status);
+  }
+
+  @Put('enrollments/:id/review')
+  @ApiOperation({ summary: '审核课程报名（通过/拒绝）' })
+  @RequirePermissions({ entity: 'Training', action: 'update' })
+  reviewEnrollment(
+    @Param('id') id: string,
+    @Body() body: { action: 'approve' | 'reject'; reviewNote?: string },
+    @CurrentUser() user?: AuthenticatedUser,
+  ) {
+    return this.adminService.reviewEnrollment(user as AuthenticatedUser, id, body?.action, body?.reviewNote);
+  }
+
+  @Post('enrollments/batch-review')
+  @ApiOperation({ summary: '批量审核课程报名' })
+  @RequirePermissions({ entity: 'Training', action: 'update' })
+  batchReviewEnrollments(
+    @Body() body: { ids: string[]; action: 'approve' | 'reject' },
+    @CurrentUser() user?: AuthenticatedUser,
+  ) {
+    return this.adminService.batchReviewEnrollments(user as AuthenticatedUser, body);
   }
 
   @Delete('courses/:id')
@@ -615,6 +700,35 @@ export class TrainingAdminController {
   @RequirePermissions({ entity: 'Training', action: 'update' })
   listExams(@Query('projectId') projectId?: string) {
     return this.adminService.listExams(projectId || undefined);
+  }
+
+  @Get('scenarios')
+  @ApiOperation({ summary: '实战演练场景管理列表' })
+  @RequirePermissions({ entity: 'Training', action: 'update' })
+  listScenarios(@Query('projectId') projectId?: string) {
+    return this.adminService.listScenarios(projectId || undefined);
+  }
+
+  @Put('scenarios')
+  @ApiOperation({ summary: '新增/更新实战演练场景' })
+  @RequirePermissions({ entity: 'Training', action: 'update' })
+  upsertScenario(
+    @Body() body: {
+      id?: string; title: string; intro?: string; difficulty?: number;
+      customerName?: string; customerRole?: string; customerMood?: string;
+      skillFocus?: string[]; stages?: unknown[]; sortOrder?: number;
+      status?: string; projectId?: string | null;
+    },
+    @CurrentUser() user?: AuthenticatedUser,
+  ) {
+    return this.adminService.upsertScenario(user as AuthenticatedUser, body);
+  }
+
+  @Delete('scenarios/:id')
+  @ApiOperation({ summary: '删除实战演练场景' })
+  @RequirePermissions({ entity: 'Training', action: 'delete' })
+  deleteScenario(@Param('id') id: string) {
+    return this.adminService.deleteScenario(id);
   }
 
   @Put('exams')

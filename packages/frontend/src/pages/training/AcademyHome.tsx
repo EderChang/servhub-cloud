@@ -31,12 +31,20 @@ export default function AcademyHome() {
   const navigate = useNavigate();
   const [data, setData] = useState<TrainingOverview | null>(null);
   const [loading, setLoading] = useState(true);
+  // 顶部横幅背景（管理员可上传并裁剪）
+  const [banner, setBanner] = useState<{
+    attachmentId: string | null;
+    crop: { scale?: number; offsetX?: number; offsetY?: number } | null;
+  }>({ attachmentId: null, crop: null });
 
   useEffect(() => {
     trainingApi.overview()
       .then(setData)
       .catch(() => undefined)
       .finally(() => setLoading(false));
+    trainingApi.homeBanner()
+      .then(setBanner)
+      .catch(() => undefined);
   }, []);
 
   if (loading) return <Skeleton active paragraph={{ rows: 10 }} />;
@@ -53,7 +61,19 @@ export default function AcademyHome() {
     <div>
       {/* 顶部：等级与经验 */}
       <Card
-        style={{ background: 'linear-gradient(135deg, #1677ff 0%, #4096ff 60%, #69b1ff 100%)', borderColor: 'transparent' }}
+        style={{
+          background: banner.attachmentId
+            ? `url(/api/attachments/training-doc/${banner.attachmentId})`
+            : 'linear-gradient(135deg, #1677ff 0%, #4096ff 60%, #69b1ff 100%)',
+          backgroundSize: banner.attachmentId
+            ? `${100 * ((banner.crop?.scale ?? 100) / 100)}% auto`
+            : undefined,
+          backgroundPosition: banner.attachmentId
+            ? `calc(50% + ${banner.crop?.offsetX ?? 0}px) calc(50% + ${banner.crop?.offsetY ?? 0}px)`
+            : undefined,
+          backgroundRepeat: banner.attachmentId ? 'no-repeat' : undefined,
+          borderColor: 'transparent',
+        }}
         styles={{ body: { padding: '28px 32px' } }}
       >
         <Row align="middle" gutter={24}>

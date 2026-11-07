@@ -55,6 +55,7 @@ export default function CourseDetail() {
   const [activeId, setActiveId] = useState<string | null>(null);
   const [note, setNote] = useState('');
   const [completing, setCompleting] = useState(false);
+  const [enrolling, setEnrolling] = useState(false);
 
   // ── 学习计时：elapsedRef=未上报秒数，reportedRef=本次会话已上报秒数 ──
   const [elapsed, setElapsed] = useState(0);
@@ -76,6 +77,36 @@ export default function CourseDetail() {
       })
       .catch(() => message.error('课程加载失败'))
       .finally(() => setLoading(false));
+  };
+
+  /** 报名课程 */
+  const handleEnroll = async () => {
+    if (!id) return;
+    setEnrolling(true);
+    try {
+      const r = await trainingApi.enrollCourse(id);
+      message.success(r.message || '报名成功');
+      load();
+    } catch (e) {
+      message.error((e as { message?: string })?.message || '报名失败');
+    } finally {
+      setEnrolling(false);
+    }
+  };
+
+  /** 取消报名 */
+  const handleCancelEnroll = async () => {
+    if (!id) return;
+    setEnrolling(true);
+    try {
+      await trainingApi.cancelEnrollment(id);
+      message.success('已取消报名');
+      load();
+    } catch (e) {
+      message.error((e as { message?: string })?.message || '取消失败');
+    } finally {
+      setEnrolling(false);
+    }
   };
 
   useEffect(load, [id]);
@@ -248,6 +279,55 @@ export default function CourseDetail() {
         />
       )}
 
+      {/* 报名区块：课程对所有人员可见，但需报名（可能需审核）后才能学习 */}
+      {course.requireApproval && !course.canLearn && (
+        <Alert
+          type="warning"
+          showIcon
+          style={{ marginBottom: 16 }}
+          message={course.enrollmentStatus === 'pending' ? '报名已提交，等待审核' : '需要报名后才能学习本课程'}
+          description={
+            <div>
+              <div style={{ marginBottom: 10 }}>
+                {course.enrollmentStatus === 'pending'
+                  ? '管理员审核通过后即可开始学习。审核期间可以先浏览课程目录。'
+                  : course.enrollmentStatus === 'rejected'
+                    ? '你之前的报名未通过，可重新报名。'
+                    : '本课程采用报名制，报名通过后即可学习全部课时。'}
+                {(course.enrolledCount ?? 0) > 0 && (
+                  <>已有 {course.enrolledCount} 人报名{course.maxEnrollments ? `，名额上限 ${course.maxEnrollments} 人` : ''}。</>
+                )}
+              </div>
+              <Space>
+                <Button
+                  type="primary"
+                  loading={enrolling}
+                  icon={<CheckCircleOutlined />}
+                  onClick={handleEnroll}
+                >
+                  {course.enrollmentStatus === 'pending' ? '重新提交报名'
+                    : course.enrollmentStatus === 'rejected' ? '重新报名' : '立即报名'}
+                </Button>
+                {course.enrollmentStatus === 'pending' && (
+                  <Button onClick={handleCancelEnroll}>取消报名</Button>
+                )}
+              </Space>
+            </div>
+          }
+        />
+      )}
+      {course.requireApproval && course.canLearn && (
+        <Alert
+          type="success"
+          showIcon
+          style={{ marginBottom: 16 }}
+          message="你已报名本课程"
+          action={
+            <Button size="small" onClick={handleCancelEnroll}>取消报名</Button>
+          }
+        />
+      )}
+
       <div style={{ display: 'flex', gap: 16, alignItems: 'flex-start' }}>
         {/* 课时目录：滚动时固定在左侧，列表过长时内部滚动 */}
         <Card
@@ -304,7 +384,26 @@ export default function CourseDetail() {
 
         {/* 正文阅读区 */}
         <Card style={{ flex: 1, minHeight: 420 }} styles={{ body: { padding: '24px 32px' } }}>
-          {active ? (
+          {active && course.requireApproval && !course.canLearn ? (
+            /* 未报名（或待审核）：只展示课件标题，不允许播放内容 */
+            <div>
+              <Typography.Title level={4} style={{ marginTop: 0 }}>{active.title}</Typography.Title>
+              {active.summary && (
+                <Typography.Paragraph type="secondary">{active.summary}</Typography.Paragraph>
+              )}
+              <Alert
+                type="warning"
+                showIcon
+                message={course.enrollmentStatus === 'pending' ? '报名审核中，暂不能学习' : '需要报名后才能学习本课时'}
+                description={
+                  course.enrollmentStatus === 'pending'
+                    ? '管理员审核通过后即可播放本课时。'
+                    : '完成报名并通过审核后，即可播放全部课时。'
+                }
+                style={{ marginTop: 16 }}
+              />
+            </div>
+          ) : active ? (
             <>
               <div style={{ display: 'flex', alignItems: 'flex-start', gap: 12 }}>
                 <div style={{ flex: 1 }}>
@@ -363,17 +462,24 @@ export default function CourseDetail() {
                 )
               )}
 
-              {/* 正文：HTML 富文本渲染；纯文本内容按原样换行展示 */}
-              {contentIsHtml ? (
-                <div
-                  className="kb-rich-text"
-                  style={{ lineHeight: 1.9, color: '#333', fontSize: 15 }}
-                  dangerouslySetInnerHTML={{ __html: active.content }}
-                />
-              ) : (
-                <div style={{ lineHeight: 1.9, color: '#333', whiteSpace: 'pre-wrap' }}>
-                  {active.content || '（内容准备中）'}
-                </div>
+              {/* 正文：HTML 富文本渲染；纯文本内容按原样换行展示。
+                  video / audio / slides / quiz 课时的正文已由上方专用播放器呈现，这里不再重复渲染，
+                  否则整份 HTML 课件的内部标记会原样漏到页面上。 */}
+              {active.kind !== 'video'
+                && active.kind !== 'audio'
+                && active.kind !== 'slides'
+                && active.kind !== 'quiz' && (
+                contentIsHtml ? (
+                  <div
+                    className="kb-rich-text"
+                    style={{ lineHeight: 1.9, color: '#333', fontSize: 15 }}
+                    dangerouslySetInnerHTML={{ __html: active.content }}
+                  />
+                ) : (
+                  <div style={{ lineHeight: 1.9, color: '#333', whiteSpace: 'pre-wrap' }}>
+                    {active.content || '（内容准备中）'}
+                  </div>
+                )
               )}
 
               {active.kind === 'quiz' && (

@@ -403,6 +403,8 @@ model Attachment {
   mimeType          String
   size              Int
   path              String
+  // 音视频时长（秒）：上传时由 ffprobe 探测得到；非媒体文件为 null
+  durationSec       Float?
   relatedEntityType String
   relatedEntityId   String
   uploadedById      String?
@@ -1845,6 +1847,15 @@ model TrainingCourse {
   objectives  String   @default("[]") // JSON string[] 学习目标
   icon        String   @default("📚")
   color       String   @default("#1677ff")
+  // 卡片/首页展示用的背景图（附件 ID）；为空则回退到 color 渐变
+  coverAttachmentId String?
+  // 背景图裁剪参数 JSON: {scale,offsetX,offsetY}（百分比/像素偏移）
+  coverCrop      String?
+  // 报名设置
+  enrollmentMode String   @default("open") // open=自由报名 | approval=需审核 | closed=不开放
+  requireApproval Boolean  @default(false) // true=报名后需管理员审核才可学习
+  maxEnrollments  Int?     // 人数上限；null = 不限
+  enrolledCount   Int      @default(0) // 已通过报名的学员数（报名时原子累加）
   sortOrder   Int      @default(0)
   status      String   @default("published") // draft | published | archived
   createdById String?
@@ -1852,10 +1863,36 @@ model TrainingCourse {
   updatedAt   DateTime @updatedAt
 
   lessons TrainingLesson[]
+  enrollments TrainingEnrollment[]
 
   @@unique([tenantId, slug])
   @@index([status, sortOrder])
   @@index([projectId])
+  @@index([tenantId])
+}
+
+/// 课程报名记录：学员报名 → 管理员审核（可选）→ 可学习
+model TrainingEnrollment {
+  id          String    @id @default(cuid())
+  tenantId    String? // 多租户归属；回填后收紧为必填
+  courseId    String
+  userId      String
+  userName    String    @default("") // 报名时的姓名快照
+  // 状态：pending=待审核 | approved=已通过（可学习） | rejected=已拒绝 | cancelled=已取消
+  status      String    @default("pending")
+  note        String    @default("") // 报名留言
+  reviewedById String?
+  reviewedAt  DateTime?
+  reviewNote  String?
+  enrolledAt  DateTime  @default(now())
+  createdAt   DateTime  @default(now())
+  updatedAt   DateTime  @updatedAt
+
+  course TrainingCourse @relation(fields: [courseId], references: [id], onDelete: Cascade)
+
+  @@unique([userId, courseId])
+  @@index([courseId, status])
+  @@index([userId, status])
   @@index([tenantId])
 }
 

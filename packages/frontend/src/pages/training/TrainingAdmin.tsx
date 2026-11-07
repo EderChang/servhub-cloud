@@ -52,6 +52,7 @@ import {
   TrophyOutlined,
   UploadOutlined,
   VideoCameraOutlined,
+  PictureOutlined,
 } from '@ant-design/icons';
 import {
   attachmentsApi,
@@ -73,6 +74,7 @@ import {
   type TrainingVideoSource,
 } from '../../api';
 import { KIND_LABELS, LEVEL_NAMES, QUESTION_TYPE_LABELS, Stars, formatDateTime } from './shared';
+import CoverUploader from './CoverUploader';
 import TrainingVideoPlayer from './TrainingVideoPlayer';
 import { COURSE_ICON_OPTIONS, CourseIcon, THEME_COLOR_OPTIONS } from './course-icons';
 import { AiQuestionModal, ImportQuestionsModal, LlmConfigModal } from './QuestionTools';
@@ -289,6 +291,18 @@ function CourseTab() {
   const [editOpen, setEditOpen] = useState(false);
   const [editing, setEditing] = useState<TrainingAdminCourse | null>(null);
   const [fromDocOpen, setFromDocOpen] = useState(false);
+  // 首页横幅背景（培训学院顶部）
+  const [bannerOpen, setBannerOpen] = useState(false);
+  const [banner, setBanner] = useState<{
+    attachmentId: string | null;
+    crop: { scale?: number; offsetX?: number; offsetY?: number } | null;
+  }>({ attachmentId: null, crop: null });
+  // 报名管理
+  const [enrollOpen, setEnrollOpen] = useState(false);
+  const [enrollCourse, setEnrollCourse] = useState<TrainingAdminCourse | null>(null);
+  const [enrollList, setEnrollList] = useState<TrainingAdminEnrollment[] | null>(null);
+  const [enrollFilter, setEnrollFilter] = useState<string>('all');
+  const [enrollSelected, setEnrollSelected] = useState<string[]>([]);
   const [saving, setSaving] = useState(false);
   const [fromDocLoading, setFromDocLoading] = useState(false);
   const [lessonTarget, setLessonTarget] = useState<TrainingAdminCourse | null>(null);
@@ -331,10 +345,18 @@ function CourseTab() {
         title: c.title, summary: c.summary, category: c.category, level: c.level,
         skills: c.skills?.join(', '), icon: c.icon, color: c.color, status: c.status, sortOrder: c.sortOrder,
         projectId: c.projectId ?? undefined,
+        coverAttachmentId: c.coverAttachmentId ?? undefined,
+        coverCrop: undefined,
+        enrollmentMode: c.enrollmentMode ?? 'open',
+        requireApproval: c.requireApproval ?? false,
+        maxEnrollments: c.maxEnrollments ?? undefined,
       });
     } else {
       form.resetFields();
-      form.setFieldsValue({ level: 1, icon: 'book', color: '#1677ff', status: 'published' });
+      form.setFieldsValue({
+        level: 1, icon: 'book', color: '#1677ff', status: 'published',
+        enrollmentMode: 'open', requireApproval: false,
+      });
     }
     setEditOpen(true);
   };
@@ -394,12 +416,26 @@ function CourseTab() {
     {
       title: '课程',
       dataIndex: 'title',
+      width: 380,
       render: (_, c) => (
-        <Space>
+        <Space align="start">
           <CourseIcon name={c.icon} color={c.color} size={18} />
-          <div>
-            <div style={{ fontWeight: 600 }}>{c.title}</div>
-            <Typography.Text type="secondary" style={{ fontSize: 12 }} ellipsis>{c.summary}</Typography.Text>
+          <div style={{ minWidth: 0 }}>
+            <div style={{ fontWeight: 600 }}>
+              {c.title}
+              {(c.enrolledCount ?? 0) > 0 && (
+                <Tag bordered={false} color="purple" style={{ marginLeft: 6, fontWeight: 400 }}>
+                  {c.enrolledCount} 人已报名
+                </Tag>
+              )}
+            </div>
+            <Typography.Text
+              type="secondary"
+              style={{ fontSize: 12, display: 'block' }}
+              ellipsis={{ tooltip: c.summary }}
+            >
+              {c.summary}
+            </Typography.Text>
           </div>
         </Space>
       ),
@@ -421,6 +457,7 @@ function CourseTab() {
       render: (_, c) => (
         <Space size={4}>
           <Button size="small" type="link" onClick={() => setLessonTarget(c)}>课时</Button>
+          <Button size="small" type="link" onClick={() => { setEnrollCourse(c); setEnrollOpen(true); }}>报名</Button>
           <Button size="small" type="link" icon={<EditOutlined />} onClick={() => openEdit(c)}>编辑</Button>
           <Popconfirm title="删除课程将同时删除其课时与关联数据，确定？" onConfirm={() => handleDelete(c)}>
             <Button size="small" type="link" danger icon={<DeleteOutlined />} />
@@ -434,6 +471,7 @@ function CourseTab() {
     <div>
       <Space wrap style={{ marginBottom: 12 }}>
         <Button type="primary" icon={<PlusOutlined />} onClick={() => openEdit(null)}>新建课程</Button>
+        <Button icon={<PictureOutlined />} onClick={() => { trainingAdminApi.getHomeBanner().then(setBanner).catch(() => undefined); setBannerOpen(true); }}>首页横幅背景</Button>
         <Button icon={<RocketOutlined />} onClick={() => setFromDocOpen(true)}>从知识库一键转课</Button>
         <ProjectSelect projects={projects} allowShared value={projectFilter} onChange={setProjectFilter} />
         <Button icon={<ReloadOutlined />} onClick={load} />
@@ -454,6 +492,8 @@ function CourseTab() {
         dataSource={courses ?? []}
         columns={columns}
         pagination={false}
+        tableLayout="fixed"
+        scroll={{ x: 1180 }}
         rowSelection={{ selectedRowKeys: selectedKeys, onChange: setSelectedKeys }}
         expandable={{
           expandedRowRender: (c) => (
@@ -488,7 +528,7 @@ function CourseTab() {
           <Form.Item name="summary" label="课程简介">
             <Input.TextArea autoSize={{ minRows: 2, maxRows: 4 }} maxLength={300} />
           </Form.Item>
-          <Form.Item name="projectId" label="所属项目" extra="不选 = 全体客服通用；选项目后仅该项目成员可见">
+          <Form.Item name="projectId" label="所属项目" extra="不选 = 全体客服通用。课程对所有人员可见，是否能学由下方报名设置决定">
             <Select
               allowClear
               showSearch
@@ -497,6 +537,29 @@ function CourseTab() {
               options={projects.map((pr) => ({ value: pr.id, label: `${pr.name}（${pr.code}）` }))}
             />
           </Form.Item>
+          <Row gutter={12}>
+            <Col span={8}>
+              <Form.Item name="enrollmentMode" label="报名方式" initialValue="open" extra="自由报名=报名即可学；需审核=管理员通过后可学；不开放=不可报名">
+                <Select
+                  options={[
+                    { value: 'open', label: '自由报名' },
+                    { value: 'approval', label: '需审核' },
+                    { value: 'closed', label: '不开放报名' },
+                  ]}
+                />
+              </Form.Item>
+            </Col>
+            <Col span={8}>
+              <Form.Item name="requireApproval" label="需要审核" valuePropName="checked" extra="开启后报名需管理员通过">
+                <Switch checkedChildren="需审核" unCheckedChildren="免审核" />
+              </Form.Item>
+            </Col>
+            <Col span={8}>
+              <Form.Item name="maxEnrollments" label="人数上限" extra="留空 = 不限">
+                <InputNumber min={0} style={{ width: '100%' }} placeholder="不限" />
+              </Form.Item>
+            </Col>
+          </Row>
           <Row gutter={12}>
             <Col span={8}>
               <Form.Item name="category" label="分类" initialValue="通用">
@@ -514,6 +577,24 @@ function CourseTab() {
               </Form.Item>
             </Col>
           </Row>
+          <Form.Item label="卡片背景图" extra="上传后可用鼠标拖动调整裁剪位置，适配课程卡片尺寸">
+            <CoverUploader
+              value={form.getFieldValue('coverAttachmentId') ?? null}
+              crop={form.getFieldValue('coverCrop') ?? null}
+              onUpload={async (f) => {
+                const att = await attachmentsApi.upload(f, 'TrainingCourse', editing?.id ?? 'pending');
+                form.setFieldsValue({ coverAttachmentId: att.id });
+                return att.id;
+              }}
+              onChange={(v) => {
+                form.setFieldsValue({
+                  coverAttachmentId: v?.attachmentId ?? null,
+                  coverCrop: v ? { scale: v.scale, offsetX: v.offsetX, offsetY: v.offsetY } : undefined,
+                });
+              }}
+              srcUrl={(id) => `/api/attachments/training-doc/${id}`}
+            />
+          </Form.Item>
           <Form.Item name="skills" label="技能标签（逗号分隔）">
             <Input placeholder="如：沟通表达, 情绪管理" />
           </Form.Item>
@@ -544,6 +625,59 @@ function CourseTab() {
             </Col>
           </Row>
         </Form>
+      </Modal>
+
+      <EnrollmentModal
+        open={enrollOpen}
+        course={enrollCourse}
+        onClose={() => setEnrollOpen(false)}
+      />
+
+      {/* 首页横幅背景设置 */}
+      <Modal
+        title="培训学院首页横幅背景"
+        open={bannerOpen}
+        onCancel={() => setBannerOpen(false)}
+        onOk={async () => {
+          try {
+            await trainingAdminApi.saveHomeBanner({
+              attachmentId: banner.attachmentId,
+              crop: banner.crop,
+            });
+            message.success('首页横幅背景已保存');
+            setBannerOpen(false);
+          } catch {
+            message.error('保存失败');
+          }
+        }}
+        okText="保存"
+        cancelText="取消"
+        width={560}
+        destroyOnClose
+      >
+        <Alert
+          type="info"
+          showIcon
+          style={{ marginBottom: 16 }}
+          message="上传后可用鼠标拖动调整裁剪位置，适配首页横幅的显示尺寸"
+        />
+        <CoverUploader
+          value={banner.attachmentId}
+          crop={banner.crop}
+          height={120}
+          onUpload={async (f) => {
+            const att = await attachmentsApi.upload(f, 'TrainingHomeBanner', 'home-banner');
+            setBanner((b) => ({ ...b, attachmentId: att.id }));
+            return att.id;
+          }}
+          onChange={(v) =>
+            setBanner({
+              attachmentId: v?.attachmentId ?? null,
+              crop: v ? { scale: v.scale, offsetX: v.offsetX, offsetY: v.offsetY } : null,
+            })
+          }
+          srcUrl={(id) => `/api/attachments/training-doc/${id}`}
+        />
       </Modal>
 
       {/* 批量修改属性 */}
@@ -789,7 +923,17 @@ function LessonDrawer({ course, onClose, onChanged }: { course: TrainingAdminCou
       const att = await attachmentsApi.upload(file, 'TrainingLesson', editing?.id ?? course.id);
       form.setFieldsValue({ videoUrl: att.id });
       setVideoName(file.name);
-      message.success(isAudio ? '音频上传成功' : '视频上传成功');
+      // 后端上传时已用 ffprobe 探测时长，这里自动回填课时时长（向上取整到分钟）
+      const seconds = (att as { durationSec?: number | null }).durationSec;
+      if (typeof seconds === 'number' && seconds > 0) {
+        const minutes = Math.max(1, Math.ceil(seconds / 60));
+        form.setFieldsValue({ durationMin: minutes });
+        message.success(
+          `${isAudio ? '音频' : '视频'}上传成功，已自动识别时长 ${minutes} 分钟`,
+        );
+      } else {
+        message.success(isAudio ? '音频上传成功' : '视频上传成功');
+      }
     } catch {
       message.error(isAudio ? '音频上传失败，请检查文件大小限制' : '视频上传失败，请检查文件大小限制');
     } finally {
@@ -1867,6 +2011,359 @@ function QuestionTab() {
 
 // ════════════════════ Tab 4：试卷管理 ════════════════════
 
+/** 实战演练场景管理：按项目归属，支持新增/编辑/删除 */
+function ScenarioTab() {
+  const [list, setList] = useState<TrainingAdminScenario[] | null>(null);
+  const [editOpen, setEditOpen] = useState(false);
+  const [editing, setEditing] = useState<TrainingAdminScenario | null>(null);
+  const [saving, setSaving] = useState(false);
+  const [form] = Form.useForm();
+  const projects = useProjects();
+  const [projectFilter, setProjectFilter] = useState<string | undefined>();
+
+  const load = useCallback(() => {
+    trainingAdminApi.listScenarios(projectFilter ? { projectId: projectFilter } : undefined)
+      .then(setList)
+      .catch(() => message.error('场景加载失败'));
+  }, [projectFilter]);
+
+  useEffect(() => { load(); }, [load]);
+
+  const openEdit = (row: TrainingAdminScenario | null) => {
+    setEditing(row);
+    if (row) {
+      form.setFieldsValue({
+        title: row.title, intro: row.intro, difficulty: row.difficulty,
+        customerName: row.customerName, customerRole: row.customerRole,
+        customerMood: row.customerMood, sortOrder: row.sortOrder,
+        status: row.status, projectId: row.projectId ?? undefined,
+      });
+    } else {
+      form.resetFields();
+      form.setFieldsValue({ difficulty: 2, status: 'published', sortOrder: 0 });
+    }
+    setEditOpen(true);
+  };
+
+  const handleSave = async () => {
+    const v = await form.validateFields();
+    setSaving(true);
+    try {
+      await trainingAdminApi.upsertScenario({ id: editing?.id, ...v });
+      message.success('场景已保存');
+      setEditOpen(false);
+      load();
+    } catch {
+      message.error('保存失败');
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  return (
+    <div>
+      <Space wrap style={{ marginBottom: 12 }}>
+        <Button type="primary" icon={<PlusOutlined />} onClick={() => openEdit(null)}>新建场景</Button>
+        <ProjectSelect projects={projects} allowShared value={projectFilter} onChange={setProjectFilter} />
+        <Button icon={<ReloadOutlined />} onClick={load} />
+      </Space>
+      <Table
+        rowKey="id"
+        loading={!list}
+        dataSource={list ?? []}
+        pagination={false}
+        tableLayout="fixed"
+        scroll={{ x: 1000 }}
+        columns={[
+          {
+            title: '场景',
+            dataIndex: 'title',
+            width: 320,
+            render: (_, r) => (
+              <div style={{ minWidth: 0 }}>
+                <div style={{ fontWeight: 600 }}>{r.title}</div>
+                <Typography.Text
+                  type="secondary"
+                  style={{ fontSize: 12, display: 'block' }}
+                  ellipsis={{ tooltip: r.intro }}
+                >
+                  {r.intro || '（无简介）'}
+                </Typography.Text>
+              </div>
+            ),
+          },
+          {
+            title: '归属',
+            dataIndex: 'projectId',
+            width: 140,
+            ellipsis: true,
+            render: (v: string | null) => v
+              ? <Tag bordered={false} color="purple">{projects.find((p) => p.id === v)?.name ?? '项目'}</Tag>
+              : <Tag bordered={false}>通用</Tag>,
+          },
+          { title: '难度', dataIndex: 'difficulty', width: 80, render: (d: number) => <Tag color="blue">{d} 星</Tag> },
+          { title: '阶段', dataIndex: 'stageCount', width: 70, render: (n: number) => `${n} 段` },
+          { title: '排序', dataIndex: 'sortOrder', width: 70 },
+          {
+            title: '状态',
+            dataIndex: 'status',
+            width: 90,
+            render: (v: string) => <Tag color={v === 'published' ? 'success' : 'default'}>{v === 'published' ? '已发布' : v}</Tag>,
+          },
+          {
+            title: '操作',
+            width: 130,
+            render: (_, r) => (
+              <Space size={4}>
+                <Button size="small" type="link" onClick={() => openEdit(r)}>编辑</Button>
+                <Popconfirm title="删除该演练场景？" onConfirm={async () => {
+                  try {
+                    await trainingAdminApi.deleteScenario(r.id);
+                    message.success('已删除');
+                    load();
+                  } catch {
+                    message.error('删除失败');
+                  }
+                }}>
+                  <Button size="small" type="link" danger icon={<DeleteOutlined />} />
+                </Popconfirm>
+              </Space>
+            ),
+          },
+        ]}
+      />
+
+      <Modal
+        title={editing ? '编辑场景' : '新建场景'}
+        open={editOpen}
+        onCancel={() => setEditOpen(false)}
+        onOk={handleSave}
+        confirmLoading={saving}
+        okText="保存"
+        cancelText="取消"
+        destroyOnClose
+      >
+        <Form form={form} layout="vertical" preserve={false}>
+          <Form.Item name="title" label="场景标题" rules={[{ required: true, message: '请输入标题' }]}>
+            <Input maxLength={60} placeholder="如：买家催发货并要求改地址" />
+          </Form.Item>
+          <Form.Item name="intro" label="场景简介">
+            <Input.TextArea autoSize={{ minRows: 2, maxRows: 4 }} maxLength={300} />
+          </Form.Item>
+          <Form.Item name="projectId" label="归属项目" extra="不选 = 全体客服通用；学员只会看到本项目与通用的场景">
+            <Select
+              allowClear
+              showSearch
+              optionFilterProp="label"
+              placeholder="全体客服通用"
+              options={projects.map((p) => ({ value: p.id, label: `${p.name}（${p.code}）` }))}
+            />
+          </Form.Item>
+          <Row gutter={12}>
+            <Col span={6}>
+              <Form.Item name="difficulty" label="难度（星）" initialValue={2}>
+                <InputNumber min={1} max={4} style={{ width: '100%' }} />
+              </Form.Item>
+            </Col>
+            <Col span={6}>
+              <Form.Item name="sortOrder" label="排序" initialValue={0}>
+                <InputNumber min={0} style={{ width: '100%' }} />
+              </Form.Item>
+            </Col>
+            <Col span={6}>
+              <Form.Item name="status" label="状态" initialValue="published">
+                <Select options={[{ value: 'published', label: '已发布' }, { value: 'draft', label: '草稿' }]} />
+              </Form.Item>
+            </Col>
+          </Row>
+          <Row gutter={12}>
+            <Col span={8}>
+              <Form.Item name="customerName" label="客户称呼">
+                <Input placeholder="如：王女士" />
+              </Form.Item>
+            </Col>
+            <Col span={8}>
+              <Form.Item name="customerRole" label="客户身份">
+                <Input placeholder="如：老客户" />
+              </Form.Item>
+            </Col>
+            <Col span={8}>
+              <Form.Item name="customerMood" label="客户情绪">
+                <Input placeholder="如：焦急" />
+              </Form.Item>
+            </Col>
+          </Row>
+        </Form>
+      </Modal>
+    </div>
+  );
+}
+
+/** 课程报名管理弹窗：查看报名名单、审核通过/拒绝 */
+function EnrollmentModal({
+  open,
+  course,
+  onClose,
+}: {
+  open: boolean;
+  course: TrainingAdminCourse | null;
+  onClose: () => void;
+}) {
+  const [list, setList] = useState<TrainingAdminEnrollment[] | null>(null);
+  const [filter, setFilter] = useState<string>('all');
+  const [selected, setSelected] = useState<string[]>([]);
+
+  const load = useCallback(() => {
+    if (!course) return;
+    trainingAdminApi.listEnrollments(course.id, filter)
+      .then(setList)
+      .catch(() => message.error('报名名单加载失败'));
+  }, [course, filter]);
+
+  useEffect(() => { if (open) { setSelected([]); load(); } }, [open, load]);
+
+  const review = async (action: 'approve' | 'reject') => {
+    if (!course) return;
+    const ids = selected.length > 0
+      ? selected
+      : (list ?? []).filter((e) => e.status === 'pending').map((e) => e.id);
+    if (ids.length === 0) {
+      message.warning('没有待审核的报名');
+      return;
+    }
+    try {
+      await trainingAdminApi.batchReviewEnrollments({ ids, action });
+      message.success(action === 'approve' ? `已通过 ${ids.length} 条报名` : `已拒绝 ${ids.length} 条报名`);
+      load();
+    } catch {
+      message.error('操作失败');
+    }
+  };
+
+  const STATUS: Record<string, { text: string; color: string }> = {
+    pending: { text: '待审核', color: 'gold' },
+    approved: { text: '已通过', color: 'success' },
+    rejected: { text: '已拒绝', color: 'red' },
+    cancelled: { text: '已取消', color: 'default' },
+  };
+
+  return (
+    <Modal
+      title={`报名管理${course ? ` · ${course.title}` : ''}`}
+      open={open}
+      onCancel={onClose}
+      footer={
+        <Space>
+          <Button onClick={onClose}>关闭</Button>
+          <Button danger onClick={() => review('reject')}>拒绝</Button>
+          <Button type="primary" onClick={() => review('approve')}>通过</Button>
+        </Space>
+      }
+      width={820}
+      destroyOnClose
+    >
+      <Space wrap style={{ marginBottom: 12 }}>
+        <Segmented
+          value={filter}
+          onChange={(v) => setFilter(v as string)}
+          options={[
+            { label: '全部', value: 'all' },
+            { label: '待审核', value: 'pending' },
+            { label: '已通过', value: 'approved' },
+            { label: '已拒绝', value: 'rejected' },
+            { label: '已取消', value: 'cancelled' },
+          ]}
+        />
+        <Button icon={<ReloadOutlined />} onClick={load} />
+        <Typography.Text type="secondary" style={{ fontSize: 12 }}>
+          已通过 {course?.enrolledCount ?? 0} 人
+          {course?.maxEnrollments ? ` / 上限 ${course.maxEnrollments} 人` : ''}
+        </Typography.Text>
+      </Space>
+      <Table
+        rowKey="id"
+        size="small"
+        loading={!list}
+        dataSource={list ?? []}
+        pagination={false}
+        tableLayout="fixed"
+        scroll={{ x: 700, y: 380 }}
+        rowSelection={{
+          selectedRowKeys: selected,
+          onChange: (keys) => setSelected(keys.map(String)),
+        }}
+        columns={[
+          { title: '学员', dataIndex: 'userName', width: 140 },
+          {
+            title: '状态',
+            dataIndex: 'status',
+            width: 90,
+            render: (v: string) => {
+              const s = STATUS[v] ?? { text: v, color: 'default' };
+              return <Tag color={s.color}>{s.text}</Tag>;
+            },
+          },
+          {
+            title: '报名留言',
+            dataIndex: 'note',
+            ellipsis: true,
+            render: (v: string) => v || '—',
+          },
+          {
+            title: '报名时间',
+            dataIndex: 'enrolledAt',
+            width: 150,
+            render: (v: string) => formatDateTime(v),
+          },
+          {
+            title: '操作',
+            width: 130,
+            render: (_, r) => (
+              <Space size={4}>
+                {r.status !== 'approved' && (
+                  <Button
+                    size="small"
+                    type="link"
+                    onClick={async () => {
+                      try {
+                        await trainingAdminApi.reviewEnrollment(r.id, 'approve');
+                        message.success('已通过');
+                        load();
+                      } catch {
+                        message.error('操作失败');
+                      }
+                    }}
+                  >
+                    通过
+                  </Button>
+                )}
+                {r.status !== 'rejected' && r.status !== 'cancelled' && (
+                  <Button
+                    size="small"
+                    type="link"
+                    danger
+                    onClick={async () => {
+                      try {
+                        await trainingAdminApi.reviewEnrollment(r.id, 'reject');
+                        message.success('已拒绝');
+                        load();
+                      } catch {
+                        message.error('操作失败');
+                      }
+                    }}
+                  >
+                    拒绝
+                  </Button>
+                )}
+              </Space>
+            ),
+          },
+        ]}
+      />
+    </Modal>
+  );
+}
+
 function ExamTab() {
   const [exams, setExams] = useState<TrainingAdminExam[] | null>(null);
   const [questions, setQuestions] = useState<Array<{ id: string; stem: string; type: string }>>([]);
@@ -2595,6 +3092,7 @@ const ADMIN_MENU = [
       { key: 'courses', label: '课程管理', icon: <BookOutlined /> },
       { key: 'questions', label: '题库审核', icon: <QuestionCircleOutlined /> },
       { key: 'exams', label: '试卷管理', icon: <FileAddOutlined /> },
+      { key: 'scenarios', label: '演练场景', icon: <ThunderboltOutlined /> },
     ],
   },
   {
@@ -2681,6 +3179,7 @@ export default function TrainingAdmin() {
           {tab === 'courses' && <CourseTab />}
           {tab === 'questions' && <QuestionTab />}
           {tab === 'exams' && <ExamTab />}
+      {tab === 'scenarios' && <ScenarioTab />}
           {tab === 'learners' && <LearnerTab />}
           {tab === 'badges' && <BadgeTab />}
           {tab === 'community' && <CommunityTab />}

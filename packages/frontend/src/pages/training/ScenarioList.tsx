@@ -5,6 +5,7 @@ import { Button, Card, Col, Empty, Row, Skeleton, Tag } from 'antd';
 import { CommentOutlined, ThunderboltOutlined } from '@ant-design/icons';
 import { trainingApi, type TrainingScenarioListItem } from '../../api';
 import { Stars } from './shared';
+import { ProjectTag, useTrainingProjects } from './project-scope';
 
 const DIFF_LABELS: Record<number, { text: string; color: string }> = {
   1: { text: '新手', color: 'green' },
@@ -16,6 +17,7 @@ const DIFF_LABELS: Record<number, { text: string; color: string }> = {
 export default function ScenarioList() {
   const navigate = useNavigate();
   const [list, setList] = useState<TrainingScenarioListItem[] | null>(null);
+  const projects = useTrainingProjects();
 
   useEffect(() => {
     trainingApi.listScenarios().then(setList).catch(() => setList([]));
@@ -55,6 +57,7 @@ export default function ScenarioList() {
                   <div style={{ flex: 1, minWidth: 0 }}>
                     <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
                       <span style={{ fontWeight: 700, fontSize: 15 }}>{s.title}</span>
+                      <ProjectTag projectId={s.projectId} projects={projects} />
                       <Tag color={diff.color} style={{ marginInlineEnd: 0 }}>{diff.text}</Tag>
                     </div>
                     <div style={{ color: '#8c8c8c', fontSize: 13, margin: '6px 0', minHeight: 36 }}>

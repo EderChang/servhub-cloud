@@ -16,6 +16,7 @@ import { randomUUID } from 'crypto';
 import { spawn } from 'child_process';
 import { diskStorage, StorageEngine } from 'multer';
 import { SettingsService } from '../settings/settings.service';
+import { MediaDurationService } from '../media/media-duration.service';
 
 const ATTACHMENT_MAX_SIZE_KEY = 'attachment.maxSizeMb';
 const DEFAULT_MAX_SIZE_MB = 10;
@@ -94,6 +95,7 @@ export class AttachmentsService {
   constructor(
     private readonly prisma: PrismaService,
     private readonly settingsService: SettingsService,
+    private readonly mediaDuration: MediaDurationService,
   ) {}
 
   async getConfig() {
@@ -156,12 +158,15 @@ export class AttachmentsService {
   ) {
     const relativePath = path.relative(getUploadDir(), file.path);
     try {
+      // 音视频自动探测时长：探测失败不影响上传，只是 durationSec 留空
+      const durationSec = await this.probeDuration(file);
       const attachment = await this.prisma.attachment.create({
         data: {
           name: file.originalname,
           mimeType: file.mimetype,
           size: file.size,
           path: relativePath,
+          durationSec,
           relatedEntityType,
           relatedEntityId,
           uploadedById: user.id,
@@ -172,6 +177,22 @@ export class AttachmentsService {
     } catch (err) {
       await fs.unlink(file.path).catch(() => undefined);
       throw err;
+    }
+  }
+
+  /**
+   * 探测音视频时长（秒）。非媒体文件或探测失败返回 null。
+   * 探测放在入库之前，失败也不阻断上传。
+   */
+  private async probeDuration(file: Express.Multer.File): Promise<number | null> {
+    const isMedia =
+      file.mimetype.startsWith('video/') || file.mimetype.startsWith('audio/');
+    if (!isMedia) return null;
+    try {
+      const { seconds } = await this.mediaDuration.probe(file.path);
+      return seconds;
+    } catch {
+      return null;
     }
   }
 

@@ -11,10 +11,12 @@ import {
 } from '@ant-design/icons';
 import { trainingApi, type TrainingExamListItem } from '../../api';
 import { formatDateTime } from './shared';
+import { ProjectTag, useTrainingProjects } from './project-scope';
 
 export default function ExamList() {
   const navigate = useNavigate();
   const [exams, setExams] = useState<TrainingExamListItem[] | null>(null);
+  const projects = useTrainingProjects();
 
   useEffect(() => {
     trainingApi.listExams().then(setExams).catch(() => setExams([]));
@@ -51,6 +53,7 @@ export default function ExamList() {
                     <span style={{ fontWeight: 700, fontSize: 15 }}>{e.title}</span>
                     {e.passed && <Tag color="success" style={{ marginInlineEnd: 0 }}>已通过</Tag>}
                     {e.bestScore > 0 && !e.passed && <Tag color="gold" style={{ marginInlineEnd: 0 }}>最高 {e.bestScore} 分</Tag>}
+                    <ProjectTag projectId={e.projectId} projects={projects} />
                   </div>
                   <div style={{ color: '#8c8c8c', fontSize: 13, margin: '6px 0', minHeight: 36 }}>
                     {e.description?.length > 70 ? `${e.description.slice(0, 70)}...` : e.description}

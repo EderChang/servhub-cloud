@@ -62,6 +62,22 @@ export interface TrainingCourseListItem {
   skills: string[];
   icon: string;
   color: string;
+  /** 卡片背景图附件 ID */
+  coverAttachmentId?: string | null;
+  /** 背景图裁剪参数：scale=缩放比例(100=原图)，offsetX/offsetY=裁剪偏移(px) */
+  coverCrop?: { scale?: number; offsetX?: number; offsetY?: number } | null;
+  /** 报名模式：open=自由报名 approval=需审核 closed=不开放 */
+  enrollmentMode?: 'open' | 'approval' | 'closed' | string;
+  /** 是否需要管理员审核后才可学习 */
+  requireApproval?: boolean;
+  /** 已通过报名的学员数 */
+  enrolledCount?: number;
+  /** 人数上限；null = 不限 */
+  maxEnrollments?: number | null;
+  /** 当前用户的报名状态：null=未报名 */
+  enrollmentStatus?: 'pending' | 'approved' | 'rejected' | 'cancelled' | null;
+  /** 当前用户是否已获准学习 */
+  canLearn?: boolean;
   lessonTotal: number;
   lessonDone: number;
   finished: boolean;
@@ -137,6 +153,22 @@ export interface TrainingCourseDetail {
   objectives: string[];
   icon: string;
   color: string;
+  /** 卡片背景图附件 ID */
+  coverAttachmentId?: string | null;
+  /** 背景图裁剪参数：scale=缩放比例(100=原图)，offsetX/offsetY=裁剪偏移(px) */
+  coverCrop?: { scale?: number; offsetX?: number; offsetY?: number } | null;
+  /** 报名模式：open=自由报名 approval=需审核 closed=不开放 */
+  enrollmentMode?: 'open' | 'approval' | 'closed' | string;
+  /** 是否需要管理员审核后才可学习 */
+  requireApproval?: boolean;
+  /** 已通过报名的学员数 */
+  enrolledCount?: number;
+  /** 人数上限；null = 不限 */
+  maxEnrollments?: number | null;
+  /** 当前用户的报名状态：null=未报名 */
+  enrollmentStatus?: 'pending' | 'approved' | 'rejected' | 'cancelled' | null;
+  /** 当前用户是否已获准学习 */
+  canLearn?: boolean;
   lessons: TrainingLessonItem[];
   finished: boolean;
 }
@@ -145,6 +177,8 @@ export interface TrainingQuestionItem {
   id: string;
   type: 'single' | 'judge' | 'fill' | string;
   stem: string;
+  /** 归属项目；null = 通用 */
+  projectId?: string | null;
   options: Array<{ key: string; text: string }>;
 }
 
@@ -332,6 +366,37 @@ export interface TrainingAdminDashboard {
   }>;
 }
 
+export interface TrainingAdminScenario {
+  id: string;
+  projectId?: string | null;
+  slug: string;
+  title: string;
+  intro: string;
+  difficulty: number;
+  customerName: string;
+  customerRole: string;
+  customerMood: string;
+  skillFocus: string[];
+  stageCount: number;
+  sortOrder: number;
+  status: string;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface TrainingAdminEnrollment {
+  id: string;
+  courseId: string;
+  userId: string;
+  userName: string;
+  /** pending=待审核 approved=已通过 rejected=已拒绝 cancelled=已取消 */
+  status: 'pending' | 'approved' | 'rejected' | 'cancelled' | string;
+  note: string;
+  reviewNote: string | null;
+  enrolledAt: string;
+  reviewedAt: string | null;
+}
+
 export interface TrainingAdminCourse {
   id: string;
   projectId?: string | null;
@@ -343,6 +408,15 @@ export interface TrainingAdminCourse {
   skills: string[];
   icon: string;
   color: string;
+  /** 卡片背景图附件 ID */
+  coverAttachmentId?: string | null;
+  /** 背景图裁剪参数：scale=缩放比例(100=原图)，offsetX/offsetY=裁剪偏移(px) */
+  coverCrop?: { scale?: number; offsetX?: number; offsetY?: number } | null;
+  /** 报名模式：open / approval / closed */
+  enrollmentMode?: string;
+  requireApproval?: boolean;
+  enrolledCount?: number;
+  maxEnrollments?: number | null;
   status: string;
   sortOrder: number;
   lessonCount: number;
@@ -664,6 +738,29 @@ export const trainingApi = {
 
   listCourses: () => request<TrainingCourseListItem[]>({ method: 'GET', url: '/training/courses' }),
   courseDetail: (id: string) => request<TrainingCourseDetail>({ method: 'GET', url: `/training/courses/${id}` }),
+  /** 报名课程 */
+  enrollCourse: (id: string, note?: string) =>
+    request<{ status: string; message: string }>({
+      method: 'POST',
+      url: `/training/courses/${id}/enroll`,
+      data: { note },
+    }),
+  /** 取消报名 */
+  cancelEnrollment: (id: string) =>
+    request<{ status: string }>({ method: 'POST', url: `/training/courses/${id}/cancel-enrollment` }),
+  /** 培训学院首页横幅背景（学员可见） */
+  homeBanner: () =>
+    request<{
+      attachmentId: string | null;
+      crop: { scale?: number; offsetX?: number; offsetY?: number } | null;
+    }>({ method: 'GET', url: '/training/home-banner' }),
+  /** 我的报名记录 */
+  myEnrollments: () =>
+    request<Array<{
+      id: string; courseId: string; status: string; note: string;
+      reviewNote: string | null; enrolledAt: string;
+      course: { id: string; title: string; icon: string; color: string; category: string; level: number } | null;
+    }>>({ method: 'GET', url: '/training/enrollments/mine' }),
   /** 解析课时播放地址：上传附件 / 直链 / m3u8 / 接口取址由后端统一处理 */
   lessonVideo: (lessonId: string) =>
     request<TrainingLessonPlayInfo>({ method: 'GET', url: `/training/lessons/${lessonId}/video` }),
@@ -748,10 +845,60 @@ export const trainingAdminApi = {
     color?: string;
     status?: string;
     projectId?: string | null;
+    /** 卡片背景图附件 ID */
+    coverAttachmentId?: string | null;
+    /** 报名模式：open=自由报名 approval=需审核 closed=不开放 */
+    enrollmentMode?: string;
+    /** 是否需要审核后才可学习 */
+    requireApproval?: boolean;
+    /** 人数上限 */
+    maxEnrollments?: number | null;
   }) => request<TrainingAdminCourse>({ method: 'PUT', url: '/training/admin/courses', data }),
   deleteCourse: (id: string) => request<{ deleted: boolean }>({ method: 'DELETE', url: `/training/admin/courses/${id}` }),
   batchCourses: (data: { ids: string[]; action: 'publish' | 'hide' | 'delete' | 'update'; category?: string; level?: number }) =>
     request<{ affected: number }>({ method: 'POST', url: '/training/admin/courses/batch', data }),
+
+  // ── 首页横幅背景 ──
+  getHomeBanner: () =>
+    request<{
+      attachmentId: string | null;
+      crop: { scale?: number; offsetX?: number; offsetY?: number } | null;
+    }>({ method: 'GET', url: '/training/admin/home-banner' }),
+  saveHomeBanner: (data: {
+    attachmentId?: string | null;
+    crop?: { scale?: number; offsetX?: number; offsetY?: number } | null;
+  }) => request({ method: 'PUT', url: '/training/admin/home-banner', data }),
+
+  // ── 实战演练场景管理 ──
+  listScenarios: (params?: { projectId?: string }) =>
+    request<TrainingAdminScenario[]>({ method: 'GET', url: '/training/admin/scenarios', params }),
+  upsertScenario: (data: {
+    id?: string; title: string; intro?: string; difficulty?: number;
+    customerName?: string; customerRole?: string; customerMood?: string;
+    skillFocus?: string[]; stages?: unknown[]; sortOrder?: number;
+    status?: string; projectId?: string | null;
+  }) => request<TrainingAdminScenario>({ method: 'PUT', url: '/training/admin/scenarios', data }),
+  deleteScenario: (id: string) =>
+    request<{ deleted: boolean }>({ method: 'DELETE', url: `/training/admin/scenarios/${id}` }),
+
+  // ── 报名管理 ──
+  /** 某门课的报名名单 */
+  listEnrollments: (courseId: string, status?: string) =>
+    request<TrainingAdminEnrollment[]>({
+      method: 'GET',
+      url: `/training/admin/courses/${courseId}/enrollments`,
+      params: status ? { status } : undefined,
+    }),
+  /** 审核报名：通过 / 拒绝 */
+  reviewEnrollment: (id: string, action: 'approve' | 'reject', reviewNote?: string) =>
+    request<{ id: string; status: string }>({
+      method: 'PUT',
+      url: `/training/admin/enrollments/${id}/review`,
+      data: { action, reviewNote },
+    }),
+  /** 批量审核报名 */
+  batchReviewEnrollments: (data: { ids: string[]; action: 'approve' | 'reject' }) =>
+    request<{ affected: number }>({ method: 'POST', url: '/training/admin/enrollments/batch-review', data }),
   upsertLesson: (data: {
     id?: string;
     courseId: string;

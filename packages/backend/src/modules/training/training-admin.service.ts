@@ -4,6 +4,9 @@ import { fromJsonString, toJsonString } from '../../common/utils';
 import { TrainingVideoService, type VideoConfig } from './training-video.service';
 import { ensureBadgeCatalog } from './training-seed.service';
 
+/** 培训学院首页横幅背景图的设置键 */
+const HOME_BANNER_KEY = 'training.home.banner';
+
 interface AuthUser {
   id: string;
   firstName?: string | null;
@@ -157,6 +160,12 @@ export class TrainingAdminService {
       skills: fromJsonString<string[]>(c.skills, []),
       icon: c.icon,
       color: c.color,
+      coverAttachmentId: c.coverAttachmentId,
+      coverCrop: c.coverCrop ? fromJsonString<Record<string, number>>(c.coverCrop, {}) : null,
+      enrollmentMode: c.enrollmentMode,
+      requireApproval: c.requireApproval,
+      enrolledCount: c.enrolledCount,
+      maxEnrollments: c.maxEnrollments,
       status: c.status,
       sortOrder: c.sortOrder,
       lessonCount: c.lessons.length,
@@ -191,6 +200,11 @@ export class TrainingAdminService {
       color?: string;
       status?: string;
       projectId?: string | null;
+      coverAttachmentId?: string | null;
+      coverCrop?: { scale?: number; offsetX?: number; offsetY?: number } | null;
+      enrollmentMode?: string;
+      requireApproval?: boolean;
+      maxEnrollments?: number | null;
     },
   ) {
     if (!body.title?.trim()) throw new BadRequestException('课程标题不能为空');
@@ -203,6 +217,11 @@ export class TrainingAdminService {
       skills: toJsonString(body.skills ?? []),
       icon: body.icon || '📚',
       color: body.color || '#1677ff',
+      coverAttachmentId: body.coverAttachmentId || null,
+      coverCrop: body.coverCrop ? toJsonString(body.coverCrop) : null,
+      enrollmentMode: body.enrollmentMode ?? 'open',
+      requireApproval: body.requireApproval ?? false,
+      maxEnrollments: body.maxEnrollments ?? null,
       status: body.status ?? 'published',
     };
     if (body.id) {
@@ -215,6 +234,126 @@ export class TrainingAdminService {
         createdById: user.id,
       },
     });
+  }
+
+  // ──────────────────── 首页横幅背景 ────────────────────
+
+  /** 培训学院首页顶部横幅的背景图配置（存在 Setting 表） */
+  async getHomeBanner(): Promise<{
+    attachmentId: string | null;
+    crop: { scale?: number; offsetX?: number; offsetY?: number } | null;
+  }> {
+    const row = await this.prisma.setting.findFirst({
+      where: { key: HOME_BANNER_KEY },
+    });
+    if (!row?.value) return { attachmentId: null, crop: null };
+    try {
+      const parsed = JSON.parse(row.value) as {
+        attachmentId?: string | null;
+        crop?: { scale?: number; offsetX?: number; offsetY?: number } | null;
+      };
+      return {
+        attachmentId: parsed.attachmentId ?? null,
+        crop: parsed.crop ?? null,
+      };
+    } catch {
+      return { attachmentId: null, crop: null };
+    }
+  }
+
+  /** 保存首页横幅背景图配置 */
+  async saveHomeBanner(body: {
+    attachmentId?: string | null;
+    crop?: { scale?: number; offsetX?: number; offsetY?: number } | null;
+  }) {
+    const value = JSON.stringify({
+      attachmentId: body.attachmentId ?? null,
+      crop: body.crop ?? null,
+    });
+    const existing = await this.prisma.setting.findFirst({
+      where: { key: HOME_BANNER_KEY },
+    });
+    if (existing) {
+      await this.prisma.setting.update({ where: { id: existing.id }, data: { value } });
+    } else {
+      await this.prisma.setting.create({ data: { key: HOME_BANNER_KEY, value, type: 'json' } });
+    }
+    return this.getHomeBanner();
+  }
+
+  // ──────────────────── 报名管理 ────────────────────
+
+  /** 某门课的报名名单 */
+  async listEnrollments(courseId: string, status?: string) {
+    const where: Record<string, unknown> = { courseId };
+    if (status && status !== 'all') where.status = status;
+    const rows = await this.prisma.trainingEnrollment.findMany({
+      where,
+      orderBy: [{ status: 'asc' }, { enrolledAt: 'desc' }],
+    });
+    return rows.map((r) => ({
+      id: r.id,
+      courseId: r.courseId,
+      userId: r.userId,
+      userName: r.userName,
+      status: r.status,
+      note: r.note,
+      reviewNote: r.reviewNote,
+      enrolledAt: r.enrolledAt,
+      reviewedAt: r.reviewedAt,
+    }));
+  }
+
+  /** 审核报名：通过 / 拒绝 */
+  async reviewEnrollment(
+    user: AuthUser,
+    id: string,
+    action: 'approve' | 'reject',
+    reviewNote?: string,
+  ) {
+    const enrollment = await this.prisma.trainingEnrollment.findUnique({
+      where: { id },
+    });
+    if (!enrollment) throw new NotFoundException('报名记录不存在');
+    const status = action === 'approve' ? 'approved' : 'rejected';
+    const wasApproved = enrollment.status === 'approved';
+    await this.prisma.trainingEnrollment.update({
+      where: { id },
+      data: {
+        status,
+        reviewNote: reviewNote?.trim() ?? '',
+        reviewedById: user.id,
+        reviewedAt: new Date(),
+        updatedAt: new Date(),
+      },
+    });
+    // 通过时把课程人数 +1；从已通过改为拒绝时 -1
+    if (status === 'approved' && !wasApproved) {
+      await this.prisma.trainingCourse.update({
+        where: { id: enrollment.courseId },
+        data: { enrolledCount: { increment: 1 } },
+      });
+    } else if (status === 'rejected' && wasApproved) {
+      await this.prisma.trainingCourse.update({
+        where: { id: enrollment.courseId },
+        data: { enrolledCount: { decrement: 1 } },
+      });
+    }
+    return { id, status };
+  }
+
+  /** 批量审核 */
+  async batchReviewEnrollments(
+    user: AuthUser,
+    body: { ids: string[]; action: 'approve' | 'reject' },
+  ) {
+    if (!body.ids?.length) throw new BadRequestException('请选择报名记录');
+    let affected = 0;
+    for (const id of body.ids) {
+      await this.reviewEnrollment(user, id, body.action);
+      affected += 1;
+    }
+    return { affected };
   }
 
   async deleteCourse(id: string) {
@@ -578,6 +717,79 @@ export class TrainingAdminService {
   }
 
   // ──────────────────── 试卷管理 ────────────────────
+
+  // ──────────────────── 演练场景管理 ────────────────────
+
+  /** 管理端场景列表（按项目筛选） */
+  async listScenarios(projectId?: string) {
+    const scope = adminProjectWhere(projectId);
+    const scenarios = await this.prisma.trainingScenario.findMany({
+      ...(scope ? { where: scope } : {}),
+      orderBy: [{ sortOrder: 'asc' }, { createdAt: 'asc' }],
+    });
+    return scenarios.map((s) => ({
+      id: s.id,
+      projectId: s.projectId,
+      slug: s.slug,
+      title: s.title,
+      intro: s.intro,
+      difficulty: s.difficulty,
+      customerName: s.customerName,
+      customerRole: s.customerRole,
+      customerMood: s.customerMood,
+      skillFocus: fromJsonString<string[]>(s.skillFocus, []),
+      stageCount: fromJsonString<unknown[]>(s.stages, []).length,
+      sortOrder: s.sortOrder,
+      status: s.status,
+      createdAt: s.createdAt,
+      updatedAt: s.updatedAt,
+    }));
+  }
+
+  /** 新增/更新演练场景 */
+  async upsertScenario(
+    user: AuthUser,
+    body: {
+      id?: string;
+      title: string;
+      intro?: string;
+      difficulty?: number;
+      customerName?: string;
+      customerRole?: string;
+      customerMood?: string;
+      skillFocus?: string[];
+      stages?: unknown[];
+      sortOrder?: number;
+      status?: string;
+      projectId?: string | null;
+    },
+  ) {
+    if (!body.title?.trim()) throw new BadRequestException('场景标题不能为空');
+    const data = {
+      projectId: body.projectId || null,
+      title: body.title.trim(),
+      intro: body.intro ?? '',
+      difficulty: body.difficulty ?? 2,
+      customerName: body.customerName ?? '',
+      customerRole: body.customerRole ?? '',
+      customerMood: body.customerMood ?? '',
+      skillFocus: toJsonString(body.skillFocus ?? []),
+      stages: toJsonString(body.stages ?? []),
+      sortOrder: body.sortOrder ?? 0,
+      status: body.status ?? 'published',
+    };
+    if (body.id) {
+      return this.prisma.trainingScenario.update({ where: { id: body.id }, data });
+    }
+    return this.prisma.trainingScenario.create({
+      data: { ...data, slug: `scenario-${Date.now()}` },
+    });
+  }
+
+  async deleteScenario(id: string) {
+    await this.prisma.trainingScenario.delete({ where: { id } });
+    return { deleted: true };
+  }
 
   async listExams(projectId?: string) {
     const scope = adminProjectWhere(projectId);
