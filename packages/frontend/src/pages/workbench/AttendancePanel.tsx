@@ -1,3 +1,4 @@
+import { ClockPanelIcon } from '../../components/ui/StatIcons';
 import { useState } from 'react';
 import { Avatar, Button, Empty, Progress, Segmented, Select, Tag, Tooltip } from 'antd';
 import { ArrowRightOutlined, LoginOutlined, TeamOutlined, UserOutlined } from '@ant-design/icons';
@@ -45,6 +46,7 @@ export default function AttendancePanel({
   return (
     <section className="wb-card">
       <div className="wb-card__head">
+        <span className="wb-card__head-icon"><ClockPanelIcon /></span>
         <span className="wb-card__title">考勤</span>
         <div className="wb-card__extra">
           {canSwitch ? (

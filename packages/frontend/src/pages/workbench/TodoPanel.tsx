@@ -1,3 +1,4 @@
+import { TodoPanelIcon } from '../../components/ui/StatIcons';
 import { Badge, Button, Checkbox, Segmented, Spin, Tag } from 'antd';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import {
@@ -145,7 +146,7 @@ export default function TodoPanel({ todos, loading }: TodoPanelProps) {
             flex: 'none',
             color: unfinished
               ? target > 1
-                ? '#fa8c16'
+                ? '#ea580c'
                 : 'var(--servhub-muted-foreground)'
               : 'var(--servhub-muted-foreground)',
           }}
@@ -167,6 +168,7 @@ export default function TodoPanel({ todos, loading }: TodoPanelProps) {
   return (
     <section className="wb-card">
       <div className="wb-card__head">
+        <span className="wb-card__head-icon"><TodoPanelIcon /></span>
         <span className="wb-card__title">我的待办</span>
         <div className="wb-card__extra">
           <Segmented
@@ -306,7 +308,7 @@ export default function TodoPanel({ todos, loading }: TodoPanelProps) {
               {taskCounts.done > 0 && (
                 <Badge
                   count={`${taskCounts.done} 已完成`}
-                  style={{ backgroundColor: '#52c41a' }}
+                  style={{ backgroundColor: '#059669' }}
                 />
               )}
             </>

@@ -32,13 +32,13 @@ interface LineChartProps {
 
 const DEFAULT_COLORS = [
   '#1677ff',
-  '#52c41a',
-  '#faad14',
-  '#722ed1',
-  '#13c2c2',
-  '#eb2f96',
-  '#fa541c',
-  '#2f54eb',
+  '#7c3aed',
+  '#ea580c',
+  '#059669',
+  '#e11d48',
+  '#4096ff',
+  '#a78bfa',
+  '#d97706',
 ];
 
 export default function LineChart({

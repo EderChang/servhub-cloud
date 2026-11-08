@@ -8,6 +8,7 @@ import 'dayjs/locale/zh-cn';
 import App from './App';
 import './styles/design-tokens.css';
 import './index.css';
+import './styles/app-overrides.css';
 import { useThemeStore, normalizeScheme, type ThemeScheme } from './stores/theme';
 import { settingsApi } from './api';
 import { echartsLightTheme, echartsDarkTheme } from './styles/echarts-theme';
@@ -34,7 +35,7 @@ const SERVHUB_FONT_FAMILY =
  * 否则会出现「antd 组件」与「CSS 变量驱动的手写样式」对不上的情况。
  */
 const MODERN_SCHEMES: Record<
-  'meta' | 'starbucks',
+  'meta',
   {
     light: {
       primary: string; info: string; success: string; warning: string; error: string;
@@ -54,9 +55,9 @@ const MODERN_SCHEMES: Record<
   meta: {
     light: {
       primary: '#0064e0', info: '#0064e0', success: '#31a24c', warning: '#f2a918', error: '#e41e3f',
-      bgBase: '#ffffff', text: '#1c1e21', border: '#ced0d4',
-      headerBg: '#ffffff', siderBg: '#ffffff', bodyBg: '#f1f4f7', footerBg: '#ffffff',
-      menuSelected: '#0064e0', menuHover: '#e5f1fd', menuHoverColor: '#0457cb', menuItem: '#1c1e21', menuSub: '#f1f4f7',
+      bgBase: '#fcfcfd', text: '#1c1e21', border: '#d6d9de',
+      headerBg: '#f4f5f7', siderBg: '#f4f5f7', bodyBg: '#eef0f3', footerBg: '#f4f5f7',
+      menuSelected: '#0064e0', menuHover: '#e5f1fd', menuHoverColor: '#0457cb', menuItem: '#1c1e21', menuSub: '#eceef1',
     },
     dark: {
       primary: '#0091ff', info: '#0091ff', success: '#45b862', warning: '#f7b928', error: '#f0435f',
@@ -67,25 +68,9 @@ const MODERN_SCHEMES: Record<
     // Meta：主行动按钮为 100px 胶囊，卡片 20px 大圆角
     radius: { base: 10, sm: 4, lg: 16, btn: 100, card: 20, overlay: 20 },
   },
-  starbucks: {
-    light: {
-      primary: '#00754a', info: '#006241', success: '#00754a', warning: '#fbbc05', error: '#c82014',
-      bgBase: '#f2f0eb', text: 'rgba(0, 0, 0, 0.87)', border: '#ded9d0',
-      headerBg: '#ffffff', siderBg: '#1e3932', bodyBg: '#f2f0eb', footerBg: '#ffffff',
-      menuSelected: '#00754a', menuHover: '#2b5148', menuHoverColor: '#d4e9e2', menuItem: 'rgba(255, 255, 255, 0.9)', menuSub: '#1e3932',
-    },
-    dark: {
-      primary: '#2f9e6f', info: '#4db58a', success: '#39b37f', warning: '#fbbc05', error: '#c82014',
-      bgBase: '#16211d', text: '#f2efe9', border: '#35473f',
-      headerBg: '#223330', siderBg: '#121b18', bodyBg: '#16211d', footerBg: '#223330',
-      menuSelected: '#2f9e6f', menuHover: '#1f3b33', menuHoverColor: '#a8d9c4', menuItem: '#e6e2da', menuSub: '#1f3b33',
-    },
-    // 50px 全胶囊按钮 + 12px 卡片，Starbucks 的标志性圆角
-    radius: { base: 10, sm: 6, lg: 14, btn: 50, card: 12, overlay: 16 },
-  },
 };
 
-function getModernTokens(scheme: 'meta' | 'starbucks', mode: 'light' | 'dark') {
+function getModernTokens(scheme: 'meta', mode: 'light' | 'dark') {
   const cfg = MODERN_SCHEMES[scheme];
   const c = mode === 'dark' ? cfg.dark : cfg.light;
   const isDark = mode === 'dark';
@@ -165,178 +150,117 @@ function getModernTokens(scheme: 'meta' | 'starbucks', mode: 'light' | 'dark') {
 function getThemeTokens(scheme: ThemeScheme, mode: 'light' | 'dark') {
   const isDark = mode === 'dark';
 
-  if (scheme === 'meta' || scheme === 'starbucks') {
-    return getModernTokens(scheme, mode);
+  // meta-glass 与 meta 共用同一套 Meta 配色令牌，差异只在 CSS 玻璃层
+  if (scheme === 'meta' || scheme === 'meta-glass') {
+    return getModernTokens('meta', mode);
   }
 
-  if (scheme === 'current') {
-    return {
-      algorithm: isDark ? theme.darkAlgorithm : theme.defaultAlgorithm,
-      token: {
-        colorPrimary: isDark ? '#fc2c50' : '#4285f4',
-        colorInfo: isDark ? '#0065fd' : '#4285f4',
-        colorSuccess: '#34a853',
-        colorWarning: '#fbbc05',
-        colorError: isDark ? '#ef4444' : '#ea4335',
-        borderRadius: 8,
-        borderRadiusSM: 4,
-        borderRadiusLG: 12,
-        fontFamily: SERVHUB_FONT_FAMILY,
-        fontSize: 14,
-        colorBgBase: isDark ? '#161616' : '#ffffff',
-        colorTextBase: isDark ? '#eff1f4' : '#0e1115',
-        colorBorder: isDark ? '#2a2a2a' : '#ebebeb',
-      },
-      components: {
-        Layout: {
-          headerBg: isDark ? '#1d1d1c' : '#ffffff',
-          headerHeight: 56,
-          headerPadding: '0 16px',
-          siderBg: isDark ? '#171717' : '#f0f6ff',
-          bodyBg: isDark ? '#161616' : '#f5f5f5',
-          footerBg: isDark ? '#1d1d1c' : '#ffffff',
-        },
-        Menu: {
-          darkItemBg: isDark ? '#171717' : '#f0f6ff',
-          darkSubMenuItemBg: isDark ? '#1d1d1c' : '#e6effd',
-          darkItemSelectedBg: isDark ? '#0065fd' : '#4285f4',
-          darkItemSelectedColor: '#ffffff',
-          darkItemHoverBg: isDark ? '#2a2a2a' : '#dbeafe',
-          darkItemHoverColor: isDark ? '#eff1f4' : '#003e8f',
-          darkItemColor: isDark ? '#e5e5e5' : '#0e1115',
-          darkSubMenuItemSelectedColor: '#ffffff',
-          darkSubMenuItemSelectedBg: isDark ? '#0065fd' : '#4285f4',
-          darkSubMenuItemColor: isDark ? '#eff1f4' : '#0e1115',
-          darkSubMenuItemHoverColor: isDark ? '#eff1f4' : '#003e8f',
-          darkSubMenuItemHoverBg: isDark ? '#2a2a2a' : '#dbeafe',
-          darkItemActiveBg: isDark ? '#1a3c7e' : '#2563eb',
-        },
-        Card: {
-          borderRadiusLG: 12,
-          borderRadius: 12,
-          colorBorderSecondary: isDark ? '#2a2a2a' : '#ebebeb',
-        },
-        Button: {
-          borderRadius: 8,
-          borderRadiusLG: 12,
-        },
-        Table: {
-          borderRadius: 8,
-          borderRadiusLG: 12,
-          headerBg: 'var(--servhub-muted)',
-          headerColor: 'var(--servhub-foreground)',
-          rowHoverBg: 'var(--servhub-sidebar-accent)',
-        },
-        Input: {
-          borderRadius: 8,
-          colorBorder: isDark ? '#404040' : '#e2e3e4',
-        },
-        Select: {
-          borderRadius: 8,
-        },
-        DatePicker: {
-          borderRadius: 8,
-        },
-        Modal: {
-          borderRadiusLG: 16,
-        },
-        Drawer: {
-          borderRadiusLG: 16,
-        },
-        Tabs: {
-          borderRadius: 8,
-        },
-        Tag: {
-          borderRadiusSM: 4,
-        },
-      },
-    };
-  }
-
-  // original — 经典 Ant Design 风格
+  // 原主题（默认）：经典蓝主色 + 中性灰白画布 + 常规实体卡片
   return {
     algorithm: isDark ? theme.darkAlgorithm : theme.defaultAlgorithm,
     token: {
-      colorPrimary: '#1677ff',
-      colorInfo: '#1677ff',
-      colorSuccess: '#52c41a',
-      colorWarning: '#faad14',
-      colorError: '#f5222d',
-      borderRadius: 6,
-      borderRadiusSM: 4,
-      borderRadiusLG: 8,
+      colorPrimary: isDark ? '#4096ff' : '#1677ff',
+      colorInfo: isDark ? '#4096ff' : '#1677ff',
+      colorSuccess: isDark ? '#34d399' : '#059669',
+      colorWarning: isDark ? '#fbbf24' : '#d97706',
+      colorError: isDark ? '#f87171' : '#dc2626',
+      borderRadius: 10,
+      borderRadiusSM: 6,
+      borderRadiusLG: 14,
       fontFamily: SERVHUB_FONT_FAMILY,
       fontSize: 14,
-      colorBgBase: isDark ? '#141414' : '#ffffff',
-      colorTextBase: isDark ? 'rgba(255, 255, 255, 0.85)' : 'rgba(0, 0, 0, 0.88)',
-      colorBorder: isDark ? '#424242' : '#d9d9d9',
+      colorBgBase: isDark ? '#191d23' : '#ffffff',
+      colorTextBase: isDark ? '#e9edf1' : '#1f2937',
+      colorBorder: isDark ? '#2b3139' : '#e1e4e8',
+      colorBgLayout: isDark ? '#101317' : '#f4f5f7',
+      colorFillSecondary: isDark ? '#22272e' : '#eceef1',
+      wireframe: false,
     },
     components: {
       Layout: {
-        headerBg: isDark ? '#141414' : '#ffffff',
-        headerHeight: 56,
-        headerPadding: '0 16px',
-        siderBg: '#001529',
-        bodyBg: isDark ? '#000000' : '#f0f2f5',
-        footerBg: isDark ? '#141414' : '#ffffff',
+        headerBg: isDark ? '#191d23' : '#ffffff',
+        headerHeight: 60,
+        headerPadding: '0 20px',
+        siderBg: isDark ? '#13171c' : '#ffffff',
+        bodyBg: isDark ? '#101317' : '#f4f5f7',
+        footerBg: isDark ? '#191d23' : '#ffffff',
       },
-      Menu: {
-        darkItemBg: '#001529',
-        darkSubMenuItemBg: '#000c17',
-        darkItemSelectedBg: '#1677ff',
-        darkItemSelectedColor: '#ffffff',
-        darkItemHoverBg: '#1890ff',
-        darkItemHoverColor: '#ffffff',
-        // 原主题侧边栏是近黑的 #001529：白字用 0.85 不透明度时
-        // 实际落在 #d9d9d9 附近，14px 常规字重下会显得发灰、笔画薄。
-        // 提到 0.92 并显式指定子项/分组标题（antd 默认值未定义会继承到更弱的色），
-        // 保证菜单在任何层级都有足够对比度。
-        darkItemColor: 'rgba(255, 255, 255, 0.92)',
-        darkGroupTitleColor: 'rgba(255, 255, 255, 0.92)',
-        darkSubMenuItemColor: 'rgba(255, 255, 255, 0.92)',
-        darkSubMenuItemSelectedColor: '#ffffff',
-        darkSubMenuItemSelectedBg: '#1677ff',
-        darkSubMenuItemHoverColor: '#ffffff',
-        darkSubMenuItemHoverBg: '#000c17',
-        darkItemActiveBg: '#1677ff',
-      },
+      Menu: isDark
+        ? {
+            darkItemBg: '#13171c',
+            darkSubMenuItemBg: '#191d23',
+            darkItemSelectedBg: '#4096ff',
+            darkItemSelectedColor: '#ffffff',
+            darkItemHoverBg: '#232a32',
+            darkItemHoverColor: '#91caff',
+            darkItemColor: '#e9edf1',
+            darkSubMenuItemSelectedColor: '#ffffff',
+            darkSubMenuItemSelectedBg: '#4096ff',
+            darkSubMenuItemColor: '#e9edf1',
+            darkSubMenuItemHoverColor: '#91caff',
+            darkSubMenuItemHoverBg: '#232a32',
+            darkItemActiveBg: '#4096ff',
+          }
+        : {
+            itemBg: 'transparent',
+            subMenuItemBg: 'transparent',
+            /* 选中态仍用主色识别，其余一律中性灰白 */
+            itemSelectedBg: '#e6f4ff',
+            itemSelectedColor: '#1677ff',
+            itemHoverBg: '#f4f5f7',
+            itemHoverColor: '#1f2937',
+            itemColor: '#1f2937',
+            subMenuItemSelectedColor: '#1677ff',
+            subMenuItemSelectedBg: '#e6f4ff',
+            subMenuItemColor: '#1f2937',
+            subMenuItemHoverColor: '#1f2937',
+            subMenuItemHoverBg: '#f4f5f7',
+            itemActiveBg: '#e6f4ff',
+            groupTitleColor: '#5f6a76',
+          },
       Card: {
-        borderRadiusLG: 8,
-        borderRadius: 6,
-        colorBorderSecondary: isDark ? '#303030' : '#f0f0f0',
+        borderRadiusLG: 14,
+        borderRadius: 12,
+        colorBorderSecondary: isDark ? '#2b3139' : '#e1e4e8',
+        boxShadowTertiary: 'var(--servhub-shadow)',
       },
       Button: {
-        borderRadius: 6,
-        borderRadiusLG: 8,
+        borderRadius: 10,
+        borderRadiusLG: 12,
+        controlHeight: 38,
+        fontWeight: 500,
       },
       Table: {
-        borderRadius: 6,
-        borderRadiusLG: 8,
-        headerBg: isDark ? '#1d1d1d' : '#fafafa',
-        headerColor: isDark ? 'rgba(255, 255, 255, 0.85)' : 'rgba(0, 0, 0, 0.88)',
-        rowHoverBg: isDark ? '#1f1f1f' : '#fafafa',
+        borderRadius: 10,
+        borderRadiusLG: 14,
+        headerBg: 'var(--servhub-muted)',
+        headerColor: 'var(--servhub-foreground)',
+        rowHoverBg: 'var(--servhub-sidebar-accent)',
+        headerSplitColor: 'transparent',
       },
       Input: {
-        borderRadius: 6,
-        colorBorder: isDark ? '#424242' : '#d9d9d9',
+        borderRadius: 10,
+        colorBorder: isDark ? '#2b3139' : '#e1e4e8',
+        controlHeight: 38,
       },
       Select: {
-        borderRadius: 6,
+        borderRadius: 10,
+        controlHeight: 38,
       },
       DatePicker: {
-        borderRadius: 6,
+        borderRadius: 10,
       },
       Modal: {
-        borderRadiusLG: 8,
+        borderRadiusLG: 16,
       },
       Drawer: {
-        borderRadiusLG: 8,
+        borderRadiusLG: 16,
       },
       Tabs: {
-        borderRadius: 6,
+        borderRadius: 10,
       },
       Tag: {
-        borderRadiusSM: 4,
+        borderRadiusSM: 6,
       },
     },
   };
@@ -346,7 +270,9 @@ function getThemeTokens(scheme: ThemeScheme, mode: 'light' | 'dark') {
 function Root() {
   const mode = useThemeStore((state) => state.mode);
   const scheme = useThemeStore((state) => state.scheme);
+  const svgIconsEnabled = useThemeStore((state) => state.svgIconsEnabled);
   const setScheme = useThemeStore((state) => state.setScheme);
+  const setSvgIconsEnabled = useThemeStore((state) => state.setSvgIconsEnabled);
   const [themeReady, setThemeReady] = useState(false);
 
   useEffect(() => {
@@ -357,6 +283,11 @@ function Root() {
     document.documentElement.dataset.scheme = scheme;
   }, [scheme]);
 
+  // 全站 SVG 图标开关：由管理员在设置中配置、对所有登录用户（含登录页）生效
+  useEffect(() => {
+    document.documentElement.dataset.svgIcons = svgIconsEnabled ? 'on' : 'off';
+  }, [svgIconsEnabled]);
+
   useEffect(() => {
     let active = true;
     settingsApi
@@ -364,6 +295,8 @@ function Root() {
       .then((res) => {
         if (!active) return;
         setScheme(normalizeScheme(res?.scheme));
+        // 旧服务端 / 旧数据没有该字段时按开启处理
+        setSvgIconsEnabled(res?.svgIconsEnabled !== false);
       })
       .catch(() => {
         // 离线或权限失败时保持本地缓存方案
@@ -374,7 +307,7 @@ function Root() {
     return () => {
       active = false;
     };
-  }, [setScheme]);
+  }, [setScheme, setSvgIconsEnabled]);
 
   const themeToken = getThemeTokens(scheme, mode);
 

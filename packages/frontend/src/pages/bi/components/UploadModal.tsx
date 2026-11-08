@@ -407,7 +407,7 @@ export default function UploadModal({
               }}
             >
               <Title level={5} style={{ margin: 0 }}>
-                <FileExcelOutlined style={{ color: '#52c41a' }} /> 解析预览
+                <FileExcelOutlined style={{ color: '#059669' }} /> 解析预览
               </Title>
               <Space size="small">
                 <Tag>{previewData.fileName}</Tag>

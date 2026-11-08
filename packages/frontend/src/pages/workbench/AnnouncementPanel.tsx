@@ -1,3 +1,4 @@
+import { BellPanelIcon } from '../../components/ui/StatIcons';
 import { Badge, Button, Drawer, Empty, Tag, Tooltip, message } from 'antd';
 import { CheckOutlined, PlusOutlined, SettingOutlined } from '@ant-design/icons';
 import { useState } from 'react';
@@ -88,6 +89,7 @@ export default function AnnouncementPanel({
   return (
     <section className="wb-card">
       <div className="wb-card__head">
+        <span className="wb-card__head-icon"><BellPanelIcon /></span>
         <span className="wb-card__title">通知动态</span>
         {unread > 0 && (
           <Badge count={unread} size="small" style={{ backgroundColor: 'var(--servhub-error, #ea4335)' }} />

@@ -264,10 +264,10 @@ export default function GuideDesign() {
                     cursor: 'grab',
                     background: 'var(--servhub-card, #fff)',
                     border: `1px solid ${
-                      active ? 'rgba(22,119,255,0.6)' : 'var(--servhub-border, #eee)'
+                      active ? 'rgba(22, 119, 255,0.6)' : 'var(--servhub-border, #eee)'
                     }`,
                     boxShadow: overIndex === index && dragging !== null
-                      ? '0 0 0 2px rgba(22,119,255,0.35)'
+                      ? '0 0 0 2px rgba(22, 119, 255,0.35)'
                       : 'none',
                     opacity: dragging === index ? 0.5 : 1,
                   }}

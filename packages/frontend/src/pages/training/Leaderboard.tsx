@@ -5,7 +5,7 @@ import { CrownFilled, FireOutlined } from '@ant-design/icons';
 import { trainingApi, type TrainingLeaderboardItem } from '../../api';
 import { LevelTag } from './shared';
 
-const TOP_COLORS = ['#faad14', '#bfbfbf', '#d48806'];
+const TOP_COLORS = ['#d97706', '#bfbfbf', '#d48806'];
 
 export default function Leaderboard() {
   const [list, setList] = useState<TrainingLeaderboardItem[] | null>(null);

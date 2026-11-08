@@ -96,7 +96,7 @@ const BUILTIN_DASHBOARDS: BiDashboardDefinition[] = [
     name: '客服看板',
     description: '客服服务与转化指标',
     icon: 'customer-service',
-    color: '#52c41a',
+    color: '#059669',
     primaryMetric: 'orders',
     metrics: [],
     isActive: true,

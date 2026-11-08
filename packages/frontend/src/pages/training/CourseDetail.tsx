@@ -365,7 +365,7 @@ export default function CourseDetail() {
               }}
             >
               {l.done
-                ? <CheckCircleOutlined style={{ color: '#52c41a', fontSize: 16 }} />
+                ? <CheckCircleOutlined style={{ color: '#059669', fontSize: 16 }} />
                 : <span style={{ width: 16, textAlign: 'center', color: '#8c8c8c' }}>{i + 1}</span>}
               <div style={{ flex: 1, minWidth: 0 }}>
                 <div style={{
@@ -525,7 +525,7 @@ export default function CourseDetail() {
                       <CheckOutlined /> 已完成 · {active.xpReward} XP
                     </Tag>
                     {isLast && course.finished && (
-                      <span style={{ color: '#52c41a', alignSelf: 'center' }}>已完成本课程，继续加油！</span>
+                      <span style={{ color: '#059669', alignSelf: 'center' }}>已完成本课程，继续加油！</span>
                     )}
                   </div>
                 ) : (

@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import { Alert, Button, Card, Radio, Space, Spin, Typography, message } from 'antd';
+import { Button, Card, Radio, Space, Spin, Switch, Typography, message } from 'antd';
 import { SaveOutlined } from '@ant-design/icons';
 import { settingsApi, type ThemeScheme } from '../../api';
 import { useThemeStore, normalizeScheme } from '../../stores/theme';
@@ -7,36 +7,17 @@ import { useAuthStore } from '../../stores/auth';
 
 const { Title, Text } = Typography;
 
-const SCHEME_OPTIONS: { value: ThemeScheme; label: string; desc: string; swatch: string }[] = [
-  {
-    value: 'original',
-    label: '原主题',
-    desc: '经典 Ant Design 风格，蓝色主色 + 传统侧边栏',
-    swatch: '#1677ff',
-  },
-  {
-    value: 'current',
-    label: '现有主题',
-    desc: 'Google 设计系统风格，现代仪表盘 + 轻量卡片',
-    swatch: '#4285f4',
-  },
-  {
-    value: 'meta',
-    label: 'Meta',
-    desc: '饱和钴蓝 + 纯黑胶囊主按钮，大圆角、重字重',
-    swatch: '#0064e0',
-  },
-  {
-    value: 'starbucks',
-    label: 'Starbucks',
-    desc: '暖奶油画布 + 四层大地绿，深绿侧边栏与 50px 胶囊按钮',
-    swatch: '#00754a',
-  },
+const SCHEME_OPTIONS: { value: ThemeScheme; label: string; swatch: string }[] = [
+  { value: 'original', label: '原主题（默认）', swatch: '#1677ff' },
+  { value: 'meta', label: 'Meta', swatch: '#0064e0' },
+  { value: 'meta-glass', label: 'Meta 液态玻璃', swatch: '#0064e0' },
 ];
 
 export default function ThemeSettingsPanel() {
   const scheme = useThemeStore((state) => state.scheme);
   const setScheme = useThemeStore((state) => state.setScheme);
+  const svgIconsEnabled = useThemeStore((state) => state.svgIconsEnabled);
+  const setSvgIconsEnabled = useThemeStore((state) => state.setSvgIconsEnabled);
   const hasPermission = useAuthStore((state) => state.hasPermission);
   const canUpdate = hasPermission('Setting', 'update');
 
@@ -45,6 +26,9 @@ export default function ThemeSettingsPanel() {
   // 保存按钮的 current === scheme 判断会永远成立，按钮一直是禁用态。
   const [current, setCurrent] = useState<ThemeScheme>(scheme);
   const [saved, setSaved] = useState<ThemeScheme>(scheme);
+  // 图标开关同样区分「预览值」与「服务端已保存值」
+  const [iconsEnabled, setIconsEnabled] = useState<boolean>(svgIconsEnabled);
+  const [savedIconsEnabled, setSavedIconsEnabled] = useState<boolean>(svgIconsEnabled);
   const [loading, setLoading] = useState(false);
   const [saving, setSaving] = useState(false);
 
@@ -56,9 +40,13 @@ export default function ThemeSettingsPanel() {
       .then((res) => {
         if (!active) return;
         const serverScheme = normalizeScheme(res?.scheme);
+        const serverIconsEnabled = res?.svgIconsEnabled !== false;
         setCurrent(serverScheme);
         setSaved(serverScheme);
         setScheme(serverScheme);
+        setIconsEnabled(serverIconsEnabled);
+        setSavedIconsEnabled(serverIconsEnabled);
+        setSvgIconsEnabled(serverIconsEnabled);
       })
       .catch(() => {
         message.error('加载主题设置失败');
@@ -69,15 +57,19 @@ export default function ThemeSettingsPanel() {
     return () => {
       active = false;
     };
-  }, [setScheme]);
+  }, [setScheme, setSvgIconsEnabled]);
+
+  const hasChanges = current !== saved || iconsEnabled !== savedIconsEnabled;
 
   const handleSave = async () => {
     setSaving(true);
     try {
-      await settingsApi.updateTheme({ scheme: current });
+      await settingsApi.updateTheme({ scheme: current, svgIconsEnabled: iconsEnabled });
       setScheme(current);
       setSaved(current);
-      message.success('主题方案已保存，已对所有用户生效');
+      setSvgIconsEnabled(iconsEnabled);
+      setSavedIconsEnabled(iconsEnabled);
+      message.success('主题设置已保存，已对所有用户生效');
     } catch (err) {
       const error = err as { message?: string };
       message.error(error.message ?? '保存失败');
@@ -89,17 +81,8 @@ export default function ThemeSettingsPanel() {
   return (
     <div>
       <div style={{ marginBottom: 16 }}>
-        <Title level={5} style={{ margin: 0 }}>主题方案</Title>
-        <Text type="secondary">切换后自动对所有登录用户生效</Text>
+        <Title level={5} style={{ margin: 0 }}>外观设置</Title>
       </div>
-
-      <Alert
-        type="info"
-        showIcon
-        message="全员生效"
-        description="主题方案由管理员统一设置，保存后立即应用于所有用户（包括登录页）。普通用户无法修改。"
-        style={{ marginBottom: 16 }}
-      />
 
       <Spin spinning={loading}>
         <Card>
@@ -120,38 +103,54 @@ export default function ThemeSettingsPanel() {
                   value={option.value}
                   style={{
                     display: 'flex',
-                    alignItems: 'flex-start',
+                    alignItems: 'center',
                     gap: 8,
-                    padding: '12px 16px',
+                    padding: '10px 16px',
                     border: '1px solid var(--servhub-border)',
                     borderRadius: 'var(--servhub-radius)',
                     width: '100%',
                   }}
                 >
-                  <div style={{ display: 'flex', alignItems: 'flex-start', gap: 10, width: '100%' }}>
+                  <div style={{ display: 'flex', alignItems: 'center', gap: 10, width: '100%' }}>
                     <span
                       style={{
                         width: 10,
                         height: 10,
-                        marginTop: 6,
                         borderRadius: '50%',
                         background: option.swatch,
                         flex: '0 0 10px',
                       }}
                     />
-                    <div>
-                      <Text strong>{option.label}</Text>
-                      <div>
-                        <Text type="secondary" style={{ fontSize: 12 }}>
-                          {option.desc}
-                        </Text>
-                      </div>
-                    </div>
+                    <Text strong>{option.label}</Text>
                   </div>
                 </Radio>
               ))}
             </Space>
           </Radio.Group>
+
+          <div
+            style={{
+              marginTop: 20,
+              padding: '12px 16px',
+              border: '1px solid var(--servhub-border)',
+              borderRadius: 'var(--servhub-radius)',
+              display: 'flex',
+              alignItems: 'center',
+              justifyContent: 'space-between',
+              gap: 16,
+            }}
+          >
+            <Text strong>显示 SVG 图标</Text>
+            <Switch
+              checked={iconsEnabled}
+              disabled={!canUpdate}
+              onChange={(checked) => {
+                setIconsEnabled(checked);
+                // 切换即预览：本地立刻生效，点保存才对全员生效
+                setSvgIconsEnabled(checked);
+              }}
+            />
+          </div>
 
           <div
             style={{
@@ -165,18 +164,18 @@ export default function ThemeSettingsPanel() {
             <Text type="secondary" style={{ fontSize: 12 }}>
               {!canUpdate
                 ? '当前账号没有修改主题的权限'
-                : current === saved
-                  ? '当前方案已保存'
+                : !hasChanges
+                  ? '当前设置已保存'
                   : '已切换预览，保存后对所有用户生效'}
             </Text>
             <Button
               type="primary"
               icon={<SaveOutlined />}
               loading={saving}
-              disabled={!canUpdate || current === saved}
+              disabled={!canUpdate || !hasChanges}
               onClick={handleSave}
             >
-              保存主题方案
+              保存主题设置
             </Button>
           </div>
         </Card>

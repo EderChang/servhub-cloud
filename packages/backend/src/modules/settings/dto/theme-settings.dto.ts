@@ -1,17 +1,26 @@
 import { ApiProperty } from '@nestjs/swagger';
-import { IsIn, IsOptional } from 'class-validator';
+import { IsBoolean, IsIn, IsOptional } from 'class-validator';
 
-export type ThemeScheme = 'original' | 'current' | 'meta' | 'starbucks';
+/** 三套方案：原主题（默认）、Meta、Meta 液态玻璃 */
+export type ThemeScheme = 'original' | 'meta' | 'meta-glass';
 
-export const THEME_SCHEME_VALUES: ThemeScheme[] = ['original', 'current', 'meta', 'starbucks'];
+export const THEME_SCHEME_VALUES: ThemeScheme[] = ['original', 'meta', 'meta-glass'];
 
 export class ThemeSettingsDto {
   @ApiProperty({
     description: '主题方案',
     enum: THEME_SCHEME_VALUES,
-    default: 'current',
+    default: 'original',
   })
   @IsIn(THEME_SCHEME_VALUES)
   @IsOptional()
-  scheme: ThemeScheme = 'current';
+  scheme: ThemeScheme = 'original';
+
+  @ApiProperty({
+    description: '是否显示全站 SVG 图标（关闭后隐藏所有界面图标）',
+    default: true,
+  })
+  @IsBoolean()
+  @IsOptional()
+  svgIconsEnabled: boolean = true;
 }

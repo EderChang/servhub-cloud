@@ -89,7 +89,7 @@ export default function CourseList() {
                   height: 96,
                   borderRadius: '8px 8px 0 0',
                   // 上传了背景图就用背景图（等比 cover 铺满 + 管理员裁剪参数），否则回退到主题色渐变
-                  background: bg ? 'transparent' : `linear-gradient(135deg, ${c.color || '#1677ff'} 0%, #69b1ff 100%)`,
+                  background: bg ? 'transparent' : `linear-gradient(135deg, ${c.color || '#1677ff'} 0%, #67e8f9 100%)`,
                   display: 'flex',
                   alignItems: 'center',
                   padding: '0 18px',

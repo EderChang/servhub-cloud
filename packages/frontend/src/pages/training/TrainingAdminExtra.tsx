@@ -479,7 +479,7 @@ export function CommentTab() {
   const columns: ColumnsType<TrainingCourseCommentItem> = [
     { title: '课程', dataIndex: 'courseTitle', width: 200, ellipsis: true },
     { title: '学员', dataIndex: 'authorName', width: 120 },
-    { title: '评分', dataIndex: 'rating', width: 120, render: (v: number) => <span style={{ color: '#faad14' }}>{'★'.repeat(v)}{'☆'.repeat(5 - v)}</span> },
+    { title: '评分', dataIndex: 'rating', width: 120, render: (v: number) => <span style={{ color: '#d97706' }}>{'★'.repeat(v)}{'☆'.repeat(5 - v)}</span> },
     { title: '内容', dataIndex: 'body', ellipsis: true },
     {
       title: '回复',
@@ -527,7 +527,7 @@ export function CommentTab() {
             <Card size="small" style={{ marginBottom: 12, background: 'var(--ant-color-fill-tertiary, #fafafa)' }}>
               <div style={{ marginBottom: 4 }}>
                 <b>{replyTarget.authorName}</b>
-                <span style={{ color: '#faad14', marginInlineStart: 8 }}>{'★'.repeat(replyTarget.rating)}</span>
+                <span style={{ color: '#d97706', marginInlineStart: 8 }}>{'★'.repeat(replyTarget.rating)}</span>
               </div>
               <Typography.Paragraph style={{ marginBottom: 0 }} ellipsis={{ rows: 4 }}>{replyTarget.body}</Typography.Paragraph>
             </Card>

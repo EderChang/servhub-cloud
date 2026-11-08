@@ -14,6 +14,7 @@ import {
   type WorkbenchTodos,
 } from '../../api';
 import { useAuthStore } from '../../stores/auth';
+import StatCard from '../../components/ui/StatCard';
 import ProfileHero from './ProfileHero';
 import TodoPanel from './TodoPanel';
 import AttendancePanel from './AttendancePanel';
@@ -257,6 +258,13 @@ export default function Workbench() {
     await Promise.all([loadHr(), loadAttendance(scope, departmentId)]);
   };
 
+  const pendingTickets = todos?.tickets.total ?? 0;
+  const overdueTickets = todos?.tickets.overdue ?? 0;
+  const pendingApprovals = todos?.approvals.total ?? 0;
+  const attendanceRate = attendance?.self.month.attendanceRate ?? null;
+  const lateDays = attendance?.self.month.lateDays ?? 0;
+  const pendingSchedules = schedules.filter((item) => !item.done).length;
+
   return (
     <div className="wb-page">
       <ProfileHero
@@ -272,6 +280,38 @@ export default function Workbench() {
         }
       />
 
+      <div className="wb-overview servhub-fade-up">
+        <StatCard
+          title="待办工单"
+          value={pendingTickets}
+          suffix="单"
+          loading={todosLoading || (loading && !todos)}
+          trend={overdueTickets > 0 ? `逾期 ${overdueTickets} 单` : '无逾期'}
+          onClick={() => navigate('/tickets')}
+        />
+        <StatCard
+          title="待我审批"
+          value={pendingApprovals}
+          suffix="项"
+          loading={todosLoading || (loading && !todos)}
+          trend={pendingApprovals > 0 ? '等待处理' : '全部已处理'}
+          onClick={() => navigate('/approval')}
+        />
+        <StatCard
+          title="本月出勤率"
+          value={attendanceRate != null ? attendanceRate : '—'}
+          suffix={attendanceRate != null ? '%' : ''}
+          loading={attendanceLoading || (loading && !attendance)}
+          trend={lateDays > 0 ? `迟到 ${lateDays} 天` : '无迟到'}
+        />
+        <StatCard
+          title="我的日程"
+          value={schedules.length}
+          suffix="项"
+          loading={loading && schedules.length === 0}
+          trend={pendingSchedules > 0 ? `待完成 ${pendingSchedules} 项` : '全部完成'}
+        />
+      </div>
 
       <div className="wb-grid">
         {/* 第一排：考勤 + 日程 */}

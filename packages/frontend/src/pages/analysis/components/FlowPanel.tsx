@@ -56,7 +56,7 @@ export default function FlowPanel({ queryParams, refreshKey, viewMode = "all" }:
       series: [
         {
           type: 'bar',
-          itemStyle: { color: '#722ed1', borderRadius: [4, 4, 0, 0] },
+          itemStyle: { color: '#7c3aed', borderRadius: [4, 4, 0, 0] },
           barMaxWidth: 40,
           data: rows.map((r) => r.avgMins),
         },
@@ -153,9 +153,9 @@ export default function FlowPanel({ queryParams, refreshKey, viewMode = "all" }:
         : 0;
     const kpiCards = [
       { title: "在岗人数", value: agentList.length, color: "#1677ff" },
-      { title: "累计已解决", value: agentList.reduce((s, a) => s + a.resolved, 0), color: "#52c41a" },
-      { title: "人均解决时长", value: formatMinutes(avgResolve), color: "#722ed1" },
-      { title: "优秀员工", value: topAgents.map((a) => a.userName).filter(Boolean).join(" / ") || "-", color: "#fa8c16" },
+      { title: "累计已解决", value: agentList.reduce((s, a) => s + a.resolved, 0), color: "#059669" },
+      { title: "人均解决时长", value: formatMinutes(avgResolve), color: "#7c3aed" },
+      { title: "优秀员工", value: topAgents.map((a) => a.userName).filter(Boolean).join(" / ") || "-", color: "#ea580c" },
     ];
     return (
       <ErrorBoundary>

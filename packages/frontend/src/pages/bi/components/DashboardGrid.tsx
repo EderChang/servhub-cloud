@@ -135,7 +135,7 @@ const snapToGrid = (value: number): number => {
 };
 
 const WIDGET_MIN_SIZE: Record<WidgetType, { w: number; h: number }> = {
-  kpi: { w: 8, h: 5 },
+  kpi: { w: 12, h: 5 },
   line: { w: 12, h: 6 },
   bar: { w: 12, h: 6 },
   horizontalBar: { w: 12, h: 6 },
@@ -145,14 +145,26 @@ const WIDGET_MIN_SIZE: Record<WidgetType, { w: number; h: number }> = {
   table: { w: 16, h: 8 },
 };
 
+/**
+ * KPI 卡片固定尺寸：48 列网格下 w=12 即 1/4 宽，四张一排等高。
+ * 历史看板里被拖成各种宽高的 KPI 卡片会在加载时被归一化，
+ * 从而解决「卡片大小不一致」。其他图表类型仍可自由拖拽调整。
+ */
+export const KPI_FIXED_SIZE = { w: 12, h: 5 } as const;
+const isFixedSizeWidget = (type: WidgetType): boolean => type === 'kpi';
+
 function clampWidget(widget: DashboardWidgetConfig): DashboardWidgetConfig {
   const minSize = WIDGET_MIN_SIZE[widget.type] ?? { w: MIN_W, h: MIN_H };
   const rawWidth = Number.isFinite(widget.w) ? widget.w : minSize.w;
   const rawHeight = Number.isFinite(widget.h) ? widget.h : minSize.h;
   const rawX = Number.isFinite(widget.x) ? widget.x : 0;
   const rawY = Number.isFinite(widget.y) ? widget.y : 0;
-  const width = Math.min(GRID_COLS, Math.max(minSize.w, snapToGrid(rawWidth)));
-  const height = Math.max(minSize.h, snapToGrid(rawHeight));
+  const width = isFixedSizeWidget(widget.type)
+    ? KPI_FIXED_SIZE.w
+    : Math.min(GRID_COLS, Math.max(minSize.w, snapToGrid(rawWidth)));
+  const height = isFixedSizeWidget(widget.type)
+    ? KPI_FIXED_SIZE.h
+    : Math.max(minSize.h, snapToGrid(rawHeight));
   return {
     ...widget,
     x: Math.max(0, Math.min(GRID_COLS - width, snapToGrid(rawX))),
@@ -338,6 +350,8 @@ export default function DashboardGrid({
       e.stopPropagation();
       const widget = localWidgetsRef.current.find((w) => w.id === widgetId);
       if (!widget) return;
+      // KPI 卡片尺寸固定，不进入拖拽缩放
+      if (isFixedSizeWidget(widget.type)) return;
       setResizingId(widgetId);
       setResizeStart({
         startX: e.clientX,
@@ -759,7 +773,7 @@ export default function DashboardGrid({
             <div style={{ height: '100%' }}>
               {renderWidget(widget)}
             </div>
-            {editable && (
+            {editable && !isFixedSizeWidget(widget.type) && (
               <div
                 className="widget-resize-handle"
                 onMouseDown={(e) => startResize(e, widget.id)}
@@ -790,10 +804,10 @@ export default function DashboardGrid({
                       padding: 0,
                       color: '#1677ff',
                       cursor: 'nwse-resize',
-                      borderColor: '#69b1ff',
+                      borderColor: '#67e8f9',
                       borderRadius: '6px 0 7px 0',
                       background: 'var(--servhub-fill-info)',
-                      boxShadow: '-1px -1px 5px rgba(22,119,255,0.16)',
+                      boxShadow: '-1px -1px 5px rgba(22, 119, 255,0.16)',
                     }}
                   />
                 </Tooltip>
@@ -1167,7 +1181,11 @@ export default function DashboardGrid({
               <Form.Item
                 name="widgetWidth"
                 label="宽度（列数）"
-                tooltip={`共 ${GRID_COLS} 列，每列约 ${Math.round((1200 - (GRID_COLS - 1) * GAP) / GRID_COLS)}px，最小步长 ${GRID_STEP}`}
+                tooltip={
+                  editingWidget?.type === 'kpi'
+                    ? 'KPI 卡片固定为 12 列（四分之一宽），保证四张一排等高'
+                    : `共 ${GRID_COLS} 列，每列约 ${Math.round((1200 - (GRID_COLS - 1) * GAP) / GRID_COLS)}px，最小步长 ${GRID_STEP}`
+                }
                 rules={[
                   { required: true, message: '请输入宽度' },
                   {
@@ -1188,6 +1206,7 @@ export default function DashboardGrid({
                   min={editingWidget ? WIDGET_MIN_SIZE[editingWidget.type].w : MIN_W}
                   max={GRID_COLS}
                   step={GRID_STEP}
+                  disabled={editingWidget?.type === 'kpi'}
                   style={{ width: '100%' }}
                   addonBefore="宽"
                   addonAfter={`列 / ${GRID_COLS}`}
@@ -1218,6 +1237,7 @@ export default function DashboardGrid({
                 <InputNumber
                   min={editingWidget ? WIDGET_MIN_SIZE[editingWidget.type].h : MIN_H}
                   step={GRID_STEP}
+                  disabled={editingWidget?.type === 'kpi'}
                   style={{ width: '100%' }}
                   addonBefore="高"
                   addonAfter={`行 (${WIDGET_HEIGHT}px/行)`}

@@ -432,7 +432,7 @@ export default function TrainingVideoPlayer({ lessonId, info: preset, onEnded, h
     return (
       <div style={{ ...boxStyle, height: height ?? undefined, display: 'grid', placeItems: 'center', padding: 24 }}>
         <div style={{ textAlign: 'center', color: '#fff' }}>
-          <WarningOutlined style={{ fontSize: 34, color: '#faad14' }} />
+          <WarningOutlined style={{ fontSize: 34, color: '#d97706' }} />
           <div style={{ margin: '12px 0 16px', fontSize: 15 }}>{resolveError}</div>
           <Button icon={<ReloadOutlined />} onClick={loadInfo}>重新加载</Button>
         </div>
@@ -536,7 +536,7 @@ export default function TrainingVideoPlayer({ lessonId, info: preset, onEnded, h
           background: 'rgba(0,0,0,0.82)', color: '#fff', padding: 24, textAlign: 'center',
         }}>
           <div>
-            <WarningOutlined style={{ fontSize: 32, color: '#faad14' }} />
+            <WarningOutlined style={{ fontSize: 32, color: '#d97706' }} />
             <div style={{ margin: '10px 0 16px' }}>{mediaError}</div>
             <Button
               icon={<ReloadOutlined />}

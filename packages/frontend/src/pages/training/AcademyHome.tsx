@@ -69,7 +69,7 @@ export default function AcademyHome() {
           // 宽高比与 CoverUploader 共用 BANNER_ASPECT：裁剪框看到的比例 = 这里的实际比例
           aspectRatio: `${BANNER_ASPECT} / 1`,
           minHeight: 176,
-          background: banner.attachmentId ? 'transparent' : 'linear-gradient(135deg, #1677ff 0%, #4096ff 60%, #69b1ff 100%)',
+          background: banner.attachmentId ? 'transparent' : 'linear-gradient(135deg, #1677ff 0%, #4096ff 60%, #67e8f9 100%)',
           borderColor: 'transparent',
         }}
         styles={{
@@ -125,11 +125,11 @@ export default function AcademyHome() {
       {/* 快捷入口 */}
       <Row gutter={16} style={{ marginTop: 16 }}>
         {[
-          { key: 'tasks', title: '我的任务', desc: '必修任务在这里', icon: <AuditOutlined />, path: '/training/tasks', color: '#f5222d' },
+          { key: 'tasks', title: '我的任务', desc: '必修任务在这里', icon: <AuditOutlined />, path: '/training/tasks', color: '#dc2626' },
           { key: 'courses', title: '课程学习', desc: `${data.stats.courseTotal} 门课程`, icon: <BookOutlined />, path: '/training/courses', color: '#1677ff' },
           { key: 'practice', title: '刷题练习', desc: `正确率 ${data.stats.practiceCorrectRate}%`, icon: <EditOutlined />, path: '/training/practice', color: '#13c2c2' },
-          { key: 'exams', title: '认证考试', desc: `最高 ${data.stats.bestExamScore} 分`, icon: <CheckCircleOutlined />, path: '/training/exams', color: '#722ed1' },
-          { key: 'scenarios', title: '实战演练', desc: `场均 ${data.stats.avgStars} 星`, icon: <FieldTimeOutlined />, path: '/training/scenarios', color: '#fa8c16' },
+          { key: 'exams', title: '认证考试', desc: `最高 ${data.stats.bestExamScore} 分`, icon: <CheckCircleOutlined />, path: '/training/exams', color: '#7c3aed' },
+          { key: 'scenarios', title: '实战演练', desc: `场均 ${data.stats.avgStars} 星`, icon: <FieldTimeOutlined />, path: '/training/scenarios', color: '#ea580c' },
           { key: 'certificates', title: '我的证书', desc: '通过的认证与完成的课程', icon: <SafetyCertificateOutlined />, path: '/training/certificates', color: '#d4af37' },
         ].map((item) => (
           <Col xs={12} md={8} lg={4} key={item.key}>
@@ -176,7 +176,7 @@ export default function AcademyHome() {
                     </Tag>
                     {a.title}
                   </span>
-                  <span style={{ color: a.passed ? '#52c41a' : '#faad14' }}>{a.score} 分 {a.passed ? '通过' : ''}</span>
+                  <span style={{ color: a.passed ? '#059669' : '#d97706' }}>{a.score} 分 {a.passed ? '通过' : ''}</span>
                 </div>
               ))}
             </div>

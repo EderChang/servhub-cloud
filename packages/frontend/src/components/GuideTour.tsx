@@ -325,7 +325,7 @@ export default function GuideTourRunner({
         width: rect.width + PAD * 2,
         height: rect.height + PAD * 2,
         borderRadius: 10,
-        boxShadow: '0 0 0 9999px rgba(0, 0, 0, 0.55), 0 0 0 2px rgba(22,119,255,0.9) inset',
+        boxShadow: '0 0 0 9999px rgba(0, 0, 0, 0.55), 0 0 0 2px rgba(22, 119, 255,0.9) inset',
         zIndex: 2100,
         pointerEvents: 'none',
         transition: 'all .18s ease',

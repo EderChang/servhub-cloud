@@ -73,11 +73,11 @@
 
 /* ── 表格线条：antd 默认的 #f0f0f0 太淡，屏幕上看不出行列关系 ── */
 .bi-data-table-card {
-  --bi-table-line: #d7dfeb;
-  --bi-table-line-soft: #e7ecf4;
-  --bi-table-head-bg: #f2f6fc;
-  --bi-table-stripe: #fafcff;
-  --bi-table-hover: #eef5ff;
+  --bi-table-line: #dde1e6;
+  --bi-table-line-soft: #eaedf0;
+  --bi-table-head-bg: #f2f4f6;
+  --bi-table-stripe: #fafbfc;
+  --bi-table-hover: #f1f3f5;
 }
 
 html[data-theme='dark'] .bi-data-table-card {
@@ -85,7 +85,7 @@ html[data-theme='dark'] .bi-data-table-card {
   --bi-table-line-soft: rgba(148, 163, 184, 0.18);
   --bi-table-head-bg: rgba(148, 163, 184, 0.1);
   --bi-table-stripe: rgba(148, 163, 184, 0.05);
-  --bi-table-hover: rgba(22, 119, 255, 0.16);
+  --bi-table-hover: rgba(255, 255, 255, 0.08);
 }
 
 .bi-data-table-card .ant-table-wrapper .ant-table {

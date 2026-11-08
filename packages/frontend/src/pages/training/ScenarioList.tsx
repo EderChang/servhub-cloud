@@ -66,7 +66,7 @@ export default function ScenarioList() {
                   <div style={{
                     width: 46, height: 46, borderRadius: 12, flexShrink: 0,
                     display: 'flex', alignItems: 'center', justifyContent: 'center',
-                    fontSize: 22, color: '#fff', background: 'linear-gradient(135deg, #fa8c16, #ffc53d)',
+                    fontSize: 22, color: '#fff', background: 'linear-gradient(135deg, #ea580c, #ffc53d)',
                   }}>
                     <CommentOutlined />
                   </div>

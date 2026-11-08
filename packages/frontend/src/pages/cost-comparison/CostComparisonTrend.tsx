@@ -89,7 +89,7 @@ export default function CostComparisonTrend() {
   ], [selected]);
 
   const chartOption = useMemo(() => ({
-    color: ['#1677ff', '#13a8a8', '#fa8c16'],
+    color: ['#1677ff', '#4096ff', '#ea580c'],
     tooltip: { trigger: 'axis' },
     legend: { data: ['自营团队年总', '外包团队年总', '人均差异率'], top: 0 },
     grid: { left: 72, right: 72, top: 48, bottom: 40 },

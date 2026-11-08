@@ -1061,7 +1061,7 @@ export const sessionsApi = {
     }),
 };
 
-export type ThemeScheme = 'original' | 'current' | 'meta' | 'starbucks';
+export type ThemeScheme = 'original' | 'meta' | 'meta-glass';
 
 /** 两步验证策略（管理员配置） */
 export interface TwoFactorPolicy {
@@ -1074,6 +1074,8 @@ export interface TwoFactorPolicy {
 
 export interface ThemeSettings {
   scheme: ThemeScheme;
+  /** 是否显示全站 SVG 图标；管理员设置，全员生效。旧数据缺字段时前端按 true 处理 */
+  svgIconsEnabled?: boolean;
 }
 
 export const settingsApi = {

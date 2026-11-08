@@ -705,7 +705,7 @@ export default function DocEditor({
                   border: '1px solid var(--servhub-border, #f0f0f0)',
                   borderRadius: 8,
                   padding: '10px 12px',
-                  background: versionPreview?.id === item.id ? 'rgba(22,119,255,0.06)' : undefined,
+                  background: versionPreview?.id === item.id ? 'rgba(22, 119, 255,0.06)' : undefined,
                 }}
               >
                 <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>

@@ -177,7 +177,8 @@ const DEFAULT_NAVIGATION_SETTINGS: NavigationSettingsDto = {
 };
 
 export const DEFAULT_THEME_SETTINGS: ThemeSettingsDto = {
-  scheme: 'current',
+  scheme: 'original',
+  svgIconsEnabled: true,
 };
 
 function isLegacyBranding(value: unknown): boolean {
@@ -850,7 +851,12 @@ export class SettingsService {
     const scheme = THEME_SCHEME_VALUES.includes(saved?.scheme as ThemeScheme)
       ? (saved?.scheme as ThemeScheme)
       : DEFAULT_THEME_SETTINGS.scheme;
-    return { scheme };
+    // 兼容旧数据：字段缺失时默认开启图标，避免历史租户升级后界面图标凭空消失
+    const svgIconsEnabled =
+      typeof saved?.svgIconsEnabled === 'boolean'
+        ? saved.svgIconsEnabled
+        : DEFAULT_THEME_SETTINGS.svgIconsEnabled;
+    return { scheme, svgIconsEnabled };
   }
 
   async updateThemeSettings(settings: ThemeSettingsDto): Promise<ThemeSettingsDto> {
@@ -858,6 +864,10 @@ export class SettingsService {
       scheme: THEME_SCHEME_VALUES.includes(settings?.scheme as ThemeScheme)
         ? (settings.scheme as ThemeScheme)
         : DEFAULT_THEME_SETTINGS.scheme,
+      svgIconsEnabled:
+        typeof settings?.svgIconsEnabled === 'boolean'
+          ? settings.svgIconsEnabled
+          : true,
     };
     await this.set(THEME_SETTING_KEY, normalized, 'json');
     return normalized;

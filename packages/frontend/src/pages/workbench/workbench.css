@@ -2,14 +2,31 @@
 .wb-page {
   display: flex;
   flex-direction: column;
-  gap: 14px;
+  gap: 10px;
   padding-bottom: 8px;
+}
+
+/* 顶部概览指标条 */
+.wb-overview {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 10px;
+}
+@media (max-width: 1100px) {
+  .wb-overview {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+@media (max-width: 560px) {
+  .wb-overview {
+    grid-template-columns: 1fr;
+  }
 }
 
 .wb-grid {
   display: grid;
   grid-template-columns: repeat(12, minmax(0, 1fr));
-  gap: 16px;
+  gap: 10px;
   /* 同一行卡片强制等高：内容少的用空白补齐，避免出现高低不齐的板块 */
   align-items: stretch;
 }
@@ -40,9 +57,10 @@
   flex: 1;
   width: 100%;
   min-width: 0;
+  /* 常规主题：实体卡片；Meta 液态玻璃主题由 app-overrides.css 覆盖为单层玻璃 */
   background: var(--servhub-card, #fff);
   border: 1px solid var(--servhub-divider, #ebebeb);
-  border-radius: var(--servhub-radius-lg, 12px);
+  border-radius: var(--servhub-radius-lg, 14px);
   box-shadow: var(--servhub-shadow-sm, 0 1px 2px rgba(0, 0, 0, 0.04));
   overflow: hidden;
 }
@@ -50,20 +68,20 @@
   display: flex;
   align-items: center;
   gap: 8px;
-  padding: 13px 16px;
-  border-bottom: 1px solid var(--servhub-divider, #ebebeb);
+  padding: 16px 18px 4px;
 }
 .wb-card__head-icon {
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  width: 26px;
-  height: 26px;
-  border-radius: 8px;
-  font-size: 14px;
-  color: var(--servhub-primary, #4285f4);
-  background: var(--servhub-fill-info, #e6f4ff);
+  flex: 0 0 28px;
+  width: 28px;
+  height: 28px;
+  border-radius: 9px;
+  color: var(--servhub-primary);
+  background: color-mix(in srgb, var(--servhub-primary) 10%, transparent);
 }
+.wb-card__head-icon svg { width: 18px; height: 18px; }
 .wb-card__title {
   font-size: 14px;
   font-weight: 600;
@@ -79,14 +97,13 @@
 .wb-card__body {
   flex: 1;
   min-height: 0;
-  padding: 14px 16px 16px;
+  padding: 8px 18px 14px;
   display: flex;
   flex-direction: column;
 }
-.wb-card__body--flush { padding: 6px 8px 10px; }
+.wb-card__body--flush { padding: 4px 10px 10px; }
 .wb-card__foot {
-  padding: 10px 16px;
-  border-top: 1px solid var(--servhub-divider, #ebebeb);
+  padding: 8px 18px 14px;
   display: flex;
   align-items: center;
   justify-content: space-between;
@@ -222,7 +239,6 @@
   padding: 12px 14px;
   border-radius: 10px;
   background: var(--servhub-fill-soft, #fafafa);
-  border: 1px solid var(--servhub-divider, #ebebeb);
 }
 .wb-att__clock { font-size: 22px; font-weight: 600; color: var(--servhub-foreground, #0e1115); font-variant-numeric: tabular-nums; }
 .wb-att__first { display: flex; align-items: baseline; gap: 8px; margin-top: 2px; }
@@ -236,7 +252,7 @@
 .wb-att__stat {
   padding: 10px 12px;
   border-radius: 10px;
-  border: 1px solid var(--servhub-divider, #ebebeb);
+  background: var(--servhub-fill-soft, #fafafa);
   min-width: 0;
 }
 .wb-att__stat-label { font-size: 11px; color: var(--servhub-muted-foreground, #7f8d9f); }
@@ -282,9 +298,8 @@
   gap: 10px;
   padding: 8px 10px;
   border-radius: 8px;
-  border: 1px solid var(--servhub-divider, #ebebeb);
   margin-bottom: 6px;
-  background: var(--servhub-card, #fff);
+  background: var(--servhub-fill-soft, #fafafa);
 }
 .wb-sched__time {
   font-size: 12px;
@@ -392,7 +407,6 @@
   display: flex;
   flex-direction: column;
   gap: 8px;
-  border: 1px solid var(--servhub-divider, #ebebeb);
   background: var(--servhub-fill-soft, #fafafa);
   transition: box-shadow 0.15s ease, transform 0.15s ease;
 }
@@ -503,7 +517,6 @@ html[data-theme='dark'] .wb-note--pink {
 .wb-readstat__cell {
   padding: 12px 14px;
   border-radius: 10px;
-  border: 1px solid var(--servhub-divider, #ebebeb);
   background: var(--servhub-fill-soft, #fafafa);
 }
 .wb-readstat__cell-label { font-size: 11px; color: var(--servhub-muted-foreground, #7f8d9f); }
@@ -525,7 +538,7 @@ html[data-theme='dark'] .wb-note--pink {
   flex-shrink: 0;
   background: var(--servhub-primary, #4285f4);
   color: #fff;
-  box-shadow: 0 6px 16px rgba(66, 133, 244, 0.25);
+  box-shadow: 0 6px 16px color-mix(in srgb, var(--servhub-primary) 25%, transparent);
 }
 .wb-avatar--empty {
   background: var(--servhub-fill-info, #e6f4ff);
@@ -603,19 +616,18 @@ html[data-theme='dark'] .wb-note--pink {
   flex: 1;
 }
 .wb-week__day {
-  border: 1px solid var(--servhub-divider, #ebebeb);
   border-radius: 10px;
   padding: 8px 6px;
   min-height: 108px;
   display: flex;
   flex-direction: column;
   gap: 4px;
-  background: var(--servhub-card, #fff);
+  background: var(--servhub-fill-soft, #fafafa);
 }
 .wb-week__day--rest { background: var(--servhub-fill-soft, #fafafa); }
 .wb-week__day--today {
-  border-color: var(--servhub-primary, #4285f4);
-  box-shadow: 0 0 0 2px rgba(66, 133, 244, 0.12);
+  background: color-mix(in srgb, var(--servhub-primary) 10%, var(--servhub-fill-soft, #fafafa));
+  box-shadow: none;
 }
 .wb-week__label {
   font-size: 11px;
@@ -663,7 +675,6 @@ html[data-theme='dark'] .wb-note--pink {
   border-radius: 999px;
   font-size: 11px;
   background: var(--servhub-fill-soft, #fafafa);
-  border: 1px solid var(--servhub-divider, #ebebeb);
   color: var(--servhub-foreground, #0e1115);
 }
 .wb-leave__chip i {
@@ -715,7 +726,6 @@ html[data-theme='dark'] .wb-note--pink {
   padding: 12px 14px;
   border-radius: 10px;
   background: var(--servhub-fill-soft, #fafafa);
-  border: 1px solid var(--servhub-divider, #ebebeb);
 }
 .wb-pay__total--drawer { margin-bottom: 14px; }
 .wb-pay__total-label { font-size: 11px; color: var(--servhub-muted-foreground, #7f8d9f); }
@@ -769,7 +779,6 @@ html[data-theme='dark'] .wb-note--pink {
   padding: 12px 14px;
   border-radius: 10px;
   background: var(--servhub-fill-soft, #fafafa);
-  border: 1px solid var(--servhub-divider, #ebebeb);
 }
 .wb-clock__shift {
   display: flex;
@@ -872,10 +881,25 @@ html[data-theme='dark'] .wb-note--pink {
   font-size: 12px;
   color: var(--servhub-muted-foreground);
   background: var(--servhub-fill-soft, #fafafa);
-  border-top: 1px dashed var(--servhub-divider, #ebebeb);
   cursor: pointer;
   user-select: none;
 }
 .wb-todo-done-toggle:hover {
   color: var(--servhub-foreground);
+}
+
+
+/* 卡片内的次级容器：只用极淡的中性明暗分区，不加线、不做第二层白卡。
+   这样整张面板始终只有外沿一圈折射亮边，不会再出现「三层」观感。 */
+.wb-card :is(
+  .wb-att__hero, .wb-att__stat, .wb-sched__item, .wb-sched__form,
+  .wb-week__day, .wb-pay__total, .wb-clock__head, .wb-readstat__cell,
+  .wb-leave__chip, .wb-todo-done-toggle
+) {
+  background: color-mix(in srgb, var(--servhub-foreground) 3.5%, transparent) !important;
+  border: 0 !important;
+  box-shadow: none !important;
+}
+.wb-card .wb-week__day--today {
+  background: color-mix(in srgb, var(--servhub-primary) 9%, transparent) !important;
 }

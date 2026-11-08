@@ -1,3 +1,4 @@
+import { LeavePanelIcon } from '../../components/ui/StatIcons';
 import { useState } from 'react';
 import {
   Button,
@@ -112,6 +113,7 @@ export default function LeavePanel({
   return (
     <section className="wb-card">
       <header className="wb-card__head">
+        <span className="wb-card__head-icon"><LeavePanelIcon /></span>
         <span className="wb-card__title">我的请假</span>
         <div className="wb-card__extra">
           {canManageTypes && (

@@ -179,7 +179,7 @@ export default function FlowDetail() {
                     fontSize: 12,
                     flex: 'none',
                     color: state === 'done' ? '#fff' : state === 'current' ? '#1677ff' : '#8c8c8c',
-                    background: state === 'done' ? '#52c41a' : state === 'current' ? '#e6f0ff' : '#f0f0f0',
+                    background: state === 'done' ? '#059669' : state === 'current' ? '#e6f0ff' : '#f0f0f0',
                     border: state === 'current' ? '2px solid #1677ff' : state === 'todo' ? '1px solid #e0e0e0' : 'none',
                     fontWeight: 600,
                   }}
@@ -204,8 +204,8 @@ export default function FlowDetail() {
                 style={{
                   flex: 1,
                   marginBottom: 12,
-                  border: `1px solid ${state === 'current' ? 'rgba(22,119,255,0.5)' : 'var(--servhub-border, #f0f0f0)'}`,
-                  background: state === 'current' ? 'rgba(22,119,255,0.05)' : 'var(--servhub-card, #fff)',
+                  border: `1px solid ${state === 'current' ? 'rgba(22, 119, 255,0.5)' : 'var(--servhub-border, #f0f0f0)'}`,
+                  background: state === 'current' ? 'rgba(22, 119, 255,0.05)' : 'var(--servhub-card, #fff)',
                   borderRadius: 10,
                   padding: '10px 14px',
                   cursor: 'pointer',

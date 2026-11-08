@@ -31,11 +31,11 @@ interface OverviewPanelProps {
 const PRIORITY_COLORS: Record<string, string> = {
   low: '#8c8c8c',
   medium: '#1677ff',
-  high: '#faad14',
-  urgent: '#f5222d',
+  high: '#d97706',
+  urgent: '#dc2626',
 };
-const TYPE_COLORS = ['#1677ff', '#52c41a', '#faad14', '#722ed1', '#13c2c2', '#eb2f96'];
-const STATUS_COLORS = ['#1677ff', '#52c41a', '#faad14', '#8c8c8c', '#f5222d', '#722ed1'];
+const TYPE_COLORS = ['#1677ff', '#059669', '#d97706', '#7c3aed', '#13c2c2', '#eb2f96'];
+const STATUS_COLORS = ['#1677ff', '#059669', '#d97706', '#8c8c8c', '#dc2626', '#7c3aed'];
 
 export default function OverviewPanel({ queryParams, refreshKey }: OverviewPanelProps) {
   const themeMode = useThemeStore((state) => state.mode);
@@ -229,7 +229,7 @@ export default function OverviewPanel({ queryParams, refreshKey }: OverviewPanel
           smooth: true,
           showSymbol: false,
           areaStyle: { opacity: 0.08 },
-          itemStyle: { color: '#52c41a' },
+          itemStyle: { color: '#059669' },
           data: rows.map((r) => r.resolved),
         },
         {
@@ -237,7 +237,7 @@ export default function OverviewPanel({ queryParams, refreshKey }: OverviewPanel
           type: 'line',
           smooth: true,
           showSymbol: false,
-          itemStyle: { color: '#faad14' },
+          itemStyle: { color: '#d97706' },
           data: rows.map((r) => r.backlog),
         },
       ],
@@ -343,7 +343,7 @@ export default function OverviewPanel({ queryParams, refreshKey }: OverviewPanel
         {
           name: '解决工单数',
           type: 'bar',
-          itemStyle: { color: '#52c41a', borderRadius: [4, 4, 0, 0] },
+          itemStyle: { color: '#059669', borderRadius: [4, 4, 0, 0] },
           barMaxWidth: 32,
           data: rows.map((r) => r.resolveCount),
         },

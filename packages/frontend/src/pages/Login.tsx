@@ -145,8 +145,10 @@ export default function Login() {
         ? 'warmup'
         : 'done';
 
+  // 品牌区改为中性炭灰渐变：背景不带彩色，玻璃卡片只折射中性明暗；
+  // 品牌主色保留在 Logo、按钮、链接与选中态上。
   const defaultBgGradient = useMemo(
-    () => 'linear-gradient(135deg, #1677ff 0%, #0958d9 50%, #003eb3 100%)',
+    () => 'linear-gradient(135deg, #22272f 0%, #191d23 52%, #101318 100%)',
     [],
   );
 
@@ -176,6 +178,22 @@ export default function Login() {
           zIndex: 1,
         }}
       />
+
+      {/* 装饰光斑：提升品牌区的现代层次感 */}
+      <div
+        aria-hidden
+        style={{
+          position: 'absolute',
+          inset: 0,
+          zIndex: 1,
+          overflow: 'hidden',
+          pointerEvents: 'none',
+        }}
+      >
+        <div style={{ position: 'absolute', width: 280, height: 280, right: -60, top: -60, borderRadius: '50%', background: 'rgba(255,255,255,0.16)', filter: 'blur(8px)' }} />
+        <div style={{ position: 'absolute', width: 200, height: 200, left: -40, bottom: -50, borderRadius: '50%', background: 'rgba(255,255,255,0.12)', filter: 'blur(6px)' }} />
+        <div style={{ position: 'absolute', width: 120, height: 120, right: 40, bottom: 60, borderRadius: '50%', border: '1px solid rgba(255,255,255,0.25)' }} />
+      </div>
 
       <div
         style={{
@@ -275,6 +293,7 @@ export default function Login() {
   // 表现为「密码打着打着光标跳出去」「两步验证码要输好几遍」。
   const loginFormPanel = (
     <div
+      className="servhub-login-panel"
       style={{
         flex: isMobile ? '0 0 auto' : '1 1 50%',
         display: 'flex',
@@ -286,7 +305,7 @@ export default function Login() {
         overflowY: isMobile ? 'visible' : 'auto',
       }}
     >
-      <div style={{ width: '100%', maxWidth: 400 }}>
+      <div className="servhub-glass-panel servhub-login-card" style={{ width: '100%', maxWidth: 400 }}>
         {isMobile && (
           <div style={{ textAlign: 'center', marginBottom: 28 }}>
             {branding.logoUrl && (
@@ -425,7 +444,7 @@ export default function Login() {
               block
               loading={loading}
               disabled={!agreed}
-              style={{ height: 44, borderRadius: 8, fontWeight: 500 }}
+              style={{ height: 44, borderRadius: 10, fontWeight: 500 }}
             >
               {buttonText}
             </Button>

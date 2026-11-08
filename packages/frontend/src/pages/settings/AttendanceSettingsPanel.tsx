@@ -97,7 +97,7 @@ export default function AttendanceSettingsPanel() {
                         {option.value === 'session_based' ? (
                           <ClockCircleOutlined style={{ fontSize: 20, color: '#1677ff' }} />
                         ) : (
-                          <CheckCircleOutlined style={{ fontSize: 20, color: '#52c41a' }} />
+                          <CheckCircleOutlined style={{ fontSize: 20, color: '#059669' }} />
                         )}
                       </div>
                       <div style={{ flex: 1 }}>

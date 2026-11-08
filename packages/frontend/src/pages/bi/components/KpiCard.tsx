@@ -60,8 +60,11 @@ export default function KpiCard({
         height: '100%',
         minWidth: 0,
         overflow: 'hidden',
-        background: `linear-gradient(160deg, color-mix(in srgb, var(--servhub-primary) 7%, transparent) 0%, transparent 45%), ${token.colorBgContainer}`,
-      }}
+        position: 'relative',
+        // 底色保持中性（玻璃由全局样式提供），识别色只落在标题前的小圆点上，
+        // 不再给卡片染彩色底、也不再叠顶部色条造成多层边。
+        ['--kpi-accent' as string]: color,
+      } as React.CSSProperties}
       styles={{
         body: {
           height: '100%',
@@ -83,6 +86,7 @@ export default function KpiCard({
         }}
       >
         <div style={{ minWidth: 0, display: 'flex', alignItems: 'center', gap: 6 }}>
+          <span className="bi-kpi-accent-dot" aria-hidden />
           <span
             style={{
               minWidth: 0,

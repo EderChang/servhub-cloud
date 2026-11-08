@@ -58,7 +58,7 @@ export default function ExamList() {
                 <div style={{
                   width: 46, height: 46, borderRadius: 12, flexShrink: 0,
                   display: 'flex', alignItems: 'center', justifyContent: 'center',
-                  fontSize: 22, color: '#fff', background: 'linear-gradient(135deg, #722ed1, #9254de)',
+                  fontSize: 22, color: '#fff', background: 'linear-gradient(135deg, #7c3aed, #9254de)',
                 }}>
                   <FileTextOutlined />
                 </div>

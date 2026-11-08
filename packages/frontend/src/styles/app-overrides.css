@@ -1,0 +1,1030 @@
+/**
+ * ServHub 全局视觉精修层
+ * 设计语言：中性灰白画布 + 统一圆角 + 经典蓝主色
+ * 液态玻璃只作用于 data-scheme='meta-glass'（Meta 液态玻璃主题）；
+ * 原主题 / Meta 保持常规实体卡片，配色与令牌完全共用。
+ * 仅做「视觉层」增强，不改动任何页面业务逻辑；
+ * 与 design-tokens.css / main.tsx 的 AntD 令牌保持同一套色值。
+ * 玻璃规则：每个表面只保留一圈 1px SVG 折射亮边；嵌套卡片不再叠第二层玻璃；
+ * 画布只用中性明暗，不铺彩色光斑，避免「三层描边」和彩色背景。
+ * 液态玻璃规格见文末「液态玻璃拟态」段落，SVG 滤镜定义在 index.html。
+ */
+
+/* ============ 滚动条 ============ */
+* {
+  scrollbar-width: thin;
+  scrollbar-color: var(--servhub-border) transparent;
+}
+*::-webkit-scrollbar {
+  width: 10px;
+  height: 10px;
+}
+*::-webkit-scrollbar-track {
+  background: transparent;
+}
+*::-webkit-scrollbar-thumb {
+  background-color: color-mix(in srgb, var(--servhub-muted-foreground) 35%, transparent);
+  border-radius: 999px;
+  border: 3px solid transparent;
+  background-clip: content-box;
+}
+*::-webkit-scrollbar-thumb:hover {
+  background-color: color-mix(in srgb, var(--servhub-muted-foreground) 55%, transparent);
+  background-clip: content-box;
+}
+
+/* ============ 应用画布 ============ */
+.servhub-app-layout {
+  min-height: 100vh;
+}
+/* 画布保持透明，让 body 上的中性明暗透过 28px 背景模糊产生折射；
+ * body 本身已是 --servhub-background（中性灰白），视觉底色不变。
+ * 必须带 !important：MainLayout 的 <Layout> 带内联 background。 */
+.servhub-app-layout .ant-layout {
+  background: transparent !important;
+}
+
+/* ============ 侧边栏 ============ */
+.servhub-sider {
+  border-right: 1px solid var(--servhub-sidebar-border);
+  transition: background-color 160ms ease, width 200ms cubic-bezier(0.2, 0, 0, 1);
+}
+.servhub-sider .ant-layout-sider-children {
+  display: flex;
+  flex-direction: column;
+  height: 100%;
+}
+
+/* 品牌区 */
+.servhub-brand {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  height: 60px;
+  padding: 0 18px;
+  flex-shrink: 0;
+  border-bottom: 1px solid var(--servhub-sidebar-border);
+  overflow: hidden;
+  white-space: nowrap;
+}
+.servhub-brand-logo {
+  width: 38px;
+  height: 38px;
+  border-radius: 11px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  background: linear-gradient(135deg, var(--servhub-primary), var(--servhub-primary-active));
+  color: #fff;
+  font-weight: 700;
+  font-size: 18px;
+  letter-spacing: 0.5px;
+  box-shadow: 0 4px 12px color-mix(in srgb, var(--servhub-primary) 35%, transparent);
+  flex-shrink: 0;
+}
+.servhub-brand-title {
+  font-size: 16px;
+  font-weight: 700;
+  color: var(--servhub-sidebar-foreground);
+  line-height: 1.2;
+}
+.servhub-brand-subtitle {
+  font-size: 11px;
+  color: var(--servhub-muted-foreground);
+  font-weight: 500;
+}
+
+/* 折叠触发器 */
+.servhub-sider-trigger {
+  margin-top: auto;
+  height: 44px;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 0 22px;
+  color: var(--servhub-muted-foreground);
+  cursor: pointer;
+  border-top: 1px solid var(--servhub-sidebar-border);
+  transition: color 160ms ease, background-color 160ms ease;
+  font-size: 13px;
+  user-select: none;
+}
+.servhub-sider-trigger:hover {
+  color: var(--servhub-primary);
+  background: var(--servhub-sidebar-accent);
+}
+
+/* 折叠态下品牌区居中 */
+.servhub-sider.ant-layout-sider-collapsed .servhub-brand {
+  padding: 0;
+  justify-content: center;
+}
+.servhub-sider.ant-layout-sider-collapsed .servhub-sider-trigger {
+  padding: 0;
+  justify-content: center;
+}
+
+/* 菜单：选中项左侧强调条 + 圆角 */
+.servhub-sider .ant-menu {
+  border-inline-end: none !important;
+  padding: 8px;
+  background: transparent !important;
+}
+.servhub-sider .ant-menu-item,
+.servhub-sider .ant-menu-submenu-title {
+  border-radius: 10px !important;
+  margin: 2px 0 !important;
+  height: 42px;
+  line-height: 42px;
+  transition: background-color 140ms ease, color 140ms ease;
+}
+.servhub-sider .ant-menu-item-selected {
+  font-weight: 600;
+}
+.servhub-sider .ant-menu-item-selected::after {
+  display: none !important;
+}
+.servhub-sider .ant-menu-light .ant-menu-item-selected {
+  box-shadow: 0 2px 8px color-mix(in srgb, var(--servhub-primary) 22%, transparent);
+}
+.servhub-sider .ant-menu-inline .ant-menu-item::before,
+.servhub-sider .ant-menu-inline .ant-menu-submenu-title::before {
+  content: '';
+  position: absolute;
+  left: 0;
+  top: 50%;
+  transform: translateY(-50%);
+  width: 3px;
+  height: 0;
+  border-radius: 0 3px 3px 0;
+  background: var(--servhub-primary);
+  transition: height 160ms ease;
+}
+.servhub-sider .ant-menu-inline .ant-menu-item-selected::before {
+  height: 22px;
+}
+.servhub-sider .ant-menu-submenu-selected > .ant-menu-submenu-title {
+  color: var(--servhub-primary);
+  font-weight: 600;
+}
+
+/* ============ 顶栏 ============ */
+.servhub-header {
+  display: flex;
+  align-items: center;
+  gap: 16px;
+  /* 顶栏只保留一条中性分隔线，不再叠白色内亮边 */
+  border-bottom: 1px solid rgba(15, 23, 42, 0.07);
+  box-shadow: 0 1px 2px rgba(20, 30, 60, 0.04);
+  position: sticky;
+  top: 0;
+  z-index: 20;
+  background:
+    radial-gradient(120% 160% at 8% -60%, var(--servhub-glass-highlight), transparent 60%),
+    linear-gradient(var(--servhub-glass-underlay), var(--servhub-glass-underlay)),
+    var(--servhub-glass-tint) !important;
+  -webkit-backdrop-filter: blur(28px) saturate(170%);
+  backdrop-filter: blur(28px) saturate(170%);
+}
+.servhub-header-spacer {
+  flex: 1;
+}
+.servhub-header-action {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 38px;
+  height: 38px;
+  border-radius: 10px;
+  color: var(--servhub-muted-foreground);
+  cursor: pointer;
+  transition: background-color 140ms ease, color 140ms ease;
+}
+.servhub-header-action:hover {
+  background: var(--servhub-fill);
+  color: var(--servhub-primary);
+}
+.servhub-header-user {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 4px 10px 4px 4px;
+  border-radius: 999px;
+  cursor: pointer;
+  transition: background-color 140ms ease;
+}
+.servhub-header-user:hover {
+  background: var(--servhub-fill);
+}
+
+/* ============ 内容区 ============
+ * MainLayout 的 <Content> 带内联 background: token.colorBgLayout，
+ * 不盖掉的话玻璃卡片背后只有纯色，28px 模糊与折射都看不出来。
+ * 画布只用「纯白高光 + 中性灰阴影」两档黑白明暗，不带任何色相：
+ * 玻璃依旧能采样到明暗差，但背景不会呈现彩色。 */
+.servhub-content {
+  padding: 20px 24px 28px;
+  background-color: transparent !important;
+  background-image:
+    radial-gradient(58% 46% at 8% 0%, rgba(255, 255, 255, 0.72), transparent 70%),
+    radial-gradient(54% 44% at 96% 100%, rgba(0, 0, 0, 0.045), transparent 72%) !important;
+  /* 内联 background 简写会把这两个子属性重置，需一并 !important 压回 */
+  background-repeat: no-repeat !important;
+  background-attachment: fixed !important;
+}
+.servhub-content-iframe {
+  padding: 0;
+}
+
+/* 面包屑 */
+.servhub-breadcrumb {
+  margin: 2px 0 16px;
+}
+.servhub-breadcrumb .ant-breadcrumb {
+  font-size: 13px;
+}
+
+/* ============ 通用页面容器 ============ */
+.servhub-page {
+  max-width: 1440px;
+  margin: 0 auto;
+}
+.servhub-page-header {
+  margin-bottom: 18px;
+}
+.servhub-page-title {
+  font-size: 22px;
+  font-weight: 700;
+  color: var(--servhub-foreground);
+  line-height: 1.3;
+  letter-spacing: -0.2px;
+}
+.servhub-page-desc {
+  margin-top: 4px;
+  font-size: 13px;
+  color: var(--servhub-muted-foreground);
+}
+.servhub-page-actions {
+  display: flex;
+  gap: 10px;
+  align-items: center;
+}
+
+/* ============ 卡片 ============ */
+.servhub-card {
+  border-radius: var(--servhub-radius-lg) !important;
+  border: 1px solid var(--servhub-border) !important;
+  box-shadow: var(--servhub-shadow) !important;
+  transition: box-shadow 180ms ease, transform 180ms ease, border-color 180ms ease;
+}
+.servhub-card-hover:hover {
+  box-shadow: var(--servhub-shadow-md) !important;
+  transform: translateY(-2px);
+  border-color: color-mix(in srgb, var(--servhub-primary) 30%, var(--servhub-border)) !important;
+}
+
+/* ============ 统计卡片 ============ */
+.servhub-stat-card {
+  border-radius: var(--servhub-radius-lg) !important;
+  border: 1px solid var(--servhub-border) !important;
+  box-shadow: var(--servhub-shadow) !important;
+  overflow: hidden;
+  position: relative;
+}
+.servhub-stat-card .servhub-stat-icon {
+  width: 46px;
+  height: 46px;
+  border-radius: 12px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 22px;
+  color: var(--servhub-primary);
+  background: var(--servhub-primary-light);
+}
+.servhub-stat-value {
+  font-size: 28px;
+  font-weight: 700;
+  color: var(--servhub-foreground);
+  /* 固定行框：数字、后缀、破折号都落在同一水平 */
+  height: 36px;
+  line-height: 36px;
+  letter-spacing: -0.5px;
+  white-space: nowrap;
+}
+.servhub-stat-label {
+  font-size: 13px;
+  color: var(--servhub-muted-foreground);
+  height: 20px;
+  line-height: 20px;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+/* ============ 按钮 ============ */
+.ant-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+}
+.ant-btn-primary {
+  box-shadow: 0 2px 8px color-mix(in srgb, var(--servhub-primary) 30%, transparent);
+}
+
+/* ============ 表格 ============ */
+.servhub-app-layout .ant-table-wrapper .ant-table {
+  border-radius: var(--servhub-radius) !important;
+}
+.servhub-app-layout .ant-table-thead > tr > th {
+  font-weight: 600 !important;
+  background: var(--servhub-muted) !important;
+}
+
+/* ============ BI 看板 KPI 卡片 ============
+ * 顶部整条彩色色条会和玻璃的 1px 折射亮边叠成「双层边」，已移除；
+ * 指标识别色改为标题前的小圆点（见 KpiCard.tsx），底色也保持中性。 */
+.bi-v2-kpi-grid > *,
+.bi-kpi-card {
+  min-height: 148px;
+}
+.bi-kpi-accent-dot {
+  display: inline-block;
+  width: 7px;
+  height: 7px;
+  flex: 0 0 auto;
+  border-radius: 50%;
+  background: var(--kpi-accent, var(--servhub-primary));
+}
+
+/* ============ 全局 AntD 组件精修（让默认卡片/弹窗统一为新设计语言） ============ */
+/* 默认卡片：柔和阴影 + 统一描边与圆角（servhub-card 已有专属样式，这里排除避免重复） */
+.servhub-app-layout .ant-card:not(.servhub-card) {
+  border-radius: var(--servhub-radius-lg) !important;
+  border-color: var(--servhub-border) !important;
+  box-shadow: var(--servhub-shadow) !important;
+}
+.servhub-app-layout .ant-card:not(.servhub-card) > .ant-card-head {
+  border-bottom-color: var(--servhub-border);
+  min-height: 52px;
+}
+.servhub-app-layout .ant-card:not(.servhub-card) > .ant-card-head .ant-card-head-title {
+  font-weight: 600;
+}
+
+/* 弹窗 / 抽屉头部 */
+.servhub-app-layout .ant-modal-content,
+.servhub-app-layout .ant-drawer-content {
+  border-radius: var(--servhub-radius-lg);
+}
+.servhub-app-layout .ant-modal-header,
+.servhub-app-layout .ant-drawer-header {
+  border-bottom-color: var(--servhub-border);
+}
+.servhub-app-layout .ant-modal-title,
+.servhub-app-layout .ant-drawer-title {
+  font-weight: 600;
+}
+
+/* 分段控件 / 标签页激活态 */
+.servhub-app-layout .ant-segmented-item-selected {
+  background: var(--servhub-primary) !important;
+  color: var(--servhub-primary-foreground) !important;
+  box-shadow: 0 2px 8px color-mix(in srgb, var(--servhub-primary) 30%, transparent);
+}
+.servhub-app-layout .ant-tabs-ink-bar {
+  background: var(--servhub-primary) !important;
+}
+.servhub-app-layout .ant-tabs-tab.ant-tabs-tab-active .ant-tabs-tab-btn {
+  color: var(--servhub-primary) !important;
+}
+
+/* 描述列表：标签列弱化、内容列加重，提升可读性 */
+.servhub-app-layout .ant-descriptions-item-label {
+  color: var(--servhub-muted-foreground);
+  font-weight: 500;
+}
+
+/* 空状态文案色 */
+.servhub-app-layout .ant-empty-description {
+  color: var(--servhub-muted-foreground);
+}
+
+/* 分页条 */
+.servhub-app-layout .ant-pagination .ant-pagination-item-active {
+  border-color: var(--servhub-primary) !important;
+}
+.servhub-app-layout .ant-pagination .ant-pagination-item-active a {
+  color: var(--servhub-primary) !important;
+}
+
+/* ============ 区块标题 ============ */
+.servhub-section-title {
+  font-size: 15px;
+  font-weight: 700;
+  color: var(--servhub-foreground);
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-bottom: 12px;
+}
+.servhub-section-title::before {
+  content: '';
+  width: 4px;
+  height: 14px;
+  border-radius: 2px;
+  background: var(--servhub-primary);
+}
+
+/* 页面头部：标题 + 描述 + 操作区 */
+.servhub-page-header-row {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 16px;
+  flex-wrap: wrap;
+}
+.servhub-page-header-main {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  min-width: 0;
+}
+.servhub-page-header-icon {
+  width: 44px;
+  height: 44px;
+  border-radius: 12px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 22px;
+  color: var(--servhub-primary);
+  background: var(--servhub-primary-light);
+  flex-shrink: 0;
+}
+.servhub-page-header-text {
+  min-width: 0;
+}
+
+/* 卡片标题（带强调条） */
+.servhub-card .ant-card-head {
+  border-bottom: 1px solid var(--servhub-border);
+  min-height: 54px;
+}
+.servhub-card-title {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 15px;
+  font-weight: 700;
+  color: var(--servhub-foreground);
+  position: relative;
+  padding-left: 12px;
+}
+.servhub-card-title::before {
+  content: '';
+  position: absolute;
+  left: 0;
+  top: 50%;
+  transform: translateY(-50%);
+  width: 4px;
+  height: 14px;
+  border-radius: 2px;
+  background: var(--servhub-primary);
+}
+.servhub-card-title-icon {
+  display: inline-flex;
+  color: var(--servhub-primary);
+  font-size: 16px;
+}
+
+/* 统计卡片内部结构
+ * 三行固定高度（20 / 36 / 20 = 76px），无论某张卡有没有辅助信息，
+ * 标题、数值、辅助行都落在同一水平线上，并排时不会上下漂移。
+ */
+.servhub-stat-inner {
+  display: flex;
+  align-items: center;
+  gap: 16px;
+  min-height: 76px;
+}
+.servhub-stat-body {
+  min-width: 0;
+  flex: 1;
+  height: 76px;
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+}
+.servhub-stat-number {
+  letter-spacing: -0.5px;
+}
+.servhub-stat-affix {
+  font-size: 16px;
+  font-weight: 600;
+  color: var(--servhub-muted-foreground);
+  margin: 0 2px;
+}
+.servhub-stat-foot {
+  height: 20px;
+  line-height: 20px;
+  overflow: hidden;
+  white-space: nowrap;
+}
+.servhub-stat-trend {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  height: 20px;
+  line-height: 20px;
+  font-size: 12.5px;
+  font-weight: 500;
+  color: var(--servhub-muted-foreground);
+}
+.servhub-stat-trend.servhub-stat-trend-up {
+  color: var(--servhub-success);
+  font-weight: 600;
+}
+.servhub-stat-trend.servhub-stat-trend-down {
+  color: var(--servhub-error);
+  font-weight: 600;
+}
+.servhub-stat-trend-label {
+  color: var(--servhub-muted-foreground);
+  font-weight: 500;
+  margin-left: 2px;
+}
+.servhub-stat-icon .servhub-stat-svg {
+  display: block;
+}
+.servhub-stat-card-clickable {
+  cursor: pointer;
+}
+.servhub-stat-card-clickable:hover {
+  box-shadow: var(--servhub-shadow-md) !important;
+  border-color: color-mix(in srgb, var(--servhub-primary) 30%, var(--servhub-border)) !important;
+}
+
+/* ============ 状态标签 ============ */
+.servhub-status {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 2px 10px 2px 8px;
+  border-radius: 999px;
+  font-size: 12.5px;
+  font-weight: 600;
+  line-height: 18px;
+  white-space: nowrap;
+  border: 1px solid transparent;
+}
+.servhub-status-dot {
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: currentColor;
+  flex-shrink: 0;
+}
+.servhub-status-neutral {
+  color: var(--servhub-muted-foreground);
+  background: var(--servhub-muted);
+  border-color: var(--servhub-border);
+}
+.servhub-status-info {
+  color: var(--servhub-primary);
+  background: var(--servhub-fill-info);
+  border-color: color-mix(in srgb, var(--servhub-primary) 22%, transparent);
+}
+.servhub-status-processing {
+  color: var(--servhub-primary);
+  background: var(--servhub-fill-info);
+  border-color: color-mix(in srgb, var(--servhub-primary) 22%, transparent);
+}
+.servhub-status-success {
+  color: var(--servhub-success);
+  background: color-mix(in srgb, var(--servhub-success) 12%, transparent);
+  border-color: color-mix(in srgb, var(--servhub-success) 25%, transparent);
+}
+.servhub-status-warning {
+  color: var(--servhub-warning);
+  background: color-mix(in srgb, var(--servhub-warning) 14%, transparent);
+  border-color: color-mix(in srgb, var(--servhub-warning) 28%, transparent);
+}
+.servhub-status-error {
+  color: var(--servhub-error);
+  background: color-mix(in srgb, var(--servhub-error) 12%, transparent);
+  border-color: color-mix(in srgb, var(--servhub-error) 25%, transparent);
+}
+
+/* ============ 空状态补充 ============ */
+.servhub-empty-icon {
+  font-size: 44px;
+  color: var(--servhub-muted-foreground);
+  opacity: 0.7;
+}
+.servhub-empty-title {
+  font-size: 14px;
+  font-weight: 600;
+  color: var(--servhub-foreground);
+}
+.servhub-empty-desc {
+  font-size: 13px;
+  color: var(--servhub-muted-foreground);
+  text-align: center;
+  max-width: 320px;
+}
+.servhub-empty-action {
+  margin-top: 4px;
+}
+
+/* ============ 空状态 ============ */
+.servhub-empty {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  padding: 48px 0;
+  color: var(--servhub-muted-foreground);
+  gap: 10px;
+}
+
+/* ============ 动画 ============ */
+@keyframes servhub-fade-up {
+  from {
+    opacity: 0;
+    transform: translateY(8px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+.servhub-fade-up {
+  animation: servhub-fade-up 280ms cubic-bezier(0.2, 0, 0, 1) both;
+}
+
+/* ============ 全站 SVG 图标开关 ============
+ * 管理员在「设置 → 外观设置」里配置，main.tsx 把状态写到
+ * <html data-svg-icons="off">，此规则对登录页与所有页面生效。
+ * 图标统一来自 @ant-design/icons（.anticon > svg），因此只命中界面操作图标、
+ * 不影响 ECharts 图表、CSS 绘制的状态圆点或业务图片。
+ *
+ * 例外：工作台卡片的手绘 SVG（.servhub-stat-svg）是卡片自身的识别图形，
+ * 顶部四张 KPI 卡与下方九块面板标题栏都用它，必须始终显示；
+ * 它们不带 .anticon，这里再用 :not() 与显式声明双重豁免，
+ * 避免以后规则泛化成 svg { display: none } 时把卡片图标一起关掉。
+ */
+html[data-svg-icons='off'] .anticon:not(.servhub-stat-svg) {
+  display: none !important;
+}
+html[data-svg-icons='off'] :is(.servhub-stat-icon, .wb-card__head-icon) .servhub-stat-svg {
+  display: block !important;
+}
+/* 纯图标按钮在图标隐藏后仍保留可点击区域，避免控件消失 */
+html[data-svg-icons='off'] .ant-btn-icon-only,
+html[data-svg-icons='off'] .ant-btn.ant-btn-icon-only {
+  min-width: 32px;
+}
+/* 图标隐藏后，形如「图标 + 文字」菜单/按钮的间距收敛 */
+html[data-svg-icons='off'] .ant-btn > .anticon + span,
+html[data-svg-icons='off'] .ant-menu-item .anticon + span {
+  margin-inline-start: 0;
+}
+
+/* ================================================================
+ * 液态玻璃拟态 Liquid Glass —— 单层
+ * ----------------------------------------------------------------
+ * 规格：28px 背景模糊 · 170% 饱和度 · 10% 透明白底 · 唯一 1px 白亮边
+ *       · SVG feDisplacementMap 让这唯一一圈亮边产生折射褶皱
+ * 滤镜定义：index.html 的 .servhub-svg-defs
+ *          （#servhub-liquid-edge 卡片 / #servhub-liquid-edge-fine 按钮）
+ * 关键约束：
+ *   1) 元素自身 border 透明、不再写 inset 亮边 —— 只由 ::before/::after 画一圈线，
+ *      杜绝「外描边 + 内亮边 + 折射边」的三层套框；
+ *   2) 容器内嵌套的卡片回归实体面，不再二次玻璃化；
+ *   3) body::before 只铺中性黑白明暗，玻璃背后没有任何彩色。
+ * ================================================================ */
+:root {
+  --servhub-glass-tint: rgba(255, 255, 255, 0.10);
+  --servhub-glass-underlay: transparent;
+  --servhub-glass-edge: rgba(255, 255, 255, 0.62);
+  --servhub-glass-highlight: rgba(255, 255, 255, 0.40);
+  --servhub-glass-disabled: rgba(240, 241, 243, 0.88);
+  --servhub-glass-shadow:
+    0 18px 44px -20px rgba(16, 24, 40, 0.30),
+    0 2px 10px rgba(16, 24, 40, 0.06);
+}
+html[data-theme='dark'] {
+  /* 暗色下 10% 透明白会让卡片浮得太亮，叠一层中性深色底保持对比度 */
+  --servhub-glass-underlay: rgba(12, 15, 19, 0.58);
+  --servhub-glass-edge: rgba(255, 255, 255, 0.30);
+  --servhub-glass-highlight: rgba(255, 255, 255, 0.16);
+  --servhub-glass-disabled: rgba(24, 27, 32, 0.88);
+  --servhub-glass-shadow: 0 18px 46px -18px rgba(0, 0, 0, 0.70);
+}
+
+/* 滤镜定义容器：不占位、不拦截事件，但必须留在渲染树里供 filter: url() 引用 */
+.servhub-svg-defs {
+  position: absolute;
+  width: 0;
+  height: 0;
+  overflow: hidden;
+  pointer-events: none;
+}
+
+/* 环境光：只提供中性明暗，玻璃背后无色相 */
+html[data-scheme='meta-glass'] body::before {
+  content: '';
+  position: fixed;
+  inset: -12%;
+  z-index: -1;
+  pointer-events: none;
+  background:
+    radial-gradient(38% 34% at 14% 18%, rgba(255, 255, 255, 0.85), transparent 72%),
+    radial-gradient(34% 38% at 86% 14%, rgba(0, 0, 0, 0.055), transparent 72%),
+    radial-gradient(40% 36% at 78% 84%, rgba(255, 255, 255, 0.75), transparent 74%),
+    radial-gradient(34% 32% at 20% 88%, rgba(0, 0, 0, 0.045), transparent 72%);
+  filter: blur(52px);
+  opacity: 0.55;
+  animation: servhub-ambient-drift 44s ease-in-out infinite alternate;
+}
+html[data-scheme='meta-glass'][data-theme='dark'] body::before {
+  background:
+    radial-gradient(38% 34% at 14% 18%, rgba(255, 255, 255, 0.10), transparent 72%),
+    radial-gradient(34% 38% at 86% 14%, rgba(0, 0, 0, 0.38), transparent 72%),
+    radial-gradient(40% 36% at 78% 84%, rgba(255, 255, 255, 0.07), transparent 74%),
+    radial-gradient(34% 32% at 20% 88%, rgba(0, 0, 0, 0.30), transparent 72%);
+  opacity: 0.5;
+}
+@keyframes servhub-ambient-drift {
+  from { transform: translate3d(-1.5%, -1%, 0) scale(1); }
+  to   { transform: translate3d(1.5%, 1.5%, 0) scale(1.06); }
+}
+@media (prefers-reduced-motion: reduce) {
+html[data-scheme='meta-glass'] body::before { animation: none; }
+}
+
+/* ---- 玻璃主体：卡片 + 按钮 ----
+ * 用 :is(#root, body) 取得 ID 级特异性，压过 AntD 运行时注入的
+ * CSS-in-JS 样式（也覆盖 portal 挂到 body 下的弹层/下拉）。
+ * 这里只负责「10% 透明白底 + 28px 背景模糊 + 体积阴影」；
+ * 唯一一圈可见亮边交给下方 ::before/::after，元素自身描边保持透明，
+ * 不再叠加 inset 亮边，避免一张卡片出现三层套框。 */
+html[data-scheme='meta-glass'] :is(#root, body) :is(.ant-card, .servhub-card, .servhub-stat-card, .servhub-glass-panel, .wb-card, .bi-kpi-card, .ant-modal-content, .ant-drawer-content, .ant-popover-inner, .ant-dropdown-menu, .ant-select-dropdown, .ant-btn-default:not(.ant-btn-dangerous), .ant-btn-primary:not(.ant-btn-dangerous), .ant-btn-dashed:not(.ant-btn-dangerous)) {
+  position: relative;
+  background:
+    radial-gradient(125% 95% at 8% -20%, var(--servhub-glass-highlight), transparent 56%),
+    linear-gradient(var(--servhub-glass-underlay), var(--servhub-glass-underlay)),
+    var(--servhub-glass-tint) !important;
+  -webkit-backdrop-filter: blur(28px) saturate(170%);
+  backdrop-filter: blur(28px) saturate(170%);
+  border: 1px solid transparent !important;
+  box-shadow: var(--servhub-glass-shadow) !important;
+}
+
+/* ---- 嵌套容器：一层玻璃到底 ----
+ * 卡片里再放卡片（看板网格、自助分析、弹窗表单等）时，内层回到
+ * 实体面：不透、不模糊、没有第二圈折射边。否则外层玻璃 + 中层玻璃
+ * + 内层玻璃会叠出用户反馈的「三层」效果，且文字对比度明显变差。 */
+html[data-scheme='meta-glass'] :is(#root, body) :is(.ant-card, .servhub-card, .servhub-stat-card, .bi-kpi-card, .servhub-glass-panel, .wb-card, .ant-modal-content, .ant-drawer-content, .ant-popover-inner, .ant-dropdown-menu, .ant-select-dropdown) :is(.ant-card, .servhub-card, .servhub-stat-card, .bi-kpi-card, .servhub-glass-panel, .wb-card) {
+  background: var(--servhub-card) !important;
+  -webkit-backdrop-filter: none;
+  backdrop-filter: none;
+  border: 1px solid var(--servhub-border) !important;
+  box-shadow: 0 1px 2px rgba(0, 0, 0, 0.04) !important;
+}
+/* 内层卡片不再生成第二圈折射亮边；KPI 卡用 ::after，其余用 ::before */
+html[data-scheme='meta-glass'] :is(#root, body) :is(.ant-card, .servhub-card, .servhub-stat-card, .bi-kpi-card, .servhub-glass-panel, .wb-card, .ant-modal-content, .ant-drawer-content, .ant-popover-inner, .ant-dropdown-menu, .ant-select-dropdown) :is(.ant-card, .servhub-card, .servhub-stat-card, .servhub-glass-panel)::before,
+html[data-scheme='meta-glass'] :is(#root, body) :is(.ant-card, .servhub-card, .servhub-stat-card, .bi-kpi-card, .servhub-glass-panel, .wb-card, .ant-modal-content, .ant-drawer-content, .ant-popover-inner, .ant-dropdown-menu, .ant-select-dropdown) :is(.bi-kpi-card)::after {
+  content: none !important;
+  border: 0 !important;
+  box-shadow: none !important;
+  filter: none !important;
+}
+
+/* Select 下拉自身就是 rc-trigger 的绝对定位容器，必须保持 absolute，
+ * 否则弹层会脱离触发点。它已是 positioned 元素，::before 的 inset:0 仍然正确。 */
+html[data-scheme='meta-glass'] :is(#root, body) .ant-select-dropdown {
+  position: absolute;
+}
+
+/* 浮层背后是半黑遮罩或复杂内容，白底加厚保证文字对比度，折射仍保留 */
+html[data-scheme='meta-glass'] :is(#root, body) :is(.ant-modal-content, .ant-drawer-content) {
+  --servhub-glass-underlay: rgba(255, 255, 255, 0.78);
+}
+html[data-scheme='meta-glass'][data-theme='dark'] :is(#root, body) :is(.ant-modal-content, .ant-drawer-content) {
+  --servhub-glass-underlay: rgba(15, 23, 34, 0.86);
+}
+html[data-scheme='meta-glass'] :is(#root, body) :is(.ant-popover-inner, .ant-dropdown-menu, .ant-select-dropdown) {
+  --servhub-glass-underlay: rgba(255, 255, 255, 0.62);
+}
+html[data-scheme='meta-glass'][data-theme='dark'] :is(#root, body) :is(.ant-popover-inner, .ant-dropdown-menu, .ant-select-dropdown) {
+  --servhub-glass-underlay: rgba(15, 23, 34, 0.78);
+}
+
+/* ---- 登录页表单卡片 ----
+ * 右半屏面板原本是不透明纯白，玻璃卡片背后无内容可折射：
+ * 改成透底 + 中性明暗光斑（无彩色），卡片白底加厚保证表单文字对比度。 */
+html[data-scheme='meta-glass'] .servhub-login-panel {
+  background-color: transparent !important;
+  background-image:
+    radial-gradient(48% 40% at 18% 12%, rgba(255, 255, 255, 0.90), transparent 72%),
+    radial-gradient(42% 44% at 86% 20%, rgba(0, 0, 0, 0.05), transparent 72%),
+    radial-gradient(50% 42% at 76% 92%, rgba(255, 255, 255, 0.80), transparent 74%),
+    radial-gradient(40% 36% at 12% 88%, rgba(0, 0, 0, 0.04), transparent 72%) !important;
+  background-repeat: no-repeat !important;
+}
+.servhub-login-card {
+  /* 内联 maxWidth:400，加 56px 内边距后把外框放到 456，内容宽度保持 400 */
+  max-width: 456px !important;
+  padding: 28px 28px 24px !important;
+  border-radius: 20px !important;
+  --servhub-glass-underlay: rgba(255, 255, 255, 0.55);
+}
+html[data-theme='dark'] .servhub-login-card {
+  --servhub-glass-underlay: rgba(15, 23, 34, 0.72);
+}
+
+/* ---- 唯一 1px 折射亮边：SVG 位移滤镜 ----
+ * 每个玻璃表面只有这一圈线：feTurbulence + feDisplacementMap 把线推成
+ * 不规则波峰波谷，形成边缘折射褶皱。伪元素不再写 inset 高光，
+ * 元素本身的 border 也已透明，因此不会再出现三层套框。
+ * 按钮与 KPI 卡可能被 AntD 占用 ::before，统一改用 ::after。 */
+html[data-scheme='meta-glass'] :is(#root, body) :is(.ant-card, .servhub-card, .servhub-stat-card, .servhub-glass-panel, .wb-card, .ant-modal-content, .ant-drawer-content, .ant-popover-inner, .ant-dropdown-menu, .ant-select-dropdown)::before,
+html[data-scheme='meta-glass'] :is(#root, body) :is(.bi-kpi-card, .ant-btn-default:not(.ant-btn-dangerous), .ant-btn-primary:not(.ant-btn-dangerous), .ant-btn-dashed:not(.ant-btn-dangerous))::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  border-radius: inherit;
+  border: 1px solid var(--servhub-glass-edge);
+  filter: url(#servhub-liquid-edge);
+  opacity: 0.9;
+  pointer-events: none;
+}
+/* 按钮尺寸小，换高频细噪声，避免 1px 亮边被推断 */
+html[data-scheme='meta-glass'] :is(#root, body) :is(.ant-btn-default:not(.ant-btn-dangerous), .ant-btn-primary:not(.ant-btn-dangerous), .ant-btn-dashed:not(.ant-btn-dangerous))::after {
+  filter: url(#servhub-liquid-edge-fine);
+}
+/* 浅色默认按钮落在白底上，纯白亮边会看不见：
+   唯一这一圈边改成中性灰，仍是一层，不额外补描边。主色按钮保持白亮边。 */
+html[data-scheme='meta-glass'] :is(#root, body) :is(.ant-btn-default:not(.ant-btn-dangerous), .ant-btn-dashed:not(.ant-btn-dangerous))::after {
+  border-color: rgba(15, 23, 42, 0.18);
+}
+html[data-scheme='meta-glass'][data-theme='dark'] :is(#root, body) :is(.ant-btn-default:not(.ant-btn-dangerous), .ant-btn-dashed:not(.ant-btn-dangerous))::after {
+  border-color: rgba(255, 255, 255, 0.28);
+}
+/* BI KPI 卡常落在纯白面板上，白亮边会消失：同样只改这一圈边的颜色 */
+html[data-scheme='meta-glass'] :is(#root, body) .bi-kpi-card::after {
+  border-color: rgba(15, 23, 42, 0.13);
+}
+html[data-scheme='meta-glass'][data-theme='dark'] :is(#root, body) .bi-kpi-card::after {
+  border-color: rgba(255, 255, 255, 0.26);
+}
+
+/* ---- 主按钮：保留品牌主色识别，仍叠 10% 透明白 + 28px 折射 ---- */
+html[data-scheme='meta-glass'] :is(#root, body) .ant-btn-primary:not(.ant-btn-dangerous):not(:disabled) {
+  background:
+    radial-gradient(125% 95% at 8% -20%, rgba(255, 255, 255, 0.32), transparent 58%),
+    linear-gradient(rgba(255, 255, 255, 0.10), rgba(255, 255, 255, 0.10)),
+    color-mix(in srgb, var(--servhub-primary) 84%, transparent) !important;
+  color: #ffffff !important;
+  /* 主色按钮也只留 ::after 那一圈折射亮边 */
+  border-color: transparent !important;
+  box-shadow:
+    0 10px 26px -10px color-mix(in srgb, var(--servhub-primary) 60%, transparent) !important;
+}
+html[data-scheme='meta-glass'] :is(#root, body) .ant-btn-primary:not(.ant-btn-dangerous):not(:disabled):hover {
+  background:
+    radial-gradient(125% 95% at 8% -20%, rgba(255, 255, 255, 0.40), transparent 58%),
+    linear-gradient(rgba(255, 255, 255, 0.10), rgba(255, 255, 255, 0.10)),
+    color-mix(in srgb, var(--servhub-primary-hover, var(--servhub-primary)) 90%, transparent) !important;
+}
+
+/* ---- 交互反馈 ---- */
+html[data-scheme='meta-glass'] :is(#root, body) :is(.ant-btn-default:not(.ant-btn-dangerous), .ant-btn-primary:not(.ant-btn-dangerous), .ant-btn-dashed:not(.ant-btn-dangerous)):not(:disabled):hover {
+  transform: translateY(-1px);
+}
+html[data-scheme='meta-glass'] :is(#root, body) :is(.servhub-card-hover, .servhub-stat-card-clickable):hover {
+  transform: translateY(-2px);
+  box-shadow: 0 22px 48px -20px rgba(16, 24, 40, 0.34) !important;
+}
+
+/* ---- 禁用态：仍是玻璃，只是去掉主色、压低明度 ----
+ * 登录页「同意协议」前主按钮是 disabled，若直接退回实底，
+ * 首屏就看不到玻璃按钮了；这里保留 28px 折射，仅换中性底。 */
+html[data-scheme='meta-glass'] :is(#root, body) :is(.ant-btn-default, .ant-btn-primary, .ant-btn-dashed):disabled {
+  background:
+    linear-gradient(rgba(255, 255, 255, 0.10), rgba(255, 255, 255, 0.10)),
+    var(--servhub-glass-disabled) !important;
+  border-color: transparent !important;
+  box-shadow: 0 6px 16px -10px rgba(16, 24, 40, 0.18) !important;
+  opacity: 0.78;
+  transform: none;
+}
+
+/* ---- 不支持 backdrop-filter 时退回实底，避免文字悬空 ---- */
+@supports not ((backdrop-filter: blur(28px)) or (-webkit-backdrop-filter: blur(28px))) {
+html[data-scheme='meta-glass'] :is(#root, body) :is(.ant-card, .servhub-card, .servhub-stat-card, .bi-kpi-card, .servhub-glass-panel, .wb-card, .ant-modal-content, .ant-drawer-content, .ant-popover-inner, .ant-dropdown-menu, .ant-select-dropdown, .ant-btn-default, .ant-btn-dashed) {
+    background: var(--servhub-card) !important;
+  }
+html[data-scheme='meta-glass'] :is(#root, body) .ant-btn-primary:not(:disabled) {
+    background: var(--servhub-primary) !important;
+  }
+html[data-scheme='meta-glass'] .servhub-header {
+    background: var(--servhub-card) !important;
+  }
+html[data-scheme='meta-glass'] .servhub-login-panel {
+    background-color: var(--servhub-card) !important;
+    background-image: none !important;
+  }
+}
+
+/* ---- 系统级「减少透明效果」偏好 ---- */
+@media (prefers-reduced-transparency: reduce) {
+html[data-scheme='meta-glass'] :is(#root, body) :is(.ant-card, .servhub-card, .servhub-stat-card, .bi-kpi-card, .servhub-glass-panel, .wb-card, .ant-modal-content, .ant-drawer-content, .ant-popover-inner, .ant-dropdown-menu, .ant-select-dropdown, .ant-btn-default, .ant-btn-dashed) {
+    background: var(--servhub-card) !important;
+    -webkit-backdrop-filter: none;
+    backdrop-filter: none;
+  }
+html[data-scheme='meta-glass'] :is(#root, body) .ant-btn-primary:not(:disabled) {
+    background: var(--servhub-primary) !important;
+    -webkit-backdrop-filter: none;
+    backdrop-filter: none;
+  }
+html[data-scheme='meta-glass'] :is(#root, body) :is(.ant-btn-default, .ant-btn-primary, .ant-btn-dashed):disabled {
+    background: var(--servhub-fill) !important;
+    -webkit-backdrop-filter: none;
+    backdrop-filter: none;
+  }
+html[data-scheme='meta-glass'] .servhub-header {
+    -webkit-backdrop-filter: none;
+    backdrop-filter: none;
+    background: var(--servhub-card) !important;
+  }
+html[data-scheme='meta-glass'] .servhub-login-panel {
+    background-color: var(--servhub-card) !important;
+    background-image: none !important;
+  }
+html[data-scheme='meta-glass'] body::before { opacity: 0.25; animation: none; }
+}
+
+/* 滤镜定义 SVG 不是界面图标，全站 SVG 开关不得把它隐藏掉 */
+html[data-svg-icons='off'] .servhub-svg-defs {
+  display: block !important;
+}
+
+/* ============ 响应式 ============ */
+@media (max-width: 768px) {
+  .servhub-content {
+    padding: 14px 14px 20px;
+  }
+  .servhub-page-title {
+    font-size: 19px;
+  }
+}
+
+/* ============ 工作台首页卡片：与顶部四张 KPI 卡同一套玻璃 ============
+ * .wb-card 是手写 <section>，此前没进玻璃选择器，所以首页出现
+ * 「上面四张玻璃卡 + 下面一排实底白卡」的割裂感。这里补齐单层玻璃，
+ * 卡片内部的所有次级容器由 workbench.css 改为无边框软底，不再套第二层框。 */
+html[data-scheme='meta-glass'] :is(#root, body) .wb-card {
+  border-radius: var(--servhub-radius-lg) !important;
+  /* 1px 折射亮边由 ::before 生成，不能被卡片自身裁掉 */
+  overflow: visible;
+}
+/* 标题栏图形改由各面板渲染手绘 SVG（StatIcons.tsx），不受全局 SVG 开关影响 */
+/* 卡片内的所有列表分隔线压到极淡，避免和玻璃亮边一起显出多层横线 */
+.wb-card :is(.wb-list__item + .wb-list__item,
+  .wb-ann__item + .wb-ann__item,
+  .wb-kb__item + .wb-kb__item,
+  .wb-leave__item + .wb-leave__item) {
+  border-top-color: color-mix(in srgb, var(--servhub-foreground) 8%, transparent) !important;
+}
+
+
+/* ================================================================
+ * 主题分层：液态玻璃只在「Meta 液态玻璃」启用
+ * ----------------------------------------------------------------
+ * 上面的玻璃段落已整体收进 html[data-scheme='meta-glass'] 作用域；
+ * 这里只恢复散落在全局精修区的几条玻璃专属属性（顶栏 / 内容区 / 画布）。
+ * 原主题与 Meta 的配色、圆角、令牌完全不变，卡片回到 AntD 常规实体面。
+ * ================================================================ */
+html:not([data-scheme='meta-glass']) .servhub-app-layout .ant-layout {
+  background: var(--servhub-background) !important;
+}
+html:not([data-scheme='meta-glass']) .servhub-header {
+  background: var(--servhub-card) !important;
+  -webkit-backdrop-filter: none;
+  backdrop-filter: none;
+}
+html:not([data-scheme='meta-glass']) .servhub-content {
+  background-color: var(--servhub-background) !important;
+  background-image: none !important;
+  background-repeat: no-repeat !important;
+  background-attachment: scroll !important;
+}
+html:not([data-scheme='meta-glass']) .servhub-login-panel {
+  background-color: var(--servhub-card) !important;
+  background-image: none !important;
+}

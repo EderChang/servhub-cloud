@@ -437,10 +437,10 @@ a {
   margin-bottom: 16px;
 }
 
-/* 登录页背景 */
+/* 登录 / 激活页背景：中性炭灰，品牌色只留在 Logo、按钮与选中态 */
 .login-bg {
   min-height: 100vh;
-  background: linear-gradient(135deg, #1677ff 0%, #0958d9 50%, #003eb3 100%);
+  background: linear-gradient(135deg, #22272f 0%, #191d23 52%, #101318 100%);
   display: flex;
   align-items: center;
   justify-content: center;
@@ -618,13 +618,14 @@ a {
 
 /* 电商数据看板视觉体系 */
 .bi-dashboard-page {
-  --bi-ink: #14213d;
-  --bi-muted: #68758a;
-  --bi-soft: #f4f7fb;
+  /* 看板内的表面色同样收敛为中性灰白，不给画布染色 */
+  --bi-ink: #1f2733;
+  --bi-muted: #6b7480;
+  --bi-soft: #f5f6f8;
   --bi-surface: rgba(255, 255, 255, 0.96);
-  --bi-border: #e4eaf2;
-  --bi-border-strong: #d7e0ec;
-  --bi-shadow: 0 14px 36px rgba(24, 39, 75, 0.08);
+  --bi-border: #e3e6ea;
+  --bi-border-strong: #d8dce1;
+  --bi-shadow: 0 14px 36px rgba(16, 24, 40, 0.08);
   position: relative;
   min-width: 0;
   min-height: 100%;
@@ -632,7 +633,7 @@ a {
   overflow-x: clip;
   color: var(--bi-ink);
   background:
-    radial-gradient(circle at 92% 0%, color-mix(in srgb, var(--servhub-primary) 7%, transparent), transparent 28%),
+    radial-gradient(circle at 92% 0%, rgba(255, 255, 255, 0.55), transparent 28%),
     var(--servhub-background);
 }
 
@@ -1161,7 +1162,7 @@ html[data-theme='dark'] .bi-dashboard-page {
   --bi-border-strong: rgba(148, 163, 184, 0.28);
   --bi-shadow: 0 12px 34px rgba(0, 0, 0, 0.28);
   background:
-    radial-gradient(circle at 92% 0%, rgba(22, 119, 255, 0.1), transparent 27%),
+    radial-gradient(circle at 92% 0%, rgba(255, 255, 255, 0.05), transparent 27%),
     #101214;
 }
 
@@ -1223,7 +1224,7 @@ html[data-theme='dark'] .bi-analysis-workspace {
 }
 
 html[data-theme='dark'] .bi-filter-active-count {
-  color: #69b1ff !important;
+  color: #67e8f9 !important;
   background: rgba(22, 119, 255, 0.16);
 }
 
@@ -1443,30 +1444,19 @@ html[data-theme='dark'] .bi-filter-active-count {
   font-size: 14px !important;
 }
 
-/* 深色侧边栏（原主题 #001529 / Starbucks #1e3932）下的中文菜单：
-   14px + 400 字重的浅色字在近黑底上笔画偏薄、观感发灰。
-   加半档字重（苹方/雅黑都有 Medium），并把图标提到 15px 与文字视觉等重，
-   长时间盯屏时识别成本明显降低。浅底主题不在此列，避免文字变糊。 */
-html[data-scheme='original'] .servhub-sider .ant-menu-item,
-html[data-scheme='original'] .servhub-sider .ant-menu-submenu-title,
-html[data-scheme='original'] .ant-menu-submenu-popup .ant-menu-item,
-html[data-scheme='original'] .ant-menu-submenu-popup .ant-menu-submenu-title,
-html[data-scheme='starbucks'] .servhub-sider .ant-menu-item,
-html[data-scheme='starbucks'] .servhub-sider .ant-menu-submenu-title,
-html[data-scheme='starbucks'] .ant-menu-submenu-popup .ant-menu-item,
-html[data-scheme='starbucks'] .ant-menu-submenu-popup .ant-menu-submenu-title {
+/* 侧边栏菜单：中文 14px 用半档字重，图标 15px 与文字视觉等重。
+   只保留两套在线主题（原主题 / Meta）通用的规则，Starbucks 专属选择器已下线。 */
+.servhub-sider .ant-menu-item,
+.servhub-sider .ant-menu-submenu-title,
+.ant-menu-submenu-popup .ant-menu-item,
+.ant-menu-submenu-popup .ant-menu-submenu-title {
   font-weight: 500;
   letter-spacing: 0.01em;
 }
-
-html[data-scheme='original'] .servhub-sider .ant-menu-item .anticon,
-html[data-scheme='original'] .servhub-sider .ant-menu-submenu-title .anticon,
-html[data-scheme='original'] .ant-menu-submenu-popup .ant-menu-item .anticon,
-html[data-scheme='original'] .ant-menu-submenu-popup .ant-menu-submenu-title .anticon,
-html[data-scheme='starbucks'] .servhub-sider .ant-menu-item .anticon,
-html[data-scheme='starbucks'] .servhub-sider .ant-menu-submenu-title .anticon,
-html[data-scheme='starbucks'] .ant-menu-submenu-popup .ant-menu-item .anticon,
-html[data-scheme='starbucks'] .ant-menu-submenu-popup .ant-menu-submenu-title .anticon {
+.servhub-sider .ant-menu-item .anticon,
+.servhub-sider .ant-menu-submenu-title .anticon,
+.ant-menu-submenu-popup .ant-menu-item .anticon,
+.ant-menu-submenu-popup .ant-menu-submenu-title .anticon {
   font-size: 15px;
 }
 

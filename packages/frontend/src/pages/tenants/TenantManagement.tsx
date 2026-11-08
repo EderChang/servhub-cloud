@@ -197,7 +197,7 @@ export default function TenantManagement() {
       const toMulti = target === 'multi';
       modal.confirm({
         title: toMulti ? '切换到多租户模式？' : '切换回单租户模式？',
-        icon: <WarningOutlined style={{ color: '#faad14' }} />,
+        icon: <WarningOutlined style={{ color: '#d97706' }} />,
         width: 520,
         content: (
           <Space direction="vertical" size={8} style={{ marginTop: 8 }}>

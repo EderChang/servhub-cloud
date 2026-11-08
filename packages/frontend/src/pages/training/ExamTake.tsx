@@ -63,7 +63,7 @@ function QuestionCard({
         <div style={{ flex: 1 }}>
           <div style={{ fontWeight: 600 }}>
             {index + 1}. {q.stem}{' '}
-            {status === 'correct' && <CheckCircleFilled style={{ color: '#52c41a' }} />}
+            {status === 'correct' && <CheckCircleFilled style={{ color: '#059669' }} />}
             {status === 'wrong' && <CloseCircleFilled style={{ color: '#ff4d4f' }} />}
           </div>
           <div style={{ marginTop: 8 }}>
@@ -206,7 +206,7 @@ export default function ExamTake() {
                     {!correct && d && (
                       <div style={{ marginTop: 8, color: '#8c8c8c', fontSize: 13 }}>
                         正确答案：
-                        <span style={{ color: '#52c41a', fontWeight: 600 }}>
+                        <span style={{ color: '#059669', fontWeight: 600 }}>
                           {q.type === 'single'
                             ? `${d.correctAnswer}. ${q.options.find((o) => o.key === d.correctAnswer)?.text ?? ''}`
                             : d.correctAnswer}

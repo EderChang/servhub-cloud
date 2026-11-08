@@ -252,7 +252,7 @@ export default function QualityPanel() {
                   ],
                   series: [
                     { name: '质检数', type: 'bar', data: analysis.trend.map((item) => item.count), itemStyle: { color: '#1677ff', borderRadius: [3, 3, 0, 0] } },
-                    { name: '通过率', type: 'line', yAxisIndex: 1, smooth: true, data: analysis.trend.map((item) => item.passRate), itemStyle: { color: '#52c41a' } },
+                    { name: '通过率', type: 'line', yAxisIndex: 1, smooth: true, data: analysis.trend.map((item) => item.passRate), itemStyle: { color: '#059669' } },
                   ],
                 }}
               />
@@ -269,7 +269,7 @@ export default function QualityPanel() {
                   yAxis: { type: 'category', inverse: true, data: analysis.byAgent.slice(0, 12).map((item) => item.agentName) },
                   series: [{
                     name: '平均分', type: 'bar', data: analysis.byAgent.slice(0, 12).map((item) => item.avgScore),
-                    itemStyle: { color: '#722ed1', borderRadius: [0, 3, 3, 0] },
+                    itemStyle: { color: '#7c3aed', borderRadius: [0, 3, 3, 0] },
                     label: { show: true, position: 'right', formatter: '{c}' },
                   }],
                 }}
@@ -287,7 +287,7 @@ export default function QualityPanel() {
                   yAxis: { type: 'category', inverse: true, data: analysis.byCriterion.map((item) => item.name) },
                   series: [{
                     name: '得分率', type: 'bar', data: analysis.byCriterion.map((item) => item.avgRate),
-                    itemStyle: { color: '#fa8c16', borderRadius: [0, 3, 3, 0] },
+                    itemStyle: { color: '#ea580c', borderRadius: [0, 3, 3, 0] },
                     label: { show: true, position: 'right', formatter: '{c}%' },
                   }],
                 }}

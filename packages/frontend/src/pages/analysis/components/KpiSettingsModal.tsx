@@ -48,8 +48,8 @@ interface FormThresholdValues {
 type ThresholdsFormState = Record<string, FormThresholdValues>;
 
 const COLOR_PRESET = [
-  '#f5222d', '#fa541c', '#fa8c16', '#faad14', '#a0d911',
-  '#52c41a', '#13c2c2', '#1677ff', '#2f54eb', '#722ed1',
+  '#dc2626', '#fa541c', '#ea580c', '#d97706', '#a0d911',
+  '#059669', '#13c2c2', '#1677ff', '#2f54eb', '#7c3aed',
   '#eb2f96', '#8c8c8c',
 ];
 

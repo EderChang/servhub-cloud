@@ -1,3 +1,4 @@
+import { WeekPanelIcon } from '../../components/ui/StatIcons';
 
 import { Skeleton, Tooltip } from 'antd';
 import type { WorkbenchHrScheduleItem } from '../../api';
@@ -40,6 +41,7 @@ export default function WeekSchedulePanel({
   return (
     <section className="wb-card">
       <header className="wb-card__head">
+        <span className="wb-card__head-icon"><WeekPanelIcon /></span>
         <span className="wb-card__title">我的班表</span>
         <div className="wb-card__extra">
           <span className="wb-card__hint">本周</span>

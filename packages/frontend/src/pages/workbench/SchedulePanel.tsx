@@ -1,3 +1,4 @@
+import { CalendarPanelIcon } from '../../components/ui/StatIcons';
 import { Button, Checkbox, DatePicker, Empty, Input, Popconfirm, Tooltip } from 'antd';
 import { DeleteOutlined, PlusOutlined } from '@ant-design/icons';
 import dayjs, { Dayjs } from 'dayjs';
@@ -62,6 +63,7 @@ export default function SchedulePanel({
   return (
     <section className="wb-card">
       <div className="wb-card__head">
+        <span className="wb-card__head-icon"><CalendarPanelIcon /></span>
         <span className="wb-card__title">日程</span>
         <div className="wb-card__extra">
           <Button

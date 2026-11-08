@@ -6,6 +6,19 @@
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
     <meta name="theme-color" content="#1677ff" />
     <title>客策 ServHub 客服一体化平台</title>
+    <script>
+      // 首屏同步主题标记：玻璃主题必须在 CSS 生效前落到 <html> 上，否则会闪一下常规卡片
+      (function () {
+        try {
+          var root = document.documentElement;
+          var scheme = localStorage.getItem('themeScheme');
+          root.dataset.scheme = ['original', 'meta', 'meta-glass'].indexOf(scheme) >= 0 ? scheme : 'original';
+          var mode = localStorage.getItem('themeMode');
+          if (mode === 'dark' || mode === 'light') root.dataset.theme = mode;
+          root.dataset.svgIcons = localStorage.getItem('svgIconsEnabled') === 'false' ? 'off' : 'on';
+        } catch (e) { /* localStorage 不可用时由 React 初始化兜底 */ }
+      })();
+    </script>
     <style>
       html,body{margin:0;min-height:100%;background:#f5f6f8}
       #app-boot-splash{position:fixed;inset:0;z-index:2147483647;display:grid;place-items:center;padding:24px;color:#1f2329;background:#f5f6f8;font-family:-apple-system,BlinkMacSystemFont,"PingFang SC","Microsoft YaHei",sans-serif;transition:opacity .38s ease,visibility .38s ease}
@@ -56,6 +69,21 @@
         </div>
       </div>
     </div>
+    <!-- 液态玻璃边缘折射滤镜定义（非界面图标，不受「显示 SVG 图标」开关影响） -->
+    <svg class="servhub-svg-defs" aria-hidden="true" focusable="false" xmlns="http://www.w3.org/2000/svg">
+      <defs>
+        <filter id="servhub-liquid-edge" x="-15%" y="-15%" width="130%" height="130%" color-interpolation-filters="sRGB">
+          <feTurbulence type="fractalNoise" baseFrequency="0.014 0.022" numOctaves="2" seed="12" result="grain" />
+          <feGaussianBlur in="grain" stdDeviation="1.1" result="grainSoft" />
+          <feDisplacementMap in="SourceGraphic" in2="grainSoft" scale="6" xChannelSelector="R" yChannelSelector="G" />
+        </filter>
+        <filter id="servhub-liquid-edge-fine" x="-15%" y="-15%" width="130%" height="130%" color-interpolation-filters="sRGB">
+          <feTurbulence type="fractalNoise" baseFrequency="0.032 0.046" numOctaves="2" seed="5" result="grain" />
+          <feGaussianBlur in="grain" stdDeviation="0.7" result="grainSoft" />
+          <feDisplacementMap in="SourceGraphic" in2="grainSoft" scale="3.2" xChannelSelector="R" yChannelSelector="G" />
+        </filter>
+      </defs>
+    </svg>
     <div id="root"></div>
     <script type="module" src="/src/main.tsx"></script>
   </body>

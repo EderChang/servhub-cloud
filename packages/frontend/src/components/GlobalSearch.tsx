@@ -209,7 +209,7 @@ export default function GlobalSearch({ features, compact }: GlobalSearchProps) {
     padding: '9px 12px',
     borderRadius: 8,
     cursor: 'pointer',
-    background: selected ? 'rgba(22,119,255,0.08)' : undefined,
+    background: selected ? 'rgba(22, 119, 255,0.08)' : undefined,
   });
 
   return (
@@ -304,7 +304,7 @@ export default function GlobalSearch({ features, compact }: GlobalSearchProps) {
                       width: 22,
                       height: 22,
                       borderRadius: 6,
-                      background: 'rgba(22,119,255,0.1)',
+                      background: 'rgba(22, 119, 255,0.1)',
                       color: '#1677ff',
                       display: 'inline-flex',
                       alignItems: 'center',

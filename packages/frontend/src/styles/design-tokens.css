@@ -1,57 +1,61 @@
 /**
  * ServHub 全局设计令牌
- * 基于 Google 设计系统改造：干净、分析型、现代仪表盘风格
+ * 默认「原主题」：经典蓝 #1677FF + 中性灰白画布 + 单层液态玻璃卡片
+ * 可选三套：原主题（默认）、Meta、Meta 液态玻璃（唯一带玻璃）；青绿与 Starbucks 已下线
+ * 多色只保留在图表 / KPI 图标 / 状态标签上，页面背景不带任何色相
  * 字体按平台要求：macOS 优先苹方（PingFang SC），Windows 优先微软雅黑（Microsoft YaHei）
  */
 
 :root {
-  /* 品牌主色 — 亮模式 */
-  --servhub-primary: #4285f4;
-  --servhub-primary-hover: #3367d6;
-  --servhub-primary-active: #2850a7;
-  --servhub-primary-light: #dbeafe;
+  /* 品牌主色 — 亮模式（经典蓝 #1677FF） */
+  --servhub-primary: #1677ff;
+  --servhub-primary-hover: #4096ff;
+  --servhub-primary-active: #0958d9;
+  --servhub-primary-light: #e6f4ff;
   --servhub-primary-foreground: #ffffff;
 
   /* 语义色 */
-  --servhub-success: #34a853;
-  --servhub-warning: #fbbc05;
-  --servhub-error: #ea4335;
-  --servhub-info: #4285f4;
+  --servhub-success: #059669;
+  --servhub-warning: #d97706;
+  --servhub-error: #dc2626;
+  --servhub-info: #1677ff;
 
-  /* 图表色板（亮模式） */
-  --servhub-chart-1: #4285f4;
-  --servhub-chart-2: #ea4335;
-  --servhub-chart-3: #fbbc05;
-  --servhub-chart-4: #0043ad;
-  --servhub-chart-5: #34a853;
+  /* 五色辅助色阶（图表 / KPI 卡片识别色 / 状态标签）：蓝·紫·橙·绿·玫红 */
+  --servhub-chart-1: #1677ff;
+  --servhub-chart-2: #7c3aed;
+  --servhub-chart-3: #ea580c;
+  --servhub-chart-4: #059669;
+  --servhub-chart-5: #e11d48;
 
-  /* 表面色 — 亮模式 */
-  --servhub-background: #ffffff;
-  --servhub-foreground: #0e1115;
+  /* 表面色 — 亮模式（中性灰白画布 + 纯白卡片，背景不带任何色相）
+   * 三级明度：画布 #f4f5f7 / 弱底 #eceef1 / 卡片 #ffffff，
+   * 玻璃靠明暗差与 1px 亮边呈现，不需要彩色光斑。 */
+  --servhub-background: #f4f5f7;
+  --servhub-foreground: #1f2937;
   --servhub-card: #ffffff;
-  --servhub-card-foreground: #0e1115;
-  --servhub-muted: #eff1f4;
-  --servhub-muted-foreground: #7f8d9f;
-  --servhub-border: #ebebeb;
-  --servhub-input: #e2e3e4;
-  --servhub-ring: #4285f4;
+  --servhub-card-foreground: #1f2937;
+  --servhub-muted: #eceef1;
+  --servhub-muted-foreground: #5f6a76;
+  --servhub-border: #e1e4e8;
+  --servhub-input: #e1e4e8;
+  --servhub-ring: #1677ff;
   /* 弱底/分隔线（供内联样式使用，避免深色模式下写死浅色底 + 浅色字） */
   --servhub-surface: #ffffff;
-  --servhub-fill: #f5f5f5;
-  --servhub-fill-soft: #fafafa;
+  --servhub-fill: #f4f5f7;
+  --servhub-fill-soft: #fafbfc;
   --servhub-fill-info: #e6f4ff;
-  --servhub-divider: #e8e8e8;
+  --servhub-divider: #e1e4e8;
 
-  /* 侧边栏 — 亮模式 */
-  --servhub-sidebar: #f0f6ff;
-  --servhub-sidebar-foreground: #0e1115;
-  --servhub-sidebar-primary: #4285f4;
+  /* 侧边栏 — 亮模式（浅色侧边栏 + 蓝色强调） */
+  --servhub-sidebar: #ffffff;
+  --servhub-sidebar-foreground: #1f2937;
+  --servhub-sidebar-primary: #1677ff;
   --servhub-sidebar-primary-foreground: #ffffff;
-  --servhub-sidebar-accent: #dbeafe;
-  --servhub-sidebar-accent-foreground: #003e8f;
-  --servhub-sidebar-border: #e7eaef;
+  --servhub-sidebar-accent: #e6f4ff;
+  --servhub-sidebar-accent-foreground: #0958d9;
+  --servhub-sidebar-border: #e9ebee;
   /* 选中子项后父级分组标题的颜色（antd 深色菜单默认写死白色，浅色侧边栏下不可见） */
-  --servhub-sidebar-group-active: #4285f4;
+  --servhub-sidebar-group-active: #1677ff;
 
   /*
    * 字体栈：统一走系统字体（无内嵌 / 无 @font-face，规避版权风险）
@@ -72,18 +76,18 @@
     ui-monospace, "SF Mono", Menlo, Consolas, monospace;
 
   /* 圆角 */
-  --servhub-radius-sm: 4px;
-  --servhub-radius-md: 6px;
-  --servhub-radius: 8px;
-  --servhub-radius-lg: 12px;
-  --servhub-radius-xl: 16px;
+  --servhub-radius-sm: 6px;
+  --servhub-radius-md: 8px;
+  --servhub-radius: 10px;
+  --servhub-radius-lg: 14px;
+  --servhub-radius-xl: 20px;
 
-  /* 阴影（Google 系统偏好扁平，仅保留细微层次） */
-  --servhub-shadow-sm: 0 1px 2px rgba(14, 17, 21, 0.04);
-  --servhub-shadow: 0 1px 3px rgba(14, 17, 21, 0.06);
-  --servhub-shadow-md: 0 4px 12px rgba(14, 17, 21, 0.06);
-  --servhub-shadow-lg: 0 8px 24px rgba(14, 17, 21, 0.08);
-  --servhub-shadow-xl: 0 16px 40px rgba(14, 17, 21, 0.1);
+  /* 阴影（柔和、有层次） */
+  --servhub-shadow-sm: 0 1px 2px rgba(20, 30, 60, 0.04), 0 1px 3px rgba(20, 30, 60, 0.06);
+  --servhub-shadow: 0 1px 2px rgba(20, 30, 60, 0.04), 0 4px 12px rgba(20, 30, 60, 0.06);
+  --servhub-shadow-md: 0 2px 6px rgba(20, 30, 60, 0.05), 0 10px 24px rgba(20, 30, 60, 0.08);
+  --servhub-shadow-lg: 0 8px 20px rgba(20, 30, 60, 0.10), 0 16px 40px rgba(20, 30, 60, 0.10);
+  --servhub-shadow-xl: 0 12px 28px rgba(20, 30, 60, 0.12), 0 24px 60px rgba(20, 30, 60, 0.14);
 
   /* 间距 */
   --servhub-spacing-unit: 4px;
@@ -92,46 +96,47 @@
 /* 暗模式 */
 html[data-theme='dark'],
 .dark {
-  --servhub-primary: #fc2c50;
-  --servhub-primary-hover: #e11d3f;
-  --servhub-primary-active: #b31531;
-  --servhub-primary-light: #4a2026;
+  --servhub-primary: #4096ff;
+  --servhub-primary-hover: #69b1ff;
+  --servhub-primary-active: #1677ff;
+  --servhub-primary-light: #111b26;
   --servhub-primary-foreground: #ffffff;
 
-  --servhub-success: #34a853;
-  --servhub-warning: #fbbc05;
-  --servhub-error: #ef4444;
-  --servhub-info: #4285f4;
+  --servhub-success: #34d399;
+  --servhub-warning: #fbbf24;
+  --servhub-error: #f87171;
+  --servhub-info: #4096ff;
 
-  --servhub-chart-1: #2dccd3;
-  --servhub-chart-2: #f1204a;
-  --servhub-chart-3: #edbbe8;
-  --servhub-chart-4: #fbeb35;
-  --servhub-chart-5: #baf6f0;
+  --servhub-chart-1: #4096ff;
+  --servhub-chart-2: #a78bfa;
+  --servhub-chart-3: #fb923c;
+  --servhub-chart-4: #34d399;
+  --servhub-chart-5: #fb7185;
 
-  --servhub-background: #161616;
-  --servhub-foreground: #eff1f4;
-  --servhub-card: #1d1d1c;
-  --servhub-card-foreground: #eff1f4;
-  --servhub-muted: #383838;
-  --servhub-muted-foreground: #949494;
-  --servhub-border: #2a2a2a;
-  --servhub-input: #000000;
-  --servhub-ring: #ffffff;
-  --servhub-surface: #1d1d1c;
-  --servhub-fill: #262626;
-  --servhub-fill-soft: #1f1f1f;
-  --servhub-fill-info: rgba(22, 119, 255, 0.18);
-  --servhub-divider: #2f2f2f;
+  /* 暗色画布同样只用中性炭灰，不带色相 */
+  --servhub-background: #101317;
+  --servhub-foreground: #e9edf1;
+  --servhub-card: #191d23;
+  --servhub-card-foreground: #e9edf1;
+  --servhub-muted: #22272e;
+  --servhub-muted-foreground: #9aa4af;
+  --servhub-border: #2b3139;
+  --servhub-input: #2b3139;
+  --servhub-ring: #4096ff;
+  --servhub-surface: #191d23;
+  --servhub-fill: #151a20;
+  --servhub-fill-soft: #12161b;
+  --servhub-fill-info: rgba(64, 150, 255, 0.16);
+  --servhub-divider: #2b3139;
 
-  --servhub-sidebar: #171717;
-  --servhub-sidebar-foreground: #e5e5e5;
-  --servhub-sidebar-primary: #0065fd;
+  --servhub-sidebar: #13171c;
+  --servhub-sidebar-foreground: #e9edf1;
+  --servhub-sidebar-primary: #4096ff;
   --servhub-sidebar-primary-foreground: #ffffff;
-  --servhub-sidebar-accent: #00266b;
-  --servhub-sidebar-accent-foreground: #bfdbfe;
-  --servhub-sidebar-border: #404040;
-  --servhub-sidebar-group-active: #ffffff;
+  --servhub-sidebar-accent: #232a32;
+  --servhub-sidebar-accent-foreground: #91caff;
+  --servhub-sidebar-border: #232932;
+  --servhub-sidebar-group-active: #91caff;
 
   --servhub-shadow-sm: 0 1px 2px rgba(0, 0, 0, 0.2);
   --servhub-shadow: 0 1px 3px rgba(0, 0, 0, 0.24);
@@ -142,110 +147,13 @@ html[data-theme='dark'],
 
 /* （字体栈已在 :root 中统一声明，不再按平台拆分 —— 浏览器自身 font matching 会在 Apple 上命中苹方、Windows 上命中微软雅黑） */
 
-/* 经典 Ant Design 主题（原主题）覆盖 */
-html[data-scheme='original'] {
-  --servhub-primary: #1677ff;
-  --servhub-primary-hover: #4096ff;
-  --servhub-primary-active: #0958d9;
-  --servhub-primary-light: #e6f4ff;
-  --servhub-primary-foreground: #ffffff;
-
-  --servhub-success: #52c41a;
-  --servhub-warning: #faad14;
-  --servhub-error: #f5222d;
-  --servhub-info: #1677ff;
-
-  --servhub-chart-1: #1677ff;
-  --servhub-chart-2: #52c41a;
-  --servhub-chart-3: #faad14;
-  --servhub-chart-4: #f5222d;
-  --servhub-chart-5: #722ed1;
-
-  --servhub-background: #f0f2f5;
-  --servhub-foreground: rgba(0, 0, 0, 0.88);
-  --servhub-card: #ffffff;
-  --servhub-card-foreground: rgba(0, 0, 0, 0.88);
-  --servhub-muted: #fafafa;
-  --servhub-muted-foreground: rgba(0, 0, 0, 0.45);
-  --servhub-border: #d9d9d9;
-  --servhub-input: #d9d9d9;
-  --servhub-ring: #1677ff;
-  --servhub-surface: #ffffff;
-  --servhub-fill: #fafafa;
-  --servhub-fill-soft: #fafafa;
-  --servhub-fill-info: #e6f4ff;
-  --servhub-divider: #e8e8e8;
-
-  --servhub-sidebar: #001529;
-  --servhub-sidebar-foreground: rgba(255, 255, 255, 0.92);
-  --servhub-sidebar-primary: #1677ff;
-  --servhub-sidebar-primary-foreground: #ffffff;
-  --servhub-sidebar-accent: #1890ff;
-  --servhub-sidebar-accent-foreground: #ffffff;
-  --servhub-sidebar-border: #001529;
-  --servhub-sidebar-group-active: #ffffff;
-
-  --servhub-shadow-sm: 0 1px 2px rgba(0, 0, 0, 0.03);
-  --servhub-shadow: 0 1px 2px rgba(0, 0, 0, 0.03);
-  --servhub-shadow-md: 0 3px 6px rgba(0, 0, 0, 0.04);
-  --servhub-shadow-lg: 0 6px 16px rgba(0, 0, 0, 0.08);
-  --servhub-shadow-xl: 0 8px 24px rgba(0, 0, 0, 0.1);
-}
-
-html[data-scheme='original'][data-theme='dark'] {
-  --servhub-primary: #1677ff;
-  --servhub-primary-hover: #4096ff;
-  --servhub-primary-active: #0958d9;
-  --servhub-primary-light: #111b26;
-  --servhub-primary-foreground: #ffffff;
-
-  --servhub-success: #49aa19;
-  --servhub-warning: #d89614;
-  --servhub-error: #d32029;
-  --servhub-info: #177ddc;
-
-  --servhub-chart-1: #177ddc;
-  --servhub-chart-2: #49aa19;
-  --servhub-chart-3: #d89614;
-  --servhub-chart-4: #d32029;
-  --servhub-chart-5: #642ab5;
-
-  --servhub-background: #000000;
-  --servhub-foreground: rgba(255, 255, 255, 0.85);
-  --servhub-card: #141414;
-  --servhub-card-foreground: rgba(255, 255, 255, 0.85);
-  --servhub-muted: #1f1f1f;
-  --servhub-muted-foreground: rgba(255, 255, 255, 0.45);
-  --servhub-border: #424242;
-  --servhub-input: #424242;
-  --servhub-ring: #177ddc;
-  --servhub-surface: #1f1f1f;
-  --servhub-fill: #262626;
-  --servhub-fill-soft: #1f1f1f;
-  --servhub-fill-info: rgba(23, 125, 220, 0.2);
-  --servhub-divider: #303030;
-
-  --servhub-sidebar: #001529;
-  --servhub-sidebar-foreground: rgba(255, 255, 255, 0.92);
-  --servhub-sidebar-primary: #1677ff;
-  --servhub-sidebar-primary-foreground: #ffffff;
-  --servhub-sidebar-accent: #1890ff;
-  --servhub-sidebar-accent-foreground: #ffffff;
-  --servhub-sidebar-border: #001529;
-  --servhub-sidebar-group-active: #ffffff;
-
-  --servhub-shadow-sm: 0 1px 2px rgba(0, 0, 0, 0.2);
-  --servhub-shadow: 0 1px 2px rgba(0, 0, 0, 0.24);
-  --servhub-shadow-md: 0 3px 6px rgba(0, 0, 0, 0.28);
-  --servhub-shadow-lg: 0 6px 16px rgba(0, 0, 0, 0.32);
-  --servhub-shadow-xl: 0 8px 24px rgba(0, 0, 0, 0.36);
-}
-
 /* ============================================================
- * 主题三：Meta — 饱和钴蓝 + 纯黑主行动
+ * 主题二 / 三：Meta — 饱和钴蓝 + 纯黑主行动
+ * meta-glass 复用同一套配色，玻璃效果由 app-overrides.css 按 data-scheme 单独启用。
  * 来源：awesome-design-md / design-md/meta/DESIGN.md
  * ============================================================ */
-html[data-scheme='meta'] {
+html[data-scheme='meta'],
+html[data-scheme='meta-glass'] {
   --servhub-primary: #0064e0;
   --servhub-primary-hover: #0457cb;
   --servhub-primary-active: #0348a6;
@@ -263,38 +171,40 @@ html[data-scheme='meta'] {
   --servhub-chart-4: #a121ce;
   --servhub-chart-5: #f2a918;
 
-  --servhub-background: #ffffff;
+  /* 亮色护眼表面：原先顶栏 / 侧栏 / 卡片 / 画布四层全 #ffffff，改为三级明度 */
+  --servhub-background: #eef0f3;
   --servhub-foreground: #1c1e21;
-  --servhub-card: #ffffff;
+  --servhub-card: #fcfcfd;
   --servhub-card-foreground: #1c1e21;
-  --servhub-muted: #f1f4f7;
+  --servhub-muted: #eceef1;
   --servhub-muted-foreground: #5d6c7b;
-  --servhub-border: #ced0d4;
-  --servhub-input: #ced0d4;
+  --servhub-border: #d6d9de;
+  --servhub-input: #d6d9de;
   --servhub-ring: #0064e0;
-  --servhub-surface: #ffffff;
-  --servhub-fill: #f1f4f7;
-  --servhub-fill-soft: #f7f9fb;
+  --servhub-surface: #fcfcfd;
+  --servhub-fill: #eceef1;
+  --servhub-fill-soft: #f5f6f8;
   --servhub-fill-info: #e5f1fd;
-  --servhub-divider: #dee3e9;
+  --servhub-divider: #e0e3e8;
 
-  --servhub-sidebar: #ffffff;
+  --servhub-sidebar: #f4f5f7;
   --servhub-sidebar-foreground: #1c1e21;
   --servhub-sidebar-primary: #0064e0;
   --servhub-sidebar-primary-foreground: #ffffff;
   --servhub-sidebar-accent: #e5f1fd;
   --servhub-sidebar-accent-foreground: #0457cb;
-  --servhub-sidebar-border: #dee3e9;
+  --servhub-sidebar-border: #e2e5e9;
   --servhub-sidebar-group-active: #0457cb;
 
-  --servhub-shadow-sm: 0 1px 2px rgba(10, 19, 23, 0.06);
-  --servhub-shadow: 0 1px 3px rgba(10, 19, 23, 0.07);
-  --servhub-shadow-md: 0 4px 12px rgba(10, 19, 23, 0.09);
+  --servhub-shadow-sm: 0 1px 2px rgba(28, 32, 40, 0.06);
+  --servhub-shadow: 0 1px 2px rgba(28, 32, 40, 0.06), 0 2px 10px rgba(28, 32, 40, 0.06);
+  --servhub-shadow-md: 0 4px 12px rgba(28, 32, 40, 0.08), 0 10px 24px rgba(28, 32, 40, 0.07);
   --servhub-shadow-lg: 0 10px 26px rgba(10, 19, 23, 0.1);
   --servhub-shadow-xl: 0 18px 40px rgba(10, 19, 23, 0.12);
 }
 
-html[data-scheme='meta'][data-theme='dark'] {
+html[data-scheme='meta'][data-theme='dark'],
+html[data-scheme='meta-glass'][data-theme='dark'] {
   --servhub-primary: #0091ff;
   --servhub-primary-hover: #33a7ff;
   --servhub-primary-active: #0064e0;
@@ -341,107 +251,4 @@ html[data-scheme='meta'][data-theme='dark'] {
   --servhub-shadow-md: 0 4px 12px rgba(0, 0, 0, 0.5);
   --servhub-shadow-lg: 0 10px 26px rgba(0, 0, 0, 0.55);
   --servhub-shadow-xl: 0 18px 40px rgba(0, 0, 0, 0.6);
-}
-
-/* ============================================================
- * 主题四：Starbucks — 暖奶油画布 + 四层大地绿
- * 来源：awesome-design-md / design-md/starbucks/DESIGN.md
- * 不追求克制：深绿侧边栏 + 胶囊按钮 + 金色奖励点缀
- * ============================================================ */
-html[data-scheme='starbucks'] {
-  --servhub-primary: #00754a;
-  --servhub-primary-hover: #00623e;
-  --servhub-primary-active: #004d31;
-  --servhub-primary-light: #d4e9e2;
-  --servhub-primary-foreground: #ffffff;
-
-  --servhub-success: #00754a;
-  --servhub-warning: #fbbc05;
-  --servhub-error: #c82014;
-  --servhub-info: #006241;
-
-  --servhub-chart-1: #00754a;
-  --servhub-chart-2: #cba258;
-  --servhub-chart-3: #1e3932;
-  --servhub-chart-4: #c82014;
-  --servhub-chart-5: #2b5148;
-
-  --servhub-background: #f2f0eb;
-  --servhub-foreground: rgba(0, 0, 0, 0.87);
-  --servhub-card: #ffffff;
-  --servhub-card-foreground: rgba(0, 0, 0, 0.87);
-  --servhub-muted: #edebe9;
-  --servhub-muted-foreground: rgba(0, 0, 0, 0.58);
-  --servhub-border: #ded9d0;
-  --servhub-input: #d7d2c9;
-  --servhub-ring: #00754a;
-  --servhub-surface: #ffffff;
-  --servhub-fill: #edebe9;
-  --servhub-fill-soft: #f9f9f9;
-  --servhub-fill-info: #d4e9e2;
-  --servhub-divider: #e4e0d8;
-
-  --servhub-sidebar: #1e3932;
-  --servhub-sidebar-foreground: rgba(255, 255, 255, 0.94);
-  --servhub-sidebar-primary: #00754a;
-  --servhub-sidebar-primary-foreground: #ffffff;
-  --servhub-sidebar-accent: #2b5148;
-  --servhub-sidebar-accent-foreground: #d4e9e2;
-  --servhub-sidebar-border: #2b5148;
-  --servhub-sidebar-group-active: #d4e9e2;
-
-  --servhub-shadow-sm: 0 1px 2px rgba(30, 57, 50, 0.06);
-  --servhub-shadow: 0 1px 3px rgba(30, 57, 50, 0.08);
-  --servhub-shadow-md: 0 4px 12px rgba(30, 57, 50, 0.1);
-  --servhub-shadow-lg: 0 8px 24px rgba(30, 57, 50, 0.12);
-  --servhub-shadow-xl: 0 16px 40px rgba(30, 57, 50, 0.14);
-}
-
-html[data-scheme='starbucks'][data-theme='dark'] {
-  --servhub-primary: #2f9e6f;
-  --servhub-primary-hover: #39b37f;
-  --servhub-primary-active: #00754a;
-  --servhub-primary-light: #1f3b33;
-  --servhub-primary-foreground: #ffffff;
-
-  --servhub-success: #39b37f;
-  --servhub-warning: #fbbc05;
-  --servhub-error: #e5544a;
-  --servhub-info: #4db58a;
-
-  --servhub-chart-1: #39b37f;
-  --servhub-chart-2: #d9b978;
-  --servhub-chart-3: #7fb3a0;
-  --servhub-chart-4: #e5544a;
-  --servhub-chart-5: #a8c9bd;
-
-  --servhub-background: #16211d;
-  --servhub-foreground: #f2efe9;
-  --servhub-card: #223330;
-  --servhub-card-foreground: #f2efe9;
-  --servhub-muted: #2a3b36;
-  --servhub-muted-foreground: #9aada6;
-  --servhub-border: #35473f;
-  --servhub-input: #35473f;
-  --servhub-ring: #39b37f;
-  --servhub-surface: #223330;
-  --servhub-fill: #1e2c27;
-  --servhub-fill-soft: #1a2622;
-  --servhub-fill-info: #1f3b33;
-  --servhub-divider: #2a3b36;
-
-  --servhub-sidebar: #121b18;
-  --servhub-sidebar-foreground: #e6e2da;
-  --servhub-sidebar-primary: #39b37f;
-  --servhub-sidebar-primary-foreground: #10201a;
-  --servhub-sidebar-accent: #1f3b33;
-  --servhub-sidebar-accent-foreground: #a8d9c4;
-  --servhub-sidebar-border: #253731;
-  --servhub-sidebar-group-active: #a8d9c4;
-
-  --servhub-shadow-sm: 0 1px 2px rgba(0, 0, 0, 0.35);
-  --servhub-shadow: 0 1px 3px rgba(0, 0, 0, 0.4);
-  --servhub-shadow-md: 0 4px 12px rgba(0, 0, 0, 0.45);
-  --servhub-shadow-lg: 0 8px 24px rgba(0, 0, 0, 0.5);
-  --servhub-shadow-xl: 0 16px 40px rgba(0, 0, 0, 0.55);
 }

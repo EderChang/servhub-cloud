@@ -13,7 +13,7 @@ function BadgeIcon({ icon, color, size = 40 }: { icon?: string; color?: string; 
   if (value && EMOJI_ONLY.test(value)) {
     return <span style={{ fontSize: size, lineHeight: 1 }}>{value}</span>;
   }
-  return <TrophyOutlined style={{ fontSize: size, color: color || '#faad14' }} />;
+  return <TrophyOutlined style={{ fontSize: size, color: color || '#d97706' }} />;
 }
 
 export default function Achievements() {
@@ -31,10 +31,10 @@ export default function Achievements() {
     <div style={{ maxWidth: 1000, margin: '0 auto' }}>
       <div style={{ marginBottom: 16 }}>
         <h2 style={{ margin: 0 }}>
-          <TrophyOutlined style={{ color: '#faad14' }} /> 成就墙
+          <TrophyOutlined style={{ color: '#d97706' }} /> 成就墙
         </h2>
         <p style={{ color: '#8c8c8c', margin: '8px 0 0' }}>
-          已解锁 <b style={{ color: '#faad14' }}>{earned.length}</b> / {badges.length} 枚徽章，
+          已解锁 <b style={{ color: '#d97706' }}>{earned.length}</b> / {badges.length} 枚徽章，
           继续加油！
         </p>
       </div>

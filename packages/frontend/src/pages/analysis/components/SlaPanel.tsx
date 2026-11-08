@@ -16,10 +16,10 @@ interface SlaPanelProps {
 }
 
 const PRIORITY_COLORS: Record<string, string> = {
-  low: '#52c41a',
+  low: '#059669',
   medium: '#1677ff',
-  high: '#faad14',
-  urgent: '#f5222d',
+  high: '#d97706',
+  urgent: '#dc2626',
 };
 
 export default function SlaPanel({ queryParams, refreshKey }: SlaPanelProps) {
@@ -150,14 +150,14 @@ export default function SlaPanel({ queryParams, refreshKey }: SlaPanelProps) {
           name: '达标',
           type: 'bar',
           stack: 'total',
-          itemStyle: { color: '#52c41a' },
+          itemStyle: { color: '#059669' },
           data: rows.map((r) => r.compliant),
         },
         {
           name: '超时',
           type: 'bar',
           stack: 'total',
-          itemStyle: { color: '#f5222d' },
+          itemStyle: { color: '#dc2626' },
           data: rows.map((r) => r.total - r.compliant),
         },
         {
@@ -165,8 +165,8 @@ export default function SlaPanel({ queryParams, refreshKey }: SlaPanelProps) {
           type: 'line',
           yAxisIndex: 0,
           symbolSize: 8,
-          lineStyle: { type: 'dashed', color: '#722ed1' },
-          itemStyle: { color: '#722ed1' },
+          lineStyle: { type: 'dashed', color: '#7c3aed' },
+          itemStyle: { color: '#7c3aed' },
           data: rows.map((r) => r.rate),
         },
       ],

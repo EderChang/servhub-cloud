@@ -925,7 +925,7 @@ export default function MainLayout() {
   // 侧边栏菜单：桌面渲染在 Sider 内，窄屏渲染在遮罩抽屉内
   const menuNode = (
     <Menu
-      theme="dark"
+      theme={mode === 'dark' ? 'dark' : 'light'}
       mode="inline"
       selectedKeys={selectedKeys}
       openKeys={menuOpenKeys}
@@ -937,6 +937,7 @@ export default function MainLayout() {
 
   return (
     <Layout
+      className="servhub-app-layout"
       style={{
         height: '100vh',
         minHeight: 0,
@@ -953,6 +954,7 @@ export default function MainLayout() {
         }
       `}</style>
       <Header
+        className="servhub-header"
         style={{
           height: 48,
           lineHeight: 'normal',
@@ -1102,7 +1104,7 @@ export default function MainLayout() {
             collapsible
             collapsed={collapsed}
             collapsedWidth={navigationSettings.collapsedWidth}
-            theme="dark"
+            theme={mode === 'dark' ? 'dark' : 'light'}
             width={navigationSettings.sidebarWidth}
             className="servhub-sider"
             style={{
@@ -1124,6 +1126,7 @@ export default function MainLayout() {
           <PageTabs />
           <Content
             ref={contentRef}
+            className={isIframeRoute ? 'servhub-content servhub-content-iframe' : 'servhub-content'}
             style={{
               flex: 1,
               minHeight: 0,

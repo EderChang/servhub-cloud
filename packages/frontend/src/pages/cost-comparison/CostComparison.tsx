@@ -575,7 +575,7 @@ export default function CostComparison() {
                     </Form.Item>
                   </Col>
                   <Col xs={24} md={5}>
-                    <Statistic title="外包客服" value={outsourcedHeadcount} suffix={`/ ${headcount} 人`} valueStyle={{ color: '#13a8a8' }} />
+                    <Statistic title="外包客服" value={outsourcedHeadcount} suffix={`/ ${headcount} 人`} valueStyle={{ color: '#4096ff' }} />
                     <Text type="secondary">占比 {headcount ? ((outsourcedHeadcount / headcount) * 100).toFixed(1) : '0.0'}%</Text>
                   </Col>
                 </Row>
@@ -588,7 +588,7 @@ export default function CostComparison() {
               <CostDetailTable title={`自营客服成本（${selfOperatedHeadcount} 人）`} categories={result.selfOperated.categories} headcount={selfOperatedHeadcount} accent="#1677ff" onItemChange={updateCategoryItem} />
             </Col>
             <Col xs={24} xl={12}>
-              <CostDetailTable title={`外包客服成本（${outsourcedHeadcount} 人）`} categories={result.outsourced.categories} headcount={outsourcedHeadcount} accent="#13a8a8" onItemChange={updateCategoryItem} />
+              <CostDetailTable title={`外包客服成本（${outsourcedHeadcount} 人）`} categories={result.outsourced.categories} headcount={outsourcedHeadcount} accent="#4096ff" onItemChange={updateCategoryItem} />
             </Col>
           </Row>
         </Form>

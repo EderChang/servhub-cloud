@@ -301,7 +301,7 @@ export default function Community() {
             showCount
           />
           <Typography.Text type="secondary" style={{ fontSize: 12 }}>
-            <TrophyFilled style={{ color: '#faad14' }} /> 首次发帖可获得「乐于分享」徽章
+            <TrophyFilled style={{ color: '#d97706' }} /> 首次发帖可获得「乐于分享」徽章
           </Typography.Text>
         </Space>
       </Modal>

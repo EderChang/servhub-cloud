@@ -283,9 +283,9 @@ export default function GuideLauncher() {
       <div
         key={flow.id}
         style={{
-          border: `1px solid ${isActive ? 'rgba(22,119,255,0.45)' : 'var(--servhub-border, #f0f0f0)'}`,
+          border: `1px solid ${isActive ? 'rgba(22, 119, 255,0.45)' : 'var(--servhub-border, #f0f0f0)'}`,
           borderRadius: 10,
-          background: isActive ? 'rgba(22,119,255,0.04)' : 'var(--servhub-card, #fff)',
+          background: isActive ? 'rgba(22, 119, 255,0.04)' : 'var(--servhub-card, #fff)',
           overflow: 'hidden',
         }}
       >
@@ -355,7 +355,7 @@ export default function GuideLauncher() {
                     padding: '7px 6px',
                     borderRadius: 6,
                     cursor: 'pointer',
-                    background: state === 'current' ? 'rgba(22,119,255,0.08)' : undefined,
+                    background: state === 'current' ? 'rgba(22, 119, 255,0.08)' : undefined,
                   }}
                 >
                   <span
@@ -370,7 +370,7 @@ export default function GuideLauncher() {
                       justifyContent: 'center',
                       fontSize: 12,
                       color: state === 'done' ? '#fff' : state === 'current' ? '#1677ff' : '#8c8c8c',
-                      background: state === 'done' ? '#52c41a' : state === 'current' ? '#e6f0ff' : '#f2f2f2',
+                      background: state === 'done' ? '#059669' : state === 'current' ? '#e6f0ff' : '#f2f2f2',
                       border: state === 'current' ? '1px solid #1677ff' : '1px solid transparent',
                     }}
                   >
@@ -430,7 +430,7 @@ export default function GuideLauncher() {
                 ? 'calc(16px + env(safe-area-inset-bottom, 0px))'
                 : 24,
               zIndex: 2210,
-              boxShadow: '0 6px 16px rgba(22,119,255,0.35)',
+              boxShadow: '0 6px 16px rgba(22, 119, 255,0.35)',
             }}
           />
         </Badge>

@@ -282,7 +282,7 @@ export default function StorageSettingsPanel() {
                     style={{
                       cursor: 'pointer',
                       borderColor: active ? '#1677ff' : undefined,
-                      boxShadow: active ? '0 0 0 2px rgba(22,119,255,0.12)' : undefined,
+                      boxShadow: active ? '0 0 0 2px rgba(22, 119, 255,0.12)' : undefined,
                     }}
                   >
                     <Space direction="vertical" size={2} style={{ width: '100%' }}>

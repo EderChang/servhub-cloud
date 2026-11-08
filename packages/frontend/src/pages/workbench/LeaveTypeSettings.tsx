@@ -34,7 +34,7 @@ interface FormValues {
   isActive: boolean;
 }
 
-const COLORS = ['#52c41a', '#13c2c2', '#1677ff', '#faad14', '#fa541c', '#eb2f96', '#722ed1', '#595959'];
+const COLORS = ['#059669', '#13c2c2', '#1677ff', '#d97706', '#fa541c', '#eb2f96', '#7c3aed', '#595959'];
 
 function describe(type: WorkbenchLeaveType): string {
   if (type.deductMethod === 'none') return '带薪，不扣工资';

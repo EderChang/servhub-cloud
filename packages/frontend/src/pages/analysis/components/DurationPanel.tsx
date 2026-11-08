@@ -140,7 +140,7 @@ export default function DurationPanel({ queryParams, refreshKey }: DurationPanel
         {
           name: '解决时长',
           type: 'bar',
-          itemStyle: { color: '#faad14', borderRadius: [4, 4, 0, 0] },
+          itemStyle: { color: '#d97706', borderRadius: [4, 4, 0, 0] },
           data: rows.map((r) => r.resolveCount),
         },
       ],

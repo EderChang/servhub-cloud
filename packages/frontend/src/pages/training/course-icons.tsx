@@ -79,12 +79,12 @@ export const COURSE_ICON_OPTIONS = COURSE_ICONS.map((item) => ({
 export const THEME_COLOR_OPTIONS = [
   '#1677ff',
   '#13c2c2',
-  '#722ed1',
-  '#fa8c16',
-  '#52c41a',
+  '#7c3aed',
+  '#ea580c',
+  '#059669',
   '#eb2f96',
-  '#f5222d',
-  '#faad14',
+  '#dc2626',
+  '#d97706',
 ].map((value) => ({
   value,
   label: (

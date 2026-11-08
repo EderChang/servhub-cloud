@@ -104,7 +104,7 @@ export default function TimeSeriesPanel({ queryParams, refreshKey }: TimeSeriesP
       series: [
         {
           type: 'bar',
-          itemStyle: { color: '#faad14', borderRadius: [4, 4, 0, 0] },
+          itemStyle: { color: '#d97706', borderRadius: [4, 4, 0, 0] },
           barMaxWidth: 24,
           data: rows.map((r) => r.count),
         },
@@ -141,7 +141,7 @@ export default function TimeSeriesPanel({ queryParams, refreshKey }: TimeSeriesP
         {
           name: '吞吐',
           type: 'bar',
-          itemStyle: { color: '#52c41a', borderRadius: [4, 4, 0, 0] },
+          itemStyle: { color: '#059669', borderRadius: [4, 4, 0, 0] },
           data: rows.map((r) => r.throughput),
         },
         {
@@ -150,8 +150,8 @@ export default function TimeSeriesPanel({ queryParams, refreshKey }: TimeSeriesP
           yAxisIndex: 1,
           smooth: true,
           showSymbol: false,
-          lineStyle: { type: 'dashed', color: '#f5222d' },
-          itemStyle: { color: '#f5222d' },
+          lineStyle: { type: 'dashed', color: '#dc2626' },
+          itemStyle: { color: '#dc2626' },
           data: rows.map((r) => r.ratio),
         },
       ],
