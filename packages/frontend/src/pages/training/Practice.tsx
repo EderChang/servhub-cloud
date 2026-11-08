@@ -11,6 +11,7 @@ import {
   Result,
   Select,
   Skeleton,
+  Space,
   Tag,
   Typography,
   message,
@@ -232,7 +233,44 @@ export default function Practice() {
 
   // 答题页
   if (!questions || questions.length === 0) {
-    return <Empty description="暂无可用题目，请先在管理端导入或生成题目" />;
+    // 空结果最常见的原因是「题目归属的项目」和「学员所属的项目」对不上，
+    // 这里把排查方向直接写清楚，避免只看到一句「暂无题目」就以为系统坏了
+    return (
+      <div style={{ maxWidth: 720, margin: '0 auto', paddingTop: 24 }}>
+        <Empty
+          description={
+            <div style={{ textAlign: 'left', color: '#595959', lineHeight: 1.9, fontSize: 13 }}>
+              <div style={{ fontWeight: 600, color: '#1f1f1f', marginBottom: 4, fontSize: 14 }}>
+                当前范围没有可用题目
+              </div>
+              <div>练习题目按「归属项目」发放，常见原因：</div>
+              <div>1. 题目还没审核通过（状态需要是「已通过」）；</div>
+              <div>2. 题目归属了某个项目，而你的账号还没分配项目；</div>
+              <div>3. 当前筛选的项目 / 技能标签下确实没有题。</div>
+              <div style={{ marginTop: 4 }}>
+                可以先切换下面的练习范围试试；仍然为空请联系培训管理员把题目改为「全体客服通用」。
+              </div>
+            </div>
+          }
+        >
+          <Space direction="vertical" size={12} style={{ width: 280 }}>
+            <Select
+              style={{ width: '100%' }}
+              value={projectId ?? 'mine'}
+              onChange={(v) => setProjectId(v === 'mine' ? undefined : v)}
+              options={[
+                { value: 'mine', label: '我的项目范围' },
+                { value: 'shared', label: '全体客服通用' },
+                ...projects.map((p) => ({ value: p.id, label: `${p.name}（${p.code}）` })),
+              ]}
+            />
+            <Button type="primary" onClick={load}>
+              重新抽题
+            </Button>
+          </Space>
+        </Empty>
+      </div>
+    );
   }
 
   return (

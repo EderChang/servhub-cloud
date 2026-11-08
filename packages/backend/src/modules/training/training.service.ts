@@ -4,6 +4,7 @@ import { fromJsonString, toJsonString } from '../../common/utils';
 import { BADGES, PATH_GOALS, XP_LEVELS } from './training-content';
 import { ensureBadgeCatalog } from './training-seed.service';
 import { TrainingTaskService } from './training-task.service';
+import { serviceProjectIdsOfUser } from './project-scope.util';
 import { ApprovalService, type ApprovalLevel } from '../approval/approval.service';
 import type { AuthenticatedUser } from '../../common/decorators/current-user.decorator';
 
@@ -41,13 +42,15 @@ export class TrainingService {
     // 显式指定项目时按项目筛选（'shared' = 仅全体通用）
     if (projectId === 'shared') return { projectId: null };
     if (projectId) return { projectId };
-    const employee = await this.prisma.hrmsEmployee.findFirst({
-      where: { userId },
-      select: { projectId: true },
-    });
-    const mine = employee?.projectId?.trim();
-    if (!mine) return { projectId: null };
-    return { OR: [{ projectId: null }, { projectId: mine }] };
+    // 员工档案存的是 HRMS 项目 ID，培训内容存的是服务项目 ID，必须先换算再比较
+    const mine = await serviceProjectIdsOfUser(this.prisma, userId);
+    if (mine.length === 0) return { projectId: null };
+    return {
+      OR: [
+        { projectId: null },
+        mine.length === 1 ? { projectId: mine[0] } : { projectId: { in: mine } },
+      ],
+    };
   }
 
   private levelOf(xp: number) {

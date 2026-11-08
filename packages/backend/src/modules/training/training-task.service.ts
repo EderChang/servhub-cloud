@@ -2,6 +2,10 @@ import { BadRequestException, ForbiddenException, Injectable, Logger, NotFoundEx
 import { PrismaService } from '../../prisma/prisma.service';
 import { fromJsonString, formatPersonName, toJsonString } from '../../common/utils';
 import { NotificationsService } from '../notifications/notifications.service';
+import {
+  employeeWhereOfServiceProjects,
+  serviceProjectIdOfEmployee,
+} from './project-scope.util';
 
 interface Actor {
   id: string;
@@ -46,8 +50,10 @@ export class TrainingTaskService {
     const ids = new Set(fromJsonString<string[]>(task.userIds, []));
     const projectIds = fromJsonString<string[]>(task.projectIds, []).filter(Boolean);
     if (projectIds.length) {
+      // 任务的 projectIds 是服务项目 ID，员工档案存的是 HRMS 项目 ID，需要换算
+      const where = employeeWhereOfServiceProjects(projectIds) ?? {};
       const employees = await this.prisma.hrmsEmployee.findMany({
-        where: { projectId: { in: projectIds }, userId: { not: null } },
+        where: { ...where, userId: { not: null } },
         select: { userId: true },
       });
       employees.forEach((e) => e.userId && ids.add(e.userId));
@@ -241,11 +247,11 @@ export class TrainingTaskService {
       this.prisma.user.findMany({ where: { id: { in: userIds } }, select: { id: true, username: true, firstName: true, lastName: true } }),
       this.prisma.hrmsEmployee.findMany({
         where: { userId: { in: userIds } },
-        select: { userId: true, projectId: true },
+        select: { userId: true, projectId: true, project: { select: { serviceProjectId: true } } },
       }),
     ]);
     const userMap = new Map(users.map((u) => [u.id, u]));
-    const projectMap = new Map(employees.map((e) => [e.userId, e.projectId]));
+    const projectMap = new Map(employees.map((e) => [e.userId, serviceProjectIdOfEmployee(e)]));
     return items.map((item) => ({
       id: item.id,
       userId: item.userId,
@@ -697,7 +703,7 @@ export class TrainingTaskService {
     const users = await this.prisma.user.findMany({
       select: { id: true, username: true, firstName: true, lastName: true },
     });
-    const [xpAgg, progressAgg, attempts, certs, taskItems, employees] = await Promise.all([
+    const [xpAgg, progressAgg, attempts, certs, taskItems, employees, serviceProjects] = await Promise.all([
       this.prisma.trainingXpLog.groupBy({ by: ['userId'], _sum: { amount: true } }),
       this.prisma.trainingLessonProgress.groupBy({
         by: ['userId'],
@@ -707,14 +713,24 @@ export class TrainingTaskService {
       this.prisma.trainingAttempt.groupBy({ by: ['userId'], where: { kind: 'exam', passed: true }, _count: { _all: true } }),
       this.prisma.trainingCertificate.groupBy({ by: ['userId'], _count: { _all: true } }),
       this.prisma.trainingTaskItem.groupBy({ by: ['userId'], where: { done: true }, _count: { _all: true } }),
-      this.prisma.hrmsEmployee.findMany({ select: { userId: true, projectId: true } }),
+      this.prisma.hrmsEmployee.findMany({
+        select: { userId: true, projectId: true, project: { select: { serviceProjectId: true } } },
+      }),
+      this.prisma.serviceProject.findMany({ select: { id: true, name: true } }),
     ]);
     const xpMap = new Map(xpAgg.map((x) => [x.userId, x._sum.amount ?? 0]));
     const lessonMap = new Map(progressAgg.map((x) => [x.userId, x._count._all]));
     const examMap = new Map(attempts.map((x) => [x.userId, x._count._all]));
     const certMap = new Map(certs.map((x) => [x.userId, x._count._all]));
     const taskMap = new Map(taskItems.map((x) => [x.userId, x._count._all]));
-    const projectMap = new Map(employees.map((e) => [e.userId, e.projectId]));
+    const projectNameMap = new Map(serviceProjects.map((p) => [p.id, p.name]));
+    // 员工档案里的项目 ID 是 HRMS 项目，导出的「所属项目」要显示成培训侧的服务项目名称
+    const projectMap = new Map(
+      employees.map((e) => {
+        const serviceProjectId = serviceProjectIdOfEmployee(e);
+        return [e.userId, (serviceProjectId && projectNameMap.get(serviceProjectId)) || '-'];
+      }),
+    );
     return users
       .filter((u) => (xpMap.get(u.id) ?? 0) > 0 || (lessonMap.get(u.id) ?? 0) > 0)
       .map((u) => ({
