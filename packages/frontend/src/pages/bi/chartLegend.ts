@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useRef, useState, type RefObject } from 'react';
 
 /**
  * 图例长名称的省略上限。
@@ -40,8 +40,8 @@ export const LEGEND_ROW_HEIGHT = 18;
 /**
  * 监听容器宽度：图例折行数随容器宽度变化，需要响应式重算 grid 位置。
  */
-export function useElementWidth<T extends HTMLElement>(): [React.RefObject<T | null>, number] {
-  const ref = useRef<T | null>(null);
+export function useElementWidth<T extends HTMLElement>(): [RefObject<T>, number] {
+  const ref = useRef<T>(null);
   const [width, setWidth] = useState(0);
   useEffect(() => {
     const el = ref.current;

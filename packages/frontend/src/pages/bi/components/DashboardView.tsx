@@ -1166,7 +1166,6 @@ export default function DashboardView({ dashboardType, definition, headerExtra, 
     try {
       await exportDashboardPng(
         dashboardPageRef.current,
-        definition?.name || (dashboardType === 'service' ? '客服数据看板' : '运营数据看板'),
         `${dashboardType}_snapshot`,
       );
       message.success('看板快照 PNG 已导出');
