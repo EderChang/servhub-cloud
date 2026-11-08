@@ -621,7 +621,6 @@ export class TrainingService {
     const limit = Math.min(Math.max(query.limit ?? 10, 1), 30);
     const scope = await this.visibleProjectScope(user.id, query.projectId);
     const conditions: Record<string, unknown>[] = [scope];
-    const where: Record<string, unknown> = { status: 'approved', AND: conditions };
     if (query.skillTag) conditions.push({ skillTag: query.skillTag });
     if (query.courseId) {
       const course = await this.prisma.trainingCourse.findFirst({
@@ -630,23 +629,89 @@ export class TrainingService {
       });
       if (!course) throw new NotFoundException('课程不存在');
       const skills = fromJsonString<string[]>(course.skills, []);
-      // 优先按课程能力标签抽题
-      const bySkill = await this.prisma.trainingQuestion.findMany({
-        where: { status: 'approved', AND: [scope, { skillTag: { in: skills } }] },
-        take: limit,
-        orderBy: { updatedAt: 'desc' },
-      });
-      if (bySkill.length >= Math.min(5, limit)) {
-        return this.shuffle(bySkill).slice(0, limit).map((q) => this.toClientQuestion(q));
+      // 课程练习优先在「课程能力标签 + 通用题」里轮换，抽不到再退化为题目全集
+      if (skills.length) {
+        const rows = await this.pickRotationQuestions(
+          user.id,
+          { status: 'approved', AND: [...conditions, { OR: [{ skillTag: { in: skills } }, { skillTag: '通用' }] }] },
+          limit,
+        );
+        if (rows.length) return rows.map((q) => this.toClientQuestion(q));
       }
-      conditions.push({ OR: [{ skillTag: { in: skills } }, { skillTag: '通用' }] });
     }
-    const questions = await this.prisma.trainingQuestion.findMany({
-      where,
-      take: limit,
-      orderBy: { updatedAt: 'desc' },
+    const rows = await this.pickRotationQuestions(
+      user.id,
+      { status: 'approved', AND: conditions },
+      limit,
+    );
+    return rows.map((q) => this.toClientQuestion(q));
+  }
+
+  /**
+   * 按题库轮换抽题。
+   *
+   * 旧写法是「按更新时间取最新 N 条再打乱」，所以每次进来都是同一批题，只是顺序变了。
+   * 现在：先在**没做过的题**里随机抽；凑不够再按「最久没做」的顺序补（LRU），
+   * 于是整个题库会一轮一轮覆盖过去，轮完一轮才重新从头开始。
+   */
+  private async pickRotationQuestions(
+    userId: string,
+    where: Record<string, unknown>,
+    limit: number,
+  ) {
+    // 只取 ID，题库上千条也不会有性能问题
+    const pool = await this.prisma.trainingQuestion.findMany({ where, select: { id: true } });
+    if (pool.length === 0) return [];
+    const ids = pool.map((q) => q.id);
+    if (ids.length <= limit) {
+      const rows = await this.prisma.trainingQuestion.findMany({ where: { id: { in: ids } } });
+      return this.shuffle(rows);
+    }
+
+    const seenAt = await this.practicedAtMap(userId);
+    const unseen: string[] = [];
+    const seen: Array<{ id: string; at: number }> = [];
+    for (const id of ids) {
+      const at = seenAt.get(id);
+      if (at === undefined) unseen.push(id);
+      else seen.push({ id, at });
+    }
+
+    const picked = this.shuffle(unseen).slice(0, limit);
+    if (picked.length < limit) {
+      seen.sort((a, b) => a.at - b.at); // 最久没做的优先
+      picked.push(...seen.slice(0, limit - picked.length).map((s) => s.id));
+    }
+
+    const rows = await this.prisma.trainingQuestion.findMany({ where: { id: { in: picked } } });
+    const rowMap = new Map(rows.map((r) => [r.id, r]));
+    const ordered = picked.flatMap((id) => {
+      const row = rowMap.get(id);
+      return row ? [row] : [];
     });
-    return this.shuffle(questions).map((q) => this.toClientQuestion(q));
+    return this.shuffle(ordered);
+  }
+
+  /** 最近若干次练习里，每道题最后一次出现的时间（毫秒），供轮换排序使用 */
+  private async practicedAtMap(userId: string): Promise<Map<string, number>> {
+    const attempts = await this.prisma.trainingAttempt.findMany({
+      where: { userId, kind: 'practice' },
+      orderBy: { createdAt: 'desc' },
+      take: 500,
+      select: { answers: true, createdAt: true },
+    });
+    const map = new Map<string, number>();
+    for (const attempt of attempts) {
+      const ts = attempt.createdAt.getTime();
+      const details = fromJsonString<Array<{ questionId?: string }>>(attempt.answers, []);
+      for (const detail of details) {
+        const qid = detail?.questionId;
+        if (!qid) continue;
+        const prev = map.get(qid);
+        if (prev === undefined || ts > prev) map.set(qid, ts);
+      }
+    }
+    return map;
   }
 
   private shuffle<T>(arr: T[]): T[] {

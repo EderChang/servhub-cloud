@@ -297,6 +297,10 @@ export default function Practice() {
         </div>
       </div>
 
+      <Typography.Paragraph type="secondary" style={{ fontSize: 12, marginTop: -6, marginBottom: 12 }}>
+        每次优先抽你没做过的题；整个题库轮完一轮后，再从最久没做的题重新开始。
+      </Typography.Paragraph>
+
       {courseId && (
         <Alert
           style={{ marginBottom: 16 }}
