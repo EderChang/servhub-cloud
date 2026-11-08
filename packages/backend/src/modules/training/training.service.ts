@@ -79,13 +79,21 @@ export class TrainingService {
   }
 
   private async grantBadge(userId: string, badgeKey: string): Promise<boolean> {
+    // 先查再写：常见重复授予不再触发唯一约束异常
+    // （Prisma 撞约束时即使被 catch 也会打 prisma:error 日志刷屏）。
+    const existing = await this.prisma.trainingUserBadge.findUnique({
+      where: { userId_badgeKey: { userId, badgeKey } },
+      select: { id: true },
+    });
+    if (existing) return false; // 已拥有
     try {
       await this.prisma.trainingUserBadge.create({
         data: { userId, badgeKey },
       });
       return true; // 新获得
     } catch {
-      return false; // 已拥有
+      // 极小概率：并发请求同时通过查重后撞唯一约束，视为已拥有
+      return false;
     }
   }
 

@@ -84,10 +84,13 @@ export default function PieChart({
     const total = chartData.reduce((sum, item) => sum + item.value, 0);
     if (total === 0) return {};
 
-    // 图例折行不翻页：行数自适应容器宽度，环体相应上移/缩小避让
+    // 图例折行不翻页：行数自适应容器宽度，环体相应上移/缩小避让；
+    // 开数据标签时环体再收一档，给外部标签留出空间
     const legendRows = estimateLegendRows(chartData.map((item) => item.name), containerWidth);
-    const effRadius: [string, string] = legendRows > 1
-      ? ['40%', `${Math.max(54, 70 - (legendRows - 1) * 4)}%`]
+    const outerPct = Math.max(52, 70 - (legendRows - 1) * 4);
+    const effOuter = showDataLabels ? Math.min(outerPct, 60) : outerPct;
+    const effRadius: [string, string] = (legendRows > 1 || showDataLabels)
+      ? ['40%', `${effOuter}%`]
       : radius;
     const effCenter: [string, string] = legendPosition === 'bottom' && legendRows > 1
       ? [center[0], `${Math.max(36, parseFloat(center[1]) - (legendRows - 1) * 3)}%`]
@@ -101,12 +104,6 @@ export default function PieChart({
       textStyle: { color: token.colorTextSecondary, fontSize: 11 },
       formatter: truncateLegendLabel,
     };
-
-    const centerLabelRich = {
-      value: { fill: token.colorText, fontSize: 17, fontWeight: 700, lineHeight: 23 },
-      label: { fill: token.colorTextSecondary, fontSize: 11, fontWeight: 400, lineHeight: 16 },
-    };
-    const centerLabelText = `{value|${formatMetricNumber(total, { compact: true })}}\n{label|${totalLabel}}`;
 
     return {
       animationDuration: 700,
@@ -158,16 +155,18 @@ export default function PieChart({
             borderColor: token.colorBgContainer,
             borderWidth: 2,
           },
-          // 数据标签：画在扇区内部（白字）。
-          // 不用 outside：窄卡片里外侧标签挤不下，ECharts 会把整个环推离圆心，
-          // 右侧被卡片裁掉只显示一半；内部标签不占外部空间，导出也更好看。
+          // 数据标签：显示在扇区外侧并用引线连接。
+          // alignTo:'edge' 让标签贴容器边缘对齐（ECharts 官方推荐做法），
+          // 不会把环体推离圆心导致窄卡片裁切；labelLayout.hideOverlap 兜底极端重叠。
           label: showDataLabels
             ? {
                 show: true,
-                position: 'inside',
+                position: 'outside',
+                alignTo: 'edge',
+                edgeDistance: 10,
+                minMargin: 5,
                 fontSize: 10,
-                color: '#fff',
-                textBorderColor: 'transparent',
+                color: token.colorTextSecondary,
                 formatter: (params: any) => {
                   const rawValue = Array.isArray(params.value) ? params.value[0] : params.value;
                   const percent = Number(params.percent ?? 0);
@@ -175,7 +174,10 @@ export default function PieChart({
                 },
               }
             : { show: false },
-          labelLine: { show: false },
+          labelLine: showDataLabels
+            ? { show: true, length: 12, length2: 0, maxSurfaceAngle: 80 }
+            : { show: false },
+          labelLayout: { hideOverlap: true },
           emphasis: {
             scale: true,
             scaleSize: 8,
@@ -183,20 +185,22 @@ export default function PieChart({
             // 名称和数值交给提示框，这里只放大扇区。
             label: { show: false },
           },
-          data: chartData.map((item, index) => (index === 0
-            ? {
-                ...item,
-                // 中心合计始终由首个扇区渲染；开启数据标签时其余扇区走外侧标签
-                label: {
-                  show: true,
-                  position: 'center',
-                  formatter: centerLabelText,
-                  rich: centerLabelRich,
-                },
-              }
-            : item)),
+          data: chartData,
         },
       ],
+      // 中心合计改用 title 渲染（跟随 center 的百分比坐标，resize 安全），
+      // 不再占用首个扇区的标签位，所有扇区都能显示外置数据标签。
+      title: {
+        text: formatMetricNumber(total, { compact: true }),
+        subtext: totalLabel,
+        left: effCenter[0],
+        top: effCenter[1],
+        textAlign: 'center',
+        textVerticalAlign: 'middle',
+        itemGap: 3,
+        textStyle: { fontSize: 17, fontWeight: 700, color: token.colorText },
+        subtextStyle: { fontSize: 11, color: token.colorTextSecondary },
+      },
     };
   }, [chartData, radius, center, legendPosition, roseType, color, metric, showDataLabels, totalLabel, formatValue, token, containerWidth]);
 
