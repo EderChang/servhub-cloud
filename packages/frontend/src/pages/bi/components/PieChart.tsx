@@ -158,13 +158,16 @@ export default function PieChart({
             borderColor: token.colorBgContainer,
             borderWidth: 2,
           },
-          // 数据标签：扇区外侧显示数值与占比，导出快照为静态图后仍能读数
+          // 数据标签：画在扇区内部（白字）。
+          // 不用 outside：窄卡片里外侧标签挤不下，ECharts 会把整个环推离圆心，
+          // 右侧被卡片裁掉只显示一半；内部标签不占外部空间，导出也更好看。
           label: showDataLabels
             ? {
                 show: true,
-                position: 'outside',
+                position: 'inside',
                 fontSize: 10,
-                color: token.colorTextSecondary,
+                color: '#fff',
+                textBorderColor: 'transparent',
                 formatter: (params: any) => {
                   const rawValue = Array.isArray(params.value) ? params.value[0] : params.value;
                   const percent = Number(params.percent ?? 0);
@@ -172,7 +175,7 @@ export default function PieChart({
                 },
               }
             : { show: false },
-          labelLine: { show: showDataLabels, length: 10, length2: 8 },
+          labelLine: { show: false },
           emphasis: {
             scale: true,
             scaleSize: 8,
