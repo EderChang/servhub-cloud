@@ -11,14 +11,17 @@ import {
   PieChartOutlined,
   TableOutlined,
   ArrowsAltOutlined,
+  FileTextOutlined,
 } from '@ant-design/icons';
 import type { MenuProps } from 'antd';
 import FieldFilter, { type FilterCondition, type FilterField, type FilterOptionsLoader } from './FieldFilter';
 import ServhubSelect from '../../../components/ServhubSelect';
 import { KPI_VALUE_FORMAT_OPTIONS, type KpiValueFormat } from '../valueFormat';
 import type { ColumnSetting, ColumnSortOrder } from '../columnSettings';
+import type { SummaryMode, SummaryFocus } from '../summaryAnalysis';
+export type { SummaryMode, SummaryFocus } from '../summaryAnalysis';
 
-export type WidgetType = 'kpi' | 'line' | 'bar' | 'pie' | 'table' | 'horizontalBar' | 'area' | 'stackedBar';
+export type WidgetType = 'kpi' | 'line' | 'bar' | 'pie' | 'table' | 'horizontalBar' | 'area' | 'stackedBar' | 'summary';
 
 export type MetricCalcType = 'sum' | 'count' | 'avg' | 'max' | 'min' | 'formula';
 
@@ -47,6 +50,10 @@ export interface WidgetConfig {
   valueDecimals?: number | null;
   valuePrefix?: string;
   valueSuffix?: string;
+  /** 数据总结：分析引擎（local = 内置规则，ai = 调用已配置的 LLM） */
+  summaryMode?: SummaryMode;
+  /** 数据总结：正文侧重方向 */
+  summaryFocus?: SummaryFocus;
 }
 
 export interface DashboardWidgetConfig {
@@ -99,6 +106,7 @@ export const WIDGET_TYPE_OPTIONS: Array<{
   { type: 'stackedBar', label: '堆叠柱状图', icon: <BarChartOutlined />, defaultSize: { w: 24, h: 10 } },
   { type: 'pie', label: '饼图', icon: <PieChartOutlined />, defaultSize: { w: 16, h: 10 } },
   { type: 'table', label: '数据表格', icon: <TableOutlined />, defaultSize: { w: 24, h: 14 } },
+  { type: 'summary', label: '数据总结', icon: <FileTextOutlined />, defaultSize: { w: 48, h: 14 } },
 ];
 
 export function appendDashboardWidget(
@@ -135,7 +143,9 @@ const snapToGrid = (value: number): number => {
 };
 
 const WIDGET_MIN_SIZE: Record<WidgetType, { w: number; h: number }> = {
-  kpi: { w: 12, h: 5 },
+  // KPI 原本被强制锁成 12×5，导致拖拽手柄和配置里的宽高都无法调整。
+  // 现在只保留「排版下限」：默认仍是 12×5（四张一排等高），但用户可自由放大/缩小。
+  kpi: { w: 8, h: 4 },
   line: { w: 12, h: 6 },
   bar: { w: 12, h: 6 },
   horizontalBar: { w: 12, h: 6 },
@@ -143,15 +153,11 @@ const WIDGET_MIN_SIZE: Record<WidgetType, { w: number; h: number }> = {
   stackedBar: { w: 12, h: 6 },
   pie: { w: 10, h: 6 },
   table: { w: 16, h: 8 },
+  summary: { w: 12, h: 6 },
 };
 
-/**
- * KPI 卡片固定尺寸：48 列网格下 w=12 即 1/4 宽，四张一排等高。
- * 历史看板里被拖成各种宽高的 KPI 卡片会在加载时被归一化，
- * 从而解决「卡片大小不一致」。其他图表类型仍可自由拖拽调整。
- */
-export const KPI_FIXED_SIZE = { w: 12, h: 5 } as const;
-const isFixedSizeWidget = (type: WidgetType): boolean => type === 'kpi';
+/** 新建 KPI 卡片仍按四分之一宽等高排布，保证默认视觉一致 */
+export const KPI_DEFAULT_SIZE = { w: 12, h: 5 } as const;
 
 function clampWidget(widget: DashboardWidgetConfig): DashboardWidgetConfig {
   const minSize = WIDGET_MIN_SIZE[widget.type] ?? { w: MIN_W, h: MIN_H };
@@ -159,12 +165,9 @@ function clampWidget(widget: DashboardWidgetConfig): DashboardWidgetConfig {
   const rawHeight = Number.isFinite(widget.h) ? widget.h : minSize.h;
   const rawX = Number.isFinite(widget.x) ? widget.x : 0;
   const rawY = Number.isFinite(widget.y) ? widget.y : 0;
-  const width = isFixedSizeWidget(widget.type)
-    ? KPI_FIXED_SIZE.w
-    : Math.min(GRID_COLS, Math.max(minSize.w, snapToGrid(rawWidth)));
-  const height = isFixedSizeWidget(widget.type)
-    ? KPI_FIXED_SIZE.h
-    : Math.max(minSize.h, snapToGrid(rawHeight));
+  // 所有组件类型一视同仁：只做边界约束，不再覆写用户手动调过的尺寸。
+  const width = Math.min(GRID_COLS, Math.max(minSize.w, snapToGrid(rawWidth)));
+  const height = Math.max(minSize.h, snapToGrid(rawHeight));
   return {
     ...widget,
     x: Math.max(0, Math.min(GRID_COLS - width, snapToGrid(rawX))),
@@ -350,8 +353,6 @@ export default function DashboardGrid({
       e.stopPropagation();
       const widget = localWidgetsRef.current.find((w) => w.id === widgetId);
       if (!widget) return;
-      // KPI 卡片尺寸固定，不进入拖拽缩放
-      if (isFixedSizeWidget(widget.type)) return;
       setResizingId(widgetId);
       setResizeStart({
         startX: e.clientX,
@@ -535,6 +536,8 @@ export default function DashboardGrid({
       valueDecimals: widget.config?.valueDecimals ?? undefined,
       valuePrefix: widget.config?.valuePrefix,
       valueSuffix: widget.config?.valueSuffix,
+      summaryMode: widget.config?.summaryMode ?? 'local',
+      summaryFocus: widget.config?.summaryFocus ?? 'overview',
       widgetX: widget.x,
       widgetY: widget.y,
       widgetWidth: widget.w,
@@ -586,6 +589,8 @@ export default function DashboardGrid({
                       valueDecimals: values.valueDecimals ?? undefined,
                       valuePrefix: values.valueFormat === 'custom' ? values.valuePrefix || undefined : undefined,
                       valueSuffix: values.valueFormat === 'custom' ? values.valueSuffix || undefined : undefined,
+                      summaryMode: values.summaryMode ?? 'local',
+                      summaryFocus: values.summaryFocus ?? 'overview',
                       filters: widgetFilters,
                     }
                   : w.config,
@@ -773,7 +778,7 @@ export default function DashboardGrid({
             <div style={{ height: '100%' }}>
               {renderWidget(widget)}
             </div>
-            {editable && !isFixedSizeWidget(widget.type) && (
+            {editable && (
               <div
                 className="widget-resize-handle"
                 onMouseDown={(e) => startResize(e, widget.id)}
@@ -884,7 +889,7 @@ export default function DashboardGrid({
             />
           )}
 
-          {showDataConfiguration && editingWidget?.type !== 'table' && (
+          {showDataConfiguration && editingWidget?.type !== 'table' && editingWidget?.type !== 'summary' && (
             <>
               <Form.Item
                 name="metricField"
@@ -1118,6 +1123,41 @@ export default function DashboardGrid({
             </>
           )}
 
+          {editingWidget?.type === 'summary' && (
+            <>
+              <Divider>总结设置</Divider>
+              <Alert
+                type="info"
+                showIcon
+                style={{ marginBottom: 16 }}
+                message="默认零配置可用"
+                description="内置规则会直接读取当前筛选后显示的数据，自动生成范围说明、核心指标、趋势、结构与异常要点，不依赖任何 AI。开启 AI 增强后，系统复用「AI 设置」里已配置的模型生成解读；模型不可用或未配置时会自动回退到内置结论。"
+              />
+              <Form.Item name="summaryMode" label="分析引擎">
+                <ServhubSelect
+                  options={[
+                    { value: 'local', label: '内置规则分析（无需 AI）' },
+                    { value: 'ai', label: 'AI 增强解读（需已配置模型）' },
+                  ]}
+                />
+              </Form.Item>
+              <Form.Item
+                name="summaryFocus"
+                label="重点方向"
+                tooltip="决定结论与建议部分优先强调哪一类发现，完整要点仍会全部列出"
+              >
+                <ServhubSelect
+                  options={[
+                    { value: 'overview', label: '综合概览' },
+                    { value: 'trend', label: '趋势变化' },
+                    { value: 'structure', label: '结构分布' },
+                    { value: 'anomaly', label: '异常波动' },
+                  ]}
+                />
+              </Form.Item>
+            </>
+          )}
+
           <Divider>组件位置与尺寸</Divider>
           <Row gutter={16}>
             <Col span={12}>
@@ -1181,11 +1221,7 @@ export default function DashboardGrid({
               <Form.Item
                 name="widgetWidth"
                 label="宽度（列数）"
-                tooltip={
-                  editingWidget?.type === 'kpi'
-                    ? 'KPI 卡片固定为 12 列（四分之一宽），保证四张一排等高'
-                    : `共 ${GRID_COLS} 列，每列约 ${Math.round((1200 - (GRID_COLS - 1) * GAP) / GRID_COLS)}px，最小步长 ${GRID_STEP}`
-                }
+                tooltip={`共 ${GRID_COLS} 列，每列约 ${Math.round((1200 - (GRID_COLS - 1) * GAP) / GRID_COLS)}px，最小步长 ${GRID_STEP}；也可以直接拖拽卡片右下角调整`}
                 rules={[
                   { required: true, message: '请输入宽度' },
                   {
@@ -1206,7 +1242,6 @@ export default function DashboardGrid({
                   min={editingWidget ? WIDGET_MIN_SIZE[editingWidget.type].w : MIN_W}
                   max={GRID_COLS}
                   step={GRID_STEP}
-                  disabled={editingWidget?.type === 'kpi'}
                   style={{ width: '100%' }}
                   addonBefore="宽"
                   addonAfter={`列 / ${GRID_COLS}`}
@@ -1237,7 +1272,6 @@ export default function DashboardGrid({
                 <InputNumber
                   min={editingWidget ? WIDGET_MIN_SIZE[editingWidget.type].h : MIN_H}
                   step={GRID_STEP}
-                  disabled={editingWidget?.type === 'kpi'}
                   style={{ width: '100%' }}
                   addonBefore="高"
                   addonAfter={`行 (${WIDGET_HEIGHT}px/行)`}
@@ -1246,7 +1280,7 @@ export default function DashboardGrid({
             </Col>
           </Row>
 
-          {showDataConfiguration && (
+          {showDataConfiguration && editingWidget?.type !== 'summary' && (
             <>
               <Divider>数据筛选条件</Divider>
               <FieldFilter

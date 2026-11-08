@@ -15,6 +15,7 @@ import {
   PlusOutlined,
   SettingOutlined,
   UploadOutlined,
+  FileTextOutlined,
 } from '@ant-design/icons';
 import dayjs, { Dayjs } from 'dayjs';
 import DashboardHeader, { DashboardType } from './DashboardHeader';
@@ -24,12 +25,15 @@ import DashboardGrid, {
   appendDashboardWidget,
   WIDGET_TYPE_OPTIONS,
   type DashboardWidgetConfig,
+  type WidgetConfig,
 } from './DashboardGrid';
 import KpiCard from './KpiCard';
 import LineChart from './LineChart';
 import BarChart from './BarChart';
 import PieChart from './PieChart';
 import DataTable from './DataTable';
+import SummaryCard from './SummaryCard';
+import type { SummaryInput, SummaryMode } from '../summaryAnalysis';
 import type { FilterCondition, FilterField } from './FieldFilter';
 import {
   biApi,
@@ -236,6 +240,17 @@ function buildDefaultWidgets(
   widgets.push({ id: 'bar1', type: 'bar', title: `${subjectLabel}排行`, x: 36, y: 5, w: 12, h: 10 });
   // 数据表格占满整行
   widgets.push({ id: 'table1', type: 'table', title: '明细数据', x: 0, y: 15, w: 48, h: 14 });
+  // 数据总结：默认零配置可用，跟随筛选条件自动重算
+  widgets.push({
+    id: 'summary1',
+    type: 'summary',
+    title: '数据总结',
+    x: 0,
+    y: 29,
+    w: 48,
+    h: 14,
+    config: { summaryMode: 'local', summaryFocus: 'overview' },
+  });
 
   return widgets;
 }
@@ -435,6 +450,16 @@ export default function DashboardView({ dashboardType, definition, headerExtra, 
     setWidgets(newWidgets);
     saveLayout(newWidgets);
   }, [saveLayout]);
+
+  // 组件内部开关（如「AI 增强」）改动配置后同样落库，刷新页面仍保持用户选择
+  const updateWidgetConfig = useCallback((widgetId: string, patch: Partial<WidgetConfig>) => {
+    const next = widgets.map((widget) =>
+      widget.id === widgetId
+        ? { ...widget, config: { ...(widget.config ?? {}), ...patch } }
+        : widget,
+    );
+    handleWidgetsChange(next);
+  }, [widgets, handleWidgetsChange]);
 
   // 管理员把当前布局下发为全局模板：其他账号未做过个性化时默认继承，调整后各自另存
   const handlePublishTemplate = useCallback(async () => {
@@ -913,6 +938,8 @@ export default function DashboardView({ dashboardType, definition, headerExtra, 
     const globalKpiFields = new Set(getKpiConfigs(dashboardType, definition).flatMap((c) => [c.field, ...c.aliases]));
     const widgetsNeedData = widgets.filter(
       (w) =>
+        // 数据总结直接复用全局筛选后的聚合结果，不需要单独取数
+        w.type !== 'summary' && (
         // 公式类 KPI 一律单独取数（公式可引用任意指标字段）
         isFormulaKpi(w) ||
         (w.config?.filters && w.config.filters.length > 0) ||
@@ -920,7 +947,7 @@ export default function DashboardView({ dashboardType, definition, headerExtra, 
         (w.type === 'pie' && Boolean(w.config?.metricField)) ||
         ((w.type === 'kpi' || w.type === 'line' || w.type === 'bar' || w.type === 'horizontalBar' || w.type === 'area' || w.type === 'stackedBar') &&
           w.config?.metricField &&
-          !globalKpiFields.has(w.config.metricField)),
+          !globalKpiFields.has(w.config.metricField))),
     );
     if (widgetsNeedData.length === 0) {
       setWidgetDataCache({});
@@ -1193,6 +1220,109 @@ export default function DashboardView({ dashboardType, definition, headerExtra, 
     });
   };
 
+  /**
+   * 数据总结的输入：只取「当前筛选条件下真正渲染出来的数据」，
+   * 与 KPI / 趋势 / 排行 / 明细表格共用同一份 state，筛选一变结论就跟着变。
+   */
+  const summaryInput = useMemo<SummaryInput>(() => {
+    const labelByField = new Map(availableFields.map((field) => [field.value, field.label]));
+    const metrics: SummaryInput['metrics'] = Object.entries(kpiData?.metrics ?? {})
+      .filter(([, value]) => value && typeof value === 'object')
+      .slice(0, 8)
+      .map(([key, value]) => {
+        const raw = value as Record<string, unknown>;
+        const numeric = (field: string) => {
+          const parsed = Number(raw[field]);
+          return Number.isFinite(parsed) ? parsed : 0;
+        };
+        const changeRaw = raw.changePercent;
+        return {
+          key,
+          label: labelByField.get(key) || key,
+          value: numeric('sum'),
+          avg: numeric('avg'),
+          count: numeric('count'),
+          changePercent: changeRaw === null || changeRaw === undefined
+            ? null
+            : (Number.isFinite(Number(changeRaw)) ? Number(changeRaw) : null),
+          changeStatus: (raw.changeStatus as SummaryInput['metrics'][number]['changeStatus']) ?? 'no_data',
+        };
+      });
+
+    const trend: SummaryInput['trend'] = trendData
+      ? {
+          metricField: trendData.metricField,
+          categories: trendData.categories ?? [],
+          series: (trendData.series ?? []).map((series) => ({
+            name: series.name,
+            data: (series.data ?? []).map((value) => (Number.isFinite(Number(value)) ? Number(value) : 0)),
+          })),
+        }
+      : null;
+
+    const subjects: SummaryInput['subjects'] = (Array.isArray(subjectList) ? subjectList : [])
+      .slice(0, 10)
+      .map((subject: any) => {
+        const rawMetric = Object.values(subject?.metrics ?? {})[0] as any;
+        const value = typeof rawMetric === 'number'
+          ? rawMetric
+          : Number(rawMetric?.sum ?? rawMetric?.value ?? subject?.totalCount ?? 0) || 0;
+        return {
+          name: subject?.subjectName || subject?.subjectKey || '未知',
+          value: Number.isFinite(Number(value)) ? Number(value) : 0,
+        };
+      });
+
+    const anomalies: SummaryInput['anomalies'] = (anomalyData?.anomalies ?? []).map((item: any) => ({
+      date: String(item.date ?? ''),
+      field: String(item.field ?? ''),
+      direction: item.direction === 'up' ? 'up' as const : 'down' as const,
+      changePercent: Number(item.changePercent) || 0,
+      subjectName: item.subjectName ?? undefined,
+    }));
+
+    const filters: SummaryInput['scope']['filters'] = queryFilters.map((filter) => ({
+      label: filter.field === '__bi_shopName'
+        ? '店铺'
+        : filter.field === '__bi_agentName'
+          ? '客服'
+          : (labelByField.get(filter.field) || filter.field),
+      operator: filter.operator,
+      value: Array.isArray(filter.value) ? filter.value.join('、') : String(filter.value ?? ''),
+    }));
+
+    const datasetName = datasets.find((dataset: any) => dataset.id === selectedDatasetId)?.name;
+    const projectName = projects.find((project) => project.id === selectedProjectId)?.name;
+    const shopName = selectedShopId === '__all__' || !selectedShopId ? undefined : selectedShopId;
+
+    return {
+      scope: {
+        dashboardName: definition?.name || (dashboardType === 'service' ? '客服看板' : '运营看板'),
+        periodLabel: periodType === 'daily' ? '按日' : periodType === 'weekly' ? '按周' : '按月',
+        dateRange: {
+          start: effectiveDateRange[0].format('YYYY-MM-DD'),
+          end: effectiveDateRange[1].format('YYYY-MM-DD'),
+        },
+        projectName,
+        shopName,
+        datasetName,
+        filters,
+      },
+      metrics,
+      trend,
+      subjects,
+      anomalies,
+      hasSpendNoConversion: Boolean(anomalyData?.hasSpendNoConversion),
+      rowCount: detailTotal,
+      subjectCount: Number(metaInfo?.subjectCount) || 0,
+      focus: 'overview',
+    };
+  }, [
+    availableFields, kpiData, trendData, subjectList, anomalyData, detailTotal, metaInfo,
+    queryFilters, datasets, selectedDatasetId, projects, selectedProjectId, selectedShopId,
+    definition, dashboardType, periodType, effectiveDateRange,
+  ]);
+
   const renderWidgetContent = (widget: DashboardWidgetConfig) => {
     const kpiConfigs = getKpiConfigs(dashboardType, definition);
     const globalKpiFields = new Set(kpiConfigs.flatMap((c) => [c.field, ...c.aliases]));
@@ -1201,7 +1331,7 @@ export default function DashboardView({ dashboardType, definition, headerExtra, 
     const hasCustomMetric = (widget.type === 'kpi' || widget.type === 'line' || widget.type === 'bar' || widget.type === 'horizontalBar' || widget.type === 'area' || widget.type === 'stackedBar')
       && widget.config?.metricField
       && !globalKpiFields.has(widget.config.metricField);
-    const usesWidgetCache = isFormulaKpi(widget) || hasWidgetFilters || hasCustomMetric || Boolean(widget.config?.groupField) || (widget.type === 'pie' && Boolean(widget.config?.metricField));
+    const usesWidgetCache = widget.type !== 'summary' && (isFormulaKpi(widget) || hasWidgetFilters || hasCustomMetric || Boolean(widget.config?.groupField) || (widget.type === 'pie' && Boolean(widget.config?.metricField)));
     const widgetCache = usesWidgetCache ? widgetDataCache[widget.id] : null;
     // 组件自身筛选或自定义指标加载中
     const widgetLoading = usesWidgetCache && !widgetCache;
@@ -1344,6 +1474,22 @@ export default function DashboardView({ dashboardType, definition, headerExtra, 
                   ? `公式：${formula}`
                   : `当前指标字段：${metricField}`
             }
+          />
+        );
+      }
+      case 'summary': {
+        // 每个总结组件可以有自己的重点方向与引擎，数据主体仍来自同一份筛选结果
+        const widgetSummaryInput: SummaryInput = {
+          ...summaryInput,
+          focus: (widget.config?.summaryFocus as SummaryInput['focus']) ?? 'overview',
+        };
+        return (
+          <SummaryCard
+            title={widget.title}
+            input={widgetSummaryInput}
+            mode={(widget.config?.summaryMode as SummaryMode) ?? 'local'}
+            loading={loading}
+            onModeChange={(mode) => updateWidgetConfig(widget.id, { summaryMode: mode })}
           />
         );
       }
@@ -1744,6 +1890,19 @@ export default function DashboardView({ dashboardType, definition, headerExtra, 
       <Button icon={<PlusOutlined />}>添加组件</Button>
     </Dropdown>
   ) : null;
+  // 老布局里没有总结组件时给一个显式入口，不静默改写用户保存过的布局
+  const addSummaryAction = allowCustomLayout && !widgets.some((widget) => widget.type === 'summary')
+    ? (
+      <Tooltip title="添加数据总结组件：无需 AI 即可自动分析当前筛选后的数据">
+        <Button
+          icon={<FileTextOutlined />}
+          onClick={() => handleWidgetsChange(appendDashboardWidget(widgets, 'summary'))}
+        >
+          数据总结
+        </Button>
+      </Tooltip>
+    )
+    : null;
   const selectedDataset = datasets.find((dataset) => dataset.id === selectedDatasetId);
   const periodLabel = periodType === 'daily' ? '按日' : periodType === 'weekly' ? '按周' : '按月';
   const dataOperationAction = (
@@ -1890,6 +2049,9 @@ export default function DashboardView({ dashboardType, definition, headerExtra, 
             <span className="bi-analysis-widget-count">
               <AppstoreOutlined /> {widgets.length} 个分析组件
             </span>
+            {addSummaryAction && (
+              <div className="bi-analysis-add">{addSummaryAction}</div>
+            )}
             {allowCustomLayout && (
               <div className="bi-analysis-add">{addWidgetAction}</div>
             )}

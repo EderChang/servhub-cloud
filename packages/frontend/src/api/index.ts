@@ -1488,6 +1488,15 @@ export interface BiDashboardMeta {
   generatedAt: string;
 }
 
+/** BI 数据总结：AI 增强解读的返回结构 */
+export interface BiSummaryResponse {
+  available: boolean;
+  text?: string;
+  model?: string;
+  /** not_configured = 未配置 LLM；llm_error = 调用失败；disabled = 服务端未启用 */
+  reason?: 'not_configured' | 'llm_error' | 'disabled' | string;
+}
+
 export interface BiAnalysisFieldProfile {
   field: string;
   label: string;
@@ -1873,6 +1882,14 @@ export const biApi = {
     request<{ options: Array<{ value: string; label: string }>; total: number }>({ method: 'GET', url: '/bi/data/filter-options', params }),
   analyze: (data: BiAnalysisRequest) =>
     request<BiAnalysisResult>({ method: 'POST', url: '/bi/data/analyze', data }),
+  /** 数据总结（可选 AI）：后端未部署该接口或未配置 LLM 时返回 available=false，前端自动回退内置规则分析 */
+  generateSummary: (data: { facts: Record<string, unknown>; focus?: string }) =>
+    request<BiSummaryResponse>({
+      method: 'POST',
+      url: '/bi/data/summary',
+      data,
+      timeout: LONG_REQUEST_TIMEOUT,
+    }),
   exportData: (data: any) =>
     request<Blob>({
       method: 'POST',
