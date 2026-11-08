@@ -89,3 +89,51 @@ button,.ant-segmented,.ant-select,.ant-picker,.ant-radio-group{pointer-events:no
   a.remove();
   window.setTimeout(() => window.URL.revokeObjectURL(url), 1000);
 }
+
+/**
+ * 把当前看板 DOM 截成一张 PNG 图片。
+ * 与 HTML 快照同一取材范围（canvas 图表、卡片、表格），适合直接贴进聊天 / PPT。
+ * html2canvas-pro 按需加载（动态 import），不拖慢首屏。
+ */
+export async function exportDashboardPng(source: HTMLElement | null, fileBaseName: string): Promise<void> {
+  if (!source) throw new Error('看板页面尚未渲染');
+
+  const { default: html2canvas } = await import('html2canvas-pro');
+
+  // 截图瞬间隐藏拖拽手柄 / 操作按钮，成图与导出 HTML 快照一致
+  const exportingClass = 'bi-exporting-png';
+  const patchStyle = document.createElement('style');
+  patchStyle.textContent = [
+    `.${exportingClass} .widget-actions,`,
+    `.${exportingClass} .widget-drag-handle,`,
+    `.${exportingClass} .widget-resize-handle { display: none !important; }`,
+  ].join(' ');
+  document.head.appendChild(patchStyle);
+  source.classList.add(exportingClass);
+
+  try {
+    const rect = source.getBoundingClientRect();
+    // 超高看板按 16000px 硬上限收缩倍率，避免超出浏览器画布上限导致白图
+    const scale = Math.min(2, Math.max(1, 16000 / Math.max(rect.height, rect.width, 1)));
+    const canvas = await html2canvas(source, {
+      backgroundColor: '#f0f2f5',
+      scale,
+      useCORS: true,
+      logging: false,
+    });
+
+    const blob = await new Promise<Blob | null>((resolve) => canvas.toBlob(resolve, 'image/png'));
+    if (!blob) throw new Error('PNG 编码失败');
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = `${fileBaseName}_${dayjs().format('YYYYMMDD_HHmmss')}.png`;
+    document.body.appendChild(a);
+    a.click();
+    a.remove();
+    window.setTimeout(() => URL.revokeObjectURL(url), 1000);
+  } finally {
+    source.classList.remove(exportingClass);
+    patchStyle.remove();
+  }
+}

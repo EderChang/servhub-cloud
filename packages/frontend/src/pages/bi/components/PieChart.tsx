@@ -2,6 +2,13 @@ import { useMemo } from 'react';
 import { Card, Empty, theme } from 'antd';
 import VisibleEChart from './VisibleEChart';
 import { createValueFormatter, formatMetricNumber, type MetricFormatHint } from '../chartFormat';
+import {
+  LEGEND_ROW_HEIGHT,
+  estimateLegendRows,
+  pickNonEmptyPieData,
+  truncateLegendLabel,
+  useElementWidth,
+} from '../chartLegend';
 
 interface PieChartProps {
   title?: string;
@@ -20,6 +27,8 @@ interface PieChartProps {
   color?: string[];
   /** 当前指标字段的类型信息，用于中心合计与提示框按字段格式化 */
   metric?: MetricFormatHint;
+  /** 在扇区外侧直接显示数值与占比（导出快照为静态图片后也能看到实际数据） */
+  showDataLabels?: boolean;
   /** 环形中心的合计文案，默认「合计」 */
   totalLabel?: string;
   /** 由外层卡片承载标题与操作时使用，仅渲染图表本体 */
@@ -41,20 +50,8 @@ const DEFAULT_COLORS = [
   '#c026d3',
 ];
 
-/** 图例最多显示的字数：再长就把图例撑到环上，完整名称放在提示框里 */
-const LEGEND_LABEL_MAX = 12;
-
 function escapeHtml(text: string): string {
   return text.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
-}
-
-/**
- * 图例名称过长时保留开头、省略结尾。
- * 主体名的区分信息主要在开头（品牌 / 门店名），中间省略会把品牌一起截掉，
- * 图例反而分不清是哪个主体；完整名称放在悬浮提示里。
- */
-function truncateLabel(text: string): string {
-  return text.length <= LEGEND_LABEL_MAX ? text : `${text.slice(0, LEGEND_LABEL_MAX - 1)}…`;
 }
 
 export default function PieChart({
@@ -68,19 +65,33 @@ export default function PieChart({
   loading = false,
   color,
   metric,
+  showDataLabels = false,
   totalLabel = '合计',
   plain = false,
 }: PieChartProps) {
   const { token } = theme.useToken();
+  const [containerRef, containerWidth] = useElementWidth<HTMLDivElement>();
   const formatValue = useMemo(() => createValueFormatter(metric), [metric]);
 
+  // 无数据的主体（0 / 空值）不显示，图例与扇区一致
+  const chartData = useMemo(() => pickNonEmptyPieData(data ?? []), [data]);
+
   const option = useMemo(() => {
-    if (!data || data.length === 0) {
+    if (chartData.length === 0) {
       return {};
     }
 
-    const total = data.reduce((sum, item) => sum + item.value, 0);
+    const total = chartData.reduce((sum, item) => sum + item.value, 0);
     if (total === 0) return {};
+
+    // 图例折行不翻页：行数自适应容器宽度，环体相应上移/缩小避让
+    const legendRows = estimateLegendRows(chartData.map((item) => item.name), containerWidth);
+    const effRadius: [string, string] = legendRows > 1
+      ? ['40%', `${Math.max(54, 70 - (legendRows - 1) * 4)}%`]
+      : radius;
+    const effCenter: [string, string] = legendPosition === 'bottom' && legendRows > 1
+      ? [center[0], `${Math.max(36, parseFloat(center[1]) - (legendRows - 1) * 3)}%`]
+      : center;
 
     const legendBase = {
       icon: 'circle',
@@ -88,7 +99,7 @@ export default function PieChart({
       itemHeight: 8,
       itemGap: legendPosition === 'right' ? 8 : 10,
       textStyle: { color: token.colorTextSecondary, fontSize: 11 },
-      formatter: (name: string) => truncateLabel(name),
+      formatter: truncateLegendLabel,
     };
 
     const centerLabelRich = {
@@ -125,34 +136,43 @@ export default function PieChart({
             orient: 'vertical',
             right: 0,
             top: 'middle',
-            type: 'scroll',
+            // 折行/全量显示而不是翻页：导出快照是静态图，翻页会丢分组
+            type: 'plain',
             itemGap: 8,
           }
         : {
             ...legendBase,
-            // 不加 type:scroll：滚动图例一次只能看到两三项，改为自动换行
+            // 自动换行（plain），导出快照里图例完整可见
             bottom: 0,
           },
       color: color || DEFAULT_COLORS,
       series: [
         {
           type: 'pie',
-          center,
-          radius,
+          center: effCenter,
+          radius: effRadius,
           roseType,
-          avoidLabelOverlap: false,
+          avoidLabelOverlap: true,
           itemStyle: {
             borderRadius: 6,
             borderColor: token.colorBgContainer,
             borderWidth: 2,
           },
-          label: {
-            // 中心合计用首个扇区的 label 渲染：position:center 会自动跟随 center，
-            // 不像 graphic 的 top 百分比那样整体下沉、把数字压到环体上。
-            show: false,
-            position: 'center',
-          },
-          labelLine: { show: false },
+          // 数据标签：扇区外侧显示数值与占比，导出快照为静态图后仍能读数
+          label: showDataLabels
+            ? {
+                show: true,
+                position: 'outside',
+                fontSize: 10,
+                color: token.colorTextSecondary,
+                formatter: (params: any) => {
+                  const rawValue = Array.isArray(params.value) ? params.value[0] : params.value;
+                  const percent = Number(params.percent ?? 0);
+                  return `${formatValue(Number(rawValue))}（${percent.toFixed(0)}%）`;
+                },
+              }
+            : { show: false },
+          labelLine: { show: showDataLabels, length: 10, length2: 8 },
           emphasis: {
             scale: true,
             scaleSize: 8,
@@ -160,9 +180,10 @@ export default function PieChart({
             // 名称和数值交给提示框，这里只放大扇区。
             label: { show: false },
           },
-          data: data.map((item, index) => (index === 0
+          data: chartData.map((item, index) => (index === 0
             ? {
                 ...item,
+                // 中心合计始终由首个扇区渲染；开启数据标签时其余扇区走外侧标签
                 label: {
                   show: true,
                   position: 'center',
@@ -174,18 +195,20 @@ export default function PieChart({
         },
       ],
     };
-  }, [data, radius, center, legendPosition, roseType, color, metric, totalLabel, formatValue, token]);
+  }, [chartData, radius, center, legendPosition, roseType, color, metric, showDataLabels, totalLabel, formatValue, token, containerWidth]);
 
-  const hasData = data.length > 0 && data.some((item) => item.value > 0);
+  const hasData = chartData.length > 0;
 
   const chartContent = hasData ? (
-    <VisibleEChart
-      option={option}
-      opts={{ renderer: 'canvas' }}
-      notMerge
-      lazyUpdate
-      style={{ width: '100%', height, minHeight: 0, flex: 1 }}
-    />
+    <div ref={containerRef} style={{ width: '100%', minHeight: 0, flex: 1, display: 'flex', flexDirection: 'column' }}>
+      <VisibleEChart
+        option={option}
+        opts={{ renderer: 'canvas' }}
+        notMerge
+        lazyUpdate
+        style={{ width: '100%', height, minHeight: 0, flex: 1 }}
+      />
+    </div>
   ) : (
     <Empty
       description="暂无数据"

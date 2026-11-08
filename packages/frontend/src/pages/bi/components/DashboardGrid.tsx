@@ -1,5 +1,5 @@
 import { useState, useCallback, useEffect, useMemo, useRef } from 'react';
-import { Button, Dropdown, Card, Space, Tooltip, Modal, Form, Input, Divider, Row, Col, InputNumber, ColorPicker, Alert, message } from 'antd';
+import { Button, Dropdown, Card, Space, Tooltip, Modal, Form, Input, Divider, Row, Col, InputNumber, ColorPicker, Alert, Switch, message } from 'antd';
 import {
   PlusOutlined,
   SettingOutlined,
@@ -54,6 +54,10 @@ export interface WidgetConfig {
   summaryMode?: SummaryMode;
   /** 数据总结：正文侧重方向 */
   summaryFocus?: SummaryFocus;
+  /** 图表：在柱/点/扇区上直接显示数值（导出快照后也能看到实际数据） */
+  showDataLabels?: boolean;
+  /** 折线图：固定显示近 7 天（截至 T-1）的按日数据，不受全局日期筛选影响 */
+  fixedLast7Days?: boolean;
 }
 
 export interface DashboardWidgetConfig {
@@ -538,6 +542,8 @@ export default function DashboardGrid({
       valueSuffix: widget.config?.valueSuffix,
       summaryMode: widget.config?.summaryMode ?? 'local',
       summaryFocus: widget.config?.summaryFocus ?? 'overview',
+      showDataLabels: widget.config?.showDataLabels ?? false,
+      fixedLast7Days: widget.config?.fixedLast7Days ?? false,
       widgetX: widget.x,
       widgetY: widget.y,
       widgetWidth: widget.w,
@@ -591,6 +597,8 @@ export default function DashboardGrid({
                       valueSuffix: values.valueFormat === 'custom' ? values.valueSuffix || undefined : undefined,
                       summaryMode: values.summaryMode ?? 'local',
                       summaryFocus: values.summaryFocus ?? 'overview',
+                      showDataLabels: Boolean(values.showDataLabels),
+                      fixedLast7Days: Boolean(values.fixedLast7Days),
                       filters: widgetFilters,
                     }
                   : w.config,
@@ -1156,6 +1164,28 @@ export default function DashboardGrid({
                 />
               </Form.Item>
             </>
+          )}
+
+          {editingWidget && ['line', 'bar', 'horizontalBar', 'area', 'stackedBar', 'pie'].includes(editingWidget.type) && (
+            <Form.Item
+              name="showDataLabels"
+              label="显示数据标签"
+              valuePropName="checked"
+              tooltip="在柱子 / 折线点 / 扇区上直接显示数值；看板快照导出为静态图片后也能看到实际数据。0 值不显示。"
+            >
+              <Switch />
+            </Form.Item>
+          )}
+
+          {editingWidget?.type === 'line' && (
+            <Form.Item
+              name="fixedLast7Days"
+              label="固定显示近 7 天（T-1）"
+              valuePropName="checked"
+              tooltip="开启后该折线图不受全局日期筛选影响，始终按日显示昨天（T-1）往前 7 天的数据，适合放在每日例会看板上不用手动调日期。"
+            >
+              <Switch />
+            </Form.Item>
           )}
 
           <Divider>组件位置与尺寸</Divider>

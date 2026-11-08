@@ -58,7 +58,7 @@ import { buildColumnSorter, normalizeColumnSettings } from '../columnSettings';
 import ColumnSettingsEditor from './ColumnSettingsEditor';
 import { evaluateKpiFormula, extractFormulaFields } from '../formula';
 import { formatKpiValue, formatKpiValueText } from '../valueFormat';
-import { exportDashboardSnapshot } from '../snapshotExport';
+import { exportDashboardSnapshot, exportDashboardPng } from '../snapshotExport';
 import { ANALYSIS_KPI_FIELDS_EVENT, readAnalysisKpiFields } from '../analysisState';
 import { biCacheKey, clearBiRequestCache, requestWithCache } from '../requestCache';
 import AnalysisView from '../AnalysisView';
@@ -942,6 +942,8 @@ export default function DashboardView({ dashboardType, definition, headerExtra, 
         w.type !== 'summary' && (
         // 公式类 KPI 一律单独取数（公式可引用任意指标字段）
         isFormulaKpi(w) ||
+        // 固定近 7 天（T-1）的折线图：日期范围与全局不同，必须单独取数
+        Boolean(w.config?.fixedLast7Days) ||
         (w.config?.filters && w.config.filters.length > 0) ||
         Boolean(w.config?.groupField) ||
         (w.type === 'pie' && Boolean(w.config?.metricField)) ||
@@ -999,13 +1001,21 @@ export default function DashboardView({ dashboardType, definition, headerExtra, 
             } else if (widget.type === 'line' || widget.type === 'bar' || widget.type === 'horizontalBar' || widget.type === 'area' || widget.type === 'stackedBar') {
               const metricFieldOverride = widget.config?.metricField || metricField;
               const groupField = widget.config?.groupField;
+              // 固定近 7 天（T-1）：日期范围与粒度脱离全局筛选，始终按日
+              const fixed7 = widget.type === 'line' && Boolean(widget.config?.fixedLast7Days);
+              const trendParams: Record<string, any> = {
+                ...params,
+                metricField: metricFieldOverride,
+                groupField,
+              };
+              if (fixed7) {
+                trendParams.periodType = 'daily';
+                trendParams.endDate = dayjs().subtract(1, 'day').format('YYYY-MM-DD');
+                trendParams.startDate = dayjs().subtract(7, 'day').format('YYYY-MM-DD');
+              }
               const res = await requestWithCache(
-                biCacheKey('trend', { ...params, metricField: metricFieldOverride, groupField }),
-                () => biApi.getTrend({
-                  ...params,
-                  metricField: metricFieldOverride,
-                  groupField,
-                }),
+                biCacheKey('trend', trendParams),
+                () => biApi.getTrend(trendParams),
               );
               cache[widget.id] = { trend: res };
             } else if (widget.type === 'pie') {
@@ -1145,6 +1155,24 @@ export default function DashboardView({ dashboardType, definition, headerExtra, 
     } catch (error) {
       console.error('导出看板快照失败', error);
       message.error('导出快照失败');
+    }
+  };
+
+  const handleExportPng = async () => {
+    if (!selectedShopId || widgets.length === 0) {
+      message.warning('看板尚未加载完成');
+      return;
+    }
+    try {
+      await exportDashboardPng(
+        dashboardPageRef.current,
+        definition?.name || (dashboardType === 'service' ? '客服数据看板' : '运营数据看板'),
+        `${dashboardType}_snapshot`,
+      );
+      message.success('看板快照 PNG 已导出');
+    } catch (error) {
+      console.error('导出看板 PNG 失败', error);
+      message.error('导出 PNG 失败');
     }
   };
 
@@ -1331,7 +1359,7 @@ export default function DashboardView({ dashboardType, definition, headerExtra, 
     const hasCustomMetric = (widget.type === 'kpi' || widget.type === 'line' || widget.type === 'bar' || widget.type === 'horizontalBar' || widget.type === 'area' || widget.type === 'stackedBar')
       && widget.config?.metricField
       && !globalKpiFields.has(widget.config.metricField);
-    const usesWidgetCache = widget.type !== 'summary' && (isFormulaKpi(widget) || hasWidgetFilters || hasCustomMetric || Boolean(widget.config?.groupField) || (widget.type === 'pie' && Boolean(widget.config?.metricField)));
+    const usesWidgetCache = widget.type !== 'summary' && (isFormulaKpi(widget) || hasWidgetFilters || hasCustomMetric || Boolean(widget.config?.groupField) || Boolean(widget.config?.fixedLast7Days) || (widget.type === 'pie' && Boolean(widget.config?.metricField)));
     const widgetCache = usesWidgetCache ? widgetDataCache[widget.id] : null;
     // 组件自身筛选或自定义指标加载中
     const widgetLoading = usesWidgetCache && !widgetCache;
@@ -1500,6 +1528,7 @@ export default function DashboardView({ dashboardType, definition, headerExtra, 
             title={widget.title}
             categories={trendSource?.categories || []}
             series={trendSource?.series || []}
+            showDataLabels={Boolean(widget.config?.showDataLabels)}
             loading={widgetLoading || loading}
           />
         );
@@ -1511,6 +1540,7 @@ export default function DashboardView({ dashboardType, definition, headerExtra, 
             title={widget.title}
             categories={trendSource?.categories || []}
             series={trendSource?.series || []}
+            showDataLabels={Boolean(widget.config?.showDataLabels)}
             loading={widgetLoading || loading}
           />
         );
@@ -1523,6 +1553,7 @@ export default function DashboardView({ dashboardType, definition, headerExtra, 
             categories={trendSource?.categories || []}
             series={trendSource?.series || []}
             horizontal={true}
+            showDataLabels={Boolean(widget.config?.showDataLabels)}
             loading={widgetLoading || loading}
           />
         );
@@ -1535,6 +1566,7 @@ export default function DashboardView({ dashboardType, definition, headerExtra, 
             categories={trendSource?.categories || []}
             series={trendSource?.series || []}
             area={true}
+            showDataLabels={Boolean(widget.config?.showDataLabels)}
             loading={widgetLoading || loading}
           />
         );
@@ -1547,6 +1579,7 @@ export default function DashboardView({ dashboardType, definition, headerExtra, 
             categories={trendSource?.categories || []}
             series={trendSource?.series || []}
             stacked={true}
+            showDataLabels={Boolean(widget.config?.showDataLabels)}
             loading={widgetLoading || loading}
           />
         );
@@ -1560,7 +1593,7 @@ export default function DashboardView({ dashboardType, definition, headerExtra, 
             ? Object.values(s.metrics)[0] as number
             : s.totalCount,
         }));
-        return <PieChart title={widget.title} data={pieData} loading={widgetLoading || loading} />;
+        return <PieChart title={widget.title} data={pieData} showDataLabels={Boolean(widget.config?.showDataLabels)} loading={widgetLoading || loading} />;
       }
       case 'table': {
         const rawDetailSource = widgetCache?.detail ?? detailRecords;
@@ -1920,9 +1953,16 @@ export default function DashboardView({ dashboardType, definition, headerExtra, 
           {
             key: 'snapshot',
             icon: <PictureOutlined />,
-            label: '导出看板快照',
+            label: '导出看板快照（HTML）',
             disabled: !selectedShopId,
             onClick: handleExportSnapshot,
+          },
+          {
+            key: 'snapshot-png',
+            icon: <PictureOutlined />,
+            label: '导出看板快照（PNG 图片）',
+            disabled: !selectedShopId,
+            onClick: handleExportPng,
           },
           {
             key: 'export',
