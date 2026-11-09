@@ -2,7 +2,7 @@
 import { useEffect, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { Button, Card, Col, Empty, Row, Select, Skeleton, Tag } from 'antd';
-import { CommentOutlined, ThunderboltOutlined } from '@ant-design/icons';
+import { ThunderboltOutlined } from '@ant-design/icons';
 import { trainingApi, type TrainingScenarioListItem } from '../../api';
 import { Stars } from './shared';
 import { ProjectTag, useTrainingProjects } from './project-scope';
@@ -63,13 +63,6 @@ export default function ScenarioList() {
                 styles={{ body: { padding: 20 } }}
               >
                 <div style={{ display: 'flex', gap: 14 }}>
-                  <div style={{
-                    width: 46, height: 46, borderRadius: 12, flexShrink: 0,
-                    display: 'flex', alignItems: 'center', justifyContent: 'center',
-                    fontSize: 22, color: '#fff', background: 'linear-gradient(135deg, #ea580c, #ffc53d)',
-                  }}>
-                    <CommentOutlined />
-                  </div>
                   <div style={{ flex: 1, minWidth: 0 }}>
                     <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
                       <span style={{ fontWeight: 700, fontSize: 15 }}>{s.title}</span>

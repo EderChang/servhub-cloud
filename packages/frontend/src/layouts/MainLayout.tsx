@@ -201,7 +201,7 @@ export default function MainLayout() {
     navigationSettings.logoSize || 38,
     isNarrow ? 30 : 80,
   );
-  // 页眉 Logo：dark 优先用深色版；图片（含 SVG）被禁用 / 失效 / 未配置时用纯 CSS 品牌标记兜底
+  // 页眉 Logo：dark 优先用深色版；未上传或加载失败时不渲染任何占位
   const brandLogoUrl = mode === 'dark'
     ? (navigationSettings.logoDarkUrl || navigationSettings.logoUrl)
     : navigationSettings.logoUrl;
@@ -988,35 +988,14 @@ export default function MainLayout() {
             }}
           />
           <div style={{ display: 'flex', alignItems: 'center', gap: 9, minWidth: 0 }}>
-            {brandLogoUrl && !logoLoadFailed ? (
+            {/* 仅在已上传 Logo 时渲染图片；未上传或加载失败时不占位 */}
+            {brandLogoUrl && !logoLoadFailed && (
               <img
                 src={brandLogoUrl}
                 alt="系统 Logo"
                 onError={() => setLogoLoadFailed(true)}
                 style={{ height: logoSize, width: 'auto', maxWidth: logoSize * 3, objectFit: 'contain', flexShrink: 0 }}
               />
-            ) : (
-              // 未上传 Logo、或图片（含 SVG）被关闭 / 加载失败时，用纯 CSS 品牌标记占位
-              <div
-                title={navigationSettings.brandTitle}
-                aria-label={navigationSettings.brandTitle}
-                style={{
-                  width: logoSize,
-                  height: logoSize,
-                  borderRadius: Math.max(6, Math.round(logoSize * 0.22)),
-                  flexShrink: 0,
-                  display: 'inline-flex',
-                  alignItems: 'center',
-                  justifyContent: 'center',
-                  background: 'linear-gradient(135deg, #1677ff, #0064e0)',
-                  color: '#fff',
-                  fontSize: Math.max(12, Math.round(logoSize * 0.46)),
-                  fontWeight: 700,
-                  lineHeight: 1,
-                }}
-              >
-                {(navigationSettings.brandTitle || 'S').trim().charAt(0)}
-              </div>
             )}
             {!isNarrow && (
               <strong style={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>

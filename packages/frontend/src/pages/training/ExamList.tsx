@@ -55,13 +55,6 @@ export default function ExamList() {
               styles={{ body: { padding: 20 } }}
             >
               <div style={{ display: 'flex', gap: 14 }}>
-                <div style={{
-                  width: 46, height: 46, borderRadius: 12, flexShrink: 0,
-                  display: 'flex', alignItems: 'center', justifyContent: 'center',
-                  fontSize: 22, color: '#fff', background: 'linear-gradient(135deg, #7c3aed, #9254de)',
-                }}>
-                  <FileTextOutlined />
-                </div>
                 <div style={{ flex: 1, minWidth: 0 }}>
                   <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
                     <span style={{ fontWeight: 700, fontSize: 15 }}>{e.title}</span>
