@@ -1,4 +1,4 @@
-import { useState, useEffect, useCallback, useMemo } from 'react';
+import { useState, useEffect, useCallback, useMemo, useRef } from 'react';
 import { Tabs,
   Card,
   Table,
@@ -203,6 +203,8 @@ export default function BiConfig() {
   const [editingMapping, setEditingMapping] = useState<BiFieldMapping | null>(null);
   const [mappingForm] = Form.useForm();
   const [mappingShopId, setMappingShopId] = useState('');
+  // 只在首次加载店铺时自动带入第一个店铺；此后用户清空应被尊重，不再反复回填
+  const shopAutoSelectedRef = useRef(false);
   const [mappingDashboardType, setMappingDashboardType] = useState('operation');
   // 数据源归属方式：按店铺 / 按项目（项目模式由后端自动创建项目级承载店铺）
   // 显式切换，避免依赖「是否选中店铺」这种隐式条件把项目入口藏起来
@@ -273,9 +275,10 @@ export default function BiConfig() {
       const res = await biApi.getShops({ page: 1, pageSize: 200 });
       const items = res.items || [];
       setShops(items);
-      // 默认选中第一个店铺，避免「新增数据源」因未选店铺而置灰。
-      // 用函数式更新读取当前值，避免刷新店铺列表时把用户已选中的店铺重置掉。
-      if (items.length) {
+      // 只有首次加载才自动带入第一个店铺（兼容原有默认行为）。
+      // 刷新店铺列表（如按项目添加后）不再覆盖用户的选择，用户主动清空也能保持为空。
+      if (items.length && !shopAutoSelectedRef.current) {
+        shopAutoSelectedRef.current = true;
         setMappingShopId((current) => current || items[0].id);
       }
     } catch {}
@@ -454,8 +457,8 @@ export default function BiConfig() {
       if (mappingShopId) setMappingShopId('');
       return;
     }
-    const exists = shops.some((s) => s.id === mappingShopId);
-    if (!exists) {
+    // 仅在「已选中但该项目/店铺已被删除」时回退，避免把用户主动清空的空值又填回去
+    if (mappingShopId && !shops.some((s) => s.id === mappingShopId)) {
       setMappingShopId(shops[0].id);
     }
   }, [shops, mappingShopId]);
@@ -1624,10 +1627,13 @@ export default function BiConfig() {
             <Col>
               <Text strong>店铺：</Text>
               <ServhubSelect
-                value={mappingShopId}
-                onChange={setMappingShopId}
+                allowClear
+                showSearch
+                optionFilterProp="label"
+                value={mappingShopId || undefined}
+                onChange={(value?: string) => setMappingShopId(value || '')}
                 style={{ width: 180 }}
-                placeholder="选择店铺"
+                placeholder="全部店铺"
                 options={shops.map((shop) => ({ value: shop.id, label: shop.name }))}
               />
             </Col>
@@ -1673,10 +1679,13 @@ export default function BiConfig() {
             <Col>
               <Text strong>店铺：</Text>
               <ServhubSelect
-                value={mappingShopId}
-                onChange={setMappingShopId}
+                allowClear
+                showSearch
+                optionFilterProp="label"
+                value={mappingShopId || undefined}
+                onChange={(value?: string) => setMappingShopId(value || '')}
                 style={{ width: 180 }}
-                placeholder="选择店铺"
+                placeholder="全部店铺"
                 options={shops.map((s) => ({ value: s.id, label: s.name }))}
               />
             </Col>
@@ -1776,10 +1785,13 @@ export default function BiConfig() {
             <Col>
               <Text strong>店铺：</Text>
               <ServhubSelect
-                value={mappingShopId}
-                onChange={setMappingShopId}
+                allowClear
+                showSearch
+                optionFilterProp="label"
+                value={mappingShopId || undefined}
+                onChange={(value?: string) => setMappingShopId(value || '')}
                 style={{ width: 180 }}
-                placeholder="选择店铺"
+                placeholder="全部店铺"
                 options={shops.map((shop) => ({ value: shop.id, label: shop.name }))}
               />
             </Col>
