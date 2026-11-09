@@ -25,7 +25,7 @@ export interface StatCardProps {
    * 顶部色条已移除，颜色只保留在卡片图标上。
    */
   accentColor?: string;
-  /** 卡片内的手绘 SVG 图标（不带 .anticon，不受设置里的全局 SVG 开关影响） */
+  /** 卡片内的手绘 SVG 图标（不带 .anticon，不在导航栏 SVG 开关作用域内） */
   icon?: ReactNode;
   /** 显式覆盖图标颜色 */
   iconColor?: string;

@@ -140,7 +140,13 @@ export default function ThemeSettingsPanel() {
               gap: 16,
             }}
           >
-            <Text strong>显示 SVG 图标</Text>
+            <div>
+              <Text strong>显示导航栏 SVG 图标</Text>
+              <br />
+              <Text type="secondary" style={{ fontSize: 12 }}>
+                仅控制左侧导航菜单的图标；页面内其它 SVG 图标始终显示
+              </Text>
+            </div>
             <Switch
               checked={iconsEnabled}
               disabled={!canUpdate}

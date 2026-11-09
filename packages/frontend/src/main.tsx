@@ -283,7 +283,7 @@ function Root() {
     document.documentElement.dataset.scheme = scheme;
   }, [scheme]);
 
-  // 全站 SVG 图标开关：由管理员在设置中配置、对所有登录用户（含登录页）生效
+  // 导航栏 SVG 图标开关：管理员在设置中配置、全员生效；只隐藏左侧菜单图标
   useEffect(() => {
     document.documentElement.dataset.svgIcons = svgIconsEnabled ? 'on' : 'off';
   }, [svgIconsEnabled]);

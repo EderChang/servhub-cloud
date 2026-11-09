@@ -664,46 +664,25 @@
   animation: servhub-fade-up 280ms cubic-bezier(0.2, 0, 0, 1) both;
 }
 
-/* ============ 全站 SVG 图标开关 ============
+/* ============ 导航栏 SVG 图标开关 ============
  * 管理员在「设置 → 外观设置」里配置，main.tsx 把状态写到
- * <html data-svg-icons="off">，此规则对登录页与所有页面生效。
- * 图标统一来自 @ant-design/icons（.anticon > svg），因此只命中界面操作图标、
- * 不影响 ECharts 图表、CSS 绘制的状态圆点或业务图片。
+ * <html data-svg-icons="off">。
  *
- * 例外：工作台卡片的手绘 SVG（.servhub-stat-svg）是卡片自身的识别图形，
- * 顶部四张 KPI 卡与下方九块面板标题栏都用它，必须始终显示；
- * 它们不带 .anticon，这里再用 :not() 与显式声明双重豁免，
- * 避免以后规则泛化成 svg { display: none } 时把卡片图标一起关掉。
+ * 作用范围【仅限左侧导航菜单】：桌面端 <Sider class="servhub-sider"> 与
+ * 窄屏抽屉内的 <div class="servhub-sider servhub-sider-drawer"> 共用该类名，
+ * 因此一条规则即可同时覆盖两种导航形态。
+ *
+ * 导航栏之外的所有 SVG 图标（顶栏按钮、页面内操作图标、工作台手绘 SVG、
+ * ECharts 图表、业务图片、滤镜定义等）一律不受此开关影响，始终显示。
+ * 不要再改成全局 .anticon 隐藏再补例外——纯图标按钮会变成看不见的空白。
  */
-html[data-svg-icons='off'] .anticon:not(.servhub-stat-svg) {
+html[data-svg-icons='off'] .servhub-sider :is(.ant-menu-item-icon, .anticon) {
   display: none !important;
 }
-html[data-svg-icons='off'] :is(.servhub-stat-icon, .wb-card__head-icon) .servhub-stat-svg {
-  display: block !important;
-}
-/* 例外 2：可交互控件里的 SVG 图标是「这个控件能做什么」的唯一提示，
- * 隐藏后纯图标按钮会变成一块看不见的空白，看起来就像按钮消失了。
- * 因此全站 SVG 开关只作用于装饰性图标，按钮 / 链接 / 菜单项 / 标签页等
- * 交互控件里的图标一律豁免。本规则写在隐藏规则之后且特异性更高。
- */
-html[data-svg-icons='off'] :is(
-  button,
-  .ant-btn,
-  .ant-menu-item,
-  .ant-menu-submenu-title,
-  .ant-dropdown-menu-item,
-  .ant-tabs-tab,
-  .ant-pagination-item,
-  .ant-select-selector,
-  .ant-tag,
-  [role='button']
-) .anticon:not(.servhub-stat-svg) {
-  display: inline-flex !important;
-}
-/* 纯图标按钮在窄屏/异常状态下仍保留可点击区域 */
-html[data-svg-icons='off'] .ant-btn-icon-only,
-html[data-svg-icons='off'] .ant-btn.ant-btn-icon-only {
-  min-width: 32px;
+/* 侧栏折叠时 antd 把子菜单浮层 portal 到 body（不在 .servhub-sider 内），
+ * 单独补一条让折叠态与展开态表现一致，范围仍只限导航菜单。 */
+html[data-svg-icons='off'] .ant-menu-submenu-popup :is(.ant-menu-item-icon, .anticon) {
+  display: none !important;
 }
 
 /* ================================================================
@@ -983,10 +962,8 @@ html[data-scheme='meta-glass'] .servhub-login-panel {
 html[data-scheme='meta-glass'] body::before { opacity: 0.25; animation: none; }
 }
 
-/* 滤镜定义 SVG 不是界面图标，全站 SVG 开关不得把它隐藏掉 */
-html[data-svg-icons='off'] .servhub-svg-defs {
-  display: block !important;
-}
+/* 滤镜定义 SVG（.servhub-svg-defs）由上方基础样式常驻渲染树；
+ * 导航栏图标开关的作用域是 .servhub-sider，不会命中它。 */
 
 /* ============ 响应式 ============ */
 @media (max-width: 768px) {

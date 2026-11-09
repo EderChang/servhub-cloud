@@ -17,7 +17,7 @@ export class ThemeSettingsDto {
   scheme: ThemeScheme = 'original';
 
   @ApiProperty({
-    description: '是否显示全站 SVG 图标（关闭后隐藏所有界面图标）',
+    description: '是否显示左侧导航栏的 SVG 图标（关闭后仅隐藏导航菜单图标，页面内其它图标不受影响）',
     default: true,
   })
   @IsBoolean()

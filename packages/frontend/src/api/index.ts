@@ -1074,7 +1074,7 @@ export interface TwoFactorPolicy {
 
 export interface ThemeSettings {
   scheme: ThemeScheme;
-  /** 是否显示全站 SVG 图标；管理员设置，全员生效。旧数据缺字段时前端按 true 处理 */
+  /** 是否显示左侧导航栏的 SVG 图标；管理员设置，全员生效。旧数据缺字段时前端按 true 处理 */
   svgIconsEnabled?: boolean;
 }
 
