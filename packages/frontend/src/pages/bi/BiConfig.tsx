@@ -18,7 +18,8 @@ import { Tabs,
   Alert,
   Spin,
   Tooltip,
-  Divider, } from 'antd';
+  Divider,
+  Segmented, } from 'antd';
 import {
   PlusOutlined,
   EditOutlined,
@@ -203,7 +204,9 @@ export default function BiConfig() {
   const [mappingForm] = Form.useForm();
   const [mappingShopId, setMappingShopId] = useState('');
   const [mappingDashboardType, setMappingDashboardType] = useState('operation');
-  // 数据源归属：未选店铺时按项目创建（后端自动建项目级承载店铺）
+  // 数据源归属方式：按店铺 / 按项目（项目模式由后端自动创建项目级承载店铺）
+  // 显式切换，避免依赖「是否选中店铺」这种隐式条件把项目入口藏起来
+  const [dataSourceOwnerMode, setDataSourceOwnerMode] = useState<'shop' | 'project'>('shop');
   const [dataSourceProjectId, setDataSourceProjectId] = useState('');
 
   // 维度字段映射：店铺名称（运营看板）/ 客服名称、客服工号（客服看板）
@@ -270,8 +273,11 @@ export default function BiConfig() {
       const res = await biApi.getShops({ page: 1, pageSize: 200 });
       const items = res.items || [];
       setShops(items);
-      // 默认选中第一个店铺，避免「新增数据源」因未选店铺而置灰
-      if (items.length && !mappingShopId) setMappingShopId(items[0].id);
+      // 默认选中第一个店铺，避免「新增数据源」因未选店铺而置灰。
+      // 用函数式更新读取当前值，避免刷新店铺列表时把用户已选中的店铺重置掉。
+      if (items.length) {
+        setMappingShopId((current) => current || items[0].id);
+      }
     } catch {}
   }, []);
 
@@ -367,10 +373,11 @@ export default function BiConfig() {
   }, [mappingShopId, mappingDashboardType]);
 
   const loadDataSources = useCallback(async () => {
-    // 未选店铺时展示全部数据源；店铺只是承载档案，真实店铺维度来自数据字段
+    // 项目模式下数据源挂在系统自动创建的项目级承载店铺下，
+    // 若仍按当前选中的店铺过滤，刚添加的项目数据源会「看不见」，因此展示全部。
     try {
       const res = await biApi.getApiSources({
-        ...(mappingShopId ? { shopId: mappingShopId } : {}),
+        ...(dataSourceOwnerMode === 'shop' && mappingShopId ? { shopId: mappingShopId } : {}),
         dashboardType: mappingDashboardType,
         limit: 100,
         offset: 0,
@@ -379,7 +386,7 @@ export default function BiConfig() {
     } catch {
       setDataSources([]);
     }
-  }, [mappingShopId, mappingDashboardType]);
+  }, [mappingShopId, mappingDashboardType, dataSourceOwnerMode]);
 
   const loadDatasets = useCallback(async () => {
     if (!mappingShopId) {
@@ -774,8 +781,13 @@ export default function BiConfig() {
   const handleDataSourceSave = async () => {
     try {
       const values = await dataSourceForm.validateFields();
-      if (!mappingShopId && !dataSourceProjectId) {
-        message.warning('请先选择店铺，或选择所属项目（将自动创建项目级数据源）');
+      const createByProject = !editingDataSource && dataSourceOwnerMode === 'project';
+      if (createByProject && !dataSourceProjectId) {
+        message.warning('请先选择所属项目');
+        return;
+      }
+      if (!createByProject && !editingDataSource && !mappingShopId) {
+        message.warning('请先选择店铺');
         return;
       }
       const config = { ...(values.config || {}) };
@@ -796,13 +808,16 @@ export default function BiConfig() {
         await biApi.updateApiSource(editingDataSource.id, payload);
         message.success('数据源已更新');
       } else {
-        // 未选店铺时按项目归属，后端自动创建/复用项目级承载店铺
+        // 按项目添加时后端自动创建/复用项目级承载店铺；按店铺添加时直接归属选中店铺
         await biApi.createApiSource({
-          ...(mappingShopId ? { shopId: mappingShopId } : { projectId: dataSourceProjectId }),
+          ...(createByProject
+            ? { projectId: dataSourceProjectId }
+            : { shopId: mappingShopId }),
           dashboardType: mappingDashboardType,
           ...payload,
         });
-        message.success('数据源已添加');
+        message.success(createByProject ? '数据源已按项目添加' : '数据源已添加');
+        if (createByProject) void loadShops();
       }
       setDataSourceModalOpen(false);
       loadDataSources();
@@ -1811,10 +1826,16 @@ export default function BiConfig() {
               type="primary"
               icon={<PlusOutlined />}
               onClick={() => {
-                if (!mappingShopId && !dataSourceProjectId) {
-                  message.warning(shops.length || projectOptions.length
-                    ? '请先选择店铺，或选择所属项目（将自动创建项目级数据源）'
-                    : '暂无店铺与项目，请先在「店铺管理」中创建店铺');
+                if (dataSourceOwnerMode === 'project' && !dataSourceProjectId) {
+                  message.warning(projectOptions.length
+                    ? '请先选择所属项目'
+                    : '暂无项目，请先在项目管理中创建项目');
+                  return;
+                }
+                if (dataSourceOwnerMode === 'shop' && !mappingShopId) {
+                  message.warning(shops.length
+                    ? '请先选择店铺，或切换为「按项目添加」'
+                    : '暂无店铺，请切换为「按项目添加」或在「店铺管理」中创建店铺');
                   return;
                 }
                 openDataSourceModal();
@@ -1824,6 +1845,37 @@ export default function BiConfig() {
             </Button>
           }
         >
+          <Row gutter={[16, 12]} style={{ marginBottom: 12 }} align="middle">
+            <Col>
+              <Space size={8} align="center" style={{ whiteSpace: 'nowrap' }}>
+                <Text strong>新增数据源归属：</Text>
+                <Segmented
+                  value={dataSourceOwnerMode}
+                  onChange={(value) => {
+                    const mode = value as 'shop' | 'project';
+                    setDataSourceOwnerMode(mode);
+                    // 切换时清除上一模式的残留归属；项目唯一时自动带入，减少一次操作
+                    setDataSourceProjectId(
+                      mode === 'project' && projectOptions.length === 1
+                        ? projectOptions[0].value
+                        : '',
+                    );
+                  }}
+                  options={[
+                    { value: 'shop', label: '按店铺添加' },
+                    { value: 'project', label: '按项目添加' },
+                  ]}
+                />
+              </Space>
+            </Col>
+            {dataSourceOwnerMode === 'project' && (
+              <Col>
+                <Text type="secondary" style={{ fontSize: 12 }}>
+                  系统会自动创建/复用该项目的承载店铺；此模式下列表展示全部数据源
+                </Text>
+              </Col>
+            )}
+          </Row>
           <Row gutter={[16, 12]} style={{ marginBottom: 16 }} align="middle">
             <Col>
               <Space size={8} align="center" style={{ whiteSpace: 'nowrap' }}>
@@ -1851,7 +1903,7 @@ export default function BiConfig() {
                 />
               </Space>
             </Col>
-            {!mappingShopId && (
+            {dataSourceOwnerMode === 'project' && (
               <Col>
                 <Space size={8} align="center" style={{ whiteSpace: 'nowrap' }}>
                   <Text strong>所属项目：</Text>
@@ -1859,7 +1911,7 @@ export default function BiConfig() {
                     allowClear
                     value={dataSourceProjectId || undefined}
                     onChange={(value?: string) => setDataSourceProjectId(value || '')}
-                    placeholder="选择项目（新建数据源归属）"
+                    placeholder="选择项目（按项目添加）"
                     style={{ width: 220 }}
                     showSearch
                     optionFilterProp="label"
@@ -2223,6 +2275,19 @@ export default function BiConfig() {
           },
         }}
       >
+        {!editingDataSource && (
+          <Alert
+            type="info"
+            showIcon
+            style={{ marginBottom: 16 }}
+            message={dataSourceOwnerMode === 'project'
+              ? `按项目添加：所属项目「${projectOptions.find((o) => o.value === dataSourceProjectId)?.label ?? '未选择'}」`
+              : `按店铺添加：所属店铺「${shops.find((s) => s.id === mappingShopId)?.name ?? '未选择'}」`}
+            description={dataSourceOwnerMode === 'project'
+              ? '保存后系统自动创建/复用该项目的承载店铺，数据源归属该项目。如需改成按店铺，请关闭本弹窗后在上方切换归属方式。'
+              : '如需按项目添加，请关闭本弹窗后在上方切换为「按项目添加」。'}
+          />
+        )}
         <Form form={dataSourceForm} layout="vertical" autoComplete="off" scrollToFirstError>
           <Row gutter={16}>
             <Col span={12}>
