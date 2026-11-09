@@ -17,6 +17,8 @@ import { BiDashboardDefinitionController } from './bi-dashboard-definition.contr
 import { BiDashboardDefinitionService } from './bi-dashboard-definition.service';
 import { BiSummaryController } from './bi-summary.controller';
 import { BiSummaryService } from './bi-summary.service';
+import { BiIngestController } from './bi-ingest.controller';
+import { BiIngestService } from './bi-ingest.service';
 import { TrainingModule } from '../training/training.module';
 
 @Module({
@@ -31,6 +33,7 @@ import { TrainingModule } from '../training/training.module';
     BiApiSourceController,
     BiDashboardDefinitionController,
     BiSummaryController,
+    BiIngestController,
   ],
   providers: [
     BiShopService,
@@ -42,6 +45,7 @@ import { TrainingModule } from '../training/training.module';
     BiApiSourceService,
     BiDashboardDefinitionService,
     BiSummaryService,
+    BiIngestService,
   ],
   exports: [
     BiShopService,
