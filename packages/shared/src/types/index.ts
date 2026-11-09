@@ -377,8 +377,10 @@ export interface ApiUser extends BaseEntity {
 }
 
 export interface ApiUserScope {
-  entity: string;         // 实体名，'*' 表示全部
-  actions: PermissionAction[];
+  entity: string;         // 实体名，'*' 表示全部（含后续新增实体）
+  // '*' 表示全部操作：全平台接入用 { entity: '*', actions: ['*'], scope: 'all' }，
+  // 之后新增的接口/实体无需重新配置即自动可接入
+  actions: Array<PermissionAction | '*'>;
   scope: DataScope;
 }
 export interface Activity extends BaseEntity {

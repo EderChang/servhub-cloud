@@ -174,6 +174,23 @@ export default function ApiUserList() {
     }
   };
 
+  /** 已有 API 客户一键升级为全平台接入（通配授权，后续新增接口自动可用） */
+  const handleGrantFullAccess = (record: ApiUser) => {
+    Modal.confirm({
+      title: '开启全平台接入？',
+      content: `「${record.name}」将获得全平台所有接口的读写权限（含后续新增功能），原有细粒度授权会被替换。请确认该集成方可信。`,
+      okText: '开启',
+      cancelText: '取消',
+      onOk: async () => {
+        await apiUsersApi.setScopes(record.id, [
+          { entity: '*', actions: ['*'], scope: 'all' },
+        ]);
+        message.success('已开启全平台接入');
+        await load();
+      },
+    });
+  };
+
   const columns: TableColumnsType<ApiUser> = [
     {
       title: '名称',
@@ -189,6 +206,30 @@ export default function ApiUserList() {
       key: 'description',
       ellipsis: true,
       render: (v?: string | null) => v || '-',
+    },
+    {
+      title: '接入范围',
+      key: 'scopes',
+      width: 140,
+      render: (_, record) => {
+        const scopes = record.scopes ?? [];
+        const full = scopes.some(
+          (s) => s.entity === '*' && s.actions.includes('*'),
+        );
+        if (full) return <Tag color="green">全平台接入</Tag>;
+        return (
+          <Tooltip
+            title={`${scopes.map((s) => s.entity).join('、') || '未授权任何能力'} · 点击开启全平台接入`}
+          >
+            <Tag
+              style={{ cursor: 'pointer' }}
+              onClick={() => handleGrantFullAccess(record)}
+            >
+              {scopes.length} 项授权
+            </Tag>
+          </Tooltip>
+        );
+      },
     },
     {
       title: 'Token 前缀',
@@ -257,7 +298,7 @@ export default function ApiUserList() {
               type="text"
               size="small"
               icon={<EditOutlined />}
-              onClick={() => navigate(`/api-users/${record.id}/edit`)}
+              onClick={() => navigate(`/api-users/${record.id}`)}
             />
           </Tooltip>
           <Tooltip title="重新生成 Token">

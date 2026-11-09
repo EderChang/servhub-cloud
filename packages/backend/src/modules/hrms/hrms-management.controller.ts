@@ -14,8 +14,10 @@ export class HrmsManagementScopeGuard implements CanActivate {
     const user: AuthenticatedUser = context.switchToHttp().getRequest().user;
     const requirements = this.reflector.getAllAndOverride<RequiredPermission[]>(PERMISSIONS_KEY, [context.getHandler(), context.getClass()]);
     const action = requirements?.[0]?.action ?? 'read';
-    // 管理后台支持全局（all）与团队（team）两级数据范围；team 级由服务层按「我所在团队成员的员工档案」过滤
-    const granted = user.type === 'user' && (user.roles.includes('admin') || user.permissions.some(p => (p.entity === 'HrmsManagement' || p.entity === '*') && (p.action === action || p.action === '*') && (p.scope === 'all' || p.scope === 'team')));
+    // 管理后台支持全局（all）与团队（team）两级数据范围；team 级由服务层按「我所在团队成员的员工档案」过滤。
+    // 不再按 user.type 排除 API 用户：API 客户的权限完全由 ApiUserScope 决定，
+    // 全平台接入（entity='*' / action='*' / scope='all'）同样应能访问这里，否则它就成了通配授权覆盖不到的死角。
+    const granted = user.roles.includes('admin') || user.permissions.some(p => (p.entity === 'HrmsManagement' || p.entity === '*') && (p.action === action || p.action === '*') && (p.scope === 'all' || p.scope === 'team'));
     if (!granted) throw new ForbiddenException('管理后台需要 HRMS 管理权限（全局或团队）');
     return true;
   }

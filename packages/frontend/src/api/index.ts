@@ -542,7 +542,47 @@ export const workflowsApi = {
     }),
   remove: (id: string) => request({ method: 'DELETE', url: `/workflows/${id}` }),
 };
+/** 单个可接入的 API 入口，由后端运行时扫描已注册路由自动发现 */
+export interface ApiCapabilityRoute {
+  method: string;
+  path: string;
+  summary?: string;
+  public?: boolean;
+}
+
+/** 一个权限实体对应的能力模块（含该模块下所有入口） */
+export interface ApiCapability {
+  entity: string;
+  label: string;
+  modules: string[];
+  actions: string[];
+  routeCount: number;
+  routes: ApiCapabilityRoute[];
+}
+
+/** 全平台 API 接入能力清单：新增接口/实体会自动出现在这里 */
+export interface ApiCapabilities {
+  generatedAt: string;
+  globalPrefix: string;
+  stats: {
+    controllers: number;
+    routes: number;
+    entities: number;
+    actions: number;
+    openRoutes: number;
+    dynamicRoutes: number;
+    publicRoutes: number;
+  };
+  actions: string[];
+  capabilities: ApiCapability[];
+  openRoutes: ApiCapabilityRoute[];
+  dynamicRoutes: ApiCapabilityRoute[];
+}
+
 export const apiUsersApi = {
+  /** 全平台可接入能力清单（自动发现，无需手工维护） */
+  capabilities: () =>
+    request<ApiCapabilities>({ method: 'GET', url: '/api-users/capabilities' }),
   list: (params: QueryParams) =>
     request<ServerListResponse<ApiUser>>({
       method: 'GET',

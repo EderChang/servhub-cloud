@@ -3,12 +3,15 @@ import { IsString, IsArray, IsIn, ArrayMinSize } from 'class-validator';
 
 // API 用户权限范围 DTO
 export class ApiUserScopeDto {
-  @ApiProperty({ description: '实体名, "*" 表示全部', example: 'Ticket' })
+  @ApiProperty({
+    description: '实体名, "*" 表示全部（含后续新增的实体）',
+    example: 'Ticket',
+  })
   @IsString()
   entity!: string;
 
   @ApiProperty({
-    description: '允许的操作 (如 read / create / update / delete)',
+    description: '允许的操作 (如 read / create / update / delete)，"*" 表示全部操作。全平台接入时为 { entity: "*", actions: ["*"], scope: "all" }',
     type: [String],
     example: ['read', 'create'],
   })

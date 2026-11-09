@@ -11,6 +11,10 @@ import {
 } from '@nestjs/common';
 import { ApiTags, ApiOperation, ApiBearerAuth } from '@nestjs/swagger';
 import { ApiUsersService } from './api-users.service';
+import {
+  ApiCapabilitiesService,
+  type ApiCapabilitiesResult,
+} from './api-capabilities.service';
 import { CreateApiUserDto, UpdateApiUserDto, ApiUserScopeDto } from './dto';
 import { PaginationDto } from '../../common/dto/pagination.dto';
 import { RequirePermissions } from '../../common/decorators/permissions.decorator';
@@ -19,7 +23,23 @@ import { RequirePermissions } from '../../common/decorators/permissions.decorato
 @ApiBearerAuth('access-token')
 @Controller('api-users')
 export class ApiUsersController {
-  constructor(private readonly apiUsersService: ApiUsersService) {}
+  constructor(
+    private readonly apiUsersService: ApiUsersService,
+    private readonly apiCapabilitiesService: ApiCapabilitiesService,
+  ) {}
+
+  /**
+   * 全平台可接入能力清单（运行时从已注册路由自动发现）。
+   * 必须声明在 @Get(':id') 之前，否则 'capabilities' 会被当作 id。
+   */
+  @Get('capabilities')
+  @ApiOperation({
+    summary: '全平台 API 接入能力清单 (自动发现所有已注册接口与权限实体)',
+  })
+  @RequirePermissions({ entity: 'ApiUser', action: 'read' })
+  capabilities(): ApiCapabilitiesResult {
+    return this.apiCapabilitiesService.list();
+  }
 
   @Get()
   @ApiOperation({ summary: 'API 用户列表 (分页, 不返回 tokenHash)' })
