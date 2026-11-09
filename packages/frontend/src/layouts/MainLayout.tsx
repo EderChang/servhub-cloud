@@ -201,6 +201,12 @@ export default function MainLayout() {
     navigationSettings.logoSize || 38,
     isNarrow ? 30 : 80,
   );
+  // 页眉 Logo：dark 优先用深色版；图片（含 SVG）被禁用 / 失效 / 未配置时用纯 CSS 品牌标记兜底
+  const brandLogoUrl = mode === 'dark'
+    ? (navigationSettings.logoDarkUrl || navigationSettings.logoUrl)
+    : navigationSettings.logoUrl;
+  const [logoLoadFailed, setLogoLoadFailed] = useState(false);
+  useEffect(() => { setLogoLoadFailed(false); }, [brandLogoUrl]);
 
   useEffect(() => {
     if (!isAuthenticated) return;
@@ -982,21 +988,36 @@ export default function MainLayout() {
             }}
           />
           <div style={{ display: 'flex', alignItems: 'center', gap: 9, minWidth: 0 }}>
-            {(mode === 'dark' && (navigationSettings.logoDarkUrl || navigationSettings.logoUrl))
-              ? (
-                <img
-                  src={navigationSettings.logoDarkUrl || navigationSettings.logoUrl}
-                  alt="系统 Logo"
-                  style={{ height: logoSize, width: 'auto', maxWidth: logoSize * 3, objectFit: 'contain', flexShrink: 0 }}
-                />
-              )
-              : (mode === 'light' && navigationSettings.logoUrl) ? (
-                <img
-                  src={navigationSettings.logoUrl}
-                  alt="系统 Logo"
-                  style={{ height: logoSize, width: 'auto', maxWidth: logoSize * 3, objectFit: 'contain', flexShrink: 0 }}
-                />
-            ) : null}
+            {brandLogoUrl && !logoLoadFailed ? (
+              <img
+                src={brandLogoUrl}
+                alt="系统 Logo"
+                onError={() => setLogoLoadFailed(true)}
+                style={{ height: logoSize, width: 'auto', maxWidth: logoSize * 3, objectFit: 'contain', flexShrink: 0 }}
+              />
+            ) : (
+              // 未上传 Logo、或图片（含 SVG）被关闭 / 加载失败时，用纯 CSS 品牌标记占位
+              <div
+                title={navigationSettings.brandTitle}
+                aria-label={navigationSettings.brandTitle}
+                style={{
+                  width: logoSize,
+                  height: logoSize,
+                  borderRadius: Math.max(6, Math.round(logoSize * 0.22)),
+                  flexShrink: 0,
+                  display: 'inline-flex',
+                  alignItems: 'center',
+                  justifyContent: 'center',
+                  background: 'linear-gradient(135deg, #1677ff, #0064e0)',
+                  color: '#fff',
+                  fontSize: Math.max(12, Math.round(logoSize * 0.46)),
+                  fontWeight: 700,
+                  lineHeight: 1,
+                }}
+              >
+                {(navigationSettings.brandTitle || 'S').trim().charAt(0)}
+              </div>
+            )}
             {!isNarrow && (
               <strong style={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
                 {navigationSettings.brandTitle}

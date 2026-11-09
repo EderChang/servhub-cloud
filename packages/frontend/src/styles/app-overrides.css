@@ -681,15 +681,29 @@ html[data-svg-icons='off'] .anticon:not(.servhub-stat-svg) {
 html[data-svg-icons='off'] :is(.servhub-stat-icon, .wb-card__head-icon) .servhub-stat-svg {
   display: block !important;
 }
-/* 纯图标按钮在图标隐藏后仍保留可点击区域，避免控件消失 */
+/* 例外 2：可交互控件里的 SVG 图标是「这个控件能做什么」的唯一提示，
+ * 隐藏后纯图标按钮会变成一块看不见的空白，看起来就像按钮消失了。
+ * 因此全站 SVG 开关只作用于装饰性图标，按钮 / 链接 / 菜单项 / 标签页等
+ * 交互控件里的图标一律豁免。本规则写在隐藏规则之后且特异性更高。
+ */
+html[data-svg-icons='off'] :is(
+  button,
+  .ant-btn,
+  .ant-menu-item,
+  .ant-menu-submenu-title,
+  .ant-dropdown-menu-item,
+  .ant-tabs-tab,
+  .ant-pagination-item,
+  .ant-select-selector,
+  .ant-tag,
+  [role='button']
+) .anticon:not(.servhub-stat-svg) {
+  display: inline-flex !important;
+}
+/* 纯图标按钮在窄屏/异常状态下仍保留可点击区域 */
 html[data-svg-icons='off'] .ant-btn-icon-only,
 html[data-svg-icons='off'] .ant-btn.ant-btn-icon-only {
   min-width: 32px;
-}
-/* 图标隐藏后，形如「图标 + 文字」菜单/按钮的间距收敛 */
-html[data-svg-icons='off'] .ant-btn > .anticon + span,
-html[data-svg-icons='off'] .ant-menu-item .anticon + span {
-  margin-inline-start: 0;
 }
 
 /* ================================================================

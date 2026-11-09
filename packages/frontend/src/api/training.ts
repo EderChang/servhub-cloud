@@ -379,11 +379,41 @@ export interface TrainingAdminScenario {
   customerRole: string;
   customerMood: string;
   skillFocus: string[];
+  stages?: TrainingScenarioStage[];
   stageCount: number;
   sortOrder: number;
   status: string;
   createdAt: string;
   updatedAt: string;
+}
+
+/** AI 生成演练场景：入参（知识库文档 / 手工资料二选一或都用） */
+export interface AiScenarioGenerateInput {
+  topic?: string;
+  material?: string;
+  docIds?: string[];
+  stageCount?: number;
+  difficulty?: number;
+  customerName?: string;
+  customerRole?: string;
+  customerMood?: string;
+  skillFocus?: string[];
+}
+
+/** AI 生成演练场景：后端只返回草稿，不落库 */
+export interface AiScenarioPreview {
+  title: string;
+  intro: string;
+  customerName: string;
+  customerRole: string;
+  customerMood: string;
+  skillFocus: string[];
+  difficulty: number;
+  stages: TrainingScenarioStage[];
+  model: string;
+  usage?: unknown;
+  docs: string[];
+  requested: number;
 }
 
 export interface TrainingAdminEnrollment {
@@ -879,9 +909,14 @@ export const trainingAdminApi = {
   upsertScenario: (data: {
     id?: string; title: string; intro?: string; difficulty?: number;
     customerName?: string; customerRole?: string; customerMood?: string;
-    skillFocus?: string[]; stages?: unknown[]; sortOrder?: number;
+    skillFocus?: string[]; stages?: TrainingScenarioStage[]; sortOrder?: number;
     status?: string; projectId?: string | null;
   }) => request<TrainingAdminScenario>({ method: 'PUT', url: '/training/admin/scenarios', data }),
+  /** AI 生成场景草稿（不落库，前端预览后再保存） */
+  generateScenario: (data: AiScenarioGenerateInput) =>
+    request<AiScenarioPreview>({
+      method: 'POST', url: '/training/admin/scenarios/ai-generate', data, timeout: 180_000,
+    }),
   deleteScenario: (id: string) =>
     request<{ deleted: boolean }>({ method: 'DELETE', url: `/training/admin/scenarios/${id}` }),
 

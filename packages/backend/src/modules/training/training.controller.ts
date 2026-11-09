@@ -16,7 +16,7 @@ import { TrainingService } from './training.service';
 import { TrainingAdminService } from './training-admin.service';
 import { TrainingQuizgenService } from './training-quizgen.service';
 import { TrainingVideoService } from './training-video.service';
-import { TrainingLlmService, type LlmConfig } from './training-llm.service';
+import { TrainingLlmService, type AiScenarioPreviewBody, type LlmConfig } from './training-llm.service';
 import { TrainingTaskService } from './training-task.service';
 import {
   CurrentUser,
@@ -756,6 +756,13 @@ export class TrainingAdminController {
     @CurrentUser() user?: AuthenticatedUser,
   ) {
     return this.adminService.upsertScenario(user as AuthenticatedUser, body);
+  }
+
+  @Post('scenarios/ai-generate')
+  @ApiOperation({ summary: 'AI 生成实战演练场景（只返回草稿，不落库）' })
+  @RequirePermissions({ entity: 'Training', action: 'update' })
+  aiGenerateScenario(@Body() body: AiScenarioPreviewBody) {
+    return this.llmService.previewScenario(body ?? {});
   }
 
   @Delete('scenarios/:id')

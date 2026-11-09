@@ -780,23 +780,33 @@ export class TrainingAdminService {
       ...(scope ? { where: scope } : {}),
       orderBy: [{ sortOrder: 'asc' }, { createdAt: 'asc' }],
     });
-    return scenarios.map((s) => ({
-      id: s.id,
-      projectId: s.projectId,
-      slug: s.slug,
-      title: s.title,
-      intro: s.intro,
-      difficulty: s.difficulty,
-      customerName: s.customerName,
-      customerRole: s.customerRole,
-      customerMood: s.customerMood,
-      skillFocus: fromJsonString<string[]>(s.skillFocus, []),
-      stageCount: fromJsonString<unknown[]>(s.stages, []).length,
-      sortOrder: s.sortOrder,
-      status: s.status,
-      createdAt: s.createdAt,
-      updatedAt: s.updatedAt,
-    }));
+    return scenarios.map((s) => {
+      // 管理端编辑需要回显阶段与话术选项，否则保存基础信息时会被空 stages 覆盖
+      const stages = fromJsonString<Array<{
+        name: string;
+        goal: string;
+        customer: string;
+        options: Array<{ text: string; score: number; feedback: string }>;
+      }>>(s.stages, []);
+      return {
+        id: s.id,
+        projectId: s.projectId,
+        slug: s.slug,
+        title: s.title,
+        intro: s.intro,
+        difficulty: s.difficulty,
+        customerName: s.customerName,
+        customerRole: s.customerRole,
+        customerMood: s.customerMood,
+        skillFocus: fromJsonString<string[]>(s.skillFocus, []),
+        stages,
+        stageCount: stages.length,
+        sortOrder: s.sortOrder,
+        status: s.status,
+        createdAt: s.createdAt,
+        updatedAt: s.updatedAt,
+      };
+    });
   }
 
   /** 新增/更新演练场景 */

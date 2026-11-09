@@ -73,6 +73,8 @@ import {
   type TrainingBadgeAdmin,
   type TrainingAdminEnrollment,
   type TrainingAdminScenario,
+  type TrainingScenarioStage,
+  type AiScenarioPreview,
   type TrainingLessonPlayInfo,
   type TrainingVideoConfig,
   type TrainingVideoSource,
@@ -424,10 +426,17 @@ function CourseTab() {
       dataIndex: 'title',
       width: 380,
       render: (_, c) => (
-        <Space align="start">
-          <CourseIcon name={c.icon} color={c.color} size={18} />
-          <div style={{ minWidth: 0 }}>
-            <div style={{ fontWeight: 600 }}>
+        // 用固定宽度的 flex 容器逐层 overflow:hidden，避免 inline-flex(Space) 被长标题撑破列宽；
+        // 纯 CSS 省略 + 原生 title 替代 Typography ellipsis tooltip，hover 与移开表现一致
+        <div style={{ display: 'flex', alignItems: 'flex-start', gap: 8, width: '100%', maxWidth: '100%', minWidth: 0 }}>
+          <span style={{ flexShrink: 0, lineHeight: 0 }}>
+            <CourseIcon name={c.icon} color={c.color} size={18} />
+          </span>
+          <div style={{ flex: 1, minWidth: 0, maxWidth: '100%', overflow: 'hidden' }}>
+            <div
+              title={c.title}
+              style={{ fontWeight: 600, whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}
+            >
               {c.title}
               {(c.enrolledCount ?? 0) > 0 && (
                 <Tag bordered={false} color="purple" style={{ marginLeft: 6, fontWeight: 400 }}>
@@ -435,15 +444,20 @@ function CourseTab() {
                 </Tag>
               )}
             </div>
-            <Typography.Text
-              type="secondary"
-              style={{ fontSize: 12, display: 'block' }}
-              ellipsis={{ tooltip: c.summary }}
+            <div
+              title={c.summary}
+              style={{
+                fontSize: 12,
+                color: '#8c8c8c',
+                whiteSpace: 'nowrap',
+                overflow: 'hidden',
+                textOverflow: 'ellipsis',
+              }}
             >
               {c.summary}
-            </Typography.Text>
+            </div>
           </div>
-        </Space>
+        </div>
       ),
     },
     { title: '分类', dataIndex: 'category', width: 110 },
@@ -2168,13 +2182,380 @@ function QuestionTab() {
 
 // ════════════════════ Tab 4：试卷管理 ════════════════════
 
-/** 实战演练场景管理：按项目归属，支持新增/编辑/删除 */
+// ════════════════════ 演练场景：阶段 / 话术选项编辑器 + AI 生成 ════════════════════
+
+type ScenarioStage = TrainingScenarioStage;
+
+const sfLabel = { fontSize: 12, color: '#8c8c8c', marginBottom: 4 };
+
+const cloneStages = (list?: ScenarioStage[]): ScenarioStage[] =>
+  JSON.parse(JSON.stringify(list ?? [])) as ScenarioStage[];
+
+const emptyStage = (index: number): ScenarioStage => ({
+  name: `第 ${index + 1} 阶段`,
+  goal: '',
+  customer: '',
+  options: [
+    { text: '', score: 9, feedback: '' },
+    { text: '', score: 5, feedback: '' },
+    { text: '', score: 1, feedback: '' },
+  ],
+});
+
+/** 保存前校验：阶段、客户台词、话术文本、最佳话术档位 */
+function validateStages(list: ScenarioStage[]): string | null {
+  for (let i = 0; i < list.length; i += 1) {
+    const s = list[i];
+    if (!s.name?.trim() || !s.customer?.trim()) return `第 ${i + 1} 阶段：阶段名称和客户发言不能为空`;
+    if (!s.options || s.options.length < 2) return `第 ${i + 1} 阶段：至少需要 2 个话术选项`;
+    for (let j = 0; j < s.options.length; j += 1) {
+      if (!s.options[j].text?.trim()) return `第 ${i + 1} 阶段第 ${j + 1} 个话术不能为空`;
+    }
+    if (!s.options.some((o) => Number(o.score) >= 8)) return `第 ${i + 1} 阶段：需要一个 8 分以上的最佳话术`;
+  }
+  return null;
+}
+
+/** 阶段与话术选项编辑器：新增 / 删除 / 排序 / 逐项编辑 */
+function StageEditor({
+  value,
+  onChange,
+}: {
+  value: ScenarioStage[];
+  onChange: (next: ScenarioStage[]) => void;
+}) {
+  const patchStage = (si: number, patch: Partial<ScenarioStage>) => {
+    onChange(value.map((s, i) => (i === si ? { ...s, ...patch } : s)));
+  };
+  const patchOption = (si: number, oi: number, patch: Partial<ScenarioStage['options'][number]>) => {
+    onChange(value.map((s, i) => (
+      i === si
+        ? { ...s, options: s.options.map((o, j) => (j === oi ? { ...o, ...patch } : o)) }
+        : s
+    )));
+  };
+  const moveStage = (si: number, delta: number) => {
+    const target = si + delta;
+    if (target < 0 || target >= value.length) return;
+    const next = [...value];
+    [next[si], next[target]] = [next[target], next[si]];
+    onChange(next);
+  };
+
+  return (
+    <div style={{ display: 'flex', flexDirection: 'column', gap: 12 }}>
+      {value.length === 0 && (
+        <Empty
+          image={Empty.PRESENTED_IMAGE_SIMPLE}
+          description="还没有阶段。可以点「AI 生成」一键起草，或手动新增阶段。"
+        />
+      )}
+      {value.map((stage, si) => (
+        <Card
+          key={si}
+          size="small"
+          title={<Space size={6}><Tag color="blue">阶段 {si + 1}</Tag><b>{stage.name || '（未命名）'}</b></Space>}
+          extra={
+            <Space size={2}>
+              <Button size="small" type="text" disabled={si === 0} onClick={() => moveStage(si, -1)}>↑</Button>
+              <Button size="small" type="text" disabled={si === value.length - 1} onClick={() => moveStage(si, 1)}>↓</Button>
+              <Popconfirm title="删除该阶段？" onConfirm={() => onChange(value.filter((_, i) => i !== si))}>
+                <Button size="small" type="text" danger icon={<DeleteOutlined />} />
+              </Popconfirm>
+            </Space>
+          }
+        >
+          <Row gutter={12}>
+            <Col span={12}>
+              <div style={sfLabel}>阶段名称</div>
+              <Input
+                value={stage.name}
+                maxLength={40}
+                placeholder="如：安抚情绪"
+                onChange={(e) => patchStage(si, { name: e.target.value })}
+              />
+            </Col>
+            <Col span={12}>
+              <div style={sfLabel}>本阶段目标</div>
+              <Input
+                value={stage.goal}
+                maxLength={80}
+                placeholder="如：先承接情绪，再确认事实"
+                onChange={(e) => patchStage(si, { goal: e.target.value })}
+              />
+            </Col>
+          </Row>
+          <div style={{ marginTop: 10 }}>
+            <div style={sfLabel}>客户发言（本轮客户说的话）</div>
+            <Input.TextArea
+              value={stage.customer}
+              autoSize={{ minRows: 2, maxRows: 4 }}
+              placeholder="如：我昨天就下单了，到现在还没发货，你们到底怎么回事？"
+              onChange={(e) => patchStage(si, { customer: e.target.value })}
+            />
+          </div>
+          <div style={{ ...sfLabel, marginTop: 12, marginBottom: 8, fontWeight: 600 }}>
+            话术选项（建议 3 个：最佳 / 中庸 / 错误）
+          </div>
+          {stage.options.map((opt, oi) => (
+            <div key={oi} style={{ display: 'flex', gap: 8, alignItems: 'flex-start', marginBottom: 8 }}>
+              <Tag bordered={false} style={{ marginTop: 4, flexShrink: 0 }}>{oi + 1}</Tag>
+              <Input.TextArea
+                style={{ flex: 2 }}
+                value={opt.text}
+                autoSize={{ minRows: 1, maxRows: 3 }}
+                placeholder="客服可选话术"
+                onChange={(e) => patchOption(si, oi, { text: e.target.value })}
+              />
+              <div style={{ width: 76, flexShrink: 0 }}>
+                <div style={sfLabel}>得分</div>
+                <InputNumber
+                  min={0}
+                  max={10}
+                  value={opt.score}
+                  style={{ width: '100%' }}
+                  onChange={(n) => patchOption(si, oi, { score: Number(n ?? 0) })}
+                />
+              </div>
+              <Input.TextArea
+                style={{ flex: 2 }}
+                value={opt.feedback}
+                autoSize={{ minRows: 1, maxRows: 3 }}
+                placeholder="选择后的点评"
+                onChange={(e) => patchOption(si, oi, { feedback: e.target.value })}
+              />
+              <Popconfirm
+                title="删除该话术？"
+                onConfirm={() => patchStage(si, { options: stage.options.filter((_, j) => j !== oi) })}
+              >
+                <Button type="text" danger icon={<DeleteOutlined />} style={{ marginTop: 2, flexShrink: 0 }} />
+              </Popconfirm>
+            </div>
+          ))}
+          <Button
+            type="dashed"
+            block
+            size="small"
+            icon={<PlusOutlined />}
+            onClick={() => patchStage(si, { options: [...stage.options, { text: '', score: 5, feedback: '' }] })}
+          >
+            添加话术选项
+          </Button>
+        </Card>
+      ))}
+      <Button type="dashed" block icon={<PlusOutlined />} onClick={() => onChange([...value, emptyStage(value.length)])}>
+        新增阶段
+      </Button>
+    </div>
+  );
+}
+
+/** AI 生成演练场景：填主题 / 选知识库文档 → 预览阶段草稿 → 应用到编辑器（不直接落库） */
+function AiScenarioModal({
+  open,
+  onCancel,
+  onApply,
+  onOpenSettings,
+}: {
+  open: boolean;
+  onCancel: () => void;
+  onApply: (preview: AiScenarioPreview) => void;
+  onOpenSettings: () => void;
+}) {
+  const [form] = Form.useForm();
+  const [loading, setLoading] = useState(false);
+  const [preview, setPreview] = useState<AiScenarioPreview | null>(null);
+  const [docs, setDocs] = useState<Array<{ id: string; title: string; source: string }> | null>(null);
+  const [docIds, setDocIds] = useState<string[]>([]);
+
+  useEffect(() => {
+    if (open && !docs) {
+      knowledgeApi.tree().then((t) => setDocs(flattenDocs(t))).catch(() => setDocs([]));
+    }
+    if (open) {
+      setPreview(null);
+      setDocIds([]);
+      form.resetFields();
+      form.setFieldsValue({ stageCount: 5, difficulty: 2 });
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [open]);
+
+  const run = async () => {
+    const v = await form.validateFields();
+    setLoading(true);
+    try {
+      const res = await trainingAdminApi.generateScenario({
+        topic: v.topic,
+        material: v.material,
+        docIds,
+        stageCount: v.stageCount,
+        difficulty: v.difficulty,
+        customerName: v.customerName,
+        customerRole: v.customerRole,
+        customerMood: v.customerMood,
+      });
+      setPreview(res);
+      message.success(`已生成 ${res.stages.length} 个阶段（模型 ${res.model}）`);
+    } catch (e) {
+      const err = e as { response?: { data?: { message?: string } }; message?: string };
+      message.error(`生成失败：${err?.response?.data?.message ?? err?.message ?? '请检查 AI 设置后重试'}`);
+    } finally {
+      setLoading(false);
+    }
+  };
+
+  const optionCount = preview?.stages.reduce((n, s) => n + (s.options?.length ?? 0), 0) ?? 0;
+
+  return (
+    <Modal
+      title="AI 生成演练场景"
+      open={open}
+      width={720}
+      maskClosable={false}
+      onCancel={onCancel}
+      footer={preview ? [
+        <Button key="regen" onClick={() => setPreview(null)}>重新填写</Button>,
+        <Button key="apply" type="primary" onClick={() => onApply(preview)}>应用到编辑器</Button>,
+      ] : [
+        <Button key="settings" icon={<SettingOutlined />} onClick={onOpenSettings}>AI 设置</Button>,
+        <Button key="cancel" onClick={onCancel}>取消</Button>,
+        <Button key="run" type="primary" icon={<RocketOutlined />} loading={loading} onClick={run}>开始生成</Button>,
+      ]}
+    >
+      {!preview ? (
+        <>
+          <Alert
+            type="info"
+            showIcon
+            style={{ marginBottom: 12 }}
+            message="按客服服务流程生成分阶段对话剧本"
+            description="填写主题即可生成；也可勾选知识库文档或粘贴业务资料，让话术与政策口径保持一致。生成结果只填入编辑器，确认后点保存才入库。"
+          />
+          <Form form={form} layout="vertical" preserve={false}>
+            <Form.Item name="topic" label="场景主题" extra="如：买家催发货并要求改地址、客户投诉客服态度差要求赔偿">
+              <Input.TextArea
+                autoSize={{ minRows: 2, maxRows: 4 }}
+                maxLength={200}
+                placeholder="留空则由 AI 根据所选资料自行提炼一个典型客户诉求"
+              />
+            </Form.Item>
+            <Row gutter={12}>
+              <Col span={8}>
+                <Form.Item name="stageCount" label="阶段数" initialValue={5}>
+                  <Select options={[3, 4, 5, 6, 7, 8].map((n) => ({ value: n, label: `${n} 段` }))} />
+                </Form.Item>
+              </Col>
+              <Col span={8}>
+                <Form.Item name="difficulty" label="难度（星）" initialValue={2}>
+                  <Select options={[1, 2, 3, 4].map((n) => ({ value: n, label: `${n} 星` }))} />
+                </Form.Item>
+              </Col>
+              <Col span={8}>
+                <Form.Item name="customerMood" label="客户情绪">
+                  <Input placeholder="留空由 AI 设定" />
+                </Form.Item>
+              </Col>
+            </Row>
+            <Row gutter={12}>
+              <Col span={12}>
+                <Form.Item name="customerName" label="客户称呼">
+                  <Input placeholder="留空由 AI 设定" />
+                </Form.Item>
+              </Col>
+              <Col span={12}>
+                <Form.Item name="customerRole" label="客户身份">
+                  <Input placeholder="留空由 AI 设定" />
+                </Form.Item>
+              </Col>
+            </Row>
+            <Form.Item label="引用知识库文档（可选）">
+              <Select
+                mode="multiple"
+                allowClear
+                showSearch
+                optionFilterProp="label"
+                placeholder="不选则按通用客服规范生成"
+                value={docIds}
+                onChange={setDocIds}
+                loading={!docs}
+                maxTagCount={3}
+                options={(docs ?? []).map((d) => ({
+                  value: d.id,
+                  label: `${d.title}（${d.source === 'feishu' ? '飞书' : '本地'}）`,
+                }))}
+              />
+            </Form.Item>
+            <Form.Item name="material" label="补充业务资料（可选）">
+              <Input.TextArea
+                autoSize={{ minRows: 2, maxRows: 6 }}
+                placeholder="可粘贴退换货政策、时效承诺、话术红线等，AI 会据此约束剧本"
+              />
+            </Form.Item>
+          </Form>
+        </>
+      ) : (
+        <div>
+          <Alert
+            type="success"
+            showIcon
+            style={{ marginBottom: 12 }}
+            message={`生成完成：${preview.stages.length} 个阶段 / ${optionCount} 条话术`}
+            description={`模型 ${preview.model}${preview.docs?.length ? ` · 参考文档：${preview.docs.join('、')}` : ''}`}
+          />
+          <Card size="small" style={{ marginBottom: 12 }}>
+            <div style={{ fontWeight: 600, fontSize: 15 }}>{preview.title}</div>
+            <Typography.Text type="secondary" style={{ fontSize: 12 }}>{preview.intro}</Typography.Text>
+            <div style={{ marginTop: 8 }}>
+              <Space wrap size={4}>
+                <Tag>{preview.customerName || '客户'}</Tag>
+                <Tag>{preview.customerRole || '身份由 AI 设定'}</Tag>
+                <Tag color="orange">{preview.customerMood || '情绪由 AI 设定'}</Tag>
+                <Tag color="blue">{preview.difficulty} 星</Tag>
+                {(preview.skillFocus ?? []).map((t) => <Tag key={t} bordered={false}>{t}</Tag>)}
+              </Space>
+            </div>
+          </Card>
+          <div style={{ maxHeight: 320, overflowY: 'auto', paddingRight: 4 }}>
+            {preview.stages.map((s, i) => (
+              <div key={i} style={{ padding: '8px 0', borderBottom: '1px dashed #eee' }}>
+                <Space wrap size={6}>
+                  <Tag color="blue">{i + 1}</Tag>
+                  <b>{s.name}</b>
+                  <Typography.Text type="secondary" style={{ fontSize: 12 }}>{s.goal}</Typography.Text>
+                  <Tag>{s.options.length} 个话术</Tag>
+                </Space>
+                <div style={{ fontSize: 12, color: '#8c8c8c', marginTop: 4 }}>客户：{s.customer}</div>
+              </div>
+            ))}
+          </div>
+          <Alert
+            type="warning"
+            showIcon
+            style={{ marginTop: 12 }}
+            message="应用后会覆盖编辑器中当前的阶段与选项（未保存的手工修改会丢失）"
+          />
+        </div>
+      )}
+    </Modal>
+  );
+}
+
+/** 实战演练场景管理：按项目归属，支持新增/编辑/删除、阶段与选项编辑、AI 生成 */
 function ScenarioTab() {
   const [list, setList] = useState<TrainingAdminScenario[] | null>(null);
   const [editOpen, setEditOpen] = useState(false);
   const [editing, setEditing] = useState<TrainingAdminScenario | null>(null);
   const [saving, setSaving] = useState(false);
   const [form] = Form.useForm();
+  const [stages, setStages] = useState<ScenarioStage[]>([]);
+  const [pane, setPane] = useState<'basic' | 'stages'>('basic');
+  const [aiOpen, setAiOpen] = useState(false);
+  const [aiTarget, setAiTarget] = useState<'edit' | 'drawer'>('edit');
+  const [llmOpen, setLlmOpen] = useState(false);
+  const [drawerRow, setDrawerRow] = useState<TrainingAdminScenario | null>(null);
+  const [drawerStages, setDrawerStages] = useState<ScenarioStage[]>([]);
+  const [drawerSaving, setDrawerSaving] = useState(false);
   const projects = useProjects();
   const [projectFilter, setProjectFilter] = useState<string | undefined>();
 
@@ -2188,6 +2569,8 @@ function ScenarioTab() {
 
   const openEdit = (row: TrainingAdminScenario | null) => {
     setEditing(row);
+    setStages(cloneStages(row?.stages));
+    setPane('basic');
     if (row) {
       form.setFieldsValue({
         title: row.title, intro: row.intro, difficulty: row.difficulty,
@@ -2202,11 +2585,28 @@ function ScenarioTab() {
     setEditOpen(true);
   };
 
+  const openDrawer = (row: TrainingAdminScenario) => {
+    setDrawerRow(row);
+    setDrawerStages(cloneStages(row.stages));
+  };
+
   const handleSave = async () => {
     const v = await form.validateFields();
+    const invalid = validateStages(stages);
+    if (invalid) {
+      setPane('stages');
+      message.warning(invalid);
+      return;
+    }
     setSaving(true);
     try {
-      await trainingAdminApi.upsertScenario({ id: editing?.id, ...v });
+      // 后端 upsert 会用 body.stages 覆盖整列，编辑基础信息时也必须回传阶段
+      await trainingAdminApi.upsertScenario({
+        id: editing?.id,
+        ...v,
+        skillFocus: editing?.skillFocus ?? [],
+        stages,
+      });
       message.success('场景已保存');
       setEditOpen(false);
       load();
@@ -2217,10 +2617,68 @@ function ScenarioTab() {
     }
   };
 
+  /** 从列表直接编辑阶段：其余字段按原值原样回传，避免被空值覆盖 */
+  const saveDrawerStages = async () => {
+    if (!drawerRow) return;
+    const invalid = validateStages(drawerStages);
+    if (invalid) { message.warning(invalid); return; }
+    setDrawerSaving(true);
+    try {
+      await trainingAdminApi.upsertScenario({
+        id: drawerRow.id,
+        title: drawerRow.title,
+        intro: drawerRow.intro,
+        difficulty: drawerRow.difficulty,
+        customerName: drawerRow.customerName,
+        customerRole: drawerRow.customerRole,
+        customerMood: drawerRow.customerMood,
+        skillFocus: drawerRow.skillFocus ?? [],
+        sortOrder: drawerRow.sortOrder,
+        status: drawerRow.status,
+        projectId: drawerRow.projectId ?? null,
+        stages: drawerStages,
+      });
+      message.success('阶段与选项已保存');
+      setDrawerRow(null);
+      load();
+    } catch {
+      message.error('保存失败');
+    } finally {
+      setDrawerSaving(false);
+    }
+  };
+
+  const startAi = (target: 'edit' | 'drawer') => {
+    setAiTarget(target);
+    setAiOpen(true);
+  };
+
+  const applyAi = (p: AiScenarioPreview) => {
+    if (aiTarget === 'drawer') {
+      setDrawerStages(cloneStages(p.stages));
+    } else {
+      if (!editOpen) openEdit(null);
+      form.setFieldsValue({
+        title: form.getFieldValue('title') || p.title,
+        intro: form.getFieldValue('intro') || p.intro,
+        difficulty: p.difficulty,
+        customerName: p.customerName,
+        customerRole: p.customerRole,
+        customerMood: p.customerMood,
+      });
+      setStages(cloneStages(p.stages));
+      setPane('stages');
+    }
+    setAiOpen(false);
+    message.success(`已填入 ${p.stages.length} 个阶段，请检查后再保存`);
+  };
+
   return (
     <div>
       <Space wrap style={{ marginBottom: 12 }}>
         <Button type="primary" icon={<PlusOutlined />} onClick={() => openEdit(null)}>新建场景</Button>
+        <Button icon={<RocketOutlined />} onClick={() => { setEditOpen(false); startAi('edit'); }}>AI 生成场景</Button>
+        <Button icon={<SettingOutlined />} onClick={() => setLlmOpen(true)}>AI 设置</Button>
         <ProjectSelect projects={projects} allowShared value={projectFilter} onChange={setProjectFilter} />
         <Button icon={<ReloadOutlined />} onClick={load} />
       </Space>
@@ -2230,22 +2688,22 @@ function ScenarioTab() {
         dataSource={list ?? []}
         pagination={false}
         tableLayout="fixed"
-        scroll={{ x: 1000 }}
+        scroll={{ x: 1060 }}
         columns={[
           {
             title: '场景',
             dataIndex: 'title',
             width: 320,
             render: (_, r) => (
-              <div style={{ minWidth: 0 }}>
-                <div style={{ fontWeight: 600 }}>{r.title}</div>
-                <Typography.Text
-                  type="secondary"
-                  style={{ fontSize: 12, display: 'block' }}
-                  ellipsis={{ tooltip: r.intro }}
-                >
-                  {r.intro || '（无简介）'}
-                </Typography.Text>
+              <div style={{ minWidth: 0, maxWidth: '100%', overflow: 'hidden' }}>
+                <div
+                  title={r.title}
+                  style={{ fontWeight: 600, whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}
+                >{r.title}</div>
+                <div
+                  title={r.intro}
+                  style={{ fontSize: 12, color: '#8c8c8c', whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}
+                >{r.intro || '（无简介）'}</div>
               </div>
             ),
           },
@@ -2259,7 +2717,12 @@ function ScenarioTab() {
               : <Tag bordered={false}>通用</Tag>,
           },
           { title: '难度', dataIndex: 'difficulty', width: 80, render: (d: number) => <Tag color="blue">{d} 星</Tag> },
-          { title: '阶段', dataIndex: 'stageCount', width: 70, render: (n: number) => `${n} 段` },
+          {
+            title: '阶段',
+            dataIndex: 'stageCount',
+            width: 90,
+            render: (n: number) => n ? <Tag color="blue">{n} 段</Tag> : <Tag color="warning">待补充</Tag>,
+          },
           { title: '排序', dataIndex: 'sortOrder', width: 70 },
           {
             title: '状态',
@@ -2269,10 +2732,11 @@ function ScenarioTab() {
           },
           {
             title: '操作',
-            width: 130,
+            width: 205,
             render: (_, r) => (
               <Space size={4}>
                 <Button size="small" type="link" onClick={() => openEdit(r)}>编辑</Button>
+                <Button size="small" type="link" onClick={() => openDrawer(r)}>阶段 / 选项</Button>
                 <Popconfirm title="删除该演练场景？" onConfirm={async () => {
                   try {
                     await trainingAdminApi.deleteScenario(r.id);
@@ -2293,65 +2757,123 @@ function ScenarioTab() {
       <Modal
         title={editing ? '编辑场景' : '新建场景'}
         open={editOpen}
+        width={880}
+        forceRender
+        maskClosable={false}
         onCancel={() => setEditOpen(false)}
-        onOk={handleSave}
-        confirmLoading={saving}
-        okText="保存"
-        cancelText="取消"
-        destroyOnClose
+        footer={[
+          <Button key="cancel" onClick={() => setEditOpen(false)}>取消</Button>,
+          <Button key="ai" icon={<RocketOutlined />} onClick={() => startAi('edit')}>AI 生成</Button>,
+          <Button key="save" type="primary" loading={saving} onClick={handleSave}>保存</Button>,
+        ]}
       >
-        <Form form={form} layout="vertical" preserve={false}>
-          <Form.Item name="title" label="场景标题" rules={[{ required: true, message: '请输入标题' }]}>
-            <Input maxLength={60} placeholder="如：买家催发货并要求改地址" />
-          </Form.Item>
-          <Form.Item name="intro" label="场景简介">
-            <Input.TextArea autoSize={{ minRows: 2, maxRows: 4 }} maxLength={300} />
-          </Form.Item>
-          <Form.Item name="projectId" label="归属项目" extra="不选 = 全体客服通用；学员只会看到本项目与通用的场景">
-            <Select
-              allowClear
-              showSearch
-              optionFilterProp="label"
-              placeholder="全体客服通用"
-              options={projects.map((p) => ({ value: p.id, label: `${p.name}（${p.code}）` }))}
-            />
-          </Form.Item>
-          <Row gutter={12}>
-            <Col span={6}>
-              <Form.Item name="difficulty" label="难度（星）" initialValue={2}>
-                <InputNumber min={1} max={4} style={{ width: '100%' }} />
-              </Form.Item>
-            </Col>
-            <Col span={6}>
-              <Form.Item name="sortOrder" label="排序" initialValue={0}>
-                <InputNumber min={0} style={{ width: '100%' }} />
-              </Form.Item>
-            </Col>
-            <Col span={6}>
-              <Form.Item name="status" label="状态" initialValue="published">
-                <Select options={[{ value: 'published', label: '已发布' }, { value: 'draft', label: '草稿' }]} />
-              </Form.Item>
-            </Col>
-          </Row>
-          <Row gutter={12}>
-            <Col span={8}>
-              <Form.Item name="customerName" label="客户称呼">
-                <Input placeholder="如：王女士" />
-              </Form.Item>
-            </Col>
-            <Col span={8}>
-              <Form.Item name="customerRole" label="客户身份">
-                <Input placeholder="如：老客户" />
-              </Form.Item>
-            </Col>
-            <Col span={8}>
-              <Form.Item name="customerMood" label="客户情绪">
-                <Input placeholder="如：焦急" />
-              </Form.Item>
-            </Col>
-          </Row>
-        </Form>
+        <Segmented
+          block
+          value={pane}
+          onChange={(v) => setPane(v as 'basic' | 'stages')}
+          options={[
+            { label: '基础信息', value: 'basic' },
+            { label: `阶段与选项（${stages.length}）`, value: 'stages' },
+          ]}
+          style={{ marginBottom: 16 }}
+        />
+        <div style={{ display: pane === 'basic' ? 'block' : 'none' }}>
+          <Form form={form} layout="vertical" preserve={false}>
+            <Form.Item name="title" label="场景标题" rules={[{ required: true, message: '请输入标题' }]}>
+              <Input maxLength={60} placeholder="如：买家催发货并要求改地址" />
+            </Form.Item>
+            <Form.Item name="intro" label="场景简介">
+              <Input.TextArea autoSize={{ minRows: 2, maxRows: 4 }} maxLength={300} />
+            </Form.Item>
+            <Form.Item name="projectId" label="归属项目" extra="不选 = 全体客服通用；学员只会看到本项目与通用的场景">
+              <Select
+                allowClear
+                showSearch
+                optionFilterProp="label"
+                placeholder="全体客服通用"
+                options={projects.map((p) => ({ value: p.id, label: `${p.name}（${p.code}）` }))}
+              />
+            </Form.Item>
+            <Row gutter={12}>
+              <Col span={6}>
+                <Form.Item name="difficulty" label="难度（星）" initialValue={2}>
+                  <InputNumber min={1} max={4} style={{ width: '100%' }} />
+                </Form.Item>
+              </Col>
+              <Col span={6}>
+                <Form.Item name="sortOrder" label="排序" initialValue={0}>
+                  <InputNumber min={0} style={{ width: '100%' }} />
+                </Form.Item>
+              </Col>
+              <Col span={6}>
+                <Form.Item name="status" label="状态" initialValue="published">
+                  <Select options={[{ value: 'published', label: '已发布' }, { value: 'draft', label: '草稿' }]} />
+                </Form.Item>
+              </Col>
+            </Row>
+            <Row gutter={12}>
+              <Col span={8}>
+                <Form.Item name="customerName" label="客户称呼">
+                  <Input placeholder="如：王女士" />
+                </Form.Item>
+              </Col>
+              <Col span={8}>
+                <Form.Item name="customerRole" label="客户身份">
+                  <Input placeholder="如：老客户" />
+                </Form.Item>
+              </Col>
+              <Col span={8}>
+                <Form.Item name="customerMood" label="客户情绪">
+                  <Input placeholder="如：焦急" />
+                </Form.Item>
+              </Col>
+            </Row>
+          </Form>
+        </div>
+        <div
+          style={{ display: pane === 'stages' ? 'block' : 'none', maxHeight: '58vh', overflowY: 'auto', paddingRight: 4 }}
+        >
+          <Alert
+            type="info"
+            showIcon
+            style={{ marginBottom: 12 }}
+            message="阶段顺序即学员演练时的对话顺序"
+            description="每阶段至少 2 个话术选项，且需有 1 个 8 分以上的最佳话术；得分用于结算星级与复盘。"
+          />
+          <StageEditor value={stages} onChange={setStages} />
+        </div>
       </Modal>
+
+      <Drawer
+        title={`阶段与选项 · ${drawerRow?.title ?? ''}`}
+        width={900}
+        open={!!drawerRow}
+        onClose={() => setDrawerRow(null)}
+        extra={
+          <Space>
+            <Button icon={<SettingOutlined />} onClick={() => setLlmOpen(true)}>AI 设置</Button>
+            <Button icon={<RocketOutlined />} onClick={() => startAi('drawer')}>AI 生成</Button>
+            <Button type="primary" loading={drawerSaving} onClick={saveDrawerStages}>保存</Button>
+          </Space>
+        }
+      >
+        <Alert
+          type="info"
+          showIcon
+          style={{ marginBottom: 12 }}
+          message="这里可以持续调整已发布场景的阶段与话术选项"
+          description="保存后学员端立即生效；阶段数变化不会影响已产生的训练记录。"
+        />
+        <StageEditor value={drawerStages} onChange={setDrawerStages} />
+      </Drawer>
+
+      <AiScenarioModal
+        open={aiOpen}
+        onCancel={() => setAiOpen(false)}
+        onApply={applyAi}
+        onOpenSettings={() => setLlmOpen(true)}
+      />
+      <LlmConfigModal open={llmOpen} onCancel={() => setLlmOpen(false)} onSaved={() => undefined} />
     </div>
   );
 }

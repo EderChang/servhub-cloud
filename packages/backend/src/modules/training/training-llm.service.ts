@@ -81,6 +81,26 @@ export interface AiPreviewBody {
   skillTag?: string;
 }
 
+/** AI 生成实战演练场景：与学员端 scenarioDetail 的 stages 结构保持一致 */
+export interface AiScenarioStage {
+  name: string;
+  goal: string;
+  customer: string;
+  options: Array<{ text: string; score: number; feedback: string }>;
+}
+
+export interface AiScenarioPreviewBody {
+  topic?: string;
+  material?: string;
+  docIds?: string[];
+  stageCount?: number;
+  difficulty?: number;
+  customerName?: string;
+  customerRole?: string;
+  customerMood?: string;
+  skillFocus?: string[];
+}
+
 const DEFAULT_CONFIG: LlmConfig = {
   provider: 'custom',
   baseUrl: '',
@@ -175,6 +195,36 @@ const SYSTEM_PROMPT = `你是企业培训题库编辑，负责根据给定资料
 5. 题干、选项、解析全部使用简体中文，避免与资料重复度过高，不要出现"根据以上资料"之类的措辞。
 6. 不要输出重复或语义等价的题目。`;
 
+/** 实战演练场景编剧提示词：一次生成场景元信息 + 分阶段对话剧本 */
+const SCENARIO_SYSTEM_PROMPT = `你是资深客服培训专家，负责编写「实战演练」情景对话剧本，用于训练一线客服的应对能力。
+必须只输出一个 JSON 对象，不要输出任何解释文字，不要使用 markdown 代码块。对象结构如下：
+{
+  "title": "场景标题（一句话概括客户诉求，20 字以内）",
+  "intro": "场景简介（说明背景、难点与训练目标，60 字以内）",
+  "customerName": "客户称呼，如 王女士",
+  "customerRole": "客户身份，如 老客户 / 首次下单买家",
+  "customerMood": "客户情绪，如 焦急 / 不满 / 犹豫",
+  "skillFocus": ["能力标签1", "能力标签2"],
+  "stages": [
+    {
+      "name": "阶段名称（如：安抚情绪 / 澄清诉求 / 给出方案 / 确认闭环）",
+      "goal": "本阶段客服要达成的目标（15 字以内）",
+      "customer": "客户在本轮说的话，口语化、带情绪，1-3 句，40 字以内",
+      "options": [
+        {"text": "客服可选话术（不超过 60 字）", "score": 9, "feedback": "选择后的专业点评（说明为什么好/不好）"}
+      ]
+    }
+  ]
+}
+硬性规则：
+1. stages 必须按真实客服服务流程递进，覆盖「开场接纳 → 了解问题 → 处理方案 → 确认闭环」，阶段之间不重复。
+2. 每个阶段必须恰好 3 个 options，且分档明确：1 个 8-10 分的最佳话术、1 个 4-6 分的中庸话术、1 个 0-3 分的错误话术。score 只能是 0-10 的整数。
+3. feedback 必须针对该话术给出具体、可学习的点评，不要写"回答正确"这类空话；最佳话术的点评要说明它做对了什么，错误话术的点评要说明风险与更好的做法。
+4. 话术要符合企业客服规范：先共情、再确认事实、给可执行方案、不轻易承诺、不推诿、不使用生硬话术。
+5. 客户台词随阶段推进情绪逐步缓和，最后一段体现问题得到解决或明确后续安排。
+6. 若提供了业务资料，剧本中的政策、时效、话术红线必须严格基于资料，不得编造数字与规则。
+7. 全部使用简体中文，只输出 JSON 对象。`;
+
 function maskKey(key: string): string {
   if (!key) return '';
   if (key.length <= 8) return '****';
@@ -216,6 +266,66 @@ function extractJsonArray(raw: string): unknown[] {
   } catch {
     throw new BadRequestException('模型返回的题目 JSON 无法解析，请重试');
   }
+}
+
+/** 从模型返回文本里抠出 JSON 对象（容忍 ```json 包裹、前后解释文字） */
+function extractJsonObject(raw: string): Record<string, unknown> {
+  const cleaned = raw
+    .replace(/^\s*```(?:json)?/i, '')
+    .replace(/```\s*$/, '')
+    .trim();
+  const start = cleaned.indexOf('{');
+  const end = cleaned.lastIndexOf('}');
+  if (start < 0 || end <= start) {
+    throw new BadRequestException('模型返回的不是 JSON 对象，请换一个模型或重试');
+  }
+  try {
+    const parsed = JSON.parse(cleaned.slice(start, end + 1));
+    if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) throw new Error('not object');
+    return parsed as Record<string, unknown>;
+  } catch {
+    throw new BadRequestException('模型返回的场景 JSON 无法解析，请重试');
+  }
+}
+
+function str(v: unknown, fallback = '', max = 500): string {
+  const s = typeof v === 'string' ? v.trim() : '';
+  return (s || fallback).slice(0, max);
+}
+
+/** 把模型输出的阶段规范成学员端可直接消费的结构，并保证评分有区分度 */
+function normalizeStages(raw: unknown, limit: number): AiScenarioStage[] {
+  const arr = Array.isArray(raw) ? raw : [];
+  const result: AiScenarioStage[] = [];
+  for (const item of arr) {
+    if (!item || typeof item !== 'object') continue;
+    const s = item as Record<string, unknown>;
+    const rawOpts = Array.isArray(s.options) ? s.options : [];
+    const options = rawOpts
+      .filter((o): o is Record<string, unknown> => !!o && typeof o === 'object')
+      .map((o) => ({
+        text: str(o.text, '（话术待补充）', 300),
+        score: Math.min(10, Math.max(0, Math.round(Number(o.score) || 0))),
+        feedback: str(o.feedback, '请结合本阶段目标复盘该话术。', 300),
+      }))
+      .slice(0, 4);
+    if (options.length < 2) continue;
+    // 至少要有 1 个高分最佳项和 1 个低分错误项，否则练习没有区分度
+    if (!options.some((o) => o.score >= 8)) {
+      options.reduce((a, b) => (b.score > a.score ? b : a)).score = 9;
+    }
+    if (!options.some((o) => o.score <= 3)) {
+      options.reduce((a, b) => (b.score < a.score ? b : a)).score = 2;
+    }
+    result.push({
+      name: str(s.name, `第 ${result.length + 1} 阶段`, 40),
+      goal: str(s.goal, '妥善回应客户诉求', 80),
+      customer: str(s.customer, '（客户发言）', 300),
+      options,
+    });
+    if (result.length >= limit) break;
+  }
+  return result;
 }
 
 /** 把模型输出规范成可入库的题目，逐条过滤掉不合格的 */
@@ -672,5 +782,93 @@ export class TrainingLlmService {
     }
     this.logger.log(`LLM 智能出题：模型 ${model}，生成 ${items.length} 道题，tokens=${usage?.total_tokens ?? '-'}`);
     return { items, model, usage, docs: docTitles, requested: count };
+  }
+
+  /** AI 生成实战演练场景：返回可直接填入管理端编辑器的元信息 + 分阶段剧本（不落库） */
+  async previewScenario(body: AiScenarioPreviewBody) {
+    const stageCount = Math.min(Math.max(Number(body.stageCount) || 5, 3), 8);
+    const difficulty = Math.min(Math.max(Number(body.difficulty) || 2, 1), 4);
+
+    const parts: string[] = [];
+    const docTitles: string[] = [];
+    if (body.docIds?.length) {
+      const docs = await this.prisma.knowledgeDoc.findMany({
+        where: { id: { in: body.docIds }, type: 'document', deletedAt: null },
+        select: { id: true, title: true, content: true },
+      });
+      for (const d of docs) {
+        const text = stripHtml(String(d.content ?? ''));
+        if (!text) continue;
+        parts.push(`【资料：${d.title}】\n${text}`);
+        docTitles.push(d.title);
+      }
+    }
+    const handMaterial = stripHtml(String(body.material ?? '').trim());
+    if (handMaterial) {
+      parts.push(`【补充资料】\n${handMaterial}`);
+      docTitles.push('手工粘贴资料');
+    }
+    const material = parts.join('\n\n---\n\n').slice(0, MAX_INPUT_CHARS);
+    const topic = String(body.topic ?? '').trim();
+    if (!topic && !material) {
+      throw new BadRequestException('请填写场景主题，或选择知识库文档 / 粘贴业务资料');
+    }
+
+    const customerHints = [
+      body.customerName && `客户称呼：${body.customerName}`,
+      body.customerRole && `客户身份：${body.customerRole}`,
+      body.customerMood && `客户情绪：${body.customerMood}`,
+      body.skillFocus?.length && `重点考察能力：${body.skillFocus.join('、')}`,
+    ].filter(Boolean).join('；');
+
+    const userPrompt = [
+      `请生成一个客服实战演练场景，共 ${stageCount} 个阶段，整体难度 ${difficulty} 星（1-4）。`,
+      topic ? `场景主题：${topic}` : '场景主题：请根据所给业务资料自行提炼一个典型客户诉求。',
+      customerHints || '客户设定：请自行设计一个典型客户身份与情绪。',
+      '每个阶段必须给出 3 个话术选项，并按 8-10 分 / 4-6 分 / 0-3 分三档打分。',
+      material ? `\n业务资料开始：\n${material}\n业务资料结束。\n` : '',
+      '现在只输出 JSON 对象。',
+    ].filter(Boolean).join('\n');
+
+    const { content, usage, model } = await this.chat([
+      { role: 'system', content: SCENARIO_SYSTEM_PROMPT },
+      { role: 'user', content: userPrompt },
+    ], 8000);
+
+    // 部分模型会忽略「对象」要求只吐数组，这里做一次兜底
+    let parsed: Record<string, unknown>;
+    try {
+      parsed = extractJsonObject(content);
+    } catch {
+      parsed = { stages: extractJsonArray(content) };
+    }
+    const stages = normalizeStages(parsed.stages, stageCount);
+    if (!stages.length) {
+      throw new BadRequestException('模型生成的阶段都不合规，请调整主题或换一个模型重试');
+    }
+
+    this.logger.log(
+      `LLM 场景生成：模型 ${model}，生成 ${stages.length} 个阶段，tokens=${usage?.total_tokens ?? '-'}`,
+    );
+    return {
+      title: str(parsed.title, topic || 'AI 生成演练场景', 60),
+      intro: str(parsed.intro, '', 300),
+      customerName: str(parsed.customerName, body.customerName || '', 40),
+      customerRole: str(parsed.customerRole, body.customerRole || '', 60),
+      customerMood: str(parsed.customerMood, body.customerMood || '', 40),
+      skillFocus: Array.isArray(parsed.skillFocus)
+        ? parsed.skillFocus
+            .filter((x): x is string => typeof x === 'string')
+            .map((x) => x.trim())
+            .filter(Boolean)
+            .slice(0, 6)
+        : (body.skillFocus ?? []),
+      difficulty,
+      stages,
+      model,
+      usage,
+      docs: docTitles,
+      requested: stageCount,
+    };
   }
 }
