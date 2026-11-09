@@ -1527,6 +1527,8 @@ export default function DashboardView({ dashboardType, definition, headerExtra, 
             title={widget.title}
             categories={trendSource?.categories || []}
             series={trendSource?.series || []}
+            // 标准折线图：纯线条不填充；带渐变填充的是「面积图」类型
+            area={false}
             showDataLabels={Boolean(widget.config?.showDataLabels)}
             loading={widgetLoading || loading}
           />
