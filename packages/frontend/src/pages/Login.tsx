@@ -267,7 +267,7 @@ export default function Login() {
       sessionStorage.removeItem('tenantId');
     }
     try {
-      const result = await login(values.username, values.password);
+      const result = await login(values.username, values.password, values.tenantCode);
       // 命中两步验证策略时先不跳转，进入第二步校验
       if (result && typeof result === 'object' && 'twoFactorRequired' in result) {
         setTwoFactor(result as TwoFactorChallengePayload);
@@ -277,8 +277,12 @@ export default function Login() {
     } catch (err: any) {
       const msg = err?.message || '';
       if (msg.includes('多个租户') || (multiTenant && msg.includes('租户'))) {
-        // 后端明确要求补租户标识时，原样透出提示
-        setLoginError(msg);
+        // 后端明确要求补租户标识时透出提示；若用户已经填了标识，补一句可操作说明
+        setLoginError(
+          msg.includes('多个租户') && values.tenantCode?.trim()
+            ? `${msg}（已填写租户标识仍未生效，请核对租户管理中的短码）`
+            : msg,
+        );
       } else if (msg.includes('401') || msg.includes('status code 401')) {
         setLoginError('用户名或密码错误');
       } else {
@@ -373,7 +377,7 @@ export default function Login() {
               normalize={(v: string) => (v ?? '').trim().toLowerCase()}
             >
               <Tooltip
-                title="账号归属多个租户或无法定位时填写；留空则按用户名自动匹配"
+                title="账号归属多个租户或无法定位时，填写租户管理中的短码；留空则按用户名自动匹配"
                 placement="topLeft"
               >
                 <Input

@@ -40,8 +40,8 @@ interface AuthState {
   loading: boolean;
   sessionPolicy: SessionSecuritySettings | null;
   init: () => Promise<void>;
-  // 登录：可能直接拿到会话，也可能返回两步验证挑战
-  login: (username: string, password: string) => Promise<AuthUser | TwoFactorChallengePayload>;
+  // 登录：可能直接拿到会话，也可能返回两步验证挑战；tenantCode 用于多租户精确定位
+  login: (username: string, password: string, tenantCode?: string) => Promise<AuthUser | TwoFactorChallengePayload>;
   /** 两步验证第二步 */
   completeTwoFactor: (
     challengeId: string,
@@ -142,13 +142,19 @@ export const useAuthStore = create<AuthState>((set, get) => ({
     }
   },
 
-  login: async (username, password) => {
+  login: async (username, password, tenantCode) => {
     set({ loading: true });
     try {
       const data = await request<SessionPayload | TwoFactorChallengePayload>({
         method: 'POST',
         url: '/auth/login',
-        data: { username: username.trim(), password, deviceId: getOrCreateDeviceId() },
+        data: {
+          username: username.trim(),
+          password,
+          deviceId: getOrCreateDeviceId(),
+          // 显式随请求体提交，不再只依赖可能被反向代理丢弃的 X-Tenant-Id
+          ...(tenantCode?.trim() ? { tenantCode: tenantCode.trim() } : {}),
+        },
       });
       if ('twoFactorRequired' in data) {
         set({ loading: false });

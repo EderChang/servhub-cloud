@@ -51,31 +51,53 @@ export class TenantMiddleware implements NestMiddleware {
     const rawHeader = req.headers[TENANT_HEADER];
     const headerValue = (Array.isArray(rawHeader) ? rawHeader[0] : rawHeader) ?? '';
     const fromSubdomain = tenantFromHost(req.headers.host);
-    const ref = (headerValue.trim() || fromSubdomain || '').trim();
+    // 认证链路额外在请求体里带一份租户标识：部分外层反向代理会丢弃自定义请求头，
+    // 只靠 header 时会被误判为「未指定租户」，进而反复提示账号存在于多个租户。
+    const body = req.body as { tenantCode?: unknown } | undefined;
+    const bodyValue =
+      req.originalUrl?.includes('/auth/') && typeof body?.tenantCode === 'string'
+        ? body.tenantCode.trim()
+        : '';
+    const ref = (headerValue.trim() || fromSubdomain || bodyValue).trim();
 
     if (!ref) {
       runWithTenant(DEFAULT_TENANT_ID, () => next(), { source: 'explicit' });
       return;
     }
 
-    const tenant = await runAsPlatform(() =>
-      this.prisma.tenant.findFirst({
+    // 常规路径（真实租户 ID / 精确短码）走索引查询，避免每次请求都扫全表；
+    // 未命中时才放宽到忽略大小写与租户名称，兼容 PostgreSQL 与 SQLite。
+    const tenant = await runAsPlatform(async () => {
+      const exact = await this.prisma.tenant.findFirst({
         where: { OR: [{ id: ref }, { code: ref }] },
         select: { id: true, status: true },
-      }),
-    );
+      });
+      if (exact) return exact;
+      const rows = await this.prisma.tenant.findMany({
+        select: { id: true, code: true, name: true, status: true },
+      });
+      const lowered = ref.toLocaleLowerCase('en-US');
+      return (
+        rows.find(
+          (item) =>
+            item.code.trim().toLocaleLowerCase('en-US') === lowered ||
+            item.name.trim().toLocaleLowerCase('en-US') === lowered,
+        ) ?? null
+      );
+    });
+
+    // 有明确标识（即使解析失败）时不能标成 explicit，否则登录会被当成
+    // 「未指定租户」而走跨租户消歧，用户填了标识也会一直收到同一句报错。
+    const source: 'header' | 'subdomain' =
+      headerValue.trim() || bodyValue ? 'header' : 'subdomain';
 
     if (!tenant) {
       // 标识无效：回落默认租户。租户用户会得到「用户名或密码错误」，
       // 而不是暴露「这个租户存在与否」的信息。
-      runWithTenant(DEFAULT_TENANT_ID, () => next(), {
-        source: headerValue.trim() ? 'header' : fromSubdomain ? 'subdomain' : 'explicit',
-      });
+      runWithTenant(DEFAULT_TENANT_ID, () => next(), { source });
       return;
     }
 
-    runWithTenant(tenant.id, () => next(), {
-      source: headerValue.trim() ? 'header' : 'subdomain',
-    });
+    runWithTenant(tenant.id, () => next(), { source });
   }
 }

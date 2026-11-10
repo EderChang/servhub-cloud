@@ -56,6 +56,20 @@ client.interceptors.request.use(
     const tenantId = sessionStorage.getItem('tenantId');
     if (tenantId) {
       config.headers.set('X-Tenant-Id', tenantId);
+      // 认证链路额外在请求体里带一份：部分外层反向代理会丢弃自定义请求头，
+      // 只靠 header 会让后端误判为「未指定租户」，登录时反复提示账号存在于多个租户。
+      // 后端 ValidationPipe 对未声明字段只是静默剔除，不影响其它 DTO。
+      const data = config.data;
+      if (
+        (config.url ?? '').includes('/auth/') &&
+        data &&
+        typeof data === 'object' &&
+        !Array.isArray(data) &&
+        !(data instanceof FormData) &&
+        !(data instanceof URLSearchParams)
+      ) {
+        config.data = { ...(data as Record<string, unknown>), tenantCode: tenantId };
+      }
     }
     return config;
   },

@@ -101,7 +101,20 @@ export class AuthService implements OnModuleInit {
     const loginIp = this.getLoginClientIp(request);
     this.assertLoginRateLimit(username, loginIp);
 
-    const resolved = await this.findLoginUser(username, dto.password);
+    // 登录页显式填写的租户标识优先于请求头。
+    // 只靠 X-Tenant-Id 时，外层反向代理一旦丢弃自定义头，请求就会退回跨租户消歧，
+    // 用户即便填了租户标识也会反复看到「该账号同时存在于多个租户」。
+    const tenantRef = dto.tenantCode?.trim();
+    const tenantSpecified = Boolean(tenantRef);
+    if (tenantRef) {
+      const tenantId = await this.resolveTenantRef(tenantRef);
+      if (!tenantId) {
+        throw new UnauthorizedException('租户标识无效，请核对租户短码后重试');
+      }
+      setCurrentTenantId(tenantId, 'header');
+    }
+
+    const resolved = await this.findLoginUser(username, dto.password, tenantSpecified);
     if (!resolved) {
       this.recordLoginFailure(username, loginIp);
       throw new UnauthorizedException('用户名或密码错误');
@@ -333,6 +346,27 @@ export class AuthService implements OnModuleInit {
   }
 
   /**
+   * 把登录页输入的租户标识解析成真实租户 ID。
+   * 兼容短码、租户名称与 ID，并忽略大小写（前端会把输入规范化为小写）。
+   * 租户数量有限，一次取回后在内存比较，避免依赖数据库的大小写不敏感查询。
+   */
+  private async resolveTenantRef(ref: string): Promise<string | null> {
+    const value = ref.trim();
+    if (!value) return null;
+    const rows = await runAsPlatform(() =>
+      this.prisma.tenant.findMany({ select: { id: true, code: true, name: true } }),
+    );
+    const lowered = value.toLocaleLowerCase('en-US');
+    const hit = rows.find(
+      (item) =>
+        item.id === value ||
+        item.code.trim().toLocaleLowerCase('en-US') === lowered ||
+        item.name.trim().toLocaleLowerCase('en-US') === lowered,
+    );
+    return hit?.id ?? null;
+  }
+
+  /**
    * 登录用户查找：multi 模式下解析租户并用密码校验消歧。
    *
    * 请求头/子域名已给出租户时（登录页填了租户标识），只在该租户内查找；
@@ -347,6 +381,7 @@ export class AuthService implements OnModuleInit {
   private async findLoginUser(
     username: string,
     password: string,
+    tenantSpecified = false,
   ): Promise<
     | { ambiguous: true }
     | LoginCandidate
@@ -359,6 +394,7 @@ export class AuthService implements OnModuleInit {
     const candidates: LoginCandidate[] = [];
 
     const crossTenant =
+      !tenantSpecified &&
       isMultiTenant() &&
       currentTenantId() === '_default' &&
       currentTenantStore().source === 'explicit';
