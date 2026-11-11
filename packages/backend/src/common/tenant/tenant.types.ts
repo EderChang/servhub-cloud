@@ -10,6 +10,32 @@
 
 export const DEFAULT_TENANT_ID = '_default';
 
+/**
+ * 平台默认租户（_default）的登录标识别名。
+ *
+ * `_default` 是平台内置的主租户空间，平台超级管理员与历史数据都归属它，
+ * 但它并不是 Tenant 表里的一条记录。multi 模式下若同名账号也存在于普通
+ * 租户（例如各租户都有 admin），用户就无法用任何「租户短码」锁定主账号，
+ * 只会被反复提示填写租户标识。因此提供一组保留别名，让登录页显式指定
+ * 平台主租户；这些别名不可被普通租户占用为短码。
+ */
+export const PLATFORM_TENANT_REFS: ReadonlySet<string> = new Set([
+  '_default',
+  'default',
+  'main',
+  'platform',
+  '主租户',
+  '平台',
+  '默认',
+]);
+
+/** 推荐给用户在登录页填写的主租户标识 */
+export const PLATFORM_TENANT_PRIMARY_REF = 'main';
+
+export function isPlatformTenantRef(ref: string): boolean {
+  return PLATFORM_TENANT_REFS.has(ref.trim().toLocaleLowerCase('en-US'));
+}
+
 export type DeployMode = 'single' | 'multi';
 
 export const TENANT_HEADER = 'x-tenant-id';

@@ -10,11 +10,14 @@ import {
   Min,
   MinLength,
 } from 'class-validator';
+import { PLATFORM_TENANT_REFS } from '../../../common/tenant';
 
 /** 租户短码：小写字母/数字/中划线，可作为子域名，也用于登录时标识租户 */
 const CODE_PATTERN = /^[a-z0-9][a-z0-9-]{1,30}[a-z0-9]$/;
-export const RESERVED_TENANT_CODES = new Set([
-  'default', 'www', 'app', 'api', 'admin', 'static', 'cdn', 'platform', 'system',
+/** 平台主租户别名不可被普通租户占用，否则登录时无法区分主账号与租户账号 */
+export const RESERVED_TENANT_CODES = new Set<string>([
+  'www', 'app', 'api', 'admin', 'static', 'cdn', 'system',
+  ...PLATFORM_TENANT_REFS,
 ]);
 
 export class CreateTenantDto {

@@ -20,7 +20,9 @@ import { TwoFactorService, type TwoFactorMethod } from './two-factor.service';
 import {
   currentTenantId,
   currentTenantStore,
+  DEFAULT_TENANT_ID,
   isMultiTenant,
+  isPlatformTenantRef,
   runAsPlatform,
   setCurrentTenantId,
 } from '../../common/tenant';
@@ -353,6 +355,8 @@ export class AuthService implements OnModuleInit {
   private async resolveTenantRef(ref: string): Promise<string | null> {
     const value = ref.trim();
     if (!value) return null;
+    // 平台主租户是内置空间、不在 Tenant 表里，先匹配保留别名。
+    if (isPlatformTenantRef(value)) return DEFAULT_TENANT_ID;
     const rows = await runAsPlatform(() =>
       this.prisma.tenant.findMany({ select: { id: true, code: true, name: true } }),
     );

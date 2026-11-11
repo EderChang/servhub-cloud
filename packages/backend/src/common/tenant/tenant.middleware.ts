@@ -5,6 +5,7 @@ import { runAsPlatform, runWithTenant } from './tenant-context';
 import {
   DEFAULT_TENANT_ID,
   getDeployMode,
+  isPlatformTenantRef,
   TENANT_HEADER,
 } from './tenant.types';
 
@@ -65,6 +66,17 @@ export class TenantMiddleware implements NestMiddleware {
       return;
     }
 
+    // 有明确标识（即使解析失败）时不能标成 explicit，否则登录会被当成
+    // 「未指定租户」而走跨租户消歧，用户填了标识也会一直收到同一句报错。
+    const source: 'header' | 'subdomain' =
+      headerValue.trim() || bodyValue ? 'header' : 'subdomain';
+
+    // 平台主租户不在 Tenant 表里，用保留别名直接锁定，避免被当成无效短码。
+    if (isPlatformTenantRef(ref)) {
+      runWithTenant(DEFAULT_TENANT_ID, () => next(), { source });
+      return;
+    }
+
     // 常规路径（真实租户 ID / 精确短码）走索引查询，避免每次请求都扫全表；
     // 未命中时才放宽到忽略大小写与租户名称，兼容 PostgreSQL 与 SQLite。
     const tenant = await runAsPlatform(async () => {
@@ -85,11 +97,6 @@ export class TenantMiddleware implements NestMiddleware {
         ) ?? null
       );
     });
-
-    // 有明确标识（即使解析失败）时不能标成 explicit，否则登录会被当成
-    // 「未指定租户」而走跨租户消歧，用户填了标识也会一直收到同一句报错。
-    const source: 'header' | 'subdomain' =
-      headerValue.trim() || bodyValue ? 'header' : 'subdomain';
 
     if (!tenant) {
       // 标识无效：回落默认租户。租户用户会得到「用户名或密码错误」，

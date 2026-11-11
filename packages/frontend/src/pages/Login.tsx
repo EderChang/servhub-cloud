@@ -390,11 +390,11 @@ export default function Login() {
                 data-1p-ignore="true"
                 prefix={<ApartmentOutlined style={{ color: '#bfbfbf' }} />}
                 suffix={
-                  <Tooltip title="账号归属多个租户或无法定位时，填写租户管理中的短码；留空则按用户名自动匹配">
+                  <Tooltip title="平台主账号填 main（也可用 default / _default / 平台 / 主租户）；租户账号填租户管理里的短码；留空则按用户名自动匹配">
                     <QuestionCircleOutlined style={{ color: '#bfbfbf' }} />
                   </Tooltip>
                 }
-                placeholder="租户标识（选填）"
+                placeholder="租户标识（选填，主账号填 main）"
                 allowClear
               />
             </Form.Item>
