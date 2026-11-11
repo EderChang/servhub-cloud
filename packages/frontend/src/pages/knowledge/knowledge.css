@@ -1,8 +1,9 @@
 /* 知识库 —— 左侧知识树 + 右侧文档区，全部使用设计令牌以适配明暗主题 */
 .kb-page {
   display: flex;
-  height: calc(100vh - 132px);
-  min-height: 560px;
+  /* 高度跟随内容区，不再用 100vh - 魔数：避免恒定多出 10px 触发双滚轴 */
+  height: 100%;
+  min-height: 0;
   width: 100%;
   max-width: 100%;
   border: 1px solid var(--servhub-divider);
@@ -594,8 +595,8 @@ body.kb-resizing {
 @media (max-width: 768px) {
   .kb-page {
     flex-direction: column;
-    height: calc(100dvh - 132px);
-    min-height: 420px;
+    height: 100%;
+    min-height: 0;
   }
   .kb-sidebar {
     width: 100% !important;

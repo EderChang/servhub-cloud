@@ -8,6 +8,10 @@
  * 玻璃规则：每个表面只保留一圈 1px SVG 折射亮边；嵌套卡片不再叠第二层玻璃；
  * 画布只用中性明暗，不铺彩色光斑，避免「三层描边」和彩色背景。
  * 液态玻璃规格见文末「液态玻璃拟态」段落，SVG 滤镜定义在 index.html。
+ *
+ * 【已下架】「Meta 液态玻璃」主题不再对用户提供（themeScheme 白名单已移除），
+ * 文末玻璃规则与 html[data-scheme='meta-glass'] 相关声明均为惰性保留代码，
+ * 不会命中任何页面；保留是为了不改动原主题 / Meta 的既有规则顺序与优先级。
  */
 
 /* ============ 滚动条 ============ */
@@ -47,7 +51,8 @@
 /* ============ 侧边栏 ============ */
 .servhub-sider {
   border-right: 1px solid var(--servhub-sidebar-border);
-  transition: background-color 160ms ease, width 200ms cubic-bezier(0.2, 0, 0, 1);
+  /* 宽度不过渡：侧栏折叠时内容区瞬时重排一次，比 180ms 持续蠕动更稳 */
+  transition: background-color 160ms ease;
 }
 .servhub-sider .ant-layout-sider-children {
   display: flex;
@@ -275,11 +280,10 @@
   border-radius: var(--servhub-radius-lg) !important;
   border: 1px solid var(--servhub-border) !important;
   box-shadow: var(--servhub-shadow) !important;
-  transition: box-shadow 180ms ease, transform 180ms ease, border-color 180ms ease;
+  transition: box-shadow 180ms ease, border-color 180ms ease;
 }
 .servhub-card-hover:hover {
   box-shadow: var(--servhub-shadow-md) !important;
-  transform: translateY(-2px);
   border-color: color-mix(in srgb, var(--servhub-primary) 30%, var(--servhub-border)) !important;
 }
 

@@ -1542,8 +1542,9 @@ html[data-theme='dark'] .bi-filter-active-count {
 *,
 *::before,
 *::after {
-  transition-duration: var(--servhub-motion-duration);
-  transition-timing-function: var(--servhub-motion-ease);
+  /* 全局只允许颜色类属性参与过渡：以后即使补上 duration 变量，
+     也不会让 width/height/top/left 跟着动，从根上避免整页蠕动 */
+  transition-property: color, background-color, border-color, opacity, box-shadow;
 }
 
 /* ============================================================

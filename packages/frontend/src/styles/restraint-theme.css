@@ -1,0 +1,648 @@
+/**
+ * 克制主题层（默认「原主题」data-scheme='original' 专用）
+ * ------------------------------------------------------------------
+ * 2–6px 小圆角 / 仅输入框·轮廓按钮保留 1px 框线 / 无阴影·渐变·发光
+ * 蓝色仅用于：主按钮、链接下划线、极少数小图标、1px 聚焦环
+ *
+ * 只做视觉覆盖，不含任何业务逻辑；在 main.tsx 中最后引入，
+ * 因此优先级高于 index.css 与 app-overrides.css。
+ * Meta / Meta 液态玻璃两套主题不在作用域内，保持各自原样。
+ */
+
+/* ---------- 侧边栏：分组标题 + 竖线引导 + 缩进纯文字 ---------- */
+html[data-scheme='original'] .servhub-sider .ant-menu {
+  padding: 6px 8px 18px !important;
+  background: transparent !important;
+  border-inline-end: none !important;
+}
+html[data-scheme='original'] :is(
+  .servhub-sider .ant-menu-item,
+  .servhub-sider .ant-menu-submenu-title,
+  .ant-menu-submenu-popup .ant-menu-item,
+  .ant-menu-submenu-popup .ant-menu-submenu-title
+) {
+  height: 30px !important;
+  line-height: 30px !important;
+  margin: 0 !important;
+  padding-top: 0 !important;
+  padding-bottom: 0 !important;
+  border-radius: 0 !important;
+  background: transparent !important;
+  box-shadow: none !important;
+  font-size: 13px !important;
+  font-weight: 600 !important;
+  color: var(--servhub-foreground) !important;
+  transition: none !important;
+}
+html[data-scheme='original'] :is(
+  .servhub-sider .ant-menu-item .anticon,
+  .servhub-sider .ant-menu-submenu-title .anticon
+) {
+  color: var(--servhub-muted-foreground) !important;
+  font-size: 14px !important;
+}
+/* 蓝色只留在当前分组 / 当前菜单的小图标上 */
+html[data-scheme='original'] :is(
+  .servhub-sider .ant-menu-submenu-selected > .ant-menu-submenu-title .anticon,
+  .servhub-sider .ant-menu-item-selected .anticon
+) { color: var(--servhub-primary) !important; }
+/* 只隐藏 AntD 选中项右侧的 ::after 蓝边；
+   ::before 是左侧指示条，保留下来做扁平选中光标（见下方「侧栏选中光标」）。
+   注意：伪元素不能放进 :is()，否则整条规则会被浏览器判为无效并丢弃 */
+html[data-scheme='original'] .servhub-sider .ant-menu-item-selected::after,
+html[data-scheme='original'] .ant-menu-submenu-popup .ant-menu-item-selected::after {
+  display: none !important;
+  width: 0 !important;
+  background: transparent !important;
+}
+html[data-scheme='original'] :is(
+  .servhub-sider .ant-menu-item-selected,
+  .servhub-sider .ant-menu-light .ant-menu-item-selected,
+  .ant-menu-submenu-popup .ant-menu-item-selected,
+  .servhub-sider .ant-menu-submenu-selected > .ant-menu-submenu-title
+) {
+  background: transparent !important;
+  color: var(--servhub-foreground) !important;
+  box-shadow: none !important;
+  font-weight: 700 !important;
+}
+html[data-scheme='original'] :is(
+  .servhub-sider .ant-menu-item:hover,
+  .servhub-sider .ant-menu-submenu-title:hover,
+  .ant-menu-submenu-popup .ant-menu-item:hover
+) { background: transparent !important; color: var(--servhub-foreground) !important; }
+html[data-scheme='original'] :is(
+  .servhub-sider .ant-menu-item:hover .ant-menu-title-content,
+  .servhub-sider .ant-menu-submenu-title:hover .ant-menu-title-content
+) { text-decoration: underline; text-underline-offset: 3px; }
+
+/* 竖线对齐分组图标中心，子项再缩进 20px */
+html[data-scheme='original'] .servhub-sider .ant-menu-sub.ant-menu-inline {
+  border-left: 1px solid var(--servhub-border) !important;
+  margin: 0 6px 4px 25px !important;
+  padding: 2px 0 4px 0 !important;
+  background: transparent !important;
+  box-shadow: none !important;
+}
+html[data-scheme='original'] .servhub-sider .ant-menu-sub.ant-menu-inline > .ant-menu-item {
+  padding-left: 20px !important;
+  height: 26px !important;
+  line-height: 26px !important;
+  font-size: 12px !important;
+  font-weight: 400 !important;
+  color: var(--servhub-muted-foreground) !important;
+  border-radius: 0 !important;
+  background: transparent !important;
+}
+html[data-scheme='original'] .servhub-sider .ant-menu-sub.ant-menu-inline > .ant-menu-item-selected {
+  color: var(--servhub-foreground) !important;
+  font-weight: 600 !important;
+  background: transparent !important;
+}
+html[data-scheme='original'] .servhub-sider .ant-menu-sub.ant-menu-inline > .ant-menu-item:hover {
+  color: var(--servhub-foreground) !important;
+  background: transparent !important;
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+
+/* ---------- 侧栏选中光标 ----------
+ * 参考 Meta 主题的「左侧 3px 竖条」，但去掉它的圆角、阴影和高度过渡：
+ * 只有一条实色竖条 + 一层极浅的扁平底色，点击后位置一眼可见。
+ * 未选中项把竖条高度归零，选中项才展开；全程 transition: none。 */
+html[data-scheme='original'] .servhub-sider .ant-menu-item::before,
+html[data-scheme='original'] .servhub-sider .ant-menu-submenu-title::before,
+html[data-scheme='original'] .ant-menu-submenu-popup .ant-menu-item::before {
+  content: '' !important;
+  display: block !important;
+  position: absolute !important;
+  left: 0 !important;
+  top: 50% !important;
+  transform: translateY(-50%) !important;
+  width: 3px !important;
+  height: 0 !important;
+  border: 0 !important;
+  border-radius: 0 !important;
+  background: transparent !important;
+  box-shadow: none !important;
+  transition: none !important;
+}
+html[data-scheme='original'] .servhub-sider .ant-menu-item-selected::before,
+html[data-scheme='original'] .servhub-sider .ant-menu-light .ant-menu-item-selected::before,
+html[data-scheme='original'] .ant-menu-submenu-popup .ant-menu-item-selected::before {
+  height: 18px !important;
+  background: var(--servhub-primary) !important;
+}
+/* 缩进子项的竖条往里收，避开分组引导竖线 */
+html[data-scheme='original'] .servhub-sider .ant-menu-sub.ant-menu-inline > .ant-menu-item-selected::before {
+  left: 8px !important;
+  width: 2px !important;
+  height: 14px !important;
+}
+/* 选中项：一层极浅扁平底色，不用阴影 / 渐变 / 蓝底。
+   加上 .servhub-app-layout 提高特异性，压住 AntD 暗色菜单的透明底。 */
+html[data-scheme='original'] .servhub-app-layout .servhub-sider .ant-menu-item-selected,
+html[data-scheme='original'] .servhub-app-layout .servhub-sider .ant-menu-light .ant-menu-item-selected,
+html[data-scheme='original'] .servhub-app-layout .servhub-sider .ant-menu-sub.ant-menu-inline > .ant-menu-item-selected,
+html[data-scheme='original'] .ant-menu-submenu-popup .ant-menu-item-selected {
+  background: var(--sv-ramp-2) !important;
+  border-radius: 2px !important;
+  box-shadow: none !important;
+}
+
+/* ---------- 圆角分级：2 / 3 / 4 / 5，全部落在 2–6px ---------- */
+html[data-scheme='original'] :is(
+  .ant-tag, .servhub-status, .ant-badge-count,
+  .ant-pagination-item, .ant-pagination-prev, .ant-pagination-next,
+  .ant-checkbox-inner, .ant-progress-bg, .ant-progress-inner
+) { border-radius: 2px !important; }
+html[data-scheme='original'] :is(
+  .ant-btn:not(.ant-btn-circle), .ant-input, .ant-input-affix-wrapper,
+  .ant-input-number, .ant-select-selector, .ant-picker, .ant-segmented,
+  .ant-segmented-item, .ant-avatar, .wb-avatar, .servhub-brand-logo,
+  .servhub-stat-icon, .ant-tabs-tab, .ant-mentions,
+  [class*='user-chip'], [class*='userChip']
+) { border-radius: 3px !important; }
+html[data-scheme='original'] :is(
+  .ant-card, .servhub-card, .servhub-stat-card, .wb-card, .wb-hero,
+  .ant-table, .ant-table-container, .ant-collapse, .ant-list-item,
+  .ant-descriptions-view, .ant-alert
+) { border-radius: 4px !important; }
+html[data-scheme='original'] :is(
+  .ant-modal-content, .ant-drawer-content, .ant-dropdown-menu,
+  .ant-popover-inner, .ant-notification-notice, .ant-message-notice-content,
+  .ant-tooltip-inner, .ant-select-dropdown, .ant-menu-submenu-popup > .ant-menu
+) { border-radius: 5px !important; }
+
+/* ---------- 无阴影 / 无渐变 / 无发光 / 无悬浮位移 ---------- */
+html[data-scheme='original'] :is(
+  .ant-card, .ant-card:hover, .servhub-card, .servhub-card-hover,
+  .servhub-card-hover:hover, .servhub-stat-card, .servhub-stat-card-clickable,
+  .servhub-stat-card-clickable:hover, .wb-card, .wb-card:hover, .wb-hero,
+  .wb-note, .wb-note:hover, .wb-avatar, .servhub-brand-logo,
+  .ant-btn, .ant-btn-primary, .ant-table, .ant-segmented-item-selected,
+  .ant-menu, .ant-tabs-nav, .ant-input, .ant-select-selector, .ant-picker,
+  .ant-menu-light .ant-menu-item-selected
+) { box-shadow: none !important; }
+html[data-scheme='original'] :is(
+  .servhub-card-hover, .servhub-stat-card-clickable, .wb-card, .ant-card
+):hover { transform: none !important; }
+html[data-scheme='original'] :is(
+  .servhub-brand-logo, .wb-hero, .ant-card, .servhub-card,
+  .servhub-stat-card, .servhub-content, .servhub-header, .wb-card
+) { background-image: none !important; }
+html[data-scheme='original'] .wb-hero::before,
+html[data-scheme='original'] .wb-hero::after {
+  display: none !important;
+  background: none !important;
+}
+/* Logo / 头像改中性深灰小圆角矩形，去掉彩色光晕 */
+html[data-scheme='original'] .servhub-brand-logo {
+  background-color: #374151 !important;
+  color: #fff !important;
+}
+html[data-scheme='original'] .wb-avatar {
+  background: #374151 !important;
+  color: #fff !important;
+}
+html[data-scheme='original'] .wb-avatar--empty {
+  background: var(--servhub-fill) !important;
+  color: var(--servhub-muted-foreground) !important;
+  box-shadow: none !important;
+}
+html[data-scheme='original'] .wb-note--blue {
+  background: var(--servhub-fill) !important;
+  border: 0 !important;
+}
+
+/* ---------- 去除其余所有边框（输入框与轮廓按钮除外） ----------
+   * 通配符覆盖项目手写 CSS；下方高特异性组覆盖带 !important 的旧规则。
+   * 输入类 / 轮廓按钮由 :not() 排除，沿用 AntD 自身的单层 1px 描边，
+   * 避免 wrapper 与内层 input 各画一圈形成「双重边框绘制」。
+   * 伪元素（勾选勾、菜单箭头等由 border 绘制的功能图形）不在作用域内，保持可用。 */
+html[data-scheme='original'] *:not(
+  .ant-input, .ant-input-affix-wrapper, .ant-input-number,
+  .ant-input-number-input, .ant-select-selector, .ant-picker,
+  .ant-mentions, .ant-btn-default, .ant-btn-variant-outlined,
+  .ant-input-group-addon, .ant-upload-select
+) { border: 0 !important; }
+html[data-scheme='original'] :is(
+  .ant-card, .ant-card-head, .ant-card-body, .servhub-card,
+  .servhub-stat-card, .servhub-stat-card-clickable, .wb-card, .wb-hero, .wb-note,
+  .ant-table, .ant-table-container, .ant-table-thead > tr > th,
+  .ant-table-tbody > tr > td,
+  .ant-tag, .ant-checkbox-inner, .ant-radio-inner, .ant-switch,
+  .ant-modal-content, .ant-modal-header, .ant-modal-footer,
+  .ant-drawer-content, .ant-drawer-header, .ant-dropdown-menu,
+  .ant-popover-inner, .ant-notification-notice, .ant-segmented,
+  .ant-segmented-item, .ant-tabs-nav, .ant-divider, .ant-collapse,
+  .ant-collapse-item, .ant-collapse-header, .ant-list-item,
+  .ant-descriptions-view, .ant-alert, .ant-pagination-item,
+  .ant-pagination-prev, .ant-pagination-next, .ant-avatar, .wb-avatar,
+  .servhub-brand-logo, .servhub-header, .servhub-sider,
+  .ant-layout-header, .ant-layout-sider, .ant-menu-submenu-popup > .ant-menu
+) { border: 0 !important; }
+
+/* ---------- 蓝色收敛：主按钮 / 链接下划线 / 极少数小图标 ---------- */
+html[data-scheme='original'] :is(.servhub-status-info, .ant-tag-blue, .ant-tag-processing) {
+  background: var(--servhub-fill) !important;
+  color: var(--servhub-muted-foreground) !important;
+  border: 0 !important;
+}
+html[data-scheme='original'] .servhub-stat-icon {
+  background: var(--servhub-fill) !important;
+  color: var(--servhub-muted-foreground) !important;
+}
+html[data-scheme='original'] .servhub-app-layout .ant-segmented-item-selected {
+  /* 与动画滑块同色，避免动画结束瞬间从灰跳回白 */
+  background: var(--sv-layer-active) !important;
+  color: var(--servhub-foreground) !important;
+  box-shadow: none !important;
+}
+html[data-scheme='original'] .servhub-app-layout .ant-tabs-tab.ant-tabs-tab-active .ant-tabs-tab-btn {
+  color: var(--servhub-foreground) !important;
+}
+html[data-scheme='original'] :is(.ant-btn-link, .ant-typography a, .servhub-content a:not(.ant-btn)) {
+  text-decoration: underline !important;
+  text-underline-offset: 2px !important;
+  text-decoration-thickness: 1px !important;
+}
+/* 菜单里的链接不被上面的下划线规则带跑 */
+html[data-scheme='original'] :is(.ant-menu-item a, .ant-menu-submenu-title a) {
+  text-decoration: none !important;
+  color: inherit !important;
+}
+
+/* ---------- 聚焦提示 2px → 1px，且只画一层 ----------
+ * 真实点击时 .ant-input 与 .ant-input-affix-wrapper-focused 会同时命中聚焦规则，
+ * 如果给它们都画 outline，就会变成「内圈 + 外圈」两道线（双重边框绘制）。
+ * 现在：输入类及其内部元素一律不画环、不画光晕；焦点只体现为外层控件
+ * 已有的那一条 1px 边框颜色加深，全程只有一条线。 */
+html[data-scheme='original'] :is(
+  .ant-input, .ant-input-focused, .ant-input-affix-wrapper,
+  .ant-input-affix-wrapper-focused, .ant-input-number,
+  .ant-input-number-focused, .ant-select-selector, .ant-picker,
+  .ant-mentions, .ant-btn, .ant-input-group-wrapper, .ant-input-wrapper
+):is(:focus, :focus-within, :focus-visible) {
+  outline: none !important;
+  box-shadow: none !important;
+}
+html[data-scheme='original'] :is(
+  .ant-input-affix-wrapper input, .ant-input-affix-wrapper textarea,
+  .ant-input-number input, .ant-picker input,
+  .ant-select-selection-search-input, .ant-mentions textarea,
+  .ant-input-group input, .ant-input-group textarea
+):is(:focus, :focus-visible) {
+  outline: none !important;
+  box-shadow: none !important;
+  border: 0 !important;
+}
+/* 唯一一层聚焦提示：外层控件边框由浅灰略加深，不新增任何环或阴影 */
+html[data-scheme='original'] :is(
+  .ant-input-affix-wrapper-focused, .ant-input:focus,
+  .ant-input-number-focused, .ant-select-focused .ant-select-selector,
+  .ant-picker-focused, .ant-btn-default:focus-visible,
+  .servhub-native-select:focus
+) {
+  border-color: color-mix(in srgb, var(--servhub-foreground) 32%, var(--servhub-border)) !important;
+  outline: none !important;
+  box-shadow: none !important;
+}
+/* 键盘焦点：非输入类元素保留 1px 中性环，不用蓝色、不发光 */
+/* 主色 / 文字 / 链接按钮本身无框线，键盘聚焦时补一层 1px 中性环，
+   仅 :focus-visible 生效，鼠标点击不触发，不会变成第二道框 */
+html[data-scheme='original'] :is(
+  .ant-btn-primary, .ant-btn-text, .ant-btn-link, .ant-btn-dangerous
+):focus-visible {
+  outline: 1px solid var(--servhub-border) !important;
+  outline-offset: 1px !important;
+  box-shadow: none !important;
+}
+html[data-scheme='original'] *:focus-visible:not(
+  .ant-input, .ant-input-affix-wrapper, .ant-input-number,
+  .ant-select-selector, .ant-picker, .ant-mentions, .ant-btn,
+  .ant-input-affix-wrapper *, .ant-input-number *, .ant-picker *,
+  .ant-select *, .ant-input-group *
+) {
+  outline: 1px solid var(--servhub-border) !important;
+  outline-offset: 0 !important;
+}
+
+/* ---------- 浮层：只保留极轻层级提示 ---------- */
+html[data-scheme='original'] :is(
+  .ant-modal-content, .ant-drawer, .ant-drawer-content, .ant-dropdown-menu,
+  .ant-popover-inner, .ant-notification-notice, .ant-message-notice-content,
+  .ant-tooltip-inner, .ant-select-dropdown, .ant-picker-dropdown,
+  .ant-menu-submenu-popup > .ant-menu
+) { box-shadow: 0 2px 8px rgba(20, 30, 60, 0.08) !important; }
+html[data-theme='dark'][data-scheme='original'] :is(
+  .ant-modal-content, .ant-drawer, .ant-drawer-content, .ant-dropdown-menu,
+  .ant-popover-inner, .ant-notification-notice, .ant-message-notice-content,
+  .ant-tooltip-inner, .ant-select-dropdown, .ant-picker-dropdown,
+  .ant-menu-submenu-popup > .ant-menu
+) { box-shadow: 0 2px 8px rgba(0, 0, 0, 0.24) !important; }
+
+/* ---------- 密度 ---------- */
+html[data-scheme='original'] .servhub-app-layout .ant-card > .ant-card-head {
+  min-height: 44px !important;
+}
+
+
+/* ---------- 真实 DOM 复核后的收尾校准 ---------- */
+/* 蓝色只以「细下划线」出现，链接文字回到中性色 */
+html[data-scheme='original'] :is(
+  .ant-btn-link, .ant-typography a, .servhub-content a:not(.ant-btn)
+) {
+  color: var(--servhub-foreground) !important;
+  text-decoration-color: var(--servhub-primary) !important;
+}
+/* 工作台问候语里的蓝色人名 → 中性字 + 蓝色细下划线 */
+html[data-scheme='original'] .wb-hero__greeting-name {
+  color: var(--servhub-foreground) !important;
+  text-decoration: underline !important;
+  text-decoration-color: var(--servhub-primary) !important;
+  text-decoration-thickness: 1px !important;
+  text-underline-offset: 3px !important;
+}
+/* 顶栏「管理员」内联蓝底 chip → 中性填充小圆角矩形（无描边） */
+html[data-scheme='original'] span[style*="background: var(--servhub-primary)"] {
+  background: var(--servhub-fill) !important;
+  color: var(--servhub-muted-foreground) !important;
+  border: 0 !important;
+  border-radius: 3px !important;
+}
+/* 圆形浮动主按钮 → 32px 小圆角矩形，去掉圆形与大面积蓝色 */
+html[data-scheme='original'] .ant-btn.ant-btn-circle {
+  width: 32px !important;
+  height: 32px !important;
+  min-width: 32px !important;
+  padding: 0 !important;
+  border-radius: 3px !important;
+  box-shadow: none !important;
+}
+
+/* ---------- 唯一保留的 1px 线：侧栏分组的竖线引导 ----------
+   它是导航结构引导线，不是卡片/控件描边，按上一轮指定的侧栏款式保留。 */
+html[data-scheme='original'] .servhub-sider .ant-menu-sub.ant-menu-inline {
+  border-left: 1px solid var(--servhub-border) !important;
+}
+
+/* ---------- 去除首页卡片标题的带背景 SVG 图标 ----------
+   .wb-card__head-icon      工作台各面板标题行的 28px 淡蓝底图标
+   .servhub-card-title-icon 通用 SectionCard 标题图标
+   .servhub-stat-icon       KPI 统计卡片的 46px 淡蓝底图标 */
+html[data-scheme='original'] :is(
+  .wb-card__head-icon,
+  .servhub-card-title-icon,
+  .servhub-stat-icon
+) {
+  display: none !important;
+  width: 0 !important;
+  height: 0 !important;
+  margin: 0 !important;
+  padding: 0 !important;
+}
+
+/* ---------- 输入框 / 轮廓按钮：单层 1px 浅灰框线 ---------- */
+html[data-scheme='original'] :is(
+  .ant-input, .ant-input-affix-wrapper, .ant-input-number,
+  .ant-select-selector, .ant-picker, .ant-mentions,
+  .ant-btn-default, .ant-btn-variant-outlined
+) {
+  border: 1px solid var(--servhub-border) !important;
+  border-radius: 3px !important;
+  box-shadow: none !important;
+}
+/* affix-wrapper / number / picker 内部的原生 input 不画第二圈 */
+html[data-scheme='original'] :is(
+  .ant-input-affix-wrapper .ant-input,
+  .ant-input-number .ant-input-number-input,
+  .ant-picker input,
+  .ant-select-selection-search-input,
+  .ant-mentions textarea,
+  .ant-input-group .ant-input
+) {
+  border: 0 !important;
+  box-shadow: none !important;
+}
+/* 全局搜索弹窗显式使用 variant="borderless"：输入框与外层 div 都保持零线，
+   不再出现「输入框一圈 + 外层 border-bottom 一条」的双线。 */
+html[data-scheme='original'] :is(
+  .ant-input-borderless, .ant-input-borderless .ant-input
+) { border: 0 !important; box-shadow: none !important; }
+html[data-scheme='original'] .ant-modal [style*="border-bottom: 1px solid"] {
+  border-bottom: 0 !important;
+}
+/* 文字 / 链接 / 主色按钮本来无框，别被上面的规则带上框 */
+html[data-scheme='original'] :is(
+  .ant-btn-text, .ant-btn-link, .ant-btn-primary, .ant-btn-variant-solid,
+  .ant-btn-variant-text, .ant-btn-variant-link
+) { border: 0 !important; box-shadow: none !important; }
+
+/* ---------- 全局搜索：去掉重复渲染的放大镜 SVG 与整条淡蓝底 ---------- */
+/* 结果列表每一项都塞了同一个 22px 蓝底 SearchOutlined，视觉上是重复 SVG */
+html[data-scheme='original'] .ant-modal span[style*="width: 22px"][style*="border-radius: 6px"] {
+  display: none !important;
+}
+/* 选中项原本铺满 rgba(22,119,255,0.08)，把蓝色面积收敛回中性浅灰 */
+html[data-scheme='original'] .ant-modal div[style*="rgba(22, 119, 255, 0.08)"] {
+  background: var(--servhub-fill) !important;
+}
+
+/* ---------- Input.Search：消除重复的放大镜 SVG ----------
+ * 多个列表页写成 <Input.Search prefix={<SearchOutlined/>} />：
+ * 左前缀与右侧搜索按钮各渲染一枚完全相同的放大镜。
+ * 右侧按钮承载 onSearch 点击行为，保留；左侧纯装饰的那一枚隐藏。
+ * 普通 Input（全局搜索、知识库搜索等只有一枚图标）不受影响。 */
+html[data-scheme='original'] .ant-input-search .ant-input-prefix {
+  display: none !important;
+  width: 0 !important;
+  height: 0 !important;
+  margin: 0 !important;
+  padding: 0 !important;
+}
+
+/* ============================================================
+ * 灰阶层次（实验版 · 可整段删除回滚）
+ * ------------------------------------------------------------
+ * 原主题里 background / fill / fill-info / sidebar-accent 四个语义变量
+ * 都指向同一个 #f4f5f7，侧栏与卡片又同为纯白；去掉 1px 描边后
+ * 只剩两级明度，卡片、卡头、表头、内嵌块糊成一片。
+ * 这里建立 7 级中性灰阶 + 5 个层级语义变量，方向随亮/暗自动反转。
+ * 只改 background，不触碰圆角 / 边框 / 阴影 / 蓝色收敛的既有成果。
+ * ============================================================ */
+html[data-scheme='original'] {
+  /* 亮色：数值越大越深 */
+  --sv-ramp-0: #ffffff;
+  --sv-ramp-1: #fafbfc;
+  --sv-ramp-2: #f3f5f8;
+  --sv-ramp-3: #eceff3;
+  --sv-ramp-4: #e3e7ec;
+  --sv-ramp-5: #d6dbe2;
+  --sv-ramp-6: #c6ccd5;
+  --sv-ink-1: #1f2937;
+  --sv-ink-2: #5f6a76;
+  --sv-ink-3: #8b95a1;
+
+  --sv-layer-page: var(--sv-ramp-3);
+  --sv-layer-panel: var(--sv-ramp-0);
+  --sv-layer-inset: var(--sv-ramp-2);
+  --sv-layer-head: var(--sv-ramp-4);
+  /* 悬停只比卡体深一档；选中块单独用更深的一档，两者不再共用同一个深灰 */
+  --sv-layer-hover: var(--sv-ramp-1);
+  --sv-layer-active: var(--sv-ramp-5);
+
+  /* 语义变量重新映射到不同明度，项目里所有 var(--servhub-*) 自动生效 */
+  --servhub-background: var(--sv-ramp-3);
+  --servhub-card: var(--sv-ramp-0);
+  --servhub-surface: var(--sv-ramp-0);
+  --servhub-fill: var(--sv-ramp-2);
+  --servhub-fill-soft: var(--sv-ramp-1);
+  --servhub-fill-info: var(--sv-ramp-2);
+  --servhub-muted: var(--sv-ramp-4);
+  --servhub-divider: var(--sv-ramp-5);
+  --servhub-border: var(--sv-ramp-5);
+  --servhub-input: var(--sv-ramp-5);
+  --servhub-sidebar: var(--sv-ramp-1);
+  --servhub-sidebar-accent: var(--sv-ramp-3);
+  --servhub-sidebar-border: var(--sv-ramp-5);
+}
+html[data-scheme='original'][data-theme='dark'] {
+  /* 暗色：数值越大越亮（层级方向反转） */
+  --sv-ramp-0: #0f1318;
+  --sv-ramp-1: #151a20;
+  --sv-ramp-2: #1a2027;
+  --sv-ramp-3: #202730;
+  --sv-ramp-4: #283039;
+  --sv-ramp-5: #333c46;
+  --sv-ramp-6: #414b56;
+  --sv-ink-1: #e9edf1;
+  --sv-ink-2: #9aa4af;
+  --sv-ink-3: #727d89;
+
+  --sv-layer-page: var(--sv-ramp-0);
+  --sv-layer-panel: var(--sv-ramp-2);
+  --sv-layer-inset: var(--sv-ramp-3);
+  --sv-layer-head: var(--sv-ramp-4);
+  --sv-layer-hover: var(--sv-ramp-3);
+  --sv-layer-active: var(--sv-ramp-5);
+
+  --servhub-background: var(--sv-ramp-0);
+  --servhub-card: var(--sv-ramp-2);
+  --servhub-surface: var(--sv-ramp-2);
+  --servhub-fill: var(--sv-ramp-3);
+  --servhub-fill-soft: var(--sv-ramp-1);
+  --servhub-fill-info: var(--sv-ramp-3);
+  --servhub-muted: var(--sv-ramp-4);
+  --servhub-divider: var(--sv-ramp-5);
+  --servhub-border: var(--sv-ramp-5);
+  --servhub-input: var(--sv-ramp-5);
+  --servhub-sidebar: var(--sv-ramp-1);
+  --servhub-sidebar-accent: var(--sv-ramp-3);
+  --servhub-sidebar-border: var(--sv-ramp-5);
+}
+
+/* 1 级：页面画布 */
+html[data-scheme='original'] :is(
+  body, #root, .ant-layout, .ant-layout-content,
+  .servhub-app-layout, .servhub-content
+) { background: var(--sv-layer-page) !important; }
+
+/* 2 级：侧栏、顶栏、页签条 —— 与画布分开，但都不是纯白卡片 */
+html[data-scheme='original'] :is(
+  .servhub-sider, .ant-layout-sider, .servhub-sider-drawer
+) { background: var(--servhub-sidebar) !important; }
+html[data-scheme='original'] :is(
+  .servhub-header, .ant-layout-header, .ant-tabs-nav, .ant-tabs-nav-wrap
+) { background: var(--sv-layer-panel) !important; }
+
+/* 3 级：卡片 / 浮层 —— 最表层，靠明度从画布上「浮」出来 */
+html[data-scheme='original'] :is(
+  .ant-card, .wb-card, .servhub-card, .servhub-stat-card,
+  .servhub-stat-card-clickable, .ant-modal-content, .ant-drawer-content,
+  .ant-dropdown-menu, .ant-popover-inner, .ant-select-dropdown,
+  .ant-picker-dropdown, .ant-notification-notice, .ant-message-notice-content
+) { background: var(--sv-layer-panel) !important; }
+
+/* 4 级：卡头 / Hero / 卡内嵌区块 —— 比卡体深一档 */
+html[data-scheme='original'] :is(
+  .ant-card-head, .ant-modal-header, .ant-drawer-header,
+  .wb-card__head, .wb-card__header, .servhub-card__header,
+  .wb-hero, .wb-note, .ant-list-item, .ant-descriptions-item-label,
+  .ant-table-wrapper .ant-table-container
+) { background: var(--sv-layer-inset) !important; }
+
+/* 5 级：表头 / 分组标题 / 分段控件 / 标签 —— 再深一档，形成明确分区 */
+html[data-scheme='original'] :is(
+  .ant-table-thead > tr > th, .ant-table-thead > tr > td,
+  .ant-menu-item-group-title, .ant-segmented, .ant-tag,
+  .ant-pagination-item, .ant-pagination-prev, .ant-pagination-next,
+  .ant-collapse-header, .ant-list-header
+) { background: var(--sv-layer-head) !important; }
+
+/* 表格行与交互态：行用最表层；悬停只做极轻提示，选中块才用明显一档 */
+html[data-scheme='original'] .ant-table-tbody > tr > td {
+  background: var(--sv-layer-panel) !important;
+}
+html[data-scheme='original'] :is(
+  .ant-table-tbody > tr:hover > td, .ant-list-item:hover
+) { background: var(--sv-layer-hover) !important; }
+html[data-scheme='original'] :is(
+  .ant-segmented-item-selected, .ant-pagination-item-active
+) { background: var(--sv-layer-active) !important; }
+/* 无数据的占位行整块都是空白，不参与悬停变色（否则一大片深灰闪出来） */
+html[data-scheme='original'] .ant-table-tbody > tr.ant-table-placeholder:hover > td,
+html[data-scheme='original'] .ant-table-tbody > tr.ant-table-placeholder > td {
+  background: var(--sv-layer-panel) !important;
+}
+
+/* 输入类控件保持最表层 + 既有 1px 框线，避免和画布混在一起 */
+html[data-scheme='original'] :is(
+  .ant-input, .ant-input-affix-wrapper, .ant-input-number,
+  .ant-select-selector, .ant-picker, .ant-mentions, .ant-btn-default
+) { background: var(--sv-layer-panel) !important; }
+
+/* 文字三级：主文 / 次文 / 分组与占位，避免只有两级导致结构靠猜 */
+html[data-scheme='original'] :is(
+  .ant-menu-item-group-title, .ant-table-thead > tr > th,
+  .ant-tabs-tab, .ant-pagination-item
+) { color: var(--sv-ink-2) !important; }
+html[data-scheme='original'] :is(
+  .ant-typography-secondary, .ant-form-item-extra,
+  .ant-pagination-total-text, .ant-table-cell .ant-typography-secondary
+) { color: var(--sv-ink-3) !important; }
+
+/* ============================================================
+ * 交互态收尾：滑块不再是白块、背景切换不再闪灰
+ * ============================================================ */
+
+/* AntD Segmented 切换时会临时插入 .ant-segmented-thumb 并做位移动画，
+ * 它自带 #fff 底色 + 三层阴影，动画过程里就是一块会跑的白色光标。
+ * 这里把它改成与静态选中块完全相同的中性灰，并抹平阴影和圆角，
+ * 位移过渡保留，起止颜色一致，动画中不再出现白色。 */
+html[data-scheme='original'] .ant-segmented-thumb {
+  background: var(--sv-layer-active) !important;
+  border: 0 !important;
+  border-radius: 3px !important;
+  box-shadow: none !important;
+}
+/* 静态选中块也跟着对齐，避免动画结束瞬间换色 */
+html[data-scheme='original'] .ant-segmented-item-selected {
+  background: var(--sv-layer-active) !important;
+  box-shadow: none !important;
+}
+
+/* 结构层与表格单元格不做背景色过渡：亮暗切换 / 悬停时各层同步换色，
+   不会出现「表头已变、表体还在半路」的中间态，也不再有大块渐变闪动。
+   仅关闭结构件的 transition；Segmented 的位移滑块不在列表内，动画照常。 */
+html[data-scheme='original'] :is(
+  body, #root, .ant-layout, .ant-layout-content,
+  .servhub-app-layout, .servhub-content, .servhub-sider, .servhub-header,
+  .ant-card, .ant-card-head, .ant-card-body, .wb-card, .wb-card__head,
+  .servhub-card, .servhub-stat-card, .ant-tabs-nav,
+  .ant-table, .ant-table-container, .ant-table-thead > tr > th,
+  .ant-table-tbody > tr, .ant-table-tbody > tr > td, .ant-table-placeholder,
+  .ant-list-item, .ant-segmented, .ant-segmented-item, .ant-tag,
+  .ant-menu-item, .ant-menu-submenu-title,
+  .ant-btn, .ant-tabs-tab, .ant-pagination-item, .ant-avatar, .wb-avatar
+) { transition: none !important; }

@@ -1,0 +1,218 @@
+/* 工作台自由画布：拖放 + 无级缩放 + 卡片内容自适应
+   视觉约束沿用克制主题：小圆角、无阴影、无渐变、蓝色只留给主按钮 */
+
+.wb-fd {
+  display: flex;
+  flex-direction: column;
+}
+
+.wb-fd__bar {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+  padding: 0 0 10px;
+}
+
+.wb-fd__bar-hint {
+  margin-right: auto;
+  font-size: 12px;
+  line-height: 1.5;
+  color: var(--servhub-muted-foreground, #7f8d9f);
+}
+
+.wb-fd__canvas {
+  position: relative;
+  width: 100%;
+  /* clip 不生成滚动容器：编辑态手柄/轮廓不会让页面多出一根横向滚轴 */
+  overflow-x: clip;
+}
+
+/* 画布内一律不做过渡：拖动 / 缩放是即时的，任何 transition 都会让卡片追着指针
+   抖动，也会让 ResizeObserver 在过渡期间反复读到中间宽度 */
+.wb-fd__canvas,
+.wb-fd__item,
+.wb-fd__item * {
+  transition: none !important;
+}
+
+.wb-fd__item {
+  position: absolute;
+  min-width: 0;
+  min-height: 0;
+  /* 每张卡片自成容器：内部按卡片自身宽度自适应，而不是按浏览器视口 */
+  container-type: inline-size;
+  border-radius: var(--servhub-radius-lg, 5px);
+}
+
+.wb-fd__item.is-editing {
+  cursor: move;
+  outline: 1px dashed var(--sv-ramp-5, #d6dbe2);
+  outline-offset: -1px;
+  touch-action: none;
+}
+
+.wb-fd__item.is-active {
+  outline-color: var(--sv-ink-2, #5f6a76);
+}
+
+.wb-fd__content {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  min-height: 0;
+}
+
+.wb-fd__content > * {
+  flex: 1 1 auto;
+  min-width: 0;
+  min-height: 0;
+  height: 100%;
+}
+
+.wb-fd__item.is-editing .wb-fd__content {
+  pointer-events: none;
+  user-select: none;
+}
+
+/* ---- 卡片内容随容器高度伸展、超出的部分在卡内滚动，不撑破布局 ---- */
+.wb-fd__item .wb-card {
+  height: 100%;
+  overflow: hidden;
+}
+
+.wb-fd__item .wb-card__head,
+.wb-fd__item .wb-card__foot {
+  flex: 0 0 auto;
+}
+
+/* 卡片内不再生成独立滚动条：13 张卡各带一根滚轴会与页面滚轴叠成「双滚轴」，
+   且内容增减时滚动条出现/消失会横向跳动。内容靠 @container 断点重排 + 文本省略
+   自适应，放不下的部分由卡片裁切；用户可继续拖大卡片查看。 */
+.wb-fd__item .wb-card__body {
+  overflow: hidden;
+  overscroll-behavior: contain;
+}
+
+.wb-fd__item .ant-card {
+  height: 100%;
+  display: flex;
+  flex-direction: column;
+}
+
+.wb-fd__item .ant-card-body {
+  flex: 1 1 auto;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  justify-content: flex-start;
+  overflow: hidden;
+}
+
+/* 指标卡：数值按卡片宽度连续缩放，窄卡也不会换行或溢出 */
+.wb-fd__item .servhub-stat-value {
+  font-size: clamp(18px, 8cqi, 30px);
+  line-height: 1.15;
+}
+
+.wb-fd__item .servhub-stat-label,
+.wb-fd__item .servhub-stat-foot {
+  font-size: clamp(11px, 3.4cqi, 13px);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+/* ---- 编辑态的轻量操作提示：不用阴影、不用蓝色 ---- */
+.wb-fd__grip {
+  position: absolute;
+  z-index: 2;
+  top: 0;
+  left: 50%;
+  transform: translateX(-50%);
+  width: 30px;
+  height: 4px;
+  border-radius: 2px;
+  background: var(--sv-ramp-6, #c6ccd5);
+  pointer-events: none;
+}
+
+.wb-fd__tag {
+  position: absolute;
+  z-index: 2;
+  top: 0;
+  left: 0;
+  padding: 1px 6px;
+  border-radius: 2px;
+  font-size: 11px;
+  line-height: 1.5;
+  color: var(--sv-ink-2, #5f6a76);
+  background: var(--sv-ramp-2, #f3f5f8);
+  pointer-events: none;
+  white-space: nowrap;
+}
+
+.wb-fd__resizer {
+  position: absolute;
+  z-index: 2;
+  right: 0;
+  bottom: 0;
+  width: 16px;
+  height: 16px;
+  cursor: nwse-resize;
+  touch-action: none;
+}
+
+.wb-fd__resizer::after {
+  content: '';
+  position: absolute;
+  right: 3px;
+  bottom: 3px;
+  width: 8px;
+  height: 8px;
+  border-right: 2px solid var(--sv-ink-2, #5f6a76);
+  border-bottom: 2px solid var(--sv-ink-2, #5f6a76);
+  border-bottom-right-radius: 2px;
+}
+
+/* ---- 按卡片自身宽度自适应：视口很宽但卡片被拖窄时同样生效 ----
+   断点只改变栅格列数与间距，不改 padding / min-height / display / 字号：
+   这些属性会改变内容高度，在容器宽度临界点来回拖动时造成内容跳动。
+   卡片外框高度由布局决定、始终固定，内部放不下的部分由卡片裁切。 */
+@container (max-width: 560px) {
+  .wb-fd__item .wb-week {
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+  }
+  .wb-fd__item .wb-att__stats {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+  }
+  .wb-fd__item .wb-readstat__summary {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+  .wb-fd__item .wb-note-grid {
+    grid-template-columns: repeat(auto-fill, minmax(160px, 1fr));
+  }
+  .wb-fd__item .wb-card__body * {
+    overflow-wrap: anywhere;
+  }
+}
+
+@container (max-width: 360px) {
+  .wb-fd__item .wb-week {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+  .wb-fd__item .wb-att__stats {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+
+/* 暗色模式下编辑态手柄跟随灰阶反转 */
+html[data-theme='dark'] .wb-fd__grip {
+  background: var(--sv-ramp-5, #3a424c);
+}
+html[data-theme='dark'] .wb-fd__tag {
+  background: var(--sv-ramp-3, #262c34);
+  color: var(--sv-ink-2, #9aa4af);
+}

@@ -1,7 +1,8 @@
 /**
  * ServHub 全局设计令牌
- * 默认「原主题」：经典蓝 #1677FF + 中性灰白画布 + 单层液态玻璃卡片
- * 可选三套：原主题（默认）、Meta、Meta 液态玻璃（唯一带玻璃）；青绿与 Starbucks 已下线
+ * 默认「原主题」：经典蓝 #1677FF + 中性灰白画布 + 克制小圆角
+ * 视觉规则：圆角 2–6px / 仅输入框·轮廓按钮保留 1px 框线 / 无阴影·渐变·发光 / 蓝色仅主按钮·链接下划线·极少数图标
+ * 仅默认原主题采用克制体系；Meta 保留自有设计语言（「Meta 液态玻璃」已下架）
  * 多色只保留在图表 / KPI 图标 / 状态标签上，页面背景不带任何色相
  * 字体按平台要求：macOS 优先苹方（PingFang SC），Windows 优先微软雅黑（Microsoft YaHei）
  */
@@ -43,7 +44,7 @@
   --servhub-surface: #ffffff;
   --servhub-fill: #f4f5f7;
   --servhub-fill-soft: #fafbfc;
-  --servhub-fill-info: #e6f4ff;
+  --servhub-fill-info: #f4f5f7;
   --servhub-divider: #e1e4e8;
 
   /* 侧边栏 — 亮模式（浅色侧边栏 + 蓝色强调） */
@@ -51,11 +52,11 @@
   --servhub-sidebar-foreground: #1f2937;
   --servhub-sidebar-primary: #1677ff;
   --servhub-sidebar-primary-foreground: #ffffff;
-  --servhub-sidebar-accent: #e6f4ff;
-  --servhub-sidebar-accent-foreground: #0958d9;
+  --servhub-sidebar-accent: #f4f5f7;
+  --servhub-sidebar-accent-foreground: #1f2937;
   --servhub-sidebar-border: #e9ebee;
   /* 选中子项后父级分组标题的颜色（antd 深色菜单默认写死白色，浅色侧边栏下不可见） */
-  --servhub-sidebar-group-active: #1677ff;
+  --servhub-sidebar-group-active: #1f2937;
 
   /*
    * 字体栈：统一走系统字体（无内嵌 / 无 @font-face，规避版权风险）
@@ -76,18 +77,18 @@
     ui-monospace, "SF Mono", Menlo, Consolas, monospace;
 
   /* 圆角 */
-  --servhub-radius-sm: 6px;
-  --servhub-radius-md: 8px;
-  --servhub-radius: 10px;
-  --servhub-radius-lg: 14px;
-  --servhub-radius-xl: 20px;
+  --servhub-radius-sm: 2px;
+  --servhub-radius-md: 3px;
+  --servhub-radius: 4px;
+  --servhub-radius-lg: 5px;
+  --servhub-radius-xl: 6px;
 
-  /* 阴影（柔和、有层次） */
-  --servhub-shadow-sm: 0 1px 2px rgba(20, 30, 60, 0.04), 0 1px 3px rgba(20, 30, 60, 0.06);
-  --servhub-shadow: 0 1px 2px rgba(20, 30, 60, 0.04), 0 4px 12px rgba(20, 30, 60, 0.06);
-  --servhub-shadow-md: 0 2px 6px rgba(20, 30, 60, 0.05), 0 10px 24px rgba(20, 30, 60, 0.08);
-  --servhub-shadow-lg: 0 8px 20px rgba(20, 30, 60, 0.10), 0 16px 40px rgba(20, 30, 60, 0.10);
-  --servhub-shadow-xl: 0 12px 28px rgba(20, 30, 60, 0.12), 0 24px 60px rgba(20, 30, 60, 0.14);
+  /* 阴影：常态一律无阴影，仅浮层保留极轻层级提示 */
+  --servhub-shadow-sm: none;
+  --servhub-shadow: none;
+  --servhub-shadow-md: none;
+  --servhub-shadow-lg: 0 2px 8px rgba(20, 30, 60, 0.08);
+  --servhub-shadow-xl: 0 2px 8px rgba(20, 30, 60, 0.08);
 
   /* 间距 */
   --servhub-spacing-unit: 4px;
@@ -126,23 +127,23 @@ html[data-theme='dark'],
   --servhub-surface: #191d23;
   --servhub-fill: #151a20;
   --servhub-fill-soft: #12161b;
-  --servhub-fill-info: rgba(64, 150, 255, 0.16);
+  --servhub-fill-info: #151a20;
   --servhub-divider: #2b3139;
 
   --servhub-sidebar: #13171c;
   --servhub-sidebar-foreground: #e9edf1;
   --servhub-sidebar-primary: #4096ff;
   --servhub-sidebar-primary-foreground: #ffffff;
-  --servhub-sidebar-accent: #232a32;
-  --servhub-sidebar-accent-foreground: #91caff;
+  --servhub-sidebar-accent: #22272e;
+  --servhub-sidebar-accent-foreground: #e9edf1;
   --servhub-sidebar-border: #232932;
-  --servhub-sidebar-group-active: #91caff;
+  --servhub-sidebar-group-active: #e9edf1;
 
-  --servhub-shadow-sm: 0 1px 2px rgba(0, 0, 0, 0.2);
-  --servhub-shadow: 0 1px 3px rgba(0, 0, 0, 0.24);
-  --servhub-shadow-md: 0 4px 12px rgba(0, 0, 0, 0.28);
-  --servhub-shadow-lg: 0 8px 24px rgba(0, 0, 0, 0.32);
-  --servhub-shadow-xl: 0 16px 40px rgba(0, 0, 0, 0.36);
+  --servhub-shadow-sm: none;
+  --servhub-shadow: none;
+  --servhub-shadow-md: none;
+  --servhub-shadow-lg: 0 2px 8px rgba(0, 0, 0, 0.24);
+  --servhub-shadow-xl: 0 2px 8px rgba(0, 0, 0, 0.24);
 }
 
 /* （字体栈已在 :root 中统一声明，不再按平台拆分 —— 浏览器自身 font matching 会在 Apple 上命中苹方、Windows 上命中微软雅黑） */

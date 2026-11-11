@@ -9,6 +9,7 @@ import App from './App';
 import './styles/design-tokens.css';
 import './index.css';
 import './styles/app-overrides.css';
+import './styles/restraint-theme.css';
 import { useThemeStore, normalizeScheme, type ThemeScheme } from './stores/theme';
 import { settingsApi } from './api';
 import { echartsLightTheme, echartsDarkTheme } from './styles/echarts-theme';
@@ -150,8 +151,8 @@ function getModernTokens(scheme: 'meta', mode: 'light' | 'dark') {
 function getThemeTokens(scheme: ThemeScheme, mode: 'light' | 'dark') {
   const isDark = mode === 'dark';
 
-  // meta-glass 与 meta 共用同一套 Meta 配色令牌，差异只在 CSS 玻璃层
-  if (scheme === 'meta' || scheme === 'meta-glass') {
+  // Meta 方案；「Meta 液态玻璃」已下架，不再进入主题分支
+  if (scheme === 'meta') {
     return getModernTokens('meta', mode);
   }
 
@@ -164,103 +165,105 @@ function getThemeTokens(scheme: ThemeScheme, mode: 'light' | 'dark') {
       colorSuccess: isDark ? '#34d399' : '#059669',
       colorWarning: isDark ? '#fbbf24' : '#d97706',
       colorError: isDark ? '#f87171' : '#dc2626',
-      borderRadius: 10,
-      borderRadiusSM: 6,
-      borderRadiusLG: 14,
+      borderRadius: 3,
+      borderRadiusSM: 2,
+      borderRadiusLG: 5,
       fontFamily: SERVHUB_FONT_FAMILY,
       fontSize: 14,
-      colorBgBase: isDark ? '#191d23' : '#ffffff',
+      colorBgBase: isDark ? '#1a2027' : '#ffffff',
       colorTextBase: isDark ? '#e9edf1' : '#1f2937',
-      colorBorder: isDark ? '#2b3139' : '#e1e4e8',
-      colorBgLayout: isDark ? '#101317' : '#f4f5f7',
-      colorFillSecondary: isDark ? '#22272e' : '#eceef1',
+      colorBorder: isDark ? '#333c46' : '#d6dbe2',
+      colorBgLayout: isDark ? '#0f1318' : '#eceff3',
+      colorFillSecondary: isDark ? '#283039' : '#e3e7ec',
+      // 输入框 / 轮廓按钮保留 AntD 默认 1px 描边（由组件自身单层绘制）；
+      // 其余元素的描边在 restraint-theme.css 里统一清零。
       wireframe: false,
     },
     components: {
       Layout: {
-        headerBg: isDark ? '#191d23' : '#ffffff',
+        headerBg: isDark ? '#1a2027' : '#ffffff',
         headerHeight: 60,
         headerPadding: '0 20px',
-        siderBg: isDark ? '#13171c' : '#ffffff',
-        bodyBg: isDark ? '#101317' : '#f4f5f7',
-        footerBg: isDark ? '#191d23' : '#ffffff',
+        siderBg: isDark ? '#151a20' : '#fafbfc',
+        bodyBg: isDark ? '#0f1318' : '#eceff3',
+        footerBg: isDark ? '#1a2027' : '#ffffff',
       },
       Menu: isDark
         ? {
-            darkItemBg: '#13171c',
-            darkSubMenuItemBg: '#191d23',
-            darkItemSelectedBg: '#4096ff',
-            darkItemSelectedColor: '#ffffff',
-            darkItemHoverBg: '#232a32',
-            darkItemHoverColor: '#91caff',
+            darkItemBg: '#151a20',
+            darkSubMenuItemBg: '#1a2027',
+            darkItemSelectedBg: 'transparent',
+            darkItemSelectedColor: '#e9edf1',
+            darkItemHoverBg: 'transparent',
+            darkItemHoverColor: '#e9edf1',
             darkItemColor: '#e9edf1',
-            darkSubMenuItemSelectedColor: '#ffffff',
-            darkSubMenuItemSelectedBg: '#4096ff',
-            darkSubMenuItemColor: '#e9edf1',
-            darkSubMenuItemHoverColor: '#91caff',
-            darkSubMenuItemHoverBg: '#232a32',
-            darkItemActiveBg: '#4096ff',
+            darkSubMenuItemSelectedColor: '#e9edf1',
+            darkSubMenuItemSelectedBg: 'transparent',
+            darkSubMenuItemColor: '#9aa4af',
+            darkSubMenuItemHoverColor: '#e9edf1',
+            darkSubMenuItemHoverBg: 'transparent',
+            darkItemActiveBg: 'transparent',
           }
         : {
             itemBg: 'transparent',
             subMenuItemBg: 'transparent',
-            /* 选中态仍用主色识别，其余一律中性灰白 */
-            itemSelectedBg: '#e6f4ff',
-            itemSelectedColor: '#1677ff',
-            itemHoverBg: '#f4f5f7',
+            /* 克制侧栏：选中靠字重/图标色识别，不铺蓝底 */
+            itemSelectedBg: 'transparent',
+            itemSelectedColor: '#1f2937',
+            itemHoverBg: 'transparent',
             itemHoverColor: '#1f2937',
             itemColor: '#1f2937',
-            subMenuItemSelectedColor: '#1677ff',
-            subMenuItemSelectedBg: '#e6f4ff',
-            subMenuItemColor: '#1f2937',
+            subMenuItemSelectedColor: '#1f2937',
+            subMenuItemSelectedBg: 'transparent',
+            subMenuItemColor: '#5f6a76',
             subMenuItemHoverColor: '#1f2937',
-            subMenuItemHoverBg: '#f4f5f7',
-            itemActiveBg: '#e6f4ff',
+            subMenuItemHoverBg: 'transparent',
+            itemActiveBg: 'transparent',
             groupTitleColor: '#5f6a76',
           },
       Card: {
-        borderRadiusLG: 14,
-        borderRadius: 12,
-        colorBorderSecondary: isDark ? '#2b3139' : '#e1e4e8',
-        boxShadowTertiary: 'var(--servhub-shadow)',
+        borderRadiusLG: 5,
+        borderRadius: 4,
+        colorBorderSecondary: isDark ? '#333c46' : '#d6dbe2',
+        boxShadowTertiary: 'none',
       },
       Button: {
-        borderRadius: 10,
-        borderRadiusLG: 12,
-        controlHeight: 38,
+        borderRadius: 3,
+        borderRadiusLG: 4,
+        controlHeight: 32,
         fontWeight: 500,
       },
       Table: {
-        borderRadius: 10,
-        borderRadiusLG: 14,
-        headerBg: 'var(--servhub-muted)',
+        borderRadius: 3,
+        borderRadiusLG: 5,
+        headerBg: 'var(--sv-layer-head)',
         headerColor: 'var(--servhub-foreground)',
-        rowHoverBg: 'var(--servhub-sidebar-accent)',
+        rowHoverBg: 'var(--sv-layer-hover)',
         headerSplitColor: 'transparent',
       },
       Input: {
-        borderRadius: 10,
-        colorBorder: isDark ? '#2b3139' : '#e1e4e8',
-        controlHeight: 38,
+        borderRadius: 3,
+        colorBorder: isDark ? '#333c46' : '#d6dbe2',
+        controlHeight: 32,
       },
       Select: {
-        borderRadius: 10,
-        controlHeight: 38,
+        borderRadius: 3,
+        controlHeight: 32,
       },
       DatePicker: {
-        borderRadius: 10,
+        borderRadius: 3,
       },
       Modal: {
-        borderRadiusLG: 16,
+        borderRadiusLG: 5,
       },
       Drawer: {
-        borderRadiusLG: 16,
+        borderRadiusLG: 5,
       },
       Tabs: {
-        borderRadius: 10,
+        borderRadius: 3,
       },
       Tag: {
-        borderRadiusSM: 6,
+        borderRadiusSM: 2,
       },
     },
   };
