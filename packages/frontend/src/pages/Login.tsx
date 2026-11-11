@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { Navigate, useNavigate } from 'react-router-dom';
 import { Button, Checkbox, Form, Input, Typography, Alert, Grid, Tooltip } from 'antd';
-import { LockOutlined, UserOutlined, ApartmentOutlined } from '@ant-design/icons';
+import { LockOutlined, UserOutlined, ApartmentOutlined, QuestionCircleOutlined } from '@ant-design/icons';
 import { useAuthStore } from '../stores/auth';
 import { settingsApi, tenantsApi } from '../api';
 import { DEFAULT_NAVIGATION_SETTINGS } from '../navigation/config';
@@ -259,15 +259,20 @@ export default function Login() {
       return;
     }
     setLoginError(null);
-    // 多租户模式：用户填了租户标识就随请求头发给后端，用于在同名账号间定位租户；
-    // 登录成功后会被服务端下发的真实租户归属覆盖
-    if (multiTenant && values.tenantCode?.trim()) {
-      sessionStorage.setItem('tenantId', values.tenantCode.trim());
+    // 兜底：表单值若因浏览器自动填充 / 组件包裹等原因没同步，直接读输入框可见值。
+    // 用户看得见的租户标识必须被提交，否则后端始终认为「未指定租户」。
+    const domTenantCode = (
+      document.querySelector('input[name="servhub-login-tenant"]') as HTMLInputElement | null
+    )?.value?.trim();
+    const tenantCode = (values.tenantCode?.trim() || domTenantCode || '').trim().toLowerCase();
+    // 多租户模式：随请求头与请求体一起提交，登录成功后由服务端下发的真实归属覆盖
+    if (multiTenant && tenantCode) {
+      sessionStorage.setItem('tenantId', tenantCode);
     } else {
       sessionStorage.removeItem('tenantId');
     }
     try {
-      const result = await login(values.username, values.password, values.tenantCode);
+      const result = await login(values.username, values.password, tenantCode || undefined);
       // 命中两步验证策略时先不跳转，进入第二步校验
       if (result && typeof result === 'object' && 'twoFactorRequired' in result) {
         setTwoFactor(result as TwoFactorChallengePayload);
@@ -279,7 +284,7 @@ export default function Login() {
       if (msg.includes('多个租户') || (multiTenant && msg.includes('租户'))) {
         // 后端明确要求补租户标识时透出提示；若用户已经填了标识，补一句可操作说明
         setLoginError(
-          msg.includes('多个租户') && values.tenantCode?.trim()
+          msg.includes('多个租户') && tenantCode
             ? `${msg}（已填写租户标识仍未生效，请核对租户管理中的短码）`
             : msg,
         );
@@ -376,20 +381,22 @@ export default function Login() {
               style={{ marginBottom: 16 }}
               normalize={(v: string) => (v ?? '').trim().toLowerCase()}
             >
-              <Tooltip
-                title="账号归属多个租户或无法定位时，填写租户管理中的短码；留空则按用户名自动匹配"
-                placement="topLeft"
-              >
-                <Input
-                  name="servhub-login-tenant"
-                  autoComplete="off"
-                  data-lpignore="true"
-                  data-1p-ignore="true"
-                  prefix={<ApartmentOutlined style={{ color: '#bfbfbf' }} />}
-                  placeholder="租户标识（选填）"
-                  allowClear
-                />
-              </Tooltip>
+              {/* Form.Item 的直接子元素必须是 Input：若套一层 Tooltip，
+                  value/onChange 会被注入到 Tooltip 上，输入框里的值永远进不了表单状态。 */}
+              <Input
+                name="servhub-login-tenant"
+                autoComplete="off"
+                data-lpignore="true"
+                data-1p-ignore="true"
+                prefix={<ApartmentOutlined style={{ color: '#bfbfbf' }} />}
+                suffix={
+                  <Tooltip title="账号归属多个租户或无法定位时，填写租户管理中的短码；留空则按用户名自动匹配">
+                    <QuestionCircleOutlined style={{ color: '#bfbfbf' }} />
+                  </Tooltip>
+                }
+                placeholder="租户标识（选填）"
+                allowClear
+              />
             </Form.Item>
           )}
           <Form.Item
