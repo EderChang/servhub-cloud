@@ -119,6 +119,8 @@
   justify-content: space-between;
   gap: 24px;
   padding: 0 0 11px;
+  /* 头像 + 问候语高度稳定：异步 profile 到达时不会把整页往下顶 */
+  min-height: 68px;
   background: none;
   border: none;
   box-shadow: none;
@@ -408,7 +410,7 @@
   flex-direction: column;
   gap: 8px;
   background: var(--servhub-fill-soft, #fafafa);
-  transition: box-shadow 0.15s ease, transform 0.15s ease;
+  transition: box-shadow 0.15s ease;
 }
 .wb-note:hover {
   box-shadow: var(--servhub-shadow-md, 0 4px 12px rgba(0, 0, 0, 0.06));

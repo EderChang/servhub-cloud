@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useState } from 'react';
 import { message } from 'antd';
 import { useNavigate } from 'react-router-dom';
 import {
@@ -28,6 +28,7 @@ import KnowledgePanel from './KnowledgePanel';
 import NotesPanel from './NotesPanel';
 import AnnouncementComposer from './AnnouncementComposer';
 import ClockModal from './ClockModal';
+import FreeDashboard from './FreeDashboard';
 import './workbench.css';
 
 type AttendanceScope = 'self' | 'department';
@@ -58,8 +59,6 @@ export default function Workbench() {
   const [scope, setScope] = useState<AttendanceScope>('self');
   const [departmentId, setDepartmentId] = useState<string | undefined>(undefined);
 
-  const notesRef = useRef<HTMLDivElement | null>(null);
-
   const canCompose = isAdmin || hasPermission('Announcement', 'create');
   const canManage = isAdmin || hasPermission('Announcement', 'read');
   const canManageLeaveTypes = isAdmin || hasPermission('HrmsManagement', 'update');
@@ -89,25 +88,28 @@ export default function Workbench() {
     [],
   );
 
-  const loadHr = useCallback(async () => {
-    setHrLoading(true);
+  /** silent=true 用于「静默刷新」：保留旧内容直到新数据到达，不切 loading 骨架。
+      切回窗口 / 定时轮询时若把卡片切成 Skeleton，高度与结构会跳一下，
+      看起来就像卡片尺寸变形；首屏加载仍走普通分支显示骨架。 */
+  const loadHr = useCallback(async (silent = false) => {
+    if (!silent) setHrLoading(true);
     try {
       setHr(await workbenchApi.hr());
     } catch {
       setHr((current) => current);
     } finally {
-      setHrLoading(false);
+      if (!silent) setHrLoading(false);
     }
   }, []);
 
-  const loadTodos = useCallback(async () => {
-    setTodosLoading(true);
+  const loadTodos = useCallback(async (silent = false) => {
+    if (!silent) setTodosLoading(true);
     try {
       setTodos(await workbenchApi.todos(8));
     } catch {
       setTodos((current) => current);
     } finally {
-      setTodosLoading(false);
+      if (!silent) setTodosLoading(false);
     }
   }, []);
 
@@ -173,8 +175,9 @@ export default function Workbench() {
   /** 切回页面时刷新：人事管理里审批过的请假、补录的排班能立即体现 */
   useEffect(() => {
     const onFocus = () => {
-      void loadHr();
-      void loadTodos();
+      // 静默刷新：不切 loading 骨架，卡片保持原有内容与尺寸
+      void loadHr(true);
+      void loadTodos(true);
     };
     window.addEventListener('focus', onFocus);
     return () => window.removeEventListener('focus', onFocus);
@@ -183,7 +186,8 @@ export default function Workbench() {
   /** 15s 轻轮询：待办与通知动态（与通知中心保持一致的心跳） */
   useEffect(() => {
     const timer = window.setInterval(() => {
-      void loadTodos();
+      // 心跳同样静默：避免每 15 秒把待办卡闪成一次骨架
+      void loadTodos(true);
       void loadAnnouncements();
     }, 15_000);
     return () => window.clearInterval(timer);
@@ -240,10 +244,11 @@ export default function Workbench() {
   };
 
   const addNote = () => {
-    notesRef.current?.scrollIntoView({ behavior: 'smooth', block: 'center' });
+    // 卡片改为自由画布后按 data-wb-card 定位，不再依赖固定的栅格 ref
+    const card = document.querySelector<HTMLElement>('[data-wb-card="notes"]');
+    card?.scrollIntoView({ behavior: 'smooth', block: 'center' });
     window.setTimeout(() => {
-      const trigger = notesRef.current?.querySelector<HTMLElement>('.wb-note__add-trigger');
-      trigger?.click();
+      card?.querySelector<HTMLElement>('.wb-note__add-trigger')?.click();
     }, 320);
   };
 
@@ -280,120 +285,152 @@ export default function Workbench() {
         }
       />
 
-      <div className="wb-overview servhub-fade-up">
-        <StatCard
-          title="待办工单"
-          value={pendingTickets}
-          suffix="单"
-          loading={todosLoading || (loading && !todos)}
-          trend={overdueTickets > 0 ? `逾期 ${overdueTickets} 单` : '无逾期'}
-          onClick={() => navigate('/tickets')}
-        />
-        <StatCard
-          title="待我审批"
-          value={pendingApprovals}
-          suffix="项"
-          loading={todosLoading || (loading && !todos)}
-          trend={pendingApprovals > 0 ? '等待处理' : '全部已处理'}
-          onClick={() => navigate('/approval')}
-        />
-        <StatCard
-          title="本月出勤率"
-          value={attendanceRate != null ? attendanceRate : '—'}
-          suffix={attendanceRate != null ? '%' : ''}
-          loading={attendanceLoading || (loading && !attendance)}
-          trend={lateDays > 0 ? `迟到 ${lateDays} 天` : '无迟到'}
-        />
-        <StatCard
-          title="我的日程"
-          value={schedules.length}
-          suffix="项"
-          loading={loading && schedules.length === 0}
-          trend={pendingSchedules > 0 ? `待完成 ${pendingSchedules} 项` : '全部完成'}
-        />
-      </div>
-
-      <div className="wb-grid">
-        {/* 第一排：考勤 + 日程 */}
-        <div className="wb-span-7">
-          <AttendancePanel
-            data={attendance}
-            hr={hr}
-            loading={attendanceLoading || (loading && !attendance)}
-            scope={scope}
-            departmentId={departmentId}
-            canViewDetail={canViewAttendanceDetail}
-            onClock={() => setClockOpen(true)}
-            onChangeScope={onChangeScope}
-          />
-        </div>
-
-        <div className="wb-span-5">
-          <SchedulePanel
-            schedules={schedules}
-            loading={loading && schedules.length === 0}
-            onCreate={createSchedule}
-            onToggle={toggleSchedule}
-            onDelete={deleteSchedule}
-          />
-        </div>
-
-        {/* 第二排：待办 + 通知 */}
-        <div className="wb-span-5">
-          <TodoPanel todos={todos} loading={todosLoading || (loading && !todos)} />
-        </div>
-
-        <div className="wb-span-7">
-          <AnnouncementPanel
-            items={announcements}
-            loading={loading && announcements.length === 0}
-            canCompose={canCompose}
-            canManage={canManage}
-            onOpenCompose={() => setComposerOpen(true)}
-            onOpenManage={() => navigate('/announcements')}
-            onAck={ack}
-            onRefresh={() => void loadAnnouncements()}
-          />
-        </div>
-
-        <div className="wb-span-4">
-          <WeekSchedulePanel
-            items={hr?.week ?? []}
-            loading={hrLoading && !hr}
-            hasEmployee={Boolean(hr?.hasEmployee)}
-          />
-        </div>
-
-        <div className="wb-span-4">
-          <LeavePanel
-            hr={hr}
-            loading={hrLoading && !hr}
-            canManageTypes={canManageLeaveTypes}
-            onManageTypes={() => setLeaveTypeOpen(true)}
-            onRefresh={afterLeave}
-            onOpenApprovals={() => navigate('/approval')}
-          />
-        </div>
-
-        <div className="wb-span-4">
-          <PayrollPanel hr={hr} loading={hrLoading && !hr} />
-        </div>
-
-        <div className="wb-span-5">
-          <KnowledgePanel items={knowledge} loading={loading && knowledge.length === 0} />
-        </div>
-
-        <div className="wb-span-7" ref={notesRef}>
-          <NotesPanel
-            items={notes}
-            loading={notesLoading || (loading && notes.length === 0)}
-            onCreate={createNote}
-            onUpdate={updateNote}
-            onRemove={removeNote}
-            onRefresh={() => void loadNotes()}
-          />
-        </div>
-      </div>
+      {/* 全部卡片纳入自由画布：可拖放、可无级缩放，位置与尺寸按租户隔离持久化。
+          蓝图中的 col/span 仅用于生成首屏默认布局，之后完全由用户布局决定。 */}
+      <FreeDashboard
+        items={[
+          {
+            id: 'stat-tickets', label: '待办工单', col: 0, span: 3, y: 0, h: 118,
+            node: (
+              <StatCard
+                title="待办工单"
+                value={pendingTickets}
+                suffix="单"
+                loading={todosLoading || (loading && !todos)}
+                trend={overdueTickets > 0 ? `逾期 ${overdueTickets} 单` : '无逾期'}
+                onClick={() => navigate('/tickets')}
+              />
+            ),
+          },
+          {
+            id: 'stat-approvals', label: '待我审批', col: 3, span: 3, y: 0, h: 118,
+            node: (
+              <StatCard
+                title="待我审批"
+                value={pendingApprovals}
+                suffix="项"
+                loading={todosLoading || (loading && !todos)}
+                trend={pendingApprovals > 0 ? '等待处理' : '全部已处理'}
+                onClick={() => navigate('/approval')}
+              />
+            ),
+          },
+          {
+            id: 'stat-attendance', label: '本月出勤率', col: 6, span: 3, y: 0, h: 118,
+            node: (
+              <StatCard
+                title="本月出勤率"
+                value={attendanceRate != null ? attendanceRate : '—'}
+                suffix={attendanceRate != null ? '%' : ''}
+                loading={attendanceLoading || (loading && !attendance)}
+                trend={lateDays > 0 ? `迟到 ${lateDays} 天` : '无迟到'}
+              />
+            ),
+          },
+          {
+            id: 'stat-schedules', label: '我的日程', col: 9, span: 3, y: 0, h: 118,
+            node: (
+              <StatCard
+                title="我的日程"
+                value={schedules.length}
+                suffix="项"
+                loading={loading && schedules.length === 0}
+                trend={pendingSchedules > 0 ? `待完成 ${pendingSchedules} 项` : '全部完成'}
+              />
+            ),
+          },
+          {
+            id: 'attendance', label: '考勤', col: 0, span: 7, y: 128, h: 320,
+            node: (
+              <AttendancePanel
+                data={attendance}
+                hr={hr}
+                loading={attendanceLoading || (loading && !attendance)}
+                scope={scope}
+                departmentId={departmentId}
+                canViewDetail={canViewAttendanceDetail}
+                onClock={() => setClockOpen(true)}
+                onChangeScope={onChangeScope}
+              />
+            ),
+          },
+          {
+            id: 'schedule', label: '日程', col: 7, span: 5, y: 128, h: 320,
+            node: (
+              <SchedulePanel
+                schedules={schedules}
+                loading={loading && schedules.length === 0}
+                onCreate={createSchedule}
+                onToggle={toggleSchedule}
+                onDelete={deleteSchedule}
+              />
+            ),
+          },
+          {
+            id: 'todos', label: '我的待办', col: 0, span: 5, y: 458, h: 320,
+            node: <TodoPanel todos={todos} loading={todosLoading || (loading && !todos)} />,
+          },
+          {
+            id: 'announcements', label: '通知动态', col: 5, span: 7, y: 458, h: 320,
+            node: (
+              <AnnouncementPanel
+                items={announcements}
+                loading={loading && announcements.length === 0}
+                canCompose={canCompose}
+                canManage={canManage}
+                onOpenCompose={() => setComposerOpen(true)}
+                onOpenManage={() => navigate('/announcements')}
+                onAck={ack}
+                onRefresh={() => void loadAnnouncements()}
+              />
+            ),
+          },
+          {
+            id: 'week', label: '本周班表', col: 0, span: 4, y: 788, h: 270,
+            node: (
+              <WeekSchedulePanel
+                items={hr?.week ?? []}
+                loading={hrLoading && !hr}
+                hasEmployee={Boolean(hr?.hasEmployee)}
+              />
+            ),
+          },
+          {
+            id: 'leave', label: '请假', col: 4, span: 4, y: 788, h: 270,
+            node: (
+              <LeavePanel
+                hr={hr}
+                loading={hrLoading && !hr}
+                canManageTypes={canManageLeaveTypes}
+                onManageTypes={() => setLeaveTypeOpen(true)}
+                onRefresh={afterLeave}
+                onOpenApprovals={() => navigate('/approval')}
+              />
+            ),
+          },
+          {
+            id: 'payroll', label: '薪酬', col: 8, span: 4, y: 788, h: 270,
+            node: <PayrollPanel hr={hr} loading={hrLoading && !hr} />,
+          },
+          {
+            id: 'knowledge', label: '知识库', col: 0, span: 5, y: 1068, h: 310,
+            node: <KnowledgePanel items={knowledge} loading={loading && knowledge.length === 0} />,
+          },
+          {
+            id: 'notes', label: '便签', col: 5, span: 7, y: 1068, h: 310,
+            node: (
+              <NotesPanel
+                items={notes}
+                loading={notesLoading || (loading && notes.length === 0)}
+                onCreate={createNote}
+                onUpdate={updateNote}
+                onRemove={removeNote}
+                onRefresh={() => void loadNotes()}
+              />
+            ),
+          },
+        ]}
+      />
 
       <AnnouncementComposer
         open={composerOpen}
