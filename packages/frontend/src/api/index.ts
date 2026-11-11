@@ -4047,7 +4047,7 @@ export interface PlatformRuntime {
   uptimeSeconds: number;
   version: string;
   tenants: { total: number; active: number };
-  seats: { used: number; limit: number };
+  seats: { used: number; limit: number; platformAccounts: number };
 }
 
 export interface PlatformOverview {
@@ -4055,6 +4055,8 @@ export interface PlatformOverview {
   seats: {
     used: number;
     limit: number;
+    /** 平台主租户账号数：不占租户席位 */
+    platformAccounts: number;
     byTenant: Array<{
       tenantId: string;
       code: string;
@@ -4064,7 +4066,7 @@ export interface PlatformOverview {
       plan: string;
     }>;
   };
-  users: { total: number };
+  users: { total: number; platform: number; tenants: number };
   data: { biRecords: number; bizRecords: number; shops: number };
   expiringSoon: Array<{
     id: string;

@@ -804,6 +804,11 @@ export default function TenantManagement() {
             {runtime && runtime.seats.limit > 0 && (
               <Progress percent={seatPercent} size="small" showInfo={false} />
             )}
+            {(runtime?.seats.platformAccounts ?? 0) > 0 && (
+              <Text type="secondary" style={{ fontSize: 11, display: 'block' }}>
+                仅统计租户席位，主租户 {runtime?.seats.platformAccounts} 个账号不占席位
+              </Text>
+            )}
           </Col>
           <Col xs={12} md={6}>
             <Statistic
@@ -811,6 +816,11 @@ export default function TenantManagement() {
               value={overview?.users.total ?? 0}
               prefix={<TeamOutlined />}
             />
+            {overview && (
+              <Text type="secondary" style={{ fontSize: 11, display: 'block' }}>
+                主租户 {overview.users.platform} · 租户 {overview.users.tenants}
+              </Text>
+            )}
           </Col>
           <Col xs={12} md={6}>
             <Statistic

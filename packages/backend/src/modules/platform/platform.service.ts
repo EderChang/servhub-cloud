@@ -2,6 +2,7 @@ import { BadRequestException, Injectable, Logger } from '@nestjs/common';
 import { PrismaService } from '../../prisma/prisma.service';
 import { runAsPlatform } from '../../common/tenant';
 import {
+  DEFAULT_TENANT_ID,
   DEPLOY_MODE_SETTING_KEY,
   getDeployMode,
   getEnvDeployMode,
@@ -28,7 +29,12 @@ export interface RuntimeStatus {
   uptimeSeconds: number;
   version: string;
   tenants: { total: number; active: number };
-  seats: { used: number; limit: number };
+  seats: {
+    used: number;
+    limit: number;
+    /** 平台主租户（_default）的账号数：无订阅、不占租户席位 */
+    platformAccounts: number;
+  };
 }
 
 @Injectable()
@@ -38,7 +44,35 @@ export class PlatformService {
 
   constructor(private readonly prisma: PrismaService) {}
 
-  /** 运行模式与平台资源概况。只读，两种模式下都可访问。 */
+  /** 真实租户 ID（Tenant 表里的记录，不含平台内置租户 _default） */
+  private async listTenantIds(): Promise<string[]> {
+    const rows = await runAsPlatform(() =>
+      this.prisma.tenant.findMany({ select: { id: true } }),
+    );
+    return rows.map((row) => row.id);
+  }
+
+  /** 平台主租户的有效账号数：没有订阅，也不计入任何租户席位 */
+  private async platformAccountCount(): Promise<number> {
+    return runAsPlatform(() =>
+      this.prisma.user.count({
+        where: {
+          tenantId: DEFAULT_TENANT_ID,
+          deletedAt: null,
+          status: 'active',
+        },
+      }),
+    );
+  }
+
+  /**
+   * 运行模式与平台资源概况。只读，两种模式下都可访问。
+   *
+   * 席位口径说明：分母是各真实租户订阅的 seatsLimit 之和，分子必须只统计
+   * 这些租户的有效账号。平台主租户 _default 不是 Tenant 表里的租户、没有
+   * 订阅，若把它的账号混进分子，会出现「平台 8 个账号 + 租户 1 个账号
+   * 对一个 10 席试用订阅」= 9/10 的虚高进度。
+   */
   async runtime(): Promise<RuntimeStatus> {
     const mode = getDeployMode();
     const envMode = getEnvDeployMode();
@@ -56,21 +90,32 @@ export class PlatformService {
       pendingMode = null;
     }
 
-    const [tenantTotal, tenantActive, seatRows] = await Promise.all([
+    const [tenantTotal, tenantActive, tenantIds, platformAccounts] = await Promise.all([
       runAsPlatform(() => this.prisma.tenant.count()),
       runAsPlatform(() => this.prisma.tenant.count({ where: { status: 'active' } })),
+      this.listTenantIds(),
+      this.platformAccountCount(),
+    ]);
+
+    const [seatRows, subscriptionLimit] = await Promise.all([
       runAsPlatform(() =>
         this.prisma.user.groupBy({
           by: ['tenantId'],
-          where: { tenantId: { not: null }, deletedAt: null, status: 'active' },
+          where: {
+            tenantId: { in: tenantIds },
+            deletedAt: null,
+            status: 'active',
+          },
           _count: { _all: true },
         }),
       ),
+      runAsPlatform(() =>
+        this.prisma.tenantSubscription.aggregate({
+          where: { tenantId: { in: tenantIds } },
+          _sum: { seatsLimit: true },
+        }),
+      ),
     ]);
-
-    const subscriptionLimit = await runAsPlatform(() =>
-      this.prisma.tenantSubscription.aggregate({ _sum: { seatsLimit: true } }),
-    );
 
     return {
       mode,
@@ -85,6 +130,7 @@ export class PlatformService {
       seats: {
         used: seatRows.reduce((sum, row) => sum + row._count._all, 0),
         limit: subscriptionLimit._sum.seatsLimit ?? 0,
+        platformAccounts,
       },
     };
   }
@@ -146,19 +192,29 @@ export class PlatformService {
 
   /** 平台总览：租户、坐席、数据规模、即将到期。 */
   async overview() {
-    const [tenants, seats, users, seatsLimitRows] = await Promise.all([
+    const tenantIds = await this.listTenantIds();
+    const [tenants, seats, users, platformAccounts, seatsLimitRows] = await Promise.all([
       runAsPlatform(() => this.prisma.tenant.findMany({ orderBy: { createdAt: 'desc' } })),
       runAsPlatform(() =>
         this.prisma.user.groupBy({
           by: ['tenantId'],
-          where: { tenantId: { not: null }, deletedAt: null, status: 'active' },
+          where: {
+            tenantId: { in: tenantIds },
+            deletedAt: null,
+            status: 'active',
+          },
           _count: { _all: true },
         }),
       ),
       runAsPlatform(() =>
         this.prisma.user.count({ where: { deletedAt: null } }),
       ),
-      runAsPlatform(() => this.prisma.tenantSubscription.findMany()),
+      this.platformAccountCount(),
+      runAsPlatform(() =>
+        this.prisma.tenantSubscription.findMany({
+          where: { tenantId: { in: tenantIds } },
+        }),
+      ),
     ]);
 
     const [recordCount, ticketCount, shopCount] = await Promise.all([
@@ -167,6 +223,7 @@ export class PlatformService {
       runAsPlatform(() => this.prisma.biShop.count()),
     ]);
 
+    const tenantSeatsUsed = seats.reduce((sum, row) => sum + row._count._all, 0);
     const seatsByTenant = new Map(
       seats.map((row) => [row.tenantId as string, row._count._all]),
     );
@@ -197,8 +254,9 @@ export class PlatformService {
         archived: tenants.filter((t) => t.status === 'archived').length,
       },
       seats: {
-        used: seats.reduce((sum, row) => sum + row._count._all, 0),
+        used: tenantSeatsUsed,
         limit: seatsLimitRows.reduce((sum, s) => sum + s.seatsLimit, 0),
+        platformAccounts,
         byTenant: tenants.map((t) => ({
           tenantId: t.id,
           code: t.code,
@@ -208,7 +266,7 @@ export class PlatformService {
           plan: subByTenant.get(t.id)?.plan ?? 'trial',
         })),
       },
-      users: { total: users },
+      users: { total: users, platform: platformAccounts, tenants: tenantSeatsUsed },
       data: { biRecords: recordCount, bizRecords: ticketCount, shops: shopCount },
       expiringSoon,
       recentTenants: tenants.slice(0, 5).map((t) => ({
