@@ -39,6 +39,24 @@ export interface LayoutConfig {
   [key: string]: unknown;
 }
 
+/** 布局作用域：跨店铺汇总（all） / 单个项目（shop） */
+type LayoutScope = 'all' | 'shop';
+
+/** 平台化后的布局行（layout / widgets 已从 JSON 字符串解析） */
+type LayoutRow = {
+  id: string;
+  shopId: string;
+  userId: string | null;
+  dashboardType: string;
+  name: string;
+  isDefault: boolean;
+  isTemplate: boolean;
+  layout: LayoutConfig | null;
+  widgets: LayoutWidget[];
+  createdAt: Date;
+  updatedAt: Date;
+};
+
 /**
  * 看板布局的「配置承载店铺」前缀。
  *
@@ -129,28 +147,113 @@ export class BiLayoutService {
     userId?: string,
     scope?: string,
     projectId?: string | null,
-  ) {
+  ): Promise<LayoutRow | null> {
+    const wanted: LayoutScope = scope === 'all' ? 'all' : 'shop';
     const anchorShopId = shopId || (await this.resolveAnchorShopId(projectId));
-    let layouts = (await this.listLayouts(anchorShopId, dashboardType, userId))
-      .filter((item) => (item.layout?.scope === 'all') === (scope === 'all'));
+    const globalAnchorId = shopId || (await this.resolveAnchorShopId(null));
 
-    // 锚点换了地方（历史布局还挂在当初的承载店铺上）：把最近改过的那份收编过来。
-    // 这样升级后用户刷新一下就能看到自己原来的看板，不需要手工迁移数据。
-    if (!layouts.length) {
-      const adopted = await this.adoptLegacyLayout(anchorShopId, dashboardType, userId, scope, projectId);
-      if (adopted) layouts = [adopted];
+    let layouts = await this.readScoped(anchorShopId, globalAnchorId, dashboardType, userId, wanted, projectId);
+
+    // 锚点换了地方（历史布局还挂在当初的承载店铺上）：把兼容的历史布局整批搬过来。
+    // 只在「本账号自己还没有布局」时搬，搬完就没有候选了，重复执行是幂等的。
+    if (!this.hasPersonalLayout(layouts, userId)) {
+      const moved = await this.adoptLegacyLayouts(anchorShopId, globalAnchorId, dashboardType, userId, wanted, projectId);
+      if (moved > 0) {
+        layouts = await this.readScoped(anchorShopId, globalAnchorId, dashboardType, userId, wanted, projectId);
+      }
     }
 
-    // 本账号保存过的默认布局优先，保证「每个账号的个性化互不影响」
-    const personal = layouts.find((item) => userId && item.userId === userId && item.isDefault && !item.isTemplate);
-    if (personal) return personal;
-    const templates = layouts.filter((item) => item.isTemplate && item.isDefault);
-    const globalDefault = layouts.find((item) => item.userId === null && item.isDefault && !item.isTemplate);
-    // 管理员下发开关关闭时忽略模板，回落到各自最近调整过的布局
-    if (!(await this.isAdminTemplateEnabled())) {
-      return globalDefault ?? this.pickLatest(layouts.filter((item) => !item.isTemplate)) ?? null;
-    }
-    return templates[0] ?? globalDefault ?? null;
+    return this.pickEffective(layouts, userId, await this.isAdminTemplateEnabled());
+  }
+
+  /**
+   * 取某个作用域下的候选布局。
+   *
+   * 显式标了作用域的排在前面；没标作用域的老数据排后面 ——
+   * 升级前的版本保存布局时根本不写 scope（layout 字段甚至是空的），
+   * 这类行如果直接按「不等于 all 就算单店铺」过滤掉，用户的看板就会回落成默认卡片，
+   * 这正是「回传之后看板设置像被重置了」的另一半原因。
+   */
+  private async readScoped(
+    anchorShopId: string,
+    globalAnchorId: string,
+    dashboardType: string,
+    userId: string | undefined,
+    wanted: LayoutScope,
+    projectId?: string | null,
+  ): Promise<LayoutRow[]> {
+    const rows = await this.listLayouts(anchorShopId, dashboardType, userId);
+    let picked = this.orderByScope(rows.filter((row) => this.hasWidgets(row)), wanted, projectId);
+    if (!picked.length) picked = this.orderByScope(rows, wanted, projectId);
+    if (picked.length || wanted === 'all' || anchorShopId === globalAnchorId) return picked;
+    // 项目看板还没有自己的布局：沿用挂在全局锚点上的历史布局
+    //（升级前两个视图读的是同一份，列表第一家店当锚点时它们就是共用的）
+    const legacy = await this.listLayouts(globalAnchorId, dashboardType, userId);
+    picked = this.orderByScope(legacy.filter((row) => this.hasWidgets(row)), wanted, projectId);
+    return picked.length ? picked : this.orderByScope(legacy, wanted, projectId);
+  }
+
+  /**
+   * 作用域优先级：显式标了本作用域的优先；一份都没有时，才退回「没标作用域」的老数据。
+   * 老数据（layout 字段为空）在升级前是全局、项目两个视图共用的，只能当后备，不能反客为主。
+   */
+  private orderByScope(rows: LayoutRow[], wanted: LayoutScope, projectId?: string | null): LayoutRow[] {
+    const explicit = rows.filter((row) => {
+      const scope = this.scopeOf(row.layout);
+      if (wanted === 'all') return scope === 'all';
+      return scope === 'shop' && this.projectOf(row.layout) === (projectId ?? null);
+    });
+    if (explicit.length) return explicit;
+    return rows.filter((row) => this.scopeOf(row.layout) === null);
+  }
+
+  private hasWidgets(row: LayoutRow) {
+    return Array.isArray(row.widgets) && row.widgets.length > 0;
+  }
+
+  /**
+   * 判断布局属于哪个作用域。
+   *
+   * null = 老数据，没写 scope 也没写 projectId，认不出是全局还是项目看板。
+   * 这类行在全局看板下按全局用（历史版本默认就是全局），在项目看板下只作后备。
+   */
+  private scopeOf(layout: LayoutConfig | null | undefined): LayoutScope | null {
+    if (!layout) return null;
+    if (typeof layout.projectId === 'string' && layout.projectId) return 'shop';
+    if (layout.scope === 'all') return 'all';
+    if (layout.scope === 'shop') return 'shop';
+    return null;
+  }
+
+  private projectOf(layout: LayoutConfig | null | undefined): string | null {
+    return layout && typeof layout.projectId === 'string' && layout.projectId ? layout.projectId : null;
+  }
+
+  private hasPersonalLayout(rows: LayoutRow[], userId?: string) {
+    return !!userId && rows.some((row) => row.userId === userId && !row.isTemplate);
+  }
+
+  /**
+   * 从候选里挑实际生效的那一份。
+   *
+   * 有组件的优先：0 组件的布局在页面上等于「还没配过」，会回落成默认卡片。
+   * 线上就有这样一行（11-05 保存时清空了组件），不把它排后面就会顶掉用户真正的看板。
+   */
+  private pickEffective(rows: LayoutRow[], userId: string | undefined, templateEnabled: boolean): LayoutRow | null {
+    const pick = (pool: LayoutRow[]) => {
+      // 本账号保存过的默认布局优先，保证「每个账号的个性化互不影响」
+      const personal = pool.find((item) => userId && item.userId === userId && item.isDefault && !item.isTemplate);
+      if (personal) return personal;
+      const templates = pool.filter((item) => item.isTemplate && item.isDefault);
+      const globalDefault = pool.find((item) => item.userId === null && item.isDefault && !item.isTemplate);
+      // 管理员下发开关关闭时忽略模板，回落到最近调整过的那份
+      if (!templateEnabled) {
+        return globalDefault ?? this.pickLatest(pool.filter((item) => !item.isTemplate)) ?? null;
+      }
+      return templates[0] ?? globalDefault ?? null;
+    };
+    const filled = rows.filter((item) => Array.isArray(item.widgets) && item.widgets.length > 0);
+    return pick(filled) ?? pick(rows);
   }
 
   /** 最近调整过的那份（历史实现按 createdAt 取最早，等于永远回落到最旧的一份） */
@@ -162,57 +265,51 @@ export class BiLayoutService {
   }
 
   /**
-   * 把挂在旧承载店铺上的布局收编到看板锚点。
+   * 把挂在旧承载店铺上的布局搬到看板锚点。
    *
-   * 只认「同一作用域」的布局：全局看板只收 scope=all，项目看板只收带同一
-   * projectId 的；老数据没有 projectId 字段时按全局处理（历史版本只有全局布局）。
    * 收编 = 改 shopId，不复制，避免同一份布局被多个锚点反复认领。
+   *   - 全局看板：搬 scope=all 的，以及认不出作用域的老数据（历史版本只有全局看板）
+   *   - 项目看板：只搬明确写了同一个 projectId 的，认不出的不搬（宁缺勿错）
+   * 返回搬动的行数，0 表示没有可搬的。
    */
-  private async adoptLegacyLayout(
+  private async adoptLegacyLayouts(
     anchorShopId: string,
+    globalAnchorId: string,
     dashboardType: string,
     userId: string | undefined,
-    scope: string | undefined,
+    wanted: LayoutScope,
     projectId?: string | null,
-  ) {
+  ): Promise<number> {
+    // 全局锚点上的老布局是项目看板的后备来源，不要再搬走
+    const ownedByAnchor = Array.from(new Set([anchorShopId, globalAnchorId]));
     const rows = await this.prisma.biDashboardLayout.findMany({
       where: {
         dashboardType,
-        shopId: { not: anchorShopId },
+        shopId: { notIn: ownedByAnchor },
         ...(userId ? { OR: [{ userId: null }, { userId }] } : { userId: null }),
       },
       orderBy: { updatedAt: 'desc' },
     });
+    if (!rows.length) return 0;
 
-    const wanted = scope === 'all' ? 'all' : 'shop';
-    // 明确写了作用域的优先；没写作用域的老数据只作候补，
-    // 并且只在全局看板下、且仅有一份时收编 —— 否则可能是某个项目的布局，认错更糟
-    const ambiguous: typeof rows = [];
+    const ids: string[] = [];
     for (const row of rows) {
       const cfg = fromJsonString<LayoutConfig | null>(row.layout, null);
-      const cfgProject = typeof cfg?.projectId === 'string' ? cfg.projectId : null;
-      if (!cfg || (cfg.scope === undefined && !cfgProject)) {
-        ambiguous.push(row);
-        continue;
+      const rowScope = this.scopeOf(cfg);
+      if (wanted === 'all') {
+        if (rowScope === 'shop') continue;
+      } else {
+        if (rowScope !== 'shop' || this.projectOf(cfg) !== (projectId ?? null)) continue;
       }
-      const rowScope = cfg.scope === 'all' ? 'all' : 'shop';
-      if (rowScope !== wanted) continue;
-      if (wanted === 'shop' && cfgProject !== (projectId ?? null)) continue;
-      const adopted = await this.prisma.biDashboardLayout.update({
-        where: { id: row.id },
-        data: { shopId: anchorShopId },
-      });
-      return this.transformLayout(adopted);
+      ids.push(row.id);
     }
+    if (!ids.length) return 0;
 
-    if (wanted === 'all' && ambiguous.length === 1) {
-      const adopted = await this.prisma.biDashboardLayout.update({
-        where: { id: ambiguous[0].id },
-        data: { shopId: anchorShopId },
-      });
-      return this.transformLayout(adopted);
-    }
-    return null;
+    await this.prisma.biDashboardLayout.updateMany({
+      where: { id: { in: ids } },
+      data: { shopId: anchorShopId },
+    });
+    return ids.length;
   }
 
   async getSettings() {
@@ -461,7 +558,7 @@ export class BiLayoutService {
     widgets: string | null;
     createdAt: Date;
     updatedAt: Date;
-  }) {
+  }): LayoutRow {
     return {
       id: layout.id,
       shopId: layout.shopId,

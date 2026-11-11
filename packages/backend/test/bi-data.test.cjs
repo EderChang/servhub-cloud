@@ -183,12 +183,22 @@ function layoutFixture(initialLayouts) {
       findMany: async ({ where, orderBy }) => {
         let items = rows.filter((row) => {
           if (where.dashboardType && row.dashboardType !== where.dashboardType) return false;
-          if (typeof where.shopId === 'string') return row.shopId === where.shopId;
-          if (where.shopId && typeof where.shopId.not === 'string') return row.shopId !== where.shopId.not;
+          if (typeof where.shopId === 'string' && row.shopId !== where.shopId) return false;
+          if (where.shopId && typeof where.shopId.not === 'string' && row.shopId === where.shopId.not) return false;
+          if (where.shopId && Array.isArray(where.shopId.notIn) && where.shopId.notIn.indexOf(row.shopId) >= 0) return false;
+          if (where.userId === null && row.userId !== null) return false;
+          if (Array.isArray(where.OR)) {
+            const hit = where.OR.some((clause) => ('userId' in clause ? row.userId === clause.userId : false));
+            if (!hit) return false;
+          }
           return true;
         });
         if (orderBy && orderBy.updatedAt === 'desc') {
           items = items.slice().sort((a, b) => new Date(b.updatedAt).getTime() - new Date(a.updatedAt).getTime());
+        }
+        if (Array.isArray(orderBy) && orderBy[0] && orderBy[0].isDefault === 'desc') {
+          items = items.slice().sort((a, b) => Number(b.isDefault) - Number(a.isDefault)
+            || new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime());
         }
         return items;
       },
@@ -196,6 +206,16 @@ function layoutFixture(initialLayouts) {
         const row = rows.find((item) => item.id === where.id);
         Object.assign(row, data);
         return row;
+      },
+      updateMany: async ({ where, data }) => {
+        const ids = where.id && Array.isArray(where.id.in) ? where.id.in : [];
+        let count = 0;
+        for (const row of rows) {
+          if (ids.indexOf(row.id) < 0) continue;
+          Object.assign(row, data);
+          count += 1;
+        }
+        return { count };
       },
       create: async ({ data }) => {
         const row = { id: `layout${rows.length + 1}`, createdAt: new Date(), updatedAt: new Date(), ...data };
@@ -253,4 +273,80 @@ test('project layout adoption only takes layouts of the same project', async () 
   const restored = await service.getDefaultLayout('', 'operation', 'u1', 'shop', 'p1');
   assert.equal(restored.id, 'p1-layout');
   assert.equal(rows.find((item) => item.id === 'p2-layout').shopId, 'group-carrier');
+});
+
+// ── 线上真实形态：老版本保存的布局没有 scope，还混着一条 0 组件的空布局 ──────
+function prodLayout(overrides) {
+  return {
+    id: 'row', shopId: 'group-carrier', userId: 'u1', dashboardType: 'operation',
+    name: '看板', isDefault: true, isTemplate: false,
+    layout: null, widgets: JSON.stringify([{ id: 'w', title: 'GMV' }]),
+    createdAt: new Date('2026-11-08T00:00:00Z'), updatedAt: new Date('2026-11-09T00:00:00Z'),
+    ...overrides,
+  };
+}
+const nineWidgets = JSON.stringify(Array.from({ length: 9 }, (_, i) => ({ id: `w${i}`, title: `指标${i}` })));
+
+test('legacy rows without scope stay visible on the global dashboard', async () => {
+  const { service, rows } = layoutFixture([
+    prodLayout({
+      id: 'old', createdAt: new Date('2026-11-08T09:40:00Z'), updatedAt: new Date('2026-11-09T00:58:00Z'),
+      widgets: nineWidgets,
+    }),
+    prodLayout({
+      id: 'new', createdAt: new Date('2026-11-09T07:03:00Z'), updatedAt: new Date('2026-11-09T07:19:00Z'),
+      widgets: nineWidgets,
+    }),
+    prodLayout({
+      id: 'blank', layout: JSON.stringify({ scope: 'all' }), widgets: '[]',
+      createdAt: new Date('2026-11-05T07:49:00Z'), updatedAt: new Date('2026-11-05T07:49:00Z'),
+    }),
+  ]);
+  const layout = await service.getDefaultLayout('', 'operation', 'u1', 'all', null);
+  // 老行（没有 scope）不能被过滤掉，也不能被 0 组件的空布局顶掉
+  assert.equal(layout.id, 'new');
+  assert.equal(layout.widgets.length, 9);
+  // 三行都搬到锚点上：一份布局只有一个家，之后不会再被"认领"来认领去
+  assert.deepEqual(rows.map((row) => row.id).sort(), ['blank', 'new', 'old']);
+  assert.ok(rows.every((row) => row.shopId.startsWith('carrier')), rows.map((row) => row.shopId).join(','));
+});
+
+test('adoption is idempotent and keeps the same layout across visits', async () => {
+  const { service, rows } = layoutFixture([prodLayout({ id: 'only' })]);
+  const first = await service.getDefaultLayout('', 'operation', 'u1', 'all', null);
+  const anchor = first.shopId;
+  const second = await service.getDefaultLayout('', 'operation', 'u1', 'all', null);
+  assert.equal(second.id, 'only');
+  assert.equal(second.shopId, anchor);
+  assert.equal(rows.length, 1);
+});
+
+test('project dashboard reuses the legacy global layout until it has its own', async () => {
+  const { service, rows } = layoutFixture([prodLayout({ id: 'legacy', widgets: nineWidgets })]);
+  const global = await service.getDefaultLayout('', 'operation', 'u1', 'all', null);
+  assert.equal(global.id, 'legacy');
+
+  // 项目看板还没有自己的布局：沿用同一份，而不是回落成默认卡片
+  const inherited = await service.getDefaultLayout('', 'operation', 'u1', 'shop', 'p1');
+  assert.equal(inherited.id, 'legacy');
+  // 后备读取不能把这份布局从全局锚点搬走
+  assert.equal(rows.find((row) => row.id === 'legacy').shopId, global.shopId);
+
+  // 项目自己保存一份之后，优先用自己的
+  rows.push(prodLayout({
+    id: 'p1-own', shopId: global.shopId,
+    layout: JSON.stringify({ scope: 'shop', projectId: 'p1' }),
+    createdAt: new Date('2026-11-10T00:00:00Z'), updatedAt: new Date('2026-11-10T00:00:00Z'),
+  }));
+  assert.equal((await service.getDefaultLayout('', 'operation', 'u1', 'shop', 'p1')).id, 'p1-own');
+});
+
+test('another account never adopts layouts it does not own', async () => {
+  const { service, rows } = layoutFixture([
+    prodLayout({ id: 'mine', userId: 'u1' }),
+    prodLayout({ id: 'theirs', userId: 'u2', widgets: nineWidgets, updatedAt: new Date('2026-11-10T00:00:00Z') }),
+  ]);
+  const layout = await service.getDefaultLayout('', 'operation', 'u1', 'all', null);
+  assert.equal(layout.id, 'mine');
+  assert.equal(rows.find((row) => row.id === 'theirs').shopId, 'group-carrier');
 });
