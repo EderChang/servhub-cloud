@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { Badge, Button, Grid, Tag, Tooltip, Typography, message } from 'antd';
+import { Badge, Button, Grid, Tag, Typography, message } from 'antd';
 const { CheckableTag } = Tag;
 import {
   CheckCircleFilled,
@@ -79,6 +79,8 @@ export default function GuideLauncher() {
   const [flows, setFlows] = useState<GuideFlowItem[]>([]);
   const [loading, setLoading] = useState(false);
   const [open, setOpen] = useState(false);
+  /** hover / 键盘聚焦浮标时显示轻量提示；打开悬浮窗后不再显示 */
+  const [hintVisible, setHintVisible] = useState(false);
   const [activeId, setActiveId] = useState<string | null>(null);
   const [runId, setRunId] = useState<string | null>(null);
   const [index, setIndex] = useState(0);
@@ -414,7 +416,48 @@ export default function GuideLauncher() {
 
   return (
     <>
-      <Tooltip title={open ? undefined : '流程助手（随时看下一步做什么）'} placement="left">
+      {/*
+        右下角浮标 + hover 提示。
+        整体放进一个 position:fixed 容器：提示用 absolute 相对这个 fixed 容器定位，
+        containing block 不再是 documentElement，因此不会撑大文档滚动区域（消除第二根滚动条）；
+        再靠「向上展开 + 右对齐 + maxWidth」把浮层始终约束在视口内。
+      */}
+      <div
+        style={{
+          position: 'fixed',
+          right: isMobile ? 16 : 24,
+          bottom: isMobile
+            ? 'calc(16px + env(safe-area-inset-bottom, 0px))'
+            : 24,
+          zIndex: 2210,
+          display: 'flex',
+        }}
+        onMouseEnter={() => setHintVisible(true)}
+        onMouseLeave={() => setHintVisible(false)}
+        onFocus={() => setHintVisible(true)}
+        onBlur={() => setHintVisible(false)}
+      >
+        {hintVisible && !open && (
+          <div
+            role="tooltip"
+            style={{
+              position: 'absolute',
+              bottom: 'calc(100% + 8px)',
+              right: 0,
+              maxWidth: 'min(260px, calc(100vw - 32px))',
+              padding: '6px 10px',
+              borderRadius: 6,
+              background: 'var(--servhub-card, #fff)',
+              color: 'var(--servhub-foreground, #1f1f1f)',
+              border: '1px solid var(--servhub-border, #f0f0f0)',
+              fontSize: 12,
+              lineHeight: 1.6,
+              whiteSpace: 'normal',
+            }}
+          >
+            流程助手（随时看下一步做什么）
+          </div>
+        )}
         <Badge count={unfinished} size="small" offset={[-4, 4]}>
           <Button
             type="primary"
@@ -423,18 +466,9 @@ export default function GuideLauncher() {
             aria-label="流程助手"
             icon={<CompassOutlined />}
             onClick={() => setOpen((value) => !value)}
-            style={{
-              position: 'fixed',
-              right: isMobile ? 16 : 24,
-              bottom: isMobile
-                ? 'calc(16px + env(safe-area-inset-bottom, 0px))'
-                : 24,
-              zIndex: 2210,
-              boxShadow: '0 6px 16px rgba(22, 119, 255,0.35)',
-            }}
           />
         </Badge>
-      </Tooltip>
+      </div>
 
       {open && (
         <div

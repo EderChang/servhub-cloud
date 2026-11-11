@@ -11,7 +11,7 @@ export interface BuiltInNavigationItem {
 }
 
 export const BUILT_IN_NAVIGATION_ITEMS: BuiltInNavigationItem[] = [
-  { key: '/guide', label: '流程中心', location: '一级导航', sortOrder: 5 },
+  { key: '/guide', label: '流程中心', location: '工作协作', sortOrder: 0 },
   { key: '/operations/manage', label: '运营管理', location: '一级导航', sortOrder: 10 },
   { key: 'group-entities', label: '实体', location: '一级导航', sortOrder: 100 },
   { key: '/entities', label: '实体管理', location: '实体', sortOrder: 0 },

@@ -1101,7 +1101,8 @@ export const sessionsApi = {
     }),
 };
 
-export type ThemeScheme = 'original' | 'meta' | 'meta-glass';
+/** 「Meta 液态玻璃」已下架，历史值由 normalizeScheme 回落到原主题 */
+export type ThemeScheme = 'original' | 'meta';
 
 /** 两步验证策略（管理员配置） */
 export interface TwoFactorPolicy {

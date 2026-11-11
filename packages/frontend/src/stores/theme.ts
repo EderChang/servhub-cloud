@@ -1,10 +1,10 @@
 import { create } from 'zustand';
 
 export type ThemeMode = 'light' | 'dark';
-/** 三套方案：原主题（默认）、Meta、Meta 液态玻璃（唯一启用玻璃的方案）。 */
-export type ThemeScheme = 'original' | 'meta' | 'meta-glass';
+/** 两套方案：原主题（默认）、Meta。「Meta 液态玻璃」已下架，历史值一律回落到原主题。 */
+export type ThemeScheme = 'original' | 'meta';
 
-export const THEME_SCHEMES: ThemeScheme[] = ['original', 'meta', 'meta-glass'];
+export const THEME_SCHEMES: ThemeScheme[] = ['original', 'meta'];
 
 function isScheme(value: unknown): value is ThemeScheme {
   return typeof value === 'string' && (THEME_SCHEMES as string[]).includes(value);

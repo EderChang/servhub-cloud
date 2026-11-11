@@ -51,7 +51,8 @@ import {
 } from '@ant-design/icons';
 import { useAuthStore } from '../stores/auth';
 import { useEntityStore } from '../stores/entity';
-import { fullName, getAvatarColor, getAvatarText } from '../utils';
+import { fullName, getAvatarColor } from '../utils';
+import { resolveAvatar } from '../utils/defaultAvatar';
 import {
   announcementsApi,
   biApi,
@@ -367,8 +368,8 @@ export default function MainLayout() {
     if (segs[0] === 'hrms' || segs[0] === 'cost-comparison') {
       out.push('group-hrms');
     }
-    // 工作协作页面展开工作协作分组（待办、审批、知识库、通知）
-    if (['todos', 'approval', 'knowledge', 'announcements'].includes(segs[0])) {
+    // 工作协作页面展开工作协作分组（流程中心、待办、审批、知识库、通知）
+    if (['guide', 'todos', 'approval', 'knowledge', 'announcements'].includes(segs[0])) {
       out.push('group-collab');
     }
     // 效能分析页面展开效能分析分组
@@ -454,20 +455,7 @@ export default function MainLayout() {
         },
       });
     }
-    // 流程中心提到一级：藏在「工作协作」二级里没人找得到，
-    // 而这是客服每天要开的东西。流程编排作为页内页签，有权限的人能看到。
-    const guideSetting = setting('/guide', '流程中心', 1);
-    if (guideSetting.visible && hasPermission('GuideFlow', 'read')) {
-      topLevelItems.push({
-        key: '/guide',
-        order: guideSetting.order,
-        item: {
-          key: '/guide',
-          icon: <CompassOutlined />,
-          label: <Link to="/guide">{guideSetting.label}</Link>,
-        },
-      });
-    }
+    // 流程中心归入「工作协作」分组，不再占一级导航（见 collabChildren）。
     const operationsManagementSetting = setting('/operations/manage', '运营管理', 10);
     const canAccessManagement = isAdmin || [
       'QualityInspection',
@@ -672,6 +660,19 @@ export default function MainLayout() {
         },
       });
     };
+    // 流程中心：与待办、审批同属工作协同，放在分组首位；流程编排仍是页内页签
+    const guideSetting = setting('/guide', '流程中心', 0);
+    if (guideSetting.visible && hasPermission('GuideFlow', 'read')) {
+      collabChildren.push({
+        key: '/guide',
+        order: guideSetting.order,
+        item: {
+          key: '/guide',
+          icon: <CompassOutlined />,
+          label: <Link to="/guide">{guideSetting.label}</Link>,
+        },
+      });
+    }
     // 待办任务：人人都要收待办，菜单不做权限过滤；
     // 「下发待办」按钮另由 Todo.create 权限控制
     const todoSetting = setting('/todos', '待办任务', 5);
@@ -1056,9 +1057,9 @@ export default function MainLayout() {
                 <Avatar
                   style={{ backgroundColor: getAvatarColor(user?.id), flexShrink: 0 }}
                   size="small"
-                >
-                  {getAvatarText(fullName(user))}
-                </Avatar>
+                  src={resolveAvatar(user) ?? undefined}
+                  icon={<UserOutlined />}
+                />
                 {!isNarrow && (
                   <span style={{ fontSize: 14, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
                     {fullName(user)}
@@ -1108,14 +1109,15 @@ export default function MainLayout() {
             width={navigationSettings.sidebarWidth}
             className="servhub-sider"
             style={{
-              overflow: 'auto',
+              overflowY: 'auto',
+              overflowX: 'hidden',
               scrollbarGutter: 'stable',
               height: '100%',
               position: 'relative',
               left: 0,
               opacity: menuReady ? 1 : 0,
               visibility: menuReady ? 'visible' : 'hidden',
-              transition: 'width 180ms ease, min-width 180ms ease, max-width 180ms ease, opacity 160ms ease',
+              transition: 'opacity 160ms ease',
               contain: 'layout style paint',
             }}
           >
