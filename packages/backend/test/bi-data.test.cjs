@@ -150,8 +150,21 @@ test('cross-shop layout does not replace or fall back into single-shop layout', 
     { id: 'single', userId: 'u1', isDefault: true, createdAt: new Date('2026-10-01'), widgets: '[]', layout: '{}' },
     { id: 'all', userId: 'u1', isDefault: false, createdAt: new Date('2026-10-02'), widgets: '[]', layout: '{"scope":"all"}' },
   ];
+  const carriers = [];
   const service = new BiLayoutService({
-    biDashboardLayout: { findMany: async () => layouts },
+    biShop: {
+      findFirst: async ({ where }) => carriers.find((shop) => shop.shopKey === where.shopKey) ?? null,
+      findUnique: async ({ where }) => carriers.find((shop) => shop.id === where.id) ?? null,
+      create: async ({ data }) => {
+        const shop = { id: `anchor${carriers.length + 1}`, createdAt: new Date(), ...data };
+        carriers.push(shop);
+        return shop;
+      },
+    },
+    biDashboardLayout: {
+      findMany: async () => layouts,
+      updateMany: async () => ({ count: 0 }),
+    },
     // 管理员模板开关读取 BI 看板设置，未写入时按默认（关闭）处理
     biSetting: { findUnique: async () => null },
   });
@@ -349,4 +362,13 @@ test('another account never adopts layouts it does not own', async () => {
   const layout = await service.getDefaultLayout('', 'operation', 'u1', 'all', null);
   assert.equal(layout.id, 'mine');
   assert.equal(rows.find((row) => row.id === 'theirs').shopId, 'group-carrier');
+});
+
+test('old clients that still send a shop id are redirected to the anchor', async () => {
+  // 升级前的前端会把「店铺列表第一家店」当归属传上来，那种店铺上不会有看板布局
+  const { service, rows } = layoutFixture([prodLayout({ id: 'legacy', widgets: nineWidgets })]);
+  const layout = await service.getDefaultLayout('a-random-shop', 'operation', 'u1', 'all', null);
+  assert.equal(layout.id, 'legacy');
+  assert.equal(layout.widgets.length, 9);
+  assert.ok(rows[0].shopId.startsWith('carrier'), rows[0].shopId);
 });

@@ -149,10 +149,20 @@ export class BiLayoutService {
     projectId?: string | null,
   ): Promise<LayoutRow | null> {
     const wanted: LayoutScope = scope === 'all' ? 'all' : 'shop';
-    const anchorShopId = shopId || (await this.resolveAnchorShopId(projectId));
-    const globalAnchorId = shopId || (await this.resolveAnchorShopId(null));
+    const globalAnchorId = await this.resolveAnchorShopId(null);
+    let anchorShopId = shopId || (await this.resolveAnchorShopId(projectId));
 
     let layouts = await this.readScoped(anchorShopId, globalAnchorId, dashboardType, userId, wanted, projectId);
+
+    // 老版本前端会把「店铺列表第一家店」当归属传上来。那种店铺上不会有看板布局，
+    // 若浏览器还缓存着旧脚本，这里就会读到空 → 回落成默认卡片。改按锚点再读一次。
+    if (!layouts.length && shopId && shopId !== globalAnchorId) {
+      const resolved = await this.resolveAnchorShopId(projectId);
+      if (resolved !== anchorShopId) {
+        anchorShopId = resolved;
+        layouts = await this.readScoped(anchorShopId, globalAnchorId, dashboardType, userId, wanted, projectId);
+      }
+    }
 
     // 锚点换了地方（历史布局还挂在当初的承载店铺上）：把兼容的历史布局整批搬过来。
     // 只在「本账号自己还没有布局」时搬，搬完就没有候选了，重复执行是幂等的。
@@ -400,16 +410,18 @@ export class BiLayoutService {
     if (dto.dashboardType === 'overview') {
       throw new BadRequestException('保留看板标识 overview 不可保存布局');
     }
-    // 前端只传 projectId：店铺锚点由后端解析，避免页面把「列表第一家店」当成看板归属
-    const shopId = dto.shopId || (await this.resolveAnchorShopId(dto.projectId));
-    const shop = await this.prisma.biShop.findUnique({
-      where: { id: shopId },
-      select: { id: true },
-    });
-    if (!shop) {
-      // 前端选中的「店铺」可能来自数据里的店铺名，不是店铺主键
-      throw new BadRequestException('布局所属店铺不存在，请刷新页面后重试');
-    }
+    // 前端只传 projectId：店铺锚点由后端解析，避免页面把「列表第一家店」当成看板归属。
+    // 老版本前端还会传 shopId，但传的是数据里的承载店铺，布局存上去就再也读不到了，
+    // 所以只有「确实是锚点店铺」时才认这个 id。
+    const requestedShop = dto.shopId
+      ? await this.prisma.biShop.findUnique({
+        where: { id: dto.shopId },
+        select: { id: true, shopKey: true },
+      })
+      : null;
+    const shopId = requestedShop && requestedShop.shopKey.startsWith(BI_LAYOUT_ANCHOR_PREFIX)
+      ? requestedShop.id
+      : await this.resolveAnchorShopId(dto.projectId);
     const payload = this.withScope(dto.layout, dto.projectId);
     if (dto.isDefault) {
       await this.clearDefault(shopId, dto.dashboardType, userId, payload.scope as string | undefined);
