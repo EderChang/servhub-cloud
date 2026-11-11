@@ -54,16 +54,27 @@ export class BiDashboardDefinitionService implements OnModuleInit {
 
   constructor(private readonly prisma: PrismaService) {}
 
+  // 内置定义是幂等初始化，进程内只需成功跑一次：
+  // 原先 list()/getByKey() 每次都跑一遍事务（还带 5 条 deleteMany），
+  // 看板每刷一次就白打一串写入。
+  private builtinReady = false;
+
   async onModuleInit() {
     try {
-      await this.ensureBuiltinDefinitions();
+      await this.ensureBuiltinDefinitionsOnce();
     } catch (err) {
       this.logger.error(`初始化内置看板定义失败: ${err}`);
     }
   }
 
-  async list(includeInactive = false) {
+  private async ensureBuiltinDefinitionsOnce() {
+    if (this.builtinReady) return;
     await this.ensureBuiltinDefinitions();
+    this.builtinReady = true;
+  }
+
+  async list(includeInactive = false) {
+    await this.ensureBuiltinDefinitionsOnce();
     const items = await this.prisma.biDashboardDefinition.findMany({
       where: includeInactive
         ? { key: { not: 'ad' } }
@@ -77,7 +88,7 @@ export class BiDashboardDefinitionService implements OnModuleInit {
     if (key === 'ad') {
       throw new NotFoundException('看板实体不存在');
     }
-    await this.ensureBuiltinDefinitions();
+    await this.ensureBuiltinDefinitionsOnce();
     const item = await this.prisma.biDashboardDefinition.findFirst({
       where: { key },
     });

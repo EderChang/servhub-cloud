@@ -160,3 +160,97 @@ test('cross-shop layout does not replace or fall back into single-shop layout', 
   layouts.shift();
   assert.equal(await service.getDefaultLayout('s1', 'service', 'u1'), null);
 });
+
+// ── 看板布局锚点：不能被上传/回传顺手建出来的承载店铺顶掉 ──────────────────
+function layoutFixture(initialLayouts) {
+  const carrierShops = [];
+  const rows = initialLayouts.slice();
+  const prisma = {
+    biShop: {
+      findFirst: async ({ where }) => carrierShops.find((shop) => shop.shopKey === where.shopKey) ?? null,
+      create: async ({ data }) => {
+        const shop = { id: `carrier${carrierShops.length + 1}`, createdAt: new Date(), ...data };
+        carrierShops.push(shop);
+        return shop;
+      },
+    },
+    // 项目既可能挂在真实项目上，也可能不存在
+    hrmsProject: {
+      findUnique: async ({ where }) => (['p1', 'p2'].includes(where.id) ? { id: where.id, name: `Project ${where.id}` } : null),
+    },
+    biSetting: { findUnique: async () => null },
+    biDashboardLayout: {
+      findMany: async ({ where, orderBy }) => {
+        let items = rows.filter((row) => {
+          if (where.dashboardType && row.dashboardType !== where.dashboardType) return false;
+          if (typeof where.shopId === 'string') return row.shopId === where.shopId;
+          if (where.shopId && typeof where.shopId.not === 'string') return row.shopId !== where.shopId.not;
+          return true;
+        });
+        if (orderBy && orderBy.updatedAt === 'desc') {
+          items = items.slice().sort((a, b) => new Date(b.updatedAt).getTime() - new Date(a.updatedAt).getTime());
+        }
+        return items;
+      },
+      update: async ({ where, data }) => {
+        const row = rows.find((item) => item.id === where.id);
+        Object.assign(row, data);
+        return row;
+      },
+      create: async ({ data }) => {
+        const row = { id: `layout${rows.length + 1}`, createdAt: new Date(), updatedAt: new Date(), ...data };
+        rows.push(row);
+        return row;
+      },
+    },
+  };
+  return { service: new BiLayoutService(prisma), rows, carrierShops };
+}
+
+function legacyLayout(overrides) {
+  return {
+    id: 'legacy', shopId: 'group-carrier', userId: 'u1', dashboardType: 'operation',
+    name: '旧看板', isDefault: true, isTemplate: false,
+    layout: JSON.stringify({ scope: 'all' }), widgets: JSON.stringify([{ id: 'w1', title: 'GMV' }]),
+    createdAt: new Date('2026-10-01T00:00:00Z'), updatedAt: new Date('2026-10-02T00:00:00Z'),
+    ...overrides,
+  };
+}
+
+test('layout anchor is a dedicated carrier shop and stays put', async () => {
+  const { service } = layoutFixture([]);
+  const globalAnchor = await service.resolveAnchorShopId();
+  // 重复解析必须拿到同一家，否则每次进页面都换一份布局
+  assert.equal(await service.resolveAnchorShopId(), globalAnchor);
+  // 项目看板各有各的锚点，且不会串到全局
+  const projectAnchor = await service.resolveAnchorShopId('p1');
+  assert.notEqual(projectAnchor, globalAnchor);
+  assert.equal(await service.resolveAnchorShopId('p1'), projectAnchor);
+  // 不存在的项目直接报错，不静默建一家野店铺
+  await assert.rejects(service.resolveAnchorShopId('missing'), /所属项目不存在/);
+});
+
+test('layout saved while回传 created a new carrier shop is adopted by the anchor', async () => {
+  const { service, rows } = layoutFixture([legacyLayout()]);
+  const layout = await service.getDefaultLayout('', 'operation', 'u1', 'all', null);
+  assert.equal(layout.id, 'legacy');
+  assert.equal(layout.widgets.length, 1);
+  assert.equal(layout.widgets[0].id, 'w1');
+  // 收编是改挂，不是复制：原行已经指向锚点
+  assert.equal(rows[0].shopId, layout.shopId);
+  assert.notEqual(rows[0].shopId, 'group-carrier');
+  // 再读一次仍稳定命中同一份
+  assert.equal((await service.getDefaultLayout('', 'operation', 'u1', 'all', null)).id, 'legacy');
+});
+
+test('project layout adoption only takes layouts of the same project', async () => {
+  const other = legacyLayout({ id: 'p2-layout', layout: JSON.stringify({ scope: 'shop', projectId: 'p2' }) });
+  const { service, rows } = layoutFixture([other]);
+  assert.equal(await service.getDefaultLayout('', 'operation', 'u1', 'shop', 'p1'), null);
+
+  const same = legacyLayout({ id: 'p1-layout', layout: JSON.stringify({ scope: 'shop', projectId: 'p1' }) });
+  rows.push(same);
+  const restored = await service.getDefaultLayout('', 'operation', 'u1', 'shop', 'p1');
+  assert.equal(restored.id, 'p1-layout');
+  assert.equal(rows.find((item) => item.id === 'p2-layout').shopId, 'group-carrier');
+});

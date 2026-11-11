@@ -6,7 +6,9 @@
 - Shops can be associated with an existing HRMS project in shop settings. Row-level project ID/name takes precedence over the shop default. Unmapped rows belong to the explicit unassigned project bucket.
 - Shop IDs are authoritative. Agent identities are shop-scoped IDs, falling back to names only when IDs are unavailable. Same-name agents in different shops are not guessed to be the same person.
 - Cross-dataset row merging requires compatible shop, project, agent, date and subject dimensions. Rows from the same dataset are never collapsed. This does not deduplicate overlapping whole-file imports; select one dataset when sources overlap.
-- Cross-shop card layouts have a separate scope marker from single-shop layouts, anchored to the first configured shop. Deleting that anchor shop also removes its saved layouts.
+- Cross-shop card layouts have a separate scope marker from single-shop layouts. Each scope owns a dedicated carrier shop (`layout:all` for the cross-project dashboard, `layout:project:<projectId>` for a project dashboard); layouts are never anchored to whichever shop happens to be first in the list, so uploads and API ingests that auto-create carrier shops cannot displace a saved layout. These carrier shops are hidden from the shop list and cannot be deleted.
+- Layouts saved before this change are adopted automatically: the first read on a scope re-points the most recently updated layout of that scope onto its carrier shop, so no manual data migration is required.
+- Deleting a shop is refused while it still holds datasets (the relation cascades), unless the caller explicitly forces it.
 
 ## Filters
 

@@ -67,9 +67,9 @@ export class BiShopController {
   }
 
   @Delete(':id')
-  @ApiOperation({ summary: '删除店铺' })
+  @ApiOperation({ summary: '删除店铺（默认拒绝删除仍挂着数据集的店铺）' })
   @RequirePermissions({ entity: 'BiShop', action: 'delete' })
-  remove(@Param('id') id: string) {
-    return this.biShopService.remove(id);
+  remove(@Param('id') id: string, @Query('force') force?: string) {
+    return this.biShopService.remove(id, { force: force === 'true' || force === '1' });
   }
 }

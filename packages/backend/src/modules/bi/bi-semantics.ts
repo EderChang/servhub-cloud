@@ -2,6 +2,12 @@ import dayjs from 'dayjs';
 
 export const ALL_BI_SHOPS = '__all__';
 export const UNASSIGNED_BI_PROJECT = '__unassigned__';
+
+/**
+ * 看板配置承载店铺的 shopKey 前缀。
+ * 这类店铺只用来挂看板布局，不出现在店铺列表/选择器里，也不由上传、回传流程创建。
+ */
+export const BI_LAYOUT_ANCHOR_PREFIX = 'layout:';
 export const BI_DIMENSION_LABELS: Record<string, string> = {
   __bi_project: '项目',
   __bi_shop: '店铺',

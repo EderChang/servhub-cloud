@@ -1984,7 +1984,8 @@ export const biApi = {
       data: { adminTemplateEnabled },
     }),
   publishLayoutTemplate: (data: {
-    shopId: string;
+    shopId?: string;
+    projectId?: string;
     dashboardType: string;
     name?: string;
     layout?: Record<string, unknown>;

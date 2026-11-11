@@ -11,7 +11,7 @@ import { buildWhereClause, calculatePagination, fromJsonString, toJsonString } f
 import { PaginationDto } from '../../common/dto/pagination.dto';
 import { CreateShopDto, UpdateShopDto } from './dto';
 import { AuthenticatedUser } from '../../common/decorators/current-user.decorator';
-import { SHOP_FIELD_KEYS, pickFieldValue } from './bi-semantics';
+import { SHOP_FIELD_KEYS, pickFieldValue, BI_LAYOUT_ANCHOR_PREFIX } from './bi-semantics';
 
 const ALLOWED_ORDER_FIELDS = new Set([
   'createdAt',
@@ -125,6 +125,8 @@ export class BiShopService {
     const orderDir = query.orderDir ?? 'desc';
 
     const where = {
+      // 看板配置承载店铺（layout:*）是内部锚点，不参与店铺列表与选择器
+      NOT: { shopKey: { startsWith: BI_LAYOUT_ANCHOR_PREFIX } },
       ...(query.projectId ? { projectId: query.projectId } : {}),
       ...(buildWhereClause(query.filters, SEARCH_FIELDS, query.search) as Record<
         string,
@@ -251,14 +253,28 @@ export class BiShopService {
     return this.transformShop(updated);
   }
 
-  async remove(id: string) {
+  async remove(id: string, options?: { force?: boolean }) {
     const shop = await this.prisma.biShop.findUnique({
       where: { id },
-      select: { id: true },
+      select: { id: true, shopKey: true },
     });
 
     if (!shop) {
       throw new NotFoundException('店铺不存在');
+    }
+    if (shop.shopKey?.startsWith(BI_LAYOUT_ANCHOR_PREFIX)) {
+      // 锚点店铺只用来挂布局，删掉等于把所有看板配置一起清空
+      throw new BadRequestException('看板配置承载店铺不可删除');
+    }
+    if (!options?.force) {
+      // BiDataset.shop 是级联删除：直接删店铺会连数据和布局一起清掉，
+      // 而承载店铺是上传/回传自动建的，客户在列表里很容易误点
+      const datasetCount = await this.prisma.biDataset.count({ where: { shopId: id } });
+      if (datasetCount > 0) {
+        throw new BadRequestException(
+          `这家店铺还挂着 ${datasetCount} 个数据集，删除会连带清空这些数据；请先在数据管理里删除数据集，或确认后再强制删除`,
+        );
+      }
     }
 
     await this.prisma.biShop.delete({ where: { id } });

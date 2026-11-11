@@ -271,7 +271,6 @@ export default function DashboardView({ dashboardType, definition, headerExtra, 
     () => (isValidDateRange(dateRange) ? dateRange : [dayjs().subtract(6, 'day'), dayjs()]),
     [dateRange],
   );
-  const [shops, setShops] = useState<BiShop[]>([]);
   const [selectedShopId, setSelectedShopId] = useState<string>('__all__');
   // 店铺名称来自上传表格的店铺列（数据字段），这里保存该项目下出现过的店铺值
   const [dataShopOptions, setDataShopOptions] = useState<Array<{ value: string; label: string }>>([]);
@@ -300,16 +299,9 @@ export default function DashboardView({ dashboardType, definition, headerExtra, 
   );
   const [schemaRevision, setSchemaRevision] = useState(0);
   // 项目模式下仅展示该项目下的店铺；项目尚未挂店铺时退回全部店铺（后端按项目过滤记录）
-  const projectShops = useMemo(
-    () => (selectedProjectId ? shops.filter((shop) => shop.projectId === selectedProjectId) : []),
-    [shops, selectedProjectId],
-  );
-  // 布局必须挂在真实的承载店铺（BiShop 主键）上：店铺选择器里的值是数据里的店铺名，
-  // 只用于查询过滤，不能当作布局所属店铺，否则保存布局会触发外键错误。
-  const layoutShopId = useMemo(() => {
-    if (!selectedProjectId) return shops[0]?.id ?? '';
-    return (projectShops.find((shop) => shop.autoCreated) ?? projectShops[0])?.id ?? '';
-  }, [selectedProjectId, projectShops, shops]);
+  // 布局归属不由前端决定：全局看板 / 某个项目的看板在后端各有一个固定的承载店铺，
+  // 早先"取店铺列表第一家"当归属，回传新建承载店铺就会把顺序顶掉，看板于是跑去
+  // 另一家店名下找布局，看起来像设置被重置。现在只把 projectId 传给后端。
   const activeProjectId = selectedProjectId || undefined;
   // 店铺是数据维度，查询一律以「全部店铺」为范围，具体店铺通过筛选条件收敛
   const queryShopId = '__all__';
@@ -386,13 +378,17 @@ export default function DashboardView({ dashboardType, definition, headerExtra, 
     }
   }, [localLayoutKey]);
 
-  // 加载布局
+  // 加载布局：归属（全局 / 某项目）只传 projectId，具体承载店铺由后端解析
   const layoutRequestRef = useRef(0);
-  const loadLayout = useCallback(async (shopId: string, type: DashboardType) => {
+  const loadLayout = useCallback(async (type: DashboardType) => {
     const requestId = ++layoutRequestRef.current;
     setCurrentLayoutId(null);
     try {
-      const layout = await biApi.getDefaultLayout({ shopId, dashboardType: type, scope: selectedProjectId ? 'shop' : 'all' });
+      const layout = await biApi.getDefaultLayout({
+        dashboardType: type,
+        scope: selectedProjectId ? 'shop' : 'all',
+        ...(selectedProjectId ? { projectId: selectedProjectId } : {}),
+      });
       if (requestId !== layoutRequestRef.current) return;
       if (layout && layout.widgets && Array.isArray(layout.widgets) && layout.widgets.length > 0) {
         const dashboardWidgets = layout.widgets.map(layoutWidgetToDashboardWidget);
@@ -405,34 +401,26 @@ export default function DashboardView({ dashboardType, definition, headerExtra, 
       }
     } catch {
       if (requestId !== layoutRequestRef.current) return;
-      setWidgets(buildDefaultWidgets(type, definition));
+      // 服务端暂时取不到时先用本机草稿，再退回内置默认，避免"一刷新就空白"
+      setWidgets(readLocalWidgets() ?? buildDefaultWidgets(type, definition));
       setCurrentLayoutId(null);
     }
-  }, [definition, selectedProjectId]);
+  }, [definition, selectedProjectId, readLocalWidgets]);
 
   // 保存布局（DashboardGrid 已在拖拽/调整结束时才触发 onChange，无需防抖）
   const saveLayout = useCallback(async (newWidgets: DashboardWidgetConfig[]) => {
-    if (!layoutShopId) {
-      // 没有可承载布局的店铺时退化为本地保存，避免“点了添加组件却没反应”
-      try {
-        window.localStorage.setItem(localLayoutKey, JSON.stringify(newWidgets));
-      } catch {
-        message.error('布局保存失败：本地存储不可用');
-      }
-      return;
-    }
     setSaving(true);
     try {
       const layoutWidgets = newWidgets.map(dashboardWidgetToLayoutWidget);
       if (currentLayoutId) {
         await biApi.updateLayout(currentLayoutId, { widgets: layoutWidgets });
       } else {
+        // 不传 shopId：后端把布局挂到看板专用承载店铺上，页面怎么变都不动
         const created = await biApi.createLayout({
-          shopId: layoutShopId,
           dashboardType,
           name: `${dashboardType} 默认布局`,
           widgets: layoutWidgets,
-          layout: selectedProjectId ? undefined : { scope: 'all' },
+          ...(selectedProjectId ? { projectId: selectedProjectId } : {}),
           isDefault: true,
         });
         if (created && created.id) {
@@ -440,11 +428,17 @@ export default function DashboardView({ dashboardType, definition, headerExtra, 
         }
       }
     } catch {
-      message.error('布局保存失败，请重试');
+      // 接口不可用时至少留在本地，别让用户拖了半天白拖
+      try {
+        window.localStorage.setItem(localLayoutKey, JSON.stringify(newWidgets));
+        message.warning('布局已暂存在本机，联网后重新拖动一次即可同步');
+      } catch {
+        message.error('布局保存失败，请重试');
+      }
     } finally {
       setSaving(false);
     }
-  }, [layoutShopId, currentLayoutId, dashboardType, selectedProjectId, localLayoutKey]);
+  }, [currentLayoutId, dashboardType, selectedProjectId, localLayoutKey]);
 
   const handleWidgetsChange = useCallback((newWidgets: DashboardWidgetConfig[]) => {
     setWidgets(newWidgets);
@@ -463,48 +457,27 @@ export default function DashboardView({ dashboardType, definition, headerExtra, 
 
   // 管理员把当前布局下发为全局模板：其他账号未做过个性化时默认继承，调整后各自另存
   const handlePublishTemplate = useCallback(async () => {
-    if (!layoutShopId) {
-      message.warning('当前没有可承载模板的店铺');
-      return;
-    }
     if (widgets.length === 0) {
       message.warning('当前看板还没有组件，无法下发');
       return;
     }
     try {
       await biApi.publishLayoutTemplate({
-        shopId: layoutShopId,
         dashboardType,
         name: `${dashboardType} 管理模板`,
-        layout: selectedProjectId ? undefined : { scope: 'all' },
+        ...(selectedProjectId ? { projectId: selectedProjectId } : {}),
         widgets: widgets.map(dashboardWidgetToLayoutWidget),
       });
       message.success('已下发为全局模板，未自定义过布局的账号默认使用该配置');
     } catch {
       message.error('下发失败，请重试');
     }
-  }, [layoutShopId, dashboardType, selectedProjectId, widgets]);
+  }, [dashboardType, selectedProjectId, widgets]);
 
-  // 切换看板版本时加载对应布局
+  // 切换看板版本 / 切换项目时加载对应布局
   useEffect(() => {
-    if (layoutShopId) {
-      loadLayout(layoutShopId, dashboardType);
-    } else {
-      setWidgets(readLocalWidgets() ?? buildDefaultWidgets(dashboardType, definition));
-    }
-  }, [dashboardType, definition, layoutShopId, loadLayout, readLocalWidgets]);
-
-  // 只在挂载时加载一次店铺列表（系统店铺仅承载布局等配置，真实店铺维度来自数据）
-  useEffect(() => {
-    biApi
-      .getShops({ pageSize: 200, page: 1 })
-      .then((res) => {
-        setShops(res.items || []);
-      })
-      .catch(() => {
-        // ignore
-      });
-  }, []);
+    loadLayout(dashboardType);
+  }, [dashboardType, loadLayout]);
 
   // 项目下出现过的店铺（来自上传表格的店铺列）
   const loadDataShopOptions = useCallback(async () => {
@@ -1978,7 +1951,6 @@ export default function DashboardView({ dashboardType, definition, headerExtra, 
               key: 'publish-template',
               icon: <UploadOutlined />,
               label: '下发为全局看板模板',
-              disabled: !layoutShopId,
               onClick: handlePublishTemplate,
             }]
             : []),

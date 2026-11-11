@@ -120,19 +120,40 @@ export class BiIngestService {
 
   /** 承载店铺：按 shopKey 找，没有就建一个（autoCreated 标记来源） */
   private async ensureShop(shopKey: string, dto: IngestDatasetDto) {
-    const existing = await this.prisma.biShop.findFirst({ where: { shopKey } });
-    if (existing) return existing;
+    const existing = await this.prisma.biShop.findFirst({
+      where: { shopKey },
+      orderBy: { createdAt: 'asc' },
+    });
+    if (existing) {
+      // 回传后来才带上项目归属：补到承载店铺上，项目看板才收得住这批数据
+      if (dto.projectId && !existing.projectId) {
+        return this.prisma.biShop.update({
+          where: { id: existing.id },
+          data: { projectId: dto.projectId },
+        });
+      }
+      return existing;
+    }
 
-    return this.prisma.biShop.create({
+    await this.prisma.biShop.create({
       data: {
         name: dto.groupName?.trim() || dto.group.trim(),
         shopKey,
         platform: dto.platform || 'douyin',
         projectId: dto.projectId ?? null,
         autoCreated: true,
+        status: 'active',
         config: toJsonString({ source: SOURCE_NAME, group: dto.group.trim() }),
       },
     });
+
+    // 并发回传可能同时建出同 key 的空壳，统一取最早那家，别让数据散在两处
+    const created = await this.prisma.biShop.findFirst({
+      where: { shopKey },
+      orderBy: { createdAt: 'asc' },
+    });
+    if (!created) throw new BadRequestException('承载店铺创建失败，请重试');
+    return created;
   }
 
   private toRecord(row: Record<string, unknown>, dashboardType: IngestDashboardType, fallbackDate: string) {

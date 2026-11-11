@@ -35,12 +35,19 @@ export class BiLayoutController {
   @ApiOperation({ summary: '默认布局' })
   @RequirePermissions({ entity: 'BiDashboard', action: 'read' })
   getDefaultLayout(
-    @Query('shopId') shopId: string,
     @Query('dashboardType') dashboardType: string,
     @CurrentUser() user: AuthenticatedUser,
     @Query('scope') scope?: string,
+    @Query('projectId') projectId?: string,
+    @Query('shopId') shopId?: string,
   ) {
-    return this.biLayoutService.getDefaultLayout(shopId, dashboardType, user.id, scope);
+    return this.biLayoutService.getDefaultLayout(
+      shopId ?? '',
+      dashboardType,
+      user.id,
+      scope,
+      projectId || null,
+    );
   }
 
   @Get('settings')
@@ -65,7 +72,8 @@ export class BiLayoutController {
   @RequirePermissions({ entity: 'BiDashboard', action: 'update' })
   publishTemplate(
     @Body() dto: {
-      shopId: string;
+      shopId?: string;
+      projectId?: string;
       dashboardType: string;
       name?: string;
       layout?: Record<string, unknown>;
@@ -88,7 +96,8 @@ export class BiLayoutController {
   @RequirePermissions({ entity: 'BiDashboard', action: 'create' })
   createLayout(
     @Body() dto: {
-      shopId: string;
+      shopId?: string;
+      projectId?: string;
       dashboardType: string;
       name: string;
       layout?: Record<string, unknown>;
