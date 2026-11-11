@@ -33,6 +33,8 @@ type UserWithRoles = {
   email: string;
   firstName: string;
   lastName: string;
+  /** 头像 data URL；登录响应需要带上，避免会话首帧显示占位图 */
+  avatar?: string | null;
   /** 租户归属；single 模式为 _default，历史数据回填前可能为 null */
   tenantId?: string | null;
   roles: Array<{
@@ -830,6 +832,9 @@ export class AuthService implements OnModuleInit {
           },
         },
         teams: { include: { team: true } },
+        // 性别存放在员工档案（HrmsEmployee），User 表本身没有该字段；
+        // 通过一对一关联读取真实录入值，未绑定档案时为空，前端按未知处理。
+        hrmsEmployee: { select: { gender: true } },
       },
     });
 
@@ -850,6 +855,7 @@ export class AuthService implements OnModuleInit {
       firstName: user.firstName,
       lastName: user.lastName,
       avatar: user.avatar,
+      gender: user.hrmsEmployee?.gender ?? null,
       status: user.status,
       lastLoginAt: user.lastLoginAt,
       roles: user.roles.map((ur) => ur.role.name),
@@ -923,6 +929,8 @@ export class AuthService implements OnModuleInit {
         email: user.email,
         firstName: user.firstName,
         lastName: user.lastName,
+        // 头像随登录/刷新响应一起下发，避免刷新首帧先渲染占位图再跳变
+        avatar: user.avatar,
         roles: user.roles.map((ur) => ur.role.name),
         permissions,
         tenantId: user.tenantId ?? '_default',

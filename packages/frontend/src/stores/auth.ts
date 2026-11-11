@@ -55,6 +55,8 @@ interface AuthState {
   ) => Promise<{ user: AuthUser; recoveryCodes: string[] }>;
   // 登出
   logout: () => Promise<void>;
+  /** 头像更新后同步会话缓存：刷新首帧与顶栏都能立刻拿到新头像 */
+  setAvatar: (avatar: string | null) => void;
   /** 切换租户：清掉所有视图偏好缓存，避免把上个租户的看板状态带过去 */
   switchTenant: (tenantId: string) => void;
   // 当前用户是否有权限
@@ -99,6 +101,14 @@ export const useAuthStore = create<AuthState>((set, get) => ({
   isAuthenticated: false,
   loading: true,
   sessionPolicy: readSessionPolicy(),
+
+  setAvatar: (avatar) => {
+    const current = get().user;
+    if (!current) return;
+    const next = { ...current, avatar };
+    sessionStorage.setItem('user', JSON.stringify(next));
+    set({ user: next });
+  },
 
   init: async () => {
     const token = sessionStorage.getItem('accessToken');

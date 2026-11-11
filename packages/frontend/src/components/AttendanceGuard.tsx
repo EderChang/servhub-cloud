@@ -1,9 +1,11 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { Button, Spin, Typography, message, theme } from 'antd';
-import { ClockCircleOutlined, LoginOutlined, SafetyOutlined } from '@ant-design/icons';
+import { Avatar, Button, Spin, Typography, message, theme } from 'antd';
+import { ClockCircleOutlined, LoginOutlined, UserOutlined } from '@ant-design/icons';
 import { useLocation } from 'react-router-dom';
 import dayjs from 'dayjs';
 import { hrmsApi, type HrmsAttendanceCurrent } from '../api';
+import { useAuthStore } from '../stores/auth';
+import { resolveAvatar } from '../utils/defaultAvatar';
 
 const { Text, Title } = Typography;
 const ACTIVITY_THROTTLE_MS = 12_000;
@@ -30,6 +32,7 @@ function describeTarget(target: EventTarget | null) {
 export default function AttendanceGuard() {
   const location = useLocation();
   const { token } = theme.useToken();
+  const user = useAuthStore((state) => state.user);
   const [current, setCurrent] = useState<HrmsAttendanceCurrent | null>(null);
   const [loading, setLoading] = useState(true);
   const [loadError, setLoadError] = useState(false);
@@ -186,6 +189,7 @@ export default function AttendanceGuard() {
           boxShadow: token.boxShadowSecondary,
         }}
       >
+        {/* 锁定页顶部展示当前员工头像；未上传时用中性人形占位，不用姓名首字 */}
         <div
           style={{
             display: 'grid',
@@ -193,13 +197,21 @@ export default function AttendanceGuard() {
             height: 52,
             margin: '0 auto 18px',
             placeItems: 'center',
-            color: token.colorPrimary,
-            fontSize: 25,
-            background: token.colorPrimaryBg,
-            borderRadius: '50%',
           }}
         >
-          <SafetyOutlined />
+          <Avatar
+            size={52}
+            src={resolveAvatar(user) ?? undefined}
+            icon={<UserOutlined />}
+            alt={user?.username ? `${user.username} 的头像` : '员工头像'}
+            style={{
+              color: token.colorTextSecondary,
+              background: token.colorFillSecondary,
+              borderRadius: 4,
+              fontSize: 22,
+              flexShrink: 0,
+            }}
+          />
         </div>
         <Title id="attendance-lock-title" level={4} style={{ marginBottom: 8 }}>
           {title}

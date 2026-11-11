@@ -2,6 +2,8 @@ import { Button, Tooltip } from 'antd';
 import { FileTextOutlined, PlusOutlined, RightOutlined } from '@ant-design/icons';
 import { useNavigate } from 'react-router-dom';
 import type { WorkbenchAttendance, WorkbenchHr, WorkbenchProfile } from '../../api';
+import { useAuthStore } from '../../stores/auth';
+import AvatarUploader from './AvatarUploader';
 import DailyQuote from './DailyQuote';
 
 interface ProfileHeroProps {
@@ -25,8 +27,13 @@ export default function ProfileHero({
   canCompose,
   onCompose,
   onAddNote,
+  onAvatarUpdated,
 }: ProfileHeroProps) {
   const navigate = useNavigate();
+  // 会话里的头像与工作台 profile 互为兜底：任一接口慢/失败也能立刻显示
+  const sessionAvatar = useAuthStore((state) => state.user?.avatar ?? null);
+  // 性别只取会话用户（/auth/me 下发）的明确值，不从姓名推断
+  const sessionGender = useAuthStore((state) => state.user?.gender ?? null);
   const name = profile?.name || profile?.username || '同事';
   const positionName = profile?.positionName || hr?.employee?.positionName || '';
   const employeeNo = profile?.employeeNo || hr?.employee?.employeeNo || '';
@@ -39,6 +46,13 @@ export default function ProfileHero({
 
   return (
     <section className="wb-hero">
+      <AvatarUploader
+        avatar={profile?.avatar ?? sessionAvatar}
+        gender={sessionGender}
+        name={name}
+        size={56}
+        onUpdated={onAvatarUpdated}
+      />
       <div className="wb-hero__main">
         <div className="wb-hero__greeting">
           您好，<span className="wb-hero__greeting-name">{name}</span>，欢迎回来

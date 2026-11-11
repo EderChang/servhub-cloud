@@ -7,6 +7,9 @@ import { authApi } from '../api';
 import { fullName, getAvatarColor, getAvatarText } from '../utils';
 import TwoFactorAccountCard from '../components/TwoFactorAccountCard';
 import LoginDevicesCard from '../components/LoginDevicesCard';
+import AvatarUploader from './workbench/AvatarUploader';
+// 头像样式定义在工作台样式表内；个人资料页可能作为首个路由直达，需自行引入
+import './workbench/workbench.css';
 
 export default function Profile() {
   const navigate = useNavigate();
@@ -42,15 +45,18 @@ export default function Profile() {
     <div style={{ maxWidth: 720, margin: '0 auto' }}>
       <Card title="个人资料" extra={<Button onClick={() => setPwdOpen(true)}>修改密码</Button>}>
         <div style={{ display: 'flex', alignItems: 'center', gap: 24, marginBottom: 24 }}>
-          <Avatar
+          <AvatarUploader
+            avatar={user?.avatar ?? null}
+            gender={user?.gender ?? null}
+            name={fullName(user) || user?.username || ''}
             size={80}
-            style={{ backgroundColor: getAvatarColor(user?.id) }}
-          >
-            {getAvatarText(fullName(user))}
-          </Avatar>
+          />
           <div>
             <h2 style={{ margin: 0 }}>{fullName(user)}</h2>
             <p style={{ margin: '4px 0', color: '#888' }}>@{user?.username}</p>
+            <p style={{ margin: '4px 0', color: '#888', fontSize: 12 }}>
+              点击头像可上传新照片，右键可清除
+            </p>
           </div>
         </div>
         <Descriptions column={1} bordered size="small">

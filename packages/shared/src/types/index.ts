@@ -59,6 +59,10 @@ export interface AuthUser {
   email: string;
   firstName: string;
   lastName: string;
+  /** 头像 data URL；后端 /auth/me 与登录响应都会下发 */
+  avatar?: string | null;
+  /** 性别：/auth/me 从关联员工档案读取的 gender（'male' | 'female' | 'unknown'）；缺失时前端显示中性占位 */
+  gender?: string | null;
   roles: string[];
   permissions: Permission[];
   /** 服务端认定的租户归属；single 模式恒为 _default */
