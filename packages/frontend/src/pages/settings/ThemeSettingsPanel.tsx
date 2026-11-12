@@ -1,8 +1,13 @@
 import { useEffect, useState } from 'react';
-import { Button, Card, Radio, Space, Spin, Switch, Typography, message } from 'antd';
+import { Button, Card, Radio, Segmented, Space, Spin, Switch, Typography, message } from 'antd';
 import { SaveOutlined } from '@ant-design/icons';
 import { settingsApi, type ThemeScheme } from '../../api';
-import { useThemeStore, normalizeScheme } from '../../stores/theme';
+import {
+  useThemeStore,
+  normalizeScheme,
+  SIDER_FONT_SIZES,
+  type SiderFontSize,
+} from '../../stores/theme';
 import { useAuthStore } from '../../stores/auth';
 
 const { Title, Text } = Typography;
@@ -12,11 +17,20 @@ const SCHEME_OPTIONS: { value: ThemeScheme; label: string; swatch: string }[] = 
   { value: 'meta', label: 'Meta', swatch: '#0064e0' },
 ];
 
+const SIDER_FONT_SIZE_OPTIONS: { value: SiderFontSize; label: string }[] = [
+  { value: 12, label: '小' },
+  { value: 13, label: '标准' },
+  { value: 14, label: '大' },
+  { value: 15, label: '特大' },
+];
+
 export default function ThemeSettingsPanel() {
   const scheme = useThemeStore((state) => state.scheme);
   const setScheme = useThemeStore((state) => state.setScheme);
   const svgIconsEnabled = useThemeStore((state) => state.svgIconsEnabled);
   const setSvgIconsEnabled = useThemeStore((state) => state.setSvgIconsEnabled);
+  const siderFontSize = useThemeStore((state) => state.siderFontSize);
+  const setSiderFontSize = useThemeStore((state) => state.setSiderFontSize);
   const hasPermission = useAuthStore((state) => state.hasPermission);
   const canUpdate = hasPermission('Setting', 'update');
 
@@ -154,6 +168,32 @@ export default function ThemeSettingsPanel() {
                 // 切换即预览：本地立刻生效，点保存才对全员生效
                 setSvgIconsEnabled(checked);
               }}
+            />
+          </div>
+
+          <div
+            style={{
+              marginTop: 20,
+              padding: '12px 16px',
+              border: '1px solid var(--servhub-border)',
+              borderRadius: 'var(--servhub-radius)',
+              display: 'flex',
+              alignItems: 'center',
+              justifyContent: 'space-between',
+              gap: 16,
+            }}
+          >
+            <div>
+              <Text strong>侧栏字体大小</Text>
+              <br />
+              <Text type="secondary" style={{ fontSize: 12 }}>
+                仅调整左侧导航菜单的文字大小，不影响顶栏与内容区；改动即时生效并仅保存在本机
+              </Text>
+            </div>
+            <Segmented
+              value={siderFontSize}
+              options={SIDER_FONT_SIZE_OPTIONS}
+              onChange={(value) => setSiderFontSize(value as SiderFontSize)}
             />
           </div>
 

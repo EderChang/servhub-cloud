@@ -78,9 +78,11 @@
 }
 
 /* ---- 卡片内容随容器高度伸展、超出的部分在卡内滚动，不撑破布局 ---- */
+/* 同样用 clip：hidden 会被 Chrome 当成可滚容器参与滚动链，卡片内容
+   略有溢出时滚轮事件会被卡片吞掉。clip 语义等同裁切但完全退出滚动链。 */
 .wb-fd__item .wb-card {
   height: 100%;
-  overflow: hidden;
+  overflow: clip;
 }
 
 .wb-fd__item .wb-card__head,
@@ -90,10 +92,15 @@
 
 /* 卡片内不再生成独立滚动条：13 张卡各带一根滚轴会与页面滚轴叠成「双滚轴」，
    且内容增减时滚动条出现/消失会横向跳动。内容靠 @container 断点重排 + 文本省略
-   自适应，放不下的部分由卡片裁切；用户可继续拖大卡片查看。 */
+   自适应，放不下的部分由卡片裁切；用户可继续拖大卡片查看。
+   ⚠️ 必须用 overflow: clip 而不是 hidden：Chrome 把 overflow:hidden 的盒子
+   当成可滚容器（scroll chaining 会命中它），配合 overscroll-behavior:contain
+   会把滚轮事件整个锁死在卡片里、不再传给页面滚轴 —— 实测 Content scrollTop
+   0→0 完全不动（「滚动不灵敏」的根因）。clip 不是 scroll container，
+   滚轮直达页面，裁切效果与 hidden 完全相同。overscroll-behavior 对 clip
+   无意义，一并移除。 */
 .wb-fd__item .wb-card__body {
-  overflow: hidden;
-  overscroll-behavior: contain;
+  overflow: clip;
 }
 
 .wb-fd__item .ant-card {

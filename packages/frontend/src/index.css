@@ -386,21 +386,9 @@ a {
   text-decoration: none;
 }
 
-/* 自定义滚动条 */
-::-webkit-scrollbar {
-  width: 8px;
-  height: 8px;
-}
-::-webkit-scrollbar-thumb {
-  background: rgba(0, 0, 0, 0.2);
-  border-radius: 4px;
-}
-::-webkit-scrollbar-thumb:hover {
-  background: rgba(0, 0, 0, 0.35);
-}
-::-webkit-scrollbar-track {
-  background: transparent;
-}
+/* 自定义滚动条：唯一 10px 定义在 app-overrides.css（在其后引入、同名覆盖），
+   这里不再重复定义 8px（历史上 8px/10px 并存，实际生效的一直是 app-overrides）。
+   深色模式的 thumb 颜色覆盖仍在下方保留。 */
 
 /* 通用工具类 */
 .flex {
@@ -1488,6 +1476,21 @@ html[data-theme='dark'] .bi-filter-active-count {
 .ant-menu-dark.ant-menu-submenu-popup .ant-menu-submenu-title a {
   color: inherit !important;
   font-size: inherit !important;
+}
+
+/* 侧栏折叠时的文字淡出：宽度动画（180ms）期间文字保持透明，
+   展开完成后淡入，避免文字在宽度挤压过程中换行/截断抖动。
+   AntD 折叠时会给 Sider 加 .ant-layout-sider-collapsed。 */
+.servhub-sider .ant-menu-title-content {
+  transition: opacity 120ms ease;
+}
+.servhub-sider.ant-layout-sider-collapsed .ant-menu-title-content {
+  opacity: 0;
+}
+/* 折叠宽度动画期间菜单项本身不重排背景，减少折叠帧的重绘开销 */
+.servhub-sider.ant-layout-sider-collapsed .ant-menu-item,
+.servhub-sider.ant-layout-sider-collapsed .ant-menu-submenu-title {
+  transition-property: none;
 }
 
 /* 选中子项后，父级分组标题（“文件夹”）会命中 antd 深色菜单的

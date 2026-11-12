@@ -36,19 +36,50 @@ function initialSvgIconsEnabled(): boolean {
   return localStorage.getItem('svgIconsEnabled') !== 'false';
 }
 
+/** 侧栏字号档位：设置页可调，仅影响左侧导航菜单文字 */
+export const SIDER_FONT_SIZES = [12, 13, 14, 15] as const;
+export type SiderFontSize = (typeof SIDER_FONT_SIZES)[number];
+export const DEFAULT_SIDER_FONT_SIZE: SiderFontSize = 13;
+
+function isSiderFontSize(value: unknown): value is SiderFontSize {
+  return typeof value === 'number' && (SIDER_FONT_SIZES as readonly number[]).includes(value);
+}
+
+/** 容错：非法值（含历史遗留字符串）一律回落到 13px */
+export function normalizeSiderFontSize(value: unknown): SiderFontSize {
+  if (isSiderFontSize(value)) return value;
+  const parsed = typeof value === 'string' ? Number.parseInt(value, 10) : NaN;
+  return isSiderFontSize(parsed) ? parsed : DEFAULT_SIDER_FONT_SIZE;
+}
+
+function initialSiderFontSize(): SiderFontSize {
+  try {
+    return normalizeSiderFontSize(localStorage.getItem('siderFontSize'));
+  } catch {
+    return DEFAULT_SIDER_FONT_SIZE;
+  }
+}
+
+function applySiderFontSize(size: SiderFontSize) {
+  document.documentElement.style.setProperty('--sv-sider-font-size', `${size}px`);
+}
+
 interface ThemeState {
   mode: ThemeMode;
   scheme: ThemeScheme;
   svgIconsEnabled: boolean;
+  siderFontSize: SiderFontSize;
   toggle: () => void;
   setScheme: (scheme: ThemeScheme) => void;
   setSvgIconsEnabled: (enabled: boolean) => void;
+  setSiderFontSize: (size: SiderFontSize) => void;
 }
 
 export const useThemeStore = create<ThemeState>((set) => ({
   mode: initialMode(),
   scheme: initialScheme(),
   svgIconsEnabled: initialSvgIconsEnabled(),
+  siderFontSize: initialSiderFontSize(),
   toggle: () =>
     set((state) => {
       const mode: ThemeMode = state.mode === 'dark' ? 'light' : 'dark';
@@ -63,4 +94,14 @@ export const useThemeStore = create<ThemeState>((set) => ({
     localStorage.setItem('svgIconsEnabled', String(enabled));
     set({ svgIconsEnabled: enabled });
   },
+  setSiderFontSize: (size) => {
+    const next = normalizeSiderFontSize(size);
+    localStorage.setItem('siderFontSize', String(next));
+    applySiderFontSize(next);
+    set({ siderFontSize: next });
+  },
 }));
+
+// 首次进入应用时把已保存的字号落到 <html> 的 CSS 变量上，
+// 与 index.html 的首屏同步兜底逻辑保持一致
+applySiderFontSize(useThemeStore.getState().siderFontSize);

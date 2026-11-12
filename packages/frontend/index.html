@@ -17,6 +17,10 @@
           var mode = localStorage.getItem('themeMode');
           if (mode === 'dark' || mode === 'light') root.dataset.theme = mode;
           root.dataset.svgIcons = localStorage.getItem('svgIconsEnabled') === 'false' ? 'off' : 'on';
+          // 侧栏字号白名单同步：非法值回落 13px，避免首屏闪默认字号
+          var sf = parseInt(localStorage.getItem('siderFontSize'), 10);
+          if (sf !== 12 && sf !== 13 && sf !== 14 && sf !== 15) sf = 13;
+          root.style.setProperty('--sv-sider-font-size', sf + 'px');
         } catch (e) { /* localStorage 不可用时由 React 初始化兜底 */ }
       })();
     </script>

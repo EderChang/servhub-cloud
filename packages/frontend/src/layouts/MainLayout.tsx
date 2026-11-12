@@ -69,6 +69,7 @@ import {
 import NotificationCenter from '../components/NotificationCenter';
 import AnnouncementGate from '../pages/workbench/AnnouncementGate';
 import OnlineHelp from '../components/OnlineHelp';
+import CallBar from '../components/call/CallBar';
 import PageTabs, { KeepAliveContent } from '../components/PageTabs';
 import { useThemeStore } from '../stores/theme';
 import HeaderAttendance from '../components/HeaderAttendance';
@@ -1117,7 +1118,18 @@ export default function MainLayout() {
               left: 0,
               opacity: menuReady ? 1 : 0,
               visibility: menuReady ? 'visible' : 'hidden',
-              transition: 'opacity 160ms ease',
+              // 折叠/展开的宽度过渡：inline 的 opacity-only transition 会覆盖
+              // AntD .ant-layout-sider 自带的 all 0.2s 过渡，导致宽度瞬跳（观感卡顿）。
+              // 这里显式恢复 width / flex-basis 系列过渡；AntD Sider 折叠靠
+              // inline flex: 0 0 <w>px 驱动，四个属性都要列出，缺一个就跳变。
+              transition: [
+                'width 180ms cubic-bezier(0.2, 0, 0, 1)',
+                'flex-basis 180ms cubic-bezier(0.2, 0, 0, 1)',
+                'min-width 180ms cubic-bezier(0.2, 0, 0, 1)',
+                'max-width 180ms cubic-bezier(0.2, 0, 0, 1)',
+                'background-color 160ms ease',
+                'opacity 160ms ease',
+              ].join(', '),
               contain: 'layout style paint',
             }}
           >
@@ -1166,6 +1178,7 @@ export default function MainLayout() {
         </Layout>
       </Layout>
       <OnlineHelp open={helpOpen} onToggle={() => setHelpOpen((v) => !v)} />
+      <CallBar />
       <AttendanceGuard />
       <GuideLauncher />
       <AnnouncementGate items={pendingAnnouncements} onAck={ackAnnouncement} onRefresh={loadPendingAnnouncements} />

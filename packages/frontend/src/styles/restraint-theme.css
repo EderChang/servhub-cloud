@@ -634,10 +634,13 @@ html[data-scheme='original'] .ant-segmented-item-selected {
 
 /* 结构层与表格单元格不做背景色过渡：亮暗切换 / 悬停时各层同步换色，
    不会出现「表头已变、表体还在半路」的中间态，也不再有大块渐变闪动。
-   仅关闭结构件的 transition；Segmented 的位移滑块不在列表内，动画照常。 */
+   仅关闭结构件的 transition；Segmented 的位移滑块不在列表内，动画照常。
+   ⚠️ .servhub-sider 必须留在列表外：它的 inline transition（折叠宽度动画
+   180ms + menuReady 淡入）被 !important 覆盖成 none 后，AntD Sider 折叠
+   会从 220px 瞬跳到 80px，观感就是「切换/折叠卡顿」。 */
 html[data-scheme='original'] :is(
   body, #root, .ant-layout, .ant-layout-content,
-  .servhub-app-layout, .servhub-content, .servhub-sider, .servhub-header,
+  .servhub-app-layout, .servhub-content, .servhub-header,
   .ant-card, .ant-card-head, .ant-card-body, .wb-card, .wb-card__head,
   .servhub-card, .servhub-stat-card, .ant-tabs-nav,
   .ant-table, .ant-table-container, .ant-table-thead > tr > th,
@@ -646,3 +649,31 @@ html[data-scheme='original'] :is(
   .ant-menu-item, .ant-menu-submenu-title,
   .ant-btn, .ant-tabs-tab, .ant-pagination-item, .ant-avatar, .wb-avatar
 ) { transition: none !important; }
+
+/* ============================================================
+ * 侧栏字体大小设置（设置页 → 外观设置）
+ * ------------------------------------------------------------
+ * 变量 --sv-sider-font-size 由 stores/theme.ts 挂在 documentElement 上。
+ * 必须放在文件末尾：上方 original 作用域的 13px/12px 字号都是 !important，
+ * 需要靠「同特异性 + 靠后」压住。html 上始终存在 data-scheme 属性
+ * （index.html 首屏同步 + stores/theme.ts 兜底），因此 html[data-scheme]
+ * 对 original / meta 两套主题通用。缩进子项与分组标题比主项小 1px。
+ * ============================================================ */
+html[data-scheme] .servhub-sider .ant-menu-item,
+html[data-scheme] .servhub-sider .ant-menu-submenu-title,
+html[data-scheme] .servhub-sider .ant-menu-sub.ant-menu-inline > .ant-menu-item,
+html[data-scheme] .ant-menu-submenu-popup .ant-menu-item,
+html[data-scheme] .ant-menu-submenu-popup .ant-menu-submenu-title {
+  font-size: var(--sv-sider-font-size, 13px) !important;
+}
+html[data-scheme] .servhub-sider .ant-menu-sub.ant-menu-inline > .ant-menu-item,
+html[data-scheme] .servhub-sider .ant-menu-item-group-title,
+html[data-scheme] .ant-menu-submenu-popup .ant-menu-sub > .ant-menu-item {
+  font-size: calc(var(--sv-sider-font-size, 13px) - 1px) !important;
+}
+/* 字号切换时给侧栏文字一个短暂过渡，避免瞬跳（其余过渡保持禁用不变） */
+html[data-scheme] .servhub-sider .ant-menu-item,
+html[data-scheme] .servhub-sider .ant-menu-submenu-title,
+html[data-scheme] .servhub-sider .ant-menu-item-group-title {
+  transition: font-size 120ms ease !important;
+}
