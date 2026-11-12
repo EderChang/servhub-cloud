@@ -66,6 +66,19 @@ html[data-scheme='original'] :is(
   box-shadow: none !important;
   font-weight: 700 !important;
 }
+
+/* Meta 主题：侧栏选中项去掉那层主色阴影。
+ * AntD 给选中菜单项自带 0 2px 8px 的主色投影，在原主题里已经被上面的
+ * box-shadow: none 压掉了，Meta 主题没有这条，于是选中行像一颗浮起的小按钮，
+ * 和扁平侧栏不搭。这里只保留底色与字色，不要阴影。 */
+html[data-scheme='meta'] .servhub-app-layout .servhub-sider :is(
+  .ant-menu-item-selected,
+  .ant-menu-light .ant-menu-item-selected,
+  .ant-menu-submenu-selected > .ant-menu-submenu-title
+),
+html[data-scheme='meta'] .ant-menu-submenu-popup .ant-menu-item-selected {
+  box-shadow: none !important;
+}
 html[data-scheme='original'] :is(
   .servhub-sider .ant-menu-item:hover,
   .servhub-sider .ant-menu-submenu-title:hover,
@@ -247,6 +260,29 @@ html[data-scheme='original'] :is(
   .servhub-brand-logo, .servhub-header, .servhub-sider,
   .ant-layout-header, .ant-layout-sider, .ant-menu-submenu-popup > .ant-menu
 ) { border: 0 !important; }
+
+/* ---------- 原主题：BI 看板卡片保留框线 ----------
+ * 这几张卡（KPI 小卡、图表卡、看板里的 antd 卡片）本来就带 1px 描边，
+ * Meta 主题下一直是有的；原主题的全局清零把描边一并抹掉，只剩一片白卡，
+ * 卡片和画布糊在一起。这里只把这几张卡的描边补回来，颜色/圆角仍用
+ * index.css 里 BI 自己的 --bi-border 与 11px，和 Meta 主题看起来一致；
+ * 表格线、面板内部分隔线不动。 */
+html[data-scheme='original'] .servhub-app-layout :is(.bi-kpi-card, .bi-visual-card),
+html[data-scheme='original'] .servhub-app-layout .bi-dashboard-page .dashboard-widget-shell .ant-card {
+  border: 1px solid var(--bi-border, #e3e6ea) !important;
+}
+
+/* 看板画布同样收成小圆角矩形，和上面那些卡片是一套边：
+ * 原来是直角铺满内容区，四周没有边界，卡片框线补回来之后画布反而显得突兀。
+ * 只加 12px 圆角 + 同色 1px 描边，底色用 --bi-soft（比页面画布浅一档，
+ * 既能看出这是一块面板，又不会把里面的白卡压平），顺便去掉那层径向渐变
+ * ——克制主题里不铺渐变。 */
+html[data-scheme='original'] .servhub-app-layout .bi-dashboard-page {
+  border: 1px solid var(--bi-border, #e3e6ea) !important;
+  border-radius: 12px;
+  background: var(--bi-soft, #f5f6f8);
+  background-image: none;
+}
 
 /* ---------- 勾选框 / 单选框：把方框描边单独画回来 ----------
  * 「未选中」态只有一层 1px 描边，没有任何填充色；上面的全局清零规则把
