@@ -248,6 +248,16 @@ export class NavigationSettingsDto {
   ticketReminderSoundAttachmentId?: string;
 
   @IsOptional()
+  @IsString()
+  @MaxLength(100)
+  callRingtoneSoundAttachmentId?: string;
+
+  @IsOptional()
+  @IsString()
+  @MaxLength(100)
+  callHoldSoundAttachmentId?: string;
+
+  @IsOptional()
   @IsArray()
   @ArrayMaxSize(30)
   @ValidateNested({ each: true })

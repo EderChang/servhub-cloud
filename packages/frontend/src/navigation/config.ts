@@ -82,6 +82,8 @@ export const DEFAULT_NAVIGATION_SETTINGS: NavigationSettings = {
   announcementNotificationSoundAttachmentId: '',
   todoNotificationSoundAttachmentId: '',
   ticketReminderSoundAttachmentId: '',
+  callRingtoneSoundAttachmentId: '',
+  callHoldSoundAttachmentId: '',
   copyright: `© ${new Date().getFullYear()} 客策 ServHub. 保留所有权利。`,
 };
 
@@ -207,6 +209,14 @@ export function normalizeNavigationSettings(
     ticketReminderSoundAttachmentId:
       typeof value?.ticketReminderSoundAttachmentId === 'string'
         ? value.ticketReminderSoundAttachmentId
+        : '',
+    callRingtoneSoundAttachmentId:
+      typeof value?.callRingtoneSoundAttachmentId === 'string'
+        ? value.callRingtoneSoundAttachmentId
+        : '',
+    callHoldSoundAttachmentId:
+      typeof value?.callHoldSoundAttachmentId === 'string'
+        ? value.callHoldSoundAttachmentId
         : '',
     copyright: typeof value?.copyright === 'string' && value.copyright.trim() ? value.copyright : `© ${new Date().getFullYear()} 客策 ServHub. 保留所有权利。`,
   };

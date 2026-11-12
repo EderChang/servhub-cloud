@@ -173,6 +173,8 @@ const DEFAULT_NAVIGATION_SETTINGS: NavigationSettingsDto = {
   announcementNotificationSoundAttachmentId: '',
   todoNotificationSoundAttachmentId: '',
   ticketReminderSoundAttachmentId: '',
+  callRingtoneSoundAttachmentId: '',
+  callHoldSoundAttachmentId: '',
   copyright: PRODUCT_COPYRIGHT,
 };
 
@@ -696,6 +698,8 @@ export class SettingsService {
       announcementNotificationSoundAttachmentId: typeof saved?.announcementNotificationSoundAttachmentId === 'string' ? saved.announcementNotificationSoundAttachmentId : '',
       todoNotificationSoundAttachmentId: typeof saved?.todoNotificationSoundAttachmentId === 'string' ? saved.todoNotificationSoundAttachmentId : '',
       ticketReminderSoundAttachmentId: typeof saved?.ticketReminderSoundAttachmentId === 'string' ? saved.ticketReminderSoundAttachmentId : '',
+      callRingtoneSoundAttachmentId: typeof saved?.callRingtoneSoundAttachmentId === 'string' ? saved.callRingtoneSoundAttachmentId : '',
+      callHoldSoundAttachmentId: typeof saved?.callHoldSoundAttachmentId === 'string' ? saved.callHoldSoundAttachmentId : '',
       copyright: normalizeLegacyText(savedObject.copyright, PRODUCT_COPYRIGHT),
     };
   }
@@ -727,6 +731,8 @@ export class SettingsService {
       announcementNotificationSoundAttachmentId: settings.announcementNotificationSoundAttachmentId ?? '',
       todoNotificationSoundAttachmentId: settings.todoNotificationSoundAttachmentId ?? '',
       ticketReminderSoundAttachmentId: settings.ticketReminderSoundAttachmentId ?? '',
+      callRingtoneSoundAttachmentId: settings.callRingtoneSoundAttachmentId ?? '',
+      callHoldSoundAttachmentId: settings.callHoldSoundAttachmentId ?? '',
       copyright: normalizeLegacyText(settings.copyright, PRODUCT_COPYRIGHT),
     };
     await this.set(NAVIGATION_SETTING_KEY, normalized, 'json');

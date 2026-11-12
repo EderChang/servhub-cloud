@@ -1061,6 +1061,8 @@ export interface NavigationSettings {
   announcementNotificationSoundAttachmentId?: string;
   todoNotificationSoundAttachmentId?: string;
   ticketReminderSoundAttachmentId?: string;
+  callRingtoneSoundAttachmentId?: string;
+  callHoldSoundAttachmentId?: string;
   copyright?: string;
 }
 

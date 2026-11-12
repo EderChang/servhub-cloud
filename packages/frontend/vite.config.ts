@@ -31,6 +31,12 @@ export default defineConfig({
         // 代理流：不要让 vite 提前按 content-length 截断（chunked 转发）
         selfHandleResponse: false,
       },
+      // 通话信令 WebSocket（/ws/call）：与 /api 同 target，需开启 ws 代理
+      '/ws/call': {
+        target: process.env.VITE_API_PROXY ?? 'http://localhost:4000',
+        changeOrigin: true,
+        ws: true,
+      },
     },
   },
   build: {

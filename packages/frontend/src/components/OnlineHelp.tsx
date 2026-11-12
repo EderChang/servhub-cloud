@@ -14,6 +14,7 @@ import {
 import {
   CloseOutlined,
   LeftOutlined,
+  PhoneOutlined,
   SendOutlined,
 } from '@ant-design/icons';
 import { useLocation } from 'react-router-dom';
@@ -22,6 +23,8 @@ import {
   type OnlineColleague,
 } from '../api';
 import { fullName, getAvatarColor, getAvatarText } from '../utils';
+import { useCallStore } from '../stores/call';
+import { hasWebRTCSupport } from '../services/call/webrtcClient';
 
 const { Text, Title } = Typography;
 
@@ -48,6 +51,29 @@ export default function OnlineHelp({ open, onToggle }: OnlineHelpProps) {
   const { token } = theme.useToken();
 
   const currentPath = `${location.pathname}${location.search}`;
+
+  // 通话能力：浏览器不支持（非 HTTPS/无 WebRTC）时隐藏通话按钮，文字求助不受影响
+  const webrtcSupported = hasWebRTCSupport();
+  const callPhase = useCallStore((s) => s.phase);
+  const signalingConnected = useCallStore((s) => s.connected);
+  const startCall = useCallStore((s) => s.startCall);
+  const callBusy = callPhase !== 'idle';
+  const callDisabled = callBusy || !signalingConnected;
+
+  const handleCall = (item: OnlineColleague) => {
+    if (!webrtcSupported) return;
+    if (!signalingConnected) {
+      message.warning('通话服务未连接，请稍后重试');
+      return;
+    }
+    if (callBusy) return;
+    void startCall({
+      userId: item.id,
+      name: fullName(item),
+      avatar: item.avatar,
+    });
+  };
+
 
   const heartbeat = useCallback(async () => {
     if (!navigator.onLine) return;
@@ -220,6 +246,25 @@ export default function OnlineHelp({ open, onToggle }: OnlineHelpProps) {
                       <List.Item
                         style={{ cursor: 'pointer', padding: '10px 8px' }}
                         onClick={() => setSelected(item)}
+                        actions={
+                          webrtcSupported
+                            ? [
+                                <Button
+                                  key={`call-${item.id}`}
+                                  type="text"
+                                  size="small"
+                                  icon={<PhoneOutlined />}
+                                  aria-label={`与 ${fullName(item)} 通话`}
+                                  title={callDisabled ? '通话中或服务未连接' : '发起语音通话'}
+                                  disabled={callDisabled}
+                                  onClick={(event) => {
+                                    event.stopPropagation();
+                                    handleCall(item);
+                                  }}
+                                />,
+                              ]
+                            : undefined
+                        }
                       >
                         <List.Item.Meta
                           avatar={

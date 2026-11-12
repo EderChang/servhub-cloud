@@ -12,14 +12,56 @@ type SoundKey =
   | 'ticketNotificationSoundAttachmentId'
   | 'ticketReminderSoundAttachmentId'
   | 'announcementNotificationSoundAttachmentId'
-  | 'todoNotificationSoundAttachmentId';
+  | 'todoNotificationSoundAttachmentId'
+  | 'callRingtoneSoundAttachmentId'
+  | 'callHoldSoundAttachmentId';
 
-const SOUND_ITEMS: Array<{ key: SoundKey; title: string; description: string }> = [
+interface SoundItem {
+  key: SoundKey;
+  title: string;
+  description: string;
+}
+
+interface SoundGroup {
+  title: string;
+  hint?: string;
+  items: SoundItem[];
+}
+
+const SOUND_GROUPS: SoundGroup[] = [
   {
-    key: 'announcementNotificationSoundAttachmentId',
-    title: '统一通知铃声',
-    description:
-      '所有站内通知统一使用该铃声：公告、工单提醒、工单催办、在线求助、待办下发。未上传时使用系统内置提示音。',
+    title: '通知铃声',
+    items: [
+      {
+        key: 'announcementNotificationSoundAttachmentId',
+        title: '统一通知铃声',
+        description:
+          '公告、工单提醒、工单催办、待办下发。未上传时使用系统内置提示音。',
+      },
+    ],
+  },
+  {
+    title: '电话铃声',
+    hint: '用于内部语音通话与在线求助',
+    items: [
+      {
+        key: 'callRingtoneSoundAttachmentId',
+        title: '呼入等待铃声',
+        description:
+          '来电与呼出等待接听时循环播放，未上传时使用系统默认铃声。',
+      },
+      {
+        key: 'callHoldSoundAttachmentId',
+        title: '呼叫保持提示音',
+        description: '通话被保持/恢复时播放的提示音。',
+      },
+      {
+        key: 'helpNotificationSoundAttachmentId',
+        title: '在线求助提示音',
+        description:
+          '收到同事在线求助时播放，未上传时使用统一通知铃声。',
+      },
+    ],
   },
 ];
 
@@ -130,60 +172,72 @@ export default function NotificationSoundSettingsPanel() {
           </Button>
         </div>
 
-        <Space direction="vertical" size={12} style={{ width: '100%' }}>
-          {SOUND_ITEMS.map((item) => {
-            const attachmentId = config?.[item.key];
-            return (
-              <Card key={item.key} size="small">
-                <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 16, flexWrap: 'wrap' }}>
-                  <div>
-                    <Text strong>{item.title}</Text>
-                    <div><Text type="secondary">{item.description}</Text></div>
-                    <div style={{ marginTop: 4 }}>
-                      <Text type="secondary" style={{ fontSize: 12 }}>
-                        {attachmentId ? '已选择自定义铃声' : '当前使用系统默认提示音'}
-                      </Text>
-                    </div>
-                  </div>
-                  <Space wrap>
-                    <Upload
-                      accept="audio/*"
-                      showUploadList={false}
-                      customRequest={uploadSound(item.key)}
-                    >
-                      <Button icon={<UploadOutlined />} loading={uploadingKey === item.key}>
-                        上传铃声
-                      </Button>
-                    </Upload>
-                    <Button
-                      icon={<PlayCircleOutlined />}
-                      disabled={!attachmentId}
-                      onClick={() => void preview(attachmentId)}
-                    >
-                      试听
-                    </Button>
-                    <Button
-                      danger
-                      icon={<DeleteOutlined />}
-                      disabled={!attachmentId}
-                      onClick={() => setConfig((current) => current ? { ...current, [item.key]: '' } : current)}
-                    >
-                      恢复默认
-                    </Button>
-                  </Space>
-                </div>
-                <UploadTaskList
-                  tasks={uploads.tasksFor(`sound:${item.key}`)}
-                  onCancel={uploads.cancel}
-                  onRetry={uploads.retry}
-                  onKeepWaiting={uploads.keepWaiting}
-                  onDismiss={uploads.dismiss}
-                  compact
-                  style={{ marginTop: 10 }}
-                />
-              </Card>
-            );
-          })}
+        <Space direction="vertical" size={16} style={{ width: '100%' }}>
+          {SOUND_GROUPS.map((group) => (
+            <div key={group.title}>
+              <div style={{ marginBottom: 8 }}>
+                <Text strong style={{ fontSize: 14 }}>{group.title}</Text>
+                {group.hint ? (
+                  <Text type="secondary" style={{ marginLeft: 8, fontSize: 12 }}>{group.hint}</Text>
+                ) : null}
+              </div>
+              <Space direction="vertical" size={12} style={{ width: '100%' }}>
+                {group.items.map((item) => {
+                  const attachmentId = config?.[item.key];
+                  return (
+                    <Card key={item.key} size="small">
+                      <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 16, flexWrap: 'wrap' }}>
+                        <div>
+                          <Text strong>{item.title}</Text>
+                          <div><Text type="secondary">{item.description}</Text></div>
+                          <div style={{ marginTop: 4 }}>
+                            <Text type="secondary" style={{ fontSize: 12 }}>
+                              {attachmentId ? '已选择自定义铃声' : '当前使用系统默认提示音'}
+                            </Text>
+                          </div>
+                        </div>
+                        <Space wrap>
+                          <Upload
+                            accept="audio/*"
+                            showUploadList={false}
+                            customRequest={uploadSound(item.key)}
+                          >
+                            <Button icon={<UploadOutlined />} loading={uploadingKey === item.key}>
+                              上传铃声
+                            </Button>
+                          </Upload>
+                          <Button
+                            icon={<PlayCircleOutlined />}
+                            disabled={!attachmentId}
+                            onClick={() => void preview(attachmentId)}
+                          >
+                            试听
+                          </Button>
+                          <Button
+                            danger
+                            icon={<DeleteOutlined />}
+                            disabled={!attachmentId}
+                            onClick={() => setConfig((current) => current ? { ...current, [item.key]: '' } : current)}
+                          >
+                            恢复默认
+                          </Button>
+                        </Space>
+                      </div>
+                      <UploadTaskList
+                        tasks={uploads.tasksFor(`sound:${item.key}`)}
+                        onCancel={uploads.cancel}
+                        onRetry={uploads.retry}
+                        onKeepWaiting={uploads.keepWaiting}
+                        onDismiss={uploads.dismiss}
+                        compact
+                        style={{ marginTop: 10 }}
+                      />
+                    </Card>
+                  );
+                })}
+              </Space>
+            </div>
+          ))}
         </Space>
       </div>
     </Spin>
