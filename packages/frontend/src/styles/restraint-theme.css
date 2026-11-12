@@ -219,19 +219,24 @@ html[data-scheme='original'] .wb-note--blue {
    * 通配符覆盖项目手写 CSS；下方高特异性组覆盖带 !important 的旧规则。
    * 输入类 / 轮廓按钮由 :not() 排除，沿用 AntD 自身的单层 1px 描边，
    * 避免 wrapper 与内层 input 各画一圈形成「双重边框绘制」。
+   * 勾选框 / 单选框的方框也必须排除：「未选中」没有任何填充色，
+   * 方框描边是它唯一的视觉载体，清掉就等于把它从页面上抹掉
+   * （登录页「我已阅读并同意…」曾因此完全看不见控件）。
    * 伪元素（勾选勾、菜单箭头等由 border 绘制的功能图形）不在作用域内，保持可用。 */
 html[data-scheme='original'] *:not(
   .ant-input, .ant-input-affix-wrapper, .ant-input-number,
   .ant-input-number-input, .ant-select-selector, .ant-picker,
   .ant-mentions, .ant-btn-default, .ant-btn-variant-outlined,
-  .ant-input-group-addon, .ant-upload-select
+  .ant-input-group-addon, .ant-upload-select,
+  .ant-checkbox-inner, .ant-radio-inner,
+  .ant-tree-checkbox-inner, .ant-tree-radio-inner
 ) { border: 0 !important; }
 html[data-scheme='original'] :is(
   .ant-card, .ant-card-head, .ant-card-body, .servhub-card,
   .servhub-stat-card, .servhub-stat-card-clickable, .wb-card, .wb-hero, .wb-note,
   .ant-table, .ant-table-container, .ant-table-thead > tr > th,
   .ant-table-tbody > tr > td,
-  .ant-tag, .ant-checkbox-inner, .ant-radio-inner, .ant-switch,
+  .ant-tag, .ant-switch,
   .ant-modal-content, .ant-modal-header, .ant-modal-footer,
   .ant-drawer-content, .ant-drawer-header, .ant-dropdown-menu,
   .ant-popover-inner, .ant-notification-notice, .ant-segmented,
@@ -242,6 +247,49 @@ html[data-scheme='original'] :is(
   .servhub-brand-logo, .servhub-header, .servhub-sider,
   .ant-layout-header, .ant-layout-sider, .ant-menu-submenu-popup > .ant-menu
 ) { border: 0 !important; }
+
+/* ---------- 勾选框 / 单选框：把方框描边单独画回来 ----------
+ * 「未选中」态只有一层 1px 描边，没有任何填充色；上面的全局清零规则把
+ * 这层描边去掉后，白底页面上的勾选框就是一个看不见的透明小方块，
+ * 用户既看不到控件也不知道点哪里。这里显式补一条描边，并要求
+ * 选择器特异性高于全局清零，避免被再次覆盖。
+ * 选中态由 AntD 用主色填充，必须一并覆盖：否则基础描边会把勾选框
+ * 按回白底，白色对勾落在白底上同样看不见。 */
+html[data-scheme='original'] :is(
+  .ant-checkbox-inner, .ant-radio-inner,
+  .ant-tree-checkbox-inner, .ant-tree-radio-inner
+) {
+  border: 1px solid var(--sv-ramp-6) !important;
+  background-color: var(--sv-ramp-0) !important;
+}
+html[data-scheme='original'] :is(
+  .ant-checkbox-checked, .ant-checkbox-indeterminate
+) .ant-checkbox-inner,
+html[data-scheme='original'] :is(
+  .ant-tree-checkbox-checked
+) .ant-tree-checkbox-inner {
+  border-color: var(--servhub-primary) !important;
+  background-color: var(--servhub-primary) !important;
+}
+html[data-scheme='original'] .ant-radio-checked .ant-radio-inner,
+html[data-scheme='original'] .ant-tree-radio-checked .ant-tree-radio-inner {
+  border-color: var(--servhub-primary) !important;
+  background-color: var(--sv-ramp-0) !important;
+}
+/* 悬停：描边加深一档，给出「这里可以点」的反馈 */
+html[data-scheme='original'] :is(
+  .ant-checkbox-wrapper:hover, .ant-checkbox:hover
+) .ant-checkbox-inner,
+html[data-scheme='original'] .ant-radio-wrapper:hover .ant-radio-inner {
+  border-color: var(--servhub-primary) !important;
+}
+/* 禁用态不跟随主色，退回中性灰，避免看起来仍可交互 */
+html[data-scheme='original'] :is(
+  .ant-checkbox-disabled, .ant-radio-disabled
+) :is(.ant-checkbox-inner, .ant-radio-inner) {
+  border-color: var(--sv-ramp-5) !important;
+  background-color: var(--sv-layer-inset) !important;
+}
 
 /* ---------- 蓝色收敛：主按钮 / 链接下划线 / 极少数小图标 ---------- */
 html[data-scheme='original'] :is(.servhub-status-info, .ant-tag-blue, .ant-tag-processing) {
@@ -553,8 +601,20 @@ html[data-scheme='original'] :is(
   .servhub-sider, .ant-layout-sider, .servhub-sider-drawer
 ) { background: var(--servhub-sidebar) !important; }
 html[data-scheme='original'] :is(
-  .servhub-header, .ant-layout-header, .ant-tabs-nav, .ant-tabs-nav-wrap
+  .servhub-header, .ant-layout-header, .page-tabs .ant-tabs-nav, .page-tabs .ant-tabs-nav-wrap
 ) { background: var(--sv-layer-panel) !important; }
+
+/* 内容区里的页签（设置页「导航与页面」、人事各分区、看板……）不跟着刷白：
+ * 它们不是页面框架的一部分，而是内容的一部分。原先把 .ant-tabs-nav 一并
+ * 刷成面板色，在灰色画布上就浮出一条与内容无关的白带；白带下还压着 AntD
+ * 写死的 16px 透明外边距，进一步把白带和下方面板割成两段，看起来像一条缝。
+ * 这里让内容区页签回归画布，并把页签条与面板之间的间距给足、不再用 16px。 */
+html[data-scheme='original'] :is(
+  .servhub-content .ant-tabs-nav, .servhub-content .ant-tabs-nav-wrap
+) { background: transparent !important; }
+.servhub-content .ant-tabs > .ant-tabs-nav {
+  margin-bottom: 20px !important;
+}
 
 /* 3 级：卡片 / 浮层 —— 最表层，靠明度从画布上「浮」出来 */
 html[data-scheme='original'] :is(

@@ -25,8 +25,11 @@
       })();
     </script>
     <style>
-      html,body{margin:0;min-height:100%;background:#f5f6f8}
-      #app-boot-splash{position:fixed;inset:0;z-index:2147483647;display:grid;place-items:center;padding:24px;color:#1f2329;background:#f5f6f8;font-family:-apple-system,BlinkMacSystemFont,"PingFang SC","Microsoft YaHei",sans-serif;transition:opacity .38s ease,visibility .38s ease}
+      /* 字体栈与 src/styles/design-tokens.css 的 --servhub-font-sans 完全一致：
+         macOS 苹方-简、Windows 微软雅黑；不写 -apple-system / BlinkMacSystemFont，
+         否则首屏英文数字走 SF、中文走苹方，与进入应用后的渲染不一致。 */
+      html,body{margin:0;min-height:100%;background:#f5f6f8;font-family:"PingFang SC","Microsoft YaHei","微软雅黑","Noto Sans CJK SC","Source Han Sans SC","Hiragino Sans GB","Heiti SC",Arial,sans-serif;-webkit-font-smoothing:antialiased;-moz-osx-font-smoothing:grayscale}
+      #app-boot-splash{position:fixed;inset:0;z-index:2147483647;display:grid;place-items:center;padding:24px;color:#1f2329;background:#f5f6f8;font-family:inherit;transition:opacity .38s ease,visibility .38s ease}
       #app-boot-splash.is-handing-off{opacity:0;visibility:hidden;pointer-events:none}
       .boot-card{width:min(360px,100%);overflow:hidden;border:1px solid #e6e8ec;border-radius:12px;background:#fff;box-shadow:0 1px 2px rgba(16,24,40,.04),0 18px 44px -18px rgba(16,24,40,.18)}
       .boot-head{display:flex;align-items:center;gap:10px;padding:16px 18px 14px}
