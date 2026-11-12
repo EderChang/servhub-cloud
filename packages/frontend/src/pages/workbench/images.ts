@@ -15,12 +15,41 @@ export async function compressImage(
   const bitmap = await createImageBitmap(file);
   try {
     const ratio = Math.min(1, maxSize / Math.max(bitmap.width, bitmap.height));
+    const targetW = Math.max(1, Math.round(bitmap.width * ratio));
+    const targetH = Math.max(1, Math.round(bitmap.height * ratio));
+
+    // 大图（如手机原图 1672×2508）一次性硬缩到小尺寸容易产生锯齿：
+    // 先逐级减半缩到接近目标尺寸（每次跨度不超过 2 倍），最后一步再精缩到位。
+    let source: CanvasImageSource = bitmap;
+    let srcW = bitmap.width;
+    let srcH = bitmap.height;
+    let step: HTMLCanvasElement | null = null;
+    while (srcW > targetW * 2 && srcH > targetH * 2) {
+      const nextW = Math.max(targetW, Math.round(srcW / 2));
+      const nextH = Math.max(targetH, Math.round(srcH / 2));
+      const half = document.createElement('canvas');
+      half.width = nextW;
+      half.height = nextH;
+      const halfCtx = half.getContext('2d');
+      if (!halfCtx) break;
+      halfCtx.imageSmoothingEnabled = true;
+      halfCtx.imageSmoothingQuality = 'high';
+      halfCtx.drawImage(source, 0, 0, nextW, nextH);
+      step = half;
+      source = half;
+      srcW = nextW;
+      srcH = nextH;
+    }
+
     const canvas = document.createElement('canvas');
-    canvas.width = Math.max(1, Math.round(bitmap.width * ratio));
-    canvas.height = Math.max(1, Math.round(bitmap.height * ratio));
+    canvas.width = targetW;
+    canvas.height = targetH;
     const context = canvas.getContext('2d');
     if (!context) throw new Error('当前浏览器无法处理图片');
-    context.drawImage(bitmap, 0, 0, canvas.width, canvas.height);
+    context.imageSmoothingEnabled = true;
+    context.imageSmoothingQuality = 'high';
+    context.drawImage(source, 0, 0, targetW, targetH);
+    step = null; // 临时画布交给 GC
 
     let nextQuality = quality;
     let image = canvas.toDataURL('image/jpeg', nextQuality);

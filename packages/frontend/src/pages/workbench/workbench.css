@@ -118,12 +118,18 @@
   align-items: center;
   justify-content: space-between;
   gap: 24px;
-  padding: 0 0 11px;
+  /* 上下留白对称：内容（头像+问候语）在横幅内垂直居中，不再整体贴住上沿 */
+  padding: 8px 0;
   /* 头像 + 问候语高度稳定：异步 profile 到达时不会把整页往下顶 */
   min-height: 68px;
   background: none;
   border: none;
   box-shadow: none;
+}
+/* antd Upload 外层是 inline 行盒，内部 56px 方形头像下会多出约 6px 行高空隙，
+   导致头像在横幅里整体偏上；行高归零让 wrapper 高度收紧到头像实际尺寸 */
+.wb-hero .ant-upload-wrapper {
+  line-height: 0;
 }
 .wb-hero__main {
   flex: 1;

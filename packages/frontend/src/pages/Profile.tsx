@@ -47,7 +47,7 @@ export default function Profile() {
         <div style={{ display: 'flex', alignItems: 'center', gap: 24, marginBottom: 24 }}>
           <AvatarUploader
             avatar={user?.avatar ?? null}
-            gender={user?.gender ?? null}
+            userId={user?.id ?? null}
             name={fullName(user) || user?.username || ''}
             size={80}
           />

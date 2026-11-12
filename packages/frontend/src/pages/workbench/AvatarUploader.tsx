@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react';
 import { Dropdown, Upload, message } from 'antd';
 import { CameraOutlined, DeleteOutlined, UserOutlined } from '@ant-design/icons';
+import ImgCrop from 'antd-img-crop';
 import { workbenchApi } from '../../api';
 import { useAuthStore } from '../../stores/auth';
 import { resolveAvatar } from '../../utils/defaultAvatar';
@@ -8,8 +9,8 @@ import { compressImage } from './images';
 
 interface AvatarUploaderProps {
   avatar?: string | null;
-  /** 用户性别（来自 /auth/me）；仅在无自定义头像时用于选择默认图 */
-  gender?: string | null;
+  /** 用户 ID：无自定义头像时用于稳定随机分配内置默认图 */
+  userId?: string | null;
   name: string;
   size?: number;
   editable?: boolean;
@@ -17,13 +18,13 @@ interface AvatarUploaderProps {
 }
 
 /**
- * 头像：没有自定义头像时按性别显示内置默认图；性别未知则显示通用人形图标
- * （不用姓名首字，避免不礼貌的观感，也不靠姓名猜性别）。
- * 点击可直接上传新头像，右键菜单可查看/清除。
+ * 头像：没有自定义头像时按 userId 稳定随机显示内置默认图；ID 未知则显示通用人形图标
+ * （不用姓名首字，避免不礼貌的观感）。
+ * 点击上传会先弹出 1:1 裁剪弹窗，确认后才进入保存链路；右键菜单可查看/清除。
  */
 export default function AvatarUploader({
   avatar,
-  gender,
+  userId,
   name,
   size = 64,
   editable = true,
@@ -41,7 +42,7 @@ export default function AvatarUploader({
 
   // current 仅代表「用户已上传的自定义头像」，不把内置默认图混进来，
   // 以免清除菜单、上传回写等逻辑误把默认图当成用户上传内容。
-  const displaySrc = resolveAvatar({ avatar: current, gender });
+  const displaySrc = resolveAvatar({ avatar: current, userId });
 
   const save = async (next: string | null) => {
     setSaving(true);
@@ -61,7 +62,9 @@ export default function AvatarUploader({
 
   const beforeUpload = async (file: File) => {
     try {
-      const image = await compressImage(file, { maxSize: 320, maxLength: 300_000 });
+      // 裁剪弹窗输出的是原始分辨率的方形图，这里高质量重采样到 512×512：
+      // 显示尺寸最大 80px，512px 在各处高分屏渲染都足够，避免旧版 320px 的锯齿感。
+      const image = await compressImage(file, { maxSize: 512, maxLength: 400_000, quality: 0.9 });
       await save(image);
     } catch (error) {
       message.error(error instanceof Error ? error.message : '图片处理失败');
@@ -102,9 +105,19 @@ export default function AvatarUploader({
           : [],
       }}
     >
-      <Upload accept="image/png,image/jpeg,image/webp" showUploadList={false} beforeUpload={beforeUpload}>
-        {body}
-      </Upload>
+      <ImgCrop
+        aspect={1}
+        quality={0.92}
+        maxZoom={3}
+        rotationSlider
+        modalTitle="裁剪头像"
+        modalOk="确定"
+        modalCancel="取消"
+      >
+        <Upload accept="image/png,image/jpeg,image/webp" showUploadList={false} beforeUpload={beforeUpload}>
+          {body}
+        </Upload>
+      </ImgCrop>
     </Dropdown>
   );
 }
