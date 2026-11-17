@@ -191,7 +191,7 @@
       </div>
       <div class="field">
         <label>嵌入代理端口</label>
-        <input type="number" id="embedPort" value="4100" />
+        <input type="number" id="embedPort" value="8091" />
         <div class="extra">iframe 嵌入第三方页面时使用，一般不用改</div>
       </div>
     </div>
@@ -305,8 +305,13 @@ async function recheck() {
       </div>`).join('') + `
       <div class="check-item">
         <span class="dot ${env.portsFree['8090'] ? 'ok' : 'err'}"></span>
-        <span>端口 8090</span>
+        <span>网站端口 8090</span>
         <span class="val">${env.portsFree['8090'] ? '可用' : '被占用'}</span>
+      </div>
+      <div class="check-item">
+        <span class="dot ${env.portsFree['8091'] ? 'ok' : 'err'}"></span>
+        <span>嵌入代理端口 8091</span>
+        <span class="val">${env.portsFree['8091'] ? '可用' : '被占用'}</span>
       </div>`;
 
     $('installedAlert').innerHTML = env.installed

@@ -80,15 +80,15 @@ sudo systemctl daemon-reload && sudo systemctl restart docker
 
 ### 2.1 拉取项目代码
 ```bash
-# 方式 A：从 Gitee 私有仓库克隆（在 Git 提示中输入用户名和私人令牌）
-bash -c 'git clone https://gitee.com/xelloss-zhanggangan/sverhub.git sverhub && cd sverhub && chmod +x deploy.sh && ./deploy.sh --setup'
+# 方式 A：从 Gitee 克隆（仓库已公开，无需凭据）
+bash -c 'git clone https://gitee.com/xelloss-zhanggangan/servhub-cloud.git servhub && cd servhub && chmod +x deploy.sh && ./deploy.sh --setup'
 
 # 或分步执行
-git clone https://gitee.com/xelloss-zhanggangan/sverhub.git
-cd sverhub
+git clone https://gitee.com/xelloss-zhanggangan/servhub-cloud.git
+cd servhub
 
 # 方式 B：从本地上传（scp / rsync / 宝塔文件管理上传 zip）
-# scp -P 22 ./sverhub.zip user@server:/opt/ && unzip sverhub.zip
+# scp -P 22 ./servhub.zip user@server:/opt/ && unzip servhub.zip
 ```
 
 ### 2.2 配置生产环境变量（**必做，否则启动失败**）
@@ -157,7 +157,7 @@ ADMIN_EMAIL=admin@example.com
 
 #### 标准部署（内存 >= 2 GB）：
 ```bash
-cd sverhub
+cd servhub
 # 首次会自动构建镜像，大约 5~15 分钟（取决于服务器网络）
 docker compose --env-file .env.production up -d --build
 
@@ -187,7 +187,7 @@ servhub_frontend      servhub-frontend:local   running  ...   0.0.0.0:8090->80/t
 ### 3.1 服务启停与状态
 ```bash
 # 进入项目目录后执行
-cd /opt/sverhub
+cd /opt/servhub
 
 # 查看服务状态
 docker compose --env-file .env.production ps
@@ -211,7 +211,7 @@ docker compose --env-file .env.production down -v
 
 ### 3.2 代码更新后重新部署
 ```bash
-cd /opt/sverhub
+cd /opt/servhub
 
 # 1. 拉取最新代码
 git pull origin main
@@ -271,27 +271,27 @@ docker compose --env-file .env.production exec frontend sh
 ### 4.1 自动每日备份（推荐添加到 crontab）
 ```bash
 # 创建备份脚本
-cat > /opt/sverhub/backup.sh <<'EOF'
+cat > /opt/servhub/backup.sh <<'EOF'
 #!/bin/bash
-BACKUP_DIR="/opt/sverhub/backups"
+BACKUP_DIR="/opt/servhub/backups"
 DATE=$(date +%Y%m%d_%H%M%S)
 mkdir -p $BACKUP_DIR
 
 # 1. 备份 PostgreSQL 数据库（SQL 文件 + GZIP 压缩）
-cd /opt/sverhub
+cd /opt/servhub
 docker compose --env-file .env.production exec -T db \
   pg_dump -U servhub servhub_system \
   | gzip > $BACKUP_DIR/servhub_db_$DATE.sql.gz
 
 # 2. 备份上传文件（附件/头像/OCR识别图等）
 docker run --rm \
-  -v sverhub_uploads:/data \
+  -v servhub_uploads:/data \
   -v $BACKUP_DIR:/backup \
   alpine tar czf /backup/servhub_uploads_$DATE.tar.gz -C /data .
 
 # 3. 备份授权配置
 docker run --rm \
-  -v sverhub_license_data:/data \
+  -v servhub_license_data:/data \
   -v $BACKUP_DIR:/backup \
   alpine tar czf /backup/servhub_license_$DATE.tar.gz -C /data .
 
@@ -300,19 +300,19 @@ find $BACKUP_DIR -type f -mtime +30 -delete
 
 echo "[$DATE] Backup completed"
 EOF
-chmod +x /opt/sverhub/backup.sh
+chmod +x /opt/servhub/backup.sh
 
 # 加入 crontab 每天凌晨 2:30 自动备份
 crontab -e
 # 添加这一行：
-30 2 * * * /opt/sverhub/backup.sh >> /opt/sverhub/backups/backup.log 2>&1
+30 2 * * * /opt/servhub/backup.sh >> /opt/servhub/backups/backup.log 2>&1
 ```
 
 ### 4.2 手动备份
 ```bash
 # 立即备份一次
-/opt/sverhub/backup.sh
-ls -lh /opt/sverhub/backups/
+/opt/servhub/backup.sh
+ls -lh /opt/servhub/backups/
 ```
 
 ### 4.3 恢复数据库（从 SQL 文件）
@@ -322,7 +322,7 @@ ls -lh /opt/sverhub/backups/
 docker compose --env-file .env.production stop backend embed-proxy
 
 # 解压并恢复 SQL
-gunzip -c /opt/sverhub/backups/servhub_db_YYYYMMDD_HHMMSS.sql.gz \
+gunzip -c /opt/servhub/backups/servhub_db_YYYYMMDD_HHMMSS.sql.gz \
   | docker compose --env-file .env.production exec -T db \
       psql -U servhub servhub_system
 
@@ -334,16 +334,16 @@ docker compose --env-file .env.production start backend embed-proxy
 ```bash
 # ========== 在旧服务器上执行 ==========
 # 1. 打包数据库 + 上传文件
-/opt/sverhub/backup.sh
-ls -lh /opt/sverhub/backups/   # 记住最新的三个文件名
+/opt/servhub/backup.sh
+ls -lh /opt/servhub/backups/   # 记住最新的三个文件名
 # 2. 下载到本地（或直接 rsync 到新服务器）
-# scp -P 22 root@old-server:/opt/sverhub/backups/*.gz ./
+# scp -P 22 root@old-server:/opt/servhub/backups/*.gz ./
 
 # ========== 在新服务器上执行 ==========
 # 1. 按本文 "一、前置准备" 装好 Docker
 # 2. 克隆代码并配置 .env.production（密码等可以沿用旧的）
-git clone https://gitee.com/xelloss-zhanggangan/sverhub.git
-cd sverhub && cp .env.example .env.production
+git clone https://gitee.com/xelloss-zhanggangan/servhub-cloud.git
+cd servhub && cp .env.example .env.production
 # 编辑 .env.production 填入之前的配置（POSTGRES_PASSWORD 必须和旧库一致）
 # 3. 先只启动 db，准备恢复
 docker compose --env-file .env.production up -d db
@@ -351,10 +351,10 @@ sleep 15
 # 4. 恢复数据库 + 上传文件 + 授权数据
 gunzip -c servhub_db_*.sql.gz \
   | docker compose --env-file .env.production exec -T db psql -U servhub servhub_system
-docker run --rm -v sverhub_uploads:/data -v $(pwd):/backup alpine \
+docker run --rm -v servhub_uploads:/data -v $(pwd):/backup alpine \
   tar xzf /backup/servhub_uploads_*.tar.gz -C /data
-docker run --rm -v sverhub_license_data:/data -v $(pwd):/backup alpine \
-  tar xzf /backup/sverhub_license_*.tar.gz -C /data
+docker run --rm -v servhub_license_data:/data -v $(pwd):/backup alpine \
+  tar xzf /backup/servhub_license_*.tar.gz -C /data
 # 5. 完整启动所有服务
 docker compose --env-file .env.production up -d --build
 ```
@@ -474,34 +474,34 @@ docker compose --env-file .env.production up -d    # 会自动重建端口映射
 ```
 
 ### Q7. 下载向导脚本时返回 `curl: (22) The requested URL returned error: 403`？
-**原因**：仓库是私有仓库，未认证的 raw 地址会返回 403。不要把 Token 拼进 URL。
+**原因**：多为网络受限或镜像地址写错。仓库已公开，raw 地址可以直接访问；若仍 403，请检查服务器出网策略。不要把 Token 拼进 URL。
 
 **解决：永远不要用 raw 直链下载**，直接用下面两条之一（任选一条复制到服务器粘贴即可）：
 
 ```bash
 # 方案 A · 最稳：git clone（推荐）
-WIZARD_PORT=8088 INSTALL_DIR=/opt/sverhub bash -c '
+WIZARD_PORT=8088 INSTALL_DIR=/opt/servhub bash -c '
   set -e
   command -v git >/dev/null 2>&1 || (apt-get update -qq && apt-get install -y -qq git 2>/dev/null || yum install -y -q git 2>/dev/null)
   mkdir -p "$(dirname "$INSTALL_DIR")"
-  [ ! -d "$INSTALL_DIR" ] && git clone --depth 20 "https://gitee.com/xelloss-zhanggangan/sverhub.git" "$INSTALL_DIR"
+  [ ! -d "$INSTALL_DIR" ] && git clone --depth 20 "https://gitee.com/xelloss-zhanggangan/servhub-cloud.git" "$INSTALL_DIR"
   cd "$INSTALL_DIR" && chmod +x setup-wizard.sh deploy.sh && exec ./setup-wizard.sh
 '
 ```
 
 ```bash
-# 私有仓库不要使用未认证 Contents API。完整安全认证流程见：
-# docs/ServHub-私有仓库安装与故障排查手册.md
+# 仓库已公开，Contents API 可直接访问。完整安装与排障流程见：
+# docs/ServHub-安装更新与运维手册.html
 ```
 
 ### Q8. 服务器完全无法访问 gitee.com（内网 / 公司防火墙 / DNS 被污染）？
 三种方式任选：
-- **A. 本地 scp/rsync 推过去**：在你自己的 macOS/Windows 电脑上 `git clone` 好项目（macOS 本机用上面方案 A/B 都能下载），然后 `scp -P 22 -r ./sverhub root@服务器IP:/opt/`
-- **B. 宝塔上传 zip**：把项目打成 zip，宝塔面板「文件 → 上传 → 解压到 /opt/sverhub」，然后在宝塔终端 `cd /opt/sverhub && chmod +x setup-wizard.sh && ./setup-wizard.sh`
-- **C. 宝塔 Git 插件**：在宝塔软件商店装「Git 管理」，URL 填 `https://gitee.com/xelloss-zhanggangan/sverhub.git`，路径选 `/opt/sverhub`，拉完在终端跑脚本。
+- **A. 本地 scp/rsync 推过去**：在你自己的 macOS/Windows 电脑上 `git clone` 好项目（macOS 本机用上面方案 A/B 都能下载），然后 `scp -P 22 -r ./servhub root@服务器IP:/opt/`
+- **B. 宝塔上传 zip**：把项目打成 zip，宝塔面板「文件 → 上传 → 解压到 /opt/servhub」，然后在宝塔终端 `cd /opt/servhub && chmod +x setup-wizard.sh && ./setup-wizard.sh`
+- **C. 宝塔 Git 插件**：在宝塔软件商店装「Git 管理」，URL 填 `https://gitee.com/xelloss-zhanggangan/servhub-cloud.git`，路径选 `/opt/servhub`，拉完在终端跑脚本。
 
 ### Q9. 启动向导时报 `unsupported shim version (3): not implemented` / `failed to start shim`？
-**根因**：服务器上装的是 Ubuntu 自带的 `docker.io`（Docker 20.10 甚至更早），对应 containerd 1.5.x，不认识 containerd shim v3 API。setup-wizard 容器里的 docker CLI 会通过 `/var/run/docker.sock` 去控宿主机 daemon，宿主机旧 containerd 收到新 spec 直接报错。注意：仅把 setup-wizard 基础镜像从 docker:27→docker:20-cli 降级**不一定够**——即使向导容器能起来，当你在向导页面点"一键部署"的那一刻，容器内 docker CLI 调 `docker compose up` 拉 sverhub 的 4 个业务容器，还是会向宿主机旧 containerd 发 shim v3 请求，还是会炸。
+**根因**：服务器上装的是 Ubuntu 自带的 `docker.io`（Docker 20.10 甚至更早），对应 containerd 1.5.x，不认识 containerd shim v3 API。setup-wizard 容器里的 docker CLI 会通过 `/var/run/docker.sock` 去控宿主机 daemon，宿主机旧 containerd 收到新 spec 直接报错。注意：仅把 setup-wizard 基础镜像从 docker:27→docker:20-cli 降级**不一定够**——即使向导容器能起来，当你在向导页面点"一键部署"的那一刻，容器内 docker CLI 调 `docker compose up` 拉 ServHub 的 4 个业务容器，还是会向宿主机旧 containerd 发 shim v3 请求，还是会炸。
 
 **三条修复路径任选（优先方案 A · 原生模式，最快最稳；其次方案 C · 升级 Docker，一劳永逸）：**
 
@@ -509,25 +509,25 @@ WIZARD_PORT=8088 INSTALL_DIR=/opt/sverhub bash -c '
 
   如果你服务器上还没 clone 项目 → 直接跑 10.1 的第 1 条 + 一键命令（RUN_NATIVE 已加在最前面）：
   ```bash
-  RUN_NATIVE=1 WIZARD_PORT=8088 INSTALL_DIR=/opt/sverhub bash -c '
+  RUN_NATIVE=1 WIZARD_PORT=8088 INSTALL_DIR=/opt/servhub bash -c '
     set -e
     command -v git >/dev/null 2>&1 || (apt-get update -qq && apt-get install -y -qq git 2>/dev/null || yum install -y -q git 2>/dev/null)
     mkdir -p "$(dirname "$INSTALL_DIR")"
     if [ ! -d "$INSTALL_DIR" ]; then
-      git clone --depth 20 "https://gitee.com/xelloss-zhanggangan/sverhub.git" "$INSTALL_DIR"
+      git clone --depth 20 "https://gitee.com/xelloss-zhanggangan/servhub-cloud.git" "$INSTALL_DIR"
     else
       cd "$INSTALL_DIR"
-      git remote set-url origin "https://gitee.com/xelloss-zhanggangan/sverhub.git" 2>/dev/null || true
+      git remote set-url origin "https://gitee.com/xelloss-zhanggangan/servhub-cloud.git" 2>/dev/null || true
       git pull origin main
     fi
     cd "$INSTALL_DIR" && chmod +x setup-wizard.sh deploy.sh && exec ./setup-wizard.sh
   '
   ```
 
-  如果你服务器上 `/opt/sverhub` 已经有代码了 → 直接加 RUN_NATIVE=1 重跑：
+  如果你服务器上 `/opt/servhub` 已经有代码了 → 直接加 RUN_NATIVE=1 重跑：
   ```bash
-  cd /opt/sverhub
-  git remote set-url origin "https://gitee.com/xelloss-zhanggangan/sverhub.git"
+  cd /opt/servhub
+  git remote set-url origin "https://gitee.com/xelloss-zhanggangan/servhub-cloud.git"
   git pull origin main
   # 关旧的 wizard 容器（开着也不影响，RUN_NATIVE=1就不会走容器）
   RUN_NATIVE=1 WIZARD_PORT=8088 ./setup-wizard.sh
@@ -541,8 +541,8 @@ WIZARD_PORT=8088 INSTALL_DIR=/opt/sverhub bash -c '
 
 - **方案 B · 临时绕过（有概率失败：已验证部分机器还会炸在"一键部署"阶段）**：setup-wizard 基础镜像已经从 docker:27-cli 降级为 docker:20-cli，而且脚本顶部还新增了 "一键部署"阶段的报错引导。如果 `RUN_NATIVE=1` 你不想用，至少做完整步骤：
   ```bash
-  cd /opt/sverhub
-  git remote set-url origin "https://gitee.com/xelloss-zhanggangan/sverhub.git"
+  cd /opt/servhub
+  git remote set-url origin "https://gitee.com/xelloss-zhanggangan/servhub-cloud.git"
   git pull origin main
   docker rmi -f servhub-setup-wizard:local 2>/dev/null || true
   docker rm -f servhub-wizard 2>/dev/null || true
@@ -561,7 +561,7 @@ WIZARD_PORT=8088 INSTALL_DIR=/opt/sverhub bash -c '
 
 - **方案 D · 纯命令行直出 .env.production 生成器（极端绕开：向导都不想起，只想生成文件然后 docker compose up）**：如果你完全不想碰向导容器/原生进程，只想手填一个最小可用的 .env.production，直接拿 Q10 "我就想手动填 .env.production，给我一份模板"，按项目根目录的 `.env.example` 改值后执行：
   ```bash
-  cd /opt/sverhub
+  cd /opt/servhub
   cp .env.example .env.production
   vi .env.production  # 按注释填完保存
   docker compose --env-file .env.production up -d --build
@@ -619,8 +619,8 @@ WIZARD_PORT=8088 INSTALL_DIR=/opt/sverhub bash -c '
 
 ```bash
 # 1. 克隆 + 配置（8 个必填变量）
-git clone https://gitee.com/xelloss-zhanggangan/sverhub.git
-cd sverhub && cp .env.example .env.production && vim .env.production
+git clone https://gitee.com/xelloss-zhanggangan/servhub-cloud.git
+cd servhub && cp .env.example .env.production && vim .env.production
 
 # 2. 一键构建启动
 docker compose --env-file .env.production up -d --build
@@ -641,46 +641,46 @@ docker compose --env-file .env.production logs -f --tail=20
 
 ### 10.1 一条命令启动向导（3 条任选，推荐第 1 条 git clone 最稳）
 
-> ⚠️ **关于 `curl: (22) 403`：** 仓库是私有仓库，未认证 raw 地址会返回 403。
+> ⚠️ **关于 `curl: (22) 403`：** 多为网络策略或镜像地址问题，仓库本身是公开的。
 > 请使用 Git HTTPS 凭据提示或临时内存缓存，不要把 Token 拼进 URL。
 
 ```bash
-# ⭐【第 1 条 · 推荐】完成 Git 私有仓库认证后 clone + 启动向导
-#    做的事：自动装 git → HTTPS 克隆私有仓库 → 启动向导容器
-WIZARD_PORT=8088 INSTALL_DIR=/opt/sverhub bash -c '
+# ⭐【第 1 条 · 推荐】clone 仓库 + 启动向导
+#    做的事：自动装 git → HTTPS 克隆仓库 → 启动向导容器
+WIZARD_PORT=8088 INSTALL_DIR=/opt/servhub bash -c '
   set -e
   command -v git >/dev/null 2>&1 || (apt-get update -qq && apt-get install -y -qq git 2>/dev/null || yum install -y -q git 2>/dev/null)
   mkdir -p "$(dirname "$INSTALL_DIR")"
   if [ ! -d "$INSTALL_DIR" ]; then
-    git clone --depth 20 "https://gitee.com/xelloss-zhanggangan/sverhub.git" "$INSTALL_DIR"
+    git clone --depth 20 "https://gitee.com/xelloss-zhanggangan/servhub-cloud.git" "$INSTALL_DIR"
   fi
   cd "$INSTALL_DIR" && chmod +x setup-wizard.sh deploy.sh && exec ./setup-wizard.sh
 '
 ```
 
 ```bash
-# 私有仓库不提供未认证纯 curl 安装方式。
-# 请使用 docs/ServHub-私有仓库安装与故障排查手册.md 中的临时凭据缓存方案。
+# 仓库已公开，直接 git clone 即可，不需要纯 curl 安装方式。
+# 如果必须走 curl，请见 docs/ServHub-安装更新与运维手册.html 的说明。
 ```
 
 ```bash
 # 【第 3 条 · 宝塔面板 / 纯离线】把 setup-wizard.sh 通过宝塔「文件」上传到服务器后执行
 # 本地先下载好脚本（macOS/Windows 本机执行这一条）：
 #   curl -fsSL -L \
-#     "https://gitee.com/api/v5/repos/xelloss-zhanggangan/sverhub/contents/setup-wizard.sh?ref=main" \
+#     "https://gitee.com/api/v5/repos/xelloss-zhanggangan/servhub-cloud/contents/setup-wizard.sh?ref=main" \
 #     | python3 -c "import sys,json,base64; open('setup-wizard.sh','wb').write(base64.b64decode(json.load(sys.stdin)['content']))"
 chmod +x ./setup-wizard.sh
-WIZARD_PORT=8088 INSTALL_DIR=/opt/sverhub ./setup-wizard.sh
+WIZARD_PORT=8088 INSTALL_DIR=/opt/servhub ./setup-wizard.sh
 ```
 
 自定义端口/目录（任何命令前加即可）：
 ```bash
-WIZARD_PORT=8089  INSTALL_DIR=/www/sverhub     # 再拼上面第 1 条或第 2 条
+WIZARD_PORT=8089  INSTALL_DIR=/www/servhub     # 再拼上面第 1 条或第 2 条
 ```
 
 脚本会自动完成：
 1. 检测 Docker / docker compose，没有就报错提示先安装
-2. 目录不存在 → 从 Gitee 私有仓库拉取源码，认证由 Git 提示或内存缓存提供
+2. 目录不存在 → 从 Gitee 克隆源码（公开仓库，无需凭据）
 3. 目录存在且是 Git 仓库 → 自动把 remote 改成不含凭据的 HTTPS URL
 4. 构建并启动 **servhub-wizard** 独立容器（基于 `docker:27-cli + node20:alpine`，把 `/var/run/docker.sock` 挂进去，这样容器内能控制宿主机 Docker）
 5. 健康检查通过后，打印两个浏览器访问地址：
@@ -704,7 +704,7 @@ WIZARD_PORT=8089  INSTALL_DIR=/www/sverhub     # 再拼上面第 1 条或第 2 �
 1. **后端生成完整 `.env.production`**：按 .env.example 顺序 + 分组注释，补齐用户未填的 6 组密钥，写回宿主机项目目录。
 2. **调用 `docker compose up -d --build`**：
    - `--env-file .env.production` 标准编排
-   - 输出日志实时写入 `/tmp/sverhub-deploy.log`，前端每 2 秒轮询一次显示黑色终端窗口。
+   - 输出日志实时写入 `/tmp/servhub-deploy.log`，前端每 2 秒轮询一次显示黑色终端窗口。
 3. **日志检测到 "退出码 0"**：顶部徽章从「构建&启动中」→「部署成功」，下方出现对外 URL 蓝色超链接，直接点进去就是 ServHub。
 
 ### 10.4 部署完成后：关闭向导容器（可选）
@@ -712,10 +712,10 @@ WIZARD_PORT=8089  INSTALL_DIR=/www/sverhub     # 再拼上面第 1 条或第 2 �
 向导容器只是用来第一次配 env 的，之后日常维护不再需要。可以直接停掉：
 ```bash
 # 停掉向导（不影响主服务）
-cd /opt/sverhub/setup-wizard && docker compose down
+cd /opt/servhub/setup-wizard && docker compose down
 
 # 以后哪天想改端口 / 改授权，重新拉起向导再走一遍即可（会覆盖 .env.production）
-cd /opt/sverhub/setup-wizard && docker compose up -d
+cd /opt/servhub/setup-wizard && docker compose up -d
 ```
 
 ### 10.5 修改配置不用再手动 vi
@@ -724,7 +724,7 @@ cd /opt/sverhub/setup-wizard && docker compose up -d
 
 - 方式 A（推荐）：重新拉起向导 → 打开浏览器改值 → 再点一次「一键部署」
   ```bash
-  cd /opt/sverhub/setup-wizard && docker compose up -d
+  cd /opt/servhub/setup-wizard && docker compose up -d
   # 打开 http://服务器IP:8088 修改后重新部署
   ```
 - 方式 B（命令行老手）：编辑 `.env.production` → `docker compose --env-file .env.production restart`

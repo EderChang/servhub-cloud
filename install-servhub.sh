@@ -1,17 +1,17 @@
 #!/usr/bin/env bash
 # 客策 ServHub · 一键自检安装器
 #
-# 新服务器先通过 Git HTTPS 克隆私有仓库，再运行本脚本。
-# Token 只在 Git 凭据提示中输入，禁止拼进 URL；详见：
-# docs/ServHub-私有仓库安装与故障排查手册.md
+# 新服务器先克隆仓库，再运行本脚本。仓库已公开，克隆无需凭据：
+#   git clone https://gitee.com/xelloss-zhanggangan/servhub-cloud.git /opt/servhub
+# 完整步骤与故障排查见：docs/ServHub-安装更新与运维手册.html
 #
 # 安装器只要求输入授权 Client Key。其余端口、管理员账号、管理员密码、
 # 数据库密码与系统密钥均自动生成或使用安全默认值。
 
 set -Eeuo pipefail
 
-INSTALL_DIR="${SERVHUB_INSTALL_DIR:-/opt/sverhub}"
-REPO_URL="https://gitee.com/xelloss-zhanggangan/sverhub.git"
+INSTALL_DIR="${SERVHUB_INSTALL_DIR:-/opt/servhub}"
+REPO_URL="https://gitee.com/xelloss-zhanggangan/servhub-cloud.git"
 REPO_BRANCH="${SERVHUB_REPO_BRANCH:-main}"
 PROJECT_NAME="${COMPOSE_PROJECT_NAME:-servhub}"
 ENV_FILE="${INSTALL_DIR}/.env.production"
@@ -30,7 +30,7 @@ die() { printf '[失败] %s\n' "$*" >&2; exit 1; }
 require_root() {
   [[ "${EUID:-$(id -u)}" -eq 0 ]] || die "请使用 root 用户运行此安装器"
   [[ "$INSTALL_DIR" == /* ]] || die "SERVHUB_INSTALL_DIR 必须是绝对路径"
-  [[ "$INSTALL_DIR" != "/" && "$INSTALL_DIR" != "/opt" ]] || die "安装目录过于宽泛，请使用 /opt/sverhub 之类的独立目录"
+  [[ "$INSTALL_DIR" != "/" && "$INSTALL_DIR" != "/opt" ]] || die "安装目录过于宽泛，请使用 /opt/servhub 之类的独立目录"
 }
 
 retry() {
@@ -133,7 +133,7 @@ clone_fresh() {
     fi
     sleep $((attempt * 2))
   done
-  die "源码连续 3 次下载失败。请检查服务器网络、Gitee 私有仓库权限和临时凭据缓存后重试"
+  die "源码连续 3 次下载失败。请检查服务器网络与 Gitee 仓库地址后重试"
 }
 
 prepare_source() {
@@ -148,7 +148,7 @@ prepare_source() {
         warn "当前项目有本地代码改动，已保留现状，未强制覆盖；本次继续使用现有源码"
         fi
       else
-        warn "更新代码失败，本次继续使用服务器已有源码；请检查 Gitee 私有仓库凭据或网络"
+        warn "更新代码失败，本次继续使用服务器已有源码；请检查网络或仓库地址"
       fi
     )
   elif [[ -e "$INSTALL_DIR" ]]; then

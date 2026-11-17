@@ -25,9 +25,9 @@ sudo bash install-online.sh
 - 激活失败不阻断安装，可稍后在「系统设置 → 授权管理」重试
 - 手工排障：`tail -f /tmp/servhub-installer.log`
 
-# ServHub 安装指南（小白版）
+# 备用方式：设置向导（原生模式）
 
-> 按下面的步骤来，每一步都有完整命令，复制粘贴即可。
+> 上面的「可视化安装」是推荐路径。如果你的服务器 Docker 版本较老、改用原生模式向导，按下面的步骤来，每一步都有完整命令，复制粘贴即可。更详细的图文步骤见 [小白上手手册](docs/小白上手手册.md)。
 
 ---
 
@@ -71,18 +71,18 @@ docker --version
 
 ## 第三步：拉取项目代码
 
-把项目下载到服务器的 `/opt/sverhub` 目录：
+把项目下载到服务器的 `/opt/servhub` 目录：
 
 ```bash
-git clone https://gitee.com/xelloss-zhanggangan/sverhub.git /opt/sverhub
+git clone https://gitee.com/xelloss-zhanggangan/servhub-cloud.git /opt/servhub
 ```
 
-> 这是私有仓库。克隆时在 Git 提示中输入 Gitee 用户名和新的私人令牌；不要把 Token 拼进 URL。完整安全流程见 [ServHub 安装更新与运维手册](docs/ServHub-安装更新与运维手册.html)。
+> 仓库已公开，克隆不需要凭据。若要闭源使用，请先取得商业授权（README 末尾有联系方式）。
 
 进入项目目录：
 
 ```bash
-cd /opt/sverhub
+cd /opt/servhub
 ```
 
 ### 授权 Secret（首次部署必须准备）
@@ -90,9 +90,9 @@ cd /opt/sverhub
 授权 Client Key 不在 Git 仓库中，也不会由设置向导展示。请把供应商提供的密钥文件放到服务器项目目录，并限制权限：
 
 ```bash
-mkdir -p /opt/sverhub/.secrets
-chmod 700 /opt/sverhub/.secrets
-install -m 600 /安全路径/license-client-key.txt /opt/sverhub/.secrets/license-client-key
+mkdir -p /opt/servhub/.secrets
+chmod 700 /opt/servhub/.secrets
+install -m 600 /安全路径/license-client-key.txt /opt/servhub/.secrets/license-client-key
 ```
 
 不要创建空文件；空文件或路径不存在都会导致 Docker 报 `invalid mount config`。如果是旧版升级且 `.env.production` 里仍有 `LICENSE_CLIENT_KEY`，最新 `deploy.sh` 会在部署前自动迁移到该 Secret 文件并从 env 删除。
@@ -227,7 +227,7 @@ systemctl restart docker
 代码已经修复了，拉最新代码后重建 frontend 容器：
 
 ```bash
-cd /opt/sverhub
+cd /opt/servhub
 git pull origin main
 docker compose --env-file .env.production up -d --build frontend
 ```
@@ -239,7 +239,7 @@ docker compose --env-file .env.production up -d --build frontend
 说明宿主机授权 Secret 文件还没有准备好。执行：
 
 ```bash
-cd /opt/sverhub
+cd /opt/servhub
 mkdir -p .secrets
 chmod 700 .secrets
 install -m 600 /安全路径/license-client-key.txt .secrets/license-client-key
@@ -254,7 +254,7 @@ docker compose --env-file .env.production up -d --build
 检查 frontend 容器是否正常运行：
 
 ```bash
-cd /opt/sverhub
+cd /opt/servhub
 docker compose --env-file .env.production ps
 ```
 
@@ -267,7 +267,7 @@ docker logs servhub_frontend --tail 20
 如果是 nginx 配置报错，单独重建 frontend 容器：
 
 ```bash
-cd /opt/sverhub
+cd /opt/servhub
 git pull origin main
 docker compose --env-file .env.production up -d --build frontend
 ```
@@ -277,7 +277,7 @@ docker compose --env-file .env.production up -d --build frontend
 重新启动向导：
 
 ```bash
-cd /opt/sverhub
+cd /opt/servhub
 NGINX_DISABLE=1 RUN_NATIVE=1 WIZARD_PORT=8787 ./setup-wizard.sh
 ```
 
@@ -286,7 +286,7 @@ NGINX_DISABLE=1 RUN_NATIVE=1 WIZARD_PORT=8787 ./setup-wizard.sh
 ### Q：想更新到最新版本
 
 ```bash
-cd /opt/sverhub
+cd /opt/servhub
 git pull origin main
 docker compose --env-file .env.production up -d --build
 ```
@@ -298,7 +298,7 @@ docker compose --env-file .env.production up -d --build
 不需要全部重新构建，只重建需要更新的那个：
 
 ```bash
-cd /opt/sverhub
+cd /opt/servhub
 git pull origin main
 docker compose --env-file .env.production up -d --build frontend
 ```
@@ -311,19 +311,19 @@ docker compose --env-file .env.production up -d --build frontend
 
 ```bash
 # 查看容器状态
-cd /opt/sverhub && docker compose --env-file .env.production ps
+cd /opt/servhub && docker compose --env-file .env.production ps
 
 # 重启所有服务
-cd /opt/sverhub && docker compose --env-file .env.production restart
+cd /opt/servhub && docker compose --env-file .env.production restart
 
 # 停止所有服务
-cd /opt/sverhub && docker compose --env-file .env.production down
+cd /opt/servhub && docker compose --env-file .env.production down
 
 # 查看某个服务的日志（比如后端）
 docker logs servhub_backend --tail 50 -f
 
 # 更新到最新版本
-cd /opt/sverhub && git pull origin main && docker compose --env-file .env.production up -d --build
+cd /opt/servhub && git pull origin main && docker compose --env-file .env.production up -d --build
 ```
 
 ---

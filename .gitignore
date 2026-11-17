@@ -50,6 +50,8 @@ storage/
 .cache/
 .turbo/
 .eslintcache
+__pycache__/
+*.py[cod]
 
 # Test coverage
 coverage/

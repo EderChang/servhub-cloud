@@ -8,13 +8,13 @@
 #
 # 脚本只做三件事：
 #   1. 缺 Docker 就装 Docker（Ubuntu/Debian）
-#   2. 缺代码就克隆仓库（私有仓库凭据只在终端输入一次）
+#   2. 缺代码就克隆仓库（仓库已公开，无需凭据）
 #   3. 启动浏览器安装向导，打印访问地址
 # 之后所有配置（Client Key、授权码、管理员、数据盘）都在网页里填。
 
 set -Eeuo pipefail
 
-INSTALL_DIR="${INSTALL_DIR:-/opt/sverhub}"
+INSTALL_DIR="${INSTALL_DIR:-/opt/servhub}"
 AUTO_PROXY=false
 for arg in "$@"; do
   case "$arg" in
@@ -71,7 +71,7 @@ ensure_source() {
     return
   fi
 
-  # 离线/内网场景：优先使用本地源码包，免去私有仓库认证
+  # 离线/内网场景：优先使用本地源码包，免去联网克隆
   local tarball="${SERVHUB_SRC_TARBALL:-/root/servhub-src.tar.gz}"
   if [[ -f "$tarball" ]]; then
     info "使用本地源码包：$tarball"
@@ -82,7 +82,7 @@ ensure_source() {
     return
   fi
 
-  info "克隆代码到 $INSTALL_DIR（私有仓库，请在提示处输入 Gitee 用户名与令牌）"
+  info "克隆代码到 $INSTALL_DIR（公开仓库，无需凭据）"
   mkdir -p "$(dirname "$INSTALL_DIR")"
   git clone "$REPO_URL" "$INSTALL_DIR"
   ok "代码就绪"

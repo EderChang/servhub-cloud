@@ -10,8 +10,8 @@
 #   3. 打印浏览器访问地址（默认 http://<服务器IP>:8088）
 #   4. 用户在向导里填完所有配置 → 一键生成 .env.production → 一键 docker compose up
 #
-# 关于下载 403：仓库是私有仓库，未认证 raw 地址会返回 403。
-#   请使用 Git HTTPS 凭据提示或临时内存缓存，不要把 Token 拼进下载地址。
+# 关于下载 403：多为网络受限或镜像地址写错。仓库已公开，raw 地址可直接访问；
+#   若使用私有镜像，请通过 Git 凭据提示或临时内存缓存，不要把 Token 拼进下载地址。
 #
 # 关于 unsupported shim version (3)：服务器装的如果是 Ubuntu 自带的 docker.io
 #   20.10 或更早（containerd < 1.6），容器内 docker CLI 控宿主机 daemon 必炸。
@@ -20,25 +20,25 @@
 #
 # 用法（优先用第 1 条，99.9% 不 403；如果遇到 shim v3 错误，前面加 RUN_NATIVE=1）：
 #
-#   【第 1 条 · 推荐】先完成 Git 私有仓库认证，再 clone + 启动向导
-#      RUN_NATIVE=1 WIZARD_PORT=8088 INSTALL_DIR=/opt/sverhub bash -c '
+#   【第 1 条 · 推荐】直接 clone（公开仓库，无需凭据）+ 启动向导
+#      RUN_NATIVE=1 WIZARD_PORT=8088 INSTALL_DIR=/opt/servhub bash -c '
 #        set -e
 #        command -v git >/dev/null 2>&1 || (apt-get install -y -qq git 2>/dev/null || yum install -y -q git 2>/dev/null)
 #        mkdir -p "$(dirname "$INSTALL_DIR")"
 #        if [ ! -d "$INSTALL_DIR" ]; then
-#          git clone --depth 20 "https://gitee.com/xelloss-zhanggangan/sverhub.git" "$INSTALL_DIR"
+#          git clone --depth 20 "https://gitee.com/xelloss-zhanggangan/servhub-cloud.git" "$INSTALL_DIR"
 #        fi
 #        cd "$INSTALL_DIR" && chmod +x setup-wizard.sh deploy.sh && exec ./setup-wizard.sh
 #      '
 #
-#   私有仓库不推荐使用未认证 raw 下载；完整认证步骤见：
-#      docs/ServHub-私有仓库安装与故障排查手册.md
+#   完整安装步骤与故障排查见：
+#      docs/ServHub-安装更新与运维手册.html
 #
 #   【第 3 条 · 宝塔面板专用】把脚本通过「文件」上传后执行：
-#      RUN_NATIVE=1 WIZARD_PORT=8088 INSTALL_DIR=/opt/sverhub bash /root/setup-wizard.sh
+#      RUN_NATIVE=1 WIZARD_PORT=8088 INSTALL_DIR=/opt/servhub bash /root/setup-wizard.sh
 #
 #   自定义端口/目录（在命令前加环境变量即可）：
-#      WIZARD_PORT=8089 INSTALL_DIR=/www/sverhub ...
+#      WIZARD_PORT=8089 INSTALL_DIR=/www/servhub ...
 #
 # 向导跑完后：INSTALL_DIR 下会生成完整的项目源码与 .env.production，
 # 之后日常维护只用 cd 进目录执行 docker compose 命令即可。
@@ -46,10 +46,10 @@
 set -Eeuo pipefail
 
 # ========== 可调环境变量 ==========
-INSTALL_DIR="${INSTALL_DIR:-/opt/sverhub}"
+INSTALL_DIR="${INSTALL_DIR:-/opt/servhub}"
 WIZARD_PORT="${WIZARD_PORT:-8088}"
 GITEE_OWNER="${GITEE_OWNER:-xelloss-zhanggangan}"
-GITEE_REPO="${GITEE_REPO:-sverhub}"
+GITEE_REPO="${GITEE_REPO:-servhub-cloud}"
 # RUN_NATIVE=1 时是否跳过 nginx（即使已安装也不用），=1 直接用 Node 8787 对外。
 # 任何时候遇到 nginx.conf 语法 / 权限 / 端口冲突，直接加 NGINX_DISABLE=1 就能跑通。
 NGINX_DISABLE="${NGINX_DISABLE:-0}"
@@ -57,7 +57,7 @@ WIZARD_ACCESS_TOKEN="${WIZARD_ACCESS_TOKEN:-$(od -An -N32 -tx1 /dev/urandom | tr
 export WIZARD_ACCESS_TOKEN
 
 # RUN_NATIVE=1 时使用的临时路径（在宿主机上）
-NATIVE_RUN_DIR="${NATIVE_RUN_DIR:-/tmp/sverhub-wizard-native}"
+NATIVE_RUN_DIR="${NATIVE_RUN_DIR:-/tmp/servhub-wizard-native}"
 NATIVE_BACKEND_PORT="${NATIVE_BACKEND_PORT:-8787}"
 NATIVE_BACKEND_PID_FILE="$NATIVE_RUN_DIR/backend.pid"
 NATIVE_NGINX_PID_FILE="$NATIVE_RUN_DIR/nginx.pid"
@@ -409,7 +409,7 @@ _progress_init_bootstrap
 _progress_set prepare_dir running note="检查目录与 git"
 
 if [[ ! -d "$INSTALL_DIR" ]]; then
-  info "目录 $INSTALL_DIR 不存在，正在从 Gitee 私有仓库拉取源码..."
+  info "目录 $INSTALL_DIR 不存在，正在从 Gitee 克隆源码..."
   PARENT_DIR="$(dirname -- "$INSTALL_DIR")"
   mkdir -p "$PARENT_DIR"
   command -v git >/dev/null 2>&1 || {
@@ -717,7 +717,7 @@ PY
   echo "    1. 基础域名与端口  2. 管理员账号  3. 授权服务  4. 邮箱（可选）"
   echo "  最后点【一键部署】即可生成 .env.production 并启动所有容器"
   echo ""
-  echo "  💡 按 Ctrl+C 关闭此向导（仅关向导页面，不影响已部署的 sverhub 服务）"
+  echo "  💡 按 Ctrl+C 关闭此向导（仅关向导页面，不影响已部署的 ServHub 服务）"
   echo "  安装目录：$INSTALL_DIR"
   echo "  日志文件：$NATIVE_LOG_FILE"
   echo "============================================================"
@@ -730,7 +730,7 @@ fi
 # ========== 容器模式（默认） ==========
 info "正在构建并启动 ServHub 设置向导容器（端口 $WIZARD_PORT）..."
 cd setup-wizard
-docker compose up -d --build >/tmp/sverhub-wizard-build.log 2>&1 || {
+docker compose up -d --build >/tmp/servhub-wizard-build.log 2>&1 || {
   echo ""
   echo "容器构建/启动失败。如果你看到以下任何关键字："
   echo "  unsupported shim version (3)  |  failed to start shim  |  Unimplemented"
@@ -738,7 +738,7 @@ docker compose up -d --build >/tmp/sverhub-wizard-build.log 2>&1 || {
   echo "     RUN_NATIVE=1 WIZARD_PORT=8088 ./setup-wizard.sh"
   echo ""
   echo "错误日志如下："
-  cat /tmp/sverhub-wizard-build.log
+  cat /tmp/servhub-wizard-build.log
   exit 1
 }
 sleep 3

@@ -7,15 +7,15 @@
 > | 仓库 | 形态 | 适用场景 |
 > |---|---|---|
 > | **servhub-cloud**（本仓库） | 一套实例承载多个客户，数据按租户隔离，平台侧统一开通、订阅与计费 | SaaS 平台、集团多事业部、渠道托管 |
-> | **sverhub** | 一客户一套私有化部署，不含租户隔离代码 | 金融/政务等要求独立部署的客户 |
+> | **sverhub** | 一客户一套私有化部署，不含租户隔离代码 | 金融、政务等要求独立部署的客户 |
 >
 > 两套代码同源，本仓库额外包含租户隔离层、平台管理控制台与订阅席位能力。
 
 ## 多租户能力
 
 - **运行模式**：`DEPLOY_MODE=single|multi`；也可在「平台管理 → 运行模式」用界面切换，重启后端生效（默认 `single`，与私有化行为一致）
-- **数据隔离**：业务表统一带 `tenantId`，Prisma 中间件按 DMMF 自动注入过滤；平台表（租户/订阅/平台配置/实例授权）不参与隔离
-- **租户生命周期**：界面开通租户（自动播种角色/权限/管理员）、暂停恢复、订阅与席位调整、账号启停、管理员密码重置
+- **数据隔离**：业务表统一带 `tenantId`，Prisma 中间件按 DMMF 自动注入过滤；平台表（租户、订阅、平台配置、实例授权）不参与隔离
+- **租户生命周期**：界面开通租户（自动播种角色、权限与管理员账号）、暂停恢复、订阅与席位调整、账号启停、管理员密码重置
 - **登录**：多租户下可在登录页填写租户短码；账号归属唯一时可留空自动匹配
 - **席位**：按有效坐席（不含停用账号）校验，超出订阅上限拒绝新建账号
 
@@ -23,27 +23,32 @@
 
 ## 功能
 
-- 工单管理（多状态流转、自定义字段）
-- 知识库（FAQ / 话术工具）
-- 数据看板（ECharts 可视化）
-- 发票管理
-- 多租户品牌自定义
-- 基于激活码的授权系统（实例级授权与租户订阅并存）
+- 工单管理（多状态流转、自定义字段与布局、截图 OCR 自动识别订单号）
+- 业务对象引擎（自定义实体、字段、条件筛选、布局编辑器、工作流）
+- 知识库（FAQ 与话术、版本回滚、回收站、标签检索、飞书同步）
+- 数据看板与自助分析（字段映射、维度映射、拖拽看板、Excel 导出）
+- 人事管理（班表排班、考勤、话务量预测与人力测算）
+- 成本测算中心（自建团队与外包的人均、总额与差异对比）
+- 培训学院（课程、考试、情景演练、积分徽章）、流程中心、审批中心、工作台
+- 平台管理（运行模式切换、租户开通与订阅、席位、授权状态）
+- 基于激活码的授权系统（实例级授权与租户订阅并存，支持离线应急码）
 
 ## 技术栈
 
 | 层 | 技术 |
 |---|---|
 | 后端 | NestJS + Prisma + PostgreSQL |
-| 前端 | React + Vite + Ant Design Pro + ECharts |
-| 部署 | Docker Compose（Nginx + 后端 + PostgreSQL + Redis） |
-| 项目结构 | npm workspaces monorepo |
+| 前端 | React + Vite + Ant Design 5 / Pro Components + ECharts |
+| 部署 | Docker Compose（Nginx 静态前端 + NestJS 后端 + PostgreSQL 16） |
+| 项目结构 | npm workspaces monorepo（packages/backend、packages/frontend、packages/shared） |
 
 ## 快速开始（一条命令 + 浏览器向导）
 
-服务器上以 root 执行：
+仓库已公开，克隆不需要凭据。服务器上以 root 执行：
 
 ```bash
+git clone https://gitee.com/xelloss-zhanggangan/servhub-cloud.git /opt/servhub
+cd /opt/servhub
 sudo bash install-online.sh
 ```
 
@@ -53,6 +58,8 @@ sudo bash install-online.sh
 请在浏览器打开： http://<服务器IP>:8099/?token=xxxxxxxx
 ```
 
+端口会自动挑选：优先 80，其次 8080、8099，终端打印的地址才是最终要访问的那个。
+
 向导里依次完成：环境检查 → 填 Client Key 与授权码 → 设管理员账号 →
 选数据盘 → 一键安装。安装过程实时显示日志，结束时给出访问地址、
 管理员账号与初始密码，**授权码会自动激活**。
@@ -60,30 +67,18 @@ sudo bash install-online.sh
 安装完成后向导可关闭（`pkill -f installer/server.py`），系统继续运行。
 授权未激活时也可登录后在「系统设置 → 授权管理」重新激活。
 
-### 传统方式
-
-## 快速开始
-
-本项目使用 Gitee 私有仓库。全新服务器请先使用 Git HTTPS 和临时内存凭据缓存克隆安装程序，再运行一键安装器。不要使用未认证的 raw 地址，也不要把 Token 拼进仓库 URL。
-
-完整命令、更新步骤和常见错误见：[ServHub 安装更新与运维手册](docs/ServHub-安装更新与运维手册.html)。
-
-默认访问端口为 `8090`，管理员账号为 `admin`。首次安装自动生成的管理员密码会在结束时显示一次，请立即保存并在登录后修改。
-
-Gitee Token 只在 Git 凭据提示中输入，不应写入 Git remote、命令历史或项目文件。
-
-已有服务器更新时也可以重复执行同一条命令。安装器会保留 `.env.production` 和 Docker 数据卷，不执行 `down -v`，也不会强制覆盖存在本地改动的源码。
-
 ### 手动 Docker 部署
 
 ```bash
-git clone --depth 1 https://gitee.com/xelloss-zhanggangan/sverhub.git /opt/sverhub
-cd /opt/sverhub
-chmod +x deploy.sh setup-wizard.sh
-./deploy.sh
+git clone --depth 1 https://gitee.com/xelloss-zhanggangan/servhub-cloud.git /opt/servhub
+cd /opt/servhub
+chmod +x deploy.sh
+./deploy.sh --setup
 ```
 
-首次启动后进入激活页面，输入激活码即可完成激活使用。
+默认访问端口为 `8090`，管理员账号为 `admin`。首次安装自动生成的管理员密码会在结束时显示一次，请立即保存并在登录后修改。
+
+已有服务器更新时也可以重复执行同一条命令。安装器会保留 `.env.production` 和 Docker 数据卷，不执行 `down -v`，也不会强制覆盖存在本地改动的源码。
 
 ### 生产环境嵌入代理
 
@@ -95,6 +90,19 @@ EMBED_PROXY_SECRET=请替换为至少32位的高强度随机值
 ```
 
 将 `embed.example.com` 的反向代理上游指向部署服务器的 `8091` 端口，并确保该域名已配置有效 HTTPS 证书。主站和 `embed-proxy` 服务必须使用完全相同的 `EMBED_PROXY_SECRET`；缺少生产代理地址时，后端会明确拒绝创建兼容嵌入会话，避免错误回退到本机地址。
+
+## 文档
+
+| 文档 | 适合谁看 |
+|---|---|
+| [产品白皮书](docs/产品白皮书.md) | 了解产品全貌、架构与边界 |
+| [宣传手册](docs/宣传手册.md) | 对外介绍、售前沟通 |
+| [使用手册](docs/使用手册.md) | 管理员与业务操作者，按模块上手 |
+| [维护手册](docs/维护手册.md) | 运维与技术支持，部署、升级、备份、排障 |
+| [小白上手手册](docs/小白上手手册.md) | 第一次接触系统的人，从装到用 |
+| [多租户部署与平台管理](docs/多租户部署与平台管理.md) | 平台管理员，开租户、切模式、管席位 |
+| [ServHub 安装更新与运维手册](docs/ServHub-安装更新与运维手册.html) | 完整安装、更新与排障步骤 |
+| [BI 数据口径说明](docs/bi-data-semantics.md) | 分析口径与导出对账规则 |
 
 ## 开源协议声明
 

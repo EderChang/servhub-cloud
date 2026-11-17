@@ -117,9 +117,14 @@ def detect_lan_ip():
 
 
 def detect_disks():
-    """列出可作为数据目录的独立磁盘（ext4/xfs/btrfs，剩余 >= 5G）"""
+    """列出可作为数据目录的独立磁盘（ext4/xfs/btrfs，剩余空间达标）
+
+    阈值与 deploy.sh 保持一致：默认剩余 10G，可用 SERVHUB_MIN_DATA_FREE_GB 调整。
+    """
     disks = []
     seen = set()
+    min_free_gb = int(os.environ.get("SERVHUB_MIN_DATA_FREE_GB", "10"))
+    min_free_bytes = min_free_gb * 1024**3
     try:
         with open("/proc/mounts", "r", encoding="utf-8") as handle:
             lines = handle.readlines()
@@ -142,7 +147,7 @@ def detect_disks():
             usage = shutil.disk_usage(mount_point)
         except OSError:
             continue
-        if usage.free < 5 * 1024**3:
+        if usage.free < min_free_bytes:
             continue
         seen.add(mount_point)
         disks.append(
@@ -185,8 +190,8 @@ def check_environment():
         "root": str(ROOT),
         "lanIp": lan_ip,
         "disks": detect_disks(),
-        "defaultPorts": {"http": 8090, "embed": 4100},
-        "portsFree": {"8090": port_free(8090), "4100": port_free(4100)},
+        "defaultPorts": {"http": 8090, "embed": 8091},
+        "portsFree": {"8090": port_free(8090), "8091": port_free(8091)},
         "suggestedUrl": f"http://{lan_ip}:8090",
     }
 
@@ -465,6 +470,8 @@ class Handler(BaseHTTPRequestHandler):
             return self._send(400, {"message": "管理员邮箱格式不正确"})
         if not port_free(int(payload["httpPort"])):
             return self._send(400, {"message": f"端口 {payload['httpPort']} 已被占用，请换一个"})
+        if not port_free(int(payload["embedPort"])):
+            return self._send(400, {"message": f"嵌入代理端口 {payload['embedPort']} 已被占用，请换一个"})
 
         with lock:
             state.update(

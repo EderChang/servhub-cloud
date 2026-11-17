@@ -4,7 +4,7 @@
 # 设计目标：在宝塔、普通 Linux 或云服务器上使用同一套命令完成配置校验和部署。
 # 脚本只会创建/更新 .env.production，不会删除 Docker 卷，也不会执行 down -v。
 #
-# 仓库为私有仓库。克隆和更新使用不含凭据的 HTTPS URL，认证交给 Git
+# 仓库已公开。克隆和更新使用不含凭据的 HTTPS URL
 # 凭据提示或临时内存凭据缓存，禁止把 Token 写入 remote。
 
 set -Eeuo pipefail
@@ -19,7 +19,7 @@ PROJECT_NAME="${COMPOSE_PROJECT_NAME:-servhub}"
 BUILD=true
 SETUP_ONLY=false
 GITEE_OWNER="${GITEE_OWNER:-xelloss-zhanggangan}"
-GITEE_REPO="${GITEE_REPO:-sverhub}"
+GITEE_REPO="${GITEE_REPO:-servhub-cloud}"
 CLONE_MODE=""
 CLONE_TO_DIR=""
 SKIP_DEPLOY=false
@@ -34,7 +34,7 @@ usage() {
 用法：
   【新服务器首次：先准备 Git 临时凭据缓存，再克隆 + 生成密钥 + 部署】
     ./deploy.sh --clone
-    ./deploy.sh --clone --clone-to /opt/sverhub
+    ./deploy.sh --clone --clone-to /opt/servhub
 
   【已进入项目目录（已 clone 过），仅部署】
     ./deploy.sh                         首次生成配置并部署
@@ -47,7 +47,7 @@ usage() {
 首次运行会从 .env.example 创建 .env.production，并自动生成随机密钥。
 官方授权服务器、Key ID 和 Client Key 由部署程序自动写入，安装人员无需配置。
 
-仓库 URL 不包含凭据。私有仓库认证请使用 Git 提示或临时内存缓存，
+仓库 URL 不包含凭据。若你使用私有镜像，认证请使用 Git 提示或临时内存缓存，
 不要把令牌写进 git remote、~/.netrc 或明文凭据存储。
 USAGE
 }
@@ -464,7 +464,7 @@ ensure_git_remote_anonymous() {
 }
 
 do_clone_and_exec() {
-  local target_dir="${1:-/opt/sverhub}"
+  local target_dir="${1:-/opt/servhub}"
   command -v git >/dev/null 2>&1 || die "--clone 需要 git，先执行:  apt-get install -y git 或  yum install -y git"
 
   local clone_url="https://gitee.com/${GITEE_OWNER}/${GITEE_REPO}.git"
@@ -474,7 +474,7 @@ do_clone_and_exec() {
     local parent
     parent="$(dirname -- "$target_dir")"
     mkdir -p "$parent"
-    info "从 Gitee 私有仓库克隆源码到 $target_dir（凭据由 Git 安全提示或内存缓存提供）..."
+    info "从 Gitee 克隆源码到 $target_dir（公开仓库，无需凭据）..."
     git clone --depth 20 "$clone_url" "$target_dir" \
       || die "git clone 失败，请检查服务器网络（错误码 $?）"
   # 目录存在且是 git 仓库 -> 切换为匿名 remote 后安全快进更新
@@ -552,7 +552,7 @@ done
 
 # ---- CLONE 模式：先拉代码再跳到新目录里执行 deploy，剩余逻辑不再执行 ----
 if [[ "$CLONE_MODE" == "clone" ]]; then
-  do_clone_and_exec "${CLONE_TO_DIR:-/opt/sverhub}" "${ORIGINAL_ARGS[@]}"
+  do_clone_and_exec "${CLONE_TO_DIR:-/opt/servhub}" "${ORIGINAL_ARGS[@]}"
   # 正常情况下 do_clone_and_exec 里已经 exec 不会到这里；防止意外
   exit 0
 fi
