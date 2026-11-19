@@ -61,6 +61,17 @@ interface AuthState {
   switchTenant: (tenantId: string) => void;
   // 当前用户是否有权限
   hasPermission: (entity: string, action: string) => boolean;
+  /**
+   * 当前用户是否有权限，且数据范围至少达到 minScope。
+   * 权限项 scope 未设置(null)时按「仅本人」处理，与后端 jwt-auth.guard 的口径一致。
+   * 部分管理端接口（如 HRMS 管理后台）要求 团队/全部 范围，仅用 hasPermission 判断
+   * 会出现「菜单可见但接口全部 403」的假授权。
+   */
+  hasScopedPermission: (
+    entity: string,
+    action: string,
+    minScope: 'team' | 'all',
+  ) => boolean;
   // 后台静默刷新权限 (管理员修改角色权限后, 无需重新登录即可生效)
   refreshPermissions: () => Promise<void>;
   applySessionPolicy: (policy: SessionSecuritySettings) => void;
@@ -252,6 +263,22 @@ export const useAuthStore = create<AuthState>((set, get) => ({
       (p) =>
         (p.entity === entity || p.entity === '*') &&
         (p.action === action || p.action === ('*' as never)),
+    );
+  },
+  hasScopedPermission: (entity, action, minScope) => {
+    const { user } = get();
+    if (!user) return false;
+    if (user.roles?.includes('admin')) return true;
+    if (!user.permissions) return false;
+    // 与后端一致的口径：all=2 > team=1 > self/未设置=0
+    const rank = (scope: string | null | undefined) =>
+      scope === 'all' ? 2 : scope === 'team' ? 1 : 0;
+    const needed = minScope === 'all' ? 2 : 1;
+    return user.permissions.some(
+      (p) =>
+        (p.entity === entity || p.entity === '*') &&
+        (p.action === action || p.action === ('*' as never)) &&
+        rank(p.scope) >= needed,
     );
   },
   // 后台静默刷新权限 (用于角色权限变更后, 无需重新登录即可生效)

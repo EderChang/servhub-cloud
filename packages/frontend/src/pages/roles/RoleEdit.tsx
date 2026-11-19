@@ -39,6 +39,18 @@ const { Text } = Typography;
 
 const ACTIONS = PERMISSION_ACTIONS;
 
+/**
+ * 这些权限项的管理端接口要求最低数据范围（后端守卫强制）：
+ * 范围不足时即使勾选保存成功，员工侧也会全部 403（「分配了但不生效」）。
+ * 保存时做硬校验，把问题拦在配置阶段。
+ */
+const ELEVATED_SCOPE_REQUIREMENTS: Record<string, 'team' | 'all'> = {
+  HrmsManagement: 'team',
+};
+
+const SCOPE_RANK = (scope: string | null | undefined) =>
+  scope === 'all' ? 2 : scope === 'team' ? 1 : 0;
+
 const DATA_SCOPE_OPTIONS = [
   { value: '', label: '不设默认（按权限项）' },
   ...Object.entries(DATA_SCOPE_LABELS).map(([value, label]) => ({ value, label })),
@@ -302,6 +314,37 @@ export default function RoleEdit() {
           }
         }
       }
+      // 范围硬校验：需要 团队/全部 的权限项，逐动作检查「权限项范围 或 角色默认范围」是否达标。
+      const insufficient: string[] = [];
+      const defaultRank = SCOPE_RANK(dataScope);
+      for (const resource of resources) {
+        const required = ELEVATED_SCOPE_REQUIREMENTS[resource.key];
+        if (!required) continue;
+        const row = matrix[resource.key];
+        if (!row) continue;
+        const needed = required === 'all' ? 2 : 1;
+        const badActions = resource.actions.filter(
+          (a) =>
+            row.actions[a] &&
+            Math.max(SCOPE_RANK(row.scopes[a] || null), defaultRank) < needed,
+        );
+        if (badActions.length > 0) {
+          insufficient.push(
+            `${resource.label}（${badActions
+              .map((a) => ACTION_LABELS[a] ?? a)
+              .join('/')}）`,
+          );
+        }
+      }
+      if (insufficient.length > 0) {
+        message.error(
+          `以下权限的数据范围不足，保存后将无法使用：${insufficient.join(
+            '、',
+          )}。请在对应权限项的「数据范围」或角色「默认数据范围」中选择「团队」或「全部」。`,
+        );
+        setSaving(false);
+        return;
+      }
       if (roleId) {
         await rolesApi.setPermissions(roleId, perms);
       }
@@ -365,8 +408,25 @@ export default function RoleEdit() {
         label,
       })),
     ];
+    // 需要提升范围的功能项：任一勾选动作的范围不足时给出行内预警，
+    // 让管理员在配置阶段就看到问题，而不是等员工使用时全部 403。
+    const requiredScope = ELEVATED_SCOPE_REQUIREMENTS[resource.key];
+    const scopeShortfall =
+      requiredScope &&
+      selectedActions.some(
+        (action) =>
+          Math.max(
+            SCOPE_RANK(row.scopes[action] || null),
+            SCOPE_RANK(defaultDataScope || null),
+          ) < (requiredScope === 'all' ? 2 : 1),
+      );
     return (
       <Space direction="vertical" size={4} style={{ width: '100%' }}>
+        {scopeShortfall && (
+          <Text type="warning" style={{ fontSize: 12 }}>
+            数据范围需为「{requiredScope === 'all' ? '全部' : '团队'}」或更高，否则该权限无法生效
+          </Text>
+        )}
         {selectedActions.map((action) => (
           <Space key={action} size={6}>
             <Text type="secondary" style={{ width: 44, fontSize: 12 }}>

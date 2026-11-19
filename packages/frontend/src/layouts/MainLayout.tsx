@@ -162,7 +162,7 @@ export default function MainLayout() {
   useEffect(() => {
     contentRef.current?.scrollTo(0, 0);
   }, [location.pathname]);
-  const { user, isAuthenticated, hasRole, hasPermission, logout } = useAuthStore();
+  const { user, isAuthenticated, hasRole, hasPermission, hasScopedPermission, logout } = useAuthStore();
   const { entities, loadEntities } = useEntityStore();
   const { mode, toggle: toggleTheme } = useThemeStore();
   const { token } = theme.useToken();
@@ -607,10 +607,14 @@ export default function MainLayout() {
       defaultOrder: number,
       icon: React.ReactNode,
       permission: string,
+      // 管理端接口要求 团队/全部 数据范围（如人事管理后台）；
+      // 范围不足时菜单也一并隐藏，避免「看得到菜单点进去全是 403」。
+      minScope?: 'team' | 'all',
     ) => {
       const itemSetting = setting(key, defaultLabel, defaultOrder);
       if (!itemSetting.visible) return;
       if (!isAdmin && !hasPermission(permission, 'read')) return;
+      if (minScope && !hasScopedPermission(permission, 'read', minScope)) return;
       hrmsChildren.push({
         key,
         order: itemSetting.order,
@@ -621,7 +625,7 @@ export default function MainLayout() {
         },
       });
     };
-    addHrmsItem('/hrms/manage/projects', '人事管理', 0, <TeamOutlined />, 'HrmsManagement');
+    addHrmsItem('/hrms/manage/projects', '人事管理', 0, <TeamOutlined />, 'HrmsManagement', 'team');
     addHrmsItem('/hrms/prediction', '人力测算', 10, <LineChartOutlined />, 'HrmsPrediction');
     addHrmsItem('/hrms/audits', '员工操作日志', 30, <AuditOutlined />, 'HrmsAudit');
     addHrmsItem('/hrms/data-sources', '数据接入', 40, <CloudUploadOutlined />, 'HrmsDataSource');

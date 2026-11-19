@@ -94,13 +94,16 @@ function ProtectedRoute({ children }: { children: React.ReactNode }) {
 function RequirePermission({
   entity,
   action,
+  minScope,
   children,
 }: {
   entity: string;
   action: string;
+  /** 要求权限项（或角色默认）数据范围至少达到 team/all；不足时给出明确指引而非放行后 403 */
+  minScope?: 'team' | 'all';
   children: React.ReactNode;
 }) {
-  const { hasPermission, hasRole } = useAuthStore();
+  const { hasPermission, hasScopedPermission, hasRole } = useAuthStore();
   if (hasRole('admin')) return <>{children}</>;
   if (!hasPermission(entity, action)) {
     return (
@@ -108,6 +111,15 @@ function RequirePermission({
         status="403"
         title="无权访问"
         subTitle="当前角色未获得此功能权限，请联系管理员在角色权限中授权。"
+      />
+    );
+  }
+  if (minScope && !hasScopedPermission(entity, action, minScope)) {
+    return (
+      <Result
+        status="403"
+        title="数据范围不足"
+        subTitle={`此功能需要将对应权限的数据范围设为「${minScope === 'all' ? '全部' : '团队'}」或更高。请管理员在「角色权限」编辑页中，为该权限项或角色默认数据范围调整范围后保存。`}
       />
     );
   }
@@ -308,7 +320,7 @@ export default function App() {
               <Route path="bi/custom/:dashboardType" element={<RequirePermission entity="BiDashboard" action="read"><CustomDashboard /></RequirePermission>} />
               <Route path="bi/config" element={<RequirePermission entity="BiConfig" action="read"><BiConfig /></RequirePermission>} />
               <Route path="hrms" element={<Navigate to="/hrms/manage/projects" replace />} />
-              <Route path="hrms/manage/:section" element={<RequirePermission entity="HrmsManagement" action="read"><HrmsManagement /></RequirePermission>} />
+              <Route path="hrms/manage/:section" element={<RequirePermission entity="HrmsManagement" action="read" minScope="team"><HrmsManagement /></RequirePermission>} />
               <Route path="hrms/prediction" element={<RequirePermission entity="HrmsPrediction" action="read"><HrmsPrediction /></RequirePermission>} />
               <Route path="hrms/data-sources" element={<RequirePermission entity="HrmsDataSource" action="read"><HrmsDataSources /></RequirePermission>} />
               <Route path="hrms/audits" element={<RequirePermission entity="HrmsAudit" action="read"><HrmsAuditLog /></RequirePermission>} />

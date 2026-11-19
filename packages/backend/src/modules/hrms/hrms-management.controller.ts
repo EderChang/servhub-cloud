@@ -18,7 +18,7 @@ export class HrmsManagementScopeGuard implements CanActivate {
     // 不再按 user.type 排除 API 用户：API 客户的权限完全由 ApiUserScope 决定，
     // 全平台接入（entity='*' / action='*' / scope='all'）同样应能访问这里，否则它就成了通配授权覆盖不到的死角。
     const granted = user.roles.includes('admin') || user.permissions.some(p => (p.entity === 'HrmsManagement' || p.entity === '*') && (p.action === action || p.action === '*') && (p.scope === 'all' || p.scope === 'team'));
-    if (!granted) throw new ForbiddenException('管理后台需要 HRMS 管理权限（全局或团队）');
+    if (!granted) throw new ForbiddenException('人事管理后台需要「团队」或「全部」数据范围：请管理员在「角色权限」编辑页中，为 HrmsManagement 权限项（或角色默认数据范围）把数据范围设为「团队」或「全部」后保存');
     return true;
   }
 }
