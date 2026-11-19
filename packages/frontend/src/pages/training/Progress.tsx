@@ -47,6 +47,8 @@ const WEAK_SKILL_OPTIONS = [
   '沟通表达', '情绪管理', '产品知识', '流程规范', '投诉处理', '应急处置', '销售转化', '工单管理',
 ];
 
+import PageHeader from '../../components/ui/PageHeader';
+
 export default function Progress() {
   const navigate = useNavigate();
   const [searchParams] = useSearchParams();
@@ -122,17 +124,18 @@ export default function Progress() {
 
   return (
     <div>
-      <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 16 }}>
-        <h2 style={{ margin: 0 }}>
-          <RiseOutlined /> 我的成长
-        </h2>
-        <div style={{ display: 'flex', gap: 8, alignItems: 'center' }}>
-          <Tag icon={<ClockCircleOutlined />} color="processing" style={{ fontSize: 13, padding: '3px 10px' }}>
-            累计学习 {formatLearningTime(data.totalLearningSec)}
-          </Tag>
-          <LevelTag level={data.level} />
-        </div>
-      </div>
+      <PageHeader
+        title="我的成长"
+        hint="完成课时、刷题、考试与实战演练可获得经验值；学习目标与偏好会影响课程推荐。"
+        extra={
+          <div style={{ display: 'flex', gap: 8, alignItems: 'center' }}>
+            <Tag icon={<ClockCircleOutlined />} color="processing" style={{ fontSize: 13, padding: '3px 10px' }}>
+              累计学习 {formatLearningTime(data.totalLearningSec)}
+            </Tag>
+            <LevelTag level={data.level} />
+          </div>
+        }
+      />
 
       <Row gutter={16}>
         <Col xs={24} lg={12}>

@@ -333,8 +333,13 @@
   justify-content: center;
   gap: 6px;
 }
-.ant-btn-primary {
-  box-shadow: 0 2px 8px color-mix(in srgb, var(--servhub-primary) 30%, transparent);
+/* 全站按钮一律无阴影：主按钮此前带主色投影、AntD 默认还带 0 2px 0 微投影，
+   统一去除，观感更干净 */
+.ant-btn,
+.ant-btn-primary,
+.ant-btn-default,
+.ant-btn-dangerous {
+  box-shadow: none !important;
 }
 
 /* ============ 表格 ============ */
@@ -395,7 +400,15 @@
 .servhub-app-layout .ant-segmented-item-selected {
   background: var(--servhub-primary) !important;
   color: var(--servhub-primary-foreground) !important;
-  box-shadow: 0 2px 8px color-mix(in srgb, var(--servhub-primary) 30%, transparent);
+  box-shadow: none !important;
+}
+/* Segmented 的滑动光标（thumb）默认白色底：首次渲染前选中项显示上面的主色底，
+   一旦点击切换滑块就位，白色滑块会把主色底盖住，表现为「选中项点一下就变白」。
+   让滑块与选中项同色，起止状态一致，切换不再变色。 */
+html[data-scheme='meta'] .ant-segmented-thumb {
+  background: var(--servhub-primary) !important;
+  box-shadow: none !important;
+  border: 0 !important;
 }
 .servhub-app-layout .ant-tabs-ink-bar {
   background: var(--servhub-primary) !important;
@@ -1022,4 +1035,15 @@ html:not([data-scheme='meta-glass']) .servhub-content {
 html:not([data-scheme='meta-glass']) .servhub-login-panel {
   background-color: var(--servhub-card) !important;
   background-image: none !important;
+}
+
+/* ============ 主题设置：方案选项 ============
+ * 每行自带色块小圆点，Radio 的圆形选中点是重复元素，隐藏；
+ * 选中态改由外框主色高亮表达。 */
+.theme-scheme-option .ant-radio {
+  display: none !important;
+}
+.theme-scheme-option.ant-radio-wrapper-checked {
+  border-color: var(--servhub-primary) !important;
+  box-shadow: 0 0 0 1px var(--servhub-primary) inset !important;
 }

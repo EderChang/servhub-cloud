@@ -29,10 +29,13 @@
 }
 
 /* 画布内一律不做过渡：拖动 / 缩放是即时的，任何 transition 都会让卡片追着指针
-   抖动，也会让 ResizeObserver 在过渡期间反复读到中间宽度 */
+   抖动，也会让 ResizeObserver 在过渡期间反复读到中间宽度。
+   例外：ant-segmented-thumb 的滑动动画依赖 transform/width 过渡，
+   过渡被禁用会让 rc-motion 的 transitionend 永远不触发，滑块停在
+   appear 状态、静态选中类不再恢复，表现为「选中项点一下就变白」。 */
 .wb-fd__canvas,
 .wb-fd__item,
-.wb-fd__item * {
+.wb-fd__item *:not(.ant-segmented-thumb):not(.ant-segmented-thumb *) {
   transition: none !important;
 }
 

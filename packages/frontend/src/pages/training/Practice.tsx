@@ -29,6 +29,7 @@ import {
 } from '../../api';
 import { BADGE_NAME_MAP, QUESTION_TYPE_LABELS, celebrateBadges } from './shared';
 import { ProjectTag, useTrainingProjects } from './project-scope';
+import PageHeader from '../../components/ui/PageHeader';
 
 const LIMIT = 10;
 
@@ -217,7 +218,7 @@ export default function Practice() {
                     )}
                     {d?.explanation && (
                       <div style={{ marginTop: 6, color: '#595959', fontSize: 13 }}>
-                        <Tag color="blue" bordered={false}>解析</Tag>
+                        <Tag bordered={false}>解析</Tag>
                         {d.explanation}
                       </div>
                     )}
@@ -237,6 +238,7 @@ export default function Practice() {
     // 这里把排查方向直接写清楚，避免只看到一句「暂无题目」就以为系统坏了
     return (
       <div style={{ maxWidth: 720, margin: '0 auto', paddingTop: 24 }}>
+        <PageHeader title="刷题练习" hint="每次优先抽你没做过的题；整个题库轮完一轮后，再从最久没做的题重新开始。" />
         <Empty
           description={
             <div style={{ textAlign: 'left', color: '#595959', lineHeight: 1.9, fontSize: 13 }}>
@@ -275,31 +277,34 @@ export default function Practice() {
 
   return (
     <div style={{ maxWidth: 900, margin: '0 auto' }}>
-      <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 16, flexWrap: 'wrap', gap: 12 }}>
-        <h2 style={{ margin: 0 }}>
-          <EditOutlined /> 刷题练习
-          {skillTag && <Tag color="blue" style={{ marginLeft: 8 }}>{skillTag}</Tag>}
-          <ProjectTag projectId={projectTagId} projects={projects} />
-        </h2>
-        <div style={{ display: 'flex', alignItems: 'center', gap: 12 }}>
-          <span style={{ color: '#8c8c8c', fontSize: 13 }}>练习范围：</span>
-          <Select
-            style={{ width: 200 }}
-            value={projectId ?? 'mine'}
-            onChange={(v) => setProjectId(v === 'mine' ? undefined : v)}
-            options={[
-              { value: 'mine', label: '我的项目范围' },
-              { value: 'shared', label: '全体客服通用' },
-              ...projects.map((p) => ({ value: p.id, label: `${p.name}（${p.code}）` })),
-            ]}
-          />
-          <Tag color="processing">已答 {answeredCount} / {questions.length}</Tag>
-        </div>
-      </div>
-
-      <Typography.Paragraph type="secondary" style={{ fontSize: 12, marginTop: -6, marginBottom: 12 }}>
-        每次优先抽你没做过的题；整个题库轮完一轮后，再从最久没做的题重新开始。
-      </Typography.Paragraph>
+      <PageHeader
+        title={
+          <>
+            刷题练习
+            {skillTag && <Tag bordered={false} style={{ marginLeft: 8 }}>{skillTag}</Tag>}
+            <ProjectTag projectId={projectTagId} projects={projects} />
+          </>
+        }
+        hint="每次优先抽你没做过的题；整个题库轮完一轮后，再从最久没做的题重新开始。"
+        extra={
+          <div style={{ display: 'flex', alignItems: 'center', gap: 12 }}>
+            <span style={{ color: 'var(--servhub-muted-foreground)', fontSize: 13 }}>练习范围：</span>
+            <Select
+              style={{ width: 200 }}
+              value={projectId ?? 'mine'}
+              onChange={(v) => setProjectId(v === 'mine' ? undefined : v)}
+              options={[
+                { value: 'mine', label: '我的项目范围' },
+                { value: 'shared', label: '全体客服通用' },
+                ...projects.map((p) => ({ value: p.id, label: `${p.name}（${p.code}）` })),
+              ]}
+            />
+            <span style={{ color: 'var(--servhub-muted-foreground)', fontSize: 13 }}>
+              已答 {answeredCount} / {questions.length}
+            </span>
+          </div>
+        }
+      />
 
       {courseId && (
         <Alert
@@ -314,7 +319,7 @@ export default function Practice() {
       {questions.map((q, i) => (
         <Card key={q.id} size="small" style={{ marginBottom: 12 }}>
           <div style={{ display: 'flex', gap: 8, alignItems: 'flex-start' }}>
-            <Tag color="geekblue" style={{ marginTop: 3 }}>{QUESTION_TYPE_LABELS[q.type] ?? q.type}</Tag>
+            <Tag bordered={false} style={{ marginTop: 3 }}>{QUESTION_TYPE_LABELS[q.type] ?? q.type}</Tag>
             <div style={{ flex: 1 }}>
               <div style={{ fontWeight: 600 }}>{i + 1}. {q.stem}</div>
               {renderInput(q)}

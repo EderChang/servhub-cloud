@@ -12,6 +12,7 @@ import { LEVEL_NAMES } from './shared';
 import { CourseIcon } from './course-icons';
 import { COURSE_COVER_ASPECT } from './cover-crop';
 import CoverImage from './CoverImage';
+import PageHeader from '../../components/ui/PageHeader';
 
 /** 卡片背景图地址：附件 ID → 公开读取地址（按图片真实 MIME 输出） */
 export function coverUrl(attachmentId?: string | null): string | null {
@@ -65,10 +66,11 @@ export default function CourseList() {
 
   return (
     <div>
-      <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 16 }}>
-        <h2 style={{ margin: 0 }}>课程中心</h2>
-        <Segmented options={categories} value={category} onChange={(v) => setCategory(v as string)} />
-      </div>
+      <PageHeader
+        title="课程中心"
+        hint="按分类浏览培训课程；报名制课程需先报名，开放报名的课程点击即可开始学习。"
+        extra={<Segmented options={categories} value={category} onChange={(v) => setCategory(v as string)} />}
+      />
       {filtered.length === 0 && <Empty description="暂无课程" />}
       <Row gutter={[16, 16]}>
         {filtered.map((c) => {
@@ -88,8 +90,8 @@ export default function CourseList() {
                 <div style={{
                   height: 96,
                   borderRadius: '8px 8px 0 0',
-                  // 上传了背景图就用背景图（等比 cover 铺满 + 管理员裁剪参数），否则回退到主题色渐变
-                  background: bg ? 'transparent' : `linear-gradient(135deg, ${c.color || '#1677ff'} 0%, #67e8f9 100%)`,
+                  // 上传了背景图就用背景图（等比 cover 铺满 + 管理员裁剪参数），否则回退到主色渐变（课程不再单独配主题色）
+                  background: bg ? 'transparent' : 'linear-gradient(135deg, var(--servhub-primary, #1677ff) 0%, var(--servhub-primary-hover, #4096ff) 100%)',
                   display: 'flex',
                   alignItems: 'center',
                   padding: '0 18px',
@@ -104,7 +106,7 @@ export default function CourseList() {
                     <CourseIcon name={c.icon} size={34} style={{ color: '#fff' }} />
                   </span>
                   <div style={{ minWidth: 0, position: 'relative' }}>
-                    <Tag color="white" style={{ color: c.color, fontWeight: 600, marginBottom: 4 }}>
+                    <Tag color="white" style={{ color: '#fff', fontWeight: 600, marginBottom: 4 }}>
                       {LEVEL_NAMES[c.level] ?? `L${c.level}`}
                     </Tag>
                     <div style={{ fontWeight: 700, fontSize: 15, lineHeight: 1.3, color: bg ? '#1f1f1f' : '#fff' }}>{c.title}</div>
@@ -145,7 +147,7 @@ export default function CourseList() {
                     <Tag color="success" style={{ marginTop: 10, width: 'fit-content' }}>已学完</Tag>
                   ) : (
                     <div style={{ marginTop: 10 }}>
-                      <Progress percent={pct} size="small" strokeColor={c.color} />
+                      <Progress percent={pct} size="small" />
                     </div>
                   )}
 

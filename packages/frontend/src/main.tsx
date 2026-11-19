@@ -66,8 +66,8 @@ const MODERN_SCHEMES: Record<
       headerBg: '#1c1e21', siderBg: '#0a1317', bodyBg: '#0a1317', footerBg: '#1c1e21',
       menuSelected: '#0091ff', menuHover: '#0b2b4d', menuHoverColor: '#7cc0ff', menuItem: '#f5f6f7', menuSub: '#1c1e21',
     },
-    // Meta：主行动按钮为 100px 胶囊，卡片 20px 大圆角
-    radius: { base: 10, sm: 4, lg: 16, btn: 100, card: 20, overlay: 20 },
+    // Meta：主行动按钮为 100px 胶囊；卡片 / 弹窗 / 抽屉等窗口统一 16px 圆角
+    radius: { base: 10, sm: 4, lg: 16, btn: 100, card: 16, overlay: 16 },
   },
 };
 

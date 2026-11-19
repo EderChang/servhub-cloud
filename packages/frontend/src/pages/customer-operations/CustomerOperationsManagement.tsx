@@ -1,4 +1,4 @@
-import { Result, Space, Tabs, Typography } from 'antd';
+import { Result, Space, Tabs } from 'antd';
 import {
   AuditOutlined,
   FileProtectOutlined,
@@ -8,6 +8,7 @@ import {
 import { useEffect } from 'react';
 import { useSearchParams } from 'react-router-dom';
 import { useAuthStore } from '../../stores/auth';
+import PageHeader from '../../components/ui/PageHeader';
 import PerformancePanel from './PerformancePanel';
 import ProjectsPanel from './ProjectsPanel';
 import QualityPanel from './QualityPanel';
@@ -63,14 +64,11 @@ export default function CustomerOperationsManagement() {
 
   return (
     <Space direction="vertical" size={20} style={{ width: '100%' }}>
-      <div>
-        <Typography.Title level={2} style={{ marginBottom: 4 }}>
-          运营管理
-        </Typography.Title>
-        <Typography.Text type="secondary">
-          在统一入口分页管理客服质检、项目合同、绩效结算和风险预警。
-        </Typography.Text>
-      </div>
+      <PageHeader
+        title="运营管理"
+        description="在统一入口分页管理客服质检、项目合同、绩效结算和风险预警。"
+        hint="质检通过率会自动进入运营总览和客服绩效计算。"
+      />
       <Tabs
         className="customer-operations-management-tabs"
         activeKey={activePage}

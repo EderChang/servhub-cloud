@@ -17,9 +17,10 @@ import {
   Switch,
   Table,
   Tag,
+  Tooltip,
   Typography,
 } from 'antd';
-import { DeleteOutlined, DownloadOutlined, EditOutlined, PlusOutlined, ReloadOutlined } from '@ant-design/icons';
+import { DeleteOutlined, DownloadOutlined, EditOutlined, PlusOutlined, QuestionCircleOutlined, ReloadOutlined } from '@ant-design/icons';
 import dayjs from 'dayjs';
 import ReactECharts from 'echarts-for-react';
 import {
@@ -33,6 +34,7 @@ import {
 } from '../../api';
 import { useAuthStore } from '../../stores/auth';
 import { useThemeStore } from '../../stores/theme';
+import SectionCard from '../../components/ui/SectionCard';
 
 function userLabel(user: UserWithRelations) {
   return [user.lastName, user.firstName].filter(Boolean).join('') || user.username;
@@ -196,21 +198,121 @@ export default function QualityPanel() {
     });
   };
 
+  const qualityHint = (
+    <Tooltip title="按质检模板对客服逐项评分并形成质检记录；通过率与得分会自动进入运营总览和客服绩效计算。">
+      <QuestionCircleOutlined
+        style={{ fontSize: 12, color: 'var(--servhub-muted-foreground)', cursor: 'help' }}
+      />
+    </Tooltip>
+  );
+
   return (
     <Space direction="vertical" size={16} style={{ width: '100%' }}>
-      <Card size="small">
-        <Space wrap>
-          <DatePicker picker="month" value={period} onChange={(value) => value && setPeriod(value)} allowClear={false} />
-          <Button icon={<ReloadOutlined />} onClick={() => void load()} loading={loading}>刷新</Button>
-          <Button icon={<DownloadOutlined />} loading={exporting} onClick={() => void exportInspections()}>导出考核报表</Button>
-          {canCreate && <Button type="primary" icon={<PlusOutlined />} onClick={openInspection}>新增质检</Button>}
-          {canCreate && <Button icon={<PlusOutlined />} onClick={() => openTemplate()}>新增模板</Button>}
-          <Typography.Text type="secondary">质检通过率会自动进入运营总览和客服绩效计算。</Typography.Text>
-        </Space>
-      </Card>
+      {/* 区块一：质检执行 —— 模板维护与质检记录落库 */}
+      <SectionCard
+        title={
+          <span style={{ display: 'inline-flex', alignItems: 'center', gap: 6 }}>
+            质检执行
+            {qualityHint}
+          </span>
+        }
+        extra={<Typography.Text type="secondary">评分模板与月度质检记录</Typography.Text>}
+      >
+        <Space direction="vertical" size={16} style={{ width: '100%' }}>
+          <Space wrap>
+            <DatePicker picker="month" value={period} onChange={(value) => value && setPeriod(value)} allowClear={false} />
+            <Button icon={<ReloadOutlined />} onClick={() => void load()} loading={loading}>刷新</Button>
+            <Button icon={<DownloadOutlined />} loading={exporting} onClick={() => void exportInspections()}>导出考核报表</Button>
+            {canCreate && <Button type="primary" icon={<PlusOutlined />} onClick={openInspection}>新增质检</Button>}
+            {canCreate && <Button icon={<PlusOutlined />} onClick={() => openTemplate()}>新增模板</Button>}
+          </Space>
 
+          <Row gutter={[16, 16]}>
+            <Col xs={24} xl={8}>
+              <Card title="质检模板">
+                <Table<QualityInspectionTemplate>
+                  rowKey="id"
+                  size="small"
+                  loading={loading}
+                  dataSource={templates}
+                  pagination={false}
+                  columns={[
+                    {
+                      title: '模板',
+                      dataIndex: 'name',
+                      render: (value, record) => (
+                        <Space direction="vertical" size={0}>
+                          <Space><Typography.Text strong>{value}</Typography.Text>{record.isActive ? <Tag color="success">启用</Tag> : <Tag>停用</Tag>}</Space>
+                          <Typography.Text type="secondary">{record.criteria.length} 项 · 及格 {record.passingScore} 分</Typography.Text>
+                        </Space>
+                      ),
+                    },
+                    {
+                      title: '操作',
+                      width: 90,
+                      render: (_, record) => (
+                        <Space>
+                          {canUpdate && <Button type="text" icon={<EditOutlined />} onClick={() => openTemplate(record)} />}
+                          {canDelete && <Button type="text" danger icon={<DeleteOutlined />} onClick={() => removeTemplate(record)} />}
+                        </Space>
+                      ),
+                    },
+                  ]}
+                />
+              </Card>
+            </Col>
+            <Col xs={24} xl={16}>
+              <Card title={`${period.format('YYYY-MM')} 质检记录`}>
+                <Table<QualityInspection>
+                  rowKey="id"
+                  size="small"
+                  loading={loading}
+                  scroll={{ x: 'max-content' }}
+                  dataSource={inspections}
+                  pagination={{ pageSize: 12, hideOnSinglePage: true }}
+                  columns={[
+                    { title: '客服', dataIndex: 'agentName' },
+                    { title: '模板', dataIndex: ['template', 'name'], ellipsis: true },
+                    {
+                      title: '得分',
+                      dataIndex: 'totalScore',
+                      width: 150,
+                      render: (value: number, record) => (
+                        <Space>
+                          <Progress type="circle" size={42} percent={value} format={(percent) => `${percent}`} />
+                          {record.passed ? <Tag color="success">通过</Tag> : <Tag color="error">未通过</Tag>}
+                        </Space>
+                      ),
+                    },
+                    { title: '关联工单', dataIndex: 'ticketId', render: (value) => value || '-' },
+                    { title: '质检人', dataIndex: 'inspectorName', render: (value) => value || '-' },
+                    { title: '日期', dataIndex: 'inspectedAt', render: (value) => dayjs(value).format('MM-DD HH:mm') },
+                    {
+                      title: '操作',
+                      width: 70,
+                      render: (_, record) => canDelete && (
+                        <Button type="text" danger icon={<DeleteOutlined />} onClick={() => removeInspection(record)} />
+                      ),
+                    },
+                  ]}
+                />
+              </Card>
+            </Col>
+          </Row>
+        </Space>
+      </SectionCard>
+
+      {/* 区块二：考核分析 —— 月度统计与图表 */}
       {analysis && (
-        <Card title={`${analysis.period} 质检分析`} size="small" extra={<Typography.Text type="secondary">环比 {analysis.comparePeriod}</Typography.Text>}>
+        <SectionCard
+          title={
+            <span style={{ display: 'inline-flex', alignItems: 'center', gap: 6 }}>
+              {`${analysis.period} 考核分析`}
+              {qualityHint}
+            </span>
+          }
+          extra={<Typography.Text type="secondary">环比 {analysis.comparePeriod}</Typography.Text>}
+        >
           <Row gutter={[16, 16]}>
             <Col xs={12} sm={8} lg={4}><Statistic title="质检总数" value={analysis.summary.total} suffix="次" /></Col>
             <Col xs={12} sm={8} lg={4}><Statistic title="通过率" value={analysis.summary.passRate} suffix="%" valueStyle={{ color: analysis.summary.passRate >= 90 ? '#3f8600' : '#cf1322' }} /></Col>
@@ -310,81 +412,8 @@ export default function QualityPanel() {
               />
             </Col>
           </Row>
-        </Card>
+        </SectionCard>
       )}
-
-      <Row gutter={[16, 16]}>
-        <Col xs={24} xl={8}>
-          <Card title="质检模板">
-            <Table<QualityInspectionTemplate>
-              rowKey="id"
-              size="small"
-              loading={loading}
-              dataSource={templates}
-              pagination={false}
-              columns={[
-                {
-                  title: '模板',
-                  dataIndex: 'name',
-                  render: (value, record) => (
-                    <Space direction="vertical" size={0}>
-                      <Space><Typography.Text strong>{value}</Typography.Text>{record.isActive ? <Tag color="success">启用</Tag> : <Tag>停用</Tag>}</Space>
-                      <Typography.Text type="secondary">{record.criteria.length} 项 · 及格 {record.passingScore} 分</Typography.Text>
-                    </Space>
-                  ),
-                },
-                {
-                  title: '操作',
-                  width: 90,
-                  render: (_, record) => (
-                    <Space>
-                      {canUpdate && <Button type="text" icon={<EditOutlined />} onClick={() => openTemplate(record)} />}
-                      {canDelete && <Button type="text" danger icon={<DeleteOutlined />} onClick={() => removeTemplate(record)} />}
-                    </Space>
-                  ),
-                },
-              ]}
-            />
-          </Card>
-        </Col>
-        <Col xs={24} xl={16}>
-          <Card title={`${period.format('YYYY-MM')} 质检记录`}>
-            <Table<QualityInspection>
-              rowKey="id"
-              size="small"
-              loading={loading}
-              scroll={{ x: 'max-content' }}
-              dataSource={inspections}
-              pagination={{ pageSize: 12, hideOnSinglePage: true }}
-              columns={[
-                { title: '客服', dataIndex: 'agentName' },
-                { title: '模板', dataIndex: ['template', 'name'], ellipsis: true },
-                {
-                  title: '得分',
-                  dataIndex: 'totalScore',
-                  width: 150,
-                  render: (value: number, record) => (
-                    <Space>
-                      <Progress type="circle" size={42} percent={value} format={(percent) => `${percent}`} />
-                      {record.passed ? <Tag color="success">通过</Tag> : <Tag color="error">未通过</Tag>}
-                    </Space>
-                  ),
-                },
-                { title: '关联工单', dataIndex: 'ticketId', render: (value) => value || '-' },
-                { title: '质检人', dataIndex: 'inspectorName', render: (value) => value || '-' },
-                { title: '日期', dataIndex: 'inspectedAt', render: (value) => dayjs(value).format('MM-DD HH:mm') },
-                {
-                  title: '操作',
-                  width: 70,
-                  render: (_, record) => canDelete && (
-                    <Button type="text" danger icon={<DeleteOutlined />} onClick={() => removeInspection(record)} />
-                  ),
-                },
-              ]}
-            />
-          </Card>
-        </Col>
-      </Row>
 
       <Modal
         title={editingTemplate ? '编辑质检模板' : '新增质检模板'}

@@ -48,6 +48,7 @@ import {
 } from '../../api';
 import { useAuthStore } from '../../stores/auth';
 import ServhubSelect from '../../components/ServhubSelect';
+import PageHeader from '../../components/ui/PageHeader';
 
 const { Title, Text, Paragraph } = Typography;
 
@@ -521,17 +522,18 @@ export default function CostComparison() {
   return (
     <div style={{ padding: '4px 2px 24px' }}>
       <Space direction="vertical" size={16} style={{ width: '100%' }}>
-        <div style={{ display: 'flex', justifyContent: 'space-between', gap: 16, flexWrap: 'wrap', alignItems: 'flex-start' }}>
-          <div>
-            <Title level={3} style={{ margin: 0 }}>成本测算中心</Title>
-            <Paragraph type="secondary" style={{ margin: '6px 0 0' }}>按统一口径比较自营与外包客服的人均、团队月度及年度成本，支持自定义成本类别和明细。</Paragraph>
-          </div>
-          <Space wrap>
-            <Button icon={<HistoryOutlined />} onClick={openHistory}>历史记录</Button>
-            {canUpdate && <Button icon={<SettingOutlined />} onClick={openStructureEditor}>编辑成本结构</Button>}
-            <Button icon={<BarChartOutlined />} onClick={() => navigate('/cost-comparison/trend')}>月份对比</Button>
-          </Space>
-        </div>
+        <PageHeader
+          title="成本测算中心"
+          description="按统一口径比较自营与外包客服的人均、团队月度及年度成本，支持自定义成本类别和明细。"
+          hint="参数与成本明细修改后 300ms 自动重算；测算结果仅作决策参考。"
+          extra={
+            <Space wrap>
+              <Button icon={<HistoryOutlined />} onClick={openHistory}>历史记录</Button>
+              {canUpdate && <Button icon={<SettingOutlined />} onClick={openStructureEditor}>编辑成本结构</Button>}
+              <Button icon={<BarChartOutlined />} onClick={() => navigate('/cost-comparison/trend')}>月份对比</Button>
+            </Space>
+          }
+        />
 
         <Form form={form} layout="vertical">
           <Card title="基础参数" extra={<Text type="secondary">参数与成本明细修改后 300ms 自动重算</Text>}>

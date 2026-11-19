@@ -546,7 +546,8 @@ html[data-theme='dark'] .wb-note--pink {
   flex-shrink: 0;
   background: var(--servhub-primary, #4285f4);
   color: #fff;
-  box-shadow: 0 6px 16px color-mix(in srgb, var(--servhub-primary) 25%, transparent);
+  /* 头像一律不带彩色光晕：主色阴影在头像边缘形成一圈「蓝框」观感 */
+  box-shadow: none;
 }
 .wb-avatar--empty {
   background: var(--servhub-fill-info, #e6f4ff);
@@ -662,8 +663,12 @@ html[data-theme='dark'] .wb-note--pink {
   white-space: nowrap;
 }
 .wb-week__time { font-size: 10px; color: var(--servhub-muted-foreground, #7f8d9f); line-height: 1.35; }
+/* 休息日：占满剩余空间并居中，与在班日的班次位置保持一致的高度观感 */
 .wb-week__rest {
-  margin-top: auto;
+  flex: 1;
+  display: flex;
+  align-items: center;
+  justify-content: center;
   font-size: 11px;
   color: var(--servhub-muted-foreground, #7f8d9f);
 }

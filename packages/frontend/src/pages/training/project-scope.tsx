@@ -35,10 +35,11 @@ export function ProjectTag({
   projects: TrainingProjectOption[];
   fallback?: string;
 }) {
+  // 项目归属只表达信息，不做彩色强调：统一中性标签
   if (!projectId) return <Tag bordered={false}>通用</Tag>;
   const p = projects.find((x) => x.id === projectId);
   return (
-    <Tag bordered={false} color="purple" title={p ? `${p.name}（${p.code}）` : projectId}>
+    <Tag bordered={false} title={p ? `${p.name}（${p.code}）` : projectId}>
       {p?.name ?? fallback}
     </Tag>
   );

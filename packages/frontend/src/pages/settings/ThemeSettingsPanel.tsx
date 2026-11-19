@@ -114,6 +114,7 @@ export default function ThemeSettingsPanel() {
                 <Radio
                   key={option.value}
                   value={option.value}
+                  className="theme-scheme-option"
                   style={{
                     display: 'flex',
                     alignItems: 'center',

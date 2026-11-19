@@ -32,6 +32,8 @@ import {
 } from '../../api';
 import { BADGE_NAME_MAP, celebrateBadges, formatDateTime } from './shared';
 
+import PageHeader from '../../components/ui/PageHeader';
+
 const TOPICS = ['全部', '学习心得', '经验分享', '答疑互助', '吐槽灌水'];
 
 function topicColor(topic?: string) {
@@ -131,14 +133,15 @@ export default function Community() {
 
   return (
     <div style={{ maxWidth: 860, margin: '0 auto' }}>
-      <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 16 }}>
-        <h2 style={{ margin: 0 }}>
-          <MessageOutlined /> 学习社区
-        </h2>
-        <Button type="primary" icon={<PlusOutlined />} onClick={() => setCreateOpen(true)}>
-          发帖
-        </Button>
-      </div>
+      <PageHeader
+        title="学习社区"
+        hint="与同事交流学习心得，帖子对全体学员可见。"
+        extra={
+          <Button type="primary" icon={<PlusOutlined />} onClick={() => setCreateOpen(true)}>
+            发帖
+          </Button>
+        }
+      />
 
       <Radio.Group
         value={topic}

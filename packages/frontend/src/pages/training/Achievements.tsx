@@ -4,6 +4,7 @@ import { Card, Col, Empty, Row, Skeleton, Tag, Tooltip, Typography } from 'antd'
 import { LockFilled, TrophyOutlined } from '@ant-design/icons';
 import { trainingApi, type TrainingBadgeDef } from '../../api';
 import { BADGE_DESCRIPTIONS, BADGE_NAME_MAP, formatDateTime } from './shared';
+import PageHeader from '../../components/ui/PageHeader';
 
 /** 图标字段可能存的是 emoji（如 🏅），也可能只是占位名（如 Medal），后者用统一奖杯渲染 */
 const EMOJI_ONLY = /^(?:\p{Extended_Pictographic}|\uFE0F|\u200D)+$/u;
@@ -29,15 +30,11 @@ export default function Achievements() {
 
   return (
     <div style={{ maxWidth: 1000, margin: '0 auto' }}>
-      <div style={{ marginBottom: 16 }}>
-        <h2 style={{ margin: 0 }}>
-          <TrophyOutlined style={{ color: '#d97706' }} /> 成就墙
-        </h2>
-        <p style={{ color: '#8c8c8c', margin: '8px 0 0' }}>
-          已解锁 <b style={{ color: '#d97706' }}>{earned.length}</b> / {badges.length} 枚徽章，
-          继续加油！
-        </p>
-      </div>
+      <PageHeader
+        title="成就墙"
+        description={<>已解锁 {earned.length} / {badges.length} 枚徽章，继续加油！</>}
+        hint="完成课时、刷题、考试、实战演练等任务可解锁对应徽章。"
+      />
 
       {badges.length === 0 && <Empty description="暂无徽章定义" />}
 

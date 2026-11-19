@@ -256,7 +256,7 @@ export default function CourseDetail() {
         <Button icon={<ArrowLeftOutlined />} onClick={() => navigate('/training/courses')} />
         <div style={{ flex: 1 }}>
           <Typography.Title level={3} style={{ margin: 0 }}>
-            <CourseIcon name={course.icon} color={course.color} size={24} style={{ marginRight: 10, verticalAlign: '-2px' }} />
+            <CourseIcon name={course.icon} size={24} style={{ marginRight: 10, verticalAlign: '-2px' }} />
             {course.title}
           </Typography.Title>
           <div style={{ marginTop: 4, display: 'flex', gap: 8, flexWrap: 'wrap' }}>

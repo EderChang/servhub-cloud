@@ -350,7 +350,7 @@ function CourseTab() {
     if (c) {
       form.setFieldsValue({
         title: c.title, summary: c.summary, category: c.category, level: c.level,
-        skills: c.skills?.join(', '), icon: c.icon, color: c.color, status: c.status, sortOrder: c.sortOrder,
+        skills: c.skills?.join(', '), icon: c.icon, status: c.status, sortOrder: c.sortOrder,
         projectId: c.projectId ?? undefined,
         coverAttachmentId: c.coverAttachmentId ?? undefined,
         // 一定要回填已保存的裁剪参数：否则点开编辑再保存会把裁剪重置成「铺满居中」
@@ -362,7 +362,7 @@ function CourseTab() {
     } else {
       form.resetFields();
       form.setFieldsValue({
-        level: 1, icon: 'book', color: '#1677ff', status: 'published',
+        level: 1, icon: 'book', status: 'published',
         enrollmentMode: 'open', requireApproval: false,
       });
     }
@@ -430,7 +430,7 @@ function CourseTab() {
         // 纯 CSS 省略 + 原生 title 替代 Typography ellipsis tooltip，hover 与移开表现一致
         <div style={{ display: 'flex', alignItems: 'flex-start', gap: 8, width: '100%', maxWidth: '100%', minWidth: 0 }}>
           <span style={{ flexShrink: 0, lineHeight: 0 }}>
-            <CourseIcon name={c.icon} color={c.color} size={18} />
+            <CourseIcon name={c.icon} size={18} />
           </span>
           <div style={{ flex: 1, minWidth: 0, maxWidth: '100%', overflow: 'hidden' }}>
             <div
@@ -622,7 +622,7 @@ function CourseTab() {
             <Input placeholder="如：沟通表达, 情绪管理" />
           </Form.Item>
           <Row gutter={12}>
-            <Col span={8}>
+            <Col span={12}>
               <Form.Item
                 name="icon"
                 label="图标"
@@ -636,12 +636,7 @@ function CourseTab() {
                 />
               </Form.Item>
             </Col>
-            <Col span={8}>
-              <Form.Item name="color" label="主题色" initialValue="#1677ff">
-                <Select options={THEME_COLOR_OPTIONS} />
-              </Form.Item>
-            </Col>
-            <Col span={8}>
+            <Col span={12}>
               <Form.Item name="sortOrder" label="排序权重" initialValue={0}>
                 <InputNumber min={0} style={{ width: '100%' }} />
               </Form.Item>
