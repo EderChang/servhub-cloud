@@ -41,7 +41,7 @@ export default function KnowledgePanel({ items, loading }: KnowledgePanelProps) 
         <span className="wb-card__head-icon"><KnowledgePanelIcon /></span>
         <span className="wb-card__title">知识库更新</span>
         {freshCount > 0 && (
-          <Badge count={`${freshCount} 新`} size="small" style={{ backgroundColor: 'var(--servhub-success, #34a853)' }} />
+          <Badge count={`${freshCount} 新`} size="small" style={{ backgroundColor: 'var(--servhub-success, #5e9a22)' }} />
         )}
         <div className="wb-card__extra">
           <Button size="small" type="text" icon={<RightOutlined />} onClick={() => navigate('/knowledge')} />

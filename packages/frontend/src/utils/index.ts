@@ -220,7 +220,7 @@ export function getAvatarText(name?: string): string {
 }
 
 // 颜色生成 (用于头像背景色)
-const AVATAR_COLORS = ['#f56a00', '#7265e6', '#ffbf00', '#1677ff', '#1677ff', '#87d068'];
+const AVATAR_COLORS = ['#f56a00', '#7265e6', '#ffbf00', '#0085d0', '#0085d0', '#87d068'];
 export function getAvatarColor(id?: string): string {
   if (!id) return AVATAR_COLORS[0];
   let hash = 0;

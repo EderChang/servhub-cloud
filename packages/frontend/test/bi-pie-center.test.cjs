@@ -18,22 +18,34 @@ vm.runInNewContext(compiled, {
     if (id === 'react/jsx-runtime') return { jsx: element, jsxs: element };
     if (id === 'antd') return { Card: 'Card', Empty: 'Empty', theme: { useToken: () => ({ token: { colorText: '#111', colorTextSecondary: '#666', colorBgContainer: '#fff' } }) } };
     if (id === './VisibleEChart') return { default: 'VisibleEChart' };
+    if (id === '../chartFormat') return {
+      createValueFormatter: () => (value) => String(value),
+      formatMetricNumber: (value) => String(value),
+    };
+    if (id === '../chartLegend') return {
+      LEGEND_ROW_HEIGHT: 18,
+      estimateLegendRows: () => 1,
+      pickNonEmptyPieData: (data) => data,
+      truncateLegendLabel: (name) => name,
+      useElementWidth: () => [{ current: null }, 480],
+    };
     throw new Error(`Unexpected dependency: ${id}`);
   },
 });
 
 function chart(radius = ['40%', '70%']) {
   const card = exportsObject.default({ data: [{ name: 'A', value: 8 }, { name: 'B', value: 2 }], radius });
-  return card.props.children.props.option;
+  return card.props.children.props.children.props.option;
 }
 
-test('donut total is vertically and horizontally anchored at chart center', () => {
+test('donut total is anchored at chart center via title', () => {
   const option = chart();
-  assert.equal(option.graphic.left, 'center');
-  assert.equal(option.graphic.top, 'middle');
-  assert.equal(option.graphic.style.align, 'center');
-  assert.equal(option.graphic.style.verticalAlign, 'middle');
-  assert.equal(option.graphic.style.text, '{value|10}\n{label|总计}');
+  assert.equal(option.title.text, '10');
+  assert.equal(option.title.subtext, '合计');
+  assert.equal(option.title.left, '50%');
+  assert.equal(option.title.top, '44%');
+  assert.equal(option.title.textAlign, 'center');
+  assert.equal(option.title.textVerticalAlign, 'middle');
 });
 
 test('pie charts do not render center labels', () => {
@@ -45,10 +57,11 @@ test('rendered center text bounds share the pie center at different sizes', () =
   for (const [width, height] of [[960, 400], [360, 280], [600, 600]]) {
     const instance = echarts.init(null, null, { renderer: 'svg', ssr: true, width, height });
     try {
-      instance.setOption({ ...chart(), animation: false });
+      const option = chart();
+      instance.setOption({ ...option, animation: false });
       instance.renderToSVGString();
       const text = instance.getZr().storage.getDisplayList().filter((item) =>
-        item.type === 'tspan' && ['10', '总计'].includes(item.style.text));
+        item.type === 'tspan' && ['10', '合计'].includes(item.style.text));
       assert.equal(text.length, 2);
       const bounds = text.map((item) => {
         const rect = item.getBoundingRect().clone();
@@ -59,8 +72,11 @@ test('rendered center text bounds share the pie center at different sizes', () =
       const right = Math.max(...bounds.map((r) => r.x + r.width));
       const top = Math.min(...bounds.map((r) => r.y));
       const bottom = Math.max(...bounds.map((r) => r.y + r.height));
-      assert.ok(Math.abs((left + right) / 2 - width / 2) < 1);
-      assert.ok(Math.abs((top + bottom) / 2 - height / 2) < 1);
+      // ECharts title 以 5px 内边距 + 文本基线排布：两行文字块中心相对锚点有固定偏移
+      const expectX = width * (parseFloat(option.title.left) / 100) + 5;
+      const expectY = height * (parseFloat(option.title.top) / 100) + 13.5;
+      assert.ok(Math.abs((left + right) / 2 - expectX) < 1);
+      assert.ok(Math.abs((top + bottom) / 2 - expectY) < 1);
     } finally {
       instance.dispose();
     }

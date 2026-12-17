@@ -132,7 +132,7 @@ export default function FlowDetail() {
 
       <div style={{ display: 'flex', alignItems: 'center', gap: 10, marginTop: 6, flexWrap: 'wrap' }}>
         <Title level={4} style={{ margin: 0 }}>
-          <CompassOutlined style={{ marginRight: 8, color: '#1677ff' }} />
+          <CompassOutlined style={{ marginRight: 8, color: '#0085d0' }} />
           {flow.name}
         </Title>
         {flow.category && <Tag color="blue" bordered={false}>{flow.category}</Tag>}
@@ -178,9 +178,9 @@ export default function FlowDetail() {
                     justifyContent: 'center',
                     fontSize: 12,
                     flex: 'none',
-                    color: state === 'done' ? '#fff' : state === 'current' ? '#1677ff' : '#8c8c8c',
-                    background: state === 'done' ? '#059669' : state === 'current' ? '#e6f0ff' : '#f0f0f0',
-                    border: state === 'current' ? '2px solid #1677ff' : state === 'todo' ? '1px solid #e0e0e0' : 'none',
+                    color: state === 'done' ? '#fff' : state === 'current' ? '#0085d0' : '#8c8c8c',
+                    background: state === 'done' ? '#5e9a22' : state === 'current' ? '#e6f0ff' : '#f0f0f0',
+                    border: state === 'current' ? '2px solid #0085d0' : state === 'todo' ? '1px solid #e0e0e0' : 'none',
                     fontWeight: 600,
                   }}
                 >

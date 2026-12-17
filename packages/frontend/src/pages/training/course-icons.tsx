@@ -77,14 +77,14 @@ export const COURSE_ICON_OPTIONS = COURSE_ICONS.map((item) => ({
 
 /** 主题色选项：色块 + 色值，只有色值太抽象 */
 export const THEME_COLOR_OPTIONS = [
-  '#1677ff',
-  '#13c2c2',
-  '#7c3aed',
-  '#ea580c',
-  '#059669',
-  '#eb2f96',
-  '#dc2626',
-  '#d97706',
+  '#0085d0',
+  '#0098ad',
+  '#8fc31e',
+  '#fdcd00',
+  '#a6165f',
+  '#7f4f21',
+  '#66b6e3',
+  '#66c1ce',
 ].map((value) => ({
   value,
   label: (

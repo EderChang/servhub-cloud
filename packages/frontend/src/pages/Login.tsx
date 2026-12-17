@@ -10,6 +10,8 @@ import BackgroundMedia from '../components/BackgroundMedia';
 import ForgotPasswordModal from '../components/ForgotPasswordModal';
 import TwoFactorPanel from '../components/TwoFactorPanel';
 import StartupLoadingMask, { type StartupStage } from '../components/StartupLoadingMask';
+import BrandMark from '../components/BrandMark';
+import { useThemeStore } from '../stores/theme';
 import type { TwoFactorChallengePayload } from '../api';
 
 const { Title, Text, Paragraph } = Typography;
@@ -20,6 +22,8 @@ export default function Login() {
   const screens = useBreakpoint();
   const isMobile = !screens.md;
   const { login, isAuthenticated, loading } = useAuthStore();
+  const scheme = useThemeStore((state) => state.scheme);
+  const isCmcc = scheme === 'cmcc';
   const [form] = Form.useForm<{ username: string; password: string; tenantCode?: string }>();
   /** 多租户模式：显示可选的租户标识输入，帮助定位账号所属租户 */
   const [multiTenant, setMultiTenant] = useState(false);
@@ -155,6 +159,7 @@ export default function Login() {
   // 缓存 BrandPanel JSX：setAgreed 等状态变化不会触发 BackgroundMedia 重挂
   const brandPanel = useMemo(() => (
     <div
+      className={isCmcc ? 'servhub-login-brand' : undefined}
       style={{
         position: 'relative',
         flex: isMobile ? '0 0 auto' : '1 1 50%',
@@ -168,32 +173,36 @@ export default function Login() {
         overflow: 'hidden',
       }}
     >
-      <BackgroundMedia source={backgroundSource} onReady={() => setBackgroundReady(true)} />
+      {!isCmcc && (
+        <>
+          <BackgroundMedia source={backgroundSource} onReady={() => setBackgroundReady(true)} />
 
-      <div
-        style={{
-          position: 'absolute',
-          inset: 0,
-          background: 'rgba(0,0,0,0.45)',
-          zIndex: 1,
-        }}
-      />
+          <div
+            style={{
+              position: 'absolute',
+              inset: 0,
+              background: 'rgba(0,0,0,0.45)',
+              zIndex: 1,
+            }}
+          />
 
-      {/* 装饰光斑：提升品牌区的现代层次感 */}
-      <div
-        aria-hidden
-        style={{
-          position: 'absolute',
-          inset: 0,
-          zIndex: 1,
-          overflow: 'hidden',
-          pointerEvents: 'none',
-        }}
-      >
-        <div style={{ position: 'absolute', width: 280, height: 280, right: -60, top: -60, borderRadius: '50%', background: 'rgba(255,255,255,0.16)', filter: 'blur(8px)' }} />
-        <div style={{ position: 'absolute', width: 200, height: 200, left: -40, bottom: -50, borderRadius: '50%', background: 'rgba(255,255,255,0.12)', filter: 'blur(6px)' }} />
-        <div style={{ position: 'absolute', width: 120, height: 120, right: 40, bottom: 60, borderRadius: '50%', border: '1px solid rgba(255,255,255,0.25)' }} />
-      </div>
+          {/* 装饰光斑：提升品牌区的现代层次感 */}
+          <div
+            aria-hidden
+            style={{
+              position: 'absolute',
+              inset: 0,
+              zIndex: 1,
+              overflow: 'hidden',
+              pointerEvents: 'none',
+            }}
+          >
+            <div style={{ position: 'absolute', width: 280, height: 280, right: -60, top: -60, borderRadius: '50%', background: 'rgba(255,255,255,0.16)', filter: 'blur(8px)' }} />
+            <div style={{ position: 'absolute', width: 200, height: 200, left: -40, bottom: -50, borderRadius: '50%', background: 'rgba(255,255,255,0.12)', filter: 'blur(6px)' }} />
+            <div style={{ position: 'absolute', width: 120, height: 120, right: 40, bottom: 60, borderRadius: '50%', border: '1px solid rgba(255,255,255,0.25)' }} />
+          </div>
+        </>
+      )}
 
       <div
         style={{
@@ -204,7 +213,7 @@ export default function Login() {
           color: '#fff',
         }}
       >
-        {branding.logoUrl && (
+        {branding.logoUrl ? (
           <img
             src={branding.logoUrl}
             alt={branding.brandTitle}
@@ -214,10 +223,14 @@ export default function Login() {
               height: 64,
               width: 'auto',
               marginBottom: 24,
-              filter: 'drop-shadow(0 2px 8px rgba(0,0,0,0.15))',
+              filter: isCmcc ? 'none' : 'drop-shadow(0 2px 8px rgba(0,0,0,0.15))',
             }}
           />
-        )}
+        ) : isCmcc ? (
+          <div style={{ display: 'flex', justifyContent: 'center', marginBottom: 22 }}>
+            <BrandMark size={64} variant="light" />
+          </div>
+        ) : null}
 
         <Title
           level={isMobile ? 2 : 1}
@@ -247,7 +260,7 @@ export default function Login() {
         )}
       </div>
     </div>
-  ), [isMobile, defaultBgGradient, backgroundSource, branding.logoUrl, branding.brandTitle, subtitle, markLogoReady]);
+  ), [isMobile, defaultBgGradient, backgroundSource, branding.logoUrl, branding.brandTitle, subtitle, markLogoReady, isCmcc]);
 
   if (isAuthenticated) {
     return <Navigate to="/" replace />;

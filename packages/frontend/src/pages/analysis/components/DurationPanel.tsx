@@ -3,6 +3,7 @@ import { Alert, Card, Col, Empty, Row, Spin, Table } from 'antd';
 import ReactECharts from 'echarts-for-react';
 import { analysisApi, type AnalysisQueryParams, type DurationAnalysisResult } from '../../../api/analysis';
 import { useThemeStore } from '../../../stores/theme';
+import { useChartTheme } from '../../../utils/chartTheme';
 import { formatMinutes, priorityLabel, safeText } from '../utils';
 import {
   resolveKpiDisplayColor,
@@ -16,8 +17,7 @@ interface DurationPanelProps {
 }
 
 export default function DurationPanel({ queryParams, refreshKey }: DurationPanelProps) {
-  const themeMode = useThemeStore((state) => state.mode);
-  const chartTheme = themeMode === 'dark' ? 'servhub-dark' : 'servhub-light';
+  const chartTheme = useChartTheme();
   const [data, setData] = useState<DurationAnalysisResult | null>(null);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -134,13 +134,13 @@ export default function DurationPanel({ queryParams, refreshKey }: DurationPanel
         {
           name: '响应时长',
           type: 'bar',
-          itemStyle: { color: '#1677ff', borderRadius: [4, 4, 0, 0] },
+          itemStyle: { color: '#0085d0', borderRadius: [4, 4, 0, 0] },
           data: rows.map((r) => r.responseCount),
         },
         {
           name: '解决时长',
           type: 'bar',
-          itemStyle: { color: '#d97706', borderRadius: [4, 4, 0, 0] },
+          itemStyle: { color: '#d08a0a', borderRadius: [4, 4, 0, 0] },
           data: rows.map((r) => r.resolveCount),
         },
       ],

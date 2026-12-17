@@ -97,8 +97,8 @@ export default function Progress() {
           value: data.radar.map((r) => r.value),
           name: '能力值',
           areaStyle: { color: 'rgba(22, 119, 255,0.25)' },
-          lineStyle: { color: '#1677ff' },
-          itemStyle: { color: '#1677ff' },
+          lineStyle: { color: '#0085d0' },
+          itemStyle: { color: '#0085d0' },
         }],
       }],
       tooltip: {},
@@ -220,7 +220,7 @@ export default function Progress() {
                   width: 130,
                   render: (v: number, r) => (
                     <span>
-                      <span style={{ color: r.passed ? '#059669' : '#d97706' }}>{v} 分</span>
+                      <span style={{ color: r.passed ? '#5e9a22' : '#d08a0a' }}>{v} 分</span>
                       {typeof r.stars === 'number' && r.stars > 0 && (
                         <span style={{ marginLeft: 6 }}><Stars value={r.stars} /></span>
                       )}

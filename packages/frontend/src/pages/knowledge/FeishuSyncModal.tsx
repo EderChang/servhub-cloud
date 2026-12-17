@@ -49,7 +49,7 @@ interface FeishuSyncModalProps {
 const OBJ_ICON: Record<string, React.ReactNode> = {
   docx: <FileTextOutlined style={{ color: 'var(--servhub-primary)' }} />,
   doc: <FileTextOutlined style={{ color: 'var(--servhub-primary)' }} />,
-  sheet: <TableOutlined style={{ color: '#34a853' }} />,
+  sheet: <TableOutlined style={{ color: '#5e9a22' }} />,
   bitable: <TableOutlined style={{ color: '#2f80ed' }} />,
 };
 

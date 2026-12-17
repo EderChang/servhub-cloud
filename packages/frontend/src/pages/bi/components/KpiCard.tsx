@@ -39,7 +39,7 @@ export default function KpiCard({
   count,
   description,
   loading = false,
-  color = '#1677ff',
+  color = '#0085d0',
   precision,
   subLabel,
 }: KpiCardProps) {

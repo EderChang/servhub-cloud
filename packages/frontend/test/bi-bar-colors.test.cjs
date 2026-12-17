@@ -18,19 +18,34 @@ vm.runInNewContext(compiled, {
     if (id === 'react/jsx-runtime') return { jsx: element, jsxs: element };
     if (id === 'antd') return { Card: 'Card', Empty: 'Empty', theme: { useToken: () => ({ token: {} }) } };
     if (id === './VisibleEChart') return { default: 'VisibleEChart' };
+    if (id === '../chartFormat') return {
+      createAxisFormatter: () => (value) => String(value),
+      createValueFormatter: () => (value) => String(value),
+      estimateTextWidth: (text) => String(text).length * 7,
+      resolveAxisTickLabels: (labels) => labels,
+      resolveCategoryLabelWidth: () => 120,
+    };
+    if (id === '../chartLegend') return {
+      LEGEND_ROW_HEIGHT: 18,
+      dropEmptySeries: (series) => series,
+      estimateLegendRows: () => 1,
+      truncateLegendLabel: (name) => name,
+      useElementWidth: () => [{ current: null }, 480],
+    };
     throw new Error(`Unexpected dependency: ${id}`);
   },
 });
 
 function option(series, extra = {}) {
   const card = exportsObject.default({ categories: ['A', 'B'], series, ...extra });
-  return card.props.children.props.option;
+  // 卡片 body 内先包一层图表容器 div，再渲染 VisibleEChart(option)
+  return card.props.children.props.children.props.option;
 }
 
 test('bar defaults match the pie chart palette', () => {
   const chart = option(Array.from({ length: 9 }, (_, i) => ({ name: `series-${i}`, data: [1, 2] })));
   assert.deepEqual(Array.from(chart.series, (s) => s.itemStyle.color.colorStops[0].color), [
-    '#1677ff', '#52c41a', '#faad14', '#722ed1', '#13c2c2', '#eb2f96', '#fa541c', '#2f54eb', '#1677ff',
+    '#0085d0', '#8fc31e', '#0098ad', '#fdcd00', '#a6165f', '#7f4f21', '#66b6e3', '#bcdb78', '#66c1ce',
   ]);
 });
 
@@ -47,17 +62,17 @@ test('bar geometry, animation, tooltip and stacking retain their original settin
     for (const stacked of [false, true]) {
       const chart = option([{ name: 'A', data: [1, 2] }], { horizontal, stacked });
       assert.equal(chart.animationDuration, 650);
-      assert.equal(chart.grid.left, 50);
-      assert.equal(chart.grid.bottom, 40);
+      assert.equal(chart.grid.left, horizontal ? 8 : 44);
+      assert.equal(chart.grid.bottom, horizontal ? 8 : 40);
       assert.equal(chart.tooltip.backgroundColor, 'rgba(15, 23, 42, 0.94)');
-      assert.equal(chart.tooltip.trigger, 'item');
+      assert.equal(chart.tooltip.trigger, 'axis');
       assert.equal(chart.tooltip.confine, false);
       assert.equal(chart.tooltip.appendToBody, true);
       assert.equal(chart.series[0].barMaxWidth, 40);
       assert.equal(chart.series[0].stack, stacked ? 'total' : undefined);
       assert.equal(chart.series[0].itemStyle.color.type, 'linear');
       assert.equal(chart.series[0].itemStyle.color.x2, horizontal ? 1 : 0);
-      assert.equal(chart.series[0].itemStyle.color.colorStops[1].color, '#1677ff99');
+      assert.equal(chart.series[0].itemStyle.color.colorStops[1].color, '#0085d099');
       if (stacked) {
         assert.equal(chart.series[0].itemStyle.borderRadius, 0);
       } else {

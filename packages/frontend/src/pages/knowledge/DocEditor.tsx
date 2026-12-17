@@ -508,7 +508,7 @@ export default function DocEditor({
               <Button
                 type="text"
                 size="small"
-                icon={doc.isPinned ? <StarFilled style={{ color: '#fbbc05' }} /> : <StarOutlined />}
+                icon={doc.isPinned ? <StarFilled style={{ color: '#fdcd00' }} /> : <StarOutlined />}
                 onClick={handleTogglePin}
               />
             </Tooltip>

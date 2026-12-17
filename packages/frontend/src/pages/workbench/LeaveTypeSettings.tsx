@@ -34,7 +34,7 @@ interface FormValues {
   isActive: boolean;
 }
 
-const COLORS = ['#059669', '#13c2c2', '#1677ff', '#d97706', '#fa541c', '#eb2f96', '#7c3aed', '#595959'];
+const COLORS = ['#5e9a22', '#0098ad', '#0085d0', '#d08a0a', '#7f4f21', '#a6165f', '#0098ad', '#595959'];
 
 function describe(type: WorkbenchLeaveType): string {
   if (type.deductMethod === 'none') return '带薪，不扣工资';
@@ -71,7 +71,7 @@ export default function LeaveTypeSettings({
       deductDays: type?.deductDays ?? 1,
       maxDaysPerYear: type?.maxDaysPerYear ?? 0,
       description: type?.description ?? '',
-      color: type?.color ?? '#1677ff',
+      color: type?.color ?? '#0085d0',
       isActive: type?.isActive ?? true,
     });
     setEditorOpen(true);

@@ -1483,6 +1483,20 @@ export class LicenseService implements OnModuleInit {
   }
 
   async getStatus() {
+    // 本地开发便利：非生产环境且显式 LICENSE_BYPASS=true 时返回开发态授权信息
+    if (process.env.NODE_ENV !== 'production' && process.env.LICENSE_BYPASS === 'true') {
+      const expiresAt = new Date(Date.now() + 365 * 24 * 3600 * 1000);
+      return {
+        activated: true,
+        status: 'active' as const,
+        codeType: 'dev',
+        seatsLimit: 9999,
+        usedSeats: 0,
+        remainingSeats: 9999,
+        expiresAt: expiresAt.toISOString(),
+        expiresInDays: 365,
+      };
+    }
     await this.assertLicenseConfigReady();
     // 优先尝试从本地文件读取 License（Docker 重启后保持激活）
     const fileLicense = this.loadLicenseFromFile();

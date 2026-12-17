@@ -6,7 +6,7 @@ import { trainingApi, type TrainingLeaderboardItem } from '../../api';
 import { LevelTag } from './shared';
 import PageHeader from '../../components/ui/PageHeader';
 
-const TOP_COLORS = ['#d97706', '#bfbfbf', '#d48806'];
+const TOP_COLORS = ['#d08a0a', '#bfbfbf', '#d48806'];
 
 export default function Leaderboard() {
   const [list, setList] = useState<TrainingLeaderboardItem[] | null>(null);
@@ -50,7 +50,7 @@ export default function Leaderboard() {
                 dataIndex: 'name',
                 render: (name: string, row) => (
                   <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
-                    <Avatar style={{ background: '#1677ff' }} size="small">
+                    <Avatar style={{ background: '#0085d0' }} size="small">
                       {name?.charAt(0) ?? '?'}
                     </Avatar>
                     <span style={{ fontWeight: row.rank <= 3 ? 600 : 400 }}>{name}</span>

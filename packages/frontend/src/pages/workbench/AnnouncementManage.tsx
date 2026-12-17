@@ -209,7 +209,7 @@ export default function AnnouncementManage() {
               percent={rate}
               size="small"
               showInfo={false}
-              strokeColor={rate >= 100 ? 'var(--servhub-success, #34a853)' : 'var(--servhub-primary, #4285f4)'}
+              strokeColor={rate >= 100 ? 'var(--servhub-success, #5e9a22)' : 'var(--servhub-primary, #0085d0)'}
             />
           </div>
         );
@@ -281,7 +281,7 @@ export default function AnnouncementManage() {
       key: 'name',
       render: (_value, record) => (
         <Space size={8}>
-          <Avatar size={26} src={record.avatar || undefined} style={{ background: 'var(--servhub-primary, #4285f4)' }}>
+          <Avatar size={26} src={record.avatar || undefined} style={{ background: 'var(--servhub-primary, #0085d0)' }}>
             {initials(record.name || record.username)}
           </Avatar>
           <span style={{ fontSize: 13 }}>{record.name || record.username}</span>
@@ -417,13 +417,13 @@ export default function AnnouncementManage() {
               </div>
               <div className="wb-readstat__cell">
                 <div className="wb-readstat__cell-label">已确认</div>
-                <div className="wb-readstat__cell-value" style={{ color: 'var(--servhub-success, #34a853)' }}>
+                <div className="wb-readstat__cell-value" style={{ color: 'var(--servhub-success, #5e9a22)' }}>
                   {stats.acked}
                 </div>
               </div>
               <div className="wb-readstat__cell">
                 <div className="wb-readstat__cell-label">未确认</div>
-                <div className="wb-readstat__cell-value" style={{ color: 'var(--servhub-error, #ea4335)' }}>
+                <div className="wb-readstat__cell-value" style={{ color: 'var(--servhub-error, #d93f3f)' }}>
                   {stats.pending}
                 </div>
               </div>

@@ -191,7 +191,7 @@ export default function StorageSettingsPanel() {
         <Descriptions bordered column={1} size="small">
           <Descriptions.Item label="目录">
             <Space size={8} wrap>
-              <FolderOpenOutlined style={{ color: '#1677ff' }} />
+              <FolderOpenOutlined style={{ color: '#0085d0' }} />
               <Text code copyable>{info?.root ?? '—'}</Text>
               <Tag color={source.color}>{source.label}</Tag>
               {info && !info.exists && <Tag color="red">目录不存在</Tag>}
@@ -281,7 +281,7 @@ export default function StorageSettingsPanel() {
                     }}
                     style={{
                       cursor: 'pointer',
-                      borderColor: active ? '#1677ff' : undefined,
+                      borderColor: active ? '#0085d0' : undefined,
                       boxShadow: active ? '0 0 0 2px rgba(22, 119, 255,0.12)' : undefined,
                     }}
                   >

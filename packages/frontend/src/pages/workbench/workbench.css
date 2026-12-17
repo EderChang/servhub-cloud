@@ -577,10 +577,7 @@ html[data-theme='dark'] .wb-note--pink {
   backdrop-filter: blur(1px);
 }
 
-/* 每日一言 */
-
-
-/* 顶部副标题：每日一言 + 职位/工号，作为问候语下方的一行补充 */
+/* 顶部副标题：职位/工号/团队，作为问候语下方的一行补充 */
 .wb-hero__subtitle {
   display: flex;
   align-items: center;
@@ -598,23 +595,6 @@ html[data-theme='dark'] .wb-note--pink {
 
 .wb-hero__subtitle-meta {
   font-size: 13px;
-}
-
-.wb-subquote {
-  display: inline-flex;
-  align-items: baseline;
-  gap: 4px;
-}
-
-.wb-subquote__mark {
-  color: var(--servhub-primary, #4285f4);
-  /* 全站统一无衬线：引号也用苹方 / 雅黑，避免中英混排出现第三种字形 */
-  font-family: var(--servhub-font-sans);
-  opacity: 0.45;
-}
-
-.wb-subquote__author {
-  opacity: 0.75;
 }
 
 /* 本周班表 */

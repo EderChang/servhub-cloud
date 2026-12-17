@@ -165,7 +165,7 @@ export default function AnnouncementComposer({ open, onClose, onCreated }: Annou
       onCancel={onClose}
       title={
         <Space size={8}>
-          <BellOutlined style={{ color: 'var(--servhub-primary, #4285f4)' }} />
+          <BellOutlined style={{ color: 'var(--servhub-primary, #0085d0)' }} />
           下发通知动态
         </Space>
       }

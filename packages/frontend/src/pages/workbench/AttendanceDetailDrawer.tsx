@@ -90,7 +90,7 @@ export default function AttendanceDetailDrawer({
                 suffix="天"
                 valueStyle={
                   data.summary.missingScreenshots > 0
-                    ? { color: 'var(--servhub-warning, #fbbc05)' }
+                    ? { color: 'var(--servhub-warning, #fdcd00)' }
                     : undefined
                 }
               />

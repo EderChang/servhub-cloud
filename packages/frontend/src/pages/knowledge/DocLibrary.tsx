@@ -200,7 +200,7 @@ export default function DocLibrary({
                       {item.icon || <FileTextOutlined style={{ color: 'var(--servhub-muted-foreground)' }} />}
                     </span>
                     <span style={{ overflow: 'hidden', textOverflow: 'ellipsis' }}>{item.title}</span>
-                    {item.isPinned && <StarFilled style={{ color: '#fbbc05', fontSize: 12 }} />}
+                    {item.isPinned && <StarFilled style={{ color: '#fdcd00', fontSize: 12 }} />}
                   </div>
                   <div className="kb-card__excerpt">
                     {item.excerpt || <span style={{ opacity: 0.6 }}>暂无内容</span>}

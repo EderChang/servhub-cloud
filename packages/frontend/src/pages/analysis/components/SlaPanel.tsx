@@ -3,6 +3,7 @@ import { Alert, Card, Col, Empty, Row, Spin, Table, Tag } from 'antd';
 import ReactECharts from 'echarts-for-react';
 import { analysisApi, type AnalysisQueryParams, type SlaAnalysisResult } from '../../../api/analysis';
 import { useThemeStore } from '../../../stores/theme';
+import { useChartTheme } from '../../../utils/chartTheme';
 import { formatMinutes, percent, priorityLabel, safeText, statusLabel, typeLabel } from '../utils';
 import {
   resolveKpiDisplayColor,
@@ -16,15 +17,14 @@ interface SlaPanelProps {
 }
 
 const PRIORITY_COLORS: Record<string, string> = {
-  low: '#059669',
-  medium: '#1677ff',
-  high: '#d97706',
+  low: '#5e9a22',
+  medium: '#0085d0',
+  high: '#d08a0a',
   urgent: '#dc2626',
 };
 
 export default function SlaPanel({ queryParams, refreshKey }: SlaPanelProps) {
-  const themeMode = useThemeStore((state) => state.mode);
-  const chartTheme = themeMode === 'dark' ? 'servhub-dark' : 'servhub-light';
+  const chartTheme = useChartTheme();
   const [data, setData] = useState<SlaAnalysisResult | null>(null);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -150,7 +150,7 @@ export default function SlaPanel({ queryParams, refreshKey }: SlaPanelProps) {
           name: '达标',
           type: 'bar',
           stack: 'total',
-          itemStyle: { color: '#059669' },
+          itemStyle: { color: '#5e9a22' },
           data: rows.map((r) => r.compliant),
         },
         {
@@ -165,8 +165,8 @@ export default function SlaPanel({ queryParams, refreshKey }: SlaPanelProps) {
           type: 'line',
           yAxisIndex: 0,
           symbolSize: 8,
-          lineStyle: { type: 'dashed', color: '#7c3aed' },
-          itemStyle: { color: '#7c3aed' },
+          lineStyle: { type: 'dashed', color: '#0098ad' },
+          itemStyle: { color: '#0098ad' },
           data: rows.map((r) => r.rate),
         },
       ],

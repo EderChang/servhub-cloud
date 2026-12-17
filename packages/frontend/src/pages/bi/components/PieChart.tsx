@@ -36,18 +36,18 @@ interface PieChartProps {
 }
 
 const DEFAULT_COLORS = [
-  '#1677ff',
-  '#7c3aed',
-  '#ea580c',
-  '#059669',
-  '#e11d48',
-  '#4096ff',
-  '#a78bfa',
-  '#d97706',
-  '#34d399',
-  '#fb7185',
-  '#4096ff',
-  '#c026d3',
+  '#0085d0',
+  '#8fc31e',
+  '#0098ad',
+  '#fdcd00',
+  '#a6165f',
+  '#7f4f21',
+  '#66b6e3',
+  '#bcdb78',
+  '#66c1ce',
+  '#fee166',
+  '#ca739f',
+  '#b2957a',
 ];
 
 function escapeHtml(text: string): string {

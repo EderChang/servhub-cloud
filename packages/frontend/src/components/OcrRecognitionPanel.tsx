@@ -240,7 +240,7 @@ export default function OcrRecognitionPanel({
       size="small"
       title={
         <Space>
-          <ScanOutlined style={{ color: '#1677ff' }} />
+          <ScanOutlined style={{ color: '#0085d0' }} />
           <Text strong>快速识别 · 订单号/运单号/快递公司</Text>
         </Space>
       }
@@ -276,7 +276,7 @@ export default function OcrRecognitionPanel({
           onDragLeave={() => setIsDragOver(false)}
           onDrop={handleDrop}
           style={{
-            border: `2px dashed ${isDragOver ? '#1677ff' : '#d9d9d9'}`,
+            border: `2px dashed ${isDragOver ? '#0085d0' : '#d9d9d9'}`,
             borderRadius: 8,
             padding: 16,
             textAlign: 'center',
@@ -300,7 +300,7 @@ export default function OcrRecognitionPanel({
               </div>
             ) : null}
             <div>
-              <CameraOutlined style={{ fontSize: 24, color: '#1677ff' }} />
+              <CameraOutlined style={{ fontSize: 24, color: '#0085d0' }} />
               <Paragraph
                 style={{ marginTop: 8, marginBottom: 4, color: '#555' }}
               >

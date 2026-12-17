@@ -1462,7 +1462,7 @@ export default function DashboardView({ dashboardType, definition, headerExtra, 
             avg={avgText}
             count={metric?.count}
             loading={widgetLoading || loading}
-            color={widget.config?.color || config?.color || '#1677ff'}
+            color={widget.config?.color || config?.color || '#0085d0'}
             precision={display.precision}
             valuePrefix={display.prefix}
             valueSuffix={display.suffix}

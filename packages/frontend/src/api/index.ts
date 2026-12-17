@@ -1103,8 +1103,8 @@ export const sessionsApi = {
     }),
 };
 
-/** 「Meta 液态玻璃」已下架，历史值由 normalizeScheme 回落到原主题 */
-export type ThemeScheme = 'original' | 'meta';
+/** 三套方案：cmcc（CMCC 品牌主题，默认） / original / meta；历史值由 normalizeScheme 回落 */
+export type ThemeScheme = 'cmcc' | 'original' | 'meta';
 
 /** 两步验证策略（管理员配置） */
 export interface TwoFactorPolicy {

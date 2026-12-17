@@ -682,13 +682,13 @@ export default function BiConfig() {
             metrics: dashboard.metrics.map((metric, index) => ({
               ...metric,
               aggregation: metric.aggregation ?? 'sum',
-              color: metric.color ?? ['#1677ff', '#059669', '#7c3aed', '#ea580c'][index % 4],
+              color: metric.color ?? ['#0085d0', '#5e9a22', '#0098ad', '#7f4f21'][index % 4],
             })),
           }
         : {
             key: '',
             name: '',
-            color: '#1677ff',
+            color: '#0085d0',
             icon: 'bar-chart',
             primaryMetric: '',
             metrics: [],
@@ -708,7 +708,7 @@ export default function BiConfig() {
           return {
             field,
             title: String(metric.title || field).trim(),
-            color: metric.color || ['#1677ff', '#059669', '#7c3aed', '#ea580c'][index % 4],
+            color: metric.color || ['#0085d0', '#5e9a22', '#0098ad', '#7f4f21'][index % 4],
             aliases: metric.aliases ?? existingMetric?.aliases ?? [],
             aggregation: metric.aggregation || 'sum',
           };
@@ -1100,7 +1100,7 @@ export default function BiConfig() {
       width: 80,
       render: (isDefault: boolean) =>
         isDefault ? (
-          <StarFilled style={{ color: '#d97706' }} />
+          <StarFilled style={{ color: '#d08a0a' }} />
         ) : (
           <StarOutlined style={{ color: '#d9d9d9' }} />
         ),
@@ -2259,7 +2259,7 @@ export default function BiConfig() {
                   disabled={fields.length >= 12}
                   onClick={() => add({
                     aggregation: 'sum',
-                    color: ['#1677ff', '#059669', '#7c3aed', '#ea580c'][fields.length % 4],
+                    color: ['#0085d0', '#5e9a22', '#0098ad', '#7f4f21'][fields.length % 4],
                   })}
                 >
                   新增指标

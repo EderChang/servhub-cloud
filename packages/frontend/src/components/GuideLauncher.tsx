@@ -371,9 +371,9 @@ export default function GuideLauncher() {
                       alignItems: 'center',
                       justifyContent: 'center',
                       fontSize: 12,
-                      color: state === 'done' ? '#fff' : state === 'current' ? '#1677ff' : '#8c8c8c',
-                      background: state === 'done' ? '#059669' : state === 'current' ? '#e6f0ff' : '#f2f2f2',
-                      border: state === 'current' ? '1px solid #1677ff' : '1px solid transparent',
+                      color: state === 'done' ? '#fff' : state === 'current' ? '#0085d0' : '#8c8c8c',
+                      background: state === 'done' ? '#5e9a22' : state === 'current' ? '#e6f0ff' : '#f2f2f2',
+                      border: state === 'current' ? '1px solid #0085d0' : '1px solid transparent',
                     }}
                   >
                     {state === 'done' ? (
@@ -503,7 +503,7 @@ export default function GuideLauncher() {
               borderBottom: '1px solid var(--servhub-border, #f0f0f0)',
             }}
           >
-            <CompassOutlined style={{ color: '#1677ff' }} />
+            <CompassOutlined style={{ color: '#0085d0' }} />
             <span style={{ fontWeight: 600, flex: 1, fontSize: 16 }}>
               {activeFlow ? activeFlow.name : '流程助手'}
             </span>
@@ -596,7 +596,7 @@ export default function GuideLauncher() {
             }}
           >
             <Text
-              style={{ fontSize: 13, color: 'var(--servhub-primary, #1677ff)', cursor: 'pointer' }}
+              style={{ fontSize: 13, color: 'var(--servhub-primary, #0085d0)', cursor: 'pointer' }}
               onClick={() => {
                 setOpen(false);
                 navigate('/guide');
@@ -606,7 +606,7 @@ export default function GuideLauncher() {
             </Text>
             {canManage && (
               <Text
-                style={{ fontSize: 12, color: 'var(--servhub-primary, #1677ff)', cursor: 'pointer' }}
+                style={{ fontSize: 12, color: 'var(--servhub-primary, #0085d0)', cursor: 'pointer' }}
                 onClick={() => {
                   setOpen(false);
                   navigate('/guide/admin');

@@ -98,7 +98,7 @@ const BLOCK_OPTIONS = [
 
 const TEXT_COLORS = [
   '#0e1115', '#5f6368', '#9aa0a6', '#ffffff',
-  '#ea4335', '#fbbc05', '#34a853', '#4285f4', '#a142f4',
+  '#d93f3f', '#fdcd00', '#5e9a22', '#0085d0', '#a142f4',
 ];
 
 const HIGHLIGHT_COLORS = [

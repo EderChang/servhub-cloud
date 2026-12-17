@@ -369,7 +369,7 @@ export default function GuideTourRunner({
         }}
       >
         <div style={{ display: 'flex', alignItems: 'center', gap: 8, marginBottom: 8 }}>
-          <CompassOutlined style={{ color: '#1677ff' }} />
+          <CompassOutlined style={{ color: '#0085d0' }} />
           <span style={{ fontWeight: 600, flex: 1, minWidth: 0, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
             {step.title}
           </span>
@@ -392,7 +392,7 @@ export default function GuideTourRunner({
         </div>
 
         {isClickStep && !waiting && (
-          <div style={{ marginTop: 8, fontSize: 12, color: '#1677ff', display: 'flex', alignItems: 'center', gap: 6 }}>
+          <div style={{ marginTop: 8, fontSize: 12, color: '#0085d0', display: 'flex', alignItems: 'center', gap: 6 }}>
             <CheckCircleFilled /> 点一下高亮位置继续
           </div>
         )}

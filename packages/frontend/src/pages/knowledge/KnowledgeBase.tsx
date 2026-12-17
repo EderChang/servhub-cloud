@@ -226,9 +226,9 @@ export default function KnowledgeBase() {
               {node.icon ? (
                 <span>{node.icon}</span>
               ) : isFolder ? (
-                <FolderOutlined style={{ color: '#fbbc05' }} />
+                <FolderOutlined style={{ color: '#fdcd00' }} />
               ) : node.sourceObjType === 'sheet' || node.sourceObjType === 'bitable' ? (
-                <TableOutlined style={{ color: '#34a853' }} />
+                <TableOutlined style={{ color: '#5e9a22' }} />
               ) : (
                 <FileTextOutlined style={{ color: 'var(--servhub-muted-foreground)' }} />
               )}
@@ -243,7 +243,7 @@ export default function KnowledgeBase() {
               <span className="kb-tree-node__label">{node.title}</span>
             </Tooltip>
             {node.source === 'feishu' && <span className="kb-tree-node__badge">飞书</span>}
-            {node.isPinned && <StarFilled style={{ color: '#fbbc05', fontSize: 11, flex: 'none' }} />}
+            {node.isPinned && <StarFilled style={{ color: '#fdcd00', fontSize: 11, flex: 'none' }} />}
             <span className="kb-tree-node__actions" onClick={(e) => e.stopPropagation()}>
               {isFolder && (
                 <Tooltip title="新建子文档">
@@ -792,7 +792,7 @@ function FolderView({
       <div className="kb-doc__head">
         <div className="kb-doc__title-row">
           <div className="kb-doc__title" style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
-            <FolderOutlined style={{ color: '#fbbc05' }} />
+            <FolderOutlined style={{ color: '#fdcd00' }} />
             {folder.title}
           </div>
           <div className="kb-doc__actions">
@@ -821,7 +821,7 @@ function FolderView({
                     {child.icon ? (
                       <span>{child.icon}</span>
                     ) : child.type === 'folder' ? (
-                      <FolderOutlined style={{ color: '#fbbc05' }} />
+                      <FolderOutlined style={{ color: '#fdcd00' }} />
                     ) : (
                       <FileTextOutlined style={{ color: 'var(--servhub-muted-foreground)' }} />
                     )}

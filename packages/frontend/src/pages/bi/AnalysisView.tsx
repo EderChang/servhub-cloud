@@ -1503,7 +1503,7 @@ export default function AnalysisView(props: AnalysisViewProps) {
                 onChange={(value) => updateKpiDraft(index, { decimals: value ?? null })}
               />
               <ColorPicker
-                value={item.color || '#1677ff'}
+                value={item.color || '#0085d0'}
                 onChange={(color) => updateKpiDraft(index, { color: color.toHexString() })}
               />
               <Space size={0}>

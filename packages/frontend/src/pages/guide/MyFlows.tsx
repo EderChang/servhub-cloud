@@ -55,7 +55,7 @@ export default function MyFlows({ embedded = false }: { embedded?: boolean } = {
     <div style={{ padding: embedded ? '4px 0 20px' : 20 }}>
       <div style={{ display: 'flex', alignItems: 'center', marginBottom: 16, flexWrap: 'wrap', gap: 8 }}>
         <Title level={4} style={{ margin: 0 }}>
-          <CompassOutlined style={{ marginRight: 8, color: '#1677ff' }} />
+          <CompassOutlined style={{ marginRight: 8, color: '#0085d0' }} />
           我的流程
         </Title>
         <Text type="secondary" style={{ marginLeft: 12, fontSize: 12 }}>

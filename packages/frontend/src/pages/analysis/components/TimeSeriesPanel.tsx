@@ -3,6 +3,7 @@ import { Alert, Card, Col, Empty, Row, Segmented, Spin } from 'antd';
 import ReactECharts from 'echarts-for-react';
 import { analysisApi, type AnalysisQueryParams, type TimeSeriesResult } from '../../../api/analysis';
 import { useThemeStore } from '../../../stores/theme';
+import { useChartTheme } from '../../../utils/chartTheme';
 import ErrorBoundary from '../../../components/ErrorBoundary';
 
 interface TimeSeriesPanelProps {
@@ -20,8 +21,7 @@ const GRANULARITY_OPTIONS = [
 ];
 
 export default function TimeSeriesPanel({ queryParams, refreshKey }: TimeSeriesPanelProps) {
-  const themeMode = useThemeStore((state) => state.mode);
-  const chartTheme = themeMode === 'dark' ? 'servhub-dark' : 'servhub-light';
+  const chartTheme = useChartTheme();
   const [granularity, setGranularity] = useState<Granularity>('daily');
   const [data, setData] = useState<TimeSeriesResult | null>(null);
   const [loading, setLoading] = useState(false);
@@ -104,7 +104,7 @@ export default function TimeSeriesPanel({ queryParams, refreshKey }: TimeSeriesP
       series: [
         {
           type: 'bar',
-          itemStyle: { color: '#d97706', borderRadius: [4, 4, 0, 0] },
+          itemStyle: { color: '#d08a0a', borderRadius: [4, 4, 0, 0] },
           barMaxWidth: 24,
           data: rows.map((r) => r.count),
         },
@@ -135,13 +135,13 @@ export default function TimeSeriesPanel({ queryParams, refreshKey }: TimeSeriesP
         {
           name: '进入',
           type: 'bar',
-          itemStyle: { color: '#1677ff', borderRadius: [4, 4, 0, 0] },
+          itemStyle: { color: '#0085d0', borderRadius: [4, 4, 0, 0] },
           data: rows.map((r) => r.incoming),
         },
         {
           name: '吞吐',
           type: 'bar',
-          itemStyle: { color: '#059669', borderRadius: [4, 4, 0, 0] },
+          itemStyle: { color: '#5e9a22', borderRadius: [4, 4, 0, 0] },
           data: rows.map((r) => r.throughput),
         },
         {

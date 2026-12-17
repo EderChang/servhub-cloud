@@ -730,7 +730,7 @@ export default function TicketDetail() {
               <Descriptions.Item label="负责团队">
                 {ticket.assignedTeam ? (
                   <Space size={6}>
-                    <TeamOutlined style={{ color: '#1677ff' }} />
+                    <TeamOutlined style={{ color: '#0085d0' }} />
                     {ticket.assignedTeam.name}
                   </Space>
                 ) : (

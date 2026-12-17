@@ -303,7 +303,7 @@ export default function Activation() {
         styles={{ body: { padding: 'clamp(24px, 6vw, 34px)' } }}
       >
         <div style={{ textAlign: 'center', marginBottom: 24 }}>
-          <SafetyOutlined style={{ fontSize: 48, color: '#1677ff', marginBottom: 12 }} />
+          <SafetyOutlined style={{ fontSize: 48, color: '#0085d0', marginBottom: 12 }} />
           <Typography.Title level={3} style={{ marginBottom: 6, lineHeight: 1.3 }}>
             系统激活
           </Typography.Title>

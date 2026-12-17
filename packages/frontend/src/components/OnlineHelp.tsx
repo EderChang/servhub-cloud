@@ -212,7 +212,7 @@ export default function OnlineHelp({ open, onToggle }: OnlineHelpProps) {
                     marginBottom: 12,
                   }}
                 >
-                  <Badge dot color="#059669">
+                  <Badge dot color="#5e9a22">
                     <Avatar style={{ background: getAvatarColor(selected.id) }}>
                       {getAvatarText(fullName(selected))}
                     </Avatar>
@@ -268,7 +268,7 @@ export default function OnlineHelp({ open, onToggle }: OnlineHelpProps) {
                       >
                         <List.Item.Meta
                           avatar={
-                            <Badge dot color="#059669">
+                            <Badge dot color="#5e9a22">
                               <Avatar style={{ background: getAvatarColor(item.id) }}>
                                 {getAvatarText(fullName(item))}
                               </Avatar>

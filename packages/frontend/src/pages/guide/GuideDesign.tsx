@@ -278,7 +278,7 @@ export default function GuideDesign() {
                       width: 22,
                       height: 22,
                       borderRadius: 11,
-                      background: active ? '#1677ff' : '#f0f0f0',
+                      background: active ? '#0085d0' : '#f0f0f0',
                       color: active ? '#fff' : '#666',
                       display: 'inline-flex',
                       alignItems: 'center',

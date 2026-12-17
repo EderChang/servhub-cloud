@@ -4,7 +4,6 @@ import { useNavigate } from 'react-router-dom';
 import type { WorkbenchAttendance, WorkbenchHr, WorkbenchProfile } from '../../api';
 import { useAuthStore } from '../../stores/auth';
 import AvatarUploader from './AvatarUploader';
-import DailyQuote from './DailyQuote';
 
 interface ProfileHeroProps {
   profile: WorkbenchProfile | null;
@@ -18,7 +17,7 @@ interface ProfileHeroProps {
 }
 
 /**
- * 顶部问候区：问候语 + 一行副标题（每日一言 · 职位/工号）。
+ * 顶部问候区：问候语 + 一行副标题（职位 / 工号 / 团队）。
  * 考勤数据统一由「考勤」卡片承载，这里不再重复。
  */
 export default function ProfileHero({
@@ -57,15 +56,11 @@ export default function ProfileHero({
         <div className="wb-hero__greeting">
           您好，<span className="wb-hero__greeting-name">{name}</span>，欢迎回来
         </div>
-        <div className="wb-hero__subtitle">
-          <DailyQuote />
-          {metaParts.length > 0 && (
-            <>
-              <span className="wb-hero__subtitle-dot">·</span>
-              <span className="wb-hero__subtitle-meta">{metaParts.join(' · ')}</span>
-            </>
-          )}
-        </div>
+        {metaParts.length > 0 && (
+          <div className="wb-hero__subtitle">
+            <span className="wb-hero__subtitle-meta">{metaParts.join(' · ')}</span>
+          </div>
+        )}
       </div>
 
       <div className="wb-hero__actions">

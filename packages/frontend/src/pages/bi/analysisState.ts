@@ -126,7 +126,7 @@ export function resolveAnalysisKpis(
     && (metricKeys.size === 0 || metricKeys.has(String(item.field).toLowerCase()))
   ));
   if (validSaved.length === 0) return defaults;
-  const fallbackColor = (index: number) => defaults[index % Math.max(1, defaults.length)]?.color || '#1677ff';
+  const fallbackColor = (index: number) => defaults[index % Math.max(1, defaults.length)]?.color || '#0085d0';
   return validSaved.map((item, index) => {
     const base = defaults.find((config) => config.field === item.field);
     const fieldLabel = availableFields.find((field) => field.value === item.field)?.label;

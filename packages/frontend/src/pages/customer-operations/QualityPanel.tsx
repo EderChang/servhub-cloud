@@ -34,6 +34,7 @@ import {
 } from '../../api';
 import { useAuthStore } from '../../stores/auth';
 import { useThemeStore } from '../../stores/theme';
+import { useChartTheme } from '../../utils/chartTheme';
 import SectionCard from '../../components/ui/SectionCard';
 
 function userLabel(user: UserWithRelations) {
@@ -43,8 +44,7 @@ function userLabel(user: UserWithRelations) {
 export default function QualityPanel() {
   const { message, modal } = App.useApp();
   const { hasPermission, hasRole } = useAuthStore();
-  const themeMode = useThemeStore((state) => state.mode);
-  const chartTheme = themeMode === 'dark' ? 'servhub-dark' : 'servhub-light';
+  const chartTheme = useChartTheme();
   const canCreate = hasRole('admin') || hasPermission('QualityInspection', 'create');
   const canUpdate = hasRole('admin') || hasPermission('QualityInspection', 'update');
   const canDelete = hasRole('admin') || hasPermission('QualityInspection', 'delete');
@@ -353,8 +353,8 @@ export default function QualityPanel() {
                     { type: 'value', name: '通过率(%)', min: 0, max: 100 },
                   ],
                   series: [
-                    { name: '质检数', type: 'bar', data: analysis.trend.map((item) => item.count), itemStyle: { color: '#1677ff', borderRadius: [3, 3, 0, 0] } },
-                    { name: '通过率', type: 'line', yAxisIndex: 1, smooth: true, data: analysis.trend.map((item) => item.passRate), itemStyle: { color: '#059669' } },
+                    { name: '质检数', type: 'bar', data: analysis.trend.map((item) => item.count), itemStyle: { color: '#0085d0', borderRadius: [3, 3, 0, 0] } },
+                    { name: '通过率', type: 'line', yAxisIndex: 1, smooth: true, data: analysis.trend.map((item) => item.passRate), itemStyle: { color: '#5e9a22' } },
                   ],
                 }}
               />
@@ -371,7 +371,7 @@ export default function QualityPanel() {
                   yAxis: { type: 'category', inverse: true, data: analysis.byAgent.slice(0, 12).map((item) => item.agentName) },
                   series: [{
                     name: '平均分', type: 'bar', data: analysis.byAgent.slice(0, 12).map((item) => item.avgScore),
-                    itemStyle: { color: '#7c3aed', borderRadius: [0, 3, 3, 0] },
+                    itemStyle: { color: '#0098ad', borderRadius: [0, 3, 3, 0] },
                     label: { show: true, position: 'right', formatter: '{c}' },
                   }],
                 }}
@@ -389,7 +389,7 @@ export default function QualityPanel() {
                   yAxis: { type: 'category', inverse: true, data: analysis.byCriterion.map((item) => item.name) },
                   series: [{
                     name: '得分率', type: 'bar', data: analysis.byCriterion.map((item) => item.avgRate),
-                    itemStyle: { color: '#ea580c', borderRadius: [0, 3, 3, 0] },
+                    itemStyle: { color: '#7f4f21', borderRadius: [0, 3, 3, 0] },
                     label: { show: true, position: 'right', formatter: '{c}%' },
                   }],
                 }}

@@ -18,7 +18,8 @@ export default defineConfig({
     host: '0.0.0.0',
     port: 5173,
     proxy: {
-      '/api': {
+      // 用正则锚定 /api 或 /api/...，避免把前端路由 /api-users 也代理到后端
+      '^/api(?:/|$)': {
         target: process.env.VITE_API_PROXY ?? 'http://localhost:4000',
         changeOrigin: true,
       },

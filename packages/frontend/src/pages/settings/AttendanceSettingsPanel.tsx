@@ -85,7 +85,7 @@ export default function AttendanceSettingsPanel() {
                     style={{
                       width: '100%',
                       padding: '16px 20px',
-                      border: mode === option.value ? '2px solid #1677ff' : '1px solid #d9d9d9',
+                      border: mode === option.value ? '2px solid #0085d0' : '1px solid #d9d9d9',
                       borderRadius: 8,
                       marginInlineEnd: 0,
                       backgroundColor: mode === option.value ? '#e6f4ff' : '#fff',
@@ -95,9 +95,9 @@ export default function AttendanceSettingsPanel() {
                     <div style={{ display: 'flex', alignItems: 'flex-start', gap: 12, paddingLeft: 8 }}>
                       <div style={{ marginTop: 2 }}>
                         {option.value === 'session_based' ? (
-                          <ClockCircleOutlined style={{ fontSize: 20, color: '#1677ff' }} />
+                          <ClockCircleOutlined style={{ fontSize: 20, color: '#0085d0' }} />
                         ) : (
-                          <CheckCircleOutlined style={{ fontSize: 20, color: '#059669' }} />
+                          <CheckCircleOutlined style={{ fontSize: 20, color: '#5e9a22' }} />
                         )}
                       </div>
                       <div style={{ flex: 1 }}>

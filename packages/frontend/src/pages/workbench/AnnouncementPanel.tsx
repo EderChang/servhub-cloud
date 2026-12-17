@@ -92,7 +92,7 @@ export default function AnnouncementPanel({
         <span className="wb-card__head-icon"><BellPanelIcon /></span>
         <span className="wb-card__title">通知动态</span>
         {unread > 0 && (
-          <Badge count={unread} size="small" style={{ backgroundColor: 'var(--servhub-error, #ea4335)' }} />
+          <Badge count={unread} size="small" style={{ backgroundColor: 'var(--servhub-error, #d93f3f)' }} />
         )}
         <div className="wb-card__extra">
           {canCompose && (
@@ -149,7 +149,7 @@ export default function AnnouncementPanel({
                     {formatDateTime(item.publishAt)}
                     <span style={{ marginLeft: 8 }}>{relativeTime(item.publishAt)}</span>
                     {item.requireAck && item.acknowledgedAt && (
-                      <span style={{ marginLeft: 8, color: 'var(--servhub-success, #34a853)' }}>已确认</span>
+                      <span style={{ marginLeft: 8, color: 'var(--servhub-success, #5e9a22)' }}>已确认</span>
                     )}
                   </div>
                 </div>

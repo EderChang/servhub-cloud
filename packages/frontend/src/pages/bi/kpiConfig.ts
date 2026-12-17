@@ -15,16 +15,16 @@ export interface KpiConfig {
 // 同一业务指标在不同平台导出文件里经常使用不同字段名。
 export const KPI_CONFIGS: Record<string, KpiConfig[]> = {
   operation: [
-    { title: '总成交金额', field: 'gmv', aliases: ['销售额', '成交金额', '支付金额', '净销售额', '下单金额'], color: '#1677ff', aggregation: 'sum' },
-    { title: '成交订单', field: 'orders', aliases: ['订单数', '成交订单数', '支付子订单数', '支付父订单数', '销售量'], color: '#7c3aed', aggregation: 'sum' },
-    { title: '展现量', field: 'impressions', aliases: ['展现量', '浏览量', '商品浏览量'], color: '#ea580c', aggregation: 'sum' },
-    { title: '点击量', field: 'clicks', aliases: ['点击量', '访客数', '商品访客数'], color: '#059669', aggregation: 'sum' },
+    { title: '总成交金额', field: 'gmv', aliases: ['销售额', '成交金额', '支付金额', '净销售额', '下单金额'], color: '#0085d0', aggregation: 'sum' },
+    { title: '成交订单', field: 'orders', aliases: ['订单数', '成交订单数', '支付子订单数', '支付父订单数', '销售量'], color: '#0098ad', aggregation: 'sum' },
+    { title: '展现量', field: 'impressions', aliases: ['展现量', '浏览量', '商品浏览量'], color: '#7f4f21', aggregation: 'sum' },
+    { title: '点击量', field: 'clicks', aliases: ['点击量', '访客数', '商品访客数'], color: '#5e9a22', aggregation: 'sum' },
   ],
   service: [
-    { title: '成交订单', field: 'orders', aliases: ['订单数', '成交订单数', '支付子订单数', '支付父订单数'], color: '#7c3aed', aggregation: 'sum' },
-    { title: '总成交金额', field: 'gmv', aliases: ['销售额', '成交金额', '支付金额', '净销售额'], color: '#1677ff', aggregation: 'sum' },
-    { title: '转化数', field: 'conversions', aliases: ['转化数', '销售人数', '支付买家数'], color: '#ea580c', aggregation: 'sum' },
-    { title: '点击量', field: 'clicks', aliases: ['点击量', '访客数', '咨询人数'], color: '#059669', aggregation: 'sum' },
+    { title: '成交订单', field: 'orders', aliases: ['订单数', '成交订单数', '支付子订单数', '支付父订单数'], color: '#0098ad', aggregation: 'sum' },
+    { title: '总成交金额', field: 'gmv', aliases: ['销售额', '成交金额', '支付金额', '净销售额'], color: '#0085d0', aggregation: 'sum' },
+    { title: '转化数', field: 'conversions', aliases: ['转化数', '销售人数', '支付买家数'], color: '#7f4f21', aggregation: 'sum' },
+    { title: '点击量', field: 'clicks', aliases: ['点击量', '访客数', '咨询人数'], color: '#5e9a22', aggregation: 'sum' },
   ],
 };
 
@@ -35,7 +35,7 @@ const PRIMARY_METRIC: Record<string, string> = {
 };
 
 /** 与 design-tokens.css 的 --servhub-chart-1..5 保持一致：青·紫·橙·绿·玫红 */
-const FALLBACK_COLORS = ['#1677ff', '#7c3aed', '#ea580c', '#059669', '#e11d48'];
+const FALLBACK_COLORS = ['#0085d0', '#0098ad', '#7f4f21', '#5e9a22', '#a6165f'];
 
 export function resolveKpiMetricField(
   metrics: Record<string, any>,
@@ -76,7 +76,7 @@ export function getKpiConfigs(
     title: definition?.primaryMetric || '指标值',
     field: definition?.primaryMetric || 'value',
     aliases: [],
-    color: definition?.color || '#1677ff',
+    color: definition?.color || '#0085d0',
     aggregation: 'sum',
   }];
 }

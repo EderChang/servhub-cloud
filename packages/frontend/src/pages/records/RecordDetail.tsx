@@ -386,7 +386,7 @@ export default function RecordDetail() {
               <Descriptions.Item label="负责团队">
                 {record.assignedTeam ? (
                   <Space size={6}>
-                    <TeamOutlined style={{ color: '#1677ff' }} />
+                    <TeamOutlined style={{ color: '#0085d0' }} />
                     {record.assignedTeam.name}
                   </Space>
                 ) : (
@@ -459,7 +459,7 @@ export default function RecordDetail() {
                                 <strong>{fieldLabel(field)}：</strong>
                                 <span style={{ color: '#999', textDecoration: 'line-through' }}>{renderValue(field, change.from)}</span>
                                 {' → '}
-                                <span style={{ color: '#1677ff' }}>{renderValue(field, change.to)}</span>
+                                <span style={{ color: '#0085d0' }}>{renderValue(field, change.to)}</span>
                               </div>
                             ))}
                           </div>

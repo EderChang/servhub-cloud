@@ -268,7 +268,7 @@ export default function LicenseSettingsPanel() {
             </Descriptions.Item>
             <Descriptions.Item label="运行 IP">
               <Space size={8} wrap>
-                <GlobalOutlined style={{ color: '#1677ff' }} />
+                <GlobalOutlined style={{ color: '#0085d0' }} />
                 <Text strong>{runtime?.server.outboundIp ?? '未获取到公网 IP'}</Text>
                 {runtime?.server.outboundIp && (
                   <Button

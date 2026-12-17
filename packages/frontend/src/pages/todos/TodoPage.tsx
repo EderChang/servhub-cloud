@@ -280,7 +280,11 @@ export default function TodoPage() {
         onKeyDown={(event) => { if (event.key === 'Enter') setDetail(item); }}
       >
         <Space size={8} wrap>
-          <Text delete={item.status === 'done'} strong={item.status !== 'done'}>
+          <Text
+            delete={item.status === 'done'}
+            strong={item.status !== 'done'}
+            style={{ overflowWrap: 'anywhere' }}
+          >
             {item.title}
           </Text>
           {item.recurrence === 'daily' && <Tag color="blue">每日</Tag>}
@@ -309,11 +313,11 @@ export default function TodoPage() {
   );
 
   return (
-    <div style={{ display: 'grid', gap: 16 }}>
+    <div style={{ display: 'grid', gridTemplateColumns: 'minmax(0, 1fr)', gap: 16 }}>
       <Card
         variant="borderless"
         styles={{ body: { padding: 18 } }}
-        style={{ borderRadius: 12 }}
+        style={{ borderRadius: 12, minWidth: 0 }}
       >
         <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 12, flexWrap: 'wrap' }}>
           <div>
@@ -349,14 +353,14 @@ export default function TodoPage() {
               key: 'pending',
               label: <Badge count={pending.length} size="small" offset={[8, -2]}>未完成</Badge>,
               children: pending.length
-                ? <div>{pending.map(renderItem)}</div>
+                ? <div style={{ maxHeight: 'min(48vh, 460px)', overflowY: 'auto', paddingRight: 4 }}>{pending.map(renderItem)}</div>
                 : <Empty image={Empty.PRESENTED_IMAGE_SIMPLE} description="当天没有未完成待办" />,
             },
             {
               key: 'done',
               label: <Badge count={done.length} size="small" offset={[8, -2]} color="green">已完成</Badge>,
               children: done.length
-                ? <div>{done.map(renderItem)}</div>
+                ? <div style={{ maxHeight: 'min(48vh, 460px)', overflowY: 'auto', paddingRight: 4 }}>{done.map(renderItem)}</div>
                 : <Empty image={Empty.PRESENTED_IMAGE_SIMPLE} description="当天还没有完成的待办" />,
             },
           ]}
@@ -368,7 +372,7 @@ export default function TodoPage() {
           variant="borderless"
           title="我下发的待办"
           styles={{ body: { padding: 12 } }}
-          style={{ borderRadius: 12 }}
+          style={{ borderRadius: 12, minWidth: 0 }}
           extra={<Space size={8}><Button size="small" icon={<HistoryOutlined />} onClick={() => void openLogs()}>操作日志</Button><Button size="small" icon={<ReloadOutlined />} onClick={() => void loadTasks()} loading={tasksLoading}>刷新</Button></Space>}
         >
           <Table<TodoTaskSummary>
@@ -454,7 +458,14 @@ export default function TodoPage() {
         open={Boolean(detail)}
         onClose={() => setDetail(null)}
         width={420}
-        title={detail?.title}
+        title={(
+          <span
+            title={detail?.title}
+            style={{ display: 'block', maxWidth: '100%', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}
+          >
+            {detail?.title}
+          </span>
+        )}
         extra={detail && (
           <Button
             type={detail.status === 'done' ? 'default' : 'primary'}
@@ -504,10 +515,36 @@ export default function TodoPage() {
               </Text>
             )}
             <div>
-              <Text type="secondary" style={{ fontSize: 12 }}>待办内容</Text>
-              <Paragraph style={{ whiteSpace: 'pre-wrap', marginTop: 4 }}>
-                {detail.description || '（无详细说明）'}
-              </Paragraph>
+              <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 8 }}>
+                <Text type="secondary" style={{ fontSize: 12 }}>待办内容</Text>
+                {detail.description && (
+                  <Text type="secondary" style={{ fontSize: 12 }}>{detail.description.length} 字</Text>
+                )}
+              </div>
+              <div
+                style={{
+                  marginTop: 6,
+                  maxHeight: 'min(40vh, 320px)',
+                  overflowY: 'auto',
+                  overscrollBehavior: 'contain',
+                  padding: '10px 12px',
+                  background: 'var(--servhub-fill, #f5f5f5)',
+                  border: '1px solid var(--servhub-border, #e8e8e8)',
+                  borderRadius: 6,
+                }}
+              >
+                <Paragraph
+                  style={{
+                    whiteSpace: 'pre-wrap',
+                    wordBreak: 'break-word',
+                    overflowWrap: 'anywhere',
+                    margin: 0,
+                    lineHeight: 1.7,
+                  }}
+                >
+                  {detail.description || '（无详细说明）'}
+                </Paragraph>
+              </div>
             </div>
           </Space>
         )}

@@ -141,12 +141,12 @@ function DashboardTab() {
     <div>
       <Row gutter={16}>
         {[
-          { title: '课程总数', value: data.courseCount, icon: <BookOutlined />, color: '#1677ff' },
-          { title: '课时总数', value: data.lessonCount, icon: <FileTextOutlined />, color: '#13c2c2' },
-          { title: '题目总数', value: data.questionTotal, icon: <QuestionCircleOutlined />, color: '#7c3aed' },
-          { title: '待审草稿', value: data.draftCount, icon: <EyeOutlined />, color: '#ea580c' },
-          { title: '试卷总数', value: data.examCount, icon: <FileAddOutlined />, color: '#eb2f96' },
-          { title: '学习者数', value: data.learnerCount, icon: <TeamOutlined />, color: '#059669' },
+          { title: '课程总数', value: data.courseCount, icon: <BookOutlined />, color: '#0085d0' },
+          { title: '课时总数', value: data.lessonCount, icon: <FileTextOutlined />, color: '#0098ad' },
+          { title: '题目总数', value: data.questionTotal, icon: <QuestionCircleOutlined />, color: '#0098ad' },
+          { title: '待审草稿', value: data.draftCount, icon: <EyeOutlined />, color: '#7f4f21' },
+          { title: '试卷总数', value: data.examCount, icon: <FileAddOutlined />, color: '#a6165f' },
+          { title: '学习者数', value: data.learnerCount, icon: <TeamOutlined />, color: '#5e9a22' },
           { title: '答题总次数', value: data.attemptCount, icon: <RocketOutlined />, color: '#dc2626' },
         ].map((s) => (
           <Col xs={12} sm={8} lg={6} xl={3} key={s.title}>
@@ -183,7 +183,7 @@ function DashboardTab() {
                   <Tag bordered={false}>{a.kind === 'practice' ? '练习' : a.kind === 'exam' ? '考试' : '训练'}</Tag>
                   {a.userName} · {a.title}
                 </span>
-                <span style={{ color: a.passed ? '#059669' : '#d97706', flexShrink: 0 }}>{a.score} 分 {a.passed ? '通过' : ''}</span>
+                <span style={{ color: a.passed ? '#5e9a22' : '#d08a0a', flexShrink: 0 }}>{a.score} 分 {a.passed ? '通过' : ''}</span>
               </div>
             ))}
           </Card>
@@ -1202,7 +1202,7 @@ function LessonDrawer({ course, onClose, onChanged }: { course: TrainingAdminCou
                         }}
                         disabled={uploading}
                       >
-                        <p style={{ fontSize: 26, color: '#1677ff', margin: '8px 0' }}>
+                        <p style={{ fontSize: 26, color: '#0085d0', margin: '8px 0' }}>
                           {uploading ? <ReloadOutlined spin /> : <VideoCameraOutlined />}
                         </p>
                         <p style={{ fontWeight: 600 }}>{uploading ? '上传中…' : isAudioKind ? '点击或拖拽音频到此处上传' : '点击或拖拽视频到此处上传'}</p>
@@ -1817,7 +1817,7 @@ function QuestionTab() {
         <Space size={0}>
           <Button size="small" type="link" icon={<EditOutlined />} onClick={() => openEdit(q)}>编辑</Button>
           {q.status === 'draft' && (
-            <Button size="small" type="link" style={{ color: '#059669' }} onClick={() => handleReview(q, 'approve')}>通过</Button>
+            <Button size="small" type="link" style={{ color: '#5e9a22' }} onClick={() => handleReview(q, 'approve')}>通过</Button>
           )}
           {q.status === 'approved' && (
             <Button size="small" type="link" icon={<StopOutlined />} onClick={() => handleReview(q, 'reject')}>禁用</Button>
@@ -1988,7 +1988,7 @@ function QuestionTab() {
               </div>
             )}
             <div style={{ marginTop: 4, fontSize: 13 }}>
-              答案：<b style={{ color: '#059669' }}>{it.answer}</b>
+              答案：<b style={{ color: '#5e9a22' }}>{it.answer}</b>
               {it.explanation && <span style={{ color: '#8c8c8c' }}>（{it.explanation}）</span>}
             </div>
           </Card>
@@ -3265,9 +3265,9 @@ function LearnerTab() {
       xAxis: { type: 'category', data: learners.map((l) => l.username), axisLabel: { rotate: 30 } },
       yAxis: { type: 'value' },
       series: [
-        { type: 'bar', name: '经验值', data: learners.map((l) => l.xp), itemStyle: { color: '#1677ff' } },
-        { type: 'bar', name: '完成课时', data: learners.map((l) => l.lessonDone), itemStyle: { color: '#13c2c2' } },
-        { type: 'bar', name: '答题次数', data: learners.map((l) => l.attemptCount), itemStyle: { color: '#7c3aed' } },
+        { type: 'bar', name: '经验值', data: learners.map((l) => l.xp), itemStyle: { color: '#0085d0' } },
+        { type: 'bar', name: '完成课时', data: learners.map((l) => l.lessonDone), itemStyle: { color: '#0098ad' } },
+        { type: 'bar', name: '答题次数', data: learners.map((l) => l.attemptCount), itemStyle: { color: '#0098ad' } },
       ],
       tooltip: { trigger: 'axis' },
       legend: {},
@@ -3362,7 +3362,7 @@ function BadgeTab() {
       });
     } else {
       form.resetFields();
-      form.setFieldsValue({ status: 'published', sortOrder: 0, icon: '🏅', color: '#d97706' });
+      form.setFieldsValue({ status: 'published', sortOrder: 0, icon: '🏅', color: '#d08a0a' });
     }
     setEditOpen(true);
   };
@@ -3494,7 +3494,7 @@ function BadgeTab() {
               </Form.Item>
             </Col>
             <Col span={8}>
-              <Form.Item name="color" label="主题色" initialValue="#d97706">
+              <Form.Item name="color" label="主题色" initialValue="#d08a0a">
                 <Select options={THEME_COLOR_OPTIONS} />
               </Form.Item>
             </Col>
@@ -3809,7 +3809,7 @@ export default function TrainingAdmin() {
         }}
       >
         <div style={{ padding: '4px 12px 12px', fontWeight: 700, fontSize: 15, display: 'flex', alignItems: 'center', gap: 8 }}>
-          <BookOutlined style={{ color: 'var(--servhub-primary, #1677ff)' }} />
+          <BookOutlined style={{ color: 'var(--servhub-primary, #0085d0)' }} />
           培训后台
         </div>
         {ADMIN_MENU.map((section) => (
@@ -3833,7 +3833,7 @@ export default function TrainingAdmin() {
                     cursor: 'pointer',
                     fontSize: 13,
                     fontWeight: active ? 600 : 400,
-                    color: active ? 'var(--servhub-primary, #1677ff)' : 'inherit',
+                    color: active ? 'var(--servhub-primary, #0085d0)' : 'inherit',
                     background: active ? 'var(--servhub-primary-light, rgba(22, 119, 255,0.08))' : 'transparent',
                   }}
                 >

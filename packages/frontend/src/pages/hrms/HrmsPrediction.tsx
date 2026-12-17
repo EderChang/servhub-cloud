@@ -223,7 +223,7 @@ export default function HrmsPrediction() {
 
   const chartOption = useMemo(
     () => ({
-      color: ['#1677ff', '#16a34a'],
+      color: ['#0085d0', '#16a34a'],
       tooltip: { trigger: 'axis' },
       legend: { data: ['销售额', '接待量'], top: 0 },
       grid: { left: 56, right: 56, top: 42, bottom: 34 },
@@ -380,7 +380,7 @@ export default function HrmsPrediction() {
       dataIndex: 'estimatedReception',
       width: 130,
       render: (value: number) => (
-        <Text strong style={{ color: '#1677ff' }}>
+        <Text strong style={{ color: '#0085d0' }}>
           {numberText(value)}
         </Text>
       ),
@@ -594,7 +594,7 @@ export default function HrmsPrediction() {
                 title="预估接待量"
                 value={result.estimatedReception}
                 suffix="人次"
-                valueStyle={{ color: '#1677ff' }}
+                valueStyle={{ color: '#0085d0' }}
               />
             </Card>
             <Card className="hrms-stat-card">

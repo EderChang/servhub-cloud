@@ -190,7 +190,7 @@ export default function TwoFactorPanel({ challenge, onCancel, onDone }: TwoFacto
     <div>
       <Space direction="vertical" size={4} style={{ marginBottom: 18, display: 'flex' }}>
         <Text strong style={{ fontSize: 16 }}>
-          <SafetyOutlined style={{ marginRight: 8, color: '#1677ff' }} />
+          <SafetyOutlined style={{ marginRight: 8, color: '#0085d0' }} />
           账号已开启两步验证
         </Text>
         <Text type="secondary" style={{ fontSize: 13 }}>请完成安全校验后继续登录</Text>

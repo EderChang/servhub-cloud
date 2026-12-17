@@ -3,6 +3,7 @@ import { Alert, Card, Col, Empty, Row, Spin, Table, Tabs } from 'antd';
 import ReactECharts from 'echarts-for-react';
 import { analysisApi, type AnalysisQueryParams, type FlowAnalysisResult } from '../../../api/analysis';
 import { useThemeStore } from '../../../stores/theme';
+import { useChartTheme } from '../../../utils/chartTheme';
 import { formatMinutes, percent, statusLabel } from '../utils';
 import ErrorBoundary from '../../../components/ErrorBoundary';
 
@@ -13,8 +14,7 @@ interface FlowPanelProps {
 }
 
 export default function FlowPanel({ queryParams, refreshKey, viewMode = "all" }: FlowPanelProps) {
-  const themeMode = useThemeStore((state) => state.mode);
-  const chartTheme = themeMode === 'dark' ? 'servhub-dark' : 'servhub-light';
+  const chartTheme = useChartTheme();
   const [data, setData] = useState<FlowAnalysisResult | null>(null);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -56,7 +56,7 @@ export default function FlowPanel({ queryParams, refreshKey, viewMode = "all" }:
       series: [
         {
           type: 'bar',
-          itemStyle: { color: '#7c3aed', borderRadius: [4, 4, 0, 0] },
+          itemStyle: { color: '#0098ad', borderRadius: [4, 4, 0, 0] },
           barMaxWidth: 40,
           data: rows.map((r) => r.avgMins),
         },
@@ -152,10 +152,10 @@ export default function FlowPanel({ queryParams, refreshKey, viewMode = "all" }:
         ? agentList.reduce((sum, a) => sum + a.avgResolveMins, 0) / agentList.length
         : 0;
     const kpiCards = [
-      { title: "在岗人数", value: agentList.length, color: "#1677ff" },
-      { title: "累计已解决", value: agentList.reduce((s, a) => s + a.resolved, 0), color: "#059669" },
-      { title: "人均解决时长", value: formatMinutes(avgResolve), color: "#7c3aed" },
-      { title: "优秀员工", value: topAgents.map((a) => a.userName).filter(Boolean).join(" / ") || "-", color: "#ea580c" },
+      { title: "在岗人数", value: agentList.length, color: "#0085d0" },
+      { title: "累计已解决", value: agentList.reduce((s, a) => s + a.resolved, 0), color: "#5e9a22" },
+      { title: "人均解决时长", value: formatMinutes(avgResolve), color: "#0098ad" },
+      { title: "优秀员工", value: topAgents.map((a) => a.userName).filter(Boolean).join(" / ") || "-", color: "#7f4f21" },
     ];
     return (
       <ErrorBoundary>

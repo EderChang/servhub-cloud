@@ -152,12 +152,12 @@ export default function ClockModal({ open, hr, onClose, onDone }: ClockModalProp
             </div>
             <span style={{ display: 'inline-flex', gap: 6, alignItems: 'center' }}>
               {today?.checkedIn && !today.hasCheckInImage && (
-                <span className="wb-clock__late" style={{ background: 'var(--servhub-warning, #fbbc05)' }}>
+                <span className="wb-clock__late" style={{ background: 'var(--servhub-warning, #fdcd00)' }}>
                   缺上班截图
                 </span>
               )}
               {today?.checkedIn && !today.online && !today.hasCheckOutImage && (
-                <span className="wb-clock__late" style={{ background: 'var(--servhub-warning, #fbbc05)' }}>
+                <span className="wb-clock__late" style={{ background: 'var(--servhub-warning, #fdcd00)' }}>
                   缺下班截图
                 </span>
               )}

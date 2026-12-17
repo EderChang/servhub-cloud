@@ -253,7 +253,7 @@ export default function ScenarioPlay() {
                           marginBottom: 8, cursor: 'pointer', transition: 'all .2s', lineHeight: 1.6,
                         }}
                         onMouseEnter={(e) => {
-                          e.currentTarget.style.borderColor = '#1677ff';
+                          e.currentTarget.style.borderColor = '#0085d0';
                           e.currentTarget.style.background = '#f0f5ff';
                         }}
                         onMouseLeave={(e) => {
@@ -261,7 +261,7 @@ export default function ScenarioPlay() {
                           e.currentTarget.style.background = 'transparent';
                         }}
                       >
-                        <b style={{ color: '#1677ff', marginRight: 8 }}>{String.fromCharCode(65 + i)}</b>
+                        <b style={{ color: '#0085d0', marginRight: 8 }}>{String.fromCharCode(65 + i)}</b>
                         {o.text}
                       </div>
                     ))}

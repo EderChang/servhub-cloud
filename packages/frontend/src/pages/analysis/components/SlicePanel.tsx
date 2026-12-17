@@ -24,6 +24,7 @@ import {
   type SliceAnalysisResult,
 } from '../../../api/analysis';
 import { useThemeStore } from '../../../stores/theme';
+import { useChartTheme } from '../../../utils/chartTheme';
 import ErrorBoundary from '../../../components/ErrorBoundary';
 
 interface SlicePanelProps {
@@ -61,8 +62,7 @@ interface FieldFormValues {
 }
 
 export default function SlicePanel({ queryParams, refreshKey }: SlicePanelProps) {
-  const themeMode = useThemeStore((state) => state.mode);
-  const chartTheme = themeMode === 'dark' ? 'servhub-dark' : 'servhub-light';
+  const chartTheme = useChartTheme();
 
   const [groupBy, setGroupBy] = useState('status');
   const [metricField, setMetricField] = useState('count');
@@ -131,7 +131,7 @@ export default function SlicePanel({ queryParams, refreshKey }: SlicePanelProps)
       series: [
         {
           type: 'bar',
-          itemStyle: { color: '#1677ff', borderRadius: [4, 4, 0, 0] },
+          itemStyle: { color: '#0085d0', borderRadius: [4, 4, 0, 0] },
           barMaxWidth: 40,
           data: groups.map((g) => g.value),
         },

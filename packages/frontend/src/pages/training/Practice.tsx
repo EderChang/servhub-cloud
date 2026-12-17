@@ -199,7 +199,7 @@ export default function Practice() {
               >
                 <div style={{ display: 'flex', gap: 8, alignItems: 'flex-start' }}>
                   {correct
-                    ? <CheckCircleFilled style={{ color: '#059669', fontSize: 18, marginTop: 3 }} />
+                    ? <CheckCircleFilled style={{ color: '#5e9a22', fontSize: 18, marginTop: 3 }} />
                     : <CloseCircleFilled style={{ color: '#ff4d4f', fontSize: 18, marginTop: 3 }} />}
                   <div style={{ flex: 1 }}>
                     <div style={{ fontWeight: 600 }}>
@@ -209,7 +209,7 @@ export default function Practice() {
                     {!correct && d && (
                       <div style={{ marginTop: 8, color: '#8c8c8c', fontSize: 13 }}>
                         正确答案：
-                        <span style={{ color: '#059669', fontWeight: 600 }}>
+                        <span style={{ color: '#5e9a22', fontWeight: 600 }}>
                           {q.type === 'single'
                             ? `${q.options.find((o) => o.key === d.correctAnswer)?.key ?? d.correctAnswer}. ${q.options.find((o) => o.key === d.correctAnswer)?.text ?? ''}`
                             : d.correctAnswer}

@@ -146,7 +146,7 @@ export default function TodoPanel({ todos, loading }: TodoPanelProps) {
             flex: 'none',
             color: unfinished
               ? target > 1
-                ? '#ea580c'
+                ? '#7f4f21'
                 : 'var(--servhub-muted-foreground)'
               : 'var(--servhub-muted-foreground)',
           }}
@@ -257,7 +257,7 @@ export default function TodoPanel({ todos, loading }: TodoPanelProps) {
                         </Tag>
                       )}
                       {item.overdue && (
-                        <span style={{ color: 'var(--servhub-error, #ea4335)' }}>
+                        <span style={{ color: 'var(--servhub-error, #d93f3f)' }}>
                           已逾期 {item.dueDate ? new Date(item.dueDate).toLocaleDateString() : ''}
                         </span>
                       )}
@@ -308,7 +308,7 @@ export default function TodoPanel({ todos, loading }: TodoPanelProps) {
               {taskCounts.done > 0 && (
                 <Badge
                   count={`${taskCounts.done} 已完成`}
-                  style={{ backgroundColor: '#059669' }}
+                  style={{ backgroundColor: '#5e9a22' }}
                 />
               )}
             </>
@@ -319,7 +319,7 @@ export default function TodoPanel({ todos, loading }: TodoPanelProps) {
               {todos && todos.tickets.overdue > 0 && (
                 <Badge
                   count={`${todos.tickets.overdue} 逾期`}
-                  style={{ backgroundColor: 'var(--servhub-error, #ea4335)' }}
+                  style={{ backgroundColor: 'var(--servhub-error, #d93f3f)' }}
                 />
               )}
             </>

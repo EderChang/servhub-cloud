@@ -31,7 +31,7 @@ export const KPI_CATALOG: Record<ViewKey, KpiCatalogItem[]> = {
     {
       id: 'sla-compliance',
       title: 'SLA 达标率',
-      defaultColor: '#059669',
+      defaultColor: '#5e9a22',
       unit: 'percent',
       direction: 'higher-better',
       defaults: { good: 95, warn: 85 },
@@ -40,7 +40,7 @@ export const KPI_CATALOG: Record<ViewKey, KpiCatalogItem[]> = {
     {
       id: 'avg-response',
       title: '平均响应时长',
-      defaultColor: '#1677ff',
+      defaultColor: '#0085d0',
       unit: 'minutes',
       direction: 'lower-better',
       defaults: { good: 15, warn: 30 },
@@ -49,7 +49,7 @@ export const KPI_CATALOG: Record<ViewKey, KpiCatalogItem[]> = {
     {
       id: 'avg-closure',
       title: '平均闭环时长',
-      defaultColor: '#7c3aed',
+      defaultColor: '#0098ad',
       unit: 'minutes',
       direction: 'lower-better',
       defaults: { good: 240, warn: 480 },
@@ -58,7 +58,7 @@ export const KPI_CATALOG: Record<ViewKey, KpiCatalogItem[]> = {
     {
       id: 'backlog',
       title: '当前积压量',
-      defaultColor: '#d97706',
+      defaultColor: '#d08a0a',
       unit: 'count',
       direction: 'lower-better',
       defaults: { good: 20, warn: 50 },
@@ -67,7 +67,7 @@ export const KPI_CATALOG: Record<ViewKey, KpiCatalogItem[]> = {
     {
       id: 'resolve-rate',
       title: '工单解决率',
-      defaultColor: '#13c2c2',
+      defaultColor: '#0098ad',
       unit: 'percent',
       direction: 'higher-better',
       defaults: { good: 90, warn: 75 },
@@ -76,7 +76,7 @@ export const KPI_CATALOG: Record<ViewKey, KpiCatalogItem[]> = {
     {
       id: 'avg-processing',
       title: '平均处理时长',
-      defaultColor: '#eb2f96',
+      defaultColor: '#a6165f',
       unit: 'minutes',
       direction: 'lower-better',
       defaults: { good: 120, warn: 240 },
@@ -85,7 +85,7 @@ export const KPI_CATALOG: Record<ViewKey, KpiCatalogItem[]> = {
     {
       id: 'total-created',
       title: '新增总量',
-      defaultColor: '#2f54eb',
+      defaultColor: '#0085d0',
       unit: 'count',
       direction: 'higher-better',
       defaults: { good: 200, warn: 100 },
@@ -105,7 +105,7 @@ export const KPI_CATALOG: Record<ViewKey, KpiCatalogItem[]> = {
     {
       id: 'total',
       title: '总工单数',
-      defaultColor: '#1677ff',
+      defaultColor: '#0085d0',
       unit: 'count',
       direction: 'higher-better',
       defaults: { good: 200, warn: 100 },
@@ -114,7 +114,7 @@ export const KPI_CATALOG: Record<ViewKey, KpiCatalogItem[]> = {
     {
       id: 'compliant',
       title: '达标数',
-      defaultColor: '#059669',
+      defaultColor: '#5e9a22',
       unit: 'count',
       direction: 'higher-better',
       defaults: { good: 180, warn: 80 },
@@ -132,7 +132,7 @@ export const KPI_CATALOG: Record<ViewKey, KpiCatalogItem[]> = {
     {
       id: 'compliance-rate',
       title: '达标率',
-      defaultColor: '#7c3aed',
+      defaultColor: '#0098ad',
       unit: 'percent',
       direction: 'higher-better',
       defaults: { good: 95, warn: 85 },
@@ -141,7 +141,7 @@ export const KPI_CATALOG: Record<ViewKey, KpiCatalogItem[]> = {
     {
       id: 'avg-response-mins',
       title: '平均响应时长',
-      defaultColor: '#13c2c2',
+      defaultColor: '#0098ad',
       unit: 'minutes',
       direction: 'lower-better',
       defaults: { good: 15, warn: 30 },
@@ -150,7 +150,7 @@ export const KPI_CATALOG: Record<ViewKey, KpiCatalogItem[]> = {
     {
       id: 'avg-resolve-mins',
       title: '平均解决时长',
-      defaultColor: '#ea580c',
+      defaultColor: '#7f4f21',
       unit: 'minutes',
       direction: 'lower-better',
       defaults: { good: 120, warn: 240 },
@@ -161,7 +161,7 @@ export const KPI_CATALOG: Record<ViewKey, KpiCatalogItem[]> = {
     {
       id: 'avg-response',
       title: '平均响应时长',
-      defaultColor: '#1677ff',
+      defaultColor: '#0085d0',
       unit: 'minutes',
       direction: 'lower-better',
       defaults: { good: 15, warn: 30 },
@@ -170,7 +170,7 @@ export const KPI_CATALOG: Record<ViewKey, KpiCatalogItem[]> = {
     {
       id: 'avg-processing',
       title: '平均处理时长',
-      defaultColor: '#13c2c2',
+      defaultColor: '#0098ad',
       unit: 'minutes',
       direction: 'lower-better',
       defaults: { good: 120, warn: 240 },
@@ -179,7 +179,7 @@ export const KPI_CATALOG: Record<ViewKey, KpiCatalogItem[]> = {
     {
       id: 'avg-closure',
       title: '平均闭环时长',
-      defaultColor: '#7c3aed',
+      defaultColor: '#0098ad',
       unit: 'minutes',
       direction: 'lower-better',
       defaults: { good: 240, warn: 480 },
@@ -188,7 +188,7 @@ export const KPI_CATALOG: Record<ViewKey, KpiCatalogItem[]> = {
     {
       id: 'median-response',
       title: '响应时长中位数',
-      defaultColor: '#2f54eb',
+      defaultColor: '#0085d0',
       unit: 'minutes',
       direction: 'lower-better',
       defaults: { good: 12, warn: 25 },
@@ -197,7 +197,7 @@ export const KPI_CATALOG: Record<ViewKey, KpiCatalogItem[]> = {
     {
       id: 'median-processing',
       title: '处理时长中位数',
-      defaultColor: '#eb2f96',
+      defaultColor: '#a6165f',
       unit: 'minutes',
       direction: 'lower-better',
       defaults: { good: 90, warn: 180 },
@@ -206,7 +206,7 @@ export const KPI_CATALOG: Record<ViewKey, KpiCatalogItem[]> = {
     {
       id: 'median-closure',
       title: '闭环时长中位数',
-      defaultColor: '#ea580c',
+      defaultColor: '#7f4f21',
       unit: 'minutes',
       direction: 'lower-better',
       defaults: { good: 180, warn: 360 },
@@ -217,7 +217,7 @@ export const KPI_CATALOG: Record<ViewKey, KpiCatalogItem[]> = {
     {
       id: 'headcount',
       title: '在岗人数',
-      defaultColor: '#1677ff',
+      defaultColor: '#0085d0',
       unit: 'count',
       direction: 'higher-better',
       defaults: { good: 15, warn: 5 },
@@ -226,7 +226,7 @@ export const KPI_CATALOG: Record<ViewKey, KpiCatalogItem[]> = {
     {
       id: 'total-resolved',
       title: '累计已解决',
-      defaultColor: '#059669',
+      defaultColor: '#5e9a22',
       unit: 'count',
       direction: 'higher-better',
       defaults: { good: 500, warn: 200 },
@@ -235,7 +235,7 @@ export const KPI_CATALOG: Record<ViewKey, KpiCatalogItem[]> = {
     {
       id: 'avg-resolve-minutes',
       title: '人均解决时长',
-      defaultColor: '#7c3aed',
+      defaultColor: '#0098ad',
       unit: 'minutes',
       direction: 'lower-better',
       defaults: { good: 120, warn: 240 },
@@ -244,7 +244,7 @@ export const KPI_CATALOG: Record<ViewKey, KpiCatalogItem[]> = {
     {
       id: 'avg-response-minutes',
       title: '人均响应时长',
-      defaultColor: '#13c2c2',
+      defaultColor: '#0098ad',
       unit: 'minutes',
       direction: 'lower-better',
       defaults: { good: 15, warn: 30 },
@@ -253,7 +253,7 @@ export const KPI_CATALOG: Record<ViewKey, KpiCatalogItem[]> = {
     {
       id: 'avg-utilization-percent',
       title: '人均利用率',
-      defaultColor: '#ea580c',
+      defaultColor: '#7f4f21',
       unit: 'percent',
       direction: 'higher-better',
       defaults: { good: 85, warn: 65 },
@@ -262,7 +262,7 @@ export const KPI_CATALOG: Record<ViewKey, KpiCatalogItem[]> = {
     {
       id: 'assigned-per-head',
       title: '人均分配量',
-      defaultColor: '#eb2f96',
+      defaultColor: '#a6165f',
       unit: 'count',
       direction: 'higher-better',
       defaults: { good: 40, warn: 20 },
@@ -280,7 +280,7 @@ export const KPI_CATALOG: Record<ViewKey, KpiCatalogItem[]> = {
     {
       id: 'transfer-count',
       title: '跨部门流转次数',
-      defaultColor: '#7c3aed',
+      defaultColor: '#0098ad',
       unit: 'count',
       direction: 'lower-better',
       defaults: { good: 20, warn: 50 },
@@ -289,7 +289,7 @@ export const KPI_CATALOG: Record<ViewKey, KpiCatalogItem[]> = {
     {
       id: 'avg-transfer-stay',
       title: '流转平均停留',
-      defaultColor: '#ea580c',
+      defaultColor: '#7f4f21',
       unit: 'minutes',
       direction: 'lower-better',
       defaults: { good: 60, warn: 120 },
@@ -298,7 +298,7 @@ export const KPI_CATALOG: Record<ViewKey, KpiCatalogItem[]> = {
     {
       id: 'stage-count',
       title: '环节总数',
-      defaultColor: '#13c2c2',
+      defaultColor: '#0098ad',
       unit: 'count',
       direction: 'higher-better',
       defaults: { good: 10, warn: 5 },
@@ -307,7 +307,7 @@ export const KPI_CATALOG: Record<ViewKey, KpiCatalogItem[]> = {
     {
       id: 'avg-stage-mins',
       title: '环节平均停留',
-      defaultColor: '#eb2f96',
+      defaultColor: '#a6165f',
       unit: 'minutes',
       direction: 'lower-better',
       defaults: { good: 90, warn: 180 },
@@ -316,7 +316,7 @@ export const KPI_CATALOG: Record<ViewKey, KpiCatalogItem[]> = {
     {
       id: 'agent-count',
       title: '参与处理人数',
-      defaultColor: '#1677ff',
+      defaultColor: '#0085d0',
       unit: 'count',
       direction: 'higher-better',
       defaults: { good: 10, warn: 3 },
@@ -336,7 +336,7 @@ export const KPI_CATALOG: Record<ViewKey, KpiCatalogItem[]> = {
     {
       id: 'avg-daily-created',
       title: '日均新增工单',
-      defaultColor: '#1677ff',
+      defaultColor: '#0085d0',
       unit: 'count',
       direction: 'higher-better',
       defaults: { good: 50, warn: 20 },
@@ -345,7 +345,7 @@ export const KPI_CATALOG: Record<ViewKey, KpiCatalogItem[]> = {
     {
       id: 'avg-daily-resolved',
       title: '日均解决工单',
-      defaultColor: '#059669',
+      defaultColor: '#5e9a22',
       unit: 'count',
       direction: 'higher-better',
       defaults: { good: 45, warn: 18 },
@@ -354,7 +354,7 @@ export const KPI_CATALOG: Record<ViewKey, KpiCatalogItem[]> = {
     {
       id: 'congestion-ratio',
       title: '拥塞指数',
-      defaultColor: '#d97706',
+      defaultColor: '#d08a0a',
       unit: 'percent',
       direction: 'lower-better',
       defaults: { good: 90, warn: 110 },
@@ -363,7 +363,7 @@ export const KPI_CATALOG: Record<ViewKey, KpiCatalogItem[]> = {
     {
       id: 'avg-daily-backlog',
       title: '日均积压',
-      defaultColor: '#7c3aed',
+      defaultColor: '#0098ad',
       unit: 'count',
       direction: 'lower-better',
       defaults: { good: 30, warn: 60 },
@@ -372,7 +372,7 @@ export const KPI_CATALOG: Record<ViewKey, KpiCatalogItem[]> = {
     {
       id: 'avg-response-daily',
       title: '日均响应时长',
-      defaultColor: '#13c2c2',
+      defaultColor: '#0098ad',
       unit: 'minutes',
       direction: 'lower-better',
       defaults: { good: 15, warn: 30 },
@@ -383,7 +383,7 @@ export const KPI_CATALOG: Record<ViewKey, KpiCatalogItem[]> = {
     {
       id: 'total-groups',
       title: '切片维度数',
-      defaultColor: '#1677ff',
+      defaultColor: '#0085d0',
       unit: 'count',
       direction: 'higher-better',
       defaults: { good: 6, warn: 3 },
@@ -392,7 +392,7 @@ export const KPI_CATALOG: Record<ViewKey, KpiCatalogItem[]> = {
     {
       id: 'total-count',
       title: '切片总数',
-      defaultColor: '#059669',
+      defaultColor: '#5e9a22',
       unit: 'count',
       direction: 'higher-better',
       defaults: { good: 200, warn: 100 },
@@ -401,7 +401,7 @@ export const KPI_CATALOG: Record<ViewKey, KpiCatalogItem[]> = {
     {
       id: 'largest-group-share',
       title: '最大组占比',
-      defaultColor: '#7c3aed',
+      defaultColor: '#0098ad',
       unit: 'percent',
       direction: 'lower-better',
       defaults: { good: 40, warn: 60 },
@@ -410,7 +410,7 @@ export const KPI_CATALOG: Record<ViewKey, KpiCatalogItem[]> = {
     {
       id: 'group-count-avg',
       title: '组平均规模',
-      defaultColor: '#ea580c',
+      defaultColor: '#7f4f21',
       unit: 'count',
       direction: 'higher-better',
       defaults: { good: 30, warn: 10 },
@@ -419,7 +419,7 @@ export const KPI_CATALOG: Record<ViewKey, KpiCatalogItem[]> = {
     {
       id: 'active-value-total',
       title: '切片汇总值',
-      defaultColor: '#eb2f96',
+      defaultColor: '#a6165f',
       unit: 'count',
       direction: 'higher-better',
       defaults: { good: 1000, warn: 500 },
@@ -442,7 +442,7 @@ export function getDefaultKpisForView(viewKey: ViewKey): {
       good: item.defaults?.good,
       warn: item.defaults?.warn,
       goodColor: item.defaultColor,
-      warnColor: '#d97706',
+      warnColor: '#d08a0a',
       badColor: '#dc2626',
     };
   });
@@ -516,12 +516,12 @@ export function useKpiSettings(
     Object.keys(catalogMap).forEach((id) => {
       const d = defaults.thresholds[id] ?? {};
       const r = s?.thresholds?.[id] ?? {};
-      const defColor = catalogMap[id]?.defaultColor ?? '#1677ff';
+      const defColor = catalogMap[id]?.defaultColor ?? '#0085d0';
       thresholds[id] = {
         good: r.good ?? d.good,
         warn: r.warn ?? d.warn,
         goodColor: r.goodColor ?? d.goodColor ?? defColor,
-        warnColor: r.warnColor ?? d.warnColor ?? '#d97706',
+        warnColor: r.warnColor ?? d.warnColor ?? '#d08a0a',
         badColor: r.badColor ?? d.badColor ?? '#dc2626',
       };
     });
@@ -541,7 +541,7 @@ export function resolveKpiDisplayColor(
   const t = threshold;
   if (!t) return fallbackColor;
   const goodColor = t.goodColor ?? fallbackColor;
-  const warnColor = t.warnColor ?? '#d97706';
+  const warnColor = t.warnColor ?? '#d08a0a';
   const badColor = t.badColor ?? '#dc2626';
   const good = t.good;
   const warn = t.warn;

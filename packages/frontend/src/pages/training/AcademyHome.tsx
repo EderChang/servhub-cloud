@@ -63,13 +63,14 @@ export default function AcademyHome() {
     <div>
       {/* 顶部：等级与经验（横幅固定 6:1，与管理端裁剪框完全一致，所见即所得） */}
       <Card
+        className="training-banner-card"
         style={{
           position: 'relative',
           overflow: 'hidden',
           // 宽高比与 CoverUploader 共用 BANNER_ASPECT：裁剪框看到的比例 = 这里的实际比例
           aspectRatio: `${BANNER_ASPECT} / 1`,
           minHeight: 176,
-          background: banner.attachmentId ? 'transparent' : 'linear-gradient(135deg, #1677ff 0%, #4096ff 60%, #67e8f9 100%)',
+          background: banner.attachmentId ? 'transparent' : 'linear-gradient(135deg, #0085d0 0%, #1a9be4 60%, #67e8f9 100%)',
           borderColor: 'transparent',
         }}
         styles={{
@@ -99,7 +100,7 @@ export default function AcademyHome() {
             <Typography.Title level={3} style={{ color: banner.attachmentId ? '#1f1f1f' : '#fff', margin: 0 }}>
               你好，欢迎来到培训学院
             </Typography.Title>
-            <div style={{ color: banner.attachmentId ? 'rgba(0,0,0,0.65)' : 'rgba(255,255,255,0.85)', marginTop: 8 }}>
+            <div style={{ color: banner.attachmentId ? 'rgba(0,0,0,0.65)' : 'rgba(255,255,255,0.96)', fontSize: 15, fontWeight: 500, marginTop: 8 }}>
               学课程 · 刷练习 · 考认证 · 练实战，一步步成为金牌客服
             </div>
             <div style={{ marginTop: 16, maxWidth: 480 }}>
@@ -109,7 +110,7 @@ export default function AcademyHome() {
                   <span>下一级 {data.level.nextLevel.name} 还差 {Math.max(0, data.level.nextLevel.min - data.level.xp)} XP</span>
                 )}
               </div>
-              <Progress percent={xpPct} showInfo={false} strokeColor="#fa541c" trailColor={banner.attachmentId ? 'rgba(0,0,0,0.12)' : 'rgba(255,255,255,0.25)'} size="small" />
+              <Progress percent={xpPct} showInfo={false} strokeColor="#8fc31e" trailColor={banner.attachmentId ? 'rgba(0,0,0,0.12)' : 'rgba(255,255,255,0.25)'} size="small" />
             </div>
           </Col>
           <Col>
@@ -125,12 +126,12 @@ export default function AcademyHome() {
       {/* 快捷入口 */}
       <Row gutter={16} style={{ marginTop: 16 }}>
         {[
-          { key: 'tasks', title: '我的任务', desc: '必修任务在这里', icon: <AuditOutlined />, path: '/training/tasks', color: '#dc2626' },
-          { key: 'courses', title: '课程学习', desc: `${data.stats.courseTotal} 门课程`, icon: <BookOutlined />, path: '/training/courses', color: '#1677ff' },
-          { key: 'practice', title: '刷题练习', desc: `正确率 ${data.stats.practiceCorrectRate}%`, icon: <EditOutlined />, path: '/training/practice', color: '#13c2c2' },
-          { key: 'exams', title: '认证考试', desc: `最高 ${data.stats.bestExamScore} 分`, icon: <CheckCircleOutlined />, path: '/training/exams', color: '#7c3aed' },
-          { key: 'scenarios', title: '实战演练', desc: `场均 ${data.stats.avgStars} 星`, icon: <FieldTimeOutlined />, path: '/training/scenarios', color: '#ea580c' },
-          { key: 'certificates', title: '我的证书', desc: '通过的认证与完成的课程', icon: <SafetyCertificateOutlined />, path: '/training/certificates', color: '#d4af37' },
+          { key: 'tasks', title: '我的任务', desc: '必修任务在这里', icon: <AuditOutlined />, path: '/training/tasks', color: '#0085d0' },
+          { key: 'courses', title: '课程学习', desc: `${data.stats.courseTotal} 门课程`, icon: <BookOutlined />, path: '/training/courses', color: '#0098ad' },
+          { key: 'practice', title: '刷题练习', desc: `正确率 ${data.stats.practiceCorrectRate}%`, icon: <EditOutlined />, path: '/training/practice', color: '#8fc31e' },
+          { key: 'exams', title: '认证考试', desc: `最高 ${data.stats.bestExamScore} 分`, icon: <CheckCircleOutlined />, path: '/training/exams', color: '#fdcd00' },
+          { key: 'scenarios', title: '实战演练', desc: `场均 ${data.stats.avgStars} 星`, icon: <FieldTimeOutlined />, path: '/training/scenarios', color: '#a6165f' },
+          { key: 'certificates', title: '我的证书', desc: '通过的认证与完成的课程', icon: <SafetyCertificateOutlined />, path: '/training/certificates', color: '#7f4f21' },
         ].map((item) => (
           <Col xs={12} md={8} lg={4} key={item.key}>
             <Card hoverable onClick={() => navigate(item.path)} styles={{ body: { padding: 20 } }}>
@@ -176,7 +177,7 @@ export default function AcademyHome() {
                     </Tag>
                     {a.title}
                   </span>
-                  <span style={{ color: a.passed ? '#059669' : '#d97706' }}>{a.score} 分 {a.passed ? '通过' : ''}</span>
+                  <span style={{ color: a.passed ? '#5e9a22' : '#d08a0a' }}>{a.score} 分 {a.passed ? '通过' : ''}</span>
                 </div>
               ))}
             </div>
@@ -194,7 +195,7 @@ export default function AcademyHome() {
                 onMouseEnter={(e) => { e.currentTarget.style.background = '#f0f5ff'; }}
                 onMouseLeave={(e) => { e.currentTarget.style.background = 'transparent'; }}
               >
-                <span style={{ fontSize: 22, color: '#1677ff' }}>{g.name?.charAt(0) ?? '·'}</span>
+                <span style={{ fontSize: 22, color: '#0085d0' }}>{g.name?.charAt(0) ?? '·'}</span>
                 <div>
                   <div style={{ fontWeight: 600 }}>{g.name}</div>
                   <div style={{ color: '#8c8c8c', fontSize: 12 }}>{g.desc}</div>

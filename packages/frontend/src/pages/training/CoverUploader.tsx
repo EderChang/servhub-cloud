@@ -204,7 +204,7 @@ export default function CoverUploader({
             aspectRatio: `${aspectRatio} / 1`,
             borderRadius: 8,
             overflow: 'hidden',
-            background: currentSrc ? '#f5f5f5' : 'linear-gradient(135deg, #1677ff 0%, #67e8f9 100%)',
+            background: currentSrc ? '#f5f5f5' : 'linear-gradient(135deg, #0085d0 0%, #67e8f9 100%)',
             border: '1px solid #f0f0f0',
             flexShrink: 0,
             display: 'flex',
@@ -294,7 +294,7 @@ export default function CoverUploader({
             cursor: 'grab',
             touchAction: 'none',
             userSelect: 'none',
-            outline: '1px dashed #1677ff',
+            outline: '1px dashed #0085d0',
             outlineOffset: -1,
           }}
         >

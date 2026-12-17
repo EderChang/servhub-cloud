@@ -2,7 +2,7 @@
 import { Modal, Tag } from 'antd';
 import { StarFilled, TrophyOutlined } from '@ant-design/icons';
 
-export const LEVEL_COLORS = ['#8c8c8c', '#1677ff', '#13c2c2', '#7c3aed', '#ea580c', '#dc2626'];
+export const LEVEL_COLORS = ['#8c8a89', '#0085d0', '#0098ad', '#8fc31e', '#fdcd00', '#a6165f'];
 
 export const KIND_LABELS: Record<string, string> = {
   reading: '图文',
@@ -21,7 +21,7 @@ export const QUESTION_TYPE_LABELS: Record<string, string> = {
 
 /** 经验等级标签 */
 export function LevelTag({ level, size }: { level: { level: number; name: string }; size?: 'small' }) {
-  const color = LEVEL_COLORS[Math.min(level.level - 1, LEVEL_COLORS.length - 1)] ?? '#1677ff';
+  const color = LEVEL_COLORS[Math.min(level.level - 1, LEVEL_COLORS.length - 1)] ?? '#0085d0';
   return (
     <Tag color={color} style={size === 'small' ? { marginInlineEnd: 0 } : undefined}>
       Lv.{level.level} {level.name}
@@ -32,7 +32,7 @@ export function LevelTag({ level, size }: { level: { level: number; name: string
 /** 星级展示 */
 export function Stars({ value, size = 14 }: { value: number; size?: number }) {
   return (
-    <span style={{ color: '#d97706', fontSize: size, letterSpacing: 2 }}>
+    <span style={{ color: '#d08a0a', fontSize: size, letterSpacing: 2 }}>
       {Array.from({ length: value }).map((_, i) => <StarFilled key={i} />)}
       <span style={{ color: '#d9d9d9' }}>
         {Array.from({ length: Math.max(0, 3 - value) }).map((_, i) => <StarFilled key={`e-${i}`} />)}
@@ -46,7 +46,7 @@ export function celebrateBadges(newBadges: string[], badgeNames: Map<string, str
   if (!newBadges.length) return;
   Modal.success({
     title: '恭喜解锁新徽章',
-    icon: <TrophyOutlined style={{ color: '#d97706' }} />,
+    icon: <TrophyOutlined style={{ color: '#d08a0a' }} />,
     content: (
       <div style={{ marginTop: 12, display: 'flex', flexWrap: 'wrap', gap: 8 }}>
         {newBadges.map((key) => (

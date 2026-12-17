@@ -305,7 +305,7 @@ export default function GlobalSearch({ features, compact }: GlobalSearchProps) {
                       height: 22,
                       borderRadius: 6,
                       background: 'rgba(22, 119, 255,0.1)',
-                      color: '#1677ff',
+                      color: '#0085d0',
                       display: 'inline-flex',
                       alignItems: 'center',
                       justifyContent: 'center',
@@ -413,7 +413,7 @@ export default function GlobalSearch({ features, compact }: GlobalSearchProps) {
           <span>Esc 关闭</span>
           {keyword.trim() && canReadKnowledge && (
             <Text
-              style={{ marginLeft: 'auto', fontSize: 12, cursor: 'pointer', color: '#1677ff' }}
+              style={{ marginLeft: 'auto', fontSize: 12, cursor: 'pointer', color: '#0085d0' }}
               onClick={() => {
                 close();
                 navigate('/knowledge');

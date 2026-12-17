@@ -361,11 +361,11 @@ export default function CourseDetail() {
                 padding: '10px 16px',
                 cursor: 'pointer',
                 background: l.id === active?.id ? '#e6f4ff' : 'transparent',
-                borderLeft: `3px solid ${l.id === active?.id ? '#1677ff' : 'transparent'}`,
+                borderLeft: `3px solid ${l.id === active?.id ? '#0085d0' : 'transparent'}`,
               }}
             >
               {l.done
-                ? <CheckCircleOutlined style={{ color: '#059669', fontSize: 16 }} />
+                ? <CheckCircleOutlined style={{ color: '#5e9a22', fontSize: 16 }} />
                 : <span style={{ width: 16, textAlign: 'center', color: '#8c8c8c' }}>{i + 1}</span>}
               <div style={{ flex: 1, minWidth: 0 }}>
                 <div style={{
@@ -525,7 +525,7 @@ export default function CourseDetail() {
                       <CheckOutlined /> 已完成 · {active.xpReward} XP
                     </Tag>
                     {isLast && course.finished && (
-                      <span style={{ color: '#059669', alignSelf: 'center' }}>已完成本课程，继续加油！</span>
+                      <span style={{ color: '#5e9a22', alignSelf: 'center' }}>已完成本课程，继续加油！</span>
                     )}
                   </div>
                 ) : (
@@ -782,7 +782,7 @@ function SlidesViewer({ content, watermarkText }: { content: string; watermarkTe
                 height: 8,
                 borderRadius: 4,
                 cursor: 'pointer',
-                background: i === idx ? 'var(--servhub-primary, #1677ff)' : 'var(--servhub-divider, #e0e0e0)',
+                background: i === idx ? 'var(--servhub-primary, #0085d0)' : 'var(--servhub-divider, #e0e0e0)',
               }}
             />
           ))}

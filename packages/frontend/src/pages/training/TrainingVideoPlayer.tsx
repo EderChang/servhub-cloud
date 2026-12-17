@@ -432,7 +432,7 @@ export default function TrainingVideoPlayer({ lessonId, info: preset, onEnded, h
     return (
       <div style={{ ...boxStyle, height: height ?? undefined, display: 'grid', placeItems: 'center', padding: 24 }}>
         <div style={{ textAlign: 'center', color: '#fff' }}>
-          <WarningOutlined style={{ fontSize: 34, color: '#d97706' }} />
+          <WarningOutlined style={{ fontSize: 34, color: '#d08a0a' }} />
           <div style={{ margin: '12px 0 16px', fontSize: 15 }}>{resolveError}</div>
           <Button icon={<ReloadOutlined />} onClick={loadInfo}>重新加载</Button>
         </div>
@@ -536,7 +536,7 @@ export default function TrainingVideoPlayer({ lessonId, info: preset, onEnded, h
           background: 'rgba(0,0,0,0.82)', color: '#fff', padding: 24, textAlign: 'center',
         }}>
           <div>
-            <WarningOutlined style={{ fontSize: 32, color: '#d97706' }} />
+            <WarningOutlined style={{ fontSize: 32, color: '#d08a0a' }} />
             <div style={{ margin: '10px 0 16px' }}>{mediaError}</div>
             <Button
               icon={<ReloadOutlined />}
@@ -569,7 +569,7 @@ export default function TrainingVideoPlayer({ lessonId, info: preset, onEnded, h
         >
           <div style={{ position: 'absolute', left: 0, right: 0, height: 4, borderRadius: 2, background: 'rgba(255,255,255,0.28)' }} />
           <div style={{ position: 'absolute', left: 0, width: `${bufferedPct}%`, height: 4, borderRadius: 2, background: 'rgba(255,255,255,0.45)' }} />
-          <div style={{ position: 'absolute', left: 0, width: `${playedPct}%`, height: 4, borderRadius: 2, background: '#1677ff' }} />
+          <div style={{ position: 'absolute', left: 0, width: `${playedPct}%`, height: 4, borderRadius: 2, background: '#0085d0' }} />
           <div style={{
             position: 'absolute', left: `calc(${playedPct}% - 6px)`, width: 12, height: 12,
             borderRadius: '50%', background: '#fff', boxShadow: '0 1px 4px rgba(0,0,0,0.4)',
@@ -632,7 +632,7 @@ export default function TrainingVideoPlayer({ lessonId, info: preset, onEnded, h
             step={0.05}
             value={muted ? 0 : volume}
             onChange={(e) => changeVolume(Number(e.target.value))}
-            style={{ width: 64, accentColor: '#1677ff', cursor: 'pointer' }}
+            style={{ width: 64, accentColor: '#0085d0', cursor: 'pointer' }}
           />
           <Tooltip title="画中画">
             <button type="button" onClick={togglePip} style={iconBtn}><CompressOutlined /></button>

@@ -10,6 +10,7 @@ import {
   type TimeSeriesResult,
 } from '../../../api/analysis';
 import { useThemeStore } from '../../../stores/theme';
+import { useChartTheme } from '../../../utils/chartTheme';
 import {
   formatMinutes,
   percent,
@@ -30,16 +31,15 @@ interface OverviewPanelProps {
 
 const PRIORITY_COLORS: Record<string, string> = {
   low: '#8c8c8c',
-  medium: '#1677ff',
-  high: '#d97706',
+  medium: '#0085d0',
+  high: '#d08a0a',
   urgent: '#dc2626',
 };
-const TYPE_COLORS = ['#1677ff', '#059669', '#d97706', '#7c3aed', '#13c2c2', '#eb2f96'];
-const STATUS_COLORS = ['#1677ff', '#059669', '#d97706', '#8c8c8c', '#dc2626', '#7c3aed'];
+const TYPE_COLORS = ['#0085d0', '#5e9a22', '#d08a0a', '#0098ad', '#0098ad', '#a6165f'];
+const STATUS_COLORS = ['#0085d0', '#5e9a22', '#d08a0a', '#8c8c8c', '#dc2626', '#0098ad'];
 
 export default function OverviewPanel({ queryParams, refreshKey }: OverviewPanelProps) {
-  const themeMode = useThemeStore((state) => state.mode);
-  const chartTheme = themeMode === 'dark' ? 'servhub-dark' : 'servhub-light';
+  const chartTheme = useChartTheme();
 
   const [sla, setSla] = useState<SlaAnalysisResult | null>(null);
   const [duration, setDuration] = useState<DurationAnalysisResult | null>(null);
@@ -220,7 +220,7 @@ export default function OverviewPanel({ queryParams, refreshKey }: OverviewPanel
           smooth: true,
           showSymbol: false,
           areaStyle: { opacity: 0.08 },
-          itemStyle: { color: '#1677ff' },
+          itemStyle: { color: '#0085d0' },
           data: rows.map((r) => r.created),
         },
         {
@@ -229,7 +229,7 @@ export default function OverviewPanel({ queryParams, refreshKey }: OverviewPanel
           smooth: true,
           showSymbol: false,
           areaStyle: { opacity: 0.08 },
-          itemStyle: { color: '#059669' },
+          itemStyle: { color: '#5e9a22' },
           data: rows.map((r) => r.resolved),
         },
         {
@@ -237,7 +237,7 @@ export default function OverviewPanel({ queryParams, refreshKey }: OverviewPanel
           type: 'line',
           smooth: true,
           showSymbol: false,
-          itemStyle: { color: '#d97706' },
+          itemStyle: { color: '#d08a0a' },
           data: rows.map((r) => r.backlog),
         },
       ],
@@ -336,14 +336,14 @@ export default function OverviewPanel({ queryParams, refreshKey }: OverviewPanel
         {
           name: '响应工单数',
           type: 'bar',
-          itemStyle: { color: '#1677ff', borderRadius: [4, 4, 0, 0] },
+          itemStyle: { color: '#0085d0', borderRadius: [4, 4, 0, 0] },
           barMaxWidth: 32,
           data: rows.map((r) => r.responseCount),
         },
         {
           name: '解决工单数',
           type: 'bar',
-          itemStyle: { color: '#059669', borderRadius: [4, 4, 0, 0] },
+          itemStyle: { color: '#5e9a22', borderRadius: [4, 4, 0, 0] },
           barMaxWidth: 32,
           data: rows.map((r) => r.resolveCount),
         },
@@ -384,7 +384,7 @@ export default function OverviewPanel({ queryParams, refreshKey }: OverviewPanel
           barMaxWidth: 48,
           data: groups.map((g) => ({
             value: Number((g.rate ?? 0).toFixed(1)),
-            itemStyle: { color: PRIORITY_COLORS[g?.priority ?? ''] ?? '#1677ff', borderRadius: [4, 4, 0, 0] },
+            itemStyle: { color: PRIORITY_COLORS[g?.priority ?? ''] ?? '#0085d0', borderRadius: [4, 4, 0, 0] },
           })),
           label: { show: true, position: 'top', formatter: '{c}%', fontSize: 11 },
         },

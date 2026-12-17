@@ -179,7 +179,7 @@ export default function Community() {
                     {p.body}
                   </Typography.Paragraph>
                   <Space size={16} style={{ color: '#8c8c8c', fontSize: 12 }}>
-                    <span><Avatar size={18} style={{ background: '#1677ff', fontSize: 11 }}>{p.authorName?.charAt(0)}</Avatar> {p.authorName}</span>
+                    <span><Avatar size={18} style={{ background: '#0085d0', fontSize: 11 }}>{p.authorName?.charAt(0)}</Avatar> {p.authorName}</span>
                     <span
                       onClick={(e) => { e.stopPropagation(); handleLike(p); }}
                       style={{ cursor: 'pointer', color: p.liked ? '#ff4d4f' : undefined }}
@@ -235,7 +235,7 @@ export default function Community() {
               renderItem={(c) => (
                 <List.Item key={c.id} style={{ padding: '10px 0' }}>
                   <List.Item.Meta
-                    avatar={<Avatar style={{ background: '#1677ff' }}>{c.authorName?.charAt(0)}</Avatar>}
+                    avatar={<Avatar style={{ background: '#0085d0' }}>{c.authorName?.charAt(0)}</Avatar>}
                     title={(
                       <Space size={8}>
                         <b>{c.authorName}</b>
@@ -304,7 +304,7 @@ export default function Community() {
             showCount
           />
           <Typography.Text type="secondary" style={{ fontSize: 12 }}>
-            <TrophyFilled style={{ color: '#d97706' }} /> 首次发帖可获得「乐于分享」徽章
+            <TrophyFilled style={{ color: '#d08a0a' }} /> 首次发帖可获得「乐于分享」徽章
           </Typography.Text>
         </Space>
       </Modal>

@@ -815,7 +815,7 @@ export default function DashboardGrid({
                       height: 26,
                       minWidth: 26,
                       padding: 0,
-                      color: '#1677ff',
+                      color: '#0085d0',
                       cursor: 'nwse-resize',
                       borderColor: '#67e8f9',
                       borderRadius: '6px 0 7px 0',

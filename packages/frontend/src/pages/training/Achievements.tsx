@@ -14,7 +14,7 @@ function BadgeIcon({ icon, color, size = 40 }: { icon?: string; color?: string; 
   if (value && EMOJI_ONLY.test(value)) {
     return <span style={{ fontSize: size, lineHeight: 1 }}>{value}</span>;
   }
-  return <TrophyOutlined style={{ fontSize: size, color: color || '#d97706' }} />;
+  return <TrophyOutlined style={{ fontSize: size, color: color || '#d08a0a' }} />;
 }
 
 export default function Achievements() {
