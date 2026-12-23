@@ -373,6 +373,21 @@ export class AuthService implements OnModuleInit {
   }
 
   /**
+   * single 模式下的账号查询范围。
+   *
+   * 从 multi 切回 single 后，库里可能残留其他租户的同名账号（例如每个租户各有一个
+   * admin）。single 模式语义是所有数据归属内置租户 _default，因此按用户名/邮箱定位
+   * 账号时必须限定 _default（兼容改造前 tenantId 为 null 的历史行），否则 findFirst
+   * 可能命中其他租户的同名账号，拿错误哈希比对导致「用户名或密码错误」。
+   */
+  private singleTenantUserWhere(): { AND?: Array<Record<string, unknown>> } {
+    if (isMultiTenant()) return {};
+    return {
+      AND: [{ OR: [{ tenantId: DEFAULT_TENANT_ID }, { tenantId: null }] }],
+    };
+  }
+
+  /**
    * 登录用户查找：multi 模式下解析租户并用密码校验消歧。
    *
    * 请求头/子域名已给出租户时（登录页填了租户标识），只在该租户内查找；
@@ -412,7 +427,7 @@ export class AuthService implements OnModuleInit {
       candidates.push(...rows);
     } else {
       const row = await this.prisma.user.findFirst({
-        where: { username, deletedAt: null },
+        where: { username, deletedAt: null, ...this.singleTenantUserWhere() },
         include,
       });
       if (row) candidates.push(row);
@@ -947,7 +962,7 @@ export class AuthService implements OnModuleInit {
     const key = String(account ?? '').trim();
     if (!key) throw new BadRequestException('请输入用户名或注册邮箱');
     const user = await this.prisma.user.findFirst({
-      where: { OR: [{ username: key }, { email: key }], deletedAt: null },
+      where: { OR: [{ username: key }, { email: key }], deletedAt: null, ...this.singleTenantUserWhere() },
       select: { id: true, email: true, status: true },
     });
     if (user && user.email && user.status === 'active') {
@@ -973,7 +988,7 @@ export class AuthService implements OnModuleInit {
   async resetPassword(account: string, code: string, newPassword: string, clientIp?: string) {
     const key = String(account ?? '').trim();
     const user = await this.prisma.user.findFirst({
-      where: { OR: [{ username: key }, { email: key }], deletedAt: null },
+      where: { OR: [{ username: key }, { email: key }], deletedAt: null, ...this.singleTenantUserWhere() },
       select: { id: true, status: true },
     });
     if (!user) throw new BadRequestException('验证码无效或已过期');
