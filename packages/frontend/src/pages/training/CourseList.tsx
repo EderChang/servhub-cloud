@@ -106,7 +106,15 @@ export default function CourseList() {
                     <CourseIcon name={c.icon} size={34} style={{ color: '#fff' }} />
                   </span>
                   <div style={{ minWidth: 0, position: 'relative' }}>
-                    <Tag color="white" style={{ color: '#fff', fontWeight: 600, marginBottom: 4 }}>
+                    <Tag
+                      bordered={false}
+                      style={{
+                        color: '#fff',
+                        background: 'rgba(255,255,255,0.22)',
+                        fontWeight: 600,
+                        marginBottom: 4,
+                      }}
+                    >
                       {LEVEL_NAMES[c.level] ?? `L${c.level}`}
                     </Tag>
                     <div style={{ fontWeight: 700, fontSize: 15, lineHeight: 1.3, color: bg ? '#1f1f1f' : '#fff' }}>{c.title}</div>

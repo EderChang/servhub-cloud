@@ -7,6 +7,7 @@ import { Prisma, PrismaClient } from '@prisma/client';
 // "Nest can't resolve dependencies of the TenantMiddleware (?)"。
 import { currentTenantStore, runAsPlatform } from '../common/tenant/tenant-context';
 import {
+  DEFAULT_TENANT_ID,
   getDeployMode,
   isMultiTenant,
   PLATFORM_MODELS,
@@ -144,6 +145,26 @@ export class PrismaService extends PrismaClient implements OnModuleInit, OnModul
       if (pending > 0) {
         this.logger.error(
           `[tenant] 检测到 ${pending} 个账号尚未回填 tenantId，multi 模式下这些历史数据不可见；请先执行回填脚本。`,
+        );
+      }
+    } else {
+      // single 模式自检：库里若残留 multi 时期的其他租户账号 / 租户，虽然认证查询已
+      // 通过 tenantUserScope() 限定在 _default，仍提示管理员清理，避免数据混在一起。
+      const [residualTenants, residualUsers] = await Promise.all([
+        runAsPlatform(() => this.tenant.count()),
+        runAsPlatform(() =>
+          this.user.count({
+            where: {
+              deletedAt: null,
+              AND: [{ tenantId: { not: null } }, { tenantId: { not: DEFAULT_TENANT_ID } }],
+            },
+          }),
+        ),
+      ]);
+      if (residualTenants > 0 || residualUsers > 0) {
+        this.logger.warn(
+          `[tenant] single 模式检测到其他租户残留数据：租户 ${residualTenants} 个、账号 ${residualUsers} 个；` +
+            '按用户名 / 邮箱登录已限定 _default，建议归档或清理残留租户数据。',
         );
       }
     }

@@ -73,6 +73,22 @@ export function isMultiTenant(): boolean {
   return getDeployMode() === 'multi';
 }
 
+/**
+ * 按账号唯一属性（用户名 / 邮箱）查询用户时的租户范围。
+ *
+ * single 模式下数据库中间件不注入租户过滤；从 multi 切回 single 后，库里可能残留
+ * 其他租户的同名 / 同邮箱账号（例如每个租户各有一个 admin），直接 findFirst 可能
+ * 命中其他租户的账号。single 模式语义是所有数据归属内置租户 _default，因此这类
+ * 查询必须限定 _default（兼容改造前 tenantId 为 null 的历史行）。
+ * multi 模式下返回空对象，保持原有的租户过滤行为。
+ */
+export function tenantUserScope(): { AND?: Array<Record<string, unknown>> } {
+  if (isMultiTenant()) return {};
+  return {
+    AND: [{ OR: [{ tenantId: DEFAULT_TENANT_ID }, { tenantId: null }] }],
+  };
+}
+
 /** 平台配置里保存的模式键；运行期不可变，改动后需重启进程生效 */
 export const DEPLOY_MODE_SETTING_KEY = 'platform.deploy_mode';
 

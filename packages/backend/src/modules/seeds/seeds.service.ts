@@ -1,4 +1,4 @@
-import { currentTenantId, tenantSingletonId } from '../../common/tenant';
+import { currentTenantId, tenantSingletonId, tenantUserScope } from '../../common/tenant';
 import { Injectable, Logger, OnModuleInit } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import { PrismaService } from '../../prisma/prisma.service';
@@ -172,7 +172,7 @@ private async seedAdminUser(tx: any) {
     const fullName = this.config.get<string>('ADMIN_NAME', '超级管理员');
 
     // 唯一键已是 [tenantId, username]，这里按租户内查找（middleware 已限租户）
-    const existing = await tx.user.findFirst({ where: { username } });
+    const existing = await tx.user.findFirst({ where: { username, ...tenantUserScope() } });
     if (existing) return;
 
     const passwordHash = await argon2.hash(password);

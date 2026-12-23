@@ -7,7 +7,7 @@ import { randomUUID } from 'crypto';
 import * as XLSX from 'xlsx';
 import { PrismaService } from '../../prisma/prisma.service';
 import { SeatPolicyService } from '../seats/seat-policy.service';
-import { currentTenantId } from '../../common/tenant';
+import { currentTenantId, tenantUserScope } from '../../common/tenant';
 import { AuthenticatedUser } from '../../common/decorators/current-user.decorator';
 import { HrmsAttendanceService, shanghaiDay } from './hrms-attendance.service';
 import { HrmsLeaveService } from './hrms-leave.service';
@@ -354,7 +354,7 @@ export class HrmsManagementService {
     const email = (employee.email ?? '').trim();
     let user = employee.userId
       ? await tx.user.findUnique({ where: { id: employee.userId } })
-      : await tx.user.findFirst({ where: { username } });
+      : await tx.user.findFirst({ where: { username, ...tenantUserScope() } });
 
     if (!user) {
       await this.seatPolicy.assertCanCreateAccount();
@@ -364,7 +364,7 @@ export class HrmsManagementService {
         update: {},
       });
       // 邮箱被其他账号占用时回落到内部邮箱，避免唯一键冲突导致整个保存失败
-      const duplicated = email ? await tx.user.findFirst({ where: { email } }) : null;
+      const duplicated = email ? await tx.user.findFirst({ where: { email, ...tenantUserScope() } }) : null;
       user = await tx.user.create({
         data: {
           username,
@@ -378,7 +378,7 @@ export class HrmsManagementService {
       });
     } else {
       const duplicated = email
-        ? await tx.user.findFirst({ where: { email, id: { not: user.id } } })
+        ? await tx.user.findFirst({ where: { email, id: { not: user.id }, ...tenantUserScope() } })
         : null;
       await tx.user.update({
         where: { id: user.id },

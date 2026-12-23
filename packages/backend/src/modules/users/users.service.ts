@@ -19,6 +19,7 @@ import {
 } from './dto';
 import type { PaginationDto } from '../../common/dto/pagination.dto';
 import { ensureEmployeeProfile } from '../hrms/employee-profile';
+import { tenantUserScope } from '../../common/tenant';
 import { LicenseService } from '../license/license.service';
 import { SeatPolicyService } from '../seats/seat-policy.service';
 
@@ -279,7 +280,7 @@ async update(id: string, dto: UpdateUserDto) {
     // 邮箱唯一性校验
     if (dto.email && dto.email !== user.email) {
       const existsEmail = await this.prisma.user.findFirst({
-        where: { email: dto.email, NOT: { id }, deletedAt: null },
+        where: { email: dto.email, NOT: { id }, deletedAt: null, ...tenantUserScope() },
         select: { id: true },
       });
       if (existsEmail) {

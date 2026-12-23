@@ -141,10 +141,48 @@ export class PlatformService {
    * 不做热切换——隔离语义中途变化会让同一进程内的请求处于半隔离状态，
    * 这是数据串租户的高风险动作。界面上会明确提示「需要重启」。
    */
-  async setMode(rawMode: string): Promise<RuntimeStatus> {
+  /**
+   * 统计非平台主租户（_default）的残留数据。
+   *
+   * 切回 single 模式前必须检查：single 模式不做租户过滤，残留的租户与同名账号会与
+   * _default 数据混在一起，且按用户名 / 邮箱登录可能命中残留账号。发现残留时要求
+   * 先归档清理，或显式传 force=true 强制切换。
+   */
+  private async residualTenantData(): Promise<{ tenants: number; users: number }> {
+    const [tenants, users] = await Promise.all([
+      runAsPlatform(() => this.prisma.tenant.count()),
+      runAsPlatform(() =>
+        this.prisma.user.count({
+          where: {
+            deletedAt: null,
+            AND: [{ tenantId: { not: null } }, { tenantId: { not: DEFAULT_TENANT_ID } }],
+          },
+        }),
+      ),
+    ]);
+    return { tenants, users };
+  }
+
+  async setMode(rawMode: string, force = false): Promise<RuntimeStatus> {
     const mode = normalizeDeployMode(rawMode, 'mode');
     const mode0 = getDeployMode();
     const envMode = getEnvDeployMode();
+
+    if (mode === 'single') {
+      const residual = await this.residualTenantData();
+      if (residual.tenants > 0 || residual.users > 0) {
+        if (!force) {
+          throw new BadRequestException(
+            `检测到其他租户残留数据：租户 ${residual.tenants} 个、账号 ${residual.users} 个。` +
+              '切回单租户模式后这些数据会与 _default 数据混在一起，按用户名 / 邮箱登录也可能命中残留账号。' +
+              '请先归档或清理残留租户数据再切换；如确认要强制切换，请传 force=true。',
+          );
+        }
+        this.logger.warn(
+          `[platform] 强制切回 single 模式：仍有租户 ${residual.tenants} 个、账号 ${residual.users} 个残留`,
+        );
+      }
+    }
 
     if (mode === envMode) {
       // 目标模式与环境变量一致：清掉平台配置即可，重启后按环境变量运行

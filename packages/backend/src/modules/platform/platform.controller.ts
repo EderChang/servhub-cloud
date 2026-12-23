@@ -1,6 +1,6 @@
 import { Body, Controller, Get, HttpCode, Post, Patch, UseGuards } from '@nestjs/common';
 import { ApiBearerAuth, ApiOperation, ApiTags } from '@nestjs/swagger';
-import { IsIn, IsString } from 'class-validator';
+import { IsBoolean, IsIn, IsOptional, IsString } from 'class-validator';
 import { PlatformService } from './platform.service';
 import { PlatformAdminGuard } from '../tenants/platform-admin.guard';
 
@@ -8,6 +8,11 @@ class SetModeDto {
   @IsString()
   @IsIn(['single', 'multi'])
   mode!: 'single' | 'multi';
+
+  /** 切回 single 且存在其他租户残留数据时，是否跳过前置检查强制切换 */
+  @IsOptional()
+  @IsBoolean()
+  force?: boolean;
 }
 
 /**
@@ -33,7 +38,7 @@ export class PlatformController {
   @Patch('runtime/mode')
   @ApiOperation({ summary: '切换部署模式（重启后生效）' })
   setMode(@Body() dto: SetModeDto) {
-    return this.platformService.setMode(dto.mode);
+    return this.platformService.setMode(dto.mode, dto.force === true);
   }
 
   @Post('runtime/restart')
