@@ -13,8 +13,7 @@ import { useAuthStore } from '../../stores/auth';
 const { Title, Text } = Typography;
 
 const SCHEME_OPTIONS: { value: ThemeScheme; label: string; swatch: string }[] = [
-  { value: 'cmcc', label: '品牌 VI 主题（默认）', swatch: 'linear-gradient(135deg, #8fc31e 0%, #0085d0 100%)' },
-  { value: 'original', label: '原主题', swatch: '#1677ff' },
+  { value: 'original', label: '原主题（默认）', swatch: '#1677ff' },
   { value: 'meta', label: 'Meta', swatch: '#0064e0' },
 ];
 

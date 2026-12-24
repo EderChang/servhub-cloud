@@ -13,7 +13,7 @@
         try {
           var root = document.documentElement;
           var scheme = localStorage.getItem('themeScheme');
-          root.dataset.scheme = ['cmcc', 'original', 'meta'].indexOf(scheme) >= 0 ? scheme : 'cmcc';
+          root.dataset.scheme = ['original', 'meta'].indexOf(scheme) >= 0 ? scheme : 'original';
           var mode = localStorage.getItem('themeMode');
           if (mode === 'dark' || mode === 'light') root.dataset.theme = mode;
           root.dataset.svgIcons = localStorage.getItem('svgIconsEnabled') === 'false' ? 'off' : 'on';

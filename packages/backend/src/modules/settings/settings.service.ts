@@ -179,7 +179,7 @@ const DEFAULT_NAVIGATION_SETTINGS: NavigationSettingsDto = {
 };
 
 export const DEFAULT_THEME_SETTINGS: ThemeSettingsDto = {
-  scheme: 'cmcc',
+  scheme: 'original',
   svgIconsEnabled: true,
 };
 

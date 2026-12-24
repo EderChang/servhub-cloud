@@ -1103,8 +1103,8 @@ export const sessionsApi = {
     }),
 };
 
-/** 三套方案：cmcc（CMCC 品牌主题，默认） / original / meta；历史值由 normalizeScheme 回落 */
-export type ThemeScheme = 'cmcc' | 'original' | 'meta';
+/** 两套方案：original（原主题，默认） / meta；历史值（含已下架的 cmcc）由 normalizeScheme 回落 */
+export type ThemeScheme = 'original' | 'meta';
 
 /** 两步验证策略（管理员配置） */
 export interface TwoFactorPolicy {

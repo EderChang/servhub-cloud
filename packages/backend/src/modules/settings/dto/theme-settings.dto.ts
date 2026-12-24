@@ -1,20 +1,20 @@
 import { ApiProperty } from '@nestjs/swagger';
 import { IsBoolean, IsIn, IsOptional } from 'class-validator';
 
-/** 三套方案：CMCC 品牌主题（默认）、原主题、Meta；「Meta 液态玻璃」已下架 */
-export type ThemeScheme = 'cmcc' | 'original' | 'meta';
+/** 两套方案：原主题（默认）、Meta；品牌 VI 主题（cmcc）与「Meta 液态玻璃」均已下架 */
+export type ThemeScheme = 'original' | 'meta';
 
-export const THEME_SCHEME_VALUES: ThemeScheme[] = ['cmcc', 'original', 'meta'];
+export const THEME_SCHEME_VALUES: ThemeScheme[] = ['original', 'meta'];
 
 export class ThemeSettingsDto {
   @ApiProperty({
     description: '主题方案',
     enum: THEME_SCHEME_VALUES,
-    default: 'cmcc',
+    default: 'original',
   })
   @IsIn(THEME_SCHEME_VALUES)
   @IsOptional()
-  scheme: ThemeScheme = 'cmcc';
+  scheme: ThemeScheme = 'original';
 
   @ApiProperty({
     description: '是否显示左侧导航栏的 SVG 图标（关闭后仅隐藏导航菜单图标，页面内其它图标不受影响）',

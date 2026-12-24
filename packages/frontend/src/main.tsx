@@ -10,14 +10,11 @@ import './styles/design-tokens.css';
 import './index.css';
 import './styles/app-overrides.css';
 import './styles/restraint-theme.css';
-import './styles/cmcc-theme.css';
 import { useThemeStore, normalizeScheme, type ThemeScheme } from './stores/theme';
 import { settingsApi } from './api';
 import {
   echartsLightTheme,
   echartsDarkTheme,
-  echartsCmccLightTheme,
-  echartsCmccDarkTheme,
 } from './styles/echarts-theme';
 import * as echarts from 'echarts';
 
@@ -28,8 +25,6 @@ dayjs.locale('zh-cn');
 if (typeof echarts?.registerTheme === 'function') {
   echarts.registerTheme('servhub-light', echartsLightTheme);
   echarts.registerTheme('servhub-dark', echartsDarkTheme);
-  echarts.registerTheme('servhub-cmcc-light', echartsCmccLightTheme);
-  echarts.registerTheme('servhub-cmcc-dark', echartsCmccDarkTheme);
 }
 
 // 统一字体栈（系统字体，无内嵌/无 @font-face）：
@@ -156,162 +151,8 @@ function getModernTokens(scheme: 'meta', mode: 'light' | 'dark') {
   };
 }
 
-/**
- * CMCC 主题（严格遵循品牌 VI 手册）的 antd 令牌。
- * 仅取 VI 的标准蓝 / 标准绿 / 色阶 / 黑白灰，不含任何第三方企业 logo / 字样。
- * 色值必须与 design-tokens.css 中 data-scheme='cmcc' 保持一致。
- */
-function getCmccTokens(mode: 'light' | 'dark') {
-  const isDark = mode === 'dark';
-  const palette = isDark
-    ? {
-        primary: '#4caade', hover: '#66b6e3', active: '#339dd9', link: '#66b6e3',
-        success: '#a5cf4b', warning: '#fdd733', error: '#e8776f',
-        bgLayout: '#1a1817', container: '#242221', elevated: '#2a2726',
-        text: '#f2f0ee', textSecondary: '#b9b5b2', textTertiary: '#a8a4a1', border: '#4a4644', borderSecondary: '#3a3735',
-      }
-    : {
-        primary: '#0085d0', hover: '#1a91d5', active: '#006bae', link: '#006bae',
-        success: '#5f9a24', warning: '#c99400', error: '#c9403a',
-        bgLayout: '#f4f5f5', container: '#ffffff', elevated: '#ffffff',
-        text: '#231815', textSecondary: '#5c5a59', textTertiary: '#6f6c6a', border: '#c9caca', borderSecondary: '#e3e4e4',
-      };
-  return {
-    algorithm: isDark ? theme.darkAlgorithm : theme.defaultAlgorithm,
-    token: {
-      colorPrimary: palette.primary,
-      colorInfo: palette.primary,
-      colorLink: palette.link,
-      colorSuccess: palette.success,
-      colorWarning: palette.warning,
-      colorError: palette.error,
-      colorBgBase: palette.container,
-      colorBgLayout: palette.bgLayout,
-      colorBgContainer: palette.container,
-      colorBgElevated: palette.elevated,
-      colorTextBase: palette.text,
-      colorTextSecondary: palette.textSecondary,
-      colorTextTertiary: palette.textTertiary,
-      colorBorder: palette.border,
-      colorBorderSecondary: palette.borderSecondary,
-      colorFill: isDark ? '#2e2b2a' : '#f0f0f0',
-      colorFillSecondary: isDark ? '#2a2726' : '#f0f0f0',
-      colorFillTertiary: isDark ? '#262322' : '#f4f5f5',
-      colorFillQuaternary: isDark ? '#201e1d' : '#f8f8f8',
-      colorFillAlter: isDark ? '#262322' : '#f8f8f8',
-      borderRadius: 4,
-      borderRadiusSM: 3,
-      borderRadiusLG: 6,
-      borderRadiusXS: 2,
-      fontFamily: SERVHUB_FONT_FAMILY,
-      fontSize: 14,
-      controlHeight: 34,
-      wireframe: false,
-      boxShadow: 'none',
-      boxShadowSecondary: 'none',
-      boxShadowTertiary: 'none',
-    },
-    components: {
-      Layout: {
-        headerBg: palette.container,
-        headerHeight: 56,
-        headerPadding: '0 18px',
-        siderBg: isDark ? '#0b5284' : '#0076ba',
-        bodyBg: palette.bgLayout,
-        footerBg: palette.container,
-      },
-      Menu: {
-        darkItemBg: 'transparent',
-        darkSubMenuItemBg: 'transparent',
-        darkItemSelectedBg: 'rgba(255,255,255,0.18)',
-        darkItemSelectedColor: '#ffffff',
-        darkItemHoverBg: 'rgba(255,255,255,0.10)',
-        darkItemHoverColor: '#ffffff',
-        darkItemColor: '#ffffff',
-        darkSubMenuItemSelectedColor: '#ffffff',
-        darkSubMenuItemSelectedBg: 'rgba(255,255,255,0.15)',
-        darkSubMenuItemColor: 'rgba(255,255,255,0.92)',
-        darkSubMenuItemHoverColor: '#ffffff',
-        darkSubMenuItemHoverBg: 'rgba(255,255,255,0.10)',
-        darkItemActiveBg: 'rgba(255,255,255,0.2)',
-        itemBg: 'transparent',
-        subMenuItemBg: 'transparent',
-        itemColor: '#ffffff',
-        itemHoverColor: '#ffffff',
-        itemHoverBg: 'rgba(255,255,255,0.10)',
-        itemSelectedBg: 'rgba(255,255,255,0.18)',
-        itemSelectedColor: '#ffffff',
-        subMenuItemColor: 'rgba(255,255,255,0.92)',
-        subMenuItemSelectedColor: '#ffffff',
-        subMenuItemSelectedBg: 'rgba(255,255,255,0.15)',
-        subMenuItemHoverColor: '#ffffff',
-        subMenuItemHoverBg: 'rgba(255,255,255,0.10)',
-        itemActiveBg: 'rgba(255,255,255,0.2)',
-        groupTitleColor: 'rgba(255,255,255,0.86)',
-      },
-      Card: {
-        borderRadiusLG: 6,
-        colorBorderSecondary: palette.borderSecondary,
-        boxShadowTertiary: 'none',
-      },
-      Button: {
-        borderRadius: 4,
-        borderRadiusLG: 4,
-        borderRadiusSM: 3,
-        controlHeight: 34,
-        fontWeight: 500,
-        primaryShadow: 'none',
-        defaultShadow: 'none',
-        dangerShadow: 'none',
-      },
-      Table: {
-        borderRadius: 6,
-        borderRadiusLG: 6,
-        headerBg: isDark ? '#2a2726' : '#f5f6f6',
-        headerColor: isDark ? '#e6e2df' : '#3e3a39',
-        headerSplitColor: 'transparent',
-        rowHoverBg: isDark ? '#2a2726' : '#f2f9fd',
-        borderColor: palette.borderSecondary,
-        cellPaddingBlock: 12,
-      },
-      Input: { borderRadius: 4, controlHeight: 34, colorBorder: palette.border },
-      InputNumber: { borderRadius: 4, controlHeight: 34, colorBorder: palette.border },
-      Select: { borderRadius: 4, controlHeight: 34, colorBorder: palette.border },
-      DatePicker: { borderRadius: 4, controlHeight: 34, colorBorder: palette.border },
-      Modal: { borderRadiusLG: 8, contentBg: palette.container, headerBg: palette.container },
-      Drawer: { borderRadiusLG: 8 },
-      Tabs: { borderRadius: 4, inkBarColor: palette.primary, itemSelectedColor: palette.primary, titleFontSize: 14 },
-      Segmented: {
-        borderRadius: 4,
-        itemSelectedBg: palette.primary,
-        itemSelectedColor: '#ffffff',
-        itemHoverBg: 'transparent',
-        trackBg: isDark ? '#2e2b2a' : '#f0f0f0',
-      },
-      Tag: { borderRadiusSM: 4 },
-      Alert: { borderRadiusLG: 4 },
-      Message: { borderRadiusLG: 6 },
-      Notification: { borderRadiusLG: 6 },
-      Tooltip: { borderRadius: 3 },
-      Dropdown: { borderRadiusLG: 6 },
-      Pagination: { borderRadius: 4 },
-      Checkbox: { borderRadiusSM: 2 },
-      Switch: { handleSize: 16, trackHeight: 20 },
-      Descriptions: { labelBg: isDark ? '#2a2726' : '#f8f8f8' },
-      Collapse: { borderRadiusLG: 6 },
-      Progress: { defaultColor: palette.primary },
-      Steps: { dotSize: 8 },
-    },
-  };
-}
-
 function getThemeTokens(scheme: ThemeScheme, mode: 'light' | 'dark') {
   const isDark = mode === 'dark';
-
-  // CMCC 品牌主题（默认）
-  if (scheme === 'cmcc') {
-    return getCmccTokens(mode);
-  }
 
   // Meta 方案；「Meta 液态玻璃」已下架，不再进入主题分支
   if (scheme === 'meta') {
