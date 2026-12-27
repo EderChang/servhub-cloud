@@ -44,3 +44,36 @@ ServHub（仓库 `servhub-cloud`）是面向项目交付团队的项目管理与
 ## 开源协议
 
 本项目采用 AGPL-3.0 与商业授权双授权模式。开源免费版遵循 AGPL-3.0；商业授权用于更多席位、OEM 贴牌、协议文本自定义、闭源使用与长期技术支持。品牌名称与 Logo 不随开源协议授权。
+
+## 捐赠与支持
+
+ServHub 会一直保留「10 个有效账号以内永久免费」的开源免费版。**捐赠完全自愿，不影响任何功能与授权，也不替代商业授权。**
+
+适合捐赠的场景：
+
+- 个人学习、内部试用或小团队日常使用免费版，觉得项目确实解决了问题、节省了时间；
+- 团队用免费版支撑项目交付，替代了部分商业项目管理软件的采购；
+- 认可开源作者的持续投入，希望支持服务器与带宽、域名与证书、测试设备、文档完善与版本维护；
+- 已经购买商业授权，仍愿意额外支持项目长期发展（完全自愿）。
+
+需要超过 10 个有效账号、OEM 贴牌、自定义协议文本或闭源商用，请走[商业授权](开源版与商业授权)；需要服务等级或合同保障，请走商业授权 / 商务合作，捐赠不构成服务承诺。
+
+<table>
+  <tr>
+    <th align="center">微信支付</th>
+    <th align="center">支付宝</th>
+    <th align="center">作者微信</th>
+  </tr>
+  <tr>
+    <td align="center"><img src="https://gitee.com/xelloss-zhanggangan/servhub-cloud/raw/main/docs/assets/donate/wechat-pay.jpg" width="240" alt="微信支付二维码" /></td>
+    <td align="center"><img src="https://gitee.com/xelloss-zhanggangan/servhub-cloud/raw/main/docs/assets/donate/alipay.jpg" width="240" alt="支付宝二维码" /></td>
+    <td align="center"><img src="https://gitee.com/xelloss-zhanggangan/servhub-cloud/raw/main/docs/assets/donate/wechat-contact.jpg" width="240" alt="作者微信二维码" /></td>
+  </tr>
+  <tr>
+    <td align="center">微信扫码捐赠</td>
+    <td align="center">支付宝扫码捐赠</td>
+    <td align="center">扫码添加作者微信：<code>unknownuser0726</code><br/>（交流 / 反馈 / 合作 / 商业授权）</td>
+  </tr>
+</table>
+
+捐赠时可在备注中留下你的 Gitee 用户名（可选）；捐赠款项用于项目维护与开源基础设施支出，不承诺具体回报，开源免费版的功能与授权规则不会因捐赠改变。
