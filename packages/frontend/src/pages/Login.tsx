@@ -283,7 +283,7 @@ export default function Login() {
           <div style={{ textAlign: 'center', marginBottom: 28 }}>
             {branding.logoUrl && (
               <img
-                src={branding.logoUrl}
+                src={withBase(branding.logoUrl)}
                 alt={branding.brandTitle}
                 onLoad={markLogoReady}
                 onError={markLogoReady}
