@@ -259,19 +259,22 @@ export default function MainLayout() {
     const title = navigationSettings.browserTitle?.trim() || navigationSettings.brandTitle || '客策 ServHub 项目管理平台';
     document.title = title;
     let link = document.querySelector<HTMLLinkElement>('link[rel="icon"]');
+    const iconUrl = navigationSettings.faviconUrl
+      ? withBase(navigationSettings.faviconUrl)
+      : navigationSettings.logoUrl
+        ? withBase(navigationSettings.logoUrl)
+        : '';
+    if (!iconUrl) {
+      // 项目不内置默认 Logo/Favicon：管理员未上传时直接不设置图标，避免残留旧图标
+      link?.remove();
+      return;
+    }
     if (!link) {
       link = document.createElement('link');
       link.rel = 'icon';
       document.head.appendChild(link);
     }
-    if (navigationSettings.faviconUrl) {
-      link.href = withBase(navigationSettings.faviconUrl);
-    } else if (navigationSettings.logoUrl) {
-      link.href = withBase(navigationSettings.logoUrl);
-    } else {
-      // 未上传自定义图标时保留站点默认图标，避免登录后标签页图标变空白
-      link.href = withBase('/favicon.svg');
-    }
+    link.href = iconUrl;
   }, [navigationSettings.browserTitle, navigationSettings.brandTitle, navigationSettings.faviconUrl, navigationSettings.logoUrl]);
 
   useEffect(() => {
