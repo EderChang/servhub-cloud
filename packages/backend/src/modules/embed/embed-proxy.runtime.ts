@@ -409,7 +409,7 @@ export function createEmbedProxyMiddleware() {
         next();
         return;
       }
-      const requestUrl = new URL(req.url || '/', 'http://embed-proxy.local');
+      const requestUrl = new URL(req.url || '/', 'https://embed-proxy.local');
       if (req.method === 'OPTIONS') {
         res.statusCode = 204;
         res.setHeader('Allow', 'GET, HEAD, POST, PUT, PATCH, DELETE, OPTIONS');
@@ -433,7 +433,7 @@ export function createStandaloneEmbedProxyHandler() {
   ensureCleanupTimer();
   return async (req: IncomingMessage, res: ServerResponse) => {
     try {
-      const requestUrl = new URL(req.url || '/', 'http://embed-proxy.local');
+      const requestUrl = new URL(req.url || '/', 'https://embed-proxy.local');
       if (requestUrl.pathname === '/health') {
         sendText(res, 200, 'ok');
         return;

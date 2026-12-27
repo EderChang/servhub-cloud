@@ -107,7 +107,10 @@ export class ApiUsersService {
         description: rest.description,
         tokenHash,
         tokenPrefix,
-        expiresAt: rest.expiresAt ? new Date(rest.expiresAt) : null,
+        // 等保二级：API Token 默认 90 天有效期，禁止永久有效
+        expiresAt: rest.expiresAt
+          ? new Date(rest.expiresAt)
+          : new Date(Date.now() + 90 * 86_400_000),
         scopes: scopes?.length
           ? {
               create: scopes.map((s) => ({

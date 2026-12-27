@@ -19,6 +19,8 @@ interface ClockModalProps {
 export default function ClockModal({ open, hr, onClose, onDone }: ClockModalProps) {
   const [image, setImage] = useState<string | undefined>();
   const [busy, setBusy] = useState(false);
+  // 考勤设置「打卡必须上传截图」关闭时，可不带截图直接打卡
+  const requireImage = hr?.settings?.requireClockImage !== false;
 
   useEffect(() => {
     if (!open) {
@@ -59,7 +61,7 @@ export default function ClockModal({ open, hr, onClose, onDone }: ClockModalProp
   };
 
   const submit = async (action: 'in' | 'out') => {
-    if (!image) {
+    if (requireImage && !image) {
       message.error('请先上传或粘贴打卡截图');
       return;
     }
@@ -68,7 +70,7 @@ export default function ClockModal({ open, hr, onClose, onDone }: ClockModalProp
       const coords = await locate();
       await workbenchApi.clock({
         action,
-        image,
+        ...(image ? { image } : {}),
         latitude: coords?.latitude,
         longitude: coords?.longitude,
         accuracy: coords?.accuracy,
@@ -151,13 +153,13 @@ export default function ClockModal({ open, hr, onClose, onDone }: ClockModalProp
               </div>
             </div>
             <span style={{ display: 'inline-flex', gap: 6, alignItems: 'center' }}>
-              {today?.checkedIn && !today.hasCheckInImage && (
-                <span className="wb-clock__late" style={{ background: 'var(--servhub-warning, #fdcd00)' }}>
+              {requireImage && today?.checkedIn && !today.hasCheckInImage && (
+                <span className="wb-clock__late" style={{ background: 'var(--servhub-warning, #ffd000)' }}>
                   缺上班截图
                 </span>
               )}
-              {today?.checkedIn && !today.online && !today.hasCheckOutImage && (
-                <span className="wb-clock__late" style={{ background: 'var(--servhub-warning, #fdcd00)' }}>
+              {requireImage && today?.checkedIn && !today.online && !today.hasCheckOutImage && (
+                <span className="wb-clock__late" style={{ background: 'var(--servhub-warning, #ffd000)' }}>
                   缺下班截图
                 </span>
               )}
@@ -184,9 +186,11 @@ export default function ClockModal({ open, hr, onClose, onDone }: ClockModalProp
               >
                 <button type="button" className="wb-clock__dropzone">
                   <CameraOutlined />
-                  <span>上传打卡截图</span>
+                  <span>上传打卡截图{requireImage ? '（必填）' : '（选填）'}</span>
                   <Typography.Text type="secondary" style={{ fontSize: 12 }}>
-                    也可以直接 Ctrl/⌘ + V 粘贴
+                    {requireImage
+                      ? '也可以直接 Ctrl/⌘ + V 粘贴；当前考勤设置要求打卡必须上传截图'
+                      : '也可以直接 Ctrl/⌘ + V 粘贴；当前考勤设置未要求必须上传截图，可直接打卡'}
                   </Typography.Text>
                 </button>
               </Upload>

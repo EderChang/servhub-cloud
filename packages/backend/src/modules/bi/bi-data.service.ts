@@ -313,6 +313,7 @@ export class BiDataService {
     filters?: FieldFilterItem[],
     datasetId?: string,
     projectId?: string,
+    dimensionField?: string,
   ): Promise<KpiSummaryResult> {
     if (!shopId) {
       throw new BadRequestException('缺少 shopId 参数');
@@ -337,6 +338,7 @@ export class BiDataService {
           currentEnd,
           datasetId,
           projectId,
+          dimensionField,
         ),
       ),
       filters,
@@ -412,6 +414,7 @@ export class BiDataService {
     filters?: FieldFilterItem[],
     datasetId?: string,
     projectId?: string,
+    dimensionField?: string,
   ): Promise<TrendDataResult> {
     if (!shopId) {
       throw new BadRequestException('缺少 shopId 参数');
@@ -431,7 +434,7 @@ export class BiDataService {
 
     const records = this.applyFilters(
       this.mergeDetailRecords(
-        await this.fetchRecordsInRange(shopId, dashboardType, currentStart, currentEnd, datasetId, projectId),
+        await this.fetchRecordsInRange(shopId, dashboardType, currentStart, currentEnd, datasetId, projectId, dimensionField),
       ),
       filters,
     );
@@ -446,7 +449,7 @@ export class BiDataService {
       for (const r of records) {
         periodKeys.add(this.getPeriodKey(r.recordDate, periodType));
       }
-      categories = Array.from(periodKeys).sort();
+      categories = Array.from(periodKeys).sort((a, b) => String(a).localeCompare(String(b)));
     }
     const categoryIndex = new Map(categories.map((c, i) => [c, i]));
 
@@ -517,6 +520,7 @@ export class BiDataService {
     datasetId?: string,
     projectId?: string,
     metricFields?: string[],
+    dimensionField?: string,
   ): Promise<SubjectListResult> {
     if (!shopId) {
       throw new BadRequestException('缺少 shopId 参数');
@@ -530,7 +534,7 @@ export class BiDataService {
 
     const records = this.applyFilters(
       this.mergeDetailRecords(
-        await this.fetchRecordsInRange(shopId, dashboardType, start, end, datasetId, projectId),
+        await this.fetchRecordsInRange(shopId, dashboardType, start, end, datasetId, projectId, dimensionField),
       ),
       filters,
     );
@@ -543,16 +547,22 @@ export class BiDataService {
       ? Array.from(new Set([...metricFields.filter(Boolean), ...inferredFields]))
       : inferredFields;
     const subjectRecords = new Map<string, DataRecordWithData[]>();
+    // 通用维度：按字段值跨店铺/项目汇总主体，不再用 shopId 拆分同名主体
+    const genericDimension = Boolean(dimensionField?.trim());
 
     for (const record of records) {
-      const key = JSON.stringify([record.shopId, record.subjectKey ?? record.subjectName ?? '__null__']);
+      const key = genericDimension
+        ? (record.subjectKey ?? record.subjectName ?? '__null__')
+        : JSON.stringify([record.shopId, record.subjectKey ?? record.subjectName ?? '__null__']);
       if (!subjectMap.has(key)) {
         subjectMap.set(key, {
           subjectKey: record.subjectKey,
           // 运营看板的主体就是店铺，直接显示店铺名；客服看板跨店铺时补上店铺前缀便于区分同名客服
-          subjectName: dashboardType === 'service' && shopId === ALL_BI_SHOPS
-            ? `${record.parsedData.__bi_shopName ?? record.shopId} / ${record.subjectName ?? record.subjectKey ?? '未命名客服'}`
-            : (record.subjectName ?? record.subjectKey ?? '未命名'),
+          subjectName: genericDimension
+            ? (record.subjectName ?? record.subjectKey ?? '未分类')
+            : dashboardType === 'service' && shopId === ALL_BI_SHOPS
+              ? `${record.parsedData.__bi_shopName ?? record.shopId} / ${record.subjectName ?? record.subjectKey ?? '未命名成员'}`
+              : (record.subjectName ?? record.subjectKey ?? '未命名'),
           totalCount: 0,
           metrics: {},
         });
@@ -611,6 +621,7 @@ export class BiDataService {
     periodType: PeriodType = 'daily',
     datasetId?: string,
     projectId?: string,
+    dimensionField?: string,
   ): Promise<{
     items: Array<{
       id: string;
@@ -657,7 +668,7 @@ export class BiDataService {
     // 避免同一日期在明细表中重复展示，也确保筛选器能访问合并后的字段。
     const records = this.applyFilters(
       this.mergeDetailRecords(
-        await this.fetchRecordsInRange(shopId, dashboardType, start, end, datasetId, projectId),
+        await this.fetchRecordsInRange(shopId, dashboardType, start, end, datasetId, projectId, dimensionField),
       ),
       filters,
     );
@@ -672,6 +683,7 @@ export class BiDataService {
               detailPrevEnd,
               datasetId,
               projectId,
+              dimensionField,
             ),
           ),
           filters,
@@ -789,6 +801,7 @@ export class BiDataService {
     filters?: FieldFilterItem[],
     datasetId?: string,
     projectId?: string,
+    dimensionField?: string,
   ): Promise<AnomaliesResult> {
     if (!shopId) {
       throw new BadRequestException('缺少 shopId 参数');
@@ -815,6 +828,7 @@ export class BiDataService {
           end.toDate(),
           datasetId,
           projectId,
+          dimensionField,
         ),
       ),
       filters,
@@ -841,7 +855,7 @@ export class BiDataService {
 
     const sortedDates = Array.from(
       new Set(records.map((r) => dayjs(r.recordDate).format('YYYY-MM-DD'))),
-    ).sort();
+    ).sort((a, b) => a.localeCompare(b));
 
     for (const field of numericFields) {
       const dayMap = dailyByField.get(field);
@@ -913,6 +927,7 @@ export class BiDataService {
     dashboardType: string,
     datasetId?: string,
     projectId?: string,
+    dimensionField?: string,
   ): Promise<DashboardMetaResult> {
     if (!shopId) {
       throw new BadRequestException('缺少 shopId 参数');
@@ -939,7 +954,7 @@ export class BiDataService {
         _min: { recordDate: true },
         _max: { recordDate: true },
       }),
-      this.fetchRecordsInRange(shopId, dashboardType, undefined, undefined, datasetId, projectId),
+      this.fetchRecordsInRange(shopId, dashboardType, undefined, undefined, datasetId, projectId, dimensionField),
     ]);
 
     const lastDataset = await this.prisma.biDataset.findFirst({
@@ -1069,7 +1084,7 @@ export class BiDataService {
       ...BI_DIMENSION_LABELS,
       __bi_projectName: '项目名称',
       __bi_shopName: '店铺名称',
-      __bi_agentName: '客服名称',
+      __bi_agentName: '成员名称',
     };
     const fieldNames = Array.from(new Set([
       'recordDate',
@@ -1092,7 +1107,10 @@ export class BiDataService {
       const dateRatio = profile.nonNullCount > 0 ? profile.dateCount / profile.nonNullCount : 0;
       const looksLikeCode = profile.samples.some((value) => /^0\d+$/.test(String(value).trim()));
       // 字段映射允许选细分类型（金额/百分比/日期时间等），这里统一归一到四大语义类型
-      const mappedType = mapping ? normalizeFieldType(mapping.fieldType) : undefined;
+      const rawMappedType = mapping ? normalizeFieldType(mapping.fieldType) : undefined;
+      // 上传时的字段类型只是按列名猜的（如列名含「商品」被当成数值），
+      // 实际值绝大多数不是数字时以数据为准，按文本维度处理，否则文本列会被当成指标求和。
+      const mappedType = rawMappedType === 'number' && numericRatio < 0.5 ? undefined : rawMappedType;
       // 布尔列（是否…）在 JSON 里是 true/false，tryGetNumericValue 会把它当成 1/0，
       // 必须先按布尔判定，否则会被当成数值指标去求和。
       const allBoolean = profile.nonNullCount > 0 && profile.booleanCount === profile.nonNullCount;
@@ -1137,7 +1155,7 @@ export class BiDataService {
         type: inferredType,
         role: inferredType === 'number' ? 'metric' : 'dimension',
         filterControl: selectable ? 'select' : inferredType === 'number' ? 'number' : inferredType === 'date' ? 'date' : 'input',
-        options: selectable ? [...profile.distinct].sort().slice(0, 200).map((value) => ({
+        options: selectable ? [...profile.distinct].sort((a, b) => String(a).localeCompare(String(b))).slice(0, 200).map((value) => ({
           value,
           label: labels.get(value) ?? (inferredType === 'boolean' ? value === 'true' ? '是' : '否' : field === '__bi_platform' ? PLATFORM_LABELS[value] ?? value : value),
         })) : [],
@@ -1235,6 +1253,7 @@ export class BiDataService {
           end,
           dto.datasetId,
           dto.projectId,
+          dto.dimensionField,
         ),
       ),
       dto.filters,
@@ -1412,8 +1431,8 @@ export class BiDataService {
     return record.parsedData[field];
   }
 
-  async getFilterOptions(shopId: string, dashboardType: string, field: string, search = '', datasetId?: string, projectId?: string) {
-    const records = this.mergeDetailRecords(await this.fetchRecordsInRange(shopId, dashboardType, undefined, undefined, datasetId, projectId));
+  async getFilterOptions(shopId: string, dashboardType: string, field: string, search = '', datasetId?: string, projectId?: string, dimensionField?: string) {
+    const records = this.mergeDetailRecords(await this.fetchRecordsInRange(shopId, dashboardType, undefined, undefined, datasetId, projectId, dimensionField));
     const values = new Map<string, string>();
     const needle = search.trim().toLocaleLowerCase();
     for (const record of records) {
@@ -1426,13 +1445,14 @@ export class BiDataService {
     return { options: [...values].sort(([a], [b]) => a.localeCompare(b)).slice(0, 200).map(([value, label]) => ({ value, label })), total: values.size };
   }
 
-  async getExportRecords(shopId: string, dashboardType: string, startDate?: string, endDate?: string, filters?: FieldFilterItem[], datasetId?: string, projectId?: string) {
+  async getExportRecords(shopId: string, dashboardType: string, startDate?: string, endDate?: string, filters?: FieldFilterItem[], datasetId?: string, projectId?: string, dimensionField?: string) {
     return this.applyFilters(this.mergeDetailRecords(await this.fetchRecordsInRange(
       shopId, dashboardType,
       startDate ? dayjs(startDate).startOf('day').toDate() : undefined,
       endDate ? dayjs(endDate).endOf('day').toDate() : undefined,
       datasetId,
       projectId,
+      dimensionField,
     )), filters).map((record) => ({
       ...record.parsedData,
       id: record.id,
@@ -1620,6 +1640,7 @@ export class BiDataService {
     end?: Date,
     datasetId?: string,
     projectId?: string,
+    dimensionField?: string,
   ): Promise<DataRecordWithData[]> {
     await this.validateShopScope(shopId);
     const shopScope = shopId === ALL_BI_SHOPS ? {} : { shopId };
@@ -1711,15 +1732,36 @@ export class BiDataService {
       ) ?? firstValue(AGENT_NAME_FIELD_KEYS) ?? (dashboardType === 'service' ? r.subjectName : undefined);
       const isServiceDashboard = dashboardType === 'service';
       const agentKey = agentId != null ? String(agentId) : agentName != null ? String(agentName) : undefined;
-      // 主体口径：运营面板以店铺为维度，客服看板以客服为维度
-      const subjectKey = isServiceDashboard
-        ? (agentKey ? `${shopKey}::${agentKey}` : (r.subjectKey ?? shopKey))
-        : shopKey;
-      const subjectName = isServiceDashboard
-        ? (agentName != null ? String(agentName) : (r.subjectName ?? agentKey ?? '未命名客服'))
-        : shopName;
+      // 通用看板维度：任意数据列作为分析主体（如渠道/地区/商品/部门），不再绑定店铺或客服语义
+      const genericField = dimensionField?.trim();
+      let genericDimensionValue: string | undefined;
+      if (genericField) {
+        const rawGeneric = genericField === 'subjectName'
+          ? (agentName ?? shopName)
+          : genericField === 'subjectKey'
+            ? (agentKey ?? shopKey)
+            : genericField === '__bi_shopName'
+              ? shopName
+              : genericField === '__bi_agentName'
+                ? agentName
+                : (data[genericField] ?? (data[`${genericField}Name`] as unknown));
+        const text = rawGeneric == null ? '' : String(rawGeneric).trim();
+        genericDimensionValue = text || '未分类';
+      }
+      // 主体口径：通用维度 > 客服看板以客服为维度 > 默认（运营=店铺）
+      const subjectKey = genericDimensionValue != null
+        ? genericDimensionValue
+        : isServiceDashboard
+          ? (agentKey ? `${shopKey}::${agentKey}` : (r.subjectKey ?? shopKey))
+          : shopKey;
+      const subjectName = genericDimensionValue != null
+        ? genericDimensionValue
+        : isServiceDashboard
+          ? (agentName != null ? String(agentName) : (r.subjectName ?? agentKey ?? '未命名成员'))
+          : shopName;
       return { ...r, subjectKey, subjectName, parsedData: {
         ...data,
+        ...(genericDimensionValue != null ? { __bi_dimension: genericDimensionValue } : {}),
         __bi_project: projectKey,
         __bi_projectName: projectName ? String(projectName) : '未关联项目',
         __bi_shop: shopKey,

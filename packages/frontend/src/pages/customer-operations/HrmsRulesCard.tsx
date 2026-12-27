@@ -22,6 +22,7 @@ import {
 import { DeleteOutlined, EditOutlined, PlusOutlined, ReloadOutlined } from '@ant-design/icons';
 import { useAuthStore } from '../../stores/auth';
 import { managementRequest, type Project, type Rule, type Snapshot } from '../hrms/management-api';
+import HelpTip from '../../components/HelpTip';
 
 const { Text } = Typography;
 
@@ -34,7 +35,7 @@ interface RuleFormValues {
   indicators: Array<{ key: string; name: string; weight: number }>;
 }
 
-export default function HrmsRulesCard() {
+export default function HrmsRulesCard({ onChanged }: { onChanged?: () => void } = {}) {
   const hasPermission = useAuthStore((state) => state.hasPermission);
   const canEdit = hasPermission('HrmsManagement', 'update');
 
@@ -111,6 +112,7 @@ export default function HrmsRulesCard() {
         await managementRequest('rules', 'POST', payload);
       }
       message.success(editing ? '考核规则已更新' : '考核规则已保存');
+      onChanged?.();
       setOpen(false);
       await load();
     } catch (error) {
@@ -125,6 +127,7 @@ export default function HrmsRulesCard() {
     try {
       await managementRequest(`rules/${rule.id}`, 'DELETE');
       message.success('考核规则已删除');
+      onChanged?.();
       await load();
     } catch (error) {
       message.error((error as { message?: string }).message || '删除失败');
@@ -169,7 +172,7 @@ export default function HrmsRulesCard() {
 
   return (
     <Card
-      title="考核规则配置"
+      title={<Space size={4}>考核规则配置<HelpTip title="按「项目 + 月份」配置指标权重、奖金基数、系数与应出勤天数，绩效录入与工资核算都按此口径计算。" /></Space>}
       extra={
         <Space>
           <Button size="small" icon={<ReloadOutlined />} onClick={() => void load()} loading={loading}>
@@ -187,10 +190,6 @@ export default function HrmsRulesCard() {
         </Space>
       }
     >
-      <Text type="secondary" style={{ fontSize: 12 }}>
-        按「项目 + 月份」配置指标权重、奖金基数、系数与应出勤天数，绩效录入与工资核算都按此口径计算。
-        {!canEdit && ' 当前账号没有 hrms 管理权限，仅可查看。'}
-      </Text>
       <Table<Rule>
         style={{ marginTop: 12 }}
         rowKey="id"
@@ -203,7 +202,7 @@ export default function HrmsRulesCard() {
         locale={{ emptyText: '还没有配置考核规则' }}
       />
 
-      <Modal
+      <Modal wrapClassName="ops-vi"
         title={editing ? '编辑考核规则' : '新增考核规则'}
         open={open}
         onCancel={() => setOpen(false)}

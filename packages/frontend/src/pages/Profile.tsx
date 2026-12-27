@@ -1,6 +1,6 @@
 import { useState } from 'react';
-import { useNavigate } from 'react-router-dom';
-import { Card, Form, Input, Button, Avatar, message, Descriptions, Modal } from 'antd';
+import { useNavigate, useSearchParams } from 'react-router-dom';
+import { Alert, Card, Form, Input, Button, Avatar, message, Descriptions, Modal } from 'antd';
 import { LockOutlined, UserOutlined, MailOutlined } from '@ant-design/icons';
 import { useAuthStore } from '../stores/auth';
 import { authApi } from '../api';
@@ -11,10 +11,27 @@ import AvatarUploader from './workbench/AvatarUploader';
 // 头像样式定义在工作台样式表内；个人资料页可能作为首个路由直达，需自行引入
 import './workbench/workbench.css';
 
+function validateNewPassword(_: unknown, value: string) {
+  if (!value) return Promise.resolve();
+  if (value.length < 8) return Promise.reject(new Error('密码至少 8 位'));
+  if (/\s/.test(value)) return Promise.reject(new Error('密码不能包含空格'));
+  const classes = [
+    /[a-z]/.test(value),
+    /[A-Z]/.test(value),
+    /[0-9]/.test(value),
+    /[^a-zA-Z0-9]/.test(value),
+  ].filter(Boolean).length;
+  if (classes < 3) return Promise.reject(new Error('需包含大写字母、小写字母、数字、特殊字符中的至少三类'));
+  if (/(.)\1{3,}/.test(value)) return Promise.reject(new Error('不能包含连续 4 位及以上相同字符'));
+  return Promise.resolve();
+}
+
 export default function Profile() {
   const navigate = useNavigate();
+  const [searchParams] = useSearchParams();
+  const forceChange = searchParams.get('forceChange') === '1' || sessionStorage.getItem('passwordChangeRequired') === '1';
   const { user } = useAuthStore();
-  const [pwdOpen, setPwdOpen] = useState(false);
+  const [pwdOpen, setPwdOpen] = useState(forceChange);
   const [pwdForm] = Form.useForm();
   const [pwdLoading, setPwdLoading] = useState(false);
 
@@ -32,6 +49,7 @@ export default function Profile() {
       sessionStorage.removeItem('user');
       sessionStorage.removeItem('sessionPolicy');
       sessionStorage.removeItem('sessionExpiresAt');
+      sessionStorage.removeItem('passwordChangeRequired');
       useAuthStore.setState({ user: null, isAuthenticated: false, sessionPolicy: null });
       navigate('/login', { replace: true });
     } catch {
@@ -76,12 +94,26 @@ export default function Profile() {
       <Modal
         title="修改密码"
         open={pwdOpen}
-        onCancel={() => setPwdOpen(false)}
+        closable={!forceChange}
+        maskClosable={!forceChange}
+        keyboard={!forceChange}
+        onCancel={() => { if (!forceChange) setPwdOpen(false); }}
         onOk={handleChangePassword}
         confirmLoading={pwdLoading}
         okText="确认修改"
         cancelText="取消"
+        cancelButtonProps={forceChange ? { style: { display: 'none' } } : undefined}
+        destroyOnClose
       >
+        {forceChange && (
+          <Alert
+            type="warning"
+            showIcon
+            style={{ marginBottom: 16 }}
+            message="请先修改密码"
+            description="首次登录、管理员重置口令或口令超过有效期（默认 90 天）后，必须修改密码才能继续使用系统。"
+          />
+        )}
         <Form form={pwdForm} layout="vertical" preserve={false}>
           <Form.Item
             name="currentPassword"
@@ -93,9 +125,10 @@ export default function Profile() {
           <Form.Item
             name="newPassword"
             label="新密码"
+            extra="至少 8 位，包含大写、小写、数字、特殊字符中的三类，不能与最近使用的密码相同"
             rules={[
               { required: true, message: '请输入新密码' },
-              { min: 8, message: '密码至少 8 位' },
+              { validator: validateNewPassword },
             ]}
           >
             <Input.Password prefix={<LockOutlined />} placeholder="新密码" />

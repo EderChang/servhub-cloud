@@ -221,7 +221,7 @@ export class ApiCapabilitiesService {
         entity: item.entity,
         label: [...item.modules][0] ?? item.entity,
         modules: [...item.modules],
-        actions: [...item.actions].sort(),
+        actions: [...item.actions].sort((a, b) => String(a).localeCompare(String(b))),
         routeCount: item.routes.length,
         routes: item.routes.sort((a, b) =>
           a.path.localeCompare(b.path) || a.method.localeCompare(b.method),
@@ -241,7 +241,7 @@ export class ApiCapabilitiesService {
         dynamicRoutes: dynamicRoutes.length,
         publicRoutes,
       },
-      actions: [...allActions].sort(),
+      actions: [...allActions].sort((a, b) => String(a).localeCompare(String(b))),
       capabilities: capabilitiesList,
       openRoutes: openRoutes.sort((a, b) => a.path.localeCompare(b.path)),
       dynamicRoutes: dynamicRoutes.sort((a, b) => a.path.localeCompare(b.path)),

@@ -101,7 +101,7 @@ export default function WorkflowList() {
   }, [page, pageSize, search]);
 
   useEffect(() => {
-    load();
+    void load();
   }, [load]);
 
   const handleSearch = (value: string) => {
@@ -114,7 +114,7 @@ export default function WorkflowList() {
     try {
       await workflowsApi.toggle(record.id);
       message.success(record.isActive ? '已禁用工作流' : '已启用工作流');
-      load();
+      void load();
     } catch (e) {
       const err = e as { message?: string };
       message.error(err?.message ?? '切换状态失败');
@@ -128,7 +128,7 @@ export default function WorkflowList() {
     try {
       await workflowsApi.remove(record.id);
       message.success('工作流已删除');
-      load();
+      void load();
     } catch (e) {
       const err = e as { message?: string };
       message.error(err?.message ?? '删除失败');

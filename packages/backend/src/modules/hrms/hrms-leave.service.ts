@@ -49,6 +49,7 @@ const applySchema = z.object({
   typeId: z.string().trim().min(1, '请选择请假类型'),
   startDate: z.string().regex(/^\d{4}-\d{2}-\d{2}$/, '开始日期格式应为 YYYY-MM-DD'),
   endDate: z.string().regex(/^\d{4}-\d{2}-\d{2}$/, '结束日期格式应为 YYYY-MM-DD'),
+  period: z.enum(['full', 'am', 'pm']).optional(),
   reason: z.string().trim().min(2, '请填写请假原因').max(500),
   handover: z.string().trim().max(500).optional(),
 });
@@ -77,20 +78,30 @@ function overlapDays(
   monthStart: Date,
   monthEnd: Date,
   scheduled: Set<string>,
+  holidays?: Map<string, boolean>,
 ): number {
   const from = start > monthStart ? start : monthStart;
   const to = end < monthEnd ? end : monthEnd;
   if (to < from) return 0;
   let scheduledCount = 0;
   let workdayCount = 0;
+  let holidayWorkCount = 0;
   for (let cursor = from.getTime(); cursor <= to.getTime(); cursor += DAY_MS) {
     const current = new Date(cursor);
-    if (scheduled.has(dayKey(current))) scheduledCount += 1;
+    const key = dayKey(current);
+    const holiday = holidays?.get(key);
+    // 法定节假日不计入请假天数；调休补班日按工作日计入
+    if (holiday === false) continue;
+    if (holiday === true) {
+      holidayWorkCount += 1;
+      continue;
+    }
+    if (scheduled.has(key)) scheduledCount += 1;
     const weekday = current.getUTCDay();
     if (weekday !== 0 && weekday !== 6) workdayCount += 1;
   }
-  // 有排班时按排班天数（真实工作日），没有排班时退回「排除周末」的自然工作日
-  return scheduledCount > 0 ? scheduledCount : workdayCount;
+  // 有排班时按排班天数（真实工作日），没有排班时退回「排除周末」的自然工作日；调休补班日额外计入
+  return (scheduledCount > 0 ? scheduledCount : workdayCount) + holidayWorkCount;
 }
 
 @Injectable()
@@ -207,6 +218,8 @@ export class HrmsLeaveService {
       if (!item.typeId) continue;
       used.set(item.typeId, (used.get(item.typeId) ?? 0) + item.days);
     }
+    const balances = await this.prisma.hrmsLeaveBalance.findMany({ where: { employeeId: employee.id, year } });
+    const balanceByType = new Map(balances.map((item) => [item.typeId, item.totalDays]));
     return {
       employee: {
         id: employee.id,
@@ -215,14 +228,15 @@ export class HrmsLeaveService {
         departmentName: employee.organization?.name ?? employee.department ?? '',
         positionName: employee.position?.name ?? '',
       },
-      types: types.map((type) => ({
-        ...type,
-        usedDays: used.get(type.id) ?? 0,
-        remainingDays:
-          type.maxDaysPerYear > 0
-            ? Math.max(0, type.maxDaysPerYear - (used.get(type.id) ?? 0))
-            : null,
-      })),
+      types: types.map((type) => {
+        const limit = balanceByType.has(type.id) ? balanceByType.get(type.id)! : type.maxDaysPerYear;
+        return {
+          ...type,
+          totalDays: balanceByType.has(type.id) ? balanceByType.get(type.id)! : null,
+          usedDays: used.get(type.id) ?? 0,
+          remainingDays: limit > 0 ? Math.max(0, limit - (used.get(type.id) ?? 0)) : null,
+        };
+      }),
       leaves: leaves.map((leave) => ({
         id: leave.id,
         typeId: leave.typeId,
@@ -263,7 +277,7 @@ export class HrmsLeaveService {
 
   private async applyWith(
     employee: { id: string; name: string; departmentId?: string | null },
-    input: { typeId: string; startDate: string; endDate: string; reason: string; handover?: string },
+    input: { typeId: string; startDate: string; endDate: string; reason: string; handover?: string; period?: 'full' | 'am' | 'pm' },
     user: AuthenticatedUser,
   ) {
     const start = utcDate(input.startDate);
@@ -291,25 +305,26 @@ export class HrmsLeaveService {
       );
     }
 
-    // 年度额度校验
-    const days = await this.countDays(employee.id, start, end);
+    // 请假天数：同日可选择上午/下午半天假；跨天按排班工作日计算并跳过法定节假日
+    const period = input.startDate === input.endDate ? input.period ?? 'full' : 'full';
+    let days = await this.countDays(employee.id, start, end);
+    if (input.startDate === input.endDate && period !== 'full' && days > 0) days = 0.5;
     if (days <= 0) throw new BadRequestException('所选区间没有工作日，无需请假');
-    if (type.maxDaysPerYear > 0) {
-      const yearStart = new Date(Date.UTC(start.getUTCFullYear(), 0, 1));
-      const used = await this.prisma.hrmsLeave.aggregate({
-        where: {
-          employeeId: employee.id,
-          typeId: type.id,
-          status: 'approved',
-          startDate: { gte: yearStart },
-        },
-        _sum: { days: true },
-      });
-      if ((used._sum.days ?? 0) + days > type.maxDaysPerYear) {
-        throw new BadRequestException(
-          `${type.name}年度上限 ${type.maxDaysPerYear} 天，已使用 ${used._sum.days ?? 0} 天，本次申请 ${days} 天`,
-        );
-      }
+    const year = start.getUTCFullYear();
+    const yearStart = new Date(Date.UTC(year, 0, 1));
+    const usedAggregate = await this.prisma.hrmsLeave.aggregate({
+      where: { employeeId: employee.id, typeId: type.id, status: 'approved', startDate: { gte: yearStart } },
+      _sum: { days: true },
+    });
+    const usedDays = usedAggregate._sum.days ?? 0;
+    const balance = await this.prisma.hrmsLeaveBalance.findUnique({
+      where: { employeeId_typeId_year: { employeeId: employee.id, typeId: type.id, year } },
+    });
+    const limit = balance ? balance.totalDays : type.maxDaysPerYear > 0 ? type.maxDaysPerYear : 0;
+    if (limit > 0 && usedDays + days > limit) {
+      throw new BadRequestException(
+        `${type.name}年度余额 ${limit} 天，已使用 ${usedDays} 天，本次申请 ${days} 天`,
+      );
     }
 
     const leave = await this.prisma.hrmsLeave.create({
@@ -321,6 +336,8 @@ export class HrmsLeaveService {
         startDate: start,
         endDate: end,
         days,
+        period,
+        hours: days * 8,
         payRatio: type.payRatio,
         deductMethod: type.deductMethod,
         reason: input.reason,
@@ -529,7 +546,9 @@ export class HrmsLeaveService {
     const scheduled = new Set(schedules.map((item) => dayKey(item.workDate)));
     const monthStart = new Date(Date.UTC(start.getUTCFullYear(), start.getUTCMonth(), 1));
     const monthEnd = new Date(Date.UTC(start.getUTCFullYear(), start.getUTCMonth() + 1, 0));
-    return overlapDays(start, end, monthStart, monthEnd, scheduled);
+    const holidays = await this.prisma.hrmsHoliday.findMany({ where: { date: { gte: start, lte: end } }, select: { date: true, isWorkday: true } });
+    const holidayMap = new Map(holidays.map((item) => [dayKey(item.date), item.isWorkday]));
+    return overlapDays(start, end, monthStart, monthEnd, scheduled, holidayMap);
   }
 
   /** 审批通过后把请假区间的排班标记为取消（与审批回写保持一致，供自动通过分支复用） */

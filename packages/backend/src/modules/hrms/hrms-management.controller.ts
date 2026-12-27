@@ -86,10 +86,17 @@ export class HrmsManagementController {
   screenshot(@Param('id') id: string, @Param('action') action: string, @CurrentUser() user: AuthenticatedUser) { return this.service.screenshot(id, action, user); }
   @Get('csv/:kind') @RequirePermissions({ entity: 'HrmsManagement', action: 'export' })
   async csv(@Param('kind') kind: string, @Query() query: Record<string, string>, @Res() response: Response, @CurrentUser() user: AuthenticatedUser) {
-    const csv = await this.service.csv(kind, query, query.template === 'true', user);
-    response.setHeader('Content-Type', 'text/csv; charset=utf-8');
-    response.setHeader('Content-Disposition', `attachment; filename="hrms-${['employees', 'schedules', 'attendance', 'payrolls'].includes(kind) ? kind : 'data'}.csv"`);
-    response.send(csv);
+    if (query.template === 'true') {
+      const csv = await this.service.csv(kind, query, true, user);
+      response.setHeader('Content-Type', 'text/csv; charset=utf-8');
+      response.setHeader('Content-Disposition', `attachment; filename="${kind}-template.csv"`);
+      response.send(csv);
+      return;
+    }
+    const report = await this.service.exportReport(kind, query, user);
+    response.setHeader('Content-Type', 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet');
+    response.setHeader('Content-Disposition', `attachment; filename="${encodeURIComponent(report.fileName)}"; filename*=UTF-8''${encodeURIComponent(report.fileName)}`);
+    response.send(report.buffer);
   }
   @Post('csv/:kind') @RequirePermissions({ entity: 'HrmsManagement', action: 'create' })
   @UseInterceptors(FileInterceptor('file', { limits: { fileSize: 2000000 } }))

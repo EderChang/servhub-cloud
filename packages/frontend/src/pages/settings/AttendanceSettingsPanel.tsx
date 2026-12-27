@@ -1,7 +1,8 @@
 import { useCallback, useEffect, useState } from 'react';
-import { Alert, Button, Card, Form, Radio, Space, Typography, message } from 'antd';
-import { ReloadOutlined, SaveOutlined, ClockCircleOutlined, CheckCircleOutlined } from '@ant-design/icons';
-import { hrmsApi } from '../../api';
+import { Alert, Button, Card, Form, Radio, Space, Switch, Typography, message } from 'antd';
+import { ReloadOutlined, SaveOutlined, ClockCircleOutlined, CheckCircleOutlined, IdcardOutlined } from '@ant-design/icons';
+import { hrmsApi, settingsApi } from '../../api';
+import HelpTip from '../../components/HelpTip';
 
 const { Title, Text, Paragraph } = Typography;
 
@@ -25,13 +26,21 @@ export default function AttendanceSettingsPanel() {
   const [saving, setSaving] = useState(false);
   const [mode, setMode] = useState<WorkHoursMode>('session_based');
   const [form] = Form.useForm();
+  const [nameSplitEnabled, setNameSplitEnabled] = useState(false);
+  const [nameSplitSaving, setNameSplitSaving] = useState(false);
+  const [nameSplitLoaded, setNameSplitLoaded] = useState(false);
 
   const load = useCallback(async () => {
     setLoading(true);
     try {
-      const result = await hrmsApi.getWorkHoursCalculationMode();
+      const [result, personnel] = await Promise.all([
+        hrmsApi.getWorkHoursCalculationMode(),
+        settingsApi.getPersonnel().catch(() => ({ nameSplitEnabled: false })),
+      ]);
       setMode(result.mode);
       form.setFieldsValue({ mode: result.mode });
+      setNameSplitEnabled(Boolean(personnel.nameSplitEnabled));
+      setNameSplitLoaded(true);
     } catch (err) {
       const error = err as { message?: string };
       message.error(error.message ?? '加载工时计算模式失败');
@@ -39,6 +48,22 @@ export default function AttendanceSettingsPanel() {
       setLoading(false);
     }
   }, [form]);
+
+  const handleNameSplitChange = async (checked: boolean) => {
+    setNameSplitEnabled(checked);
+    setNameSplitSaving(true);
+    try {
+      const saved = await settingsApi.updatePersonnel({ nameSplitEnabled: checked });
+      setNameSplitEnabled(Boolean(saved.nameSplitEnabled));
+      message.success(saved.nameSplitEnabled ? '已开启：人员姓名分开填写（姓 / 名）' : '已关闭：人员姓名合并为一个输入框');
+    } catch (err) {
+      const error = err as { message?: string };
+      setNameSplitEnabled(!checked);
+      message.error(error.message ?? '保存失败');
+    } finally {
+      setNameSplitSaving(false);
+    }
+  };
 
   useEffect(() => {
     void load();
@@ -62,15 +87,29 @@ export default function AttendanceSettingsPanel() {
   return (
     <div>
       <div style={{ marginBottom: 16 }}>
-        <Title level={5} style={{ margin: 0 }}>工时计算模式</Title>
-        <Text type="secondary">选择员工有效工时的计算方式，更改后立即生效</Text>
+        <Title level={5} style={{ margin: 0, display: 'inline-flex', alignItems: 'center' }}>
+          工时计算模式
+          <HelpTip title="选择员工有效工时的计算方式，更改后立即生效。" />
+        </Title>
       </div>
 
       <Card>
         <Form form={form} layout="vertical" initialValues={{ mode: 'session_based' }}>
           <Form.Item
             name="mode"
-            label="计算模式"
+            label={(
+              <Space size={4}>
+                计算模式
+                <HelpTip
+                  title={(
+                    <div>
+                      <div><strong>会话累计模式</strong>：一天内多次签入签出时，仅统计实际在线时长，离开时间不计入工时，适合弹性工作制。</div>
+                      <div style={{ marginTop: 6 }}><strong>首末次签入签出模式</strong>：统计当天首次签入到最后一次签出的总时长，扣除小休、饭点时间，适合传统坐班制。</div>
+                    </div>
+                  )}
+                />
+              </Space>
+            )}
             rules={[{ required: true, message: '请选择计算模式' }]}
           >
             <Radio.Group
@@ -102,9 +141,6 @@ export default function AttendanceSettingsPanel() {
                       </div>
                       <div style={{ flex: 1 }}>
                         <Text strong style={{ fontSize: 15 }}>{option.label}</Text>
-                        <Paragraph type="secondary" style={{ margin: '4px 0 0 0', fontSize: 13 }}>
-                          {option.description}
-                        </Paragraph>
                       </div>
                     </div>
                   </Radio>
@@ -112,19 +148,6 @@ export default function AttendanceSettingsPanel() {
               </Space>
             </Radio.Group>
           </Form.Item>
-
-          <Alert
-            type="info"
-            showIcon
-            message="模式说明"
-            description={
-              <ul style={{ margin: '8px 0 0 0', paddingLeft: 20 }}>
-                <li><Text strong>会话累计模式</Text>：员工一天内可能多次签入签出，仅统计实际在线的时长，中间离开的时间不计入工时。适用于弹性工作制或需要精确统计有效工作时间的场景。</li>
-                <li><Text strong>首末次签入签出模式</Text>：从当天第一次签入到最后一次签出的总时长，扣除小休、饭点时间。适用于传统坐班制，以在岗时长作为工时统计标准。</li>
-              </ul>
-            }
-            style={{ marginBottom: 16 }}
-          />
 
           <Space>
             <Button
@@ -144,6 +167,29 @@ export default function AttendanceSettingsPanel() {
             </Button>
           </Space>
         </Form>
+      </Card>
+
+      <div style={{ margin: '24px 0 16px' }}>
+        <Title level={5} style={{ margin: 0, display: 'inline-flex', alignItems: 'center' }}>
+          人员姓名填写
+          <HelpTip title="控制人员管理中姓名使用分开的「姓 / 名」填写，或合并为一个「姓名」输入框，更改后立即生效。" />
+        </Title>
+      </div>
+      <Card>
+        <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 16, flexWrap: 'wrap' }}>
+          <Space align="start" size={12}>
+            <IdcardOutlined style={{ fontSize: 20, color: 'var(--servhub-primary)', marginTop: 2 }} />
+            <div>
+              <Text strong style={{ fontSize: 15 }}>分开填写姓与名</Text>
+            </div>
+          </Space>
+          <Switch
+            checked={nameSplitEnabled}
+            loading={!nameSplitLoaded || nameSplitSaving}
+            onChange={(checked) => void handleNameSplitChange(checked)}
+            aria-label="分开填写姓与名"
+          />
+        </div>
       </Card>
     </div>
   );

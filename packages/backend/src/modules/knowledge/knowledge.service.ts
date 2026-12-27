@@ -8,6 +8,7 @@ import {
 import { PrismaService } from '../../prisma/prisma.service';
 import { AuthenticatedUser } from '../../common/decorators/current-user.decorator';
 import { toJsonString, fromJsonString, calculatePagination } from '../../common/utils';
+import { sanitizeRichHtml } from '../../common/security/rich-html';
 
 type KnowledgeType = 'folder' | 'document';
 
@@ -143,7 +144,7 @@ export class KnowledgeService {
             data: {
               id: record.id,
               title: data.title || record.name,
-              content: data.content || '',
+              content: sanitizeRichHtml(data.content || ''),
               type: (data.type as KnowledgeType) || 'document',
               parentId: data.parentId || null,
               sortOrder: data.sortOrder ?? 0,
@@ -549,8 +550,9 @@ export class KnowledgeService {
     const contentChanged = data.content !== undefined && data.content !== existing.content;
     if (data.title !== undefined) updateData.title = data.title.trim();
     if (data.content !== undefined) {
-      updateData.content = data.content;
-      updateData.excerpt = buildExcerpt(data.content, undefined, EXCERPT_STORE_LENGTH);
+      const sanitizedContent = sanitizeRichHtml(data.content);
+      updateData.content = sanitizedContent;
+      updateData.excerpt = buildExcerpt(sanitizedContent, undefined, EXCERPT_STORE_LENGTH);
       if (contentChanged) updateData.version = { increment: 1 };
     }
     if (data.category !== undefined) updateData.category = data.category;
@@ -573,7 +575,7 @@ export class KnowledgeService {
     ) {
       updateData.searchText = buildSearchText({
         title: (data.title ?? existing.title ?? '').trim(),
-        content: data.content ?? existing.content ?? '',
+        content: data.content !== undefined ? sanitizeRichHtml(data.content) : (existing.content ?? ''),
         category: data.category ?? existing.category,
         tags: data.tags ?? (existing.tags ? fromJsonString<string[]>(existing.tags, []) : []),
       });
@@ -1235,7 +1237,7 @@ export class KnowledgeService {
       select: { category: true },
       distinct: ['category'],
     });
-    return docs.map((d) => d.category).filter(Boolean).sort() as string[];
+    return docs.map((d) => d.category).filter(Boolean).sort((a, b) => String(a).localeCompare(String(b))) as string[];
   }
 }
 

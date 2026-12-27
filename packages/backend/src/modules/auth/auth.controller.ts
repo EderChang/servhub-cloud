@@ -20,6 +20,7 @@ import { Public } from '../../common/decorators/public.decorator';
 import { CurrentUser, AuthenticatedUser } from '../../common/decorators/current-user.decorator';
 import { RequirePermissions } from '../../common/decorators/permissions.decorator';
 import { isMultiTenant } from '../../common/tenant';
+import { getClientIp } from '../../common/security/client-ip';
 
 @ApiTags('认证')
 @Controller('auth')
@@ -101,7 +102,7 @@ export class AuthController {
   @HttpCode(200)
   @ApiOperation({ summary: '忘记密码：向绑定邮箱发送重置验证码' })
   async forgotPassword(@Req() request: Request, @Body() dto: ForgotPasswordDto) {
-    return this.authService.requestPasswordReset(dto.account, request.ip);
+    return this.authService.requestPasswordReset(dto.account, getClientIp(request));
   }
 
   @Public()
@@ -109,7 +110,7 @@ export class AuthController {
   @HttpCode(200)
   @ApiOperation({ summary: '忘记密码：用邮箱验证码重置密码' })
   async resetPassword(@Req() request: Request, @Body() dto: ResetPasswordDto) {
-    return this.authService.resetPassword(dto.account, dto.code, dto.newPassword, request.ip);
+    return this.authService.resetPassword(dto.account, dto.code, dto.newPassword, getClientIp(request));
   }
 
   @Post('admin/reset-password')

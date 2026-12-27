@@ -14,9 +14,8 @@ export interface TabItem {
 const HOME_PATH = '/';
 import { tenantKey } from '../utils/tenantStorage';
 
-// 页签与看板名称缓存按租户隔离
+// 页签缓存按租户隔离
 const storageKey = () => tenantKey('servhub:page-tabs');
-const dashboardCacheKey = () => tenantKey('servhub:dashboard-definitions');
 const MAX_TABS = 20;
 
 const PATH_LABELS: Record<string, string> = {
@@ -37,16 +36,10 @@ const PATH_LABELS: Record<string, string> = {
   approval: '审批中心',
   knowledge: '知识库',
   announcements: '通知管理',
+  notifications: '消息通知',
+  todos: '待办任务',
   'cost-comparison': '成本测算中心',
-  analysis: '客服效能看板',
-};
-
-const BI_LABELS: Record<string, string> = {
-  commerce: 'BI 中心',
-  operation: '运营看板',
-  service: '客服看板',
-  analysis: 'BI 自助分析',
-  config: '数据配置',
+  analysis: '项目效能看板',
 };
 
 const HRMS_LABELS: Record<string, string> = {
@@ -54,6 +47,15 @@ const HRMS_LABELS: Record<string, string> = {
   attendance: '考勤排班',
   audits: '员工操作日志',
   'data-sources': '数据接入',
+};
+
+// 运营管理（项目管理）二级菜单各页面标签
+const OPERATIONS_LABELS: Record<string, string> = {
+  workspace: '项目工作台',
+  projects: '项目与合同',
+  quality: '项目质检考核',
+  performance: '绩效与结算',
+  risk: '数据风控',
 };
 
 // 培训学院各分区标签
@@ -91,23 +93,45 @@ export function normalizePath(pathname: string): string {
   return pathname;
 }
 
-function readDashboardName(key: string): string | undefined {
-  try {
-    const list = JSON.parse(sessionStorage.getItem(dashboardCacheKey()) || '[]');
-    if (!Array.isArray(list)) return undefined;
-    return list.find((item: any) => item?.key === key)?.name;
-  } catch {
-    return undefined;
-  }
-}
-
 export function pathToLabel(pathname: string): string {
   const segs = pathname.split('/').filter(Boolean);
   if (segs.length === 0) return '工作台';
   if (segs[0] === 'operations') {
-    return '运营管理';
+    return OPERATIONS_LABELS[segs[1]] || '项目工作台';
   }
-  if (segs[0] === 'tickets') return '工单';
+  if (segs[0] === 'tickets') {
+    if (segs[1] === 'new') return '新建工单';
+    if (segs[2] === 'edit') return '编辑工单';
+    if (segs[1]) return '工单详情';
+    return '工单';
+  }
+  if (segs[0] === 'entities') {
+    if (segs[1] === 'new') return '新建实体';
+    if (segs[2] === 'fields' || segs[1]) return '实体设计';
+    return '实体管理';
+  }
+  if (segs[0] === 'workflows') {
+    if (segs[1] === 'new') return '新建工作流';
+    if (segs[1]) return '编辑工作流';
+    return '工作流';
+  }
+  if (segs[0] === 'users') {
+    if (segs[1] === 'new') return '新建用户';
+    if (segs[2] === 'edit') return '编辑用户';
+    if (segs[1]) return '用户详情';
+    return '用户管理';
+  }
+  if (segs[0] === 'roles') {
+    if (segs[1] === 'new') return '新建角色';
+    if (segs[2] === 'edit') return '编辑角色';
+    if (segs[1]) return '角色详情';
+    return '角色权限';
+  }
+  if (segs[0] === 'api-users') {
+    if (segs[1] === 'new') return '新建 API 用户';
+    if (segs[1]) return 'API 用户详情';
+    return 'API 用户';
+  }
   if (segs[0] === 'record' && segs[1]) {
     // 尝试从实体 store 中查找中文标签（延迟读取避免循环依赖）
     try {
@@ -118,9 +142,18 @@ export function pathToLabel(pathname: string): string {
     } catch {}
     return segs[1] === 'Ticket' ? '工单' : PATH_LABELS[segs[1]] || segs[1];
   }
+  // 旧版 /bi/* 已下线，统一落到新版 BI 工作台
   if (segs[0] === 'bi') {
-    if (segs[1] === 'custom' && segs[2]) return readDashboardName(segs[2]) || '自定义看板';
-    return BI_LABELS[segs[1]] || '数据看板';
+    return 'BI 工作台';
+  }
+  if (segs[0] === 'bi-center') {
+    if (!segs[1]) return 'BI 工作台';
+    if (segs[1] === 'connectors') return '数据源';
+    if (segs[1] === 'tables') return segs[2] ? '数据集设计器' : '数据集';
+    if (segs[1] === 'charts') return segs[2] ? '图表设计器' : '图表';
+    if (segs[1] === 'boards') return segs[2] ? '看板设计器' : '仪表板';
+    if (segs[1] === 'shares') return '分享管理';
+    return 'BI 工作台';
   }
   if (segs[0] === 'hrms' && segs[1] === 'manage') {
     return HRMS_SECTION_LABELS[segs[2]] || '人事总览';
@@ -136,6 +169,9 @@ export function pathToLabel(pathname: string): string {
     if (segs[1] === 'courses' && segs[2]) return '课程详情';
     if (segs[1] === 'exams' && segs[2]) return '参加考试';
     if (segs[1] === 'scenarios' && segs[2]) return '情景演练';
+    if (segs[1] === 'tasks') return '我的任务';
+    if (segs[1] === 'certificates') return '我的证书';
+    if (segs[1] === 'surveys') return '培训问卷';
     return TRAINING_LABELS[segs[1]] || '培训学院';
   }
   if (segs[0] === 'iframe') return '嵌入页';
@@ -476,7 +512,8 @@ export default function PageTabs() {
             className="page-tab-refresh"
             onClick={(e) => handleRefresh(tab.key, e)}
             style={{
-              fontSize: 11,
+              fontSize: 12,
+              flexShrink: 0,
               color: token.colorTextTertiary,
               opacity: 0,
               transition: 'opacity 0.2s',
@@ -518,7 +555,7 @@ export default function PageTabs() {
           key: tab.key,
           label: renderLabel(tab),
           closable: tab.closable,
-          closeIcon: <CloseOutlined style={{ fontSize: 10 }} />,
+          closeIcon: <CloseOutlined style={{ fontSize: 12 }} />,
         }))}
         style={{
           flex: 1,
@@ -537,7 +574,7 @@ export default function PageTabs() {
             type="text"
             size="small"
             aria-label="关闭所有标签页"
-            icon={<CloseCircleOutlined style={{ fontSize: 13 }} />}
+            icon={<CloseCircleOutlined style={{ fontSize: 14 }} />}
             onClick={closeAllTabs}
             style={{
               flex: 'none',

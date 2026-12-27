@@ -46,7 +46,7 @@ export default function AnnouncementGate({ items, onAck, onRefresh }: Announceme
       title={
         <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
           <ExclamationCircleFilled
-            style={{ color: current.level === 'urgent' ? 'var(--servhub-error, #d93f3f)' : 'var(--servhub-warning, #fdcd00)' }}
+            style={{ color: current.level === 'urgent' ? 'var(--servhub-error, #d93f3f)' : 'var(--servhub-warning, #ffd000)' }}
           />
           <span
             className={`wb-gate__level ${

@@ -6,6 +6,7 @@ import { IS_PUBLIC_KEY } from '../decorators/public.decorator';
 import { AuthenticatedUser } from '../decorators/current-user.decorator';
 import { fromJsonString } from '../utils';
 import { SettingsService } from '../../modules/settings/settings.service';
+import { passwordChangeRequired } from '../security/password-policy';
 import {
   currentTenantId,
   DEFAULT_TENANT_ID,
@@ -37,6 +38,8 @@ export class JwtAuthGuard {
     const request = context.switchToHttp().getRequest<{
       headers: { authorization?: string; 'x-api-token'?: string };
       user?: AuthenticatedUser;
+      path?: string;
+      url?: string;
     }>();
 
     const apiToken = request.headers['x-api-token'];
@@ -48,7 +51,7 @@ export class JwtAuthGuard {
       user = await this.authenticateApiToken(apiToken);
     } else if (authHeader?.startsWith('Bearer ')) {
       const token = authHeader.substring(7);
-      user = await this.authenticateJwt(token);
+      user = await this.authenticateJwt(token, request);
     }
 
     if (!user) {
@@ -75,7 +78,10 @@ export class JwtAuthGuard {
     return true;
   }
 
-  private async authenticateJwt(token: string): Promise<AuthenticatedUser | null> {
+  private async authenticateJwt(
+    token: string,
+    request?: { path?: string; url?: string },
+  ): Promise<AuthenticatedUser | null> {
     try {
       const payload = await this.jwtService.verifyAsync<{
         sub: string;
@@ -172,6 +178,21 @@ export class JwtAuthGuard {
         return null;
       }
 
+      // 等保二级：首次登录 / 管理员重置后未改密，或口令已过期时，仅允许改密与退出相关接口
+      const rawPath = String(request?.path || request?.url || '').split('?')[0];
+      const normalizedPath = rawPath.replace(/^\/api(?=\/|$)/, '');
+      const passwordChangeExempt = /^\/auth\/(change-password|logout|me|session-policy|activity|2fa\/status|sessions)(\/|$)/.test(
+        normalizedPath,
+      );
+      if (!passwordChangeExempt && passwordChangeRequired(user)) {
+        throw new ForbiddenException({
+          code: 'PASSWORD_CHANGE_REQUIRED',
+          message: user.mustChangePassword
+            ? '首次登录或管理员重置口令后须先修改密码'
+            : '口令已超过有效期，请先修改密码',
+        });
+      }
+
       const permissions = user.roles.flatMap((ur) =>
         ur.role.permissions.map((p) => ({
           entity: p.entity,
@@ -193,7 +214,7 @@ export class JwtAuthGuard {
         sessionId: session.id,
       };
     } catch (error) {
-      if (error instanceof UnauthorizedException) throw error;
+      if (error instanceof UnauthorizedException || error instanceof ForbiddenException) throw error;
       return null;
     }
   }

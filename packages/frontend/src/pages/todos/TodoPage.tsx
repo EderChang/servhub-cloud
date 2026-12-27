@@ -36,7 +36,7 @@ import { todoApi, usersApi, type TodoDayResult, type TodoItemRecord, type TodoLo
 import { useAuthStore } from '../../stores/auth';
 import { fullName } from '../../utils';
 
-const { Text, Title, Paragraph } = Typography;
+const { Text, Paragraph } = Typography;
 
 const RECURRENCE_LABEL: Record<string, string> = {
   once: '单次',
@@ -319,13 +319,7 @@ export default function TodoPage() {
         styles={{ body: { padding: 18 } }}
         style={{ borderRadius: 12, minWidth: 0 }}
       >
-        <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 12, flexWrap: 'wrap' }}>
-          <div>
-            <Title level={4} style={{ margin: 0 }}>我的待办</Title>
-            <Text type="secondary" style={{ fontSize: 13 }}>
-              共 {day?.counts.total ?? 0} 条，待完成 {day?.counts.pending ?? 0} 条，已完成 {day?.counts.done ?? 0} 条
-            </Text>
-          </div>
+        <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'flex-end', gap: 12, flexWrap: 'wrap' }}>
           <Space wrap>
             <DatePicker
               value={date}

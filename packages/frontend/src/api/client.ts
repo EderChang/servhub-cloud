@@ -230,6 +230,11 @@ client.interceptors.response.use(
         window.location.href = '/activate';
         return Promise.reject(err);
       }
+      // 等保二级：首次登录/口令过期需强制改密
+      if (code === 'PASSWORD_CHANGE_REQUIRED' && !window.location.pathname.startsWith('/profile')) {
+        window.location.href = '/profile?forceChange=1';
+        return Promise.reject(err);
+      }
       // 403 权限不足：不弹 toast，由调用方自行处理（如 Promise.allSettled 捕获）
       return Promise.reject(err);
     }

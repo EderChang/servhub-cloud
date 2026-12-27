@@ -25,6 +25,7 @@ import { BADGE_NAME_MAP, KIND_LABELS, LEVEL_NAMES, celebrateBadges } from './sha
 import TrainingVideoPlayer from './TrainingVideoPlayer';
 import { CourseIcon } from './course-icons';
 import '../../components/rich-text.css';
+import { viewportHeightCss } from '../../utils';
 
 // 课时类型 → antd Icon（SVG）
 const KIND_ICON: Record<string, React.ReactNode> = {
@@ -706,7 +707,7 @@ function SlidesViewer({ content, watermarkText }: { content: string; watermarkTe
             borderRadius: 10,
             background: '#fff',
             aspectRatio: '16 / 9',
-            maxHeight: 'calc(100dvh - 260px)',
+            maxHeight: viewportHeightCss('260px'),
             minHeight: 320,
             overflow: 'hidden',
           }}

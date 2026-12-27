@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useNavigate, useParams } from 'react-router-dom';
 import { Alert,
   Button,
@@ -45,7 +45,7 @@ import {
   type ListColumn,
   type OcrFieldMappingConfig,
 } from '../../api';
-import { FIELD_TYPE_LABELS, formatDateTime } from '../../utils';
+import { FIELD_TYPE_LABELS, createUuid, formatDateTime } from '../../utils';
 import { useEntityStore } from '../../stores/entity';
 import { pinyin } from 'pinyin-pro';
 import {
@@ -54,8 +54,14 @@ import {
   TICKET_DETAIL_BLOCKS,
 } from '../../utils/ticketLayoutBlocks';
 import ServhubSelect from '../../components/ServhubSelect';
+import HelpTip from '../../components/HelpTip';
+import {
+  OCR_PRESET_KEYS,
+  OCR_PRESET_META,
+  OCR_RAW_TEXT_KEY,
+} from '../../constants/ocr';
 
-const { Title, Text, Paragraph } = Typography;
+const { Text, Paragraph } = Typography;
 
 type LayoutType = 'detail' | 'edit' | 'list' | 'massUpdate';
 
@@ -69,40 +75,74 @@ const FIELD_TYPE_OPTIONS = Object.entries(FIELD_TYPE_LABELS).map(
   ([value, label]) => ({ value, label }),
 );
 
-type OcrMappingKey = keyof OcrFieldMappingConfig;
-
-const OCR_FIELD_MAPPING_ITEMS: Array<{
-  key: OcrMappingKey;
+interface OcrMappingItem {
+  key: string;
   label: string;
   description: string;
+  allowEnum?: boolean;
+}
+
+const OCR_FIELD_MAPPING_SECTIONS: Array<{
+  key: 'common' | 'business';
+  title: string;
+  items: OcrMappingItem[];
 }> = [
-  { key: 'orderNumber', label: '订单号', description: '识别到的订单编号' },
-  { key: 'trackingNumber', label: '运单号', description: '识别到的物流/快递单号' },
-  { key: 'expressCompany', label: '快递公司', description: '快递公司名称或枚举值' },
-  { key: 'sku', label: '商品 SKU', description: '商品编号、款号、货号或条码' },
-  { key: 'platform', label: '订单平台', description: '京东、抖音、淘宝等来源平台' },
-  { key: 'rawText', label: '原始识别文本', description: 'OCR 返回的完整原始文本' },
+  {
+    key: 'common',
+    title: '通用信息',
+    items: OCR_PRESET_META.filter((item) => item.group === 'common').map((item) => ({
+      key: item.key,
+      label: item.label,
+      description: item.description,
+      allowEnum: Boolean(item.enumType),
+    })),
+  },
+  {
+    key: 'business',
+    title: '业务单据（按需映射）',
+    items: [
+      ...OCR_PRESET_META.filter((item) => item.group === 'business').map((item) => ({
+        key: item.key,
+        label: item.label,
+        description: item.description,
+        allowEnum: Boolean(item.enumType),
+      })),
+      {
+        key: OCR_RAW_TEXT_KEY,
+        label: '原始识别文本',
+        description: 'OCR 返回的完整原始文本',
+      },
+    ],
+  },
 ];
 
-const DEFAULT_OCR_FIELD_MAPPING: OcrFieldMappingConfig = {
-  orderNumber: 'orderNumber',
-  trackingNumber: 'trackingNumber',
-  expressCompany: 'expressCompany',
-  sku: 'sku',
-  platform: 'platform',
-  rawText: null,
+/** 未显式配置映射时：只为工单中已存在的同名字段自动建立映射，其余留空不回填 */
+const buildDefaultOcrFieldMapping = (fields: FieldDef[]): OcrFieldMappingConfig => {
+  const names = new Set(fields.map((field) => field.name));
+  const mapping: OcrFieldMappingConfig = {};
+  for (const key of OCR_PRESET_KEYS) {
+    mapping[key] = names.has(key) ? key : null;
+  }
+  mapping[OCR_RAW_TEXT_KEY] = null;
+  return mapping;
 };
 
 const normalizeOcrFieldMapping = (
   mapping?: OcrFieldMappingConfig | null,
-): OcrFieldMappingConfig => ({
-  orderNumber: mapping?.orderNumber?.trim() || null,
-  trackingNumber: mapping?.trackingNumber?.trim() || null,
-  expressCompany: mapping?.expressCompany?.trim() || null,
-  sku: mapping?.sku?.trim() || null,
-  platform: mapping?.platform?.trim() || null,
-  rawText: mapping?.rawText?.trim() || null,
-});
+): OcrFieldMappingConfig => {
+  const result: OcrFieldMappingConfig = {};
+  for (const key of [...OCR_PRESET_KEYS, OCR_RAW_TEXT_KEY]) {
+    const value = mapping?.[key];
+    result[key] = typeof value === 'string' ? value.trim() || null : null;
+  }
+  // 保留历史或扩展键，避免保存时丢弃
+  for (const [key, value] of Object.entries(mapping ?? {})) {
+    if (!(key in result) && typeof value === 'string' && value.trim()) {
+      result[key] = value.trim();
+    }
+  }
+  return result;
+};
 
 interface EnumOption {
   value: string;
@@ -285,7 +325,10 @@ export default function EntityBuilder() {
     }).filter((o) => o.label && o.value);
   };
 
+  const ocrMappingInitializedRef = useRef(false);
+
   const loadEntity = useCallback(async () => {
+    ocrMappingInitializedRef.current = false;
     if (!id) {
       setLoading(false);
       setEntity(null);
@@ -308,8 +351,7 @@ export default function EntityBuilder() {
         copyTemplate: ent.options?.copyTemplate?.template ?? '',
         copyFields: ent.options?.copyTemplate?.fields ?? [],
         emailTemplates: ent.options?.emailTemplates ?? [],
-        ocrFieldMapping:
-          ent.options?.ocrFieldMapping ?? { ...DEFAULT_OCR_FIELD_MAPPING },
+        ocrFieldMapping: normalizeOcrFieldMapping(ent.options?.ocrFieldMapping),
       });
     } catch (e) {
       const err = e as { message?: string };
@@ -348,15 +390,25 @@ export default function EntityBuilder() {
   }, [id]);
 
   useEffect(() => {
-    loadEntity();
+    void loadEntity();
   }, [loadEntity]);
 
   useEffect(() => {
     if (isEdit && id) {
-      loadFields();
-      loadLayouts();
+      void loadFields();
+      void loadLayouts();
     }
   }, [isEdit, id, loadFields, loadLayouts]);
+
+  // 工单实体历史上没有 ocrFieldMapping 配置时：字段加载完成后按同名字段生成默认映射
+  useEffect(() => {
+    if (ocrMappingInitializedRef.current) return;
+    if (!isEdit || !entity || entity.name !== 'Ticket' || fieldsLoading) return;
+    ocrMappingInitializedRef.current = true;
+    if (entity.options && entity.options.ocrFieldMapping) return;
+    if (fields.length === 0) return;
+    entityForm.setFieldsValue({ ocrFieldMapping: buildDefaultOcrFieldMapping(fields) });
+  }, [isEdit, entity, fields, fieldsLoading, entityForm]);
 
   // 枚举选项变化时重新校验 value 唯一性
   useEffect(() => {
@@ -397,7 +449,7 @@ export default function EntityBuilder() {
         },
         emailTemplates: (values.emailTemplates ?? []).map((template) => ({
           ...template,
-          id: template.id || crypto.randomUUID(),
+          id: template.id || createUuid(),
         })),
         ...(values.name === 'Ticket'
           ? {
@@ -432,10 +484,7 @@ export default function EntityBuilder() {
           copyTemplate: updated.options?.copyTemplate?.template ?? '',
           copyFields: updated.options?.copyTemplate?.fields ?? [],
           emailTemplates: updated.options?.emailTemplates ?? [],
-          ocrFieldMapping:
-            updated.options?.ocrFieldMapping ?? {
-              ...DEFAULT_OCR_FIELD_MAPPING,
-            },
+          ocrFieldMapping: normalizeOcrFieldMapping(updated.options?.ocrFieldMapping),
         });
         await reloadEntityStore(true);
         message.success('实体已保存');
@@ -663,7 +712,7 @@ const openAddField = () => {
     } catch (e) {
       const err = e as { message?: string };
       message.error(err?.message ?? '排序失败');
-      loadFields();
+      void loadFields();
     }
   };
 
@@ -1348,16 +1397,10 @@ if (loading) {
         style={{
           display: 'flex',
           alignItems: 'center',
-          justifyContent: 'space-between',
+          justifyContent: 'flex-end',
           marginBottom: 16,
         }}
       >
-        <Space align="center">
-          <Title level={4} style={{ margin: 0 }}>
-            {isEdit ? '编辑实体' : '新建实体'}
-          </Title>
-          {isSystem && <Tag color="purple">系统预置</Tag>}
-        </Space>
         <Space>
           <Button onClick={loadEntity} icon={<ReloadOutlined />}>
             刷新
@@ -1448,47 +1491,50 @@ if (loading) {
           {isEdit && watchedEntityName === 'Ticket' && (
             <>
               <Divider orientation="left" plain>
-                OCR识别字段映射
+                <Space size={4}>
+                  OCR识别字段映射
+                  <HelpTip title="选择每个 OCR 识别结果回填到工单的哪个字段；不选择则不回填。通用字段可映射到文本字段，快递公司与来源平台还可映射到单选枚举字段。" />
+                </Space>
               </Divider>
-              <Alert
-                type="info"
-                showIcon
-                message="将 OCR 识别结果映射到工单自定义字段"
-                description="未选择的识别结果不会回填；快递公司和订单平台可映射到文本或单选枚举字段。"
-                style={{ marginBottom: 16 }}
-              />
-              <Row gutter={16}>
-                {OCR_FIELD_MAPPING_ITEMS.map((item) => {
-                  const allowEnum =
-                    item.key === 'expressCompany' || item.key === 'platform';
-                  const compatibleTypes = allowEnum
-                    ? ['varchar', 'text', 'enum']
-                    : ['varchar', 'text'];
-                  const targetOptions = fields
-                    .filter((field) => compatibleTypes.includes(field.type))
-                    .map((field) => ({
-                      value: field.name,
-                      label: `${field.label} (${field.name}) · ${FIELD_TYPE_LABELS[field.type]}`,
-                    }));
-                  return (
-                    <Col xs={24} md={12} lg={8} key={item.key}>
-                      <Form.Item
-                        name={['ocrFieldMapping', item.key]}
-                        label={item.label}
-                        extra={item.description}
-                      >
-                        <ServhubSelect
-                          allowClear
-                          showSearch
-                          optionFilterProp="label"
-                          placeholder="不回填或选择目标字段"
-                          options={targetOptions}
-                        />
-                      </Form.Item>
-                    </Col>
-                  );
-                })}
-              </Row>
+              {OCR_FIELD_MAPPING_SECTIONS.map((section) => (
+                <div key={section.key} style={{ marginBottom: 10 }}>
+                  <div style={{ fontSize: 12, color: '#8c8c8c', marginBottom: 6 }}>{section.title}</div>
+                  <Row gutter={16}>
+                    {section.items.map((item) => {
+                      const compatibleTypes = item.allowEnum
+                        ? ['varchar', 'text', 'enum']
+                        : ['varchar', 'text'];
+                      const targetOptions = fields
+                        .filter((field) => compatibleTypes.includes(field.type))
+                        .map((field) => ({
+                          value: field.name,
+                          label: `${field.label} (${field.name}) · ${FIELD_TYPE_LABELS[field.type]}`,
+                        }));
+                      return (
+                        <Col xs={24} md={12} lg={8} key={item.key}>
+                          <Form.Item
+                            name={['ocrFieldMapping', item.key]}
+                            label={
+                              <Space size={4}>
+                                {item.label}
+                                <HelpTip title={item.description} />
+                              </Space>
+                            }
+                          >
+                            <ServhubSelect
+                              allowClear
+                              showSearch
+                              optionFilterProp="label"
+                              placeholder="不回填"
+                              options={targetOptions}
+                            />
+                          </Form.Item>
+                        </Col>
+                      );
+                    })}
+                  </Row>
+                </div>
+              ))}
             </>
           )}
           <Row gutter={16} style={{ marginTop: 8 }}>
@@ -1552,14 +1598,12 @@ if (loading) {
               );
             }}
           </Form.Item>
-          <Divider orientation="left" plain>邮件发送模板</Divider>
-          <Alert
-            type="info"
-            showIcon
-            message="邮箱字段在记录列表和详情页可直接点击发送"
-            description={<>主题和正文支持字段变量，例如 {'{{name}}'}、{'{{status}}'}；发送前仍可修改内容。</>}
-            style={{ marginBottom: 16 }}
-          />
+          <Divider orientation="left" plain>
+            <Space size={4}>
+              邮件发送模板
+              <HelpTip title="邮箱字段在记录列表和详情页可直接点击发送。主题和正文支持字段变量，例如 {{name}}、{{status}}；发送前仍可修改内容。" />
+            </Space>
+          </Divider>
           <Form.List name="emailTemplates">
             {(templateFields, { add, remove }) => (
               <Space direction="vertical" size={12} style={{ width: '100%' }}>
@@ -1609,21 +1653,13 @@ if (loading) {
                   type="dashed"
                   block
                   icon={<PlusOutlined />}
-                  onClick={() => add({ id: crypto.randomUUID(), name: '', toField: fields.find((field) => field.type === 'email')?.name, subject: '', body: '' })}
+                  onClick={() => add({ id: createUuid(), name: '', toField: fields.find((field) => field.type === 'email')?.name, subject: '', body: '' })}
                 >
                   添加邮件模板
                 </Button>
               </Space>
             )}
           </Form.List>
-          {isSystem && (
-            <Alert
-              type="info"
-              showIcon
-              message="系统预置实体的 name 字段不可修改"
-              style={{ marginTop: 8 }}
-            />
-          )}
           {!isEdit && (
             <Alert
               type="warning"
@@ -2100,7 +2136,7 @@ if (loading) {
                 >
                   <div style={{ marginBottom: 12 }}>
                     <div style={{ marginBottom: 8, color: '#666' }}>格式说明：每行一个，或用英文逗号,分隔，支持以下格式：</div>
-                    <div style={{ background: 'var(--servhub-fill)', padding: '8px 12px', borderRadius: 4, fontSize: 13, lineHeight: '20px', fontFamily: 'monospace' }}>
+                    <div style={{ background: 'var(--servhub-fill)', padding: '8px 12px', borderRadius: 4, fontSize: 13, lineHeight: '20px', fontFamily: 'inherit' }}>
                       待处理<br />
                       处理中,process<br />
                       已解决,resolved,success
@@ -2336,17 +2372,14 @@ if (loading) {
                 name="enableOptionFilter"
                 valuePropName="checked"
               >
-                <Checkbox>按条件筛选选项</Checkbox>
+                <Space size={4}>
+                  <Checkbox>按条件筛选选项</Checkbox>
+                  <HelpTip title="当控制字段的值等于某个值时，只显示指定的选项。" />
+                </Space>
               </Form.Item>
 
               {watchedEnableOptionFilter && (
                 <>
-                  <Alert
-                    type="info"
-                    showIcon
-                    message="当控制字段的值等于某个值时，只显示指定的选项"
-                    style={{ marginBottom: 12 }}
-                  />
                   <Form.Item
                     name="optionFilterField"
                     label="控制字段"
@@ -2541,12 +2574,10 @@ if (loading) {
             </Form.Item>
           )}
           {layoutType === 'list' && (
-            <Alert
-              type="info"
-              showIcon
-              message="列表布局创建后，可通过编辑按钮配置列表字段"
-              style={{ marginTop: 8 }}
-            />
+            <Space size={4} style={{ marginTop: 8 }}>
+              <Typography.Text type="secondary" style={{ fontSize: 12 }}>列表布局创建后，可通过编辑按钮配置列表字段</Typography.Text>
+              <HelpTip title="列表布局创建后，可通过编辑按钮配置列表字段。" />
+            </Space>
           )}
         </Form>
       </Modal>

@@ -105,7 +105,7 @@ export default function TrashDrawer({ open, onClose, onChanged }: TrashDrawerPro
                         whiteSpace: 'nowrap',
                       }}
                     >
-                      {item.type === 'folder' ? '📁 ' : ''}
+                      
                       {item.title}
                     </span>
                     {item.withParent && (

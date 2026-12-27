@@ -23,7 +23,7 @@ import {
   type NotificationItem,
 } from '../../api';
 
-const { Title, Text } = Typography;
+const { Text } = Typography;
 
 export default function NotificationList() {
   const [items, setItems] = useState<NotificationItem[]>([]);
@@ -61,17 +61,13 @@ export default function NotificationList() {
       <div
         style={{
           display: 'flex',
-          justifyContent: 'space-between',
+          justifyContent: 'flex-end',
           alignItems: 'center',
           marginBottom: 16,
           gap: 12,
           flexWrap: 'wrap',
         }}
       >
-        <div>
-          <Title level={4} style={{ margin: 0 }}>通知中心</Title>
-          <Text type="secondary">工单提醒与在线求助记录</Text>
-        </div>
         <Space>
           <Button icon={<ReloadOutlined />} onClick={load}>刷新</Button>
           <Button

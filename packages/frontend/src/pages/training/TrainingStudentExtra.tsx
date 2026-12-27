@@ -20,12 +20,10 @@ import {
   message,
 } from 'antd';
 import {
-  AuditOutlined,
   CheckCircleOutlined,
   ClockCircleOutlined,
   FileDoneOutlined,
   PlayCircleOutlined,
-  SafetyCertificateOutlined,
   TrophyOutlined,
 } from '@ant-design/icons';
 import dayjs from 'dayjs';
@@ -63,8 +61,7 @@ export function MyTasksPage() {
 
   return (
     <div style={{ maxWidth: 880, margin: '0 auto' }}>
-      <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 14 }}>
-        <h2 style={{ margin: 0 }}><AuditOutlined /> 我的培训任务</h2>
+      <div style={{ display: 'flex', justifyContent: 'flex-end', alignItems: 'center', marginBottom: 14 }}>
         <Radio.Group
           value={filter}
           onChange={(e) => setFilter(e.target.value)}
@@ -138,7 +135,6 @@ export function MyCertificatesPage() {
 
   return (
     <div style={{ maxWidth: 960, margin: '0 auto' }}>
-      <h2 style={{ marginBottom: 14 }}><SafetyCertificateOutlined /> 我的证书</h2>
       {!certs ? (
         <Skeleton active paragraph={{ rows: 6 }} />
       ) : certs.length === 0 ? (
@@ -230,7 +226,6 @@ export function SurveysPage() {
 
   return (
     <div style={{ maxWidth: 760, margin: '0 auto' }}>
-      <h2 style={{ marginBottom: 14 }}><FileDoneOutlined /> 培训问卷</h2>
       {!surveys ? (
         <Skeleton active paragraph={{ rows: 5 }} />
       ) : active ? (

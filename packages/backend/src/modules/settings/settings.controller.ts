@@ -20,6 +20,7 @@ import {
   SessionSecuritySettingsDto,
   TwoFactorPolicyDto,
   ThemeSettingsDto,
+  PersonnelSettingsDto,
   UpdateSettingDto,
 } from './dto';
 import { Public } from '../../common/decorators/public.decorator';
@@ -94,6 +95,20 @@ export class SettingsController {
     return this.settingsService.importIframePages(file.buffer);
   }
 
+  @Public()
+  @Get('watermark')
+  @ApiOperation({ summary: '公开读取页面水印开关（管理员配置）' })
+  getWatermarkSettings() {
+    return this.settingsService.getWatermarkSettings();
+  }
+
+  @Put('watermark')
+  @ApiOperation({ summary: '开启/关闭全局页面水印（显示操作人姓名与账号）' })
+  @RequirePermissions({ entity: 'Setting', action: 'update' })
+  updateWatermarkSettings(@Body() body: { enabled?: boolean }) {
+    return this.settingsService.updateWatermarkSettings(body);
+  }
+
   @Get('security/session')
   @ApiOperation({ summary: '获取账号会话安全设置' })
   @RequirePermissions({ entity: 'Setting', action: 'read' })
@@ -127,6 +142,20 @@ export class SettingsController {
   @RequirePermissions({ entity: 'Setting', action: 'update' })
   updateThemeSettings(@Body() dto: ThemeSettingsDto) {
     return this.settingsService.updateThemeSettings(dto);
+  }
+
+  @Get('personnel')
+  @ApiOperation({ summary: '获取人员管理设置（姓名是否分开填写）' })
+  @RequirePermissions({ entity: 'Setting', action: 'read' })
+  getPersonnelSettings() {
+    return this.settingsService.getPersonnelSettings();
+  }
+
+  @Put('personnel')
+  @ApiOperation({ summary: '更新人员管理设置（姓名是否分开填写，管理员设置，全员生效）' })
+  @RequirePermissions({ entity: 'Setting', action: 'update' })
+  updatePersonnelSettings(@Body() dto: PersonnelSettingsDto) {
+    return this.settingsService.updatePersonnelSettings(dto);
   }
 
   @Get(':key')

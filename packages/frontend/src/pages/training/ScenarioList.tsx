@@ -6,7 +6,6 @@ import { ThunderboltOutlined } from '@ant-design/icons';
 import { trainingApi, type TrainingScenarioListItem } from '../../api';
 import { Stars } from './shared';
 import { ProjectTag, useTrainingProjects } from './project-scope';
-import PageHeader from '../../components/ui/PageHeader';
 
 const DIFF_LABELS: Record<number, { text: string; color: string }> = {
   1: { text: '新手', color: 'green' },
@@ -29,25 +28,19 @@ export default function ScenarioList() {
 
   return (
     <div style={{ maxWidth: 1100, margin: '0 auto' }}>
-      <PageHeader
-        title="实战演练"
-        description="扮演客服，与模拟客户进行多轮对话。每个阶段选择你的应对话术，系统会即时给出反馈与评分。"
-        extra={
-          <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
-            <span style={{ color: '#8c8c8c', fontSize: 13 }}>项目：</span>
-            <Select
-              style={{ width: 200 }}
-              value={projectId ?? 'mine'}
-              onChange={(v) => setProjectId(v === 'mine' ? undefined : v)}
-              options={[
-                { value: 'mine', label: '我的项目范围' },
-                { value: 'shared', label: '全体客服通用' },
-                ...projects.map((p) => ({ value: p.id, label: `${p.name}（${p.code}）` })),
-              ]}
-            />
-          </div>
-        }
-      />
+      <div style={{ display: 'flex', justifyContent: 'flex-end', alignItems: 'center', gap: 8, marginBottom: 16 }}>
+        <span style={{ color: '#8c8c8c', fontSize: 13 }}>项目：</span>
+        <Select
+          style={{ width: 200 }}
+          value={projectId ?? 'mine'}
+          onChange={(v) => setProjectId(v === 'mine' ? undefined : v)}
+          options={[
+            { value: 'mine', label: '我的项目范围' },
+            { value: 'shared', label: '全体成员通用' },
+            ...projects.map((p) => ({ value: p.id, label: `${p.name}（${p.code}）` })),
+          ]}
+        />
+      </div>
       {list.length === 0 && <Empty description="暂无实战训练场景" />}
       <Row gutter={[16, 16]}>
         {list.map((s) => {

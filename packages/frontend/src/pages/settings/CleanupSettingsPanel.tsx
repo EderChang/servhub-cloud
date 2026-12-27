@@ -1,7 +1,8 @@
 import { useState } from 'react';
-import { Alert, Button, Card, Col, Divider, InputNumber, Row, Space, Typography, message, Popconfirm } from 'antd';
+import { Button, Card, Col, Divider, InputNumber, Row, Space, Typography, message, Popconfirm } from 'antd';
 import { DeleteOutlined, ExclamationCircleOutlined, ThunderboltOutlined } from '@ant-design/icons';
 import { cleanupApi, settingsApi } from '../../api';
+import HelpTip from '../../components/HelpTip';
 
 const { Text, Title } = Typography;
 
@@ -85,15 +86,11 @@ export default function CleanupSettingsPanel() {
 
   return (
     <div>
-      <Alert
-        message="数据清理"
-        description="定期清理老旧数据可提升系统性能。系统每6小时自动执行一次清理。手动清理仅超级管理员可操作。"
-        type="info"
-        showIcon
+      <Card
+        title={<Space><ThunderboltOutlined />一键清理全部<HelpTip title="定期清理老旧数据可提升系统性能；系统每 6 小时自动清理一次，手动清理仅超级管理员可操作。" /></Space>}
+        size="small"
         style={{ marginBottom: 16 }}
-      />
-
-      <Card title={<Space><ThunderboltOutlined />一键清理全部</Space>} size="small" style={{ marginBottom: 16 }}>
+      >
         <Popconfirm
           title="确认执行一键清理？"
           description="将清理活动日志、通知、归档工单、删除超期图片"
@@ -159,13 +156,7 @@ export default function CleanupSettingsPanel() {
         </Row>
       </Card>
 
-      <Card title="附件清理" size="small">
-        <Alert
-          message="图片附件超过3个月将自动删除"
-          type="warning"
-          showIcon
-          style={{ marginBottom: 12 }}
-        />
+      <Card title={<Space size={4}>附件清理<HelpTip title="图片附件超过 3 个月将自动删除。" /></Space>} size="small">
         <Space wrap>
           <Popconfirm title="确认删除所有超期图片？" okText="删除" okType="danger" cancelText="取消" onConfirm={handleCleanImages}>
             <Button danger icon={<DeleteOutlined />} loading={loading}>删除超期图片</Button>

@@ -18,6 +18,7 @@ import {
   CurrentUser,
 } from '../../common/decorators/current-user.decorator';
 import { RequirePermissions } from '../../common/decorators/permissions.decorator';
+import { getClientIp } from '../../common/security/client-ip';
 import {
   CreateHrmsBindingDto,
   AttendanceRangeQueryDto,
@@ -104,7 +105,10 @@ export class HrmsController {
   @ApiOperation({ summary: '人力测算历史数据概览' })
   @RequirePermissions({ entity: 'HrmsPrediction', action: 'read' })
   history(@Query() query: HrmsHistoryQueryDto) {
-    return this.hrmsService.getHistorySummary(query.dimension ?? 'daily');
+    return this.hrmsService.getHistorySummary(
+      query.dimension ?? 'daily',
+      query.industry,
+    );
   }
 
   @Post('predict')
@@ -151,7 +155,7 @@ export class HrmsController {
     @Req() request: Request,
   ) {
     return this.attendanceService.checkIn(user.id, {
-      ipAddress: request.ip,
+      ipAddress: getClientIp(request),
       userAgent: request.get('user-agent'),
     });
   }
@@ -169,7 +173,7 @@ export class HrmsController {
     @Req() request: Request,
   ) {
     return this.attendanceService.checkOut(user.id, 'manual', {
-      ipAddress: request.ip,
+      ipAddress: getClientIp(request),
       userAgent: request.get('user-agent'),
     });
   }
@@ -182,7 +186,7 @@ export class HrmsController {
     @Req() request: Request,
   ) {
     return this.attendanceService.reportActivity(user.id, dto, {
-      ipAddress: request.ip,
+      ipAddress: getClientIp(request),
       userAgent: request.get('user-agent'),
     });
   }
@@ -197,10 +201,28 @@ export class HrmsController {
   }
 
   @Get('attendance/audits')
-  @ApiOperation({ summary: '员工操作审计记录' })
+  @ApiOperation({ summary: '员工操作审计记录（服务端分页 + 关键字 / 结果 / 模块筛选）' })
   @RequirePermissions({ entity: 'HrmsAudit', action: 'read' })
   operationAudits(@Query() query: AttendanceAuditQueryDto) {
     return this.attendanceService.listOperationAudits(query);
+  }
+
+  @Get('attendance/audits/export')
+  @ApiOperation({ summary: '导出员工操作审计记录（CSV，应用当前筛选条件）' })
+  @RequirePermissions({ entity: 'HrmsAudit', action: 'read' })
+  async exportOperationAudits(
+    @Query() query: AttendanceAuditQueryDto,
+    @Res() res: Response,
+  ) {
+    const { filename, csv } = await this.attendanceService.exportOperationAuditsCsv(query);
+    res.setHeader('Content-Type', 'text/csv; charset=utf-8');
+    res.setHeader(
+      'Content-Disposition',
+      `attachment; filename="${encodeURIComponent(filename)}"`,
+    );
+    res.setHeader('Access-Control-Expose-Headers', 'Content-Disposition');
+    // UTF-8 BOM：保证 Excel 直接打开中文不乱码
+    res.send(`\uFEFF${csv}`);
   }
 
   @Get('attendance/inactivity-settings')

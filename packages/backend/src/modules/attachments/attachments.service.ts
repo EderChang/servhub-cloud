@@ -11,16 +11,27 @@ import { AuthenticatedUser } from '../../common/decorators/current-user.decorato
 import { QueryAttachmentDto } from './dto';
 import { calculatePagination } from '../../common/utils/index';
 import { promises as fs } from 'fs';
+import { existsSync } from 'fs';
 import * as path from 'path';
 import { randomUUID } from 'crypto';
 import { spawn } from 'child_process';
 import { diskStorage, StorageEngine } from 'multer';
 import { SettingsService } from '../settings/settings.service';
 import { MediaDurationService } from '../media/media-duration.service';
+import { assertUploadAllowed } from '../../common/security/upload-guard';
 
 const ATTACHMENT_MAX_SIZE_KEY = 'attachment.maxSizeMb';
 const DEFAULT_MAX_SIZE_MB = 10;
 const HARD_MAX_SIZE_MB = 200;
+const FFMPEG_CANDIDATES = ['/usr/bin/ffmpeg', '/usr/local/bin/ffmpeg', '/opt/homebrew/bin/ffmpeg'];
+function resolveFfmpegPath(): string {
+  const configured = String(process.env.FFMPEG_PATH ?? '').trim();
+  if (configured.startsWith('/') && existsSync(configured)) return configured;
+  for (const candidate of FFMPEG_CANDIDATES) {
+    if (existsSync(candidate)) return candidate;
+  }
+  return '/usr/bin/ffmpeg';
+}
 const SETTINGS_ATTACHMENT_TYPES = new Set([
   'BrandingBackground',
   'NotificationSound',
@@ -129,6 +140,7 @@ export class AttachmentsService {
       throw new BadRequestException('缺少关联实体类型或 ID');
     }
     try {
+      await assertUploadAllowed(file, relatedEntityType);
       await this.assertRelatedEntityAccess(
         user,
         relatedEntityType,
@@ -210,6 +222,9 @@ export class AttachmentsService {
       throw new BadRequestException('缺少关联实体类型或 ID');
     }
     try {
+      for (const file of files) {
+        await assertUploadAllowed(file, relatedEntityType);
+      }
       await this.assertRelatedEntityAccess(
         user,
         relatedEntityType,
@@ -353,7 +368,7 @@ export class AttachmentsService {
       await fs.mkdir(cacheDir, { recursive: true });
       await new Promise<void>((resolve, reject) => {
         const proc = spawn(
-          'ffmpeg',
+          resolveFfmpegPath(),
           ['-y', '-i', absolutePath, '-vn', '-ac', '1', '-ar', '44100', '-b:a', '96k', '-f', 'mp3', cachedPath],
           { stdio: 'ignore' },
         );

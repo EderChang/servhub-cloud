@@ -15,6 +15,13 @@ import {
 } from '../../api';
 import { formatDateTime } from '../../utils';
 
+/** 历史文档可能保存过 emoji 图标，界面统一过滤为系统文件图标，不展示 emoji */
+const PICTO_ICON = /\p{Extended_Pictographic}|\uFE0F|\u200D/u;
+const safeDocIcon = (icon?: string | null) => {
+  const text = (icon ?? '').trim();
+  return text && !PICTO_ICON.test(text) ? text : '';
+};
+
 const { Text } = Typography;
 
 interface DocLibraryProps {
@@ -197,10 +204,10 @@ export default function DocLibrary({
                 <div key={item.id} className="kb-card" onClick={() => onOpenDoc(item.id)}>
                   <div className="kb-card__title">
                     <span style={{ width: 18, textAlign: 'center' }}>
-                      {item.icon || <FileTextOutlined style={{ color: 'var(--servhub-muted-foreground)' }} />}
+                      {safeDocIcon(item.icon) || <FileTextOutlined style={{ color: 'var(--servhub-muted-foreground)' }} />}
                     </span>
                     <span style={{ overflow: 'hidden', textOverflow: 'ellipsis' }}>{item.title}</span>
-                    {item.isPinned && <StarFilled style={{ color: '#fdcd00', fontSize: 12 }} />}
+                    {item.isPinned && <StarFilled style={{ color: '#ffd000', fontSize: 12 }} />}
                   </div>
                   <div className="kb-card__excerpt">
                     {item.excerpt || <span style={{ opacity: 0.6 }}>暂无内容</span>}

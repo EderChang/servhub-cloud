@@ -144,7 +144,7 @@ export default function TicketDetail() {
   }, [id]);
 
   useEffect(() => {
-    load();
+    void load();
   }, [load]);
 
   useEffect(() => {
@@ -195,7 +195,7 @@ export default function TicketDetail() {
       );
       message.success('分配成功');
       setAssignModalOpen(false);
-      load();
+      void load();
     } catch (e) {
       const err = e as { message?: string };
       message.error(err?.message ?? '分配失败');
@@ -343,7 +343,7 @@ export default function TicketDetail() {
       await recordsApi.update('Ticket', id, { data: { status: newStatus } });
       message.success('状态已更新');
       setEditingStatus(false);
-      load();
+      void load();
     } catch (e) {
       const err = e as { message?: string };
       message.error(err?.message ?? '更新状态失败');
@@ -587,7 +587,7 @@ export default function TicketDetail() {
                       style={{ cursor: 'pointer', userSelect: 'none' }}
                       onClick={(e) => {
                         e.stopPropagation();
-                        handleStatusQuickChange(opt.value);
+                        void handleStatusQuickChange(opt.value);
                       }}
                     >
                       {opt.label}
@@ -852,7 +852,7 @@ export default function TicketDetail() {
             const res = await recordsApi.remind('Ticket', id!, remindReason || undefined);
             message.success(`已通知 ${res.notified} 人`);
             setRemindModalOpen(false);
-            load();
+            void load();
           } catch (e: any) {
             message.error(e?.message ?? '催办失败');
           } finally {

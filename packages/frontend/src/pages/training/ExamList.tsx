@@ -12,7 +12,6 @@ import {
 import { trainingApi, type TrainingExamListItem } from '../../api';
 import { formatDateTime } from './shared';
 import { ProjectTag, useTrainingProjects } from './project-scope';
-import PageHeader from '../../components/ui/PageHeader';
 
 export default function ExamList() {
   const navigate = useNavigate();
@@ -28,25 +27,19 @@ export default function ExamList() {
 
   return (
     <div style={{ maxWidth: 1100, margin: '0 auto' }}>
-      <PageHeader
-        title="认证考试"
-        hint="参加并通过认证考试可获得证书，成绩会计入培训档案。"
-        extra={
-          <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
-            <span style={{ color: '#8c8c8c', fontSize: 13 }}>项目：</span>
-            <Select
-              style={{ width: 200 }}
-              value={projectId ?? 'mine'}
-              onChange={(v) => setProjectId(v === 'mine' ? undefined : v)}
-              options={[
-                { value: 'mine', label: '我的项目范围' },
-                { value: 'shared', label: '全体客服通用' },
-                ...projects.map((p) => ({ value: p.id, label: `${p.name}（${p.code}）` })),
-              ]}
-            />
-          </div>
-        }
-      />
+      <div style={{ display: 'flex', justifyContent: 'flex-end', alignItems: 'center', gap: 8, marginBottom: 16 }}>
+        <span style={{ color: '#8c8c8c', fontSize: 13 }}>项目：</span>
+        <Select
+          style={{ width: 200 }}
+          value={projectId ?? 'mine'}
+          onChange={(v) => setProjectId(v === 'mine' ? undefined : v)}
+          options={[
+            { value: 'mine', label: '我的项目范围' },
+            { value: 'shared', label: '全体成员通用' },
+            ...projects.map((p) => ({ value: p.id, label: `${p.name}（${p.code}）` })),
+          ]}
+        />
+      </div>
       {exams.length === 0 && <Empty description="暂无可参加的考试" />}
       <Row gutter={[16, 16]}>
         {exams.map((e) => (

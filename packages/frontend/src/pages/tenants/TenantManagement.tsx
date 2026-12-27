@@ -54,7 +54,7 @@ import {
 } from '../../api';
 import { useAuthStore } from '../../stores/auth';
 
-const { Title, Text, Paragraph, Link: TypographyLink } = Typography;
+const { Text, Paragraph, Link: TypographyLink } = Typography;
 
 const PLAN_OPTIONS = [
   { value: 'trial', label: '试用' },
@@ -88,7 +88,6 @@ interface CreateFormValues {
   code: string;
   name: string;
   plan?: string;
-  seatsLimit?: number;
   expiresAt?: Dayjs | null;
   adminUsername?: string;
   adminPassword?: string;
@@ -97,7 +96,6 @@ interface CreateFormValues {
 
 interface SubFormValues {
   plan?: string;
-  seatsLimit?: number;
   status?: string;
   expiresAt?: Dayjs | null;
 }
@@ -285,7 +283,6 @@ export default function TenantManagement() {
           code: values.code.trim().toLowerCase(),
           name: values.name.trim(),
           plan: values.plan,
-          seatsLimit: values.seatsLimit,
           expiresAt: values.expiresAt ? values.expiresAt.toISOString() : undefined,
           adminUsername: values.adminUsername?.trim() || undefined,
           adminPassword: values.adminPassword || undefined,
@@ -356,7 +353,6 @@ export default function TenantManagement() {
       try {
         await tenantsApi.updateSubscription(subTarget.id, {
           plan: values.plan,
-          seatsLimit: values.seatsLimit,
           status: values.status,
           expiresAt: values.expiresAt
             ? values.expiresAt.toISOString()
@@ -428,30 +424,6 @@ export default function TenantManagement() {
           row.subscription ? PLAN_LABEL[row.subscription.plan] ?? row.subscription.plan : '—',
       },
       {
-        title: '席位用量',
-        key: 'seats',
-        width: 150,
-        render: (_: unknown, row: TenantSummary) => {
-          const limit = row.subscription?.seatsLimit ?? 0;
-          const used = row.activeUsers;
-          const percent = limit > 0 ? Math.min(100, Math.round((used / limit) * 100)) : 0;
-          return (
-            <Tooltip title={limit > 0 ? `${used} / ${limit}` : `${used}（不限席位）`}>
-              {limit > 0 ? (
-                <Progress
-                  percent={percent}
-                  size="small"
-                  status={used > limit ? 'exception' : percent >= 90 ? 'active' : 'normal'}
-                  format={() => `${used}/${limit}`}
-                />
-              ) : (
-                <Text>{used} / ∞</Text>
-              )}
-            </Tooltip>
-          );
-        },
-      },
-      {
         title: '订阅',
         key: 'sub',
         width: 96,
@@ -499,7 +471,6 @@ export default function TenantManagement() {
                 setSubTarget(row);
                 subForm.setFieldsValue({
                   plan: row.subscription?.plan,
-                  seatsLimit: row.subscription?.seatsLimit,
                   status: row.subscription?.status,
                   expiresAt: row.subscription?.expiresAt
                     ? dayjs(row.subscription.expiresAt)
@@ -630,32 +601,18 @@ export default function TenantManagement() {
     );
   }
 
-  const seatPercent =
-    runtime && runtime.seats.limit > 0
-      ? Math.min(100, Math.round((runtime.seats.used / runtime.seats.limit) * 100))
-      : 0;
-
   return (
     <div style={{ padding: 24, maxWidth: 1320, margin: '0 auto' }}>
       <div
         style={{
           display: 'flex',
-          justifyContent: 'space-between',
+          justifyContent: 'flex-end',
           alignItems: 'center',
           marginBottom: 20,
           gap: 16,
           flexWrap: 'wrap',
         }}
       >
-        <Space direction="vertical" size={2}>
-          <Title level={4} style={{ margin: 0 }}>
-            <ApartmentOutlined style={{ marginRight: 8 }} />
-            平台管理
-          </Title>
-          <Text type="secondary">
-            运行模式、租户开通、订阅席位与账号，全部在界面完成，无需改配置文件或登录服务器
-          </Text>
-        </Space>
         <Space>
           <Button icon={<ReloadOutlined />} onClick={load} loading={loading}>
             刷新
@@ -770,7 +727,7 @@ export default function TenantManagement() {
             type="info"
             showIcon
             message="当前为单租户模式，暂不能开通新租户"
-            description="切换到多租户并重启后，即可在此开通多个客户、分配席位与管理订阅。"
+            description="切换到多租户并重启后，即可在此开通多个客户与管理订阅。"
           />
         )}
       </Card>
@@ -778,7 +735,7 @@ export default function TenantManagement() {
       {/* 平台概览 */}
       <Card style={{ marginBottom: 16 }} loading={!overview && loading}>
         <Row gutter={[16, 16]}>
-          <Col xs={12} md={6}>
+          <Col xs={12} md={8}>
             <Statistic
               title="租户"
               value={overview?.tenants.total ?? 0}
@@ -790,27 +747,7 @@ export default function TenantManagement() {
               prefix={<ApartmentOutlined />}
             />
           </Col>
-          <Col xs={12} md={6}>
-            <Statistic
-              title="席位用量"
-              value={runtime?.seats.used ?? 0}
-              suffix={
-                <Text type="secondary" style={{ fontSize: 12 }}>
-                  / {runtime?.seats.limit ? formatNumber(runtime.seats.limit) : '不限'}
-                </Text>
-              }
-              prefix={<TeamOutlined />}
-            />
-            {runtime && runtime.seats.limit > 0 && (
-              <Progress percent={seatPercent} size="small" showInfo={false} />
-            )}
-            {(runtime?.seats.platformAccounts ?? 0) > 0 && (
-              <Text type="secondary" style={{ fontSize: 11, display: 'block' }}>
-                仅统计租户席位，主租户 {runtime?.seats.platformAccounts} 个账号不占席位
-              </Text>
-            )}
-          </Col>
-          <Col xs={12} md={6}>
+          <Col xs={12} md={8}>
             <Statistic
               title="账号总数"
               value={overview?.users.total ?? 0}
@@ -822,7 +759,7 @@ export default function TenantManagement() {
               </Text>
             )}
           </Col>
-          <Col xs={12} md={6}>
+          <Col xs={12} md={8}>
             <Statistic
               title="数据规模"
               value={overview?.data.biRecords ?? 0}
@@ -869,88 +806,6 @@ export default function TenantManagement() {
                     ),
                   }}
                 />
-              ),
-            },
-            {
-              key: 'seats',
-              label: '席位与套餐',
-              children: overview ? (
-                <Table
-                  rowKey="tenantId"
-                  size="middle"
-                  pagination={false}
-                  dataSource={overview.seats.byTenant}
-                  columns={[
-                    {
-                      title: '租户',
-                      key: 'name',
-                      render: (_: unknown, row) => (
-                        <Space direction="vertical" size={0}>
-                          <Text strong>{row.name}</Text>
-                          <Text type="secondary" style={{ fontSize: 12 }}>
-                            {row.code}
-                          </Text>
-                        </Space>
-                      ),
-                    },
-                    {
-                      title: '套餐',
-                      dataIndex: 'plan',
-                      width: 100,
-                      render: (v: string) => PLAN_LABEL[v] ?? v,
-                    },
-                    {
-                      title: '席位使用',
-                      key: 'seats',
-                      render: (_: unknown, row) => {
-                        const percent =
-                          row.limit > 0 ? Math.min(100, Math.round((row.used / row.limit) * 100)) : 0;
-                        return (
-                          <Space style={{ width: '100%' }}>
-                            <Progress
-                              percent={percent}
-                              size="small"
-                              style={{ width: 220 }}
-                              status={row.used > row.limit ? 'exception' : 'normal'}
-                              format={() => `${row.used} / ${row.limit || '∞'}`}
-                            />
-                            {row.limit > 0 && row.used >= row.limit && (
-                              <Tag color="red">已满</Tag>
-                            )}
-                          </Space>
-                        );
-                      },
-                    },
-                    {
-                      title: '操作',
-                      key: 'action',
-                      width: 120,
-                      render: (_: unknown, row) => (
-                        <Button
-                          size="small"
-                          type="link"
-                          onClick={() => {
-                            const target = rows.find((r) => r.id === row.tenantId);
-                            if (!target) return;
-                            setSubTarget(target);
-                            subForm.setFieldsValue({
-                              plan: target.subscription?.plan,
-                              seatsLimit: target.subscription?.seatsLimit,
-                              status: target.subscription?.status,
-                              expiresAt: target.subscription?.expiresAt
-                                ? dayjs(target.subscription.expiresAt)
-                                : null,
-                            });
-                          }}
-                        >
-                          调整席位
-                        </Button>
-                      ),
-                    },
-                  ]}
-                />
-              ) : (
-                <Empty />
               ),
             },
             {
@@ -1016,7 +871,7 @@ export default function TenantManagement() {
           form={createForm}
           layout="vertical"
           onFinish={handleCreate}
-          initialValues={{ plan: 'trial', seatsLimit: 10 }}
+          initialValues={{ plan: 'trial' }}
         >
           <Form.Item
             name="code"
@@ -1037,14 +892,11 @@ export default function TenantManagement() {
             label="租户名称"
             rules={[{ required: true, message: '请输入租户名称' }]}
           >
-            <Input placeholder="例如 某某客服外包公司" allowClear />
+            <Input placeholder="例如 某某项目管理公司" allowClear />
           </Form.Item>
           <Space size={16} style={{ display: 'flex' }}>
             <Form.Item name="plan" label="套餐" style={{ minWidth: 140 }}>
               <Select options={PLAN_OPTIONS} />
-            </Form.Item>
-            <Form.Item name="seatsLimit" label="席位上限" style={{ minWidth: 120 }}>
-              <InputNumber min={0} precision={0} style={{ width: '100%' }} placeholder="0 = 不限" />
             </Form.Item>
             <Form.Item name="expiresAt" label="到期时间" style={{ flex: 1 }}>
               <DatePicker style={{ width: '100%' }} placeholder="留空 = 长期" />
@@ -1085,9 +937,6 @@ export default function TenantManagement() {
         <Form form={subForm} layout="vertical" onFinish={handleSaveSubscription}>
           <Form.Item name="plan" label="套餐">
             <Select options={PLAN_OPTIONS} />
-          </Form.Item>
-          <Form.Item name="seatsLimit" label="席位上限" extra="有效坐席数（不含停用账号）；0 = 不限">
-            <InputNumber min={0} precision={0} style={{ width: '100%' }} placeholder="0 = 不限" />
           </Form.Item>
           <Form.Item name="status" label="订阅状态">
             <Select
@@ -1138,9 +987,6 @@ export default function TenantManagement() {
               <Descriptions.Item label="套餐">
                 {detail.subscription ? PLAN_LABEL[detail.subscription.plan] ?? detail.subscription.plan : '—'}
               </Descriptions.Item>
-              <Descriptions.Item label="席位">
-                {detail.stats.activeUsers} / {detail.subscription?.seatsLimit || '∞'}
-              </Descriptions.Item>
               <Descriptions.Item label="到期时间">
                 {detail.subscription?.expiresAt
                   ? dayjs(detail.subscription.expiresAt).format('YYYY-MM-DD')
@@ -1186,7 +1032,6 @@ export default function TenantManagement() {
                   setSubTarget(target);
                   subForm.setFieldsValue({
                     plan: target.subscription?.plan,
-                    seatsLimit: target.subscription?.seatsLimit,
                     status: target.subscription?.status,
                     expiresAt: target.subscription?.expiresAt
                       ? dayjs(target.subscription.expiresAt)
@@ -1194,7 +1039,7 @@ export default function TenantManagement() {
                   });
                 }}
               >
-                调整订阅与席位
+                调整订阅
               </Button>
               <Button icon={<KeyOutlined />} onClick={() => {
                 const target = rows.find((r) => r.id === detail.id);
@@ -1266,7 +1111,7 @@ export default function TenantManagement() {
                 background: 'var(--ant-color-fill-quaternary, #f5f5f5)',
                 borderRadius: 8,
                 padding: '14px 16px',
-                fontFamily: 'ui-monospace, monospace',
+                fontFamily: 'inherit',
               }}
             >
               <Paragraph style={{ margin: 0, fontSize: 13 }}>

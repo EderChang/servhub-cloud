@@ -34,8 +34,8 @@ const BUILTIN_DASHBOARD_DEFINITIONS = [
   },
   {
     key: 'service',
-    name: '客服看板',
-    description: '客服服务与转化指标',
+    name: '成员看板',
+    description: '成员服务与转化指标',
     icon: 'customer-service',
     color: '#52c41a',
     primaryMetric: 'orders',

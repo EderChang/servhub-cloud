@@ -29,11 +29,13 @@ import { LayoutFormRenderer, getDefaultLayout, getLayoutPanels } from '../../com
 import AttachmentPanel, {
   type AttachmentPanelHandle,
 } from '../../components/AttachmentPanel';
-import OcrRecognitionPanel, {
-  type FieldPatch,
-  EXPRESS_OPTIONS,
-  PLATFORM_OPTIONS,
-} from '../../components/OcrRecognitionPanel';
+import OcrRecognitionPanel, { type FieldPatch } from '../../components/OcrRecognitionPanel';
+import {
+  OCR_ENUM_OPTIONS,
+  OCR_RESULT_KEYS,
+  OCR_RESULT_LABELS,
+  type OcrResultKey,
+} from '../../constants/ocr';
 import {
   attachmentsApi,
   entitiesApi,
@@ -42,7 +44,6 @@ import {
   type DynamicRecord,
   type EntityDef,
   type FieldDef,
-  type OcrFieldMappingConfig,
   type Team,
 } from '../../api';
 import { useAuthStore } from '../../stores/auth';
@@ -65,36 +66,7 @@ function getTeamMembers(teams: Team[], teamId?: string): Assignee[] {
     .filter(Boolean) as Assignee[];
 }
 
-const { Text, Title } = Typography;
-
-type OcrResultKey = keyof FieldPatch;
-
-const OCR_RESULT_KEYS: OcrResultKey[] = [
-  'orderNumber',
-  'trackingNumber',
-  'expressCompany',
-  'sku',
-  'platform',
-  'rawText',
-];
-
-const OCR_RESULT_LABELS: Record<OcrResultKey, string> = {
-  orderNumber: '订单号',
-  trackingNumber: '运单号',
-  expressCompany: '快递公司',
-  sku: '商品 SKU',
-  platform: '订单平台',
-  rawText: '原始识别文本',
-};
-
-const DEFAULT_OCR_FIELD_MAPPING: OcrFieldMappingConfig = {
-  orderNumber: 'orderNumber',
-  trackingNumber: 'trackingNumber',
-  expressCompany: 'expressCompany',
-  sku: 'sku',
-  platform: 'platform',
-  rawText: null,
-};
+const { Text } = Typography;
 
 export default function TicketEdit() {
   const { id } = useParams<{ id: string }>();
@@ -182,7 +154,7 @@ export default function TicketEdit() {
   }, [id, form, canAssign]);
 
   useEffect(() => {
-    load();
+    void load();
   }, [load]);
 
   const availableSyncEntities = useMemo(
@@ -214,18 +186,19 @@ export default function TicketEdit() {
     Record<OcrResultKey, string | undefined>
   >(() => {
     const configured = entity?.options?.ocrFieldMapping;
-    const mapping = configured ?? DEFAULT_OCR_FIELD_MAPPING;
-    return OCR_RESULT_KEYS.reduce(
-      (result, key) => {
-        const target = mapping?.[key];
-        result[key] =
-          typeof target === 'string' && target.trim()
-            ? target.trim()
-            : undefined;
-        return result;
-      },
-      {} as Record<OcrResultKey, string | undefined>,
-    );
+    const mapping = {} as Record<OcrResultKey, string | undefined>;
+    for (const key of OCR_RESULT_KEYS) {
+      let target: string | null | undefined;
+      if (configured && Object.prototype.hasOwnProperty.call(configured, key)) {
+        // 已显式配置（含显式留空）以配置为准
+        target = configured[key];
+      } else if (key !== 'rawText') {
+        // 未配置时自动匹配与预置字段同名的工单字段（旧版默认映射行为一致）
+        target = entity?.fields?.some((field) => field.name === key) ? key : undefined;
+      }
+      mapping[key] = typeof target === 'string' && target.trim() ? target.trim() : undefined;
+    }
+    return mapping;
   }, [entity]);
 
   const handleApplyOcr = useCallback(
@@ -235,7 +208,7 @@ export default function TicketEdit() {
 
       for (const key of OCR_RESULT_KEYS) {
         const value = patch[key];
-        if (value === undefined || value === '') continue;
+        if (typeof value !== 'string' || value === '') continue;
 
         const targetName = ocrFieldMapping[key];
         if (!targetName) continue;
@@ -248,12 +221,7 @@ export default function TicketEdit() {
           continue;
         }
 
-        const sourceOptions =
-          key === 'expressCompany'
-            ? EXPRESS_OPTIONS
-            : key === 'platform'
-              ? PLATFORM_OPTIONS
-              : [];
+        const sourceOptions = OCR_ENUM_OPTIONS[key] ?? [];
         const sourceLabel = sourceOptions.find(
           (option) => option.value === value,
         )?.label;
@@ -278,6 +246,17 @@ export default function TicketEdit() {
         mappedPatch[targetName] = sourceLabel || value;
       }
 
+      // 自定义 OCR 规则：fieldKey 直接作为目标字段名回填
+      for (const [fieldName, value] of Object.entries(patch.customFields ?? {})) {
+        if (!value) continue;
+        const targetField = entity?.fields.find((field) => field.name === fieldName);
+        if (!targetField) {
+          skipped.push(`${fieldName}（目标字段不存在）`);
+          continue;
+        }
+        mappedPatch[fieldName] = value;
+      }
+
       if (Object.keys(mappedPatch).length === 0) {
         message.warning('OCR识别结果未配置可用的目标字段映射');
         return false;
@@ -292,17 +271,6 @@ export default function TicketEdit() {
     [entity, form, ocrFieldMapping],
   );
 
-  const getOcrCurrentValue = useCallback(
-    (key: OcrResultKey): string | undefined => {
-      const targetName = ocrFieldMapping[key];
-      if (!targetName) return undefined;
-      const value = watchedValues[targetName];
-      if (value === undefined || value === null) return undefined;
-      return typeof value === 'string' ? value : String(value);
-    },
-    [ocrFieldMapping, watchedValues],
-  );
-
   useEffect(() => {
     let cancelled = false;
     const linkEntityNames = new Set<string>();
@@ -314,7 +282,7 @@ export default function TicketEdit() {
         linkEntityNames.add(field.options.linkEntity);
       }
     }
-    Promise.all(
+    void Promise.all(
       Array.from(linkEntityNames).map(async (linkEntityName) => {
         try {
           const response = await recordsApi.list(linkEntityName, {
@@ -621,15 +589,8 @@ export default function TicketEdit() {
   };
 
   return (
-    <div style={{ maxWidth: 1280, margin: '0 auto' }}>
-      <div
-        style={{
-          display: 'flex',
-          alignItems: 'flex-start',
-          gap: 12,
-          marginBottom: 16,
-        }}
-      >
+    <div style={{ maxWidth: 1280, margin: '0 auto', paddingBottom: 24 }}>
+      <div style={{ display: 'flex', alignItems: 'center', marginBottom: 16 }}>
         <Tooltip title="返回工单列表">
           <Button
             aria-label="返回工单列表"
@@ -637,28 +598,11 @@ export default function TicketEdit() {
             onClick={handleCancel}
           />
         </Tooltip>
-        <div>
-          <Title level={3} style={{ margin: 0, fontSize: 24 }}>
-            {isEdit ? '编辑工单' : '创建工单'}
-          </Title>
-          <Text type="secondary">
-            {isEdit ? '更新问题信息与处理进度' : '记录问题信息并安排后续处理'}
-          </Text>
-        </div>
       </div>
 
       <Form form={form} layout="vertical" onFinish={handleSave}>
         <div style={{ marginBottom: 16 }}>
-          <OcrRecognitionPanel
-            onApply={handleApplyOcr}
-            currentValues={{
-              orderNumber: getOcrCurrentValue('orderNumber'),
-              trackingNumber: getOcrCurrentValue('trackingNumber'),
-              expressCompany: getOcrCurrentValue('expressCompany'),
-              sku: getOcrCurrentValue('sku'),
-              platform: getOcrCurrentValue('platform'),
-            }}
-          />
+          <OcrRecognitionPanel onApply={handleApplyOcr} />
         </div>
         <Row gutter={[16, 16]} align="top">
           <Col xs={24} md={showSidebar ? 24 - sidebarWidth : 24}>
@@ -1050,18 +994,13 @@ export default function TicketEdit() {
 
         <div
           style={{
-            position: 'sticky',
-            bottom: 0,
-            zIndex: 9,
             display: 'flex',
             justifyContent: 'flex-end',
-            padding: '12px 0',
-            marginTop: 4,
-            background: 'var(--servhub-fill)',
-            borderTop: '1px solid var(--servhub-divider)',
+            padding: '12px 88px 4px 0',
+            marginTop: 12,
           }}
         >
-          <Space>
+          <Space size={12}>
             <Button icon={<CloseOutlined />} onClick={handleCancel}>
               取消
             </Button>

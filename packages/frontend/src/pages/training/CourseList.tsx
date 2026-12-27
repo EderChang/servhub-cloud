@@ -12,7 +12,6 @@ import { LEVEL_NAMES } from './shared';
 import { CourseIcon } from './course-icons';
 import { COURSE_COVER_ASPECT } from './cover-crop';
 import CoverImage from './CoverImage';
-import PageHeader from '../../components/ui/PageHeader';
 
 /** 卡片背景图地址：附件 ID → 公开读取地址（按图片真实 MIME 输出） */
 export function coverUrl(attachmentId?: string | null): string | null {
@@ -66,11 +65,9 @@ export default function CourseList() {
 
   return (
     <div>
-      <PageHeader
-        title="课程中心"
-        hint="按分类浏览培训课程；报名制课程需先报名，开放报名的课程点击即可开始学习。"
-        extra={<Segmented options={categories} value={category} onChange={(v) => setCategory(v as string)} />}
-      />
+      <div style={{ display: 'flex', justifyContent: 'flex-end', marginBottom: 16 }}>
+        <Segmented options={categories} value={category} onChange={(v) => setCategory(v as string)} />
+      </div>
       {filtered.length === 0 && <Empty description="暂无课程" />}
       <Row gutter={[16, 16]}>
         {filtered.map((c) => {
@@ -168,7 +165,7 @@ export default function CourseList() {
                         block
                         loading={busyId === c.id}
                         icon={c.enrollmentStatus === 'pending' ? <ClockCircleOutlined /> : <CheckCircleOutlined />}
-                        onClick={(e) => { e.stopPropagation(); handleEnroll(c); }}
+                        onClick={(e) => { e.stopPropagation(); void handleEnroll(c); }}
                       >
                         {c.enrollmentStatus === 'pending' ? '审核中（点击取消）'
                           : c.enrollmentStatus === 'rejected' ? '重新报名'

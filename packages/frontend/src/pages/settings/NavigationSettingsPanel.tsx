@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { useNavigate } from 'react-router-dom';
 import { Alert,
   Button,
   Col,
@@ -38,6 +39,7 @@ import {
 import { UploadTaskList, useUploadTasks } from '../../components/UploadProgress';
 import {
   attachmentsApi,
+  licenseApi,
   rolesApi,
   settingsApi,
   type IframeImportResult,
@@ -52,6 +54,7 @@ import {
 } from '../../navigation/config';
 import GroupManagementPanel from './GroupManagementPanel';
 import ServhubSelect from '../../components/ServhubSelect';
+import HelpTip from '../../components/HelpTip';
 
 const { Text, Title } = Typography;
 
@@ -116,6 +119,8 @@ export default function NavigationSettingsPanel() {
   const iframeDragTargetRef = useRef<string | null>(null);
   const [iframeForm] = Form.useForm<IframePageSetting>();
   // iframe 页面 Excel 批量导入
+  const navigate = useNavigate();
+  const [oemLocked, setOemLocked] = useState(false);
   const [iframeImporting, setIframeImporting] = useState(false);
   const [iframeImportResult, setIframeImportResult] = useState<IframeImportResult | null>(null);
   const [announcementText, setAnnouncementText] = useState('');
@@ -143,6 +148,10 @@ export default function NavigationSettingsPanel() {
 
   useEffect(() => {
     void load();
+    void licenseApi
+      .getStatus()
+      .then((status) => setOemLocked(status.oemAllowed === false || status.edition === 'free'))
+      .catch(() => setOemLocked(false));
     void rolesApi.list({ page: 1, pageSize: 100 })
       .then((result) => {
         setRoleOptions(
@@ -684,6 +693,19 @@ export default function NavigationSettingsPanel() {
 
   const layoutContent = (
     <Space direction="vertical" size={24} style={{ width: '100%' }}>
+      {oemLocked && (
+        <Alert
+          type="info"
+          showIcon
+          message="免费版不支持 OEM 贴牌"
+          description="品牌标题（展开/折叠标题）、浏览器标签页名称、登录页主副标题、登录按钮文字、页脚版权与 Logo/背景图等品牌外观固定为系统默认；激活商业授权后可自由自定义。菜单名称、排序、可见性与公告仍可正常修改。"
+          action={
+            <Button type="link" size="small" onClick={() => navigate('/activate')}>
+              去激活
+            </Button>
+          }
+        />
+      )}
       <section>
           <div
             style={{
@@ -719,6 +741,7 @@ export default function NavigationSettingsPanel() {
               <Text type="secondary">展开标题</Text>
               <Input
                 value={config.brandTitle}
+                disabled={oemLocked}
                 maxLength={40}
                 onChange={(event) =>
                   setConfig((current) => ({
@@ -732,6 +755,7 @@ export default function NavigationSettingsPanel() {
               <Text type="secondary">浏览器标签页名称</Text>
               <Input
                 value={config.browserTitle}
+                disabled={oemLocked}
                 maxLength={100}
                 placeholder="例如：XX 工作台"
                 onChange={(event) =>
@@ -746,6 +770,7 @@ export default function NavigationSettingsPanel() {
               <Text type="secondary">折叠标题</Text>
               <Input
                 value={config.collapsedTitle}
+                disabled={oemLocked}
                 maxLength={10}
                 onChange={(event) =>
                   setConfig((current) => ({
@@ -803,6 +828,7 @@ export default function NavigationSettingsPanel() {
                   accept="image/png,image/jpeg,image/webp,image/svg+xml"
                   maxCount={1}
                   showUploadList={false}
+                  disabled={oemLocked}
                   beforeUpload={(file) => {
                     void uploadBrandingImage('logoUrl', '页眉 Logo', file);
                     return Upload.LIST_IGNORE;
@@ -825,6 +851,7 @@ export default function NavigationSettingsPanel() {
                   accept="image/png,image/jpeg,image/webp,image/svg+xml"
                   maxCount={1}
                   showUploadList={false}
+                  disabled={oemLocked}
                   beforeUpload={(file) => {
                     void uploadBrandingImage('logoDarkUrl', '深色 Logo', file);
                     return Upload.LIST_IGNORE;
@@ -847,6 +874,7 @@ export default function NavigationSettingsPanel() {
               <InputNumber
                 min={20}
                 max={80}
+                disabled={oemLocked}
                 value={config.logoSize}
                 onChange={(value) =>
                   setConfig((current) => ({
@@ -867,6 +895,7 @@ export default function NavigationSettingsPanel() {
                   accept="image/png,image/jpeg,image/webp,image/svg+xml,image/x-icon"
                   maxCount={1}
                   showUploadList={false}
+                  disabled={oemLocked}
                   beforeUpload={(file) => {
                     void uploadBrandingImage('faviconUrl', '标签页图标', file, 512 * 1024);
                     return Upload.LIST_IGNORE;
@@ -907,8 +936,9 @@ export default function NavigationSettingsPanel() {
               <Text type="secondary">登录页副标题</Text>
               <Input
                 value={config.loginSubtitle}
+                disabled={oemLocked}
                 maxLength={100}
-                placeholder="一站式客服与工单数字化管理平台"
+                placeholder="一站式项目管理与团队协作平台"
                 onChange={(event) =>
                   setConfig((current) => ({
                     ...current,
@@ -921,6 +951,7 @@ export default function NavigationSettingsPanel() {
               <Text type="secondary">登录按钮文字</Text>
               <Input
                 value={config.loginButtonText}
+                disabled={oemLocked}
                 maxLength={20}
                 placeholder="登录"
                 onChange={(event) =>
@@ -955,6 +986,7 @@ export default function NavigationSettingsPanel() {
                   accept="image/png,image/jpeg,image/webp,video/mp4,video/webm,video/ogg"
                   maxCount={1}
                   showUploadList={false}
+                  disabled={oemLocked}
                   beforeUpload={(file) => {
                     void uploadLoginBackground(file);
                     return Upload.LIST_IGNORE;
@@ -998,6 +1030,7 @@ export default function NavigationSettingsPanel() {
               <Text type="secondary">版权文字</Text>
               <Input
                 value={config.copyright}
+                disabled={oemLocked}
                 maxLength={200}
                 placeholder="例如：© 2026 ServHub. All rights reserved."
                 onChange={(event) =>
@@ -1096,10 +1129,10 @@ export default function NavigationSettingsPanel() {
             }}
           >
             <div>
-              <Title level={5} style={{ margin: 0 }}>
+              <Title level={5} style={{ margin: 0, display: 'inline-flex', alignItems: 'center' }}>
                 iframe 页面
+                <HelpTip title="可直接访问、按角色开放，并支持拖动排序。普通模式直接 iframe 嵌入；目标网站拒绝 iframe 时可在页面设置中开启兼容模式，页面仍在当前系统内显示。" />
               </Title>
-              <Text type="secondary">可直接访问、按角色开放，并支持拖动排序。</Text>
             </div>
             <Space size={8} wrap>
               <Button icon={<DownloadOutlined />} onClick={() => void downloadIframeTemplate()}>
@@ -1127,12 +1160,6 @@ export default function NavigationSettingsPanel() {
               </Button>
             </Space>
           </div>
-          <Alert
-            type="info"
-            showIcon
-            message="普通模式直接 iframe 嵌入；目标网站拒绝 iframe 时可在页面设置中开启兼容模式，页面仍在当前系统内显示。"
-            style={{ marginBottom: 12 }}
-          />
           <Table
             rowKey="key"
             columns={iframeColumns}

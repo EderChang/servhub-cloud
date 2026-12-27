@@ -731,7 +731,7 @@ html[data-scheme='original'] .ant-segmented-item-selected {
 /* 结构层与表格单元格不做背景色过渡：亮暗切换 / 悬停时各层同步换色，
    不会出现「表头已变、表体还在半路」的中间态，也不再有大块渐变闪动。
    仅关闭结构件的 transition；Segmented 的位移滑块不在列表内，动画照常。
-   ⚠️ .servhub-sider 必须留在列表外：它的 inline transition（折叠宽度动画
+   注意： .servhub-sider 必须留在列表外：它的 inline transition（折叠宽度动画
    180ms + menuReady 淡入）被 !important 覆盖成 none 后，AntD Sider 折叠
    会从 220px 瞬跳到 80px，观感就是「切换/折叠卡顿」。 */
 html[data-scheme='original'] :is(

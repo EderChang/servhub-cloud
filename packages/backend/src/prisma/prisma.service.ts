@@ -7,6 +7,13 @@ import { Prisma, PrismaClient } from '@prisma/client';
 // "Nest can't resolve dependencies of the TenantMiddleware (?)"。
 import { currentTenantStore, runAsPlatform } from '../common/tenant/tenant-context';
 import {
+  computeScalarChanges,
+  currentAuditChangeContext,
+  recordAuditChange,
+  scalarSnapshot,
+  summarizeWhere,
+} from '../common/audit/audit-change-context';
+import {
   DEFAULT_TENANT_ID,
   getDeployMode,
   isMultiTenant,
@@ -42,6 +49,86 @@ export class PrismaService extends PrismaClient implements OnModuleInit, OnModul
       log: process.env.NODE_ENV === 'development' ? ['warn', 'error'] : ['error'],
     });
     this.installTenantMiddleware();
+    this.installAuditChangeMiddleware();
+  }
+
+  /**
+   * 操作审计的字段级变更捕获中间件。
+   * 仅当请求处于 OperationAuditInterceptor 创建的审计上下文中才生效：
+   *  - update / delete / upsert：先查变更前快照，执行后与结果（变更后）对比，记录发生变化的字段；
+   *  - updateMany / deleteMany：记录命中条数、where 摘要（删除批量附带首条快照变化）；
+   *  - 快照只取标量字段并脱敏（密码 / 令牌等打码），不记录关联对象与二进制内容。
+   * 捕获失败静默忽略，绝不影响主业务；next(params) 的业务异常原样抛出。
+   */
+  private installAuditChangeMiddleware(): void {
+    const CAPTURE_ACTIONS = new Set(['update', 'updateMany', 'upsert', 'delete', 'deleteMany']);
+    // 审计表自身、考勤会话心跳类高频表不捕获字段变更
+    const SKIP_MODELS = new Set(['HrmsOperationAudit', 'HrmsAttendanceSession']);
+
+    this.$use(async (params, next) => {
+      const ctx = currentAuditChangeContext();
+      if (!ctx || !params.model || !CAPTURE_ACTIONS.has(params.action) || SKIP_MODELS.has(params.model)) {
+        return next(params);
+      }
+      const model = params.model;
+      const action = params.action;
+      const args = (params.args as Record<string, any>) ?? {};
+      const delegate = (this as unknown as Record<string, any>)[
+        model.charAt(0).toLowerCase() + model.slice(1)
+      ];
+
+      // 1) 变更前快照：在业务更新之前读取；查询本身不进入捕获动作，不会递归
+      let beforeRow: unknown = null;
+      if (delegate && args.where) {
+        try {
+          beforeRow = await delegate.findFirst({ where: args.where });
+        } catch {
+          beforeRow = null;
+        }
+      }
+
+      // 2) 执行业务操作：异常直接向外抛出，由调用方 / 拦截器处理
+      const result = await next(params);
+
+      // 3) 变更后快照与差异计算
+      try {
+        if (!delegate || !args.where) return result;
+        if (action === 'update' || action === 'delete' || action === 'upsert') {
+          // upsert 且此前不存在 = 新增，不作为「变更」记录（新增由请求审计主体体现）
+          if (action === 'upsert' && !beforeRow) return result;
+          // 带 select 的更新返回不完整行，需重新读取完整记录再做差异对比
+          let afterRow: unknown = result;
+          if (action !== 'delete' && args.select) {
+            afterRow = await delegate.findFirst({ where: args.where }).catch(() => result);
+          }
+          const before = scalarSnapshot(beforeRow);
+          const after = action === 'delete' ? null : scalarSnapshot(afterRow);
+          const changes = computeScalarChanges(before, after);
+          if (changes.length) {
+            recordAuditChange({ model, action, where: summarizeWhere(args.where), changes });
+          }
+        } else {
+          const count = typeof (result as { count?: number })?.count === 'number'
+            ? (result as { count: number }).count
+            : undefined;
+          if (count !== 0) {
+            const changes = action === 'deleteMany'
+              ? computeScalarChanges(scalarSnapshot(beforeRow), null)
+              : undefined;
+            recordAuditChange({
+              model,
+              action,
+              count,
+              where: summarizeWhere(args.where),
+              ...(changes && changes.length ? { changes } : {}),
+            });
+          }
+        }
+      } catch {
+        // 审计信息缺失不影响主流程
+      }
+      return result;
+    });
   }
 
   /**

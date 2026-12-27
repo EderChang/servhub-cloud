@@ -121,7 +121,7 @@ export default function RecordEdit() {
   }, [entityName, id, isEdit, form, canAssign]);
 
   useEffect(() => {
-    load();
+    void load();
   }, [load]);
 
   useEffect(() => {

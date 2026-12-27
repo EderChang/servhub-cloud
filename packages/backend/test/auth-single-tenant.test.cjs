@@ -4,93 +4,61 @@ const argon2 = require('argon2');
 const { AuthService } = require('../dist/modules/auth/auth.service');
 const { resetDeployModeCache } = require('../dist/common/tenant/tenant.types');
 
-/** 极简 where 匹配器：覆盖本用例用到的等值 / null / AND / OR / not 条件 */
-function matchWhere(row, where) {
-  if (!where) return true;
-  for (const [key, cond] of Object.entries(where)) {
-    if (key === 'AND') {
-      if (!cond.every((sub) => matchWhere(row, sub))) return false;
-      continue;
-    }
-    if (key === 'OR') {
-      if (!cond.some((sub) => matchWhere(row, sub))) return false;
-      continue;
-    }
-    if (cond === null) {
-      if (row[key] !== null && row[key] !== undefined) return false;
-      continue;
-    }
-    if (typeof cond === 'object') {
-      if ('not' in cond) {
-        if (cond.not === null) {
-          if (row[key] === null || row[key] === undefined) return false;
-          continue;
-        }
-        if (row[key] === cond.not) return false;
-        continue;
-      }
-      throw new Error('测试匹配器不支持的条件: ' + JSON.stringify(cond));
-    }
-    if (row[key] !== cond) return false;
-  }
-  return true;
-}
-
-function makeService(rows) {
-  const prisma = {
-    user: {
-      findFirst: async ({ where }) => rows.find((row) => matchWhere(row, where)) ?? null,
-      findMany: async ({ where }) => rows.filter((row) => matchWhere(row, where)),
-    },
-  };
-  return new AuthService(prisma, null, null, null);
-}
-
-test('single 模式：残留其他租户同名 admin 时，登录只命中 _default 账号', async () => {
-  process.env.DEPLOY_MODE = 'single';
-  resetDeployModeCache();
-  const rows = [
-    // 故意把其他租户的同名账号排在前面，模拟 findFirst 先命中残留账号的场景
-    { id: 'trae-admin', username: 'admin', tenantId: 'trae-tenant', deletedAt: null, passwordHash: await argon2.hash('trae-pass'), roles: [] },
-    { id: 'default-admin', username: 'admin', tenantId: '_default', deletedAt: null, passwordHash: await argon2.hash('default-pass'), roles: [] },
-  ];
-  const service = makeService(rows);
-
-  const hit = await service.findLoginUser('admin', 'default-pass', false);
-  assert.equal(hit?.id, 'default-admin');
-
-  // 其他租户账号的密码在 single 模式下不应能登录
-  const miss = await service.findLoginUser('admin', 'trae-pass', false);
-  assert.equal(miss, null);
-});
-
-test('single 模式：tenantId 为 null 的历史账号仍可登录', async () => {
-  process.env.DEPLOY_MODE = 'single';
-  resetDeployModeCache();
-  const rows = [
-    { id: 'trae-admin', username: 'admin', tenantId: 'trae-tenant', deletedAt: null, passwordHash: await argon2.hash('trae-pass'), roles: [] },
-    { id: 'legacy-admin', username: 'admin', tenantId: null, deletedAt: null, passwordHash: await argon2.hash('legacy-pass'), roles: [] },
-  ];
-  const service = makeService(rows);
-  const hit = await service.findLoginUser('admin', 'legacy-pass', false);
-  assert.equal(hit?.id, 'legacy-admin');
-});
-
-test('single 模式：忘记密码按账号查用户时同样限定 _default', async () => {
-  process.env.DEPLOY_MODE = 'single';
-  resetDeployModeCache();
-  const seen = [];
+/**
+ * 认证登录回归：多租户用户名全局唯一后，登录与找回密码均按用户名/邮箱全局定位，
+ * 不再依赖登录页填写租户名称，也不再附加租户过滤条件。
+ * （原「single 模式下同名账号只命中 _default」的旧断言随全局唯一规则下线。）
+ */
+function makeService(rows, seen = []) {
   const prisma = {
     user: {
       findFirst: async ({ where }) => {
         seen.push(where);
-        return null;
+        return rows.find((row) => {
+          if (where.deletedAt === null && row.deletedAt != null) return false;
+          if (where.username !== undefined && row.username !== where.username) return false;
+          if (where.OR && !where.OR.some((sub) => (sub.username && row.username === sub.username) || (sub.email && row.email === sub.email))) return false;
+          return true;
+        }) ?? null;
       },
     },
   };
   const twoFactor = { isEmailDeliveryReady: async () => false, sendEmailCode: async () => {} };
-  const service = new AuthService(prisma, null, null, twoFactor);
+  return { service: new AuthService(prisma, null, null, twoFactor), seen };
+}
+
+test('用户名全局唯一：登录按用户名跨租户定位，不附加租户过滤', async () => {
+  process.env.DEPLOY_MODE = 'single';
+  resetDeployModeCache();
+  const rows = [
+    { id: 'u-tenant-a', username: 'zhangwenchao', email: 'a@test.local', tenantId: 'tenant-a', deletedAt: null, passwordHash: await argon2.hash('Pass@2026!'), roles: [] },
+  ];
+  const { service, seen } = makeService(rows);
+  const hit = await service.findLoginUser('zhangwenchao', 'Pass@2026!');
+  assert.equal(hit?.id, 'u-tenant-a');
+  assert.deepEqual(seen[0], { username: 'zhangwenchao', deletedAt: null });
+});
+
+test('密码错误或已软删除账号不能登录', async () => {
+  process.env.DEPLOY_MODE = 'multi';
+  resetDeployModeCache();
+  const rows = [
+    { id: 'active', username: 'zhangwenchao', tenantId: 'tenant-a', deletedAt: null, passwordHash: await argon2.hash('Pass@2026!'), roles: [] },
+    { id: 'deleted', username: 'deleted_user', tenantId: 'tenant-a', deletedAt: new Date(), passwordHash: await argon2.hash('Pass@2026!'), roles: [] },
+  ];
+  const { service } = makeService(rows);
+  assert.equal(await service.findLoginUser('zhangwenchao', 'WrongPass!'), null);
+  assert.equal(await service.findLoginUser('deleted_user', 'Pass@2026!'), null);
+});
+
+test('忘记密码按用户名/邮箱全局查找，不限定租户', async () => {
+  process.env.DEPLOY_MODE = 'single';
+  resetDeployModeCache();
+  const { service, seen } = makeService([]);
   await service.requestPasswordReset('admin');
   assert.equal(seen.length, 1);
-  assert.deepEqual(seen[0].AND, [{ OR: [{ tenantId: '_default' }, { tenantId: null }] }]);
+  assert.ok(Array.isArray(seen[0].OR));
+  assert.equal(seen[0].deletedAt, null);
+  assert.equal('tenantId' in seen[0], false);
+  assert.equal('AND' in seen[0], false);
 });

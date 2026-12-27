@@ -12,31 +12,43 @@ import { Workbook } from 'exceljs';
 import { PrismaService } from '../../prisma/prisma.service';
 import { formatPersonName } from '../../common/utils';
 import { AnalysisService } from '../analysis/analysis.service';
-import { BiDataService, type CustomerServiceOverviewMetrics } from '../bi/bi-data.service';
+import { BiCenterQueryService } from '../bi-center/bi-center-query.service';
+import type { Aggregation } from '../bi-center/bi-center.types';
 import { HrmsAttendanceService } from '../hrms/hrms-attendance.service';
 import type { AuthenticatedUser } from '../../common/decorators/current-user.decorator';
 import {
+  CreateAcceptanceDto,
+  CreateMilestoneDto,
   CreatePerformancePlanDto,
   CreatePerformanceRuleDto,
+  CreateProjectMemberDto,
   CreateQualityInspectionDto,
   CreateQualityTemplateDto,
   CreateRiskRuleDto,
   CreateServiceContractDto,
   CreateServiceProjectDto,
+  CreateTaskDto,
+  CreateTimesheetDto,
   GeneratePerformanceSettlementsDto,
   OperationsOverviewQueryDto,
   QualityAnalysisQueryDto,
   QualityExportQueryDto,
   QualityInspectionQueryDto,
+  UpdateAcceptanceDto,
+  UpdateMilestoneDto,
   UpdatePerformancePlanDto,
   UpdatePerformanceRuleDto,
   UpdatePerformanceSettlementDto,
+  UpdateProjectMemberDto,
   UpdateQualityInspectionDto,
   UpdateQualityTemplateDto,
   UpdateRiskEventDto,
   UpdateRiskRuleDto,
   UpdateServiceContractDto,
   UpdateServiceProjectDto,
+  UpdateTaskDto,
+  UpdateTimesheetDto,
+  WorkspaceQueryDto,
 } from './dto';
 
 type JsonRecord = Record<string, unknown>;
@@ -54,8 +66,8 @@ export class CustomerOperationsService implements OnModuleInit {
   constructor(
     private readonly prisma: PrismaService,
     private readonly analysis: AnalysisService,
-    private readonly biData: BiDataService,
     private readonly attendance: HrmsAttendanceService,
+    private readonly biQuery: BiCenterQueryService,
   ) {}
 
   async onModuleInit() {
@@ -63,7 +75,7 @@ export class CustomerOperationsService implements OnModuleInit {
       await this.ensureDefaults();
     } catch (error) {
       this.logger.warn(
-        `客服运营默认配置初始化失败，稍后可在页面手动配置: ${error instanceof Error ? error.message : String(error)}`,
+        `项目运营默认配置初始化失败，稍后可在页面手动配置: ${error instanceof Error ? error.message : String(error)}`,
       );
     }
   }
@@ -97,9 +109,9 @@ export class CustomerOperationsService implements OnModuleInit {
 
   private async ensureDefaults() {
     await this.prisma.qualityInspectionTemplate.upsert({
-      where: { tenantId_name: { tenantId: currentTenantId(), name: '客服服务质量标准' } },
+      where: { tenantId_name: { tenantId: currentTenantId(), name: '项目服务质量标准' } },
       create: {
-        name: '客服服务质量标准',
+        name: '项目服务质量标准',
         description: '默认质检模板，可在质检考核页面调整或停用。',
         passingScore: 80,
         criteria: this.toJson([
@@ -114,46 +126,13 @@ export class CustomerOperationsService implements OnModuleInit {
     });
 
     const performanceRules = [
-      {
-        name: '质检通过率未达标',
-        metricKey: 'quality_pass_rate',
-        comparator: 'gte',
-        targetValue: 90,
-        unitValue: 1,
-        deductionPoints: 0.5,
-        deductionAmount: 10,
-        sortOrder: 10,
-      },
-      {
-        name: '平均响应时效超标',
-        metricKey: 'avg_response_mins',
-        comparator: 'lte',
-        targetValue: 30,
-        unitValue: 5,
-        deductionPoints: 1,
-        deductionAmount: 20,
-        sortOrder: 20,
-      },
-      {
-        name: '客服满意度未达标',
-        metricKey: 'satisfaction_rate',
-        comparator: 'gte',
-        targetValue: 90,
-        unitValue: 1,
-        deductionPoints: 0.5,
-        deductionAmount: 10,
-        sortOrder: 30,
-      },
-      {
-        name: '出勤率未达标',
-        metricKey: 'attendance_rate',
-        comparator: 'gte',
-        targetValue: 95,
-        unitValue: 1,
-        deductionPoints: 0.5,
-        deductionAmount: 10,
-        sortOrder: 40,
-      },
+      { name: '质检通过率未达标', metricKey: 'quality_pass_rate', comparator: 'gte', targetValue: 90, unitValue: 1, deductionPoints: 0.5, deductionAmount: 10, sortOrder: 10 },
+      { name: '平均响应时效超标', metricKey: 'avg_response_mins', comparator: 'lte', targetValue: 30, unitValue: 5, deductionPoints: 1, deductionAmount: 20, sortOrder: 20 },
+      { name: '客户满意度未达标', metricKey: 'satisfaction_rate', comparator: 'gte', targetValue: 90, unitValue: 1, deductionPoints: 0.5, deductionAmount: 10, sortOrder: 30 },
+      { name: '出勤率未达标', metricKey: 'attendance_rate', comparator: 'gte', targetValue: 95, unitValue: 1, deductionPoints: 0.5, deductionAmount: 10, sortOrder: 40 },
+      { name: '任务按时完成率未达标', metricKey: 'task_on_time_rate', comparator: 'gte', targetValue: 80, unitValue: 1, deductionPoints: 0.5, deductionAmount: 10, sortOrder: 50 },
+      { name: '里程碑按时完成率未达标', metricKey: 'milestone_on_time_rate', comparator: 'gte', targetValue: 80, unitValue: 1, deductionPoints: 0.5, deductionAmount: 15, sortOrder: 60 },
+      { name: '工时登记不足', metricKey: 'logged_hours', comparator: 'gte', targetValue: 30, unitValue: 10, deductionPoints: 0.2, deductionAmount: 5, sortOrder: 70 },
     ];
     for (const rule of performanceRules) {
       await this.prisma.performanceRule.upsert({
@@ -163,7 +142,51 @@ export class CustomerOperationsService implements OnModuleInit {
       });
     }
 
-    const riskRules = [
+    // 绩效方案：默认方案 + 前两个团队的专属方案（团队专属优先，未配置团队回退到默认方案）
+    await this.prisma.performancePlan.upsert({
+      where: { tenantId_name: { tenantId: currentTenantId(), name: '标准绩效方案' } },
+      create: {
+        name: '标准绩效方案',
+        description: '默认方案：适用于未单独配置绩效方案的团队',
+        baseAmount: 5200,
+        bonusAmount: 800,
+        sortOrder: 10,
+        isActive: true,
+      },
+      update: {},
+    });
+    const teams = await this.prisma.team.findMany({
+      select: { id: true, name: true },
+      orderBy: { createdAt: 'asc' },
+      take: 2,
+    });
+    for (const [index, team] of teams.entries()) {
+      const name = `${team.name}绩效方案`;
+      await this.prisma.performancePlan.upsert({
+        where: { tenantId_name: { tenantId: currentTenantId(), name } },
+        create: {
+          name,
+          description: `团队专属方案：${team.name}`,
+          teamId: team.id,
+          baseAmount: 5600 + index * 400,
+          bonusAmount: 1000,
+          sortOrder: 20 + index * 10,
+          isActive: true,
+        },
+        update: {},
+      });
+    }
+
+    const riskRules: Array<{
+      name: string;
+      sourceType: string;
+      sourceConfig: string;
+      operator: string;
+      threshold: number;
+      severity: string;
+      messageTemplate: string;
+      sortOrder: number;
+    }> = [
       {
         name: '工单 SLA 异常待办',
         sourceType: 'ticket_sla',
@@ -194,7 +217,84 @@ export class CustomerOperationsService implements OnModuleInit {
         messageTemplate: '有 {value} 份合同进入续约提醒期。',
         sortOrder: 30,
       },
+      {
+        name: '里程碑逾期风险',
+        sourceType: 'project',
+        sourceConfig: this.toJson({ metricKey: 'overdueMilestones' }),
+        operator: 'gt',
+        threshold: 0,
+        severity: 'high',
+        messageTemplate: '当前有 {value} 个里程碑已逾期，请及时跟进。',
+        sortOrder: 40,
+      },
+      {
+        name: '任务逾期风险',
+        sourceType: 'project',
+        sourceConfig: this.toJson({ metricKey: 'overdueTasks' }),
+        operator: 'gt',
+        threshold: 2,
+        severity: 'medium',
+        messageTemplate: '当前有 {value} 个任务已逾期，超过阈值 {threshold}。',
+        sortOrder: 50,
+      },
+      {
+        name: '交付验收未通过风险',
+        sourceType: 'project',
+        sourceConfig: this.toJson({ metricKey: 'failedAcceptances' }),
+        operator: 'gt',
+        threshold: 0,
+        severity: 'high',
+        messageTemplate: '本期有 {value} 次交付验收未通过，请跟进整改。',
+        sortOrder: 60,
+      },
     ];
+
+    // 新 BI 数据集预警：优先选含「工单」的数据集及数值字段（满意度/处理时长）
+    const dataset = await this.prisma.biTable.findFirst({
+      where: { name: { contains: '工单' } },
+      orderBy: { createdAt: 'asc' },
+    }) || await this.prisma.biTable.findFirst({ orderBy: { createdAt: 'asc' } });
+    if (dataset) {
+      const fields = await this.prisma.biTableField.findMany({
+        where: { tableId: dataset.id, dataType: 'number', isCalculated: false },
+        orderBy: { sortOrder: 'asc' },
+      });
+      const field = fields.find((item) => /满意度|评分/.test(item.displayName)) || fields[0];
+      if (field) {
+        const isSatisfaction = /满意度|评分/.test(field.displayName);
+        riskRules.push({
+          name: `数据集指标预警 · ${field.displayName}`,
+          sourceType: 'bi_field',
+          sourceConfig: this.toJson({ tableId: dataset.id, fieldKey: field.name, aggregate: 'avg' }),
+          operator: 'lt',
+          threshold: isSatisfaction ? 4.6 : 0,
+          severity: 'medium',
+          messageTemplate: `数据集「${dataset.name}」的 ${field.displayName} 平均值为 {value}，低于预警阈值 {threshold}。`,
+          sortOrder: 70,
+        });
+      }
+    } else {
+      const anyTable = await this.prisma.biTable.findFirst({ orderBy: { createdAt: 'asc' } });
+      if (anyTable) {
+        const field = await this.prisma.biTableField.findFirst({
+          where: { tableId: anyTable.id },
+          orderBy: { sortOrder: 'asc' },
+        });
+        if (field) {
+          riskRules.push({
+            name: `数据集指标预警 · ${field.displayName}`,
+            sourceType: 'bi_field',
+            sourceConfig: this.toJson({ tableId: anyTable.id, fieldKey: field.name, aggregate: 'avg' }),
+            operator: 'lt',
+            threshold: 0,
+            severity: 'medium',
+            messageTemplate: `数据集「${anyTable.name}」的 ${field.displayName} 平均值为 {value}，低于预警阈值 {threshold}。`,
+            sortOrder: 70,
+          });
+        }
+      }
+    }
+
     for (const rule of riskRules) {
       await this.prisma.riskRule.upsert({
         where: { tenantId_name: { tenantId: currentTenantId(), name: rule.name } },
@@ -202,6 +302,366 @@ export class CustomerOperationsService implements OnModuleInit {
         update: {},
       });
     }
+
+    // 清空重建后：首次启动没有项目时生成一套完整演示数据（项目/里程碑/任务/成员/工时/验收/质检/绩效/风控）
+    try {
+      const projectCount = await this.prisma.serviceProject.count();
+      if (projectCount === 0) await this.seedProjectDemoData();
+    } catch (error) {
+      this.logger.warn(`项目演示数据初始化失败: ${error instanceof Error ? error.message : String(error)}`);
+    }
+  }
+
+  /** 项目全流程演示数据：仅在尚无项目时生成，便于直接体验各板块联动 */
+  private async seedProjectDemoData() {
+    const users = await this.prisma.user.findMany({
+      where: { deletedAt: null, status: 'active' },
+      select: { id: true, username: true, firstName: true, lastName: true },
+      orderBy: { createdAt: 'asc' },
+      take: 10,
+    });
+    if (users.length < 1) return;
+    const today = dayjs().startOf('day');
+    const monthStart = today.startOf('month');
+    const pick = (index: number) => users[index % users.length];
+    const userNameOf = (user: { username: string; firstName: string | null; lastName: string | null }) => this.userName(user);
+
+    // 1) 项目
+    const projectSeeds = [
+      {
+        code: 'PRJ-001', name: '华辰集团智能服务平台升级项目', customerName: '华辰集团',
+        status: 'active', stage: 'execution', budget: 1860000,
+        start: today.subtract(78, 'day'), end: today.add(46, 'day'),
+        description: '整合现有服务流程与知识库，搭建统一智能服务平台，完成系统集成与上线培训。',
+        owner: pick(0),
+      },
+      {
+        code: 'PRJ-002', name: '新零售会员运营外包项目', customerName: '悦享零售',
+        status: 'active', stage: 'planning', budget: 960000,
+        start: today.subtract(18, 'day'), end: today.add(124, 'day'),
+        description: '承接会员运营与活动策划，组建驻场服务团队并按月考核交付质量。',
+        owner: pick(1),
+      },
+      {
+        code: 'PRJ-003', name: '政务热线智能化改造项目', customerName: '市政务服务中心',
+        status: 'completed', stage: 'closure', budget: 2380000,
+        start: today.subtract(196, 'day'), end: today.subtract(12, 'day'),
+        description: '完成热线智能分流、工单闭环与数据看板建设，已通过终验并进入运维移交。',
+        owner: pick(0),
+      },
+      {
+        code: 'PRJ-004', name: '金融质检体系咨询项目', customerName: '恒信金融',
+        status: 'on_hold', stage: 'acceptance', budget: 680000,
+        start: today.subtract(112, 'day'), end: today.add(18, 'day'),
+        description: '梳理质检标准与抽检机制，因客户侧组织调整暂时暂停现场调研。',
+        owner: pick(2),
+      },
+    ];
+    const projects: Array<{ id: string; code: string; owner: typeof users[number] }> = [];
+    for (const seed of projectSeeds) {
+      const project = await this.prisma.serviceProject.create({
+        data: {
+          code: seed.code,
+          name: seed.name,
+          customerName: seed.customerName,
+          ownerId: seed.owner.id,
+          status: seed.status,
+          stage: seed.stage,
+          budget: seed.budget,
+          startDate: seed.start.toDate(),
+          endDate: seed.end.toDate(),
+          description: seed.description,
+          coverageStartTime: '09:00',
+          coverageEndTime: '18:00',
+          coverageDays: '1,2,3,4,5',
+          coverageMode: 'rest1',
+          createdById: seed.owner.id,
+        },
+      });
+      projects.push({ id: project.id, code: project.code, owner: seed.owner });
+    }
+    const projectIdByCode = new Map(projects.map((item) => [item.code, item.id]));
+
+    // 2) 里程碑
+    const milestoneIds: Record<string, string[]> = {};
+    const addMs = async (
+      code: string, name: string, start: dayjs.Dayjs, due: dayjs.Dayjs,
+      progress: number, completed: boolean, completedAt?: dayjs.Dayjs,
+    ) => {
+      const projectId = projectIdByCode.get(code) as string;
+      const list = milestoneIds[projectId] || (milestoneIds[projectId] = []);
+      const row = await this.prisma.projectMilestone.create({
+        data: {
+          projectId,
+          name,
+          startDate: start.toDate(),
+          dueDate: due.toDate(),
+          progress: completed ? 100 : progress,
+          completedAt: completed ? (completedAt || due.subtract(1, 'day')).toDate() : null,
+          sortOrder: list.length * 10 + 10,
+        },
+      });
+      list.push(row.id);
+      return row;
+    };
+
+    await addMs('PRJ-001', '需求调研与蓝图设计', today.subtract(78, 'day'), today.subtract(22, 'day'), 100, true, today.subtract(24, 'day'));
+    await addMs('PRJ-001', '系统开发与集成', today.subtract(20, 'day'), today.add(12, 'day'), 72, false);
+    await addMs('PRJ-001', '试运行与培训', today.add(13, 'day'), today.add(28, 'day'), 0, false);
+    await addMs('PRJ-001', '终验与交付', today.add(29, 'day'), today.add(44, 'day'), 0, false);
+
+    await addMs('PRJ-002', '项目启动与范围确认', today.subtract(18, 'day'), today.subtract(6, 'day'), 100, true, today.subtract(8, 'day'));
+    await addMs('PRJ-002', '运营方案设计', today.subtract(5, 'day'), today.add(10, 'day'), 45, false);
+    await addMs('PRJ-002', '团队组建与培训', today.add(11, 'day'), today.add(30, 'day'), 0, false);
+    await addMs('PRJ-002', '上线运行与复盘', today.add(31, 'day'), today.add(90, 'day'), 0, false);
+
+    await addMs('PRJ-003', '蓝图设计与评审', today.subtract(196, 'day'), today.subtract(165, 'day'), 100, true);
+    await addMs('PRJ-003', '系统改造与联调', today.subtract(164, 'day'), today.subtract(110, 'day'), 100, true, today.subtract(112, 'day'));
+    await addMs('PRJ-003', '试运行与整改', today.subtract(109, 'day'), today.subtract(55, 'day'), 100, true);
+    await addMs('PRJ-003', '终验与移交', today.subtract(54, 'day'), today.subtract(14, 'day'), 100, true, today.subtract(16, 'day'));
+
+    await addMs('PRJ-004', '调研诊断与方案设计', today.subtract(112, 'day'), today.subtract(10, 'day'), 100, true, today.subtract(12, 'day'));
+    await addMs('PRJ-004', '质检标准试运行', today.subtract(9, 'day'), today.subtract(5, 'day'), 60, false);
+    await addMs('PRJ-004', '成果评审与验收', today.subtract(2, 'day'), today.add(18, 'day'), 0, false);
+
+    // 3) 任务
+    const taskIdsByProject: Record<string, string[]> = {};
+    const addTask = async (
+      code: string, milestoneIndex: number, title: string,
+      status: 'todo' | 'in_progress' | 'review' | 'done',
+      priority: 'low' | 'medium' | 'high' | 'urgent',
+      assigneeIndex: number, startOffset: number, dueOffset: number,
+      extra: { completedOffset?: number; estimatedHours?: number; description?: string } = {},
+    ) => {
+      const projectId = projectIdByCode.get(code) as string;
+      const list = taskIdsByProject[projectId] || (taskIdsByProject[projectId] = []);
+      const row = await this.prisma.projectTask.create({
+        data: {
+          projectId,
+          milestoneId: milestoneIds[projectId]?.[milestoneIndex] || null,
+          title,
+          description: extra.description || null,
+          assigneeId: pick(assigneeIndex).id,
+          status,
+          priority,
+          startDate: today.add(startOffset, 'day').toDate(),
+          dueDate: today.add(dueOffset, 'day').toDate(),
+          completedAt: status === 'done' ? today.add(extra.completedOffset ?? dueOffset, 'day').toDate() : null,
+          estimatedHours: extra.estimatedHours ?? 24,
+          sortOrder: list.length * 10 + 10,
+          createdById: pick(assigneeIndex).id,
+        },
+      });
+      list.push(row.id);
+      return row;
+    };
+
+    await addTask('PRJ-001', 0, '完成业务调研与访谈纪要', 'done', 'high', 0, -76, -52, { completedOffset: -54, estimatedHours: 24 });
+    await addTask('PRJ-001', 0, '输出平台蓝图与技术方案', 'done', 'high', 1, -50, -26, { completedOffset: -27, estimatedHours: 32 });
+    await addTask('PRJ-001', 1, '完成统一身份与工单系统集成', 'done', 'high', 1, -18, -8, { completedOffset: -9, estimatedHours: 80 });
+    await addTask('PRJ-001', 1, '完成服务流程配置', 'done', 'medium', 2, -16, -1, { completedOffset: -2, estimatedHours: 40 });
+    await addTask('PRJ-001', 1, '搭建知识库与智能问答原型', 'in_progress', 'high', 2, -12, 6, { estimatedHours: 48 });
+    await addTask('PRJ-001', 1, '完成监控告警与日志接入', 'review', 'medium', 3, -8, 3, { estimatedHours: 16 });
+    await addTask('PRJ-001', 2, '制定试运行与培训计划', 'todo', 'medium', 3, -2, 14, { estimatedHours: 12 });
+
+    await addTask('PRJ-002', 0, '完成项目启动会与干系人确认', 'done', 'medium', 1, -18, -8, { completedOffset: -9, estimatedHours: 8 });
+    await addTask('PRJ-002', 0, '明确会员运营范围与考核指标', 'done', 'medium', 2, -15, -7, { completedOffset: -7, estimatedHours: 12 });
+    await addTask('PRJ-002', 1, '整理会员历史数据清洗规则', 'todo', 'low', 2, -8, -1, { estimatedHours: 16 });
+    await addTask('PRJ-002', 1, '完成会员分层与权益方案设计', 'in_progress', 'high', 2, -6, 8, { estimatedHours: 40 });
+    await addTask('PRJ-002', 2, '驻场团队招聘与排班', 'in_progress', 'high', 3, -10, 12, { estimatedHours: 24 });
+    await addTask('PRJ-002', 2, '运营 SOP 与话术手册编写', 'todo', 'medium', 3, 0, 26, { estimatedHours: 32 });
+    await addTask('PRJ-002', 3, '会员活动首期上线', 'todo', 'high', 1, 20, 55, { estimatedHours: 60 });
+
+    await addTask('PRJ-003', 0, '完成蓝图设计与专家评审', 'done', 'high', 0, -196, -166, { completedOffset: -168, estimatedHours: 32 });
+    await addTask('PRJ-003', 1, '完成热线智能分流改造', 'done', 'high', 1, -164, -112, { completedOffset: -114, estimatedHours: 120 });
+    await addTask('PRJ-003', 1, '完成工单闭环与看板建设', 'done', 'medium', 2, -120, -64, { completedOffset: -66, estimatedHours: 96 });
+    await addTask('PRJ-003', 2, '完成试运行问题整改', 'done', 'medium', 3, -108, -58, { completedOffset: -60, estimatedHours: 48 });
+    await addTask('PRJ-003', 3, '完成终验材料与运维移交', 'done', 'medium', 0, -52, -16, { completedOffset: -18, estimatedHours: 24 });
+
+    await addTask('PRJ-004', 0, '完成质检标准现状诊断', 'done', 'high', 2, -110, -72, { completedOffset: -74, estimatedHours: 36 });
+    await addTask('PRJ-004', 1, '完成试点部门质检抽检', 'in_progress', 'high', 3, -60, -4, { estimatedHours: 40 });
+    await addTask('PRJ-004', 1, '输出质检标准修订版', 'in_progress', 'medium', 2, -30, -2, { estimatedHours: 24 });
+    await addTask('PRJ-004', 1, '补充质检标准试运行记录', 'done', 'low', 3, -12, -5, { completedOffset: -2, estimatedHours: 8 });
+    await addTask('PRJ-004', 2, '组织成果评审会', 'todo', 'medium', 0, 0, 8, { estimatedHours: 8 });
+    await addTask('PRJ-004', 2, '提交最终验收报告', 'todo', 'medium', 1, 6, 16, { estimatedHours: 12 });
+
+    // 4) 项目成员
+    const memberRoleSeeds: Array<[number, 'manager' | 'lead' | 'member' | 'qa' | 'stakeholder', number]> = [
+      [0, 'manager', 100],
+      [1, 'lead', 80],
+      [2, 'member', 100],
+      [3, 'qa', 60],
+    ];
+    for (const project of projects) {
+      const ownerId = project.owner.id;
+      const usedMemberIds = new Set<string>([ownerId]);
+      await this.prisma.projectMember.create({
+        data: { projectId: project.id, userId: ownerId, role: 'manager', allocation: 100 },
+      });
+      for (const [index, role, allocation] of memberRoleSeeds) {
+        const user = pick(index);
+        if (usedMemberIds.has(user.id)) continue;
+        usedMemberIds.add(user.id);
+        await this.prisma.projectMember.create({
+          data: { projectId: project.id, userId: user.id, role, allocation },
+        });
+      }
+    }
+
+    // 5) 工时（当月，每人 4-6 条）
+    const workDescriptions = ['需求梳理与方案评审', '系统开发与联调', '客户沟通与进度同步', '文档编写与培训准备', '测试验证与问题整改'];
+    const workDates = [today.subtract(1, 'day'), today.subtract(3, 'day'), today.subtract(6, 'day'), today.subtract(9, 'day'), today.subtract(12, 'day')]
+      .filter((item) => !item.isBefore(monthStart));
+    for (let userIndex = 0; userIndex < Math.min(4, users.length); userIndex += 1) {
+      const user = pick(userIndex);
+      for (let dayIndex = 0; dayIndex < workDates.length; dayIndex += 1) {
+        const project = projects[(userIndex + dayIndex) % projects.length];
+        const projectTasks = taskIdsByProject[project.id] || [];
+        await this.prisma.projectTimesheet.create({
+          data: {
+            projectId: project.id,
+            taskId: projectTasks[(userIndex + dayIndex) % Math.max(1, projectTasks.length)] || null,
+            userId: user.id,
+            workDate: workDates[dayIndex].toDate(),
+            minutes: dayIndex % 2 === 0 ? 450 : 390,
+            description: workDescriptions[(userIndex + dayIndex) % workDescriptions.length],
+            billable: true,
+          },
+        });
+      }
+    }
+
+    // 6) 交付验收
+    const acceptanceSeeds: Array<{
+      code: string; milestoneIndex: number; title: string; result: 'passed' | 'conditional' | 'failed';
+      score: number; acceptedOffset: number; acceptedByName: string; notes?: string;
+    }> = [
+      { code: 'PRJ-001', milestoneIndex: 0, title: '需求调研与蓝图评审', result: 'passed', score: 92, acceptedOffset: -22, acceptedByName: '华辰集团 信息部负责人' },
+      { code: 'PRJ-002', milestoneIndex: 0, title: '项目启动与范围确认', result: 'passed', score: 90, acceptedOffset: -8, acceptedByName: '悦享零售 运营总监' },
+      { code: 'PRJ-003', milestoneIndex: 2, title: '试运行阶段评审', result: 'passed', score: 88, acceptedOffset: -56, acceptedByName: '市政务服务中心 热线科' },
+      { code: 'PRJ-003', milestoneIndex: 3, title: '热线智能化改造终验', result: 'passed', score: 96, acceptedOffset: -14, acceptedByName: '市政务服务中心 验收组' },
+      { code: 'PRJ-004', milestoneIndex: 1, title: '质检标准试运行阶段验收', result: 'failed', score: 62, acceptedOffset: -5, acceptedByName: '恒信金融 质检部', notes: '质检标准未覆盖夜间时段，需补充后再验收。' },
+    ];
+    for (const seed of acceptanceSeeds) {
+      const projectId = projectIdByCode.get(seed.code) as string;
+      await this.prisma.projectAcceptance.create({
+        data: {
+          projectId,
+          milestoneId: milestoneIds[projectId]?.[seed.milestoneIndex] || null,
+          title: seed.title,
+          acceptedByName: seed.acceptedByName,
+          acceptedAt: today.add(seed.acceptedOffset, 'day').toDate(),
+          result: seed.result,
+          score: seed.score,
+          notes: seed.notes || null,
+          createdById: pick(0).id,
+        },
+      });
+    }
+
+    // 7) 质检记录（当月，关联项目）
+    const template = await this.prisma.qualityInspectionTemplate.findFirst({ where: { name: '项目服务质量标准' } });
+    if (template) {
+      const criteria = this.parseJson<QualityCriterion[]>(template.criteria, []);
+      const inspectionSeeds: Array<{ agentIndex: number; code: string; scores: Record<string, number>; ticketId: string; findings?: string; improvementAction?: string }> = [
+        { agentIndex: 0, code: 'PRJ-001', scores: { service_attitude: 23, response_accuracy: 22, process_compliance: 18, resolution_quality: 18, record_quality: 9 }, ticketId: 'GD-2026-0101' },
+        { agentIndex: 1, code: 'PRJ-001', scores: { service_attitude: 21, response_accuracy: 23, process_compliance: 17, resolution_quality: 17, record_quality: 8 }, ticketId: 'GD-2026-0102' },
+        { agentIndex: 2, code: 'PRJ-002', scores: { service_attitude: 22, response_accuracy: 21, process_compliance: 18, resolution_quality: 16, record_quality: 9 }, ticketId: 'GD-2026-0103', findings: '工单记录缺少客户确认时间', improvementAction: '补充工单闭环确认字段并复核' },
+        { agentIndex: 3, code: 'PRJ-002', scores: { service_attitude: 20, response_accuracy: 20, process_compliance: 17, resolution_quality: 17, record_quality: 8 }, ticketId: 'GD-2026-0104' },
+        { agentIndex: 2, code: 'PRJ-004', scores: { service_attitude: 19, response_accuracy: 18, process_compliance: 15, resolution_quality: 14, record_quality: 6 }, ticketId: 'GD-2026-0105', findings: '答复口径与最新标准不一致', improvementAction: '组织专题培训并安排二次抽检' },
+        { agentIndex: 0, code: 'PRJ-001', scores: { service_attitude: 24, response_accuracy: 23, process_compliance: 19, resolution_quality: 18, record_quality: 10 }, ticketId: 'GD-2026-0106' },
+      ];
+      for (let index = 0; index < inspectionSeeds.length; index += 1) {
+        const seed = inspectionSeeds[index];
+        const agent = pick(seed.agentIndex);
+        const inspectedAt = today.subtract(index * 2 + 1, 'day');
+        if (inspectedAt.isBefore(monthStart)) continue;
+        const calculated = this.calculateQualityScore(criteria, seed.scores);
+        await this.prisma.qualityInspection.create({
+          data: {
+            templateId: template.id,
+            agentId: agent.id,
+            inspectorId: pick(1).id,
+            ticketId: seed.ticketId,
+            projectId: projectIdByCode.get(seed.code) || null,
+            period: inspectedAt.format('YYYY-MM'),
+            inspectedAt: inspectedAt.hour(10).toDate(),
+            scores: this.toJson(calculated.scores),
+            totalScore: calculated.totalScore,
+            passed: calculated.totalScore >= template.passingScore,
+            status: 'completed',
+            findings: seed.findings || null,
+            improvementAction: seed.improvementAction || null,
+          },
+        });
+      }
+    }
+
+    // 8) 合同（同时为项目与合同板块提供演示数据）
+    const contractSeeds = [
+      { code: 'PRJ-001', no: 'HT-2026-001', title: '华辰集团智能服务平台升级合同', amount: 1860000, status: 'active', signedOffset: -82, startOffset: -80, endOffset: 48, noticeDays: 30 },
+      { code: 'PRJ-002', no: 'HT-2026-002', title: '新零售会员运营外包服务合同', amount: 960000, status: 'active', signedOffset: -22, startOffset: -20, endOffset: 126, noticeDays: 30 },
+      { code: 'PRJ-003', no: 'HT-2025-018', title: '政务热线智能化改造合同', amount: 2380000, status: 'active', signedOffset: -200, startOffset: -198, endOffset: 12, noticeDays: 45 },
+      { code: 'PRJ-004', no: 'HT-2026-004', title: '金融质检体系咨询服务合同', amount: 680000, status: 'active', signedOffset: -116, startOffset: -114, endOffset: 20, noticeDays: 15 },
+    ];
+    for (const seed of contractSeeds) {
+      const projectId = projectIdByCode.get(seed.code) as string;
+      const project = projectSeeds.find((item) => item.code === seed.code);
+      await this.prisma.serviceContract.create({
+        data: {
+          projectId,
+          contractNo: seed.no,
+          title: seed.title,
+          customerName: project?.customerName || '',
+          amount: seed.amount,
+          status: seed.status,
+          signedAt: today.add(seed.signedOffset, 'day').toDate(),
+          startDate: today.add(seed.startOffset, 'day').toDate(),
+          endDate: today.add(seed.endOffset, 'day').toDate(),
+          renewalNoticeDays: seed.noticeDays,
+          notes: '演示数据：合同到期日期与提前提醒天数会自动进入风险待办。',
+          createdById: pick(0).id,
+        },
+      });
+    }
+
+    // 9) 绩效计算（含项目指标）与风控检查
+    try {
+      await this.generateSettlements(
+        { period: today.format('YYYY-MM'), useTeamPlans: true },
+        { id: pick(0).id } as AuthenticatedUser,
+      );
+    } catch (error) {
+      this.logger.warn(`演示绩效结算生成失败（可在绩效结算页面手动计算）: ${error instanceof Error ? error.message : String(error)}`);
+    }
+
+    // 10) 内嵌新 BI 看板默认绑定（仅首次）
+    try {
+      const existingBoardSetting = await this.prisma.setting.findFirst({ where: { key: 'customerOperations.boards' } });
+      if (!existingBoardSetting) {
+        const boards = await this.prisma.biBoard.findMany({ select: { id: true, name: true }, orderBy: { createdAt: 'asc' } });
+        const findBoard = (keyword: string) => boards.find((item) => item.name.includes(keyword))?.id ?? null;
+        const bindings = {
+          workbench: findBoard('年度经营分析') || boards[0]?.id || null,
+          projects: null,
+          quality: findBoard('服务质量') || null,
+          performance: null,
+          risk: null,
+        };
+        await this.prisma.setting.create({
+          data: { key: 'customerOperations.boards', value: this.toJson(bindings), type: 'json' },
+        });
+      }
+    } catch (error) {
+      this.logger.warn(`内嵌看板默认绑定写入失败: ${error instanceof Error ? error.message : String(error)}`);
+    }
+
+    try {
+      await this.evaluateRiskRules({ period: today.format('YYYY-MM') });
+    } catch (error) {
+      this.logger.warn(`演示风控检查失败（可在数据风控页面手动执行）: ${error instanceof Error ? error.message : String(error)}`);
+    }
+    this.logger.log(`项目演示数据已生成：${projects.length} 个项目、${userNameOf(users[0])} 等 ${users.length} 位成员参与`);
   }
 
   private normalizeCriteria(criteria: QualityCriterion[]) {
@@ -315,8 +775,9 @@ export class CustomerOperationsService implements OnModuleInit {
         ...(query.period ? { period: query.period } : {}),
         ...(query.agentId ? { agentId: query.agentId } : {}),
         ...(query.templateId ? { templateId: query.templateId } : {}),
+        ...(query.projectId ? { projectId: query.projectId } : {}),
       },
-      include: { template: true },
+      include: { template: true, project: { select: { id: true, code: true, name: true } } },
       orderBy: [{ inspectedAt: 'desc' }, { createdAt: 'desc' }],
       take: 1000,
     });
@@ -336,13 +797,23 @@ export class CustomerOperationsService implements OnModuleInit {
       template: this.formatQualityTemplate(row.template),
       agentName: names.get(row.agentId) || row.agentId,
       inspectorName: row.inspectorId ? names.get(row.inspectorId) || row.inspectorId : '',
+      projectName: row.project?.name || '',
+      projectCode: row.project?.code || '',
     }));
   }
 
   async createQualityInspection(dto: CreateQualityInspectionDto, user: AuthenticatedUser) {
     const template = await this.requireQualityTemplate(dto.templateId);
     const agent = await this.prisma.user.findUnique({ where: { id: dto.agentId } });
-    if (!agent) throw new BadRequestException('被考核客服不存在');
+    if (!agent) throw new BadRequestException('被考核成员不存在');
+    const projectId = dto.projectId?.trim() || null;
+    const taskId = dto.taskId?.trim() || null;
+    if (projectId) await this.requireProject(projectId);
+    if (taskId) {
+      const task = await this.prisma.projectTask.findUnique({ where: { id: taskId }, select: { projectId: true } });
+      if (!task) throw new BadRequestException('关联任务不存在');
+      if (projectId && task.projectId !== projectId) throw new BadRequestException('任务不属于所选项目');
+    }
     const criteria = this.parseJson<QualityCriterion[]>(template.criteria, []);
     const calculated = this.calculateQualityScore(criteria, dto.scores);
     const inspectedAt = dto.inspectedAt ? new Date(dto.inspectedAt) : new Date();
@@ -352,6 +823,8 @@ export class CustomerOperationsService implements OnModuleInit {
         agentId: dto.agentId,
         inspectorId: user.id,
         ticketId: dto.ticketId?.trim() || null,
+        projectId,
+        taskId,
         period: dto.period || dayjs(inspectedAt).format('YYYY-MM'),
         inspectedAt,
         scores: this.toJson(calculated.scores),
@@ -361,7 +834,7 @@ export class CustomerOperationsService implements OnModuleInit {
         findings: dto.findings?.trim() || null,
         improvementAction: dto.improvementAction?.trim() || null,
       },
-      include: { template: true },
+      include: { template: true, project: { select: { id: true, code: true, name: true } } },
     });
     return {
       ...row,
@@ -369,6 +842,8 @@ export class CustomerOperationsService implements OnModuleInit {
       template: this.formatQualityTemplate(row.template),
       agentName: this.userName(agent),
       inspectorName: user.username,
+      projectName: row.project?.name || '',
+      projectCode: row.project?.code || '',
     };
   }
 
@@ -379,12 +854,22 @@ export class CustomerOperationsService implements OnModuleInit {
     const criteria = this.parseJson<QualityCriterion[]>(template.criteria, []);
     const currentScores = this.parseJson<Record<string, number>>(current.scores, {});
     const calculated = this.calculateQualityScore(criteria, dto.scores ?? currentScores);
+    const nextProjectId = dto.projectId !== undefined ? dto.projectId?.trim() || null : current.projectId;
+    if (dto.projectId) await this.requireProject(dto.projectId);
+    const nextTaskId = dto.taskId !== undefined ? dto.taskId?.trim() || null : current.taskId;
+    if (dto.taskId) {
+      const task = await this.prisma.projectTask.findUnique({ where: { id: dto.taskId }, select: { projectId: true } });
+      if (!task) throw new BadRequestException('关联任务不存在');
+      if (nextProjectId && task.projectId !== nextProjectId) throw new BadRequestException('任务不属于所选项目');
+    }
     return this.prisma.qualityInspection.update({
       where: { id },
       data: {
         ...(dto.templateId !== undefined ? { templateId: dto.templateId } : {}),
         ...(dto.agentId !== undefined ? { agentId: dto.agentId } : {}),
         ...(dto.ticketId !== undefined ? { ticketId: dto.ticketId?.trim() || null } : {}),
+        ...(dto.projectId !== undefined ? { projectId: nextProjectId } : {}),
+        ...(dto.taskId !== undefined ? { taskId: nextTaskId } : {}),
         ...(dto.period !== undefined ? { period: dto.period } : {}),
         ...(dto.inspectedAt !== undefined ? { inspectedAt: new Date(dto.inspectedAt) } : {}),
         scores: this.toJson(calculated.scores),
@@ -522,7 +1007,7 @@ export class CustomerOperationsService implements OnModuleInit {
       this.getQualityAnalysis({ period }),
       this.prisma.qualityInspection.findMany({
         where: { period, status: { not: 'draft' } },
-        include: { template: true },
+        include: { template: true, project: { select: { code: true, name: true } } },
         orderBy: [{ inspectedAt: 'desc' }, { createdAt: 'desc' }],
       }),
     ]);
@@ -551,7 +1036,8 @@ export class CustomerOperationsService implements OnModuleInit {
     // Sheet 1: 质检明细
     const detail = workbook.addWorksheet('质检明细');
     detail.columns = [
-      { header: '客服', key: 'agentName', width: 14 },
+      { header: '成员', key: 'agentName', width: 14 },
+      { header: '关联项目', key: 'projectName', width: 24 },
       { header: '考核月份', key: 'period', width: 12 },
       { header: '质检模板', key: 'templateName', width: 20 },
       { header: '质检时间', key: 'inspectedAt', width: 20 },
@@ -569,6 +1055,7 @@ export class CustomerOperationsService implements OnModuleInit {
       const scores = this.parseJson<Record<string, number>>(row.scores, {});
       detail.addRow({
         agentName: names.get(row.agentId) || row.agentId,
+        projectName: row.project ? `${row.project.code} ${row.project.name}` : '',
         period: row.period,
         templateName: row.template.name,
         inspectedAt: dayjs(row.inspectedAt).format('YYYY-MM-DD HH:mm'),
@@ -608,11 +1095,11 @@ export class CustomerOperationsService implements OnModuleInit {
       summarySheet.addRow([item.date, item.count, item.passed, item.passRate, item.avgScore]);
     }
 
-    // Sheet 3: 客服排名
-    const agentSheet = workbook.addWorksheet('客服排名');
+    // Sheet 3: 成员排名
+    const agentSheet = workbook.addWorksheet('成员排名');
     agentSheet.columns = [
       { header: '排名', key: 'rank', width: 8 },
-      { header: '客服', key: 'agentName', width: 16 },
+      { header: '成员', key: 'agentName', width: 16 },
       { header: '质检次数', key: 'count', width: 12 },
       { header: '通过率（%）', key: 'passRate', width: 14 },
       { header: '平均分', key: 'avgScore', width: 12 },
@@ -646,7 +1133,7 @@ export class CustomerOperationsService implements OnModuleInit {
 
     const buffer = await workbook.xlsx.writeBuffer();
     return {
-      filename: `客服质检考核-${period}.xlsx`,
+      filename: `项目质检考核-${period}.xlsx`,
       mimeType: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
       content: Buffer.from(buffer),
     };
@@ -876,166 +1363,121 @@ export class CustomerOperationsService implements OnModuleInit {
     };
   }
 
-  async listOverviewShops() {
-    return this.prisma.biShop.findMany({
-      where: { status: 'active' },
-      select: { id: true, name: true, shopKey: true, platform: true, status: true },
-      orderBy: [{ name: 'asc' }, { createdAt: 'asc' }],
+  private async loadUserInfo(ids: Array<string | null | undefined>) {
+    const unique = Array.from(new Set(ids.filter(Boolean) as string[]));
+    if (!unique.length) return new Map<string, { id: string; name: string; username: string }>();
+    const users = await this.prisma.user.findMany({
+      where: { id: { in: unique } },
+      select: { id: true, username: true, firstName: true, lastName: true },
     });
+    return new Map(users.map((user) => [user.id, { id: user.id, name: this.userName(user), username: user.username }]));
   }
 
-  async getOverviewMetricMappings(shopId: string) {
-    const shop = await this.prisma.biShop.findUnique({ where: { id: shopId }, select: { id: true, config: true } });
-    if (!shop) throw new NotFoundException('BI 店铺不存在');
-    const config = this.parseJson<JsonRecord>(shop.config, {});
-    const serviceMappings = await this.prisma.biFieldMapping.findMany({
-      where: { shopId, dashboardType: 'service' },
-      select: { sourceField: true, targetField: true, fieldType: true },
-      orderBy: { sortOrder: 'asc' },
-    });
-    const records = await this.prisma.biDataRecord.findMany({ where: { shopId }, take: 200, select: { data: true } });
-    const availableFields = new Set<string>();
-    for (const row of records) {
-      const parsed = this.parseJson<JsonRecord>(row.data, {});
-      Object.keys(parsed).forEach((key) => availableFields.add(key));
+  private milestoneStatus(
+    milestone: { completedAt?: Date | string | null; dueDate?: Date | string | null; startDate?: Date | string | null; progress?: number | null },
+    today = dayjs().startOf('day'),
+  ): 'completed' | 'overdue' | 'in_progress' | 'pending' {
+    if (milestone.completedAt) return 'completed';
+    if (milestone.dueDate && dayjs(milestone.dueDate).isBefore(today)) return 'overdue';
+    if ((Number(milestone.progress) || 0) > 0 || (milestone.startDate && !dayjs(milestone.startDate).isAfter(today))) return 'in_progress';
+    return 'pending';
+  }
+
+  private computeProjectStats(
+    project: any,
+    sources: { milestones: any[]; tasks: any[]; members: any[]; timesheets: any[]; acceptances: any[] },
+    today = dayjs().startOf('day'),
+  ) {
+    const milestones = sources.milestones || [];
+    const tasks = sources.tasks || [];
+    const members = sources.members || [];
+    const timesheets = sources.timesheets || [];
+    const acceptances = sources.acceptances || [];
+    const msCompleted = milestones.filter((item) => Boolean(item.completedAt)).length;
+    const msOverdue = milestones.filter((item) => !item.completedAt && item.dueDate && dayjs(item.dueDate).isBefore(today)).length;
+    const taskDone = tasks.filter((item) => item.status === 'done').length;
+    const taskOverdue = tasks.filter((item) => item.status !== 'done' && item.dueDate && dayjs(item.dueDate).isBefore(today)).length;
+    const taskDueSoon = tasks.filter(
+      (item) => item.status !== 'done' && item.dueDate && !dayjs(item.dueDate).isBefore(today) && dayjs(item.dueDate).diff(today, 'day') <= 3,
+    ).length;
+    const stageProgress: Record<string, number> = { initiation: 10, planning: 25, execution: 55, acceptance: 85, closure: 100 };
+    let progress = 0;
+    if (milestones.length) {
+      progress = Math.round(
+        milestones.reduce((sum, item) => sum + (item.completedAt ? 100 : Math.max(0, Math.min(100, Number(item.progress) || 0))), 0) / milestones.length,
+      );
+    } else if (tasks.length) {
+      progress = Math.round((taskDone / tasks.length) * 100);
+    } else {
+      progress = stageProgress[project.stage] ?? 0;
     }
-    serviceMappings.forEach((item) => { availableFields.add(item.sourceField); availableFields.add(item.targetField); });
-    const mapping = (config.customerOperationsMetrics ?? {}) as JsonRecord;
+    if (project.status === 'completed') progress = 100;
+    const sortedAcceptances = [...acceptances].sort(
+      (a, b) => new Date(b.acceptedAt || b.createdAt || 0).getTime() - new Date(a.acceptedAt || a.createdAt || 0).getTime(),
+    );
+    const latestAcceptance = sortedAcceptances[0] || null;
+    const nextMilestone = milestones
+      .filter((item) => !item.completedAt)
+      .sort((a, b) => new Date(a.dueDate || '2999-12-31').getTime() - new Date(b.dueDate || '2999-12-31').getTime())[0] || null;
+    const monthKey = today.format('YYYY-MM');
+    const loggedMinutes = timesheets.reduce((sum, item) => sum + (Number(item.minutes) || 0), 0);
+    const monthLoggedMinutes = timesheets
+      .filter((item) => dayjs(item.workDate).format('YYYY-MM') === monthKey)
+      .reduce((sum, item) => sum + (Number(item.minutes) || 0), 0);
+    let health: 'healthy' | 'watch' | 'at_risk' | 'done' = 'healthy';
+    const endDays = project.endDate ? dayjs(project.endDate).startOf('day').diff(today, 'day') : null;
+    if (project.status === 'completed' || project.stage === 'closure') health = 'done';
+    else if (msOverdue > 0 || taskOverdue >= 3 || latestAcceptance?.result === 'failed') health = 'at_risk';
+    else if (taskOverdue > 0 || project.status === 'on_hold' || (endDays !== null && endDays >= 0 && endDays <= 7)) health = 'watch';
     return {
-      shopId,
-      responseField: typeof mapping.responseField === 'string' ? mapping.responseField : null,
-      satisfactionField: typeof mapping.satisfactionField === 'string' ? mapping.satisfactionField : null,
-      responseAggregate: typeof mapping.responseAggregate === 'string' ? mapping.responseAggregate : 'avg',
-      satisfactionAggregate: typeof mapping.satisfactionAggregate === 'string' ? mapping.satisfactionAggregate : 'avg',
-      availableFields: Array.from(availableFields).sort(),
+      progress: Math.max(0, Math.min(100, progress)),
+      health,
+      milestoneTotal: milestones.length,
+      milestoneCompleted: msCompleted,
+      milestoneOverdue: msOverdue,
+      taskTotal: tasks.length,
+      taskDone,
+      taskDueSoon,
+      taskOverdue,
+      memberCount: members.length,
+      timesheetCount: timesheets.length,
+      loggedMinutes,
+      monthLoggedMinutes,
+      acceptanceCount: acceptances.length,
+      acceptanceFailed: acceptances.filter((item) => item.result === 'failed').length,
+      latestAcceptance: latestAcceptance
+        ? { id: latestAcceptance.id, title: latestAcceptance.title, result: latestAcceptance.result, score: latestAcceptance.score, acceptedAt: latestAcceptance.acceptedAt }
+        : null,
+      nextMilestone: nextMilestone
+        ? { id: nextMilestone.id, name: nextMilestone.name, dueDate: nextMilestone.dueDate, progress: nextMilestone.progress, completedAt: nextMilestone.completedAt, status: this.milestoneStatus(nextMilestone, today) }
+        : null,
     };
   }
 
-  async updateOverviewMetricMappings(shopId: string, input: JsonRecord) {
-    const shop = await this.prisma.biShop.findUnique({ where: { id: shopId }, select: { config: true } });
-    if (!shop) throw new NotFoundException('BI 店铺不存在');
-    const config = this.parseJson<JsonRecord>(shop.config, {});
-    config.customerOperationsMetrics = {
-      responseField: typeof input.responseField === 'string' ? input.responseField : null,
-      satisfactionField: typeof input.satisfactionField === 'string' ? input.satisfactionField : null,
-      responseAggregate: typeof input.responseAggregate === 'string' ? input.responseAggregate : 'avg',
-      satisfactionAggregate: typeof input.satisfactionAggregate === 'string' ? input.satisfactionAggregate : 'avg',
-    };
-    await this.prisma.biShop.update({ where: { id: shopId }, data: { config: this.toJson(config) } });
-    return this.getOverviewMetricMappings(shopId);
+  private async loadProjectRelationSources(projectIds?: string[]) {
+    const where = projectIds ? { projectId: { in: projectIds } } : {};
+    const [milestones, tasks, members, timesheets, acceptances] = await Promise.all([
+      this.prisma.projectMilestone.findMany({
+        where,
+        select: { id: true, projectId: true, name: true, dueDate: true, startDate: true, progress: true, completedAt: true },
+        orderBy: [{ sortOrder: 'asc' }, { dueDate: 'asc' }],
+      }),
+      this.prisma.projectTask.findMany({ where, select: { id: true, projectId: true, status: true, dueDate: true, completedAt: true, assigneeId: true, title: true, priority: true, milestoneId: true } }),
+      this.prisma.projectMember.findMany({ where, select: { id: true, projectId: true, userId: true, role: true, allocation: true } }),
+      this.prisma.projectTimesheet.findMany({ where, select: { projectId: true, minutes: true, workDate: true, userId: true, billable: true } }),
+      this.prisma.projectAcceptance.findMany({ where, select: { id: true, projectId: true, title: true, result: true, score: true, acceptedAt: true, createdAt: true } }),
+    ]);
+    return { milestones, tasks, members, timesheets, acceptances };
   }
 
-  async getOverview(query: OperationsOverviewQueryDto) {
-    const { period, start, end } = this.dateRange(query);
-    const selectedShop = query.shopId
-      ? await this.prisma.biShop.findUnique({
-          where: { id: query.shopId },
-          select: { id: true, name: true, shopKey: true, platform: true, status: true },
-        })
-      : null;
-    if (query.shopId && !selectedShop) throw new BadRequestException('所选 BI 店铺不存在');
-    if (!selectedShop) {
-      const allShops = await this.prisma.biShop.findMany({ where: { status: 'active' }, select: { id: true, name: true, shopKey: true, platform: true, status: true }, orderBy: [{ name: 'asc' }, { createdAt: 'asc' }] });
-      const byShop = await Promise.all(allShops.map((shop) => this.getOverviewForShop(query, shop, period, start, end)));
-      const aggregate = (key: 'quality' | 'response' | 'tickets' | 'satisfaction' | 'risks' | 'manpower' | 'workHours' | 'projects' | 'performance') => byShop.map((item) => ({ shop: item.shop, [key]: item[key] }));
-      return {
-        shop: null,
-        shops: allShops,
-        period,
-        range: { start: start.toISOString(), end: end.toISOString() },
-        byShop,
-        modules: {
-          quality: aggregate('quality'), response: aggregate('response'), tickets: aggregate('tickets'), satisfaction: aggregate('satisfaction'), risks: aggregate('risks'), manpower: aggregate('manpower'), workHours: aggregate('workHours'), projects: aggregate('projects'), performance: aggregate('performance'),
-        },
-      };
+  private groupByProject<T extends { projectId: string }>(rows: T[]) {
+    const map = new Map<string, T[]>();
+    for (const row of rows) {
+      const list = map.get(row.projectId) || [];
+      list.push(row);
+      map.set(row.projectId, list);
     }
-    return this.getOverviewForShop(query, selectedShop, period, start, end);
-  }
-
-  private async getOverviewForShop(query: OperationsOverviewQueryDto, shop: { id: string; name: string; shopKey: string; platform: string; status: string }, period: string, start: dayjs.Dayjs, end: dayjs.Dayjs) {
-    const analysisQuery = {
-      startDate: start.toISOString(),
-      endDate: end.toISOString(),
-      teamId: query.teamId,
-    };
-    const emptyBiMetrics: CustomerServiceOverviewMetrics = {
-      recordCount: 0,
-      response: {
-        avgResponseMins: 0,
-        medianResponseMins: 0,
-        slaComplianceRate: 0,
-        sampleCount: 0,
-        dataAvailable: false,
-        sourceFields: [],
-      },
-      satisfaction: {
-        rate: 0,
-        responseCount: 0,
-        dataAvailable: false,
-        sourceFields: [],
-      },
-    };
-    const [sla, ticketStatus, online, workHours, quality, projects, performance, biMetrics] =
-      await Promise.all([
-        this.analysis.getSlaAnalysis(analysisQuery),
-        this.analysis.getSliceAnalysis({ ...analysisQuery, groupBy: 'status', metricCalcType: 'count' }),
-        this.attendance.getOnlineBoard(query.teamId),
-        this.attendance.getMonthlyStats({ month: period, teamId: query.teamId }),
-        this.qualitySummary(period),
-        this.projectSummary(),
-        this.performanceSummary(period),
-        this.biData.getCustomerServiceOverviewMetrics(
-          shop.id,
-          start.toDate(),
-          end.toDate(),
-          await this.getOverviewMetricMappings(shop.id),
-        ),
-      ]);
-    const riskEvents = await this.evaluateRiskRules(query, {
-      sla,
-      quality,
-      projects,
-      performance,
-      period,
-      start: start.toDate(),
-      end: end.toDate(),
-    });
-    const pendingRiskEvents = riskEvents.filter((item) => item.status !== 'resolved');
-    return {
-      shop,
-      period,
-      range: { start: start.toISOString(), end: end.toISOString() },
-      quality: {
-        total: quality.total,
-        passed: quality.passed,
-        failed: quality.failed,
-        passRate: quality.passRate,
-        avgScore: quality.avgScore,
-      },
-      response: {
-        ...biMetrics.response,
-        source: 'bi',
-      },
-      tickets: {
-        total: sla.total,
-        compliant: sla.compliant,
-        overdue: sla.overdue,
-        statusGroups: ticketStatus.groups,
-      },
-      satisfaction: {
-        ...biMetrics.satisfaction,
-        source: 'bi',
-      },
-      risks: {
-        todoCount: pendingRiskEvents.length,
-        criticalCount: pendingRiskEvents.filter((item) => item.severity === 'critical').length,
-        items: pendingRiskEvents.slice(0, 20),
-      },
-      manpower: online,
-      workHours,
-      projects,
-      performance,
-    };
+    return map;
   }
 
   async listProjects() {
@@ -1051,10 +1493,30 @@ export class CustomerOperationsService implements OnModuleInit {
         })
       : [];
     const names = new Map(owners.map((owner) => [owner.id, this.userName(owner)]));
+    const sources = rows.length
+      ? await this.loadProjectRelationSources(rows.map((row) => row.id))
+      : { milestones: [] as any[], tasks: [] as any[], members: [] as any[], timesheets: [] as any[], acceptances: [] as any[] };
+    const byMilestones = this.groupByProject(sources.milestones);
+    const byTasks = this.groupByProject(sources.tasks);
+    const byMembers = this.groupByProject(sources.members);
+    const byTimesheets = this.groupByProject(sources.timesheets);
+    const byAcceptances = this.groupByProject(sources.acceptances);
+    const today = dayjs().startOf('day');
     return rows.map((row) => ({
       ...row,
       ownerName: row.ownerId ? names.get(row.ownerId) || row.ownerId : '',
       contractAmount: this.round(row.contracts.reduce((sum, contract) => sum + contract.amount, 0)),
+      ...this.computeProjectStats(
+        row,
+        {
+          milestones: byMilestones.get(row.id) || [],
+          tasks: byTasks.get(row.id) || [],
+          members: byMembers.get(row.id) || [],
+          timesheets: byTimesheets.get(row.id) || [],
+          acceptances: byAcceptances.get(row.id) || [],
+        },
+        today,
+      ),
     }));
   }
 
@@ -1107,6 +1569,7 @@ export class CustomerOperationsService implements OnModuleInit {
           customerName: dto.customerName.trim(),
           ownerId: dto.ownerId || null,
           status: dto.status ?? 'planning',
+          stage: dto.stage ?? 'initiation',
           budget: dto.budget ?? 0,
           startDate: dto.startDate ? new Date(dto.startDate) : null,
           endDate: dto.endDate ? new Date(dto.endDate) : null,
@@ -1136,6 +1599,11 @@ export class CustomerOperationsService implements OnModuleInit {
           serviceProjectId: project.id,
         },
       });
+      if (dto.ownerId) {
+        await tx.projectMember.create({
+          data: { projectId: project.id, userId: dto.ownerId, role: 'manager', allocation: 100 },
+        });
+      }
       return tx.serviceProject.update({ where: { id: project.id }, data: { hrmsProjectId: hrmsProject.id } });
     });
   }
@@ -1152,6 +1620,7 @@ export class CustomerOperationsService implements OnModuleInit {
           ...(dto.customerName !== undefined ? { customerName: dto.customerName.trim() } : {}),
           ...(dto.ownerId !== undefined ? { ownerId: dto.ownerId || null } : {}),
           ...(dto.status !== undefined ? { status: dto.status } : {}),
+          ...(dto.stage !== undefined ? { stage: dto.stage } : {}),
           ...(dto.budget !== undefined ? { budget: dto.budget } : {}),
           ...(dto.startDate !== undefined ? { startDate: dto.startDate ? new Date(dto.startDate) : null } : {}),
           ...(dto.endDate !== undefined ? { endDate: dto.endDate ? new Date(dto.endDate) : null } : {}),
@@ -1211,6 +1680,566 @@ export class CustomerOperationsService implements OnModuleInit {
     const project = await this.prisma.serviceProject.findUnique({ where: { id } });
     if (!project) throw new NotFoundException('项目不存在');
     return project;
+  }
+
+  // ---------- 项目工作台 ----------
+  async getWorkspaceOverview(query: WorkspaceQueryDto, user: AuthenticatedUser) {
+    const period = query?.period || dayjs().format('YYYY-MM');
+    const start = dayjs(`${period}-01`).startOf('month');
+    const end = start.endOf('month');
+    const today = dayjs().startOf('day');
+    const [projects, sources, monthTimesheets, riskEvents, quality] = await Promise.all([
+      this.prisma.serviceProject.findMany({
+        select: { id: true, code: true, name: true, status: true, stage: true, ownerId: true, startDate: true, endDate: true, budget: true, customerName: true, createdAt: true },
+        orderBy: [{ createdAt: 'desc' }],
+      }),
+      this.loadProjectRelationSources(),
+      this.prisma.projectTimesheet.findMany({
+        where: { workDate: { gte: start.toDate(), lte: end.toDate() } },
+        select: { projectId: true, userId: true, minutes: true, billable: true },
+      }),
+      this.prisma.riskEvent.findMany({ where: { status: { not: 'resolved' } }, select: { id: true, severity: true, status: true } }),
+      this.qualitySummary(period),
+    ]);
+    const byMilestones = this.groupByProject(sources.milestones);
+    const byTasks = this.groupByProject(sources.tasks);
+    const byMembers = this.groupByProject(sources.members);
+    const byTimesheets = this.groupByProject(sources.timesheets);
+    const byAcceptances = this.groupByProject(sources.acceptances);
+    const ownerInfo = await this.loadUserInfo(projects.map((project) => project.ownerId));
+    const projectStats = projects.map((project) => ({
+      ...project,
+      ownerName: project.ownerId ? ownerInfo.get(project.ownerId)?.name || '' : '',
+      ...this.computeProjectStats(
+        project,
+        {
+          milestones: byMilestones.get(project.id) || [],
+          tasks: byTasks.get(project.id) || [],
+          members: byMembers.get(project.id) || [],
+          timesheets: byTimesheets.get(project.id) || [],
+          acceptances: byAcceptances.get(project.id) || [],
+        },
+        today,
+      ),
+    }));
+    const healthCounts = { healthy: 0, watch: 0, at_risk: 0, done: 0 };
+    for (const project of projectStats) healthCounts[project.health] += 1;
+
+    let msTotal = 0;
+    let msCompleted = 0;
+    let msOverdue = 0;
+    let msDueSoon = 0;
+    for (const item of sources.milestones) {
+      msTotal += 1;
+      if (item.completedAt) msCompleted += 1;
+      else if (item.dueDate && dayjs(item.dueDate).isBefore(today)) msOverdue += 1;
+      else if (item.dueDate && dayjs(item.dueDate).diff(today, 'day') <= 7) msDueSoon += 1;
+    }
+    let taskTotal = 0;
+    let taskDone = 0;
+    let taskTodo = 0;
+    let taskInProgress = 0;
+    let taskReview = 0;
+    let taskOverdue = 0;
+    let taskDueSoon = 0;
+    for (const item of sources.tasks) {
+      taskTotal += 1;
+      if (item.status === 'done') taskDone += 1;
+      else {
+        if (item.dueDate && dayjs(item.dueDate).isBefore(today)) taskOverdue += 1;
+        else if (item.dueDate && dayjs(item.dueDate).diff(today, 'day') <= 7) taskDueSoon += 1;
+      }
+      if (item.status === 'todo') taskTodo += 1;
+      else if (item.status === 'in_progress') taskInProgress += 1;
+      else if (item.status === 'review') taskReview += 1;
+    }
+    const acceptanceStats = {
+      total: sources.acceptances.length,
+      passed: sources.acceptances.filter((item) => item.result === 'passed').length,
+      conditional: sources.acceptances.filter((item) => item.result === 'conditional').length,
+      failed: sources.acceptances.filter((item) => item.result === 'failed').length,
+    };
+    const monthMinutes = monthTimesheets.reduce((sum, item) => sum + item.minutes, 0);
+    const billableMinutes = monthTimesheets.filter((item) => item.billable).reduce((sum, item) => sum + item.minutes, 0);
+    const projectNameMap = new Map(projectStats.map((project) => [project.id, { name: project.name, code: project.code }]));
+
+    const myTasksRaw = await this.prisma.projectTask.findMany({
+      where: { assigneeId: user.id, status: { not: 'done' } },
+      orderBy: [{ dueDate: 'asc' }, { createdAt: 'desc' }],
+      take: 8,
+    });
+    const myTasks = myTasksRaw.map((task) => ({
+      ...task,
+      projectName: projectNameMap.get(task.projectId)?.name || '',
+      projectCode: projectNameMap.get(task.projectId)?.code || '',
+      overdue: Boolean(task.dueDate) && dayjs(task.dueDate).isBefore(today),
+    }));
+
+    const upcomingMilestones = sources.milestones
+      .filter((item) => !item.completedAt && item.dueDate)
+      .sort((a, b) => new Date(a.dueDate as Date).getTime() - new Date(b.dueDate as Date).getTime())
+      .slice(0, 8)
+      .map((item) => ({
+        id: item.id,
+        projectId: item.projectId,
+        projectName: projectNameMap.get(item.projectId)?.name || '',
+        name: item.name,
+        dueDate: item.dueDate,
+        progress: item.progress,
+        status: this.milestoneStatus(item, today),
+      }));
+
+    const activeProjects = projectStats
+      .filter((project) => project.status !== 'completed')
+      .sort((a, b) => {
+        const weight = (health: string) => (health === 'at_risk' ? 3 : health === 'watch' ? 2 : 1);
+        return weight(b.health) - weight(a.health) || b.progress - a.progress;
+      })
+      .slice(0, 6);
+
+    return {
+      period,
+      generatedAt: new Date().toISOString(),
+      projects: {
+        total: projectStats.length,
+        active: projects.filter((project) => project.status === 'active').length,
+        planning: projects.filter((project) => project.status === 'planning').length,
+        onHold: projects.filter((project) => project.status === 'on_hold').length,
+        completed: projects.filter((project) => project.status === 'completed').length,
+        budget: this.round(projects.reduce((sum, project) => sum + project.budget, 0)),
+        health: healthCounts,
+      },
+      milestones: {
+        total: msTotal,
+        completed: msCompleted,
+        overdue: msOverdue,
+        dueSoon: msDueSoon,
+        completionRate: msTotal ? this.round((msCompleted / msTotal) * 100, 1) : 0,
+      },
+      tasks: {
+        total: taskTotal,
+        todo: taskTodo,
+        inProgress: taskInProgress,
+        review: taskReview,
+        done: taskDone,
+        overdue: taskOverdue,
+        dueSoon: taskDueSoon,
+        completionRate: taskTotal ? this.round((taskDone / taskTotal) * 100, 1) : 0,
+      },
+      timesheet: {
+        minutes: monthMinutes,
+        billableMinutes,
+        hours: this.round(monthMinutes / 60, 1),
+        members: new Set(monthTimesheets.map((item) => item.userId)).size,
+        entries: monthTimesheets.length,
+      },
+      acceptances: {
+        ...acceptanceStats,
+        passRate: acceptanceStats.total ? this.round((acceptanceStats.passed / acceptanceStats.total) * 100, 1) : 0,
+      },
+      quality: { total: quality.total, passRate: quality.passRate, avgScore: quality.avgScore },
+      risks: {
+        pending: riskEvents.length,
+        critical: riskEvents.filter((item) => item.severity === 'critical').length,
+        high: riskEvents.filter((item) => item.severity === 'high').length,
+        processing: riskEvents.filter((item) => item.status === 'acknowledged').length,
+      },
+      myTasks,
+      upcomingMilestones,
+      projectHealth: activeProjects,
+    };
+  }
+
+  // ---------- 内嵌新 BI 看板绑定 ----------
+  private static readonly BOARD_SECTIONS = ['workbench', 'projects', 'quality', 'performance', 'risk'] as const;
+
+  private async readBoardBindings(): Promise<Record<string, string | null>> {
+    const row = await this.prisma.setting.findFirst({ where: { key: 'customerOperations.boards' } });
+    const saved = row ? this.parseJson<Record<string, unknown>>(row.value, {}) : {};
+    const result: Record<string, string | null> = {};
+    for (const section of CustomerOperationsService.BOARD_SECTIONS) {
+      result[section] = typeof saved[section] === 'string' && saved[section] ? String(saved[section]) : null;
+    }
+    return result;
+  }
+
+  async getWorkspaceBoards() {
+    return this.readBoardBindings();
+  }
+
+  async updateWorkspaceBoards(input: Record<string, unknown>) {
+    const next = await this.readBoardBindings();
+    for (const section of CustomerOperationsService.BOARD_SECTIONS) {
+      if (!(section in input)) continue;
+      const value = input[section];
+      if (value === null || value === '') {
+        next[section] = null;
+      } else if (typeof value === 'string') {
+        const board = await this.prisma.biBoard.findUnique({ where: { id: value }, select: { id: true } });
+        if (!board) throw new BadRequestException('所选 BI 看板不存在');
+        next[section] = value;
+      }
+    }
+    const existing = await this.prisma.setting.findFirst({ where: { key: 'customerOperations.boards' } });
+    if (existing) {
+      await this.prisma.setting.update({ where: { id: existing.id }, data: { value: this.toJson(next), type: 'json' } });
+    } else {
+      await this.prisma.setting.create({ data: { key: 'customerOperations.boards', value: this.toJson(next), type: 'json' } });
+    }
+    return next;
+  }
+
+  // ---------- 项目详情 ----------
+  async getProjectDetail(id: string) {
+    const project = await this.prisma.serviceProject.findUnique({
+      where: { id },
+      include: {
+        contracts: { orderBy: { endDate: 'asc' } },
+        milestones: { orderBy: [{ sortOrder: 'asc' }, { dueDate: 'asc' }] },
+        tasks: { orderBy: [{ status: 'asc' }, { sortOrder: 'asc' }, { dueDate: 'asc' }] },
+        members: { orderBy: [{ createdAt: 'asc' }] },
+        timesheets: { orderBy: [{ workDate: 'desc' }, { createdAt: 'desc' }], take: 400 },
+        acceptances: { orderBy: [{ acceptedAt: 'desc' }, { createdAt: 'desc' }] },
+        qualityInspections: {
+          orderBy: { inspectedAt: 'desc' },
+          take: 30,
+          include: { template: { select: { id: true, name: true } } },
+        },
+      },
+    });
+    if (!project) throw new NotFoundException('项目不存在');
+    const today = dayjs().startOf('day');
+    const taskTitle = new Map(project.tasks.map((task) => [task.id, task.title]));
+    const milestoneTitle = new Map(project.milestones.map((item) => [item.id, item.name]));
+    const userInfo = await this.loadUserInfo([
+      project.ownerId,
+      ...project.members.map((item) => item.userId),
+      ...project.tasks.map((item) => item.assigneeId),
+      ...project.timesheets.map((item) => item.userId),
+      ...project.qualityInspections.map((item) => item.agentId),
+    ]);
+    const stats = this.computeProjectStats(project, project, today);
+    const milestones = project.milestones.map((item) => ({
+      ...item,
+      status: this.milestoneStatus(item, today),
+    }));
+    const tasks = project.tasks.map((item) => ({
+      ...item,
+      assigneeName: item.assigneeId ? userInfo.get(item.assigneeId)?.name || item.assigneeId : '',
+      milestoneName: item.milestoneId ? milestoneTitle.get(item.milestoneId) || '' : '',
+      overdue: item.status !== 'done' && Boolean(item.dueDate) && dayjs(item.dueDate).isBefore(today),
+    }));
+    const members = project.members.map((item) => ({
+      ...item,
+      userName: userInfo.get(item.userId)?.name || item.userId,
+      username: userInfo.get(item.userId)?.username || '',
+    }));
+    const timesheets = project.timesheets.map((item) => ({
+      ...item,
+      userName: userInfo.get(item.userId)?.name || item.userId,
+      taskTitle: item.taskId ? taskTitle.get(item.taskId) || '' : '',
+    }));
+    const acceptances = project.acceptances.map((item) => ({
+      ...item,
+      milestoneName: item.milestoneId ? milestoneTitle.get(item.milestoneId) || '' : '',
+    }));
+    const qualityInspections = project.qualityInspections.map((item) => ({
+      ...item,
+      agentName: userInfo.get(item.agentId)?.name || item.agentId,
+      templateName: item.template?.name || '',
+    }));
+    return {
+      ...project,
+      ownerName: project.ownerId ? userInfo.get(project.ownerId)?.name || '' : '',
+      contractAmount: this.round(project.contracts.reduce((sum, contract) => sum + contract.amount, 0)),
+      ...stats,
+      milestones,
+      tasks,
+      members,
+      timesheets,
+      acceptances,
+      qualityInspections,
+    };
+  }
+
+  // ---------- 里程碑 ----------
+  async createMilestone(projectId: string, dto: CreateMilestoneDto) {
+    await this.requireProject(projectId);
+    const startDate = dto.startDate ? new Date(dto.startDate) : null;
+    const dueDate = dto.dueDate ? new Date(dto.dueDate) : null;
+    if (startDate && dueDate && dueDate.getTime() < startDate.getTime()) {
+      throw new BadRequestException('里程碑截止日期不能早于开始日期');
+    }
+    const progress = Math.max(0, Math.min(100, Math.round(dto.progress ?? 0)));
+    const count = await this.prisma.projectMilestone.count({ where: { projectId } });
+    const row = await this.prisma.projectMilestone.create({
+      data: {
+        projectId,
+        name: dto.name.trim(),
+        description: dto.description?.trim() || null,
+        startDate,
+        dueDate,
+        progress,
+        completedAt: progress >= 100 ? new Date() : null,
+        sortOrder: dto.sortOrder ?? count * 10 + 10,
+      },
+    });
+    return { ...row, status: this.milestoneStatus(row) };
+  }
+
+  async updateMilestone(id: string, dto: UpdateMilestoneDto) {
+    const current = await this.prisma.projectMilestone.findUnique({ where: { id } });
+    if (!current) throw new NotFoundException('里程碑不存在');
+    const startDate = dto.startDate !== undefined ? (dto.startDate ? new Date(dto.startDate) : null) : current.startDate;
+    const dueDate = dto.dueDate !== undefined ? (dto.dueDate ? new Date(dto.dueDate) : null) : current.dueDate;
+    if (startDate && dueDate && dueDate.getTime() < startDate.getTime()) {
+      throw new BadRequestException('里程碑截止日期不能早于开始日期');
+    }
+    const progress = dto.progress !== undefined ? Math.max(0, Math.min(100, Math.round(dto.progress))) : current.progress;
+    let completedAt: Date | null | undefined = undefined;
+    if (dto.progress !== undefined) {
+      if (progress >= 100 && !current.completedAt) completedAt = new Date();
+      else if (progress < 100) completedAt = null;
+    }
+    const row = await this.prisma.projectMilestone.update({
+      where: { id },
+      data: {
+        ...(dto.name !== undefined ? { name: dto.name.trim() } : {}),
+        ...(dto.description !== undefined ? { description: dto.description?.trim() || null } : {}),
+        ...(dto.startDate !== undefined ? { startDate } : {}),
+        ...(dto.dueDate !== undefined ? { dueDate } : {}),
+        ...(dto.progress !== undefined ? { progress } : {}),
+        ...(completedAt !== undefined ? { completedAt } : {}),
+        ...(dto.sortOrder !== undefined ? { sortOrder: dto.sortOrder } : {}),
+      },
+    });
+    return { ...row, status: this.milestoneStatus(row) };
+  }
+
+  async deleteMilestone(id: string) {
+    const current = await this.prisma.projectMilestone.findUnique({ where: { id } });
+    if (!current) throw new NotFoundException('里程碑不存在');
+    return this.prisma.projectMilestone.delete({ where: { id } });
+  }
+
+  // ---------- 任务 ----------
+  private async validateTaskRefs(projectId: string, milestoneId?: string | null, assigneeId?: string | null) {
+    if (milestoneId) {
+      const milestone = await this.prisma.projectMilestone.findUnique({ where: { id: milestoneId }, select: { projectId: true } });
+      if (!milestone || milestone.projectId !== projectId) throw new BadRequestException('里程碑不属于当前项目');
+    }
+    if (assigneeId) {
+      const assignee = await this.prisma.user.findUnique({ where: { id: assigneeId }, select: { id: true } });
+      if (!assignee) throw new BadRequestException('任务负责人不存在');
+    }
+  }
+
+  async createTask(projectId: string, dto: CreateTaskDto) {
+    await this.requireProject(projectId);
+    const milestoneId = dto.milestoneId?.trim() || null;
+    const assigneeId = dto.assigneeId?.trim() || null;
+    await this.validateTaskRefs(projectId, milestoneId, assigneeId);
+    const startDate = dto.startDate ? new Date(dto.startDate) : null;
+    const dueDate = dto.dueDate ? new Date(dto.dueDate) : null;
+    if (startDate && dueDate && dueDate.getTime() < startDate.getTime()) {
+      throw new BadRequestException('任务截止日期不能早于开始日期');
+    }
+    const status = dto.status ?? 'todo';
+    const count = await this.prisma.projectTask.count({ where: { projectId } });
+    return this.prisma.projectTask.create({
+      data: {
+        projectId,
+        milestoneId,
+        title: dto.title.trim(),
+        description: dto.description?.trim() || null,
+        assigneeId,
+        status,
+        priority: dto.priority ?? 'medium',
+        startDate,
+        dueDate,
+        completedAt: status === 'done' ? new Date() : null,
+        estimatedHours: dto.estimatedHours ?? null,
+        sortOrder: dto.sortOrder ?? count * 10 + 10,
+      },
+    });
+  }
+
+  async updateTask(id: string, dto: UpdateTaskDto) {
+    const current = await this.prisma.projectTask.findUnique({ where: { id } });
+    if (!current) throw new NotFoundException('任务不存在');
+    const milestoneId = dto.milestoneId !== undefined ? dto.milestoneId?.trim() || null : current.milestoneId;
+    const assigneeId = dto.assigneeId !== undefined ? dto.assigneeId?.trim() || null : current.assigneeId;
+    if (dto.milestoneId !== undefined || dto.assigneeId !== undefined) {
+      await this.validateTaskRefs(current.projectId, milestoneId, assigneeId);
+    }
+    const startDate = dto.startDate !== undefined ? (dto.startDate ? new Date(dto.startDate) : null) : current.startDate;
+    const dueDate = dto.dueDate !== undefined ? (dto.dueDate ? new Date(dto.dueDate) : null) : current.dueDate;
+    if (startDate && dueDate && dueDate.getTime() < startDate.getTime()) {
+      throw new BadRequestException('任务截止日期不能早于开始日期');
+    }
+    let completedAt: Date | null | undefined = undefined;
+    if (dto.status !== undefined) {
+      if (dto.status === 'done' && current.status !== 'done') completedAt = new Date();
+      else if (dto.status !== 'done') completedAt = null;
+    }
+    return this.prisma.projectTask.update({
+      where: { id },
+      data: {
+        ...(dto.title !== undefined ? { title: dto.title.trim() } : {}),
+        ...(dto.description !== undefined ? { description: dto.description?.trim() || null } : {}),
+        ...(dto.milestoneId !== undefined ? { milestoneId } : {}),
+        ...(dto.assigneeId !== undefined ? { assigneeId } : {}),
+        ...(dto.status !== undefined ? { status: dto.status } : {}),
+        ...(dto.priority !== undefined ? { priority: dto.priority } : {}),
+        ...(dto.startDate !== undefined ? { startDate } : {}),
+        ...(dto.dueDate !== undefined ? { dueDate } : {}),
+        ...(dto.estimatedHours !== undefined ? { estimatedHours: dto.estimatedHours ?? null } : {}),
+        ...(dto.sortOrder !== undefined ? { sortOrder: dto.sortOrder } : {}),
+        ...(completedAt !== undefined ? { completedAt } : {}),
+      },
+    });
+  }
+
+  deleteTask(id: string) {
+    return this.prisma.projectTask.delete({ where: { id } });
+  }
+
+  // ---------- 项目成员 ----------
+  async createProjectMember(projectId: string, dto: CreateProjectMemberDto) {
+    await this.requireProject(projectId);
+    const user = await this.prisma.user.findUnique({ where: { id: dto.userId }, select: { id: true, username: true, firstName: true, lastName: true } });
+    if (!user) throw new BadRequestException('成员不存在');
+    const existing = await this.prisma.projectMember.findUnique({ where: { projectId_userId: { projectId, userId: dto.userId } } });
+    if (existing) throw new ConflictException('该成员已在项目中');
+    const row = await this.prisma.projectMember.create({
+      data: {
+        projectId,
+        userId: dto.userId,
+        role: dto.role ?? 'member',
+        allocation: Math.max(0, Math.min(100, dto.allocation ?? 100)),
+      },
+    });
+    return { ...row, userName: this.userName(user), username: user.username };
+  }
+
+  async updateProjectMember(id: string, dto: UpdateProjectMemberDto) {
+    const current = await this.prisma.projectMember.findUnique({ where: { id } });
+    if (!current) throw new NotFoundException('项目成员不存在');
+    return this.prisma.projectMember.update({
+      where: { id },
+      data: {
+        ...(dto.role !== undefined ? { role: dto.role } : {}),
+        ...(dto.allocation !== undefined ? { allocation: Math.max(0, Math.min(100, dto.allocation)) } : {}),
+      },
+    });
+  }
+
+  deleteProjectMember(id: string) {
+    return this.prisma.projectMember.delete({ where: { id } });
+  }
+
+  // ---------- 工时 ----------
+  async createTimesheet(projectId: string, dto: CreateTimesheetDto) {
+    await this.requireProject(projectId);
+    const user = await this.prisma.user.findUnique({ where: { id: dto.userId }, select: { id: true, username: true, firstName: true, lastName: true } });
+    if (!user) throw new BadRequestException('登记成员不存在');
+    const taskId = dto.taskId?.trim() || null;
+    if (taskId) {
+      const task = await this.prisma.projectTask.findUnique({ where: { id: taskId }, select: { projectId: true } });
+      if (!task || task.projectId !== projectId) throw new BadRequestException('任务不属于当前项目');
+    }
+    const workDate = dayjs(dto.workDate);
+    if (!workDate.isValid()) throw new BadRequestException('工时日期不合法');
+    const row = await this.prisma.projectTimesheet.create({
+      data: {
+        projectId,
+        taskId,
+        userId: dto.userId,
+        workDate: workDate.startOf('day').toDate(),
+        minutes: dto.minutes,
+        description: dto.description?.trim() || null,
+        billable: dto.billable ?? true,
+      },
+    });
+    return { ...row, userName: this.userName(user), taskTitle: taskId ? (await this.prisma.projectTask.findUnique({ where: { id: taskId }, select: { title: true } }))?.title || '' : '' };
+  }
+
+  async updateTimesheet(id: string, dto: UpdateTimesheetDto) {
+    const current = await this.prisma.projectTimesheet.findUnique({ where: { id } });
+    if (!current) throw new NotFoundException('工时记录不存在');
+    if (dto.userId !== undefined) {
+      const user = await this.prisma.user.findUnique({ where: { id: dto.userId }, select: { id: true } });
+      if (!user) throw new BadRequestException('登记成员不存在');
+    }
+    if (dto.taskId !== undefined && dto.taskId) {
+      const task = await this.prisma.projectTask.findUnique({ where: { id: dto.taskId }, select: { projectId: true } });
+      if (!task || task.projectId !== current.projectId) throw new BadRequestException('任务不属于当前项目');
+    }
+    return this.prisma.projectTimesheet.update({
+      where: { id },
+      data: {
+        ...(dto.userId !== undefined ? { userId: dto.userId } : {}),
+        ...(dto.taskId !== undefined ? { taskId: dto.taskId?.trim() || null } : {}),
+        ...(dto.workDate !== undefined ? { workDate: dayjs(dto.workDate).startOf('day').toDate() } : {}),
+        ...(dto.minutes !== undefined ? { minutes: dto.minutes } : {}),
+        ...(dto.description !== undefined ? { description: dto.description?.trim() || null } : {}),
+        ...(dto.billable !== undefined ? { billable: dto.billable } : {}),
+      },
+    });
+  }
+
+  deleteTimesheet(id: string) {
+    return this.prisma.projectTimesheet.delete({ where: { id } });
+  }
+
+  // ---------- 交付验收 ----------
+  private async validateAcceptanceMilestone(projectId: string, milestoneId?: string | null) {
+    if (!milestoneId) return;
+    const milestone = await this.prisma.projectMilestone.findUnique({ where: { id: milestoneId }, select: { projectId: true } });
+    if (!milestone || milestone.projectId !== projectId) throw new BadRequestException('里程碑不属于当前项目');
+  }
+
+  async createAcceptance(projectId: string, dto: CreateAcceptanceDto) {
+    await this.requireProject(projectId);
+    const milestoneId = dto.milestoneId?.trim() || null;
+    await this.validateAcceptanceMilestone(projectId, milestoneId);
+    const acceptedAt = dto.acceptedAt ? new Date(dto.acceptedAt) : new Date();
+    return this.prisma.projectAcceptance.create({
+      data: {
+        projectId,
+        milestoneId,
+        title: dto.title.trim(),
+        acceptedByName: dto.acceptedByName?.trim() || null,
+        acceptedAt,
+        result: dto.result ?? 'passed',
+        score: dto.score ?? null,
+        notes: dto.notes?.trim() || null,
+      },
+    });
+  }
+
+  async updateAcceptance(id: string, dto: UpdateAcceptanceDto) {
+    const current = await this.prisma.projectAcceptance.findUnique({ where: { id } });
+    if (!current) throw new NotFoundException('验收记录不存在');
+    if (dto.milestoneId !== undefined) {
+      await this.validateAcceptanceMilestone(current.projectId, dto.milestoneId?.trim() || null);
+    }
+    return this.prisma.projectAcceptance.update({
+      where: { id },
+      data: {
+        ...(dto.title !== undefined ? { title: dto.title.trim() } : {}),
+        ...(dto.milestoneId !== undefined ? { milestoneId: dto.milestoneId?.trim() || null } : {}),
+        ...(dto.acceptedByName !== undefined ? { acceptedByName: dto.acceptedByName?.trim() || null } : {}),
+        ...(dto.acceptedAt !== undefined ? { acceptedAt: dto.acceptedAt ? new Date(dto.acceptedAt) : current.acceptedAt } : {}),
+        ...(dto.result !== undefined ? { result: dto.result } : {}),
+        ...(dto.score !== undefined ? { score: dto.score ?? null } : {}),
+        ...(dto.notes !== undefined ? { notes: dto.notes?.trim() || null } : {}),
+      },
+    });
+  }
+
+  deleteAcceptance(id: string) {
+    return this.prisma.projectAcceptance.delete({ where: { id } });
   }
 
   listContracts() {
@@ -1339,6 +2368,51 @@ export class CustomerOperationsService implements OnModuleInit {
           })
         : Promise.resolve([]),
     ]);
+    // 项目全流程指标：任务按时完成率、里程碑按时完成率、登记工时（当月）
+    const [periodTasks, periodMilestones, projectMemberships, periodTimesheets] = await Promise.all([
+      this.prisma.projectTask.findMany({
+        where: { status: 'done', completedAt: { gte: start.toDate(), lte: end.toDate() } },
+        select: { assigneeId: true, completedAt: true, dueDate: true },
+      }),
+      this.prisma.projectMilestone.findMany({
+        where: { completedAt: { gte: start.toDate(), lte: end.toDate() } },
+        select: { projectId: true, completedAt: true, dueDate: true },
+      }),
+      this.prisma.projectMember.findMany({
+        where: { userId: { in: users.map((item) => item.id) } },
+        select: { projectId: true, userId: true },
+      }),
+      this.prisma.projectTimesheet.findMany({
+        where: { workDate: { gte: start.toDate(), lte: end.toDate() } },
+        select: { userId: true, minutes: true },
+      }),
+    ]);
+    const tasksByAgent = new Map<string, { done: number; onTime: number }>();
+    for (const task of periodTasks) {
+      if (!task.assigneeId || !task.completedAt) continue;
+      const stat = tasksByAgent.get(task.assigneeId) || { done: 0, onTime: 0 };
+      stat.done += 1;
+      if (!task.dueDate || !dayjs(task.completedAt).isAfter(dayjs(task.dueDate).endOf('day'))) stat.onTime += 1;
+      tasksByAgent.set(task.assigneeId, stat);
+    }
+    const milestonesByProject = new Map<string, Array<{ completedAt: Date; dueDate: Date | null }>>();
+    for (const milestone of periodMilestones) {
+      if (!milestone.completedAt) continue;
+      const list = milestonesByProject.get(milestone.projectId) || [];
+      list.push({ completedAt: milestone.completedAt, dueDate: milestone.dueDate });
+      milestonesByProject.set(milestone.projectId, list);
+    }
+    const projectsByUser = new Map<string, Set<string>>();
+    for (const membership of projectMemberships) {
+      const set = projectsByUser.get(membership.userId) || new Set<string>();
+      set.add(membership.projectId);
+      projectsByUser.set(membership.userId, set);
+    }
+    const minutesByUser = new Map<string, number>();
+    for (const sheet of periodTimesheets) {
+      minutesByUser.set(sheet.userId, (minutesByUser.get(sheet.userId) || 0) + sheet.minutes);
+    }
+
     const satisfaction = this.satisfactionFromTickets(tickets);
     const flowMap = new Map(flow.agentEfficiency.map((item) => [item.userId, item]));
     const attendanceMap = new Map(
@@ -1377,6 +2451,21 @@ export class CustomerOperationsService implements OnModuleInit {
       const flowItem = flowMap.get(agent.id);
       const attendanceItem = attendanceMap.get(agent.id);
       const satisfactionValues = satisfaction.byAgent.get(agent.id) ?? [];
+      const taskStat = tasksByAgent.get(agent.id);
+      const taskOnTimeRate = taskStat?.done ? this.round((taskStat.onTime / taskStat.done) * 100, 1) : 0;
+      let completedMilestones = 0;
+      let onTimeMilestones = 0;
+      const agentProjectIds = projectsByUser.get(agent.id);
+      if (agentProjectIds) {
+        for (const projectId of agentProjectIds) {
+          for (const milestone of milestonesByProject.get(projectId) || []) {
+            completedMilestones += 1;
+            if (!milestone.dueDate || !dayjs(milestone.completedAt).isAfter(dayjs(milestone.dueDate).endOf('day'))) onTimeMilestones += 1;
+          }
+        }
+      }
+      const milestoneOnTimeRate = completedMilestones ? this.round((onTimeMilestones / completedMilestones) * 100, 1) : 0;
+      const loggedHours = this.round((minutesByUser.get(agent.id) || 0) / 60, 1);
       const metrics: Record<string, number> = {
         quality_pass_rate: qualityItem?.total
           ? this.round((qualityItem.passed / qualityItem.total) * 100, 1)
@@ -1391,6 +2480,9 @@ export class CustomerOperationsService implements OnModuleInit {
           : 0,
         attendance_rate: attendanceItem?.attendanceRate ?? 0,
         work_hours: attendanceItem ? this.round(attendanceItem.actualMinutes / 60, 1) : 0,
+        task_on_time_rate: taskOnTimeRate,
+        milestone_on_time_rate: milestoneOnTimeRate,
+        logged_hours: loggedHours,
       };
       // 按团队解析绩效方案：团队专属方案 -> 默认方案 -> 统一金额（向后兼容）
       const plan = resolvePlan(agent.id);
@@ -1543,84 +2635,98 @@ export class CustomerOperationsService implements OnModuleInit {
       .replaceAll('{threshold}', String(this.round(threshold)));
   }
 
-  private async biMetric(config: JsonRecord, start: Date, end: Date) {
+  private async biMetric(config: JsonRecord) {
+    const tableId = String(config.tableId || '').trim();
     const fieldKey = String(config.fieldKey || '').trim();
-    const aggregate = String(config.aggregate || 'sum');
-    if (!fieldKey) return 0;
-    const records = await this.prisma.biDataRecord.findMany({
-      where: {
-        recordDate: { gte: start, lte: end },
-        ...(config.shopId ? { shopId: String(config.shopId) } : {}),
-        ...(config.dashboardType
-          ? { dataset: { dashboardType: String(config.dashboardType) } }
-          : {}),
-      },
-      select: { data: true },
-      take: 20000,
-    });
-    if (aggregate === 'count') return records.length;
-    const values = records
-      .map((record) => Number(this.extractField(this.parseJson<JsonRecord>(record.data, {}), [fieldKey])))
-      .filter(Number.isFinite);
-    if (!values.length) return 0;
-    if (aggregate === 'avg') return values.reduce((a, b) => a + b, 0) / values.length;
-    if (aggregate === 'max') return Math.max(...values);
-    if (aggregate === 'min') return Math.min(...values);
-    return values.reduce((a, b) => a + b, 0);
+    const aggRaw = String(config.aggregate || 'sum');
+    const agg = (['sum', 'avg', 'count', 'countDistinct', 'max', 'min'].includes(aggRaw) ? aggRaw : 'sum') as Aggregation;
+    if (!tableId || !fieldKey) return 0;
+    try {
+      const result = await this.biQuery.runQuery({ tableId, measures: [{ field: fieldKey, agg }], limit: 1 });
+      const row = result.rows?.[0];
+      if (!row) return 0;
+      const raw = row[result.columns[0]?.key] ?? Object.values(row).find((value) => typeof value === 'number' || (typeof value === 'string' && value.trim() !== '' && Number.isFinite(Number(value))));
+      const numeric = Number(raw);
+      return Number.isFinite(numeric) ? numeric : 0;
+    } catch (error) {
+      this.logger.warn(`风控 BI 数据集指标计算失败(${tableId}.${fieldKey}): ${error instanceof Error ? error.message : String(error)}`);
+      return 0;
+    }
   }
 
-  private async evaluateRiskRules(
-    query: OperationsOverviewQueryDto,
-    context?: {
-      sla: Awaited<ReturnType<AnalysisService['getSlaAnalysis']>>;
-      quality: Awaited<ReturnType<CustomerOperationsService['qualitySummary']>>;
-      projects: Awaited<ReturnType<CustomerOperationsService['projectSummary']>>;
-      performance: Awaited<ReturnType<CustomerOperationsService['performanceSummary']>>;
-      period: string;
-      start: Date;
-      end: Date;
-    },
-  ) {
+  private async projectRiskMetrics(range: { start: dayjs.Dayjs; end: dayjs.Dayjs }) {
+    const today = dayjs().startOf('day');
+    const [overdueTasks, overdueMilestones, failedAcceptances, dueSoonTasks, projects] = await Promise.all([
+      this.prisma.projectTask.findMany({
+        where: { status: { not: 'done' }, dueDate: { lt: today.toDate() } },
+        select: { projectId: true },
+      }),
+      this.prisma.projectMilestone.findMany({
+        where: { completedAt: null, dueDate: { lt: today.toDate() } },
+        select: { projectId: true },
+      }),
+      this.prisma.projectAcceptance.findMany({
+        where: { result: 'failed', createdAt: { gte: range.start.toDate(), lte: range.end.toDate() } },
+        select: { projectId: true },
+      }),
+      this.prisma.projectTask.count({
+        where: { status: { not: 'done' }, dueDate: { gte: today.toDate(), lte: today.add(7, 'day').endOf('day').toDate() } },
+      }),
+      this.prisma.serviceProject.findMany({ where: { status: { not: 'completed' } }, select: { id: true } }),
+    ]);
+    const activeProjectIds = new Set(projects.map((project) => project.id));
+    const atRiskIds = new Set<string>();
+    for (const item of [...overdueTasks, ...overdueMilestones, ...failedAcceptances]) {
+      if (activeProjectIds.has(item.projectId)) atRiskIds.add(item.projectId);
+    }
+    return {
+      overdueTasks: overdueTasks.length,
+      overdueMilestones: overdueMilestones.length,
+      failedAcceptances: failedAcceptances.length,
+      dueSoonTasks,
+      atRiskProjects: atRiskIds.size,
+      activeProjects: projects.length,
+    };
+  }
+
+  private async evaluateRiskRules(query: OperationsOverviewQueryDto) {
     const range = this.dateRange(query);
-    const base =
-      context ||
-      ({
-        sla: await this.analysis.getSlaAnalysis({
-          startDate: range.start.toISOString(),
-          endDate: range.end.toISOString(),
-          teamId: query.teamId,
-        }),
-        quality: await this.qualitySummary(range.period),
-        projects: await this.projectSummary(),
-        performance: await this.performanceSummary(range.period),
-        period: range.period,
-        start: range.start.toDate(),
-        end: range.end.toDate(),
-      } as const);
+    const [sla, quality, projects, performance, projectRisks] = await Promise.all([
+      this.analysis.getSlaAnalysis({
+        startDate: range.start.toISOString(),
+        endDate: range.end.toISOString(),
+        teamId: query.teamId,
+      }),
+      this.qualitySummary(range.period),
+      this.projectSummary(),
+      this.performanceSummary(range.period),
+      this.projectRiskMetrics(range),
+    ]);
     const rules = await this.prisma.riskRule.findMany({
       where: { isEnabled: true },
       orderBy: { sortOrder: 'asc' },
     });
     const dateKey = dayjs().format('YYYY-MM-DD');
+    const base: Record<string, Record<string, unknown>> = {
+      ticket_sla: sla as unknown as Record<string, unknown>,
+      quality: quality as unknown as Record<string, unknown>,
+      contract: projects as unknown as Record<string, unknown>,
+      performance: performance as unknown as Record<string, unknown>,
+      project: projectRisks as unknown as Record<string, unknown>,
+    };
     for (const rule of rules) {
       const config = this.parseJson<JsonRecord>(rule.sourceConfig, {});
       const metricKey = String(config.metricKey || config.fieldKey || 'value');
       let value = 0;
-      if (rule.sourceType === 'ticket_sla') {
-        value = Number((base.sla as unknown as JsonRecord)[metricKey] ?? 0);
-      } else if (rule.sourceType === 'quality') {
-        value = Number((base.quality as unknown as JsonRecord)[metricKey] ?? 0);
-      } else if (rule.sourceType === 'contract') {
-        value = Number((base.projects as unknown as JsonRecord)[metricKey] ?? 0);
-      } else if (rule.sourceType === 'performance') {
-        value = Number((base.performance as unknown as JsonRecord)[metricKey] ?? 0);
-      } else if (rule.sourceType === 'bi_field') {
-        value = await this.biMetric(config, base.start, base.end);
+      if (rule.sourceType === 'bi_field') {
+        value = await this.biMetric(config);
+      } else {
+        value = Number(base[rule.sourceType]?.[metricKey] ?? 0);
       }
       const fingerprint = `${rule.id}:${dateKey}`;
       const qualityHasNoSamples =
         rule.sourceType === 'quality' &&
-        Number(base.quality.total || 0) === 0 &&
+        Number(quality.total || 0) === 0 &&
         metricKey !== 'total' &&
         config.requireData !== false;
       if (qualityHasNoSamples) {
@@ -1643,7 +2749,7 @@ export class CustomerOperationsService implements OnModuleInit {
             currentValue: this.round(value),
             threshold: rule.threshold,
             message: this.renderRiskMessage(rule.messageTemplate, value, rule.threshold),
-            sourceRef: rule.sourceType === 'bi_field' ? String(config.shopId || '') : null,
+            sourceRef: rule.sourceType === 'bi_field' ? String(config.tableId || '') : null,
           },
           update: {
             currentValue: this.round(value),

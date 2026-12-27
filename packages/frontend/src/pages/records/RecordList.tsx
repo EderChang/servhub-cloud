@@ -46,7 +46,6 @@ import { useAuthStore } from '../../stores/auth';
 import { formatDateTime, fromNow } from '../../utils';
 import ServhubSelect from '../../components/ServhubSelect';
 
-const { Title } = Typography;
 
 function readData(record: DynamicRecord): Record<string, unknown> {
   return record.data ?? {};
@@ -219,12 +218,12 @@ export default function RecordList() {
   }, [entityName, page, pageSize, search, filters, orderBy, orderDir]);
 
   useEffect(() => {
-    loadEntity();
+    void loadEntity();
   }, [loadEntity]);
 
   useEffect(() => {
     if (entity) {
-      load();
+      void load();
     }
   }, [load, entity]);
 
@@ -337,7 +336,7 @@ export default function RecordList() {
       await recordsApi.remove(entityName, record.id);
       message.success('记录已删除');
       setSelectedRowKeys((keys) => keys.filter((k) => k !== record.id));
-      load();
+      void load();
     } catch (e) {
       const err = e as { message?: string };
       message.error(err?.message ?? '删除失败');
@@ -365,7 +364,7 @@ export default function RecordList() {
           message.success(`已删除 ${ids.length} 条记录`);
           setSelectedRowKeys([]);
           setPage(1);
-          load();
+          void load();
         } catch (e) {
           const err = e as { message?: string };
           message.error(err?.message ?? '批量删除失败');
@@ -435,7 +434,7 @@ export default function RecordList() {
       setImportPreview(null);
       if (importInputRef.current) importInputRef.current.value = '';
       setPage(1);
-      load();
+      void load();
     } catch {
       // 统一请求拦截器已展示服务端校验错误
     } finally {
@@ -589,19 +588,6 @@ export default function RecordList() {
 
   return (
     <div>
-      <div
-        style={{
-          display: 'flex',
-          alignItems: 'center',
-          justifyContent: 'space-between',
-          marginBottom: 16,
-        }}
-      >
-        <Title level={4} style={{ margin: 0 }}>
-          {entityLabel}
-        </Title>
-      </div>
-
       <Card size="small" style={{ marginBottom: 16 }}>
         <div
           style={{
@@ -953,7 +939,7 @@ export default function RecordList() {
                 );
                 message.success(`成功更新 ${res.success} 条${res.fail > 0 ? `，失败 ${res.fail} 条` : ''}`);
                 setBatchUpdateOpen(false);
-                load();
+                void load();
               } catch (e: any) {
                 message.error(e?.message ?? '批量更新失败');
               } finally {

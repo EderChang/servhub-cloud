@@ -67,6 +67,11 @@ export class AnalyzeBiDataDto {
   @IsString()
   projectId?: string;
 
+  @ApiPropertyOptional({ description: '通用看板主体维度字段（任意数据列）' })
+  @IsOptional()
+  @IsString()
+  dimensionField?: string;
+
   @ApiPropertyOptional({ description: '开始日期 YYYY-MM-DD' })
   @IsOptional()
   @IsString()

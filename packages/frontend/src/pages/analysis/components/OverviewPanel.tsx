@@ -60,7 +60,7 @@ export default function OverviewPanel({ queryParams, refreshKey }: OverviewPanel
       metricField: 'count',
       metricCalcType: 'count',
     };
-    Promise.allSettled([
+    void Promise.allSettled([
       analysisApi.getSla(queryParams),
       analysisApi.getDuration(queryParams),
       analysisApi.getTimeSeries({ ...queryParams, granularity: 'daily' }),

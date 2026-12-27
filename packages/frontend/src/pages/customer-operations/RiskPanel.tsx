@@ -20,21 +20,23 @@ import {
 import { DeleteOutlined, EditOutlined, PlusOutlined, ReloadOutlined, SafetyCertificateOutlined } from '@ant-design/icons';
 import dayjs from 'dayjs';
 import {
-  biApi,
   customerOperationsApi,
-  type BiShop,
   type RiskEvent,
   type RiskRule,
   type RiskSourceType,
 } from '../../api';
+import { biCenterApi } from '../../api/biCenter';
+import type { FieldMeta, TableSummary } from '../bi-center/types';
 import { useAuthStore } from '../../stores/auth';
+import BoardEmbed from './BoardEmbed';
 
 const sourceLabels: Record<RiskSourceType, string> = {
   ticket_sla: '工单 SLA',
-  bi_field: 'BI 预警字段',
+  bi_field: 'BI 数据集字段',
   quality: '质检考核',
   contract: '项目合同',
   performance: '绩效结算',
+  project: '项目执行',
 };
 
 const severityLabels = {
@@ -43,6 +45,14 @@ const severityLabels = {
   high: { label: '高', color: 'orange' },
   critical: { label: '严重', color: 'red' },
 } as const;
+
+const aggregateLabels: Record<string, string> = {
+  sum: '求和',
+  avg: '平均值',
+  max: '最大值',
+  min: '最小值',
+  count: '记录数',
+};
 
 const metricOptions: Record<Exclude<RiskSourceType, 'bi_field'>, Array<{ value: string; label: string }>> = {
   ticket_sla: [
@@ -66,6 +76,19 @@ const metricOptions: Record<Exclude<RiskSourceType, 'bi_field'>, Array<{ value: 
     { value: 'payableAmount', label: '应结算总额' },
     { value: 'pendingCount', label: '待确认结算人数' },
   ],
+  project: [
+    { value: 'overdueTasks', label: '逾期任务数' },
+    { value: 'overdueMilestones', label: '逾期里程碑数' },
+    { value: 'failedAcceptances', label: '验收未通过数' },
+    { value: 'dueSoonTasks', label: '7 天内到期任务数' },
+    { value: 'atRiskProjects', label: '存在风险的项目数' },
+    { value: 'activeProjects', label: '进行中项目数' },
+  ],
+};
+
+const metricLabelOf = (sourceType: RiskSourceType, metricKey?: string) => {
+  if (!metricKey || sourceType === 'bi_field') return '';
+  return metricOptions[sourceType]?.find((item) => item.value === metricKey)?.label || metricKey;
 };
 
 export default function RiskPanel() {
@@ -78,11 +101,14 @@ export default function RiskPanel() {
   const [rules, setRules] = useState<RiskRule[]>([]);
   const [events, setEvents] = useState<RiskEvent[]>([]);
   const [eventFilter, setEventFilter] = useState<'active' | RiskEvent['status'] | 'all'>('active');
-  const [shops, setShops] = useState<BiShop[]>([]);
+  const [tables, setTables] = useState<TableSummary[]>([]);
+  const [tableFields, setTableFields] = useState<FieldMeta[]>([]);
+  const [fieldsLoading, setFieldsLoading] = useState(false);
   const [ruleOpen, setRuleOpen] = useState(false);
   const [editingRule, setEditingRule] = useState<RiskRule | null>(null);
   const [form] = Form.useForm();
   const sourceType = Form.useWatch('sourceType', form) as RiskSourceType | undefined;
+  const selectedTableId = Form.useWatch('tableId', form) as string | undefined;
   const currentMetricOptions = useMemo(
     () => (sourceType && sourceType !== 'bi_field' ? metricOptions[sourceType] : []),
     [sourceType],
@@ -100,14 +126,14 @@ export default function RiskPanel() {
   const load = useCallback(async () => {
     setLoading(true);
     try {
-      const [ruleRows, eventRows, shopRows] = await Promise.all([
+      const [ruleRows, eventRows, tableRows] = await Promise.all([
         customerOperationsApi.getRiskRules(),
         customerOperationsApi.getRiskEvents(),
-        biApi.getShops({ page: 1, pageSize: 200 }).catch(() => ({ items: [], total: 0, limit: 200, offset: 0 })),
+        biCenterApi.listTables().catch(() => [] as TableSummary[]),
       ]);
       setRules(ruleRows);
       setEvents(eventRows);
-      setShops(shopRows.items);
+      setTables(tableRows);
     } finally {
       setLoading(false);
     }
@@ -116,6 +142,20 @@ export default function RiskPanel() {
   useEffect(() => {
     void load();
   }, [load]);
+
+  const loadFields = useCallback(async (tableId: string) => {
+    setFieldsLoading(true);
+    try {
+      const detail = await biCenterApi.getTable(tableId);
+      setTableFields(detail.fields || []);
+      return detail.fields || [];
+    } catch {
+      setTableFields([]);
+      return [] as FieldMeta[];
+    } finally {
+      setFieldsLoading(false);
+    }
+  }, []);
 
   const evaluate = async () => {
     setLoading(true);
@@ -127,18 +167,18 @@ export default function RiskPanel() {
     }
   };
 
-  const openRule = (record?: RiskRule) => {
+  const openRule = async (record?: RiskRule) => {
     setEditingRule(record ?? null);
     form.resetFields();
+    setTableFields([]);
     form.setFieldsValue(
       record
         ? {
             ...record,
             metricKey: record.sourceConfig.metricKey,
+            tableId: record.sourceConfig.tableId,
             fieldKey: record.sourceConfig.fieldKey,
-            shopId: record.sourceConfig.shopId,
-            dashboardType: record.sourceConfig.dashboardType,
-            aggregate: record.sourceConfig.aggregate || 'sum',
+            aggregate: record.sourceConfig.aggregate || 'avg',
           }
         : {
             sourceType: 'ticket_sla',
@@ -146,12 +186,24 @@ export default function RiskPanel() {
             operator: 'gt',
             threshold: 0,
             severity: 'medium',
-            aggregate: 'sum',
+            aggregate: 'avg',
             isEnabled: true,
             sortOrder: rules.length * 10 + 10,
           },
     );
     setRuleOpen(true);
+    if (record?.sourceType === 'bi_field' && record.sourceConfig.tableId) {
+      await loadFields(record.sourceConfig.tableId);
+    }
+  };
+
+  const handleTableChange = async (tableId: string | undefined) => {
+    form.setFieldsValue({ fieldKey: undefined });
+    if (!tableId) {
+      setTableFields([]);
+      return;
+    }
+    await loadFields(tableId);
   };
 
   const saveRule = async () => {
@@ -159,9 +211,8 @@ export default function RiskPanel() {
     const sourceConfig =
       values.sourceType === 'bi_field'
         ? {
+            tableId: values.tableId,
             fieldKey: values.fieldKey,
-            shopId: values.shopId,
-            dashboardType: values.dashboardType,
             aggregate: values.aggregate,
           }
         : { metricKey: values.metricKey };
@@ -206,16 +257,39 @@ export default function RiskPanel() {
     await load();
   };
 
+  const tableOptions = useMemo(
+    () => tables.map((item) => ({ value: item.id, label: `${item.name}（${item.rowCount} 行）` })),
+    [tables],
+  );
+  const selectedTable = tables.find((item) => item.id === selectedTableId);
+  const metricFieldOptions = useMemo(
+    () =>
+      tableFields.map((field) => ({
+        value: field.name,
+        label: `${field.displayName || field.name}（${field.dataType === 'number' ? '数值' : field.dataType}）`,
+      })),
+    [tableFields],
+  );
+
+  const ruleTargetText = (row: RiskRule) => {
+    if (row.sourceType === 'bi_field') {
+      const table = tables.find((item) => item.id === row.sourceConfig.tableId);
+      const agg = aggregateLabels[row.sourceConfig.aggregate || 'sum'] || row.sourceConfig.aggregate;
+      return `${table?.name || '未知数据集'} · ${row.sourceConfig.fieldKey || '-'}（${agg || '-'}）`;
+    }
+    return metricLabelOf(row.sourceType, row.sourceConfig.metricKey) || '-';
+  };
+
   return (
-    <Space direction="vertical" size={16} style={{ width: '100%' }}>
-      <Card size="small">
-        <Space wrap>
+    <div className="ops-page ops-vi">
+      <Card size="small" className="ops-brandbar">
+        <div className="ops-toolbar">
           <Button icon={<ReloadOutlined />} loading={loading} onClick={() => void load()}>刷新</Button>
           {canUpdate && <Button type="primary" icon={<SafetyCertificateOutlined />} loading={loading} onClick={() => void evaluate()}>立即执行风控检查</Button>}
-          {canCreate && <Button icon={<PlusOutlined />} onClick={() => openRule()}>新增预警规则</Button>}
-          <Typography.Text type="secondary">BI 规则可指定店铺、看板类型、字段与聚合方式；工单 SLA 异常可直接作为风险待办。</Typography.Text>
-        </Space>
+          {canCreate && <Button icon={<PlusOutlined />} onClick={() => void openRule()}>新增预警规则</Button>}
+        </div>
       </Card>
+      <Space direction="vertical" size={16} style={{ width: '100%' }}>
 
       <Tabs
         items={[
@@ -260,7 +334,7 @@ export default function RiskPanel() {
                       render: (_, row) => canUpdate && (
                         <Space>
                           {row.status === 'open' && <Button size="small" onClick={() => void updateEvent(row, 'acknowledged')}>接收</Button>}
-                          {row.status !== 'resolved' && <Button size="small" type="primary" onClick={() => void updateEvent(row, 'resolved')}>关闭</Button>}
+                          {row.status !== 'resolved' && <Button size="small" onClick={() => void updateEvent(row, 'resolved')}>关闭</Button>}
                           {row.status === 'resolved' && <Button size="small" onClick={() => void updateEvent(row, 'open')}>重开</Button>}
                         </Space>
                       ),
@@ -280,11 +354,11 @@ export default function RiskPanel() {
                   loading={loading}
                   dataSource={rules}
                   pagination={false}
-                  scroll={{ x: 950 }}
+                  scroll={{ x: 980 }}
                   columns={[
                     { title: '规则名称', dataIndex: 'name', width: 190, fixed: 'left' },
                     { title: '数据来源', dataIndex: 'sourceType', width: 130, render: (value: RiskSourceType) => sourceLabels[value] || value },
-                    { title: '指标/字段', width: 160, render: (_, row) => row.sourceConfig.fieldKey || row.sourceConfig.metricKey || '-' },
+                    { title: '监控指标 / 数据集字段', width: 280, ellipsis: true, render: (_, row) => ruleTargetText(row) },
                     { title: '条件', width: 130, render: (_, row) => `${row.operator} ${row.threshold}` },
                     { title: '等级', dataIndex: 'severity', width: 90, render: (value: keyof typeof severityLabels) => <Tag color={severityLabels[value].color}>{severityLabels[value].label}</Tag> },
                     { title: '状态', dataIndex: 'isEnabled', width: 90, render: (value) => value ? <Tag color="success">启用</Tag> : <Tag>停用</Tag> },
@@ -295,7 +369,7 @@ export default function RiskPanel() {
                       fixed: 'right',
                       render: (_, row) => (
                         <Space>
-                          {canUpdate && <Button type="text" icon={<EditOutlined />} onClick={() => openRule(row)} />}
+                          {canUpdate && <Button type="text" icon={<EditOutlined />} onClick={() => void openRule(row)} />}
                           {canDelete && <Button type="text" danger icon={<DeleteOutlined />} onClick={() => removeRule(row)} />}
                         </Space>
                       ),
@@ -308,17 +382,45 @@ export default function RiskPanel() {
         ]}
       />
 
-      <Modal title={editingRule ? '编辑预警规则' : '新增预警规则'} open={ruleOpen} onCancel={() => setRuleOpen(false)} onOk={() => void saveRule()} width={760} forceRender>
+      <Modal wrapClassName="ops-vi" title={editingRule ? '编辑预警规则' : '新增预警规则'} open={ruleOpen} onCancel={() => setRuleOpen(false)} onOk={() => void saveRule()} width={780} forceRender>
         <Form form={form} layout="vertical">
           <Row gutter={16}>
             <Col span={12}><Form.Item name="name" label="规则名称" rules={[{ required: true }]}><Input maxLength={160} /></Form.Item></Col>
             <Col span={12}><Form.Item name="sourceType" label="数据来源" rules={[{ required: true }]}><Select options={Object.entries(sourceLabels).map(([value, label]) => ({ value, label }))} /></Form.Item></Col>
             {sourceType === 'bi_field' ? (
               <>
-                <Col span={12}><Form.Item name="shopId" label="BI 店铺"><Select allowClear options={shops.map((shop) => ({ value: shop.id, label: shop.name }))} /></Form.Item></Col>
-                <Col span={12}><Form.Item name="dashboardType" label="看板类型"><Input placeholder="operation / service / 自定义 key" /></Form.Item></Col>
-                <Col span={12}><Form.Item name="fieldKey" label="BI 预警字段" rules={[{ required: true }]}><Input placeholder="如 refundAmount、ticketCount" /></Form.Item></Col>
-                <Col span={12}><Form.Item name="aggregate" label="聚合方式" rules={[{ required: true }]}><Select options={[{ value: 'sum', label: '求和' }, { value: 'avg', label: '平均' }, { value: 'max', label: '最大值' }, { value: 'min', label: '最小值' }, { value: 'count', label: '记录数' }]} /></Form.Item></Col>
+                <Col span={12}>
+                  <Form.Item name="tableId" label="BI 数据集" rules={[{ required: true, message: '请选择数据集' }]}>
+                    <Select
+                      showSearch
+                      optionFilterProp="label"
+                      placeholder="选择新 BI 中心的数据集"
+                      options={tableOptions}
+                      onChange={(value) => void handleTableChange(value)}
+                    />
+                  </Form.Item>
+                </Col>
+                <Col span={6}>
+                  <Form.Item name="fieldKey" label="监控字段" rules={[{ required: true, message: '请选择字段' }]}>
+                    <Select
+                      showSearch
+                      optionFilterProp="label"
+                      loading={fieldsLoading}
+                      placeholder={selectedTableId ? '选择数值字段' : '请先选择数据集'}
+                      options={metricFieldOptions}
+                    />
+                  </Form.Item>
+                </Col>
+                <Col span={6}>
+                  <Form.Item name="aggregate" label="聚合方式" rules={[{ required: true }]}>
+                    <Select options={Object.entries(aggregateLabels).map(([value, label]) => ({ value, label }))} />
+                  </Form.Item>
+                </Col>
+                <Col span={24}>
+                  <Typography.Text type="secondary" style={{ display: 'block', marginBottom: 12 }}>
+                    执行风控检查时会对该数据集字段实时聚合{selectedTable ? `（数据集「${selectedTable.name}」共 ${selectedTable.rowCount} 行）` : ''}，结果与阈值比较生成风险待办。
+                  </Typography.Text>
+                </Col>
               </>
             ) : (
               <Col span={24}><Form.Item name="metricKey" label="监控指标" rules={[{ required: true }]}><Select options={currentMetricOptions} /></Form.Item></Col>
@@ -329,9 +431,12 @@ export default function RiskPanel() {
             <Col span={8}><Form.Item name="sortOrder" label="排序"><InputNumber style={{ width: '100%' }} /></Form.Item></Col>
             <Col span={8}><Form.Item name="isEnabled" label="启用" valuePropName="checked"><Switch /></Form.Item></Col>
           </Row>
-          <Form.Item name="messageTemplate" label="待办提示模板" extra="可使用 {value} 和 {threshold} 占位符"><Input.TextArea rows={3} maxLength={1000} /></Form.Item>
+          <Form.Item name="messageTemplate" label="待办提示模板" extra="可使用 {value} 和 {threshold} 占位符；留空时按来源自动生成说明"><Input.TextArea rows={3} maxLength={1000} /></Form.Item>
         </Form>
       </Modal>
-    </Space>
+
+      <BoardEmbed section="risk" title="数据风控看板" />
+      </Space>
+    </div>
   );
 }

@@ -21,7 +21,7 @@ interface AttendancePanelProps {
 const STATUS_META: Record<string, { label: string; color: string }> = {
   online: { label: '在线', color: 'var(--servhub-success, #5e9a22)' },
   offline: { label: '已离线', color: 'var(--servhub-muted-foreground, #7f8d9f)' },
-  not_checked_in: { label: '未打卡', color: 'var(--servhub-warning, #fdcd00)' },
+  not_checked_in: { label: '未打卡', color: 'var(--servhub-warning, #ffd000)' },
 };
 
 export default function AttendancePanel({
@@ -135,7 +135,7 @@ export default function AttendancePanel({
                               (member.attendanceRate ?? 0) >= 90
                                 ? 'var(--servhub-success, #5e9a22)'
                                 : (member.attendanceRate ?? 0) >= 70
-                                  ? 'var(--servhub-warning, #fdcd00)'
+                                  ? 'var(--servhub-warning, #ffd000)'
                                   : 'var(--servhub-error, #d93f3f)'
                             }
                           />
@@ -228,7 +228,7 @@ export default function AttendancePanel({
                 <div className="wb-att__stat-label">迟到次数</div>
                 <div
                   className="wb-att__stat-value"
-                  style={{ color: (month?.lateDays ?? 0) > 0 ? 'var(--servhub-warning, #fdcd00)' : undefined }}
+                  style={{ color: (month?.lateDays ?? 0) > 0 ? 'var(--servhub-warning, #ffd000)' : undefined }}
                 >
                   {month?.lateDays ?? 0}
                 </div>

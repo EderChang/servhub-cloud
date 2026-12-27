@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { useNavigate } from 'react-router-dom';
 import { Alert, Button, Empty, Input, Modal, Space, Spin, Tag, Tooltip, Typography, message } from 'antd';
 import {
   BookOutlined,
@@ -9,8 +10,7 @@ import {
   SearchOutlined,
 } from '@ant-design/icons';
 import { knowledgeApi, type KnowledgeAskResult, type KnowledgeSuggestItem } from '../api';
-// 与「培训学院 → AI 设置」共用同一个弹窗与同一份配置（Setting: training.llm）
-import { LlmConfigModal } from '../pages/training/QuestionTools';
+// 模型接入配置统一在「系统设置 → AI 设置」（Setting: training.llm），这里只做跳转
 
 const { Text } = Typography;
 
@@ -51,7 +51,7 @@ function htmlToText(html: string): string {
 }
 
 /**
- * 工单侧「知识速查」：把知识库接进客服作业流。
+ * 工单侧「知识速查」：把知识库接进成员作业流。
  * 以前坐席要离开工单、进知识库、翻树找文档；这里按工单上下文自动召回，一键插入回复。
  */
 export default function KnowledgeSuggestPanel({
@@ -78,7 +78,7 @@ export default function KnowledgeSuggestPanel({
   const [createContent, setCreateContent] = useState('');
   const [createTags, setCreateTags] = useState('');
   const [creating, setCreating] = useState(false);
-  const [llmOpen, setLlmOpen] = useState(false);
+  const navigate = useNavigate();
   const requestSeq = useRef(0);
 
   // 上下文变化时同步到输入框（用户手动改过则不覆盖）
@@ -254,7 +254,7 @@ export default function KnowledgeSuggestPanel({
       const text2 = String(error?.message ?? 'AI 生成失败');
       setAiError(
         text2.includes('尚未配置')
-          ? '还没有配置大模型：到「培训学院 → AI 设置」填好接口地址与模型即可使用'
+          ? '还没有配置大模型：到「系统设置 → AI 设置」填好接口地址与模型即可使用'
           : text2,
       );
     } finally {
@@ -314,11 +314,11 @@ export default function KnowledgeSuggestPanel({
               <div>
                 <div>{aiError}</div>
                 <div style={{ marginTop: 8 }}>
-                  <Button size="small" onClick={() => setLlmOpen(true)}>
-                    配置模型
+                  <Button size="small" onClick={() => navigate('/settings?tab=ai')}>
+                    去配置模型
                   </Button>
                   <span style={{ marginLeft: 8, fontSize: 12, color: 'var(--servhub-muted-foreground)' }}>
-                    与「培训学院 → AI 设置」是同一份配置，改一次两边都生效
+                    在「系统设置 → AI 设置」中配置，保存一次所有 AI 功能共用
                   </span>
                 </div>
               </div>
@@ -452,7 +452,7 @@ export default function KnowledgeSuggestPanel({
                     }}
                     title={item.title}
                   >
-                    {item.pinned ? '📌 ' : ''}
+                    
                     {item.title}
                   </a>
                 </div>
@@ -511,16 +511,6 @@ export default function KnowledgeSuggestPanel({
       <Text type="secondary" style={{ fontSize: 12, marginTop: 8 }}>
         召回依据：标题、正文、分类、标签；越常用的知识越容易被命中。
       </Text>
-
-      <LlmConfigModal
-        open={llmOpen}
-        onCancel={() => setLlmOpen(false)}
-        onSaved={() => {
-          setLlmOpen(false);
-          setAiError('');
-          message.success('模型配置已保存，可以再点一次「AI 建议回复」');
-        }}
-      />
 
       <Modal
         open={Boolean(preview)}

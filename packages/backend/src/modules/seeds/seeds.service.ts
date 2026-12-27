@@ -3,6 +3,7 @@ import { Injectable, Logger, OnModuleInit } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import { PrismaService } from '../../prisma/prisma.service';
 import { toJsonString } from '../../common/utils';
+import { validatePasswordPolicy } from '../../common/security/password-policy';
 import * as argon2 from 'argon2';
 
 // admin 角色拥有的全部权限实体（新增模块时在此补充，增量同步逻辑会自动补权）
@@ -10,7 +11,7 @@ import * as argon2 from 'argon2';
 export const ADMIN_PERMISSION_ENTITIES = [
   'Ticket', 'Customer', 'User', 'Role', 'Team', 'Entity', 'Workflow',
   'ApiUser', 'Activity', 'Attachment', 'Notification', 'Comment', 'Setting',
-  'BiDashboard', 'BiDashboardLayout', 'BiConfig',
+  'BiDashboard', 'BiDashboardLayout',
   'Analysis',
   'HrmsPrediction', 'HrmsAttendance', 'HrmsAudit', 'HrmsDataSource',
   'HrmsManagement',
@@ -46,7 +47,7 @@ export class SeedsService implements OnModuleInit {
       return;
     }
 
-    this.logger.log('🌱 首次启动, 开始初始化种子数据...');
+    this.logger.log('首次启动，开始初始化种子数据...');
 
     try {
       await this.prisma.$transaction(async (tx) => {
@@ -61,9 +62,8 @@ export class SeedsService implements OnModuleInit {
         });
       });
       const finalUsername = this.config.get<string>('ADMIN_USERNAME', 'admin');
-      const finalPassword = this.config.get<string>('ADMIN_PASSWORD', 'admin@123456');
-      this.logger.log('✅ 种子数据初始化完成');
-      this.logger.log(`   默认管理员: ${finalUsername} / ${finalPassword}`);
+      this.logger.log('种子数据初始化完成');
+      this.logger.log(`   默认管理员账号: ${finalUsername}（初始口令不再输出到日志，首次登录须修改）`);
     } catch (err) {
       this.logger.error(`种子数据初始化失败: ${err}`);
       throw err;
@@ -87,7 +87,7 @@ private async seedRoles(tx: any) {
       },
       {
         name: 'agent',
-        label: '客服',
+        label: '成员',
         description: '处理分配给自己的工单',
         dataScope: 'self',
         isSystem: true,
@@ -167,9 +167,17 @@ private async seedRoles(tx: any) {
   }
 private async seedAdminUser(tx: any) {
     const username = this.config.get<string>('ADMIN_USERNAME', 'admin');
-    const password = this.config.get<string>('ADMIN_PASSWORD', 'admin@123456');
     const email = this.config.get<string>('ADMIN_EMAIL', 'admin@example.com');
     const fullName = this.config.get<string>('ADMIN_NAME', '超级管理员');
+    // 等保二级：禁止弱默认口令；必须由部署环境显式提供符合复杂度要求的管理员初始口令
+    const password = String(this.config.get<string>('ADMIN_PASSWORD') ?? '').trim();
+    if (!password) {
+      throw new Error('未配置 ADMIN_PASSWORD，拒绝使用默认口令初始化管理员账号');
+    }
+    const policyError = validatePasswordPolicy(password, { username, email });
+    if (policyError) {
+      throw new Error(`ADMIN_PASSWORD 不符合口令复杂度要求：${policyError}`);
+    }
 
     // 唯一键已是 [tenantId, username]，这里按租户内查找（middleware 已限租户）
     const existing = await tx.user.findFirst({ where: { username, ...tenantUserScope() } });
@@ -188,6 +196,9 @@ private async seedAdminUser(tx: any) {
         username,
         email,
         passwordHash,
+        passwordChangedAt: new Date(),
+        // 初始口令首次登录必须修改
+        mustChangePassword: true,
         firstName,
         lastName,
         status: 'active',
@@ -487,7 +498,7 @@ private async seedCustomerEntity(tx: any) {
 
       if (missing.length === 0) return;
 
-      this.logger.log(`🔧 增量同步 admin 权限: 补充 ${missing.length} 条缺失权限 (${[...new Set(missing.map((m) => m.entity))].join(', ')})`);
+      this.logger.log(`增量同步 admin 权限: 补充 ${missing.length} 条缺失权限 (${[...new Set(missing.map((m) => m.entity))].join(', ')})`);
 
       for (const { entity, action } of missing) {
         await this.prisma.rolePermission.upsert({
@@ -498,7 +509,7 @@ private async seedCustomerEntity(tx: any) {
           update: { scope: 'all' },
         });
       }
-      this.logger.log('✅ admin 权限增量同步完成');
+      this.logger.log('admin 权限增量同步完成');
     } catch (err) {
       this.logger.error(`admin 权限增量同步失败: ${err}`);
     }
@@ -519,7 +530,7 @@ private async seedCustomerEntity(tx: any) {
       const existed = await this.prisma.workHoursSetting.findUnique({ where: { id: tenantSingletonId() } });
       if (!existed) {
         await this.prisma.workHoursSetting.create({ data: defaultRow as any });
-        this.logger.log('🔧 已初始化 SLA 工作时间默认配置 (WorkHoursSetting id=default)');
+        this.logger.log('已初始化 SLA 工作时间默认配置 (WorkHoursSetting id=default)');
       }
     } catch (err) {
       // 缺表等错误不影响主流程启动，记录日志供用户排查
@@ -552,36 +563,36 @@ private async seedCustomerEntity(tx: any) {
         '/bi',
         '/bi/overview',
         '/bi/ad',
+        // 旧版 BI 中心页面已下线（含自助分析、数据配置、内置看板与自定义看板）
+        '/bi/commerce',
+        '/bi/analysis',
+        '/bi/config',
+        '/bi/operation',
+        '/bi/service',
         '/hrms-prediction',
         '/hrms-data-sources',
         '/hrms-attendance',
         '/hrms-schedule',
-        'group-operations',
+        // 「运营总览」/旧单页运营管理已下线：升级为左侧「运营管理」二级菜单（见 requiredOperationsItems）
+        '/operations',
         '/operations/overview',
-        '/operations/quality',
-        '/operations/projects',
-        '/operations/performance',
-        '/operations/risk',
+        '/operations/manage',
       ]);
-      const cleanedItems = parsed.items.filter((item: any) => !removedKeys.has(item.key));
+      const cleanedItems = parsed.items.filter((item: any) => !removedKeys.has(item.key) && !String(item.key).startsWith('/bi/'));
       const removedCount = parsed.items.length - cleanedItems.length;
 
       // 当前内置标准菜单项 key（与 navigation/config.ts 保持一致；只列关键不重复项）
       const requiredItems = [
-        { key: '/operations', label: '运营总览', sortOrder: 0 },
-        { key: '/operations/manage', label: '运营管理', sortOrder: 10 },
         { key: 'group-entities', label: '实体', sortOrder: 100 },
         { key: '/entities', label: '实体管理', sortOrder: 0 },
         { key: 'group-collab', label: '工作协作', sortOrder: 150 },
         { key: 'group-bi', label: '数据看板', sortOrder: 200 },
-        { key: '/bi/commerce', label: 'BI 中心', sortOrder: 0 },
-        { key: '/bi/analysis', label: '自助分析', sortOrder: 100 },
-        { key: '/bi/config', label: '数据配置', sortOrder: 900 },
         { key: 'group-analysis', label: '效能分析', sortOrder: 220 },
-        { key: '/analysis', label: '客服效能看板', sortOrder: 0 },
+        { key: '/analysis', label: '项目效能看板', sortOrder: 0 },
         { key: 'group-hrms', label: 'HRMS', sortOrder: 250 },
-        { key: '/hrms/prediction', label: '人力测算', sortOrder: 0 },
-        { key: '/hrms/attendance', label: '考勤排班', sortOrder: 5 },
+        { key: '/hrms/manage/projects', label: '人事管理', sortOrder: 0 },
+        { key: '/hrms/self', label: '员工自助', sortOrder: 1 },
+        { key: '/hrms/prediction', label: '人力测算', sortOrder: 2 },
         { key: '/hrms/audits', label: '员工操作日志', sortOrder: 8 },
         { key: '/hrms/data-sources', label: '数据接入', sortOrder: 10 },
         { key: '/cost-comparison', label: '成本测算中心', sortOrder: 12 },
@@ -595,10 +606,20 @@ private async seedCustomerEntity(tx: any) {
         { key: '/settings', label: '系统设置', sortOrder: 900 },
       ];
 
+      // 运营管理（项目管理）左侧二级菜单：分组 + 5 个子页面
+      const requiredOperationsItems = [
+        { key: 'group-operations', label: '运营管理', sortOrder: 10 },
+        { key: '/operations/workspace', label: '项目工作台', sortOrder: 0 },
+        { key: '/operations/projects', label: '项目与合同', sortOrder: 10 },
+        { key: '/operations/quality', label: '项目质检考核', sortOrder: 20 },
+        { key: '/operations/performance', label: '绩效与结算', sortOrder: 30 },
+        { key: '/operations/risk', label: '数据风控', sortOrder: 40 },
+      ];
+
       const existingKeys = new Set(cleanedItems.map((it: any) => it.key));
       let patchList: any[] = [];
       // 用一个占位性的 label/sortOrder；前端 navigation config 会 merge 默认 item 的其他字段
-      for (const requiredItem of requiredItems) {
+      for (const requiredItem of [...requiredOperationsItems, ...requiredItems]) {
         const k = requiredItem.key;
         if (existingKeys.has(k)) continue;
         patchList.push({
@@ -609,9 +630,25 @@ private async seedCustomerEntity(tx: any) {
         });
       }
 
+      // 旧版保存的「运营管理」(/operations/manage) 标题/显隐/排序迁移到新分组 group-operations
+      const legacyOperationsItem = cleanedItems.find((item: any) => item.key === '/operations/manage');
+      let migratedOperations = false;
+      if (legacyOperationsItem && !existingKeys.has('group-operations')) {
+        patchList.push({
+          key: 'group-operations',
+          label: legacyOperationsItem.label || '运营管理',
+          visible: legacyOperationsItem.visible ?? true,
+          sortOrder: legacyOperationsItem.sortOrder ?? 10,
+        });
+        migratedOperations = true;
+      }
+      if (legacyOperationsItem) {
+        cleanedItems.splice(cleanedItems.indexOf(legacyOperationsItem), 1);
+      }
+
       const operationsItem = cleanedItems.find((item: any) => item.key === '/operations');
       let renamedOperations = false;
-      if (operationsItem && operationsItem.label === '客服运营工作台') {
+      if (operationsItem && ['客服运营工作台', '项目运营工作台'].includes(operationsItem.label)) {
         operationsItem.label = '运营总览';
         renamedOperations = true;
       }
@@ -624,16 +661,16 @@ private async seedCustomerEntity(tx: any) {
         renamedCostComparison = true;
       }
 
-      if (patchList.length === 0 && removedCount === 0 && !renamedOperations && !renamedCostComparison) return;
+      if (patchList.length === 0 && removedCount === 0 && !renamedOperations && !renamedCostComparison && !migratedOperations && !legacyOperationsItem) return;
 
-      this.logger.log(`🔧 更新导航菜单项: 补充 ${patchList.length} 个，移除旧入口 ${removedCount} 个`);
+      this.logger.log(`更新导航菜单项: 补充 ${patchList.length} 个，移除旧入口 ${removedCount} 个`);
       const mergedItems = [...cleanedItems, ...patchList];
       const newValue = JSON.stringify({ ...parsed, items: mergedItems });
       await this.prisma.setting.updateMany({
         where: { key: NAV_KEY },
         data: { value: newValue, type: saved.type || 'json' },
       });
-      this.logger.log('✅ 导航菜单项补齐完成');
+      this.logger.log('导航菜单项补齐完成');
     } catch (err) {
       this.logger.warn(`导航菜单项补齐失败（不影响主流程）: ${err instanceof Error ? err.message : String(err)}`);
     }
@@ -663,7 +700,7 @@ private async seedCustomerEntity(tx: any) {
         });
         upserted++;
       }
-      if (upserted > 0) this.logger.log(`🎖️ 培训徽章初始化完成: ${upserted} 个内置徽章已就绪`);
+      if (upserted > 0) this.logger.log(`培训徽章初始化完成: ${upserted} 个内置徽章已就绪`);
     } catch (err) {
       this.logger.warn(`培训徽章初始化失败（不影响主流程）: ${err instanceof Error ? err.message : String(err)}`);
     }

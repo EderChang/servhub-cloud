@@ -34,6 +34,7 @@ import {
   type PermissionResource,
 } from '../../permissions/catalog';
 import ServhubSelect from '../../components/ServhubSelect';
+import HelpTip from '../../components/HelpTip';
 
 const { Text } = Typography;
 
@@ -180,7 +181,7 @@ export default function RoleEdit() {
   }, [id, form]);
 
   useEffect(() => {
-    load();
+    void load();
   }, [load]);
 
   const toggleAction = (entity: string, action: string, checked: boolean) => {
@@ -544,6 +545,7 @@ export default function RoleEdit() {
         title={
           <Space size={12} wrap>
             <span>功能权限（{checkedCount} 项已勾选）</span>
+            <HelpTip title="每行可用「只读 / 常用 / 全部 / 清空」一键设置，分组标题旁可整组套用。功能、业务实体、嵌入网页以及后端新上线的权限（自动发现）都会出现在这里。" />
             {autoDiscovered > 0 && (
               <Tag color="cyan" bordered={false}>
                 自动发现 {autoDiscovered} 项
@@ -563,12 +565,6 @@ export default function RoleEdit() {
           />
         }
       >
-        <div style={{ marginBottom: 10 }}>
-          <Text type="secondary">
-            每行可用「只读 / 常用 / 全部 / 清空」一键设置；分组标题旁可整组套用。
-            功能、业务实体、嵌入网页以及后端新上线的权限（自动发现）都会出现在这里。
-          </Text>
-        </div>
         {grouped.length === 0 ? (
           <Text type="secondary">没有匹配「{search}」的权限项</Text>
         ) : (

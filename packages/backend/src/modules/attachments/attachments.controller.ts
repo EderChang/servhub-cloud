@@ -75,6 +75,12 @@ export class AttachmentsController {
       await this.attachmentsService.getTrainingDocPath(id);
     res.setHeader('Content-Type', 'text/html; charset=utf-8');
     res.setHeader('Cache-Control', 'private, max-age=3600');
+    res.setHeader('X-Content-Type-Options', 'nosniff');
+    // 等保二级：HTML 课件在沙箱中渲染，禁止执行任何脚本，防止同源存储型 XSS
+    res.setHeader(
+      'Content-Security-Policy',
+      "sandbox allow-same-origin allow-popups; default-src 'self' data: blob: https: http:; script-src 'none'; object-src 'none'; base-uri 'none'; form-action 'none';",
+    );
     res.sendFile(absolutePath, (err) => {
       if (err && !res.headersSent) res.status(404).end();
     });

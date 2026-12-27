@@ -28,7 +28,7 @@ export interface CourseIconDef {
 /** 可选的课程图标（全部是 SVG 图标组件） */
 export const COURSE_ICONS: CourseIconDef[] = [
   { key: 'book', label: '教材', Comp: BookOutlined },
-  { key: 'headset', label: '客服', Comp: CustomerServiceOutlined },
+  { key: 'headset', label: '服务', Comp: CustomerServiceOutlined },
   { key: 'chat', label: '沟通', Comp: MessageOutlined },
   { key: 'ticket', label: '工单', Comp: TagsOutlined },
   { key: 'search', label: '排查', Comp: SearchOutlined },
@@ -59,8 +59,8 @@ const LEGACY_LETTER_ICONS: Record<string, string> = {
   J: 'trophy',
 };
 
-/** emoji 直接渲染（内置课程的图标是 emoji，保留原样） */
-const EMOJI_ONLY = /^(?:\p{Extended_Pictographic}|\uFE0F|\u200D|\u20E3)+$/u;
+/** 历史数据若仍是 emoji，统一回退为教材图标，界面不展示 emoji */
+const EMOJI_ONLY = /(?:\p{Extended_Pictographic}|\uFE0F|\u200D|\u20E3)/u;
 
 const ICON_MAP = new Map(COURSE_ICONS.map((item) => [item.key, item]));
 
@@ -80,7 +80,7 @@ export const THEME_COLOR_OPTIONS = [
   '#0085d0',
   '#0098ad',
   '#8fc31e',
-  '#fdcd00',
+  '#ffd000',
   '#a6165f',
   '#7f4f21',
   '#66b6e3',
@@ -124,7 +124,7 @@ export function CourseIcon({
 }) {
   const raw = (name ?? '').trim();
   if (isEmojiIcon(raw)) {
-    return <span style={{ fontSize: size, lineHeight: 1, ...style }}>{raw}</span>;
+    return <BookOutlined style={{ fontSize: size, color, ...style }} />;
   }
   const key = LEGACY_LETTER_ICONS[raw.toUpperCase()] ?? raw;
   const Comp = ICON_MAP.get(key)?.Comp ?? BookOutlined;

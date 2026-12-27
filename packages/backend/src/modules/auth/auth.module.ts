@@ -17,12 +17,21 @@ import { MailModule } from '../mail/mail.module';
     JwtModule.registerAsync({
       imports: [ConfigModule],
       inject: [ConfigService],
-      useFactory: (config: ConfigService) => ({
-        secret: config.get<string>('JWT_ACCESS_SECRET', 'default_secret'),
-        signOptions: {
-          expiresIn: config.get<string>('JWT_ACCESS_EXPIRES_IN', '15m'),
-        },
-      }),
+      useFactory: (config: ConfigService) => {
+        const secret = String(config.get<string>('JWT_ACCESS_SECRET') ?? '').trim();
+        // 等保二级：禁止弱默认密钥回退；缺失或过短直接拒绝启动
+        if (secret.length < 32) {
+          throw new Error(
+            'JWT_ACCESS_SECRET 未配置或长度不足 32 位，请在环境变量中配置高强度随机密钥后再启动服务',
+          );
+        }
+        return {
+          secret,
+          signOptions: {
+            expiresIn: config.get<string>('JWT_ACCESS_EXPIRES_IN', '15m'),
+          },
+        };
+      },
     }),
   ],
   controllers: [AuthController],

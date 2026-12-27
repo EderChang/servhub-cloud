@@ -679,11 +679,11 @@ export class BiUploadService {
   private async resolveUploadShopId(shopId?: string, projectId?: string): Promise<string> {
     if (shopId) {
       const shop = await this.prisma.biShop.findUnique({ where: { id: shopId }, select: { id: true } });
-      if (!shop) throw new BadRequestException('店铺不存在');
-      return shop.id;
+      if (shop) return shop.id;
     }
+    // 通用看板：不选项目/店铺时统一落到全局通用数据承载店铺，不再强制项目归属
     if (!projectId) {
-      throw new BadRequestException('缺少 shopId 或 projectId 参数');
+      return this.biShopService.resolveGenericShop();
     }
     return this.biShopService.resolveAutoShop(projectId);
   }
@@ -1092,7 +1092,7 @@ export class BiUploadService {
         '金额', '价格', '数量', '销量', '销售额', 'amount', 'price', 'count', 'quantity', 'total', 'sum', 'avg',
         '花费', '佣金', '成本', '收入', '支出', '转化', 'UV', 'PV', 'GMV', '客单',
         '平均', '时长', '秒数', '分钟数', '率', '比', '单价', '费用', '买家', '卖家', '访客', '浏览', '点击',
-        '下单', '支付', '订单', '商品', '件数', '包裹', '物流',
+        '下单', '支付', '订单', '件数', '包裹', '物流',
       ].some((k) => lower.includes(k.toLowerCase()))
     )
       return 'number';

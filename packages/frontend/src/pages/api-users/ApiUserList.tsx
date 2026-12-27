@@ -38,7 +38,7 @@ import {
   fromNow,
 } from '../../utils';
 
-const { Title, Text, Paragraph } = Typography;
+const { Text, Paragraph } = Typography;
 
 function formatTokenPrefix(prefix?: string): string {
   if (!prefix) return '-';
@@ -88,7 +88,7 @@ export default function ApiUserList() {
   }, [page, pageSize, search]);
 
   useEffect(() => {
-    load();
+    void load();
   }, [load]);
 
   const handleSearch = (value: string) => {
@@ -119,7 +119,7 @@ export default function ApiUserList() {
     try {
       await apiUsersApi.remove(id);
       message.success('API 用户已删除');
-      load();
+      void load();
     } catch (e) {
       const err = e as { message?: string };
       message.error(err?.message ?? '删除失败');
@@ -396,13 +396,10 @@ export default function ApiUserList() {
         style={{
           display: 'flex',
           alignItems: 'center',
-          justifyContent: 'space-between',
+          justifyContent: 'flex-end',
           marginBottom: 16,
         }}
       >
-        <Title level={4} style={{ margin: 0 }}>
-          API 用户管理
-        </Title>
         <Link to="/api-users/new">
           <Button type="primary" icon={<PlusOutlined />}>
             新建 API 用户
@@ -498,7 +495,7 @@ export default function ApiUserList() {
             value={regenToken ?? ''}
             readOnly
             autoSize={{ minRows: 3 }}
-            style={{ fontFamily: 'monospace', fontSize: 12 }}
+            style={{ fontFamily: 'inherit', fontSize: 12 }}
           />
         </Input.Group>
       </Modal>

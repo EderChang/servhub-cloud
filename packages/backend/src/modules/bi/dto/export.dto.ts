@@ -66,4 +66,9 @@ export class ExportDataDto {
   @IsOptional()
   @IsString()
   projectId?: string;
+
+  @ApiPropertyOptional({ description: '通用看板主体维度字段' })
+  @IsOptional()
+  @IsString()
+  dimensionField?: string;
 }

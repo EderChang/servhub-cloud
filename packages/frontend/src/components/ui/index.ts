@@ -1,6 +1,3 @@
-export { default as PageHeader } from './PageHeader';
-export type { PageHeaderProps } from './PageHeader';
-
 export { default as SectionCard } from './SectionCard';
 export type { SectionCardProps } from './SectionCard';
 

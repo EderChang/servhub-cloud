@@ -24,7 +24,9 @@
     "db:studio": "npm -w @servhub/backend run prisma:studio",
     "start": "npm -w @servhub/backend run start:prod",
     "lint": "npm run db:generate && npm -w @servhub/shared run lint && npm -w @servhub/backend run lint && npm -w @servhub/frontend run lint",
-    "format": "prettier --write \"packages/*/src/**/*.{ts,tsx}\""
+    "format": "prettier --write \"packages/*/src/**/*.{ts,tsx}\"",
+    "docs:handbook": "node scripts/build-handbook.cjs",
+    "seed:hrms-demo": "node scripts/seed-hrms-demo.cjs"
   },
   "devDependencies": {
     "concurrently": "^9.1.0",

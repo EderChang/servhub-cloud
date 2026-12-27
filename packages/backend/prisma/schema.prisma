@@ -58,9 +58,13 @@ model PlatformSetting {
 model User {
   id           String    @id @default(cuid())
   tenantId     String? // 多租户归属；回填后收紧为必填
-  username     String
-  email        String
+  username     String   @unique
+  email        String   @unique
   passwordHash String
+  // 等保二级：首次登录/管理员重置后强制改密；口令定期更换与历史防复用
+  mustChangePassword Boolean   @default(false)
+  passwordChangedAt  DateTime?
+  passwordHistory    String? // JSON: 最近若干次口令哈希（argon2），用于禁止复用
   firstName    String
   lastName     String
   avatar       String?
@@ -96,8 +100,6 @@ model User {
   hrmsEmployee             HrmsEmployee?
   hrmsOperationAudits      HrmsOperationAudit[]
 
-  @@unique([tenantId, username])
-  @@unique([tenantId, email])
   @@index([status])
   @@index([tenantId])
 }
@@ -625,7 +627,10 @@ model ApprovalFlow {
   name        String
   code        String
   description String?
+  category    String? // 流程分类：人事/财务/行政/业务等
   config      String // JSON: levels, approvers, etc.
+  formFields  String? // JSON: 自定义表单字段定义
+  settings    String? // JSON: 流程设置（撤回/转交/加签/催办等）
   isActive    Boolean   @default(true)
   createdById String?
   updatedById String?
@@ -651,6 +656,12 @@ model ApprovalInstance {
   levels         String // JSON: [{level, approvers, status, comment, decidedAt}]
   applicantId    String
   applicantName  String?
+  // 标准 OA 扩展：单号、优先级、抄送、自定义表单快照与数据
+  serialNo       String?
+  priority       String    @default("normal") // normal | urgent
+  formSchema     String? // JSON: 提交时的表单字段定义快照
+  formData       String? // JSON: 自定义字段表单数据
+  ccUserIds      String? // JSON: 抄送人 userId 数组
   // 业务来源：审批结束后把结果回写到对应业务实体（hrms_leave = 请假单）
   bizType        String?
   bizId          String?
@@ -714,15 +725,15 @@ model KnowledgeDoc {
 
 /// 文档版本快照：保存节流写入，支持对比与回滚
 model KnowledgeDocVersion {
-  id        String   @id @default(cuid())
-  docId     String
-  tenantId  String?
-  version   Int
-  title     String
-  content   String
-  editorId  String?
+  id         String   @id @default(cuid())
+  docId      String
+  tenantId   String?
+  version    Int
+  title      String
+  content    String
+  editorId   String?
   editorName String?
-  createdAt DateTime @default(now())
+  createdAt  DateTime @default(now())
 
   @@unique([docId, version])
   @@index([docId, version])
@@ -829,7 +840,7 @@ model BiFieldMapping {
 }
 
 // 数据集 - 每次上传生成一个数据集
-// BI 维度字段映射：指定表格中哪一列作为店铺名称 / 客服名称 / 客服工号
+// BI 维度字段映射：指定表格中哪一列作为店铺名称 / 成员名称 / 成员工号
 // projectId 为空字符串表示该看板的全局默认，项目级配置优先
 model BiDimensionMapping {
   id            String   @id @default(cuid())
@@ -883,7 +894,7 @@ model BiDataRecord {
   shopId      String
   datasetId   String
   recordDate  DateTime // 日期（用于趋势分析）
-  subjectKey  String? // 主体标识（如商品ID、客服ID等）
+  subjectKey  String? // 主体标识（如商品ID、成员ID等）
   subjectName String? // 主体名称
   groupKey    String? // 分组维度（如产品线、渠道等）
   data        String // JSON: 动态业务字段值
@@ -1006,40 +1017,52 @@ model BiDashboardDefinition {
 }
 
 model HrmsDataBinding {
-  id             String   @id @default(cuid())
-  tenantId       String? // 多租户归属；回填后收紧为必填
-  name           String
-  sourceKind     String // bi_dashboard | external_api
-  metricRole     String   @default("combined") // business | reception | combined(legacy)
-  shopScope      String   @default("all") // all | selected
-  shopId         String
-  dashboardType  String
-  apiSourceId    String?
-  dateField      String?
-  brandField     String?
-  salesField     String
-  ordersField    String?
-  receptionField String
-  isEnabled      Boolean  @default(true)
-  createdById    String?
-  createdAt      DateTime @default(now())
-  updatedAt      DateTime @updatedAt
+  id               String   @id @default(cuid())
+  tenantId         String? // 多租户归属；回填后收紧为必填
+  name             String
+  sourceKind       String // bi_center(新版 BI 数据集) | bi_dashboard(旧版看板兼容) | external_api(旧版外部 API 兼容)
+  industry         String   @default("ecommerce") // ecommerce | call_center | online_service | general（适用行业场景）
+  metricRole       String   @default("combined") // business | reception | combined(legacy)
+  shopScope        String   @default("all") // all | selected
+  shopId           String
+  dashboardType    String
+  tableId          String? // 新版 BI 数据集（BiTable.id）
+  apiSourceId      String?
+  dateField        String?
+  brandField       String? // 分组字段：品牌 / 渠道 / 队列 / 技能组 / 业务线
+  salesField       String
+  ordersField      String?
+  receptionField   String // 业务量字段：接待量 / 话务量 / 工单量 / 会话量
+  handleTimeField  String? // 平均处理时长字段（分钟/条或秒，用于历史参考）
+  isEnabled        Boolean  @default(true)
+  createdById      String?
+  createdAt        DateTime @default(now())
+  updatedAt        DateTime @updatedAt
 
   @@index([isEnabled])
   @@index([shopId, dashboardType])
   @@index([apiSourceId])
+  @@index([tableId])
   @@index([tenantId])
 }
 
 model HrmsPredictionSetting {
-  id                 String   @id @default("default")
-  tenantId           String? // 多租户归属；回填后收紧为必填
-  dailyHistoryDays   Int      @default(30)
-  monthlyHistoryDays Int      @default(60)
-  maxPerPerson       Float    @default(250)
-  bufferRate         Float    @default(0.2)
-  priceWeight        Float    @default(0.5)
-  updatedAt          DateTime @updatedAt
+  id                  String   @id @default("default")
+  tenantId            String? // 多租户归属；回填后收紧为必填
+  industry            String   @default("ecommerce") // ecommerce | call_center | online_service | general
+  dailyHistoryDays    Int      @default(30)
+  monthlyHistoryDays  Int      @default(60)
+  maxPerPerson        Float    @default(250)
+  bufferRate          Float    @default(0.2)
+  priceWeight         Float    @default(0.5)
+  serviceLevelTarget  Float    @default(0.8)
+  serviceLevelSeconds Int      @default(20)
+  avgHandleTimeSeconds Float   @default(300)
+  shiftEffectiveHours Float    @default(7.5)
+  operatingHours      Float    @default(12)
+  peakFactor          Float    @default(1.2)
+  concurrency         Float    @default(1)
+  updatedAt           DateTime @updatedAt
 
   @@index([tenantId])
 }
@@ -1047,12 +1070,14 @@ model HrmsPredictionSetting {
 model HrmsPredictionRun {
   id             String   @id @default(cuid())
   tenantId       String? // 多租户归属；回填后收紧为必填
+  industry       String   @default("ecommerce") // ecommerce | call_center | online_service | general
   dimension      String
   periods        Int      @default(1)
-  estimatedSales Float
-  maxPerPerson   Float
+  estimatedSales Float    @default(0) // 兼容字段：电商为预估销售额，其他行业为预估业务量
+  maxPerPerson   Float    @default(0)
   bufferRate     Float
   priceWeight    Float
+  inputJson      String? // JSON: 行业化输入参数
   result         String // JSON
   createdById    String?
   createdAt      DateTime @default(now())
@@ -1161,6 +1186,24 @@ model HrmsEmployee {
   positionId       String?
   hireDate         DateTime?
   shiftPreferences String    @default("[]")
+  // 员工 360° 档案扩展（人事档案 / 合同 / 入转调离）
+  idCard                    String?
+  birthDate                 DateTime?
+  address                   String?
+  education                 String?
+  maritalStatus             String?
+  bankName                  String?
+  bankAccount               String?
+  emergencyContact          String?
+  emergencyPhone            String?
+  workLocation              String?
+  probationEndDate          DateTime?
+  regularDate               DateTime?
+  leaveDate                 DateTime?
+  leaveReason               String?
+  socialInsuranceBase       Float?
+  housingFundBase           Float?
+  specialAdditionalDeduction Float  @default(0)
   createdAt        DateTime  @default(now())
   updatedAt        DateTime  @updatedAt
 
@@ -1173,6 +1216,11 @@ model HrmsEmployee {
   payrolls           HrmsPayroll[]
   performances       HrmsPerformance[]
   attendanceSessions HrmsAttendanceSession[]
+  contracts          HrmsEmployeeContract[]
+  changes            HrmsEmployeeChange[]
+  attendanceRequests HrmsAttendanceRequest[]
+  attendanceAppeals  HrmsAttendanceAppeal[]
+  leaveBalances      HrmsLeaveBalance[]
 
   @@unique([tenantId, employeeNo])
   @@index([name, isActive])
@@ -1247,6 +1295,8 @@ model HrmsDepartment {
   tenantId  String? // 多租户归属；回填后收紧为必填
   name      String
   managerId String?
+  parentId  String? // 上级部门，形成部门树
+  headcount Int            @default(0) // 编制人数，0 表示不限制
   sortOrder Int            @default(0)
   employees HrmsEmployee[]
 
@@ -1307,6 +1357,9 @@ model HrmsLeave {
   // 申请时的计薪规则快照：类型后续调整不影响已提交的请假
   payRatio     Float          @default(1)
   deductMethod String         @default("ratio")
+  period       String         @default("full") // full | am | pm（同日半天假）
+  hours        Float          @default(0)
+  attachment   String?
   reason       String
   status       String         @default("pending") // pending | approved | rejected | cancelled
   approverId   String?
@@ -1337,8 +1390,26 @@ model HrmsPayroll {
   insurance      Float        @default(0)
   tax            Float        @default(0)
   netSalary      Float        @default(0)
-  status         String       @default("draft")
+  status         String       @default("draft") // draft | confirmed | paid
   confirmedAt    DateTime?
+  paidAt         DateTime?
+  acknowledgedAt DateTime?
+  // 合规薪酬明细：应发合计、五险一金个人/公司拆分、专项附加与累计预扣个税
+  grossSalary            Float @default(0)
+  pensionPersonal        Float @default(0)
+  medicalPersonal        Float @default(0)
+  unemploymentPersonal   Float @default(0)
+  housingFundPersonal    Float @default(0)
+  pensionCompany         Float @default(0)
+  medicalCompany         Float @default(0)
+  unemploymentCompany    Float @default(0)
+  injuryCompany          Float @default(0)
+  maternityCompany       Float @default(0)
+  housingFundCompany     Float @default(0)
+  specialDeduction       Float @default(0)
+  taxableIncome          Float @default(0)
+  cumulativeTaxable      Float @default(0)
+  cumulativeTax          Float @default(0)
   employee       HrmsEmployee @relation(fields: [employeeId], references: [id], onDelete: Restrict)
 
   @@unique([employeeId, month])
@@ -1367,6 +1438,15 @@ model HrmsPerformance {
   scores     String
   totalScore Float
   rating     String
+  // 绩效过程：自评 / 上级评 / 复核结果与面谈记录
+  selfScores         String  @default("{}")
+  selfTotalScore     Float?
+  managerScores      String  @default("{}")
+  managerTotalScore  Float?
+  reviewScore        Float?
+  finalScore         Float?
+  comment            String  @default("")
+  reviewComment      String  @default("")
   employee   HrmsEmployee @relation(fields: [employeeId], references: [id], onDelete: Restrict)
 
   @@unique([employeeId, month])
@@ -1440,6 +1520,10 @@ model HrmsOperationAudit {
   metadata   String?
   ipAddress  String?
   userAgent  String?
+  // 等保二级审计防篡改：哈希链（上一条记录哈希 + 本条内容哈希）
+  prevHash   String?
+  recordHash String?
+  chainSeq   Int?
   createdAt  DateTime @default(now())
 
   user    User?                  @relation(fields: [userId], references: [id], onDelete: Cascade)
@@ -1449,6 +1533,7 @@ model HrmsOperationAudit {
   @@index([sessionId, createdAt])
   @@index([actionType, createdAt])
   @@index([tenantId])
+  @@index([chainSeq])
 }
 
 model SystemLicense {
@@ -1499,7 +1584,7 @@ model EmergencyLicenseAudit {
 }
 
 // ============================================================
-// 客服效能分析仪表盘
+// 项目效能分析仪表盘
 // ============================================================
 
 /// SLA 策略：按工单类型/优先级配置响应和解决时限
@@ -1586,7 +1671,7 @@ model AnalysisKpiSetting {
 }
 
 // ============================================================
-// 客服运营：质检、项目合同、绩效结算与数据风控
+// 项目运营：质检、项目合同、绩效结算与数据风控
 // ============================================================
 
 model QualityInspectionTemplate {
@@ -1615,6 +1700,8 @@ model QualityInspection {
   agentId           String
   inspectorId       String?
   ticketId          String?
+  projectId         String?
+  taskId            String?
   period            String // YYYY-MM
   inspectedAt       DateTime @default(now())
   scores            String   @default("{}") // JSON: {criterionKey: score}
@@ -1627,8 +1714,10 @@ model QualityInspection {
   updatedAt         DateTime @updatedAt
 
   template QualityInspectionTemplate @relation(fields: [templateId], references: [id], onDelete: Restrict)
+  project  ServiceProject?             @relation(fields: [projectId], references: [id], onDelete: SetNull)
 
   @@index([agentId, period])
+  @@index([projectId])
   @@index([templateId, inspectedAt])
   @@index([ticketId])
   @@index([passed, inspectedAt])
@@ -1644,6 +1733,8 @@ model ServiceProject {
   ownerId           String?
   status            String    @default("planning") // planning | active | on_hold | completed
   budget            Float     @default(0)
+  // 项目阶段：initiation(立项) | planning(计划) | execution(执行) | acceptance(验收) | closure(结项)
+  stage             String    @default("initiation")
   startDate         DateTime?
   endDate           DateTime?
   description       String?
@@ -1660,11 +1751,139 @@ model ServiceProject {
   createdAt         DateTime  @default(now())
   updatedAt         DateTime  @updatedAt
 
-  contracts ServiceContract[]
+  contracts          ServiceContract[]
+  milestones         ProjectMilestone[]
+  tasks              ProjectTask[]
+  members            ProjectMember[]
+  timesheets         ProjectTimesheet[]
+  acceptances        ProjectAcceptance[]
+  qualityInspections QualityInspection[]
 
   @@unique([tenantId, code])
   @@index([status])
+  @@index([stage])
   @@index([endDate])
+  @@index([tenantId])
+}
+
+// 项目里程碑：进度 0-100；completedAt 非空即已完成，状态由服务层按截止日期与进度推导
+model ProjectMilestone {
+  id          String    @id @default(cuid())
+  tenantId    String?
+  projectId   String
+  name        String
+  description String?
+  startDate   DateTime?
+  dueDate     DateTime?
+  progress    Int       @default(0)
+  completedAt DateTime?
+  sortOrder   Int       @default(0)
+  createdById String?
+  createdAt   DateTime  @default(now())
+  updatedAt   DateTime  @updatedAt
+
+  project ServiceProject @relation(fields: [projectId], references: [id], onDelete: Cascade)
+  tasks   ProjectTask[]
+
+  @@index([projectId])
+  @@index([dueDate])
+  @@index([tenantId])
+}
+
+// 项目任务：状态 todo | in_progress | review | done；逾期由 dueDate 与状态推导
+model ProjectTask {
+  id             String    @id @default(cuid())
+  tenantId       String?
+  projectId      String
+  milestoneId    String?
+  title          String
+  description    String?
+  assigneeId     String?
+  status         String    @default("todo")
+  priority       String    @default("medium")
+  startDate      DateTime?
+  dueDate        DateTime?
+  completedAt    DateTime?
+  estimatedHours Float?
+  sortOrder      Int       @default(0)
+  createdById    String?
+  createdAt      DateTime  @default(now())
+  updatedAt      DateTime  @updatedAt
+
+  project    ServiceProject    @relation(fields: [projectId], references: [id], onDelete: Cascade)
+  milestone  ProjectMilestone? @relation(fields: [milestoneId], references: [id], onDelete: SetNull)
+  timesheets ProjectTimesheet[]
+
+  @@index([projectId])
+  @@index([milestoneId])
+  @@index([assigneeId])
+  @@index([status])
+  @@index([dueDate])
+  @@index([tenantId])
+}
+
+// 项目成员与角色：manager | lead | member | qa | stakeholder
+model ProjectMember {
+  id         String   @id @default(cuid())
+  tenantId   String?
+  projectId  String
+  userId     String
+  role       String   @default("member")
+  allocation Int      @default(100)
+  joinedAt   DateTime @default(now())
+  createdAt  DateTime @default(now())
+  updatedAt  DateTime @updatedAt
+
+  project ServiceProject @relation(fields: [projectId], references: [id], onDelete: Cascade)
+
+  @@unique([projectId, userId])
+  @@index([projectId])
+  @@index([userId])
+  @@index([tenantId])
+}
+
+// 项目工时登记
+model ProjectTimesheet {
+  id          String   @id @default(cuid())
+  tenantId    String?
+  projectId   String
+  taskId      String?
+  userId      String
+  workDate    DateTime
+  minutes     Int
+  description String?
+  billable    Boolean  @default(true)
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+
+  project ServiceProject @relation(fields: [projectId], references: [id], onDelete: Cascade)
+  task    ProjectTask?   @relation(fields: [taskId], references: [id], onDelete: SetNull)
+
+  @@index([projectId, workDate])
+  @@index([userId, workDate])
+  @@index([taskId])
+  @@index([tenantId])
+}
+
+// 项目交付验收：result passed | conditional | failed
+model ProjectAcceptance {
+  id             String    @id @default(cuid())
+  tenantId       String?
+  projectId      String
+  milestoneId    String?
+  title          String
+  acceptedByName String?
+  acceptedAt     DateTime?
+  result         String    @default("passed")
+  score          Float?
+  notes          String?
+  createdById    String?
+  createdAt      DateTime  @default(now())
+  updatedAt      DateTime  @updatedAt
+
+  project ServiceProject @relation(fields: [projectId], references: [id], onDelete: Cascade)
+
+  @@index([projectId])
   @@index([tenantId])
 }
 
@@ -1709,7 +1928,7 @@ model PerformanceRule {
   maxDeductionAmount Float?
   isEnabled          Boolean          @default(true)
   sortOrder          Int              @default(0)
-  // 为空表示全局规则（适用所有客服）；归属绩效方案时仅对该方案覆盖的团队生效
+  // 为空表示全局规则（适用所有成员）；归属绩效方案时仅对该方案覆盖的团队生效
   planId             String?
   plan               PerformancePlan? @relation(fields: [planId], references: [id], onDelete: Cascade)
   createdAt          DateTime         @default(now())
@@ -1781,8 +2000,8 @@ model RiskRule {
   id              String   @id @default(cuid())
   tenantId        String? // 多租户归属；回填后收紧为必填
   name            String
-  sourceType      String // ticket_sla | bi_field | quality | contract | performance
-  sourceConfig    String   @default("{}") // JSON: metricKey/fieldKey/shopId/dashboardType/aggregate/days
+  sourceType      String // ticket_sla | bi_field | quality | contract | performance | project
+  sourceConfig    String   @default("{}") // JSON: metricKey（项目/工单/质检等指标）或 bi_field 的 tableId/fieldKey/aggregate（新 BI 数据集）
   operator        String   @default("gt") // gt | gte | lt | lte | eq
   threshold       Float
   severity        String   @default("medium") // low | medium | high | critical
@@ -1835,34 +2054,34 @@ model RiskEvent {
 
 // 课程
 model TrainingCourse {
-  id          String   @id @default(cuid())
-  tenantId    String? // 多租户归属；回填后收紧为必填
-  projectId   String? // 所属项目；null = 全体客服通用
-  slug        String // 唯一标识（seed 幂等用）
-  title       String
-  summary     String   @default("")
-  category    String   @default("基础必修") // 基础必修 | 进阶提升 | 专家精选
-  level       Int      @default(1) // 1-4 难度
-  skills      String   @default("[]") // JSON string[] 关联能力标签
-  objectives  String   @default("[]") // JSON string[] 学习目标
-  icon        String   @default("📚")
-  color       String   @default("#1677ff")
+  id                String   @id @default(cuid())
+  tenantId          String? // 多租户归属；回填后收紧为必填
+  projectId         String? // 所属项目；null = 全体成员通用
+  slug              String // 唯一标识（seed 幂等用）
+  title             String
+  summary           String   @default("")
+  category          String   @default("基础必修") // 基础必修 | 进阶提升 | 专家精选
+  level             Int      @default(1) // 1-4 难度
+  skills            String   @default("[]") // JSON string[] 关联能力标签
+  objectives        String   @default("[]") // JSON string[] 学习目标
+  icon              String   @default("📚")
+  color             String   @default("#1677ff")
   // 卡片/首页展示用的背景图（附件 ID）；为空则回退到 color 渐变
   coverAttachmentId String?
   // 背景图裁剪参数 JSON: {scale,offsetX,offsetY}（百分比/像素偏移）
-  coverCrop      String?
+  coverCrop         String?
   // 报名设置
-  enrollmentMode String   @default("open") // open=自由报名 | approval=需审核 | closed=不开放
-  requireApproval Boolean  @default(false) // true=报名后需管理员审核才可学习
-  maxEnrollments  Int?     // 人数上限；null = 不限
-  enrolledCount   Int      @default(0) // 已通过报名的学员数（报名时原子累加）
-  sortOrder   Int      @default(0)
-  status      String   @default("published") // draft | published | archived
-  createdById String?
-  createdAt   DateTime @default(now())
-  updatedAt   DateTime @updatedAt
+  enrollmentMode    String   @default("open") // open=自由报名 | approval=需审核 | closed=不开放
+  requireApproval   Boolean  @default(false) // true=报名后需管理员审核才可学习
+  maxEnrollments    Int? // 人数上限；null = 不限
+  enrolledCount     Int      @default(0) // 已通过报名的学员数（报名时原子累加）
+  sortOrder         Int      @default(0)
+  status            String   @default("published") // draft | published | archived
+  createdById       String?
+  createdAt         DateTime @default(now())
+  updatedAt         DateTime @updatedAt
 
-  lessons TrainingLesson[]
+  lessons     TrainingLesson[]
   enrollments TrainingEnrollment[]
 
   @@unique([tenantId, slug])
@@ -1873,22 +2092,22 @@ model TrainingCourse {
 
 /// 课程报名记录：学员报名 → 管理员审核（可选）→ 可学习
 model TrainingEnrollment {
-  id          String    @id @default(cuid())
-  tenantId    String? // 多租户归属；回填后收紧为必填
-  courseId    String
-  userId      String
-  userName    String    @default("") // 报名时的姓名快照
+  id           String    @id @default(cuid())
+  tenantId     String? // 多租户归属；回填后收紧为必填
+  courseId     String
+  userId       String
+  userName     String    @default("") // 报名时的姓名快照
   // 状态：pending=待审核 | approved=已通过（可学习） | rejected=已拒绝 | cancelled=已取消
-  status      String    @default("pending")
-  note        String    @default("") // 报名留言
+  status       String    @default("pending")
+  note         String    @default("") // 报名留言
   reviewedById String?
-  reviewedAt  DateTime?
-  reviewNote  String?
+  reviewedAt   DateTime?
+  reviewNote   String?
   // 审批中心实例 ID（报名需审核时自动提交到审批中心流转）
-  approvalId  String?
-  enrolledAt  DateTime  @default(now())
-  createdAt   DateTime  @default(now())
-  updatedAt   DateTime  @updatedAt
+  approvalId   String?
+  enrolledAt   DateTime  @default(now())
+  createdAt    DateTime  @default(now())
+  updatedAt    DateTime  @updatedAt
 
   course TrainingCourse @relation(fields: [courseId], references: [id], onDelete: Cascade)
 
@@ -1934,7 +2153,7 @@ model TrainingLesson {
 model TrainingQuestion {
   id             String    @id @default(cuid())
   tenantId       String? // 多租户归属；回填后收紧为必填
-  projectId      String? // 所属项目；null = 全体客服通用
+  projectId      String? // 所属项目；null = 全体成员通用
   type           String // single | judge | fill
   stem           String // 题干
   options        String    @default("[]") // JSON [{key,text}]（judge/fill 为空）
@@ -1963,7 +2182,7 @@ model TrainingQuestion {
 model TrainingExam {
   id          String   @id @default(cuid())
   tenantId    String? // 多租户归属；回填后收紧为必填
-  projectId   String? // 所属项目；null = 全体客服通用
+  projectId   String? // 所属项目；null = 全体成员通用
   title       String
   description String   @default("")
   passScore   Int      @default(60)
@@ -2007,7 +2226,7 @@ model TrainingAttempt {
 model TrainingScenario {
   id           String   @id @default(cuid())
   tenantId     String? // 多租户归属；回填后收紧为必填
-  projectId    String? // 所属项目；null = 全体客服通用
+  projectId    String? // 所属项目；null = 全体成员通用
   slug         String
   title        String
   intro        String   @default("")
@@ -2160,6 +2379,7 @@ model TrainingComment {
   @@index([postId, createdAt])
   @@index([tenantId])
 }
+
 // ──────────────────── 培训任务（指派课程/考试/情景） ────────────────────
 model TrainingTask {
   id          String    @id @default(cuid())
@@ -2169,7 +2389,7 @@ model TrainingTask {
   // 任务内容类型：course=课程 exam=考试 scenario=情景
   kind        String    @default("course")
   targetId    String
-  // 覆盖范围：userIds 精确名单 ∪ projectIds 项目成员；两者都空 = 全体客服
+  // 覆盖范围：userIds 精确名单 ∪ projectIds 项目成员；两者都空 = 全体成员
   userIds     String    @default("[]") // JSON string[]
   projectIds  String    @default("[]") // JSON string[]
   // 新人任务：true 时自动覆盖近 newbieDays 天入职的员工
@@ -2274,7 +2494,6 @@ model TrainingSurveyResponse {
   @@index([tenantId])
 }
 
-
 // ─────────────── 待办任务 ───────────────
 // 下发一条任务生成多条 TodoItem（按人、按天），完成状态记在 Item 上，
 // 每日循环任务由服务定时补齐当天 Item（唯一键保证幂等）。
@@ -2335,7 +2554,7 @@ model TodoLog {
   @@index([tenantId, ownerId, createdAt])
 }
 
-/// 流程编排：管理端下发、客服按步骤执行的工作流引导
+/// 流程编排：管理端下发、成员按步骤执行的工作流引导
 /// 与"教程"不同，这里的每一步可以绑定系统内页面/控件，也可以是系统外动作（点"已完成"继续）
 model GuideFlow {
   id          String    @id @default(cuid())
@@ -2369,21 +2588,21 @@ model GuideFlow {
 
 /// 流程步骤：页面 + 锚点 + 说明，三者都可空（可空即"系统外动作"）
 model GuideFlowStep {
-  id          String  @id @default(cuid())
+  id          String    @id @default(cuid())
   tenantId    String?
   flowId      String
-  sortOrder   Int     @default(0)
+  sortOrder   Int       @default(0)
   title       String
-  content     String  @default("")
+  content     String    @default("")
   /// 系统内页面路径，例如 /tickets/:id；留空表示不跳页
-  route       String  @default("")
+  route       String    @default("")
   /// 目标控件锚点（data-tour 值）；留空表示不需要点击，只需人工确认
-  target      String  @default("")
-  /// 外部系统地址（客服要去别的系统操作时给出入口）
-  externalUrl String  @default("")
+  target      String    @default("")
+  /// 外部系统地址（成员要去别的系统操作时给出入口）
+  externalUrl String    @default("")
   /// next=人工点"已完成"；click=必须点中目标控件
-  advanceOn   String  @default("next")
-  placement   String  @default("")
+  advanceOn   String    @default("next")
+  placement   String    @default("")
   flow        GuideFlow @relation(fields: [flowId], references: [id], onDelete: Cascade)
 
   @@index([flowId, sortOrder])
@@ -2408,4 +2627,331 @@ model GuideFlowRun {
   @@index([flowId, userId])
   @@index([tenantId, userId])
   @@index([status])
+}
+
+// ─────────────────────────────────────────────────────────────
+// BI 中心（DataEase 风格）：数据源 → 数据集 → 图表 → 仪表板 → 分享
+// ─────────────────────────────────────────────────────────────
+
+// 数据源连接（外部数据库 / HTTP API）
+model BiConnector {
+  id          String    @id @default(cuid())
+  tenantId    String?
+  name        String
+  type        String // mysql | postgresql | http_api
+  config      String // JSON: 连接配置（密码加密存储，接口返回脱敏）
+  description String?
+  status      String    @default("idle") // idle | success | failed
+  lastTestAt  DateTime?
+  lastError   String?
+  createdById String?
+  createdAt   DateTime  @default(now())
+  updatedAt   DateTime  @updatedAt
+
+  tables BiTable[]
+
+  @@index([tenantId])
+  @@index([type])
+}
+
+// 数据集（Excel/CSV 上传、数据库表/SQL 导入、HTTP API 导入）
+model BiTable {
+  id           String   @id @default(cuid())
+  tenantId     String?
+  name         String
+  description  String?
+  connectorId  String?
+  sourceType   String   @default("excel") // excel | csv | mysql | postgresql | http_api
+  sourceConfig String? // JSON: { fileName, sheetName, tableName, sql, url ... }
+  rowCount     Int      @default(0)
+  status       String   @default("ready") // ready | processing | failed
+  createdById  String?
+  createdAt    DateTime @default(now())
+  updatedAt    DateTime @updatedAt
+
+  connector BiConnector?   @relation(fields: [connectorId], references: [id], onDelete: SetNull)
+  fields    BiTableField[]
+  rows      BiTableRow[]
+  charts    BiChart[]
+
+  @@index([tenantId])
+  @@index([connectorId])
+  @@index([name])
+}
+
+// 数据集字段（维度/指标、计算字段）
+model BiTableField {
+  id           String   @id @default(cuid())
+  tenantId     String?
+  tableId      String
+  name         String // 内部字段名（计算字段为 calc_xxx）
+  displayName  String // 展示名
+  dataType     String   @default("string") // string | number | date | boolean
+  role         String   @default("dimension") // dimension | measure
+  expression   String? // 计算字段表达式
+  isCalculated Boolean  @default(false)
+  visible      Boolean  @default(true)
+  format       String?
+  sortOrder    Int      @default(0)
+  createdAt    DateTime @default(now())
+  updatedAt    DateTime @updatedAt
+
+  table BiTable @relation(fields: [tableId], references: [id], onDelete: Cascade)
+
+  @@unique([tableId, name])
+  @@index([tableId])
+  @@index([tenantId])
+}
+
+// 数据集数据行（JSON 明细）
+model BiTableRow {
+  id       String  @id @default(cuid())
+  tenantId String?
+  tableId  String
+  rowIndex Int
+  data     String // JSON: 原始行
+
+  table BiTable @relation(fields: [tableId], references: [id], onDelete: Cascade)
+
+  @@index([tableId, rowIndex])
+  @@index([tenantId])
+}
+
+// 图表（基于数据集的查询配置 + 样式）
+model BiChart {
+  id          String   @id @default(cuid())
+  tenantId    String?
+  name        String
+  description String?
+  tableId     String
+  chartType   String   @default("bar")
+  config      String // JSON: { query, style }
+  createdById String?
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+
+  table BiTable @relation(fields: [tableId], references: [id], onDelete: Cascade)
+
+  @@index([tenantId])
+  @@index([tableId])
+}
+
+// 仪表板 / 数据大屏
+model BiBoard {
+  id               String    @id @default(cuid())
+  tenantId         String?
+  name             String
+  description      String?
+  kind             String    @default("dashboard") // dashboard | screen
+  width            Int       @default(1440)
+  height           Int       @default(900)
+  theme            String    @default("classic")
+  background       String?
+  content          String? // JSON: BoardContent（草稿）
+  publishedContent String? // JSON: BoardContent（发布快照，不随草稿变化）
+  publishedAt      DateTime?
+  version          Int       @default(0)
+  createdById      String?
+  createdAt        DateTime  @default(now())
+  updatedAt        DateTime  @updatedAt
+
+  shares BiShare[]
+
+  @@index([tenantId])
+  @@index([kind])
+}
+
+// 仪表板分享链接
+model BiShare {
+  id          String    @id @default(cuid())
+  tenantId    String?
+  boardId     String
+  token       String    @unique
+  enabled     Boolean   @default(true)
+  password    String? // sha256(salt:password)
+  expireAt    DateTime?
+  visitCount  Int       @default(0)
+  createdById String?
+  createdAt   DateTime  @default(now())
+  updatedAt   DateTime  @updatedAt
+
+  board BiBoard @relation(fields: [boardId], references: [id], onDelete: Cascade)
+
+  @@index([boardId])
+  @@index([tenantId])
+}
+
+// 用户资源访问 / 收藏（工作台最近使用与收藏）
+model BiResourceVisit {
+  id           String   @id @default(cuid())
+  tenantId     String?
+  userId       String
+  resourceType String // connector | table | chart | board
+  resourceId   String
+  favorite     Boolean  @default(false)
+  visitedAt    DateTime @default(now())
+
+  @@unique([userId, resourceType, resourceId])
+  @@index([userId, visitedAt])
+  @@index([tenantId])
+}
+
+/// 登录/分享口令失败限速计数（落库，重启不丢；按 key 维度如 login:user:<name>、login:ip:<ip>、share:<token>:<ip>）
+model LoginThrottle {
+  key       String   @id
+  failures  Int      @default(0)
+  resetAt   DateTime
+  updatedAt DateTime @updatedAt
+  @@index([resetAt])
+}
+
+
+// ───────────────────────── HRMS 扩展：合同 / 异动 / 考勤申请 / 申诉 / 假期余额 / 节假日 / 月结 / 薪酬配置 ─────────────────────────
+
+model HrmsEmployeeContract {
+  id              String   @id @default(cuid())
+  tenantId        String?
+  employeeId      String
+  contractNo      String
+  type            String   @default("labor") // labor | intern | service | dispatch | other
+  startDate       DateTime
+  endDate         DateTime
+  probationMonths Int      @default(0)
+  status          String   @default("active") // active | expired | terminated | pending
+  remark          String   @default("")
+  createdAt       DateTime @default(now())
+  updatedAt       DateTime @updatedAt
+
+  employee HrmsEmployee @relation(fields: [employeeId], references: [id], onDelete: Cascade)
+
+  @@index([employeeId])
+  @@index([endDate])
+  @@index([tenantId])
+}
+
+model HrmsEmployeeChange {
+  id            String   @id @default(cuid())
+  tenantId      String?
+  employeeId    String
+  type          String // onboard | regularize | transfer | promotion | salary | leave | contract | other
+  effectiveDate DateTime
+  title         String
+  fromJson      String   @default("{}")
+  toJson        String   @default("{}")
+  remark        String   @default("")
+  operatorId    String?
+  createdAt     DateTime @default(now())
+
+  employee HrmsEmployee @relation(fields: [employeeId], references: [id], onDelete: Cascade)
+
+  @@index([employeeId, effectiveDate])
+  @@index([tenantId])
+}
+
+model HrmsAttendanceRequest {
+  id           String    @id @default(cuid())
+  tenantId     String?
+  employeeId   String
+  type         String // overtime | makeup | trip | field
+  startAt      DateTime
+  endAt        DateTime
+  hours        Float     @default(0)
+  reason       String    @default("")
+  status       String    @default("pending") // pending | approved | rejected | cancelled
+  attachment   String?
+  approverId   String?
+  decidedAt    DateTime?
+  decisionNote String    @default("")
+  createdAt    DateTime  @default(now())
+  updatedAt    DateTime  @updatedAt
+
+  employee HrmsEmployee @relation(fields: [employeeId], references: [id], onDelete: Cascade)
+
+  @@index([employeeId, startAt])
+  @@index([status])
+  @@index([tenantId])
+}
+
+model HrmsAttendanceAppeal {
+  id         String    @id @default(cuid())
+  tenantId   String?
+  employeeId String
+  date       DateTime
+  sessionId  String?
+  reason     String
+  status     String    @default("pending") // pending | approved | rejected | cancelled
+  handlerId  String?
+  handledAt  DateTime?
+  handleNote String    @default("")
+  createdAt  DateTime  @default(now())
+  updatedAt  DateTime  @updatedAt
+
+  employee HrmsEmployee @relation(fields: [employeeId], references: [id], onDelete: Cascade)
+
+  @@index([employeeId, date])
+  @@index([status])
+  @@index([tenantId])
+}
+
+model HrmsLeaveBalance {
+  id         String   @id @default(cuid())
+  tenantId   String?
+  employeeId String
+  typeId     String
+  year       Int
+  totalDays  Float    @default(0)
+  usedDays   Float    @default(0)
+  note       String   @default("")
+  updatedAt  DateTime @updatedAt
+
+  employee HrmsEmployee @relation(fields: [employeeId], references: [id], onDelete: Cascade)
+
+  @@unique([employeeId, typeId, year])
+  @@index([year])
+  @@index([tenantId])
+}
+
+model HrmsHoliday {
+  id        String   @id @default(cuid())
+  tenantId  String?
+  date      DateTime
+  name      String
+  isWorkday Boolean  @default(false) // true=调休补班，false=法定节假日
+  year      Int
+  createdAt DateTime @default(now())
+
+  @@index([year])
+  @@index([tenantId])
+}
+
+model HrmsAttendanceMonthLock {
+  id         String   @id @default(cuid())
+  tenantId   String?
+  month      String
+  lockedById String?
+  lockedAt   DateTime @default(now())
+
+  @@unique([month])
+  @@index([tenantId])
+}
+
+model HrmsPayrollConfig {
+  id                   String   @id @default("default")
+  tenantId             String?
+  pensionPersonal      Float    @default(0.08)
+  pensionCompany       Float    @default(0.16)
+  medicalPersonal      Float    @default(0.02)
+  medicalCompany       Float    @default(0.09)
+  unemploymentPersonal Float    @default(0.005)
+  unemploymentCompany  Float    @default(0.005)
+  injuryCompany        Float    @default(0.002)
+  maternityCompany     Float    @default(0.008)
+  housingFundPersonal  Float    @default(0.07)
+  housingFundCompany   Float    @default(0.07)
+  socialBaseMin        Float    @default(0)
+  socialBaseMax        Float    @default(0)
+  taxThreshold         Float    @default(5000)
+  updatedAt            DateTime @updatedAt
+
+  @@index([tenantId])
 }

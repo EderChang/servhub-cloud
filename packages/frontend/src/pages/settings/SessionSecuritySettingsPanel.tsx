@@ -1,11 +1,14 @@
 import { useEffect, useState } from 'react';
+import { useNavigate } from 'react-router-dom';
 import { Alert, Button, Card, Form, InputNumber, Space, Spin, Switch, Typography, message } from 'antd';
 import { SaveOutlined } from '@ant-design/icons';
 import {
+  licenseApi,
   settingsApi,
   type SessionSecuritySettings,
 } from '../../api';
 import { useAuthStore } from '../../stores/auth';
+import HelpTip from '../../components/HelpTip';
 
 const { Text, Title } = Typography;
 
@@ -16,13 +19,15 @@ const DEFAULTS: SessionSecuritySettings = {
   idleLogoutEnabled: true,
   idleTimeoutMinutes: 30,
   allowExternalPasswordLogin: false,
-  maxDevicesPerUser: 0,
+  maxDevicesPerUser: 1,
 };
 
 export default function SessionSecuritySettingsPanel() {
+  const navigate = useNavigate();
   const [form] = Form.useForm<SessionSecuritySettings>();
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
+  const [deviceLimitLocked, setDeviceLimitLocked] = useState(false);
   const applySessionPolicy = useAuthStore((state) => state.applySessionPolicy);
   const idleEnabled = Form.useWatch('idleLogoutEnabled', form);
 
@@ -34,6 +39,16 @@ export default function SessionSecuritySettingsPanel() {
         message.error('会话安全设置加载失败');
       })
       .finally(() => setLoading(false));
+    void licenseApi
+      .getStatus()
+      .then((status) => {
+        const locked = status.oemAllowed === false || status.edition === 'free';
+        setDeviceLimitLocked(locked);
+        if (locked) {
+          form.setFieldValue('maxDevicesPerUser', 1);
+        }
+      })
+      .catch(() => setDeviceLimitLocked(false));
   }, [form]);
 
   const handleSave = async () => {
@@ -54,11 +69,27 @@ export default function SessionSecuritySettingsPanel() {
   return (
     <div style={{ maxWidth: 760 }}>
       <div style={{ marginBottom: 16 }}>
-        <Title level={5} style={{ margin: 0 }}>账号与会话安全</Title>
-        <Text type="secondary">以下策略统一应用于所有普通登录账号，不影响 API Token。</Text>
+        <Title level={5} style={{ margin: 0, display: 'inline-flex', alignItems: 'center' }}>
+          账号与会话安全
+          <HelpTip title="以下策略统一应用于所有普通登录账号，不影响 API Token。" />
+        </Title>
       </div>
 
       <Spin spinning={loading}>
+        {deviceLimitLocked && (
+          <Alert
+            type="info"
+            showIcon
+            style={{ marginBottom: 14 }}
+            message="开源免费版：每个账号同时在线设备数固定为 1"
+            description="同一账号在新设备登录后，原设备会被自动下线；免费版不支持调整该上限。激活商业授权后可按需设置 0-50 台（0 表示不限制）。"
+            action={
+              <Button type="link" size="small" onClick={() => navigate('/activate')}>
+                去激活
+              </Button>
+            }
+          />
+        )}
         <Form form={form} layout="vertical" initialValues={DEFAULTS}>
           <Card size="small" title="Token 与会话有效期" style={{ marginBottom: 16 }}>
             <Form.Item
@@ -114,9 +145,19 @@ export default function SessionSecuritySettingsPanel() {
             <Form.Item
               name="maxDevicesPerUser"
               label="同时在线设备数上限"
-              extra="0 表示不限制。超出上限时，最早登录的设备会被自动下线，当前登录设备保留。"
+              extra={
+                deviceLimitLocked
+                  ? '开源免费版固定为 1 台；激活商业授权后可修改（0 表示不限制）。超出上限时最早登录的设备会被自动下线，当前登录设备保留。'
+                  : '0 表示不限制。超出上限时，最早登录的设备会被自动下线，当前登录设备保留。'
+              }
             >
-              <InputNumber min={0} max={50} addonAfter="台" style={{ width: 220 }} />
+              <InputNumber
+                min={deviceLimitLocked ? 1 : 0}
+                max={deviceLimitLocked ? 1 : 50}
+                disabled={deviceLimitLocked}
+                addonAfter="台"
+                style={{ width: 220 }}
+              />
             </Form.Item>
 
             <Form.Item

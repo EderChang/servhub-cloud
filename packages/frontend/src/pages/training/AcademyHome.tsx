@@ -101,7 +101,7 @@ export default function AcademyHome() {
               你好，欢迎来到培训学院
             </Typography.Title>
             <div style={{ color: banner.attachmentId ? 'rgba(0,0,0,0.65)' : 'rgba(255,255,255,0.96)', fontSize: 15, fontWeight: 500, marginTop: 8 }}>
-              学课程 · 刷练习 · 考认证 · 练实战，一步步成为金牌客服
+              学课程 · 刷练习 · 考认证 · 练实战，一步步成为金牌项目经理
             </div>
             <div style={{ marginTop: 16, maxWidth: 480 }}>
               <div style={{ display: 'flex', justifyContent: 'space-between', color: banner.attachmentId ? 'rgba(0,0,0,0.75)' : '#fff', fontSize: 13, marginBottom: 4 }}>
@@ -117,7 +117,7 @@ export default function AcademyHome() {
             <div style={{ textAlign: 'center', color: banner.attachmentId ? '#1f1f1f' : '#fff' }}>
               <TrophyOutlined style={{ fontSize: 42 }} />
               <div style={{ fontSize: 20, fontWeight: 700, marginTop: 4 }}>Lv.{data.level.level}</div>
-              <div style={{ fontSize: 13, opacity: 0.85 }}>{data.level.name}</div>
+              <div style={{ fontSize: 13, fontWeight: 500 }}>{data.level.name}</div>
             </div>
           </Col>
         </Row>
@@ -129,7 +129,7 @@ export default function AcademyHome() {
           { key: 'tasks', title: '我的任务', desc: '必修任务在这里', icon: <AuditOutlined />, path: '/training/tasks', color: '#0085d0' },
           { key: 'courses', title: '课程学习', desc: `${data.stats.courseTotal} 门课程`, icon: <BookOutlined />, path: '/training/courses', color: '#0098ad' },
           { key: 'practice', title: '刷题练习', desc: `正确率 ${data.stats.practiceCorrectRate}%`, icon: <EditOutlined />, path: '/training/practice', color: '#8fc31e' },
-          { key: 'exams', title: '认证考试', desc: `最高 ${data.stats.bestExamScore} 分`, icon: <CheckCircleOutlined />, path: '/training/exams', color: '#fdcd00' },
+          { key: 'exams', title: '认证考试', desc: `最高 ${data.stats.bestExamScore} 分`, icon: <CheckCircleOutlined />, path: '/training/exams', color: '#ffd000' },
           { key: 'scenarios', title: '实战演练', desc: `场均 ${data.stats.avgStars} 星`, icon: <FieldTimeOutlined />, path: '/training/scenarios', color: '#a6165f' },
           { key: 'certificates', title: '我的证书', desc: '通过的认证与完成的课程', icon: <SafetyCertificateOutlined />, path: '/training/certificates', color: '#7f4f21' },
         ].map((item) => (

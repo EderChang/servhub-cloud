@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react';
 import { Alert, Button, Card, Form, InputNumber, Radio, Select, Space, Spin, Switch, Typography, message } from 'antd';
 import { SaveOutlined } from '@ant-design/icons';
 import { rolesApi, settingsApi, type TwoFactorPolicy } from '../../api';
+import HelpTip from '../../components/HelpTip';
 
 const { Text, Title } = Typography;
 
@@ -60,10 +61,10 @@ export default function TwoFactorPolicyPanel() {
   return (
     <div style={{ maxWidth: 760 }}>
       <div style={{ marginBottom: 16 }}>
-        <Title level={5} style={{ margin: 0 }}>两步验证（2FA）</Title>
-        <Text type="secondary">
-          支持微软 Authenticator、Google Authenticator 等 TOTP 应用，以及邮箱验证码；恢复码用于换手机时应急登录。
-        </Text>
+        <Title level={5} style={{ margin: 0, display: 'inline-flex', alignItems: 'center' }}>
+          两步验证（2FA）
+          <HelpTip title="支持微软 Authenticator、Google Authenticator 等 TOTP 应用，以及邮箱验证码；恢复码用于换手机时应急登录。" />
+        </Title>
       </div>
 
       <Spin spinning={loading}>
@@ -88,7 +89,7 @@ export default function TwoFactorPolicyPanel() {
                 mode="multiple"
                 allowClear
                 disabled={mode !== 'required'}
-                placeholder="选择角色，例如 admin / 财务 / 客服主管"
+                placeholder="选择角色，例如 admin / 财务 / 项目经理"
                 options={roles.map((role) => ({ value: role.name, label: role.label || role.name }))}
               />
             </Form.Item>

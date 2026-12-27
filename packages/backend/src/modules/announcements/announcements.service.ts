@@ -1,3 +1,4 @@
+import { sanitizeRichHtml } from '../../common/security/rich-html';
 import {
   BadRequestException,
   ForbiddenException,
@@ -84,7 +85,7 @@ export class AnnouncementsService {
   async create(input: CreateAnnouncementInput, user: AuthenticatedUser) {
     const title = String(input.title ?? '').trim();
     if (!title) throw new BadRequestException('请填写通知标题');
-    const content = String(input.content ?? '').trim();
+    const content = sanitizeRichHtml(String(input.content ?? '')).trim();
     if (!content) throw new BadRequestException('请填写通知内容');
     const level = LEVELS.has(String(input.level)) ? String(input.level) : 'normal';
     const audienceType = ['all', 'teams', 'users'].includes(String(input.audienceType))
@@ -436,7 +437,7 @@ export class AnnouncementsService {
         ...(input.title !== undefined ? { title: String(input.title).trim() } : {}),
         ...(input.content !== undefined
           ? {
-              content: String(input.content),
+              content: sanitizeRichHtml(String(input.content)),
               summary:
                 String(input.summary ?? '').trim() ||
                 toPlainText(String(input.content)).slice(0, 120),

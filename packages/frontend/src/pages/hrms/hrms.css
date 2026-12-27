@@ -2,24 +2,6 @@
   min-width: 0;
 }
 
-.hrms-page-header {
-  display: flex;
-  align-items: flex-start;
-  justify-content: space-between;
-  gap: 16px;
-  margin-bottom: 18px;
-}
-
-.hrms-page-title {
-  margin: 0 !important;
-}
-
-.hrms-page-subtitle {
-  display: block;
-  margin-top: 4px;
-  color: var(--servhub-muted-foreground, #667085);
-}
-
 .hrms-toolbar {
   padding: 16px;
   background: var(--servhub-card, #fff);
@@ -346,11 +328,6 @@
 }
 
 @media (max-width: 720px) {
-  .hrms-page-header {
-    align-items: stretch;
-    flex-direction: column;
-  }
-
   .hrms-stat-grid,
   .hrms-formula-grid,
   .hrms-calculation-summary {

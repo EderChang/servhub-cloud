@@ -2,7 +2,7 @@
 import { Modal, Tag } from 'antd';
 import { StarFilled, TrophyOutlined } from '@ant-design/icons';
 
-export const LEVEL_COLORS = ['#8c8a89', '#0085d0', '#0098ad', '#8fc31e', '#fdcd00', '#a6165f'];
+export const LEVEL_COLORS = ['#8c8a89', '#0085d0', '#0098ad', '#8fc31e', '#ffd000', '#a6165f'];
 
 export const KIND_LABELS: Record<string, string> = {
   reading: '图文',

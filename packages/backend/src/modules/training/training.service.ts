@@ -1,3 +1,4 @@
+import { randomInt } from 'crypto';
 import { BadRequestException, Injectable, Logger, NotFoundException } from '@nestjs/common';
 import { PrismaService } from '../../prisma/prisma.service';
 import { fromJsonString, toJsonString } from '../../common/utils';
@@ -725,7 +726,7 @@ export class TrainingService {
   private shuffle<T>(arr: T[]): T[] {
     const copy = [...arr];
     for (let i = copy.length - 1; i > 0; i -= 1) {
-      const j = Math.floor(Math.random() * (i + 1));
+      const j = randomInt(0, i + 1);
       [copy[i], copy[j]] = [copy[j], copy[i]];
     }
     return copy;
@@ -844,7 +845,7 @@ export class TrainingService {
     const shuffleArr = <T>(arr: T[]): T[] => {
       const a = [...arr];
       for (let i = a.length - 1; i > 0; i -= 1) {
-        const j = Math.floor(Math.random() * (i + 1));
+        const j = randomInt(0, i + 1);
         [a[i], a[j]] = [a[j], a[i]];
       }
       return a;

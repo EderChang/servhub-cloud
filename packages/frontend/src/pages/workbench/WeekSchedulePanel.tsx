@@ -1,5 +1,3 @@
-import { WeekPanelIcon } from '../../components/ui/StatIcons';
-
 import { Skeleton, Tooltip } from 'antd';
 import type { WorkbenchHrScheduleItem } from '../../api';
 import { formatDayLabel } from './format';
@@ -10,13 +8,13 @@ interface WeekSchedulePanelProps {
   hasEmployee: boolean;
 }
 
-const WEEK_LABEL = ['周一', '周二', '周三', '周四', '周五', '周六', '周日'];
+const WEEK_LABEL = ['周日', '周一', '周二', '周三', '周四', '周五', '周六'];
+/** 班表展示天数：今天 + 未来 7 天 */
+const SCHEDULE_DAYS = 8;
 
-function mondayOfToday(): Date {
+function startOfToday(): Date {
   const now = new Date();
-  const local = new Date(now.getFullYear(), now.getMonth(), now.getDate());
-  const offset = (local.getDay() + 6) % 7;
-  return new Date(local.getTime() - offset * 86_400_000);
+  return new Date(now.getFullYear(), now.getMonth(), now.getDate());
 }
 
 function keyOf(date: Date): string {
@@ -24,27 +22,26 @@ function keyOf(date: Date): string {
   return `${date.getFullYear()}-${pad(date.getMonth() + 1)}-${pad(date.getDate())}`;
 }
 
-/** 本周班表：请假审批通过后，对应日期会被标记为「请假」，与考勤口径一致 */
+/** 我的班表：固定展示今天及未来 7 天；请假审批通过后，对应日期会被标记为「请假」，与考勤口径一致 */
 export default function WeekSchedulePanel({
   items,
   loading,
   hasEmployee,
 }: WeekSchedulePanelProps) {
-  const monday = mondayOfToday();
+  const today = startOfToday();
   const map = new Map(items.map((item) => [item.date, item]));
-  const todayKey = keyOf(new Date());
-  const days = Array.from({ length: 7 }, (_, index) => {
-    const date = new Date(monday.getTime() + index * 86_400_000);
-    return { key: keyOf(date), label: WEEK_LABEL[index], date };
+  const todayKey = keyOf(today);
+  const days = Array.from({ length: SCHEDULE_DAYS }, (_, index) => {
+    const date = new Date(today.getFullYear(), today.getMonth(), today.getDate() + index);
+    return { key: keyOf(date), label: WEEK_LABEL[date.getDay()], date };
   });
 
   return (
     <section className="wb-card">
       <header className="wb-card__head">
-        <span className="wb-card__head-icon"><WeekPanelIcon /></span>
         <span className="wb-card__title">我的班表</span>
         <div className="wb-card__extra">
-          <span className="wb-card__hint">本周</span>
+          <span className="wb-card__hint">今天及未来 7 天</span>
         </div>
       </header>
 

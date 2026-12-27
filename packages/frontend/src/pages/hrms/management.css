@@ -41,3 +41,36 @@
 .hrms-portal { max-width: 1100px; margin: 0 auto; padding: 24px; }
 .hrms-clock { display: flex; flex-direction: column; gap: 18px; max-width: 620px; }
 @media (max-width: 700px) { .hrms-charts, .hrms-form-grid { grid-template-columns: minmax(0, 1fr); } .hrms-split { grid-template-columns: minmax(0, 1fr); } .hrms-project-list { max-height: none; } .hrms-portal { padding: 12px; } .hrms-toolbar .ant-space { width: 100%; } .hrms-workspace-nav { overflow-x: auto; } .hrms-workspace-nav .ant-tabs { min-width: 560px; } .hrms-section-nav { overflow-x: auto; } .hrms-section-nav .ant-tabs-nav { flex-wrap: nowrap; } }
+
+/* 2026-12 HRMS 视觉与信息层级整改：页头、指标卡、图表卡与报表卡统一到 VI 规范 */
+.hrms-toolbar-title { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
+.hrms-toolbar-title h4 { margin: 0; font-size: 18px; font-weight: 600; color: var(--servhub-foreground, #1f2937); }
+.hrms-toolbar-title .ant-typography { font-size: 12px; color: var(--servhub-muted-foreground, #667085); }
+.hrms-overview-head { display: flex; align-items: baseline; flex-wrap: wrap; gap: 4px 12px; }
+.hrms-overview-head h4 { margin: 0; font-size: 18px; font-weight: 600; }
+.hrms-overview-head .ant-typography { font-size: 12px; }
+.hrms-metrics { gap: 12px; padding: 0; border-bottom: 0; }
+.hrms-metrics .ant-statistic { min-width: 0; padding: 14px 16px; background: var(--servhub-card, #fff); border: 1px solid var(--servhub-border, #e5e7eb); border-radius: 10px; }
+.hrms-metrics .ant-statistic-title { margin-bottom: 6px; color: var(--servhub-muted-foreground, #667085); font-size: 12px; }
+.hrms-metrics .ant-statistic-content { color: var(--servhub-foreground, #1f2937); font-size: 22px; font-weight: 600; }
+.hrms-charts { gap: 16px; }
+.hrms-chart { margin: 0; padding: 14px 16px; background: var(--servhub-card, #fff); border: 1px solid var(--servhub-border, #e5e7eb); border-radius: 10px; }
+.hrms-chart h5 { margin: 0 0 8px; font-size: 14px; font-weight: 600; }
+.hrms-chart-empty { margin: 28px 0; }
+.hrms-distribution { align-items: center; padding: 8px 0; margin: 0; border-bottom: 1px dashed var(--servhub-border, #eef2f6); font-size: 13px; }
+.hrms-distribution:last-child { border-bottom: 0; }
+.hrms-distribution-name { display: inline-flex; align-items: center; gap: 8px; min-width: 0; }
+.hrms-report-grid { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 12px; }
+.hrms-report-card { border-radius: 10px; }
+.hrms-report-card .ant-card-head-title { font-size: 14px; }
+.hrms-report-card .ant-typography { font-size: 12px; line-height: 1.65; }
+.hrms-table-card { border-radius: 10px; }
+.hrms-settings { display: flex; flex-direction: column; gap: 14px; max-width: 920px; }
+.hrms-setting-card { border-radius: 10px; }
+.hrms-setting-card .ant-card-head-title { font-size: 14px; }
+.hrms-shift-legend { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 16px; padding: 10px 12px; background: var(--servhub-card, #fff); border: 1px solid var(--servhub-border, #e5e7eb); border-radius: 8px; color: var(--servhub-muted-foreground, #475467); font-size: 12px; }
+.hrms-shift-legend-title { color: var(--servhub-foreground, #1f2937); font-weight: 600; }
+.hrms-shift-legend-item { display: inline-flex; align-items: center; gap: 6px; }
+.hrms-shift-legend-hint { margin-left: auto; color: var(--servhub-muted-foreground, #98a2b3); }
+@media (max-width: 1100px) { .hrms-report-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+@media (max-width: 700px) { .hrms-report-grid { grid-template-columns: minmax(0, 1fr); } .hrms-toolbar-title { width: 100%; } .hrms-shift-legend-hint { margin-left: 0; } }

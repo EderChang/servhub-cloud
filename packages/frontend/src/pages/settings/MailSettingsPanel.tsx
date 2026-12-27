@@ -1,7 +1,8 @@
 import { useCallback, useEffect, useState } from 'react';
-import { Alert, Button, Card, Col, Form, Input, InputNumber, Row, Space, Spin, Switch, Tabs, Typography, message } from 'antd';
+import { Button, Card, Col, Form, Input, InputNumber, Row, Space, Spin, Switch, Tabs, Typography, message } from 'antd';
 import { CheckCircleOutlined, SaveOutlined } from '@ant-design/icons';
 import { mailApi, type MailServerSettings, type SharedMailSettings } from '../../api';
+import HelpTip from '../../components/HelpTip';
 
 const { Text, Title } = Typography;
 
@@ -126,13 +127,12 @@ export default function MailSettingsPanel() {
     } finally { setTesting(undefined); }
   };
 
-  const protocolTab = (protocol: 'smtp' | 'imap' | 'pop3', description: string) => ({
+  const protocolTab = (protocol: 'smtp' | 'imap' | 'pop3') => ({
     key: protocol,
     label: protocol.toUpperCase(),
     children: (
       <Card size="small">
-        <Text type="secondary">{description}</Text>
-        <div style={{ marginTop: 16 }}><ServerForm name={protocol} passwordConfigured={configured[protocol]} /></div>
+        <div><ServerForm name={protocol} passwordConfigured={configured[protocol]} /></div>
         <Button icon={<CheckCircleOutlined />} loading={testing === protocol} onClick={() => void test(protocol)}>
           保存并测试 {protocol.toUpperCase()}
         </Button>
@@ -145,23 +145,24 @@ export default function MailSettingsPanel() {
       <Form form={form} layout="vertical" initialValues={DEFAULTS}>
         <div style={{ display: 'flex', justifyContent: 'space-between', gap: 12, marginBottom: 16, flexWrap: 'wrap' }}>
           <div>
-            <Title level={5} style={{ margin: 0 }}>共享邮箱</Title>
-            <Text type="secondary">管理员配置一次，所有已登录用户和工作流统一使用该发件箱。</Text>
+            <Title level={5} style={{ margin: 0, display: 'inline-flex', alignItems: 'center' }}>
+              共享邮箱
+              <HelpTip title="管理员配置一次，所有已登录用户和工作流统一使用该发件箱。SMTP 用于发信，IMAP / POP3 用于验证共享邮箱的收件服务；邮箱密码加密保存，页面不回显明文。" />
+            </Title>
           </div>
           <Space>
             <Form.Item name="enabled" valuePropName="checked" noStyle><Switch checkedChildren="已启用" unCheckedChildren="未启用" /></Form.Item>
             <Button type="primary" icon={<SaveOutlined />} loading={saving} onClick={() => void save()}>保存</Button>
           </Space>
         </div>
-        <Alert type="info" showIcon message="SMTP 用于发信；IMAP 与 POP3 用于验证共享邮箱的收件服务配置。邮箱密码会加密保存，页面不会回显明文。" style={{ marginBottom: 16 }} />
         <Row gutter={16}>
           <Col xs={24} md={12}><Form.Item name="fromName" label="发件人名称"><Input placeholder="例如：客户服务中心" /></Form.Item></Col>
           <Col xs={24} md={12}><Form.Item name="fromAddress" label="发件邮箱" rules={[{ type: 'email', message: '请输入有效邮箱地址' }]}><Input placeholder="service@example.com" /></Form.Item></Col>
         </Row>
         <Tabs items={[
-          protocolTab('smtp', '负责发送实体邮件和工作流邮件。'),
-          protocolTab('imap', '验证 IMAP 收件服务地址和账号。'),
-          protocolTab('pop3', '验证 POP3 收件服务地址和账号。'),
+          protocolTab('smtp'),
+          protocolTab('imap'),
+          protocolTab('pop3'),
         ]} />
       </Form>
     </Spin>

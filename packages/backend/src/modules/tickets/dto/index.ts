@@ -3,9 +3,9 @@ import { ApiProperty, ApiPropertyOptional } from '@nestjs/swagger';
 
 export class ExtractTextDto {
   @ApiProperty({
-    description: '待识别的原始文本（从聊天记录/系统界面复制的大段文本）',
+    description: '待识别的原始文本（聊天记录、邮件、系统页面复制的大段文本）',
     example:
-      '客户：张三\n订单号：JD2025080123456789\n运单号：SF1234567890123\n快递公司：顺丰速运\n问题：……',
+      '客户：张三\n手机号：13800138000\n邮箱：zhangsan@example.com\n合同编号：HT-2026-001\n金额：¥12,800.00\n截止日期：2026-12-31\n问题：……',
   })
   @IsString()
   @MaxLength(100000)
@@ -13,13 +13,79 @@ export class ExtractTextDto {
 }
 
 export class OcrResultDto {
-  @ApiPropertyOptional({ description: '识别到的订单号' })
+  @ApiPropertyOptional({ description: '识别到的姓名 / 联系人' })
+  @IsOptional()
+  @IsString()
+  @MaxLength(100)
+  name?: string;
+
+  @ApiPropertyOptional({ description: '识别到的手机号 / 电话' })
+  @IsOptional()
+  @IsString()
+  @MaxLength(100)
+  phone?: string;
+
+  @ApiPropertyOptional({ description: '识别到的邮箱地址' })
+  @IsOptional()
+  @IsString()
+  @MaxLength(200)
+  email?: string;
+
+  @ApiPropertyOptional({ description: '识别到的公司 / 单位名称' })
+  @IsOptional()
+  @IsString()
+  @MaxLength(200)
+  company?: string;
+
+  @ApiPropertyOptional({ description: '识别到的地址' })
+  @IsOptional()
+  @IsString()
+  @MaxLength(300)
+  address?: string;
+
+  @ApiPropertyOptional({ description: '识别到的身份证号' })
+  @IsOptional()
+  @IsString()
+  @MaxLength(32)
+  idCard?: string;
+
+  @ApiPropertyOptional({ description: '识别到的日期（YYYY-MM-DD）' })
+  @IsOptional()
+  @IsString()
+  @MaxLength(32)
+  date?: string;
+
+  @ApiPropertyOptional({ description: '识别到的金额（纯数字）' })
+  @IsOptional()
+  @IsString()
+  @MaxLength(32)
+  amount?: string;
+
+  @ApiPropertyOptional({ description: '识别到的业务编号 / 单号（合同编号、项目编号、工单编号等）' })
+  @IsOptional()
+  @IsString()
+  @MaxLength(100)
+  number?: string;
+
+  @ApiPropertyOptional({ description: '识别到的网址链接' })
+  @IsOptional()
+  @IsString()
+  @MaxLength(300)
+  url?: string;
+
+  @ApiPropertyOptional({ description: '识别到的名称 / 事项（项目、服务、商品、物料等）' })
+  @IsOptional()
+  @IsString()
+  @MaxLength(200)
+  productName?: string;
+
+  @ApiPropertyOptional({ description: '识别到的订单号（业务单据）' })
   @IsOptional()
   @IsString()
   @MaxLength(100)
   orderNumber?: string;
 
-  @ApiPropertyOptional({ description: '识别到的运单号' })
+  @ApiPropertyOptional({ description: '识别到的运单号（业务单据）' })
   @IsOptional()
   @IsString()
   @MaxLength(100)
@@ -33,17 +99,18 @@ export class OcrResultDto {
   @MaxLength(32)
   expressCompany?: string;
 
-  @ApiPropertyOptional({ description: '识别到的商品 SKU / 款号 / 货号 / 商品条码' })
+  @ApiPropertyOptional({ description: '识别到的 SKU / 商品编号 / 款号 / 条码（业务单据）' })
   @IsOptional()
   @IsString()
   @MaxLength(200)
   sku?: string;
 
-  @ApiPropertyOptional({ description: '识别到的订单来源平台（jd/douyin/pdd/tb/tmall/wechat/meituan/eleme/kuaishou/other）' })
+  @ApiPropertyOptional({ description: '识别到的来源平台（jd/douyin/pdd/tb/tmall/wechat/meituan/eleme/kuaishou/other）' })
   @IsOptional()
   @IsString()
   @MaxLength(32)
   platform?: string;
+
   @ApiPropertyOptional({ description: '原始识别文本（供前端二次确认）' })
   @IsOptional()
   @IsString()
@@ -61,10 +128,27 @@ export class OcrResultDto {
   warnings?: string[];
 
   @ApiPropertyOptional({
-    description: '候选识别结果（多个可能的运单/订单号，前端可让用户选择）',
+    description: '候选识别结果（旧版接口兼容，按字段返回候选数组）',
     type: 'object',
     additionalProperties: { type: 'array', items: { type: 'string' } },
   })
   @IsOptional()
   candidates?: Record<string, string[]>;
+
+  @ApiPropertyOptional({ description: '通用 OCR 完整识别文本（不限于任何特定字段）' })
+  @IsOptional()
+  @IsString()
+  text?: string;
+
+  @ApiPropertyOptional({ description: '按当前启用的 OCR 规则提取出的字段列表（预置或自定义正则）' })
+  @IsOptional()
+  fields?: Array<{
+    ruleId: string;
+    name: string;
+    mode: string;
+    preset?: string;
+    fieldKey?: string;
+    value: string;
+    candidates: string[];
+  }>;
 }

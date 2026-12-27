@@ -11,6 +11,7 @@ import {
 } from '@nestjs/common';
 import { Workbook } from 'exceljs';
 import dayjs, { Dayjs } from 'dayjs';
+import { calculateFirstLastCheckSeconds } from './hrms-work-hours';
 import { Prisma } from '@prisma/client';
 import { PrismaService } from '../../prisma/prisma.service';
 import { loadExcelWorkbook } from '../../common/utils/excel';
@@ -21,6 +22,7 @@ import {
   resolveCoverageDays,
 } from './hrms-management.domain';
 import { SettingsService } from '../settings/settings.service';
+import { GLOBAL_AUDIT_ACTIONS } from '../audit/operation-audit.constants';
 import {
   AttendanceAuditQueryDto,
   AttendanceRangeQueryDto,
@@ -51,7 +53,8 @@ function shanghaiDayBounds(day: string) {
 
 /** 门户打卡入参（zod 校验在管理模块完成） */
 export interface PortalClockInput {
-  image: string;
+  /** 打卡截图；考勤设置 requireClockImage=false 时可省略 */
+  image?: string;
   latitude?: number;
   longitude?: number;
   accuracy?: number;
@@ -301,6 +304,9 @@ export class HrmsAttendanceService implements OnModuleInit, OnModuleDestroy {
     });
     if (!employee) throw new NotFoundException('当前账号没有在职员工档案');
     const settings = await this.getManagementSettings();
+    if (settings.requireClockImage !== false && !input.image) {
+      throw new BadRequestException('当前考勤设置要求打卡上传截图，请先上传或粘贴打卡截图');
+    }
     const now = new Date();
     const distance =
       input.latitude !== undefined && input.longitude !== undefined
@@ -325,9 +331,8 @@ export class HrmsAttendanceService implements OnModuleInit, OnModuleDestroy {
       orderBy: { checkInAt: 'asc' },
     });
     if (todaySession) {
-      // 页头签到等系统签到不采集照片：今日已有会话但没有上班截图时，这里按「补传截图」处理，
-      // 否则人事管理里的考勤记录永远没有截图可查。
-      if (!todaySession.checkInImage) {
+      // 页头签到等系统签到不采集照片：今日已有会话但没有上班截图且本次带了截图时，按「补传截图」处理。
+      if (!todaySession.checkInImage && input.image) {
         return this.prisma.hrmsAttendanceSession.update({
           where: { id: todaySession.id },
           data: {
@@ -361,7 +366,7 @@ export class HrmsAttendanceService implements OnModuleInit, OnModuleDestroy {
         accuracy: input.accuracy,
         distance,
         inRange,
-        checkInImage: input.image,
+        checkInImage: input.image ?? null,
         attendanceStatus: this.resolveAttendanceStatus(schedule, now, settings.graceMinutes),
       },
     });
@@ -382,6 +387,9 @@ export class HrmsAttendanceService implements OnModuleInit, OnModuleDestroy {
     });
     if (!employee) throw new NotFoundException('当前账号没有在职员工档案');
     const settings = await this.getManagementSettings();
+    if (settings.requireClockImage !== false && !input.image) {
+      throw new BadRequestException('当前考勤设置要求打卡上传截图，请先上传或粘贴打卡截图');
+    }
     const now = new Date();
     const distance =
       input.latitude !== undefined && input.longitude !== undefined
@@ -470,6 +478,7 @@ export class HrmsAttendanceService implements OnModuleInit, OnModuleDestroy {
       longitude: 0,
       radius: 200,
       requireLocation: false,
+      requireClockImage: true,
     };
     const row = await this.prisma.setting.findFirst({
       where: { key: 'hrms.management.settings' },
@@ -590,42 +599,151 @@ export class HrmsAttendanceService implements OnModuleInit, OnModuleDestroy {
 
   async listOperationAudits(query: AttendanceAuditQueryDto) {
     const { start, end } = this.resolveRange(query, 'week');
-    const userScope = await this.resolveUserScopeFilter(query.userId);
-    const items = await this.prisma.hrmsOperationAudit.findMany({
-      where: {
-        createdAt: { gte: start.toDate(), lt: end.toDate() },
-        ...userScope,
-        ...(query.teamId
-          ? { user: { teams: { some: { teamId: query.teamId } } } }
-          : {}),
-        ...(query.actionType ? { actionType: query.actionType } : {}),
-      },
-      orderBy: { createdAt: 'desc' },
-      take: query.limit ?? 200,
-      include: {
-        user: {
-          select: {
-            id: true,
-            username: true,
-            firstName: true,
-            lastName: true,
-            teams: { select: { team: { select: { id: true, name: true } } } },
-          },
-        },
-      },
-    });
+    const where = await this.buildOperationAuditWhere(query, start, end);
+    const pageSize = Math.min(200, Math.max(1, query.pageSize ?? query.limit ?? 30));
+    const page = Math.max(1, query.page ?? 1);
+    const [total, items] = await Promise.all([
+      this.prisma.hrmsOperationAudit.count({ where }),
+      this.prisma.hrmsOperationAudit.findMany({
+        where,
+        orderBy: { createdAt: 'desc' },
+        skip: (page - 1) * pageSize,
+        take: pageSize,
+        include: { user: { select: OPERATION_AUDIT_USER_SELECT } },
+      }),
+    ]);
     return {
       range: { start: start.toISOString(), end: end.toISOString() },
-      items: items.map((item) => ({
-        ...item,
-        user: item.user
-          ? {
-              ...item.user,
-              name: this.userName(item.user),
-              teams: item.user.teams.map((entry) => entry.team),
-            }
-          : null,
-      })),
+      total,
+      page,
+      pageSize,
+      items: items.map((item) => this.presentOperationAudit(item)),
+    };
+  }
+
+  /** 导出当前筛选条件下的审计日志（CSV，最多 5000 条；响应头与 BOM 由控制器负责） */
+  async exportOperationAuditsCsv(
+    query: AttendanceAuditQueryDto,
+  ): Promise<{ filename: string; csv: string; total: number }> {
+    const { start, end } = this.resolveRange(query, 'week');
+    const where = await this.buildOperationAuditWhere(query, start, end);
+    const MAX_EXPORT = 5000;
+    const [total, items] = await Promise.all([
+      this.prisma.hrmsOperationAudit.count({ where }),
+      this.prisma.hrmsOperationAudit.findMany({
+        where,
+        orderBy: { createdAt: 'desc' },
+        take: MAX_EXPORT,
+        include: { user: { select: OPERATION_AUDIT_USER_SELECT } },
+      }),
+    ]);
+    const header = [
+      '时间', '员工', '账号', '团队/部门', '操作类型', '业务模块', '操作对象',
+      '来源页面/请求', '结果', '状态码', '耗时(ms)', 'IP 地址', '设备/浏览器',
+      '记录 ID', '详情与变更摘要',
+    ];
+    const lines = [header.map(csvCell).join(',')];
+    for (const raw of items) {
+      const item = this.presentOperationAudit(raw);
+      const meta = parseAuditMetadata(item.metadata);
+      const summary: string[] = [];
+      if (meta?.error) summary.push(`失败原因：${meta.error}`);
+      if (Array.isArray(meta?.changes) && meta.changes.length) {
+        summary.push(`变更：${summarizeAuditChanges(meta.changes)}`);
+      }
+      if (meta?.body) summary.push(`提交：${JSON.stringify(meta.body)}`);
+      else if (meta?.query) summary.push(`参数：${JSON.stringify(meta.query)}`);
+      const resultText = meta?.status === 'failed' ? '失败' : meta?.status === 'success' ? '成功' : '—';
+      lines.push(
+        [
+          dayjs(item.createdAt).format('YYYY-MM-DD HH:mm:ss'),
+          item.user?.name ?? '系统',
+          item.user?.username ?? meta?.account ?? '',
+          item.user?.teams?.map((team: { name: string }) => team.name).join('、') ?? '',
+          AUDIT_ACTION_LABELS[item.actionType] ?? item.actionType,
+          meta?.module ?? '',
+          meta?.object ?? '',
+          item.route ?? '',
+          resultText,
+          meta?.statusCode ?? '',
+          typeof meta?.durationMs === 'number' ? meta.durationMs : '',
+          item.ipAddress ?? '',
+          describeUserAgent(item.userAgent),
+          meta?.resultId ?? '',
+          summary.join('；'),
+        ]
+          .map(csvCell)
+          .join(','),
+      );
+    }
+    return {
+      filename: `audit-logs-${dayjs().format('YYYYMMDD-HHmmss')}.csv`,
+      csv: lines.join('\r\n'),
+      total,
+    };
+  }
+
+  /** 组装审计查询条件：日期 / 操作者范围 / 团队 / 动作或记录范围 / 关键字 / 结果 / 业务模块 */
+  private async buildOperationAuditWhere(
+    query: AttendanceAuditQueryDto,
+    start: Dayjs,
+    end: Dayjs,
+  ): Promise<Prisma.HrmsOperationAuditWhereInput> {
+    const userScope = await this.resolveUserScopeFilter(query.userId);
+    const base: Prisma.HrmsOperationAuditWhereInput = {
+      createdAt: { gte: start.toDate(), lt: end.toDate() },
+      ...userScope,
+      ...(query.teamId
+        ? { user: { teams: { some: { teamId: query.teamId } } } }
+        : {}),
+      ...(query.actionType
+        ? { actionType: query.actionType }
+        : query.scope === 'global'
+          ? { actionType: { in: [...GLOBAL_AUDIT_ACTIONS] } }
+          : query.scope === 'attendance'
+            ? { actionType: { notIn: [...GLOBAL_AUDIT_ACTIONS] } }
+            : {}),
+    };
+    const filters: Prisma.HrmsOperationAuditWhereInput[] = [];
+    const keyword = query.keyword?.trim();
+    if (keyword) {
+      filters.push({
+        OR: [
+          { route: { contains: keyword } },
+          { target: { contains: keyword } },
+          { ipAddress: { contains: keyword } },
+          { metadata: { contains: keyword } },
+          { user: { is: { username: { contains: keyword } } } },
+          { user: { is: { firstName: { contains: keyword } } } },
+          { user: { is: { lastName: { contains: keyword } } } },
+        ],
+      });
+    }
+    if (query.result === 'failed') {
+      filters.push({ metadata: { contains: '"status":"failed"' } });
+    } else if (query.result === 'success') {
+      // 失败记录 metadata 带 "status":"failed"；其余（含页面访问/签到等行为记录）均视为成功
+      filters.push({ NOT: { metadata: { contains: '"status":"failed"' } } });
+    }
+    const moduleName = query.module?.replace(/["\\]/g, '').trim();
+    if (moduleName) {
+      // 全局操作记录的 target 固定以「业务模块」开头（如「运营管理 · 项目」）；
+      // 不能用 metadata 包含匹配，否则请求参数 / 提交内容里出现同名文字会造成误命中。
+      filters.push({ target: { startsWith: moduleName } });
+    }
+    return filters.length ? { AND: [base, ...filters] } : base;
+  }
+
+  private presentOperationAudit<T extends { user: any }>(item: T) {
+    return {
+      ...item,
+      user: item.user
+        ? {
+            ...item.user,
+            name: this.userName(item.user),
+            teams: item.user.teams.map((entry: { team: { id: string; name: string } }) => entry.team),
+          }
+        : null,
     };
   }
 
@@ -1680,83 +1798,12 @@ export class HrmsAttendanceService implements OnModuleInit, OnModuleDestroy {
       orderBy: { checkInAt: 'asc' },
     });
 
-    if (sessions.length === 0) return 0;
-
-    // 按天分组，计算每天的首次签入和末次签出
-    const dayMap = new Map<string, { firstCheckIn: Date; lastCheckOut: Date; excludedSeconds: number }>();
-
-    for (const session of sessions) {
-      const checkInDay = dayjs(session.checkInAt).format('YYYY-MM-DD');
-      const checkOutTime = session.checkOutAt ?? reference;
-      const checkOutDay = dayjs(checkOutTime).format('YYYY-MM-DD');
-
-      // 处理跨天的会话：按天拆分
-      let currentDay = dayjs(session.checkInAt).startOf('day');
-      const sessionEnd = dayjs(checkOutTime);
-
-      while (currentDay.isBefore(sessionEnd.startOf('day').add(1, 'day'))) {
-        const dayKey = currentDay.format('YYYY-MM-DD');
-        const dayStart = currentDay;
-        const dayEnd = currentDay.add(1, 'day');
-
-        // 计算当前天内的会话起止时间
-        const sessionStartInDay = dayjs(session.checkInAt).isAfter(dayStart) ? dayjs(session.checkInAt) : dayStart;
-        const sessionEndInDay = dayjs(checkOutTime).isBefore(dayEnd) ? dayjs(checkOutTime) : dayEnd;
-
-        if (sessionStartInDay.isBefore(sessionEndInDay)) {
-          const existing = dayMap.get(dayKey);
-          if (!existing) {
-            dayMap.set(dayKey, {
-              firstCheckIn: sessionStartInDay.toDate(),
-              lastCheckOut: sessionEndInDay.toDate(),
-              excludedSeconds: 0,
-            });
-          } else {
-            if (sessionStartInDay.toDate().getTime() < existing.firstCheckIn.getTime()) {
-              existing.firstCheckIn = sessionStartInDay.toDate();
-            }
-            if (sessionEndInDay.toDate().getTime() > existing.lastCheckOut.getTime()) {
-              existing.lastCheckOut = sessionEndInDay.toDate();
-            }
-          }
-        }
-
-        currentDay = currentDay.add(1, 'day');
-      }
-
-      // 按比例分配排除时间到各天（简化：全部加到签入当天）
-      const dayKey = checkInDay;
-      const dayData = dayMap.get(dayKey);
-      if (dayData) {
-        let excluded = session.excludedSeconds;
-        // 当前处于小休/饭点状态的时间
-        if (['break', 'lunch'].includes(session.status) && session.statusStartedAt) {
-          const statusStart = dayjs(session.statusStartedAt);
-          const now = dayjs(reference);
-          if (statusStart.isBefore(now)) {
-            excluded += Math.max(0, Math.floor((now.valueOf() - statusStart.valueOf()) / 1000));
-          }
-        }
-        dayData.excludedSeconds += excluded;
-      }
-    }
-
-    // 汇总所有天的工时，并限制在查询范围内
-    let totalSeconds = 0;
-    const rangeStart = start.valueOf();
-    const rangeEnd = end.valueOf();
-
-    for (const dayData of dayMap.values()) {
-      const effectiveStart = Math.max(dayData.firstCheckIn.getTime(), rangeStart);
-      const effectiveEnd = Math.min(dayData.lastCheckOut.getTime(), rangeEnd);
-      if (effectiveEnd > effectiveStart) {
-        let daySeconds = Math.floor((effectiveEnd - effectiveStart) / 1000);
-        daySeconds -= Math.min(daySeconds, dayData.excludedSeconds);
-        totalSeconds += Math.max(0, daySeconds);
-      }
-    }
-
-    return totalSeconds;
+    return calculateFirstLastCheckSeconds(
+      sessions,
+      start.valueOf(),
+      end.valueOf(),
+      reference.getTime(),
+    );
   }
 
   private sessionSeconds(
@@ -2144,4 +2191,107 @@ export class HrmsAttendanceService implements OnModuleInit, OnModuleDestroy {
     const base = 10 ** digits;
     return Math.round(value * base) / base;
   }
+}
+
+/** 审计查询 / 导出共用的操作者字段 */
+const OPERATION_AUDIT_USER_SELECT = {
+  id: true,
+  username: true,
+  firstName: true,
+  lastName: true,
+  teams: { select: { team: { select: { id: true, name: true } } } },
+} as const;
+
+/** 员工操作日志动作中文名（列表展示与 CSV 导出共用） */
+const AUDIT_ACTION_LABELS: Record<string, string> = {
+  page_view: '访问页面',
+  interaction: '页面操作',
+  check_in: '签到',
+  recheck_in: '重新签入',
+  check_out: '主动签退',
+  inactivity_checkout: '无操作签退',
+  api_create: '新增',
+  api_update: '修改',
+  api_delete: '删除',
+  api_action: '业务操作',
+  api_export: '导出下载',
+  api_read: '查询查看',
+  login: '登录',
+  logout: '退出登录',
+};
+
+function parseAuditMetadata(raw: string | null | undefined): Record<string, any> | null {
+  if (!raw) return null;
+  try {
+    const parsed = JSON.parse(raw);
+    return parsed && typeof parsed === 'object' ? (parsed as Record<string, any>) : null;
+  } catch {
+    return null;
+  }
+}
+
+/** 把 metadata.changes 压成一行可读摘要：ServiceProject 修改[name: A → B；…] */
+function summarizeAuditChanges(changes: unknown): string {
+  if (!Array.isArray(changes)) return '';
+  return changes
+    .slice(0, 4)
+    .map((entry: any) => {
+      const actionLabel: Record<string, string> =
+        { update: '修改', upsert: '更新', delete: '删除', updateMany: '批量修改', deleteMany: '批量删除' };
+      const model = entry?.model ?? '记录';
+      const fields = Array.isArray(entry?.changes) ? entry.changes : [];
+      const fieldText = fields
+        .slice(0, 8)
+        .map((c: any) => `${c.field}: ${shortAuditValue(c.before)} → ${shortAuditValue(c.after)}`)
+        .join('，');
+      const header = `${model} ${actionLabel[entry?.action] ?? entry?.action ?? '变更'}${
+        typeof entry?.count === 'number' ? ` ${entry.count} 条` : ''
+      }`;
+      return fieldText ? `${header}[${fieldText}]` : header;
+    })
+    .join('；');
+}
+
+function shortAuditValue(value: unknown): string {
+  if (value === null || value === undefined) return '空';
+  const text = typeof value === 'string' ? value : JSON.stringify(value);
+  return text.length > 60 ? `${text.slice(0, 60)}…` : text;
+}
+
+/** 由 User-Agent 粗略解析浏览器 / 系统，用于审计 CSV 展示 */
+function describeUserAgent(ua?: string | null): string {
+  if (!ua) return '';
+  const browser = /Edg\//.test(ua)
+    ? 'Edge'
+    : /HeadlessChrome/.test(ua)
+      ? 'Chrome (Headless)'
+      : /Chrome\//.test(ua)
+        ? 'Chrome'
+        : /Firefox\//.test(ua)
+          ? 'Firefox'
+          : /Safari\//.test(ua) && /Version\//.test(ua)
+            ? 'Safari'
+            : /^node$|undici|node-fetch|axios/i.test(ua)
+              ? '服务端请求'
+              : '其它';
+  const os = /Windows NT/.test(ua)
+    ? 'Windows'
+    : /Mac OS X|Macintosh/.test(ua)
+      ? 'macOS'
+      : /iPhone|iPad|iPod/.test(ua)
+        ? 'iOS'
+        : /Android/.test(ua)
+          ? 'Android'
+          : /Linux/.test(ua)
+            ? 'Linux'
+            : '';
+  return os ? `${browser} · ${os}` : browser;
+}
+
+/** CSV 单元格转义：防公式注入（= + - @ 开头加单引号），并处理引号 / 逗号 / 换行 */
+function csvCell(value: unknown): string {
+  let text = value === null || value === undefined ? '' : String(value);
+  if (/^[=+\-@\t\r]/.test(text)) text = `'${text}`;
+  if (/[",\r\n]/.test(text)) text = `"${text.replace(/"/g, '""')}"`;
+  return text;
 }

@@ -24,7 +24,7 @@ import { useNavigate, useParams } from 'react-router-dom';
 import { guideApi, type GuideFlowStep } from '../../api';
 import { guideAnchorsOf, guidePageLabel, guidePageSelectOptions } from '../../components/guide-pages';
 
-const { Text, Title } = Typography;
+const { Text } = Typography;
 
 interface DesignState {
   name: string;
@@ -179,9 +179,6 @@ export default function GuideDesign() {
         <Button type="text" size="small" icon={<ArrowLeftOutlined />} onClick={() => navigate('/guide')}>
           流程中心
         </Button>
-        <Title level={5} style={{ margin: 0 }}>
-          {id === 'new' ? '新建流程（画布）' : `画布编排 · ${state.name || '未命名'}`}
-        </Title>
         <Space style={{ marginLeft: 'auto' }}>
           <Button icon={<SaveOutlined />} loading={saving} onClick={() => void save()}>
             保存草稿
@@ -344,7 +341,7 @@ export default function GuideDesign() {
               添加步骤
             </Button>
             <Text type="secondary" style={{ display: 'block', marginTop: 8, fontSize: 11.5 }}>
-              拖动卡片调整顺序；点卡片在右侧改内容。顺序即客服看到的执行顺序。
+              拖动卡片调整顺序；点卡片在右侧改内容。顺序即成员看到的执行顺序。
             </Text>
           </div>
         </div>

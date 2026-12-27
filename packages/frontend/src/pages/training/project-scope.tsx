@@ -24,7 +24,7 @@ async function trainingAdminListProjects(): Promise<TrainingProjectOption[]> {
 
 /**
  * 项目标签：显示内容归属的项目。
- * projectId 为空 = 全体客服通用。
+ * projectId 为空 = 全体成员通用。
  */
 export function ProjectTag({
   projectId,
@@ -67,7 +67,7 @@ export function ProjectFilter({
       style={{ width: 180 }}
       onChange={(v) => onChange?.(v ?? undefined)}
       options={[
-        ...(allowShared ? [{ value: 'shared', label: '全体客服通用' }] : []),
+        ...(allowShared ? [{ value: 'shared', label: '全体成员通用' }] : []),
         ...projects.map((p) => ({ value: p.id, label: `${p.name}（${p.code}）` })),
       ]}
     />

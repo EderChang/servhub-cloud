@@ -113,12 +113,13 @@ export interface EmailTemplateConfig {
   body: string;
 }
 
+/**
+ * 工单 OCR 字段映射：键为 OCR 预置字段 key（name/phone/email/company/address/idCard/date/amount/
+ * number/url/productName/orderNumber/trackingNumber/expressCompany/sku/platform）或 rawText（完整识别文本），
+ * 值为目标工单字段名；null/空 表示不回填。
+ */
 export interface OcrFieldMappingConfig {
-  orderNumber?: string | null;
-  trackingNumber?: string | null;
-  expressCompany?: string | null;
-  sku?: string | null;
-  platform?: string | null;
+  [presetKey: string]: string | null | undefined;
   rawText?: string | null;
 }
 

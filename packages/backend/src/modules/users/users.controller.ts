@@ -8,6 +8,7 @@ import {
   Post,
   Query,
 } from '@nestjs/common';
+
 import { ApiBearerAuth, ApiOperation, ApiTags } from '@nestjs/swagger';
 
 import { PaginationDto } from '../../common/dto/pagination.dto';
@@ -39,6 +40,13 @@ export class UsersController {
   @ApiOperation({ summary: '获取当前用户完整 profile' })
   findMyProfile(@CurrentUser() user: AuthenticatedUser) {
     return this.usersService.findMyProfile(user.id);
+  }
+
+  @Get('username-availability')
+  @ApiOperation({ summary: '检查用户名是否可用，并在重复时返回推荐用户名' })
+  @RequirePermissions({ entity: 'User', action: 'read' }, { entity: 'User', action: 'create' })
+  checkUsername(@Query('username') username: string, @Query('excludeId') excludeId?: string) {
+    return this.usersService.checkUsernameAvailability(username, excludeId);
   }
 
   @Get(':id')

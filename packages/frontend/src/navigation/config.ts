@@ -12,7 +12,12 @@ export interface BuiltInNavigationItem {
 
 export const BUILT_IN_NAVIGATION_ITEMS: BuiltInNavigationItem[] = [
   { key: '/guide', label: '流程中心', location: '工作协作', sortOrder: 0 },
-  { key: '/operations/manage', label: '运营管理', location: '一级导航', sortOrder: 10 },
+  { key: 'group-operations', label: '运营管理', location: '一级导航', sortOrder: 10 },
+  { key: '/operations/workspace', label: '项目工作台', location: '运营管理', sortOrder: 0 },
+  { key: '/operations/projects', label: '项目与合同', location: '运营管理', sortOrder: 10 },
+  { key: '/operations/quality', label: '项目质检考核', location: '运营管理', sortOrder: 20 },
+  { key: '/operations/performance', label: '绩效与结算', location: '运营管理', sortOrder: 30 },
+  { key: '/operations/risk', label: '数据风控', location: '运营管理', sortOrder: 40 },
   { key: 'group-entities', label: '实体', location: '一级导航', sortOrder: 100 },
   { key: '/entities', label: '实体管理', location: '实体', sortOrder: 0 },
   { key: 'group-collab', label: '工作协作', location: '一级导航', sortOrder: 150 },
@@ -29,13 +34,17 @@ export const BUILT_IN_NAVIGATION_ITEMS: BuiltInNavigationItem[] = [
   { key: '/training/leaderboard', label: '排行榜', location: '培训学院', sortOrder: 80 },
   { key: '/training/admin', label: '培训管理', location: '培训学院', sortOrder: 900 },
   { key: 'group-bi', label: '数据看板', location: '一级导航', sortOrder: 200 },
-  { key: '/bi/commerce', label: 'BI 中心', location: '数据看板', sortOrder: 0 },
-  { key: '/bi/analysis', label: '自助分析', location: '数据看板', sortOrder: 100 },
-  { key: '/bi/config', label: '数据配置', location: '数据看板', sortOrder: 900 },
+  { key: '/bi-center', label: 'BI 工作台', location: '数据看板', sortOrder: 10 },
+  { key: '/bi-center/connectors', label: '数据源', location: '数据看板', sortOrder: 20 },
+  { key: '/bi-center/tables', label: '数据集', location: '数据看板', sortOrder: 30 },
+  { key: '/bi-center/charts', label: '图表', location: '数据看板', sortOrder: 40 },
+  { key: '/bi-center/boards', label: '仪表板', location: '数据看板', sortOrder: 50 },
+  { key: '/bi-center/shares', label: '分享管理', location: '数据看板', sortOrder: 60 },
   { key: 'group-analysis', label: '效能分析', location: '一级导航', sortOrder: 220 },
-  { key: '/analysis', label: '客服效能看板', location: '效能分析', sortOrder: 0 },
+  { key: '/analysis', label: '项目效能看板', location: '效能分析', sortOrder: 0 },
   { key: 'group-hrms', label: 'HRMS', location: '一级导航', sortOrder: 250 },
   { key: '/hrms/manage/projects', label: '人事管理', location: 'HRMS', sortOrder: 0 },
+  { key: '/hrms/self', label: '员工自助', location: 'HRMS', sortOrder: 5 },
   { key: '/hrms/prediction', label: '人力测算', location: 'HRMS', sortOrder: 10 },
   { key: '/hrms/audits', label: '员工操作日志', location: 'HRMS', sortOrder: 30 },
   { key: '/hrms/data-sources', label: '数据接入', location: 'HRMS', sortOrder: 40 },
@@ -51,12 +60,12 @@ export const BUILT_IN_NAVIGATION_ITEMS: BuiltInNavigationItem[] = [
 ];
 
 export const DEFAULT_NAVIGATION_SETTINGS: NavigationSettings = {
-  brandTitle: '客策 ServHub 客服一体化平台',
+  brandTitle: '客策 ServHub 项目管理平台',
   collapsedTitle: '客策 ServHub',
   logoUrl: '',
   logoDarkUrl: '',
   logoSize: 38,
-  browserTitle: '客策 ServHub 客服一体化平台',
+  browserTitle: '客策 ServHub 项目管理平台',
   faviconUrl: '',
   announcements: [],
   sidebarWidth: 220,
@@ -69,7 +78,7 @@ export const DEFAULT_NAVIGATION_SETTINGS: NavigationSettings = {
     sortOrder,
   })),
   iframePages: [],
-  loginSubtitle: '一站式客服与工单数字化管理平台',
+  loginSubtitle: '一站式项目管理与团队协作平台',
   loginBackgroundUrl: '',
   loginShowDefaultHint: true,
   loginButtonText: '登录',
@@ -90,14 +99,17 @@ export const DEFAULT_NAVIGATION_SETTINGS: NavigationSettings = {
 const REMOVED_NAVIGATION_KEYS = new Set([
   '/dashboard',
   '/dashboards',
-  'group-operations',
-  // 「运营总览」已下线（首页改为个人工作台）
+  // 「运营总览」已下线（首页改为个人工作台）；旧单页入口 /operations/manage 由左侧二级菜单取代
   '/operations',
   '/operations/overview',
-  '/operations/quality',
-  '/operations/projects',
-  '/operations/performance',
-  '/operations/risk',
+  '/operations/manage',
+  // 旧版 BI 中心已下线（含内置看板、自助分析、数据配置与自定义看板入口）
+  '/bi/commerce',
+  '/bi/analysis',
+  '/bi/config',
+  '/bi/ad',
+  '/bi/operation',
+  '/bi/service',
 ]);
 
 export function normalizeNavigationSettings(
@@ -106,10 +118,8 @@ export function normalizeNavigationSettings(
   const savedItems = new Map(
     (Array.isArray(value?.items) ? value.items : []).map((item) => [item.key, item]),
   );
-  const legacyCommerceSetting = savedItems.get('/bi/operation') || savedItems.get('/bi/service');
   const items: NavigationItemSetting[] = BUILT_IN_NAVIGATION_ITEMS.map((item) => {
-    const saved = savedItems.get(item.key)
-      || (item.key === '/bi/commerce' ? legacyCommerceSetting : undefined);
+    const saved = savedItems.get(item.key);
     const savedLabel = savedItems.get(item.key)?.label;
     const isLegacyCostComparisonLabel = item.key === '/cost-comparison'
       && (!savedLabel || savedLabel === '成本对比' || savedLabel === '月份成本对比');
@@ -122,7 +132,8 @@ export function normalizeNavigationSettings(
   });
 
   for (const item of savedItems.values()) {
-    if (item.key === '/bi/operation' || item.key === '/bi/service' || item.key === '/bi/ad') continue;
+    // 旧 BI 相关自定义键（/bi/commerce、/bi/custom/* 等）不再保留；/bi-center* 不受影响
+    if (item.key.startsWith('/bi/')) continue;
     if (REMOVED_NAVIGATION_KEYS.has(item.key)) continue;
     if (!items.some((known) => known.key === item.key)) items.push(item);
   }

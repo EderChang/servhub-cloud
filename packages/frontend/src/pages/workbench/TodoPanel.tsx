@@ -18,7 +18,7 @@ interface TodoPanelProps {
   loading: boolean;
 }
 
-type Tab = 'tasks' | 'tickets' | 'approvals';
+type Tab = 'tasks' | 'projects' | 'tickets' | 'approvals';
 
 
 export default function TodoPanel({ todos, loading }: TodoPanelProps) {
@@ -93,6 +93,8 @@ export default function TodoPanel({ todos, loading }: TodoPanelProps) {
 
   const ticketCount = todos?.tickets.total ?? 0;
   const approvalCount = todos?.approvals.total ?? 0;
+  const projectTasks = todos?.projectTasks ?? { total: 0, overdue: 0, items: [] };
+  const projectCount = projectTasks.total;
   const pendingTasks = tasks.filter((item) => item.status !== 'done');
   const doneTasks = tasks.filter((item) => item.status === 'done');
 
@@ -159,11 +161,15 @@ export default function TodoPanel({ todos, loading }: TodoPanelProps) {
 
   useEffect(() => {
     if (loading || taskLoading) return;
-    // 没有今日待办、也没有待办工单时，若有待审审批则自动切到审批页
-    if (ticketCount === 0 && taskCounts.pending === 0 && approvalCount > 0) {
+    // 没有今日待办时，优先展示项目任务；再没有则按工单/审批顺序自动切换
+    if (taskCounts.pending === 0 && projectCount > 0) {
+      setTab('projects');
+      return;
+    }
+    if (ticketCount === 0 && taskCounts.pending === 0 && projectCount === 0 && approvalCount > 0) {
       setTab('approvals');
     }
-  }, [loading, taskLoading, ticketCount, taskCounts.pending, approvalCount]);
+  }, [loading, taskLoading, ticketCount, taskCounts.pending, projectCount, approvalCount]);
 
   return (
     <section className="wb-card">
@@ -177,7 +183,8 @@ export default function TodoPanel({ todos, loading }: TodoPanelProps) {
             value={tab}
             onChange={(value) => setTab(value as Tab)}
             options={[
-              { label: `任务 ${taskCounts.pending}`, value: 'tasks' },
+              { label: `待办 ${taskCounts.pending}`, value: 'tasks' },
+              { label: `项目 ${projectCount}`, value: 'projects' },
               { label: `工单 ${ticketCount}`, value: 'tickets' },
               { label: `审批 ${approvalCount}`, value: 'approvals' },
             ]}
@@ -214,7 +221,7 @@ export default function TodoPanel({ todos, loading }: TodoPanelProps) {
                     <span>已完成 {doneTasks.length} 项</span>
                     <DownOutlined
                       style={{
-                        fontSize: 10,
+                        fontSize: 12,
                         transform: showDone ? 'rotate(180deg)' : undefined,
                         transition: 'transform 0.2s',
                       }}
@@ -225,6 +232,38 @@ export default function TodoPanel({ todos, loading }: TodoPanelProps) {
               </div>
             )}
           </Spin>
+        ) : tab === 'projects' ? (
+          projectCount === 0 ? (
+            <div className="wb-empty">暂无指派给我的项目任务</div>
+          ) : (
+            <div className="wb-list">
+              {projectTasks.items.map((item) => (
+                <div
+                  key={item.id}
+                  className="wb-list__item"
+                  onClick={() => navigate('/operations/workspace')}
+                >
+                  <div className="wb-list__main">
+                    <div className="wb-list__title" title={item.title}>{item.title}</div>
+                    <div className="wb-list__sub">
+                      <span>{item.projectCode ? `${item.projectCode} · ` : ''}{item.projectName}</span>
+                      <Tag bordered={false} color={item.priority === 'urgent' ? 'red' : item.priority === 'high' ? 'orange' : item.priority === 'medium' ? 'gold' : 'blue'} style={{ marginInlineEnd: 0 }}>
+                        {item.priority === 'urgent' ? '紧急' : item.priority === 'high' ? '高' : item.priority === 'medium' ? '中' : '低'}
+                      </Tag>
+                      {item.overdue && (
+                        <span style={{ color: 'var(--servhub-error, #d93f3f)' }}>
+                          已逾期{item.dueDate ? ` ${new Date(item.dueDate).toLocaleDateString('zh-CN', { month: '2-digit', day: '2-digit' })}` : ''}
+                        </span>
+                      )}
+                    </div>
+                  </div>
+                  <span style={{ fontSize: 11, color: 'var(--servhub-muted-foreground)' }}>
+                    {item.dueDate ? new Date(item.dueDate).toLocaleDateString('zh-CN', { month: '2-digit', day: '2-digit' }) : '未设截止'}
+                  </span>
+                </div>
+              ))}
+            </div>
+          )
         ) : tab === 'tickets' ? (
           ticketCount === 0 ? (
             <div className="wb-empty">暂无待办工单，保持这个节奏</div>
@@ -312,6 +351,17 @@ export default function TodoPanel({ todos, loading }: TodoPanelProps) {
                 />
               )}
             </>
+          ) : tab === 'projects' ? (
+            <>
+              <FileDoneOutlined />
+              项目任务 {projectCount} 个
+              {projectTasks.overdue > 0 && (
+                <Badge
+                  count={`${projectTasks.overdue} 逾期`}
+                  style={{ backgroundColor: 'var(--servhub-error, #d93f3f)' }}
+                />
+              )}
+            </>
           ) : tab === 'tickets' ? (
             <>
               <ClockCircleOutlined />
@@ -335,7 +385,7 @@ export default function TodoPanel({ todos, loading }: TodoPanelProps) {
           size="small"
           onClick={() =>
             navigate(
-              tab === 'tasks' ? '/todos' : tab === 'tickets' ? '/tickets' : '/approval',
+              tab === 'tasks' ? '/todos' : tab === 'projects' ? '/operations/workspace' : tab === 'tickets' ? '/tickets' : '/approval',
             )
           }
         >

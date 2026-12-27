@@ -5,21 +5,26 @@ import { useNavigate, useParams } from 'react-router-dom';
 import dayjs from 'dayjs';
 import ReactECharts from 'echarts-for-react';
 import { COVERAGE_MODE_OPTIONS, WEEKDAY_OPTIONS, coverageModeText } from '../../utils/coverage';
-import { hrmsApi, teamsApi, usersApi, type HrmsAttendanceLog, type HrmsMonthlyStats, type HrmsOnlineBoard } from '../../api';
-import { managementRequest, type Snapshot, type Employee, type Payroll, type Attendance, type Project, type Shift } from './management-api';
+import { hrmsApi, settingsApi, teamsApi, usersApi, type HrmsAttendanceLog, type HrmsMonthlyStats, type HrmsOnlineBoard } from '../../api';
+import { joinFullName, splitFullName } from '../../utils';
+import { extrasRequest, managementRequest, type Snapshot, type Employee, type Payroll, type Attendance, type Project, type Shift } from './management-api';
+import { EmployeeProfileDrawer, HolidayAndLockPanel, LeaveBalancePanel, PayrollConfigButton, PerformanceReviewButton } from './HrmsExtrasPanels';
 import { useProject } from './ProjectContext';
 import AttendanceScreenshot from '../../components/AttendanceScreenshot';
+import HelpTip from '../../components/HelpTip';
+import HrmsRulesCard from '../customer-operations/HrmsRulesCard';
 import './management.css';
 
 const titles: Record<string, string> = { overview: '人事总览', projects: '项目管理', employees: '员工管理', departments: '部门管理', positions: '岗位管理', schedules: '排班管理', attendance: '考勤管理', leaves: '请假管理', payrolls: '工资管理', performance: '绩效管理', reports: '报表中心', settings: '人事设置' };
 const workspaceGroups: Array<{ key: string; label: string; sections: string[] }> = [
+  { key: 'overview', label: '人事总览', sections: ['overview'] },
   { key: 'organization', label: '组织与人员', sections: ['projects', 'employees', 'departments', 'positions'] },
   { key: 'attendance', label: '排班与考勤', sections: ['schedules', 'attendance', 'leaves'] },
   { key: 'compensation', label: '薪酬与绩效', sections: ['payrolls', 'performance'] },
   { key: 'insights', label: '分析与报表', sections: ['reports'] },
   { key: 'settings', label: '设置与审计', sections: ['settings'] },
 ];
-const states: Record<string, string> = { active: '运营中', paused: '暂停', completed: '结束', pending: '待审批', approved: '通过', rejected: '拒绝', draft: '草稿', confirmed: '已确认', normal: '正常', late: '迟到', off_schedule: '非排班日' };
+const states: Record<string, string> = { active: '运营中', paused: '暂停', completed: '结束', pending: '待审批', approved: '通过', rejected: '拒绝', draft: '草稿', confirmed: '已确认', paid: '已发放', normal: '正常', late: '迟到', off_schedule: '非排班日' };
 const leaveTypes = { annual: '年假', sick: '病假', personal: '事假' };
 const attendanceStatusLabels: Record<string, string> = { online: '在线', away: '离开', break: '小休', lunch: '饭点', meeting: '会议', coaching: '辅导', training: '培训', offline: '离线' };
 const checkoutReasonLabels: Record<string, string> = { manual: '手动签退', heartbeat_timeout: '心跳超时', inactivity_timeout: '无操作超时', day_end_timeout: '跨天自动签退', admin: '管理员签退' };
@@ -43,6 +48,9 @@ export default function HrmsManagement() {
   const [leaveType, setLeaveType] = useState<string>();
   const [date, setDate] = useState<string>();
   const [editor, setEditor] = useState<{ kind: string; record?: EditRecord }>();
+  const [profileEmployeeId, setProfileEmployeeId] = useState<string | null>(null);
+  // 人员姓名录入方式：系统设置里开关「分开填写姓与名」，默认合并为一个姓名输入框
+  const [nameSplitEnabled, setNameSplitEnabled] = useState(false);
   // 考勤分区子页与实时数据（原「考勤排班」页的看板/明细/工时统计能力并入此处）
   const [attendanceTab, setAttendanceTab] = useState('daily');
   const [onlineBoard, setOnlineBoard] = useState<HrmsOnlineBoard>();
@@ -86,6 +94,14 @@ export default function HrmsManagement() {
     finally { if (current === sequence.current) setLoading(false); }
   }, [projectId, month, settingsForm]);
   useEffect(() => { void load(); }, [load]);
+  // 读取人员姓名填写方式（系统设置 → 考勤设置 → 人员姓名填写）
+  useEffect(() => {
+    let cancelled = false;
+    void settingsApi.getPersonnel()
+      .then((result) => { if (!cancelled) setNameSplitEnabled(Boolean(result.nameSplitEnabled)); })
+      .catch(() => { /* 无权限或接口失败时按默认合并姓名处理 */ });
+    return () => { cancelled = true; };
+  }, []);
   // 加载系统账号，供员工表单手动关联（留空时按工号自动开通）
   useEffect(() => {
     let cancelled = false;
@@ -169,12 +185,19 @@ export default function HrmsManagement() {
   };
   const openEditor = (kind: string, record?: object) => {
     form.resetFields();
-    const initial: EditRecord = { projectId, month, dailyHours: 8, restRule: '6work1rest', noLateToEarly: true, budgetHours: 0, minimumPerShift: 0, color: '#0085d0', status: 'active', gender: 'unknown', employmentType: 'internal', isActive: true, breakMinutes: 0, sortOrder: 0, level: 1, baseSalary: 0, bonusBase: 0, coefficient: 1, workingDays: 22, isFixed: false, isRest: false, startTime: '09:00', endTime: '18:00', indicators: [{ key: 'quality', name: '质量', weight: 100 }], ...toRecord(record ?? {}) };
+    const initial: EditRecord = { projectId, month, parentId: null, headcount: 0, dailyHours: 8, restRule: '6work1rest', noLateToEarly: true, budgetHours: 0, minimumPerShift: 0, color: '#0085d0', status: 'active', gender: 'unknown', employmentType: 'internal', isActive: true, breakMinutes: 0, sortOrder: 0, level: 1, baseSalary: 0, bonusBase: 0, coefficient: 1, workingDays: 22, isFixed: false, isRest: false, startTime: '09:00', endTime: '18:00', indicators: [{ key: 'quality', name: '质量', weight: 100 }], ...toRecord(record ?? {}) };
     // 库里的 null（如旧员工没有工号）不能直接当表单值：控件会变成 null，提交时又原样回传，
     // 后端 schema 里可选但不可为 null 的字段就会报「Expected string, received null」
     for (const key of Object.keys(initial)) if (initial[key] === null) delete initial[key];
     for (const key of ['startDate', 'hireDate', 'endDate']) if (initial[key]) initial[key] = dayjs(String(initial[key]).slice(0, 10));
     if (kind === 'schedules') initial.date = dayjs(`${month}-01`);
+    // 员工姓名分开填写：把已存的完整姓名拆成姓 / 名两个字段，供表单编辑
+    if (kind === 'employees' && nameSplitEnabled) {
+      const { surname, givenName } = splitFullName(String(initial.name ?? ''));
+      initial._surname = surname;
+      initial._givenName = givenName;
+      delete initial.name;
+    }
     // 每日覆盖服务时间：星期字符串转多选数组
     if (kind === 'projects') {
       initial.coverageDays = String(initial.coverageDays ?? '1,2,3,4,5').split(',');
@@ -188,11 +211,17 @@ export default function HrmsManagement() {
     try { data = await form.validateFields(); } catch { return; }
     for (const key of ['startDate', 'hireDate', 'endDate', 'date']) if (dayjs.isDayjs(data[key])) data[key] = data[key].format('YYYY-MM-DD');
     // 每日覆盖服务时间：星期多选数组转逗号分隔字符串；空时间串置空（后端按“均为空不校验”处理）
-    if (Array.isArray(data.coverageDays)) data.coverageDays = (data.coverageDays as unknown as string[]).slice().sort().join(',');
+    if (Array.isArray(data.coverageDays)) data.coverageDays = (data.coverageDays as unknown as string[]).slice().sort((a, b) => String(a).localeCompare(String(b))).join(',');
     // 休息日不再由项目指定：轮休模式由排班轮转，自定义星期时未选中的星期即休息日
     if (data.coverageMode !== undefined) data.coverageRestDays = null;
     for (const key of ['coverageStartTime', 'coverageEndTime']) if (data[key] === '') data[key] = null;
     const { kind, record } = editor;
+    // 员工姓名分开填写：提交前把「姓 + 名」合并回 name，并移除临时字段
+    if (kind === 'employees' && nameSplitEnabled) {
+      data.name = joinFullName(String(data._surname ?? ''), String(data._givenName ?? ''));
+      delete data._surname;
+      delete data._givenName;
+    }
     const ok = await run(async () => {
       if (kind === 'password') return managementRequest(`employees/${record!.id}/password`, 'POST', data);
       if (kind === 'schedules') {
@@ -208,7 +237,8 @@ export default function HrmsManagement() {
   const exportCsv = async (kind: string, template = false) => {
     const { request } = await import('../../api/client');
     try { const blob = await request<Blob>({ url: `/hrms/management/csv/${kind}`, responseType: 'blob', params: { projectId, month, template } });
-      const url = URL.createObjectURL(blob); const link = document.createElement('a'); link.href = url; link.download = `${kind}-${month}${template ? '-template' : ''}.csv`; link.click(); URL.revokeObjectURL(url);
+      const nameMap: Record<string, string> = { employees: '员工花名册', schedules: '排班明细', payrolls: '工资表', attendance: '考勤明细' };
+      const url = URL.createObjectURL(blob); const link = document.createElement('a'); link.href = url; link.download = template ? `${kind}-${month}-template.csv` : `${nameMap[kind] ?? kind}_${month}.xlsx`; link.click(); URL.revokeObjectURL(url);
     } catch { /* HTTP client displays errors. */ }
   };
   const importCsv = async (file?: File) => {
@@ -255,8 +285,8 @@ export default function HrmsManagement() {
               if (mode === 'all') return <Alert type="info" showIcon message="全覆盖：每天都需要覆盖服务时间" />;
               return <Form.Item name="coverageDays" label="覆盖星期"><Checkbox.Group options={WEEKDAY_OPTIONS} /></Form.Item>;
             })()}</Form.Item></Col></Row><Typography.Text type="secondary">六休一/五休二按每人每周 6/5 天轮休排班，休息日不固定到星期，由系统轮转；自定义模式填写覆盖时间后只保留所选星期的排班；全覆盖表示每天都要有服务，人员按轮休规则轮班。填写覆盖时间后，自动生成与手动调整都要求当天在班班次完整覆盖该窗口，留空不校验。项目信息与运营管理-项目与合同保持同步。</Typography.Text></>;
-    if (kind === 'employees') return <>{field('employeeNo', '工号（留空自动生成）')}{field('name', '姓名', undefined, true)}{field('userId', '关联系统账号', <Select allowClear showSearch optionFilterProp="label" placeholder="留空则按工号自动开通" options={accountOptions} />)}{field('gender', '性别', <Select options={[{ value: 'male', label: '男' }, { value: 'female', label: '女' }, { value: 'unknown', label: '未填写' }]} />)}{field('employmentType', '人员类型', <Select options={[{ value: 'internal', label: '内部员工' }, { value: 'outsourced', label: '外包员工' }]} />)}{field('phone', '手机号')}{field('email', '邮箱')}{field('projectId', '项目', <Select allowClear options={options('projects')} />)}{field('departmentId', '部门', <Select allowClear options={options('departments')} />)}{field('positionId', '岗位', <Select allowClear options={options('positions')} />)}{field('hireDate', '入职日期', <DatePicker />)}{field('shiftPreferences', '班次偏好', <Select mode="multiple" options={options('shifts')} />)}{toggle('isActive', '在职')}</>;
-    if (kind === 'departments') return <>{field('name', '名称', undefined, true)}{field('managerId', '负责人', <Select allowClear options={employeeOptions} />)}{number('sortOrder', '排序')}</>;
+    if (kind === 'employees') return <>{field('employeeNo', '工号（留空自动生成）')}{nameSplitEnabled ? <>{field('_surname', '姓', undefined, true)}{field('_givenName', '名', undefined, true)}</> : field('name', '姓名', undefined, true)}{field('userId', '关联系统账号', <Select allowClear showSearch optionFilterProp="label" placeholder="留空则按工号自动开通" options={accountOptions} />)}{field('gender', '性别', <Select options={[{ value: 'male', label: '男' }, { value: 'female', label: '女' }, { value: 'unknown', label: '未填写' }]} />)}{field('employmentType', '人员类型', <Select options={[{ value: 'internal', label: '内部员工' }, { value: 'outsourced', label: '外包员工' }]} />)}{field('phone', '手机号')}{field('email', '邮箱')}{field('projectId', '项目', <Select allowClear options={options('projects')} />)}{field('departmentId', '部门', <Select allowClear options={options('departments')} />)}{field('positionId', '岗位', <Select allowClear options={options('positions')} />)}{field('hireDate', '入职日期', <DatePicker />)}{field('shiftPreferences', '班次偏好', <Select mode="multiple" options={options('shifts')} />)}{toggle('isActive', '在职')}</>;
+    if (kind === 'departments') return <>{field('name', '名称', undefined, true)}{field('parentId', '上级部门', <Select allowClear options={data.departments.filter(item => item.id !== editor?.record?.id).map(item => ({ value: item.id, label: item.name }))} />)}{field('managerId', '负责人', <Select allowClear options={employeeOptions} />)}{number('headcount', '编制人数（0 为不限制）', 0)}{number('sortOrder', '排序')}</>;
     if (kind === 'positions') return <>{field('name', '名称', undefined, true)}{number('level', '级别', 1)}{number('baseSalary', '底薪')}{field('description', '描述', <Input.TextArea />)}</>;
     if (kind === 'shifts') return <>{field('projectId', '项目（留空为公共班次）', <Select allowClear options={options('projects')} />)}{field('name', '班次名称', undefined, true)}{field('startTime', '开始时间', <Input type="time" />, true)}{field('endTime', '结束时间', <Input type="time" />, true)}{field('color', '颜色', <Input type="color" />, true)}{toggle('isRest', '休息班次')}{number('breakMinutes', '休息时长（分钟）', 0, 480)}{toggle('isActive', '启用')}</>;
     if (kind === 'schedules') return <>{field('employeeIds', '员工', <Select mode="multiple" options={employeeOptions} />, true)}{field('date', '日期', <DatePicker />, true)}{field('shiftId', '班次', <Select options={options('shifts')} />, true)}{toggle('isFixed', '固定班次')}{field('status', '状态', <Select allowClear options={[{ value: 'scheduled', label: '已排班' }, { value: 'completed', label: '已完成' }, { value: 'cancelled', label: '已取消' }]} />)}{field('note', '备注', <Input.TextArea rows={2} />)}</>;
@@ -273,10 +303,69 @@ export default function HrmsManagement() {
   const departmentRows = data.departments.map(item => ({ ...item, manager: data.employees.find(employee => employee.id === item.managerId)?.name ?? '—', count: data.employees.filter(employee => employee.departmentId === item.id && employee.isActive).length })).sort((a, b) => b.count - a.count);
   const table = <T extends object>(rows: T[], columns: TableColumnsType<T>, scroll?: number, extra?: { rowSelection?: TableProps<T>['rowSelection'] }) => <Table<T> rowKey="id" loading={loading} dataSource={rows} columns={columns} size="small" pagination={{ pageSize: 15, showSizeChanger: true }} scroll={{ x: scroll ?? 'max-content' }} {...extra} />;
   const summary = <div className="hrms-metrics">{[['在职员工', data.summary.activeEmployees], ['待审批请假', data.summary.pendingLeaves], ['待确认工资', data.summary.pendingPayrolls], ['项目数', data.summary.projectCount], ['部门数', data.summary.departmentCount]].map(([title, value]) => <Statistic key={title} title={title} value={value} />)}</div>;
-  const chart = (title: string, labels: string[], values: number[], color = '#0085d0') => <section className="hrms-chart"><Typography.Title level={5}>{title}</Typography.Title><ReactECharts style={{ height: 230 }} option={{ tooltip: { trigger: 'axis' }, grid: { left: 50, right: 20, bottom: 45, top: 15 }, xAxis: { type: 'category', data: labels, axisLabel: { interval: 0, rotate: labels.length > 6 ? 30 : 0 } }, yAxis: { type: 'value' }, series: [{ type: 'bar', data: values, itemStyle: { color } }] }} /></section>;
-  const overview = <>{summary}<div className="hrms-charts">{chart('部门在职人数', departmentRows.map(item => item.name), departmentRows.map(item => item.count))}{!projectId && <section className="hrms-chart"><Typography.Title level={5}>项目分布</Typography.Title>{data.projects.map(project => <div key={project.id} className="hrms-distribution"><Tag color={project.color}>{project.name}</Tag><span>{data.employees.filter(item => item.projectId === project.id && item.isActive).length} 人</span></div>)}</section>}{chart('性别分布', ['男', '女', '未填写'], [data.summary.male, data.summary.female, data.summary.activeEmployees - data.summary.male - data.summary.female], '#13a887')}{chart(`绩效评级 · 平均 ${data.summary.averageScore} 分`, ['A', 'B', 'C', 'D'], ['A', 'B', 'C', 'D'].map(key => data.summary.ratings[key]), '#d39b23')}{chart('月度实发工资', data.summary.payrollTrend.map(item => item.month), data.summary.payrollTrend.map(item => item.total), '#13a887')}{chart('当月考勤人次', ['正常', '迟到', '缺勤', '请假'], [data.summary.normal, data.summary.late, data.summary.absent, data.summary.leaveDays], '#dc6673')}</div></>;
+  const cssVar = (name: string, fallback: string) => {
+    try { return getComputedStyle(document.documentElement).getPropertyValue(name).trim() || fallback; } catch { return fallback; }
+  };
+  const axisText = cssVar('--servhub-muted-foreground', '#667085');
+  const gridLine = cssVar('--servhub-border', '#e5e7eb');
+  const ratingColor: Record<string, string> = { A: 'green', B: 'blue', C: 'gold', D: 'red' };
+  const chart = (title: string, labels: string[], values: number[], color = '#0085d0') => {
+    const empty = !values.length || values.every(value => !value);
+    return (
+      <section className="hrms-chart">
+        <Typography.Title level={5}>{title}</Typography.Title>
+        {empty ? (
+          <Empty image={Empty.PRESENTED_IMAGE_SIMPLE} description="暂无数据" className="hrms-chart-empty" />
+        ) : (
+          <ReactECharts
+            style={{ height: 230 }}
+            option={{
+              tooltip: { trigger: 'axis' },
+              grid: { left: 50, right: 20, bottom: 45, top: 15 },
+              xAxis: { type: 'category', data: labels, axisLabel: { interval: 0, color: axisText, rotate: labels.length > 6 ? 30 : 0 }, axisLine: { lineStyle: { color: gridLine } } },
+              yAxis: { type: 'value', minInterval: 1, axisLabel: { color: axisText }, splitLine: { lineStyle: { color: gridLine } } },
+              series: [{ type: 'bar', data: values, barMaxWidth: 36, itemStyle: { color, borderRadius: [4, 4, 0, 0] } }],
+            }}
+          />
+        )}
+      </section>
+    );
+  };
+  const projectHeadcount = (projectIdValue: string) => data.employees.filter(item => item.projectId === projectIdValue && item.isActive).length;
+  const overview = <>
+    <div className="hrms-overview-head">
+      <Typography.Title level={4}>人事总览</Typography.Title>
+      <Typography.Text type="secondary">{month} · 组织、考勤、绩效与薪酬关键指标</Typography.Text>
+    </div>
+    {summary}
+    {!data.projects.length && (
+      <Alert
+        type="info"
+        showIcon
+        message="还没有人事项目"
+        description="人事项目用于组织排班、考勤覆盖与绩效核算。创建项目并分配员工后，排班、考勤、绩效与工资的数据才会完整。"
+        action={<Button onClick={() => navigate('/hrms/manage/projects')}>去创建</Button>}
+      />
+    )}
+    <div className="hrms-charts">
+      {chart('部门在职人数', departmentRows.map(item => item.name), departmentRows.map(item => item.count), '#0085d0')}
+      <section className="hrms-chart">
+        <Typography.Title level={5}>项目人员分布</Typography.Title>
+        {data.projects.length ? data.projects.map(project => (
+          <div key={project.id} className="hrms-distribution">
+            <span className="hrms-distribution-name"><span className="hrms-project-dot" style={{ background: project.color }} />{project.name}</span>
+            <span>{projectHeadcount(project.id)} 人</span>
+          </div>
+        )) : <Empty image={Empty.PRESENTED_IMAGE_SIMPLE} description="暂无项目" className="hrms-chart-empty" />}
+      </section>
+      {chart('性别分布', ['男', '女', '未填写'], [data.summary.male, data.summary.female, data.summary.activeEmployees - data.summary.male - data.summary.female], '#0098ad')}
+      {chart(`绩效评级 · 平均 ${data.summary.averageScore} 分`, ['A', 'B', 'C', 'D'], ['A', 'B', 'C', 'D'].map(key => data.summary.ratings[key]), '#d08a0a')}
+      {chart('月度实发工资', data.summary.payrollTrend.map(item => item.month), data.summary.payrollTrend.map(item => item.total), '#5e9a22')}
+      {chart('当月考勤人次', ['正常', '迟到', '缺勤', '请假'], [data.summary.normal, data.summary.late, data.summary.absent, data.summary.leaveDays], '#a83a33')}
+    </div>
+  </>;
   const add = (kind = section) => <Button type="primary" icon={<PlusOutlined />} onClick={() => openEditor(kind)}>新增</Button>;
-  const csvTools = (kind = section) => <Space><Button icon={<DownloadOutlined />} onClick={() => void exportCsv(kind)}>导出 CSV</Button>{['employees', 'schedules'].includes(kind) && <><Button icon={<DownloadOutlined />} onClick={() => void exportCsv(kind, true)}>下载模板</Button><Button icon={<UploadOutlined />} onClick={() => inputRef.current?.click()}>导入 CSV</Button></>}</Space>;
+  const csvTools = (kind = section) => <Space><Button icon={<DownloadOutlined />} onClick={() => void exportCsv(kind)}>导出 Excel</Button>{kind === 'employees' && <><Button icon={<DownloadOutlined />} onClick={() => void exportCsv(kind, true)}>下载模板</Button><Button icon={<UploadOutlined />} onClick={() => inputRef.current?.click()}>导入 CSV</Button></>}</Space>;
   let content: React.ReactNode = overview;
   if (section === 'projects') {
     // 班次归属项目：左项目、右该项目班次，避免一长串表格里分不清班次属于谁
@@ -393,13 +482,13 @@ export default function HrmsManagement() {
       </Modal>
     </>;
   }
-  if (section === 'employees') content = <><Space wrap>{add()}{csvTools()}<Button onClick={() => void run(async () => { const result = await managementRequest<{ total: number; linked: number; failed: string[] }>('employees/sync-accounts', 'POST'); Modal[result.failed.length ? 'warning' : 'success']({ title: '账号同步完成', content: <div><p>员工 {result.total} 人，已开通/已对齐 {result.linked} 人</p>{result.failed.map(text => <p key={text}>{text}</p>)}</div> }); })}>同步账号</Button><Button onClick={() => void run(async () => { const result = await managementRequest<{ total: number; created: number; linked: number; updated: number; failed: string[] }>('employees/sync-users', 'POST'); Modal[result.failed.length ? 'warning' : 'success']({ title: '人员同步完成', content: <div><p>系统用户 {result.total} 个：新建人员 {result.created} 个，关联原有人员 {result.linked} 个，更新 {result.updated} 个</p>{result.failed.map(text => <p key={text}>{text}</p>)}<p style={{ color: '#8c8c8c' }}>同步只补姓名、工号、邮箱与在职状态，不会覆盖部门、项目、岗位。</p></div> }); })}>同步系统用户</Button><Input.Search placeholder="姓名 / 工号" value={search} onChange={event => setSearch(event.target.value)} style={{ width: 200 }} /><Select placeholder="项目" allowClear value={employeeProject} options={options('projects')} onChange={setEmployeeProject} style={{ width: 170 }} /><Select placeholder="部门" allowClear options={options('departments')} onChange={setDepartmentId} style={{ width: 150 }} /><Select placeholder="在职状态" allowClear options={[{ value: 'active', label: '在职' }, { value: 'inactive', label: '离职' }]} onChange={setStatus} style={{ width: 130 }} /><Dropdown disabled={!selectedEmployees.length} menu={{ items: [...data.projects.map(item => ({ key: item.id, label: item.name })), { type: 'divider' as const }, { key: '__none__', label: '移出项目（暂不归属）' }], onClick: ({ key }) => void run(async () => { const result = await managementRequest<{ count: number }>('employees/projects', 'POST', { employeeIds: selectedEmployees, projectId: key === '__none__' ? null : key }); setSelectedEmployees([]); message.success(`已更新 ${result.count} 人的项目`); }) }}><Button disabled={!selectedEmployees.length}>批量归属项目{selectedEmployees.length ? `（${selectedEmployees.length}）` : ''}</Button></Dropdown></Space><Typography.Text type="secondary">人员与项目的绑定以员工档案为准：排班按所属项目取班次与覆盖时间，工资与绩效按所属项目取考核规则。改派后历史排班仍留在原项目（报表按班次所属项目统计工时）。</Typography.Text>{table(employees.map(toRecord), [{ title: '工号', dataIndex: 'employeeNo' }, { title: '姓名', dataIndex: 'name' }, { title: '项目', render: (_, record) => (record.project as Employee['project'])?.name ?? '—' }, { title: '部门', render: (_, record) => (record.organization as Employee['organization'])?.name ?? '—' }, { title: '岗位', render: (_, record) => (record.position as Employee['position'])?.name ?? '—' }, { title: '手机号', dataIndex: 'phone' }, { title: '入职日期', dataIndex: 'hireDate', render: value => value?.slice(0, 10) }, { title: '状态', dataIndex: 'isActive', render: value => <Tag color={value ? 'green' : 'default'}>{value ? '在职' : '离职'}</Tag> }, { title: '登录账号', render: (_, record) => { const account = (record as { user?: { username?: string; status?: string } }).user; return account?.username ? <Tag color={account.status === 'active' ? 'blue' : 'default'}>{account.username}</Tag> : <Tag>未开通</Tag>; } }, operationColumn(section)], undefined, { rowSelection: { selectedRowKeys: selectedEmployees, onChange: keys => setSelectedEmployees(keys.map(String)), preserveSelectedRowKeys: true } })}</>;
-  if (section === 'departments') content = <>{add()}{table(departmentRows.map(toRecord), [{ title: '部门', dataIndex: 'name' }, { title: '负责人', dataIndex: 'manager' }, { title: '在职人数', dataIndex: 'count' }, { title: '排序', dataIndex: 'sortOrder' }, operationColumn(section)])}</>;
+  if (section === 'employees') content = <><Space wrap>{add()}{csvTools()}<Button onClick={() => void run(async () => { const result = await managementRequest<{ total: number; linked: number; failed: string[] }>('employees/sync-accounts', 'POST'); Modal[result.failed.length ? 'warning' : 'success']({ title: '账号同步完成', content: <div><p>员工 {result.total} 人，已开通/已对齐 {result.linked} 人</p>{result.failed.map(text => <p key={text}>{text}</p>)}</div> }); })}>同步账号</Button><Button onClick={() => void run(async () => { const result = await managementRequest<{ total: number; created: number; linked: number; updated: number; failed: string[] }>('employees/sync-users', 'POST'); Modal[result.failed.length ? 'warning' : 'success']({ title: '人员同步完成', content: <div><p>系统用户 {result.total} 个：新建人员 {result.created} 个，关联原有人员 {result.linked} 个，更新 {result.updated} 个</p>{result.failed.map(text => <p key={text}>{text}</p>)}<p style={{ color: '#8c8c8c' }}>同步只补姓名、工号、邮箱与在职状态，不会覆盖部门、项目、岗位。</p></div> }); })}>同步系统用户</Button><Input.Search placeholder="姓名 / 工号" value={search} onChange={event => setSearch(event.target.value)} style={{ width: 200 }} /><Select placeholder="项目" allowClear value={employeeProject} options={options('projects')} onChange={setEmployeeProject} style={{ width: 170 }} /><Select placeholder="部门" allowClear options={options('departments')} onChange={setDepartmentId} style={{ width: 150 }} /><Select placeholder="在职状态" allowClear options={[{ value: 'active', label: '在职' }, { value: 'inactive', label: '离职' }]} onChange={setStatus} style={{ width: 130 }} /><Dropdown disabled={!selectedEmployees.length} menu={{ items: [...data.projects.map(item => ({ key: item.id, label: item.name })), { type: 'divider' as const }, { key: '__none__', label: '移出项目（暂不归属）' }], onClick: ({ key }) => void run(async () => { const result = await managementRequest<{ count: number }>('employees/projects', 'POST', { employeeIds: selectedEmployees, projectId: key === '__none__' ? null : key }); setSelectedEmployees([]); message.success(`已更新 ${result.count} 人的项目`); }) }}><Button disabled={!selectedEmployees.length}>批量归属项目{selectedEmployees.length ? `（${selectedEmployees.length}）` : ''}</Button></Dropdown></Space><Typography.Text type="secondary">人员与项目的绑定以员工档案为准：排班按所属项目取班次与覆盖时间，工资与绩效按所属项目取考核规则。改派后历史排班仍留在原项目（报表按班次所属项目统计工时）。</Typography.Text>{table(employees.map(toRecord), [{ title: '工号', dataIndex: 'employeeNo' }, { title: '姓名', dataIndex: 'name' }, { title: '项目', render: (_, record) => (record.project as Employee['project'])?.name ?? '—' }, { title: '部门', render: (_, record) => (record.organization as Employee['organization'])?.name ?? '—' }, { title: '岗位', render: (_, record) => (record.position as Employee['position'])?.name ?? '—' }, { title: '手机号', dataIndex: 'phone' }, { title: '入职日期', dataIndex: 'hireDate', render: value => value?.slice(0, 10) }, { title: '状态', dataIndex: 'isActive', render: value => <Tag color={value ? 'green' : 'default'}>{value ? '在职' : '离职'}</Tag> }, { title: '登录账号', render: (_, record) => { const account = (record as { user?: { username?: string; status?: string } }).user; return account?.username ? <Tag color={account.status === 'active' ? 'blue' : 'default'}>{account.username}</Tag> : <Tag>未开通</Tag>; } }, { title: '档案', width: 90, render: (_, record) => <Button size="small" onClick={() => setProfileEmployeeId(String(record.id))}>档案</Button> }, operationColumn(section)], undefined, { rowSelection: { selectedRowKeys: selectedEmployees, onChange: keys => setSelectedEmployees(keys.map(String)), preserveSelectedRowKeys: true } })}</>;
+  if (section === 'departments') content = <>{add()}{table(departmentRows.map(toRecord), [{ title: '部门', dataIndex: 'name' }, { title: '上级部门', dataIndex: 'parentId', render: (value: string) => data.departments.find(item => item.id === value)?.name ?? '—' }, { title: '负责人', dataIndex: 'manager' }, { title: '在职人数', dataIndex: 'count' }, { title: '编制', dataIndex: 'headcount', render: (value: number, record) => { const count = Number(record.count ?? 0); return value > 0 ? `${count} / ${value}${count > value ? '（超编）' : ''}` : `${count} / 不限`; } }, { title: '排序', dataIndex: 'sortOrder' }, operationColumn(section)])}</>;
   if (section === 'positions') content = <>{add()}{table(data.positions.map(item => toRecord({ ...item, count: data.employees.filter(employee => employee.isActive && employee.positionId === item.id).length })), [{ title: '岗位', dataIndex: 'name' }, { title: '级别', dataIndex: 'level' }, { title: '底薪', dataIndex: 'baseSalary', render: cash }, { title: '在职人数', dataIndex: 'count' }, { title: '描述', dataIndex: 'description' }, operationColumn(section)])}</>;
   if (section === 'schedules') {
     const project = data.projects.find(item => item.id === projectId);
     const days = dayjs(`${month}-01`).daysInMonth();
-    content = <><Space wrap><Button type="primary" loading={busy} disabled={!projectId} onClick={() => Modal.confirm({ title: '重新生成整月排班？固定班次将保留。', onOk: () => run(() => managementRequest('schedules/generate', 'POST', { projectId, month })) })}>自动生成</Button>{add('schedules')}{csvTools()}<Button icon={<UploadOutlined />} onClick={() => excelInputRef.current?.click()}>导入排班 Excel</Button><Button icon={<DownloadOutlined />} onClick={() => void downloadScheduleTemplate()}>下载导入模板</Button><Typography.Text>已排 {data.summary.scheduledHours} 小时 / 预算 {project?.budgetHours || '不限'}</Typography.Text>{project?.coverageStartTime && project?.coverageEndTime && <Typography.Text type="warning">覆盖服务时间要求：{project.coverageStartTime}-{project.coverageEndTime}（{coverageModeText(project)}），排班时当天在班班次须完整覆盖</Typography.Text>}</Space>{project?.budgetHours ? <Progress percent={Math.min(100, Math.round(data.summary.scheduledHours / project.budgetHours * 100))} /> : null}{table(data.employees.filter(item => item.isActive), [{ title: '员工', dataIndex: 'name', fixed: 'left', width: 110 }, ...Array.from({ length: days }, (_, index): TableColumnsType<Employee>[number] => {
+    content = <>{!data.projects.length && <Alert type="info" showIcon message="还没有人事项目" description="请先到「项目管理」创建项目、分配员工与班次，再回来排班。" action={<Button onClick={() => navigate('/hrms/manage/projects')}>去项目管理</Button>} />}<Space wrap><Button type="primary" loading={busy} disabled={!projectId} onClick={() => Modal.confirm({ title: '重新生成整月排班？固定班次将保留。', onOk: () => run(() => managementRequest('schedules/generate', 'POST', { projectId, month })) })}>自动生成</Button>{add('schedules')}{csvTools()}<Button icon={<UploadOutlined />} onClick={() => excelInputRef.current?.click()}>导入排班 Excel</Button><Button icon={<DownloadOutlined />} onClick={() => void downloadScheduleTemplate()}>下载排班模板</Button><Typography.Text>已排 {data.summary.scheduledHours} 小时 / 预算 {project?.budgetHours || '不限'}</Typography.Text>{project?.coverageStartTime && project?.coverageEndTime && <Typography.Text type="warning">覆盖服务时间要求：{project.coverageStartTime}-{project.coverageEndTime}（{coverageModeText(project)}），排班时当天在班班次须完整覆盖</Typography.Text>}</Space><div className="hrms-shift-legend"><span className="hrms-shift-legend-title">班次图例</span>{data.shifts.filter(shift => !shift.isRest).map(shift => <span key={shift.id} className="hrms-shift-legend-item"><i className="hrms-shift-swatch" style={{ background: shift.color }} />{shift.name} {shift.startTime}-{shift.endTime}</span>)}{data.shifts.some(shift => shift.isRest) && <span className="hrms-shift-legend-item"><i className="hrms-shift-swatch" style={{ background: '#a83a33' }} />休息班次</span>}<span className="hrms-shift-legend-hint">点击日期格可修改当天班次</span></div>{project?.budgetHours ? <Progress percent={Math.min(100, Math.round(data.summary.scheduledHours / project.budgetHours * 100))} /> : null}{table(data.employees.filter(item => item.isActive), [{ title: '员工', dataIndex: 'name', fixed: 'left', width: 110 }, ...Array.from({ length: days }, (_, index): TableColumnsType<Employee>[number] => {
       const current = dayjs(`${month}-01`).add(index, 'day');
       const isWeekend = current.day() === 0 || current.day() === 6;
       return { title: <span className={isWeekend ? 'hrms-schedule-weekend' : undefined}>{current.format('D')}日<br />{weekdayLabels[current.day()]}</span>, width: 76, render: (_, employee) => {
@@ -423,11 +512,45 @@ export default function HrmsManagement() {
     const onlineBoardPanel = <Space direction="vertical" size={12} style={{ width: '100%' }}><Space wrap><Typography.Text type="secondary">共 {onlineBoard?.summary.total ?? 0} 人：在线 {onlineBoard?.summary.online ?? 0}、离线 {onlineBoard?.summary.offline ?? 0}（{onlineBoard?.serverTime ? dayjs(onlineBoard.serverTime).format('HH:mm:ss') : '—'}，每 15 秒自动刷新）</Typography.Text><Button icon={<ReloadOutlined />} loading={onlineLoading} onClick={() => void hrmsApi.getOnlineBoard().then(setOnlineBoard)}>立即刷新</Button><Button icon={<DownloadOutlined />} onClick={() => void exportAttendanceLogs()}>导出明细 Excel</Button></Space><Table rowKey="userId" loading={onlineLoading} dataSource={onlineBoard?.employees ?? []} size="small" pagination={false} scroll={{ x: 'max-content' }} columns={[{ title: '工号', dataIndex: 'employeeNo', width: 110 }, { title: '姓名', dataIndex: 'name', width: 110 }, { title: '状态', dataIndex: 'status', render: (value: string) => <Tag color={value === 'online' ? 'green' : 'default'}>{attendanceStatusLabels[value] ?? value}</Tag> }, { title: '今日累计', dataIndex: 'todaySeconds', render: hours }, { title: '本次已在线', dataIndex: 'liveSeconds', render: hours }, { title: '签到时间', dataIndex: 'checkInAt', render: (value: string) => value ? dayjs(value).format('HH:mm:ss') : '—' }, { title: '最近操作', dataIndex: 'lastHeartbeatAt', render: (value: string) => value ? dayjs(value).format('HH:mm:ss') : '—' }]} /></Space>;
     const logsPanel = <Table rowKey="id" loading={logsLoading} dataSource={logs?.items ?? []} size="small" pagination={{ pageSize: 15, showSizeChanger: true }} scroll={{ x: 'max-content' }} columns={[{ title: '员工', render: (_, item) => item.user?.name ?? item.employee?.name ?? '—' }, { title: '打卡方式', dataIndex: 'source', render: (value: string) => value === 'portal' ? '门户打卡' : '系统签到' }, { title: '考勤判定', dataIndex: 'attendanceStatus', render: (value: string) => states[value] ?? '—' }, { title: '签到', dataIndex: 'checkInAt', render: (value: string) => value ? dayjs(value).format('MM-DD HH:mm:ss') : '—' }, { title: '签退', dataIndex: 'checkOutAt', render: (value: string) => value ? dayjs(value).format('MM-DD HH:mm:ss') : '—' }, { title: '时长', dataIndex: 'durationSeconds', render: hours }, { title: '签退方式', dataIndex: 'checkoutReason', render: (value: string) => value ? checkoutReasonLabels[value] ?? value : '—' }, { title: '自动签退', dataIndex: 'autoCheckedOut', render: (value: boolean) => value ? '是' : '否' }, { title: '上班截图', width: 110, render: (_, item) => <AttendanceScreenshot has={item.hasCheckInImage} load={() => managementRequest<{ image: string | null }>(`attendance/${item.id}/image/in`)} emptyText="无截图" /> }, { title: '下班截图', width: 110, render: (_, item) => <AttendanceScreenshot has={item.hasCheckOutImage} load={() => managementRequest<{ image: string | null }>(`attendance/${item.id}/image/out`)} emptyText="无截图" /> }]} />;
     const statsPanel = <><div className="hrms-metrics"><Statistic title="实际工时（小时）" value={((monthlyStats?.totals.actualMinutes ?? 0) / 60).toFixed(1)} /><Statistic title="排班工时（小时）" value={((monthlyStats?.totals.scheduledMinutes ?? 0) / 60).toFixed(1)} /><Statistic title="出勤率" value={monthlyStats?.totals.attendanceRate == null ? '—' : `${(monthlyStats.totals.attendanceRate * 100).toFixed(1)}%`} /></div><Table rowKey="employeeId" loading={statsLoading} dataSource={monthlyStats?.rows ?? []} size="small" pagination={{ pageSize: 15, showSizeChanger: true }} scroll={{ x: 'max-content' }} columns={[{ title: '工号', dataIndex: 'employeeNo', width: 110 }, { title: '姓名', dataIndex: 'name', width: 110 }, { title: '实际工时', dataIndex: 'actualMinutes', render: (value: number) => `${((value ?? 0) / 60).toFixed(1)} h` }, { title: '排班工时', dataIndex: 'scheduledMinutes', render: (value: number) => `${((value ?? 0) / 60).toFixed(1)} h` }, { title: '应出勤工时', dataIndex: 'expectedMinutes', render: (value: number) => `${((value ?? 0) / 60).toFixed(1)} h` }, { title: '请假时长', dataIndex: 'leaveMinutes', render: (value: number) => `${((value ?? 0) / 60).toFixed(1)} h` }, { title: '排班天数', dataIndex: 'scheduleDays' }, { title: '出勤率', dataIndex: 'attendanceRate', render: (value: number) => value == null ? '—' : `${(value * 100).toFixed(1)}%` }, { title: '工时差异', dataIndex: 'varianceMinutes', render: (value: number) => `${((value ?? 0) / 60).toFixed(1)} h` }]} /></>;
+    const requestTypeLabels: Record<string, string> = { overtime: '加班', makeup: '补卡', trip: '出差', field: '外勤' };
+    const requestRows = data.attendanceRequests ?? [];
+    const appealRows = data.attendanceAppeals ?? [];
+    const decide = (kind: 'attendance-requests' | 'attendance-appeals', id: string, next: 'approved' | 'rejected') => void run(() => extrasRequest(`${kind}/${id}/decide`, 'PATCH', { status: next }));
+    const requestsPanel = <Space direction="vertical" size={12} style={{ width: '100%' }}>
+      <Typography.Text type="secondary">员工在工作台或「员工自助」提交的加班、补卡、出差、外勤申请；审批通过后，加班时长计入工资，补卡/出差/外勤日期计入出勤。</Typography.Text>
+      {requestRows.length === 0 ? <Empty image={Empty.PRESENTED_IMAGE_SIMPLE} description="暂无考勤申请" /> : (
+        <Table rowKey="id" size="small" dataSource={requestRows} pagination={{ pageSize: 12 }} scroll={{ x: 'max-content' }} columns={[
+          { title: '员工', render: (_, item) => item.employee?.name ?? item.employeeId },
+          { title: '类型', dataIndex: 'type', render: (value: string) => <Tag>{requestTypeLabels[value] ?? value}</Tag> },
+          { title: '时间', render: (_, item) => `${dayjs(item.startAt).format('MM-DD HH:mm')} ~ ${dayjs(item.endAt).format('MM-DD HH:mm')}` },
+          { title: '时长', render: (_, item) => item.type === 'overtime' ? `${item.hours} 小时` : '按日期' },
+          { title: '原因', dataIndex: 'reason' },
+          { title: '状态', dataIndex: 'status', render: (value: string) => states[value] ?? value },
+          { title: '审批备注', dataIndex: 'decisionNote', render: (value: string) => value || '—' },
+          { title: '操作', render: (_, item) => item.status === 'pending' ? <Space size={6}><Button size="small" type="primary" onClick={() => decide('attendance-requests', item.id, 'approved')}>通过</Button><Button size="small" danger onClick={() => decide('attendance-requests', item.id, 'rejected')}>驳回</Button></Space> : '—' },
+        ]} />
+      )}
+    </Space>;
+    const appealsPanel = <Space direction="vertical" size={12} style={{ width: '100%' }}>
+      <Typography.Text type="secondary">员工对迟到、缺卡等考勤判定提交的申诉；通过后当天考勤状态修正为正常。</Typography.Text>
+      {appealRows.length === 0 ? <Empty image={Empty.PRESENTED_IMAGE_SIMPLE} description="暂无考勤申诉" /> : (
+        <Table rowKey="id" size="small" dataSource={appealRows} pagination={{ pageSize: 12 }} scroll={{ x: 'max-content' }} columns={[
+          { title: '员工', render: (_, item) => item.employee?.name ?? item.employeeId },
+          { title: '申诉日期', dataIndex: 'date', render: (value: string) => dayjs(value).format('YYYY-MM-DD') },
+          { title: '申诉原因', dataIndex: 'reason' },
+          { title: '状态', dataIndex: 'status', render: (value: string) => states[value] ?? value },
+          { title: '处理说明', dataIndex: 'handleNote', render: (value: string) => value || '—' },
+          { title: '操作', render: (_, item) => item.status === 'pending' ? <Space size={6}><Button size="small" type="primary" onClick={() => decide('attendance-appeals', item.id, 'approved')}>通过并修正</Button><Button size="small" danger onClick={() => decide('attendance-appeals', item.id, 'rejected')}>驳回</Button></Space> : '—' },
+        ]} />
+      )}
+    </Space>;
     content = <Tabs activeKey={attendanceTab} onChange={setAttendanceTab} items={[
       { key: 'daily', label: '打卡考勤', children: dailyAttendance },
       { key: 'online', label: '在线看板', children: onlineBoardPanel },
       { key: 'logs', label: '上下线明细', children: logsPanel },
       { key: 'stats', label: '月度工时统计', children: statsPanel },
+      { key: 'requests', label: `考勤申请 ${requestRows.filter(item => item.status === 'pending').length}`, children: requestsPanel },
+      { key: 'appeals', label: `考勤申诉 ${appealRows.filter(item => item.status === 'pending').length}`, children: appealsPanel },
     ]} />;
   }
   if (section === 'leaves') {
@@ -435,6 +558,7 @@ export default function HrmsManagement() {
     const typeFilterOptions = (data.leaveTypes ?? []).filter(type => type.isActive || data.leaves.some(leave => leave.typeId === type.id)).map(type => ({ value: type.id, label: type.name }));
     const rows = data.leaves.filter(item => (!status || item.status === status) && (!leaveType || item.typeId === leaveType));
     content = <>
+      <LeaveBalancePanel year={Number(month.slice(0, 4))} balances={data.leaveBalances ?? []} onRefresh={() => load()} />
       <Space wrap>
         {add()}
         <Select placeholder="审批状态" allowClear value={status} options={['pending', 'approved', 'rejected', 'cancelled'].map(value => ({ value, label: states[value] ?? value }))} onChange={setStatus} style={{ width: 150 }} />
@@ -462,18 +586,118 @@ export default function HrmsManagement() {
     </>;
   }
   const payrollRows = data.payrolls.filter(item => !status || item.status === status);
-  const payrollTable = table(payrollRows, [{ title: '员工', render: (_, item) => item.employee?.name }, ...[...moneyFields, 'netSalary' as const].map(key => ({ title: moneyLabels[key], dataIndex: key, render: cash })), { title: '状态', dataIndex: 'status', render: value => states[value] }, { title: '操作', render: (_, item: Payroll) => item.status === 'draft' ? <Space><Button icon={<EditOutlined />} onClick={() => openEditor('payrolls', item)} /><Popconfirm title="确认工资后不可修改，继续？" onConfirm={() => run(() => managementRequest(`payrolls/${item.id}/confirm`, 'POST'))}><Button>确认</Button></Popconfirm><Popconfirm title="删除这条工资草稿？" onConfirm={() => run(() => managementRequest(`payrolls/${item.id}`, 'DELETE'))}><Button danger icon={<DeleteOutlined />} /></Popconfirm></Space> : '—' }]);
-  if (section === 'payrolls') content = <><Space wrap><Button loading={busy} type="primary" onClick={() => void run(async () => { const result = await managementRequest<{ count: number; failed: Array<{ employeeId: string; name: string; message: string }> }>('payrolls/generate', 'POST', { projectId, month }); showBatchResult('工资草稿生成完成', result.count, '已生成', result.failed); })}>批量生成草稿</Button><Popconfirm title="删除当前范围（项目+月份）下的全部工资草稿？已确认的工资不受影响。" onConfirm={() => void run(async () => { const result = await managementRequest<{ count: number }>('payrolls/drafts/clear', 'POST', { projectId, month }); message.success(`已删除 ${result.count} 条工资草稿`); })}><Button danger icon={<DeleteOutlined />} disabled={!payrollRows.some(item => item.status === 'draft')}>删除全部草稿</Button></Popconfirm>{csvTools()}<Select placeholder="状态" allowClear options={['draft', 'confirmed'].map(value => ({ value, label: states[value] }))} onChange={setStatus} style={{ width: 140 }} /></Space><div className="hrms-metrics">{[...moneyFields, 'netSalary' as const].map(key => <Statistic key={key} title={moneyLabels[key]} value={payrollRows.reduce((sum, item) => sum + item[key], 0)} precision={2} />)}</div>{payrollTable}</>;
-  if (section === 'performance') content = <><Alert type="info" showIcon style={{ marginBottom: 12 }} message="考核规则配置已统一到「运营管理 → 绩效与结算」" description="指标权重、奖金基数、系数与应出勤天数请在运营页配置；绩效录入与工资核算仍在本页。" action={<Button size="small" onClick={() => navigate('/operations/manage?page=performance')}>前往配置</Button>} /><Tabs items={[{ key: 'scores', label: '绩效数据录入', children: <><Space wrap>{add('scores')}<Button icon={<SaveOutlined />} onClick={openBatchScores}>批量录入</Button></Space>{table(data.performances, [{ title: '员工', render: (_, item) => item.employee?.name }, { title: '总分', dataIndex: 'totalScore' }, { title: '评级', dataIndex: 'rating' }, { title: '明细', render: (_, item) => Object.entries(item.scores).map(([key, value]) => `${key}: ${value}`).join(' / ') }, { title: '操作', render: (_, item) => <Space><Button icon={<EditOutlined />} onClick={() => openEditor('scores', item)} /><Popconfirm title="删除该条绩效评分？" onConfirm={() => run(() => managementRequest(`performances/${item.id}`, 'DELETE'))}><Button danger icon={<DeleteOutlined />} /></Popconfirm></Space> }])}</> }, { key: 'settle', label: '工资核算', children: <><Space wrap><Popconfirm title="按统一工资公式（出勤/加班/绩效/社保/个税）批量核算本月工资，覆盖现有草稿？" onConfirm={() => void run(async () => { const result = await managementRequest<{ settled: number; failed: Array<{ employeeId: string; name: string; message: string }> }>('performances/settle', 'POST', { month, projectId }); showBatchResult('工资核算完成', result.settled, '已核算', result.failed); })}><Button type="primary" icon={<SaveOutlined />}>批量核算本月工资</Button></Popconfirm></Space>{table(data.performances, [{ title: '员工', render: (_, item) => item.employee?.name }, { title: '绩效', dataIndex: 'totalScore' }, { title: '操作', render: (_, item) => <Popconfirm title="按已完成考勤核算，覆盖现有工资草稿？" onConfirm={() => run(async () => { const result = await managementRequest<{ settled: number; failed: Array<{ employeeId: string; name: string; message: string }> }>('performances/settle', 'POST', { month, employeeIds: [item.employeeId] }); showBatchResult('工资核算完成', result.settled, '已核算', result.failed); })}><Button icon={<SaveOutlined />}>核算并保存</Button></Popconfirm> }])}{payrollTable}</> }]} /> </>;
-  if (section === 'reports') content = <><Space wrap>{['employees', 'schedules', 'payrolls', 'attendance'].map(kind => <Button key={kind} icon={<DownloadOutlined />} onClick={() => void exportCsv(kind)}>{titles[kind]}导出</Button>)}</Space>{overview}<div className="hrms-metrics"><Statistic title="平均工龄（年）" value={data.summary.averageTenure} /><Statistic title="月工时" value={data.summary.scheduledHours} /><Statistic title="实发总额" value={data.payrolls.reduce((sum, item) => sum + item.netSalary, 0)} precision={2} /><Statistic title="平均薪资" value={data.payrolls.length ? data.payrolls.reduce((sum, item) => sum + item.netSalary, 0) / data.payrolls.length : 0} precision={2} /></div>{table(data.projects.map(item => ({ id: item.id, name: item.name, count: data.employees.filter(employee => employee.projectId === item.id && employee.isActive).length, budget: item.budgetHours, hours: data.schedules.filter(schedule => (schedule.shiftTemplate?.projectId ?? data.employees.find(employee => employee.id === schedule.employeeId)?.projectId) === item.id).reduce((sum, schedule) => sum + schedule.expectedMinutes / 60, 0) })), [{ title: '项目', dataIndex: 'name' }, { title: '人数', dataIndex: 'count' }, { title: '已排工时', dataIndex: 'hours' }, { title: '预算工时', dataIndex: 'budget' }])}{chart('请假审批', ['待审', '通过', '拒绝'], ['pending', 'approved', 'rejected'].map(state => data.leaves.filter(item => item.status === state).length))}</>;
-  if (section === 'settings') content = <Form form={settingsForm} layout="vertical" className="hrms-settings" onFinish={values => void run(() => managementRequest('settings', 'PATCH', values))}><div className="hrms-form-grid">{field('companyName', '公司名称', <Input />, true)}{field('workTime', '工作时间', <Input />, true)}{number('graceMinutes', '打卡宽限（分钟）', 0, 120)}{number('lateThreshold', '迟到阈值（分钟）', 0, 240)}{number('latitude', '纬度', -90, 90)}{number('longitude', '经度', -180, 180)}{number('radius', '有效范围（米）', 50, 5000)}{toggle('requireLocation', '必须在公司范围打卡')}{number('insuranceRate', '社保比例', 0, 1)}{number('taxRate', '内部预估税率', 0, 1)}{number('taxAllowance', '内部预估免税基数')}</div><Space><Button onClick={() => navigator.geolocation.getCurrentPosition(position => settingsForm.setFieldsValue({ latitude: position.coords.latitude, longitude: position.coords.longitude }), err => message.error(err.message))}>获取当前位置</Button><Button type="primary" htmlType="submit" loading={busy} icon={<SaveOutlined />}>保存</Button></Space></Form>;
-  // 工时口径与自动签退：原「考勤排班」页设置项并入此处，保存后立即生效
-  if (section === 'settings') content = <>{content}<Card size="small" title="考勤与工时"><Space direction="vertical" size={12} style={{ width: '100%' }}><Space wrap align="center"><Typography.Text>工时计算模式</Typography.Text><Select value={workHoursMode} style={{ width: 260 }} onChange={value => void run(async () => { await hrmsApi.updateWorkHoursCalculationMode(value); setWorkHoursMode(value); })} options={[{ value: 'session_based', label: '按签到会话累计' }, { value: 'first_last_check', label: '按首次/末次签到' }]} /><Typography.Text type="secondary">影响月度工时统计、上下线明细与工资核算的出勤口径</Typography.Text></Space><Space wrap align="center"><Typography.Text>无操作自动签退（分钟）</Typography.Text><InputNumber min={1} max={240} value={inactivityMinutes} style={{ width: 120 }} onChange={value => void run(async () => { await hrmsApi.updateAttendanceSetting(Number(value ?? 30)); setInactivityMinutes(Number(value ?? 30)); })} /><Typography.Text type="secondary">页面无操作达到该时长后自动签退，范围 1-240 分钟</Typography.Text></Space></Space></Card></>;
+  const payrollTable = table(payrollRows, [{ title: '员工', render: (_, item) => item.employee?.name }, { title: '应发合计', dataIndex: 'grossSalary', render: cash }, { title: '请假扣款', dataIndex: 'leaveDeduction', render: (value: number) => cash(-(value ?? 0)) }, { title: '五险一金(个人)', dataIndex: 'insurance', render: cash }, { title: '个税', dataIndex: 'tax', render: cash }, { title: '实发工资', dataIndex: 'netSalary', render: cash }, { title: '状态', dataIndex: 'status', render: value => states[value] }, { title: '操作', render: (_, item: Payroll) => item.status === 'draft' ? <Space><Button icon={<EditOutlined />} onClick={() => openEditor('payrolls', item)} /><Popconfirm title="确认工资后不可修改，继续？" onConfirm={() => run(() => managementRequest(`payrolls/${item.id}/confirm`, 'POST'))}><Button>确认</Button></Popconfirm><Popconfirm title="删除这条工资草稿？" onConfirm={() => run(() => managementRequest(`payrolls/${item.id}`, 'DELETE'))}><Button danger icon={<DeleteOutlined />} /></Popconfirm></Space> : item.status === 'confirmed' ? <Popconfirm title="确认已完成发放？发放后员工可确认工资条。" onConfirm={() => run(() => extrasRequest(`payrolls/${item.id}/pay`, 'POST'))}><Button>标记已发放</Button></Popconfirm> : <Typography.Text type="secondary">{item.paidAt ? `已于 ${dayjs(item.paidAt).format('MM-DD')} 发放` : '已发放'}</Typography.Text> }]);
+  if (section === 'payrolls') content = <><Space wrap><Button loading={busy} type="primary" onClick={() => void run(async () => { const result = await managementRequest<{ count: number; failed: Array<{ employeeId: string; name: string; message: string }> }>('payrolls/generate', 'POST', { projectId, month }); showBatchResult('工资草稿生成完成', result.count, '已生成', result.failed); })}>批量生成草稿</Button><PayrollConfigButton onSaved={() => load()} /><Popconfirm title="删除当前范围（项目+月份）下的全部工资草稿？已确认的工资不受影响。" onConfirm={() => void run(async () => { const result = await managementRequest<{ count: number }>('payrolls/drafts/clear', 'POST', { projectId, month }); message.success(`已删除 ${result.count} 条工资草稿`); })}><Button danger icon={<DeleteOutlined />} disabled={!payrollRows.some(item => item.status === 'draft')}>删除全部草稿</Button></Popconfirm>{csvTools()}<Select placeholder="状态" allowClear options={['draft', 'confirmed'].map(value => ({ value, label: states[value] }))} onChange={setStatus} style={{ width: 140 }} /></Space><div className="hrms-metrics">{[...moneyFields, 'netSalary' as const].map(key => <Statistic key={key} title={moneyLabels[key]} value={payrollRows.reduce((sum, item) => sum + item[key], 0)} precision={2} />)}</div>{payrollTable}</>;
+  if (section === 'performance') content = <><Alert type="info" showIcon style={{ marginBottom: 12 }} message="绩效考核与规则统一在本页维护" description="「考核规则」页签维护指标权重、奖金基数、系数与应出勤天数；「绩效数据录入」支持打分与自评/上级评/复核；「工资核算」按规则与考勤生成工资。运营管理 → 绩效与结算 仍可查看同一套规则。" /><Tabs items={[{ key: 'rules', label: '考核规则', children: <HrmsRulesCard onChanged={() => void load()} /> }, { key: 'scores', label: '绩效数据录入', children: <><Space wrap>{add('scores')}<Button icon={<SaveOutlined />} onClick={openBatchScores}>批量录入</Button></Space>{table(data.performances, [{ title: '员工', render: (_, item) => item.employee?.name }, { title: '总分', dataIndex: 'totalScore' }, { title: '自评', dataIndex: 'selfTotalScore', render: (value: number) => value == null ? '—' : value.toFixed(1) }, { title: '上级评', dataIndex: 'managerTotalScore', render: (value: number) => value == null ? '—' : value.toFixed(1) }, { title: '复核', dataIndex: 'reviewScore', render: (value: number) => value == null ? '—' : value.toFixed(1) }, { title: '评级', dataIndex: 'rating', render: (value: string) => value ? <Tag color={ratingColor[value] ?? 'default'}>{value}</Tag> : '—' }, { title: '评估', render: (_, item) => { const emp = data.employees.find(row => row.id === item.employeeId); const rule = data.rules.find(row => row.projectId === emp?.projectId); return <PerformanceReviewButton employeeId={item.employeeId} employeeName={emp?.name ?? ''} month={item.month} indicators={rule?.indicators ?? []} performance={item as unknown as Record<string, unknown>} onDone={() => load()} />; } }, { title: '明细', render: (_, item) => { const employee = data.employees.find(row => row.id === item.employeeId); const rule = data.rules.find(row => row.projectId === employee?.projectId); return Object.entries((item.scores ?? {}) as Record<string, number>).map(([key, value]) => `${rule?.indicators.find(indicator => indicator.key === key)?.name ?? key} ${value}`).join(' / ') || '—'; } }, { title: '操作', render: (_, item) => <Space><Button icon={<EditOutlined />} onClick={() => openEditor('scores', item)} /><Popconfirm title="删除该条绩效评分？" onConfirm={() => run(() => managementRequest(`performances/${item.id}`, 'DELETE'))}><Button danger icon={<DeleteOutlined />} /></Popconfirm></Space> }])}</> }, { key: 'settle', label: '工资核算', children: <><Space wrap><Popconfirm title="按统一工资公式（出勤/加班/绩效/社保/个税）批量核算本月工资，覆盖现有草稿？" onConfirm={() => void run(async () => { const result = await managementRequest<{ settled: number; failed: Array<{ employeeId: string; name: string; message: string }> }>('performances/settle', 'POST', { month, projectId }); showBatchResult('工资核算完成', result.settled, '已核算', result.failed); })}><Button type="primary" icon={<SaveOutlined />}>批量核算本月工资</Button></Popconfirm></Space>{table(data.performances, [{ title: '员工', render: (_, item) => item.employee?.name }, { title: '绩效', dataIndex: 'totalScore' }, { title: '操作', render: (_, item) => <Popconfirm title="按已完成考勤核算，覆盖现有工资草稿？" onConfirm={() => run(async () => { const result = await managementRequest<{ settled: number; failed: Array<{ employeeId: string; name: string; message: string }> }>('performances/settle', 'POST', { month, employeeIds: [item.employeeId] }); showBatchResult('工资核算完成', result.settled, '已核算', result.failed); })}><Button icon={<SaveOutlined />}>核算并保存</Button></Popconfirm> }])}{payrollTable}</> }]} /> </>;
+  if (section === 'reports') {
+    const reportDefs = [
+      { kind: 'employees', title: '员工花名册', desc: 'Excel 报表：工号、姓名、项目/部门/岗位、入职日期与联系方式' },
+      { kind: 'schedules', title: '排班明细', desc: 'Excel 报表：按项目与月份导出员工每日班次月历' },
+      { kind: 'payrolls', title: '工资表', desc: 'Excel 报表：应发、请假扣款、五险一金、个税与实发，含合计行' },
+      { kind: 'attendance', title: '考勤明细', desc: 'Excel 报表：员工每日上下班时间、考勤状态与打卡方式' },
+    ];
+    const projectRows = data.projects.map(item => ({
+      id: item.id,
+      name: item.name,
+      count: data.employees.filter(employee => employee.projectId === item.id && employee.isActive).length,
+      budget: item.budgetHours,
+      hours: data.schedules.filter(schedule => (schedule.shiftTemplate?.projectId ?? data.employees.find(employee => employee.id === schedule.employeeId)?.projectId) === item.id).reduce((sum, schedule) => sum + schedule.expectedMinutes / 60, 0),
+    }));
+    const positionRows = data.positions.map(item => ({
+      id: item.id,
+      name: item.name,
+      count: data.employees.filter(employee => employee.isActive && employee.positionId === item.id).length,
+    }));
+    const nowMs = Date.now();
+    const employeeName = (id: string) => data.employees.find(employee => employee.id === id)?.name ?? '—';
+    const expiringContracts = (data.contracts ?? [])
+      .filter(item => item.status === 'active' && new Date(item.endDate).getTime() - nowMs <= 60 * 86400000)
+      .map(item => ({ id: item.id, employeeName: employeeName(item.employeeId), contractNo: item.contractNo, endDate: item.endDate, days: Math.ceil((new Date(item.endDate).getTime() - nowMs) / 86400000) }));
+    const probationEnding = data.employees
+      .filter(item => item.isActive && item.probationEndDate && new Date(item.probationEndDate).getTime() - nowMs <= 30 * 86400000 && !item.regularDate)
+      .map(item => ({ id: item.id, name: item.name, probationEndDate: item.probationEndDate, days: Math.ceil((new Date(item.probationEndDate as string).getTime() - nowMs) / 86400000) }));
+    content = <>
+      <div className="hrms-report-grid">
+        {reportDefs.map(item => (
+          <Card key={item.kind} size="small" className="hrms-report-card" title={item.title} extra={<Button size="small" icon={<DownloadOutlined />} onClick={() => void exportCsv(item.kind)}>导出 Excel</Button>}>
+            <Typography.Text type="secondary">{item.desc}</Typography.Text>
+          </Card>
+        ))}
+      </div>
+      <div className="hrms-metrics">
+        <Statistic title="平均工龄（年）" value={data.summary.averageTenure} />
+        <Statistic title="当月排班工时" value={data.summary.scheduledHours} suffix="h" />
+        <Statistic title="实发工资总额" value={data.payrolls.reduce((sum, item) => sum + item.netSalary, 0)} precision={2} />
+        <Statistic title="人均实发工资" value={data.payrolls.length ? data.payrolls.reduce((sum, item) => sum + item.netSalary, 0) / data.payrolls.length : 0} precision={2} />
+      </div>
+      <div className="hrms-charts">
+        {chart('项目人数分布', data.projects.map(item => item.name), data.projects.map(item => projectHeadcount(item.id)), '#0085d0')}
+        {chart('岗位人数分布', positionRows.map(item => item.name), positionRows.map(item => item.count), '#0098ad')}
+        {chart('请假审批状态', ['待审批', '已通过', '已拒绝', '已撤回'], ['pending', 'approved', 'rejected', 'cancelled'].map(state => data.leaves.filter(item => item.status === state).length), '#5e9a22')}
+      </div>
+      <Card size="small" title="部门人力" className="hrms-table-card">
+        {table(departmentRows.map(item => ({ id: item.id, name: item.name, manager: item.manager, count: item.count })), [{ title: '部门', dataIndex: 'name' }, { title: '负责人', dataIndex: 'manager' }, { title: '在职人数', dataIndex: 'count' }])}
+      </Card>
+      <Card size="small" title="项目工时与预算" className="hrms-table-card">
+        {table(projectRows, [{ title: '项目', dataIndex: 'name' }, { title: '在职人数', dataIndex: 'count' }, { title: '已排工时', dataIndex: 'hours', render: (value: number) => `${(value ?? 0).toFixed(1)} h` }, { title: '预算工时', dataIndex: 'budget', render: (value: number) => value ? `${value} h` : '不限' }])}
+      </Card>
+      <Row gutter={[16, 16]}>
+        <Col xs={24} lg={12}>
+          <Card size="small" title="今日及未来 60 天合同到期提醒" className="hrms-table-card">
+            {table(expiringContracts, [{ title: '员工', dataIndex: 'employeeName' }, { title: '合同编号', dataIndex: 'contractNo' }, { title: '到期日期', dataIndex: 'endDate', render: (value: string) => value?.slice(0, 10) }, { title: '剩余天数', dataIndex: 'days', render: (value: number) => value < 0 ? `已过期 ${Math.abs(value)} 天` : `${value} 天` }])}
+          </Card>
+        </Col>
+        <Col xs={24} lg={12}>
+          <Card size="small" title="未来 30 天试用期到期提醒" className="hrms-table-card">
+            {table(probationEnding, [{ title: '员工', dataIndex: 'name' }, { title: '试用期结束', dataIndex: 'probationEndDate', render: (value: string) => value?.slice(0, 10) }, { title: '剩余天数', dataIndex: 'days', render: (value: number) => value < 0 ? '已超期' : `${value} 天` }])}
+          </Card>
+        </Col>
+      </Row>
+    </>;
+  }
+  if (section === 'settings') {
+    const settingCard = (title: string, tip: string, fields: React.ReactNode) => (
+      <Card size="small" className="hrms-setting-card" title={<Space size={4}>{title}<HelpTip title={tip} /></Space>}>
+        <div className="hrms-form-grid">{fields}</div>
+      </Card>
+    );
+    content = <>
+      <Form form={settingsForm} layout="vertical" className="hrms-settings" onFinish={values => void run(() => managementRequest('settings', 'PATCH', values))}>
+        {settingCard('公司信息', '公司名称与工作时间会显示在员工打卡与考勤判定中。',
+          <>{field('companyName', '公司名称', <Input />, true)}{field('workTime', '工作时间', <Input />, true)}</>)}
+        {settingCard('考勤规则', '宽限时间内签到不算迟到；超过迟到阈值标记为迟到；开启后打卡须上传截图。',
+          <>{number('graceMinutes', '打卡宽限（分钟）', 0, 120)}{number('lateThreshold', '迟到阈值（分钟）', 0, 240)}{toggle('requireClockImage', '打卡必须上传截图')}</>)}
+        {settingCard('打卡范围', '开启后门户打卡会校验定位与公司经纬度的距离，超出有效范围将拒绝打卡。',
+          <>{number('latitude', '纬度', -90, 90)}{number('longitude', '经度', -180, 180)}{number('radius', '有效范围（米）', 50, 5000)}{toggle('requireLocation', '必须在公司范围打卡')}</>)}
+        {settingCard('薪酬预估参数', '当前用于工资草稿的社保、个税预估，正式发放前请按当地社保与税务政策核对。',
+          <>{number('insuranceRate', '社保比例', 0, 1)}{number('taxRate', '内部预估税率', 0, 1)}{number('taxAllowance', '内部预估免税基数')}</>)}
+        <Space>
+          <Button onClick={() => { if (!navigator.geolocation) { message.warning('当前浏览器不支持定位，请手动填写经纬度'); return; } navigator.geolocation.getCurrentPosition(position => settingsForm.setFieldsValue({ latitude: position.coords.latitude, longitude: position.coords.longitude }), err => message.error(err.message)); }}>获取当前位置</Button>
+          <Button type="primary" htmlType="submit" loading={busy} icon={<SaveOutlined />}>保存</Button>
+        </Space>
+      </Form>
+      <HolidayAndLockPanel year={Number(month.slice(0, 4))} month={month} holidays={data.holidays ?? []} lockedMonths={data.lockedMonths ?? []} onRefresh={() => load()} />
+      <Card size="small" title="考勤与工时" className="hrms-setting-card">
+        <Space direction="vertical" size={12} style={{ width: '100%' }}>
+          <Space wrap align="center">
+            <Typography.Text>工时计算模式</Typography.Text>
+            <Select value={workHoursMode} style={{ width: 260 }} onChange={value => void run(async () => { await hrmsApi.updateWorkHoursCalculationMode(value); setWorkHoursMode(value); })} options={[{ value: 'session_based', label: '按签到会话累计' }, { value: 'first_last_check', label: '按首次/末次签到' }]} />
+            <HelpTip title="影响月度工时统计、上下线明细与工资核算的出勤口径：按首次/末次签到取当天首次签入到末次签出的间隔，按签到会话累计则累加每次会话时长。" />
+          </Space>
+          <Space wrap align="center">
+            <Typography.Text>无操作自动签退（分钟）</Typography.Text>
+            <InputNumber min={1} max={240} value={inactivityMinutes} style={{ width: 120 }} onChange={value => void run(async () => { await hrmsApi.updateAttendanceSetting(Number(value ?? 30)); setInactivityMinutes(Number(value ?? 30)); })} />
+            <Typography.Text type="secondary">页面无操作达到该时长后自动签退，范围 1-240 分钟</Typography.Text>
+          </Space>
+        </Space>
+      </Card>
+    </>;
+  }
   const activeWorkspace = workspaceGroups.find(group => group.sections.includes(section))?.key ?? 'organization';
   // 分组下的分区导航：之前只渲染分组 Tabs，员工/部门/岗位、考勤、请假、绩效这些分区只能手改 URL 才能进
   const activeSections = workspaceGroups.find(group => group.key === activeWorkspace)?.sections ?? [];
   const sectionNav = activeSections.length > 1
     ? <div className="hrms-section-nav"><Tabs size="small" activeKey={section} items={activeSections.map(key => ({ key, label: titles[key] }))} onChange={key => navigate(`/hrms/manage/${key}`)} /></div>
     : null;
-  return <div className="hrms-management"><header className="hrms-toolbar"><Typography.Title level={4}>{titles[section] ?? 'HRMS'}</Typography.Title><Space wrap><Select aria-label="项目筛选" placeholder="全部项目" value={projectId} allowClear options={options('projects')} onChange={setProjectId} style={{ width: 190 }} /><DatePicker picker="month" allowClear={false} value={dayjs(`${month}-01`)} onChange={value => value && setMonth(value.format('YYYY-MM'))} /><Tooltip title="刷新"><Button icon={<ReloadOutlined />} onClick={() => void load()} /></Tooltip></Space></header><div className="hrms-workspace-nav"><Tabs activeKey={activeWorkspace} items={workspaceGroups.map(group => ({ key: group.key, label: group.label }))} onChange={key => navigate(`/hrms/manage/${workspaceGroups.find(group => group.key === key)?.sections[0] ?? 'projects'}`)} /></div>{sectionNav}{error && <Alert type="error" message={error} />}<div className="hrms-content">{content ?? <Empty />}</div><input ref={inputRef} type="file" accept=".csv" hidden onChange={event => { void importCsv(event.target.files?.[0]); event.target.value = ''; }} /><input ref={excelInputRef} type="file" accept=".xlsx,.xls" hidden onChange={event => { void importScheduleExcel(event.target.files?.[0]); event.target.value = ''; }} /><Modal title={editor?.kind === 'password' ? '设置员工登录密码' : editor?.record?.id ? '编辑' : '新增'} open={Boolean(editor)} onCancel={() => setEditor(undefined)} onOk={() => void save()} confirmLoading={busy} width={680} destroyOnClose><Form form={form} layout="vertical" className="hrms-form-grid">{editorFields()}</Form></Modal><Modal title="绩效批量录入" open={batchScoresOpen} onCancel={() => setBatchScoresOpen(false)} onOk={() => void saveBatchScores()} confirmLoading={busy} width={820} destroyOnClose><Typography.Paragraph type="secondary">按员工所属项目的当月考核规则逐行打分（0-100 分），仅提交指标填写完整的员工。</Typography.Paragraph>{Object.entries(batchValues).map(([employeeId, scores]) => { const employee = snapshot.employees.find(item => item.id === employeeId); const rule = snapshot.rules.find(item => item.projectId === employee?.projectId); return <div key={employeeId} className="hrms-batch-score-row"><Typography.Text strong style={{ width: 110 }}>{employee?.name ?? employeeId}</Typography.Text>{(rule?.indicators ?? []).map(indicator => <span key={indicator.key} className="hrms-batch-score-field"><Typography.Text type="secondary">{indicator.name}（{indicator.weight}%）</Typography.Text><InputNumber min={0} max={100} style={{ width: 90, marginLeft: 4 }} value={scores[indicator.key]} onChange={value => setBatchValues(current => ({ ...current, [employeeId]: { ...current[employeeId], [indicator.key]: value } }))} /></span>)}</div>; })}</Modal></div>;
+  return <div className="hrms-management"><header className="hrms-toolbar"><div className="hrms-toolbar-title"><Typography.Title level={4}>{titles[section] ?? '人事管理'}</Typography.Title><Typography.Text type="secondary">人事管理 · {month}</Typography.Text></div><Space wrap><Select aria-label="项目筛选" placeholder="全部项目" value={projectId} allowClear options={options('projects')} onChange={setProjectId} style={{ width: 190 }} /><DatePicker picker="month" allowClear={false} value={dayjs(`${month}-01`)} onChange={value => value && setMonth(value.format('YYYY-MM'))} /><Tooltip title="刷新"><Button icon={<ReloadOutlined />} onClick={() => void load()} /></Tooltip></Space></header><div className="hrms-workspace-nav"><Tabs activeKey={activeWorkspace} items={workspaceGroups.map(group => ({ key: group.key, label: group.label }))} onChange={key => navigate(`/hrms/manage/${workspaceGroups.find(group => group.key === key)?.sections[0] ?? 'projects'}`)} /></div>{sectionNav}{error && <Alert type="error" message={error} />}<div className="hrms-content">{content ?? <Empty />}</div><input ref={inputRef} type="file" accept=".csv" hidden onChange={event => { void importCsv(event.target.files?.[0]); event.target.value = ''; }} /><input ref={excelInputRef} type="file" accept=".xlsx,.xls" hidden onChange={event => { void importScheduleExcel(event.target.files?.[0]); event.target.value = ''; }} /><Modal title={editor?.kind === 'password' ? '设置员工登录密码' : editor?.record?.id ? '编辑' : '新增'} open={Boolean(editor)} onCancel={() => setEditor(undefined)} onOk={() => void save()} confirmLoading={busy} width={680} destroyOnClose><Form form={form} layout="vertical" className="hrms-form-grid">{editorFields()}</Form></Modal><Modal title="绩效批量录入" open={batchScoresOpen} onCancel={() => setBatchScoresOpen(false)} onOk={() => void saveBatchScores()} confirmLoading={busy} width={820} destroyOnClose><Typography.Paragraph type="secondary">按员工所属项目的当月考核规则逐行打分（0-100 分），仅提交指标填写完整的员工。</Typography.Paragraph>{Object.entries(batchValues).map(([employeeId, scores]) => { const employee = snapshot.employees.find(item => item.id === employeeId); const rule = snapshot.rules.find(item => item.projectId === employee?.projectId); return <div key={employeeId} className="hrms-batch-score-row"><Typography.Text strong style={{ width: 110 }}>{employee?.name ?? employeeId}</Typography.Text>{(rule?.indicators ?? []).map(indicator => <span key={indicator.key} className="hrms-batch-score-field"><Typography.Text type="secondary">{indicator.name}（{indicator.weight}%）</Typography.Text><InputNumber min={0} max={100} style={{ width: 90, marginLeft: 4 }} value={scores[indicator.key]} onChange={value => setBatchValues(current => ({ ...current, [employeeId]: { ...current[employeeId], [indicator.key]: value } }))} /></span>)}</div>; })}</Modal><EmployeeProfileDrawer employeeId={profileEmployeeId} open={Boolean(profileEmployeeId)} onClose={() => setProfileEmployeeId(null)} onChanged={() => void load()} departments={data.departments} /></div>;
 }

@@ -80,7 +80,7 @@ export function ProjectSelect({
       style={{ width: 180, ...style }}
       onChange={(v) => onChange?.(v ?? undefined)}
       options={[
-        ...(allowShared ? [{ value: 'shared', label: '全体客服通用' }] : []),
+        ...(allowShared ? [{ value: 'shared', label: '全体成员通用' }] : []),
         ...projects.map((p) => ({ value: p.id, label: `${p.name}（${p.code}）` })),
       ]}
     />
@@ -133,7 +133,7 @@ export function TaskTab() {
   useEffect(() => {
     load();
     trainingAdminApi.listProjects().then(setProjects).catch(() => undefined);
-    Promise.all([
+    void Promise.all([
       trainingAdminApi.listCourses().catch(() => []),
       trainingAdminApi.listExams().catch(() => []),
       trainingApi.listScenarios().catch(() => []),
@@ -321,13 +321,13 @@ export function TaskTab() {
               />
             </Form.Item>
           </Row2>
-          <Form.Item name="projectIds" label="覆盖项目（不选 = 全体客服）">
+          <Form.Item name="projectIds" label="覆盖项目（不选 = 全体成员）">
             <Select
               mode="multiple"
               allowClear
               showSearch
               optionFilterProp="label"
-              placeholder="不选则覆盖全体客服"
+              placeholder="不选则覆盖全体成员"
               maxTagCount={4}
               options={projects.map((p) => ({ value: p.id, label: `${p.name}（${p.code}）` }))}
             />
@@ -448,7 +448,6 @@ export function CommentTab() {
   }, [statusFilter]);
 
   useEffect(() => { load(); }, [load]);
-  useEffect(() => { form; }, [form]);
 
   const submitReply = async () => {
     if (!replyTarget) return;
@@ -479,7 +478,7 @@ export function CommentTab() {
   const columns: ColumnsType<TrainingCourseCommentItem> = [
     { title: '课程', dataIndex: 'courseTitle', width: 200, ellipsis: true },
     { title: '学员', dataIndex: 'authorName', width: 120 },
-    { title: '评分', dataIndex: 'rating', width: 120, render: (v: number) => <span style={{ color: '#d08a0a' }}>{'★'.repeat(v)}{'☆'.repeat(5 - v)}</span> },
+    { title: '评分', dataIndex: 'rating', width: 120, render: (v: number) => <span style={{ color: '#d08a0a' }}>{v} / 5 星</span> },
     { title: '内容', dataIndex: 'body', ellipsis: true },
     {
       title: '回复',
@@ -527,7 +526,7 @@ export function CommentTab() {
             <Card size="small" style={{ marginBottom: 12, background: 'var(--ant-color-fill-tertiary, #fafafa)' }}>
               <div style={{ marginBottom: 4 }}>
                 <b>{replyTarget.authorName}</b>
-                <span style={{ color: '#d08a0a', marginInlineStart: 8 }}>{'★'.repeat(replyTarget.rating)}</span>
+                <span style={{ color: '#d08a0a', marginInlineStart: 8 }}>{replyTarget.rating} 星</span>
               </div>
               <Typography.Paragraph style={{ marginBottom: 0 }} ellipsis={{ rows: 4 }}>{replyTarget.body}</Typography.Paragraph>
             </Card>

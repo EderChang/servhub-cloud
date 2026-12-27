@@ -16,6 +16,7 @@ import { guideApi, type GuideFlowItem } from '../api';
 import { useAuthStore } from '../stores/auth';
 import { useLocation, useNavigate } from 'react-router-dom';
 import { guidePageLabel } from './guide-pages';
+import { viewportHeightCss } from '../utils';
 
 const { Text } = Typography;
 
@@ -480,7 +481,7 @@ export default function GuideLauncher() {
               : 84,
             width: isMobile ? 'calc(100vw - 16px)' : 460,
             maxHeight: isMobile
-              ? 'calc(100dvh - 96px - env(safe-area-inset-bottom, 0px))'
+              ? viewportHeightCss('96px + env(safe-area-inset-bottom, 0px)')
               : 'calc(100vh - 120px)',
             display: 'flex',
             flexDirection: 'column',

@@ -69,7 +69,7 @@ export class RolesService {
       }
     }
     return Array.from(map.entries())
-      .map(([entity, actions]) => ({ entity, actions: Array.from(actions).sort() }))
+      .map(([entity, actions]) => ({ entity, actions: Array.from(actions).sort((a, b) => a.localeCompare(b)) }))
       .sort((a, b) => a.entity.localeCompare(b.entity));
   }
 async findAll(query: PaginationDto) {

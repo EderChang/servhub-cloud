@@ -38,6 +38,7 @@ import {
   fullName,
   getAvatarColor,
   getAvatarText,
+  viTagColor,
 } from '../../utils';
 import ServhubSelect from '../../components/ServhubSelect';
 
@@ -60,7 +61,7 @@ interface TicketData {
   [key: string]: unknown;
 }
 
-const { Text, Title } = Typography;
+const { Text } = Typography;
 
 function readData(record: DynamicRecord): TicketData {
   return (record.data ?? {}) as TicketData;
@@ -172,7 +173,7 @@ export default function TicketList() {
   }, [page, pageSize, search, statusFilter, priorityFilter, orderBy, orderDir]);
 
   useEffect(() => {
-    load();
+    void load();
   }, [load]);
 
   const handleSearch = (value: string) => {
@@ -268,7 +269,7 @@ export default function TicketList() {
       await recordsApi.remove('Ticket', record.id);
       message.success('工单已删除');
       setSelectedRowKeys((keys) => keys.filter((k) => k !== record.id));
-      load();
+      void load();
     } catch (e) {
       const err = e as { message?: string };
       message.error(err?.message ?? '删除失败');
@@ -296,7 +297,7 @@ export default function TicketList() {
           message.success(`已删除 ${ids.length} 条工单`);
           setSelectedRowKeys([]);
           setPage(1);
-          load();
+          void load();
         } catch (e) {
           const err = e as { message?: string };
           message.error(err?.message ?? '批量删除失败');
@@ -348,9 +349,9 @@ export default function TicketList() {
   const statusOptions = statusField?.options?.enumOptions ?? [];
   const priorityOptions = priorityField?.options?.enumOptions ?? [];
   const statusLabelMap = new Map(statusOptions.map((o) => [o.value, o.label]));
-  const statusColorMap = new Map(statusOptions.map((o) => [o.value, o.color]));
+  const statusColorMap = new Map(statusOptions.map((o) => [o.value, viTagColor(o.color)]));
   const priorityLabelMap = new Map(priorityOptions.map((o) => [o.value, o.label]));
-  const priorityColorMap = new Map(priorityOptions.map((o) => [o.value, o.color]));
+  const priorityColorMap = new Map(priorityOptions.map((o) => [o.value, viTagColor(o.color)]));
   const statusFilterOptions = statusOptions.length > 0
     ? statusOptions.map((option) => ({ value: option.value, label: option.label }))
     : STATUS_OPTIONS;
@@ -500,7 +501,7 @@ export default function TicketList() {
       await recordsApi.update('Ticket', record.id, { data: { status: newStatus } });
       message.success('状态已更新');
       setEditingStatusId(null);
-      load();
+      void load();
     } catch (e) {
       const err = e as { message?: string };
       message.error(err?.message ?? '更新状态失败');
@@ -575,24 +576,7 @@ export default function TicketList() {
 
   return (
     <div className="ticket-page">
-      <div
-        style={{
-          display: 'flex',
-          alignItems: 'flex-start',
-          justifyContent: 'space-between',
-          flexWrap: 'wrap',
-          gap: 16,
-          marginBottom: 16,
-        }}
-      >
-        <div>
-          <Title level={3} style={{ margin: 0, fontSize: 24 }}>
-            工单
-          </Title>
-          <Text type="secondary">
-            {loading ? '正在加载工单...' : `共 ${total} 条工单`}
-          </Text>
-        </div>
+      <div style={{ display: 'flex', justifyContent: 'flex-end', marginBottom: 16 }}>
         <Space>
           {canCreate && <Button
             type="primary"

@@ -549,6 +549,32 @@ export interface LlmTestResult {
   thinking: 'enabled' | 'disabled' | null;
 }
 
+/** AI 场景提示词模板（系统设置 → AI 设置 → 提示词模板） */
+export type AiPromptKey =
+  | 'question_generate'
+  | 'scenario_generate'
+  | 'knowledge_answer'
+  | 'knowledge_reply'
+  | 'bi_insight';
+
+export interface AiPromptItem {
+  key: AiPromptKey;
+  label: string;
+  /** 使用入口说明 */
+  scene: string;
+  description: string;
+  /** 当前生效的提示词（自定义优先，否则为默认） */
+  prompt: string;
+  /** 内置默认提示词 */
+  defaultPrompt: string;
+  /** 是否已被管理员自定义 */
+  customized: boolean;
+}
+
+export interface AiPromptListResult {
+  items: AiPromptItem[];
+}
+
 export interface AiPreviewResult {
   items: Array<QuestionTransferItem & { type: 'single' | 'judge' | 'fill' }>;
   model: string;
@@ -1030,6 +1056,16 @@ export const trainingAdminApi = {
     request<LlmTestResult>({
       method: 'POST', url: '/training/admin/llm/test', data, timeout: 180_000,
     }),
+  /** 各 AI 场景提示词模板（含默认值、当前值与是否已自定义） */
+  llmPrompts: () => request<AiPromptListResult>({ method: 'GET', url: '/training/admin/llm/prompts' }),
+  saveLlmPrompt: (key: AiPromptKey, prompt: string) =>
+    request<AiPromptListResult>({ method: 'PUT', url: `/training/admin/llm/prompts/${key}`, data: { prompt } }),
+  /** 恢复单个场景的默认提示词 */
+  resetLlmPrompt: (key: AiPromptKey) =>
+    request<AiPromptListResult>({ method: 'DELETE', url: `/training/admin/llm/prompts/${key}` }),
+  /** 全部恢复默认提示词 */
+  resetAllLlmPrompts: () =>
+    request<AiPromptListResult>({ method: 'DELETE', url: '/training/admin/llm/prompts' }),
   aiPreview: (data: {
     docIds?: string[]; text?: string; count?: number; types?: string[]; difficulty?: number; skillTag?: string;
   }) => request<AiPreviewResult>({

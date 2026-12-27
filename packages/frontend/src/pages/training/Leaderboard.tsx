@@ -4,7 +4,6 @@ import { Avatar, Card, Empty, Skeleton, Table, Tag } from 'antd';
 import { CrownFilled, FireOutlined } from '@ant-design/icons';
 import { trainingApi, type TrainingLeaderboardItem } from '../../api';
 import { LevelTag } from './shared';
-import PageHeader from '../../components/ui/PageHeader';
 
 const TOP_COLORS = ['#d08a0a', '#bfbfbf', '#d48806'];
 
@@ -19,10 +18,6 @@ export default function Leaderboard() {
 
   return (
     <div style={{ maxWidth: 760, margin: '0 auto' }}>
-      <PageHeader
-        title="经验排行榜"
-        description="完成课时、刷题、考试、实战演练均可获得经验值，上榜方式只有一种：多学多练。"
-      />
       <Card styles={{ body: { paddingTop: 8 } }}>
         {list.length === 0 ? (
           <Empty description="暂无上榜数据" />

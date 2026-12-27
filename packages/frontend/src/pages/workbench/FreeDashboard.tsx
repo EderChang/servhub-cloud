@@ -2,6 +2,7 @@ import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react
 import type { PointerEvent as ReactPointerEvent, ReactNode } from 'react';
 import { Button } from 'antd';
 import { tenantLocal } from '../../utils/tenantStorage';
+import HelpTip from '../../components/HelpTip';
 import './free-dashboard.css';
 
 const GAP = 10;
@@ -313,11 +314,6 @@ export default function FreeDashboard({ items }: { items: DashboardBlueprint[] }
   return (
     <div className="wb-fd">
       <div className="wb-fd__bar">
-        <span className="wb-fd__bar-hint">
-          {editing
-            ? '布局编辑：拖动卡片任意位置移动，拖右下角可连续调节大小；内容实时自适应'
-            : '卡片布局已保存，可随时自由调整'}
-        </span>
         {editing && (
           <Button size="small" onClick={resetLayout}>
             恢复默认
@@ -334,6 +330,7 @@ export default function FreeDashboard({ items }: { items: DashboardBlueprint[] }
         >
           {editing ? '完成' : '调整布局'}
         </Button>
+        <HelpTip title="拖动卡片任意位置移动，拖右下角可连续调节大小；内容实时自适应，布局会自动保存。" />
       </div>
 
       <div

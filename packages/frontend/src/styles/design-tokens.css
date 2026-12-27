@@ -73,8 +73,8 @@
     "PingFang SC", "Microsoft YaHei", "微软雅黑",
     "Noto Sans CJK SC", "Source Han Sans SC", "Hiragino Sans GB", "Heiti SC",
     Arial, sans-serif;
-  --servhub-font-mono:
-    ui-monospace, "SF Mono", Menlo, Consolas, monospace;
+  /* 全站统一字体：不再为数字/代码单独设置等宽或其他字族 */
+  --servhub-font-mono: var(--servhub-font-sans);
 
   /* 圆角 */
   --servhub-radius-sm: 2px;
@@ -260,4 +260,145 @@ html[data-scheme='meta-glass'][data-theme='dark'] {
   --servhub-shadow-md: 0 4px 12px rgba(0, 0, 0, 0.5);
   --servhub-shadow-lg: 0 10px 26px rgba(0, 0, 0, 0.55);
   --servhub-shadow-xl: 0 18px 40px rgba(0, 0, 0, 0.6);
+}
+
+/* ============================================================
+ * 主题四：经典蓝绿（html[data-scheme='classic']）
+ * ------------------------------------------------------------
+ * 主色 经典蓝 #0085D0（hover #1a91d5 / active #006BAE）
+ * 辅助 经典绿 #8FC31E —— 只用于选中指示、状态点、细节点缀
+ * 图表色：蓝 / 绿 / 青 / 黄 / 紫 / 棕 + 各自 60% 色阶补齐 12 色
+ * 表面：K10 中性灰画布 + 纯白卡片 + K30 细描边，无投影
+ * 字体：全站统一使用系统中文字体栈
+ * ============================================================ */
+html[data-scheme='classic'] {
+  /* 圆角：控件 4px / 卡片 6px / 弹窗 8px；图标色块用左下大圆角几何 */
+  --servhub-radius-sm: 3px;
+  --servhub-radius-md: 4px;
+  --servhub-radius: 6px;
+  --servhub-radius-lg: 6px;
+  --servhub-radius-xl: 8px;
+
+  /* 字体：与全站统一（系统中文无衬线字体栈） */
+  --servhub-font-sans:
+    "PingFang SC", "Microsoft YaHei", "微软雅黑",
+    "Noto Sans CJK SC", "Source Han Sans SC", "Hiragino Sans GB", "Heiti SC",
+    Arial, sans-serif;
+
+  /* 主色：经典蓝 + 10% 色阶 */
+  --servhub-primary: #0085d0;
+  --servhub-primary-hover: #1a91d5;
+  --servhub-primary-active: #006bae;
+  --servhub-primary-light: #e6f3fa;
+  --servhub-primary-foreground: #ffffff;
+  /* 文本链接 / 选中态文字用深一档的蓝，保证纸白底上 ≥ 4.5:1 的阅读对比 */
+  --servhub-link: #006bae;
+
+  /* 语义色：成功取经典绿深阶，警示取琥珀黄深阶，错误为低饱和状态红 */
+  --servhub-success: #5f9a24;
+  --servhub-warning: #c99400;
+  --servhub-error: #c9403a;
+  --servhub-info: #0085d0;
+
+  /* 图表色：蓝 / 绿 / 青 / 黄 / 紫 / 棕 */
+  --servhub-chart-1: #0085d0;
+  --servhub-chart-2: #8fc31e;
+  --servhub-chart-3: #0098ad;
+  --servhub-chart-4: #ffd000;
+  --servhub-chart-5: #a6165f;
+  --servhub-chart-6: #7f4f21;
+
+  /* 表面：浅灰画布 + 纯白卡片 + 浅灰描边 */
+  --servhub-background: #f4f5f5;
+  --servhub-foreground: #231815;
+  --servhub-card: #ffffff;
+  --servhub-card-foreground: #231815;
+  --servhub-muted: #f0f0f0;
+  --servhub-muted-foreground: #5c5a59;
+  --servhub-border: #e3e4e4;
+  --servhub-input: #c9caca;
+  --servhub-ring: #0085d0;
+  --servhub-surface: #ffffff;
+  --servhub-fill: #f4f5f5;
+  --servhub-fill-soft: #f8f8f8;
+  --servhub-fill-info: #e6f3fa;
+  --servhub-divider: #ededed;
+
+  /* 品牌面：全部纯色平涂，不做渐变 —— 侧栏纯白 / 横幅与登录品牌区 #0072B5（白字对比度 ≥ 4.5:1） */
+  --servhub-surface-brand: #0072b5;
+
+  /* 侧栏：纯白底 + 深色文字 + 经典蓝选中态 + 经典绿指示条 */
+  --servhub-surface-sidebar: #ffffff;
+  --servhub-sidebar: #ffffff;
+  --servhub-sidebar-foreground: #3e3a39;
+  --servhub-sidebar-primary: #0085d0;
+  --servhub-sidebar-primary-foreground: #ffffff;
+  --servhub-sidebar-accent: #f2f7fb;
+  --servhub-sidebar-accent-foreground: #006bae;
+  --servhub-sidebar-border: #e3e4e4;
+  --servhub-sidebar-group-active: #006bae;
+
+  /* 阴影：全部取消——层级只用 1px 细描边、底色差与遮罩表达 */
+  --servhub-shadow-sm: none;
+  --servhub-shadow: none;
+  --servhub-shadow-md: none;
+  --servhub-shadow-lg: none;
+  --servhub-shadow-xl: none;
+}
+
+/* 暗色：中性深底 + 提亮的经典蓝作主色，绿色点缀保留 */
+html[data-scheme='classic'][data-theme='dark'] {
+  --servhub-primary: #4caade;
+  --servhub-primary-hover: #66b6e3;
+  --servhub-primary-active: #339dd9;
+  --servhub-primary-light: #0e2c40;
+  --servhub-primary-foreground: #ffffff;
+  --servhub-link: #66b6e3;
+
+  --servhub-success: #a5cf4b;
+  --servhub-warning: #ffd94d;
+  --servhub-error: #e8776f;
+  --servhub-info: #4caade;
+
+  --servhub-chart-1: #4caade;
+  --servhub-chart-2: #a5cf4b;
+  --servhub-chart-3: #4cb7c6;
+  --servhub-chart-4: #ffd94d;
+  --servhub-chart-5: #d28aaf;
+  --servhub-chart-6: #bfa790;
+
+  --servhub-background: #1a1817;
+  --servhub-foreground: #f2f0ee;
+  --servhub-card: #242221;
+  --servhub-card-foreground: #f2f0ee;
+  --servhub-muted: #2e2b2a;
+  --servhub-muted-foreground: #b9b5b2;
+  --servhub-border: #3a3735;
+  --servhub-input: #4a4644;
+  --servhub-ring: #4caade;
+  --servhub-surface: #242221;
+  --servhub-fill: #201e1d;
+  --servhub-fill-soft: #1c1a19;
+  --servhub-fill-info: #12303f;
+  --servhub-divider: #302d2b;
+
+  /* 暗色品牌面：同样纯色平涂，只压暗明度 */
+  --servhub-surface-brand: #0b4f7f;
+
+  /* 暗色侧栏：中性深灰底 + 浅灰文字 + 提亮蓝选中态 */
+  --servhub-surface-sidebar: #201e1d;
+  --servhub-sidebar: #201e1d;
+  --servhub-sidebar-foreground: #d9d6d3;
+  --servhub-sidebar-primary: #4caade;
+  --servhub-sidebar-primary-foreground: #ffffff;
+  --servhub-sidebar-accent: #2a2726;
+  --servhub-sidebar-accent-foreground: #66b6e3;
+  --servhub-sidebar-border: #3a3735;
+  --servhub-sidebar-group-active: #66b6e3;
+
+  --servhub-shadow-sm: none;
+  --servhub-shadow: none;
+  --servhub-shadow-md: none;
+  --servhub-shadow-lg: none;
+  --servhub-shadow-xl: none;
 }

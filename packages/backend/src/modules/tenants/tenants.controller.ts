@@ -24,7 +24,7 @@ export class TenantsController {
   constructor(private readonly tenantsService: TenantsService) {}
 
   @Get()
-  @ApiOperation({ summary: '租户列表（含订阅与席位用量）' })
+  @ApiOperation({ summary: '租户列表（含订阅与账号数）' })
   async list(): Promise<TenantSummary[]> {
     return this.tenantsService.list();
   }
@@ -37,7 +37,7 @@ export class TenantsController {
   }
 
   @Get(':id')
-  @ApiOperation({ summary: '租户详情（订阅 / 席位 / 数据规模 / 管理员）' })
+  @ApiOperation({ summary: '租户详情（订阅 / 数据规模 / 管理员）' })
   async detail(@Param('id') id: string) {
     return this.tenantsService.detail(id);
   }
@@ -65,7 +65,7 @@ export class TenantsController {
   }
 
   @Patch(':id/subscription')
-  @ApiOperation({ summary: '调整订阅（套餐 / 席位 / 模块 / 到期）' })
+  @ApiOperation({ summary: '调整订阅（套餐 / 模块 / 到期）' })
   async updateSubscription(
     @Param('id') id: string,
     @Body() dto: UpdateTenantSubscriptionDto,

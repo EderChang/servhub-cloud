@@ -45,6 +45,13 @@ import TrashDrawer from './TrashDrawer';
 import { countDocuments, findNode, groupRootsByProject } from './treeUtils';
 import './knowledge.css';
 
+/** 历史文档可能保存过 emoji 图标，界面统一过滤为系统文件图标，不展示 emoji */
+const PICTO_ICON = /\p{Extended_Pictographic}|\uFE0F|\u200D/u;
+const safeDocIcon = (icon?: string | null) => {
+  const text = (icon ?? '').trim();
+  return text && !PICTO_ICON.test(text) ? text : '';
+};
+
 const { Text } = Typography;
 
 const LIBRARY_KEY = '__library__';
@@ -223,10 +230,10 @@ export default function KnowledgeBase() {
         title: (
           <div className="kb-tree-node">
             <span className="kb-tree-node__icon">
-              {node.icon ? (
-                <span>{node.icon}</span>
+              {safeDocIcon(node.icon) ? (
+                <span>{safeDocIcon(node.icon)}</span>
               ) : isFolder ? (
-                <FolderOutlined style={{ color: '#fdcd00' }} />
+                <FolderOutlined style={{ color: '#ffd000' }} />
               ) : node.sourceObjType === 'sheet' || node.sourceObjType === 'bitable' ? (
                 <TableOutlined style={{ color: '#5e9a22' }} />
               ) : (
@@ -243,7 +250,7 @@ export default function KnowledgeBase() {
               <span className="kb-tree-node__label">{node.title}</span>
             </Tooltip>
             {node.source === 'feishu' && <span className="kb-tree-node__badge">飞书</span>}
-            {node.isPinned && <StarFilled style={{ color: '#fdcd00', fontSize: 11, flex: 'none' }} />}
+            {node.isPinned && <StarFilled style={{ color: '#ffd000', fontSize: 11, flex: 'none' }} />}
             <span className="kb-tree-node__actions" onClick={(e) => e.stopPropagation()}>
               {isFolder && (
                 <Tooltip title="新建子文档">
@@ -792,7 +799,7 @@ function FolderView({
       <div className="kb-doc__head">
         <div className="kb-doc__title-row">
           <div className="kb-doc__title" style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
-            <FolderOutlined style={{ color: '#fdcd00' }} />
+            <FolderOutlined style={{ color: '#ffd000' }} />
             {folder.title}
           </div>
           <div className="kb-doc__actions">
@@ -818,10 +825,10 @@ function FolderView({
               {children.map((child) => (
                 <div key={child.id} className="kb-folder__item" onClick={() => onOpenDoc(child.id)}>
                   <div className="kb-folder__item-title">
-                    {child.icon ? (
-                      <span>{child.icon}</span>
+                    {safeDocIcon(child.icon) ? (
+                      <span>{safeDocIcon(child.icon)}</span>
                     ) : child.type === 'folder' ? (
-                      <FolderOutlined style={{ color: '#fdcd00' }} />
+                      <FolderOutlined style={{ color: '#ffd000' }} />
                     ) : (
                       <FileTextOutlined style={{ color: 'var(--servhub-muted-foreground)' }} />
                     )}

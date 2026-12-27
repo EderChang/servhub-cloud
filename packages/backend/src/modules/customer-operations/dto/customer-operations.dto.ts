@@ -4,6 +4,7 @@ import {
   IsBoolean,
   IsDateString,
   IsIn,
+  IsInt,
   IsNumber,
   IsObject,
   IsOptional,
@@ -18,6 +19,11 @@ const MONTH_PATTERN = /^\d{4}-(0[1-9]|1[0-2])$/;
 const TIME_PATTERN = /^([01]\d|2[0-3]):[0-5]\d$/;
 const QUALITY_STATUSES = ['draft', 'completed', 'appealed'] as const;
 const PROJECT_STATUSES = ['planning', 'active', 'on_hold', 'completed'] as const;
+const PROJECT_STAGES = ['initiation', 'planning', 'execution', 'acceptance', 'closure'] as const;
+const TASK_STATUSES = ['todo', 'in_progress', 'review', 'done'] as const;
+const TASK_PRIORITIES = ['low', 'medium', 'high', 'urgent'] as const;
+const MEMBER_ROLES = ['manager', 'lead', 'member', 'qa', 'stakeholder'] as const;
+const ACCEPTANCE_RESULTS = ['passed', 'conditional', 'failed'] as const;
 const CONTRACT_STATUSES = ['draft', 'active', 'expiring', 'expired', 'terminated'] as const;
 const PERFORMANCE_METRICS = [
   'quality_pass_rate',
@@ -27,8 +33,11 @@ const PERFORMANCE_METRICS = [
   'satisfaction_rate',
   'attendance_rate',
   'work_hours',
+  'task_on_time_rate',
+  'milestone_on_time_rate',
+  'logged_hours',
 ] as const;
-const RISK_SOURCE_TYPES = ['ticket_sla', 'bi_field', 'quality', 'contract', 'performance'] as const;
+const RISK_SOURCE_TYPES = ['ticket_sla', 'bi_field', 'quality', 'contract', 'performance', 'project'] as const;
 
 export class OperationsOverviewQueryDto {
   @IsOptional()
@@ -109,6 +118,14 @@ export class CreateQualityInspectionDto {
   ticketId?: string;
 
   @IsOptional()
+  @IsString()
+  projectId?: string;
+
+  @IsOptional()
+  @IsString()
+  taskId?: string;
+
+  @IsOptional()
   @Matches(MONTH_PATTERN)
   period?: string;
 
@@ -148,6 +165,10 @@ export class QualityInspectionQueryDto {
   @IsOptional()
   @IsString()
   templateId?: string;
+
+  @IsOptional()
+  @IsString()
+  projectId?: string;
 }
 
 export class QualityAnalysisQueryDto {
@@ -186,6 +207,10 @@ export class CreateServiceProjectDto {
   @IsOptional()
   @IsIn(PROJECT_STATUSES)
   status?: (typeof PROJECT_STATUSES)[number];
+
+  @IsOptional()
+  @IsIn(PROJECT_STAGES)
+  stage?: (typeof PROJECT_STAGES)[number];
 
   @IsOptional()
   @IsNumber()
@@ -330,7 +355,7 @@ export class CreatePerformanceRuleDto {
   @IsNumber()
   sortOrder?: number;
 
-  // 为空表示全局规则（适用所有客服）；否则归属指定绩效方案
+  // 为空表示全局规则（适用所有成员）；否则归属指定绩效方案
   @IsOptional()
   @IsString()
   planId?: string;
@@ -355,7 +380,7 @@ export class GeneratePerformanceSettlementsDto {
   @IsNumber()
   bonusAmount?: number;
 
-  // 是否按团队绩效方案计算（默认 true）：true 时按客服所属团队解析方案金额与规则
+  // 是否按团队绩效方案计算（默认 true）：true 时按成员所属团队解析方案金额与规则
   @IsOptional()
   @IsBoolean()
   useTeamPlans?: boolean;
@@ -454,3 +479,182 @@ export class UpdateRiskEventDto {
   @IsIn(['open', 'acknowledged', 'resolved'])
   status!: 'open' | 'acknowledged' | 'resolved';
 }
+
+
+// ─────────────────────────────────────────────────────────────
+// 项目全流程：工作台 / 里程碑 / 任务 / 成员 / 工时 / 验收
+// ─────────────────────────────────────────────────────────────
+export class WorkspaceQueryDto {
+  @IsOptional()
+  @Matches(MONTH_PATTERN)
+  period?: string;
+}
+
+export class CreateMilestoneDto {
+  @IsString()
+  @MaxLength(160)
+  name!: string;
+
+  @IsOptional()
+  @IsString()
+  @MaxLength(2000)
+  description?: string;
+
+  @IsOptional()
+  @IsDateString()
+  startDate?: string;
+
+  @IsOptional()
+  @IsDateString()
+  dueDate?: string;
+
+  @IsOptional()
+  @IsInt()
+  @Min(0)
+  @Max(100)
+  progress?: number;
+
+  @IsOptional()
+  @IsNumber()
+  sortOrder?: number;
+}
+
+export class UpdateMilestoneDto extends PartialType(CreateMilestoneDto) {}
+
+export class CreateTaskDto {
+  @IsString()
+  @MaxLength(200)
+  title!: string;
+
+  @IsOptional()
+  @IsString()
+  @MaxLength(4000)
+  description?: string;
+
+  @IsOptional()
+  @IsString()
+  milestoneId?: string;
+
+  @IsOptional()
+  @IsString()
+  assigneeId?: string;
+
+  @IsOptional()
+  @IsIn(TASK_STATUSES)
+  status?: (typeof TASK_STATUSES)[number];
+
+  @IsOptional()
+  @IsIn(TASK_PRIORITIES)
+  priority?: (typeof TASK_PRIORITIES)[number];
+
+  @IsOptional()
+  @IsDateString()
+  startDate?: string;
+
+  @IsOptional()
+  @IsDateString()
+  dueDate?: string;
+
+  @IsOptional()
+  @IsNumber()
+  @Min(0)
+  @Max(100000)
+  estimatedHours?: number;
+
+  @IsOptional()
+  @IsNumber()
+  sortOrder?: number;
+}
+
+export class UpdateTaskDto extends PartialType(CreateTaskDto) {}
+
+export class CreateProjectMemberDto {
+  @IsString()
+  userId!: string;
+
+  @IsOptional()
+  @IsIn(MEMBER_ROLES)
+  role?: (typeof MEMBER_ROLES)[number];
+
+  @IsOptional()
+  @IsInt()
+  @Min(0)
+  @Max(100)
+  allocation?: number;
+}
+
+export class UpdateProjectMemberDto {
+  @IsOptional()
+  @IsIn(MEMBER_ROLES)
+  role?: (typeof MEMBER_ROLES)[number];
+
+  @IsOptional()
+  @IsInt()
+  @Min(0)
+  @Max(100)
+  allocation?: number;
+}
+
+export class CreateTimesheetDto {
+  @IsString()
+  userId!: string;
+
+  @IsOptional()
+  @IsString()
+  taskId?: string;
+
+  @IsDateString()
+  workDate!: string;
+
+  @IsInt()
+  @Min(1)
+  @Max(1440)
+  minutes!: number;
+
+  @IsOptional()
+  @IsString()
+  @MaxLength(1000)
+  description?: string;
+
+  @IsOptional()
+  @IsBoolean()
+  billable?: boolean;
+}
+
+export class UpdateTimesheetDto extends PartialType(CreateTimesheetDto) {}
+
+export class CreateAcceptanceDto {
+  @IsString()
+  @MaxLength(200)
+  title!: string;
+
+  @IsOptional()
+  @IsString()
+  milestoneId?: string;
+
+  @IsOptional()
+  @IsString()
+  @MaxLength(80)
+  acceptedByName?: string;
+
+  @IsOptional()
+  @IsDateString()
+  acceptedAt?: string;
+
+  @IsOptional()
+  @IsIn(ACCEPTANCE_RESULTS)
+  result?: (typeof ACCEPTANCE_RESULTS)[number];
+
+  @IsOptional()
+  @IsNumber()
+  @Min(0)
+  @Max(100)
+  score?: number;
+
+  @IsOptional()
+  @IsString()
+  @MaxLength(3000)
+  notes?: string;
+}
+
+export class UpdateAcceptanceDto extends PartialType(CreateAcceptanceDto) {}

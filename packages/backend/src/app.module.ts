@@ -1,6 +1,6 @@
 import { MiddlewareConsumer, Module, NestModule } from '@nestjs/common';
 import { ConfigModule } from '@nestjs/config';
-import { APP_GUARD } from '@nestjs/core';
+import { APP_GUARD, APP_INTERCEPTOR } from '@nestjs/core';
 
 import { PrismaModule } from './prisma/prisma.module';
 import { AuthModule } from './modules/auth/auth.module';
@@ -17,6 +17,7 @@ import { CommentsModule } from './modules/comments/comments.module';
 import { NotificationsModule } from './modules/notifications/notifications.module';
 import { DashboardModule } from './modules/dashboard/dashboard.module';
 import { BiModule } from './modules/bi/bi.module';
+import { BiCenterModule } from './modules/bi-center/bi-center.module';
 import { HrmsModule } from './modules/hrms/hrms.module';
 import { SettingsModule } from './modules/settings/settings.module';
 import { TicketsModule } from './modules/tickets/tickets.module';
@@ -44,6 +45,7 @@ import { CallModule } from './modules/call/call.module';
 import { LicenseGuard } from './modules/license/license.guard';
 import { JwtAuthGuard } from './common/guards/jwt-auth.guard';
 import { PermissionGuard } from './common/guards/permission.guard';
+import { OperationAuditInterceptor } from './common/interceptors/operation-audit.interceptor';
 import { TenantSubscriptionGuard } from './common/guards/tenant-subscription.guard';
 import { TenantMiddleware } from './common/tenant';
 
@@ -69,6 +71,7 @@ import { TenantMiddleware } from './common/tenant';
     NotificationsModule,
     DashboardModule,
     BiModule,
+    BiCenterModule,
     HrmsModule,
     CostComparisonModule,
     AnalysisModule,
@@ -108,6 +111,11 @@ import { TenantMiddleware } from './common/tenant';
     {
       provide: APP_GUARD,
       useClass: PermissionGuard,
+    },
+    {
+      // 全局操作审计：记录业务写操作、登录登出与导出下载，写入员工操作日志
+      provide: APP_INTERCEPTOR,
+      useClass: OperationAuditInterceptor,
     },
   ],
 })

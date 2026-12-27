@@ -1,5 +1,5 @@
 export const roundMoney = (value: number) => Math.round((value + Number.EPSILON) * 100) / 100;
-export const netSalary = (value: { baseSalary: number; overtime: number; bonus: number; deduction: number; leaveDeduction?: number; insurance: number; tax: number }) => roundMoney(value.baseSalary + value.overtime + value.bonus - value.deduction - (value.leaveDeduction ?? 0) - value.insurance - value.tax);
+export const netSalary = (value: { baseSalary: number; overtime: number; bonus: number; deduction: number; leaveDeduction?: number; insurance: number; tax: number }) => Math.max(0, roundMoney(value.baseSalary + value.overtime + value.bonus - value.deduction - (value.leaveDeduction ?? 0) - value.insurance - value.tax));
 export const ratingFor = (score: number) => score >= 90 ? 'A' : score >= 80 ? 'B' : score >= 70 ? 'C' : 'D';
 export function distanceMeters(lat1: number, lon1: number, lat2: number, lon2: number) {
   const radians = (value: number) => value * Math.PI / 180;

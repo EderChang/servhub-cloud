@@ -28,7 +28,7 @@ import AnnouncementComposer from './AnnouncementComposer';
 import { LEVEL_META } from './AnnouncementPanel';
 import './workbench.css';
 
-const { Title, Text } = Typography;
+const { Text } = Typography;
 
 type ReadFilter = 'all' | 'acked' | 'pending';
 
@@ -323,15 +323,7 @@ export default function AnnouncementManage() {
 
   return (
     <div className="wb-page">
-      <div style={{ display: 'flex', alignItems: 'center', gap: 12, flexWrap: 'wrap' }}>
-        <div style={{ flex: 1, minWidth: 0 }}>
-          <Title level={4} style={{ margin: 0 }}>
-            通知管理
-          </Title>
-          <Text type="secondary" style={{ fontSize: 12 }}>
-            下发通知动态、查看员工阅读与确认状态。强通知要求员工逐条确认，无法通过「全部已读」跳过。
-          </Text>
-        </div>
+      <div style={{ display: 'flex', justifyContent: 'flex-end', alignItems: 'center', gap: 12, flexWrap: 'wrap', marginBottom: 16 }}>
         <Space>
           <Button icon={<ReloadOutlined />} onClick={() => void load()}>
             刷新

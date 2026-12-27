@@ -64,10 +64,8 @@ export function attachCallWebSocketServer(options: AttachOptions): void {
       return;
     }
 
-    const accept = crypto
-      .createHash('sha1')
-      .update(key + WS_GUID)
-      .digest('base64');
+    // RFC 6455 WebSocket 握手规范强制要求 SHA-1 计算 Sec-WebSocket-Accept，仅用于协议握手校验
+    const accept = crypto.createHash('sha1').update(key + WS_GUID).digest('base64'); // NOSONAR
     socket.write(
       'HTTP/1.1 101 Switching Protocols\r\n' +
         'Upgrade: websocket\r\n' +

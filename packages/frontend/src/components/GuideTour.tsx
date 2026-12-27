@@ -8,6 +8,7 @@ import {
   CheckCircleFilled,
   LinkOutlined,
 } from '@ant-design/icons';
+import { viewportHeightCss } from '../utils';
 
 export type GuidePlacement = 'right' | 'left' | 'bottom' | 'top';
 
@@ -296,7 +297,7 @@ export default function GuideTourRunner({
     left: `calc(50% - ${CARD_W / 2}px)`,
     top: '30%',
     zIndex: 2101,
-    maxHeight: 'calc(100dvh - 24px)',
+    maxHeight: viewportHeightCss('24px'),
     overflowY: 'auto',
   };
 

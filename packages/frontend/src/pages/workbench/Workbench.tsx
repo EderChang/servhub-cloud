@@ -321,7 +321,7 @@ export default function Workbench() {
               <StatCard
                 title="本月出勤率"
                 value={attendanceRate != null ? attendanceRate : '—'}
-                suffix={attendanceRate != null ? '%' : ''}
+                suffix={attendanceRate != null ? '%' : undefined}
                 loading={attendanceLoading || (loading && !attendance)}
                 trend={lateDays > 0 ? `迟到 ${lateDays} 天` : '无迟到'}
               />
@@ -386,7 +386,7 @@ export default function Workbench() {
             ),
           },
           {
-            id: 'week', label: '本周班表', col: 0, span: 4, y: 788, h: 270,
+            id: 'week', label: '我的班表', col: 0, span: 4, y: 788, h: 270,
             node: (
               <WeekSchedulePanel
                 items={hr?.week ?? []}

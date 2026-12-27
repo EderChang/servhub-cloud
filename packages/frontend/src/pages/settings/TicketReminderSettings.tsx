@@ -42,6 +42,7 @@ import {
 import type { Team } from '@shared/types';
 import ServhubSelect from '../../components/ServhubSelect';
 import { UploadTaskList, useUploadTasks } from '../../components/UploadProgress';
+import HelpTip from '../../components/HelpTip';
 
 const { Text, Title } = Typography;
 
@@ -217,27 +218,29 @@ export default function TicketReminderSettings() {
     }
   };
 
-  const uploadSound: UploadProps['customRequest'] = async ({ file, onSuccess, onError }) => {
-    const selected = file as File;
-    if (!selected.type.startsWith('audio/')) {
-      message.error('请选择音频文件');
-      onError?.(new Error('请选择音频文件'));
-      return;
-    }
-    setUploading(true);
-    const attachment = await uploads.start(
-      { name: selected.name, size: selected.size, scope: 'ticket-reminder-sound' },
-      ({ signal, onProgress }) =>
-        attachmentsApi.upload(selected, 'TicketReminderSound', 'shared', { signal, onProgress }),
-    );
-    setUploading(false);
-    if (!attachment) {
-      onError?.(new Error('提醒声音上传未完成'));
-      return;
-    }
-    form.setFieldValue('soundAttachmentId', attachment.id);
-    message.success('提醒声音已上传');
-    onSuccess?.(attachment);
+  const uploadSound: UploadProps['customRequest'] = ({ file, onSuccess, onError }) => {
+    void (async () => {
+      const selected = file as File;
+      if (!selected.type.startsWith('audio/')) {
+        message.error('请选择音频文件');
+        onError?.(new Error('请选择音频文件'));
+        return;
+      }
+      setUploading(true);
+      const attachment = await uploads.start(
+        { name: selected.name, size: selected.size, scope: 'ticket-reminder-sound' },
+        ({ signal, onProgress }) =>
+          attachmentsApi.upload(selected, 'TicketReminderSound', 'shared', { signal, onProgress }),
+      );
+      setUploading(false);
+      if (!attachment) {
+        onError?.(new Error('提醒声音上传未完成'));
+        return;
+      }
+      form.setFieldValue('soundAttachmentId', attachment.id);
+      message.success('提醒声音已上传');
+      onSuccess?.(attachment);
+    })();
   };
 
   const teamOptions = useMemo(
@@ -266,19 +269,15 @@ export default function TicketReminderSettings() {
         }}
       >
         <div>
-          <Title level={5} style={{ margin: 0 }}>提醒规则</Title>
-          <Text type="secondary">可提醒所有新工单，也可仅提醒满足字段条件的新工单。</Text>
+          <Title level={5} style={{ margin: 0, display: 'inline-flex', alignItems: 'center' }}>
+            提醒规则
+            <HelpTip title="可提醒所有新工单，也可仅提醒满足字段条件的新工单。通知会保留在通知中心；多个新通知会自动堆叠，不会互相遮挡。" />
+          </Title>
         </div>
         <Button type="primary" icon={<PlusOutlined />} onClick={openCreate}>
           新建规则
         </Button>
       </div>
-      <Alert
-        showIcon
-        type="info"
-        message="通知会保留在通知中心；多个新通知会自动堆叠，不会互相遮挡。"
-        style={{ marginBottom: 12 }}
-      />
       <Table
         rowKey="id"
         loading={loading}
@@ -384,13 +383,10 @@ export default function TicketReminderSettings() {
       <Card size="small" style={{ marginBottom: 12 }}>
         <div style={{ display: 'flex', alignItems: 'center', gap: 12, flexWrap: 'wrap' }}>
           <div style={{ minWidth: 260 }}>
-            <Text strong>提醒弹窗显示</Text>
-            <div>
-              <Text type="secondary" style={{ fontSize: 12 }}>
-                工单提醒弹窗默认持久显示，需人工点「知道了」才关闭；也可以改成浮动几秒后自动消失。
-                其它站内通知始终持久显示。
-              </Text>
-            </div>
+            <Space size={4}>
+              <Text strong>提醒弹窗显示</Text>
+              <HelpTip title="工单提醒弹窗默认持久显示，需人工点「知道了」才关闭；也可以改成浮动几秒后自动消失。其它站内通知始终持久显示。" />
+            </Space>
           </div>
           <Space style={{ marginLeft: 'auto' }} wrap>
             <Radio.Group
@@ -628,11 +624,10 @@ export default function TicketReminderSettings() {
               </Form.List>
             </>
           ) : (
-            <Alert
-              showIcon
-              type="success"
-              message="每次新建工单成功后只触发一次提醒，后续编辑不会重复触发。"
-            />
+            <Space size={4} style={{ marginBottom: 8 }}>
+              <Text type="secondary" style={{ fontSize: 13 }}>新工单创建时触发</Text>
+              <HelpTip title="每次新建工单成功后只触发一次提醒，后续编辑不会重复触发。" />
+            </Space>
           )}
 
           <Space size={16} wrap style={{ marginTop: 20, marginBottom: 8 }}>

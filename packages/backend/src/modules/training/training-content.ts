@@ -1,6 +1,6 @@
 /**
  * 培训学院内置内容（初始化种子数据）
- * 业务文案面向 BPO 客服真实场景；上线后可在管理端继续维护，
+ * 业务文案面向项目交付真实场景；上线后可在管理端继续维护，
  * 本文件仅作为首次部署的基础内容底座。
  */
 
@@ -33,29 +33,29 @@ const h = (heading: string, ...paras: string[]) =>
 export const SEED_COURSES: SeedCourse[] = [
   {
     slug: 'cs-101',
-    title: '客服职业认知与服务礼仪',
-    summary: '从职业价值、行业全景到声音礼仪与正面表达，帮助新人建立专业服务形象，是进入客服岗位的第一门必修课。',
+    title: '项目成员职业认知与服务礼仪',
+    summary: '从职业价值、行业全景到声音礼仪与正面表达，帮助新人建立专业服务形象，是进入项目岗位的第一门必修课。',
     category: '基础必修',
     level: 1,
     skills: ['沟通表达'],
-    objectives: ['理解客服岗位的职业价值与发展路径', '掌握声音礼仪三要素', '能用正面表达替换常见服务禁语'],
-    icon: '🎧',
+    objectives: ['理解项目岗位的职业价值与发展路径', '掌握声音礼仪三要素', '能用正面表达替换常见服务禁语'],
+    icon: 'headset',
     color: '#1677ff',
     lessons: [
       {
         slug: 'cs-101-01',
-        title: '客服的价值与职业发展路径',
-        summary: '客服不是"接电话的"，而是企业与客户之间的信任枢纽。',
+        title: '项目成员的价值与职业发展路径',
+        summary: '项目成员不是"接电话的"，而是企业与客户之间的信任枢纽。',
         kind: 'video',
         durationMin: 12,
         xpReward: 20,
         content: h(
-          '为什么客服很重要',
-          '客服是客户接触企业的"第一人"与"最后一人"。一次好的服务能挽回流失客户，一次糟糕的服务可能直接引发投诉升级。对 BPO 项目而言，客服质量直接决定续约率。',
-          '客服的核心价值：解决问题、传递温度、反馈情报。一线发现的共性问题往往是最宝贵的产品改进线索。',
+          '为什么项目成员很重要',
+          '项目成员是客户接触企业的"第一人"与"最后一人"。一次好的服务能挽回流失客户，一次糟糕的服务可能直接引发投诉升级。对 BPO 项目而言，项目交付质量直接决定续约率。',
+          '项目成员的核心价值：解决问题、传递温度、反馈情报。一线发现的共性问题往往是最宝贵的产品改进线索。',
         ) + h(
           '职业发展路径',
-          '典型路径：客服专员 → 资深客服 → 组长/质检 → 培训导师/运营 → 客户成功/客服总监。每一步的能力要求都会写在《培训学院》的分级课程里，跟着学即可。',
+          '典型路径：项目专员 → 资深成员 → 组长/质检 → 培训导师/运营 → 客户成功/项目总监。每一步的能力要求都会写在《培训学院》的分级课程里，跟着学即可。',
         ),
       },
       {
@@ -67,7 +67,7 @@ export const SEED_COURSES: SeedCourse[] = [
         xpReward: 20,
         content: h(
           'BPO 行业全景',
-          'BPO（业务流程外包）指企业把客服、售后、营销等非核心流程委托给专业服务商。常见项目类型包括：电商售前售后、金融催收、技术支持、政务热线等。',
+          'BPO（业务流程外包）指企业把服务、售后、营销等非核心流程委托给专业服务商。常见项目类型包括：电商售前售后、金融催收、技术支持、政务热线等。',
           '不同项目的考核侧重不同：电商看首解率与响应速度，金融看合规，技术支持看一次解决率。入职后请先弄清自己项目的主考核指标。',
         ) + h(
           '典型服务场景',
@@ -112,7 +112,7 @@ export const SEED_COURSES: SeedCourse[] = [
         kind: 'quiz',
         durationMin: 8,
         xpReward: 25,
-        content: h('随堂测说明', '本课时为随堂测验入口，请前往「在线练习」按课程《客服职业认知与服务礼仪》筛选题目作答，正确率达 80% 以上即视为通过。'),
+        content: h('随堂测说明', '本课时为随堂测验入口，请前往「在线练习」按课程《项目成员职业认知与服务礼仪》筛选题目作答，正确率达 80% 以上即视为通过。'),
       },
     ],
   },
@@ -124,7 +124,7 @@ export const SEED_COURSES: SeedCourse[] = [
     level: 1,
     skills: ['沟通表达'],
     objectives: ['掌握开场三句话标准', '学会复述确认技巧', '能区分开放式与封闭式提问'],
-    icon: '💬',
+    icon: 'chat',
     color: '#1677ff',
     lessons: [
       {
@@ -136,7 +136,7 @@ export const SEED_COURSES: SeedCourse[] = [
         xpReward: 30,
         content: h(
           '开场三句话',
-          '第一句问候："您好，很高兴为您服务。"<br/>第二句报身份："我是客策 ServHub 的客服，工号 8001。"<br/>第三句问需求："请问有什么可以帮您？"',
+          '第一句问候："您好，很高兴为您服务。"<br/>第二句报身份："我是客策 ServHub 的项目成员，工号 8001。"<br/>第三句问需求："请问有什么可以帮您？"',
           '报身份既便于客户核实，也带来专业感。三句话要在 10 秒内完成，拖沓的开场会放大客户等待的负面情绪。',
         ),
       },
@@ -200,7 +200,7 @@ export const SEED_COURSES: SeedCourse[] = [
     level: 1,
     skills: ['流程规范'],
     objectives: ['掌握工单全生命周期', '能独立判定工单优先级', '理解"假闭环"的危害'],
-    icon: '🎫',
+    icon: 'ticket',
     color: '#52c41a',
     lessons: [
       {
@@ -267,7 +267,7 @@ export const SEED_COURSES: SeedCourse[] = [
     level: 2,
     skills: ['沟通表达'],
     objectives: ['掌握三层提问法', '能把模糊需求拆解为可执行步骤'],
-    icon: '🔍',
+    icon: 'search',
     color: '#722ed1',
     lessons: [
       {
@@ -328,7 +328,7 @@ export const SEED_COURSES: SeedCourse[] = [
     level: 2,
     skills: ['情绪管理'],
     objectives: ['识别情绪失控前兆', '掌握共情三板斧', '学会高压对话降温'],
-    icon: '🧯',
+    icon: 'safety',
     color: '#fa8c16',
     lessons: [
       {
@@ -388,7 +388,7 @@ export const SEED_COURSES: SeedCourse[] = [
     level: 2,
     skills: ['应急处置'],
     objectives: ['掌握 LAST 法则', '能识别高危升级信号', '学会给出"确定感"'],
-    icon: '🛡️',
+    icon: 'safety',
     color: '#f5222d',
     lessons: [
       {
@@ -451,7 +451,7 @@ export const SEED_COURSES: SeedCourse[] = [
     level: 3,
     skills: ['流程规范', '产品知识'],
     objectives: ['掌握退换货时效管理', '理解回访与二次关怀设计'],
-    icon: '📦',
+    icon: 'gift',
     color: '#13c2c2',
     lessons: [
       {
@@ -504,7 +504,7 @@ export const SEED_COURSES: SeedCourse[] = [
     level: 3,
     skills: ['产品知识'],
     objectives: ['掌握知识库结构设计', '能组织话术萃取工作坊'],
-    icon: '📖',
+    icon: 'book',
     color: '#2f54eb',
     lessons: [
       {
@@ -547,13 +547,13 @@ export const SEED_COURSES: SeedCourse[] = [
   },
   {
     slug: 'cs-401',
-    title: '客服数据分析与团队管理',
+    title: '项目数据分析与团队管理',
     summary: '读懂首解率、满意度与人力成本，用数据驱动排班与改进，掌握绩效面谈与团队改进计划方法。',
     category: '专家精选',
     level: 4,
     skills: ['流程规范'],
     objectives: ['读懂核心服务指标', '掌握绩效面谈方法'],
-    icon: '📊',
+    icon: 'chart',
     color: '#eb2f96',
     lessons: [
       {
@@ -603,7 +603,7 @@ export const SEED_COURSES: SeedCourse[] = [
     level: 4,
     skills: ['沟通表达'],
     objectives: ['能绘制客户旅程地图', '理解峰终定律并应用于服务设计'],
-    icon: '✨',
+    icon: 'star',
     color: '#faad14',
     lessons: [
       {
@@ -651,10 +651,10 @@ export const SEED_SKILLS = ['沟通表达', '产品知识', '流程规范', '情
 
 /** 经验等级 */
 export const XP_LEVELS = [
-  { level: 1, name: '见习客服', min: 0 },
-  { level: 2, name: '正式客服', min: 100 },
-  { level: 3, name: '资深客服', min: 300 },
-  { level: 4, name: '客服组长', min: 600 },
+  { level: 1, name: '见习成员', min: 0 },
+  { level: 2, name: '正式成员', min: 100 },
+  { level: 3, name: '资深成员', min: 300 },
+  { level: 4, name: '项目组长', min: 600 },
   { level: 5, name: '培训导师', min: 1000 },
   { level: 6, name: '首席服务官', min: 1600 },
 ];
@@ -696,11 +696,11 @@ export interface SeedQuestion {
 /** 34 题基础题库（approved 直接可用） */
 export const SEED_QUESTIONS: SeedQuestion[] = [
   { type: 'single', stem: '接听客户来电时，规范的开场方式是：', options: [{ key: 'A', text: '直接问"什么事？"，提高效率' }, { key: 'B', text: '先报出企业/项目名称与工号，再询问客户需求' }, { key: 'C', text: '等客户先开口，避免打断' }, { key: 'D', text: '先寒暄天气拉近距离' }], answer: 'B', explanation: '标准开场三要素：问候、报身份（企业+工号）、询问需求，既专业又便于客户核实身份。', difficulty: 1, skillTag: '沟通表达' },
-  { type: 'single', stem: '客户表达诉求含糊不清时，客服首先应该：', options: [{ key: 'A', text: '按自己的理解直接处理' }, { key: 'B', text: '请客户"说重点"' }, { key: 'C', text: '复述自己的理解并向客户确认' }, { key: 'D', text: '转接给其他同事' }], answer: 'C', explanation: '复述确认（Paraphrasing）能让客户感到被倾听，同时确保信息理解一致，是沟通基本功。', difficulty: 1, skillTag: '沟通表达' },
+  { type: 'single', stem: '客户表达诉求含糊不清时，成员首先应该：', options: [{ key: 'A', text: '按自己的理解直接处理' }, { key: 'B', text: '请客户"说重点"' }, { key: 'C', text: '复述自己的理解并向客户确认' }, { key: 'D', text: '转接给其他同事' }], answer: 'C', explanation: '复述确认（Paraphrasing）能让客户感到被倾听，同时确保信息理解一致，是沟通基本功。', difficulty: 1, skillTag: '沟通表达' },
   { type: 'single', stem: '"这不归我管，你问别人去"属于服务禁语，更恰当的正面表达是：', options: [{ key: 'A', text: '这件事我帮您转到对应的同事那里，请稍等' }, { key: 'B', text: '我不管这块业务' }, { key: 'C', text: '你打错电话了' }, { key: 'D', text: '谁受理的你找谁' }], answer: 'A', explanation: '正面表达 = 给出下一步动作 + 表达协助意愿，即使无法直接解决也要"接住"客户。', difficulty: 1, skillTag: '沟通表达' },
   { type: 'single', stem: '服务结束时的规范结束语应包含：', options: [{ key: 'A', text: '请求客户给五星好评' }, { key: 'B', text: '确认事项是否解决 + 感谢来电 + 欢迎再次咨询' }, { key: 'C', text: '直接挂断节省时长' }, { key: 'D', text: '提醒客户不要重复来电' }], answer: 'B', explanation: '结束语三要素：确认闭环、感谢、欢迎再次咨询，让服务有温度地收尾。', difficulty: 1, skillTag: '沟通表达' },
-  { type: 'single', stem: '以下工单中，应判定为 P1（最高优先级）的是：', options: [{ key: 'A', text: '客户咨询发票抬头修改' }, { key: 'B', text: '客户反馈产品页面无法访问，影响其线上营业' }, { key: 'C', text: '客户催促物流，要求今日送达' }, { key: 'D', text: '客户建议增加夜间客服' }], answer: 'B', explanation: 'P1 判定标准：影响客户核心业务运行、涉及资金/安全/大面积故障，需立即响应。', difficulty: 1, skillTag: '流程规范' },
-  { type: 'single', stem: '客服工单可以执行"关闭"操作的前提是：', options: [{ key: 'A', text: '处理人自己认为已解决' }, { key: 'B', text: '客户明确确认问题已解决或超时无异议' }, { key: 'C', text: '工单创建满 24 小时' }, { key: 'D', text: '主管口头同意' }], answer: 'B', explanation: '工单关闭必须以客户确认为准，未经确认不得关闭，避免"假闭环"。', difficulty: 1, skillTag: '流程规范' },
+  { type: 'single', stem: '以下工单中，应判定为 P1（最高优先级）的是：', options: [{ key: 'A', text: '客户咨询发票抬头修改' }, { key: 'B', text: '客户反馈产品页面无法访问，影响其线上营业' }, { key: 'C', text: '客户催促物流，要求今日送达' }, { key: 'D', text: '客户建议增加夜间服务' }], answer: 'B', explanation: 'P1 判定标准：影响客户核心业务运行、涉及资金/安全/大面积故障，需立即响应。', difficulty: 1, skillTag: '流程规范' },
+  { type: 'single', stem: '项目工单可以执行"关闭"操作的前提是：', options: [{ key: 'A', text: '处理人自己认为已解决' }, { key: 'B', text: '客户明确确认问题已解决或超时无异议' }, { key: 'C', text: '工单创建满 24 小时' }, { key: 'D', text: '主管口头同意' }], answer: 'B', explanation: '工单关闭必须以客户确认为准，未经确认不得关闭，避免"假闭环"。', difficulty: 1, skillTag: '流程规范' },
   { type: 'single', stem: '关于来电转接，下列做法正确的是：', options: [{ key: 'A', text: '直接盲转，节省时间' }, { key: 'B', text: '先向客户说明转接原因与接手人，并同步工单摘要后再转' }, { key: 'C', text: '让客户自己重新拨打' }, { key: 'D', text: '挂断后由同事回拨' }], answer: 'B', explanation: '规范转接 = 说明原因 + 同步上下文，避免客户重复陈述，降低服务断点。', difficulty: 1, skillTag: '流程规范' },
   { type: 'single', stem: '客户购买的商品已签收 5 天，申请"七天无理由退货"，以下说法正确的是：', options: [{ key: 'A', text: '已签收不能退' }, { key: 'B', text: '商品完好且不影响二次销售的，支持七天无理由退货' }, { key: 'C', text: '需要提供质量问题证明才能退' }, { key: 'D', text: '只能换货不能退货' }], answer: 'B', explanation: '七天无理由的核心条件：签收后 7 日内 + 商品完好不影响二次销售；特殊品类除外需提前告知。', difficulty: 1, skillTag: '产品知识' },
   { type: 'single', stem: '关于运费险，正确的是：', options: [{ key: 'A', text: '退货成功后运费险自动理赔到付款账户' }, { key: 'B', text: '所有商品都自带运费险' }, { key: 'C', text: '运费险赔付金额固定为 10 元' }, { key: 'D', text: '超过 90 天理赔有效期仍可赔付' }], answer: 'A', explanation: '退货成功后运费险自动理赔至原支付账户；不同保单额度与有效期不同，需按保单条款答复。', difficulty: 1, skillTag: '产品知识' },
@@ -710,19 +710,19 @@ export const SEED_QUESTIONS: SeedQuestion[] = [
   { type: 'single', stem: '投诉处理 LAST 法则中，四个字母依次代表：', options: [{ key: 'A', text: 'Listen 倾听 / Apologize 致歉 / Solve 解决 / Thank 感谢' }, { key: 'B', text: 'Look 观查 / Ask 提问 / Say 表达 / Tell 告知' }, { key: 'C', text: 'Limit 限制 / Action 行动 / Support 支持 / Track 跟踪' }, { key: 'D', text: 'Listen 倾听 / Argue 争辩 / Solve 解决 / Track 跟踪' }], answer: 'A', explanation: 'LAST：倾听 → 致歉 → 解决 → 感谢，是投诉处理的通用框架。', difficulty: 2, skillTag: '应急处置' },
   { type: 'single', stem: '以下哪句是恰当的共情表达？', options: [{ key: 'A', text: '"这真的很常见，很多人都遇到过"' }, { key: 'B', text: '"遇到这种情况，确实会让人生气，我来帮您处理"' }, { key: 'C', text: '"您先别激动，激动解决不了问题"' }, { key: 'D', text: '"按规定就是这样的"' }], answer: 'B', explanation: '共情 = 命名对方感受 + 表达帮助意愿；"别激动""很常见"会否定或淡化客户感受。', difficulty: 2, skillTag: '情绪管理' },
   { type: 'single', stem: '【情景】客户情绪激动，反复要求"让你们领导接电话"。更妥当的做法是：', options: [{ key: 'A', text: '直接转接领导，让领导处理' }, { key: 'B', text: '先表达重视并了解核心诉求，告知升级通道与时限，同时同步主管介入' }, { key: 'C', text: '拒绝并告知领导不会接客户电话' }, { key: 'D', text: '假装转接后自己继续接听' }], answer: 'B', explanation: '既要给客户"被重视"的升级出口，也要先收集诉求信息；盲目转接会把矛盾上移。', difficulty: 2, skillTag: '应急处置' },
-  { type: 'single', stem: '客户在通话中表示"再不解决就打 12315 / 发视频曝光"，客服应：', options: [{ key: 'A', text: '当作没听见，继续正常流程' }, { key: 'B', text: '安抚后在工单中如实标注升级风险，并按高危工单流程上报' }, { key: 'C', text: '威胁客户这样做对他没好处' }, { key: 'D', text: '直接挂断避免被录音' }], answer: 'B', explanation: '升级风险信号必须如实记录并触发高危流程，隐瞒不报是重大流程违规。', difficulty: 2, skillTag: '流程规范' },
+  { type: 'single', stem: '客户在通话中表示"再不解决就打 12315 / 发视频曝光"，成员应：', options: [{ key: 'A', text: '当作没听见，继续正常流程' }, { key: 'B', text: '安抚后在工单中如实标注升级风险，并按高危工单流程上报' }, { key: 'C', text: '威胁客户这样做对他没好处' }, { key: 'D', text: '直接挂断避免被录音' }], answer: 'B', explanation: '升级风险信号必须如实记录并触发高危流程，隐瞒不报是重大流程违规。', difficulty: 2, skillTag: '流程规范' },
   { type: 'single', stem: '电话中客户长时间沉默，较好的处理方式是：', options: [{ key: 'A', text: '立即挂断' }, { key: 'B', text: '耐心等待 3-5 秒后温和询问："请问您还有什么顾虑，或者需要我补充什么信息吗？"' }, { key: 'C', text: '不停说话填充沉默' }, { key: 'D', text: '转接其他同事' }], answer: 'B', explanation: '沉默常代表犹豫或有顾虑，主动邀请表达比填充沉默更有效。', difficulty: 2, skillTag: '沟通表达' },
   { type: 'single', stem: '以下哪种信号提示客户情绪已接近失控临界点？', options: [{ key: 'A', text: '语速变慢，开始叹气' }, { key: 'B', text: '出现"再说一遍""我最后说一次"等重复强调，或开始翻旧账' }, { key: 'C', text: '客户主动询问处理进度' }, { key: 'D', text: '客户语气平稳地提出新问题' }], answer: 'B', explanation: '重复强调、翻旧账、声调陡升是失控前兆，应立即升级安抚并放缓节奏。', difficulty: 2, skillTag: '情绪管理' },
   { type: 'single', stem: '【情景】客户一周内第三次来电催同一张工单，开场就说"别再让我重复一遍了！"。最佳开场是：', options: [{ key: 'A', text: '"抱歉让您再次来电，我已经看过您前面的记录，是关于物流异常的催单，对吗？"' }, { key: 'B', text: '"您把单号再说一遍。"' }, { key: 'C', text: '"这次一定给您解决，您放心。"' }, { key: 'D', text: '"系统里都有记录，不用重复的。"' }], answer: 'A', explanation: '重复来电客户最反感"重新陈述"；主动同步已有记录 = 展示已跟进 + 节省客户时间。', difficulty: 2, skillTag: '沟通表达' },
-  { type: 'single', stem: '"峰终定律"对客服的启示是：', options: [{ key: 'A', text: '服务过程的每分钟都必须完美' }, { key: 'B', text: '客户对服务的记忆取决于峰值时刻与结束时刻的体验' }, { key: 'C', text: '开场最重要，结尾可以省略' }, { key: 'D', text: '只需在客户投诉时才需要努力' }], answer: 'B', explanation: '峰终定律：记忆由峰值与终值决定。设计好"问题解决瞬间"和"结束收尾"能大幅提升满意度。', difficulty: 2, skillTag: '沟通表达' },
+  { type: 'single', stem: '"峰终定律"对成员服务的启示是：', options: [{ key: 'A', text: '服务过程的每分钟都必须完美' }, { key: 'B', text: '客户对服务的记忆取决于峰值时刻与结束时刻的体验' }, { key: 'C', text: '开场最重要，结尾可以省略' }, { key: 'D', text: '只需在客户投诉时才需要努力' }], answer: 'B', explanation: '峰终定律：记忆由峰值与终值决定。设计好"问题解决瞬间"和"结束收尾"能大幅提升满意度。', difficulty: 2, skillTag: '沟通表达' },
   { type: 'single', stem: '【情景】68 岁的阿姨反复说"我学不会这个APP，你们太复杂了"。更妥当的回应是：', options: [{ key: 'A', text: '"很简单的，您多试几次就会了"' }, { key: 'B', text: '"阿姨，我一步一步带您操作，现在屏幕最下面有一排字，您看到"我的"两个字了吗？"' }, { key: 'C', text: '"让家里年轻人帮您弄一下。"' }, { key: 'D', text: '"建议您去线下营业厅办理。"' }], answer: 'B', explanation: '对年长客户：放慢节奏、一次一个指令、用具象指位（"最下面一排"）代替抽象菜单名。', difficulty: 2, skillTag: '沟通表达' },
   { type: 'single', stem: '"首解率（First Contact Resolution）"的准确定义是：', options: [{ key: 'A', text: '首次响应用户来电的比例' }, { key: 'B', text: '客户首次进线即解决问题的比例' }, { key: 'C', text: '首次通话时长内挂机的比例' }, { key: 'D', text: '一次工单闭环的比例' }], answer: 'B', explanation: '首解率 = 客户第一次进线就得到解决的比例，是效率与体验的核心指标，与重复来电率负相关。', difficulty: 3, skillTag: '流程规范' },
   { type: 'single', stem: 'NPS（净推荐值）的计算方法是：', options: [{ key: 'A', text: '推荐者比例 − 贬损者比例' }, { key: 'B', text: '满意度评分的平均值' }, { key: 'C', text: '好评数 ÷ 总评价数' }, { key: 'D', text: '复购客户占比' }], answer: 'A', explanation: 'NPS = 推荐者(9-10分)占比 − 贬损者(0-6分)占比；7-8 分为被动者不计入公式。', difficulty: 3, skillTag: '流程规范' },
-  { type: 'single', stem: '以下哪种情况应立即识别为"高危工单"并升级？', options: [{ key: 'A', text: '客户咨询会员积分规则' }, { key: 'B', text: '客户提及媒体曝光、群体投诉、人身伤害或大额资金损失' }, { key: 'C', text: '客户催促物流' }, { key: 'D', text: '客户要求更换客服' }], answer: 'B', explanation: '涉媒、涉众、涉人身安全、涉大额资金是高危四要素，须立即按升级路径上报。', difficulty: 3, skillTag: '应急处置' },
+  { type: 'single', stem: '以下哪种情况应立即识别为"高危工单"并升级？', options: [{ key: 'A', text: '客户咨询会员积分规则' }, { key: 'B', text: '客户提及媒体曝光、群体投诉、人身伤害或大额资金损失' }, { key: 'C', text: '客户催促物流' }, { key: 'D', text: '客户要求更换对接成员' }], answer: 'B', explanation: '涉媒、涉众、涉人身安全、涉大额资金是高危四要素，须立即按升级路径上报。', difficulty: 3, skillTag: '应急处置' },
   { type: 'single', stem: '【情景】大客户在续约谈判中说："今年投诉率不降反升，服务没提升还涨价，说得过去吗？"作为客户经理，最佳回应是：', options: [{ key: 'A', text: '"投诉率受大环境影响，不全是我们的问题"' }, { key: 'B', text: '"您反馈的数据我记下了，这确实是我们去年的短板，今天带来的改进方案里，投诉类工单已纳入 SLA 考核"' }, { key: 'C', text: '"各家的投诉率其实都差不多"' }, { key: 'D', text: '"那您觉得多少价格合适？"' }], answer: 'B', explanation: '先认领问题（不甩锅），再给出可验证的改进承诺（SLA），把谈判拉回价值而非价格。', difficulty: 3, skillTag: '沟通表达' },
   { type: 'single', stem: '下列哪种情形应当转接"专家坐席"而不是继续自行处理？', options: [{ key: 'A', text: '客户咨询常规退换货流程' }, { key: 'B', text: '涉及法务条款解读、重大赔付方案或跨部门复杂协查且超出授权范围' }, { key: 'C', text: '客户询问营业时间' }, { key: 'D', text: '客户修改收货地址' }], answer: 'B', explanation: '超出一线授权与专业边界（法务、重大赔付、复杂协查）时应及时转接专家，避免错误承诺。', difficulty: 3, skillTag: '流程规范' },
   { type: 'single', stem: '【情景】客户在电话中表示"我已经约了电视台的记者，明天就曝光你们"。除了安抚，流程上首先应：', options: [{ key: 'A', text: '答应客户任何条件换取撤诉' }, { key: 'B', text: '立即按涉媒高危流程上报主管与公关接口，同时记录关键事实' }, { key: 'C', text: '建议客户先不要找媒体，等我们慢慢处理' }, { key: 'D', text: '把电话转给领导后不再跟进' }], answer: 'B', explanation: '涉媒事件时间敏感：第一时间上报触发应急机制，同时持续跟进解决客户核心诉求。', difficulty: 3, skillTag: '应急处置' },
-  { type: 'single', stem: '关于团队知识库运营，正确的做法是：', options: [{ key: 'A', text: '知识库由专人负责，一线客服无权反馈' }, { key: 'B', text: '一线发现话术缺陷或新问题时应及时提交更新建议，形成日清机制' }, { key: 'C', text: '知识库内容越多越好，不需要审核' }, { key: 'D', text: '只在季度考核时更新一次' }], answer: 'B', explanation: '知识库是活的：一线是缺陷的第一发现人，"发现—提交—审核—发布"要形成日清闭环。', difficulty: 3, skillTag: '产品知识' },
+  { type: 'single', stem: '关于团队知识库运营，正确的做法是：', options: [{ key: 'A', text: '知识库由专人负责，一线成员无权反馈' }, { key: 'B', text: '一线发现话术缺陷或新问题时应及时提交更新建议，形成日清机制' }, { key: 'C', text: '知识库内容越多越好，不需要审核' }, { key: 'D', text: '只在季度考核时更新一次' }], answer: 'B', explanation: '知识库是活的：一线是缺陷的第一发现人，"发现—提交—审核—发布"要形成日清闭环。', difficulty: 3, skillTag: '产品知识' },
   { type: 'judge', stem: '客户情绪激动时，应当先让客户把话说完，再做简短共情回应，而不是急于解释。', options: [], answer: '对', explanation: '先处理情绪再处理事情，让客户说完是降温的第一步。', difficulty: 1, skillTag: '情绪管理' },
   { type: 'judge', stem: '客户要求让领导接电话时，应立即转接给主管处理。', options: [], answer: '错', explanation: '应先表达重视并了解核心诉求，告知升级通道与时限，再同步主管介入；盲目转接会把矛盾上移。', difficulty: 2, skillTag: '应急处置' },
   { type: 'judge', stem: '工单摘要只需要写"客户来电咨询"即可，详情客户会自己再说一遍。', options: [], answer: '错', explanation: '摘要 = 客户身份 + 事件 + 诉求，模糊摘要会让后续接手人无法跟进，是无效流转的第一大原因。', difficulty: 1, skillTag: '流程规范' },
@@ -921,7 +921,7 @@ export const SEED_SCENARIOS: SeedScenario[] = [
         options: [
           { text: '查到了，包裹已到达本地网点，但分拣异常滞留了一天。我马上为您提交催派工单，标注"时效紧急"。', score: 10, feedback: '查出根因（分拣异常）+ 立即行动（催派 + 标注），诊断到位。' },
           { text: '系统就显示在运输中，我也看不到更多了。', score: 2, feedback: '把系统局限当挡箭牌，客户只会更愤怒。' },
-          { text: '应该马上就到了，您再等一天。', score: 4, feedback: '"应该"是大促客服禁语，客户要的是确定。' },
+          { text: '应该马上就到了，您再等一天。', score: 4, feedback: '"应该"是大促服务禁语，客户要的是确定。' },
         ],
       },
       {
@@ -956,7 +956,7 @@ export const SEED_SCENARIOS: SeedScenario[] = [
     stages: [
       {
         name: '接待开场', goal: '不回避价格，先探真实关切',
-        customer: '我们采购你家的客服外包，今年报价涨 15%？这个幅度我不能接受。',
+        customer: '我们采购你家的服务外包，今年报价涨 15%？这个幅度我不能接受。',
         options: [
           { text: '陈总，理解您对成本的关注。方便说说您最在意的是价格本身，还是涨价对应的服务价值吗？', score: 10, feedback: '先接住情绪，再用提问拆解"涨价"背后的真实关切。' },
           { text: '全行业都涨价了，我们也没办法。', score: 2, feedback: '"行业如此"是最无力的开场，只会激化对立。' },
@@ -1022,7 +1022,7 @@ export const SEED_SCENARIOS: SeedScenario[] = [
       },
       {
         name: '倾听共情', goal: '接住对"标准话术"的不满',
-        customer: '延迟就算了，客服还一直说"请耐心等待"，我等的是耐心吗？我等的是货！',
+        customer: '延迟就算了，项目成员还一直说"请耐心等待"，我等的是耐心吗？我等的是货！',
         options: [
           { text: '您说得对，"耐心等待"不该是唯一的答复。我直接给您查到仓库级的进度和预计送达日。', score: 10, feedback: '承认话术问题 + 立即升级信息颗粒度，回应精准。' },
           { text: '抱歉，这是标准话术，我们也是照着说的。', score: 2, feedback: '把责任推给"标准话术"，坐实了不走心。' },

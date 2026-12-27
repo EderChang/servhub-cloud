@@ -5,6 +5,7 @@ import { TrainingVideoService, type VideoConfig } from './training-video.service
 import { ensureBadgeCatalog } from './training-seed.service';
 import { ApprovalService } from '../approval/approval.service';
 import type { AuthenticatedUser } from '../../common/decorators/current-user.decorator';
+import { sanitizeRichHtml } from '../../common/security/rich-html';
 
 /** 培训学院首页横幅背景图的设置键 */
 const HOME_BANNER_KEY = 'training.home.banner';
@@ -218,7 +219,7 @@ export class TrainingAdminService {
       category: body.category ?? '基础必修',
       level: body.level ?? 1,
       skills: toJsonString(body.skills ?? []),
-      icon: body.icon || '📚',
+      icon: body.icon || 'book',
       color: body.color || '#1677ff',
       coverAttachmentId: body.coverAttachmentId || null,
       coverCrop: body.coverCrop ? toJsonString(body.coverCrop) : null,
@@ -479,7 +480,7 @@ export class TrainingAdminService {
         courseId: body.courseId,
         title: body.title.trim(),
         summary: body.summary ?? '',
-        content: body.content ?? '',
+        content: sanitizeRichHtml(body.content ?? ''),
         kind: body.kind ?? 'reading',
         videoSource: source,
         videoUrl: url,
@@ -520,7 +521,7 @@ export class TrainingAdminService {
         level: body.level ?? 1,
         skills: toJsonString(['产品知识']),
         objectives: toJsonString(['掌握知识库文档中的核心业务知识']),
-        icon: '📄',
+        icon: 'file',
         color: '#1677ff',
         status: 'published',
         createdById: user.id,

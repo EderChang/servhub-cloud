@@ -55,17 +55,24 @@ RUN npm config set registry https://registry.npmmirror.com && npm ci --omit=dev 
 # 复制构建产物
 COPY --from=builder /app/packages/backend/dist ./packages/backend/dist
 COPY --from=builder /app/packages/backend/prisma ./packages/backend/prisma
+# 本地 OCR 语言包（标准精度中文模型 + 英文），离线/内网部署无需从 CDN 下载
+COPY --from=builder /app/packages/backend/chi_sim.traineddata ./packages/backend/chi_sim.traineddata
+COPY --from=builder /app/packages/backend/eng.traineddata ./packages/backend/eng.traineddata
 COPY --from=builder /app/packages/shared/dist ./packages/shared/dist
 # Prisma client 在 monorepo 中生成在根 node_modules 下
 COPY --from=builder /app/node_modules/.prisma ./node_modules/.prisma
 COPY --from=builder /app/node_modules/@prisma/client ./node_modules/@prisma/client
 
 # 官方授权配置只读打入镜像，由后端内置公钥进行 Ed25519 验签。
+# 同时保留 /app/config/license-config.json 供构建产物档案（config/build-profile.json）按相对路径核对。
 COPY config/license-config.json /app/default-license-config.json
+COPY config/license-config.json /app/config/license-config.json
+# 构建产物档案只读打入镜像，用于运行期确认后端产物与发布档案一致（配置锁的一部分）。
+COPY config/build-profile.json /app/build-profile.json
 
 # 创建上传目录
 COPY docker/backend-entrypoint.sh /app/backend-entrypoint.sh
-RUN mkdir -p /app/uploads /app/data && chmod +x /app/backend-entrypoint.sh && chmod 0444 /app/default-license-config.json
+RUN mkdir -p /app/uploads /app/data && chmod +x /app/backend-entrypoint.sh && chmod 0444 /app/default-license-config.json /app/config/license-config.json /app/build-profile.json
 
 # 环境变量
 ENV NODE_ENV=production

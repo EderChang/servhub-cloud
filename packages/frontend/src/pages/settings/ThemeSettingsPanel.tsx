@@ -13,7 +13,8 @@ import { useAuthStore } from '../../stores/auth';
 const { Title, Text } = Typography;
 
 const SCHEME_OPTIONS: { value: ThemeScheme; label: string; swatch: string }[] = [
-  { value: 'original', label: '原主题（默认）', swatch: '#1677ff' },
+  { value: 'classic', label: '经典蓝绿（默认）', swatch: '#0085d0' },
+  { value: 'original', label: '原主题', swatch: '#1677ff' },
   { value: 'meta', label: 'Meta', swatch: '#0064e0' },
 ];
 

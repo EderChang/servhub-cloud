@@ -5,12 +5,12 @@ import { settingsApi } from '../api';
 
 export default function NotFound() {
   const [copyright, setCopyright] = useState('');
-  const [brandTitle, setBrandTitle] = useState('客策 ServHub 客服一体化平台');
+  const [brandTitle, setBrandTitle] = useState('客策 ServHub 项目管理平台');
 
   useEffect(() => {
     settingsApi.publicBranding()
       .then((b) => {
-        setBrandTitle(b.brandTitle || '客策 ServHub 客服一体化平台');
+        setBrandTitle(b.brandTitle || '客策 ServHub 项目管理平台');
         setCopyright(b.copyright || '');
       })
       .catch(() => undefined);

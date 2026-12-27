@@ -67,7 +67,7 @@ function isVersionConflict(error: any): boolean {
   return text.includes('已被他人修改') || text.includes('请刷新后再编辑');
 }
 
-const EMOJIS = ['📄', '📘', '📗', '📙', '📕', '🗂️', '📌', '🧭', '🛠️', '📊', '🧩', '💡', '⚠️', '✅', '🔍', '🎯'];
+const EMOJIS: string[] = [];
 
 export default function DocEditor({
   docId,
@@ -508,7 +508,7 @@ export default function DocEditor({
               <Button
                 type="text"
                 size="small"
-                icon={doc.isPinned ? <StarFilled style={{ color: '#fdcd00' }} /> : <StarOutlined />}
+                icon={doc.isPinned ? <StarFilled style={{ color: '#ffd000' }} /> : <StarOutlined />}
                 onClick={handleTogglePin}
               />
             </Tooltip>

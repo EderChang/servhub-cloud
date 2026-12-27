@@ -1,15 +1,15 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { Button, Card, Empty, Progress, Spin, Space, Tag, Typography, message } from 'antd';
-import { CompassOutlined, PlayCircleOutlined, SettingOutlined } from '@ant-design/icons';
+import { PlayCircleOutlined, SettingOutlined } from '@ant-design/icons';
 import { useNavigate } from 'react-router-dom';
 import { guideApi, type GuideFlowItem } from '../../api';
 import { openGuideAssistant } from '../../components/GuideLauncher';
 import { useAuthStore } from '../../stores/auth';
 
-const { Text, Title } = Typography;
+const { Text } = Typography;
 
 /**
- * 我的流程：客服查看管理端下发给自己的流程清单与执行进度。
+ * 我的流程：成员查看管理端下发给自己的流程清单与执行进度。
  * 真正"跟着点"的入口在流程助手抽屉（页眉按钮 / 右下角浮标），这里负责总览与继续。
  */
 export default function MyFlows({ embedded = false }: { embedded?: boolean } = {}) {
@@ -53,24 +53,13 @@ export default function MyFlows({ embedded = false }: { embedded?: boolean } = {
 
   return (
     <div style={{ padding: embedded ? '4px 0 20px' : 20 }}>
-      <div style={{ display: 'flex', alignItems: 'center', marginBottom: 16, flexWrap: 'wrap', gap: 8 }}>
-        <Title level={4} style={{ margin: 0 }}>
-          <CompassOutlined style={{ marginRight: 8, color: '#0085d0' }} />
-          我的流程
-        </Title>
-        <Text type="secondary" style={{ marginLeft: 12, fontSize: 12 }}>
-          管理端下发给你的标准动作，卡住时照着走
-        </Text>
-        {canManage && !embedded && (
-          <Button
-            style={{ marginLeft: 'auto' }}
-            icon={<SettingOutlined />}
-            onClick={() => navigate('/guide/admin')}
-          >
+      {canManage && !embedded && (
+        <div style={{ display: 'flex', justifyContent: 'flex-end', marginBottom: 12 }}>
+          <Button icon={<SettingOutlined />} onClick={() => navigate('/guide/admin')}>
             流程编排
           </Button>
-        )}
-      </div>
+        </div>
+      )}
 
       {loading ? (
         <div style={{ padding: 60, textAlign: 'center' }}>

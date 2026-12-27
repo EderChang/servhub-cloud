@@ -69,7 +69,7 @@ export class IngestDatasetDto {
   replace?: boolean;
 
   @ApiProperty({
-    description: '数据行。店铺汇总每行含 date/店铺/各指标；客服汇总每行含 店铺/客服昵称/各指标',
+    description: '数据行。店铺汇总每行含 date/店铺/各指标；成员汇总每行含 店铺/成员昵称/各指标',
     type: 'array',
     items: { type: 'object' },
   })

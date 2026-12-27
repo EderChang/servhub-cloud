@@ -7,7 +7,6 @@ import {
   Select,
   Space,
   Tabs,
-  Typography,
   message,
 } from 'antd';
 import {
@@ -34,7 +33,6 @@ import SlaPolicySettingsModal from './components/SlaPolicySettingsModal';
 import type { ViewKey } from './kpiCatalog';
 
 const { RangePicker } = DatePicker;
-const { Title } = Typography;
 
 interface TeamOption {
   id: string;
@@ -72,7 +70,7 @@ export default function AnalysisDashboard() {
 
   // 进入分析看板页面时设置标签页标题
   useEffect(() => {
-    tabStore.setPathLabel('/analysis', '客服效能看板');
+    tabStore.setPathLabel('/analysis', '项目效能看板');
   }, []);
   const [teamId, setTeamId] = useState<string | undefined>();
   const [teams, setTeams] = useState<TeamOption[]>([]);
@@ -203,11 +201,11 @@ export default function AnalysisDashboard() {
         })
         .join('\n');
       const theme = document.documentElement.getAttribute('data-theme') || 'light';
-      const tabLabel = TAB_LABELS[activeTab] ?? '客服效能分析';
+      const tabLabel = TAB_LABELS[activeTab] ?? '项目效能分析';
       const rangeText = `${dateRange?.[0]?.format('YYYY-MM-DD')} ~ ${dateRange?.[1]?.format('YYYY-MM-DD')}`;
       const teamName = teams.find((t) => t.id === teamId)?.name ?? '全部团队';
       const header = `<div style="padding:0 4px 12px;border-bottom:1px solid #f0f0f0;margin-bottom:12px">
-        <div style="font-size:18px;font-weight:600">${snapshotEscape(tabLabel)} - 客服效能分析</div>
+        <div style="font-size:18px;font-weight:600">${snapshotEscape(tabLabel)} - 项目效能分析</div>
         <div style="color:#8c8c8c;font-size:12px;margin-top:4px">统计区间：${snapshotEscape(rangeText)} ｜ 团队：${snapshotEscape(teamName)} ｜ 生成时间：${dayjs().format('YYYY-MM-DD HH:mm:ss')}</div>
       </div>`;
       const html = `<!doctype html>
@@ -215,7 +213,7 @@ export default function AnalysisDashboard() {
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>${snapshotEscape(tabLabel)} - 客服效能分析快照</title>
+<title>${snapshotEscape(tabLabel)} - 项目效能分析快照</title>
 <style>
 ${documentStyles}
 html,body{margin:0;min-width:${width}px;background:#f0f2f5;overflow:auto}
@@ -255,10 +253,7 @@ body{padding:16px;font-family:"PingFang SC","Microsoft YaHei","微软雅黑","No
 
   return (
     <div style={{ padding: '20px 20px 12px' }}>
-      <Row justify="space-between" align="middle" style={{ marginBottom: 16 }}>
-        <Title level={4} style={{ margin: 0 }}>
-          客服效能分析
-        </Title>
+      <Row justify="end" align="middle" style={{ marginBottom: 16 }}>
         <Space wrap>
           <RangePicker
             value={dateRange}

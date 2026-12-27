@@ -27,6 +27,10 @@ export interface QualityInspection {
   inspectorId?: string | null;
   inspectorName?: string;
   ticketId?: string | null;
+  projectId?: string | null;
+  taskId?: string | null;
+  projectName?: string;
+  projectCode?: string;
   period: string;
   inspectedAt: string;
   scores: Record<string, number>;
@@ -56,7 +60,49 @@ export interface ServiceContract {
   updatedAt: string;
 }
 
-export interface ServiceProject {
+// ── 项目全流程 ───────────────────────────────────────────────
+export type ProjectStage = 'initiation' | 'planning' | 'execution' | 'acceptance' | 'closure';
+export type ProjectHealth = 'healthy' | 'watch' | 'at_risk' | 'done';
+export type TaskStatus = 'todo' | 'in_progress' | 'review' | 'done';
+export type TaskPriority = 'low' | 'medium' | 'high' | 'urgent';
+export type MemberRole = 'manager' | 'lead' | 'member' | 'qa' | 'stakeholder';
+export type AcceptanceResult = 'passed' | 'conditional' | 'failed';
+export type MilestoneStatus = 'completed' | 'overdue' | 'in_progress' | 'pending';
+
+export interface ProjectStats {
+  progress: number;
+  health: ProjectHealth;
+  milestoneTotal: number;
+  milestoneCompleted: number;
+  milestoneOverdue: number;
+  taskTotal: number;
+  taskDone: number;
+  taskDueSoon: number;
+  taskOverdue: number;
+  memberCount: number;
+  timesheetCount: number;
+  loggedMinutes: number;
+  monthLoggedMinutes: number;
+  acceptanceCount: number;
+  acceptanceFailed: number;
+  latestAcceptance: {
+    id: string;
+    title: string;
+    result: AcceptanceResult;
+    score?: number | null;
+    acceptedAt?: string | null;
+  } | null;
+  nextMilestone: {
+    id: string;
+    name: string;
+    dueDate?: string | null;
+    progress: number;
+    completedAt?: string | null;
+    status: MilestoneStatus;
+  } | null;
+}
+
+export interface ServiceProject extends Partial<ProjectStats> {
   id: string;
   code: string;
   name: string;
@@ -64,6 +110,7 @@ export interface ServiceProject {
   ownerId?: string | null;
   ownerName?: string;
   status: 'planning' | 'active' | 'on_hold' | 'completed';
+  stage: ProjectStage;
   budget: number;
   startDate?: string | null;
   endDate?: string | null;
@@ -82,6 +129,138 @@ export interface ServiceProject {
   updatedAt: string;
 }
 
+export interface ProjectMilestone {
+  id: string;
+  projectId: string;
+  name: string;
+  description?: string | null;
+  startDate?: string | null;
+  dueDate?: string | null;
+  progress: number;
+  completedAt?: string | null;
+  sortOrder: number;
+  status?: MilestoneStatus;
+}
+
+export interface ProjectTask {
+  id: string;
+  projectId: string;
+  milestoneId?: string | null;
+  title: string;
+  description?: string | null;
+  assigneeId?: string | null;
+  assigneeName?: string;
+  milestoneName?: string;
+  status: TaskStatus;
+  priority: TaskPriority;
+  startDate?: string | null;
+  dueDate?: string | null;
+  completedAt?: string | null;
+  estimatedHours?: number | null;
+  sortOrder: number;
+  overdue?: boolean;
+  projectName?: string;
+  projectCode?: string;
+}
+
+export interface ProjectMember {
+  id: string;
+  projectId: string;
+  userId: string;
+  role: MemberRole;
+  allocation: number;
+  userName?: string;
+  username?: string;
+  createdAt?: string;
+}
+
+export interface ProjectTimesheet {
+  id: string;
+  projectId: string;
+  taskId?: string | null;
+  taskTitle?: string;
+  userId: string;
+  userName?: string;
+  workDate: string;
+  minutes: number;
+  description?: string | null;
+  billable: boolean;
+}
+
+export interface ProjectAcceptance {
+  id: string;
+  projectId: string;
+  milestoneId?: string | null;
+  milestoneName?: string;
+  title: string;
+  acceptedByName?: string | null;
+  acceptedAt?: string | null;
+  result: AcceptanceResult;
+  score?: number | null;
+  notes?: string | null;
+}
+
+export interface ProjectDetail extends Omit<ServiceProject, keyof ProjectStats>, ProjectStats {
+  milestones: ProjectMilestone[];
+  tasks: ProjectTask[];
+  members: ProjectMember[];
+  timesheets: ProjectTimesheet[];
+  acceptances: ProjectAcceptance[];
+  qualityInspections: Array<QualityInspection & { agentName: string; templateName: string }>;
+}
+
+export type TaskOnTimeMetrics = Record<string, number>;
+
+export interface WorkspaceBoards {
+  workbench: string | null;
+  projects: string | null;
+  quality: string | null;
+  performance: string | null;
+  risk: string | null;
+}
+
+export type WorkspaceBoardSection = keyof WorkspaceBoards;
+
+export interface WorkspaceOverview {
+  period: string;
+  generatedAt: string;
+  projects: {
+    total: number;
+    active: number;
+    planning: number;
+    onHold: number;
+    completed: number;
+    budget: number;
+    health: { healthy: number; watch: number; at_risk: number; done: number };
+  };
+  milestones: { total: number; completed: number; overdue: number; dueSoon: number; completionRate: number };
+  tasks: {
+    total: number;
+    todo: number;
+    inProgress: number;
+    review: number;
+    done: number;
+    overdue: number;
+    dueSoon: number;
+    completionRate: number;
+  };
+  timesheet: { minutes: number; billableMinutes: number; hours: number; members: number; entries: number };
+  acceptances: { total: number; passed: number; conditional: number; failed: number; passRate: number };
+  quality: { total: number; passRate: number; avgScore: number };
+  risks: { pending: number; critical: number; high: number; processing: number };
+  myTasks: ProjectTask[];
+  upcomingMilestones: Array<{
+    id: string;
+    projectId: string;
+    projectName: string;
+    name: string;
+    dueDate?: string | null;
+    progress: number;
+    status: MilestoneStatus;
+  }>;
+  projectHealth: Array<ServiceProject & ProjectStats>;
+}
+
 export type PerformanceMetricKey =
   | 'quality_pass_rate'
   | 'quality_avg_score'
@@ -89,7 +268,10 @@ export type PerformanceMetricKey =
   | 'avg_response_mins'
   | 'satisfaction_rate'
   | 'attendance_rate'
-  | 'work_hours';
+  | 'work_hours'
+  | 'task_on_time_rate'
+  | 'milestone_on_time_rate'
+  | 'logged_hours';
 
 export interface PerformanceRule {
   id: string;
@@ -104,7 +286,7 @@ export interface PerformanceRule {
   maxDeductionAmount?: number | null;
   isEnabled: boolean;
   sortOrder: number;
-  // 为空表示全局规则（适用所有客服）
+  // 为空表示全局规则（适用所有成员）
   planId?: string | null;
 }
 
@@ -170,7 +352,7 @@ export interface QualityAnalysis {
   delta: { passRate: number; avgScore: number; total: number };
 }
 
-export type RiskSourceType = 'ticket_sla' | 'bi_field' | 'quality' | 'contract' | 'performance';
+export type RiskSourceType = 'ticket_sla' | 'bi_field' | 'quality' | 'contract' | 'performance' | 'project';
 
 export interface RiskRule {
   id: string;
@@ -178,9 +360,9 @@ export interface RiskRule {
   sourceType: RiskSourceType;
   sourceConfig: {
     metricKey?: string;
+    // bi_field：新 BI 中心数据集（BiTable）+ 字段 + 聚合方式
+    tableId?: string;
     fieldKey?: string;
-    shopId?: string;
-    dashboardType?: string;
     aggregate?: 'sum' | 'avg' | 'max' | 'min' | 'count';
   };
   operator: 'gt' | 'gte' | 'lt' | 'lte' | 'eq';
@@ -208,103 +390,16 @@ export interface RiskEvent {
   resolvedAt?: string | null;
 }
 
-export interface CustomerOperationsShop {
-  id: string;
-  name: string;
-  shopKey: string;
-  platform: string;
-  status: string;
-}
-
-export interface CustomerOperationsOverview {
-  shop: CustomerOperationsShop | null;
-  shops?: CustomerOperationsShop[];
-  byShop?: Array<CustomerOperationsOverview & { shop: CustomerOperationsShop }>;
-  modules?: Record<string, Array<{ shop: CustomerOperationsShop; [key: string]: unknown }>>;
-  period: string;
-  range: { start: string; end: string };
-  quality: { total: number; passed: number; failed: number; passRate: number; avgScore: number };
-  response: {
-    avgResponseMins: number;
-    medianResponseMins: number;
-    slaComplianceRate: number;
-    sampleCount: number;
-    dataAvailable: boolean;
-    sourceFields: string[];
-    source: 'bi';
-  };
-  tickets: {
-    total: number;
-    compliant: number;
-    overdue: number;
-    statusGroups: Array<{ key: string; label: string; value: number; count: number }>;
-  };
-  satisfaction: {
-    rate: number;
-    responseCount: number;
-    dataAvailable: boolean;
-    sourceFields: string[];
-    source: 'bi';
-  };
-  risks: { todoCount: number; criticalCount: number; items: RiskEvent[] };
-  manpower: {
-    serverTime: string;
-    summary: { total: number; online: number; away: number; offline: number; break?: number; lunch?: number; meeting?: number; coaching?: number; training?: number };
-    employees: Array<{
-      id: string;
-      name: string;
-      status: 'online' | 'away' | 'break' | 'lunch' | 'meeting' | 'coaching' | 'training' | 'offline';
-      todaySeconds: number;
-      liveSeconds: number;
-      teams: Array<{ id: string; name: string }>;
-    }>;
-  };
-  workHours: {
-    month: string;
-    totals: {
-      actualMinutes: number;
-      scheduledMinutes: number;
-      expectedMinutes: number;
-      attendanceRate: number | null;
-    };
-    rows: Array<{
-      employeeId: string;
-      userId?: string | null;
-      name: string;
-      actualMinutes: number;
-      expectedMinutes: number;
-      attendanceRate: number | null;
-      varianceMinutes: number;
-    }>;
-  };
-  projects: {
-    projectCount: number;
-    activeProjects: number;
-    projectBudget: number;
-    contractCount: number;
-    activeContractAmount: number;
-    expiringCount: number;
-    expiredCount: number;
-  };
-  performance: {
-    count: number;
-    deductionPoints: number;
-    deductionAmount: number;
-    payableAmount: number;
-    pendingCount: number;
-  };
-}
-
 export const customerOperationsApi = {
-  getOverviewShops: () =>
-    request<CustomerOperationsShop[]>({ method: 'GET', url: '/customer-operations/overview/shops' }),
-  getOverview: (params?: { shopId?: string; period?: string; startDate?: string; endDate?: string; teamId?: string }) =>
-    request<CustomerOperationsOverview>({ method: 'GET', url: '/customer-operations/overview', params }),
-  getMetricMappings: (shopId: string) =>
-    request<{ shopId: string; responseField: string | null; satisfactionField: string | null; responseAggregate: string; satisfactionAggregate: string; availableFields: string[] }>({ method: 'GET', url: '/customer-operations/overview/mappings', params: { shopId } }),
-  updateMetricMappings: (shopId: string, data: { responseField?: string | null; satisfactionField?: string | null; responseAggregate?: string; satisfactionAggregate?: string }) =>
-    request({ method: 'PATCH', url: `/customer-operations/overview/mappings/${shopId}`, data }),
+  // ── 项目工作台 / 内嵌 BI 看板绑定 ─────────────────────────
+  workspaceOverview: (params?: { period?: string }) =>
+    request<WorkspaceOverview>({ method: 'GET', url: '/customer-operations/workspace/overview', params }),
+  getWorkspaceBoards: () =>
+    request<WorkspaceBoards>({ method: 'GET', url: '/customer-operations/workspace/boards' }),
+  updateWorkspaceBoards: (data: Partial<WorkspaceBoards>) =>
+    request<WorkspaceBoards>({ method: 'PUT', url: '/customer-operations/workspace/boards', data }),
 
+  // ── 质检考核 ──────────────────────────────────────────────
   getQualityTemplates: () =>
     request<QualityInspectionTemplate[]>({ method: 'GET', url: '/customer-operations/quality/templates' }),
   createQualityTemplate: (data: Omit<QualityInspectionTemplate, 'id' | 'inspectionCount' | 'createdAt' | 'updatedAt'>) =>
@@ -313,12 +408,14 @@ export const customerOperationsApi = {
     request<QualityInspectionTemplate>({ method: 'PATCH', url: `/customer-operations/quality/templates/${id}`, data }),
   deleteQualityTemplate: (id: string) =>
     request({ method: 'DELETE', url: `/customer-operations/quality/templates/${id}` }),
-  getQualityInspections: (params?: { period?: string; agentId?: string; templateId?: string }) =>
+  getQualityInspections: (params?: { period?: string; agentId?: string; templateId?: string; projectId?: string }) =>
     request<QualityInspection[]>({ method: 'GET', url: '/customer-operations/quality/inspections', params }),
   createQualityInspection: (data: {
     templateId: string;
     agentId: string;
     ticketId?: string;
+    projectId?: string;
+    taskId?: string;
     period?: string;
     inspectedAt?: string;
     scores: Record<string, number>;
@@ -331,12 +428,50 @@ export const customerOperationsApi = {
   deleteQualityInspection: (id: string) =>
     request({ method: 'DELETE', url: `/customer-operations/quality/inspections/${id}` }),
 
+  // ── 项目台账 / 全流程 ─────────────────────────────────────
   getProjects: () => request<ServiceProject[]>({ method: 'GET', url: '/customer-operations/projects' }),
   createProject: (data: Partial<ServiceProject>) =>
     request<ServiceProject>({ method: 'POST', url: '/customer-operations/projects', data }),
+  getProjectDetail: (id: string) =>
+    request<ProjectDetail>({ method: 'GET', url: `/customer-operations/projects/${id}` }),
   updateProject: (id: string, data: Partial<ServiceProject>) =>
     request<ServiceProject>({ method: 'PATCH', url: `/customer-operations/projects/${id}`, data }),
   deleteProject: (id: string) => request({ method: 'DELETE', url: `/customer-operations/projects/${id}` }),
+
+  createMilestone: (projectId: string, data: Partial<ProjectMilestone>) =>
+    request<ProjectMilestone>({ method: 'POST', url: `/customer-operations/projects/${projectId}/milestones`, data }),
+  updateMilestone: (id: string, data: Partial<ProjectMilestone>) =>
+    request<ProjectMilestone>({ method: 'PATCH', url: `/customer-operations/milestones/${id}`, data }),
+  deleteMilestone: (id: string) => request({ method: 'DELETE', url: `/customer-operations/milestones/${id}` }),
+
+  createTask: (projectId: string, data: Partial<ProjectTask>) =>
+    request<ProjectTask>({ method: 'POST', url: `/customer-operations/projects/${projectId}/tasks`, data }),
+  updateTask: (id: string, data: Partial<ProjectTask>) =>
+    request<ProjectTask>({ method: 'PATCH', url: `/customer-operations/tasks/${id}`, data }),
+  deleteTask: (id: string) => request({ method: 'DELETE', url: `/customer-operations/tasks/${id}` }),
+
+  createProjectMember: (projectId: string, data: { userId: string; role?: MemberRole; allocation?: number }) =>
+    request<ProjectMember>({ method: 'POST', url: `/customer-operations/projects/${projectId}/members`, data }),
+  updateProjectMember: (id: string, data: { role?: MemberRole; allocation?: number }) =>
+    request<ProjectMember>({ method: 'PATCH', url: `/customer-operations/members/${id}`, data }),
+  deleteProjectMember: (id: string) => request({ method: 'DELETE', url: `/customer-operations/members/${id}` }),
+
+  createTimesheet: (
+    projectId: string,
+    data: { userId: string; taskId?: string; workDate: string; minutes: number; description?: string; billable?: boolean },
+  ) => request<ProjectTimesheet>({ method: 'POST', url: `/customer-operations/projects/${projectId}/timesheets`, data }),
+  updateTimesheet: (
+    id: string,
+    data: { userId?: string; taskId?: string; workDate?: string; minutes?: number; description?: string; billable?: boolean },
+  ) => request<ProjectTimesheet>({ method: 'PATCH', url: `/customer-operations/timesheets/${id}`, data }),
+  deleteTimesheet: (id: string) => request({ method: 'DELETE', url: `/customer-operations/timesheets/${id}` }),
+
+  createAcceptance: (projectId: string, data: Partial<ProjectAcceptance>) =>
+    request<ProjectAcceptance>({ method: 'POST', url: `/customer-operations/projects/${projectId}/acceptances`, data }),
+  updateAcceptance: (id: string, data: Partial<ProjectAcceptance>) =>
+    request<ProjectAcceptance>({ method: 'PATCH', url: `/customer-operations/acceptances/${id}`, data }),
+  deleteAcceptance: (id: string) => request({ method: 'DELETE', url: `/customer-operations/acceptances/${id}` }),
+
   getContracts: () => request<ServiceContract[]>({ method: 'GET', url: '/customer-operations/contracts' }),
   createContract: (data: Partial<ServiceContract>) =>
     request<ServiceContract>({ method: 'POST', url: '/customer-operations/contracts', data }),
@@ -355,6 +490,7 @@ export const customerOperationsApi = {
       timeout: LONG_REQUEST_TIMEOUT,
     }),
 
+  // ── 绩效与结算 ────────────────────────────────────────────
   getPerformancePlans: () =>
     request<PerformancePlan[]>({ method: 'GET', url: '/customer-operations/performance/plans' }),
   createPerformancePlan: (data: Partial<PerformancePlan>) =>
@@ -391,6 +527,7 @@ export const customerOperationsApi = {
       data,
     }),
 
+  // ── 数据风控 ──────────────────────────────────────────────
   getRiskRules: () => request<RiskRule[]>({ method: 'GET', url: '/customer-operations/risk/rules' }),
   createRiskRule: (data: Partial<RiskRule>) =>
     request<RiskRule>({ method: 'POST', url: '/customer-operations/risk/rules', data }),
@@ -399,7 +536,7 @@ export const customerOperationsApi = {
   deleteRiskRule: (id: string) => request({ method: 'DELETE', url: `/customer-operations/risk/rules/${id}` }),
   getRiskEvents: (status?: string) =>
     request<RiskEvent[]>({ method: 'GET', url: '/customer-operations/risk/events', params: { status } }),
-  evaluateRisks: (params?: { period?: string; teamId?: string }) =>
+  evaluateRisks: (params?: { period?: string }) =>
     request<RiskEvent[]>({ method: 'POST', url: '/customer-operations/risk/evaluate', params }),
   updateRiskEvent: (id: string, status: RiskEvent['status']) =>
     request<RiskEvent>({ method: 'PATCH', url: `/customer-operations/risk/events/${id}`, data: { status } }),

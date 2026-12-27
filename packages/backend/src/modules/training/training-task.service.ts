@@ -1,3 +1,4 @@
+import { randomBytes } from 'crypto';
 import { BadRequestException, ForbiddenException, Injectable, Logger, NotFoundException } from '@nestjs/common';
 import { PrismaService } from '../../prisma/prisma.service';
 import { fromJsonString, formatPersonName, toJsonString } from '../../common/utils';
@@ -420,9 +421,9 @@ export class TrainingTaskService {
       }
       return existing;
     }
-    const serialNo = `CERT-${sourceType === 'exam' ? 'E' : 'C'}-${new Date().toISOString().slice(0, 10).replace(/-/g, '')}-${Math.random()
-      .toString(36)
-      .slice(2, 7)
+    const serialNo = `CERT-${sourceType === 'exam' ? 'E' : 'C'}-${new Date().toISOString().slice(0, 10).replace(/-/g, '')}-${randomBytes(3)
+      .toString('hex')
+      .slice(0, 5)
       .toUpperCase()}`;
     const cert = await this.prisma.trainingCertificate.create({
       data: { userId, sourceType, sourceId, sourceTitle, score, serialNo },

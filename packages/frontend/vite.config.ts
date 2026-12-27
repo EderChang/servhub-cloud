@@ -22,6 +22,8 @@ export default defineConfig({
       '^/api(?:/|$)': {
         target: process.env.VITE_API_PROXY ?? 'http://localhost:4000',
         changeOrigin: true,
+        // 将真实客户端地址写入 X-Forwarded-For，供后端审计 / 限速识别来源 IP
+        xfwd: true,
       },
       // 兼容嵌入反代：与 Nest 主服务同端口挂载 /embed/:token，
       // 前端 iframe 直接用同域相对路径即可；未配置独立 embed-proxy
@@ -29,6 +31,7 @@ export default defineConfig({
       '/embed': {
         target: process.env.VITE_API_PROXY ?? 'http://localhost:4000',
         changeOrigin: true,
+        xfwd: true,
         // 代理流：不要让 vite 提前按 content-length 截断（chunked 转发）
         selfHandleResponse: false,
       },
@@ -37,12 +40,16 @@ export default defineConfig({
         target: process.env.VITE_API_PROXY ?? 'http://localhost:4000',
         changeOrigin: true,
         ws: true,
+        xfwd: true,
       },
     },
   },
   build: {
     outDir: 'dist',
     sourcemap: false,
+    // 常见浏览器兼容基线：Chrome/Edge 80+、Firefox 78+、Safari 14+（含 360/QQ 极速内核）
+    target: ['es2020', 'chrome80', 'edge80', 'firefox78', 'safari14'],
+    cssTarget: ['chrome80', 'edge80', 'firefox78', 'safari14'],
     chunkSizeWarningLimit: 1500,
     rollupOptions: {
       output: {

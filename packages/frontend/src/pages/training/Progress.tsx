@@ -31,7 +31,7 @@ function formatLearningTime(sec: number): string {
 }
 
 const GOAL_OPTIONS = [
-  { value: 'newbie', label: '新人上手 — 快速掌握客服基础' },
+  { value: 'newbie', label: '新人上手 — 快速掌握项目基础' },
   { value: 'quality', label: '服务质量 — 提升沟通与满意度' },
   { value: 'efficiency', label: '效率达人 — 缩短处理时长' },
   { value: 'expert', label: '资深专家 — 冲击高级认证' },
@@ -40,14 +40,13 @@ const GOAL_OPTIONS = [
 const LEVEL_OPTIONS = [
   { value: 'beginner', label: '零基础' },
   { value: 'intermediate', label: '有一定经验' },
-  { value: 'advanced', label: '资深客服' },
+  { value: 'advanced', label: '资深成员' },
 ];
 
 const WEAK_SKILL_OPTIONS = [
   '沟通表达', '情绪管理', '产品知识', '流程规范', '投诉处理', '应急处置', '销售转化', '工单管理',
 ];
 
-import PageHeader from '../../components/ui/PageHeader';
 
 export default function Progress() {
   const navigate = useNavigate();
@@ -124,18 +123,12 @@ export default function Progress() {
 
   return (
     <div>
-      <PageHeader
-        title="我的成长"
-        hint="完成课时、刷题、考试与实战演练可获得经验值；学习目标与偏好会影响课程推荐。"
-        extra={
-          <div style={{ display: 'flex', gap: 8, alignItems: 'center' }}>
-            <Tag icon={<ClockCircleOutlined />} color="processing" style={{ fontSize: 13, padding: '3px 10px' }}>
-              累计学习 {formatLearningTime(data.totalLearningSec)}
-            </Tag>
-            <LevelTag level={data.level} />
-          </div>
-        }
-      />
+      <div style={{ display: 'flex', justifyContent: 'flex-end', gap: 8, alignItems: 'center', flexWrap: 'wrap', marginBottom: 16 }}>
+        <Tag icon={<ClockCircleOutlined />} color="processing" style={{ fontSize: 13, padding: '3px 10px' }}>
+          累计学习 {formatLearningTime(data.totalLearningSec)}
+        </Tag>
+        <LevelTag level={data.level} />
+      </div>
 
       <Row gutter={16}>
         <Col xs={24} lg={12}>

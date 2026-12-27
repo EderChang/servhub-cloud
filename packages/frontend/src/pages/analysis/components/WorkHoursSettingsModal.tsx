@@ -65,7 +65,7 @@ function DateListEditor({
   const handleAdd = (d: dayjs.Dayjs | null) => {
     if (!d) return;
     const key = d.format('YYYY-MM-DD');
-    if (!list.includes(key)) handleChange([...list, key].sort());
+    if (!list.includes(key)) handleChange([...list, key].sort((a, b) => a.localeCompare(b)));
   };
   const handleRemove = (key: string) => handleChange(list.filter((v) => v !== key));
   return (

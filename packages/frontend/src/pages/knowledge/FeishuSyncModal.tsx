@@ -34,6 +34,7 @@ import {
   type KnowledgeTreeNode,
 } from '../../api';
 import { buildParentOptions } from './treeUtils';
+import HelpTip from '../../components/HelpTip';
 
 const { Text } = Typography;
 
@@ -356,14 +357,16 @@ export default function FeishuSyncModal({
 
       {step === 0 && (
         <Spin spinning={loadingConfig}>
-          <Alert
-            type="info"
-            showIcon
-            style={{ marginBottom: 12 }}
-            message="在飞书开放平台创建自建应用，开通「知识库」与「云文档」读取权限，并把应用加入目标知识空间（或设置知识空间可见范围）。"
-          />
           <Form layout="vertical" size="middle">
-            <Form.Item label="App ID" required>
+            <Form.Item
+              label={(
+                <Space size={4}>
+                  App ID
+                  <HelpTip title="在飞书开放平台创建自建应用，开通「知识库」与「云文档」读取权限，并把应用加入目标知识空间（或设置知识空间可见范围）。" />
+                </Space>
+              )}
+              required
+            >
               <Input value={appId} onChange={(e) => setAppId(e.target.value)} placeholder="cli_xxxxxxxx" />
             </Form.Item>
             <Form.Item label="App Secret" required={!config?.hasSecret}>

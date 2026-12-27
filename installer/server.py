@@ -199,10 +199,92 @@ def check_environment():
 # ─────────────────────────── 配置文件生成 ───────────────────────────
 
 
-def write_env(values):
-    """基于 .env.example 生成 .env.production，保留注释与未覆盖项"""
+WEAK_ADMIN_PASSWORDS = {
+    '12345678', '123456789', '1234567890', 'password', 'password1', 'password123',
+    'admin123', 'admin1234', 'admin@123', 'admin@1234', 'admin@123456', 'qwerty123',
+    'abc12345', '88888888', '11111111', 'a1234567', 'p@ssw0rd',
+}
+
+
+def validate_admin_password(password, username, email):
+    """与后端口令策略保持一致：8-128 位、四类字符至少三类、不含用户名/邮箱前缀、无弱口令与连续重复。"""
+    value = str(password or '')
+    if len(value) < 8:
+        return '管理员密码至少 8 位'
+    if len(value) > 128:
+        return '管理员密码最多 128 位'
+    if re.search(r'\s', value):
+        return '密码不能包含空格等空白字符'
+    if value.lower() in WEAK_ADMIN_PASSWORDS:
+        return '密码过于简单，请更换更复杂的密码'
+    classes = sum([
+        bool(re.search(r'[a-z]', value)),
+        bool(re.search(r'[A-Z]', value)),
+        bool(re.search(r'[0-9]', value)),
+        bool(re.search(r'[^a-zA-Z0-9]', value)),
+    ])
+    if classes < 3:
+        return '密码需至少 8 位，且包含大写字母、小写字母、数字、特殊字符中的至少三类'
+    lowered = value.lower()
+    account = str(username or '').strip().lower()
+    if len(account) >= 3 and account in lowered:
+        return '密码不能包含用户名'
+    email_local = str(email or '').split('@')[0].strip().lower()
+    if len(email_local) >= 3 and email_local in lowered:
+        return '密码不能包含邮箱账号名'
+    if re.search(r'(.)\1{3,}', value):
+        return '密码不能包含连续 4 位及以上相同字符'
+    return ''
+
+
+ENV_SECRET_KEYS = (
+    "POSTGRES_PASSWORD",
+    "JWT_ACCESS_SECRET",
+    "JWT_REFRESH_SECRET",
+    "MAIL_CONFIG_SECRET",
+    "TWO_FACTOR_SECRET",
+    "CONFIG_ENCRYPTION_SECRET",
+    "EMBED_PROXY_SECRET",
+)
+ENV_PLACEHOLDERS = {
+    "",
+    "replace_with_a_long_random_password",
+    "replace_with_a_strong_admin_password",
+    "replace_with_32_char_random_secret",
+    "change_me",
+}
+
+
+def read_env_file(path=None):
+    """读取已有 .env.production 键值（忽略注释与空行）"""
+    target = path or ENV_FILE
+    result = {}
+    if not target.exists():
+        return result
+    try:
+        for line in target.read_text(encoding="utf-8").splitlines():
+            text = line.strip()
+            if not text or text.startswith("#") or "=" not in text:
+                continue
+            key, value = text.split("=", 1)
+            key = key.strip()
+            if re.match(r"^[A-Z][A-Z0-9_]*$", key):
+                result[key] = value.strip()
+    except OSError:
+        return {}
+    return result
+
+
+def write_env(values, existing=None):
+    """基于 .env.example 生成 .env.production，保留注释与未覆盖项。
+
+    覆盖已有安装时：数据库密码、JWT、两步验证、凭据加密与嵌入代理密钥沿用旧值，
+    避免 .env.production 重建后数据库密码 / 登录会话 / 加密数据全部失效；
+    其他已有自定义项（不在模板覆盖列表中的）也会保留。
+    """
     if not ENV_TEMPLATE.exists():
         raise RuntimeError("缺少 .env.example，请确认项目文件完整")
+    existing = existing or {}
 
     overrides = {
         "NODE_ENV": "production",
@@ -215,7 +297,12 @@ def write_env(values):
         "JWT_ACCESS_SECRET": random_hex(32),
         "JWT_REFRESH_SECRET": random_hex(32),
         "MAIL_CONFIG_SECRET": random_hex(32),
+        "TWO_FACTOR_SECRET": random_hex(32),
+        "CONFIG_ENCRYPTION_SECRET": random_hex(32),
         "EMBED_PROXY_SECRET": random_hex(32),
+        "PASSWORD_EXPIRY_DAYS": "90",
+        "DOCKER_LOG_MAX_SIZE": "100m",
+        "DOCKER_LOG_MAX_FILES": "20",
         "ADMIN_USERNAME": values["adminUsername"],
         "ADMIN_PASSWORD": values["adminPassword"],
         "ADMIN_EMAIL": values["adminEmail"],
@@ -229,11 +316,23 @@ def write_env(values):
     }
     if values.get("dataRoot"):
         overrides["DATA_ROOT"] = values["dataRoot"]
+    elif existing.get("DATA_ROOT"):
+        overrides["DATA_ROOT"] = existing["DATA_ROOT"]
+
+    # 覆盖已有安装：关键密钥沿用旧值（仅在旧值有效时），否则重新生成
+    for key in ENV_SECRET_KEYS:
+        previous = str(existing.get(key) or "").strip()
+        if previous and previous not in ENV_PLACEHOLDERS and len(previous) >= 16:
+            overrides[key] = previous
 
     output = []
     applied = set()
+    template_keys = set()
     for line in ENV_TEMPLATE.read_text(encoding="utf-8").splitlines():
         match = re.match(r"^([A-Z][A-Z0-9_]*)=", line)
+        if match:
+            key = match.group(1)
+            template_keys.add(key)
         if match and match.group(1) in overrides:
             key = match.group(1)
             output.append(f"{key}={overrides[key]}")
@@ -245,12 +344,23 @@ def write_env(values):
         if key not in applied:
             output.append(f"{key}={value}")
 
+    # 保留已有环境文件里模板之外的自定义配置项（例如 SMTP、遥测开关、日志参数）
+    for key, value in existing.items():
+        if key in template_keys or key in overrides or key == "LICENSE_CLIENT_KEY":
+            continue
+        if not re.match(r"^[A-Z][A-Z0-9_]*$", key):
+            continue
+        if not value or value in ENV_PLACEHOLDERS:
+            continue
+        output.append(f"{key}={value}")
+
     ENV_FILE.write_text("\n".join(output) + "\n", encoding="utf-8")
     os.chmod(ENV_FILE, 0o600)
 
 
 def write_license_secret(client_key):
     SECRET_FILE.parent.mkdir(parents=True, exist_ok=True)
+    os.chmod(SECRET_FILE.parent, 0o700)
     SECRET_FILE.write_text(client_key.strip(), encoding="utf-8")
     os.chmod(SECRET_FILE, 0o600)
 
@@ -338,14 +448,30 @@ def do_install(values):
     try:
         state["status"] = "running"
         state["started_at"] = time.strftime("%Y-%m-%d %H:%M:%S")
+        had_env_file = ENV_FILE.exists()
+        existing_env = read_env_file()
+        existing_database = has_database_volume()
 
         state["step"] = "写入授权凭据"
-        log("① 写入 Client Key（仅本机可读）")
-        write_license_secret(values["clientKey"])
+        client_key = str(values.get("clientKey") or "").strip()
+        license_code = str(values.get("licenseCode") or "").strip()
+        if client_key:
+            log("① 写入 Client Key（仅本机可读）")
+            write_license_secret(client_key)
+        else:
+            # 开源免费版：仍写入占位密钥保证 compose 密钥挂载可用，后端检测不匹配时按免费版（10 账号）运行
+            log("① 未填写 Client Key：以开源免费版运行（10 个有效账号以内永久免费，不支持 OEM 贴牌、协议与版权文本修改，每账号同时在线设备数固定 1 台）")
+            write_license_secret("SERVHUB-FREE-EDITION")
+        values["clientKey"] = client_key
+        values["licenseCode"] = license_code
 
         state["step"] = "生成配置"
-        log("② 生成 .env.production（数据库密码、JWT 密钥自动随机生成）")
-        write_env(values)
+        log(
+            "② 生成 .env.production（数据库密码、JWT、2FA 与凭据加密密钥自动随机生成；覆盖已有安装时保留原密钥）"
+            if had_env_file
+            else "② 生成 .env.production（数据库密码、JWT、2FA 与凭据加密密钥自动随机生成）"
+        )
+        write_env(values, existing_env if had_env_file else None)
 
         if values.get("dataRoot"):
             state["step"] = "准备数据目录"
@@ -370,19 +496,24 @@ def do_install(values):
 
         state["step"] = "激活授权"
         activation = {}
-        try:
-            activation = activate_license(values["httpPort"], values["licenseCode"])
-        except RuntimeError as error:
-            # 激活失败不阻断安装：容器已跑起来，可在系统设置里重试
-            log(str(error))
-            log("安装已完成，但授权未激活；可登录后在「设置 → 授权管理」重新激活")
-            activation = {"error": str(error)}
+        if license_code and client_key:
+            try:
+                activation = activate_license(values["httpPort"], license_code)
+            except RuntimeError as error:
+                # 激活失败不阻断安装：容器已跑起来，可在系统设置里重试
+                log(str(error))
+                log("安装已完成，但商业授权未激活；可登录后在「设置 → 授权管理」重新激活")
+                activation = {"error": str(error)}
+        else:
+            activation = {"mode": "free", "seatsLimit": 10}
+            log("未填写授权码：已按开源免费版完成安装（10 个有效账号以内永久免费，不支持 OEM 贴牌、协议与版权文本修改，每账号同时在线设备数固定 1 台）")
 
         state["result"] = {
             "url": values["publicUrl"],
-            "adminUsername": values["adminUsername"],
-            "adminPassword": values["adminPassword"],
+            "adminUsername": values.get("adminUsername") or "",
+            "adminPassword": values.get("adminPassword") or "",
             "dataRoot": values.get("dataRoot") or "",
+            "existingDatabase": existing_database,
             "activation": activation,
         }
         state["step"] = "完成"
@@ -460,18 +591,65 @@ class Handler(BaseHTTPRequestHandler):
         if ENV_FILE.exists() and not payload.get("overwrite"):
             return self._send(409, {"message": "检测到已安装实例（存在 .env.production），请先备份或确认覆盖"})
 
-        required = ["clientKey", "licenseCode", "adminUsername", "adminPassword", "adminEmail", "httpPort", "embedPort", "publicUrl"]
+        # 授权信息为可选项：两项都留空时按开源免费版安装（10 个有效账号以内永久免费）
+        required = ["adminUsername", "adminPassword", "adminEmail", "httpPort", "embedPort", "publicUrl"]
         missing = [key for key in required if not str(payload.get(key) or "").strip()]
         if missing:
             return self._send(400, {"message": f"缺少必填项：{', '.join(missing)}"})
-        if len(payload["adminPassword"]) < 8:
-            return self._send(400, {"message": "管理员密码至少 8 位"})
-        if not re.match(r"^[^@\s]+@[^@\s]+\.[^@\s]+$", payload["adminEmail"]):
+        client_key_value = str(payload.get("clientKey") or "").strip()
+        license_code_value = str(payload.get("licenseCode") or "").strip()
+        if bool(client_key_value) != bool(license_code_value):
+            return self._send(400, {"message": "激活商业授权需要同时填写 Client Key 与授权码；仅使用免费版请两项都留空"})
+        if client_key_value and len(client_key_value) < 8:
+            return self._send(400, {"message": "Client Key 看起来不完整"})
+        if license_code_value and len(license_code_value) > 200:
+            return self._send(400, {"message": "授权码长度不正确"})
+        admin_username = str(payload.get("adminUsername") or "").strip()
+        if len(admin_username) < 2 or len(admin_username) > 50 or re.search(r"\s", admin_username):
+            return self._send(400, {"message": "管理员账号需为 2-50 位且不能包含空格"})
+        password_error = validate_admin_password(
+            payload.get("adminPassword"),
+            admin_username,
+            payload.get("adminEmail"),
+        )
+        if password_error:
+            return self._send(400, {"message": password_error})
+        admin_email = str(payload.get("adminEmail") or "").strip()
+        if not re.match(r"^[^@\s]+@[^@\s]+\.[^@\s]+$", admin_email):
             return self._send(400, {"message": "管理员邮箱格式不正确"})
-        if not port_free(int(payload["httpPort"])):
-            return self._send(400, {"message": f"端口 {payload['httpPort']} 已被占用，请换一个"})
-        if not port_free(int(payload["embedPort"])):
-            return self._send(400, {"message": f"嵌入代理端口 {payload['embedPort']} 已被占用，请换一个"})
+        public_url = str(payload.get("publicUrl") or "").strip().rstrip("/")
+        if not re.match(r"^https?://[^\s/]+(?:[/?#][^\s]*)?$", public_url):
+            return self._send(400, {"message": "访问地址需以 http:// 或 https:// 开头，例如 https://example.com"})
+        try:
+            http_port = int(str(payload.get("httpPort")).strip())
+            embed_port = int(str(payload.get("embedPort")).strip())
+        except (TypeError, ValueError):
+            return self._send(400, {"message": "端口必须是数字"})
+        if not (1 <= http_port <= 65535) or not (1 <= embed_port <= 65535):
+            return self._send(400, {"message": "端口范围应为 1-65535"})
+        if http_port == embed_port:
+            return self._send(400, {"message": "网站端口与嵌入代理端口不能相同"})
+        if not port_free(http_port):
+            return self._send(400, {"message": f"端口 {http_port} 已被占用，请换一个"})
+        if not port_free(embed_port):
+            return self._send(400, {"message": f"嵌入代理端口 {embed_port} 已被占用，请换一个"})
+        data_root = str(payload.get("dataRoot") or "").strip()
+        if data_root:
+            if not data_root.startswith("/") or data_root in ("/", "/opt", "/root", "/etc", "/usr", "/var", "/tmp"):
+                return self._send(400, {"message": "数据目录必须是独立目录的绝对路径（如 /data/servhub-data）"})
+            if not os.path.isdir(data_root):
+                try:
+                    os.makedirs(data_root, exist_ok=True)
+                except OSError as error:
+                    return self._send(400, {"message": f"无法创建数据目录：{error}"})
+            if not os.access(data_root, os.W_OK):
+                return self._send(400, {"message": f"数据目录不可写：{data_root}"})
+        payload["adminUsername"] = admin_username
+        payload["adminEmail"] = admin_email
+        payload["publicUrl"] = public_url
+        payload["httpPort"] = http_port
+        payload["embedPort"] = embed_port
+        payload["dataRoot"] = data_root
 
         with lock:
             state.update(

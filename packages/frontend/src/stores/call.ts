@@ -9,6 +9,7 @@
  * 所有终态都会向对端发送一次终结指令；重复 hangup 幂等忽略。
  */
 import { create } from 'zustand';
+import { createUuid } from '../utils';
 import { callSignaling, type IceServerConfig, type SignalFrame } from '../services/call/callSignaling';
 import {
   playHoldTone,
@@ -385,7 +386,7 @@ export const useCallStore = create<CallState>((set, get) => {
       const state = get();
       if (state.phase !== 'idle' || !state.connected) return;
       if (target.userId === useAuthUserId()) return; // 不能打给自己
-      const callId = crypto.randomUUID();
+      const callId = createUuid();
       set({
         phase: 'calling',
         callId,

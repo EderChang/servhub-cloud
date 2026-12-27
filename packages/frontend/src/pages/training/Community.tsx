@@ -32,7 +32,6 @@ import {
 } from '../../api';
 import { BADGE_NAME_MAP, celebrateBadges, formatDateTime } from './shared';
 
-import PageHeader from '../../components/ui/PageHeader';
 
 const TOPICS = ['全部', '学习心得', '经验分享', '答疑互助', '吐槽灌水'];
 
@@ -133,25 +132,19 @@ export default function Community() {
 
   return (
     <div style={{ maxWidth: 860, margin: '0 auto' }}>
-      <PageHeader
-        title="学习社区"
-        hint="与同事交流学习心得，帖子对全体学员可见。"
-        extra={
-          <Button type="primary" icon={<PlusOutlined />} onClick={() => setCreateOpen(true)}>
-            发帖
-          </Button>
-        }
-      />
-
-      <Radio.Group
-        value={topic}
-        onChange={(e) => setTopic(e.target.value)}
-        style={{ marginBottom: 16 }}
-        optionType="button"
-        buttonStyle="solid"
-      >
-        {TOPICS.map((t) => <Radio.Button key={t} value={t}>{t}</Radio.Button>)}
-      </Radio.Group>
+      <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 12, flexWrap: 'wrap', marginBottom: 16 }}>
+        <Radio.Group
+          value={topic}
+          onChange={(e) => setTopic(e.target.value)}
+          optionType="button"
+          buttonStyle="solid"
+        >
+          {TOPICS.map((t) => <Radio.Button key={t} value={t}>{t}</Radio.Button>)}
+        </Radio.Group>
+        <Button type="primary" icon={<PlusOutlined />} onClick={() => setCreateOpen(true)}>
+          发帖
+        </Button>
+      </div>
 
       {!posts && <Skeleton active paragraph={{ rows: 8 }} />}
       {posts && posts.length === 0 && <Empty description="还没有帖子，来发第一帖吧" />}
@@ -181,7 +174,7 @@ export default function Community() {
                   <Space size={16} style={{ color: '#8c8c8c', fontSize: 12 }}>
                     <span><Avatar size={18} style={{ background: '#0085d0', fontSize: 11 }}>{p.authorName?.charAt(0)}</Avatar> {p.authorName}</span>
                     <span
-                      onClick={(e) => { e.stopPropagation(); handleLike(p); }}
+                      onClick={(e) => { e.stopPropagation(); void handleLike(p); }}
                       style={{ cursor: 'pointer', color: p.liked ? '#ff4d4f' : undefined }}
                     >
                       {p.liked ? <LikeFilled /> : <LikeOutlined />} {p.likeCount}

@@ -1,0 +1,598 @@
+/* ============================================================
+ * 运营管理（项目管理）工作台 / 项目全流程 / 内嵌 BI 看板
+ * 风格：克制的 SaaS 级界面。白底、细描边、零投影、低饱和品牌蓝点缀。
+ * 品牌基因（中国移动 VI）仅保留在语义与少量低饱和取色上：
+ *   标准蓝 #0085D0 / 标准绿 #8FC31F / 辅色 去饱和后作为图标与状态色，
+ *   不做彩条、不做渐变装饰、不做大面积品牌色平涂。
+ * ============================================================ */
+
+.ops-vi {
+  /* 按钮 / 链接严格使用 VI 标准蓝（PANTONE 3005C / #0085D0） */
+  --ops-blue: #0085d0;
+  --ops-blue-deep: #006fa8;
+  --ops-bar: #3f86a8;
+  --ops-blue-tint: #f0f4f7;
+  --ops-green: #5f8a54;
+  --ops-green-tint: #f0f5ee;
+  --ops-teal: #3f7d86;
+  --ops-teal-tint: #eef5f5;
+  --ops-orange: #a98632;
+  --ops-orange-tint: #faf5e9;
+  --ops-brown: #8a6a4d;
+  --ops-brown-tint: #f5f1ec;
+  --ops-purple: #96556d;
+  --ops-purple-tint: #f6eef1;
+  --ops-danger: #b4534b;
+  --ops-ink: #1f2933;
+  --ops-muted: #77828c;
+  --ops-line: #e4e8ec;
+  --ops-line-strong: #cfd8de;
+  --ops-paper: #ffffff;
+  --ops-soft: #f7f8fa;
+  /* 标签统一收敛：中性灰为底，仅保留 3 档低饱和语义 */
+  --ops-tag-fg: #5b6670;
+  --ops-tag-bg: #f4f6f8;
+  --ops-tag-bd: #e4e8ec;
+  --ops-tag-ok-fg: #4f7746;
+  --ops-tag-ok-bg: #eef4ec;
+  --ops-tag-ok-bd: #d8e4d3;
+  --ops-tag-warn-fg: #8c6d22;
+  --ops-tag-warn-bg: #faf4e6;
+  --ops-tag-warn-bd: #ebe0c5;
+  --ops-tag-danger-fg: #a64a42;
+  --ops-tag-danger-bg: #faecea;
+  --ops-tag-danger-bd: #ecd1ce;
+  color: var(--ops-ink);
+  font-family: inherit;
+}
+
+html[data-theme='dark'] .ops-vi {
+  --ops-blue: #0085d0;
+  --ops-blue-deep: #1f9be0;
+  --ops-bar: #5a9cbb;
+  --ops-blue-tint: rgba(255, 255, 255, 0.06);
+  --ops-green-tint: rgba(255, 255, 255, 0.06);
+  --ops-teal-tint: rgba(255, 255, 255, 0.06);
+  --ops-orange-tint: rgba(255, 255, 255, 0.06);
+  --ops-brown-tint: rgba(255, 255, 255, 0.06);
+  --ops-purple-tint: rgba(255, 255, 255, 0.06);
+  --ops-ink: var(--servhub-foreground, #e6e8ea);
+  --ops-muted: var(--servhub-muted-foreground, #98a2ad);
+  --ops-line: var(--servhub-border, #2e3338);
+  --ops-line-strong: #3d454c;
+  --ops-paper: var(--servhub-card, #1c1d1f);
+  --ops-soft: rgba(255, 255, 255, 0.035);
+  --ops-tag-fg: #a9b3bd;
+  --ops-tag-bg: rgba(255, 255, 255, 0.06);
+  --ops-tag-bd: rgba(255, 255, 255, 0.14);
+  --ops-tag-ok-fg: #9cbd93;
+  --ops-tag-ok-bg: rgba(95, 138, 84, 0.16);
+  --ops-tag-ok-bd: rgba(95, 138, 84, 0.32);
+  --ops-tag-warn-fg: #d8b972;
+  --ops-tag-warn-bg: rgba(169, 134, 50, 0.16);
+  --ops-tag-warn-bd: rgba(169, 134, 50, 0.32);
+  --ops-tag-danger-fg: #dc928a;
+  --ops-tag-danger-bg: rgba(180, 83, 75, 0.16);
+  --ops-tag-danger-bd: rgba(180, 83, 75, 0.34);
+}
+
+/* ── 页面版面 ────────────────────────────────────────────── */
+.ops-page {
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+  width: 100%;
+  min-width: 0;
+}
+
+.ops-vi .ant-card {
+  border-radius: 10px;
+  border-color: var(--ops-line);
+  box-shadow: none;
+}
+
+.ops-vi .ant-card-bordered {
+  border-color: var(--ops-line);
+}
+
+.ops-vi .ant-card-head {
+  border-bottom-color: var(--ops-line);
+  min-height: 44px;
+}
+
+.ops-vi .ant-card-head-title {
+  font-weight: 600;
+  color: var(--ops-ink);
+}
+
+.ops-vi .ant-btn-primary {
+  background: var(--ops-blue) !important;
+  border-color: var(--ops-blue) !important;
+  color: #ffffff !important;
+  box-shadow: none;
+}
+
+.ops-vi .ant-btn-primary .anticon {
+  color: #ffffff !important;
+}
+
+.ops-vi .ant-btn-primary:not(:disabled):hover {
+  background: var(--ops-blue-deep) !important;
+  border-color: var(--ops-blue-deep) !important;
+  color: #ffffff !important;
+}
+
+.ops-vi .ant-btn-link {
+  color: var(--ops-blue) !important;
+}
+
+.ops-vi .ant-btn-link:not(:disabled):hover {
+  color: var(--ops-blue-deep) !important;
+}
+
+.ops-vi .ant-tabs-ink-bar {
+  background: var(--ops-blue);
+}
+
+.ops-vi .ant-tabs-tab.ant-tabs-tab-active .ant-tabs-tab-btn {
+  color: var(--ops-ink);
+  font-weight: 600;
+}
+
+.ops-toolbar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+
+/* ── 顶部工具栏（白底细描边，克制）────────────────────────── */
+.ops-brandbar.ant-card {
+  position: relative;
+  background: var(--ops-paper) !important;
+  border-color: var(--ops-line) !important;
+  border-radius: 10px;
+  box-shadow: none;
+}
+
+.ops-brandbar.ant-card > .ant-card-body {
+  padding: 12px 16px;
+}
+
+.ops-brandbar__caption {
+  margin-left: auto;
+  font-size: 12px;
+  color: var(--ops-muted);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  min-width: 0;
+}
+
+/* ── 内嵌 BI 看板 ─────────────────────────────────────────── */
+.ops-board-card > .ant-card-body {
+  padding: 12px;
+}
+
+.ops-board-frame {
+  border: 1px solid var(--ops-line);
+  border-radius: 8px;
+  overflow: hidden;
+  background: var(--ops-soft);
+}
+
+.ops-board-state {
+  min-height: 180px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+
+/* ── 工作台 KPI：中性图标 + 克制数值 ─────────────────────── */
+.ops-kpi-grid {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 12px;
+}
+
+@media (max-width: 1280px) {
+  .ops-kpi-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+
+.ops-kpi {
+  display: flex;
+  align-items: flex-start;
+  gap: 12px;
+  padding: 16px;
+  background: var(--ops-paper);
+  border: 1px solid var(--ops-line);
+  border-radius: 10px;
+  min-width: 0;
+  transition: border-color 0.16s ease;
+}
+
+.ops-kpi:hover {
+  border-color: var(--ops-line-strong);
+}
+
+.ops-kpi__body {
+  flex: 1;
+  min-width: 0;
+}
+
+.ops-kpi__label {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 13px;
+  color: var(--ops-muted);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.ops-kpi__value {
+  margin-top: 4px;
+  font-size: 26px;
+  font-weight: 600;
+  line-height: 32px;
+  letter-spacing: -0.02em;
+  color: var(--ops-ink);
+  font-variant-numeric: tabular-nums;
+}
+
+.ops-kpi__value small {
+  margin-left: 4px;
+  font-size: 13px;
+  font-weight: 400;
+  color: var(--ops-muted);
+}
+
+.ops-kpi__meta {
+  margin-top: 4px;
+  font-size: 12px;
+  color: var(--ops-muted);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.ops-kpi__meta b {
+  color: var(--ops-ink);
+  font-weight: 600;
+}
+
+.ops-kpi__meta .is-danger {
+  color: var(--ops-danger);
+  font-weight: 600;
+}
+
+.ops-kpi__meta .is-warning {
+  color: var(--ops-orange);
+  font-weight: 600;
+}
+
+.ops-kpi__meta .is-success {
+  color: var(--ops-green);
+  font-weight: 600;
+}
+
+/* ── 项目健康卡片 ─────────────────────────────────────────── */
+.ops-health-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(300px, 1fr));
+  gap: 12px;
+}
+
+.ops-health-card {
+  position: relative;
+  border: 1px solid var(--ops-line);
+  border-radius: 10px;
+  padding: 14px 16px;
+  background: var(--ops-paper);
+  cursor: pointer;
+  transition: border-color 0.16s ease;
+  min-width: 0;
+}
+
+.ops-health-card:hover {
+  border-color: var(--ops-line-strong);
+}
+
+.ops-health-head {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.ops-health-name {
+  font-weight: 600;
+  color: var(--ops-ink);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.ops-health-sub {
+  margin-top: 2px;
+  font-size: 12px;
+  color: var(--ops-muted);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.ops-health-progress {
+  margin: 10px 0 8px;
+}
+
+.ops-health-stats {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 6px;
+}
+
+.ops-health-stat {
+  font-size: 12px;
+  color: var(--ops-muted);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.ops-health-stat b {
+  display: block;
+  font-size: 15px;
+  font-weight: 600;
+  color: var(--ops-ink);
+  line-height: 20px;
+  font-variant-numeric: tabular-nums;
+}
+
+.ops-health-stat b.is-danger {
+  color: var(--ops-danger);
+}
+
+.ops-health-foot {
+  margin-top: 10px;
+  padding-top: 8px;
+  border-top: 1px solid var(--ops-line);
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 8px;
+  font-size: 12px;
+  color: var(--ops-muted);
+}
+
+.ops-health-foot span {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+/* ── 列表（我的任务 / 近期里程碑）───────────────────────────── */
+.ops-list {
+  display: flex;
+  flex-direction: column;
+}
+
+.ops-list-item {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 9px 2px;
+  border-bottom: 1px solid var(--ops-line);
+  min-width: 0;
+}
+
+.ops-list-item:last-child {
+  border-bottom: none;
+}
+
+.ops-list-item:hover .ops-list-title {
+  color: var(--ops-blue);
+}
+
+.ops-list-main {
+  min-width: 0;
+  flex: 1;
+}
+
+.ops-list-title {
+  font-size: 13px;
+  color: var(--ops-ink);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  transition: color 0.16s ease;
+}
+
+.ops-list-sub {
+  margin-top: 2px;
+  font-size: 12px;
+  color: var(--ops-muted);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.ops-list-side {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-shrink: 0;
+  font-size: 12px;
+  color: var(--ops-muted);
+  white-space: nowrap;
+}
+
+/* ── 任务看板 ─────────────────────────────────────────────── */
+.ops-kanban {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(190px, 1fr));
+  gap: 12px;
+  overflow-x: auto;
+  padding-bottom: 4px;
+}
+
+.ops-kanban-col {
+  background: var(--ops-soft);
+  border: 1px solid var(--ops-line);
+  border-radius: 10px;
+  padding: 10px;
+  min-height: 180px;
+  min-width: 0;
+}
+
+.ops-kanban-col-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 2px 4px 8px;
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--ops-ink);
+}
+
+.ops-kanban-col-head span {
+  font-weight: 500;
+  font-size: 12px;
+  color: var(--ops-muted);
+  font-variant-numeric: tabular-nums;
+}
+
+.ops-task-card {
+  background: var(--ops-paper);
+  border: 1px solid var(--ops-line);
+  border-radius: 8px;
+  padding: 9px 10px;
+  margin-bottom: 8px;
+  cursor: pointer;
+  transition: border-color 0.16s ease;
+}
+
+.ops-task-card:hover {
+  border-color: var(--ops-line-strong);
+}
+
+.ops-task-card.is-overdue {
+  border-left: 2px solid var(--ops-danger);
+}
+
+.ops-task-card:last-child {
+  margin-bottom: 0;
+}
+
+.ops-task-title {
+  font-size: 13px;
+  color: var(--ops-ink);
+  line-height: 18px;
+  word-break: break-word;
+}
+
+.ops-task-meta {
+  margin-top: 6px;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+  font-size: 12px;
+  color: var(--ops-muted);
+}
+
+.ops-kanban-empty {
+  padding: 18px 0;
+  text-align: center;
+  font-size: 12px;
+  color: var(--ops-muted);
+}
+
+/* ── 项目详情抽屉 ─────────────────────────────────────────── */
+.ops-detail-summary {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(150px, 1fr));
+  gap: 12px;
+}
+
+.ops-detail-stat {
+  border: 1px solid var(--ops-line);
+  border-radius: 10px;
+  padding: 12px 14px;
+  background: var(--ops-paper);
+  overflow: hidden;
+}
+
+.ops-detail-stat span {
+  display: block;
+  font-size: 12px;
+  color: var(--ops-muted);
+}
+
+.ops-detail-stat b {
+  display: block;
+  margin-top: 4px;
+  font-size: 19px;
+  line-height: 24px;
+  font-weight: 600;
+  color: var(--ops-ink);
+  font-variant-numeric: tabular-nums;
+}
+
+.ops-detail-stat b small {
+  font-size: 12px;
+  font-weight: 400;
+  color: var(--ops-muted);
+}
+
+.ops-inline-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  margin-bottom: 12px;
+}
+
+.ops-detail-tabs > .ant-tabs-nav {
+  margin-bottom: 14px !important;
+}
+
+.ops-vi .ant-table-wrapper .ant-table-thead > tr > th {
+  font-weight: 600;
+  color: var(--ops-muted);
+}
+
+@media (max-width: 768px) {
+  .ops-health-stats {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+
+  .ops-brandbar__caption {
+    display: none;
+  }
+}
+
+/* 2026-12 项目工作台排版整改：页头左右布局、四级主指标 + 紧凑辅助指标、固定高度侧栏列表 */
+.ops-brandbar-row { display: flex; align-items: center; justify-content: space-between; gap: 16px; flex-wrap: wrap; }
+.ops-brandbar-copy { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
+.ops-brandbar-title { font-size: 16px; font-weight: 600; color: var(--servhub-foreground, #1f2937); }
+.ops-brandbar-desc { font-size: 12px; color: var(--servhub-muted-foreground, #667085); }
+.ops-kpi-grid--primary { grid-template-columns: repeat(4, minmax(0, 1fr)); margin-bottom: 12px; }
+.ops-metric-strip { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 12px; padding: 12px 16px; margin-bottom: 16px; background: var(--servhub-card, #fff); border: 1px solid var(--servhub-border, #e5e7eb); border-radius: 10px; }
+.ops-metric-strip__item { display: flex; flex-direction: column; gap: 3px; min-width: 0; padding-right: 12px; border-right: 1px solid var(--servhub-border, #eef2f6); }
+.ops-metric-strip__item:last-child { border-right: 0; padding-right: 0; }
+.ops-metric-strip__label { font-size: 12px; color: var(--servhub-muted-foreground, #667085); }
+.ops-metric-strip__value { font-size: 18px; font-weight: 600; color: var(--servhub-foreground, #1f2937); line-height: 1.25; }
+.ops-metric-strip__value small { margin-left: 2px; font-size: 12px; font-weight: 400; color: var(--servhub-muted-foreground, #667085); }
+.ops-metric-strip__meta { font-size: 12px; color: var(--servhub-muted-foreground, #667085); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.ops-metric-strip__meta b { color: var(--servhub-foreground, #1f2937); }
+.ops-workspace-main { margin-bottom: 16px; }
+.ops-list--scroll { max-height: 292px; overflow: auto; }
+.ops-side-card .ant-card-body { padding-top: 8px; padding-bottom: 8px; }
+@media (max-width: 1100px) { .ops-metric-strip { grid-template-columns: repeat(2, minmax(0, 1fr)); } .ops-metric-strip__item:nth-child(2) { border-right: 0; } }
+@media (max-width: 700px) { .ops-kpi-grid--primary { grid-template-columns: repeat(2, minmax(0, 1fr)); } .ops-metric-strip { grid-template-columns: minmax(0, 1fr); } .ops-metric-strip__item { border-right: 0; padding-right: 0; } }

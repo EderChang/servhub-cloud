@@ -120,7 +120,7 @@
   padding: 12px 14px;
   border-radius: 8px;
   background: var(--servhub-muted);
-  font-family: var(--servhub-font-mono, ui-monospace, SFMono-Regular, Menlo, monospace);
+  font-family: var(--servhub-font-sans);
   font-size: 13px;
   line-height: 1.6;
   overflow-x: auto;
@@ -130,7 +130,7 @@
   padding: 1px 5px;
   border-radius: 4px;
   background: var(--servhub-muted);
-  font-family: var(--servhub-font-mono, ui-monospace, SFMono-Regular, Menlo, monospace);
+  font-family: var(--servhub-font-sans);
   font-size: 0.9em;
 }
 .kb-editor__body pre code {

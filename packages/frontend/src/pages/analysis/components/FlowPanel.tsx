@@ -239,7 +239,7 @@ export default function FlowPanel({ queryParams, refreshKey, viewMode = "all" }:
               key: 'agent',
               label: '人员效率',
               children: (
-                <Card title="客服人员效率" size="small">
+                <Card title="项目人员效率" size="small">
                   <Table
                     rowKey="userId"
                     size="small"

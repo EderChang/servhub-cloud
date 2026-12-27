@@ -12,7 +12,6 @@ import { Alert,
   Table,
   Tag,
   Tooltip,
-  Typography,
   message, } from 'antd';
 import type { TableColumnsType } from 'antd';
 import {
@@ -38,7 +37,6 @@ import {
 } from '../../utils';
 import ServhubSelect from '../../components/ServhubSelect';
 
-const { Title } = Typography;
 
 const USER_STATUS_LABELS: Record<string, string> = {
   active: '正常',
@@ -97,7 +95,7 @@ export default function UserList() {
   }, [page, pageSize, search, statusFilter]);
 
   useEffect(() => {
-    load();
+    void load();
   }, [load]);
 
   const handleSearch = (value: string) => {
@@ -110,7 +108,7 @@ export default function UserList() {
     try {
       await usersApi.remove(id);
       message.success('用户已删除');
-      load();
+      void load();
     } catch (e) {
       const err = e as { message?: string };
       message.error(err?.message ?? '删除失败');
@@ -279,13 +277,10 @@ export default function UserList() {
         style={{
           display: 'flex',
           alignItems: 'center',
-          justifyContent: 'space-between',
+          justifyContent: 'flex-end',
           marginBottom: 16,
         }}
       >
-        <Title level={4} style={{ margin: 0 }}>
-          用户管理
-        </Title>
         <Link to="/users/new">
           <Button type="primary" icon={<PlusOutlined />}>
             新建用户

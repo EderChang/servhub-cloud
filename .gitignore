@@ -78,3 +78,11 @@ license-client-key.txt
 .ssh_key
 ssh_key
 /.ssh_*
+
+# 等保/安全测评过程文档不随仓库上传 Gitee（仅本地/交付留存）
+等保*.md
+docs/等保*.md
+docs/*等保*.html
+
+# SonarQube 本地扫描缓存
+.scannerwork/

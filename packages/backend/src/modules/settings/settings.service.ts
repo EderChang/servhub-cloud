@@ -1,4 +1,11 @@
-import { BadRequestException, Injectable, Logger, NotFoundException } from '@nestjs/common';
+import {
+  BadRequestException,
+  ForbiddenException,
+  Injectable,
+  Logger,
+  NotFoundException,
+} from '@nestjs/common';
+import { LicenseService } from '../license/license.service';
 import { PrismaService } from '../../prisma/prisma.service';
 import { currentTenantId } from '../../common/tenant';
 import * as XLSX from 'xlsx';
@@ -12,6 +19,7 @@ import {
   TWO_FACTOR_MODES,
   IFRAME_PAGE_KEY_PATTERN,
   IFRAME_PAGE_GROUP_PATTERN,
+  PersonnelSettingsDto,
   type ThemeScheme,
   type TwoFactorMode,
 } from './dto';
@@ -82,7 +90,7 @@ function buildIframeGroupCatalog(settings: { items?: Array<{ key: string; label?
   return catalog;
 }
 
-/** 归一化分组写法：去空格、转小写，便于「孚德客服登记表」与「孚德 客服登记表」都能匹配 */
+/** 归一化分组写法：去空格、转小写，便于「孚德成员登记表」与「孚德 成员登记表」都能匹配 */
 function normalizeGroupToken(value: string): string {
   return String(value ?? '').replace(/\s+/g, '').toLowerCase();
 }
@@ -123,9 +131,10 @@ function parseChineseBoolean(value: unknown, fallback: boolean): boolean | null 
 const SESSION_SECURITY_SETTING_KEY = 'security.session';
 const TWO_FACTOR_SETTING_KEY = 'security.twoFactor';
 const THEME_SETTING_KEY = 'site.theme';
-const PRODUCT_BRAND_TITLE = '客策 ServHub 客服一体化平台';
+const PERSONNEL_SETTING_KEY = 'hrms.nameSplit';
+const PRODUCT_BRAND_TITLE = '客策 ServHub 项目管理平台';
 const PRODUCT_COLLAPSED_TITLE = '客策 ServHub';
-const PRODUCT_LOGIN_SUBTITLE = '一站式客服与工单数字化管理平台';
+const PRODUCT_LOGIN_SUBTITLE = '一站式项目管理与团队协作平台';
 const PRODUCT_COPYRIGHT = `© ${new Date().getFullYear()} 客策 ServHub. 保留所有权利。`;
 
 export const DEFAULT_SESSION_SECURITY_SETTINGS: SessionSecuritySettingsDto = {
@@ -137,6 +146,9 @@ export const DEFAULT_SESSION_SECURITY_SETTINGS: SessionSecuritySettingsDto = {
   allowExternalPasswordLogin: false,
   maxDevicesPerUser: 0,
 };
+
+/** 开源免费版每个账号同时在线设备数固定上限（仅商业授权可修改） */
+export const FREE_EDITION_MAX_DEVICES_PER_USER = 1;
 
 export const DEFAULT_TWO_FACTOR_POLICY: TwoFactorPolicyDto = {
   mode: 'optional',
@@ -178,8 +190,38 @@ const DEFAULT_NAVIGATION_SETTINGS: NavigationSettingsDto = {
   copyright: PRODUCT_COPYRIGHT,
 };
 
+/**
+ * OEM 贴牌与法律文本字段：免费版固定为系统默认值，仅商业授权可自定义。
+ * 包含：品牌标题/折叠标题/标签页名称/登录页主副标题与按钮/页脚版权/Logo 与背景，
+ * 以及用户协议、隐私政策、版权声明（含协议版本日期）。
+ */
+const OEM_BRANDING_DEFAULTS = {
+  brandTitle: PRODUCT_BRAND_TITLE,
+  collapsedTitle: PRODUCT_COLLAPSED_TITLE,
+  browserTitle: PRODUCT_BRAND_TITLE,
+  loginSubtitle: PRODUCT_LOGIN_SUBTITLE,
+  loginButtonText: DEFAULT_NAVIGATION_SETTINGS.loginButtonText,
+  copyright: PRODUCT_COPYRIGHT,
+  logoUrl: '',
+  logoDarkUrl: '',
+  faviconUrl: '',
+  loginBackgroundUrl: '',
+  agreementVersion: '',
+  userAgreementContent: '',
+  privacyPolicyContent: '',
+  copyrightStatementContent: '',
+} as const;
+/** 免费版不允许修改的法律文本字段（用户协议、隐私政策、版权声明及版本日期） */
+const LEGAL_LOCKED_KEYS = new Set<string>([
+  'agreementVersion',
+  'userAgreementContent',
+  'privacyPolicyContent',
+  'copyrightStatementContent',
+]);
+const OEM_BRANDING_KEYS = Object.keys(OEM_BRANDING_DEFAULTS) as Array<keyof typeof OEM_BRANDING_DEFAULTS>;
+
 export const DEFAULT_THEME_SETTINGS: ThemeSettingsDto = {
-  scheme: 'original',
+  scheme: 'classic',
   svgIconsEnabled: true,
 };
 
@@ -210,11 +252,16 @@ function isProtectedKey(key: string): boolean {
 @Injectable()
 export class SettingsService {
   private readonly logger = new Logger(SettingsService.name);
-  private sessionSecurityCache:
-    | { value: SessionSecuritySettingsDto; expiresAt: number }
-    | null = null;
+  // 多租户隔离：按租户分别缓存会话策略，避免 A 租户策略泄露/覆盖 B 租户
+  private readonly sessionSecurityCache = new Map<
+    string,
+    { value: SessionSecuritySettingsDto; expiresAt: number }
+  >();
 
-  constructor(private readonly prisma: PrismaService) {}
+  constructor(
+    private readonly prisma: PrismaService,
+    private readonly licenseService: LicenseService,
+  ) {}
   private castValue(rawValue: string, type: string): unknown {
     switch (type) {
       case 'number': {
@@ -257,6 +304,25 @@ export class SettingsService {
         return value == null ? '' : String(value);
     }
   }
+  // ── 页面水印（操作人姓名 + 账号，管理员可开关） ──
+  private static readonly WATERMARK_SETTING_KEY = 'ui.watermark';
+
+  async getWatermarkSettings(): Promise<{ enabled: boolean }> {
+    const saved = await this.get<{ enabled?: boolean }>(
+      SettingsService.WATERMARK_SETTING_KEY,
+      {},
+    );
+    return { enabled: saved?.enabled !== false };
+  }
+
+  async updateWatermarkSettings(input: { enabled?: boolean }): Promise<{ enabled: boolean }> {
+    if (typeof input?.enabled !== 'boolean') {
+      throw new BadRequestException('enabled 必须为布尔值');
+    }
+    await this.set(SettingsService.WATERMARK_SETTING_KEY, { enabled: input.enabled }, 'json');
+    return { enabled: input.enabled };
+  }
+
   async get<T>(key: string, defaultValue: T): Promise<T> {
     const setting = await this.prisma.setting.findFirst({ where: { key } });
     if (!setting) return defaultValue;
@@ -670,7 +736,7 @@ export class SettingsService {
       {},
     );
     const savedObject = saved && typeof saved === 'object' ? saved : {};
-    return {
+    const settings: NavigationSettingsDto = {
       ...DEFAULT_NAVIGATION_SETTINGS,
       ...savedObject,
       brandTitle: normalizeBrandTitle(savedObject.brandTitle, PRODUCT_BRAND_TITLE),
@@ -702,6 +768,11 @@ export class SettingsService {
       callHoldSoundAttachmentId: typeof saved?.callHoldSoundAttachmentId === 'string' ? saved.callHoldSoundAttachmentId : '',
       copyright: normalizeLegacyText(savedObject.copyright, PRODUCT_COPYRIGHT),
     };
+    // 免费版不支持 OEM 贴牌：对外统一展示系统默认品牌，商业授权期间保存的自定义值仍保留在库中
+    if (!(await this.licenseService.isOemAllowed())) {
+      return { ...settings, ...OEM_BRANDING_DEFAULTS };
+    }
+    return settings;
   }
 
   async updateNavigationSettings(
@@ -735,18 +806,46 @@ export class SettingsService {
       callHoldSoundAttachmentId: settings.callHoldSoundAttachmentId ?? '',
       copyright: normalizeLegacyText(settings.copyright, PRODUCT_COPYRIGHT),
     };
+    if (!(await this.licenseService.isOemAllowed())) {
+      const saved = await this.get<Partial<NavigationSettingsDto>>(NAVIGATION_SETTING_KEY, {});
+      const savedObject = saved && typeof saved === 'object' ? saved : {};
+      const record = normalized as unknown as Record<string, unknown>;
+      for (const key of OEM_BRANDING_KEYS) {
+        const incoming = String(record[key] ?? '');
+        const savedValue =
+          (savedObject as Record<string, unknown>)[key] === undefined
+            ? OEM_BRANDING_DEFAULTS[key]
+            : (savedObject as Record<string, unknown>)[key];
+        const currentSaved = String(savedValue ?? '');
+        if (incoming !== String(OEM_BRANDING_DEFAULTS[key]) && incoming !== currentSaved) {
+          const isLegal = LEGAL_LOCKED_KEYS.has(key);
+          throw new ForbiddenException({
+            code: 'LICENSE_OEM_REQUIRED',
+            message: isLegal
+              ? '免费版不允许修改用户协议、隐私政策、版权声明及协议版本，请激活商业授权后再自定义'
+              : '免费版不支持 OEM 贴牌（品牌标题、登录页主副标题、浏览器标签页名称、页脚版权、Logo 等），请激活商业授权后再自定义品牌',
+          });
+        }
+        // 保留商业授权期间已保存的品牌/协议值：免费期不展示、不清除，重新激活后恢复
+        record[key] = savedValue;
+      }
+    }
     await this.set(NAVIGATION_SETTING_KEY, normalized, 'json');
     return normalized;
   }
 
   async getSessionSecuritySettings(): Promise<SessionSecuritySettingsDto> {
-    if (this.sessionSecurityCache && this.sessionSecurityCache.expiresAt > Date.now()) {
-      return this.sessionSecurityCache.value;
+    const cacheKey = currentTenantId();
+    const cached = this.sessionSecurityCache.get(cacheKey);
+    if (cached && cached.expiresAt > Date.now()) {
+      return cached.value;
     }
     const saved = await this.get<Partial<SessionSecuritySettingsDto>>(
       SESSION_SECURITY_SETTING_KEY,
       {},
     );
+    // 免费版：同一账号同时在线设备数固定为 1；商业授权激活后按管理员配置放行。
+    const oemAllowed = await this.licenseService.isOemAllowed();
     const normalized = {
       accessTokenMinutes: this.clampInteger(
         saved?.accessTokenMinutes,
@@ -778,20 +877,36 @@ export class SettingsService {
         typeof saved?.allowExternalPasswordLogin === 'boolean'
           ? saved.allowExternalPasswordLogin
           : DEFAULT_SESSION_SECURITY_SETTINGS.allowExternalPasswordLogin,
-      maxDevicesPerUser: this.clampInteger(
-        saved?.maxDevicesPerUser,
-        0,
-        50,
-        DEFAULT_SESSION_SECURITY_SETTINGS.maxDevicesPerUser ?? 0,
-      ),
+      maxDevicesPerUser: oemAllowed
+        ? this.clampInteger(
+            saved?.maxDevicesPerUser,
+            0,
+            50,
+            DEFAULT_SESSION_SECURITY_SETTINGS.maxDevicesPerUser ?? 0,
+          )
+        : FREE_EDITION_MAX_DEVICES_PER_USER,
     };
-    this.sessionSecurityCache = { value: normalized, expiresAt: Date.now() + 5_000 };
+    this.sessionSecurityCache.set(cacheKey, { value: normalized, expiresAt: Date.now() + 5_000 });
     return normalized;
   }
 
   async updateSessionSecuritySettings(
     settings: SessionSecuritySettingsDto,
   ): Promise<SessionSecuritySettingsDto> {
+    const oemAllowed = await this.licenseService.isOemAllowed();
+    const requestedMaxDevices = this.clampInteger(settings.maxDevicesPerUser, 0, 50, 0);
+    if (!oemAllowed && requestedMaxDevices !== FREE_EDITION_MAX_DEVICES_PER_USER) {
+      throw new ForbiddenException({
+        code: 'LICENSE_DEVICE_LIMIT_LOCKED',
+        message: `开源免费版每个账号同时在线设备数固定为 ${FREE_EDITION_MAX_DEVICES_PER_USER}，不支持修改；激活商业授权后可自由调整`,
+      });
+    }
+    // 免费版保存其他会话策略时，保留商业授权期间配置的设备上限（不展示、不覆盖），重新激活后恢复
+    const saved = await this.get<Partial<SessionSecuritySettingsDto>>(
+      SESSION_SECURITY_SETTING_KEY,
+      {},
+    );
+    const storedMaxDevices = this.clampInteger(saved?.maxDevicesPerUser, 0, 50, 1);
     const normalized: SessionSecuritySettingsDto = {
       accessTokenMinutes: this.clampInteger(settings.accessTokenMinutes, 5, 1440, 15),
       sessionValidityDays: this.clampInteger(settings.sessionValidityDays, 1, 30, 7),
@@ -799,11 +914,18 @@ export class SettingsService {
       idleLogoutEnabled: Boolean(settings.idleLogoutEnabled),
       idleTimeoutMinutes: this.clampInteger(settings.idleTimeoutMinutes, 5, 1440, 30),
       allowExternalPasswordLogin: Boolean(settings.allowExternalPasswordLogin),
-      maxDevicesPerUser: this.clampInteger(settings.maxDevicesPerUser, 0, 50, 0),
+      maxDevicesPerUser: oemAllowed ? requestedMaxDevices : storedMaxDevices,
     };
     await this.set(SESSION_SECURITY_SETTING_KEY, normalized, 'json');
-    this.sessionSecurityCache = { value: normalized, expiresAt: Date.now() + 5_000 };
-    return normalized;
+    this.sessionSecurityCache.set(currentTenantId(), {
+      value: oemAllowed
+        ? normalized
+        : { ...normalized, maxDevicesPerUser: FREE_EDITION_MAX_DEVICES_PER_USER },
+      expiresAt: Date.now() + 5_000,
+    });
+    return oemAllowed
+      ? normalized
+      : { ...normalized, maxDevicesPerUser: FREE_EDITION_MAX_DEVICES_PER_USER };
   }
 
   /** 两步验证策略：全局开关 + 按角色强制 + 验证码有效期 */
@@ -848,7 +970,7 @@ export class SettingsService {
       emailEnabled: settings.emailEnabled !== false,
     };
     await this.set(TWO_FACTOR_SETTING_KEY, normalized, 'json');
-    this.sessionSecurityCache = null;
+    this.sessionSecurityCache.clear();
     return normalized;
   }
 
@@ -876,6 +998,26 @@ export class SettingsService {
           : true,
     };
     await this.set(THEME_SETTING_KEY, normalized, 'json');
+    return normalized;
+  }
+
+  async getPersonnelSettings(): Promise<PersonnelSettingsDto> {
+    const saved = await this.get<Partial<PersonnelSettingsDto>>(PERSONNEL_SETTING_KEY, {});
+    return {
+      nameSplitEnabled:
+        typeof saved?.nameSplitEnabled === 'boolean'
+          ? saved.nameSplitEnabled
+          : false,
+    };
+  }
+
+  async updatePersonnelSettings(settings: PersonnelSettingsDto): Promise<PersonnelSettingsDto> {
+    const normalized: PersonnelSettingsDto = {
+      nameSplitEnabled: typeof settings?.nameSplitEnabled === 'boolean'
+        ? settings.nameSplitEnabled
+        : false,
+    };
+    await this.set(PERSONNEL_SETTING_KEY, normalized, 'json');
     return normalized;
   }
 

@@ -28,8 +28,7 @@ import {
   type TrainingQuestionItem,
 } from '../../api';
 import { BADGE_NAME_MAP, QUESTION_TYPE_LABELS, celebrateBadges } from './shared';
-import { ProjectTag, useTrainingProjects } from './project-scope';
-import PageHeader from '../../components/ui/PageHeader';
+import { useTrainingProjects } from './project-scope';
 
 const LIMIT = 10;
 
@@ -47,8 +46,6 @@ export default function Practice() {
   // 项目切换：undefined=我的项目范围（通用+所在项目），'shared'=仅通用，其他=指定项目
   const [projectId, setProjectId] = useState<string | undefined>(undefined);
   const projects = useTrainingProjects();
-  // 题目的归属项目：练习接口按项目过滤后返回，这里取首题的项目标识用于展示
-  const projectTagId = questions?.[0]?.projectId ?? null;
 
   const load = () => {
     setLoadingFirst(true);
@@ -238,7 +235,6 @@ export default function Practice() {
     // 这里把排查方向直接写清楚，避免只看到一句「暂无题目」就以为系统坏了
     return (
       <div style={{ maxWidth: 720, margin: '0 auto', paddingTop: 24 }}>
-        <PageHeader title="刷题练习" hint="每次优先抽你没做过的题；整个题库轮完一轮后，再从最久没做的题重新开始。" />
         <Empty
           description={
             <div style={{ textAlign: 'left', color: '#595959', lineHeight: 1.9, fontSize: 13 }}>
@@ -250,7 +246,7 @@ export default function Practice() {
               <div>2. 题目归属了某个项目，而你的账号还没分配项目；</div>
               <div>3. 当前筛选的项目 / 技能标签下确实没有题。</div>
               <div style={{ marginTop: 4 }}>
-                可以先切换下面的练习范围试试；仍然为空请联系培训管理员把题目改为「全体客服通用」。
+                可以先切换下面的练习范围试试；仍然为空请联系培训管理员把题目改为「全体成员通用」。
               </div>
             </div>
           }
@@ -262,7 +258,7 @@ export default function Practice() {
               onChange={(v) => setProjectId(v === 'mine' ? undefined : v)}
               options={[
                 { value: 'mine', label: '我的项目范围' },
-                { value: 'shared', label: '全体客服通用' },
+                { value: 'shared', label: '全体成员通用' },
                 ...projects.map((p) => ({ value: p.id, label: `${p.name}（${p.code}）` })),
               ]}
             />
@@ -277,34 +273,22 @@ export default function Practice() {
 
   return (
     <div style={{ maxWidth: 900, margin: '0 auto' }}>
-      <PageHeader
-        title={
-          <>
-            刷题练习
-            {skillTag && <Tag bordered={false} style={{ marginLeft: 8 }}>{skillTag}</Tag>}
-            <ProjectTag projectId={projectTagId} projects={projects} />
-          </>
-        }
-        hint="每次优先抽你没做过的题；整个题库轮完一轮后，再从最久没做的题重新开始。"
-        extra={
-          <div style={{ display: 'flex', alignItems: 'center', gap: 12 }}>
-            <span style={{ color: 'var(--servhub-muted-foreground)', fontSize: 13 }}>练习范围：</span>
-            <Select
-              style={{ width: 200 }}
-              value={projectId ?? 'mine'}
-              onChange={(v) => setProjectId(v === 'mine' ? undefined : v)}
-              options={[
-                { value: 'mine', label: '我的项目范围' },
-                { value: 'shared', label: '全体客服通用' },
-                ...projects.map((p) => ({ value: p.id, label: `${p.name}（${p.code}）` })),
-              ]}
-            />
-            <span style={{ color: 'var(--servhub-muted-foreground)', fontSize: 13 }}>
-              已答 {answeredCount} / {questions.length}
-            </span>
-          </div>
-        }
-      />
+      <div style={{ display: 'flex', justifyContent: 'flex-end', alignItems: 'center', gap: 12, flexWrap: 'wrap', marginBottom: 16 }}>
+        <span style={{ color: 'var(--servhub-muted-foreground)', fontSize: 13 }}>练习范围：</span>
+        <Select
+          style={{ width: 200 }}
+          value={projectId ?? 'mine'}
+          onChange={(v) => setProjectId(v === 'mine' ? undefined : v)}
+          options={[
+            { value: 'mine', label: '我的项目范围' },
+            { value: 'shared', label: '全体成员通用' },
+            ...projects.map((p) => ({ value: p.id, label: `${p.name}（${p.code}）` })),
+          ]}
+        />
+        <span style={{ color: 'var(--servhub-muted-foreground)', fontSize: 13 }}>
+          已答 {answeredCount} / {questions.length}
+        </span>
+      </div>
 
       {courseId && (
         <Alert

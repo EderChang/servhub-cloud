@@ -1,4 +1,5 @@
 import {
+  BadRequestException,
   ConflictException,
   Injectable,
   Logger,
@@ -19,9 +20,15 @@ import {
 } from './dto';
 import type { PaginationDto } from '../../common/dto/pagination.dto';
 import { ensureEmployeeProfile } from '../hrms/employee-profile';
-import { tenantUserScope } from '../../common/tenant';
+import { runAsPlatform, tenantUserScope } from '../../common/tenant';
+import { buildUsernameSuggestions } from '../../common/security/username';
 import { LicenseService } from '../license/license.service';
 import { SeatPolicyService } from '../seats/seat-policy.service';
+import {
+  isPasswordReused,
+  nextPasswordHistory,
+  validatePasswordPolicy,
+} from '../../common/security/password-policy';
 
 // 允许排序的字段白名单
 const ALLOWED_ORDER_FIELDS = new Set([
@@ -198,27 +205,73 @@ async findMyProfile(userId: string) {
       permissions,
     };
   }
+  /** 用户名可用性检查 + 推荐名（跨租户全局唯一） */
+  async checkUsernameAvailability(rawUsername: string, excludeUserId?: string) {
+    const username = String(rawUsername ?? '').trim();
+    if (!username) throw new BadRequestException('请输入用户名');
+    const taken = await runAsPlatform(() =>
+      this.prisma.user.findMany({
+        where: { username: { startsWith: username.slice(0, 40) } },
+        select: { username: true, id: true },
+      }),
+    );
+    const takenNames = taken
+      .filter((row) => !excludeUserId || row.id !== excludeUserId)
+      .map((row) => row.username);
+    const result = buildUsernameSuggestions(username, takenNames);
+    return {
+      username,
+      available: result.available,
+      suggestion: result.suggestion,
+      suggestions: result.suggestions,
+    };
+  }
+
 async create(dto: CreateUserDto) {
   return this.withAccountMutationLock(async () => {
-    // 唯一性校验
-    const [existsUsername, existsEmail] = await Promise.all([
-      this.prisma.user.findFirst({
-        where: { username: dto.username, deletedAt: null },
-        select: { id: true },
-      }),
-      this.prisma.user.findFirst({
-        where: { email: dto.email, deletedAt: null },
-        select: { id: true },
-      }),
+    // 唯一性校验：多租户下用户名/邮箱均为全局唯一（跨租户检查，含已软删除占位）
+    const [usernameRows, existsEmail] = await Promise.all([
+      runAsPlatform(() =>
+        this.prisma.user.findMany({
+          where: { username: { startsWith: dto.username.slice(0, 40) } },
+          select: { username: true },
+        }),
+      ),
+      runAsPlatform(() =>
+        this.prisma.user.findFirst({
+          where: { email: dto.email },
+          select: { id: true },
+        }),
+      ),
     ]);
-
-    if (existsUsername) {
-      throw new ConflictException('用户名已存在');
+    const usernameCheck = buildUsernameSuggestions(
+      dto.username,
+      usernameRows.map((row) => row.username),
+    );
+    if (!usernameCheck.available) {
+      throw new ConflictException({
+        message: `用户名「${dto.username}」已被使用，建议使用「${usernameCheck.suggestion}」`,
+        code: 'USERNAME_TAKEN',
+        details: {
+          field: 'username',
+          suggestion: usernameCheck.suggestion,
+          suggestions: usernameCheck.suggestions,
+        },
+      });
     }
     if (existsEmail) {
-      throw new ConflictException('邮箱已被使用');
+      throw new ConflictException({
+        message: '邮箱已被使用，请更换其他邮箱',
+        code: 'EMAIL_TAKEN',
+        details: { field: 'email' },
+      });
     }
 
+    const passwordPolicyError = validatePasswordPolicy(dto.password, {
+      username: dto.username,
+      email: dto.email,
+    });
+    if (passwordPolicyError) throw new BadRequestException(passwordPolicyError);
     const passwordHash = await argon2.hash(dto.password);
     const userId = randomUUID();
     // 席位准入统一入口：租户订阅席位 + 实例授权席位
@@ -238,6 +291,9 @@ async create(dto: CreateUserDto) {
           username: dto.username,
           email: dto.email,
           passwordHash,
+          passwordChangedAt: new Date(),
+          // 管理员创建的账号使用初始口令，首次登录强制改密
+          mustChangePassword: true,
           firstName: dto.firstName,
           lastName: dto.lastName,
           avatar: dto.avatar ?? null,
@@ -270,27 +326,44 @@ async create(dto: CreateUserDto) {
 async update(id: string, dto: UpdateUserDto) {
     const user = await this.prisma.user.findFirst({
       where: { id, deletedAt: null },
-      select: { id: true, email: true },
+      select: { id: true, username: true, email: true, passwordHash: true, passwordHistory: true },
     });
 
     if (!user) {
       throw new NotFoundException('用户不存在');
     }
 
-    // 邮箱唯一性校验
+    // 邮箱全局唯一校验
     if (dto.email && dto.email !== user.email) {
-      const existsEmail = await this.prisma.user.findFirst({
-        where: { email: dto.email, NOT: { id }, deletedAt: null, ...tenantUserScope() },
-        select: { id: true },
-      });
+      const existsEmail = await runAsPlatform(() =>
+        this.prisma.user.findFirst({
+          where: { email: dto.email, NOT: { id } },
+          select: { id: true },
+        }),
+      );
       if (existsEmail) {
-        throw new ConflictException('邮箱已被使用');
+        throw new ConflictException({
+          message: '邮箱已被使用，请更换其他邮箱',
+          code: 'EMAIL_TAKEN',
+          details: { field: 'email' },
+        });
       }
     }
 
-    const passwordHash = dto.password !== undefined
-      ? await argon2.hash(dto.password)
-      : undefined;
+    let passwordHash: string | undefined;
+    let passwordHistory: string | null | undefined;
+    if (dto.password !== undefined) {
+      const policyError = validatePasswordPolicy(dto.password, {
+        username: user.username,
+        email: dto.email ?? user.email,
+      });
+      if (policyError) throw new BadRequestException(policyError);
+      if (await isPasswordReused(dto.password, user.passwordHash, user.passwordHistory)) {
+        throw new BadRequestException('新密码不能与当前密码或最近使用过的密码相同');
+      }
+      passwordHash = await argon2.hash(dto.password);
+      passwordHistory = nextPasswordHistory(user.passwordHash, user.passwordHistory);
+    }
 
     const updated = await this.prisma.$transaction(async (tx) => {
       const result = await tx.user.update({
@@ -301,7 +374,13 @@ async update(id: string, dto: UpdateUserDto) {
           ...(dto.lastName !== undefined && { lastName: dto.lastName }),
           ...(dto.avatar !== undefined && { avatar: dto.avatar }),
           ...(dto.status !== undefined && { status: dto.status }),
-          ...(passwordHash !== undefined && { passwordHash }),
+          ...(passwordHash !== undefined && {
+            passwordHash,
+            passwordHistory,
+            passwordChangedAt: new Date(),
+            // 管理员修改口令后首次登录强制改密
+            mustChangePassword: true,
+          }),
         },
         include: {
           roles: { include: { role: true } },

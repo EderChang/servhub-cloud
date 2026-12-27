@@ -1,41 +1,20 @@
 import { useEffect, useMemo, useState, type CSSProperties } from 'react';
 
-/** 启动阶段：身份校验 → 权限加载 → 组件预热 */
-export type StartupStage = 'identity' | 'permission' | 'warmup' | 'done';
-
-type StepState = 'done' | 'active' | 'pending';
-
 interface StartupLoadingMaskProps {
   visible: boolean;
-  brandTitle?: string;
   status?: string;
-  detail?: string;
   progress?: number;
-  stage?: StartupStage;
 }
 
-const EXIT_DURATION_MS = 420;
+const EXIT_DURATION_MS = 320;
 
-const STEPS = ['身份校验', '权限加载', '组件预热'] as const;
-const STAGE_INDEX: Record<StartupStage, number> = {
-  identity: 0,
-  permission: 1,
-  warmup: 2,
-  done: STEPS.length,
-};
-const STATE_TEXT: Record<StepState, string> = {
-  done: '已完成',
-  active: '进行中',
-  pending: '待处理',
-};
-
+/**
+ * 启动加载遮罩：只保留进度条与加载状态，不放品牌 Logo、步骤说明等装饰信息。
+ */
 export default function StartupLoadingMask({
   visible,
-  brandTitle = '客策 ServHub',
-  status = '正在启动企业服务工作台',
-  detail = '正在加载安全组件与页面资源',
+  status = '正在加载…',
   progress = 18,
-  stage = 'identity',
 }: StartupLoadingMaskProps) {
   const [rendered, setRendered] = useState(visible);
 
@@ -53,8 +32,6 @@ export default function StartupLoadingMask({
     [progress],
   );
 
-  const doneCount = Math.min(STAGE_INDEX[stage] ?? 0, STEPS.length);
-
   if (!rendered) return null;
 
   return (
@@ -65,40 +42,13 @@ export default function StartupLoadingMask({
       aria-live="polite"
       aria-busy={visible}
     >
-      <div className="saas-loader-card">
-        <div className="saas-loader-head">
-          <span className="saas-loader-mark" aria-hidden="true">SH</span>
-          <span className="saas-loader-brand">{brandTitle}</span>
-          <span className="saas-loader-count">
-            {doneCount}/{STEPS.length}
-          </span>
+      <div className="saas-loader">
+        <div className="saas-loader-progress" aria-hidden="true">
+          <span />
         </div>
-
-        <div className="saas-loader-rule" />
-
-        <ul className="saas-loader-steps">
-          {STEPS.map((label, index) => {
-            const state: StepState =
-              index < doneCount ? 'done' : index === doneCount && doneCount < STEPS.length ? 'active' : 'pending';
-            return (
-              <li key={label} className={`saas-loader-step is-${state}`}>
-                <span className="saas-loader-step-icon" aria-hidden="true" />
-                <span className="saas-loader-step-label">{label}</span>
-                <span className="saas-loader-step-state">{STATE_TEXT[state]}</span>
-              </li>
-            );
-          })}
-        </ul>
-
-        <div className="saas-loader-foot">
-          <div className="saas-loader-status">
-            <span>{status}</span>
-            <strong>{safeProgress}%</strong>
-          </div>
-          <div className="saas-loader-progress" aria-hidden="true">
-            <span />
-          </div>
-          <div className="saas-loader-detail">{detail}</div>
+        <div className="saas-loader-status">
+          <span>{status}</span>
+          <strong>{safeProgress}%</strong>
         </div>
       </div>
     </div>

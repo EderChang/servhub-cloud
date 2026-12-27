@@ -79,7 +79,7 @@ export class NotificationsController {
   }
 
   /**
-   * 弹窗显示设置：GET 不限制权限，客服也要按这个设置决定弹窗停留多久；
+   * 弹窗显示设置：GET 不限制权限，成员也要按这个设置决定弹窗停留多久；
    * 修改仍然只允许有 Setting:update 的管理员。
    */
   @Get('popup-settings')

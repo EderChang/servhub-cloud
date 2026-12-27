@@ -38,6 +38,7 @@ export class BiExportService {
     filters?: FieldFilter[],
     datasetId?: string,
     projectId?: string,
+    dimensionField?: string,
   ): Promise<ExportResult> {
     if (!shopId) {
       throw new BadRequestException('缺少 shopId 参数');
@@ -46,7 +47,7 @@ export class BiExportService {
       throw new BadRequestException('缺少 dashboardType 参数');
     }
 
-    const filteredRecords = await this.biDataService.getExportRecords(shopId, dashboardType, startDate, endDate, filters, datasetId, projectId);
+    const filteredRecords = await this.biDataService.getExportRecords(shopId, dashboardType, startDate, endDate, filters, datasetId, projectId, dimensionField);
 
     if (filteredRecords.length === 0) {
       throw new BadRequestException('没有符合条件的数据可导出');

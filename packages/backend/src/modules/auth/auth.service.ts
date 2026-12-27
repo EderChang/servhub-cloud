@@ -18,6 +18,12 @@ import { createHash, randomBytes } from 'crypto';
 import { SettingsService } from '../settings/settings.service';
 import { TwoFactorService, type TwoFactorMethod } from './two-factor.service';
 import {
+  isPasswordReused,
+  nextPasswordHistory,
+  passwordChangeRequired,
+  validatePasswordPolicy,
+} from '../../common/security/password-policy';
+import {
   currentTenantId,
   currentTenantStore,
   DEFAULT_TENANT_ID,
@@ -27,6 +33,7 @@ import {
   tenantUserScope,
   setCurrentTenantId,
 } from '../../common/tenant';
+import { getClientIp } from '../../common/security/client-ip';
 
 type UserWithRoles = {
   id: string;
@@ -36,6 +43,10 @@ type UserWithRoles = {
   lastName: string;
   /** 头像 data URL；登录响应需要带上，避免会话首帧显示占位图 */
   avatar?: string | null;
+  /** 等保二级：强制改密与口令有效期字段 */
+  mustChangePassword?: boolean | null;
+  passwordChangedAt?: Date | null;
+  createdAt?: Date | null;
   /** 租户归属；single 模式为 _default，历史数据回填前可能为 null */
   tenantId?: string | null;
   roles: Array<{
@@ -47,14 +58,10 @@ type UserWithRoles = {
   }>;
 };
 
-type LoginFailureState = {
-  failures: number;
-  resetAt: number;
-};
-
 /** 登录候选账号：含密码哈希与两步验证状态（findLoginUser 的命中结果） */
 type LoginCandidate = UserWithRoles & {
   passwordHash: string;
+  passwordHistory?: string | null;
   status: string;
   twoFactorEnabled: boolean;
   twoFactorConfirmedAt: Date | null;
@@ -68,8 +75,6 @@ export class AuthService implements OnModuleInit {
   private readonly loginFailureWindowMs = 15 * 60_000;
   private readonly usernameLoginFailureLimit = 10;
   private readonly ipLoginFailureLimit = 100;
-  private readonly usernameLoginFailures = new Map<string, LoginFailureState>();
-  private readonly ipLoginFailures = new Map<string, LoginFailureState>();
   private loginAttemptChecks = 0;
 
   constructor(
@@ -104,38 +109,21 @@ export class AuthService implements OnModuleInit {
 
     const username = dto.username.trim();
     const loginIp = this.getLoginClientIp(request);
-    this.assertLoginRateLimit(username, loginIp);
+    await this.assertLoginRateLimit(username, loginIp);
 
-    // 登录页显式填写的租户标识优先于请求头。
-    // 只靠 X-Tenant-Id 时，外层反向代理一旦丢弃自定义头，请求就会退回跨租户消歧，
-    // 用户即便填了租户标识也会反复看到「该账号同时存在于多个租户」。
-    const tenantRef = dto.tenantCode?.trim();
-    const tenantSpecified = Boolean(tenantRef);
-    if (tenantRef) {
-      const tenantId = await this.resolveTenantRef(tenantRef);
-      if (!tenantId) {
-        throw new UnauthorizedException('租户标识无效，请核对租户短码后重试');
-      }
-      setCurrentTenantId(tenantId, 'header');
-    }
-
-    const resolved = await this.findLoginUser(username, dto.password, tenantSpecified);
+    // 多租户下用户名全局唯一：按用户名全局定位账号并自动切换到所属租户，
+    // 登录不再需要填写租户名称（dto.tenantCode 仅为兼容旧客户端保留，不参与鉴权）。
+    const resolved = await this.findLoginUser(username, dto.password);
     if (!resolved) {
-      this.recordLoginFailure(username, loginIp);
+      await this.recordLoginFailure(username, loginIp);
       throw new UnauthorizedException('用户名或密码错误');
-    }
-    if ('ambiguous' in resolved) {
-      this.recordLoginFailure(username, loginIp);
-      throw new UnauthorizedException(
-        '该账号同时存在于多个租户，请在登录时填写租户标识后重试',
-      );
     }
     const user = resolved;
     if (user.status !== 'active') {
-      this.recordLoginFailure(username, loginIp);
+      await this.recordLoginFailure(username, loginIp);
       throw new UnauthorizedException('账号已被禁用');
     }
-    this.usernameLoginFailures.delete(this.normalizeLoginKey(username));
+    await this.clearLoginFailure(username);
 
     // 两步验证策略命中的账号先不签发令牌，只返回一次性的验证挑战
     const requirement = await this.twoFactor.requirementFor({
@@ -340,7 +328,10 @@ export class AuthService implements OnModuleInit {
       data: { lastLoginAt: new Date() },
     });
 
-    return this.toPublicTokenResult(tokens, policy);
+    return {
+      ...this.toPublicTokenResult(tokens, policy),
+      passwordChangeRequired: passwordChangeRequired(user),
+    };
   }
 
   private maskEmail(email: string): string {
@@ -374,65 +365,34 @@ export class AuthService implements OnModuleInit {
   }
 
   /**
-   * 登录用户查找：multi 模式下解析租户并用密码校验消歧。
-   *
-   * 请求头/子域名已给出租户时（登录页填了租户标识），只在该租户内查找；
-   * 未给标识时跨租户收集同名账号，用密码校验消歧：
-   *   - 恰好一个通过 → 命中，并把请求上下文切到该用户真实租户
-   *     （后续 issueSession 写会话、登出踢旧会话都落在正确租户）；
-   *   - 多个通过 → ambiguous，要求填写租户标识，不泄露具体有哪些租户；
-   *   - 零个 → 按用户名或密码错误处理。
-   *
-   * single 模式维持原有行为：当前租户（恒为 _default）内查找。
+   * 登录用户查找：用户名在全部租户内全局唯一，
+   * 直接跨租户按用户名定位并校验口令，成功后切到该用户真实租户。
+   * 不再需要租户名称，也不会出现同名多租户歧义。
    */
   private async findLoginUser(
     username: string,
     password: string,
-    tenantSpecified = false,
-  ): Promise<
-    | { ambiguous: true }
-    | LoginCandidate
-    | null
-  > {
+  ): Promise<LoginCandidate | null> {
     const include = {
       roles: { include: { role: { include: { permissions: true } } } },
     } as const;
 
-    const candidates: LoginCandidate[] = [];
-
-    const crossTenant =
-      !tenantSpecified &&
-      isMultiTenant() &&
-      currentTenantId() === '_default' &&
-      currentTenantStore().source === 'explicit';
-
-    if (crossTenant) {
-      const rows = await runAsPlatform(() =>
-        this.prisma.user.findMany({ where: { username, deletedAt: null }, include }),
-      );
-      candidates.push(...rows);
-    } else {
-      const row = await this.prisma.user.findFirst({
-        where: { username, deletedAt: null, ...tenantUserScope() },
+    const user = await runAsPlatform(() =>
+      this.prisma.user.findFirst({
+        where: { username, deletedAt: null },
         include,
-      });
-      if (row) candidates.push(row);
+      }),
+    );
+    if (!user) return null;
+
+    let valid = false;
+    try {
+      valid = await argon2.verify(user.passwordHash, password);
+    } catch {
+      valid = false;
     }
+    if (!valid) return null;
 
-    const matches: LoginCandidate[] = [];
-    for (const row of candidates) {
-      try {
-        if (await argon2.verify(row.passwordHash, password)) matches.push(row);
-      } catch {
-        // 历史异常哈希按凭据错误处理，避免登录接口 500
-      }
-    }
-
-    if (matches.length === 0) return null;
-    if (matches.length > 1) return { ambiguous: true };
-
-    const user = matches[0];
-    // 命中后把上下文切到该用户的真实租户，覆盖解析阶段的猜测值
     if (isMultiTenant() && user.tenantId) {
       setCurrentTenantId(user.tenantId, 'token');
     }
@@ -548,41 +508,44 @@ export class AuthService implements OnModuleInit {
 
   private getLoginClientIp(request?: Request): string {
     if (!request) return '<internal>';
-    const directIp = String(request.socket.remoteAddress || request.ip || '<unknown>')
-      .replace(/^::ffff:/, '')
-      .trim();
-    const forwardedIp = String(request.headers['x-forwarded-for'] || '')
-      .split(',')[0]
-      .replace(/^::ffff:/, '')
-      .trim();
-    return forwardedIp && this.isTrustedProxyAddress(directIp) ? forwardedIp : directIp;
+    return getClientIp(request) || '<unknown>';
   }
 
-  private isTrustedProxyAddress(ip: string): boolean {
-    if (ip === '::1' || ip === '127.0.0.1') return true;
-    if (/^10\./.test(ip) || /^192\.168\./.test(ip)) return true;
-    const match = ip.match(/^172\.(\d{1,3})\./);
-    return Boolean(match && Number(match[1]) >= 16 && Number(match[1]) <= 31);
+  private loginUserThrottleKey(username: string): string {
+    return `login:user:${this.normalizeLoginKey(username)}`;
   }
 
-  private assertLoginRateLimit(username: string, ip: string): void {
+  private loginIpThrottleKey(ip: string): string {
+    return `login:ip:${ip}`;
+  }
+
+  /**
+   * 等保二级：登录失败限制落库（LoginThrottle），进程重启/多实例不丢失。
+   * 用户名 15 分钟内 10 次、来源 IP 15 分钟内 100 次。
+   */
+  private async assertLoginRateLimit(username: string, ip: string): Promise<void> {
     const now = Date.now();
     this.loginAttemptChecks += 1;
-    if (this.loginAttemptChecks % 100 === 0) this.pruneLoginFailures(now);
-
-    const usernameRetryMs = this.retryAfterMs(
-      this.usernameLoginFailures,
-      this.normalizeLoginKey(username),
-      this.usernameLoginFailureLimit,
-      now,
+    if (this.loginAttemptChecks % 100 === 0) {
+      void this.prisma.loginThrottle
+        .deleteMany({ where: { resetAt: { lt: new Date(now) } } })
+        .catch(() => undefined);
+    }
+    const userKey = this.loginUserThrottleKey(username);
+    const ipKey = this.loginIpThrottleKey(ip);
+    const rows = await this.prisma.loginThrottle.findMany({
+      where: { key: { in: [userKey, ipKey] } },
+    });
+    const retryFor = (row: (typeof rows)[number] | undefined, limit: number): number => {
+      if (!row) return 0;
+      const resetAt = row.resetAt.getTime();
+      if (resetAt <= now) return 0;
+      return row.failures >= limit ? resetAt - now : 0;
+    };
+    const retryMs = Math.max(
+      retryFor(rows.find((row) => row.key === userKey), this.usernameLoginFailureLimit),
+      retryFor(rows.find((row) => row.key === ipKey), this.ipLoginFailureLimit),
     );
-    const ipRetryMs = this.retryAfterMs(
-      this.ipLoginFailures,
-      ip,
-      this.ipLoginFailureLimit,
-      now,
-    );
-    const retryMs = Math.max(usernameRetryMs, ipRetryMs);
     if (retryMs > 0) {
       const retryAfterSeconds = Math.max(1, Math.ceil(retryMs / 1000));
       throw new HttpException(
@@ -596,50 +559,35 @@ export class AuthService implements OnModuleInit {
     }
   }
 
-  private retryAfterMs(
-    store: Map<string, LoginFailureState>,
-    key: string,
-    limit: number,
-    now: number,
-  ): number {
-    const state = store.get(key);
-    if (!state) return 0;
-    if (state.resetAt <= now) {
-      store.delete(key);
-      return 0;
+  private async bumpThrottle(key: string): Promise<void> {
+    const now = new Date();
+    const resetAt = new Date(now.getTime() + this.loginFailureWindowMs);
+    const existing = await this.prisma.loginThrottle.findUnique({ where: { key } });
+    if (!existing || existing.resetAt.getTime() <= now.getTime()) {
+      await this.prisma.loginThrottle.upsert({
+        where: { key },
+        create: { key, failures: 1, resetAt },
+        update: { failures: 1, resetAt },
+      });
+      return;
     }
-    return state.failures >= limit ? state.resetAt - now : 0;
+    await this.prisma.loginThrottle.update({
+      where: { key },
+      data: { failures: existing.failures + 1 },
+    });
   }
 
-  private recordLoginFailure(username: string, ip: string): void {
-    const now = Date.now();
-    this.incrementLoginFailure(this.usernameLoginFailures, this.normalizeLoginKey(username), now);
-    this.incrementLoginFailure(this.ipLoginFailures, ip, now);
+  private async recordLoginFailure(username: string, ip: string): Promise<void> {
+    await Promise.all([
+      this.bumpThrottle(this.loginUserThrottleKey(username)),
+      this.bumpThrottle(this.loginIpThrottleKey(ip)),
+    ]);
   }
 
-  private incrementLoginFailure(
-    store: Map<string, LoginFailureState>,
-    key: string,
-    now: number,
-  ): void {
-    const previous = store.get(key);
-    if (!previous || previous.resetAt <= now) {
-      store.set(key, { failures: 1, resetAt: now + this.loginFailureWindowMs });
-    } else {
-      previous.failures += 1;
-    }
-    if (store.size > 10_000) {
-      this.pruneLoginFailures(now);
-      if (store.size > 10_000) store.delete(store.keys().next().value as string);
-    }
-  }
-
-  private pruneLoginFailures(now: number): void {
-    for (const store of [this.usernameLoginFailures, this.ipLoginFailures]) {
-      for (const [key, value] of store) {
-        if (value.resetAt <= now) store.delete(key);
-      }
-    }
+  private async clearLoginFailure(username: string): Promise<void> {
+    await this.prisma.loginThrottle
+      .deleteMany({ where: { key: this.loginUserThrottleKey(username) } })
+      .catch(() => undefined);
   }
 
   async refresh(refreshToken: string) {
@@ -759,7 +707,10 @@ export class AuthService implements OnModuleInit {
       },
     });
 
-    return this.toPublicTokenResult(tokens, policy);
+    return {
+      ...this.toPublicTokenResult(tokens, policy),
+      passwordChangeRequired: passwordChangeRequired(token.user),
+    };
   }
 
   async logout(sessionId?: string, refreshToken?: string) {
@@ -802,11 +753,27 @@ export class AuthService implements OnModuleInit {
     }
     if (!valid) throw new BadRequestException('当前密码不正确');
 
+    // 等保二级：口令复杂度 + 禁止复用最近历史口令
+    const policyError = validatePasswordPolicy(dto.newPassword, {
+      username: user.username,
+      email: user.email,
+    });
+    if (policyError) throw new BadRequestException(policyError);
+    if (await isPasswordReused(dto.newPassword, user.passwordHash, user.passwordHistory)) {
+      throw new BadRequestException('新密码不能与当前密码或最近使用过的密码相同');
+    }
+
     const newHash = await argon2.hash(dto.newPassword);
+    const history = nextPasswordHistory(user.passwordHash, user.passwordHistory);
     await this.prisma.$transaction(async (tx) => {
       await tx.user.update({
         where: { id: userId },
-        data: { passwordHash: newHash },
+        data: {
+          passwordHash: newHash,
+          passwordHistory: history,
+          passwordChangedAt: new Date(),
+          mustChangePassword: false,
+        },
       });
       await tx.refreshToken.updateMany({
         where: { userId, revokedAt: null },
@@ -947,10 +914,15 @@ export class AuthService implements OnModuleInit {
   async requestPasswordReset(account: string, clientIp?: string) {
     const key = String(account ?? '').trim();
     if (!key) throw new BadRequestException('请输入用户名或注册邮箱');
-    const user = await this.prisma.user.findFirst({
-      where: { OR: [{ username: key }, { email: key }], deletedAt: null, ...tenantUserScope() },
-      select: { id: true, email: true, status: true },
-    });
+    const user = await runAsPlatform(() =>
+      this.prisma.user.findFirst({
+        where: { OR: [{ username: key }, { email: key }], deletedAt: null },
+        select: { id: true, email: true, status: true, tenantId: true },
+      }),
+    );
+    if (user && isMultiTenant() && user.tenantId) {
+      setCurrentTenantId(user.tenantId, 'token');
+    }
     if (user && user.email && user.status === 'active') {
       try {
         await this.twoFactor.sendEmailCode({
@@ -973,12 +945,22 @@ export class AuthService implements OnModuleInit {
   /** 自助重置第二步：校验验证码并设置新密码 */
   async resetPassword(account: string, code: string, newPassword: string, clientIp?: string) {
     const key = String(account ?? '').trim();
-    const user = await this.prisma.user.findFirst({
-      where: { OR: [{ username: key }, { email: key }], deletedAt: null, ...tenantUserScope() },
-      select: { id: true, status: true },
-    });
+    const user = await runAsPlatform(() =>
+      this.prisma.user.findFirst({
+        where: { OR: [{ username: key }, { email: key }], deletedAt: null },
+        select: { id: true, status: true, username: true, email: true, passwordHash: true, passwordHistory: true, tenantId: true },
+      }),
+    );
     if (!user) throw new BadRequestException('验证码无效或已过期');
+    if (isMultiTenant() && user.tenantId) {
+      setCurrentTenantId(user.tenantId, 'token');
+    }
     if (user.status !== 'active') throw new ForbiddenException('账号已被禁用，请联系管理员');
+    const policyError = validatePasswordPolicy(newPassword, {
+      username: user.username,
+      email: user.email,
+    });
+    if (policyError) throw new BadRequestException(policyError);
 
     const challenge = await this.prisma.twoFactorChallenge.findFirst({
       where: { userId: user.id, purpose: 'reset', method: 'email', consumedAt: null },
@@ -989,10 +971,22 @@ export class AuthService implements OnModuleInit {
       throw new BadRequestException('验证码已过期，请重新获取');
     }
     await this.twoFactor.verifyCode(challenge, code);
+    if (await isPasswordReused(newPassword, user.passwordHash, user.passwordHistory)) {
+      throw new BadRequestException('新密码不能与当前密码或最近使用过的密码相同');
+    }
 
     const passwordHash = await argon2.hash(newPassword);
+    const history = nextPasswordHistory(user.passwordHash, user.passwordHistory);
     await this.prisma.$transaction(async (tx) => {
-      await tx.user.update({ where: { id: user.id }, data: { passwordHash } });
+      await tx.user.update({
+        where: { id: user.id },
+        data: {
+          passwordHash,
+          passwordHistory: history,
+          passwordChangedAt: new Date(),
+          mustChangePassword: false,
+        },
+      });
       await tx.refreshToken.updateMany({
         where: { userId: user.id, revokedAt: null },
         data: { revokedAt: new Date(), revokedReason: 'password_reset' },
@@ -1002,6 +996,7 @@ export class AuthService implements OnModuleInit {
         data: { consumedAt: new Date() },
       });
     });
+    await this.clearLoginFailure(user.username);
     this.logger.log(`账号 ${user.id} 通过邮箱验证码重置了密码 ip=${clientIp ?? '-'}`);
     return { success: true, message: '密码已重置，请使用新密码登录' };
   }
@@ -1010,20 +1005,48 @@ export class AuthService implements OnModuleInit {
   async adminResetPassword(userId: string, newPassword?: string) {
     const user = await this.prisma.user.findUnique({
       where: { id: userId },
-      select: { id: true, username: true, deletedAt: true },
+      select: {
+        id: true,
+        username: true,
+        email: true,
+        deletedAt: true,
+        passwordHash: true,
+        passwordHistory: true,
+      },
     });
     if (!user || user.deletedAt) throw new NotFoundException('用户不存在');
-    const tempPassword = newPassword?.trim() || `Sv${randomBytes(4).toString('hex')}!`;
-    if (tempPassword.length < 8) throw new BadRequestException('新密码至少 8 位');
+    const tempPassword = newPassword?.trim() || `Sv${randomBytes(6).toString('base64')}!9aA`;
+    const provided = Boolean(newPassword?.trim());
+    if (provided) {
+      const policyError = validatePasswordPolicy(tempPassword, {
+        username: user.username,
+        email: user.email,
+      });
+      if (policyError) throw new BadRequestException(policyError);
+    }
+    if (await isPasswordReused(tempPassword, user.passwordHash, user.passwordHistory)) {
+      throw new BadRequestException('新密码不能与当前密码或最近使用过的密码相同');
+    }
 
     const passwordHash = await argon2.hash(tempPassword);
+    const history = nextPasswordHistory(user.passwordHash, user.passwordHistory);
     await this.prisma.$transaction(async (tx) => {
-      await tx.user.update({ where: { id: userId }, data: { passwordHash } });
+      await tx.user.update({
+        where: { id: userId },
+        data: {
+          passwordHash,
+          passwordHistory: history,
+          passwordChangedAt: new Date(),
+          // 管理员重置后首次登录必须修改口令
+          mustChangePassword: true,
+        },
+      });
       await tx.refreshToken.updateMany({
         where: { userId, revokedAt: null },
         data: { revokedAt: new Date(), revokedReason: 'admin_password_reset' },
       });
     });
+    await this.clearLoginFailure(user.username);
     return { success: true, username: user.username, temporaryPassword: tempPassword };
   }
 

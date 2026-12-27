@@ -183,7 +183,7 @@ export default function HeaderAttendance({ compact = false }: { compact?: boolea
               <Button type="text" size="small" style={{ padding: 0, height: 24 }} aria-label="切换考勤状态">
                 <Badge status={statusBadge[status]} />
                 <Text type="secondary" style={{ fontSize: 12 }}>{statusText[status]}</Text>
-                {current?.session && <DownOutlined style={{ fontSize: 9, marginLeft: 3 }} />}
+                {current?.session && <DownOutlined style={{ fontSize: 12, marginLeft: 3 }} />}
               </Button>
             </Dropdown>
             <Text

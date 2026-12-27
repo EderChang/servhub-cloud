@@ -41,7 +41,7 @@ import {
 } from '../../utils';
 import ServhubSelect from '../../components/ServhubSelect';
 
-const { Title, Text } = Typography;
+const { Text } = Typography;
 
 interface TeamRow extends Team {
   memberCount?: number;
@@ -109,7 +109,7 @@ export default function TeamList() {
   }, [page, pageSize, search]);
 
   useEffect(() => {
-    load();
+    void load();
   }, [load]);
 
   const loadMembers = useCallback(async (teamId: string) => {
@@ -135,7 +135,7 @@ export default function TeamList() {
       if (prev.includes(teamId)) {
         return prev.filter((k) => k !== teamId);
       }
-      loadMembers(teamId);
+      void loadMembers(teamId);
       return [...prev, teamId];
     });
   };
@@ -161,7 +161,7 @@ const handleCreateTeam = async () => {
       setCreateOpen(false);
       createForm.resetFields();
       setPage(1);
-      load();
+      void load();
     } catch (e) {
       const err = e as { message?: string };
       message.error(err?.message ?? '创建失败');
@@ -193,7 +193,7 @@ const handleCreateTeam = async () => {
       message.success('团队已更新');
       setEditOpen(false);
       setEditingTeam(null);
-      load();
+      void load();
     } catch (e) {
       const err = e as { message?: string };
       message.error(err?.message ?? '更新失败');
@@ -208,7 +208,7 @@ const handleCreateTeam = async () => {
       await teamsApi.remove(team.id);
       message.success('团队已删除');
       setExpandedKeys((prev) => prev.filter((k) => k !== team.id));
-      load();
+      void load();
     } catch (e) {
       const err = e as { message?: string };
       message.error(err?.message ?? '删除失败');
@@ -258,7 +258,7 @@ const openAddMember = async (teamId: string) => {
       message.success('成员已添加');
       setAddMemberOpen(false);
       await loadMembers(addMemberTeamId);
-      load();
+      void load();
     } catch (e) {
       const err = e as { message?: string };
       message.error(err?.message ?? '添加成员失败');
@@ -272,7 +272,7 @@ const openAddMember = async (teamId: string) => {
       await teamsApi.removeMember(teamId, userId);
       message.success('成员已移除');
       await loadMembers(teamId);
-      load();
+      void load();
     } catch (e) {
       const err = e as { message?: string };
       message.error(err?.message ?? '移除失败');
@@ -460,13 +460,10 @@ const openAddMember = async (teamId: string) => {
         style={{
           display: 'flex',
           alignItems: 'center',
-          justifyContent: 'space-between',
+          justifyContent: 'flex-end',
           marginBottom: 16,
         }}
       >
-        <Title level={4} style={{ margin: 0 }}>
-          团队管理
-        </Title>
         <Button
           type="primary"
           icon={<PlusOutlined />}
@@ -526,7 +523,7 @@ const openAddMember = async (teamId: string) => {
                 onExpandedRowsChange: (keys) => setExpandedKeys(keys as Key[]),
                 onExpand: (expanded, record) => {
                   if (expanded) {
-                    loadMembers(record.id);
+                    void loadMembers(record.id);
                   }
                 },
                 expandedRowRender: renderExpanded,

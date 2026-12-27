@@ -11,7 +11,6 @@ import {
   Table,
   Tag,
   Tooltip,
-  Typography,
   message,
 } from 'antd';
 import type { TableColumnsType } from 'antd';
@@ -25,7 +24,6 @@ import {
 import { entitiesApi, type EntityDef } from '../../api';
 import { formatDateTime } from '../../utils';
 
-const { Title } = Typography;
 
 export default function EntityList() {
   const [loading, setLoading] = useState(false);
@@ -49,7 +47,7 @@ export default function EntityList() {
   }, [search]);
 
   useEffect(() => {
-    load();
+    void load();
   }, [load]);
 
   const handleSearch = (value: string) => {
@@ -60,7 +58,7 @@ export default function EntityList() {
     try {
       await entitiesApi.remove(record.id);
       message.success('实体已删除');
-      load();
+      void load();
     } catch (e) {
       const err = e as { message?: string };
       message.error(err?.message ?? '删除失败');
@@ -153,13 +151,10 @@ export default function EntityList() {
         style={{
           display: 'flex',
           alignItems: 'center',
-          justifyContent: 'space-between',
+          justifyContent: 'flex-end',
           marginBottom: 16,
         }}
       >
-        <Title level={4} style={{ margin: 0 }}>
-          实体构建器
-        </Title>
         <Link to="/entities/new">
           <Button type="primary" icon={<PlusOutlined />}>
             新建实体

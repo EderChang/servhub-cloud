@@ -74,7 +74,7 @@ export default function LeavePanel({
     .reduce((sum, item) => sum + item.days, 0);
 
   const submit = async () => {
-    let values: { typeId: string; range: [Dayjs, Dayjs]; reason: string; handover?: string };
+    let values: { typeId: string; range: [Dayjs, Dayjs]; period?: 'full' | 'am' | 'pm'; reason: string; handover?: string };
     try {
       values = await form.validateFields();
     } catch {
@@ -86,6 +86,7 @@ export default function LeavePanel({
         typeId: values.typeId,
         startDate: values.range[0].format('YYYY-MM-DD'),
         endDate: values.range[1].format('YYYY-MM-DD'),
+        period: values.period ?? 'full',
         reason: values.reason,
         handover: values.handover,
       });
@@ -147,7 +148,6 @@ export default function LeavePanel({
               {types.slice(0, 4).map((type) => (
                 <Tooltip key={type.id} title={`${type.name}：${ruleText(type)}`}>
                   <span className="wb-leave__chip">
-                    <i style={{ background: type.color }} />
                     {type.name}
                     <b>
                       {type.remainingDays == null ? type.usedDays : type.remainingDays}
@@ -251,6 +251,9 @@ export default function LeavePanel({
             rules={[{ required: true, message: '请选择起止日期' }]}
           >
             <DatePicker.RangePicker style={{ width: '100%' }} />
+          </Form.Item>
+          <Form.Item name="period" label="请假时段（仅单日可选半天）" initialValue="full">
+            <Select options={[{ value: 'full', label: '全天' }, { value: 'am', label: '上午半天' }, { value: 'pm', label: '下午半天' }]} />
           </Form.Item>
           <Form.Item name="reason" label="请假原因" rules={[{ required: true, min: 2, message: '请填写请假原因' }]}>
             <Input.TextArea rows={3} maxLength={500} showCount placeholder="简要说明请假原因" />

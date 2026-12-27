@@ -24,7 +24,7 @@ import { RequirePermissions } from '../../common/decorators/permissions.decorato
 export class GuideController {
   constructor(private readonly guideService: GuideService) {}
 
-  // ────────────────────── 客服端 ──────────────────────
+  // ────────────────────── 成员端 ──────────────────────
 
   @Get('available')
   @ApiOperation({ summary: '我能用的流程（按全员/角色/团队下发）与执行进度' })

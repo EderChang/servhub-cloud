@@ -11,7 +11,8 @@ import { Button,
   Spin,
   message, } from 'antd';
 import { CloseOutlined, SaveOutlined } from '@ant-design/icons';
-import { rolesApi, teamsApi, usersApi, type UserWithRelations } from '../../api';
+import { rolesApi, settingsApi, teamsApi, usersApi, type UserWithRelations } from '../../api';
+import { fullName as formatFullName, splitFullName } from '../../utils';
 import { useAuthStore } from '../../stores/auth';
 import ServhubSelect from '../../components/ServhubSelect';
 
@@ -42,15 +43,25 @@ export default function UserEdit() {
   const [error, setError] = useState<string | null>(null);
   const [roles, setRoles] = useState<RoleOption[]>([]);
   const [teams, setTeams] = useState<TeamOption[]>([]);
+  // 系统设置 → 人员姓名填写：开启后「姓 / 名」分开填写，关闭时使用单个「姓名」输入框
+  const [nameSplitEnabled, setNameSplitEnabled] = useState(false);
+  const [usernameHint, setUsernameHint] = useState<{
+    checking: boolean;
+    available?: boolean;
+    suggestion?: string;
+  } | null>(null);
 
   const load = useCallback(async () => {
     setLoading(true);
     setError(null);
     try {
-      const [rolesRes, teamsRes] = await Promise.all([
+      const [rolesRes, teamsRes, personnel] = await Promise.all([
         rolesApi.list({ pageSize: 100 }),
         teamsApi.list({ pageSize: 100 }),
+        settingsApi.getPersonnel().catch(() => ({ nameSplitEnabled: false })),
       ]);
+      const split = Boolean(personnel.nameSplitEnabled);
+      setNameSplitEnabled(split);
       setRoles(
         rolesRes.items.map((r) => ({ id: r.id, name: r.name, label: r.label || r.name })),
       );
@@ -62,6 +73,7 @@ export default function UserEdit() {
           email: user.email,
           firstName: user.firstName,
           lastName: user.lastName,
+          fullName: formatFullName(user),
           status: user.status,
           roleIds: (user.roles ?? []).map((r) => r.id),
           teamIds: (user.teams ?? []).map((t) => t.id),
@@ -76,7 +88,7 @@ export default function UserEdit() {
   }, [id, form]);
 
   useEffect(() => {
-    load();
+    void load();
   }, [load]);
 
   const handleSave = async () => {
@@ -91,11 +103,19 @@ export default function UserEdit() {
     try {
       const roleIds = (values.roleIds as string[] | undefined) ?? [];
       const teamIds = (values.teamIds as string[] | undefined) ?? [];
+      // 合并填写时按「姓 / 名」拆分后落库，后端仍以 lastName（姓）+ firstName（名）存储
+      let firstName = String(values.firstName ?? '').trim();
+      let lastName = String(values.lastName ?? '').trim();
+      if (!nameSplitEnabled) {
+        const parsed = splitFullName(String(values.fullName ?? ''));
+        lastName = parsed.surname;
+        firstName = parsed.givenName;
+      }
       if (id) {
         const payload: Partial<UserWithRelations> & { password?: string } = {
           email: values.email as string,
-          firstName: values.firstName as string,
-          lastName: values.lastName as string,
+          firstName,
+          lastName,
           status: (values.status as 'active' | 'inactive' | 'suspended') ?? 'active',
         };
         if (values.password) {
@@ -110,8 +130,8 @@ export default function UserEdit() {
         const created = await usersApi.create({
           username: values.username as string,
           email: values.email as string,
-          firstName: values.firstName as string,
-          lastName: values.lastName as string,
+          firstName,
+          lastName,
           password: values.password as string,
           status: (values.status as 'active' | 'inactive' | 'suspended') ?? 'active',
         });
@@ -164,9 +184,61 @@ export default function UserEdit() {
               <Form.Item
                 name="username"
                 label="用户名"
-                rules={isEdit ? [] : [{ required: true, message: '请输入用户名' }]}
+                validateDebounce={400}
+                rules={
+                  isEdit
+                    ? []
+                    : [
+                        { required: true, message: '请输入用户名' },
+                        { pattern: /^[a-zA-Z0-9_.-]{2,50}$/, message: '2-50 位，仅支持字母、数字、下划线、点和短横线' },
+                        {
+                          validator: async (_rule, value: string) => {
+                            const name = String(value ?? '').trim();
+                            if (!name) return Promise.resolve();
+                            setUsernameHint({ checking: true });
+                            try {
+                              const res = await usersApi.checkUsername(name);
+                              setUsernameHint({
+                                checking: false,
+                                available: res.available,
+                                suggestion: res.suggestion,
+                              });
+                              if (!res.available) {
+                                return Promise.reject(
+                                  new Error(`用户名「${name}」已被使用（跨租户全局唯一），建议使用「${res.suggestion}」`),
+                                );
+                              }
+                              return Promise.resolve();
+                            } catch {
+                              setUsernameHint(null);
+                              return Promise.resolve();
+                            }
+                          },
+                        },
+                      ]
+                }
+                extra={
+                  !isEdit && usernameHint && !usernameHint.checking && usernameHint.available === false && usernameHint.suggestion ? (
+                    <span>
+                      用户名已被占用，推荐使用：
+                      <Button
+                        type="link"
+                        size="small"
+                        style={{ padding: '0 2px' }}
+                        onClick={() => {
+                          form.setFieldsValue({ username: usernameHint.suggestion });
+                          form.validateFields(['username']).catch(() => undefined);
+                        }}
+                      >
+                        {usernameHint.suggestion}
+                      </Button>
+                    </span>
+                  ) : !isEdit && usernameHint?.checking ? (
+                    '正在检查用户名是否可用…'
+                  ) : null
+                }
               >
-                <Input placeholder="登录用户名" disabled={isEdit} />
+                <Input placeholder="登录用户名（全系统唯一，多租户下也不可重复）" disabled={isEdit} />
               </Form.Item>
             </Col>
             <Col xs={24} md={12}>
@@ -181,16 +253,41 @@ export default function UserEdit() {
                 <Input placeholder="user@example.com" />
               </Form.Item>
             </Col>
-            <Col xs={24} md={12}>
-              <Form.Item name="firstName" label="名">
-                <Input placeholder="名" />
-              </Form.Item>
-            </Col>
-            <Col xs={24} md={12}>
-              <Form.Item name="lastName" label="姓">
-                <Input placeholder="姓" />
-              </Form.Item>
-            </Col>
+            {nameSplitEnabled ? (
+              <>
+                <Col xs={24} md={12}>
+                  <Form.Item
+                    name="lastName"
+                    label="姓"
+                    rules={isEdit ? [] : [{ required: true, whitespace: true, message: '请输入姓' }]}
+                  >
+                    <Input placeholder="姓" />
+                  </Form.Item>
+                </Col>
+                <Col xs={24} md={12}>
+                  <Form.Item
+                    name="firstName"
+                    label="名"
+                    rules={isEdit ? [] : [{ required: true, whitespace: true, message: '请输入名' }]}
+                  >
+                    <Input placeholder="名" />
+                  </Form.Item>
+                </Col>
+              </>
+            ) : (
+              <Col xs={24} md={12}>
+                <Form.Item
+                  name="fullName"
+                  label="姓名"
+                  rules={[
+                    { required: true, whitespace: true, message: '请输入姓名' },
+                    { min: 2, message: '姓名至少 2 个字' },
+                  ]}
+                >
+                  <Input placeholder="请输入完整姓名，如：张文超" />
+                </Form.Item>
+              </Col>
+            )}
             <Col xs={24} md={12}>
               <Form.Item
                 name="password"

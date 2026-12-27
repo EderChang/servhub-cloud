@@ -12,6 +12,7 @@ interface SessionPayload {
   sessionExpiresAt: string;
   sessionPolicy: SessionSecuritySettings;
   user: AuthUser;
+  passwordChangeRequired?: boolean;
 }
 
 /** 登录成功后的落地动作：写 session 并更新 store */
@@ -24,6 +25,11 @@ function persistSession(
   sessionStorage.setItem('user', JSON.stringify(data.user));
   sessionStorage.setItem('sessionPolicy', JSON.stringify(data.sessionPolicy));
   sessionStorage.setItem('sessionExpiresAt', data.sessionExpiresAt);
+  if (data.passwordChangeRequired) {
+    sessionStorage.setItem('passwordChangeRequired', '1');
+  } else {
+    sessionStorage.removeItem('passwordChangeRequired');
+  }
   // 租户归属由服务端登录响应下发，前端只做透传，不自行推断
   setCurrentTenantId(data.user?.tenantId ?? '_default');
   set({
@@ -79,6 +85,19 @@ interface AuthState {
   hasRole: (roleName: string) => boolean;
 }
 
+let deviceFallbackSeq = 0;
+function createDeviceFallbackToken(): string {
+  try {
+    if (typeof globalThis.crypto?.getRandomValues === 'function') {
+      const bytes = new Uint8Array(6);
+      globalThis.crypto.getRandomValues(bytes);
+      return Array.from(bytes, (byte) => byte.toString(16).padStart(2, '0')).join('');
+    }
+  } catch { /* 回退 */ }
+  deviceFallbackSeq = (deviceFallbackSeq + 1) % 65535;
+  return `${Date.now().toString(36)}${deviceFallbackSeq.toString(36)}`;
+}
+
 function getOrCreateDeviceId(): string {
   // 改为 sessionStorage：每个浏览器 tab 独立，避免同浏览器不同站点登录时互踢。
   // 如果 localStorage 有旧值（跨站点共享的老 id），立即迁移为当前 tab 的 sessionStorage id。
@@ -90,8 +109,8 @@ function getOrCreateDeviceId(): string {
   // 旧值迁移：原封不动挪到 sessionStorage（这样现有登录不会因为 id 变了而立即被清）
   // 但在下一次发生登录时会覆盖为新值。
   const value = legacy
-    || (globalThis.crypto?.randomUUID?.()
-      ?? `device-${Date.now()}-${Math.random().toString(36).slice(2)}`);
+    || globalThis.crypto?.randomUUID?.()
+    || `device-${Date.now()}-${createDeviceFallbackToken()}`;
   try { localStorage.removeItem(LEGACY_KEY); } catch { /* ignore */ }
   sessionStorage.setItem(SESSION_KEY, value);
   return value;

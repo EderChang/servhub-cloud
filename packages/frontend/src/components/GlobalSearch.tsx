@@ -19,7 +19,75 @@ export interface SearchFeature {
   group: string;
   /** 完整面包屑，例如「运营管理 / 质检」 */
   breadcrumb: string;
+  /** 额外检索关键词（别名、功能说明，例如「打卡 工时 排班」） */
+  keywords?: string[];
+  /** 可选的权限校验：不填沿用菜单已有的权限过滤 */
+  permission?: { entity: string; action: string };
 }
+
+/**
+ * 侧边菜单之外的功能入口（页面内页签、二级模块与常用操作）。
+ * 全局搜索需要覆盖「所有功能」，而不仅是出现在侧栏的一级菜单；
+ * 这些入口按路由直达，同时标注权限项，无权限的用户不会搜到。
+ */
+const DEEP_FEATURE_SHORTCUTS: SearchFeature[] = [
+  { key: '/hrms/manage/overview', label: '人事总览', path: '/hrms/manage/overview', group: 'HRMS', breadcrumb: 'HRMS / 人事管理 / 人事总览', keywords: ['人员总览', '人力看板', '组织概览'], permission: { entity: 'HrmsManagement', action: 'read' } },
+  { key: '/hrms/manage/projects', label: '项目管理（人事）', path: '/hrms/manage/projects', group: 'HRMS', breadcrumb: 'HRMS / 人事管理 / 项目管理', keywords: ['排班项目', '人事项目', '项目分配'], permission: { entity: 'HrmsManagement', action: 'read' } },
+  { key: '/hrms/manage/employees', label: '员工管理', path: '/hrms/manage/employees', group: 'HRMS', breadcrumb: 'HRMS / 人事管理 / 员工管理', keywords: ['花名册', '员工档案', '入职', '工号', '账号同步'], permission: { entity: 'HrmsManagement', action: 'read' } },
+  { key: '/hrms/manage/departments', label: '部门管理', path: '/hrms/manage/departments', group: 'HRMS', breadcrumb: 'HRMS / 人事管理 / 部门管理', keywords: ['组织架构', '部门'], permission: { entity: 'HrmsManagement', action: 'read' } },
+  { key: '/hrms/manage/positions', label: '岗位管理', path: '/hrms/manage/positions', group: 'HRMS', breadcrumb: 'HRMS / 人事管理 / 岗位管理', keywords: ['岗位', '底薪', '职级'], permission: { entity: 'HrmsManagement', action: 'read' } },
+  { key: '/hrms/manage/schedules', label: '排班管理', path: '/hrms/manage/schedules', group: 'HRMS', breadcrumb: 'HRMS / 人事管理 / 排班管理', keywords: ['排班表', '班次', '导入排班', '轮班'], permission: { entity: 'HrmsManagement', action: 'read' } },
+  { key: '/hrms/manage/attendance', label: '考勤管理', path: '/hrms/manage/attendance', group: 'HRMS', breadcrumb: 'HRMS / 人事管理 / 考勤管理', keywords: ['打卡', '迟到', '工时', '在线看板', '上下线明细', '考勤申诉', '补卡', '加班'], permission: { entity: 'HrmsManagement', action: 'read' } },
+  { key: '/hrms/manage/leaves', label: '请假管理', path: '/hrms/manage/leaves', group: 'HRMS', breadcrumb: 'HRMS / 人事管理 / 请假管理', keywords: ['年假', '病假', '事假', '假期余额'], permission: { entity: 'HrmsManagement', action: 'read' } },
+  { key: '/hrms/manage/payrolls', label: '工资管理', path: '/hrms/manage/payrolls', group: 'HRMS', breadcrumb: 'HRMS / 人事管理 / 工资管理', keywords: ['薪酬', '工资条', '五险一金', '社保', '公积金', '个税', '发放'], permission: { entity: 'HrmsManagement', action: 'read' } },
+  { key: '/hrms/manage/performance', label: '绩效管理', path: '/hrms/manage/performance', group: 'HRMS', breadcrumb: 'HRMS / 人事管理 / 绩效管理', keywords: ['绩效评分', '考核', '奖金'], permission: { entity: 'HrmsManagement', action: 'read' } },
+  { key: '/hrms/manage/reports', label: '报表中心（人事）', path: '/hrms/manage/reports', group: 'HRMS', breadcrumb: 'HRMS / 人事管理 / 报表中心', keywords: ['人事报表', '导出', '花名册导出'], permission: { entity: 'HrmsManagement', action: 'read' } },
+  { key: '/hrms/manage/settings', label: '人事设置', path: '/hrms/manage/settings', group: 'HRMS', breadcrumb: 'HRMS / 人事管理 / 人事设置', keywords: ['考勤设置', '打卡截图', '工时模式', '社保比例'], permission: { entity: 'HrmsManagement', action: 'read' } },
+  { key: '/hrms/self', label: '员工自助', path: '/hrms/self', group: 'HRMS', breadcrumb: 'HRMS / 员工自助', keywords: ['我的工资条', '工资条确认', '补卡', '加班申请', '出差', '外勤', '考勤申诉', '假期余额', '年假', '我的合同'] },
+  { key: '/hrms/prediction', label: '人力测算', path: '/hrms/prediction', group: 'HRMS', breadcrumb: 'HRMS / 人力测算', keywords: ['人力预测', '排班人力', 'Erlang C', '电商客服', '呼叫中心'], permission: { entity: 'HrmsPrediction', action: 'read' } },
+  { key: '/hrms/data-sources', label: '数据接入（人力测算）', path: '/hrms/data-sources', group: 'HRMS', breadcrumb: 'HRMS / 数据接入', keywords: ['BI 数据集', '测算数据源'], permission: { entity: 'HrmsDataSource', action: 'read' } },
+  { key: '/hrms/audits', label: '员工操作日志', path: '/hrms/audits', group: 'HRMS', breadcrumb: 'HRMS / 员工操作日志', keywords: ['审计', '操作记录'], permission: { entity: 'HrmsAudit', action: 'read' } },
+  { key: '/cost-comparison', label: '成本测算中心', path: '/cost-comparison', group: 'HRMS', breadcrumb: 'HRMS / 成本测算中心', keywords: ['人力成本', '自营外包', '成本对比'], permission: { entity: 'CostComparison', action: 'read' } },
+  { key: '/cost-comparison/trend', label: '月份成本对比', path: '/cost-comparison/trend', group: 'HRMS', breadcrumb: 'HRMS / 月份成本对比', keywords: ['成本趋势', '月度成本'], permission: { entity: 'CostComparison', action: 'read' } },
+  { key: '/workbench', label: '工作台首页', path: '/', group: '工作台', breadcrumb: '工作台', keywords: ['首页', '我的考勤', '我的待办', '我的薪酬', '我的班表', '我的请假'] },
+  { key: '/todos', label: '待办任务', path: '/todos', group: '工作协作', breadcrumb: '工作协作 / 待办任务', keywords: ['待办', '任务', '我的待办'], permission: { entity: 'Dashboard', action: 'read' } },
+  { key: '/approval', label: '审批中心', path: '/approval', group: '工作协作', breadcrumb: '工作协作 / 审批中心', keywords: ['审批', '待我审批', '我发起的'], permission: { entity: 'Approval', action: 'read' } },
+  { key: '/knowledge', label: '知识库', path: '/knowledge', group: '工作协作', breadcrumb: '工作协作 / 知识库', keywords: ['文档', '知识', '搜索文档'], permission: { entity: 'KnowledgeBase', action: 'read' } },
+  { key: '/tickets/new', label: '新建工单', path: '/tickets/new', group: '实体与工单', breadcrumb: '实体与工单 / 工单 / 新建工单', keywords: ['工单', 'OCR 识别', '新建'], permission: { entity: 'Ticket', action: 'create' } },
+  { key: '/tickets', label: '工单列表', path: '/tickets', group: '实体与工单', breadcrumb: '实体与工单 / 工单', keywords: ['工单中心', '工单处理'], permission: { entity: 'Ticket', action: 'read' } },
+  { key: '/operations/workspace', label: '项目工作台', path: '/operations/workspace', group: '运营管理', breadcrumb: '运营管理 / 项目工作台', keywords: ['项目看板', '健康度', '里程碑', '项目任务'], permission: { entity: 'ProjectContract', action: 'read' } },
+  { key: '/operations/projects', label: '项目与合同', path: '/operations/projects', group: '运营管理', breadcrumb: '运营管理 / 项目与合同', keywords: ['项目', '合同', '里程碑', '任务', '项目成员', '工时登记'], permission: { entity: 'ProjectContract', action: 'read' } },
+  { key: '/operations/quality', label: '项目质检考核', path: '/operations/quality', group: '运营管理', breadcrumb: '运营管理 / 项目质检考核', keywords: ['质检', '质量检查'], permission: { entity: 'QualityInspection', action: 'read' } },
+  { key: '/operations/performance', label: '绩效与结算', path: '/operations/performance', group: '运营管理', breadcrumb: '运营管理 / 绩效与结算', keywords: ['项目绩效', '结算', '扣款规则'], permission: { entity: 'PerformanceSettlement', action: 'read' } },
+  { key: '/operations/risk', label: '数据风控', path: '/operations/risk', group: '运营管理', breadcrumb: '运营管理 / 数据风控', keywords: ['风险', 'SLA', '风控待办'], permission: { entity: 'RiskControl', action: 'read' } },
+  { key: '/bi-center', label: 'BI 工作台', path: '/bi-center', group: '数据看板', breadcrumb: '数据看板 / BI 工作台', keywords: ['数据看板', '仪表板', '图表', 'BI'], permission: { entity: 'BiDashboard', action: 'read' } },
+  { key: '/bi-center/connectors', label: '数据源（BI）', path: '/bi-center/connectors', group: '数据看板', breadcrumb: '数据看板 / 数据源', keywords: ['数据连接', '数据库', 'API 数据源'], permission: { entity: 'BiDashboard', action: 'read' } },
+  { key: '/bi-center/tables', label: '数据集（BI）', path: '/bi-center/tables', group: '数据看板', breadcrumb: '数据看板 / 数据集', keywords: ['数据表', '导入 Excel'], permission: { entity: 'BiDashboard', action: 'read' } },
+  { key: '/bi-center/charts', label: '图表（BI）', path: '/bi-center/charts', group: '数据看板', breadcrumb: '数据看板 / 图表', keywords: ['可视化', '图表设计'], permission: { entity: 'BiDashboard', action: 'read' } },
+  { key: '/bi-center/boards', label: '仪表板（BI）', path: '/bi-center/boards', group: '数据看板', breadcrumb: '数据看板 / 仪表板', keywords: ['看板', '大屏'], permission: { entity: 'BiDashboard', action: 'read' } },
+  { key: '/bi-center/shares', label: '分享管理（BI）', path: '/bi-center/shares', group: '数据看板', breadcrumb: '数据看板 / 分享管理', keywords: ['分享链接', '公开分享'], permission: { entity: 'BiDashboard', action: 'read' } },
+  { key: '/analysis', label: '项目效能看板', path: '/analysis', group: '效能分析', breadcrumb: '效能分析 / 项目效能看板', keywords: ['效能', 'KPI', '分析'], permission: { entity: 'Analysis', action: 'read' } },
+  { key: '/training', label: '培训学院首页', path: '/training', group: '培训学院', breadcrumb: '培训学院 / 学院首页', keywords: ['培训', '学习'] },
+  { key: '/training/courses', label: '课程学习', path: '/training/courses', group: '培训学院', breadcrumb: '培训学院 / 课程学习', keywords: ['课程', '学习'] },
+  { key: '/training/practice', label: '刷题练习', path: '/training/practice', group: '培训学院', breadcrumb: '培训学院 / 刷题练习', keywords: ['题库', '练习'] },
+  { key: '/training/exams', label: '认证考试', path: '/training/exams', group: '培训学院', breadcrumb: '培训学院 / 认证考试', keywords: ['考试', '认证'] },
+  { key: '/training/scenarios', label: '实战演练', path: '/training/scenarios', group: '培训学院', breadcrumb: '培训学院 / 实战演练', keywords: ['演练', '话术'] },
+  { key: '/training/progress', label: '我的成长', path: '/training/progress', group: '培训学院', breadcrumb: '培训学院 / 我的成长', keywords: ['学习进度'] },
+  { key: '/training/achievements', label: '成就徽章', path: '/training/achievements', group: '培训学院', breadcrumb: '培训学院 / 成就徽章', keywords: ['徽章', '成就'] },
+  { key: '/training/community', label: '学习社区', path: '/training/community', group: '培训学院', breadcrumb: '培训学院 / 学习社区', keywords: ['社区', '讨论'] },
+  { key: '/training/leaderboard', label: '排行榜', path: '/training/leaderboard', group: '培训学院', breadcrumb: '培训学院 / 排行榜', keywords: ['排名', '榜单'] },
+  { key: '/training/certificates', label: '我的证书', path: '/training/certificates', group: '培训学院', breadcrumb: '培训学院 / 我的证书', keywords: ['证书', '电子证书'] },
+  { key: '/training/tasks', label: '我的培训任务', path: '/training/tasks', group: '培训学院', breadcrumb: '培训学院 / 我的培训任务', keywords: ['培训任务'] },
+  { key: '/training/admin', label: '培训管理', path: '/training/admin', group: '培训学院', breadcrumb: '培训学院 / 培训管理', keywords: ['课程管理', '题库管理', '培训后台'], permission: { entity: 'Training', action: 'read' } },
+  { key: '/users', label: '用户管理', path: '/users', group: '管理', breadcrumb: '管理 / 用户管理', keywords: ['账号', '用户', '重置密码'], permission: { entity: 'User', action: 'read' } },
+  { key: '/roles', label: '角色权限', path: '/roles', group: '管理', breadcrumb: '管理 / 角色权限', keywords: ['权限', '角色', '功能权限'], permission: { entity: 'Role', action: 'read' } },
+  { key: '/teams', label: '团队管理', path: '/teams', group: '管理', breadcrumb: '管理 / 团队管理', keywords: ['团队', '成员'], permission: { entity: 'Team', action: 'read' } },
+  { key: '/api-users', label: 'API 用户', path: '/api-users', group: '管理', breadcrumb: '管理 / API 用户', keywords: ['API', '接口账号'], permission: { entity: 'ApiUser', action: 'read' } },
+  { key: '/workflows', label: '工作流', path: '/workflows', group: '管理', breadcrumb: '管理 / 工作流', keywords: ['自动化', '工作流'], permission: { entity: 'Workflow', action: 'read' } },
+  { key: '/settings', label: '系统设置', path: '/settings', group: '管理', breadcrumb: '管理 / 系统设置', keywords: ['导航设置', 'OCR 识别', '水印', '邮件', '附件', '清理', '会话安全', '双因素'], permission: { entity: 'Setting', action: 'read' } },
+  { key: '/entities', label: '实体管理', path: '/entities', group: '实体', breadcrumb: '实体 / 实体管理', keywords: ['实体', '字段', '表单布局', 'OCR 映射'], permission: { entity: 'Entity', action: 'read' } },
+  { key: '/guide', label: '流程中心', path: '/guide', group: '工作协作', breadcrumb: '工作协作 / 流程中心', keywords: ['流程助手', '引导', '流程编排'], permission: { entity: 'GuideFlow', action: 'read' } },
+];
 
 /** 从 antd MenuItem 的 label（可能是 <Link>text</Link>）里取出纯文本 */
 function reactNodeText(node: unknown): string {
@@ -75,6 +143,7 @@ interface GlobalSearchProps {
 export default function GlobalSearch({ features, compact }: GlobalSearchProps) {
   const navigate = useNavigate();
   const hasPermission = useAuthStore((state) => state.hasPermission);
+  const hasRole = useAuthStore((state) => state.hasRole);
   const canReadKnowledge = hasPermission('KnowledgeBase', 'read');
 
   const [open, setOpen] = useState(false);
@@ -149,17 +218,30 @@ export default function GlobalSearch({ features, compact }: GlobalSearchProps) {
     };
   }, [keyword, open, canReadKnowledge]);
 
+  // 合并侧边菜单与页面内深层功能入口，按权限过滤并去重
+  const allFeatures = useMemo(() => {
+    const isAdmin = hasRole('admin');
+    const map = new Map<string, SearchFeature>();
+    features.forEach((item) => map.set(item.path, item));
+    DEEP_FEATURE_SHORTCUTS.forEach((item) => {
+      if (item.permission && !isAdmin && !hasPermission(item.permission.entity, item.permission.action)) return;
+      if (!map.has(item.path)) map.set(item.path, item);
+    });
+    return Array.from(map.values());
+  }, [features, hasPermission, hasRole]);
+
   const featureHits = useMemo(() => {
     const kw = keyword.trim().toLowerCase();
     const matched = kw
-      ? features.filter(
-          (item) =>
-            item.breadcrumb.toLowerCase().includes(kw) ||
-            item.path.toLowerCase().includes(kw),
+      ? allFeatures.filter((item) =>
+          item.breadcrumb.toLowerCase().includes(kw) ||
+          item.path.toLowerCase().includes(kw) ||
+          item.label.toLowerCase().includes(kw) ||
+          (item.keywords ?? []).some((word) => word.toLowerCase().includes(kw)),
         )
-      : features;
-    return matched.slice(0, 8);
-  }, [features, keyword]);
+      : allFeatures;
+    return matched.slice(0, 12);
+  }, [allFeatures, keyword]);
 
   const total = featureHits.length + docs.length;
 
@@ -215,13 +297,13 @@ export default function GlobalSearch({ features, compact }: GlobalSearchProps) {
   return (
     <>
       {compact ? (
-        <Tooltip title="搜索功能与知识库（⌘K）">
+        <Tooltip title="搜索全部功能与知识库（⌘K）">
           <Button type="text" icon={<SearchOutlined />} aria-label="搜索" onClick={openSearch} />
         </Tooltip>
       ) : (
         <Button
           type="text"
-          aria-label="搜索功能与知识库"
+          aria-label="搜索全部功能与知识库"
           onClick={openSearch}
           style={{
             display: 'flex',
@@ -263,7 +345,7 @@ export default function GlobalSearch({ features, compact }: GlobalSearchProps) {
               setActiveIndex(0);
             }}
             onKeyDown={handleKeyDown}
-            placeholder="搜索功能、知识库文档…"
+            placeholder="搜索功能、页面与知识库文档…"
             prefix={<SearchOutlined style={{ color: 'var(--servhub-muted-foreground)' }} />}
             suffix={
               <Tag bordered={false} style={{ fontSize: 11, color: 'var(--servhub-muted-foreground)' }}>
@@ -280,7 +362,7 @@ export default function GlobalSearch({ features, compact }: GlobalSearchProps) {
               image={Empty.PRESENTED_IMAGE_SIMPLE}
               description={
                 <span style={{ fontSize: 12 }}>
-                  {keyword.trim() ? '没有匹配的功能或知识' : '输入关键词，例如「工单」「退款」「发票」'}
+                  {keyword.trim() ? '没有匹配的功能或知识' : '输入关键词，例如「考勤」「工资」「权限」「工单」'}
                 </span>
               }
               style={{ padding: '24px 0' }}

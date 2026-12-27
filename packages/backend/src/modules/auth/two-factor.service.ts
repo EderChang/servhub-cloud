@@ -1,4 +1,4 @@
-import { BadRequestException, Injectable, Logger, UnauthorizedException } from '@nestjs/common';
+import { BadRequestException, Injectable, Logger, ServiceUnavailableException, UnauthorizedException } from '@nestjs/common';
 import { createCipheriv, createDecipheriv, createHash, createHmac, randomBytes, randomInt, timingSafeEqual } from 'crypto';
 import { PrismaService } from '../../prisma/prisma.service';
 import { MailService } from '../mail/mail.service';
@@ -95,9 +95,12 @@ export class TwoFactorService {
   // ─────────────── 密钥加解密 ───────────────
   // TOTP 种子等价于第二因素本身，落库前用 AES-256-GCM 加密，密钥由环境变量派生。
   private encryptionKey(): Buffer {
-    const secret = process.env.TWO_FACTOR_SECRET
-      || process.env.JWT_ACCESS_SECRET
-      || 'servhub-local-two-factor';
+    const secret = String(process.env.TWO_FACTOR_SECRET ?? '').trim();
+    if (secret.length < 32) {
+      throw new ServiceUnavailableException(
+        '两步验证加密密钥未配置（TWO_FACTOR_SECRET 需不少于 32 位），请联系管理员',
+      );
+    }
     return createHash('sha256').update(secret).digest();
   }
 

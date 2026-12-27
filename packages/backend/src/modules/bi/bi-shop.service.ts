@@ -92,6 +92,38 @@ export class BiShopService {
   }
 
   /**
+   * 通用看板的数据承载店铺：上传时未选择项目/店铺，统一落到这家内部店铺。
+   * 沿用全局看板承载店铺 key（layout:all），不出现在店铺列表，也不受项目归属限制。
+   */
+  async resolveGenericShop(): Promise<string> {
+    const shopKey = `${BI_LAYOUT_ANCHOR_PREFIX}all`;
+    const existing = await this.prisma.biShop.findFirst({
+      where: { shopKey },
+      select: { id: true },
+      orderBy: { createdAt: 'asc' },
+    });
+    if (existing) return existing.id;
+    await this.prisma.biShop.create({
+      data: {
+        name: '通用数据（全局）',
+        shopKey,
+        platform: 'other',
+        projectId: null,
+        autoCreated: true,
+        status: 'active',
+        config: toJsonString({ layoutAnchor: true, genericData: true }),
+      },
+    });
+    const created = await this.prisma.biShop.findFirst({
+      where: { shopKey },
+      select: { id: true },
+      orderBy: { createdAt: 'asc' },
+    });
+    if (!created) throw new BadRequestException('通用数据承载店铺创建失败，请重试');
+    return created.id;
+  }
+
+  /**
    * 上传时按项目解析承载店铺：店铺真实维度来自表格列，
    * 这里仅为满足数据集/记录的外键约束，按项目自动创建并复用一个店铺。
    */

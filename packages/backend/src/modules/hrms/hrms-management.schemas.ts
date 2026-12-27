@@ -33,7 +33,7 @@ export const projectSchema = z.object({
   // 兼容旧数据保留该字段；休息日不再由项目指定（六休一/五休二由排班轮休）
   coverageRestDays: coverageRestDaysSchema,
 }).refine(value => Boolean(value.coverageStartTime) === Boolean(value.coverageEndTime), '覆盖开始与结束时间必须同时填写');
-export const departmentSchema = z.object({ name: text, managerId: text.nullable().optional(), sortOrder: z.number().int().min(0).default(0) });
+export const departmentSchema = z.object({ name: text, managerId: text.nullable().optional(), parentId: text.nullable().optional(), headcount: z.number().int().min(0).max(10000).default(0), sortOrder: z.number().int().min(0).default(0) });
 export const positionSchema = z.object({ name: text, level: z.number().int().min(1).default(1), baseSalary: money.default(0), description: z.string().max(2000).default('') });
 export const employeeSchema = z.object({
   // employeeNo 必须允许 null：库里存在工号为 null 的历史员工，编辑表单会把 null 原样提交，
@@ -64,6 +64,8 @@ export const leaveSchema = z.object({ employeeId: text, type: z.enum(['annual', 
 export const settingSchema = z.object({
   companyName: text, workTime: z.string().max(150), graceMinutes: z.number().int().min(0).max(120), lateThreshold: z.number().int().min(0).max(240),
   latitude: z.number().min(-90).max(90), longitude: z.number().min(-180).max(180), radius: z.number().min(50).max(5000), requireLocation: z.boolean(),
+  // 打卡是否需要上传截图：默认 true（与历史行为一致），false 时可无截图打卡
+  requireClockImage: z.boolean().default(true),
   insuranceRate: z.number().min(0).max(1), taxRate: z.number().min(0).max(1), taxAllowance: money,
 });
 export const filterSchema = z.object({ month: monthSchema.optional(), projectId: text.optional(), departmentId: text.optional(), search: z.string().max(150).optional(), status: z.string().max(30).optional() });

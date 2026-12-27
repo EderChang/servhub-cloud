@@ -235,6 +235,12 @@ export const usersApi = {
     return collected;
   },
   get: (id: string) => request<UserWithRelations>({ method: 'GET', url: `/users/${id}` }),
+  checkUsername: (username: string, excludeId?: string) =>
+    request<{ username: string; available: boolean; suggestion: string; suggestions: string[] }>({
+      method: 'GET',
+      url: '/users/username-availability',
+      params: { username, ...(excludeId ? { excludeId } : {}) },
+    }),
   create: (data: Partial<UserWithRelations> & { password?: string }) =>
     request<UserWithRelations>({ method: 'POST', url: '/users', data }),
   update: (id: string, data: Partial<UserWithRelations> & { password?: string }) =>
@@ -763,13 +769,63 @@ export const attachmentsApi = {
     }),
   remove: (id: string) => request({ method: 'DELETE', url: `/attachments/${id}` }),
 };
+export interface OcrRule {
+  id: string;
+  name: string;
+  enabled: boolean;
+  mode: 'preset' | 'regex';
+  /** 预置字段 key：见 constants/ocr.ts 的 OCR_PRESET_KEYS */
+  preset?: string;
+  pattern?: string;
+  flags?: string;
+  fieldKey?: string;
+  description?: string;
+}
+
+export interface OcrCorrection {
+  from: string;
+  to: string;
+}
+
+export interface OcrRulesConfig {
+  generic: boolean;
+  version?: number;
+  rules: OcrRule[];
+  corrections?: OcrCorrection[];
+}
+
+export interface OcrExtractedField {
+  ruleId: string;
+  name: string;
+  mode: string;
+  preset?: string;
+  fieldKey?: string;
+  value: string;
+  candidates: string[];
+}
+
 export interface TicketsExtractResult {
+  name?: string;
+  phone?: string;
+  email?: string;
+  company?: string;
+  address?: string;
+  idCard?: string;
+  date?: string;
+  amount?: string;
+  number?: string;
+  url?: string;
+  productName?: string;
   orderNumber?: string;
   trackingNumber?: string;
   expressCompany?: string;
   sku?: string;
   platform?: string;
   rawText?: string;
+  /** 通用 OCR 识别到的完整文字 */
+  text?: string;
+  /** 按 OCR 规则提取出的字段 */
+  fields?: OcrExtractedField[];
   needsReview?: boolean;
   warnings?: string[];
   candidates?: {
@@ -787,9 +843,10 @@ export const ticketsApi = {
       url: '/tickets/extract-text',
       data: { text },
     }),
-  ocrImage: (file: File) => {
+  ocrImage: (file: File | Blob, fileName?: string) => {
     const fd = new FormData();
-    fd.append('image', file);
+    const name = fileName ?? (file instanceof File ? file.name : 'image.png');
+    fd.append('image', file, name);
     return request<TicketsExtractResult>({
       method: 'POST',
       url: '/tickets/ocr',
@@ -797,6 +854,10 @@ export const ticketsApi = {
       headers: { 'Content-Type': 'multipart/form-data' },
     });
   },
+  getOcrRules: () => request<OcrRulesConfig>({ method: 'GET', url: '/tickets/ocr-rules' }),
+  saveOcrRules: (config: OcrRulesConfig) =>
+    request<OcrRulesConfig>({ method: 'PUT', url: '/tickets/ocr-rules', data: config }),
+  resetOcrRules: () => request<OcrRulesConfig>({ method: 'DELETE', url: '/tickets/ocr-rules' }),
 };
 export interface NotificationItem {
   id: string;
@@ -1103,8 +1164,8 @@ export const sessionsApi = {
     }),
 };
 
-/** 两套方案：original（原主题，默认） / meta；历史值（含已下架的 cmcc）由 normalizeScheme 回落 */
-export type ThemeScheme = 'original' | 'meta';
+/** 三套方案：classic（经典蓝绿，默认） / original / meta；历史值由 normalizeScheme 回落 */
+export type ThemeScheme = 'classic' | 'original' | 'meta';
 
 /** 两步验证策略（管理员配置） */
 export interface TwoFactorPolicy {
@@ -1119,6 +1180,11 @@ export interface ThemeSettings {
   scheme: ThemeScheme;
   /** 是否显示左侧导航栏的 SVG 图标；管理员设置，全员生效。旧数据缺字段时前端按 true 处理 */
   svgIconsEnabled?: boolean;
+}
+
+export interface PersonnelSettings {
+  /** 姓名是否分开填写：true = 姓 + 名 两个输入框；false = 单个姓名输入框 */
+  nameSplitEnabled: boolean;
 }
 
 export const settingsApi = {
@@ -1197,6 +1263,14 @@ export const settingsApi = {
       timeout: options?.timeout ?? (options?.onProgress ? 0 : undefined),
       onUploadProgress: buildUploadProgressHandler(options?.onProgress),
     }),
+  getWatermark: () =>
+    request<{ enabled: boolean }>({ method: 'GET', url: '/settings/watermark' }),
+  updateWatermark: (enabled: boolean) =>
+    request<{ enabled: boolean }>({
+      method: 'PUT',
+      url: '/settings/watermark',
+      data: { enabled },
+    }),
   getSessionSecurity: () =>
     request<SessionSecuritySettings>({
       method: 'GET',
@@ -1228,6 +1302,17 @@ export const settingsApi = {
     request<ThemeSettings>({
       method: 'PUT',
       url: '/settings/theme',
+      data,
+    }),
+  getPersonnel: () =>
+    request<PersonnelSettings>({
+      method: 'GET',
+      url: '/settings/personnel',
+    }),
+  updatePersonnel: (data: PersonnelSettings) =>
+    request<PersonnelSettings>({
+      method: 'PUT',
+      url: '/settings/personnel',
       data,
     }),
 };
@@ -1328,7 +1413,7 @@ export const cleanupApi = {
       data: { category, olderThanDays },
     }),
 };
-// 店铺
+// 店铺（HRMS 数据接入与项目运营风险面板复用旧 BI 数据基础）
 export interface BiShop {
   id: string;
   name: string;
@@ -1344,295 +1429,7 @@ export interface BiShop {
   updatedAt: string;
 }
 
-// BI 项目总览（项目下挂多个店铺）
-export interface BiProjectOverviewItem {
-  id: string;
-  name: string;
-  shopCount: number;
-  datasetCount: number;
-  recordCount: number;
-}
-
-// 数据集
-export interface BiDataset {
-  id: string;
-  shopId: string;
-  dashboardType: string;
-  name: string;
-  sourceType: string;
-  sourceName?: string;
-  rowCount: number;
-  status: 'processing' | 'completed' | 'failed';
-  errorMsg?: string;
-  uploadById?: string;
-  createdAt: string;
-  updatedAt: string;
-}
-
-export interface BiUploadPreviewField {
-  sourceField: string;
-  targetField: string;
-  fieldType: string;
-  formatHint?: string;
-  isRequired?: boolean;
-  isDateField?: boolean;
-  isSubjectKey?: boolean;
-  isSubjectName?: boolean;
-  isGroupKey?: boolean;
-}
-
-export interface BiUploadPreviewFile {
-  fileName: string;
-  totalRows: number;
-  previewRows: Array<Record<string, unknown>>;
-  fields: BiUploadPreviewField[];
-  skippedRows: number;
-}
-
-export interface BiUploadPreviewResult {
-  files: BiUploadPreviewFile[];
-  allFields: BiUploadPreviewField[];
-}
-
-// 数据记录
-export interface BiDataRecord {
-  id: string;
-  shopId: string;
-  datasetId: string;
-  recordDate: string;
-  subjectKey?: string;
-  subjectName?: string;
-  groupKey?: string;
-  data: Record<string, unknown>;
-  createdAt: string;
-}
-
-// 字段映射
-export interface BiFieldMapping {
-  id: string;
-  shopId: string;
-  dashboardType: string;
-  sourceField: string;
-  targetField: string;
-  fieldType: string;
-  formatHint?: string;
-  isRequired: boolean;
-  sortOrder: number;
-}
-export interface BiAnomalyRule {
-  id: string;
-  shopId: string;
-  dashboardType: string;
-  fieldKey: string;
-  ruleName: string;
-  conditionType: 'change_percent' | 'absolute' | 'threshold';
-  threshold: number;
-  direction: 'up' | 'down' | 'both';
-  minValue: number;
-  isEnabled: boolean;
-  sortOrder: number;
-}
-
-// 看板布局
-export interface BiDashboardLayout {
-  id: string;
-  shopId: string;
-  userId?: string | null;
-  dashboardType: string;
-  name: string;
-  isDefault: boolean;
-  isTemplate?: boolean;
-  layout?: Record<string, unknown>;
-  widgets?: BiWidgetConfig[];
-  createdAt: string;
-  updatedAt: string;
-}
-
-export interface BiWidgetConfig {
-  id: string;
-  title: string;
-  widgetType: 'kpi' | 'line' | 'bar' | 'pie' | 'table' | 'horizontalBar' | 'area' | 'stackedBar' | 'number';
-  position: { x: number; y: number; w: number; h: number };
-  config: {
-    metricField?: string;
-    groupField?: string;
-    chartStyle?: string;
-    [key: string]: unknown;
-  };
-}
-
-// KPI结果
-export interface BiKpiSummary {
-  periodType: 'daily' | 'weekly' | 'monthly';
-  totalRows: number;
-  currentPeriodRows: number;
-  previousPeriodRows: number;
-  metrics: Record<
-    string,
-    {
-      sum: number;
-      avg: number;
-      max: number;
-      min: number;
-      count: number;
-      prevSum: number;
-      prevAvg: number;
-      prevMax: number;
-      prevMin: number;
-      prevCount: number;
-      changePercent: number | null;
-      changeStatus: 'up' | 'down' | 'no_data';
-    }
-  >;
-}
-
-// 趋势数据
-export interface BiTrendData {
-  periodType: string;
-  metricField: string;
-  groupField?: string;
-  categories: string[];
-  series: Array<{ name: string; data: number[] }>;
-}
-
-// 主体排行
-export interface BiSubjectList {
-  items: Array<{
-    subjectKey: string;
-    subjectName: string;
-    totalCount: number;
-    metrics: Record<string, number>;
-  }>;
-  total: number;
-  limit: number;
-  offset: number;
-}
-export interface BiAnomalyResult {
-  anomalies: Array<{
-    date: string;
-    field: string;
-    currentValue: number;
-    previousValue: number;
-    changePercent: number;
-    direction: 'up' | 'down';
-    subjectKey?: string;
-    subjectName?: string;
-  }>;
-  total: number;
-  threshold: number;
-  hasSpendNoConversion: boolean;
-}
-
-// 看板元数据
-export interface BiDashboardMeta {
-  subjectCount: number;
-  dateRange: { start: string; end: string };
-  dataSourceInfo: { datasetCount: number; lastUpdate: string };
-  generatedAt: string;
-}
-
-/** BI 数据总结：AI 增强解读的返回结构 */
-export interface BiSummaryResponse {
-  available: boolean;
-  text?: string;
-  model?: string;
-  /** not_configured = 未配置 LLM；llm_error = 调用失败；disabled = 服务端未启用 */
-  reason?: 'not_configured' | 'llm_error' | 'disabled' | string;
-}
-
-export interface BiAnalysisFieldProfile {
-  field: string;
-  label: string;
-  type: 'number' | 'string' | 'date' | 'boolean';
-  role: 'metric' | 'dimension';
-  nonNullCount: number;
-  nullRate: number;
-  distinctCount: number;
-  samples: unknown[];
-  numericStats: { min: number; max: number; avg: number } | null;
-  sourceField?: string | null;
-  /** 字段映射里配置的原始类型（percent / currency / number …），用于明细表按口径渲染 */
-  fieldType?: string | null;
-  required: boolean;
-  filterControl?: 'select' | 'number' | 'date' | 'input';
-  options?: Array<{ value: string; label: string }>;
-  optionsTruncated?: boolean;
-  recommendedAggregation?: 'sum' | 'avg' | null;
-}
-
-export interface BiAnalysisSchema {
-  shop: { id: string; name: string };
-  dashboardType: string;
-  datasetId?: string | null;
-  fields: BiAnalysisFieldProfile[];
-  datasets: Array<{
-    id: string;
-    name: string;
-    sourceType: string;
-    sourceName?: string | null;
-    rowCount: number;
-    updatedAt: string;
-    apiSource?: { id: string; name: string; sourceType: string } | null;
-  }>;
-  quality: {
-    totalRows: number;
-    fieldCount: number;
-    completeness: number;
-    duplicateRows: number;
-    newestRecordAt?: string | null;
-    freshnessDays?: number | null;
-    warningCount: number;
-    warnings: string[];
-  };
-  generatedAt: string;
-}
-
-export type BiAnalysisAggregation = 'sum' | 'avg' | 'count' | 'distinct_count' | 'max' | 'min';
-
-export interface BiAnalysisRequest {
-  shopId: string;
-  dashboardType: string;
-  datasetId?: string;
-  startDate?: string;
-  endDate?: string;
-  dimensions?: string[];
-  metrics: Array<{
-    field: string;
-    aggregation: BiAnalysisAggregation;
-    alias?: string;
-  }>;
-  filters?: Array<{
-    field: string;
-    operator: 'eq' | 'ne' | 'gt' | 'lt' | 'gte' | 'lte' | 'in' | 'contains';
-    value: string | number | string[];
-  }>;
-  dateGranularity?: 'daily' | 'weekly' | 'monthly';
-  orderBy?: string;
-  orderDir?: 'asc' | 'desc';
-  limit?: number;
-}
-
-export interface BiAnalysisResult {
-  columns: Array<{
-    key: string;
-    field: string;
-    kind: 'dimension' | 'metric';
-    aggregation?: BiAnalysisAggregation;
-  }>;
-  rows: Array<Record<string, unknown>>;
-  totals: Record<string, number | null>;
-  meta: {
-    sourceRowCount: number;
-    totalGroups: number;
-    returnedRows: number;
-    truncated: boolean;
-    dimensions: string[];
-    dateGranularity: 'daily' | 'weekly' | 'monthly';
-    generatedAt: string;
-  };
-}
-
-// 外部数据源
+// 外部数据源（HRMS 数据接入使用）
 export interface BiApiSource {
   id: string;
   shopId: string;
@@ -1678,398 +1475,14 @@ export interface BiDashboardDefinition {
   updatedAt: string;
 }
 
-export interface BiOverviewSummary {
-  totals: {
-    datasetCount: number;
-    recordCount: number;
-    subjectCount: number;
-    dashboardCount: number;
-    shopCount: number;
-  };
-  dateRange: { start: string | null; end: string | null };
-  dashboardDistribution: Array<{
-    key: string;
-    name: string;
-    color: string;
-    datasetCount: number;
-    recordCount: number;
-  }>;
-  dashboardCards: Array<{
-    key: string;
-    name: string;
-    color: string;
-    cards: Array<{
-      field: string;
-      title: string;
-      color: string;
-      value: number;
-      avg: number;
-      count: number;
-      aggregation: 'sum' | 'avg' | 'count' | 'max' | 'min';
-      changePercent: number | null;
-      changeStatus: 'up' | 'down' | 'no_data';
-    }>;
-  }>;
-  recordTrend: {
-    categories: string[];
-    series: Array<{ key: string; name: string; color: string; data: number[] }>;
-  };
-  options: {
-    dashboards: Array<{
-      key: string;
-      name: string;
-      color: string;
-      isSystem: boolean;
-    }>;
-    shops: Array<{ id: string; name: string; platform: string }>;
-  };
-  generatedAt: string;
-}
-
-export interface BiOverviewDataset {
-  id: string;
-  name: string;
-  dashboardType: string;
-  dashboardName: string;
-  shopId: string;
-  shopName: string;
-  platform: string;
-  sourceType: string;
-  sourceName?: string | null;
-  apiSourceName?: string | null;
-  rowCount: number;
-  status: string;
-  createdAt: string;
-  updatedAt: string;
-}
-
-export interface BiOverviewRecord {
-  id: string;
-  dashboardType: string;
-  dashboardName: string;
-  shopId: string;
-  shopName: string;
-  platform: string;
-  datasetId: string;
-  datasetName: string;
-  sourceType: string;
-  sourceName?: string | null;
-  recordDate: string;
-  subjectKey?: string | null;
-  subjectName?: string | null;
-  groupKey?: string | null;
-  data: Record<string, unknown>;
-}
-
-export interface BiOverviewLayoutWidget {
-  id: string;
-  type: 'kpi' | 'line' | 'bar' | 'pie' | 'table' | 'horizontalBar' | 'area' | 'stackedBar';
-  title: string;
-  x: number;
-  y: number;
-  w: number;
-  h: number;
-  config?: unknown;
-}
-
-export interface DashboardLayoutWidget {
-  id: string;
-  type: 'kpi' | 'line' | 'bar' | 'pie' | 'table' | 'horizontalBar' | 'area' | 'stackedBar';
-  title: string;
-  x: number;
-  y: number;
-  w: number;
-  h: number;
-  config?: unknown;
-}
-
+// 旧版 BI 中心页面已下线，仅保留 HRMS 数据接入 / 项目运营仍在调用的数据基础接口
 export const biApi = {
-  // 店铺
-  /**
-   * 项目下出现过的数据店铺（店铺名称来自上传表格的店铺列，不在系统里维护）
-   */
-  getShopOptions: (params: { dashboardType: string; projectId?: string }) =>
-    request<{ options: Array<{ value: string; label: string }>; total: number }>({
-      method: 'GET',
-      url: '/bi/data/filter-options',
-      params: { shopId: '__all__', field: '__bi_shopName', ...params },
-    }),
   getShops: (params?: any) =>
     request<{ items: BiShop[]; total: number; limit: number; offset: number }>({
       method: 'GET',
       url: '/bi/shops',
       params,
     }),
-  getShop: (id: string) => request<BiShop>({ method: 'GET', url: `/bi/shops/${id}` }),
-  getProjectOptions: () => request<Array<{ value: string; label: string }>>({ method: 'GET', url: '/bi/shops/project-options' }),
-  getProjectOverview: () => request<BiProjectOverviewItem[]>({ method: 'GET', url: '/bi/shops/projects' }),
-  createShop: (data: any) => request<BiShop>({ method: 'POST', url: '/bi/shops', data }),
-  updateShop: (id: string, data: any) => request<BiShop>({ method: 'PATCH', url: `/bi/shops/${id}`, data }),
-  deleteShop: (id: string) => request({ method: 'DELETE', url: `/bi/shops/${id}` }),
-
-  // 上传
-  uploadPreview: (formData: FormData) =>
-    request<BiUploadPreviewResult>({
-      method: 'POST',
-      url: '/bi/upload/preview',
-      data: formData,
-      headers: { 'Content-Type': 'multipart/form-data' },
-      timeout: BULK_REQUEST_TIMEOUT,
-    }),
-  uploadConfirm: (formData: FormData) =>
-    request<BiDataset>({
-      method: 'POST',
-      url: '/bi/upload/confirm',
-      data: formData,
-      headers: { 'Content-Type': 'multipart/form-data' },
-      timeout: BULK_REQUEST_TIMEOUT,
-    }),
-  getDatasets: (params: any) =>
-    request<{
-      items: BiDataset[];
-      total: number;
-      limit: number;
-      offset: number;
-    }>({ method: 'GET', url: '/bi/upload/datasets', params }),
-  getDataset: (id: string) => request<BiDataset>({ method: 'GET', url: `/bi/upload/datasets/${id}` }),
-  deleteDataset: (id: string) => request({ method: 'DELETE', url: `/bi/upload/datasets/${id}` }),
-  getDataRecords: (datasetId: string, params?: any) =>
-    request<{
-      items: BiDataRecord[];
-      total: number;
-      limit: number;
-      offset: number;
-    }>({
-      method: 'GET',
-      url: `/bi/upload/datasets/${datasetId}/records`,
-      params,
-    }),
-  updateDataRecord: (id: string, data: any) =>
-    request<BiDataRecord>({
-      method: 'PATCH',
-      url: `/bi/upload/records/${id}`,
-      data,
-    }),
-  deleteDataRecord: (id: string) => request({ method: 'DELETE', url: `/bi/upload/records/${id}` }),
-
-  // 数据查询
-  getKpi: (params: any) => {
-    const { filters, datasetId, ...rest } = params;
-    return request<BiKpiSummary>({
-      method: 'GET',
-      url: '/bi/data/kpi',
-      params: {
-        ...rest,
-        ...(datasetId ? { datasetId } : {}),
-        ...(filters?.length ? { filters: JSON.stringify(filters) } : {}),
-      },
-    });
-  },
-  getTrend: (params: any) => {
-    const { filters, datasetId, ...rest } = params;
-    return request<BiTrendData>({
-      method: 'GET',
-      url: '/bi/data/trend',
-      params: {
-        ...rest,
-        ...(datasetId ? { datasetId } : {}),
-        ...(filters?.length ? { filters: JSON.stringify(filters) } : {}),
-      },
-    });
-  },
-  getSubjectList: (params: any) => {
-    const { filters, datasetId, ...rest } = params;
-    return request<BiSubjectList>({
-      method: 'GET',
-      url: '/bi/data/subject-list',
-      params: {
-        ...rest,
-        ...(datasetId ? { datasetId } : {}),
-        ...(filters?.length ? { filters: JSON.stringify(filters) } : {}),
-      },
-    });
-  },
-  getAnomalies: (params: any) => {
-    const { filters, datasetId, ...rest } = params;
-    return request<BiAnomalyResult>({
-      method: 'GET',
-      url: '/bi/data/anomalies',
-      params: {
-        ...rest,
-        ...(datasetId ? { datasetId } : {}),
-        ...(filters?.length ? { filters: JSON.stringify(filters) } : {}),
-      },
-    });
-  },
-  getDetailRecords: (params: any) => {
-    const { filters, datasetId, ...rest } = params;
-    return request<{
-      items: any[];
-      total: number;
-      limit: number;
-      offset: number;
-    }>({
-      method: 'GET',
-      url: '/bi/data/detail-records',
-      params: {
-        ...rest,
-        ...(datasetId ? { datasetId } : {}),
-        ...(filters?.length ? { filters: JSON.stringify(filters) } : {}),
-      },
-    });
-  },
-  getMeta: (params: any) => request<BiDashboardMeta>({ method: 'GET', url: '/bi/data/meta', params }),
-  getAnalysisSchema: (params: { shopId: string; dashboardType: string; datasetId?: string; projectId?: string }) =>
-    request<BiAnalysisSchema>({ method: 'GET', url: '/bi/data/schema', params }),
-  getFilterOptions: (params: { shopId: string; dashboardType: string; datasetId?: string; projectId?: string; field: string; search?: string }) =>
-    request<{ options: Array<{ value: string; label: string }>; total: number }>({ method: 'GET', url: '/bi/data/filter-options', params }),
-  analyze: (data: BiAnalysisRequest) =>
-    request<BiAnalysisResult>({ method: 'POST', url: '/bi/data/analyze', data }),
-  /** 数据总结（可选 AI）：后端未部署该接口或未配置 LLM 时返回 available=false，前端自动回退内置规则分析 */
-  generateSummary: (data: { facts: Record<string, unknown>; focus?: string }) =>
-    request<BiSummaryResponse>({
-      method: 'POST',
-      url: '/bi/data/summary',
-      data,
-      timeout: LONG_REQUEST_TIMEOUT,
-    }),
-  exportData: (data: any) =>
-    request<Blob>({
-      method: 'POST',
-      url: '/bi/export/data',
-      data,
-      responseType: 'blob',
-      timeout: LONG_REQUEST_TIMEOUT,
-    }),
-  exportSnapshot: (data: any) =>
-    request<Blob>({
-      method: 'POST',
-      url: '/bi/export/snapshot',
-      data,
-      responseType: 'blob',
-      timeout: LONG_REQUEST_TIMEOUT,
-    }),
-
-  // 布局
-  getLayouts: (params: any) =>
-    request<{
-      items: BiDashboardLayout[];
-      total: number;
-      limit: number;
-      offset: number;
-    }>({ method: 'GET', url: '/bi/layouts', params }),
-  getDefaultLayout: (params: any) =>
-    request<BiDashboardLayout>({
-      method: 'GET',
-      url: '/bi/layouts/default',
-      params,
-    }),
-  getLayout: (id: string) => request<BiDashboardLayout>({ method: 'GET', url: `/bi/layouts/${id}` }),
-  createLayout: (data: any) => request<BiDashboardLayout>({ method: 'POST', url: '/bi/layouts', data }),
-  updateLayout: (id: string, data: any) =>
-    request<BiDashboardLayout>({
-      method: 'PATCH',
-      url: `/bi/layouts/${id}`,
-      data,
-    }),
-  deleteLayout: (id: string) => request({ method: 'DELETE', url: `/bi/layouts/${id}` }),
-  setDefaultLayout: (id: string) => request({ method: 'POST', url: `/bi/layouts/${id}/default` }),
-  getLayoutSettings: () =>
-    request<{ adminTemplateEnabled: boolean; updatedAt: string | null }>({
-      method: 'GET',
-      url: '/bi/layouts/settings',
-    }),
-  updateLayoutSettings: (adminTemplateEnabled: boolean) =>
-    request<{ adminTemplateEnabled: boolean; updatedAt: string | null }>({
-      method: 'PATCH',
-      url: '/bi/layouts/settings',
-      data: { adminTemplateEnabled },
-    }),
-  publishLayoutTemplate: (data: {
-    shopId?: string;
-    projectId?: string;
-    dashboardType: string;
-    name?: string;
-    layout?: Record<string, unknown>;
-    widgets: BiWidgetConfig[];
-  }) => request<BiDashboardLayout>({ method: 'POST', url: '/bi/layouts/publish', data }),
-  getFieldMappings: (params: any) =>
-    request<BiFieldMapping[]>({
-      method: 'GET',
-      url: '/bi/config/field-mappings',
-      params,
-    }),
-  getDatasetFields: (params: any) =>
-    request<{ items: any[]; total: number }>({
-      method: 'GET',
-      url: '/bi/config/field-mappings/by-dataset',
-      params,
-    }),
-  createFieldMapping: (data: any) =>
-    request<BiFieldMapping>({
-      method: 'POST',
-      url: '/bi/config/field-mappings',
-      data,
-    }),
-  updateFieldMapping: (id: string, data: any) =>
-    request<BiFieldMapping>({
-      method: 'PATCH',
-      url: `/bi/config/field-mappings/${id}`,
-      data,
-    }),
-  deleteFieldMapping: (id: string) => request({ method: 'DELETE', url: `/bi/config/field-mappings/${id}` }),
-  batchFieldMappings: (data: any) =>
-    request<BiFieldMapping[]>({
-      method: 'POST',
-      url: '/bi/config/field-mappings/batch',
-      data,
-    }),
-  // 维度字段映射：店铺名称 / 客服名称 / 客服工号 对应表格里的哪一列
-  getDimensionMappings: (params: { dashboardType: string; projectId?: string }) =>
-    request<{
-      dashboardType: string;
-      projectId: string;
-      mapping: Record<string, string>;
-      fields: string[];
-    }>({
-      method: 'GET',
-      url: '/bi/config/dimension-mappings',
-      params,
-    }),
-  saveDimensionMappings: (data: {
-    dashboardType: string;
-    projectId?: string;
-    mapping: Record<string, string | null>;
-  }) =>
-    request<{
-      dashboardType: string;
-      projectId: string;
-      mapping: Record<string, string>;
-      fields: string[];
-    }>({
-      method: 'PUT',
-      url: '/bi/config/dimension-mappings',
-      data,
-    }),
-  getAnomalyRules: (params: any) =>
-    request<BiAnomalyRule[]>({
-      method: 'GET',
-      url: '/bi/config/anomaly-rules',
-      params,
-    }),
-  createAnomalyRule: (data: any) =>
-    request<BiAnomalyRule>({
-      method: 'POST',
-      url: '/bi/config/anomaly-rules',
-      data,
-    }),
-  updateAnomalyRule: (id: string, data: any) =>
-    request<BiAnomalyRule>({
-      method: 'PATCH',
-      url: `/bi/config/anomaly-rules/${id}`,
-      data,
-    }),
-  deleteAnomalyRule: (id: string) => request({ method: 'DELETE', url: `/bi/config/anomaly-rules/${id}` }),
 
   // 外部数据源
   getApiSources: (params: any) =>
@@ -2087,7 +1500,6 @@ export const biApi = {
       url: `/bi/api-sources/${id}`,
       data,
     }),
-  deleteApiSource: (id: string) => request({ method: 'DELETE', url: `/bi/api-sources/${id}` }),
   syncApiSource: (id: string) =>
     request<{
       syncStatus: string;
@@ -2095,25 +1507,6 @@ export const biApi = {
       skippedRows: number;
       message: string;
     }>({ method: 'POST', url: `/bi/api-sources/${id}/sync`, timeout: BULK_REQUEST_TIMEOUT }),
-  /**
-   * 打开看板时调用：只有超过最小间隔（默认 30 分钟）未同步的数据源才会真正拉取。
-   * 避免每次刷新页面都去打飞书接口，同时也免去手动点「同步」。
-   */
-  syncStaleApiSources: (data: { shopId?: string; dashboardType?: string; minIntervalMinutes?: number }) =>
-    request<{
-      items: Array<{
-        id: string;
-        name: string;
-        synced: boolean;
-        recordCount?: number;
-        message?: string;
-        reason?: string;
-        lastSyncAt?: string;
-      }>;
-      checked: number;
-      synced: number;
-      intervalMinutes: number;
-    }>({ method: 'POST', url: '/bi/api-sources/sync-stale', data, timeout: BULK_REQUEST_TIMEOUT }),
   testApiSource: (id: string) =>
     request<{
       success: boolean;
@@ -2130,75 +1523,11 @@ export const biApi = {
       url: '/bi/dashboard-definitions',
       params,
     }),
-  getDashboardDefinition: (key: string) =>
-    request<BiDashboardDefinition>({
-      method: 'GET',
-      url: `/bi/dashboard-definitions/${key}`,
-    }),
-  createDashboardDefinition: (data: any) =>
-    request<BiDashboardDefinition>({
-      method: 'POST',
-      url: '/bi/dashboard-definitions',
-      data,
-    }),
-  updateDashboardDefinition: (id: string, data: any) =>
-    request<BiDashboardDefinition>({
-      method: 'PATCH',
-      url: `/bi/dashboard-definitions/${id}`,
-      data,
-    }),
-  deleteDashboardDefinition: (id: string) => request({ method: 'DELETE', url: `/bi/dashboard-definitions/${id}` }),
-
-  // 数据纵览
-  getOverviewSummary: (params?: any) =>
-    request<BiOverviewSummary>({
-      method: 'GET',
-      url: '/bi/overview/summary',
-      params,
-    }),
-  getOverviewDatasets: (params?: any) =>
-    request<{
-      items: BiOverviewDataset[];
-      total: number;
-      page: number;
-      pageSize: number;
-    }>({
-      method: 'GET',
-      url: '/bi/overview/datasets',
-      params,
-    }),
-  getOverviewRecords: (params?: any) =>
-    request<{
-      items: BiOverviewRecord[];
-      fields: string[];
-      total: number;
-      page: number;
-      pageSize: number;
-    }>({
-      method: 'GET',
-      url: '/bi/overview/records',
-      params,
-    }),
-  getOverviewLayout: () =>
-    request<{ widgets: BiOverviewLayoutWidget[] }>({
-      method: 'GET',
-      url: '/bi/overview/layout',
-    }),
-  updateOverviewLayout: (widgets: BiOverviewLayoutWidget[]) =>
-    request<{ widgets: BiOverviewLayoutWidget[] }>({
-      method: 'PUT',
-      url: '/bi/overview/layout',
-      data: { widgets },
-    }),
-  exportOverview: (data: any) =>
-    request<Blob>({
-      method: 'POST',
-      url: '/bi/overview/export',
-      data,
-      responseType: 'blob',
-    }),
 };
-export type HrmsSourceKind = 'bi_dashboard' | 'external_api';
+
+export type HrmsSourceKind = 'bi_center' | 'bi_dashboard' | 'external_api';
+export type HrmsIndustry = 'ecommerce' | 'call_center' | 'online_service' | 'general';
+export type HrmsBindingIndustry = HrmsIndustry;
 export type HrmsMetricRole = 'business' | 'reception' | 'combined';
 export type HrmsShopScope = 'all' | 'selected';
 export type HrmsDimension = 'daily' | 'weekly' | 'monthly';
@@ -2207,21 +1536,25 @@ export interface HrmsDataBinding {
   id: string;
   name: string;
   sourceKind: HrmsSourceKind;
+  industry: HrmsBindingIndustry;
   metricRole: HrmsMetricRole;
   shopScope: HrmsShopScope;
   shopId: string;
   dashboardType: string;
+  tableId?: string | null;
   apiSourceId?: string | null;
   dateField?: string | null;
   brandField?: string | null;
   salesField: string;
   ordersField?: string | null;
   receptionField: string;
+  handleTimeField?: string | null;
   isEnabled: boolean;
   createdAt: string;
   updatedAt: string;
   shop?: { id: string; name: string; platform: string } | null;
   dashboard?: { key: string; name: string } | null;
+  table?: { id: string; name: string; rowCount: number; updatedAt: string } | null;
   apiSource?: {
     id: string;
     name: string;
@@ -2238,31 +1571,71 @@ export interface HrmsSourceField {
   label: string;
   sample?: unknown;
   numeric: boolean;
+  dataType?: string;
+  role?: string;
+}
+
+export interface HrmsSuggestedMapping {
+  dateField: string | null;
+  groupField: string | null;
+  salesField: string | null;
+  ordersField: string | null;
+  volumeField: string | null;
+  handleTimeField: string | null;
+}
+
+export interface HrmsSourceFieldsResult {
+  fields: HrmsSourceField[];
+  preview: Array<Record<string, unknown>>;
+  recordCount: number;
+  shopCount: number;
+  sourceName: string;
+  hasData: boolean;
+  dataset?: { id: string; name: string; rowCount: number; updatedAt: string };
+  suggestedMapping?: HrmsSuggestedMapping;
 }
 
 export interface HrmsHistorySummary {
+  industry?: HrmsIndustry;
   dimension: HrmsDimension;
+  volumeLabel?: string;
   sourceCount: number;
   recordCount: number;
   dayCount: number;
   dateRange: { start: string | null; end: string | null };
-  totals: { sales: number; orders: number; reception: number };
+  totals: {
+    sales: number;
+    orders: number;
+    reception: number;
+    volume?: number;
+    handleTimeAvg?: number | null;
+  };
   trend: Array<{
     date: string;
     sales: number;
     orders: number;
     reception: number;
+    volume?: number;
+    handleTimeAvg?: number | null;
   }>;
 }
 
 export interface HrmsPredictionSettings {
   id: string;
+  industry: HrmsIndustry;
   dailyHistoryDays: number;
   monthlyHistoryDays: number;
   maxPerPerson: number;
   capacityDays: number;
   bufferRate: number;
   priceWeight: number;
+  serviceLevelTarget: number;
+  serviceLevelSeconds: number;
+  avgHandleTimeSeconds: number;
+  shiftEffectiveHours: number;
+  operatingHours: number;
+  peakFactor: number;
+  concurrency: number;
   updatedAt: string;
 }
 
@@ -2281,10 +1654,42 @@ export interface CalculationStep {
   subSteps?: CalculationStep[];
 }
 
+export interface HrmsWorkloadGroupResult {
+  group: string;
+  historyDays: number;
+  volumeSharePercent: number;
+  handleTimeAvg?: number | null;
+  estimatedVolume: number;
+  hourlyVolume?: number | null;
+  offeredLoadErlangs?: number | null;
+  requiredAgents?: number | null;
+  baseManpower: number;
+  bufferedManpower?: number;
+  finalManpower: number;
+}
+
+export interface HrmsServiceLevelInfo {
+  targetPercent: number;
+  targetSeconds: number;
+  ahtSeconds: number;
+  operatingHours: number;
+  peakFactor: number;
+  hourlyVolume: number;
+  offeredLoadErlangs: number;
+  requiredAgents: number;
+  achievedServiceLevelPercent: number;
+}
+
 export interface HrmsPredictionResult {
+  industry?: HrmsIndustry;
+  industryLabel?: string;
+  volumeLabel?: string;
+  workloadLabel?: string;
+  groupLabel?: string;
   dimension: HrmsDimension;
   periods: number;
   estimatedSales: number;
+  estimatedVolume?: number;
   historyWindowDays: number;
   historyDays: number;
   maxPerPerson: number;
@@ -2292,6 +1697,13 @@ export interface HrmsPredictionResult {
   priceWeight: number;
   receptionWeight: number;
   bufferRate: number;
+  avgHandleTimeSeconds?: number;
+  serviceLevelTarget?: number;
+  serviceLevelSeconds?: number;
+  shiftEffectiveHours?: number;
+  operatingHours?: number;
+  peakFactor?: number;
+  concurrency?: number;
   brands: Array<{
     brand: string;
     historyDays: number;
@@ -2319,6 +1731,7 @@ export interface HrmsPredictionResult {
     receptionByRatio: number | null;
     estimatedReception: number;
   }>;
+  groups?: HrmsWorkloadGroupResult[];
   estimatedOrders: number;
   receptionByPrice: number;
   receptionByRatio: number;
@@ -2329,11 +1742,13 @@ export interface HrmsPredictionResult {
   finalManpower: number;
   confidence95: { low: number; high: number; margin: number };
   manpowerRange: { low: number; high: number };
+  serviceLevel?: HrmsServiceLevelInfo | null;
   byPeriod: Array<{
     key: string;
     label: string;
     sharePercent: number;
     estimatedSales: number;
+    estimatedVolume?: number;
     estimatedReception: number;
     baseManpower: number;
     bufferedManpower: number;
@@ -2347,6 +1762,7 @@ export interface HrmsPredictionResult {
     blend: string;
     manpower: string;
   };
+  formulas?: Array<{ key: string; label: string; value: string }>;
   generatedAt: string;
 }
 
@@ -2476,7 +1892,9 @@ export interface HrmsAttendanceLog {
 }
 
 export type HrmsAuditAction =
-  'page_view' | 'interaction' | 'check_in' | 'recheck_in' | 'check_out' | 'inactivity_checkout';
+  | 'page_view' | 'interaction' | 'check_in' | 'recheck_in' | 'check_out' | 'inactivity_checkout'
+  /** 全局操作审计（后端自动记录）：新增 / 修改 / 删除 / 其它业务动作 / 导出 / 查询查看 / 登录 / 登出 */
+  | 'api_create' | 'api_update' | 'api_delete' | 'api_action' | 'api_export' | 'api_read' | 'login' | 'logout';
 
 export interface HrmsOperationAudit {
   id: string;
@@ -2522,29 +1940,32 @@ export const hrmsApi = {
     shopScope?: HrmsShopScope;
     shopId?: string;
     dashboardType?: string;
+    tableId?: string;
     apiSourceId?: string;
   }) =>
-    request<{
-      fields: HrmsSourceField[];
-      preview: Array<Record<string, unknown>>;
-      recordCount: number;
-      shopCount: number;
-      sourceName: string;
-      hasData: boolean;
-    }>({ method: 'GET', url: '/hrms/source-fields', params }),
-  getHistory: (dimension: HrmsDimension) =>
+    request<HrmsSourceFieldsResult>({ method: 'GET', url: '/hrms/source-fields', params }),
+  getHistory: (dimension: HrmsDimension, industry?: HrmsIndustry) =>
     request<HrmsHistorySummary>({
       method: 'GET',
       url: '/hrms/history',
-      params: { dimension },
+      params: { dimension, industry },
     }),
   predict: (data: {
     dimension: HrmsDimension;
+    industry?: HrmsIndustry;
     periods: number;
-    estimatedSales: number;
+    estimatedSales?: number;
+    estimatedVolume?: number;
     maxPerPerson?: number;
     priceWeight?: number;
     bufferRate?: number;
+    avgHandleTimeSeconds?: number;
+    serviceLevelTarget?: number;
+    serviceLevelSeconds?: number;
+    shiftEffectiveHours?: number;
+    operatingHours?: number;
+    peakFactor?: number;
+    concurrency?: number;
   }) =>
     request<HrmsPredictionResult>({
       method: 'POST',
@@ -2636,15 +2057,48 @@ export const hrmsApi = {
     userId?: string;
     teamId?: string;
     actionType?: HrmsAuditAction;
+    /** 记录范围：all=全部，attendance=页面访问与考勤，global=全局操作审计 */
+    scope?: 'all' | 'attendance' | 'global';
+    /** 关键字：员工 / 请求路径 / 操作对象 / IP / 详情内容 */
+    keyword?: string;
+    /** 操作结果：success=成功，failed=失败 */
+    result?: 'success' | 'failed';
+    /** 业务模块中文名，如：运营管理 */
+    module?: string;
+    /** 页码（从 1 开始） */
+    page?: number;
+    /** 每页条数（1-200） */
+    pageSize?: number;
     limit?: number;
   }) =>
     request<{
       range: { start: string; end: string };
+      total: number;
+      page: number;
+      pageSize: number;
       items: HrmsOperationAudit[];
     }>({
       method: 'GET',
       url: '/hrms/attendance/audits',
       params,
+    }),
+  exportOperationAudits: (params?: {
+    startDate?: string;
+    endDate?: string;
+    userId?: string;
+    teamId?: string;
+    actionType?: HrmsAuditAction;
+    scope?: 'all' | 'attendance' | 'global';
+    keyword?: string;
+    result?: 'success' | 'failed';
+    module?: string;
+  }) =>
+    request<Blob>({
+      method: 'GET',
+      url: '/hrms/attendance/audits/export',
+      params,
+      responseType: 'blob',
+      timeout: 120_000,
     }),
   getAttendanceSetting: () =>
     request<HrmsAttendanceSetting>({
@@ -2709,8 +2163,16 @@ export const hrmsApi = {
 };
 export interface LicenseStatus {
   activated: boolean;
-  status: 'active' | 'expired' | 'revoked' | 'none' | 'config_invalid' | 'config_locked';
+  status: 'active' | 'expired' | 'revoked' | 'none' | 'free' | 'config_invalid' | 'config_locked';
   codeType?: string;
+  /** 商业授权（commercial）或开源免费版（free） */
+  edition?: 'free' | 'commercial';
+  /** 是否允许 OEM 贴牌（免费版不支持） */
+  oemAllowed?: boolean;
+  /** 开源免费版有效账号上限（10） */
+  freeSeatLimit?: number;
+  /** 是否已配置可用的授权 Client Key（升级商业授权时需要） */
+  clientKeyConfigured?: boolean;
   seatsLimit?: number;
   usedSeats?: number;
   remainingSeats?: number;
@@ -2757,6 +2219,12 @@ export const licenseApi = {
       method: 'POST',
       url: '/license/activate',
       data: { code, deviceInfo },
+    }),
+  saveClientKey: (clientKey: string) =>
+    request<{ success: boolean; clientKeyConfigured: boolean }>({
+      method: 'POST',
+      url: '/license/client-key',
+      data: { clientKey },
     }),
   getEmergencyChallenge: () =>
     request<EmergencyLicenseChallenge>({
@@ -2825,43 +2293,79 @@ export const PLATFORM_VALUE_LABEL: Record<string, string> = PLATFORM_OPTIONS.red
 export interface ApprovalLevel {
   level: number;
   name?: string;
-  approverType: 'user' | 'team';
+  approverType: 'user' | 'team' | 'role';
+  mode?: 'any' | 'all';
+  allowRollback?: boolean;
   approverIds: string[];
+}
+
+export interface ApprovalFieldOption {
+  label: string;
+  value: string;
+}
+
+export interface ApprovalField {
+  id: string;
+  label: string;
+  type: string;
+  required?: boolean;
+  placeholder?: string;
+  help?: string;
+  defaultValue?: unknown;
+  options?: ApprovalFieldOption[];
 }
 
 export interface ApprovalFlow {
   id: string;
   name: string;
   description?: string;
+  category?: string;
   levels: ApprovalLevel[];
+  formFields?: ApprovalField[];
+  settings?: {
+    allowWithdraw?: boolean;
+    allowTransfer?: boolean;
+    allowAddSign?: boolean;
+    allowUrge?: boolean;
+    allowRollback?: boolean;
+  };
   createdAt: string;
   updatedAt: string;
 }
 
 export interface ApprovalStep {
   level: number;
-  action: 'submit' | 'approve' | 'reject' | 'rollback';
+  action: string;
   userId: string;
   userName: string;
   comment?: string;
   at: string;
+  targetUserId?: string;
+  targetUserName?: string;
 }
 
 export interface ApprovalInstance {
   id: string;
   flowId: string;
   flowName: string;
+  serialNo?: string;
   title: string;
   content?: string;
+  priority?: 'normal' | 'urgent';
   entityId?: string;
   entityName?: string;
   currentLevel: number;
-  status: 'pending' | 'approved' | 'rejected';
+  totalLevels: number;
+  status: 'draft' | 'pending' | 'approved' | 'rejected' | 'rolled_back' | 'cancelled';
   levels: ApprovalLevel[];
+  formSchema?: ApprovalField[];
+  formData?: Record<string, unknown>;
+  ccUserIds?: string[];
   steps: ApprovalStep[];
   submittedById: string;
   submittedByName: string;
   submittedAt: string;
+  finishedAt?: string;
   createdAt: string;
   updatedAt: string;
 }
@@ -2870,36 +2374,35 @@ export const approvalApi = {
   getFlows: () => request<ApprovalFlow[]>({ method: 'GET', url: '/approval/flows' }),
   saveFlow: (data: any) => request<ApprovalFlow>({ method: 'POST', url: '/approval/flows', data }),
   submit: (data: any) =>
-    request<ApprovalInstance>({
-      method: 'POST',
-      url: '/approval/submit',
-      data,
-    }),
+    request<ApprovalInstance>({ method: 'POST', url: '/approval/submit', data }),
+  submitDraft: (id: string) =>
+    request<ApprovalInstance>({ method: 'POST', url: `/approval/${id}/submit` }),
   approve: (id: string, comment?: string) =>
-    request<ApprovalInstance>({
-      method: 'POST',
-      url: `/approval/${id}/approve`,
-      data: { comment },
-    }),
+    request<ApprovalInstance>({ method: 'POST', url: `/approval/${id}/approve`, data: { comment } }),
   reject: (id: string, comment?: string) =>
-    request<ApprovalInstance>({
-      method: 'POST',
-      url: `/approval/${id}/reject`,
-      data: { comment },
-    }),
-  rollback: (id: string, comment?: string) =>
+    request<ApprovalInstance>({ method: 'POST', url: `/approval/${id}/reject`, data: { comment } }),
+  rollback: (id: string, comment?: string, targetLevel?: number) =>
     request<ApprovalInstance>({
       method: 'POST',
       url: `/approval/${id}/rollback`,
-      data: { comment },
+      data: { comment, targetLevel },
     }),
+  transfer: (id: string, toUserId: string, comment?: string) =>
+    request<ApprovalInstance>({ method: 'POST', url: `/approval/${id}/transfer`, data: { toUserId, comment } }),
+  addSign: (id: string, userIds: string[], position: 'before' | 'after', comment?: string) =>
+    request<ApprovalInstance>({ method: 'POST', url: `/approval/${id}/add-sign`, data: { userIds, position, comment } }),
+  comment: (id: string, content: string) =>
+    request<ApprovalInstance>({ method: 'POST', url: `/approval/${id}/comment`, data: { content } }),
+  urge: (id: string) => request<{ success: boolean }>({ method: 'POST', url: `/approval/${id}/urge` }),
+  cancel: (id: string) => request<ApprovalInstance>({ method: 'POST', url: `/approval/${id}/cancel` }),
   pending: () => request<ApprovalInstance[]>({ method: 'GET', url: '/approval/pending' }),
   submitted: () => request<ApprovalInstance[]>({ method: 'GET', url: '/approval/submitted' }),
+  ccMe: () => request<ApprovalInstance[]>({ method: 'GET', url: '/approval/cc-me' }),
+  instances: (params?: { status?: string; keyword?: string }) =>
+    request<ApprovalInstance[]>({ method: 'GET', url: '/approval/instances', params }),
+  detail: (id: string) => request<ApprovalInstance>({ method: 'GET', url: `/approval/${id}` }),
   deleteFlow: (id: string) =>
-    request<{ success: true }>({
-      method: 'DELETE',
-      url: `/approval/flows/${id}`,
-    }),
+    request<{ success: true }>({ method: 'DELETE', url: `/approval/flows/${id}` }),
 };
 
 export interface KnowledgeTreeNode {
@@ -3512,6 +3015,18 @@ export interface WorkbenchApprovalItem {
   status: string;
 }
 
+export interface WorkbenchProjectTaskItem {
+  id: string;
+  projectId: string;
+  projectName: string;
+  projectCode: string;
+  title: string;
+  status: string;
+  priority: string;
+  dueDate: string | null;
+  overdue: boolean;
+}
+
 export interface WorkbenchTodos {
   tickets: {
     total: number;
@@ -3520,6 +3035,7 @@ export interface WorkbenchTodos {
     items: WorkbenchTicketItem[];
   };
   approvals: { total: number; items: WorkbenchApprovalItem[] };
+  projectTasks?: { total: number; overdue: number; items: WorkbenchProjectTaskItem[] };
 }
 
 export interface WorkbenchAttendanceMember {
@@ -3819,6 +3335,8 @@ export interface WorkbenchHr {
   settings: {
     companyName: string;
     requireLocation: boolean;
+    /** 打卡是否必须上传截图：false 时可直接无截图打卡 */
+    requireClockImage: boolean;
     radius: number;
     graceMinutes: number;
   };
@@ -3866,7 +3384,8 @@ export const workbenchApi = {
   hr: () => request<WorkbenchHr>({ method: 'GET', url: '/workbench/hr' }),
   clock: (data: {
     action: 'in' | 'out';
-    image: string;
+    /** 考勤设置未要求截图时可省略 */
+    image?: string;
     latitude?: number;
     longitude?: number;
     accuracy?: number;
@@ -3905,7 +3424,8 @@ export const leaveApi = {
       types: WorkbenchLeaveType[];
       leaves: WorkbenchLeaveItem[];
     }>({ method: 'GET', url: '/hrms/leave/mine' }),
-  apply: (data: { typeId: string; startDate: string; endDate: string; reason: string; handover?: string }) =>
+  apply: (data: { typeId: string; startDate: string; endDate: string;
+    period?: 'full' | 'am' | 'pm'; reason: string; handover?: string }) =>
     request<WorkbenchLeaveItem & { approval: unknown }>({
       method: 'POST',
       url: '/hrms/leave/apply',
@@ -3982,7 +3502,6 @@ export interface TenantSummary {
   updatedAt: string;
   subscription: {
     plan: string;
-    seatsLimit: number;
     modules: string[];
     status: string;
     expiresAt: string | null;
@@ -3996,7 +3515,7 @@ export interface CreateTenantResult {
   name: string;
   status: string;
   createdAt: string;
-  subscription: { plan: string; seatsLimit: number; expiresAt: string | null };
+  subscription: { plan: string; expiresAt: string | null };
   admin: { username: string; password: string; generated: boolean };
 }
 
@@ -4008,7 +3527,6 @@ export const tenantsApi = {
     code: string;
     name: string;
     plan?: string;
-    seatsLimit?: number;
     expiresAt?: string;
     adminUsername?: string;
     adminPassword?: string;
@@ -4020,7 +3538,6 @@ export const tenantsApi = {
     id: string,
     data: {
       plan?: string;
-      seatsLimit?: number;
       modules?: string;
       status?: string;
       expiresAt?: string;
@@ -4051,25 +3568,10 @@ export interface PlatformRuntime {
   uptimeSeconds: number;
   version: string;
   tenants: { total: number; active: number };
-  seats: { used: number; limit: number; platformAccounts: number };
 }
 
 export interface PlatformOverview {
   tenants: { total: number; active: number; suspended: number; archived: number };
-  seats: {
-    used: number;
-    limit: number;
-    /** 平台主租户账号数：不占租户席位 */
-    platformAccounts: number;
-    byTenant: Array<{
-      tenantId: string;
-      code: string;
-      name: string;
-      used: number;
-      limit: number;
-      plan: string;
-    }>;
-  };
   users: { total: number; platform: number; tenants: number };
   data: { biRecords: number; bizRecords: number; shops: number };
   expiringSoon: Array<{
@@ -4097,7 +3599,6 @@ export interface TenantDetail {
   updatedAt: string;
   subscription: {
     plan: string;
-    seatsLimit: number;
     modules: string[];
     status: string;
     expiresAt: string | null;
@@ -4159,6 +3660,10 @@ export interface LicenseRuntime {
   activated: boolean;
   status: string;
   codeType: string | null;
+  edition?: 'free' | 'commercial';
+  oemAllowed?: boolean;
+  freeSeatLimit?: number;
+  clientKeyConfigured?: boolean;
   seats: { limit: number; used: number; remaining: number };
   expiresAt: string | null;
   expiresInDays: number | null;

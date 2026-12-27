@@ -32,6 +32,7 @@ import {
 import { attachmentsApi, type Attachment } from '../api';
 import { UploadTaskList, useUploadTasks } from './UploadProgress';
 import { extractClipboardImageFiles } from '../utils/clipboardFiles';
+import { createUuid } from '../utils';
 
 const { Text } = Typography;
 
@@ -166,7 +167,7 @@ const AttachmentPanel = forwardRef<AttachmentPanelHandle, AttachmentPanelProps>(
   const [uploading, setUploading] = useState(false);
   // 每个文件独立进度/取消/失败原因；某个文件失败不影响其余文件继续上传
   const uploads = useUploadTasks();
-  const uploadScope = useRef(`attachments-${Math.random().toString(36).slice(2, 8)}`);
+  const uploadScope = useRef(`attachments-${createUuid().slice(0, 8)}`);
   const [maxSizeMb, setMaxSizeMb] = useState(10);
   const [maxFilesPerUpload, setMaxFilesPerUpload] = useState(10);
 

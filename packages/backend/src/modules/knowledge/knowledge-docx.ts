@@ -311,7 +311,7 @@ export class DocxRenderer {
         return `<blockquote>${inline || ''}</blockquote>`;
       case BLOCK_TYPE.todo: {
         const done = Boolean(block.todo?.style?.done);
-        return `<p class="kb-todo${done ? ' is-done' : ''}"><span class="kb-todo__box">${done ? '☑' : '☐'}</span>${inline}</p>`;
+        return `<p class="kb-todo${done ? ' is-done' : ''}"><span class="kb-todo__box">${done ? '已办' : '待办'}</span>${inline}</p>`;
       }
       case BLOCK_TYPE.callout: {
         const bg = CALLOUT_BACKGROUND[Number(block.callout?.background_color ?? 0)];
@@ -373,7 +373,7 @@ export class DocxRenderer {
       }
       case BLOCK_TYPE.file: {
         const name = block.file?.name ?? '附件';
-        return `<p class="kb-file">📎 ${escapeHtml(String(name))}</p>`;
+        return `<p class="kb-file">[附件] ${escapeHtml(String(name))}</p>`;
       }
       case BLOCK_TYPE.iframe:
       case BLOCK_TYPE.bitable:

@@ -243,7 +243,10 @@ create_env_if_missing() {
   set_env JWT_ACCESS_SECRET "$(random_hex)"
   set_env JWT_REFRESH_SECRET "$(random_hex)"
   set_env MAIL_CONFIG_SECRET "$(random_hex)"
+  set_env TWO_FACTOR_SECRET "$(random_hex)"
+  set_env CONFIG_ENCRYPTION_SECRET "$(random_hex)"
   set_env EMBED_PROXY_SECRET "$(random_hex)"
+  set_env PASSWORD_EXPIRY_DAYS 90
   set_env ADMIN_PASSWORD "$generated_admin_password"
 
   run_setup_wizard "$generated_admin_password"
@@ -319,11 +322,26 @@ prepare_data_dir() {
 
 validate_env() {
   local key value
+  # 旧版 .env 升级兼容：补齐新增安全密钥（已有配置一律不覆盖）
+  if [[ -z "$(get_env TWO_FACTOR_SECRET)" ]]; then
+    local legacy_tf
+    legacy_tf="$(get_env JWT_ACCESS_SECRET)"
+    set_env TWO_FACTOR_SECRET "${legacy_tf:-$(random_hex)}"
+    warn "检测到旧版 .env 缺少 TWO_FACTOR_SECRET，已沿用 JWT 密钥派生的兼容值以保留既有两步验证绑定"
+  fi
+  if [[ -z "$(get_env CONFIG_ENCRYPTION_SECRET)" ]]; then
+    local legacy_ce
+    legacy_ce="$(get_env MAIL_CONFIG_SECRET)"
+    set_env CONFIG_ENCRYPTION_SECRET "${legacy_ce:-$(random_hex)}"
+  fi
+  if [[ -z "$(get_env PASSWORD_EXPIRY_DAYS)" ]]; then
+    set_env PASSWORD_EXPIRY_DAYS 90
+  fi
   local required=(
     POSTGRES_DB POSTGRES_USER POSTGRES_PASSWORD
     JWT_ACCESS_SECRET JWT_REFRESH_SECRET
     ADMIN_USERNAME ADMIN_PASSWORD ADMIN_EMAIL
-    MAIL_CONFIG_SECRET EMBED_PROXY_SECRET
+    MAIL_CONFIG_SECRET TWO_FACTOR_SECRET CONFIG_ENCRYPTION_SECRET EMBED_PROXY_SECRET
     LICENSE_KEY_ID LICENSE_CLIENT_KEY_FILE LICENSE_BASE_URL
   )
 

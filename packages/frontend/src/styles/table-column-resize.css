@@ -1,0 +1,21 @@
+/* 全局表格列宽拖拽 / 双击自适应 */
+html.servhub-col-resizing,
+html.servhub-col-resizing * {
+  cursor: col-resize !important;
+  user-select: none !important;
+}
+
+th.ant-table-cell.servhub-col-edge {
+  cursor: col-resize;
+  box-shadow: inset -2px 0 0 var(--servhub-primary, #0085d0);
+}
+
+.servhub-col-resize-guide {
+  position: fixed;
+  z-index: 2100;
+  display: none;
+  width: 2px;
+  margin-left: -1px;
+  background: var(--servhub-primary, #0085d0);
+  pointer-events: none;
+}

@@ -3,7 +3,6 @@ import { Button, Empty, Space, Spin, Tag, Typography, message } from 'antd';
 import {
   ArrowLeftOutlined,
   CheckCircleFilled,
-  CompassOutlined,
   EditOutlined,
   LinkOutlined,
   PlayCircleOutlined,
@@ -15,7 +14,7 @@ import { openGuideAssistant } from '../../components/GuideLauncher';
 import { tabStore } from '../../components/PageTabs';
 import { useAuthStore } from '../../stores/auth';
 
-const { Text, Title } = Typography;
+const { Text } = Typography;
 
 /**
  * 流程链路（可视化）：把一条流程的所有节点摊开，
@@ -130,17 +129,6 @@ export default function FlowDetail() {
         )}
       </div>
 
-      <div style={{ display: 'flex', alignItems: 'center', gap: 10, marginTop: 6, flexWrap: 'wrap' }}>
-        <Title level={4} style={{ margin: 0 }}>
-          <CompassOutlined style={{ marginRight: 8, color: '#0085d0' }} />
-          {flow.name}
-        </Title>
-        {flow.category && <Tag color="blue" bordered={false}>{flow.category}</Tag>}
-        {(flow.tags ?? []).map((tag) => (
-          <Tag key={tag} bordered={false}>{tag}</Tag>
-        ))}
-        {done && <Tag color="green" bordered={false}>已完成</Tag>}
-      </div>
       {flow.description && (
         <Text type="secondary" style={{ display: 'block', marginTop: 6 }}>
           {flow.description}

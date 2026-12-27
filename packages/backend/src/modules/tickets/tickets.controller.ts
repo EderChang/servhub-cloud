@@ -4,6 +4,8 @@ import {
   Get,
   Post,
   Query,
+  Put,
+  Delete,
   UploadedFile,
   UseInterceptors,
   BadRequestException,
@@ -46,12 +48,33 @@ const IMAGE_MIMES = new Set([
 export class TicketsController {
   constructor(private readonly ticketsService: TicketsService) {}
 
+  @Get('ocr-rules')
+  @RequirePermissions({ entity: 'Ticket', action: 'read' })
+  @ApiOperation({ summary: '读取通用 OCR 识别规则配置' })
+  getOcrRules() {
+    return this.ticketsService.getOcrRules();
+  }
+
+  @Put('ocr-rules')
+  @RequirePermissions({ entity: 'Setting', action: 'update' })
+  @ApiOperation({ summary: '保存通用 OCR 识别规则配置（预置规则开关 + 自定义正则规则）' })
+  saveOcrRules(@Body() body: unknown) {
+    return this.ticketsService.saveOcrRules(body);
+  }
+
+  @Delete('ocr-rules')
+  @RequirePermissions({ entity: 'Setting', action: 'update' })
+  @ApiOperation({ summary: '恢复默认 OCR 识别规则' })
+  resetOcrRules() {
+    return this.ticketsService.resetOcrRules();
+  }
+
   @Post('extract-text')
   @RequirePermissions({ entity: 'Ticket', action: 'read' })
   @ApiOperation({
-    summary: '从文本中提取订单号/运单号/快递公司',
+    summary: '从文本中提取全部文字与规则字段（默认含姓名、手机号、邮箱、日期、金额、编号等通用字段）',
     description:
-      '把客服从聊天/系统复制粘贴的大段文本提交过来，后端按正则+关键词智能提取三个关键字段和候选列表。',
+      '把成员从聊天/邮件/系统页面复制粘贴的大段文本提交过来，后端返回完整文本，并按当前启用的 OCR 规则提取字段与候选列表。',
   })
   @ApiProduces('application/json')
   extractText(@Body() dto: ExtractTextDto): Promise<OcrResultDto> {
@@ -61,12 +84,12 @@ export class TicketsController {
   @Post('ocr')
   @RequirePermissions({ entity: 'Ticket', action: 'read' })
   @ApiOperation({
-    summary: '通过图片识别订单号/运单号/快递公司（图片不保存）',
+    summary: '通用 OCR：识别图片全部文字并按规则提取字段（图片不保存）',
     description:
-      '客服粘贴/上传一张包含快递面单/订单信息的截图即可识别字段。' +
+      '成员粘贴/上传任意包含文字的截图（聊天截图、证件、单据、系统页面等）即可识别全文与字段。' +
       '图片仅在内存中处理，识别后立即丢弃。' +
       '若后端配置了 OCR_PROVIDER（如 baidu）+ 对应密钥，会调用外部 OCR 服务做真正的文字识别；' +
-      '未配置时自动降级，仅从文件名提取候选并返回 OCR_PENDING 标记。',
+      '未配置时使用本地 Tesseract 识别；均不可用时从文件名提取候选并返回 OCR_PENDING 标记。',
   })
   @ApiConsumes('multipart/form-data')
   @ApiBody({

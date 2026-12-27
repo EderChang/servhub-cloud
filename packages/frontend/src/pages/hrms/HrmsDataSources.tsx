@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
-import { Alert,
+import {
+  Alert,
   Button,
   Divider,
   Form,
@@ -7,190 +8,125 @@ import { Alert,
   InputNumber,
   Modal,
   Popconfirm,
-  Segmented,
   Space,
   Switch,
   Table,
   Tabs,
   Tag,
   Typography,
-  message, } from 'antd';
+  message,
+} from 'antd';
 import {
-  ApiOutlined,
-  CloudSyncOutlined,
+  DatabaseOutlined,
   DeleteOutlined,
   EditOutlined,
-  LinkOutlined,
   PlusOutlined,
   ReloadOutlined,
   SaveOutlined,
 } from '@ant-design/icons';
 import {
-  biApi,
   hrmsApi,
-  type BiApiSource,
-  type BiDashboardDefinition,
-  type BiShop,
+  type HrmsBindingIndustry,
   type HrmsDataBinding,
+  type HrmsIndustry,
   type HrmsMetricRole,
   type HrmsPredictionSettings,
-  type HrmsShopScope,
   type HrmsSourceField,
-  type HrmsSourceKind,
+  type HrmsSuggestedMapping,
 } from '../../api';
+import { biCenterApi } from '../../api/biCenter';
+import type { TableSummary } from '../bi-center/types';
 import './hrms.css';
 import ServhubSelect from '../../components/ServhubSelect';
+import HelpTip from '../../components/HelpTip';
 
-const { Title, Text } = Typography;
+const { Text } = Typography;
 
-const sourceKindMeta: Record<
-  HrmsSourceKind,
-  { label: string; color: string }
-> = {
-  bi_dashboard: {
-    label: '数据看板',
-    color: 'blue',
-  },
-  external_api: {
-    label: '第三方 API',
-    color: 'purple',
-  },
+const industryMeta: Record<HrmsBindingIndustry, { label: string; color: string }> = {
+  ecommerce: { label: '电商客服', color: 'blue' },
+  call_center: { label: '呼叫中心', color: 'purple' },
+  online_service: { label: '在线客服 / 工单', color: 'cyan' },
+  general: { label: '通用业务量', color: 'geekblue' },
 };
 
-const metricRoleMeta: Record<
-  HrmsMetricRole,
-  { label: string; color: string; description: string }
-> = {
+const metricRoleMeta: Record<HrmsMetricRole, { label: string; color: string; description: string }> = {
   business: {
     label: '销售与订单',
     color: 'blue',
-    description: '提供各店铺或品牌的销售额、订单量',
+    description: '提供各品牌/店铺的销售额、订单量（电商客服模型使用）',
   },
   reception: {
-    label: '全店接待量',
+    label: '业务量 / 工作量',
     color: 'green',
-    description: '所有店铺接待量的完整汇总口径',
+    description: '提供接待量、话务量、工单量或会话量，可附带平均处理时长字段',
   },
   combined: {
-    label: '兼容旧配置',
-    color: 'default',
-    description: '旧版销售与接待量合并配置',
+    label: '销售 + 业务量（组合）',
+    color: 'gold',
+    description: '同一数据集同时含销售额、订单量与业务量，例如门店销售明细里的销售额 + 访客数',
   },
 };
 
-const apiTypeLabels: Record<string, string> = {
-  feishu_base: '飞书多维表格',
-  feishu_cn: '飞书中国版',
-  lark_global: 'Lark 国际版',
-  dingtalk_docs: '钉钉文档',
-  tencent_docs: '腾讯文档',
-  http_api: 'HTTP API',
-};
+const settingsIndustryOptions: Array<{ value: HrmsIndustry; label: string }> = [
+  { value: 'ecommerce', label: '电商客服' },
+  { value: 'call_center', label: '呼叫中心' },
+  { value: 'online_service', label: '在线客服 / 工单' },
+  { value: 'general', label: '通用业务量' },
+];
 
 export default function HrmsDataSources() {
   const [bindingForm] = Form.useForm();
-  const [apiForm] = Form.useForm();
   const [settingsForm] = Form.useForm();
   const [bindings, setBindings] = useState<HrmsDataBinding[]>([]);
-  const [shops, setShops] = useState<BiShop[]>([]);
-  const [dashboards, setDashboards] = useState<BiDashboardDefinition[]>([]);
-  const [apiSources, setApiSources] = useState<BiApiSource[]>([]);
-  const [bindingApiSources, setBindingApiSources] = useState<BiApiSource[]>([]);
+  const [tables, setTables] = useState<TableSummary[]>([]);
   const [sourceFields, setSourceFields] = useState<HrmsSourceField[]>([]);
   const [fieldRecordCount, setFieldRecordCount] = useState(0);
+  const [fieldPreviewCount, setFieldPreviewCount] = useState(0);
+  const [suggested, setSuggested] = useState<HrmsSuggestedMapping | null>(null);
   const [bindingModalOpen, setBindingModalOpen] = useState(false);
-  const [apiModalOpen, setApiModalOpen] = useState(false);
   const [editingBinding, setEditingBinding] = useState<HrmsDataBinding | null>(null);
-  const [editingApiSource, setEditingApiSource] = useState<BiApiSource | null>(null);
   const [loading, setLoading] = useState(true);
   const [fieldsLoading, setFieldsLoading] = useState(false);
   const [savingBinding, setSavingBinding] = useState(false);
-  const [savingApi, setSavingApi] = useState(false);
-  const [actionId, setActionId] = useState('');
-  const [apiFilterShopId, setApiFilterShopId] = useState('');
-  const [apiFilterDashboard, setApiFilterDashboard] = useState('');
+  const [legacyEditing, setLegacyEditing] = useState(false);
 
-  const selectedKind = Form.useWatch('sourceKind', bindingForm) as HrmsSourceKind | undefined;
-  const selectedMetricRole = Form.useWatch('metricRole', bindingForm) as
-    | HrmsMetricRole
-    | undefined;
-  const selectedShopScope = Form.useWatch('shopScope', bindingForm) as
-    | HrmsShopScope
-    | undefined;
-  const selectedShopId = Form.useWatch('shopId', bindingForm) as string | undefined;
-  const selectedDashboard = Form.useWatch('dashboardType', bindingForm) as string | undefined;
-  const selectedApiSourceId = Form.useWatch('apiSourceId', bindingForm) as string | undefined;
-  const selectedApiType = Form.useWatch('sourceType', apiForm) as string | undefined;
+  const selectedIndustry = Form.useWatch('industry', bindingForm) as HrmsBindingIndustry | undefined;
+  const selectedMetricRole = Form.useWatch('metricRole', bindingForm) as HrmsMetricRole | undefined;
+  const selectedTableId = Form.useWatch('tableId', bindingForm) as string | undefined;
 
   const loadBase = useCallback(async () => {
     setLoading(true);
     try {
-      const [bindingData, shopData, dashboardData, settings, allApiSources] = await Promise.all([
+      const [bindingData, tableData, settings] = await Promise.all([
         hrmsApi.getBindings(),
-        biApi.getShops({ limit: 200, offset: 0 }),
-        biApi.getDashboardDefinitions(),
+        biCenterApi.listTables(),
         hrmsApi.getSettings(),
-        biApi.getApiSources({ limit: 200, offset: 0 }),
       ]);
       setBindings(bindingData);
-      setShops(shopData.items || []);
-      setDashboards(dashboardData.filter((item) => item.key !== 'overview'));
-      setBindingApiSources(allApiSources.items || []);
+      setTables(tableData || []);
       settingsForm.setFieldsValue({
         ...settings,
         bufferRate: Math.round(settings.bufferRate * 100),
         priceWeight: Math.round(settings.priceWeight * 100),
+        serviceLevelTarget: Math.round(settings.serviceLevelTarget * 100),
       });
-      const firstShop = shopData.items?.[0]?.id || '';
-      const firstDashboard =
-        dashboardData.find((item) => item.key !== 'overview')?.key || '';
-      setApiFilterShopId((value) => value || firstShop);
-      setApiFilterDashboard((value) => value || firstDashboard);
     } finally {
       setLoading(false);
     }
   }, [settingsForm]);
 
-  const loadApiSources = useCallback(async (shopId: string, dashboardType: string) => {
-    if (!shopId || !dashboardType) {
-      setApiSources([]);
-      return;
-    }
-    try {
-      const data = await biApi.getApiSources({
-        shopId,
-        dashboardType,
-        limit: 200,
-        offset: 0,
-      });
-      setApiSources(data.items || []);
-    } catch {
-      setApiSources([]);
-    }
-  }, []);
-
   useEffect(() => {
     void loadBase();
   }, [loadBase]);
 
-  useEffect(() => {
-    void loadApiSources(apiFilterShopId, apiFilterDashboard);
-  }, [apiFilterShopId, apiFilterDashboard, loadApiSources]);
-
-  const matchingApiSources = useMemo(() => {
-    if (selectedKind !== 'external_api') return [];
-    return bindingApiSources.filter((item) => item.isEnabled);
-  }, [bindingApiSources, selectedKind]);
-
   const fieldOptions = useMemo(
     () =>
-      sourceFields.map((field) => ({
-        value: field.key,
-        label:
-          field.sample === undefined || field.sample === null || field.sample === ''
-            ? field.label
-            : `${field.label}（示例：${String(field.sample).slice(0, 24)}）`,
-      })),
+      sourceFields.map((field) => {
+        const label = field.sample === undefined || field.sample === null || field.sample === ''
+          ? field.label
+          : `${field.label}（示例：${String(field.sample).slice(0, 24)}）`;
+        return { value: field.key, label };
+      }),
     [sourceFields],
   );
 
@@ -208,117 +144,125 @@ export default function HrmsDataSources() {
     [sourceFields],
   );
 
-  const previewFields = async (overrides?: Partial<HrmsDataBinding>) => {
-    const values = { ...bindingForm.getFieldsValue(), ...overrides };
-    if (values.sourceKind === 'bi_dashboard' && !values.dashboardType) {
-      message.warning('请先选择数据看板');
-      return;
-    }
-    if (
-      values.sourceKind === 'bi_dashboard' &&
-      values.shopScope === 'selected' &&
-      !values.shopId
-    ) {
-      message.warning('请先选择店铺');
-      return;
-    }
-    if (values.sourceKind === 'external_api' && !values.apiSourceId) {
-      message.warning('请先选择第三方 API');
+  const loadSourceFields = useCallback(async (tableId: string, applySuggestion = true) => {
+    if (!tableId) {
+      setSourceFields([]);
+      setSuggested(null);
       return;
     }
     setFieldsLoading(true);
     try {
       const data = await hrmsApi.getSourceFields({
-        sourceKind: values.sourceKind,
-        shopScope: values.metricRole === 'reception' ? 'all' : values.shopScope,
-        shopId:
-          values.sourceKind === 'bi_dashboard' &&
-          values.shopScope === 'selected'
-            ? values.shopId
-            : undefined,
-        dashboardType:
-          values.sourceKind === 'bi_dashboard'
-            ? values.dashboardType
-            : undefined,
-        apiSourceId:
-          values.sourceKind === 'external_api'
-            ? values.apiSourceId
-            : undefined,
+        sourceKind: 'bi_center',
+        tableId,
       });
-      setSourceFields(data.fields);
-      setFieldRecordCount(data.recordCount);
+      setSourceFields(data.fields || []);
+      setFieldRecordCount(data.recordCount || 0);
+      setFieldPreviewCount(data.preview?.length || 0);
+      setSuggested(data.suggestedMapping || null);
+      if (applySuggestion && data.suggestedMapping) {
+        const suggestion = data.suggestedMapping;
+        bindingForm.setFieldsValue({
+          dateField: suggestion.dateField || undefined,
+          brandField: suggestion.groupField || undefined,
+          salesField: suggestion.salesField || undefined,
+          ordersField: suggestion.ordersField || undefined,
+          receptionField: suggestion.volumeField || undefined,
+          handleTimeField: suggestion.handleTimeField || undefined,
+        });
+      }
       if (!data.hasData) {
-        message.info('当前来源尚无可用数据，请先上传看板数据或执行 API 同步');
+        message.info('该数据集暂无数据，请先在 BI 工作台导入或刷新数据集');
       } else {
-        message.success(
-          `已读取 ${data.shopCount} 个店铺、识别 ${data.fields.length} 个字段`,
-        );
+        message.success(`已读取 ${data.recordCount} 条记录、${(data.fields || []).length} 个字段，并自动匹配字段`);
       }
     } finally {
       setFieldsLoading(false);
     }
-  };
+  }, [bindingForm]);
 
   const openBindingModal = (binding?: HrmsDataBinding) => {
     setEditingBinding(binding || null);
     setSourceFields([]);
     setFieldRecordCount(0);
+    setFieldPreviewCount(0);
+    setSuggested(null);
+    const isLegacy = Boolean(
+      binding && binding.sourceKind !== 'bi_center' && !binding.tableId,
+    );
+    setLegacyEditing(isLegacy);
+    const defaultIndustry: HrmsBindingIndustry =
+      binding?.industry ||
+      (settingsForm.getFieldValue('industry') as HrmsIndustry | undefined) ||
+      'ecommerce';
     bindingForm.setFieldsValue(
-      binding
+      binding && !isLegacy
         ? {
-            ...binding,
-            apiSourceId: binding.apiSourceId || undefined,
-            shopId:
-              binding.shopScope === 'selected' ? binding.shopId : undefined,
-            dateField: binding.dateField || '__recordDate',
-            brandField: binding.brandField || '__groupKey',
+            name: binding.name,
+            industry: defaultIndustry,
+            metricRole: binding.metricRole,
+            tableId: binding.tableId || undefined,
+            dateField: binding.dateField || undefined,
+            brandField: binding.brandField || undefined,
+            salesField: binding.salesField || undefined,
+            ordersField: binding.ordersField || undefined,
+            receptionField: binding.receptionField || undefined,
+            handleTimeField: binding.handleTimeField || undefined,
+            isEnabled: binding.isEnabled,
           }
         : {
-            name: '',
-            sourceKind: 'bi_dashboard',
-            metricRole: bindings.some(
-              (item) => item.isEnabled && item.metricRole === 'business',
-            )
-              ? 'reception'
-              : 'business',
-            shopScope: 'all',
-            shopId: undefined,
-            dashboardType: dashboards[0]?.key,
-            dateField: '__recordDate',
-            brandField: '__groupKey',
-            isEnabled: true,
+            name: binding?.name || '',
+            industry: defaultIndustry,
+            metricRole:
+              binding?.metricRole ||
+              (bindings.some((item) => item.isEnabled && item.industry === 'ecommerce')
+                ? 'reception'
+                : 'combined'),
+            tableId: undefined,
+            dateField: undefined,
+            brandField: undefined,
+            salesField: undefined,
+            ordersField: undefined,
+            receptionField: undefined,
+            handleTimeField: undefined,
+            isEnabled: binding?.isEnabled ?? true,
           },
     );
     setBindingModalOpen(true);
-    if (binding) {
-      window.setTimeout(() => void previewFields(binding), 0);
-    }
+    window.setTimeout(() => {
+      const tableId = binding?.tableId || bindingForm.getFieldValue('tableId');
+      if (tableId) void loadSourceFields(tableId, !binding || isLegacy);
+    }, 0);
   };
 
   const saveBinding = async () => {
     const values = await bindingForm.validateFields();
     setSavingBinding(true);
     try {
+      const metricRole = values.metricRole as HrmsMetricRole;
+      const tableId = String(values.tableId || '');
+      const table = tables.find((item) => item.id === tableId);
       const payload = {
-        ...values,
-        apiSourceId:
-          values.sourceKind === 'external_api' ? values.apiSourceId : null,
-        shopScope:
-          values.metricRole === 'reception' ? 'all' : values.shopScope,
-        shopId:
-          values.sourceKind === 'bi_dashboard' &&
-          values.shopScope === 'selected'
-            ? values.shopId
-            : null,
-        dashboardType:
-          values.sourceKind === 'bi_dashboard'
-            ? values.dashboardType
-            : null,
+        name: values.name,
+        sourceKind: 'bi_center' as const,
+        industry: values.industry as HrmsBindingIndustry,
+        metricRole,
+        tableId,
+        dateField: values.dateField,
+        brandField: values.brandField || null,
+        salesField: metricRole === 'reception' ? '' : values.salesField,
+        ordersField: metricRole === 'reception' ? null : values.ordersField || null,
+        receptionField: metricRole === 'business' ? '' : values.receptionField,
+        handleTimeField: values.handleTimeField || null,
+        isEnabled: values.isEnabled !== false,
       };
       if (editingBinding) {
         await hrmsApi.updateBinding(editingBinding.id, payload);
       } else {
-        await hrmsApi.createBinding(payload);
+        await hrmsApi.createBinding({
+          ...payload,
+          name: payload.name || table?.name || 'BI 数据集接入',
+        });
       }
       message.success(editingBinding ? '数据接入项已更新' : '数据接入项已创建');
       setBindingModalOpen(false);
@@ -328,121 +272,22 @@ export default function HrmsDataSources() {
     }
   };
 
-  const openApiModal = async (source?: BiApiSource) => {
-    setEditingApiSource(source || null);
-    if (source) {
-      const detail = await biApi.getApiSource(source.id);
-      apiForm.setFieldsValue({
-        name: detail.name,
-        sourceType: detail.sourceType,
-        shopId: detail.shopId,
-        dashboardType: detail.dashboardType,
-        ...(detail.config || {}),
-      });
-    } else {
-      apiForm.setFieldsValue({
-        name: '',
-        sourceType: 'feishu_cn',
-        shopId: apiFilterShopId || shops[0]?.id,
-        dashboardType: apiFilterDashboard || dashboards[0]?.key,
-        method: 'GET',
-        dataPath: 'data.rows',
-      });
-    }
-    setApiModalOpen(true);
-  };
-
-  const buildApiConfig = (values: Record<string, unknown>) => {
-    const keys = [
-      'appId',
-      'appSecret',
-      'appToken',
-      'tableId',
-      'viewId',
-      'appKey',
-      'apiUrl',
-      'accessToken',
-      'method',
-      'dataPath',
-      'dateField',
-    ];
-    return Object.fromEntries(
-      keys
-        .filter((key) => values[key] !== undefined && values[key] !== '')
-        .map((key) => [key, values[key]]),
-    );
-  };
-
-  const saveApiSource = async () => {
-    const values = await apiForm.validateFields();
-    setSavingApi(true);
-    try {
-      const payload = {
-        name: values.name,
-        sourceType: values.sourceType,
-        shopId: values.shopId,
-        dashboardType: values.dashboardType,
-        config: buildApiConfig(values),
-        isEnabled: true,
-      };
-      if (editingApiSource) {
-        await biApi.updateApiSource(editingApiSource.id, payload);
-      } else {
-        await biApi.createApiSource(payload);
-      }
-      message.success(editingApiSource ? 'API 连接已更新' : 'API 连接已创建');
-      setApiModalOpen(false);
-      setApiFilterShopId(values.shopId);
-      setApiFilterDashboard(values.dashboardType);
-      await loadApiSources(values.shopId, values.dashboardType);
-    } finally {
-      setSavingApi(false);
-    }
-  };
-
-  const runApiAction = async (source: BiApiSource, action: 'test' | 'sync') => {
-    setActionId(`${action}-${source.id}`);
-    try {
-      if (action === 'test') {
-        const result = await biApi.testApiSource(source.id);
-        Modal.info({
-          title: '连接测试成功',
-          width: 640,
-          content: (
-            <div style={{ marginTop: 12 }}>
-              <Text>数据提供方：{result.provider}</Text>
-              <br />
-              <Text>预览记录：{result.recordCount} 条</Text>
-              <Divider style={{ margin: '12px 0' }} />
-              <Space wrap>
-                {result.fields.map((field) => (
-                  <Tag key={field}>{field}</Tag>
-                ))}
-              </Space>
-            </div>
-          ),
-        });
-      } else {
-        const result = await biApi.syncApiSource(source.id);
-        message.success(`同步完成，导入 ${result.recordCount} 条数据`);
-        await Promise.all([
-          loadApiSources(source.shopId, source.dashboardType),
-          loadBase(),
-        ]);
-      }
-    } finally {
-      setActionId('');
-    }
-  };
-
   const saveSettings = async () => {
     const values = await settingsForm.validateFields();
     await hrmsApi.updateSettings({
+      industry: values.industry,
       dailyHistoryDays: values.dailyHistoryDays,
       monthlyHistoryDays: values.monthlyHistoryDays,
       maxPerPerson: values.maxPerPerson,
       bufferRate: values.bufferRate / 100,
       priceWeight: values.priceWeight / 100,
+      serviceLevelTarget: values.serviceLevelTarget / 100,
+      serviceLevelSeconds: values.serviceLevelSeconds,
+      avgHandleTimeSeconds: values.avgHandleTimeSeconds,
+      shiftEffectiveHours: values.shiftEffectiveHours,
+      operatingHours: values.operatingHours,
+      peakFactor: values.peakFactor,
+      concurrency: values.concurrency,
     });
     message.success('测算参数已保存');
   };
@@ -455,19 +300,29 @@ export default function HrmsDataSources() {
         <Space direction="vertical" size={0}>
           <Text strong>{value}</Text>
           <Text type="secondary" style={{ fontSize: 12 }}>
-            {record.sourceKind === 'external_api'
-              ? record.apiSource?.name || '第三方 API'
-              : `${record.shopScope === 'all' ? '全部店铺' : record.shop?.name || '指定店铺'} / ${
-                  record.dashboard?.name || record.dashboardType
-                }`}
+            {record.table?.name ||
+              record.dashboard?.name ||
+              record.apiSource?.name ||
+              record.dashboardType ||
+              '未关联数据集'}
           </Text>
         </Space>
       ),
     },
     {
-      title: '指标用途',
-      dataIndex: 'metricRole',
+      title: '适用场景',
+      dataIndex: 'industry',
       width: 130,
+      render: (value: HrmsBindingIndustry) => (
+        <Tag color={industryMeta[value]?.color || 'default'}>
+          {industryMeta[value]?.label || value}
+        </Tag>
+      ),
+    },
+    {
+      title: '接入内容',
+      dataIndex: 'metricRole',
+      width: 150,
       render: (value: HrmsMetricRole) => (
         <Tag color={metricRoleMeta[value]?.color || 'default'}>
           {metricRoleMeta[value]?.label || value}
@@ -475,55 +330,18 @@ export default function HrmsDataSources() {
       ),
     },
     {
-      title: '来源',
-      dataIndex: 'sourceKind',
-      width: 120,
-      render: (value: HrmsSourceKind) => (
-        <Tag color={sourceKindMeta[value].color}>{sourceKindMeta[value].label}</Tag>
-      ),
-    },
-    {
-      title: '接入状态',
-      dataIndex: 'apiSource',
-      width: 180,
-      render: (source: HrmsDataBinding['apiSource']) =>
-        source ? (
-          <Space direction="vertical" size={0}>
-            <Text>{source.name}</Text>
-            <Tag
-              color={
-                source.syncStatus === 'success'
-                  ? 'success'
-                  : source.syncStatus === 'failed'
-                    ? 'error'
-                    : 'default'
-              }
-            >
-              {source.syncStatus === 'success'
-                ? `已同步 ${source.lastSyncCount} 条`
-                : source.syncStatus === 'failed'
-                  ? '同步失败'
-                  : '等待同步'}
-            </Tag>
-          </Space>
-        ) : (
-          <Tag color="success">读取看板最新数据</Tag>
-        ),
-    },
-    {
-      title: '指标字段',
+      title: '字段映射',
       key: 'fields',
       render: (_: unknown, record: HrmsDataBinding) => (
         <Space wrap size={[4, 4]}>
-          {record.metricRole !== 'reception' && (
-            <>
-              <Tag>销售额：{record.salesField}</Tag>
-              <Tag>订单：{record.ordersField || '未配置'}</Tag>
-            </>
+          <Tag>日期：{record.dateField || '未配置'}</Tag>
+          {record.brandField && <Tag>分组：{record.brandField}</Tag>}
+          {record.metricRole !== 'reception' && <Tag>销售额：{record.salesField}</Tag>}
+          {record.metricRole !== 'reception' && record.ordersField && (
+            <Tag>订单：{record.ordersField}</Tag>
           )}
-          {record.metricRole !== 'business' && (
-            <Tag color="green">全店接待：{record.receptionField}</Tag>
-          )}
+          {record.metricRole !== 'business' && <Tag color="green">业务量：{record.receptionField}</Tag>}
+          {record.handleTimeField && <Tag color="purple">处理时长：{record.handleTimeField}</Tag>}
         </Space>
       ),
     },
@@ -535,9 +353,7 @@ export default function HrmsDataSources() {
         <Switch
           checked={value}
           onChange={(checked) =>
-            void hrmsApi
-              .updateBinding(record.id, { isEnabled: checked })
-              .then(loadBase)
+            void hrmsApi.updateBinding(record.id, { isEnabled: checked }).then(loadBase)
           }
         />
       ),
@@ -545,27 +361,9 @@ export default function HrmsDataSources() {
     {
       title: '操作',
       key: 'actions',
-      width: 190,
+      width: 120,
       render: (_: unknown, record: HrmsDataBinding) => (
         <Space>
-          {record.apiSourceId && (
-            <Button
-              type="text"
-              icon={<CloudSyncOutlined />}
-              title="同步"
-              loading={actionId === `binding-${record.id}`}
-              onClick={async () => {
-                setActionId(`binding-${record.id}`);
-                try {
-                  const result = await hrmsApi.syncBinding(record.id);
-                  message.success(`同步完成，导入 ${result.recordCount} 条数据`);
-                  await loadBase();
-                } finally {
-                  setActionId('');
-                }
-              }}
-            />
-          )}
           <Button
             type="text"
             icon={<EditOutlined />}
@@ -574,7 +372,7 @@ export default function HrmsDataSources() {
           />
           <Popconfirm
             title="删除数据接入项"
-            description="只删除 HRMS 接入配置，不会删除看板或 API 原始数据。"
+            description="只删除 HRMS 数据接入配置，不会删除 BI 数据集或原始数据。"
             onConfirm={() =>
               void hrmsApi.deleteBinding(record.id).then(() => {
                 message.success('数据接入项已删除');
@@ -589,81 +387,14 @@ export default function HrmsDataSources() {
     },
   ];
 
-  const apiColumns = [
-    {
-      title: '连接名称',
-      dataIndex: 'name',
-      render: (value: string, record: BiApiSource) => (
-        <Space direction="vertical" size={0}>
-          <Text strong>{value}</Text>
-          <Text type="secondary" style={{ fontSize: 12 }}>
-            {apiTypeLabels[record.sourceType] || record.sourceType}
-          </Text>
-        </Space>
-      ),
-    },
-    {
-      title: '同步状态',
-      dataIndex: 'syncStatus',
-      width: 150,
-      render: (value: string, record: BiApiSource) => (
-        <Space direction="vertical" size={0}>
-          <Tag color={value === 'success' ? 'success' : value === 'failed' ? 'error' : 'default'}>
-            {value === 'success' ? '连接正常' : value === 'failed' ? '同步失败' : '待同步'}
-          </Tag>
-          {record.lastSyncAt && (
-            <Text type="secondary" style={{ fontSize: 12 }}>
-              {new Date(record.lastSyncAt).toLocaleString('zh-CN')}
-            </Text>
-          )}
-        </Space>
-      ),
-    },
-    {
-      title: '最近同步',
-      dataIndex: 'lastSyncCount',
-      width: 110,
-      render: (value: number) => `${value || 0} 条`,
-    },
-    {
-      title: '操作',
-      key: 'actions',
-      width: 260,
-      render: (_: unknown, record: BiApiSource) => (
-        <Space>
-          <Button
-            icon={<LinkOutlined />}
-            loading={actionId === `test-${record.id}`}
-            onClick={() => void runApiAction(record, 'test')}
-          >
-            测试
-          </Button>
-          <Button
-            icon={<CloudSyncOutlined />}
-            loading={actionId === `sync-${record.id}`}
-            onClick={() => void runApiAction(record, 'sync')}
-          >
-            同步
-          </Button>
-          <Button
-            type="text"
-            icon={<EditOutlined />}
-            title="编辑连接"
-            onClick={() => void openApiModal(record)}
-          />
-        </Space>
-      ),
-    },
-  ];
-
   const bindingsTab = (
     <>
       <Alert
         type="info"
         showIcon
-        message="销售数据与全店接待量分开接入"
-        description="销售/订单来源负责店铺和品牌结构；全店接待量来源始终汇总全部店铺。两类来源都可以独立选择数据看板或第三方 API。"
-        style={{ marginBottom: 14 }}
+        style={{ marginBottom: 12 }}
+        message="数据源已升级为新版 BI 中心数据集"
+        description="请先在「数据看板 → BI 工作台 → 数据集」里上传文件、连接数据库或导入在线文档生成数据集，再回到这里选择数据集并映射日期与指标字段；旧版 BI 看板与第三方 API 接入方式已停止使用。"
       />
       <div className="hrms-section-heading">
         <Space>
@@ -682,75 +413,98 @@ export default function HrmsDataSources() {
         dataSource={bindings}
         loading={loading}
         pagination={false}
-        scroll={{ x: 1120 }}
-      />
-    </>
-  );
-
-  const apiTab = (
-    <>
-      <Alert
-        type="info"
-        showIcon
-        message="API 凭据统一在这里维护"
-        description="第三方 API 与数据看板是并列的接入方式。这里维护连接和同步落库位置，HRMS 接入项只需直接选择 API，不再要求同时选择店铺和看板。敏感字段仅脱敏回显。"
-        style={{ marginBottom: 14 }}
-      />
-      <div className="hrms-section-heading">
-        <Space wrap>
-          <ServhubSelect
-            value={apiFilterShopId || undefined}
-            placeholder="选择店铺"
-            style={{ width: 180 }}
-            options={shops.map((item) => ({ value: item.id, label: item.name }))}
-            onChange={setApiFilterShopId}
-          />
-          <ServhubSelect
-            value={apiFilterDashboard || undefined}
-            placeholder="选择数据看板"
-            style={{ width: 180 }}
-            options={dashboards.map((item) => ({ value: item.key, label: item.name }))}
-            onChange={setApiFilterDashboard}
-          />
-        </Space>
-        <Button type="primary" icon={<ApiOutlined />} onClick={() => void openApiModal()}>
-          新增 API 连接
-        </Button>
-      </div>
-      <Table
-        rowKey="id"
-        columns={apiColumns}
-        dataSource={apiSources}
-        pagination={false}
-        scroll={{ x: 760 }}
+        scroll={{ x: 1180 }}
+        locale={{ emptyText: '尚未绑定 BI 数据集，请点击「新增数据接入」' }}
       />
     </>
   );
 
   const settingsTab = (
-    <div style={{ maxWidth: 720 }}>
-      <Alert
-        type="info"
-        showIcon
-        message="这里设置系统默认值，测算时仍可临时调整"
-        style={{ marginBottom: 18 }}
-      />
+    <div style={{ maxWidth: 820 }}>
       <Form form={settingsForm} layout="vertical">
-        <Form.Item name="dailyHistoryDays" label="日/周维度历史窗口">
-          <InputNumber min={7} max={365} suffix="天" style={{ width: '100%' }} />
+        <Divider orientation="left">默认预测模型</Divider>
+        <Form.Item
+          name="industry"
+          label={
+            <Space size={4}>
+              默认行业模型
+              <HelpTip title="电商客服按销售额、客单价与接待比推算；呼叫中心用 Erlang C 按话务量、AHT 与服务水平目标计算坐席；在线客服/工单按业务量、AHT、人均并发与有效工时计算；通用业务量只是不限定行业的容量法。" />
+            </Space>
+          }
+          rules={[{ required: true, message: '请选择默认行业模型' }]}
+        >
+          <ServhubSelect options={settingsIndustryOptions} />
         </Form.Item>
-        <Form.Item name="monthlyHistoryDays" label="月维度历史窗口">
-          <InputNumber min={14} max={730} suffix="天" style={{ width: '100%' }} />
-        </Form.Item>
-        <Form.Item name="maxPerPerson" label="默认单人每日接待上限">
-          <InputNumber min={1} suffix="人次" style={{ width: '100%' }} />
-        </Form.Item>
-        <Form.Item name="priceWeight" label="默认客单价法权重">
-          <InputNumber min={0} max={100} suffix="%" style={{ width: '100%' }} />
-        </Form.Item>
-        <Form.Item name="bufferRate" label="默认弹性缓冲">
-          <InputNumber min={0} max={100} suffix="%" style={{ width: '100%' }} />
-        </Form.Item>
+        <Space size={16} wrap>
+          <Form.Item name="dailyHistoryDays" label="日/周维度历史窗口">
+            <InputNumber min={7} max={365} suffix="天" style={{ width: 200 }} />
+          </Form.Item>
+          <Form.Item name="monthlyHistoryDays" label="月维度历史窗口">
+            <InputNumber min={14} max={730} suffix="天" style={{ width: 200 }} />
+          </Form.Item>
+        </Space>
+
+        <Divider orientation="left">电商客服参数</Divider>
+        <Space size={16} wrap>
+          <Form.Item name="maxPerPerson" label="默认单人每日接待上限">
+            <InputNumber min={1} suffix="人次" style={{ width: 200 }} />
+          </Form.Item>
+          <Form.Item name="priceWeight" label="默认客单价法权重">
+            <InputNumber min={0} max={100} suffix="%" style={{ width: 200 }} />
+          </Form.Item>
+        </Space>
+
+        <Divider orientation="left">通用与呼叫中心参数</Divider>
+        <Space size={16} wrap>
+          <Form.Item name="bufferRate" label="默认弹性缓冲 / 出勤损耗">
+            <InputNumber min={0} max={100} suffix="%" style={{ width: 200 }} />
+          </Form.Item>
+          <Form.Item name="avgHandleTimeSeconds" label="默认平均处理时长 AHT">
+            <InputNumber min={1} max={86400} suffix="秒" style={{ width: 200 }} />
+          </Form.Item>
+          <Form.Item name="shiftEffectiveHours" label="班次有效工时">
+            <InputNumber min={0.5} max={24} step={0.5} suffix="小时/人/天" style={{ width: 200 }} />
+          </Form.Item>
+          <Form.Item name="operatingHours" label="每日服务时长">
+            <InputNumber min={0.5} max={24} step={0.5} suffix="小时" style={{ width: 200 }} />
+          </Form.Item>
+          <Form.Item
+            name="serviceLevelTarget"
+            label={
+              <Space size={4}>
+                服务目标（X 秒内接通 Y%）
+                <HelpTip title="呼叫中心 Erlang C 模型使用：例如 80% 的来电在 20 秒内接起。" />
+              </Space>
+            }
+          >
+            <InputNumber min={5} max={100} suffix="%" style={{ width: 200 }} />
+          </Form.Item>
+          <Form.Item name="serviceLevelSeconds" label="服务目标应答时限">
+            <InputNumber min={1} max={600} suffix="秒" style={{ width: 200 }} />
+          </Form.Item>
+          <Form.Item
+            name="peakFactor"
+            label={
+              <Space size={4}>
+                忙时话务系数
+                <HelpTip title="忙时小时话务量相对日均小时话务量的倍数，用于 Erlang C 峰值坐席计算；默认 1.2 表示忙时高 20%。" />
+              </Space>
+            }
+          >
+            <InputNumber min={0.5} max={5} step={0.05} style={{ width: 200 }} />
+          </Form.Item>
+          <Form.Item
+            name="concurrency"
+            label={
+              <Space size={4}>
+                默认人均并发
+                <HelpTip title="在线客服/工单容量法使用：一名客服可同时处理的会话数，语音呼叫中心一般为 1。" />
+              </Space>
+            }
+          >
+            <InputNumber min={0.1} max={100} step={0.1} style={{ width: 200 }} />
+          </Form.Item>
+        </Space>
         <Button type="primary" icon={<SaveOutlined />} onClick={() => void saveSettings()}>
           保存测算参数
         </Button>
@@ -758,27 +512,38 @@ export default function HrmsDataSources() {
     </div>
   );
 
+  const tableOptions = useMemo(
+    () =>
+      tables.map((item) => ({
+        value: item.id,
+        label: `${item.name}（${item.rowCount} 行）`,
+      })),
+    [tables],
+  );
+
   return (
     <div className="hrms-page">
-      <div className="hrms-page-header">
-        <div>
-          <Title level={3} className="hrms-page-title">
-            数据接入
-          </Title>
-          <Text className="hrms-page-subtitle">
-            分别接入销售/订单数据和全店接待量，来源可选择数据看板或第三方 API
-          </Text>
-        </div>
-      </div>
-
       <Tabs
         defaultActiveKey="sources"
         items={[
-          { key: 'sources', label: '接入配置', children: bindingsTab },
-          { key: 'apis', label: '第三方 API', children: apiTab },
+          {
+            key: 'sources',
+            label: (
+              <Space size={4}>
+                接入配置
+                <HelpTip title="每个接入项绑定一个新版 BI 数据集，并指定适用行业场景与字段映射；预测时只读取当前行业场景的接入项，数据集可绑定到多个行业。" />
+              </Space>
+            ),
+            children: bindingsTab,
+          },
           {
             key: 'settings',
-            label: '测算参数',
+            label: (
+              <Space size={4}>
+                测算参数
+                <HelpTip title="这里设置系统默认值，测算时仍可临时调整。" />
+              </Space>
+            ),
             children: settingsTab,
             forceRender: true,
           },
@@ -789,179 +554,153 @@ export default function HrmsDataSources() {
         title={editingBinding ? '编辑数据接入' : '新增数据接入'}
         open={bindingModalOpen}
         forceRender
-        width={760}
+        width={840}
         onCancel={() => setBindingModalOpen(false)}
         onOk={() => void saveBinding()}
         confirmLoading={savingBinding}
         okText="保存接入"
       >
+        {legacyEditing && (
+          <Alert
+            type="warning"
+            showIcon
+            style={{ marginBottom: 12 }}
+            message="该接入项来自旧版 BI 看板或第三方 API，已停止使用"
+            description="请选择一个新版 BI 数据集并重新映射字段，保存后会迁移为新版接入项。"
+          />
+        )}
         <Form form={bindingForm} layout="vertical">
-          <Form.Item
-            name="name"
-            label="接入名称"
-            rules={[{ required: true, message: '请输入接入名称' }]}
-          >
-            <Input placeholder="例如：全部店铺销售数据" />
-          </Form.Item>
-          <Space size={24} align="start" wrap>
+          <Space size={16} align="start" wrap>
+            <Form.Item
+              name="name"
+              label="接入名称"
+              rules={[{ required: true, message: '请输入接入名称' }]}
+              style={{ width: 260 }}
+            >
+              <Input placeholder="例如：客服工单明细" />
+            </Form.Item>
+            <Form.Item
+              name="industry"
+              label={
+                <Space size={4}>
+                  适用行业场景
+                  <HelpTip title="每个接入项只属于一个行业场景；预测时只读取当前行业的接入项，避免电商销售数据与呼叫中心话务数据混算。同一数据集如需用于多个行业，可分别创建接入项。" />
+                </Space>
+              }
+              rules={[{ required: true }]}
+              style={{ width: 200 }}
+            >
+              <ServhubSelect
+                options={(Object.keys(industryMeta) as HrmsBindingIndustry[]).map((key) => ({
+                  value: key,
+                  label: industryMeta[key].label,
+                }))}
+              />
+            </Form.Item>
             <Form.Item
               name="metricRole"
               label="接入内容"
               rules={[{ required: true }]}
+              style={{ width: 230 }}
             >
-              <Segmented
-                options={[
-                  { value: 'business', label: '销售与订单' },
-                  { value: 'reception', label: '全店接待量' },
-                  ...(editingBinding?.metricRole === 'combined'
-                    ? [{ value: 'combined', label: '兼容旧配置' }]
-                    : []),
-                ]}
-                onChange={(value) => {
-                  if (value === 'reception') {
-                    bindingForm.setFieldValue('shopScope', 'all');
-                  }
-                  setSourceFields([]);
-                }}
-              />
-            </Form.Item>
-            <Form.Item
-              name="sourceKind"
-              label="接入方式"
-              rules={[{ required: true }]}
-            >
-              <Segmented
-                options={[
-                  { value: 'bi_dashboard', label: '数据看板' },
-                  { value: 'external_api', label: '第三方 API' },
-                ]}
-                onChange={() => {
-                  bindingForm.setFieldsValue({ apiSourceId: undefined });
-                  setSourceFields([]);
-                }}
+              <ServhubSelect
+                options={(Object.keys(metricRoleMeta) as HrmsMetricRole[]).map((key) => ({
+                  value: key,
+                  label: metricRoleMeta[key].label,
+                }))}
               />
             </Form.Item>
           </Space>
 
-          {selectedKind === 'bi_dashboard' ? (
-            <>
-              <Space size={12} align="start" wrap>
-                <Form.Item
-                  name="dashboardType"
-                  label="选择数据看板"
-                  rules={[{ required: true, message: '请选择数据看板' }]}
-                  style={{ width: 260 }}
-                >
-                  <ServhubSelect
-                    options={dashboards.map((item) => ({
-                      value: item.key,
-                      label: item.name,
-                    }))}
-                    onChange={() => setSourceFields([])}
-                  />
-                </Form.Item>
-                {selectedMetricRole !== 'reception' && (
-                  <Form.Item
-                    name="shopScope"
-                    label="店铺范围"
-                    rules={[{ required: true }]}
-                  >
-                    <Segmented
-                      options={[
-                        { value: 'all', label: '全部店铺' },
-                        { value: 'selected', label: '指定店铺' },
-                      ]}
-                      onChange={() => setSourceFields([])}
-                    />
-                  </Form.Item>
-                )}
-                {selectedMetricRole !== 'reception' &&
-                  selectedShopScope === 'selected' && (
-                    <Form.Item
-                      name="shopId"
-                      label="指定店铺"
-                      rules={[{ required: true, message: '请选择店铺' }]}
-                      style={{ width: 240 }}
-                    >
-                      <ServhubSelect
-                        options={shops.map((item) => ({
-                          value: item.id,
-                          label: item.name,
-                        }))}
-                        onChange={() => setSourceFields([])}
-                      />
-                    </Form.Item>
-                  )}
-              </Space>
-              {selectedMetricRole === 'reception' && (
-                <Alert
-                  type="success"
-                  showIcon
-                  message="接待量固定读取全部店铺"
-                  description="系统按日期汇总每个店铺最新数据集中的接待量，不使用单一店铺口径。"
-                  style={{ marginBottom: 16 }}
-                />
-              )}
-            </>
-          ) : (
+          <Space size={12} align="end" wrap>
             <Form.Item
-              name="apiSourceId"
-              label="选择第三方 API"
-              rules={[{ required: true, message: '请选择第三方 API' }]}
+              name="tableId"
+              label="选择 BI 数据集"
+              rules={[{ required: true, message: '请选择 BI 数据集' }]}
+              style={{ width: 420, marginBottom: 12 }}
             >
               <ServhubSelect
-                options={matchingApiSources.map((item) => ({
-                  value: item.id,
-                  label: `${item.name}（${apiTypeLabels[item.sourceType] || item.sourceType}）`,
-                }))}
-                placeholder={
-                  matchingApiSources.length
-                    ? '直接选择一个已配置的 API'
-                    : '请先在“第三方 API”页签创建连接'
-                }
-                onChange={() => setSourceFields([])}
+                showSearch
+                placeholder="从新版 BI 中心选择数据集"
+                options={tableOptions}
+                onChange={(value) => {
+                  setSourceFields([]);
+                  void loadSourceFields(String(value || ''));
+                }}
               />
             </Form.Item>
-          )}
-          <Button
-            icon={<ReloadOutlined />}
-            loading={fieldsLoading}
-            disabled={
-              !selectedKind ||
-              (selectedKind === 'bi_dashboard' &&
-                (!selectedDashboard ||
-                  (selectedShopScope === 'selected' && !selectedShopId))) ||
-              (selectedKind === 'external_api' && !selectedApiSourceId)
-            }
-            onClick={() => void previewFields()}
-          >
-            读取可用字段
-          </Button>
+            <Button
+              icon={<ReloadOutlined />}
+              loading={fieldsLoading}
+              disabled={!selectedTableId}
+              onClick={() => void loadSourceFields(String(selectedTableId || ''), true)}
+              style={{ marginBottom: 12 }}
+            >
+              重新读取字段与自动匹配
+            </Button>
+          </Space>
           {sourceFields.length > 0 && (
-            <Tag color="success" style={{ marginLeft: 8 }}>
-              已读取 {fieldRecordCount} 条预览记录
-            </Tag>
+            <Space size={8} wrap style={{ marginBottom: 8 }}>
+              <Tag icon={<DatabaseOutlined />} color="success">
+                已读取 {fieldRecordCount} 条记录 · {sourceFields.length} 个字段
+              </Tag>
+              {fieldPreviewCount > 0 && <Tag>预览样本 {fieldPreviewCount} 行</Tag>}
+              {suggested && (
+                <Text type="secondary" style={{ fontSize: 12 }}>
+                  已按字段名自动匹配日期、分组与指标，可按需调整
+                </Text>
+              )}
+            </Space>
+          )}
+          {selectedMetricRole && (
+            <Text type="secondary" style={{ display: 'block', marginBottom: 8, fontSize: 12 }}>
+              {metricRoleMeta[selectedMetricRole]?.description}
+            </Text>
+          )}
+          {selectedIndustry && selectedMetricRole && (
+            <Alert
+              type="info"
+              showIcon
+              style={{ marginBottom: 12 }}
+              message={`该接入项将仅用于「${industryMeta[selectedIndustry]?.label}」预测`}
+              description={
+                selectedIndustry === 'ecommerce' && selectedMetricRole !== 'reception'
+                  ? '电商客服模型需要销售额（可选订单量）与业务量/接待量字段；如果同一数据集含「访客数」等业务量，可把接入内容选为「销售 + 业务量（组合）」并在下方映射业务量字段。'
+                  : selectedIndustry === 'call_center'
+                    ? '呼叫中心模型按业务量（话务量/工单量）+ AHT + 服务水平目标计算；建议映射队列/技能组分组字段与平均处理时长字段（用于历史参考）。'
+                    : '非电商模型直接使用业务量字段（接待量/话务量/工单量/会话量）作为历史工作量；建议映射分组字段用于按渠道/队列拆分。'
+              }
+            />
           )}
 
           <Divider orientation="left">指标字段配置</Divider>
           <Space size={12} align="start" wrap>
-            <Form.Item name="dateField" label="日期字段" style={{ width: 220 }}>
-              <ServhubSelect showSearch options={fieldOptions} placeholder="默认记录日期" />
+            <Form.Item
+              name="dateField"
+              label="日期字段"
+              rules={[{ required: true, message: '请选择日期字段' }]}
+              style={{ width: 220 }}
+            >
+              <ServhubSelect
+                showSearch
+                options={fieldOptions}
+                placeholder="数据集中的日期列"
+              />
+            </Form.Item>
+            <Form.Item
+              name="brandField"
+              label="分组字段（品牌/渠道/队列/技能组）"
+              style={{ width: 260 }}
+            >
+              <ServhubSelect
+                showSearch
+                allowClear
+                options={fieldOptions}
+                placeholder="可选，用于分组拆分"
+              />
             </Form.Item>
             {selectedMetricRole !== 'reception' && (
               <>
-                <Form.Item
-                  name="brandField"
-                  label="品牌/业务线字段"
-                  style={{ width: 220 }}
-                >
-                  <ServhubSelect
-                    showSearch
-                    allowClear
-                    options={fieldOptions}
-                    placeholder="可选"
-                  />
-                </Form.Item>
                 <Form.Item
                   name="salesField"
                   label="销售额字段"
@@ -970,191 +709,41 @@ export default function HrmsDataSources() {
                 >
                   <ServhubSelect showSearch options={numericFieldOptions} placeholder="必填" />
                 </Form.Item>
-                <Form.Item name="ordersField" label="订单量字段" style={{ width: 220 }}>
-                  <ServhubSelect
-                    showSearch
-                    allowClear
-                    options={numericFieldOptions}
-                    placeholder="客单价法需要"
-                  />
+                <Form.Item name="ordersField" label="订单量字段（可选）" style={{ width: 220 }}>
+                  <ServhubSelect showSearch allowClear options={numericFieldOptions} placeholder="客单价法需要" />
                 </Form.Item>
               </>
             )}
             {selectedMetricRole !== 'business' && (
               <Form.Item
                 name="receptionField"
-                label="全店接待量字段"
-                rules={[{ required: true, message: '请选择接待量字段' }]}
-                style={{ width: 220 }}
+                label={
+                  selectedIndustry === 'ecommerce'
+                    ? '业务量 / 接待量字段'
+                    : '业务量字段（话务量/工单量/会话量/接待量）'
+                }
+                rules={[{ required: true, message: '请选择业务量字段' }]}
+                style={{ width: 280 }}
               >
                 <ServhubSelect showSearch options={numericFieldOptions} placeholder="必填" />
               </Form.Item>
             )}
+            <Form.Item
+              name="handleTimeField"
+              label="平均处理时长字段（可选）"
+              style={{ width: 240 }}
+            >
+              <ServhubSelect
+                showSearch
+                allowClear
+                options={numericFieldOptions}
+                placeholder="用于历史处理时长参考"
+              />
+            </Form.Item>
             <Form.Item name="isEnabled" label="参与测算" valuePropName="checked">
               <Switch />
             </Form.Item>
           </Space>
-        </Form>
-      </Modal>
-
-      <Modal
-        title={editingApiSource ? '编辑 API 连接' : '新增 API 连接'}
-        open={apiModalOpen}
-        forceRender
-        width={720}
-        onCancel={() => setApiModalOpen(false)}
-        onOk={() => void saveApiSource()}
-        confirmLoading={savingApi}
-        okText="保存连接"
-      >
-        <Form form={apiForm} layout="vertical" autoComplete="off">
-          <Space size={12} align="start" style={{ width: '100%' }}>
-            <Form.Item
-              name="name"
-              label="连接名称"
-              rules={[{ required: true, message: '请输入连接名称' }]}
-              style={{ width: 220 }}
-            >
-              <Input placeholder="例如：客服业务飞书表" />
-            </Form.Item>
-            <Form.Item
-              name="sourceType"
-              label="API 类型"
-              rules={[{ required: true }]}
-              style={{ width: 220 }}
-            >
-              <ServhubSelect
-                disabled={Boolean(editingApiSource)}
-                options={[
-                  { value: 'feishu_base', label: '飞书多维表格（兼容）' },
-                  { value: 'feishu_cn', label: '飞书中国版' },
-                  { value: 'lark_global', label: 'Lark 国际版' },
-                  { value: 'dingtalk_docs', label: '钉钉文档' },
-                  { value: 'tencent_docs', label: '腾讯文档' },
-                  { value: 'http_api', label: '通用 HTTP API' },
-                ]}
-              />
-            </Form.Item>
-          </Space>
-          <Space size={12} align="start" style={{ width: '100%' }}>
-            <Form.Item
-              name="shopId"
-              label="归属店铺"
-              rules={[{ required: true }]}
-              style={{ width: 260 }}
-            >
-              <ServhubSelect
-                disabled={Boolean(editingApiSource)}
-                options={shops.map((item) => ({ value: item.id, label: item.name }))}
-              />
-            </Form.Item>
-            <Form.Item
-              name="dashboardType"
-              label="写入数据看板"
-              rules={[{ required: true }]}
-              style={{ width: 260 }}
-            >
-              <ServhubSelect
-                disabled={Boolean(editingApiSource)}
-                options={dashboards.map((item) => ({
-                  value: item.key,
-                  label: item.name,
-                }))}
-              />
-            </Form.Item>
-          </Space>
-
-          {(selectedApiType === 'feishu_base'
-            || selectedApiType === 'feishu_cn'
-            || selectedApiType === 'lark_global') && (
-            <>
-              <Divider orientation="left">飞书开放平台</Divider>
-              <Space size={12} align="start" wrap>
-                <Form.Item name="appId" label="App ID" rules={[{ required: true }]}>
-                  <Input style={{ width: 300 }} autoComplete="off" />
-                </Form.Item>
-                <Form.Item name="appSecret" label="App Secret" rules={[{ required: true }]}>
-                  <Input.Password style={{ width: 300 }} autoComplete="new-password" />
-                </Form.Item>
-                <Form.Item name="appToken" label="多维表格 App Token" rules={[{ required: true }]}>
-                  <Input style={{ width: 300 }} autoComplete="off" />
-                </Form.Item>
-                <Form.Item name="tableId" label="数据表 ID" rules={[{ required: true }]}>
-                  <Input style={{ width: 300 }} />
-                </Form.Item>
-                <Form.Item name="viewId" label="视图 ID（可选）">
-                  <Input style={{ width: 300 }} />
-                </Form.Item>
-                <Form.Item name="dateField" label="同步日期字段（可选）">
-                  <Input style={{ width: 300 }} placeholder="例如：日期" />
-                </Form.Item>
-              </Space>
-            </>
-          )}
-
-          {selectedApiType === 'dingtalk_docs' && (
-            <>
-              <Divider orientation="left">钉钉开放平台</Divider>
-              <Space size={12} align="start" wrap>
-                <Form.Item name="appKey" label="App Key" rules={[{ required: true }]}>
-                  <Input style={{ width: 300 }} autoComplete="off" />
-                </Form.Item>
-                <Form.Item name="appSecret" label="App Secret" rules={[{ required: true }]}>
-                  <Input.Password style={{ width: 300 }} autoComplete="new-password" />
-                </Form.Item>
-                <Form.Item
-                  name="apiUrl"
-                  label="文档数据 API 地址"
-                  rules={[{ required: true }, { type: 'url', message: '请输入有效 URL' }]}
-                >
-                  <Input style={{ width: 612 }} placeholder="https://api.dingtalk.com/..." />
-                </Form.Item>
-                <Form.Item name="dataPath" label="记录数组路径">
-                  <Input style={{ width: 300 }} placeholder="data.rows" />
-                </Form.Item>
-                <Form.Item name="dateField" label="同步日期字段（可选）">
-                  <Input style={{ width: 300 }} />
-                </Form.Item>
-              </Space>
-            </>
-          )}
-
-          {(selectedApiType === 'http_api' || selectedApiType === 'tencent_docs') && (
-            <>
-              <Divider orientation="left">
-                {selectedApiType === 'tencent_docs' ? '腾讯文档 API' : '通用 API'}
-              </Divider>
-              <Form.Item
-                name="apiUrl"
-                label="API 地址"
-                rules={[{ required: true }, { type: 'url', message: '请输入有效 URL' }]}
-              >
-                <Input placeholder="https://api.example.com/data" />
-              </Form.Item>
-              <Space size={12} align="start">
-                <Form.Item name="method" label="请求方式">
-                  <ServhubSelect
-                    style={{ width: 160 }}
-                    options={['GET', 'POST'].map((value) => ({ value, label: value }))}
-                  />
-                </Form.Item>
-                <Form.Item
-                  name="accessToken"
-                  label={`访问令牌${selectedApiType === 'tencent_docs' ? '' : '（可选）'}`}
-                  rules={
-                    selectedApiType === 'tencent_docs'
-                      ? [{ required: true, message: '请输入访问令牌' }]
-                      : []
-                  }
-                >
-                  <Input.Password style={{ width: 260 }} autoComplete="new-password" />
-                </Form.Item>
-                <Form.Item name="dataPath" label="记录数组路径">
-                  <Input style={{ width: 180 }} placeholder="data.rows" />
-                </Form.Item>
-              </Space>
-            </>
-          )}
         </Form>
       </Modal>
     </div>

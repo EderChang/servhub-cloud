@@ -1,18 +1,18 @@
 import { create } from 'zustand';
 
 export type ThemeMode = 'light' | 'dark';
-/** 两套方案：原主题（默认）、Meta。品牌 VI 主题（cmcc）已下架。 */
-export type ThemeScheme = 'original' | 'meta';
+/** 三套方案：经典蓝绿（默认）、原主题、Meta。「Meta 液态玻璃」已下架。 */
+export type ThemeScheme = 'classic' | 'original' | 'meta';
 
-export const THEME_SCHEMES: ThemeScheme[] = ['original', 'meta'];
+export const THEME_SCHEMES: ThemeScheme[] = ['classic', 'original', 'meta'];
 
 function isScheme(value: unknown): value is ThemeScheme {
   return typeof value === 'string' && (THEME_SCHEMES as string[]).includes(value);
 }
 
-/** 容错：非法值或历史遗留的 current / starbucks / 旧绿 / cmcc 一律回落到原主题 */
+/** 容错：非法值或历史遗留的 current / starbucks / 旧绿一律回落到经典蓝绿主题 */
 export function normalizeScheme(value: unknown): ThemeScheme {
-  return isScheme(value) ? value : 'original';
+  return isScheme(value) ? value : 'classic';
 }
 
 function initialMode(): ThemeMode {
@@ -24,7 +24,7 @@ function initialMode(): ThemeMode {
 function initialScheme(): ThemeScheme {
   const saved = localStorage.getItem('themeScheme');
   if (isScheme(saved)) return saved;
-  return 'original';
+  return 'classic';
 }
 
 /**

@@ -77,10 +77,10 @@ const emptyEditor = (): EditorState => ({
 });
 
 /**
- * 流程编排（管理端）：配置「一条流程 = 多个步骤」，发布后按范围下发给客服。
+ * 流程编排（管理端）：配置「一条流程 = 多个步骤」，发布后按范围下发给成员。
  *
- * 步骤可以只写说明（系统外动作，客服点"已完成"继续），
- * 也可以指定页面路径 + 控件锚点，要求客服真的点中该控件才前进。
+ * 步骤可以只写说明（系统外动作，成员点"已完成"继续），
+ * 也可以指定页面路径 + 控件锚点，要求成员真的点中该控件才前进。
  */
 export default function GuideAdmin({ embedded = false }: { embedded?: boolean } = {}) {
   const navigate = useNavigate();
@@ -187,7 +187,7 @@ export default function GuideAdmin({ embedded = false }: { embedded?: boolean } 
         ? await guideApi.update(editor.id, payload)
         : await guideApi.create(payload);
       if (publish !== undefined) await guideApi.publish(saved.id, publish);
-      message.success(publish === true ? '已发布，客服可在流程助手里看到' : '已保存');
+      message.success(publish === true ? '已发布，成员可在流程助手里看到' : '已保存');
       setEditor(null);
       void load();
     } catch (error: any) {
@@ -292,14 +292,8 @@ export default function GuideAdmin({ embedded = false }: { embedded?: boolean } 
 
   return (
     <div style={{ padding: embedded ? '4px 0 20px' : 20 }}>
-      <div style={{ display: 'flex', alignItems: 'center', marginBottom: 16, flexWrap: 'wrap', gap: 8 }}>
-        <Typography.Title level={4} style={{ margin: 0 }}>
-          流程编排
-        </Typography.Title>
-        <Text type="secondary" style={{ marginLeft: 12, fontSize: 12 }}>
-          配置客服的标准动作，发布后按范围下发；每步可绑定页面控件，也可以只是系统外动作
-        </Text>
-        <Space style={{ marginLeft: 'auto' }}>
+      <div style={{ display: 'flex', justifyContent: 'flex-end', alignItems: 'center', marginBottom: 16, flexWrap: 'wrap', gap: 8 }}>
+        <Space wrap>
           {!embedded && <Button onClick={() => navigate('/guide')}>我的流程</Button>}
           <Button icon={<DownloadOutlined />} onClick={() => void downloadTemplate()}>
             下载模板
@@ -339,7 +333,7 @@ export default function GuideAdmin({ embedded = false }: { embedded?: boolean } 
           </Button>
           <Popconfirm
             title={`删除选中的 ${selectedIds.length} 条流程？`}
-            description="删除后客服将看不到这些流程，历史执行记录保留。"
+            description="删除后成员将看不到这些流程，历史执行记录保留。"
             okText="删除"
             okType="danger"
             cancelText="取消"
@@ -513,7 +507,7 @@ export default function GuideAdmin({ embedded = false }: { embedded?: boolean } 
                 onChange={(event) => setEditor({ ...editor, name: event.target.value })}
               />
             </Form.Item>
-            <Form.Item label="说明（客服能看到）">
+            <Form.Item label="说明（成员能看到）">
               <Input.TextArea
                 rows={2}
                 maxLength={200}
@@ -564,7 +558,7 @@ export default function GuideAdmin({ embedded = false }: { embedded?: boolean } 
                     <Select
                       mode="multiple"
                       style={{ width: '100%', marginTop: 4 }}
-                      placeholder="选角色的客服才看到"
+                      placeholder="选角色的成员才看到"
                       value={editor.targetRoles}
                       options={options.roles}
                       onChange={(value) => setEditor({ ...editor, targetRoles: value })}
@@ -575,7 +569,7 @@ export default function GuideAdmin({ embedded = false }: { embedded?: boolean } 
                     <Select
                       mode="multiple"
                       style={{ width: '100%', marginTop: 4 }}
-                      placeholder="选团队的客服才看到"
+                      placeholder="选团队的成员才看到"
                       value={editor.targetTeams}
                       options={options.teams}
                       onChange={(value) => setEditor({ ...editor, targetTeams: value })}
@@ -654,7 +648,7 @@ export default function GuideAdmin({ embedded = false }: { embedded?: boolean } 
                     />
                     <Input.TextArea
                       rows={2}
-                      placeholder="给客服的说明：看什么、注意什么"
+                      placeholder="给成员的说明：看什么、注意什么"
                       value={step.content}
                       maxLength={400}
                       onChange={(event) => patchStep(index, { content: event.target.value })}
@@ -699,10 +693,10 @@ export default function GuideAdmin({ embedded = false }: { embedded?: boolean } 
                         {GUIDE_PAGE_OPTIONS.some((page) => page.value === step.route)
                           ? `这一页：${guidePageLabel(step.route)}${
                               step.target
-                                ? ' · 客服必须点中该控件才前进'
-                                : ' · 没有指定控件，客服点「已完成」继续'
+                                ? ' · 成员必须点中该控件才前进'
+                                : ' · 没有指定控件，成员点「已完成」继续'
                             }`
-                          : `「${step.route}」不是系统里的页面，客服点进去会打不开，请从左侧下拉重选`}
+                          : `「${step.route}」不是系统里的页面，成员点进去会打不开，请从左侧下拉重选`}
                       </Text>
                     )}
                     <div style={{ display: 'flex', gap: 8 }}>

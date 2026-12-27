@@ -26,7 +26,7 @@ export class CreateTenantDto {
   @Matches(CODE_PATTERN, { message: '租户短码只能包含小写字母、数字和中划线，长度 3-32' })
   code!: string;
 
-  @ApiProperty({ description: '租户名称', example: '某某客服外包公司' })
+  @ApiProperty({ description: '租户名称', example: '某某项目管理公司' })
   @IsString()
   @MinLength(1)
   @MaxLength(60)
@@ -37,7 +37,7 @@ export class CreateTenantDto {
   @IsString()
   plan?: string;
 
-  @ApiPropertyOptional({ description: '席位上限（有效坐席数）', example: 20 })
+  @ApiPropertyOptional({ description: '已废弃（保留兼容）：账号数量仅受实例授权席位限制，传入值会被忽略' })
   @IsOptional()
   @IsInt()
   @Min(0)
@@ -88,7 +88,7 @@ export class UpdateTenantSubscriptionDto {
   @IsString()
   plan?: string;
 
-  @ApiPropertyOptional({ description: '席位上限' })
+  @ApiPropertyOptional({ description: '已废弃（保留兼容）：账号数量仅受实例授权席位限制，传入值会被忽略' })
   @IsOptional()
   @IsInt()
   @Min(0)

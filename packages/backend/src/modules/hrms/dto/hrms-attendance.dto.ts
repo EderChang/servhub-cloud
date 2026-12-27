@@ -1,4 +1,5 @@
 import { ApiProperty, ApiPropertyOptional } from '@nestjs/swagger';
+import { GLOBAL_AUDIT_ACTIONS } from '../../audit/operation-audit.constants';
 import {
   IsBoolean,
   IsDateString,
@@ -252,6 +253,13 @@ const AUDIT_ACTIONS = [
   'inactivity_checkout',
 ] as const;
 
+/** 员工操作日志查询范围：attendance=页面访问与考勤行为，global=全局操作审计（后端自动记录） */
+export const AUDIT_SCOPES = ['all', 'attendance', 'global'] as const;
+export type AuditScope = (typeof AUDIT_SCOPES)[number];
+
+/** 查询接口 actionType 同时接受考勤行为与全局操作审计两类动作 */
+const ALL_AUDIT_ACTIONS = [...AUDIT_ACTIONS, ...GLOBAL_AUDIT_ACTIONS] as const;
+
 export class ReportAttendanceActivityDto {
   @ApiProperty({ enum: AUDIT_ACTIONS })
   @IsIn(AUDIT_ACTIONS)
@@ -276,16 +284,54 @@ export class ReportAttendanceActivityDto {
   metadata?: string;
 }
 
+export const AUDIT_RESULTS = ['success', 'failed'] as const;
+export type AuditResult = (typeof AUDIT_RESULTS)[number];
+
 export class AttendanceAuditQueryDto extends AttendanceRangeQueryDto {
   @IsOptional()
-  @IsIn(AUDIT_ACTIONS)
-  actionType?: (typeof AUDIT_ACTIONS)[number];
+  @IsIn(ALL_AUDIT_ACTIONS)
+  actionType?: (typeof ALL_AUDIT_ACTIONS)[number];
+
+  @ApiPropertyOptional({ enum: AUDIT_SCOPES, description: '记录范围：all=全部，attendance=页面与考勤，global=全局操作审计' })
+  @IsOptional()
+  @IsIn(AUDIT_SCOPES)
+  scope?: AuditScope;
 
   @IsOptional()
   @IsInt()
   @Min(1)
   @Max(500)
   limit?: number;
+
+  @ApiPropertyOptional({ description: '页码，从 1 开始（与 pageSize 配合做服务端分页）' })
+  @IsOptional()
+  @IsInt()
+  @Min(1)
+  page?: number;
+
+  @ApiPropertyOptional({ description: '每页条数（1-200），未传时沿用 limit 或默认 30' })
+  @IsOptional()
+  @IsInt()
+  @Min(1)
+  @Max(200)
+  pageSize?: number;
+
+  @ApiPropertyOptional({ description: '关键字：员工姓名 / 账号 / 请求路径 / 操作对象 / IP / 详情内容' })
+  @IsOptional()
+  @IsString()
+  @MaxLength(100)
+  keyword?: string;
+
+  @ApiPropertyOptional({ enum: AUDIT_RESULTS, description: '操作结果：success=成功，failed=失败' })
+  @IsOptional()
+  @IsIn(AUDIT_RESULTS)
+  result?: AuditResult;
+
+  @ApiPropertyOptional({ description: '业务模块中文名（如：运营管理 / HRMS 人力 / 系统设置）' })
+  @IsOptional()
+  @IsString()
+  @MaxLength(30)
+  module?: string;
 }
 
 export class UpdateAttendanceSettingDto {

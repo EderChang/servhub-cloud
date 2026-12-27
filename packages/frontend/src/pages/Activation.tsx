@@ -5,6 +5,7 @@ import { KeyOutlined, LockOutlined, SafetyOutlined, UnlockOutlined } from '@ant-
 import { licenseApi, type EmergencyLicenseChallenge, type LicenseStatus, settingsApi } from '../api';
 import { DEFAULT_NAVIGATION_SETTINGS } from '../navigation/config';
 import BackgroundMedia from '../components/BackgroundMedia';
+import SupportContact from '../components/SupportContact';
 
 interface Branding {
   brandTitle: string;
@@ -225,6 +226,7 @@ export default function Activation() {
               验证并解除锁定
             </Button>
           </Form>
+          <SupportContact compact style={{ marginTop: 18 }} />
         </Card>
       </div>
     );
@@ -270,6 +272,7 @@ export default function Activation() {
               </Button>
             }
           />
+          <SupportContact compact style={{ marginTop: 8 }} />
         </Card>
       </div>
     );
@@ -308,9 +311,25 @@ export default function Activation() {
             系统激活
           </Typography.Title>
           <Typography.Text type="secondary" style={{ display: 'block', lineHeight: 1.7, textWrap: 'balance' }}>
-            请输入从管理员处获取的激活码以继续使用
+            {status?.edition === 'free'
+              ? '输入商业授权激活码即可升级席位上限并解锁 OEM 贴牌；不激活也可直接返回登录页使用免费版（免费版与商业授权版都会采集实例、设备与使用者基础信息回传授权服务器）'
+              : '请输入从管理员处获取的激活码以继续使用'}
           </Typography.Text>
         </div>
+
+        {status?.edition === 'free' && (
+          <Alert
+            type="success"
+            showIcon
+            message={`当前为开源免费版（${status.freeSeatLimit ?? 10} 个有效账号以内永久免费）`}
+            description={
+              status.clientKeyConfigured === false
+                ? '免费版不含 OEM 贴牌。激活商业授权需要 Client Key 与激活码：请管理员登录后到「系统设置 → 授权管理」同时填写 Client Key 与激活码完成激活。'
+                : '免费版不含 OEM 贴牌：品牌标题、登录页主副标题、浏览器标签页名称与页脚版权固定为系统默认。商业授权按激活码席位上限放行，并解锁 OEM 贴牌。'
+            }
+            style={{ marginBottom: 16 }}
+          />
+        )}
 
         <Alert
           type="info"
@@ -318,8 +337,8 @@ export default function Activation() {
           message={<span style={{ whiteSpace: 'nowrap' }}>激活码格式：XXXX-XXXX-XXXX-XXXX</span>}
           description={
             <span style={{ lineHeight: 1.7 }}>
-              如未获取激活码，请联系系统管理员：
-              <span style={{ whiteSpace: 'nowrap' }}>EderChang@outlook.com</span>
+              如未获取激活码或需开通商业授权，请联系授权方：
+              <span style={{ whiteSpace: 'nowrap' }}>微信 unknownuser0726 / 电话 18848275667</span>
             </span>
           }
           style={{ marginBottom: 20 }}
@@ -361,6 +380,17 @@ export default function Activation() {
               </a>
             </Typography.Text>
           </div>
+
+          {status?.edition === 'free' && (
+            <Button
+              type="link"
+              block
+              style={{ marginTop: 8 }}
+              onClick={() => navigate('/login', { replace: true })}
+            >
+              暂不激活，返回登录页使用免费版
+            </Button>
+          )}
         </Form>
 
         {emergencyAvailable && (
@@ -420,6 +450,7 @@ export default function Activation() {
             </Space>
           </div>
         )}
+        <SupportContact compact style={{ marginTop: 18 }} />
       </Card>
       <footer
         style={{

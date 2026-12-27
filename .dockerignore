@@ -30,5 +30,4 @@ uploads
 ssh_key*
 id_rsa*
 
-# OCR 训练数据文件 (tesseract.js 运行时从 CDN 自动下载，无需打进镜像)
-packages/backend/*.traineddata
+# OCR 训练数据文件：随镜像打包（离线/内网部署不依赖 CDN，且使用更高精度中文模型）

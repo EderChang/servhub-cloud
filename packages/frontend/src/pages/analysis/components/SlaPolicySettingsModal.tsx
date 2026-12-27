@@ -79,8 +79,8 @@ export default function SlaPolicySettingsModal({
 
   useEffect(() => {
     if (open) {
-      loadEnumOptions();
-      loadPolicies();
+      void loadEnumOptions();
+      void loadPolicies();
     }
   }, [open, loadEnumOptions, loadPolicies]);
 

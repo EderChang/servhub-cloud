@@ -7,7 +7,7 @@ body,
 }
 
 /* 弹层全局规则（Ant Design 弹层渲染到 document.body）
-   ⚠️ 不要使用 display:block !important 或 visibility:visible !important，
+   注意： 不要使用 display:block !important 或 visibility:visible !important，
    这些会覆盖 Ant Design 的 ant-select-dropdown-hidden（display:none），
    导致下拉面板永远无法关闭 → 选项无法选中 + 页面底部闪烁。
    只保留 z-index 提升和 cursor 修正。 */
@@ -134,7 +134,7 @@ body {
   visibility: visible;
 }
 
-/* 启动遮罩 —— 初始化卡片（企业 SaaS 浅色风格） */
+/* 启动遮罩 —— 极简加载条（不放 Logo 与说明文案） */
 .saas-startup-mask {
   position: fixed;
   inset: 0;
@@ -142,11 +142,10 @@ body {
   display: grid;
   place-items: center;
   padding: 24px;
-  color: #1f2329;
-  background: #f5f6f8;
+  background: var(--servhub-background, #f4f5f5);
   opacity: 1;
   visibility: visible;
-  transition: opacity 380ms ease, visibility 380ms ease;
+  transition: opacity 260ms ease, visibility 260ms ease;
 }
 
 .saas-startup-mask.is-leaving {
@@ -155,140 +154,35 @@ body {
   pointer-events: none;
 }
 
-.saas-loader-card {
-  width: min(360px, 100%);
+.saas-loader {
+  width: min(240px, 72vw);
+}
+
+.saas-loader-progress {
+  height: 2px;
   overflow: hidden;
-  border: 1px solid #e6e8ec;
-  border-radius: 12px;
-  background: #fff;
-  box-shadow:
-    0 1px 2px rgba(16, 24, 40, 0.04),
-    0 18px 44px -18px rgba(16, 24, 40, 0.18);
+  border-radius: 1px;
+  background: var(--servhub-border, #e3e4e4);
 }
 
-.saas-loader-head {
-  display: flex;
-  align-items: center;
-  gap: 10px;
-  padding: 16px 18px 14px;
+.saas-loader-progress > span {
+  display: block;
+  width: var(--loader-progress);
+  height: 100%;
+  border-radius: inherit;
+  background: var(--servhub-primary, #0085d0);
+  transition: width 320ms cubic-bezier(0.22, 1, 0.36, 1);
 }
-
-.saas-loader-mark {
-  display: grid;
-  place-items: center;
-  width: 30px;
-  height: 30px;
-  flex: 0 0 auto;
-  border-radius: 8px;
-  background: var(--servhub-primary);
-  color: #fff;
-  font-size: 11px;
-  font-weight: 700;
-  letter-spacing: 0.02em;
-}
-
-.saas-loader-brand {
-  min-width: 0;
-  flex: 1;
-  overflow: hidden;
-  color: #1f2329;
-  font-size: 13px;
-  font-weight: 600;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-
-.saas-loader-count {
-  flex: 0 0 auto;
-  color: #98a2b3;
-  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
-  font-size: 11px;
-  letter-spacing: 0.02em;
-}
-
-.saas-loader-rule {
-  height: 1px;
-  margin: 0 18px;
-  background: #edeef1;
-}
-
-.saas-loader-steps {
-  margin: 0;
-  padding: 12px 18px 4px;
-  list-style: none;
-}
-
-.saas-loader-step {
-  display: flex;
-  align-items: center;
-  gap: 10px;
-  height: 30px;
-  color: #98a2b3;
-  font-size: 13px;
-  transition: color 220ms ease;
-}
-
-.saas-loader-step.is-done { color: #475467; }
-.saas-loader-step.is-active { color: #1f2329; font-weight: 500; }
-
-.saas-loader-step-icon {
-  position: relative;
-  display: grid;
-  place-items: center;
-  width: 16px;
-  height: 16px;
-  flex: 0 0 auto;
-  border: 1px solid #d0d5dd;
-  border-radius: 50%;
-  background: #fff;
-  transition: border-color 220ms ease, background-color 220ms ease;
-}
-
-.saas-loader-step.is-active .saas-loader-step-icon { border-color: var(--servhub-primary); }
-
-.saas-loader-step.is-active .saas-loader-step-icon::after {
-  content: '';
-  width: 6px;
-  height: 6px;
-  border-radius: 50%;
-  background: var(--servhub-primary);
-  animation: saas-loader-step-pulse 1.15s ease-in-out infinite;
-}
-
-.saas-loader-step.is-done .saas-loader-step-icon {
-  border-color: #12b76a;
-  background: #12b76a;
-}
-
-.saas-loader-step.is-done .saas-loader-step-icon::after {
-  content: '';
-  width: 8px;
-  height: 4px;
-  border-bottom: 1.5px solid #fff;
-  border-left: 1.5px solid #fff;
-  transform: translateY(-1px) rotate(-45deg);
-}
-
-.saas-loader-step-state {
-  margin-left: auto;
-  flex: 0 0 auto;
-  font-size: 11px;
-  font-weight: 400;
-}
-
-.saas-loader-step.is-done .saas-loader-step-state { color: #98a2b3; }
-.saas-loader-step.is-active .saas-loader-step-state { color: var(--servhub-primary); }
-
-.saas-loader-foot { padding: 8px 18px 16px; }
 
 .saas-loader-status {
   display: flex;
   align-items: baseline;
   justify-content: space-between;
   gap: 12px;
-  margin-bottom: 9px;
-  color: #475467;
+  margin-top: 10px;
+  color: var(--servhub-muted-foreground, #5c5a59);
   font-size: 12px;
+  line-height: 1.5;
 }
 
 .saas-loader-status span {
@@ -300,62 +194,9 @@ body {
 
 .saas-loader-status strong {
   flex: 0 0 auto;
-  color: #1f2329;
-  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
-  font-size: 11px;
-  font-weight: 600;
-}
-
-.saas-loader-progress {
-  height: 2px;
-  overflow: hidden;
-  border-radius: 2px;
-  background: #eef0f3;
-}
-
-.saas-loader-progress > span {
-  display: block;
-  width: var(--loader-progress);
-  height: 100%;
-  border-radius: inherit;
-  background: var(--servhub-primary);
-  transition: width 420ms cubic-bezier(0.22, 1, 0.36, 1);
-}
-
-.saas-loader-detail {
-  margin-top: 9px;
-  overflow: hidden;
-  color: #98a2b3;
-  font-size: 11px;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-
-/* 两步验证恢复码：等宽分栏展示，方便复制抄写 */
-.two-factor-recovery-grid {
-  display: grid;
-  grid-template-columns: repeat(2, minmax(0, 1fr));
-  gap: 8px;
-  padding: 14px 16px;
-  border: 1px solid var(--servhub-border, #e6e8ec);
-  border-radius: 10px;
-  background: var(--servhub-fill-soft, #fafafa);
-}
-
-.two-factor-recovery-grid code {
-  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
-  font-size: 13px;
-  letter-spacing: 0.06em;
-  color: inherit;
-}
-
-@keyframes saas-loader-step-pulse {
-  50% { transform: scale(0.62); opacity: 0.55; }
-}
-
-@media (max-width: 560px) {
-  .saas-startup-mask { padding: 18px; }
-  .saas-loader-card { border-radius: 10px; }
+  color: var(--servhub-foreground, #231815);
+  font-weight: 500;
+  font-variant-numeric: tabular-nums;
 }
 
 @media (prefers-reduced-motion: reduce) {
@@ -1519,12 +1360,20 @@ html[data-theme='dark'] .bi-filter-active-count {
   min-width: 0;
 }
 
-.page-tabs .page-tab-label > span {
+.page-tabs .page-tab-label > span:not(.anticon) {
   flex: 1 1 auto;
   min-width: 0;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
+}
+
+/* 悬浮刷新图标：不能参与文字列的伸缩，否则会被压扁成 11.4×12（破坏 1:1 比例） */
+.page-tabs .page-tab-label > .anticon {
+  flex: 0 0 12px;
+  width: 12px;
+  min-width: 12px;
+  overflow: visible;
 }
 
 
@@ -1564,6 +1413,7 @@ html[data-theme='dark'] .bi-filter-active-count {
   }
   .ant-modal .ant-modal-content {
     padding: 16px;
+    max-height: calc(100vh - 32px);
     max-height: calc(100dvh - 32px);
     overflow: auto;
   }
@@ -1669,4 +1519,41 @@ html[data-theme='dark'] .bi-filter-active-count {
     width: 100% !important;
     max-height: none !important;
   }
+}
+
+/* 授权与技术支持联系方式条（设置页 / 激活页 / 配置锁页面共用） */
+.support-contact {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 18px;
+  padding: 10px 14px;
+  border: 1px solid var(--servhub-border, #e6e5e3);
+  border-radius: var(--servhub-radius, 6px);
+  background: var(--servhub-fill-soft, rgba(0, 0, 0, 0.02));
+  color: var(--servhub-muted-foreground, #6f6a67);
+  font-size: 13px;
+  line-height: 1.6;
+}
+.support-contact.is-compact {
+  padding: 8px 12px;
+  font-size: 12px;
+  gap: 6px 14px;
+}
+.support-contact__title {
+  color: var(--servhub-foreground, #231815);
+  font-weight: 600;
+}
+.support-contact__item {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  white-space: nowrap;
+}
+.support-contact__item a {
+  color: var(--servhub-link, #006bae);
+  text-decoration: none;
+}
+.support-contact__item a:hover {
+  text-decoration: underline;
 }

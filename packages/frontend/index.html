@@ -2,18 +2,21 @@
 <html lang="zh-CN">
   <head>
     <meta charset="UTF-8" />
+    <meta http-equiv="X-UA-Compatible" content="IE=edge" />
+    <meta name="renderer" content="webkit" />
+    <meta name="force-rendering" content="webkit" />
     <link rel="icon" type="image/svg+xml" href="/favicon.svg" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
     <meta name="theme-color" content="#0085d0" />
-    <title>客策 ServHub 客服一体化平台</title>
+    <title>客策 ServHub 项目管理平台</title>
     <script>
       // 首屏同步主题标记：必须在 CSS 生效前落到 <html> 上，否则会闪一下默认卡片
-      // 「Meta 液态玻璃」已下架：历史 localStorage 值不在白名单内，自动回落到原主题
+      // 历史 localStorage 值不在白名单内时，自动回落到默认的经典蓝绿主题
       (function () {
         try {
           var root = document.documentElement;
           var scheme = localStorage.getItem('themeScheme');
-          root.dataset.scheme = ['original', 'meta'].indexOf(scheme) >= 0 ? scheme : 'original';
+          root.dataset.scheme = ['classic', 'original', 'meta'].indexOf(scheme) >= 0 ? scheme : 'classic';
           var mode = localStorage.getItem('themeMode');
           if (mode === 'dark' || mode === 'light') root.dataset.theme = mode;
           root.dataset.svgIcons = localStorage.getItem('svgIconsEnabled') === 'false' ? 'off' : 'on';
@@ -27,63 +30,21 @@
     <style>
       /* 字体栈与 src/styles/design-tokens.css 的 --servhub-font-sans 完全一致 */
       html,body{margin:0;min-height:100%;background:#f4f5f5;font-family:"PingFang SC","Microsoft YaHei","微软雅黑","Noto Sans CJK SC","Source Han Sans SC","Hiragino Sans GB","Heiti SC",Arial,sans-serif;-webkit-font-smoothing:antialiased;-moz-osx-font-smoothing:grayscale}
-      #app-boot-splash{position:fixed;inset:0;z-index:2147483647;display:grid;place-items:center;padding:24px;color:#231815;background:#f4f5f5;font-family:inherit;transition:opacity .38s ease,visibility .38s ease}
+      #app-boot-splash{position:fixed;inset:0;z-index:2147483647;display:grid;place-items:center;padding:24px;color:#231815;background:#f4f5f4;font-family:inherit;transition:opacity .26s ease,visibility .26s ease}
       #app-boot-splash.is-handing-off{opacity:0;visibility:hidden;pointer-events:none}
-      .boot-card{position:relative;width:min(372px,100%);overflow:hidden;border:1px solid #e3e4e4;border-radius:8px;background:#fff}
-      .boot-card::before{content:"";position:absolute;left:0;right:0;top:0;height:3px;background:linear-gradient(90deg,#8fc31e 0%,#0085d0 100%)}
-      .boot-head{display:flex;align-items:center;gap:11px;padding:22px 20px 14px}
-      .boot-mark{display:block;width:36px;height:36px;flex:0 0 auto}
-      .boot-brand{flex:1;min-width:0;overflow:hidden;font-size:15px;font-weight:700;letter-spacing:.01em;text-overflow:ellipsis;white-space:nowrap}
-      .boot-brand small{display:block;margin-top:2px;color:#6b6968;font-size:11px;font-weight:400;letter-spacing:.02em}
-      .boot-count{flex:0 0 auto;color:#0085d0;font:600 11px/1 ui-monospace,SFMono-Regular,Menlo,monospace;padding:3px 8px;border-radius:4px;background:#e6f3fa}
-      .boot-rule{height:1px;margin:0 20px;background:#ededed}
-      .boot-steps{margin:0;padding:12px 20px 4px;list-style:none}
-      .boot-step{display:flex;align-items:center;gap:10px;height:32px;color:#6b6968;font-size:13px}
-      .boot-step-active{color:#231815;font-weight:600}
-      .boot-icon{position:relative;display:grid;place-items:center;width:18px;height:18px;flex:0 0 auto;border:1.5px solid #c9caca;border-radius:50%;background:#fff}
-      .boot-step-active .boot-icon{border-color:#0085d0;background:#e6f3fa}
-      .boot-step-active .boot-icon:after{content:"";width:6px;height:6px;border-radius:50%;background:#0085d0;animation:boot-dot 1.15s ease-in-out infinite}
-      .boot-state{margin-left:auto;flex:0 0 auto;font-size:11px;font-weight:400;color:#8c8a89}
-      .boot-step-active .boot-state{color:#0085d0;font-weight:600}
-      .boot-foot{padding:10px 20px 20px}
-      .boot-status{display:flex;align-items:baseline;justify-content:space-between;gap:12px;margin-bottom:9px;color:#3e3a39;font-size:12px}
-      .boot-status strong{flex:0 0 auto;color:#0085d0;font:700 12px/1 ui-monospace,SFMono-Regular,Menlo,monospace}
-      .boot-progress{height:5px;overflow:hidden;border-radius:999px;background:#f0f0f0}
-      .boot-progress i{display:block;width:14%;height:100%;border-radius:inherit;background:linear-gradient(90deg,#8fc31e,#0085d0);animation:boot-grow 1.6s cubic-bezier(.22,1,.36,1) infinite alternate}
-      .boot-detail{margin-top:10px;overflow:hidden;color:#6b6968;font-size:11px;text-overflow:ellipsis;white-space:nowrap}
-      @keyframes boot-dot{50%{transform:scale(.62);opacity:.55}}
-      @keyframes boot-grow{to{width:34%}}
+      .boot-loader{width:min(240px,72vw)}
+      .boot-progress{height:2px;overflow:hidden;border-radius:1px;background:#e3e4e4}
+      .boot-progress i{display:block;width:32%;height:100%;border-radius:inherit;background:#0085d0;animation:boot-slide 1.2s ease-in-out infinite}
+      .boot-status{margin-top:10px;color:#5c5a59;font-size:12px;line-height:1.5}
+      @keyframes boot-slide{0%{transform:translateX(-120%)}100%{transform:translateX(380%)}}
       @media(prefers-reduced-motion:reduce){#app-boot-splash *{animation-duration:.01ms!important;animation-iteration-count:1!important}}
     </style>
   </head>
   <body>
-    <div id="app-boot-splash" role="status" aria-live="polite" aria-label="正在启动客策 ServHub 客服一体化平台">
-      <div class="boot-card">
-        <div class="boot-head">
-          <svg class="boot-mark" viewBox="0 0 48 48" fill="none" aria-hidden="true">
-            <defs>
-              <linearGradient id="boot-tile" x1="4" y1="4" x2="44" y2="44" gradientUnits="userSpaceOnUse">
-                <stop offset="0" stop-color="#0085d0"/><stop offset="1" stop-color="#0085d0"/>
-              </linearGradient>
-            </defs>
-            <rect x="1.5" y="1.5" width="45" height="45" rx="13.5" fill="url(#boot-tile)"/>
-            <path d="M8.5 27.5c5.2 0 7.1-7.8 14.2-7.8 7.2 0 8.9 7.8 16.8 7.8" stroke="#fff" stroke-width="5" stroke-linecap="round"/>
-            <path d="M12 35.2c4.6 0 6.3-4.6 11.4-4.6 5 0 6.6 4 12.8 3.4" stroke="#8fc31e" stroke-width="4.4" stroke-linecap="round"/>
-          </svg>
-          <span class="boot-brand">客策 ServHub</span>
-          <span class="boot-count">0/3</span>
-        </div>
-        <div class="boot-rule"></div>
-        <ul class="boot-steps">
-          <li class="boot-step boot-step-active"><span class="boot-icon"></span>身份校验<span class="boot-state">进行中</span></li>
-          <li class="boot-step"><span class="boot-icon"></span>权限加载<span class="boot-state">待处理</span></li>
-          <li class="boot-step"><span class="boot-icon"></span>组件预热<span class="boot-state">待处理</span></li>
-        </ul>
-        <div class="boot-foot">
-          <div class="boot-status"><span>正在启动企业服务工作台</span><strong>14%</strong></div>
-          <div class="boot-progress"><i></i></div>
-          <div class="boot-detail">正在加载安全组件与页面资源</div>
-        </div>
+    <div id="app-boot-splash" role="status" aria-live="polite" aria-label="正在加载">
+      <div class="boot-loader">
+        <div class="boot-progress" aria-hidden="true"><i></i></div>
+        <div class="boot-status">正在加载…</div>
       </div>
     </div>
     <div id="root"></div>

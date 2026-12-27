@@ -390,7 +390,7 @@ export class AnalysisService {
   private async getTicketActivities(
     ticketIds: string[],
   ): Promise<Map<string, ActivityRow[]>> {
-    const key = `activities:${ticketIds.length}:${ticketIds.slice().sort().join(',')}`;
+    const key = `activities:${ticketIds.length}:${ticketIds.slice().sort((a, b) => a.localeCompare(b)).join(',')}`;
     return this.cachedAnalysis(key, async () => {
       const map = new Map<string, ActivityRow[]>();
       if (ticketIds.length === 0) return map;
@@ -1504,22 +1504,101 @@ export class AnalysisService {
     await this.prisma.analysisCustomField.delete({ where: { id } });
   }
 
-  // 表达式求值: 支持 [fieldName] 变量引用 + 四则运算 + 三元表达式
+  // 表达式求值: 支持 [fieldName] 变量引用 + 四则运算 + 比较 + 三元表达式
+  // 使用递归下降解析，不执行任何动态代码（替代 new Function）
   private evaluateExpression(
     expression: string,
     context: Record<string, number>,
   ): number {
     let expr = expression;
     for (const [key, value] of Object.entries(context)) {
-      expr = expr.replace(new RegExp(`\\[${key}\\]`, 'g'), String(value));
+      expr = expr.split(`[${key}]`).join(String(value));
     }
-    // 安全过滤: 仅允许数学运算、比较、三元、数字与空白
-    if (!/^[-+*/().\d\s<>?:,]+$/.test(expr)) return 0;
+    if (!/^[-+*/%().\d\s<>?:,=!]+$/.test(expr)) return 0;
     try {
-      // eslint-disable-next-line no-new-func
-      const fn = new Function(`return ${expr};`);
-      const result = fn();
-      return typeof result === 'number' && Number.isFinite(result) ? result : 0;
+      const tokens = expr.match(/\d+(?:\.\d+)?|<=|>=|==|!=|[+\-*/%()<>?:,]/g) ?? [];
+      let pos = 0;
+      const peek = (): string | undefined => tokens[pos];
+      const consume = (expected?: string): string => {
+        const token = tokens[pos];
+        if (token === undefined || (expected !== undefined && token !== expected)) {
+          throw new Error('Unexpected token');
+        }
+        pos += 1;
+        return token;
+      };
+      const parsePrimary = (): number => {
+        const token = peek();
+        if (token === undefined) throw new Error('Unexpected end');
+        if (token === '(') {
+          consume('(');
+          const value = parseTernary();
+          consume(')');
+          return value;
+        }
+        if (token === '-' || token === '+') {
+          consume();
+          const value = parseUnary();
+          return token === '-' ? -value : value;
+        }
+        const numeric = Number(consume());
+        if (!Number.isFinite(numeric)) throw new Error('Invalid number');
+        return numeric;
+      };
+      const parseUnary = (): number => parsePrimary();
+      const parseMultiplicative = (): number => {
+        let value = parseUnary();
+        while (peek() === '*' || peek() === '/' || peek() === '%') {
+          const op = consume();
+          const right = parseUnary();
+          value = op === '*' ? value * right : op === '/' ? value / right : value % right;
+        }
+        return value;
+      };
+      const parseAdditive = (): number => {
+        let value = parseMultiplicative();
+        while (peek() === '+' || peek() === '-') {
+          const op = consume();
+          const right = parseMultiplicative();
+          value = op === '+' ? value + right : value - right;
+        }
+        return value;
+      };
+      const parseComparison = (): number => {
+        let value = parseAdditive();
+        while (['<', '>', '<=', '>=', '==', '!='].includes(peek() ?? '')) {
+          const op = consume();
+          const right = parseAdditive();
+          const result = op === '<' ? value < right
+            : op === '>' ? value > right
+              : op === '<=' ? value <= right
+                : op === '>=' ? value >= right
+                  : op === '==' ? value === right
+                    : value !== right;
+          value = result ? 1 : 0;
+        }
+        return value;
+      };
+      const parseTernary = (): number => {
+        const condition = parseComparison();
+        if (peek() !== '?') return condition;
+        consume('?');
+        const whenTrue = parseTernary();
+        consume(':');
+        const whenFalse = parseTernary();
+        return condition !== 0 ? whenTrue : whenFalse;
+      };
+      const parseSequence = (): number => {
+        let value = parseTernary();
+        while (peek() === ',') {
+          consume(',');
+          value = parseTernary();
+        }
+        return value;
+      };
+      const result = parseSequence();
+      if (pos !== tokens.length) return 0;
+      return Number.isFinite(result) ? result : 0;
     } catch {
       return 0;
     }

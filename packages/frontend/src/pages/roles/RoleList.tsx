@@ -11,7 +11,6 @@ import {
   Table,
   Tag,
   Tooltip,
-  Typography,
   message,
 } from 'antd';
 import type { TableColumnsType } from 'antd';
@@ -25,7 +24,6 @@ import {
 import { rolesApi, type RoleWithPermissions, type ServerListResponse } from '../../api';
 import { DATA_SCOPE_LABELS, formatDateTime } from '../../utils';
 
-const { Title } = Typography;
 
 export default function RoleList() {
   const navigate = useNavigate();
@@ -59,7 +57,7 @@ export default function RoleList() {
   }, [page, pageSize, search]);
 
   useEffect(() => {
-    load();
+    void load();
   }, [load]);
 
   const handleSearch = (value: string) => {
@@ -72,7 +70,7 @@ export default function RoleList() {
     try {
       await rolesApi.remove(record.id);
       message.success('角色已删除');
-      load();
+      void load();
     } catch (e) {
       const err = e as { message?: string };
       message.error(err?.message ?? '删除失败');
@@ -102,7 +100,7 @@ export default function RoleList() {
       key: 'dataScope',
       width: 110,
       render: (val?: string | null) => (
-        <Tag color="geekblue">
+        <Tag>
           {val ? DATA_SCOPE_LABELS[val] ?? val : '按权限项'}
         </Tag>
       ),
@@ -129,7 +127,7 @@ export default function RoleList() {
       key: 'isSystem',
       width: 100,
       render: (val: boolean) =>
-        val ? <Tag color="gold">系统</Tag> : <Tag>自定义</Tag>,
+        val ? <Tag>系统</Tag> : <Tag>自定义</Tag>,
     },
     {
       title: '创建时间',
@@ -192,13 +190,10 @@ export default function RoleList() {
         style={{
           display: 'flex',
           alignItems: 'center',
-          justifyContent: 'space-between',
+          justifyContent: 'flex-end',
           marginBottom: 16,
         }}
       >
-        <Title level={4} style={{ margin: 0 }}>
-          角色管理
-        </Title>
         <Link to="/roles/new">
           <Button type="primary" icon={<PlusOutlined />}>
             新建角色

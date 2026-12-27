@@ -157,7 +157,7 @@ export class TrainingSeedService implements OnModuleInit {
         approved.filter((q) => q.difficulty <= level).slice(0, n).map((q) => q.id);
       await this.prisma.trainingExam.create({
         data: {
-          title: '客服新人转正认证',
+          title: '新成员转正认证',
           description: '覆盖服务礼仪、沟通话术、工单规范三大模块，通过后获得转正资格。',
           passScore: 60,
           durationMin: 20,
@@ -170,7 +170,7 @@ export class TrainingSeedService implements OnModuleInit {
       await this.prisma.trainingExam.create({
         data: {
           title: '中级服务技能认证',
-          description: '聚焦需求诊断、情绪安抚与投诉处理实战能力，是晋升资深客服的必考项。',
+          description: '聚焦需求诊断、情绪安抚与投诉处理实战能力，是晋升资深成员的必考项。',
           passScore: 75,
           durationMin: 25,
           questionIds: toJsonString(pick(2, 12)),

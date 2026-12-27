@@ -3,7 +3,25 @@ import { ExtractTextDto } from './dto';
 import { NotFoundException } from '@nestjs/common';
 import { PrismaService } from '../../prisma/prisma.service';
 import { AuthenticatedUser } from '../../common/decorators/current-user.decorator';
-import { calculatePagination } from '../../common/utils';
+import { calculatePagination, fromJsonString, toJsonString } from '../../common/utils';
+import { currentTenantId } from '../../common/tenant';
+import { existsSync } from 'fs';
+import { resolve } from 'path';
+import {
+  OCR_PRESET_KEYS,
+  OCR_RULES_CONFIG_VERSION,
+  OCR_RULES_SETTING_KEY,
+  applyOcrCorrections,
+  compileOcrRule,
+  defaultOcrConfig,
+  matchRegexRule,
+  normalizeOcrConfig,
+  upgradeOcrConfig,
+  type OcrPresetKey,
+  type OcrRule,
+  type OcrRulesConfig,
+} from './ocr-rules';
+import { GENERIC_PRESET_KEYS, extractGenericPresets, repairCodeOcr } from './ocr-presets';
 const EXPRESS_MAP: Array<{ value: string; keywords: string[] }> = [
   { value: 'sf', keywords: ['顺丰', 'sf', 'SF', '顺风速运', '顺丰速运'] },
   { value: 'yt', keywords: ['圆通', 'yt', 'YT', '圆通速递', '圆通快递'] },
@@ -106,15 +124,15 @@ function detectPlatform(text: string, orderNumber?: string): string | undefined 
 }
 
 const TRACKING_PATTERNS: Array<{ name: string; regex: RegExp }> = [
-  { name: 'sf', regex: /SF[0-9]{10,15}/gi },
-  { name: 'ems', regex: /[A-Z]{2}[0-9]{9}[A-Z]{0,2}/gi },
-  { name: 'jd', regex: /JD[0-9]{10,15}/gi },
-  { name: 'yt', regex: /YT[0-9]{10,15}/gi },
-  { name: 'zt', regex: /ZT[0-9]{10,15}/gi },
-  { name: 'yd', regex: /YD[0-9]{10,15}/gi },
-  { name: 'st', regex: /ST[0-9]{10,15}/gi },
-  { name: 'jt', regex: /JT[0-9]{10,15}/gi },
-  { name: 'db', regex: /DB[0-9]{10,15}/gi },
+  { name: 'sf', regex: /SF[0-9]{10,15}(?![0-9])/gi },
+  { name: 'ems', regex: /[A-Z]{2}[0-9]{9}[A-Z]{0,2}(?![0-9])/gi },
+  { name: 'jd', regex: /JD[0-9]{10,15}(?![0-9])/gi },
+  { name: 'yt', regex: /YT[0-9]{10,15}(?![0-9])/gi },
+  { name: 'zt', regex: /ZT[0-9]{10,15}(?![0-9])/gi },
+  { name: 'yd', regex: /YD[0-9]{10,15}(?![0-9])/gi },
+  { name: 'st', regex: /ST[0-9]{10,15}(?![0-9])/gi },
+  { name: 'jt', regex: /JT[0-9]{10,15}(?![0-9])/gi },
+  { name: 'db', regex: /DB[0-9]{10,15}(?![0-9])/gi },
   { name: 'generic_long', regex: /(?<!\d)\d{12,18}(?!\d)/g },
 ];
 
@@ -150,37 +168,80 @@ function normalizeOcrText(text: string): string {
   return text
     .normalize('NFKC')
     .replace(/[\u200B-\u200D\uFEFF]/g, '')
-    .replace(/[：﹕]/g, ':')
+    .replace(/[：﹕∶︰]/g, ':')
     .replace(/[‐‑‒–—―]/g, '-')
-    .replace(/[  ]+/g, ' ')
+    .replace(/[\u00a0\u3000 ]+/g, ' ')
     .replace(/\r\n?/g, '\n')
+    // OCR 常在冒号、连字符两侧插入空格，统一收紧（不跨换行）
+    .replace(/[ \t]*:[ \t]*/g, ':')
+    .replace(/([A-Za-z0-9])[ \t]*-[ \t]*(?=[A-Za-z0-9])/g, '$1-')
     .trim();
+}
+
+/** OCR 逐字识别时可能把中文拆成「客 户 ： 张 三」，额外生成去掉中文字间空格的文本做兜底匹配 */
+function compactCjkSpaces(text: string): string {
+  return text.replace(/(?<=[\u4e00-\u9fa5])[ \t]+(?=[\u4e00-\u9fa5])/g, '');
+}
+
+/** 对全文中的字母数字 token 做 OCR 易混字符修复（编号/单号/条码），生成额外的提取变体 */
+function repairOcrCodesInText(text: string): string {
+  return text.replace(/[A-Za-z0-9][A-Za-z0-9\-_/]{3,}/g, (token) => {
+    if (!/[A-Za-z]/.test(token) || !/\d/.test(token)) return token;
+    return repairCodeOcr(token);
+  });
+}
+
+/**
+ * 原文、OCR 易混字符修复文本、去中文字间空格文本（组合去重）作为提取变体。
+ * 修复后的变体排在最前，使已发生误读的编号/订单号/运单号优先使用修复值，原文仍保留为候选。
+ */
+function ocrTextVariants(text: string): string[] {
+  const variants: string[] = [];
+  const push = (value: string) => {
+    if (value && !variants.includes(value)) variants.push(value);
+  };
+  const repaired = repairOcrCodesInText(text);
+  push(repaired);
+  push(text);
+  push(compactCjkSpaces(repaired));
+  push(compactCjkSpaces(text));
+  return variants;
 }
 
 function repairOcrIdentifier(value: string): string {
   const compact = value
     .normalize('NFKC')
     .toUpperCase()
-    .replace(/[^A-Z0-9]/g, '');
-  if (!compact || compact.length < 8) return compact;
+    .replace(/[^A-Z0-9|]/g, '');
+  if (!compact || compact.length < 8) return compact.replace(/\|/g, '1');
 
   const digitCount = (compact.match(/\d/g) ?? []).length;
-  if (digitCount / compact.length < 0.55) return compact;
+  // 数字占比过低的多为产品编码/SKU，不做易混字母替换
+  const repaired = digitCount / compact.length >= 0.55 ? repairCodeOcr(compact) : compact;
+  return repaired.replace(/\|/g, '1');
+}
 
-  const knownPrefixes = [
-    'PDD', 'EMS', 'SF', 'JD', 'YT', 'ZT', 'YD', 'ST', 'JT', 'DB',
-    'TB', 'DD', 'DY', 'TM', 'WX', 'MT', 'EM', 'KS',
-  ];
-  const prefix = knownPrefixes.find((item) => compact.startsWith(item)) ?? '';
-  const body = compact.slice(prefix.length);
-  const repairedBody = body
-    .replace(/[OQD]/g, '0')
-    .replace(/[IL|]/g, '1')
-    .replace(/Z/g, '2')
-    .replace(/S/g, '5')
-    .replace(/G/g, '6')
-    .replace(/B/g, '8');
-  return `${prefix}${repairedBody}`;
+function isPhoneOrIdCardLike(value: string): boolean {
+  const compact = value.replace(/[^0-9A-Za-z]/g, '').toUpperCase();
+  if (/^1[3-9]\d{9}$/.test(compact)) return true;
+  return /^[1-9]\d{5}(?:18|19|20)\d{2}(?:0[1-9]|1[0-2])(?:0[1-9]|[12]\d|3[01])\d{3}[\dX]$/.test(compact);
+}
+
+/** 把标签后按空格拆开的单号分段拼回；遇到日期/时间/纯字母单词即停止，避免吞入同行其他字段 */
+function parseIdentifierTokens(raw: string): string {
+  const tokens = raw.trim().split(/\s+/).filter(Boolean);
+  const out: string[] = [];
+  for (let i = 0; i < tokens.length; i += 1) {
+    const token = tokens[i].replace(/^[#＃]/, '').replace(/[.,，。;；:：]+$/g, '');
+    if (!token) continue;
+    if (i > 0) {
+      if (!/\d/.test(token)) break;
+      if (/^(?:19|20)\d{2}[-/.]\d{1,2}[-/.]\d{1,2}$/.test(token)) break;
+      if (out.join('').length + token.length > 24) break;
+    }
+    out.push(token);
+  }
+  return out.join('');
 }
 
 function extractLabeledIdentifiers(
@@ -191,13 +252,15 @@ function extractLabeledIdentifiers(
   const seen = new Set<string>();
   const escapedLabels = labels.map((label) => label.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'));
   const pattern = new RegExp(
-    `(?:${escapedLabels.join('|')})\\s*[:#：]?\\s*([A-Z0-9OQDILZSBG|][A-Z0-9OQDILZSBG|\\s_-]{6,31})`,
+    `(?:${escapedLabels.join('|')})\\s*[:：#＃]?\\s*([A-Za-z0-9OoQDIl|][A-Za-z0-9OoQDIl| \\t_-]{3,40})`,
     'gi',
   );
   let match: RegExpExecArray | null;
   while ((match = pattern.exec(text)) !== null) {
-    const repaired = repairOcrIdentifier(match[1]);
+    const joined = parseIdentifierTokens(match[1] ?? '');
+    const repaired = repairOcrIdentifier(joined);
     if (repaired.length < 8 || repaired.length > 24 || seen.has(repaired)) continue;
+    if (!/^[A-Z0-9]+$/.test(repaired)) continue;
     seen.add(repaired);
     results.push(repaired);
   }
@@ -302,6 +365,22 @@ let tesseractWorker: any = null;
 let tesseractLoadingPromise: Promise<any> | null = null;
 let tesseractIdleTimer: NodeJS.Timeout | null = null;
 let tesseractQueue: Promise<void> = Promise.resolve();
+/** 定位随仓库/镜像分发的 Tesseract 语言包目录（支持 OCR_LANG_PATH 覆盖） */
+function resolveTesseractLangDir(): string | undefined {
+  const candidates = [
+    process.env.OCR_LANG_PATH?.trim(),
+    resolve(__dirname, '../../..'),
+    process.cwd(),
+    resolve(process.cwd(), 'packages/backend'),
+  ].filter((item): item is string => Boolean(item));
+  for (const dir of candidates) {
+    if (existsSync(resolve(dir, 'chi_sim.traineddata')) && existsSync(resolve(dir, 'eng.traineddata'))) {
+      return dir;
+    }
+  }
+  return undefined;
+}
+
 
 function scheduleTesseractRelease(logger: Logger) {
   if (tesseractIdleTimer) clearTimeout(tesseractIdleTimer);
@@ -326,9 +405,12 @@ async function getTesseractWorker(logger: Logger) {
   if (tesseractLoadingPromise) return tesseractLoadingPromise;
 
   tesseractLoadingPromise = (async () => {
-    logger.log('正在初始化 Tesseract OCR 引擎（首次使用需下载中文语言包，请稍候）...');
+    logger.log('正在初始化 Tesseract OCR 引擎（加载本地中英文语言包，请稍候）...');
     const { createWorker } = await import('tesseract.js');
+    const langDir = resolveTesseractLangDir();
+    if (langDir) logger.log(`Tesseract 语言包目录: ${langDir}`);
     const worker = await createWorker('chi_sim+eng', 1, {
+      ...(langDir ? { langPath: langDir, cachePath: langDir, gzip: false } : {}),
       logger: (m: { status: string; progress: number }) => {
         if (m.status === 'recognizing text') {
           logger.debug(`Tesseract 识别进度: ${Math.round(m.progress * 100)}%`);
@@ -353,7 +435,7 @@ const SKU_PATTERNS: Array<{ name: string; regex: RegExp }> = [
   // SKU / 编号 / 款号 / 货号 / 条形码 前缀提取（捕获组1为内容）
   {
     name: 'prefix_keyword',
-    regex: /(?:SKU|sku|商品编号|商品ID|款号|货号|条形码|条码|规格编号|编号)[\s]*[:：]?[\s]*([A-Za-z0-9\-_/]{4,32})/gi,
+    regex: /(?:SKU|sku|商品编号|商品编码|商品ID|款号|货号|规格编号|物料编码|物料编号|条形码|条码|编号)[\s]*[:：]?[\s]*([A-Za-z0-9\-_/]{4,32})/gi,
   },
   // 69/978/977 开头的 13 位中国商品条码 / ISBN
   {
@@ -363,7 +445,7 @@ const SKU_PATTERNS: Array<{ name: string; regex: RegExp }> = [
   // 通用 SKU（带字母的字母数字混合，避免误伤纯数字单号）
   {
     name: 'generic_alphanum',
-    regex: /(?<![A-Za-z0-9])(?![A-Z]{2}\d{10,})(?=.*[A-Za-z\-_/])(?=.*\d)[A-Za-z0-9\-_/]{4,20}(?![A-Za-z0-9])/g,
+    regex: /(?<![A-Za-z0-9])(?![A-Z]{2}\d{10,})(?=[A-Za-z0-9\-_/]*[A-Za-z])(?=[A-Za-z0-9\-_/]*\d)[A-Za-z0-9\-_/]{4,20}(?![A-Za-z0-9])/g,
   },
 ];
 
@@ -375,7 +457,7 @@ function extractSkuCandidates(text: string): string[] {
     let m: RegExpExecArray | null;
     while ((m = re.exec(text)) !== null) {
       const raw = m.length > 1 && m[1] ? m[1] : m[0];
-      const cleaned = raw.trim();
+      const cleaned = repairCodeOcr(raw.trim());
       if (cleaned.length < 4) continue;
       if (set.has(cleaned)) continue;
       // —— 后期过滤：排除明显不是 SKU 的候选
@@ -394,7 +476,7 @@ function extractSkuCandidates(text: string): string[] {
 function pickClosestSku(text: string, candidates: string[]): string | undefined {
   if (candidates.length === 0) return undefined;
   if (candidates.length === 1) return candidates[0];
-  const labels = ['SKU', 'sku', '款号', '货号', '商品编号', '商品ID', '条形码', '条码', '规格编号', '编号'];
+  const labels = ['SKU', 'sku', '款号', '货号', '商品编号', '商品编码', '商品ID', '物料编码', '条形码', '条码', '规格编号', '编号'];
   let bestIdx = 0;
   let bestDistance = Infinity;
   for (let i = 0; i < candidates.length; i++) {
@@ -503,28 +585,215 @@ function filterTrackingCandidates(
   });
 }
 
+@Injectable()
 export class TicketsService implements OnModuleDestroy {
   private readonly logger = new Logger(TicketsService.name);
 
-  extractFromText(dto: ExtractTextDto) {
-    const text = normalizeOcrText(dto.text ?? '');
-    if (!text) {
+  async getOcrRules(): Promise<OcrRulesConfig> {
+    const row = await this.prisma.setting.findUnique({
+      where: { tenantId_key: { tenantId: currentTenantId(), key: OCR_RULES_SETTING_KEY } },
+    });
+    if (!row?.value) return defaultOcrConfig();
+    const parsed = fromJsonString<OcrRulesConfig>(row.value, defaultOcrConfig());
+    const isLegacyConfig = !(Number(parsed?.version) >= OCR_RULES_CONFIG_VERSION);
+    try {
+      const normalized = normalizeOcrConfig(parsed);
+      // 旧版（v1）只包含 5 个电商/物流预置字段；读取时自动补齐新增的通用预置字段
+      return isLegacyConfig ? upgradeOcrConfig(normalized) : normalized;
+    } catch {
+      return defaultOcrConfig();
+    }
+  }
+
+  async saveOcrRules(body: unknown): Promise<OcrRulesConfig> {
+    const config = normalizeOcrConfig(body);
+    config.version = OCR_RULES_CONFIG_VERSION;
+    // 保存前验证所有正则均可编译
+    for (const rule of config.rules) {
+      if (rule.mode === 'regex') compileOcrRule(rule);
+    }
+    await this.prisma.setting.upsert({
+      where: { tenantId_key: { tenantId: currentTenantId(), key: OCR_RULES_SETTING_KEY } },
+      create: { key: OCR_RULES_SETTING_KEY, value: toJsonString(config), type: 'json' },
+      update: { value: toJsonString(config), type: 'json' },
+    });
+    return config;
+  }
+
+  async resetOcrRules(): Promise<OcrRulesConfig> {
+    await this.prisma.setting
+      .deleteMany({ where: { key: OCR_RULES_SETTING_KEY } })
+      .catch(() => undefined);
+    return defaultOcrConfig();
+  }
+
+  private buildRuleFields(
+    text: string,
+    legacy: ReturnType<TicketsService['extractLegacyFields']>,
+    config: OcrRulesConfig,
+  ) {
+    const fields: Array<{
+      ruleId: string;
+      name: string;
+      mode: string;
+      preset?: string;
+      fieldKey?: string;
+      value: string;
+      candidates: string[];
+    }> = [];
+    const warnings: string[] = [];
+    const enabledPresets = new Set<OcrPresetKey>();
+    for (const rule of config.rules) {
+      if (!rule.enabled) continue;
+      if (rule.mode === 'preset' && rule.preset) {
+        enabledPresets.add(rule.preset);
+        const hit = legacy.candidatesByPreset[rule.preset] ?? { candidates: [] };
+        fields.push({
+          ruleId: rule.id,
+          name: rule.name,
+          mode: 'preset',
+          preset: rule.preset,
+          ...(rule.fieldKey ? { fieldKey: rule.fieldKey } : {}),
+          value: hit.value ?? '',
+          candidates: hit.candidates.slice(0, 10),
+        });
+        continue;
+      }
+      if (rule.mode === 'regex') {
+        const candidates: string[] = [];
+        let ruleError: string | undefined;
+        for (const variant of ocrTextVariants(text)) {
+          const matched = matchRegexRule(variant, rule);
+          if (matched.error && !ruleError) ruleError = matched.error;
+          for (const candidate of matched.candidates) {
+            if (candidates.length >= 10) break;
+            if (!candidates.includes(candidate)) candidates.push(candidate);
+          }
+          if (candidates.length >= 10) break;
+        }
+        if (ruleError) warnings.push(`OCR 规则「${rule.name}」无效：${ruleError}`);
+        fields.push({
+          ruleId: rule.id,
+          name: rule.name,
+          mode: 'regex',
+          ...(rule.fieldKey ? { fieldKey: rule.fieldKey } : {}),
+          value: candidates[0] ?? '',
+          candidates,
+        });
+      }
+    }
+    // 只有启用的预置规则才返回顶层字段与候选，避免“设置里关了/没配却还自动回填”
+    const legacyFiltered: Record<string, unknown> = {};
+    for (const key of OCR_PRESET_KEYS) {
+      if (enabledPresets.has(key)) {
+        const value = legacy.candidatesByPreset[key]?.value;
+        if (value) legacyFiltered[key] = value;
+      }
+    }
+    const candidates: Record<string, string[]> = {};
+    if (enabledPresets.has('orderNumber')) candidates.orderNumbers = legacy.candidates?.orderNumbers ?? [];
+    if (enabledPresets.has('trackingNumber')) candidates.trackingNumbers = legacy.candidates?.trackingNumbers ?? [];
+    if (enabledPresets.has('sku')) candidates.skuNumbers = legacy.candidates?.skuNumbers ?? [];
+    if (enabledPresets.has('platform')) candidates.platforms = legacy.candidates?.platforms ?? [];
+    return {
+      fields,
+      warnings,
+      legacyFiltered: {
+        ...legacyFiltered,
+        rawText: legacy.rawText,
+        candidates,
+      },
+    };
+  }
+
+  /** 合并原文与去除中文字间空格后的兜底提取结果：已有值优先，候选合并 */
+  private mergeLegacyExtractions(
+    list: Array<ReturnType<TicketsService['extractLegacyFields']>>,
+  ) {
+    const first = list[0];
+    if (list.length <= 1) return first;
+    const merged = { ...first };
+    const candidatesByPreset = {} as Record<OcrPresetKey, { value?: string; candidates: string[] }>;
+    for (const key of OCR_PRESET_KEYS) {
+      let value: string | undefined;
+      const candidates: string[] = [];
+      for (const item of list) {
+        const hit = item.candidatesByPreset[key];
+        if (!hit) continue;
+        if (!value && hit.value) value = hit.value;
+        for (const candidate of hit.candidates) {
+          if (!candidates.includes(candidate)) candidates.push(candidate);
+        }
+      }
+      candidatesByPreset[key] = { value, candidates };
+      (merged as unknown as Record<string, unknown>)[key] = value;
+    }
+    const mergeList = (pick: (item: typeof first) => string[] | undefined): string[] => {
+      const out: string[] = [];
+      for (const item of list) {
+        for (const value of pick(item) ?? []) {
+          if (!out.includes(value)) out.push(value);
+        }
+      }
+      return out;
+    };
+    merged.candidates = {
+      orderNumbers: mergeList((item) => item.candidates?.orderNumbers),
+      trackingNumbers: mergeList((item) => item.candidates?.trackingNumbers),
+      skuNumbers: mergeList((item) => item.candidates?.skuNumbers),
+      platforms: mergeList((item) => item.candidates?.platforms),
+    };
+    merged.candidatesByPreset = candidatesByPreset;
+    const warnings: string[] = [];
+    for (const item of list) {
+      for (const warning of item.warnings ?? []) {
+        if (!warnings.includes(warning)) warnings.push(warning);
+      }
+    }
+    merged.warnings = warnings;
+    merged.needsReview = list.some((item) => item.needsReview);
+    return merged;
+  }
+
+  async extractFromText(dto: ExtractTextDto) {
+    const normalized = normalizeOcrText(dto.text ?? '');
+    if (!normalized) {
       throw new BadRequestException('text 不能为空');
     }
+    const config = await this.getOcrRules();
+    // 先按管理员维护的错别字词库纠正，再做字段提取与规则匹配
+    const text = applyOcrCorrections(normalized, config.corrections);
+    const legacy = this.mergeLegacyExtractions(
+      ocrTextVariants(text).map((variant) => this.extractLegacyFields(variant)),
+    );
+    const { fields, warnings: ruleWarnings, legacyFiltered } = this.buildRuleFields(text, legacy, config);
+    return {
+      ...legacyFiltered,
+      text: text.slice(0, 20000),
+      fields,
+      rawText: text.slice(0, 500),
+      needsReview: Boolean(legacy.needsReview) || ruleWarnings.length > 0,
+      warnings: [...(legacy.warnings ?? []), ...ruleWarnings].slice(0, 20),
+    };
+  }
 
+  private extractLegacyFields(text: string) {
     const labeledTrackingCandidates = extractLabeledIdentifiers(text, [
-      '运单号', '物流单号', '快递单号', '快递号', '物流编号', '包裹单号',
+      '运单号', '运单编号', '物流单号', '物流编号', '快递单号', '快递编号', '快递号', '包裹单号', '邮政单号', '挂号单号', '发货单号', '配送单号', '派送单号', '物流单', '快递单',
     ]);
     const labeledOrderCandidates = extractLabeledIdentifiers(text, [
-      '订单号', '订单编号', '订单ID', '交易单号', '交易编号', '订单编码',
+      '订单号', '订单编号', '订单编码', '订单ID', '订单号码', '交易单号', '交易编号', '交易流水号', '订单流水号', '商户订单号', '支付单号', '支付流水号', '流水号', '交易号',
     ]);
+    const labeledTrackingSet = new Set(labeledTrackingCandidates.map((item) => item.toUpperCase()));
+    const labeledOrderSet = new Set(labeledOrderCandidates.map((item) => item.toUpperCase()));
+    // 手机号/身份证号不应当作运单号或订单号（带明确标签的除外）
     const trackingCandidates = filterTrackingCandidates(
       [...new Set([...labeledTrackingCandidates, ...extractAll(text, TRACKING_PATTERNS)])],
       text,
-    );
+    ).filter((candidate) => labeledTrackingSet.has(candidate.toUpperCase()) || !isPhoneOrIdCardLike(candidate));
     const orderCandidates = [
       ...new Set([...labeledOrderCandidates, ...extractAll(text, ORDER_PATTERNS)]),
-    ];
+    ].filter((candidate) => labeledOrderSet.has(candidate.toUpperCase()) || !isPhoneOrIdCardLike(candidate));
     // 避免运单号候选重复出现在订单号候选中（因为订单号规则更宽泛）
     const trackingSet = new Set(trackingCandidates.map((s) => s.toUpperCase()));
     const orderFiltered = orderCandidates.filter(
@@ -582,12 +851,26 @@ export class TicketsService implements OnModuleDestroy {
       warnings.push('订单号与运单号相同，可能存在识别混淆');
     }
 
+    const generic = extractGenericPresets(text);
+    const genericValues: Record<string, string | undefined> = {};
+    for (const key of GENERIC_PRESET_KEYS) {
+      genericValues[key] = generic[key].value;
+    }
+    const candidatesByPreset: Record<OcrPresetKey, { value?: string; candidates: string[] }> = {
+      orderNumber: { value: orderNumber, candidates: orderFiltered },
+      trackingNumber: { value: trackingNumber, candidates: trackingCandidates },
+      expressCompany: { value: expressCompany, candidates: expressCompany ? [expressCompany] : [] },
+      sku: { value: sku, candidates: skuCandidates },
+      platform: { value: platform, candidates: platform ? [platform] : [] },
+      ...generic,
+    };
     return {
       orderNumber,
       trackingNumber,
       expressCompany,
       sku,
       platform,
+      ...genericValues,
       rawText: text.slice(0, 500),
       needsReview: warnings.length > 0,
       warnings,
@@ -597,6 +880,7 @@ export class TicketsService implements OnModuleDestroy {
         skuNumbers: skuCandidates,
         platforms: platform ? [platform] : [],
       },
+      candidatesByPreset,
     };
   }
 
@@ -612,7 +896,7 @@ export class TicketsService implements OnModuleDestroy {
     );
 
     // 从文件名里尝试提取（常见于系统命名的截图："JD2025080123456789_20250801.png" 等）
-    const fromFilename = this.extractFromText({ text: fileName });
+    const fromFilename = await this.extractFromText({ text: fileName });
 
     // 1. 如果配置了外部 OCR（baidu 等），优先使用
     const provider = process.env.OCR_PROVIDER;
@@ -638,18 +922,24 @@ export class TicketsService implements OnModuleDestroy {
     }
 
     if (ocrText && ocrText.trim()) {
-      const fromOcr = this.extractFromText({ text: ocrText });
+      const fromOcr = await this.extractFromText({ text: ocrText });
       const warnings = [...(fromOcr.warnings ?? [])];
-      if (!fromOcr.orderNumber && !fromOcr.trackingNumber && !fromOcr.sku) {
-        warnings.push('OCR 已返回文字，但未可靠匹配到订单、物流或商品编号');
+      const matchedAnyField = (fromOcr.fields ?? []).some((field) => field.value);
+      if (!matchedAnyField) {
+        warnings.push('OCR 已返回文字，但当前规则未匹配到字段，可查看识别全文或在「系统设置 → OCR 识别」中调整规则');
+      }
+      const fromOcrValues = fromOcr as Record<string, unknown>;
+      const fromFilenameValues = fromFilename as Record<string, unknown>;
+      const presetValues: Record<string, unknown> = {};
+      for (const key of OCR_PRESET_KEYS) {
+        presetValues[key] = fromOcrValues[key] || fromFilenameValues[key] || undefined;
       }
       return {
-        orderNumber: fromOcr.orderNumber || fromFilename.orderNumber,
-        trackingNumber: fromOcr.trackingNumber || fromFilename.trackingNumber,
-        expressCompany: fromOcr.expressCompany || fromFilename.expressCompany,
-        sku: fromOcr.sku || fromFilename.sku,
-        platform: fromOcr.platform || fromFilename.platform,
-        rawText: ocrText.slice(0, 500),
+        ...presetValues,
+        text: fromOcr.text || ocrText.slice(0, 20000),
+        fields: fromOcr.fields,
+        rawText: fromOcr.rawText || (fromOcr.text || ocrText).slice(0, 500),
+        // 通用 OCR 有文字即视为成功；多条候选/规则异常时才需要人工复核
         needsReview: warnings.length > 0,
         warnings,
         candidates: {
@@ -683,12 +973,15 @@ export class TicketsService implements OnModuleDestroy {
     }
 
     // OCR 都失败了，返回从文件名提取的结果，并标记待确认
+    const fromFilenameValues = fromFilename as Record<string, unknown>;
+    const filenamePresets: Record<string, unknown> = {};
+    for (const key of OCR_PRESET_KEYS) {
+      filenamePresets[key] = fromFilenameValues[key] || undefined;
+    }
     return {
-      orderNumber: fromFilename.orderNumber,
-      trackingNumber: fromFilename.trackingNumber,
-      expressCompany: fromFilename.expressCompany,
-      sku: fromFilename.sku,
-      platform: fromFilename.platform,
+      ...filenamePresets,
+      text: '',
+      fields: fromFilename.fields ?? [],
       rawText: 'OCR_PENDING',
       needsReview: true,
       warnings: ['OCR 服务未返回可用文字，请改用文本提取或重新上传更清晰的图片'],

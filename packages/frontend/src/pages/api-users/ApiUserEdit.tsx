@@ -33,6 +33,7 @@ import {
 } from '../../api';
 import { ACTION_LABELS, DATA_SCOPE_LABELS, copyToClipboard } from '../../utils';
 import ServhubSelect from '../../components/ServhubSelect';
+import HelpTip from '../../components/HelpTip';
 
 const { Text } = Typography;
 
@@ -216,7 +217,7 @@ export default function ApiUserEdit() {
   }, [id, form]);
 
   useEffect(() => {
-    load();
+    void load();
   }, [load]);
   useEffect(() => {
     if (id && location.state) {
@@ -447,15 +448,14 @@ export default function ApiUserEdit() {
     ...(stats.dynamicRoutes > 0
       ? [{
           key: 'dynamic',
-          label: `动态实体接口（${stats.dynamicRoutes} 个，实体名由 URL 参数决定）`,
+          label: (
+            <Space size={4}>
+              动态实体接口（{stats.dynamicRoutes} 个，实体名由 URL 参数决定）
+              <HelpTip title="这类接口的权限实体在运行时由 entityName 参数决定，授予对应实体权限或开启「全平台接入」即可访问。" />
+            </Space>
+          ),
           children: (
             <>
-              <Alert
-                type="info"
-                showIcon
-                style={{ marginBottom: 8 }}
-                message="这类接口的权限实体在运行时由 entityName 参数决定，授予对应实体权限或开启「全平台接入」即可访问。"
-              />
               <Table<ApiCapabilityRoute>
                 rowKey={(r) => `${r.method}-${r.path}`}
                 size="small"
@@ -471,15 +471,16 @@ export default function ApiUserEdit() {
 
   return (
     <div>
-      <Card title={isEdit ? '编辑 API 用户' : '新建 API 用户'} size="small" style={{ marginBottom: 16 }}>
-        {!isEdit && (
-          <Alert
-            type="info"
-            showIcon
-            message="保存后将生成 Token，仅显示一次，请妥善保存。"
-            style={{ marginBottom: 16 }}
-          />
+      <Card
+        title={(
+          <Space size={4}>
+            {isEdit ? '编辑 API 用户' : '新建 API 用户'}
+            <HelpTip title="保存后将生成 Token，仅显示一次，请妥善保存。" />
+          </Space>
         )}
+        size="small"
+        style={{ marginBottom: 16 }}
+      >
         {isEdit && tokenPrefix && (
           <Alert
             type="info"
@@ -517,15 +518,23 @@ export default function ApiUserEdit() {
         </Form>
       </Card>
 
-      <Card title="接入能力" size="small" style={{ marginBottom: 16 }}>
-        <Alert
-          type="info"
-          showIcon
-          style={{ marginBottom: 16 }}
-          message={`平台能力清单由后端运行时自动发现：${stats.controllers} 个控制器 / ${stats.routes} 个接口 / ${stats.entities} 个能力模块 / ${stats.actions} 类操作`}
-          description="后续新增功能上线后会自动出现在这份清单里，无需手工维护；开启「全平台接入」时更是无需重新配置即自动开放。"
-        />
-
+      <Card
+        title={(
+          <Space size={4}>
+            接入能力
+            <HelpTip
+              title={(
+                <div>
+                  <div>平台能力清单由后端运行时自动发现：{stats.controllers} 个控制器 / {stats.routes} 个接口 / {stats.entities} 个能力模块 / {stats.actions} 类操作；后续新增功能上线后会自动出现在清单里。</div>
+                  <div style={{ marginTop: 6 }}>调用时在请求头携带 X-API-Token: &lt;Token&gt;，即可访问 {capabilities.globalPrefix}/ 下已授权的接口，权限与数据范围实时生效。</div>
+                </div>
+              )}
+            />
+          </Space>
+        )}
+        size="small"
+        style={{ marginBottom: 16 }}
+      >
         <div
           style={{
             marginBottom: 16,
@@ -636,13 +645,6 @@ export default function ApiUserEdit() {
           <Collapse ghost items={extraRoutePanels} style={{ marginTop: 8 }} />
         )}
 
-        <Alert
-          type="success"
-          showIcon
-          style={{ marginTop: 12 }}
-          message="调用方式"
-          description={`在请求头携带 X-API-Token: <Token>，即可访问 ${capabilities.globalPrefix}/ 下已授权的接口。权限与数据范围按此处的配置实时生效。`}
-        />
       </Card>
 
       <div style={{ textAlign: 'right', marginTop: 16 }}>
@@ -687,7 +689,7 @@ export default function ApiUserEdit() {
           value={createdToken ?? ''}
           readOnly
           autoSize={{ minRows: 3 }}
-          style={{ marginTop: 8, fontFamily: 'monospace', fontSize: 12 }}
+          style={{ marginTop: 8, fontFamily: 'inherit', fontSize: 12 }}
         />
       </Modal>
     </div>

@@ -3,6 +3,9 @@ import { PrismaService } from '../../prisma/prisma.service';
 import { ApprovalService } from '../approval/approval.service';
 import { HrmsManagementService } from '../hrms/hrms-management.service';
 import { HrmsAttendanceService } from '../hrms/hrms-attendance.service';
+import { calculateFirstLastCheckSeconds } from '../hrms/hrms-work-hours';
+import type { WorkHoursCalculationMode } from '../hrms/dto';
+import dayjs from 'dayjs';
 import { AuthenticatedUser } from '../../common/decorators/current-user.decorator';
 import { fromJsonString, formatPersonName } from '../../common/utils';
 
@@ -193,11 +196,42 @@ export class WorkbenchService {
   // ─────────────────────────── 待办 ───────────────────────────
 
   async todos(user: AuthenticatedUser, limit = 6) {
-    const [tickets, approvals] = await Promise.all([
+    const [tickets, approvals, projectTasks] = await Promise.all([
       this.myTickets(user, limit),
       this.myPendingApprovals(user, limit),
+      this.myProjectTasks(user.id, limit),
     ]);
-    return { tickets, approvals };
+    return { tickets, approvals, projectTasks };
+  }
+
+  /** 项目任务（运营管理 → 项目与合同 → 任务）：指派给我且未完成的任务 */
+  private async myProjectTasks(userId: string, limit: number) {
+    try {
+      const rows = await this.prisma.projectTask.findMany({
+        where: { assigneeId: userId, status: { in: ['todo', 'in_progress', 'review'] } },
+        orderBy: [{ dueDate: 'asc' }, { createdAt: 'desc' }],
+        take: 200,
+        include: { project: { select: { id: true, name: true, code: true } } },
+      });
+      const now = Date.now();
+      const items = rows.map((row) => {
+        const overdue = Boolean(row.dueDate && row.dueDate.getTime() < now);
+        return {
+          id: row.id,
+          projectId: row.projectId,
+          projectName: row.project?.name ?? '未命名项目',
+          projectCode: row.project?.code ?? '',
+          title: row.title,
+          status: row.status,
+          priority: row.priority,
+          dueDate: row.dueDate ? row.dueDate.toISOString() : null,
+          overdue,
+        };
+      });
+      return { total: rows.length, overdue: items.filter((item) => item.overdue).length, items: items.slice(0, limit) };
+    } catch {
+      return { total: 0, overdue: 0, items: [] as Array<Record<string, unknown>> };
+    }
   }
 
   private async myTickets(user: AuthenticatedUser, limit: number) {
@@ -284,7 +318,15 @@ export class WorkbenchService {
       this.profile(user),
     ]);
 
-    const self = await this.selfAttendance(user, employee?.id ?? null, start, end, dayStart);
+    const { mode: workHoursMode } = await this.attendanceService.getWorkHoursCalculationMode();
+    const self = await this.selfAttendance(
+      user,
+      employee?.id ?? null,
+      start,
+      end,
+      dayStart,
+      workHoursMode,
+    );
 
     const wanted = query.scope === 'department' ? 'department' : 'self';
     const canSwitch = profile.canViewDepartmentAttendance;
@@ -299,7 +341,14 @@ export class WorkbenchService {
     if (!targetDepartmentId) {
       return { month, scope: 'self' as const, canSwitch, self, departments: profile.departments, department: null };
     }
-    const department = await this.departmentAttendance(targetDepartmentId, month, start, end, dayStart);
+    const department = await this.departmentAttendance(
+      targetDepartmentId,
+      month,
+      start,
+      end,
+      dayStart,
+      workHoursMode,
+    );
     return { month, scope: 'department' as const, canSwitch, self, departments: profile.departments, department };
   }
 
@@ -324,6 +373,7 @@ export class WorkbenchService {
     monthStart: Date,
     monthEnd: Date,
     dayStart: Date,
+    workHoursMode: WorkHoursCalculationMode,
   ) {
     const employeeFilter = employeeId
       ? { OR: [{ employeeId }, { userId: user.id }] }
@@ -337,6 +387,7 @@ export class WorkbenchService {
           checkInAt: true,
           checkOutAt: true,
           status: true,
+          statusStartedAt: true,
           durationSeconds: true,
           excludedSeconds: true,
           attendanceStatus: true,
@@ -348,6 +399,8 @@ export class WorkbenchService {
           id: true,
           checkInAt: true,
           checkOutAt: true,
+          status: true,
+          statusStartedAt: true,
           durationSeconds: true,
           excludedSeconds: true,
           attendanceStatus: true,
@@ -366,8 +419,30 @@ export class WorkbenchService {
     ]);
 
     const openSession = todaySessions.find((item) => !item.checkOutAt) ?? null;
-    const todayMinutes = todaySessions.reduce((sum, item) => sum + this.sessionMinutes(item), 0);
-    const monthMinutes = monthSessions.reduce((sum, item) => sum + this.sessionMinutes(item), 0);
+    const now = new Date();
+    const dayEnd = new Date(dayStart.getTime() + 86_400_000);
+    const todayMinutes =
+      workHoursMode === 'first_last_check'
+        ? Math.round(
+            calculateFirstLastCheckSeconds(
+              todaySessions,
+              dayStart.getTime(),
+              dayEnd.getTime(),
+              now.getTime(),
+            ) / 60,
+          )
+        : todaySessions.reduce((sum, item) => sum + this.sessionMinutes(item), 0);
+    const monthMinutes =
+      workHoursMode === 'first_last_check'
+        ? Math.round(
+            calculateFirstLastCheckSeconds(
+              monthSessions,
+              monthStart.getTime(),
+              monthEnd.getTime(),
+              now.getTime(),
+            ) / 60,
+          )
+        : monthSessions.reduce((sum, item) => sum + this.sessionMinutes(item), 0);
     const expectedMinutes = schedules.reduce(
       (sum, item) => sum + (item.expectedMinutes || item.scheduledMinutes || 0),
       0,
@@ -388,7 +463,8 @@ export class WorkbenchService {
       today: {
         checkedIn: Boolean(openSession || todaySessions.length),
         online: Boolean(openSession),
-        checkInAt: todaySessions[0]?.checkInAt ?? null,
+        // todaySessions 按签到时间倒序：首条是最新一次签到，末条才是当天首次打卡
+        checkInAt: todaySessions[todaySessions.length - 1]?.checkInAt ?? null,
         checkOutAt: openSession ? null : todaySessions[0]?.checkOutAt ?? null,
         status: openSession?.status ?? (todaySessions.length ? 'offline' : 'not_checked_in'),
         todayMinutes,
@@ -413,6 +489,7 @@ export class WorkbenchService {
     monthStart: Date,
     monthEnd: Date,
     dayStart: Date,
+    workHoursMode: WorkHoursCalculationMode,
   ) {
     const department = await this.prisma.hrmsDepartment.findUnique({
       where: { id: departmentId },
@@ -451,6 +528,8 @@ export class WorkbenchService {
           employeeId: true,
           checkInAt: true,
           checkOutAt: true,
+          status: true,
+          statusStartedAt: true,
           durationSeconds: true,
           excludedSeconds: true,
           attendanceStatus: true,
@@ -466,16 +545,40 @@ export class WorkbenchService {
       }),
       this.prisma.hrmsAttendanceSession.findMany({
         where: { employeeId: { in: employeeIds }, checkInAt: { gte: dayStart } },
-        select: { employeeId: true, checkOutAt: true, checkInAt: true, status: true },
+        select: {
+          employeeId: true,
+          checkOutAt: true,
+          checkInAt: true,
+          status: true,
+          statusStartedAt: true,
+          durationSeconds: true,
+          excludedSeconds: true,
+        },
       }),
     ]);
 
     const minutesMap = new Map<string, number>();
+    const sessionsByEmployee = new Map<
+      string,
+      Array<{
+        checkInAt: Date;
+        checkOutAt: Date | null;
+        status: string | null;
+        statusStartedAt: Date | null;
+        excludedSeconds: number;
+        durationSeconds?: number | null;
+      }>
+    >();
     const lateDayMap = new Map<string, Set<string>>();
     const dayMap = new Map<string, Set<string>>();
     for (const session of sessions) {
       const key = session.employeeId as string;
-      minutesMap.set(key, (minutesMap.get(key) ?? 0) + this.sessionMinutes(session));
+      if (workHoursMode !== 'first_last_check') {
+        minutesMap.set(key, (minutesMap.get(key) ?? 0) + this.sessionMinutes(session));
+      }
+      const list = sessionsByEmployee.get(key) ?? [];
+      list.push(session);
+      sessionsByEmployee.set(key, list);
       const day = dateKey(session.checkInAt);
       if (day) {
         if (!dayMap.has(key)) dayMap.set(key, new Set());
@@ -484,6 +587,22 @@ export class WorkbenchService {
           if (!lateDayMap.has(key)) lateDayMap.set(key, new Set());
           lateDayMap.get(key)!.add(day);
         }
+      }
+    }
+    if (workHoursMode === 'first_last_check') {
+      const reference = Date.now();
+      for (const [key, list] of sessionsByEmployee) {
+        minutesMap.set(
+          key,
+          Math.round(
+            calculateFirstLastCheckSeconds(
+              list,
+              monthStart.getTime(),
+              monthEnd.getTime(),
+              reference,
+            ) / 60,
+          ),
+        );
       }
     }
     const expectedMap = new Map<string, number>();
@@ -500,7 +619,10 @@ export class WorkbenchService {
         scheduledDayMap.get(key)!.add(day);
       }
     }
-    const todayMap = new Map<string, { online: boolean; checkedIn: boolean; status: string }>();
+    const todayMap = new Map<
+      string,
+      { online: boolean; checkedIn: boolean; status: string; sessions: typeof todaySessions }
+    >();
     for (const session of todaySessions) {
       const key = session.employeeId as string;
       const previous = todayMap.get(key);
@@ -508,7 +630,25 @@ export class WorkbenchService {
         checkedIn: true,
         online: Boolean(previous?.online) || !session.checkOutAt,
         status: session.checkOutAt ? previous?.status ?? 'offline' : session.status,
+        sessions: [...(previous?.sessions ?? []), session],
       });
+    }
+    const todayMinutesMap = new Map<string, number>();
+    const todayEnd = new Date(dayStart.getTime() + 86_400_000);
+    for (const [key, item] of todayMap) {
+      todayMinutesMap.set(
+        key,
+        workHoursMode === 'first_last_check'
+          ? Math.round(
+              calculateFirstLastCheckSeconds(
+                item.sessions,
+                dayStart.getTime(),
+                todayEnd.getTime(),
+                Date.now(),
+              ) / 60,
+            )
+          : item.sessions.reduce((sum, session) => sum + this.sessionMinutes(session), 0),
+      );
     }
 
     let totalActual = 0;
@@ -532,7 +672,7 @@ export class WorkbenchService {
         avatar: employee.user?.avatar ?? null,
         employeeNo: employee.employeeNo ?? '',
         todayStatus: today?.online ? 'online' : today?.checkedIn ? 'offline' : 'not_checked_in',
-        todayMinutes: 0,
+        todayMinutes: todayMinutesMap.get(employee.id) ?? 0,
         actualMinutes: actual,
         expectedMinutes: expected,
         attendanceDays: dayMap.get(employee.id)?.size ?? 0,
@@ -720,15 +860,6 @@ export class WorkbenchService {
 
   // ─────────────────────────── 我的考勤 / 排班 / 薪酬（原员工门户内容） ───────────────────────────
 
-  /** 本周一 00:00（东八区） */
-  private weekStart(): Date {
-    const today = todayStart();
-    const shifted = new Date(today.getTime() + TZ_OFFSET_MINUTES * 60_000);
-    const weekday = shifted.getUTCDay(); // 0=周日
-    const offset = (weekday + 6) % 7; // 周一为 0
-    return new Date(today.getTime() - offset * 86_400_000);
-  }
-
   /**
    * 工作台「我的工作」聚合：员工档案、今日打卡、本周班表、请假记录与额度、当月工资、最近绩效。
    * 原员工门户（/employee）的内容在这里统一输出，首页不再需要单独门户。
@@ -756,6 +887,7 @@ export class WorkbenchService {
       settings: {
         companyName: settings.companyName,
         requireLocation: settings.requireLocation,
+        requireClockImage: settings.requireClockImage !== false,
         radius: settings.radius,
         graceMinutes: settings.graceMinutes,
       },
@@ -763,8 +895,9 @@ export class WorkbenchService {
     if (!employee) return base;
 
     const dayStart = todayStart();
-    const weekFrom = this.weekStart();
-    const weekTo = new Date(weekFrom.getTime() + 7 * 86_400_000 - 1);
+    // 「我的班表」始终展示今天及未来 7 天（共 8 天），不再按自然周截断
+    const weekFrom = dayStart;
+    const weekTo = new Date(weekFrom.getTime() + 8 * 86_400_000 - 1);
     const now = tzNow();
     const month = `${now.getUTCFullYear()}-${pad(now.getUTCMonth() + 1)}`;
 
@@ -790,7 +923,7 @@ export class WorkbenchService {
         this.prisma.hrmsLeaveType.findMany({
           orderBy: [{ sortOrder: 'asc' }, { createdAt: 'asc' }],
         }),
-        this.prisma.hrmsPayroll.findFirst({ where: { employeeId: employee.id, month } }),
+        this.prisma.hrmsPayroll.findFirst({ where: { employeeId: employee.id, month, status: 'confirmed' } }),
         this.prisma.hrmsPerformance.findFirst({
           where: { employeeId: employee.id },
           orderBy: { month: 'desc' },
@@ -798,7 +931,19 @@ export class WorkbenchService {
       ]);
 
     const openSession = todaySessions.find((item) => !item.checkOutAt) ?? null;
-    const todayMinutes = todaySessions.reduce((sum, item) => sum + this.sessionMinutes(item), 0);
+    const { mode: workHoursMode } = await this.attendanceService.getWorkHoursCalculationMode();
+    const nowMs = Date.now();
+    const todayMinutes =
+      workHoursMode === 'first_last_check'
+        ? Math.round(
+            calculateFirstLastCheckSeconds(
+              todaySessions,
+              dayStart.getTime(),
+              dayStart.getTime() + 86_400_000,
+              nowMs,
+            ) / 60,
+          )
+        : todaySessions.reduce((sum, item) => sum + this.sessionMinutes(item), 0);
     const todayKey = dateKey(dayStart);
     const todaySchedule =
       weekSchedules.find((item) => dateKey(item.workDate) === todayKey) ?? null;
@@ -846,7 +991,7 @@ export class WorkbenchService {
         minutes: todayMinutes,
         leaveName: todayLeave?.typeName || null,
         // 打卡截图：系统签到不采集照片，前端据此提示「补传截图」
-        hasCheckInImage: Boolean(todaySessions[0]?.checkInImage),
+        hasCheckInImage: todaySessions.some((item) => Boolean(item.checkInImage)),
         hasCheckOutImage: Boolean(
           openSession ? null : todaySessions[todaySessions.length - 1]?.checkOutImage,
         ),
@@ -973,6 +1118,7 @@ export class WorkbenchService {
     const scope = employee
       ? { OR: [{ userId: user.id }, { employeeId: employee.id }] }
       : { userId: user.id };
+    const { mode: workHoursMode } = await this.attendanceService.getWorkHoursCalculationMode();
     const [sessions, schedules, leaves] = await Promise.all([
       this.prisma.hrmsAttendanceSession.findMany({
         where: { AND: [scope, { checkInAt: { gte: start, lte: end } }] },
@@ -997,9 +1143,11 @@ export class WorkbenchService {
     ]);
 
     const days = new Map<string, Record<string, any>>();
+    const sessionsByDay = new Map<string, typeof sessions>();
     for (const session of sessions) {
       const key = dateKey(session.checkInAt) as string;
       if (!key) continue;
+      sessionsByDay.set(key, [...(sessionsByDay.get(key) ?? []), session]);
       const entry = days.get(key) ?? {
         date: key,
         checkInAt: session.checkInAt,
@@ -1022,12 +1170,31 @@ export class WorkbenchService {
         entry.status = session.attendanceStatus;
         entry.source = session.source;
       }
-      entry.minutes += this.sessionMinutes(session);
+      if (workHoursMode !== 'first_last_check') {
+        entry.minutes += this.sessionMinutes(session);
+      }
       entry.checkOutSessionId = session.id;
       if (session.checkOutAt && (!entry.checkOutAt || session.checkOutAt > entry.checkOutAt)) {
         entry.checkOutAt = session.checkOutAt;
       }
       days.set(key, entry);
+    }
+
+    if (workHoursMode === 'first_last_check') {
+      const referenceMs = Date.now();
+      for (const [key, entry] of days) {
+        const daySessions = sessionsByDay.get(key) ?? [];
+        if (!daySessions.length) continue;
+        const dayStartMs = new Date(`${key}T00:00:00+08:00`).getTime();
+        entry.minutes = Math.round(
+          calculateFirstLastCheckSeconds(
+            daySessions,
+            dayStartMs,
+            dayStartMs + 86_400_000,
+            referenceMs,
+          ) / 60,
+        );
+      }
     }
 
     const scheduleByDate = new Map(

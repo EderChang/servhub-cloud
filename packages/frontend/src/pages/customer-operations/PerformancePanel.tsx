@@ -30,6 +30,7 @@ import {
   type PerformanceSettlement,
 } from '../../api';
 import { useAuthStore } from '../../stores/auth';
+import BoardEmbed from './BoardEmbed';
 import HrmsRulesCard from './HrmsRulesCard';
 
 const metricLabels: Record<PerformanceMetricKey, string> = {
@@ -37,9 +38,12 @@ const metricLabels: Record<PerformanceMetricKey, string> = {
   quality_avg_score: '质检平均分',
   resolved_tickets: '已解决工单数',
   avg_response_mins: '平均响应时长（分钟）',
-  satisfaction_rate: '客服满意度（%）',
+  satisfaction_rate: '客户满意度（%）',
   attendance_rate: '出勤率（%）',
   work_hours: '实际工时（小时）',
+  task_on_time_rate: '任务按时完成率（%）',
+  milestone_on_time_rate: '里程碑按时完成率（%）',
+  logged_hours: '当月登记工时（小时）',
 };
 
 const statusLabels = {
@@ -179,7 +183,7 @@ export default function PerformancePanel() {
 
   const planOptions = useMemo(
     () => [
-      { value: '', label: '全局规则（适用所有客服）' },
+      { value: '', label: '全局规则（适用所有成员）' },
       ...plans.map((plan) => ({ value: plan.id, label: plan.teamName ? `${plan.name}（${plan.teamName}）` : `${plan.name}（默认方案）` })),
     ],
     [plans],
@@ -212,17 +216,17 @@ export default function PerformancePanel() {
   };
 
   return (
-    <Space direction="vertical" size={16} style={{ width: '100%' }}>
-      <Card size="small">
-        <Space wrap>
+    <div className="ops-page ops-vi">
+      <Card size="small" className="ops-brandbar">
+        <div className="ops-toolbar">
           <DatePicker picker="month" value={period} onChange={(value) => value && setPeriod(value)} allowClear={false} />
           <Button icon={<ReloadOutlined />} loading={loading} onClick={() => void load()}>刷新</Button>
           {canCreate && <Button type="primary" icon={<CalculatorOutlined />} onClick={openGenerate}>计算本月绩效</Button>}
           {canCreate && <Button icon={<PlusOutlined />} onClick={() => openPlan()}>新增绩效方案</Button>}
           {canCreate && <Button icon={<PlusOutlined />} onClick={() => openRule()}>新增扣分规则</Button>}
-          <Typography.Text type="secondary">支持按团队配置绩效方案（金额 + 专属规则）；质检指标直接读取质检考核系统。</Typography.Text>
-        </Space>
+        </div>
       </Card>
+      <Space direction="vertical" size={16} style={{ width: '100%' }}>
 
       <HrmsRulesCard />
 
@@ -265,7 +269,7 @@ export default function PerformancePanel() {
         />
       </Card>
 
-      <Card title="团队绩效方案" extra={<Typography.Text type="secondary">计算时按客服所属团队自动匹配：团队专属方案 → 默认方案 → 统一金额</Typography.Text>}>
+      <Card title="团队绩效方案" extra={<Typography.Text type="secondary">计算时按成员所属团队自动匹配：团队专属方案 → 默认方案 → 统一金额</Typography.Text>}>
         <Table<PerformancePlan>
           rowKey="id"
           loading={loading}
@@ -306,11 +310,13 @@ export default function PerformancePanel() {
           dataSource={settlements}
           scroll={{ x: 1150 }}
           columns={[
-            { title: '客服', dataIndex: 'agentName', width: 140, fixed: 'left' },
+            { title: '成员', dataIndex: 'agentName', width: 140, fixed: 'left' },
             { title: '团队', dataIndex: 'teamName', width: 100, render: (value: string) => value || '-' },
             { title: '绩效方案', dataIndex: 'planName', width: 140, render: (value: string) => value || '-' },
-            { title: '质检通过率', width: 120, render: (_, row) => `${row.metrics.quality_pass_rate ?? 0}%` },
-            { title: '平均响应', width: 110, render: (_, row) => `${row.metrics.avg_response_mins ?? 0} 分钟` },
+            { title: '质检通过率', width: 100, render: (_, row) => `${row.metrics.quality_pass_rate ?? 0}%` },
+            { title: '任务按时率', width: 100, render: (_, row) => (row.metrics.task_on_time_rate === undefined ? '-' : `${row.metrics.task_on_time_rate}%`) },
+            { title: '登记工时', width: 90, render: (_, row) => (row.metrics.logged_hours === undefined ? '-' : `${row.metrics.logged_hours}h`) },
+            { title: '平均响应', width: 100, render: (_, row) => `${row.metrics.avg_response_mins ?? 0} 分钟` },
             { title: '满意度', width: 100, render: (_, row) => `${row.metrics.satisfaction_rate ?? 0}%` },
             { title: '出勤率', width: 100, render: (_, row) => `${row.metrics.attendance_rate ?? 0}%` },
             { title: '扣分', dataIndex: 'deductionPoints', width: 90, render: (value) => <Tag color={value > 0 ? 'warning' : 'success'}>{value}</Tag> },
@@ -333,11 +339,11 @@ export default function PerformancePanel() {
         />
       </Card>
 
-      <Modal title={editingRule ? '编辑绩效规则' : '新增绩效规则'} open={ruleOpen} onCancel={() => setRuleOpen(false)} onOk={() => void saveRule()} width={700} forceRender>
+      <Modal wrapClassName="ops-vi" title={editingRule ? '编辑绩效规则' : '新增绩效规则'} open={ruleOpen} onCancel={() => setRuleOpen(false)} onOk={() => void saveRule()} width={700} forceRender>
         <Form form={ruleForm} layout="vertical">
           <Row gutter={16}>
             <Col span={12}><Form.Item name="name" label="规则名称" rules={[{ required: true }]}><Input maxLength={160} /></Form.Item></Col>
-            <Col span={12}><Form.Item name="planId" label="所属方案" tooltip="留空为全局规则，适用所有客服"><Select allowClear showSearch optionFilterProp="label" options={planOptions} /></Form.Item></Col>
+            <Col span={12}><Form.Item name="planId" label="所属方案" tooltip="留空为全局规则，适用所有成员"><Select allowClear showSearch optionFilterProp="label" options={planOptions} /></Form.Item></Col>
             <Col span={12}><Form.Item name="metricKey" label="计算指标" rules={[{ required: true }]}><Select options={Object.entries(metricLabels).map(([value, label]) => ({ value, label }))} /></Form.Item></Col>
             <Col span={8}><Form.Item name="comparator" label="达标条件" rules={[{ required: true }]}><Select options={[{ value: 'gte', label: '指标 ≥ 目标' }, { value: 'lte', label: '指标 ≤ 目标' }]} /></Form.Item></Col>
             <Col span={8}><Form.Item name="targetValue" label="目标值" rules={[{ required: true }]}><InputNumber style={{ width: '100%' }} /></Form.Item></Col>
@@ -352,7 +358,7 @@ export default function PerformancePanel() {
         </Form>
       </Modal>
 
-      <Modal title={editingPlan ? '编辑绩效方案' : '新增绩效方案'} open={planOpen} onCancel={() => setPlanOpen(false)} onOk={() => void savePlan()} width={640} forceRender>
+      <Modal wrapClassName="ops-vi" title={editingPlan ? '编辑绩效方案' : '新增绩效方案'} open={planOpen} onCancel={() => setPlanOpen(false)} onOk={() => void savePlan()} width={640} forceRender>
         <Form form={planForm} layout="vertical">
           <Row gutter={16}>
             <Col span={12}><Form.Item name="name" label="方案名称" rules={[{ required: true }]}><Input maxLength={160} /></Form.Item></Col>
@@ -367,10 +373,10 @@ export default function PerformancePanel() {
         </Form>
       </Modal>
 
-      <Modal title="计算客服绩效" open={generateOpen} onCancel={() => setGenerateOpen(false)} onOk={() => void generate()} forceRender>
+      <Modal wrapClassName="ops-vi" title="计算成员绩效" open={generateOpen} onCancel={() => setGenerateOpen(false)} onOk={() => void generate()} forceRender>
         <Form form={generateForm} layout="vertical">
           <Form.Item name="period" label="结算月份" rules={[{ required: true }]}><DatePicker picker="month" style={{ width: '100%' }} /></Form.Item>
-          <Form.Item name="useTeamPlans" label="按团队绩效方案计算" valuePropName="checked" tooltip="开启后按客服所属团队自动匹配绩效方案（团队专属方案 → 默认方案 → 统一金额）">
+          <Form.Item name="useTeamPlans" label="按团队绩效方案计算" valuePropName="checked" tooltip="开启后按成员所属团队自动匹配绩效方案（团队专属方案 → 默认方案 → 统一金额）">
             <Switch />
           </Form.Item>
           <Form.Item noStyle shouldUpdate={(prev, next) => prev.useTeamPlans !== next.useTeamPlans}>
@@ -413,7 +419,10 @@ export default function PerformancePanel() {
               <Descriptions.Item label="奖励金额">¥{detail.bonusAmount.toLocaleString()}</Descriptions.Item>
               <Descriptions.Item label="累计扣分">{detail.deductionPoints}</Descriptions.Item>
               <Descriptions.Item label="累计扣款">¥{detail.deductionAmount.toLocaleString()}</Descriptions.Item>
-              <Descriptions.Item label="应结算金额" span={2}><Typography.Text strong>¥{detail.payableAmount.toLocaleString()}</Typography.Text></Descriptions.Item>
+              <Descriptions.Item label="任务按时完成率">{detail.metrics.task_on_time_rate ?? '-'}%</Descriptions.Item>
+              <Descriptions.Item label="里程碑按时完成率">{detail.metrics.milestone_on_time_rate ?? '-'}%</Descriptions.Item>
+              <Descriptions.Item label="当月登记工时">{detail.metrics.logged_hours ?? '-'} 小时</Descriptions.Item>
+              <Descriptions.Item label="应结算金额"><Typography.Text strong>¥{detail.payableAmount.toLocaleString()}</Typography.Text></Descriptions.Item>
             </Descriptions>
             <Table
               rowKey="ruleId"
@@ -431,6 +440,9 @@ export default function PerformancePanel() {
           </Space>
         )}
       </Drawer>
-    </Space>
+
+      <BoardEmbed section="performance" title="绩效与结算看板" />
+      </Space>
+    </div>
   );
 }

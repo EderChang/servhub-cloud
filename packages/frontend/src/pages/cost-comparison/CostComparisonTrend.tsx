@@ -24,14 +24,14 @@ import {
 import { useAuthStore } from '../../stores/auth';
 import ServhubSelect from '../../components/ServhubSelect';
 
-const { Title, Paragraph, Text } = Typography;
+const { Text } = Typography;
 
 type CompareRow = CostComparisonCompareResult['rows'][number] & { key: string };
 
 function displayValue(metric: string, value: number | string | null) {
   if (value === null || value === undefined) return <Text type="secondary">—</Text>;
   if (typeof value === 'string') return value;
-  if (metric === '客服总人数') return value.toLocaleString('zh-CN');
+  if (metric === '人员总数') return value.toLocaleString('zh-CN');
   return `¥ ${value.toLocaleString('zh-CN', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
 }
 
@@ -48,7 +48,7 @@ export default function CostComparisonTrend() {
 
   useEffect(() => {
     let active = true;
-    costComparisonApi.listAvailableMonths()
+    void costComparisonApi.listAvailableMonths()
       .then((items) => {
         if (!active) return;
         setMonths(items);
@@ -66,7 +66,7 @@ export default function CostComparisonTrend() {
       return;
     }
     setComparing(true);
-    costComparisonApi.compare(selected)
+    void costComparisonApi.compare(selected)
       .then(setData)
       .finally(() => setComparing(false));
   }, [selected, setSearchParams]);
@@ -111,7 +111,7 @@ export default function CostComparisonTrend() {
     const url = window.URL.createObjectURL(blob);
     const link = document.createElement('a');
     link.href = url;
-    link.download = `客服成本月份对比_${selected.join('_')}.xlsx`;
+    link.download = `人员成本月份对比_${selected.join('_')}.xlsx`;
     document.body.appendChild(link);
     link.click();
     link.remove();
@@ -126,11 +126,7 @@ export default function CostComparisonTrend() {
   return (
     <div style={{ padding: '4px 2px 24px' }}>
       <Space direction="vertical" size={16} style={{ width: '100%' }}>
-        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', gap: 16, flexWrap: 'wrap' }}>
-          <div>
-            <Title level={3} style={{ margin: 0 }}>月份成本对比</Title>
-            <Paragraph type="secondary" style={{ margin: '6px 0 0' }}>每个月份取最近保存的一条测算记录进行横向比较。</Paragraph>
-          </div>
+        <div style={{ display: 'flex', alignItems: 'center', gap: 16, flexWrap: 'wrap' }}>
           <Button icon={<ArrowLeftOutlined />} onClick={() => navigate('/cost-comparison')}>返回成本测算中心</Button>
         </div>
 

@@ -364,14 +364,14 @@ export class CostComparisonService {
       minimumFractionDigits: 0,
       maximumFractionDigits: 2,
     });
-    const overview = `本次采用全量方案对比模式，按 ${headcount} 名客服测算。自营方案人均月成本 ${selfOperated.perCapita.toLocaleString('zh-CN')} 元、团队月成本 ${selfOperated.monthlyTotal.toLocaleString('zh-CN')} 元、团队年成本 ${selfOperated.annualTotal.toLocaleString('zh-CN')} 元；外包方案人均月成本 ${outsourced.perCapita.toLocaleString('zh-CN')} 元、团队月成本 ${outsourced.monthlyTotal.toLocaleString('zh-CN')} 元、团队年成本 ${outsourced.annualTotal.toLocaleString('zh-CN')} 元。`;
+    const overview = `本次采用全量方案对比模式，按 ${headcount} 名成员测算。自营方案人均月成本 ${selfOperated.perCapita.toLocaleString('zh-CN')} 元、团队月成本 ${selfOperated.monthlyTotal.toLocaleString('zh-CN')} 元、团队年成本 ${selfOperated.annualTotal.toLocaleString('zh-CN')} 元；外包方案人均月成本 ${outsourced.perCapita.toLocaleString('zh-CN')} 元、团队月成本 ${outsourced.monthlyTotal.toLocaleString('zh-CN')} 元、团队年成本 ${outsourced.annualTotal.toLocaleString('zh-CN')} 元。`;
     if (Math.abs(diffRate) <= 0.01) {
       return `${overview} 两种方案成本差异在 1% 以内，整体成本接近，建议结合业务稳定性、管理可控性、服务质量和人员弹性综合决策。`;
     }
     if (diffRate > 0) {
-      return `${overview} 自营客服人均月成本比外包高 ${percent}%，团队每月预计多支出 ${monthly} 元、全年预计多支出 ${annual} 元。单看成本外包更低；最终仍建议结合业务稳定性、服务质量、数据安全和管理可控性评估。`;
+      return `${overview} 自营人员人均月成本比外包高 ${percent}%，团队每月预计多支出 ${monthly} 元、全年预计多支出 ${annual} 元。单看成本外包更低；最终仍建议结合业务稳定性、服务质量、数据安全和管理可控性评估。`;
     }
-    return `${overview} 自营客服人均月成本比外包低 ${percent}%，团队每月预计节省 ${monthly} 元、全年预计节省 ${annual} 元。单看成本自营更低；最终仍建议结合招聘难度、管理能力和业务波动评估。`;
+    return `${overview} 自营人员人均月成本比外包低 ${percent}%，团队每月预计节省 ${monthly} 元、全年预计节省 ${annual} 元。单看成本自营更低；最终仍建议结合招聘难度、管理能力和业务波动评估。`;
   }
 
   private mixedConclusion(
@@ -386,7 +386,7 @@ export class CostComparisonService {
     const describeDifference = (value: number, target: string) => value === 0
       ? `与${target}月成本相同`
       : `比${target}每月${value > 0 ? '多' : '少'}支出 ${Math.abs(value).toLocaleString('zh-CN')} 元`;
-    return `本次采用混合用工配比模式，共 ${summary.totalHeadcount} 名客服：自营 ${summary.selfOperatedHeadcount} 人，占 ${(summary.selfOperatedRate * 100).toFixed(1)}%，人均月成本 ${selfPerCapita.toLocaleString('zh-CN')} 元，自营部分月成本 ${summary.selfMonthlyTotal.toLocaleString('zh-CN')} 元；外包 ${summary.outsourcedHeadcount} 人，占 ${(summary.outsourcedRate * 100).toFixed(1)}%，人均月成本 ${outsourcedPerCapita.toLocaleString('zh-CN')} 元，外包部分月成本 ${summary.outsourcedMonthlyTotal.toLocaleString('zh-CN')} 元。当前组合的混合人均月成本为 ${summary.blendedPerCapita.toLocaleString('zh-CN')} 元，团队月总成本 ${summary.combinedMonthlyTotal.toLocaleString('zh-CN')} 元，团队年总成本 ${summary.combinedAnnualTotal.toLocaleString('zh-CN')} 元。若全部自营，预计月成本 ${fullSelfMonthly.toLocaleString('zh-CN')} 元；若全部外包，预计月成本 ${fullOutsourcedMonthly.toLocaleString('zh-CN')} 元。当前组合${describeDifference(versusSelf, '全自营方案')}，${describeDifference(versusOutsourced, '全外包方案')}。建议结合业务核心岗位保留、峰谷弹性、服务质量和管理可控性确定最终配比。`;
+    return `本次采用混合用工配比模式，共 ${summary.totalHeadcount} 名成员：自营 ${summary.selfOperatedHeadcount} 人，占 ${(summary.selfOperatedRate * 100).toFixed(1)}%，人均月成本 ${selfPerCapita.toLocaleString('zh-CN')} 元，自营部分月成本 ${summary.selfMonthlyTotal.toLocaleString('zh-CN')} 元；外包 ${summary.outsourcedHeadcount} 人，占 ${(summary.outsourcedRate * 100).toFixed(1)}%，人均月成本 ${outsourcedPerCapita.toLocaleString('zh-CN')} 元，外包部分月成本 ${summary.outsourcedMonthlyTotal.toLocaleString('zh-CN')} 元。当前组合的混合人均月成本为 ${summary.blendedPerCapita.toLocaleString('zh-CN')} 元，团队月总成本 ${summary.combinedMonthlyTotal.toLocaleString('zh-CN')} 元，团队年总成本 ${summary.combinedAnnualTotal.toLocaleString('zh-CN')} 元。若全部自营，预计月成本 ${fullSelfMonthly.toLocaleString('zh-CN')} 元；若全部外包，预计月成本 ${fullOutsourcedMonthly.toLocaleString('zh-CN')} 元。当前组合${describeDifference(versusSelf, '全自营方案')}，${describeDifference(versusOutsourced, '全外包方案')}。建议结合业务核心岗位保留、峰谷弹性、服务质量和管理可控性确定最终配比。`;
   }
 
   async runCalc(dto: CreateCostComparisonRunDto, user: AuthenticatedUser) {
@@ -496,7 +496,7 @@ export class CostComparisonService {
     const value = <T>(run: (typeof runs)[number], selector: (item: NonNullable<typeof run>) => T) =>
       run ? selector(run) : null;
     const rows = [
-      { metric: '客服总人数', values: runs.map((run) => value(run, (item) => item.headcount)) },
+      { metric: '人员总数', values: runs.map((run) => value(run, (item) => item.headcount)) },
       { metric: '自营人均月成本', values: runs.map((run) => value(run, (item) => item.selfPerCapita)) },
       { metric: '外包人均月成本', values: runs.map((run) => value(run, (item) => item.outsourcePerCapita)) },
       { metric: '人均差异率', values: runs.map((run) => value(run, (item) => this.percent(item.diffRate))) },
@@ -538,7 +538,7 @@ export class CostComparisonService {
     this.styleSheet(sheet);
     return {
       buffer: Buffer.from(await workbook.xlsx.writeBuffer()),
-      fileName: `客服成本月份对比_${compared.months.join('_')}.xlsx`,
+      fileName: `人员成本月份对比_${compared.months.join('_')}.xlsx`,
     };
   }
 

@@ -24,6 +24,7 @@ import {
   type StorageInfo,
   type StorageMigrationState,
 } from '../../api';
+import HelpTip from '../../components/HelpTip';
 
 const { Text, Paragraph } = Typography;
 
@@ -167,25 +168,15 @@ export default function StorageSettingsPanel() {
         }}
       >
         <div>
-          <Typography.Title level={5} style={{ margin: 0 }}>
+          <Typography.Title level={5} style={{ margin: 0, display: 'inline-flex', alignItems: 'center' }}>
             文件存储
+            <HelpTip title="附件、导出与临时文件的存放目录；数据库目录由容器卷决定，不在此处调整。在下方列表里选择一个可长期保存文件的磁盘，选中后保存即可生效；看不到数据盘时，请运维将数据盘挂载到服务器 /mnt 后刷新本页。" />
           </Typography.Title>
-          <Text type="secondary">
-            附件、导出与临时文件的存放目录；数据库目录由容器卷决定，不在此处调整
-          </Text>
         </div>
         <Button icon={<ReloadOutlined />} onClick={load} loading={loading}>
           刷新
         </Button>
       </div>
-
-      <Alert
-        type="info"
-        showIcon
-        style={{ marginBottom: 16 }}
-        message="在下面的位置里选一个就行，不用填路径"
-        description="列表里都是可以长期保存文件的磁盘。选中后点保存即可生效。看不到你的数据盘时，请让运维把数据盘挂载到服务器的 /mnt（只需一次），刷新本页就会自动出现。"
-      />
 
       <Card size="small" title="当前存储" style={{ marginBottom: 16 }} loading={loading && !info}>
         <Descriptions bordered column={1} size="small">
@@ -336,13 +327,15 @@ export default function StorageSettingsPanel() {
               },
             ]}
           />
-          <Form.Item label="切换时迁移已有文件">
-            <Space size={12}>
-              <Switch checked={migrateFiles} onChange={setMigrateFiles} />
-              <Text type="secondary" style={{ fontSize: 12 }}>
-                复制旧目录内容到新目录（不删除旧文件），完成后才切换；文件多时在后台执行
-              </Text>
-            </Space>
+          <Form.Item
+            label={(
+              <Space size={4}>
+                切换时迁移已有文件
+                <HelpTip title="复制旧目录内容到新目录（不删除旧文件），完成后才切换；文件多时在后台执行。" />
+              </Space>
+            )}
+          >
+            <Switch checked={migrateFiles} onChange={setMigrateFiles} />
           </Form.Item>
           {validated && !validated.ok && (
             <Alert

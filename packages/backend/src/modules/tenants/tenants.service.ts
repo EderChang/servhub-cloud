@@ -14,6 +14,12 @@ import {
 } from '../seeds/seeds.service';
 import * as argon2 from 'argon2';
 import { randomBytes } from 'crypto';
+import { buildUsernameSuggestions } from '../../common/security/username';
+import {
+  isPasswordReused,
+  nextPasswordHistory,
+  validatePasswordPolicy,
+} from '../../common/security/password-policy';
 import {
   CreateTenantDto,
   RESERVED_TENANT_CODES,
@@ -35,7 +41,6 @@ export interface TenantSummary {
   updatedAt: Date;
   subscription: {
     plan: string;
-    seatsLimit: number;
     modules: string[];
     status: string;
     expiresAt: string | null;
@@ -44,9 +49,22 @@ export interface TenantSummary {
 }
 
 function randomPassword(): string {
-  // 12 位、无易混淆字符的随机初始密码；仅创建/重置时明文返回一次
-  const raw = randomBytes(9).toString('base64url');
-  return raw.replace(/[+/=]/g, '').padEnd(12, 'a') || raw;
+  // 12 位、含大小写/数字/特殊字符的随机初始密码；仅创建/重置时明文返回一次
+  const groups = [
+    'ABCDEFGHJKLMNPQRSTUVWXYZ',
+    'abcdefghijkmnopqrstuvwxyz',
+    '23456789',
+    '!@#$%^&*',
+  ];
+  const all = groups.join('');
+  const pick = (set: string) => set[randomBytes(1)[0] % set.length];
+  const chars = groups.map(pick);
+  while (chars.length < 12) chars.push(pick(all));
+  for (let i = chars.length - 1; i > 0; i -= 1) {
+    const j = randomBytes(1)[0] % (i + 1);
+    [chars[i], chars[j]] = [chars[j], chars[i]];
+  }
+  return chars.join('');
 }
 
 @Injectable()
@@ -58,7 +76,7 @@ export class TenantsService {
     private readonly seatPolicy: SeatPolicyService,
   ) {}
 
-  /** 租户列表 + 订阅 + 席位用量。Tenant/TenantSubscription 是平台表，天然不被租户过滤。 */
+  /** 租户列表 + 订阅 + 有效账号数。Tenant/TenantSubscription 是平台表，天然不被租户过滤。 */
   async list(): Promise<TenantSummary[]> {
     const [tenants, subscriptions, seatCounts] = await Promise.all([
       this.prisma.tenant.findMany({ orderBy: { createdAt: 'desc' } }),
@@ -93,7 +111,6 @@ export class TenantsService {
         subscription: sub
           ? {
               plan: sub.plan,
-              seatsLimit: sub.seatsLimit,
               modules: this.parseModules(sub.modules),
               status: sub.status,
               expiresAt: sub.expiresAt ? sub.expiresAt.toISOString() : null,
@@ -135,6 +152,47 @@ export class TenantsService {
     const adminPassword = dto.adminPassword?.trim() || randomPassword();
     const adminEmail =
       dto.adminEmail?.trim() || `${adminUsername}@${code}.tenant.local`;
+    // 多租户下用户名/邮箱全局唯一：提前检查并给出可用名称推荐
+    const [globalUserRows, globalEmail] = await Promise.all([
+      runAsPlatform(() =>
+        this.prisma.user.findMany({
+          where: { username: { startsWith: adminUsername.slice(0, 40) } },
+          select: { username: true },
+        }),
+      ),
+      runAsPlatform(() =>
+        this.prisma.user.findFirst({ where: { email: adminEmail }, select: { id: true } }),
+      ),
+    ]);
+    const nameCheck = buildUsernameSuggestions(
+      adminUsername,
+      globalUserRows.map((row) => row.username),
+    );
+    if (!nameCheck.available) {
+      throw new ConflictException({
+        message: `管理员用户名「${adminUsername}」已被其他账号使用，建议改用「${nameCheck.suggestion}」`,
+        code: 'USERNAME_TAKEN',
+        details: {
+          field: 'adminUsername',
+          suggestion: nameCheck.suggestion,
+          suggestions: nameCheck.suggestions,
+        },
+      });
+    }
+    if (globalEmail) {
+      throw new ConflictException({
+        message: `邮箱「${adminEmail}」已被使用，请更换管理员邮箱`,
+        code: 'EMAIL_TAKEN',
+        details: { field: 'adminEmail' },
+      });
+    }
+    if (dto.adminPassword?.trim()) {
+      const policyError = validatePasswordPolicy(adminPassword, {
+        username: adminUsername,
+        email: adminEmail,
+      });
+      if (policyError) throw new BadRequestException(policyError);
+    }
 
     const tenant = await this.prisma.$transaction(async (tx) => {
       const created = await tx.tenant.create({
@@ -144,7 +202,7 @@ export class TenantsService {
         data: {
           tenantId: created.id,
           plan,
-          seatsLimit: dto.seatsLimit ?? 10,
+          // 账号数量只受实例授权席位限制，租户订阅不再设置/限制席位数
           expiresAt: dto.expiresAt ? new Date(dto.expiresAt) : null,
           status: 'active',
         },
@@ -178,7 +236,6 @@ export class TenantsService {
       createdAt: tenant.createdAt,
       subscription: {
         plan,
-        seatsLimit: dto.seatsLimit ?? 10,
         expiresAt: dto.expiresAt ?? null,
       },
       admin: {
@@ -230,7 +287,7 @@ export class TenantsService {
 
     const data: Record<string, unknown> = {};
     if (dto.plan !== undefined) data.plan = dto.plan;
-    if (dto.seatsLimit !== undefined) data.seatsLimit = dto.seatsLimit;
+    // 账号数量仅由实例授权控制：忽略历史 seatsLimit 入参，不再写入租户订阅
     if (dto.modules !== undefined) data.modules = dto.modules;
     if (dto.status !== undefined) data.status = dto.status;
     if (dto.expiresAt !== undefined) {
@@ -258,7 +315,7 @@ export class TenantsService {
           roles: { some: { role: { name: 'admin' } } },
         },
         orderBy: { createdAt: 'asc' },
-        select: { id: true, username: true },
+        select: { id: true, username: true, email: true, passwordHash: true, passwordHistory: true },
       }),
     );
     if (admins.length === 0) {
@@ -267,13 +324,27 @@ export class TenantsService {
 
     const target = admins[0];
     const password = dto.newPassword?.trim() || randomPassword();
+    if (dto.newPassword?.trim()) {
+      const policyError = validatePasswordPolicy(password, {
+        username: target.username,
+        email: target.email,
+      });
+      if (policyError) throw new BadRequestException(policyError);
+    }
+    if (await isPasswordReused(password, target.passwordHash, target.passwordHistory)) {
+      throw new BadRequestException('新密码不能与当前密码或最近使用过的密码相同');
+    }
     const passwordHash = await argon2.hash(password);
+    const history = nextPasswordHistory(target.passwordHash, target.passwordHistory);
 
     await runAsPlatform(() =>
       this.prisma.user.update({
         where: { id: target.id },
         data: {
           passwordHash,
+          passwordHistory: history,
+          passwordChangedAt: new Date(),
+          mustChangePassword: true,
           status: 'active',
           // 丢失 2FA 设备是重置密码最常见的动因，一并解绑
           twoFactorEnabled: false,
@@ -296,7 +367,7 @@ export class TenantsService {
 
   // ─────────────── 租户详情 / 账号 ───────────────
 
-  /** 租户详情：订阅、席位用量、数据规模、管理员账号。 */
+  /** 租户详情：订阅、数据规模、管理员账号。 */
   async detail(id: string) {
     const tenant = await runAsPlatform(() =>
       this.prisma.tenant.findFirst({ where: { id } }),
@@ -339,7 +410,6 @@ export class TenantsService {
       subscription: subscription
         ? {
             plan: subscription.plan,
-            seatsLimit: subscription.seatsLimit,
             modules: this.parseModules(subscription.modules),
             status: subscription.status,
             expiresAt: subscription.expiresAt?.toISOString() ?? null,
@@ -439,7 +509,7 @@ export class TenantsService {
       }
     }
 
-    // 停用账号恢复为有效账号会重新占用席位，必须先校验上限
+    // 停用账号恢复为有效账号会重新占用授权席位，需校验授权席位上限
     if (status === 'active') {
       await this.seatPolicy.assertCanActivateAccount(id, userId);
     }
@@ -484,7 +554,7 @@ export class TenantsService {
     const roleDefs = [
       { name: 'admin', label: '系统管理员', description: '拥有全部权限', dataScope: 'all', isSystem: true },
       { name: 'manager', label: '主管', description: '管理团队工单', dataScope: 'team', isSystem: true },
-      { name: 'agent', label: '客服', description: '处理分配给自己的工单', dataScope: 'self', isSystem: true },
+      { name: 'agent', label: '成员', description: '处理分配给自己的工单', dataScope: 'self', isSystem: true },
     ];
 
     const roleIdByName = new Map<string, string>();
@@ -530,6 +600,9 @@ export class TenantsService {
         username: input.adminUsername,
         email: input.adminEmail,
         passwordHash,
+        passwordChangedAt: new Date(),
+        // 平台分配的初始口令首次登录必须修改
+        mustChangePassword: true,
         firstName: '管理员',
         lastName: input.name,
         status: 'active',

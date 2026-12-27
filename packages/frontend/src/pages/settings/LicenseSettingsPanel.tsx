@@ -1,10 +1,13 @@
 import { useCallback, useEffect, useState } from 'react';
+import { useNavigate } from 'react-router-dom';
+import SupportContact from '../../components/SupportContact';
 import {
   Alert,
   Button,
   Card,
   Descriptions,
   Divider,
+  Input,
   Space,
   Spin,
   Tag,
@@ -31,6 +34,7 @@ const { Text, Paragraph } = Typography;
 
 const STATUS_TAG_MAP: Record<string, { color: string; label: string }> = {
   active: { color: 'green', label: '已激活' },
+  free: { color: 'blue', label: '开源免费版' },
   expired: { color: 'orange', label: '已过期' },
   revoked: { color: 'red', label: '已撤销' },
   none: { color: 'default', label: '未激活' },
@@ -44,6 +48,7 @@ const CODE_TYPE_LABEL: Record<string, string> = {
   perpetual: '永久授权',
   trial: '试用授权',
   emergency: '应急离线码',
+  free: '开源免费版',
 };
 
 function formatTime(value?: string | null): string {
@@ -54,6 +59,7 @@ function formatTime(value?: string | null): string {
 }
 
 export default function LicenseSettingsPanel() {
+  const navigate = useNavigate();
   const [loading, setLoading] = useState(false);
   const [syncing, setSyncing] = useState(false);
   const [status, setStatus] = useState<LicenseStatus | null>(null);
@@ -61,6 +67,9 @@ export default function LicenseSettingsPanel() {
   const [runtimeError, setRuntimeError] = useState<string | null>(null);
   const [syncMsg, setSyncMsg] = useState<string | null>(null);
   const [revealCode, setRevealCode] = useState(false);
+  const [clientKeyInput, setClientKeyInput] = useState('');
+  const [licenseCodeInput, setLicenseCodeInput] = useState('');
+  const [activating, setActivating] = useState(false);
 
   const load = useCallback(async () => {
     setLoading(true);
@@ -115,6 +124,37 @@ export default function LicenseSettingsPanel() {
     }
   };
 
+  const handleActivateCommercial = async () => {
+    const code = licenseCodeInput.trim();
+    const clientKey = clientKeyInput.trim();
+    if (!clientKeyConfigured && !clientKey) {
+      message.warning('请输入厂商提供的 Client Key');
+      return;
+    }
+    if (!code) {
+      message.warning('请输入商业授权激活码');
+      return;
+    }
+    setActivating(true);
+    try {
+      if (clientKey) {
+        await licenseApi.saveClientKey(clientKey);
+      }
+      await licenseApi.activate(code);
+      message.success('商业授权激活成功：席位上限与 OEM 贴牌已解锁');
+      setLicenseCodeInput('');
+      setClientKeyInput('');
+      setRevealCode(false);
+      await load();
+    } catch (error) {
+      const err = error as { message?: string };
+      message.error(err.message || '激活失败，请检查 Client Key 与激活码');
+      await load();
+    } finally {
+      setActivating(false);
+    }
+  };
+
   const copy = useCallback(
     (text: string, label = '内容') => {
       if (!text) return;
@@ -129,9 +169,14 @@ export default function LicenseSettingsPanel() {
   const statusKey = runtime?.status ?? status?.status ?? 'none';
   const tag = STATUS_TAG_MAP[statusKey] ?? STATUS_TAG_MAP.unknown;
   const codeType = runtime?.codeType ?? status?.codeType;
-  const seatLimit = runtime?.seats.limit ?? status?.seatsLimit ?? 0;
+  const edition = runtime?.edition ?? status?.edition ?? (status?.activated ? 'commercial' : 'free');
+  const isFreeEdition = edition === 'free';
+  const oemAllowed = runtime?.oemAllowed ?? status?.oemAllowed ?? !isFreeEdition;
+  const freeSeatLimit = runtime?.freeSeatLimit ?? status?.freeSeatLimit ?? 10;
+  const seatLimit = isFreeEdition ? freeSeatLimit : (runtime?.seats.limit ?? status?.seatsLimit ?? 0);
   const usedSeats = runtime?.seats.used ?? status?.usedSeats ?? 0;
   const activeAccounts = runtime?.activeAccounts ?? usedSeats;
+  const clientKeyConfigured = runtime?.clientKeyConfigured ?? status?.clientKeyConfigured ?? false;
 
   return (
     <div style={{ maxWidth: 860 }}>
@@ -150,23 +195,104 @@ export default function LicenseSettingsPanel() {
             授权与激活
           </Typography.Title>
           <Text type="secondary">
-            查看当前实例使用的激活码、席位占用与授权服务器运行状态
+            开源免费版（{freeSeatLimit} 个有效账号以内永久免费）与商业授权的激活、席位与 OEM 贴牌状态
           </Text>
         </div>
         <Space>
           <Button icon={<ReloadOutlined />} onClick={load} loading={loading}>
             刷新
           </Button>
-          <Button
-            type="primary"
-            icon={<CloudSyncOutlined />}
-            onClick={handleSync}
-            loading={syncing}
-          >
-            同步云端激活状态
-          </Button>
+          {!isFreeEdition && (
+            <Button
+              type="primary"
+              icon={<CloudSyncOutlined />}
+              onClick={handleSync}
+              loading={syncing}
+            >
+              同步云端激活状态
+            </Button>
+          )}
         </Space>
       </div>
+
+      <SupportContact style={{ marginBottom: 16 }} />
+
+      {isFreeEdition && (
+        <Alert
+          showIcon
+          type="info"
+          style={{ marginBottom: 16 }}
+          message={`当前为开源免费版：${freeSeatLimit} 个有效账号以内永久免费`}
+          description="免费版已包含项目管理、交付工单、人事、人力测算、成本测算、培训与 BI 等全部业务功能，但最多创建 10 个有效账号，且不支持 OEM 贴牌（品牌标题、登录页主副标题、浏览器标签页名称、页脚版权、Logo 等固定为系统默认）。免费版与商业授权版都会定期采集实例、设备与使用者基础信息回传授权服务器，用于授权统计与安全审计；激活商业授权后可提升席位上限并解锁 OEM 贴牌。"
+        />
+      )}
+
+      {isFreeEdition && (
+        <Card
+          size="small"
+          title="激活商业授权"
+          style={{ marginBottom: 16 }}
+          extra={
+            <Text type="secondary" style={{ fontSize: 12 }}>
+              需要厂商提供的 Client Key 与激活码
+            </Text>
+          }
+        >
+          <div style={{ display: 'grid', gap: 12 }}>
+            <div>
+              <Text style={{ display: 'block', marginBottom: 4 }}>Client Key</Text>
+              <Input.Password
+                value={clientKeyInput}
+                onChange={(event) => setClientKeyInput(event.target.value)}
+                placeholder={
+                  clientKeyConfigured
+                    ? '已配置 Client Key，如需更换可重新填写'
+                    : '请粘贴厂商提供的 Client Key'
+                }
+                autoComplete="off"
+                maxLength={512}
+              />
+              <Text type="secondary" style={{ fontSize: 12 }}>
+                {clientKeyConfigured
+                  ? '当前实例已配置可用的 Client Key，可直接填写激活码完成激活。'
+                  : 'Client Key 仅用于向授权服务器证明实例身份，校验指纹通过后加密保存于实例数据目录，不会在界面回显。'}
+              </Text>
+            </div>
+            <div>
+              <Text style={{ display: 'block', marginBottom: 4 }}>激活码</Text>
+              <Input
+                value={licenseCodeInput}
+                onChange={(event) => setLicenseCodeInput(event.target.value)}
+                placeholder="例如：SH-XXXX-XXXX-XXXX-XXXX"
+                style={{ textTransform: 'uppercase', letterSpacing: '0.04em' }}
+                maxLength={100}
+                autoComplete="off"
+                onPressEnter={() => void handleActivateCommercial()}
+              />
+              <Text type="secondary" style={{ fontSize: 12 }}>
+                激活成功后立即生效，无需重启；席位上限与 OEM 贴牌以授权服务器签发结果为准。
+              </Text>
+            </div>
+            <div>
+              <Space>
+                <Button
+                  type="primary"
+                  onClick={() => void handleActivateCommercial()}
+                  loading={activating}
+                >
+                  激活商业授权
+                </Button>
+                <Button
+                  onClick={() => navigate('/activate')}
+                  disabled={activating}
+                >
+                  前往独立激活页
+                </Button>
+              </Space>
+            </div>
+          </div>
+        </Card>
+      )}
 
       {syncMsg && (
         <Alert
@@ -192,10 +318,20 @@ export default function LicenseSettingsPanel() {
       <Spin spinning={loading}>
         <Card size="small" title="授权概况" style={{ marginBottom: 16 }}>
           <Descriptions bordered column={1} size="small">
+            <Descriptions.Item label="当前版本">
+              <Space size={8}>
+                <Tag color={isFreeEdition ? 'blue' : 'green'}>{isFreeEdition ? '开源免费版' : '商业授权'}</Tag>
+                {isFreeEdition && (
+                  <Text type="secondary" style={{ fontSize: 12 }}>
+                    有效账号上限 {freeSeatLimit} 个，不支持 OEM 贴牌
+                  </Text>
+                )}
+              </Space>
+            </Descriptions.Item>
             <Descriptions.Item label="激活状态">
               <Space size={8}>
                 <Tag color={tag.color}>{tag.label}</Tag>
-                {runtime && !runtime.activated && (
+                {runtime && !runtime.activated && !isFreeEdition && (
                   <Text type="secondary" style={{ fontSize: 12 }}>
                     系统当前未激活，新建账号会受席位限制
                   </Text>
@@ -204,6 +340,16 @@ export default function LicenseSettingsPanel() {
             </Descriptions.Item>
             <Descriptions.Item label="授权类型">
               {codeType ? CODE_TYPE_LABEL[codeType] ?? codeType : '—'}
+            </Descriptions.Item>
+            <Descriptions.Item label="OEM 贴牌">
+              <Space size={8}>
+                <Tag color={oemAllowed ? 'green' : 'default'}>{oemAllowed ? '已解锁' : '未解锁'}</Tag>
+                <Text type="secondary" style={{ fontSize: 12 }}>
+                  {oemAllowed
+                    ? '可自定义品牌标题、登录页主副标题、浏览器标签页名称、页脚版权与 Logo'
+                    : '免费版不支持 OEM 贴牌，界面与版权信息固定为系统默认'}
+                </Text>
+              </Space>
             </Descriptions.Item>
             <Descriptions.Item label="激活码">
               {runtime?.licenseCode ? (

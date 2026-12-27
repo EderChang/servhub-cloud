@@ -492,7 +492,7 @@ export default function WorkflowEdit() {
   }, [id, form]);
 
   useEffect(() => {
-    load();
+    void load();
   }, [load]);
 
   const handleSave = async () => {

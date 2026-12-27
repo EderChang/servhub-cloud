@@ -16,6 +16,7 @@ import {
 import { DesktopOutlined, MobileOutlined, ReloadOutlined } from '@ant-design/icons';
 import dayjs from 'dayjs';
 import { sessionsApi, type LoginSession } from '../api';
+import HelpTip from './HelpTip';
 
 const { Text } = Typography;
 
@@ -100,7 +101,7 @@ export default function LoginDevicesCard() {
 
   return (
     <Card
-      title="登录设备"
+      title={<Space size={4}>登录设备<HelpTip title="同一账号可同时在线的设备数受系统设置限制（开源免费版固定 1 台；商业授权可由管理员调整）。发现不认识的设备时，直接下线并修改密码。" /></Space>}
       style={{ marginTop: 16 }}
       extra={
         <Space>
@@ -122,9 +123,6 @@ export default function LoginDevicesCard() {
         </Space>
       }
     >
-      <Text type="secondary" style={{ fontSize: 12 }}>
-        同一账号可在多台设备在线；管理员可设置同时在线设备数上限。发现不认识的设备时，直接下线并修改密码。
-      </Text>
       <Spin spinning={loading} style={{ display: 'block', marginTop: 12 }}>
         {sessions.length === 0 ? (
           <Empty image={Empty.PRESENTED_IMAGE_SIMPLE} description="暂无在线设备" />

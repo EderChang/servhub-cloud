@@ -98,7 +98,7 @@ export class CostComparisonController {
   }
 
   @Get('compare/export')
-  @ApiOperation({ summary: '导出多月份客服成本对比 Excel' })
+  @ApiOperation({ summary: '导出多月份人员成本对比 Excel' })
   @RequirePermissions({ entity: 'CostComparison', action: 'export' })
   async exportCompare(@Query() query: CompareRunsQueryDto, @Res() response: Response) {
     const result = await this.service.exportCompare(query.months);

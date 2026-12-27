@@ -2,6 +2,15 @@ import { currentTenantId } from '../../common/tenant';
 import { BadRequestException, Injectable, Logger } from '@nestjs/common';
 import { PrismaService } from '../../prisma/prisma.service';
 import { fromJsonString, toJsonString } from '../../common/utils';
+import { decryptSecret, encryptSecret } from '../../common/security/secret-crypto';
+import {
+  AI_PROMPT_MAP,
+  AI_PROMPTS,
+  AI_PROMPTS_SETTING_KEY,
+  AI_PROMPT_MAX_LENGTH,
+  AI_PROMPT_MIN_LENGTH,
+  type AiPromptKey,
+} from '../ai/ai-prompts';
 
 /**
  * 培训学院 LLM 智能出题。
@@ -175,56 +184,6 @@ function parseExtraHeaders(value: unknown): Record<string, string> {
 }
 
 
-const SYSTEM_PROMPT = `你是企业培训题库编辑，负责根据给定资料编写可用于员工考核的题目。
-必须只输出一个 JSON 数组，不要输出任何解释文字，不要使用 markdown 代码块。
-数组中每个元素是一个对象，字段如下：
-{
-  "type": "single" | "judge" | "fill",
-  "stem": "题干文本",
-  "options": [{"key":"A","text":"选项内容"}],
-  "answer": "正确答案",
-  "explanation": "答案解析",
-  "difficulty": 1 | 2 | 3,
-  "skillTag": "能力标签"
-}
-硬性规则：
-1. single（单选题）：options 必须恰好 4 项，key 依次为 A/B/C/D，只有一个正确项，answer 必须是 A/B/C/D 之一；干扰项要 plausible，不能明显荒谬。
-2. judge（判断题）：options 为空数组，answer 只能是「对」或「错」，题干陈述必须能明确判断。
-3. fill（填空题）：options 为空数组，题干用 ____ 表示挖空位置，answer 是被挖掉的词或短语（不要带标点）。
-4. 所有题目必须严格基于给定资料，不要编造资料中不存在的事实、数字、流程。
-5. 题干、选项、解析全部使用简体中文，避免与资料重复度过高，不要出现"根据以上资料"之类的措辞。
-6. 不要输出重复或语义等价的题目。`;
-
-/** 实战演练场景编剧提示词：一次生成场景元信息 + 分阶段对话剧本 */
-const SCENARIO_SYSTEM_PROMPT = `你是资深客服培训专家，负责编写「实战演练」情景对话剧本，用于训练一线客服的应对能力。
-必须只输出一个 JSON 对象，不要输出任何解释文字，不要使用 markdown 代码块。对象结构如下：
-{
-  "title": "场景标题（一句话概括客户诉求，20 字以内）",
-  "intro": "场景简介（说明背景、难点与训练目标，60 字以内）",
-  "customerName": "客户称呼，如 王女士",
-  "customerRole": "客户身份，如 老客户 / 首次下单买家",
-  "customerMood": "客户情绪，如 焦急 / 不满 / 犹豫",
-  "skillFocus": ["能力标签1", "能力标签2"],
-  "stages": [
-    {
-      "name": "阶段名称（如：安抚情绪 / 澄清诉求 / 给出方案 / 确认闭环）",
-      "goal": "本阶段客服要达成的目标（15 字以内）",
-      "customer": "客户在本轮说的话，口语化、带情绪，1-3 句，40 字以内",
-      "options": [
-        {"text": "客服可选话术（不超过 60 字）", "score": 9, "feedback": "选择后的专业点评（说明为什么好/不好）"}
-      ]
-    }
-  ]
-}
-硬性规则：
-1. stages 必须按真实客服服务流程递进，覆盖「开场接纳 → 了解问题 → 处理方案 → 确认闭环」，阶段之间不重复。
-2. 每个阶段必须恰好 3 个 options，且分档明确：1 个 8-10 分的最佳话术、1 个 4-6 分的中庸话术、1 个 0-3 分的错误话术。score 只能是 0-10 的整数。
-3. feedback 必须针对该话术给出具体、可学习的点评，不要写"回答正确"这类空话；最佳话术的点评要说明它做对了什么，错误话术的点评要说明风险与更好的做法。
-4. 话术要符合企业客服规范：先共情、再确认事实、给可执行方案、不轻易承诺、不推诿、不使用生硬话术。
-5. 客户台词随阶段推进情绪逐步缓和，最后一段体现问题得到解决或明确后续安排。
-6. 若提供了业务资料，剧本中的政策、时效、话术红线必须严格基于资料，不得编造数字与规则。
-7. 全部使用简体中文，只输出 JSON 对象。`;
-
 function maskKey(key: string): string {
   if (!key) return '';
   if (key.length <= 8) return '****';
@@ -294,6 +253,47 @@ function str(v: unknown, fallback = '', max = 500): string {
 }
 
 /** 把模型输出的阶段规范成学员端可直接消费的结构，并保证评分有区分度 */
+/** 打乱数组（Fisher-Yates），返回新数组 */
+export function shuffleArray<T>(items: T[]): T[] {
+  const arr = [...items];
+  for (let i = arr.length - 1; i > 0; i -= 1) {
+    const j = Math.floor(Math.random() * (i + 1));
+    [arr[i], arr[j]] = [arr[j], arr[i]];
+  }
+  return arr;
+}
+
+/**
+ * 单选题答案位置均衡：打乱干扰项，并把正确项依次放到随机起点后的 A/B/C/D 位置。
+ * 模型很容易把所有题的正确答案都写在 A，这里做一层确定性兜底，保证各位置分布均衡。
+ */
+export function balanceChoiceQuestions(questions: AiGeneratedQuestion[]): AiGeneratedQuestion[] {
+  const singles = questions.filter((q) => q.type === 'single' && q.options.length >= 2);
+  if (singles.length === 0) return questions;
+  const slots = ['A', 'B', 'C', 'D'];
+  let cursor = Math.floor(Math.random() * singles.length);
+  for (const q of singles) {
+    const correct = q.options.find((o) => o.key === q.answer);
+    if (!correct) continue;
+    const distractors = shuffleArray(q.options.filter((o) => o.key !== q.answer).map((o) => o.text));
+    if (distractors.length === 0) continue;
+    const count = Math.min(q.options.length, slots.length);
+    const answerIndex = cursor % count;
+    cursor += 1;
+    const rebuilt: Array<{ key: string; text: string }> = [];
+    let di = 0;
+    for (let i = 0; i < count; i += 1) {
+      rebuilt.push({
+        key: slots[i],
+        text: i === answerIndex ? correct.text : distractors[di++] ?? '',
+      });
+    }
+    q.options = rebuilt;
+    q.answer = slots[answerIndex];
+  }
+  return questions;
+}
+
 function normalizeStages(raw: unknown, limit: number): AiScenarioStage[] {
   const arr = Array.isArray(raw) ? raw : [];
   const result: AiScenarioStage[] = [];
@@ -312,16 +312,19 @@ function normalizeStages(raw: unknown, limit: number): AiScenarioStage[] {
     if (options.length < 2) continue;
     // 至少要有 1 个高分最佳项和 1 个低分错误项，否则练习没有区分度
     if (!options.some((o) => o.score >= 8)) {
-      options.reduce((a, b) => (b.score > a.score ? b : a)).score = 9;
+      const best = options.reduce((a, b) => (b.score > a.score ? b : a), options[0]);
+      best.score = 9;
     }
     if (!options.some((o) => o.score <= 3)) {
-      options.reduce((a, b) => (b.score < a.score ? b : a)).score = 2;
+      const worst = options.reduce((a, b) => (b.score < a.score ? b : a), options[0]);
+      worst.score = 2;
     }
     result.push({
       name: str(s.name, `第 ${result.length + 1} 阶段`, 40),
       goal: str(s.goal, '妥善回应客户诉求', 80),
       customer: str(s.customer, '（客户发言）', 300),
-      options,
+      // 打乱选项顺序，避免最佳话术总是排在第一位
+      options: shuffleArray(options),
     });
     if (result.length >= limit) break;
   }
@@ -419,10 +422,19 @@ export class TrainingLlmService {
     // 历史配置没有 provider，按地址反推，保证老配置也能拿到正确的厂商参数
     const provider = normalizeProvider(saved.provider || env.provider, baseUrl);
     const maxTokensField = String(saved.maxTokensField ?? 'auto');
+    let savedApiKey = '';
+    if (saved.apiKey) {
+      try {
+        savedApiKey = decryptSecret(String(saved.apiKey));
+      } catch {
+        this.logger.warn('LLM API Key 解密失败，请管理员重新保存模型配置');
+        savedApiKey = '';
+      }
+    }
     return {
       provider,
       baseUrl,
-      apiKey: String(saved.apiKey || env.apiKey || '').trim(),
+      apiKey: String(savedApiKey || env.apiKey || '').trim(),
       model: String(saved.model || env.model || '').trim(),
       trackingId: String(saved.trackingId ?? env.trackingId ?? '').trim(),
       temperature: clampNumber(
@@ -516,12 +528,95 @@ export class TrainingLlmService {
   async saveConfig(body: Partial<LlmConfig>) {
     const current = await this.getRawConfig();
     const next = this.normalizeConfig(body, current);
+    // 等保二级：API Key 落库前 AES-256-GCM 加密，不再明文保存
+    const stored = {
+      ...next,
+      apiKey: next.apiKey ? encryptSecret(next.apiKey) : '',
+    };
     await this.prisma.setting.upsert({
       where: { tenantId_key: { tenantId: currentTenantId(), key: SETTING_KEY } },
-      create: { key: SETTING_KEY, value: toJsonString(next), type: 'json' },
-      update: { value: toJsonString(next), type: 'json' },
+      create: { key: SETTING_KEY, value: toJsonString(stored), type: 'json' },
+      update: { value: toJsonString(stored), type: 'json' },
     });
     return this.publicConfig();
+  }
+
+  // ── AI 提示词模板：默认值在 ai-prompts.ts，自定义覆盖项存 Setting(ai.prompts) ──
+
+  private async readPromptOverrides(): Promise<Partial<Record<AiPromptKey, string>>> {
+    const row = await this.prisma.setting.findFirst({ where: { key: AI_PROMPTS_SETTING_KEY } });
+    if (!row?.value) return {};
+    try {
+      const raw = fromJsonString<Record<string, unknown>>(row.value, {});
+      const overrides: Partial<Record<AiPromptKey, string>> = {};
+      for (const def of AI_PROMPTS) {
+        const text = typeof raw?.[def.key] === 'string' ? String(raw[def.key]).trim() : '';
+        if (text) overrides[def.key] = text;
+      }
+      return overrides;
+    } catch {
+      return {};
+    }
+  }
+
+  private async writePromptOverrides(overrides: Partial<Record<AiPromptKey, string>>) {
+    await this.prisma.setting.upsert({
+      where: { tenantId_key: { tenantId: currentTenantId(), key: AI_PROMPTS_SETTING_KEY } },
+      create: { key: AI_PROMPTS_SETTING_KEY, value: toJsonString(overrides), type: 'json' },
+      update: { value: toJsonString(overrides), type: 'json' },
+    });
+  }
+
+  /** 读取某场景实际生效的系统提示词：管理员自定义优先，否则用内置默认 */
+  async getPrompt(key: AiPromptKey): Promise<string> {
+    const def = AI_PROMPT_MAP[key];
+    if (!def) throw new BadRequestException('未知的提示词类型');
+    const overrides = await this.readPromptOverrides();
+    return overrides[key] ?? def.defaultPrompt;
+  }
+
+  async listPrompts() {
+    const overrides = await this.readPromptOverrides();
+    return {
+      items: AI_PROMPTS.map((def) => ({
+        key: def.key,
+        label: def.label,
+        scene: def.scene,
+        description: def.description,
+        prompt: overrides[def.key] ?? def.defaultPrompt,
+        defaultPrompt: def.defaultPrompt,
+        customized: Boolean(overrides[def.key]),
+      })),
+    };
+  }
+
+  async savePrompt(key: string, prompt: string) {
+    const def = AI_PROMPT_MAP[key as AiPromptKey];
+    if (!def) throw new BadRequestException('未知的提示词类型');
+    const text = String(prompt ?? '').trim();
+    if (text.length < AI_PROMPT_MIN_LENGTH) {
+      throw new BadRequestException(`提示词内容过短（至少 ${AI_PROMPT_MIN_LENGTH} 个字），如需默认请点击恢复默认`);
+    }
+    if (text.length > AI_PROMPT_MAX_LENGTH) {
+      throw new BadRequestException(`提示词过长（最多 ${AI_PROMPT_MAX_LENGTH} 字）`);
+    }
+    const overrides = await this.readPromptOverrides();
+    overrides[def.key] = text;
+    await this.writePromptOverrides(overrides);
+    return this.listPrompts();
+  }
+
+  /** 恢复单个场景（传 key）或全部场景（不传 key）为默认提示词 */
+  async resetPrompt(key?: string) {
+    const overrides = await this.readPromptOverrides();
+    if (key) {
+      if (!AI_PROMPT_MAP[key as AiPromptKey]) throw new BadRequestException('未知的提示词类型');
+      delete overrides[key as AiPromptKey];
+    } else {
+      for (const k of Object.keys(overrides)) delete overrides[k as AiPromptKey];
+    }
+    await this.writePromptOverrides(overrides);
+    return this.listPrompts();
   }
 
   private endpoint(baseUrl: string): string {
@@ -639,8 +734,8 @@ export class TrainingLlmService {
     if (!this.isConfigured(cfg)) {
       throw new BadRequestException(
         KEYLESS_PROVIDERS.has(cfg.provider)
-          ? '尚未配置 LLM，请先在「AI 设置」中填写接口地址与模型名称'
-          : '尚未配置 LLM，请先在「AI 设置」中填写接口地址、密钥与模型',
+          ? '尚未配置 LLM，请先在「系统设置 → AI 设置」中填写接口地址与模型名称'
+          : '尚未配置 LLM，请先在「系统设置 → AI 设置」中填写接口地址、密钥与模型',
       );
     }
     const controller = new AbortController();
@@ -688,7 +783,7 @@ export class TrainingLlmService {
       // DeepSeek V4 默认开启思考：max_tokens 被 reasoning 吃掉时 content 为空且 finish_reason=length
       if (choice?.finish_reason === 'length' && choice?.message?.reasoning_content) {
         throw new BadRequestException(
-          '模型把 max_tokens 用在了思考过程上，没有产出正文：请在「AI 设置」里关闭思考模式，或调大最大输出 token',
+          '模型把 max_tokens 用在了思考过程上，没有产出正文：请在「系统设置 → AI 设置」里关闭思考模式，或调大最大输出 token',
         );
       }
       throw new BadRequestException('模型返回内容为空，请重试');
@@ -760,6 +855,8 @@ export class TrainingLlmService {
       `请根据以下资料生成 ${count} 道题，题型限定为：${types.map((t) => typeNames[t]).join('、')}（尽量均匀分布）。`,
       `整体难度 ${difficulty} 星（1-3），能力标签统一使用「${skillTag}」。`,
       `题目数量必须尽量接近 ${count} 道，且不得重复。`,
+      '单选题的正确答案必须在 A/B/C/D 四个位置均衡分布，不要集中或固定在 A。',
+      '判断题中「对」「错」答案的数量尽量均衡。',
       '',
       '资料开始：',
       material,
@@ -768,15 +865,16 @@ export class TrainingLlmService {
       '现在只输出 JSON 数组。',
     ].join('\n');
 
+    const systemPrompt = await this.getPrompt('question_generate');
     const { content, usage, model } = await this.chat([
-      { role: 'system', content: SYSTEM_PROMPT },
+      { role: 'system', content: systemPrompt },
       { role: 'user', content: userPrompt },
     ], 8000);
-    const items = normalizeQuestions(extractJsonArray(content), {
+    const items = balanceChoiceQuestions(normalizeQuestions(extractJsonArray(content), {
       difficulty,
       skillTag,
       docTitle: docTitles.join(' / ') || undefined,
-    });
+    }));
     if (items.length === 0) {
       throw new BadRequestException('模型生成的题目都不合规，请调整资料或换一个模型重试');
     }
@@ -822,16 +920,17 @@ export class TrainingLlmService {
     ].filter(Boolean).join('；');
 
     const userPrompt = [
-      `请生成一个客服实战演练场景，共 ${stageCount} 个阶段，整体难度 ${difficulty} 星（1-4）。`,
+      `请生成一个项目实战演练场景，共 ${stageCount} 个阶段，整体难度 ${difficulty} 星（1-4）。`,
       topic ? `场景主题：${topic}` : '场景主题：请根据所给业务资料自行提炼一个典型客户诉求。',
       customerHints || '客户设定：请自行设计一个典型客户身份与情绪。',
-      '每个阶段必须给出 3 个话术选项，并按 8-10 分 / 4-6 分 / 0-3 分三档打分。',
+      '每个阶段必须给出 3 个话术选项，并按 8-10 分 / 4-6 分 / 0-3 分三档打分；选项顺序必须随机打乱，最佳话术不要固定放在第一个。',
       material ? `\n业务资料开始：\n${material}\n业务资料结束。\n` : '',
       '现在只输出 JSON 对象。',
     ].filter(Boolean).join('\n');
 
+    const scenarioPrompt = await this.getPrompt('scenario_generate');
     const { content, usage, model } = await this.chat([
-      { role: 'system', content: SCENARIO_SYSTEM_PROMPT },
+      { role: 'system', content: scenarioPrompt },
       { role: 'user', content: userPrompt },
     ], 8000);
 

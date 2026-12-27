@@ -118,7 +118,7 @@ export default function RecordDetail() {
   }, [id, entityName]);
 
   useEffect(() => {
-    load();
+    void load();
   }, [load]);
 
   const loadUsers = useCallback(async () => {
@@ -141,7 +141,7 @@ export default function RecordDetail() {
   }, [entityName, record?.assignedTeamId]);
 
   const openAssignModal = () => {
-    if (users.length === 0) loadUsers();
+    if (users.length === 0) void loadUsers();
     setAssignTeamId(record?.assignedTeamId ?? undefined);
     setAssignUserId(record?.assignedToId ?? undefined);
     setAssignModalOpen(true);
@@ -162,7 +162,7 @@ export default function RecordDetail() {
       );
       message.success('分配成功');
       setAssignModalOpen(false);
-      load();
+      void load();
     } catch (e) {
       const err = e as { message?: string };
       message.error(err?.message ?? '分配失败');

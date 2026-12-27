@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import WatermarkOverlay from '../components/WatermarkOverlay';
 import { Link, useLocation, useNavigate } from 'react-router-dom';
 import {
   Avatar,
@@ -48,6 +49,11 @@ import {
   RiseOutlined,
   TrophyOutlined,
   CompassOutlined,
+  TableOutlined,
+  ShareAltOutlined,
+  FileProtectOutlined,
+  SafetyCertificateOutlined,
+  ProjectOutlined,
 } from '@ant-design/icons';
 import { useAuthStore } from '../stores/auth';
 import { useEntityStore } from '../stores/entity';
@@ -55,10 +61,8 @@ import { fullName, getAvatarColor } from '../utils';
 import { resolveAvatar } from '../utils/defaultAvatar';
 import {
   announcementsApi,
-  biApi,
   settingsApi,
   type AnnouncementPendingItem,
-  type BiDashboardDefinition,
   type IframePageSetting,
   type NavigationSettings,
 } from '../api';
@@ -83,25 +87,16 @@ const { Header, Sider, Content } = Layout;
 type MenuItem = Required<MenuProps>['items'][number];
 
 import { tenantKey } from '../utils/tenantStorage';
+import { useTableColumnResize } from '../components/useTableColumnResize';
 
-// 导航与看板定义缓存按租户隔离：不同租户的菜单/品牌不同，不能共用 localStorage 键
+// 导航缓存按租户隔离：不同租户的菜单/品牌不同，不能共用 localStorage 键
 const navCacheKey = () => tenantKey('servhub:navigation-settings');
-const dashboardDefinitionKey = () => tenantKey('servhub:dashboard-definitions');
 
 function readCachedNavigationSettings(): NavigationSettings {
   try {
     return normalizeNavigationSettings(JSON.parse(localStorage.getItem(navCacheKey()) || 'null'));
   } catch {
     return DEFAULT_NAVIGATION_SETTINGS;
-  }
-}
-
-function readCachedDashboardDefinitions(): BiDashboardDefinition[] {
-  try {
-    const parsed = JSON.parse(sessionStorage.getItem(dashboardDefinitionKey()) || '[]');
-    return Array.isArray(parsed) ? parsed : [];
-  } catch {
-    return [];
   }
 }
 
@@ -141,6 +136,7 @@ function getEntityIcon(icon?: string | null, color?: string | null) {
 }
 
 export default function MainLayout() {
+  useTableColumnResize();
   const [isNarrow, setIsNarrow] = useState(() => window.innerWidth < 768);
   const contentRef = useRef<HTMLDivElement>(null);
   const cachedNavigationSettings = useMemo(readCachedNavigationSettings, []);
@@ -151,7 +147,6 @@ export default function MainLayout() {
   const collapsedTouched = useRef(false);
   // 默认不展开任何分组：此前写死展开「实体」，每次进入系统侧边栏都挤占一屏
   const [menuOpenKeys, setMenuOpenKeys] = useState<string[]>([]);
-  const [dashboardDefinitions, setDashboardDefinitions] = useState<BiDashboardDefinition[]>(readCachedDashboardDefinitions);
   const [navigationSettings, setNavigationSettings] =
     useState<NavigationSettings>(cachedNavigationSettings);
   const [menuReady, setMenuReady] = useState(false);
@@ -213,17 +208,6 @@ export default function MainLayout() {
   useEffect(() => {
     if (!isAuthenticated) return;
 
-    const loadDashboardDefinitions = () => {
-      // 传入 includeInactive=true 拉取全部看板 (含已停用),
-      // 否则停用的内置看板不会返回, 前端无法据此隐藏导航菜单
-      return biApi
-        .getDashboardDefinitions({ includeInactive: true })
-        .then((items) => {
-          sessionStorage.setItem(dashboardDefinitionKey(), JSON.stringify(items));
-          setDashboardDefinitions(items);
-        })
-        .catch(() => undefined);
-    };
     const loadNavigationSettings = () => {
       return settingsApi
         .getNavigation()
@@ -241,12 +225,10 @@ export default function MainLayout() {
 
     const initialLoad = Promise.allSettled([
       loadEntities(true),
-      loadDashboardDefinitions(),
       loadNavigationSettings(),
     ]).finally(() => setMenuReady(true));
     const revealTimer = window.setTimeout(() => setMenuReady(true), 1600);
     void initialLoad;
-    window.addEventListener('bi-dashboard-definitions-changed', loadDashboardDefinitions);
     window.addEventListener('navigation-config-changed', loadNavigationSettings);
     // 后台轮询保持保守频率，降低数据库与网络压力；窗口重新聚焦时仍会立即刷新。
     const backgroundRefreshMs = 180_000;
@@ -261,7 +243,6 @@ export default function MainLayout() {
     };
     window.addEventListener('focus', handleFocus);
     return () => {
-      window.removeEventListener('bi-dashboard-definitions-changed', loadDashboardDefinitions);
       window.removeEventListener('navigation-config-changed', loadNavigationSettings);
       clearInterval(entityInterval);
       clearInterval(permInterval);
@@ -272,7 +253,7 @@ export default function MainLayout() {
 
   // Keep browser chrome in sync with the branding configured by the administrator.
   useEffect(() => {
-    const title = navigationSettings.browserTitle?.trim() || navigationSettings.brandTitle || '客策 ServHub 客服一体化平台';
+    const title = navigationSettings.browserTitle?.trim() || navigationSettings.brandTitle || '客策 ServHub 项目管理平台';
     document.title = title;
     let link = document.querySelector<HTMLLinkElement>('link[rel="icon"]');
     if (!link) {
@@ -285,7 +266,8 @@ export default function MainLayout() {
     } else if (navigationSettings.logoUrl) {
       link.href = navigationSettings.logoUrl;
     } else {
-      link.removeAttribute('href');
+      // 未上传自定义图标时保留站点默认图标，避免登录后标签页图标变空白
+      link.href = '/favicon.svg';
     }
   }, [navigationSettings.browserTitle, navigationSettings.brandTitle, navigationSettings.faviconUrl, navigationSettings.logoUrl]);
 
@@ -314,11 +296,15 @@ export default function MainLayout() {
     if (segs[0] === 'record' && segs[1]) {
       return [`/record/${segs[1]}`];
     }
-    if (segs[0] === 'bi' && segs[1] === 'custom' && segs[2]) {
-      return [`/bi/custom/${segs[2]}`];
+    // 旧版 /bi/* 已下线并重定向到新版 BI 工作台，菜单高亮落在 BI 工作台
+    if (segs[0] === 'bi') {
+      return ['/bi-center'];
     }
-    if (segs[0] === 'bi' && segs[1]) {
-      return [`/bi/${segs[1]}`];
+    if (segs[0] === 'bi-center') {
+      if (segs[1] && ['connectors', 'tables', 'charts', 'boards', 'shares'].includes(segs[1])) {
+        return [`/bi-center/${segs[1]}`];
+      }
+      return ['/bi-center'];
     }
     if (segs[0] === 'hrms' && segs[1] === 'manage') {
       return ['/hrms/manage/projects'];
@@ -332,8 +318,10 @@ export default function MainLayout() {
     if (segs[0] === 'iframe' && segs[1]) {
       return [`/iframe/${segs[1]}`];
     }
-    if (segs[0] === 'operations' && segs[1] === 'manage') {
-      return ['/operations/manage'];
+    if (segs[0] === 'operations') {
+      const subPages = ['workspace', 'projects', 'quality', 'performance', 'risk'];
+      if (segs[1] && subPages.includes(segs[1])) return [`/operations/${segs[1]}`];
+      return ['/operations/workspace'];
     }
     // analysis 路由：菜单 key 包含 ?tab= query，需要完整匹配
     if (segs[0] === 'analysis' && search) {
@@ -362,7 +350,7 @@ export default function MainLayout() {
       out.push('group-admin');
     }
     // BI 页面展开数据看板分组
-    if (segs[0] === 'bi') {
+    if (segs[0] === 'bi' || segs[0] === 'bi-center') {
       out.push('group-bi');
     }
     // HRMS 相关页面展开 HRMS 分组
@@ -376,6 +364,10 @@ export default function MainLayout() {
     // 效能分析页面展开效能分析分组
     if (segs[0] === 'analysis') {
       out.push('group-analysis');
+    }
+    // 运营管理页面展开运营管理分组（项目工作台 / 项目与合同 / 项目质检考核 / 绩效与结算 / 数据风控）
+    if (segs[0] === 'operations') {
+      out.push('group-operations');
     }
     // 培训学院页面展开培训分组
     if (segs[0] === 'training') {
@@ -456,22 +448,57 @@ export default function MainLayout() {
         },
       });
     }
-    // 流程中心归入「工作协作」分组，不再占一级导航（见 collabChildren）。
-    const operationsManagementSetting = setting('/operations/manage', '运营管理', 10);
-    const canAccessManagement = isAdmin || [
-      'QualityInspection',
-      'ProjectContract',
-      'PerformanceSettlement',
-      'RiskControl',
-    ].some((permission) => hasPermission(permission, 'read'));
-    if (operationsManagementSetting.visible && canAccessManagement) {
-      topLevelItems.push({
-        key: '/operations/manage',
-        order: operationsManagementSetting.order,
+    // 运营管理：左侧二级菜单（项目工作台 / 项目与合同 / 项目质检考核 / 绩效与结算 / 数据风控），按权限过滤子项
+    const canReadOps = (entity: string) => isAdmin || hasPermission(entity, 'read');
+    const operationsChildren: OrderedMenuItem[] = [];
+    const addOperationItem = (
+      key: string,
+      defaultLabel: string,
+      defaultOrder: number,
+      icon: React.ReactNode,
+      allowed: boolean,
+    ) => {
+      if (!allowed) return;
+      const itemSetting = setting(key, defaultLabel, defaultOrder);
+      if (!itemSetting.visible) return;
+      operationsChildren.push({
+        key,
+        order: itemSetting.order,
         item: {
-          key: '/operations/manage',
-          icon: <CustomerServiceOutlined />,
-          label: <Link to="/operations/manage">{operationsManagementSetting.label}</Link>,
+          key,
+          icon,
+          label: <Link to={key}>{itemSetting.label}</Link>,
+        },
+      });
+    };
+    addOperationItem(
+      '/operations/workspace',
+      '项目工作台',
+      0,
+      <DashboardOutlined />,
+      ['QualityInspection', 'ProjectContract', 'PerformanceSettlement', 'RiskControl'].some((entity) => canReadOps(entity)),
+    );
+    addOperationItem('/operations/projects', '项目与合同', 10, <FileProtectOutlined />, canReadOps('ProjectContract'));
+    addOperationItem('/operations/quality', '项目质检考核', 20, <AuditOutlined />, canReadOps('QualityInspection'));
+    addOperationItem('/operations/performance', '绩效与结算', 30, <TrophyOutlined />, canReadOps('PerformanceSettlement'));
+    addOperationItem('/operations/risk', '数据风控', 40, <SafetyCertificateOutlined />, canReadOps('RiskControl'));
+    // 兼容旧版导航设置：曾保存的「运营管理」(/operations/manage) 标题与排序、显隐沿用为分组设置
+    const operationsGroupOverride = overrides.get('group-operations');
+    const legacyOperationsOverride = overrides.get('/operations/manage');
+    const operationsGroupSetting = {
+      label: operationsGroupOverride?.label || legacyOperationsOverride?.label || '运营管理',
+      visible: operationsGroupOverride?.visible ?? legacyOperationsOverride?.visible ?? true,
+      order: operationsGroupOverride?.sortOrder ?? legacyOperationsOverride?.sortOrder ?? 10,
+    };
+    if (operationsGroupSetting.visible && operationsChildren.length > 0) {
+      topLevelItems.push({
+        key: 'group-operations',
+        order: operationsGroupSetting.order,
+        item: {
+          key: 'group-operations',
+          icon: <ProjectOutlined />,
+          label: operationsGroupSetting.label,
+          children: sortItems(operationsChildren),
         },
       });
     }
@@ -552,36 +579,14 @@ export default function MainLayout() {
         },
       });
     };
-    // 内置看板：检查是否已停用
-    const inactiveDashboards = new Set(
-      dashboardDefinitions.filter((d) => !d.isActive).map((d) => d.key),
-    );
-    const isBuiltinDashboardActive = (path: string) => {
-      const key = path.replace('/bi/', '');
-      return !inactiveDashboards.has(key);
-    };
-    if (isBuiltinDashboardActive('/bi/operation') || isBuiltinDashboardActive('/bi/service')) {
-      addBiItem('/bi/commerce', 'BI 中心', 0, <FundOutlined />);
-    }
-    addBiItem('/bi/analysis', '自助分析', 100, <BarChartOutlined />);
-    dashboardDefinitions
-      .filter((item) => item.isActive && !item.isSystem && item.key !== 'ad')
-      .forEach((dashboard, index) => {
-        const key = `/bi/custom/${dashboard.key}`;
-        const itemSetting = setting(key, dashboard.name, 100 + index);
-        if (!itemSetting.visible || !hasPermission('BiDashboard', 'read')) return;
-        biChildren.push({
-          key,
-          order: itemSetting.order,
-          item: {
-            key,
-            icon: <BarChartOutlined style={{ color: dashboard.color }} />,
-            label: <Link to={key}>{itemSetting.label}</Link>,
-          },
-        });
-      });
+    // BI 中心（DataEase 风格：数据源 → 数据集 → 图表 → 仪表板/大屏 → 分享）
+    addBiItem('/bi-center', 'BI 工作台', 10, <DashboardOutlined />);
+    addBiItem('/bi-center/connectors', '数据源', 20, <ApiOutlined />);
+    addBiItem('/bi-center/tables', '数据集', 30, <TableOutlined />);
+    addBiItem('/bi-center/charts', '图表', 40, <FundOutlined />);
+    addBiItem('/bi-center/boards', '仪表板', 50, <AppstoreOutlined />);
+    addBiItem('/bi-center/shares', '分享管理', 60, <ShareAltOutlined />);
     biChildren.push(...iframeItems('bi'));
-    addBiItem('/bi/config', '数据配置', 900, <SettingOutlined />, 'BiConfig');
 
     const biGroupSetting = setting('group-bi', '数据看板', 200);
     if (biGroupSetting.visible && biChildren.length > 0) {
@@ -606,15 +611,15 @@ export default function MainLayout() {
       defaultLabel: string,
       defaultOrder: number,
       icon: React.ReactNode,
-      permission: string,
+      permission?: string,
       // 管理端接口要求 团队/全部 数据范围（如人事管理后台）；
       // 范围不足时菜单也一并隐藏，避免「看得到菜单点进去全是 403」。
       minScope?: 'team' | 'all',
     ) => {
       const itemSetting = setting(key, defaultLabel, defaultOrder);
       if (!itemSetting.visible) return;
-      if (!isAdmin && !hasPermission(permission, 'read')) return;
-      if (minScope && !hasScopedPermission(permission, 'read', minScope)) return;
+      if (permission && !isAdmin && !hasPermission(permission, 'read')) return;
+      if (permission && minScope && !hasScopedPermission(permission, 'read', minScope)) return;
       hrmsChildren.push({
         key,
         order: itemSetting.order,
@@ -626,6 +631,7 @@ export default function MainLayout() {
       });
     };
     addHrmsItem('/hrms/manage/projects', '人事管理', 0, <TeamOutlined />, 'HrmsManagement', 'team');
+    addHrmsItem('/hrms/self', '员工自助', 5, <UserOutlined />);
     addHrmsItem('/hrms/prediction', '人力测算', 10, <LineChartOutlined />, 'HrmsPrediction');
     addHrmsItem('/hrms/audits', '员工操作日志', 30, <AuditOutlined />, 'HrmsAudit');
     addHrmsItem('/hrms/data-sources', '数据接入', 40, <CloudUploadOutlined />, 'HrmsDataSource');
@@ -756,9 +762,9 @@ export default function MainLayout() {
       });
     }
 
-    // 效能分析分组：仅保留「客服效能看板」，员工能效 / 工作时间 / SLA策略 均在页面内通过按钮进入
+    // 效能分析分组：仅保留「项目效能看板」，员工能效 / 工作时间 / SLA策略 均在页面内通过按钮进入
     const analysisChildren: OrderedMenuItem[] = [];
-    const itemSetting = setting('/analysis', '客服效能看板', 0);
+    const itemSetting = setting('/analysis', '项目效能看板', 0);
     if (itemSetting.visible && hasPermission('Analysis', 'read')) {
       analysisChildren.push({
         key: '/analysis',
@@ -899,7 +905,6 @@ export default function MainLayout() {
     return sortItems(topLevelItems);
   }, [
     entities,
-    dashboardDefinitions,
     isAdmin,
     hasPermission,
     navigationSettings,
@@ -1070,6 +1075,7 @@ export default function MainLayout() {
                     {fullName(user)}
                     {hasRole('admin') && (
                       <span
+                        className="servhub-role-badge"
                         style={{
                           marginLeft: 6,
                           padding: '1px 6px',
@@ -1177,7 +1183,7 @@ export default function MainLayout() {
               background: token.colorBgContainer,
             }}
           >
-            {navigationSettings.copyright || `© ${new Date().getFullYear()} ${navigationSettings.brandTitle || '客策 ServHub 客服一体化平台'}. 保留所有权利。`}
+            {navigationSettings.copyright || `© ${new Date().getFullYear()} ${navigationSettings.brandTitle || '客策 ServHub 项目管理平台'}. 保留所有权利。`}
           </footer>
         </Layout>
       </Layout>
@@ -1185,6 +1191,7 @@ export default function MainLayout() {
       <CallBar />
       <AttendanceGuard />
       <GuideLauncher />
+      <WatermarkOverlay />
       <AnnouncementGate items={pendingAnnouncements} onAck={ackAnnouncement} onRefresh={loadPendingAnnouncements} />
     </Layout>
   );

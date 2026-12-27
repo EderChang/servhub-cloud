@@ -1,15 +1,16 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { Navigate, useNavigate } from 'react-router-dom';
 import { Button, Checkbox, Form, Input, Typography, Alert, Grid, Tooltip } from 'antd';
-import { LockOutlined, UserOutlined, ApartmentOutlined, QuestionCircleOutlined } from '@ant-design/icons';
+import { LockOutlined, UserOutlined } from '@ant-design/icons';
 import { useAuthStore } from '../stores/auth';
-import { settingsApi, tenantsApi } from '../api';
+import { settingsApi } from '../api';
 import { DEFAULT_NAVIGATION_SETTINGS } from '../navigation/config';
 import AgreementModal from '../components/AgreementModal';
 import BackgroundMedia from '../components/BackgroundMedia';
 import ForgotPasswordModal from '../components/ForgotPasswordModal';
 import TwoFactorPanel from '../components/TwoFactorPanel';
-import StartupLoadingMask, { type StartupStage } from '../components/StartupLoadingMask';
+import StartupLoadingMask from '../components/StartupLoadingMask';
+import { useThemeStore } from '../stores/theme';
 import type { TwoFactorChallengePayload } from '../api';
 
 const { Title, Text, Paragraph } = Typography;
@@ -17,12 +18,14 @@ const { useBreakpoint } = Grid;
 
 export default function Login() {
   const navigate = useNavigate();
+  const postLoginPath = () =>
+    sessionStorage.getItem('passwordChangeRequired') === '1' ? '/profile?forceChange=1' : '/';
   const screens = useBreakpoint();
   const isMobile = !screens.md;
   const { login, isAuthenticated, loading } = useAuthStore();
-  const [form] = Form.useForm<{ username: string; password: string; tenantCode?: string }>();
-  /** 多租户模式：显示可选的租户标识输入，帮助定位账号所属租户 */
-  const [multiTenant, setMultiTenant] = useState(false);
+  const scheme = useThemeStore((state) => state.scheme);
+  const isClassic = scheme === 'classic';
+  const [form] = Form.useForm<{ username: string; password: string }>();
   const [branding, setBranding] = useState(DEFAULT_NAVIGATION_SETTINGS);
   const [loginError, setLoginError] = useState<string | null>(null);
   const [agreed, setAgreed] = useState(false);
@@ -57,24 +60,17 @@ export default function Login() {
       .finally(() => setBrandingReady(true));
   }, []);
 
-  // 探测运行模式：multi 才显示租户标识输入（失败默认 single，不影响私有化登录）
-  useEffect(() => {
-    void tenantsApi
-      .mode()
-      .then((res) => setMultiTenant(res.multi === true))
-      .catch(() => setMultiTenant(false));
-  }, []);
-
-  const subtitle = branding.loginSubtitle || '一站式客服与工单数字化管理平台';
+  const subtitle = branding.loginSubtitle || '一站式项目管理与团队协作平台';
   const buttonText = branding.loginButtonText || '登录';
   const backgroundSource = branding.loginBackgroundUrl || '';
   const resourcesReady = documentReady && fontsReady && brandingReady && logoReady && backgroundReady;
   const pageReady = minimumDelayDone && (resourcesReady || fallbackDelayDone);
 
   useEffect(() => {
-    setBackgroundReady(!backgroundSource);
+    // 经典蓝绿主题的品牌区为整面蓝色渐变，不加载背景视频/图片，直接就绪
+    setBackgroundReady(isClassic || !backgroundSource);
     return undefined;
-  }, [backgroundSource]);
+  }, [backgroundSource, isClassic]);
 
   useEffect(() => {
     if (document.readyState === 'complete') {
@@ -123,27 +119,6 @@ export default function Login() {
   const readyCount = [documentReady, fontsReady, brandingReady, logoReady, backgroundReady]
     .filter(Boolean).length;
   const loadingProgress = pageReady ? 100 : Math.min(96, 11 + readyCount * 17);
-  const loadingStatus = !documentReady
-    ? '正在加载页面资源'
-    : !brandingReady
-      ? '正在同步企业品牌配置'
-      : !fontsReady || !logoReady
-        ? '正在准备工作台界面'
-        : !backgroundReady
-          ? '正在缓冲高清背景视频'
-          : '正在建立安全登录环境';
-  const loadingDetail = !backgroundReady && backgroundSource
-    ? '视频达到稳定播放状态后将自动进入登录页'
-    : '正在校验资源完整性，请稍候';
-
-  // 遮罩上的三步状态必须反映真实进度，避免出现“已完成”但其实还在加载的情况
-  const startupStage: StartupStage = !documentReady || !brandingReady
-    ? 'identity'
-    : !fontsReady || !logoReady
-      ? 'permission'
-      : !backgroundReady
-        ? 'warmup'
-        : 'done';
 
   // 品牌区改为中性炭灰渐变：背景不带彩色，玻璃卡片只折射中性明暗；
   // 品牌主色保留在 Logo、按钮、链接与选中态上。
@@ -155,6 +130,7 @@ export default function Login() {
   // 缓存 BrandPanel JSX：setAgreed 等状态变化不会触发 BackgroundMedia 重挂
   const brandPanel = useMemo(() => (
     <div
+      className={isClassic ? 'servhub-login-brand' : undefined}
       style={{
         position: 'relative',
         flex: isMobile ? '0 0 auto' : '1 1 50%',
@@ -168,32 +144,36 @@ export default function Login() {
         overflow: 'hidden',
       }}
     >
-      <BackgroundMedia source={backgroundSource} onReady={() => setBackgroundReady(true)} />
+      {!isClassic && (
+        <>
+          <BackgroundMedia source={backgroundSource} onReady={() => setBackgroundReady(true)} />
 
-      <div
-        style={{
-          position: 'absolute',
-          inset: 0,
-          background: 'rgba(0,0,0,0.45)',
-          zIndex: 1,
-        }}
-      />
+          <div
+            style={{
+              position: 'absolute',
+              inset: 0,
+              background: 'rgba(0,0,0,0.45)',
+              zIndex: 1,
+            }}
+          />
 
-      {/* 装饰光斑：提升品牌区的现代层次感 */}
-      <div
-        aria-hidden
-        style={{
-          position: 'absolute',
-          inset: 0,
-          zIndex: 1,
-          overflow: 'hidden',
-          pointerEvents: 'none',
-        }}
-      >
-        <div style={{ position: 'absolute', width: 280, height: 280, right: -60, top: -60, borderRadius: '50%', background: 'rgba(255,255,255,0.16)', filter: 'blur(8px)' }} />
-        <div style={{ position: 'absolute', width: 200, height: 200, left: -40, bottom: -50, borderRadius: '50%', background: 'rgba(255,255,255,0.12)', filter: 'blur(6px)' }} />
-        <div style={{ position: 'absolute', width: 120, height: 120, right: 40, bottom: 60, borderRadius: '50%', border: '1px solid rgba(255,255,255,0.25)' }} />
-      </div>
+          {/* 装饰光斑：提升品牌区的现代层次感 */}
+          <div
+            aria-hidden
+            style={{
+              position: 'absolute',
+              inset: 0,
+              zIndex: 1,
+              overflow: 'hidden',
+              pointerEvents: 'none',
+            }}
+          >
+            <div style={{ position: 'absolute', width: 280, height: 280, right: -60, top: -60, borderRadius: '50%', background: 'rgba(255,255,255,0.16)', filter: 'blur(8px)' }} />
+            <div style={{ position: 'absolute', width: 200, height: 200, left: -40, bottom: -50, borderRadius: '50%', background: 'rgba(255,255,255,0.12)', filter: 'blur(6px)' }} />
+            <div style={{ position: 'absolute', width: 120, height: 120, right: 40, bottom: 60, borderRadius: '50%', border: '1px solid rgba(255,255,255,0.25)' }} />
+          </div>
+        </>
+      )}
 
       <div
         style={{
@@ -214,7 +194,7 @@ export default function Login() {
               height: 64,
               width: 'auto',
               marginBottom: 24,
-              filter: 'drop-shadow(0 2px 8px rgba(0,0,0,0.15))',
+              filter: isClassic ? 'none' : 'drop-shadow(0 2px 8px rgba(0,0,0,0.15))',
             }}
           />
         ) : null}
@@ -247,51 +227,34 @@ export default function Login() {
         )}
       </div>
     </div>
-  ), [isMobile, defaultBgGradient, backgroundSource, branding.logoUrl, branding.brandTitle, subtitle, markLogoReady]);
+  ), [isMobile, defaultBgGradient, backgroundSource, branding.logoUrl, branding.brandTitle, subtitle, markLogoReady, isClassic]);
 
   if (isAuthenticated) {
     return <Navigate to="/" replace />;
   }
 
-  const handleSubmit = async (values: { username: string; password: string; tenantCode?: string }) => {
+  const handleSubmit = async (values: { username: string; password: string }) => {
     if (!agreed) {
       setAgreementOpen(true);
       return;
     }
     setLoginError(null);
-    // 兜底：表单值若因浏览器自动填充 / 组件包裹等原因没同步，直接读输入框可见值。
-    // 用户看得见的租户标识必须被提交，否则后端始终认为「未指定租户」。
-    const domTenantCode = (
-      document.querySelector('input[name="servhub-login-tenant"]') as HTMLInputElement | null
-    )?.value?.trim();
-    const tenantCode = (values.tenantCode?.trim() || domTenantCode || '').trim().toLowerCase();
-    // 多租户模式：随请求头与请求体一起提交，登录成功后由服务端下发的真实归属覆盖
-    if (multiTenant && tenantCode) {
-      sessionStorage.setItem('tenantId', tenantCode);
-    } else {
-      sessionStorage.removeItem('tenantId');
-    }
     try {
-      const result = await login(values.username, values.password, tenantCode || undefined);
+      const result = await login(values.username, values.password);
       // 命中两步验证策略时先不跳转，进入第二步校验
       if (result && typeof result === 'object' && 'twoFactorRequired' in result) {
         setTwoFactor(result as TwoFactorChallengePayload);
         return;
       }
-      navigate('/');
+      navigate(postLoginPath());
     } catch (err: any) {
       const msg = err?.message || '';
-      if (msg.includes('多个租户') || (multiTenant && msg.includes('租户'))) {
-        // 后端明确要求补租户标识时透出提示；若用户已经填了标识，补一句可操作说明
-        setLoginError(
-          msg.includes('多个租户') && tenantCode
-            ? `${msg}（已填写租户标识仍未生效，请核对租户管理中的短码）`
-            : msg,
-        );
-      } else if (msg.includes('401') || msg.includes('status code 401')) {
+      if (msg.includes('401') || msg.includes('status code 401') || msg.includes('用户名或密码错误')) {
         setLoginError('用户名或密码错误');
+      } else if (msg.includes('登录失败次数过多')) {
+        setLoginError(msg);
       } else {
-        setLoginError('登录失败，请检查用户名和密码');
+        setLoginError(msg || '登录失败，请检查用户名和密码');
       }
     }
   };
@@ -352,7 +315,7 @@ export default function Login() {
           <TwoFactorPanel
             challenge={twoFactor}
             onCancel={() => { setTwoFactor(null); setLoginError(null); }}
-            onDone={() => navigate('/')}
+            onDone={() => navigate(postLoginPath())}
           />
         ) : (
           <>
@@ -375,30 +338,6 @@ export default function Login() {
           size="large"
           style={{ marginTop: 4 }}
         >
-          {multiTenant && (
-            <Form.Item
-              name="tenantCode"
-              style={{ marginBottom: 16 }}
-              normalize={(v: string) => (v ?? '').trim().toLowerCase()}
-            >
-              {/* Form.Item 的直接子元素必须是 Input：若套一层 Tooltip，
-                  value/onChange 会被注入到 Tooltip 上，输入框里的值永远进不了表单状态。 */}
-              <Input
-                name="servhub-login-tenant"
-                autoComplete="off"
-                data-lpignore="true"
-                data-1p-ignore="true"
-                prefix={<ApartmentOutlined style={{ color: '#bfbfbf' }} />}
-                suffix={
-                  <Tooltip title="平台主账号填 main（也可用 default / _default / 平台 / 主租户）；租户账号填租户管理里的短码；留空则按用户名自动匹配">
-                    <QuestionCircleOutlined style={{ color: '#bfbfbf' }} />
-                  </Tooltip>
-                }
-                placeholder="租户标识（选填，主账号填 main）"
-                allowClear
-              />
-            </Form.Item>
-          )}
           <Form.Item
             name="username"
             rules={[{ required: true, message: '请输入用户名' }]}
@@ -477,18 +416,13 @@ export default function Login() {
 
   const defaultCopyright = `© ${new Date().getFullYear()} ${branding.brandTitle || 'ServHub'}. 保留所有权利。`;
   const copyrightText = branding.copyright || defaultCopyright;
-  // 启动遮罩的品牌文案保持固定，避免品牌配置异步加载完成时卡片文字跳变
-  const bootBrand = '客策 ServHub';
 
   return (
     <>
       <StartupLoadingMask
         visible={!pageReady}
-        brandTitle={bootBrand}
-        status={loadingStatus}
-        detail={loadingDetail}
+        status={pageReady ? '' : '正在加载…'}
         progress={loadingProgress}
-        stage={pageReady ? 'done' : startupStage}
       />
       <div
       className={`servhub-login-page ${pageReady ? 'is-ready' : 'is-preparing'}`}

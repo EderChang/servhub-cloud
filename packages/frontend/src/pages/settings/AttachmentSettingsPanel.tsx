@@ -1,7 +1,8 @@
 import { useEffect, useState } from 'react';
-import { Alert, Button, Card, Form, InputNumber, Space, Typography, message } from 'antd';
+import { Button, Card, Form, InputNumber, Space, Typography, message } from 'antd';
 import { SaveOutlined } from '@ant-design/icons';
 import { attachmentsApi } from '../../api';
+import HelpTip from '../../components/HelpTip';
 
 const { Text, Title } = Typography;
 
@@ -37,22 +38,20 @@ export default function AttachmentSettingsPanel() {
     <Card loading={loading} style={{ maxWidth: 720 }}>
       <Space direction="vertical" size={18} style={{ width: '100%' }}>
         <div>
-          <Title level={5} style={{ margin: 0 }}>附件上传</Title>
-          <Text type="secondary">
-            该限制适用于所有实体记录、通知铃声、登录/激活背景及其他附件上传入口。
-          </Text>
+          <Title level={5} style={{ margin: 0, display: 'inline-flex', alignItems: 'center' }}>
+            附件上传
+            <HelpTip title="该限制适用于所有实体记录、通知铃声、登录/激活背景及其他附件上传入口。附件按记录独立保存，不写入字段 JSON；删除附件会同时删除服务器中的物理文件。" />
+          </Title>
         </div>
-        <Alert
-          type="info"
-          showIcon
-          message="附件按记录独立保存"
-          description="文件不会写入实体字段 JSON。删除附件会同时删除服务器中的物理文件。"
-        />
         <Form form={form} layout="vertical">
           <Form.Item
             name="maxSizeMb"
-            label="单个附件最大大小"
-            extra={`可设置 1–${hardMaxSizeMb}MB；一次最多上传 10 个文件。`}
+            label={(
+              <Space size={4}>
+                单个附件最大大小
+                <HelpTip title={`可设置 1–${hardMaxSizeMb}MB；一次最多上传 10 个文件。`} />
+              </Space>
+            )}
             rules={[{ required: true, message: '请设置附件大小' }]}
           >
             <InputNumber min={1} max={hardMaxSizeMb} suffix="MB" style={{ width: 220 }} />

@@ -4,8 +4,9 @@
 x-logging: &servhub-logging
   driver: local
   options:
-    max-size: ${DOCKER_LOG_MAX_SIZE:-10m}
-    max-file: ${DOCKER_LOG_MAX_FILES:-2}
+    # 等保二级：日志留存尽量拉长（建议配合集中日志采集满足 ≥6 个月）
+    max-size: ${DOCKER_LOG_MAX_SIZE:-100m}
+    max-file: ${DOCKER_LOG_MAX_FILES:-20}
 
 services:
   # ============ PostgreSQL 数据库 ============
@@ -77,6 +78,10 @@ services:
       LICENSE_CONFIG_FILE: /app/default-license-config.json
       LICENSE_CONFIG_AUDIT_FILE: ${LICENSE_CONFIG_AUDIT_FILE:-/app/data/license-config-audit.log}
       MAIL_CONFIG_SECRET: ${MAIL_CONFIG_SECRET:?MAIL_CONFIG_SECRET is required}
+      # 等保二级：两步验证种子加密密钥与通用敏感凭据加密密钥（≥32 位随机串，与 JWT 密钥独立）
+      TWO_FACTOR_SECRET: ${TWO_FACTOR_SECRET:?TWO_FACTOR_SECRET is required}
+      CONFIG_ENCRYPTION_SECRET: ${CONFIG_ENCRYPTION_SECRET:-${MAIL_CONFIG_SECRET}}
+      PASSWORD_EXPIRY_DAYS: ${PASSWORD_EXPIRY_DAYS:-90}
       # 生产环境必须显式填写浏览器可访问的独立 HTTPS 域名，不能回退到访问者自己的 localhost。
       EMBED_PROXY_PUBLIC_URL: ${EMBED_PROXY_PUBLIC_URL:-}
       EMBED_PROXY_SECRET: ${EMBED_PROXY_SECRET:-}

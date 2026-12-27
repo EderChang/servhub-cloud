@@ -45,7 +45,7 @@ function option(series, extra = {}) {
 test('bar defaults match the pie chart palette', () => {
   const chart = option(Array.from({ length: 9 }, (_, i) => ({ name: `series-${i}`, data: [1, 2] })));
   assert.deepEqual(Array.from(chart.series, (s) => s.itemStyle.color.colorStops[0].color), [
-    '#0085d0', '#8fc31e', '#0098ad', '#fdcd00', '#a6165f', '#7f4f21', '#66b6e3', '#bcdb78', '#66c1ce',
+    '#0085d0', '#8fc31e', '#0098ad', '#ffd000', '#a6165f', '#7f4f21', '#66b6e3', '#bcdb78', '#66c1ce',
   ]);
 });
 

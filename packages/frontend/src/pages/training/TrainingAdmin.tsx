@@ -1,5 +1,6 @@
 // 培训学院管理端：统计 / 课程管理（含知识库一键转课）/ 题库审核（含一键出题）/ 试卷管理 / 学习者数据
 import { useCallback, useEffect, useMemo, useState } from 'react';
+import { useNavigate } from 'react-router-dom';
 import ReactECharts from 'echarts-for-react';
 import {
   Alert,
@@ -84,7 +85,7 @@ import CoverUploader from './CoverUploader';
 import { BANNER_ASPECT, COURSE_COVER_ASPECT, type CoverCropParams } from './cover-crop';
 import TrainingVideoPlayer from './TrainingVideoPlayer';
 import { COURSE_ICON_OPTIONS, CourseIcon, THEME_COLOR_OPTIONS } from './course-icons';
-import { AiQuestionModal, ImportQuestionsModal, LlmConfigModal } from './QuestionTools';
+import { AiQuestionModal, ImportQuestionsModal } from './QuestionTools';
 import { downloadQuestions } from './question-io';
 import {
   CertificateTab,
@@ -548,12 +549,12 @@ function CourseTab() {
           <Form.Item name="summary" label="课程简介">
             <Input.TextArea autoSize={{ minRows: 2, maxRows: 4 }} maxLength={300} />
           </Form.Item>
-          <Form.Item name="projectId" label="所属项目" extra="不选 = 全体客服通用。课程对所有人员可见，是否能学由下方报名设置决定">
+          <Form.Item name="projectId" label="所属项目" extra="不选 = 全体成员通用。课程对所有人员可见，是否能学由下方报名设置决定">
             <Select
               allowClear
               showSearch
               optionFilterProp="label"
-              placeholder="全体客服通用"
+              placeholder="全体成员通用"
               options={projects.map((pr) => ({ value: pr.id, label: `${pr.name}（${pr.code}）` }))}
             />
           </Form.Item>
@@ -716,7 +717,7 @@ function CourseTab() {
             message.warning('请至少填写一项要修改的属性');
             return;
           }
-          doBatch('update', { category: v.category?.trim() || undefined, level: v.level });
+          void doBatch('update', { category: v.category?.trim() || undefined, level: v.level });
         }}
         destroyOnClose
       >
@@ -1170,7 +1171,7 @@ function LessonDrawer({ course, onClose, onChanged }: { course: TrainingAdminCou
               const mediaLabel = isAudioKind ? '课时音频' : '课时视频';
               if (mediaKind !== 'video' && mediaKind !== 'audio') return null;
               return (
-              <Card size="small" title={mediaLabel} style={{ marginBottom: 16 }} loading={isAudioKind ? false : false}>
+              <Card size="small" title={mediaLabel} style={{ marginBottom: 16 }}>
                 <Segmented
                   block
                   options={mediaOptions}
@@ -1196,7 +1197,7 @@ function LessonDrawer({ course, onClose, onChanged }: { course: TrainingAdminCou
                         maxCount={1}
                         showUploadList={false}
                         customRequest={({ file, onSuccess, onError }) => {
-                          handleVideoUpload(file as File)
+                          void handleVideoUpload(file as File)
                             .then(() => onSuccess?.({}))
                             .catch(onError);
                         }}
@@ -1589,8 +1590,10 @@ function QuestionTab() {
   const [form] = Form.useForm();
   const [importOpen, setImportOpen] = useState(false);
   const [aiOpen, setAiOpen] = useState(false);
-  const [llmOpen, setLlmOpen] = useState(false);
   const [exporting, setExporting] = useState(false);
+  const navigate = useNavigate();
+  // 模型接入配置统一在「系统设置 → AI 设置」，这里只负责跳转
+  const goAiSettings = () => navigate('/settings?tab=ai');
   // 批量编辑
   const [batchEditOpen, setBatchEditOpen] = useState(false);
   const [batchSaving, setBatchSaving] = useState(false);
@@ -1922,7 +1925,7 @@ function QuestionTab() {
           <Button icon={<DownloadOutlined />} loading={exporting}>导出</Button>
         </Dropdown>
         <Button icon={<BulbOutlined />} onClick={() => setAiOpen(true)}>AI 智能出题</Button>
-        <Button icon={<SettingOutlined />} onClick={() => setLlmOpen(true)}>AI 设置</Button>
+        <Button icon={<SettingOutlined />} onClick={goAiSettings}>AI 设置</Button>
       </Space>
 
       <Table
@@ -2070,12 +2073,12 @@ function QuestionTab() {
           </Form.Item>
           <Row gutter={12}>
             <Col span={12}>
-              <Form.Item name="projectId" label="所属项目" extra="不选 = 全体客服通用；选项目后只在该项目的练习/考试里出现">
+              <Form.Item name="projectId" label="所属项目" extra="不选 = 全体成员通用；选项目后只在该项目的练习/考试里出现">
                 <Select
                   allowClear
                   showSearch
                   optionFilterProp="label"
-                  placeholder="全体客服通用"
+                  placeholder="全体成员通用"
                   options={projects.map((pr) => ({ value: pr.id, label: `${pr.name}（${pr.code}）` }))}
                 />
               </Form.Item>
@@ -2149,12 +2152,12 @@ function QuestionTab() {
               </Form.Item>
             </Col>
           </Row>
-          <Form.Item name="projectId" label="所属项目" extra="选「全体客服通用」会清空这些题原有的项目归属">
+          <Form.Item name="projectId" label="所属项目" extra="选「全体成员通用」会清空这些题原有的项目归属">
             <Select
               placeholder="不修改"
               options={[
                 { value: '__keep__', label: '不修改' },
-                { value: 'shared', label: '全体客服通用' },
+                { value: 'shared', label: '全体成员通用' },
                 ...projects.map((pr) => ({ value: pr.id, label: `${pr.name}（${pr.code}）` })),
               ]}
             />
@@ -2164,12 +2167,14 @@ function QuestionTab() {
 
       {/* 导入 / 导出使用同一套题目结构，可先导出再改完导回来 */}
       <ImportQuestionsModal open={importOpen} onCancel={() => setImportOpen(false)} onDone={load} />
-      <LlmConfigModal open={llmOpen} onCancel={() => setLlmOpen(false)} onSaved={() => undefined} />
       <AiQuestionModal
         open={aiOpen}
         onCancel={() => setAiOpen(false)}
         onDone={load}
-        onOpenSettings={() => setLlmOpen(true)}
+        onOpenSettings={() => {
+          setAiOpen(false);
+          goAiSettings();
+        }}
       />
     </div>
   );
@@ -2299,7 +2304,7 @@ function StageEditor({
                 style={{ flex: 2 }}
                 value={opt.text}
                 autoSize={{ minRows: 1, maxRows: 3 }}
-                placeholder="客服可选话术"
+                placeholder="成员可选话术"
                 onChange={(e) => patchOption(si, oi, { text: e.target.value })}
               />
               <div style={{ width: 76, flexShrink: 0 }}>
@@ -2394,7 +2399,7 @@ function AiScenarioModal({
       message.success(`已生成 ${res.stages.length} 个阶段（模型 ${res.model}）`);
     } catch (e) {
       const err = e as { response?: { data?: { message?: string } }; message?: string };
-      message.error(`生成失败：${err?.response?.data?.message ?? err?.message ?? '请检查 AI 设置后重试'}`);
+      message.error(`生成失败：${err?.response?.data?.message ?? err?.message ?? '请检查「系统设置 → AI 设置」后重试'}`);
     } finally {
       setLoading(false);
     }
@@ -2424,11 +2429,11 @@ function AiScenarioModal({
             type="info"
             showIcon
             style={{ marginBottom: 12 }}
-            message="按客服服务流程生成分阶段对话剧本"
+            message="按项目服务流程生成分阶段对话剧本"
             description="填写主题即可生成；也可勾选知识库文档或粘贴业务资料，让话术与政策口径保持一致。生成结果只填入编辑器，确认后点保存才入库。"
           />
           <Form form={form} layout="vertical" preserve={false}>
-            <Form.Item name="topic" label="场景主题" extra="如：买家催发货并要求改地址、客户投诉客服态度差要求赔偿">
+            <Form.Item name="topic" label="场景主题" extra="如：买家催发货并要求改地址、客户投诉成员服务态度差要求赔偿">
               <Input.TextArea
                 autoSize={{ minRows: 2, maxRows: 4 }}
                 maxLength={200}
@@ -2470,7 +2475,7 @@ function AiScenarioModal({
                 allowClear
                 showSearch
                 optionFilterProp="label"
-                placeholder="不选则按通用客服规范生成"
+                placeholder="不选则按通用服务规范生成"
                 value={docIds}
                 onChange={setDocIds}
                 loading={!docs}
@@ -2547,8 +2552,9 @@ function ScenarioTab() {
   const [pane, setPane] = useState<'basic' | 'stages'>('basic');
   const [aiOpen, setAiOpen] = useState(false);
   const [aiTarget, setAiTarget] = useState<'edit' | 'drawer'>('edit');
-  const [llmOpen, setLlmOpen] = useState(false);
   const [drawerRow, setDrawerRow] = useState<TrainingAdminScenario | null>(null);
+  const navigate = useNavigate();
+  const goAiSettings = () => navigate('/settings?tab=ai');
   const [drawerStages, setDrawerStages] = useState<ScenarioStage[]>([]);
   const [drawerSaving, setDrawerSaving] = useState(false);
   const projects = useProjects();
@@ -2673,7 +2679,7 @@ function ScenarioTab() {
       <Space wrap style={{ marginBottom: 12 }}>
         <Button type="primary" icon={<PlusOutlined />} onClick={() => openEdit(null)}>新建场景</Button>
         <Button icon={<RocketOutlined />} onClick={() => { setEditOpen(false); startAi('edit'); }}>AI 生成场景</Button>
-        <Button icon={<SettingOutlined />} onClick={() => setLlmOpen(true)}>AI 设置</Button>
+        <Button icon={<SettingOutlined />} onClick={goAiSettings}>AI 设置</Button>
         <ProjectSelect projects={projects} allowShared value={projectFilter} onChange={setProjectFilter} />
         <Button icon={<ReloadOutlined />} onClick={load} />
       </Space>
@@ -2780,12 +2786,12 @@ function ScenarioTab() {
             <Form.Item name="intro" label="场景简介">
               <Input.TextArea autoSize={{ minRows: 2, maxRows: 4 }} maxLength={300} />
             </Form.Item>
-            <Form.Item name="projectId" label="归属项目" extra="不选 = 全体客服通用；学员只会看到本项目与通用的场景">
+            <Form.Item name="projectId" label="归属项目" extra="不选 = 全体成员通用；学员只会看到本项目与通用的场景">
               <Select
                 allowClear
                 showSearch
                 optionFilterProp="label"
-                placeholder="全体客服通用"
+                placeholder="全体成员通用"
                 options={projects.map((p) => ({ value: p.id, label: `${p.name}（${p.code}）` }))}
               />
             </Form.Item>
@@ -2846,7 +2852,7 @@ function ScenarioTab() {
         onClose={() => setDrawerRow(null)}
         extra={
           <Space>
-            <Button icon={<SettingOutlined />} onClick={() => setLlmOpen(true)}>AI 设置</Button>
+            <Button icon={<SettingOutlined />} onClick={goAiSettings}>AI 设置</Button>
             <Button icon={<RocketOutlined />} onClick={() => startAi('drawer')}>AI 生成</Button>
             <Button type="primary" loading={drawerSaving} onClick={saveDrawerStages}>保存</Button>
           </Space>
@@ -2866,9 +2872,11 @@ function ScenarioTab() {
         open={aiOpen}
         onCancel={() => setAiOpen(false)}
         onApply={applyAi}
-        onOpenSettings={() => setLlmOpen(true)}
+        onOpenSettings={() => {
+          setAiOpen(false);
+          goAiSettings();
+        }}
       />
-      <LlmConfigModal open={llmOpen} onCancel={() => setLlmOpen(false)} onSaved={() => undefined} />
     </div>
   );
 }
@@ -3173,17 +3181,17 @@ function ExamTab() {
       >
         <Form form={form} layout="vertical" preserve={false}>
           <Form.Item name="title" label="试卷标题" rules={[{ required: true, message: '请输入标题' }]}>
-            <Input maxLength={60} placeholder="如：客服初级认证考试" />
+            <Input maxLength={60} placeholder="如：项目初级认证考试" />
           </Form.Item>
           <Form.Item name="description" label="试卷说明">
             <Input.TextArea autoSize={{ minRows: 2, maxRows: 4 }} maxLength={300} />
           </Form.Item>
-          <Form.Item name="projectId" label="所属项目" extra="不选 = 全体客服通用；选项目后仅该项目成员可考">
+          <Form.Item name="projectId" label="所属项目" extra="不选 = 全体成员通用；选项目后仅该项目成员可考">
             <Select
               allowClear
               showSearch
               optionFilterProp="label"
-              placeholder="全体客服通用"
+              placeholder="全体成员通用"
               options={projects.map((pr) => ({ value: pr.id, label: `${pr.name}（${pr.code}）` }))}
             />
           </Form.Item>
@@ -3362,7 +3370,7 @@ function BadgeTab() {
       });
     } else {
       form.resetFields();
-      form.setFieldsValue({ status: 'published', sortOrder: 0, icon: '🏅', color: '#d08a0a' });
+      form.setFieldsValue({ status: 'published', sortOrder: 0, icon: 'trophy', color: '#d08a0a' });
     }
     setEditOpen(true);
   };
@@ -3403,7 +3411,7 @@ function BadgeTab() {
       dataIndex: 'icon',
       width: 70,
       render: (_, b) => (
-        <Tag bordered={false} color={b.color} style={{ width: 36, height: 36, display: 'inline-flex', alignItems: 'center', justifyContent: 'center', borderRadius: 8 }}>
+        <Tag bordered={false} color={b.color} className="vi-tag-raw" style={{ width: 36, height: 36, display: 'inline-flex', alignItems: 'center', justifyContent: 'center', borderRadius: 8 }}>
           {renderIcon(b.icon)}
         </Tag>
       ),
@@ -3489,8 +3497,8 @@ function BadgeTab() {
           </Form.Item>
           <Row gutter={12}>
             <Col span={8}>
-              <Form.Item name="icon" label="图标（emoji，留空用奖杯）" initialValue="🏅">
-                <Input placeholder="Medal / 🏅" maxLength={12} />
+              <Form.Item name="icon" label="图标（图标名，留空用奖杯）" initialValue="trophy">
+                <Input placeholder="如 Medal / trophy" maxLength={24} />
               </Form.Item>
             </Col>
             <Col span={8}>

@@ -8,6 +8,7 @@ import {
 } from '@nestjs/common';
 import { Request, Response } from 'express';
 import { Prisma } from '@prisma/client';
+import { randomUUID } from 'crypto';
 @Catch()
 export class HttpExceptionFilter implements ExceptionFilter {
   private readonly logger = new Logger(HttpExceptionFilter.name);
@@ -17,10 +18,12 @@ export class HttpExceptionFilter implements ExceptionFilter {
     const response = ctx.getResponse<Response>();
     const request = ctx.getRequest<Request>();
 
+    const traceId = randomUUID().slice(0, 8);
     let status = HttpStatus.INTERNAL_SERVER_ERROR;
-    let message = '服务器内部错误';
+    let message = '服务器内部错误，请稍后重试';
     let code = 'INTERNAL_ERROR';
     let details: unknown = undefined;
+    let internalMessage = '';
 
     if (exception instanceof HttpException) {
       status = exception.getStatus();
@@ -43,8 +46,7 @@ export class HttpExceptionFilter implements ExceptionFilter {
         case 'P2002':
           status = HttpStatus.CONFLICT;
           code = 'DUPLICATE';
-          message = '数据已存在，违反唯一约束';
-          details = exception.meta;
+          message = '数据已存在，请检查唯一字段是否重复';
           break;
         case 'P2025':
           status = HttpStatus.NOT_FOUND;
@@ -58,16 +60,28 @@ export class HttpExceptionFilter implements ExceptionFilter {
           break;
         default:
           status = HttpStatus.BAD_REQUEST;
-          code = `PRISMA_${exception.code}`;
-          message = `数据库错误: ${exception.code}`;
-          details = exception.meta;
+          code = 'DATABASE_ERROR';
+          message = '数据操作失败，请稍后重试';
+          internalMessage = `Prisma ${exception.code}: ${exception.message}`;
       }
     } else if (exception instanceof Error) {
-      message = exception.message;
-      // 在开发模式下输出完整堆栈
+      // 等保二级：不向客户端暴露内部异常细节（SQL/堆栈/实现信息），仅在服务端日志留痕
+      internalMessage = exception.message;
       if (process.env.NODE_ENV === 'development') {
         this.logger.error(exception.stack);
       }
+    }
+
+    if (exception instanceof HttpException && code === 'INTERNAL_ERROR') {
+      const statusCodes: Record<number, string> = {
+        400: 'BAD_REQUEST',
+        401: 'UNAUTHORIZED',
+        403: 'FORBIDDEN',
+        404: 'NOT_FOUND',
+        409: 'CONFLICT',
+        429: 'TOO_MANY_REQUESTS',
+      };
+      code = statusCodes[status] ?? (status >= 500 ? 'INTERNAL_ERROR' : 'HTTP_ERROR');
     }
 
     // Zod 验证错误
@@ -83,19 +97,20 @@ export class HttpExceptionFilter implements ExceptionFilter {
       error: {
         code,
         message,
-        details,
+        traceId,
+        ...(details !== undefined ? { details } : {}),
       },
       timestamp: new Date().toISOString(),
-      path: request.url,
+      path: request.path || request.url?.split('?')[0],
     };
 
     if (status >= 500) {
       this.logger.error(
-        `${request.method} ${request.url} ${status} - ${message}`,
+        `[${traceId}] ${request.method} ${request.path || request.url} ${status} - ${internalMessage || message}`,
         exception instanceof Error ? exception.stack : undefined,
       );
     } else if (status >= 400) {
-      this.logger.warn(`${request.method} ${request.url} ${status} - ${message}`);
+      this.logger.warn(`[${traceId}] ${request.method} ${request.path || request.url} ${status} - ${message}`);
     }
 
     response.status(status).json(errorResponse);

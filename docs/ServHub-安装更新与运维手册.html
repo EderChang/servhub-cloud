@@ -85,7 +85,7 @@
         <div class="eyebrow">SERVHUB OPERATIONS HANDBOOK</div>
         <h1>安装、更新、备份恢复<br>与后期维护手册</h1>
         <p class="lead">面向 ServHub 生产服务器管理员，覆盖从新服务器部署到版本更新、日常巡检、数据保护、故障定位和应急恢复的完整生命周期。</p>
-        <div class="badge-row"><span class="badge">版本日期：2026-11-04</span><span class="badge">默认目录：/opt/servhub</span><span class="badge">主站端口：8090</span><span class="badge">Docker Compose</span><span class="badge">PostgreSQL 16</span></div>
+        <div class="badge-row"><span class="badge">版本日期：2026-12-26</span><span class="badge">默认目录：/opt/servhub</span><span class="badge">主站端口：8090</span><span class="badge">Docker Compose</span><span class="badge">PostgreSQL 16</span></div>
         <div class="quick-grid">
           <div class="quick"><b>安装</b><span>准备授权 Secret，运行设置向导或 deploy.sh，一次部署四项核心服务。</span></div>
           <div class="quick"><b>更新</b><span>先备份、记录提交号，再使用 fast-forward 拉取并重新构建。</span></div>
@@ -100,7 +100,7 @@
 
       <article class="manual">
         <h1>客策 ServHub 安装、更新与运维手册</h1>
-        <div class="note">文档基于当前项目的 <code>docker-compose.yml</code>、<code>deploy.sh</code>、<code>setup-wizard.sh</code>、Nginx 和 Prisma 启动逻辑编写。生产环境默认 Compose 项目名为 <code>servhub</code>。</div>
+        <div class="note">文档基于当前项目的 <code>docker-compose.yml</code>、<code>deploy.sh</code>、<code>install-online.sh</code>、<code>installer/</code>、Nginx 和 Prisma 启动逻辑编写。生产环境默认 Compose 项目名为 <code>servhub</code>。</div>
 
         <h2 id="scope">0. 使用范围与系统架构</h2>
         <p>本手册适用于 Linux 生产服务器、宝塔服务器和常规云主机。标准部署由四个容器组成：</p>
@@ -138,20 +138,14 @@ docker compose version</code></pre></div>
         <div class="table-scroll"><table><thead><tr><th>端口</th><th>用途</th><th>开放建议</th></tr></thead><tbody>
           <tr><td>22 或自定义 SSH</td><td>服务器管理</td><td>仅允许运维来源 IP</td></tr><tr><td>80 / 443</td><td>域名反向代理和 HTTPS</td><td>对业务用户开放</td></tr>
           <tr><td>8090</td><td>ServHub 主站直连端口</td><td>有外层反向代理时仅本机/内网开放</td></tr><tr><td>8091</td><td>嵌入代理</td><td>仅使用该功能时开放，优先使用独立 HTTPS 域名</td></tr>
-          <tr><td>8787</td><td>安装向导</td><td>安装期间临时对管理员 IP 开放，完成后立即关闭</td></tr>
+          <tr><td>80 / 8080 / 8099</td><td>浏览器安装向导</td><td>安装期间临时对管理员 IP 开放（<code>install-online.sh</code> 按空闲顺序选择并打印实际地址），完成后立即关闭</td></tr>
         </tbody></table></div>
         <h3>1.4 获取代码</h3>
         <p>仓库已公开，直接克隆即可，不需要任何凭据：<code>git clone https://gitee.com/xelloss-zhanggangan/servhub-cloud.git /opt/servhub</code>。若你使用的是自己的私有镜像，请用 Git HTTPS 提示输入用户名和私人令牌，不要把 Token 拼入 URL，也不要使用明文凭据存储。</p>
-        <div class="table-scroll"><table><thead><tr><th>角色</th><th>仓库</th><th>用途</th></tr></thead><tbody>
-          <tr><td>主仓库（origin）</td><td><code>https://gitee.com/xelloss-zhanggangan/servhub.git</code></td><td>生产安装和日常更新的固定来源。</td></tr>
-          <tr><td>备用镜像（gitee）</td><td><code>https://gitee.com/xelloss-zhanggangan/servhubkefuyitihuapingtaitai.git</code></td><td>发布端同步备份；主仓库不可用时经管理员确认后切换。</td></tr>
-        </tbody></table></div>
-        <div class="code-wrap"><button class="copy" type="button">复制</button><pre><code>git config --global credential.helper 'cache --timeout=1800'
-git clone --depth 20 https://gitee.com/xelloss-zhanggangan/servhub.git /opt/servhub
-git credential-cache exit</code></pre></div>
+        <div class="code-wrap"><button class="copy" type="button">复制</button><pre><code>git clone https://gitee.com/xelloss-zhanggangan/servhub-cloud.git /opt/servhub</code></pre></div>
         <div class="danger">任何曾出现在聊天、截图、Shell 历史或 Git remote 中的 Token 都应立即撤销并重新生成。</div>
-        <h3>1.5 准备授权 Secret</h3>
-        <p>授权 Client Key 不在仓库中，也不会在安装页面展示。将供应商提供的文件放入项目目录：</p>
+        <h3>1.5 准备授权 Secret（可选）</h3>
+        <p>仅商业授权需要 Client Key，开源免费版可跳过本步（安装向导授权信息直接留空）。商业授权时 Client Key 不在仓库中，也不会在安装页面日志展示：安装向导可直接填写 Client Key 与授权码；也可提前将供应商提供的文件放入项目目录：</p>
         <div class="code-wrap"><button class="copy" type="button">复制</button><pre><code>cd /opt/servhub
 mkdir -p .secrets
 chmod 700 .secrets
@@ -161,7 +155,7 @@ stat -c '%a %n' .secrets .secrets/license-client-key</code></pre></div>
         <div class="warning">不要创建空文件，不要用随机字符串替代供应商 Secret，也不要把该文件提交到 Git。</div>
 
         <h2 id="wizard-install">2. 可视化向导安装（推荐）</h2>
-        <p>一条命令启动浏览器安装向导：<strong>Client Key、授权码、管理员账户、数据盘</strong>全部在网页里填写，安装完成后自动激活，不需要在终端输入参数。</p>
+        <p>一条命令启动浏览器安装向导：<strong>授权信息（可选）、管理员账户、数据盘</strong>全部在网页里填写，不需要在终端输入参数。开源免费版（10 个有效账号以内永久免费；每账号同时在线设备数固定 1 台）可留空授权信息直接安装，装完即可使用；填写 Client Key 与授权码则在安装完成后自动激活商业授权。</p>
         <h3>2.1 启动向导</h3>
         <div class="code-wrap"><button class="copy" type="button">复制</button><pre><code>cd /opt/servhub
 chmod +x install-online.sh
@@ -172,18 +166,18 @@ sudo bash install-online.sh</code></pre></div>
         <h3>2.2 向导五步</h3>
         <div class="table-scroll"><table><thead><tr><th>步骤</th><th>填写内容</th><th>说明</th></tr></thead><tbody>
           <tr><td>1. 环境检查</td><td>无需填写</td><td>检查 Docker/Compose 版本、端口占用、可用数据盘；不通过无法继续。</td></tr>
-          <tr><td>2. 授权信息</td><td>Client Key、授权码</td><td>Client Key 只写入 <code>.secrets/license-client-key</code>（600），不进日志；授权码安装完成后自动激活。</td></tr>
-          <tr><td>3. 管理员账户</td><td>用户名、邮箱、密码、确认密码</td><td>安装时即创建，密码至少 8 位；已有数据库时不会重建管理员。</td></tr>
+          <tr><td>2. 授权信息（可选）</td><td>Client Key、授权码</td><td>两项都留空即开源免费版（10 个有效账号，不支持 OEM 贴牌与协议文本修改，每账号同时在线设备数固定 1 台），写入占位密钥文件；需商业授权时两项一起填，Client Key 只写入 <code>.secrets/license-client-key</code>（600），不进日志，安装完成后自动激活。</td></tr>
+          <tr><td>3. 管理员账户</td><td>用户名、邮箱、密码、确认密码</td><td>安装时即创建，密码 8 位以上且含大小写字母/数字/特殊字符至少三类、不能包含账号名；已有数据库时不会重建管理员。</td></tr>
           <tr><td>4. 数据位置</td><td>选择磁盘卡片</td><td>自动列出独立磁盘与剩余空间，选中后写入数据目录；也可选系统盘默认目录。</td></tr>
           <tr><td>5. 安装</td><td>无需填写</td><td>构建镜像 → 启动容器 → 健康检查 → 自动激活，日志实时滚动。</td></tr>
         </tbody></table></div>
-        <div class="success">完成页会给出访问地址、管理员账号、初始密码、数据目录与激活结果（席位与到期时间）。</div>
+        <div class="success">完成页会给出访问地址、管理员账号、初始密码、数据目录与激活结果（授权席位与到期时间）。</div>
         <h3>2.3 向导背后执行的步骤</h3>
-        <ol><li>写入 Client Key 到 <code>.secrets</code>，权限 600。</li><li>基于 <code>.env.example</code> 生成 <code>.env.production</code>，数据库密码、JWT 与邮件密钥全部随机生成。</li><li>创建并校验数据目录，写入 <code>DATA_ROOT</code>，容器内挂载为 <code>/data</code>。</li><li><code>docker compose build</code> 与 <code>up -d</code>，轮询 <code>/api/health</code> 直到就绪。</li><li>调用 <code>/api/license/activate</code> 用授权码激活；失败不阻断安装，可登录后在「设置 → 授权管理」重试。</li></ol>
+        <ol><li>写入 Client Key 到 <code>.secrets</code>（目录 700、文件 600）；开源免费版写入占位值，后端按免费版运行。</li><li>基于 <code>.env.example</code> 生成 <code>.env.production</code>，数据库密码、JWT 与邮件密钥全部随机生成；覆盖已有安装时沿用原数据库密码与核心密钥。</li><li>创建并校验数据目录，写入 <code>DATA_ROOT</code>，容器内挂载为 <code>/data</code>。</li><li><code>docker compose build</code> 与 <code>up -d</code>，轮询 <code>/api/health</code> 直到就绪。</li><li>调用 <code>/api/license/activate</code> 用授权码激活；失败不阻断安装，可登录后在「设置 → 授权管理」重试。</li></ol>
         <h3>2.4 关闭向导</h3>
-        <div class="code-wrap"><button class="copy" type="button">复制</button><pre><code>fuser -k 8099/tcp          # 结束向导，容器继续运行
+        <div class="code-wrap"><button class="copy" type="button">复制</button><pre><code>pkill -f installer/server.py   # 结束向导，容器继续运行
 tail -f /tmp/servhub-installer.log   # 需要排查时查看向导日志</code></pre></div>
-        <p>随后在云安全组、系统防火墙和面板中关闭 8099，只保留 8090 对外。</p>
+        <p>随后在云安全组、系统防火墙和面板中关闭安装向导使用的临时端口（80 / 8080 / 8099 中终端打印的那个），只保留 8090 或外层反代 443 对外。</p>
         <h3>2.5 安装阶段常见问题</h3>
         <div class="table-scroll"><table><thead><tr><th>现象</th><th>处理</th></tr></thead><tbody>
           <tr><td>8099 打不开</td><td>安全组/防火墙未放行，或向导未启动：<code>ss -lnt | grep 8099</code>。</td></tr>
@@ -393,14 +387,14 @@ docker compose --project-name servhub --env-file .env.production -f docker-compo
 # 重新启动
 docker compose --project-name servhub --env-file .env.production -f docker-compose.yml up -d</code></pre></div>
 
-        <h3>8.5 客服运营总览与考勤规则</h3>
-        <p>客服运营总览支持“全部店铺（整体）”和单店铺两种范围。整体视图按模块逐店铺列出质检、响应时效、工单、满意度、人力和有效工时，单店铺视图用于查看员工明细。</p>
+        <h3>8.5 运营管理四板块与考勤规则</h3>
+        <p>运营管理已切换为项目全流程与四个业务板块：项目工作台、项目与合同、项目质检考核、绩效与结算、数据风控；看板内嵌对接新 BI 中心，支持数据集预警。项目与合同支持项目→里程碑/任务/成员/工时/交付验收/合同全流程管理；质检模板/记录、绩效方案/规则/结算、风控规则/事件贯通。</p>
         <ul>
-          <li>响应时效、满意度字段在总览顶部的“指标字段映射”中按店铺单独配置；字段来源必须来自 BI 的客服（service）数据集。</li>
+          <li>项目工作台总览与运营看板按最新 BI 数据集展示，可在看板配置中调整嵌入看板与预警规则。</li>
           <li>当日人力支持按团队筛选，状态包括签入、离开、小休、饭点、会议、辅导、培训和签出。</li>
           <li>有效工时按签到区间计算，小休和饭点时长自动扣除；会议、辅导、培训默认计入有效工时。利用率/出勤率用于对比有效工时与排班应出勤时长。</li>
         </ul>
-        <div class="note"><strong>更新后检查：</strong>重新部署后打开客服运营总览，分别验证全部店铺、单店铺、团队筛选和字段映射；如状态显示为英文，先确认前端构建产物已更新。</div>
+        <div class="note"><strong>更新后检查：</strong>重新部署后打开运营管理五个页面，分别验证项目台账/详情联动、质检、绩效结算、风控规则与 BI 看板加载；如状态显示为英文，先确认前端构建产物已更新。</div>
 
         <h3>8.6 BI 分析视图图表显示规范</h3>
         <p>分析视图中的趋势分析、结构分布、主体排行共用一套图表渲染逻辑，坐标轴与提示框会按当前选中的指标字段自适应，不再统一按「万」显示。字段类型来自 BI 字段映射，取值来自当前查询结果。</p>
@@ -431,11 +425,22 @@ docker compose --project-name servhub --env-file .env.production -f docker-compo
         <div class="code-wrap"><button class="copy" type="button">复制</button><pre><code># 查看当前存储配置与挂载
 docker exec servhub_backend sh -c 'df -h /data /app/uploads'
 docker exec servhub_db psql -U servhub -d servhub_system -c 'SELECT key, value FROM "PlatformSetting";'</code></pre></div>
-        <h3>8.8 授权与席位核对</h3>
-        <p>「系统设置 → 授权管理」展示：激活码（脱敏可展开）、授权类型、席位占用、到期时间、激活时间、最近心跳、授权服务器地址与运行 IP、实例与设备标识。</p>
-        <ul><li>席位有两层：激活码限制整套部署的有效坐席总量，租户订阅限制每个客户；两层同时生效。</li><li>计数口径为「有效账号」（<code>status=active</code> 且未删除），停用即释放。</li><li>「平台管理 → 租户详情」可查看每个租户的席位与数据量，并调整上限。</li></ul>
+        <h3>8.8 授权与授权席位核对</h3>
+        <p>「系统设置 → 授权管理」展示：当前版本（开源免费版 / 商业授权）、OEM 贴牌是否解锁、激活码（脱敏可展开）、授权类型、授权席位占用、到期时间、激活时间、最近心跳、授权服务器地址与运行 IP、实例与设备标识。</p>
+        <ul><li><strong>两档授权</strong>：开源免费版默认生效，10 个有效账号以内永久免费、无需激活码，不支持 OEM 贴牌；商业授权按激活码席位上限放行并解锁 OEM 贴牌。到期或撤销后自动回落免费版，不锁死数据。</li><li><strong>OEM 贴牌仅商业授权可用</strong>：品牌标题（展开/折叠标题）、浏览器标签页名称、登录页主副标题、登录按钮文字、页脚版权、Logo 与背景，以及用户协议、隐私政策、版权声明与协议版本在免费版固定为系统默认/内置默认文本（改动返回 <code>403 LICENSE_OEM_REQUIRED</code>），菜单名称/排序/显隐/公告不受限。</li><li><strong>同时在线设备数</strong>：开源免费版每个账号固定为 1 台，新设备登录后旧会话立即失效；免费版修改上限返回 <code>403 LICENSE_DEVICE_LIMIT_LOCKED</code>，商业授权后可在「系统设置 → 会话安全」按 0-50 台调整（0 表示不限制）。</li><li>账号数量只受实例授权席位上限限制（免费版 10；商业授权按激活码）；租户订阅仅控制套餐、模块与到期，不再设置、校验或展示租户级席位。</li><li>计数口径为「有效账号」（<code>status=active</code> 且未删除），停用即释放授权席位。</li><li><strong>免费版信息回传与联系方式</strong>：免费版与商业授权版默认每 24 小时采集实例、设备、组织与使用者基础档案（最多 100 个账号，商业版含授权快照），经本地队列 <code>client-reports.jsonl</code> 上报 <code>POST {baseUrl}/api/client/telemetry</code>（头 <code>X-SDK-Key-Id</code>、<code>X-Report-Channel: servhub-client</code>）；配置锁触发时同步上报 <code>integrity.violation</code> 安全事件。开发环境默认关闭（<code>FREE_TELEMETRY_ENABLED=true</code> 开启）。授权与技术支持：微信 <code>unknownuser0726</code>、电话 <code>18848275667</code>、<a href="https://cdkf.work">https://cdkf.work</a>（设置页、授权管理、激活与配置锁页面展示）。</li><li><strong>配置锁与激活锁分离</strong>：配置锁独立于授权状态——校验官方签名授权配置（Ed25519）、环境变量一致性及构建产物档案 <code>config/build-profile.json</code>（后端/共享包 dist 的 SHA-256 清单 + Ed25519 签名，镜像内 <code>/app/build-profile.json</code>）；任何代码或配置被修改立即写入 <code>license-security-lock.json</code> 并停止登录与业务接口，恢复官方配置/产物后由厂商维护人员输入维护口令解锁。激活锁只按授权有效性决定席位与 OEM 贴牌，未激活以开源免费版运行。发布新版本重新编译后端后必须执行 <code>node scripts/sync-build-profile.cjs</code> 重签产物档案（私钥 <code>config/runtime-profile.key</code> 不入库）。</li><li>免费版升级商业授权：在「授权管理 → 激活商业授权」同时填写 Client Key 与激活码，立即生效、无需重启（Client Key 先校验官方指纹，再保存到 <code>/app/data/license-client-key</code>，权限 600，不回显）；也可写入 <code>.secrets/license-client-key</code> 并在安装向导中激活。「平台管理 → 租户详情」可查看账号与数据量、调整订阅；平台管理不再显示任何租户席位/席位上限。</li></ul>
 
         <h2 id="security">9. 安全运维</h2>
+        <div class="note"><strong>2026-12 版本更新（等保二级加固与新增能力）：</strong>
+          <ul>
+            <li><strong>首次登录强制改密</strong>：管理员创建/重置账号后必须修改密码；口令至少 8 位且含大小写字母、数字、特殊字符中的至少三类，最近 5 次不可复用，默认 90 天过期（<code>PASSWORD_EXPIRY_DAYS</code>）。</li>
+            <li><strong>安装器自动生成安全密钥</strong>：除 JWT / 邮件 / 嵌入代理密钥外，新增 <code>TWO_FACTOR_SECRET</code>、<code>CONFIG_ENCRYPTION_SECRET</code>（至少 32 位随机串，生产环境启动校验）；旧版升级缺少 <code>TWO_FACTOR_SECRET</code> 时脚本会沿用 JWT 密钥兼容既有 2FA 绑定。</li>
+            <li><strong>登录防护与审计</strong>：登录失败限速落库；全量操作审计支持筛选/详情/CSV 导出并串成 SHA-256 哈希链，可用 <code>scripts/verify-audit-integrity.cjs</code> 校验；「员工操作日志」可查全部记录。</li>
+            <li><strong>备份与恢复</strong>：推荐使用 <code>scripts/backup.sh</code>（数据库、附件、授权、配置 + 校验和，默认保留 180 天，可 GPG 加密）与 <code>scripts/restore-drill.sh</code> 做定期恢复演练；容器日志默认 100m×20 轮转，建议接入集中日志采集满足 ≥6 个月留存。</li>
+            <li><strong>新增功能</strong>：运营管理四板块（项目与合同/项目质检考核/绩效与结算/数据风控）、通用 OCR 与规则设置、页面水印、AI 提示词模板编辑与恢复默认、标准 OA 审批（自定义字段/多级/会签/转交/加签/退回/撤回/催办）、多租户用户名全局唯一登录（无需填写租户名称）。</li>
+            <li><strong>考勤与账号限制</strong>：HRMS 人事设置可开关「打卡必须上传截图」（默认开启，关闭后可不传截图打卡）；账号数量只受实例授权席位限制，已移除所有租户级席位限制与显示。</li>
+            <li><strong>浏览器兼容</strong>：前端构建目标 Chrome/Edge 80+、Firefox 78+、Safari 14+，自动补全 CSS 前缀并提供 ResizeObserver/randomUUID/dvh 降级；国产双核浏览器使用 webkit 极速模式，不支持 IE。</li>
+          </ul>
+        </div>
         <ul><li>主站优先通过 HTTPS 反向代理提供服务，不直接暴露数据库端口。</li><li><code>.env.production</code>、<code>.secrets</code> 和备份目录权限设为 600/700。</li><li>管理员密码、Gitee Token、SMTP 密码和授权 Secret 不进入聊天、工单截图或 Git。</li><li>安装向导端口只在安装期间对单个管理 IP 开放。</li><li>定期轮换管理员密码、API Token、JWT 和邮件密钥。</li><li>JWT 密钥轮换会使现有登录会话失效，应提前通知用户。</li><li>备份必须异地、加密并经过恢复验证。</li></ul>
         <h3>9.1 数据库密码轮换</h3>
         <p>已有 PostgreSQL 数据卷时，仅修改 <code>POSTGRES_PASSWORD</code> 不会自动修改数据库内用户密码。应在维护窗口先交互式修改数据库密码，再同步修改环境文件并重建后端：</p>
@@ -474,10 +479,9 @@ git fetch origin main
 git credential-cache exit</code></pre></div></div>
         <div class="fault"><h4>10.7 GnuTLS、early EOF、invalid index-pack</h4><p><span class="label">处理</span>优先检查服务器网络，降低克隆深度并使用 HTTP/1.1。</p><div class="code-wrap"><button class="copy" type="button">复制</button><pre><code>git config --global http.version HTTP/1.1
 git fetch --depth 20 origin main</code></pre></div></div>
-        <div class="fault"><h4>10.8 unsupported shim version</h4><p><span class="label">原因</span>Docker/containerd 版本过旧。升级 Docker 24+，或启动向导时使用原生模式：</p><div class="code-wrap"><button class="copy" type="button">复制</button><pre><code>curl -fsSL https://get.docker.com | bash -s docker --mirror Aliyun
+        <div class="fault"><h4>10.8 unsupported shim version</h4><p><span class="label">原因</span>Docker/containerd 版本过旧。升级 Docker 24+ 与 containerd 1.6+ 后重试：</p><div class="code-wrap"><button class="copy" type="button">复制</button><pre><code>curl -fsSL https://get.docker.com | bash -s docker --mirror Aliyun
 systemctl restart docker
-cd /opt/servhub
-NGINX_DISABLE=1 RUN_NATIVE=1 WIZARD_PORT=8787 ./setup-wizard.sh</code></pre></div></div>
+docker --version && docker compose version</code></pre></div></div>
         <div class="fault"><h4>10.9 invalid mount config / license-client-key 不存在</h4><div class="code-wrap"><button class="copy" type="button">复制</button><pre><code>cd /opt/servhub
 test -s .secrets/license-client-key
 chmod 700 .secrets
@@ -498,7 +502,7 @@ docker builder prune -f</code></pre></div><p>先确认备份已异地保存，�
 dmesg -T | grep -i 'out of memory\|killed process' | tail -50
 docker stats --no-stream
 docker inspect --format '{{.State.OOMKilled}} {{.State.ExitCode}}' servhub_backend</code></pre></div><p>释放内存、配置 Swap、降低并发或升级服务器。BI/分析查询高峰需要为后端预留足够内存。</p></div>
-        <div class="fault"><h4>10.14 端口被占用</h4><div class="code-wrap"><button class="copy" type="button">复制</button><pre><code>ss -lntp | grep -E ':8090|:8091|:8787'
+        <div class="fault"><h4>10.14 端口被占用</h4><div class="code-wrap"><button class="copy" type="button">复制</button><pre><code>ss -lntp | grep -E ':8090|:8091|:8099'
 docker ps --format 'table {{.Names}}\t{{.Ports}}'</code></pre></div><p>修改 <code>.env.production</code> 中对应端口后重新执行 <code>./deploy.sh</code>，并同步修改防火墙、域名代理和 <code>APP_PUBLIC_URL</code>。</p></div>
         <div class="fault"><h4>10.15 登录跨域、Network Error 或请求被浏览器拦截</h4><p><span class="label">检查</span><code>APP_PUBLIC_URL</code> 和 <code>CORS_ORIGIN</code> 是否与实际协议、域名、端口完全一致；HTTPS 页面不能请求 HTTP API。</p></div>
         <div class="fault"><h4>10.16 前端容器持续 Restarting</h4><div class="code-wrap"><button class="copy" type="button">复制</button><pre><code>docker compose --project-name servhub --env-file .env.production -f docker-compose.yml logs --tail=150 frontend
@@ -577,7 +581,7 @@ npm run db:seed
           <tr><td>停止并保留数据</td><td><code>docker compose --project-name servhub --env-file .env.production -f docker-compose.yml down</code></td></tr>
         </tbody></table></div>
         <div class="danger"><strong>最后提醒：</strong>不要执行 <code>docker compose down -v</code>。其中 <code>-v</code> 会删除数据库、附件和授权数据卷，属于不可逆的数据清除操作。</div>
-        <div class="footer">客策 ServHub 客服一体化平台 · 安装、更新与运维手册 · 版本日期 2026-11-04</div>
+        <div class="footer">客策 ServHub 项目管理平台 · 安装、更新与运维手册 · 版本日期 2026-12-26</div>
       </article>
     </main>
   </div>

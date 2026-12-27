@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useState } from 'react';
+import { useSearchParams } from 'react-router-dom';
 import {
   Alert,
   Button,
@@ -35,6 +36,9 @@ import {
   BgColorsOutlined,
   FolderOpenOutlined,
   ClockCircleOutlined,
+  RobotOutlined,
+  ScanOutlined,
+  EyeInvisibleOutlined,
 } from '@ant-design/icons';
 
 import { settingsApi } from '../../api';
@@ -51,6 +55,10 @@ import SessionSecuritySettingsPanel from './SessionSecuritySettingsPanel';
 import TwoFactorPolicyPanel from './TwoFactorPolicyPanel';
 import ThemeSettingsPanel from './ThemeSettingsPanel';
 import AttendanceSettingsPanel from './AttendanceSettingsPanel';
+import AiSettingsPanel from './AiSettingsPanel';
+import OcrSettingsPanel from './OcrSettingsPanel';
+import WatermarkSettingsPanel from './WatermarkSettingsPanel';
+import HelpTip from '../../components/HelpTip';
 import './settings.css';
 
 const { Title, Text } = Typography;
@@ -77,7 +85,12 @@ function formatValue(value: unknown, type: string): string {
   return value == null ? '' : String(value);
 }
 
+import SupportContact from '../../components/SupportContact';
+
 export default function Settings() {
+  // 支持 /settings?tab=ai 这类深链，其他页面（培训学院、知识库、BI 中心）的「AI 设置」入口统一跳到这里
+  const [searchParams] = useSearchParams();
+  const [activeTab, setActiveTab] = useState(searchParams.get('tab') || 'navigation');
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [settings, setSettings] = useState<SettingItem[]>([]);
@@ -98,7 +111,14 @@ export default function Settings() {
           item.key !== 'navigation.layout' &&
           item.key !== 'attachment.maxSizeMb' &&
           item.key !== 'security.session' &&
-          item.key !== 'site.theme',
+          item.key !== 'site.theme' &&
+          item.key !== 'hrms.nameSplit' &&
+          // AI 模型接入由上方「AI 设置」标签页专门维护（含 API Key，不应以原始 JSON 暴露在高级参数里）
+          item.key !== 'training.llm' &&
+          // AI 提示词自定义覆盖项同样由「AI 设置 → 提示词模板」维护
+          item.key !== 'ai.prompts' &&
+          item.key !== 'ocr.rules' &&
+          item.key !== 'ui.watermark',
       );
       setSettings(items);
       setValues(
@@ -187,8 +207,10 @@ export default function Settings() {
         }}
       >
         <div>
-          <Title level={5} style={{ margin: 0 }}>高级参数</Title>
-          <Text type="secondary">仅在明确知道参数用途时修改。</Text>
+          <Title level={5} style={{ margin: 0, display: 'inline-flex', alignItems: 'center' }}>
+            高级参数
+            <HelpTip title="仅在明确知道参数用途时修改。以 public.、site. 或 app. 开头的参数可在用户登录前读取，用于系统名称、Logo 等基础展示，并不是另一套设置。" />
+          </Title>
         </div>
         <Space>
           <Button icon={<ReloadOutlined />} onClick={load} loading={loading}>
@@ -206,14 +228,6 @@ export default function Settings() {
           </Button>
         </Space>
       </div>
-
-      <Alert
-        type="info"
-        showIcon
-        message="公开设置说明"
-        description="以 public.、site. 或 app. 开头的参数可在用户登录前读取，通常用于系统名称、Logo 等基础展示；它不是另一套设置。"
-        style={{ marginBottom: 12 }}
-      />
 
       {error ? (
         <Alert
@@ -325,13 +339,9 @@ export default function Settings() {
 
   return (
     <div>
-      <div style={{ marginBottom: 16 }}>
-        <Title level={4} style={{ margin: 0 }}>系统设置</Title>
-        <Text type="secondary">管理导航、外部页面和少量系统参数</Text>
-      </div>
-
       <Tabs
-        defaultActiveKey="navigation"
+        activeKey={activeTab}
+        onChange={setActiveTab}
         items={[
           {
             key: 'navigation',
@@ -384,6 +394,26 @@ export default function Settings() {
             children: <MailSettingsPanel />,
           },
           {
+            key: 'ai',
+            label: (
+              <Space size={6}>
+                <RobotOutlined />
+                AI 设置
+              </Space>
+            ),
+            children: <AiSettingsPanel />,
+          },
+          {
+            key: 'ocr',
+            label: (
+              <Space size={6}>
+                <ScanOutlined />
+                OCR 识别
+              </Space>
+            ),
+            children: <OcrSettingsPanel />,
+          },
+          {
             key: 'attachments',
             label: (
               <Space size={6}>
@@ -434,6 +464,16 @@ export default function Settings() {
             children: <TwoFactorPolicyPanel />,
           },
           {
+            key: 'watermark',
+            label: (
+              <Space size={6}>
+                <EyeInvisibleOutlined />
+                页面水印
+              </Space>
+            ),
+            children: <WatermarkSettingsPanel />,
+          },
+          {
             key: 'theme',
             label: (
               <Space size={6}>
@@ -475,6 +515,8 @@ export default function Settings() {
           },
         ]}
       />
+
+      <SupportContact style={{ marginTop: 16 }} />
 
       <Modal
         title="新增高级参数"

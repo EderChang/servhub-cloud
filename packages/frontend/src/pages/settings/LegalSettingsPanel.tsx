@@ -1,7 +1,8 @@
 import { useCallback, useEffect, useState } from 'react';
+import { useNavigate } from 'react-router-dom';
 import { Alert, Button, Form, Input, Space, Spin, Typography, message } from 'antd';
 import { ReloadOutlined, SaveOutlined } from '@ant-design/icons';
-import { settingsApi, type NavigationSettings } from '../../api';
+import { licenseApi, settingsApi, type NavigationSettings } from '../../api';
 import { normalizeNavigationSettings } from '../../navigation/config';
 import {
   DEFAULT_AGREEMENT_VERSION,
@@ -9,6 +10,7 @@ import {
   DEFAULT_PRIVACY_POLICY_CONTENT,
   DEFAULT_USER_AGREEMENT_CONTENT,
 } from '../../components/AgreementModal';
+import HelpTip from '../../components/HelpTip';
 
 const { Text, Title } = Typography;
 
@@ -20,10 +22,12 @@ interface LegalFormValues {
 }
 
 export default function LegalSettingsPanel() {
+  const navigate = useNavigate();
   const [form] = Form.useForm<LegalFormValues>();
   const [config, setConfig] = useState<NavigationSettings | null>(null);
   const [loading, setLoading] = useState(false);
   const [saving, setSaving] = useState(false);
+  const [legalLocked, setLegalLocked] = useState(false);
 
   const load = useCallback(async () => {
     setLoading(true);
@@ -47,10 +51,18 @@ export default function LegalSettingsPanel() {
 
   useEffect(() => {
     void load();
+    void licenseApi
+      .getStatus()
+      .then((status) => setLegalLocked(status.oemAllowed === false || status.edition === 'free'))
+      .catch(() => setLegalLocked(false));
   }, [load]);
 
   const save = async () => {
     if (!config) return;
+    if (legalLocked) {
+      message.warning('免费版不允许修改用户协议、隐私政策与版权声明，请激活商业授权后再编辑');
+      return;
+    }
     const values = await form.validateFields();
     setSaving(true);
     try {
@@ -76,25 +88,41 @@ export default function LegalSettingsPanel() {
       <div style={{ maxWidth: 980 }}>
         <div style={{ display: 'flex', justifyContent: 'space-between', gap: 12, marginBottom: 12 }}>
           <div>
-            <Title level={5} style={{ margin: 0 }}>登录协议管理</Title>
-            <Text type="secondary">修改登录页展示的用户协议、隐私政策和版权声明。</Text>
+            <Title level={5} style={{ margin: 0, display: 'inline-flex', alignItems: 'center' }}>
+              登录协议管理
+              <HelpTip title="修改登录页展示的用户协议、隐私政策和版权声明。用户直接在登录页勾选同意，点击协议名称可查看这里的完整内容。" />
+            </Title>
           </div>
           <Space>
             <Button icon={<ReloadOutlined />} onClick={() => void load()}>重新加载</Button>
-            <Button type="primary" icon={<SaveOutlined />} loading={saving} onClick={() => void save()}>
+            <Button
+              type="primary"
+              icon={<SaveOutlined />}
+              loading={saving}
+              disabled={legalLocked}
+              onClick={() => void save()}
+            >
               保存协议
             </Button>
           </Space>
         </div>
 
-        <Alert
-          type="info"
-          showIcon
-          message="用户可直接在登录页勾选同意；点击协议名称时可查看这里维护的完整内容。"
-          style={{ marginBottom: 16 }}
-        />
+        {legalLocked && (
+          <Alert
+            type="info"
+            showIcon
+            style={{ marginBottom: 14 }}
+            message="免费版不允许修改用户协议、隐私政策与版权声明"
+            description="开源免费版的协议版本、用户协议、隐私政策与版权声明固定为系统默认内容，不可修改、删除或替换；激活商业授权后可自定义并保存。"
+            action={
+              <Button type="link" size="small" onClick={() => navigate('/activate')}>
+                去激活
+              </Button>
+            }
+          />
+        )}
 
-        <Form form={form} layout="vertical">
+        <Form form={form} layout="vertical" disabled={legalLocked}>
           <Form.Item
             name="agreementVersion"
             label="协议版本日期"

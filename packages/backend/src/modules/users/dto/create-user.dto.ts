@@ -26,7 +26,7 @@ export class CreateUserDto {
   @MaxLength(100)
   email!: string;
 
-  @ApiProperty({ description: '密码 (至少 8 位)', example: 'admin@123456' })
+  @ApiProperty({ description: '密码 (至少 8 位)', example: 'Admin@ServHub2026' })
   @IsString()
   @MinLength(8, { message: '密码至少 8 位' })
   @MaxLength(128)

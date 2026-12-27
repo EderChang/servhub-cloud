@@ -698,25 +698,55 @@ export class TrainingAdminController {
   }
 
   // ── LLM 智能出题 ──
+  // 配置入口在「系统设置 → AI 设置」：拥有设置更新权限或培训更新权限都可读写
   @Get('llm/config')
   @ApiOperation({ summary: '读取 LLM 配置（密钥脱敏）' })
-  @RequirePermissions({ entity: 'Training', action: 'update' })
+  @RequirePermissions({ entity: 'Setting', action: 'update' }, { entity: 'Training', action: 'update' })
   llmConfig() {
     return this.llmService.publicConfig();
   }
 
   @Put('llm/config')
   @ApiOperation({ summary: '保存 LLM 配置' })
-  @RequirePermissions({ entity: 'Training', action: 'update' })
+  @RequirePermissions({ entity: 'Setting', action: 'update' }, { entity: 'Training', action: 'update' })
   saveLlmConfig(@Body() body: Partial<LlmConfig>) {
     return this.llmService.saveConfig(body ?? {});
   }
 
   @Post('llm/test')
   @ApiOperation({ summary: '测试 LLM 连通性（可传未保存的配置）' })
-  @RequirePermissions({ entity: 'Training', action: 'update' })
+  @RequirePermissions({ entity: 'Setting', action: 'update' }, { entity: 'Training', action: 'update' })
   testLlm(@Body() body?: Partial<LlmConfig>) {
     return this.llmService.test(body);
+  }
+
+  // ── AI 提示词模板（默认 + 自定义覆盖，可单个/全部恢复默认） ──
+  @Get('llm/prompts')
+  @ApiOperation({ summary: '读取各 AI 场景提示词（含默认值与是否已自定义）' })
+  @RequirePermissions({ entity: 'Setting', action: 'update' }, { entity: 'Training', action: 'update' })
+  llmPrompts() {
+    return this.llmService.listPrompts();
+  }
+
+  @Put('llm/prompts/:key')
+  @ApiOperation({ summary: '保存某个 AI 场景的自定义提示词' })
+  @RequirePermissions({ entity: 'Setting', action: 'update' }, { entity: 'Training', action: 'update' })
+  saveLlmPrompt(@Param('key') key: string, @Body() body: { prompt?: string }) {
+    return this.llmService.savePrompt(key, body?.prompt ?? '');
+  }
+
+  @Delete('llm/prompts/:key')
+  @ApiOperation({ summary: '恢复某个 AI 场景的默认提示词' })
+  @RequirePermissions({ entity: 'Setting', action: 'update' }, { entity: 'Training', action: 'update' })
+  resetLlmPrompt(@Param('key') key: string) {
+    return this.llmService.resetPrompt(key);
+  }
+
+  @Delete('llm/prompts')
+  @ApiOperation({ summary: '全部恢复默认提示词' })
+  @RequirePermissions({ entity: 'Setting', action: 'update' }, { entity: 'Training', action: 'update' })
+  resetAllLlmPrompts() {
+    return this.llmService.resetPrompt();
   }
 
   @Post('questions/ai-preview')

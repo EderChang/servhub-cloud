@@ -1,118 +1,100 @@
 import { useCallback, useRef, useState } from 'react';
-import { Alert,
-  Button,
-  Card,
-  Col,
-  Input,
-  Row,
-  Space,
-  Tag,
-  Typography,
-  Upload,
-  message, } from 'antd';
+import { Alert, Button, Card, Col, Input, Row, Space, Tag, Typography, Upload, message } from 'antd';
 import {
   CameraOutlined,
+  CopyOutlined,
   FileTextOutlined,
   ScanOutlined,
   SearchOutlined,
 } from '@ant-design/icons';
 import type { UploadFile, UploadProps } from 'antd';
-import { ticketsApi, type TicketsExtractResult } from '../api';
+import { ticketsApi, type OcrExtractedField, type TicketsExtractResult } from '../api';
+import { preprocessImageForOcr } from '../utils/ocrImage';
 import ServhubSelect from './ServhubSelect';
+import HelpTip from './HelpTip';
+import {
+  EXPRESS_OPTIONS,
+  OCR_ENUM_OPTIONS,
+  PLATFORM_OPTIONS,
+} from '../constants/ocr';
+
+export { EXPRESS_OPTIONS, PLATFORM_OPTIONS };
 
 const { Text, Paragraph } = Typography;
 const { TextArea } = Input;
-
-export const EXPRESS_OPTIONS = [
-  { value: 'sf', label: '顺丰速运' },
-  { value: 'yt', label: '圆通速递' },
-  { value: 'zt', label: '中通快递' },
-  { value: 'yd', label: '韵达速递' },
-  { value: 'st', label: '申通快递' },
-  { value: 'ems', label: 'EMS' },
-  { value: 'jd', label: '京东物流' },
-  { value: 'db', label: '德邦快递' },
-  { value: 'jt', label: '极兔速递' },
-  { value: 'other', label: '其他' },
-];
-
-// 订单来源平台枚举（与后端 tickets.service.ts PLATFORM_KEYWORDS 保持一致）
-export const PLATFORM_OPTIONS: Array<{ value: string; label: string }> = [
-  { value: 'jd', label: '京东' },
-  { value: 'douyin', label: '抖音' },
-  { value: 'pdd', label: '拼多多' },
-  { value: 'tb', label: '淘宝' },
-  { value: 'tmall', label: '天猫' },
-  { value: 'wechat', label: '微信视频号' },
-  { value: 'meituan', label: '美团' },
-  { value: 'eleme', label: '饿了么' },
-  { value: 'kuaishou', label: '快手' },
-  { value: 'other', label: '其他' },
-];
-
-export const PLATFORM_VALUE_LABEL: Record<string, string> = PLATFORM_OPTIONS.reduce(
-  (acc, o) => ({ ...acc, [o.value]: o.label }),
-  {},
-);
 
 function isImageFile(file: File) {
   return /^image\/(png|jpe?g|webp|bmp|gif)$/i.test(file.type);
 }
 
+/** OCR 识别结果补丁：键为预置字段 key（或 rawText），customFields 为规则 fieldKey 直接回填的字段 */
 export interface FieldPatch {
-  orderNumber?: string;
-  trackingNumber?: string;
-  expressCompany?: string;
-  sku?: string;
-  platform?: string;
+  [key: string]: string | Record<string, string> | undefined;
   rawText?: string;
+  customFields?: Record<string, string>;
 }
 
 interface Props {
   onApply: (patch: FieldPatch) => boolean | void;
-  currentValues?: FieldPatch;
   maxImageSizeMb?: number;
 }
 
-export default function OcrRecognitionPanel({
-  onApply,
-  currentValues,
-  maxImageSizeMb = 20,
-}: Props) {
+/** 将接口返回的识别结果转换为字段补丁（所有预置字段 key 通用处理） */
+export function fieldValuePatch(res: TicketsExtractResult): FieldPatch {
+  const patch: FieldPatch = {};
+  for (const field of res.fields ?? []) {
+    if (!field.value) continue;
+    if (field.mode === 'preset' && field.preset) {
+      patch[field.preset] = field.value;
+    } else if (field.fieldKey) {
+      patch.customFields = { ...(patch.customFields ?? {}), [field.fieldKey]: field.value };
+    }
+  }
+  // 兼容旧版接口：没有 fields 列表时回退读取顶层字段
+  if (!Array.isArray(res.fields)) {
+    const legacyKeys = ['name', 'phone', 'email', 'company', 'address', 'idCard', 'date', 'amount', 'number', 'url', 'productName', 'orderNumber', 'trackingNumber', 'expressCompany', 'sku', 'platform'];
+    for (const key of legacyKeys) {
+      const value = (res as unknown as Record<string, unknown>)[key];
+      if (typeof value === 'string' && value && patch[key] === undefined) patch[key] = value;
+    }
+  }
+  const raw = res.text || res.rawText;
+  if (raw && raw !== 'OCR_PENDING') patch.rawText = raw.slice(0, 20000);
+  return patch;
+}
+
+export default function OcrRecognitionPanel({ onApply, maxImageSizeMb = 20 }: Props) {
   const [tabKey, setTabKey] = useState<'image' | 'text'>('image');
   const [loading, setLoading] = useState(false);
   const [pasteText, setPasteText] = useState('');
   const [result, setResult] = useState<TicketsExtractResult | null>(null);
+  const [showEmptyFields, setShowEmptyFields] = useState(false);
   const [previewUrl, setPreviewUrl] = useState<string | null>(null);
   const pasteAreaRef = useRef<HTMLTextAreaElement>(null);
   const dropZoneRef = useRef<HTMLDivElement | null>(null);
   const [isDragOver, setIsDragOver] = useState(false);
 
   const applyNow = useCallback(
-    (res: TicketsExtractResult, fromPreviewButton = false) => {
-      const patch: FieldPatch = {};
-      if (res.orderNumber) patch.orderNumber = res.orderNumber;
-      if (res.trackingNumber) patch.trackingNumber = res.trackingNumber;
-      if (res.expressCompany) patch.expressCompany = res.expressCompany;
-      if (res.sku) patch.sku = res.sku;
-      if (res.platform) patch.platform = res.platform;
-      if (res.rawText && res.rawText !== 'OCR_PENDING') {
-        patch.rawText = res.rawText;
+    (res: TicketsExtractResult, fromButton = false) => {
+      const patch = fieldValuePatch(res);
+      let applied = false;
+      try {
+        applied = onApply(patch) !== false;
+      } catch {
+        applied = false;
       }
-      const hasAny = Object.values(patch).some(
-        (value) => value !== undefined && value !== '',
-      );
-      if (!hasAny) {
-        message.warning('识别结果为空，未应用任何字段');
-        return;
-      }
-      const applied = onApply(patch);
-      if (fromPreviewButton && applied !== false) {
+      if (fromButton && applied) {
         message.success('已把识别结果应用到映射字段');
       }
+      return applied;
     },
     [onApply],
   );
+
+  const updateResult = useCallback((res: TicketsExtractResult | null) => {
+    setResult(res);
+    setShowEmptyFields(false);
+  }, []);
 
   const runImageOcr = useCallback(
     async (file: File) => {
@@ -125,31 +107,30 @@ export default function OcrRecognitionPanel({
         return false;
       }
       setLoading(true);
-      setResult(null);
-      // 显示预览（用完立刻 revoke，不留存）
+      updateResult(null);
       const url = URL.createObjectURL(file);
       setPreviewUrl(url);
       try {
-        const res = await ticketsApi.ocrImage(file);
-        setResult(res);
-        // 只有结果唯一且没有风险提示时自动应用，避免错误 OCR 覆盖已填写内容。
-        if (res.rawText && res.rawText !== 'OCR_PENDING' && !res.needsReview) {
-          applyNow(res, false);
+        // 上传前做灰度 / 深色反色 / 自动对比度预处理，提升截图文字识别率
+        const prepared = await preprocessImageForOcr(file);
+        const res = await ticketsApi.ocrImage(prepared, file.name);
+        updateResult(res);
+        if (res.text && res.text !== 'OCR_PENDING' && !res.needsReview) {
+          const patch = fieldValuePatch(res);
+          if (Object.keys(patch).some((key) => key !== 'rawText')) {
+            applyNow(res, false);
+          }
         }
         return true;
       } catch (e: any) {
-        message.error(
-          e?.response?.data?.error?.message || e?.message || '识别失败',
-        );
+        message.error(e?.response?.data?.error?.message || e?.message || '识别失败');
         return false;
       } finally {
         setLoading(false);
-        setTimeout(() => {
-          if (previewUrl) URL.revokeObjectURL(previewUrl);
-        }, 60_000);
+        setTimeout(() => URL.revokeObjectURL(url), 60_000);
       }
     },
-    [applyNow, maxImageSizeMb, previewUrl],
+    [applyNow, maxImageSizeMb, updateResult],
   );
 
   const runTextExtract = useCallback(async () => {
@@ -159,32 +140,33 @@ export default function OcrRecognitionPanel({
       return;
     }
     setLoading(true);
-    setResult(null);
+    updateResult(null);
     try {
       const res = await ticketsApi.extractText(text);
-      setResult(res);
-      applyNow(res, false);
+      updateResult(res);
+      const patch = fieldValuePatch(res);
+      if (Object.keys(patch).some((key) => key !== 'rawText')) {
+        applyNow(res, false);
+      }
     } catch (e: any) {
-      message.error(
-        e?.response?.data?.error?.message || e?.message || '提取失败',
-      );
+      message.error(e?.response?.data?.error?.message || e?.message || '提取失败');
     } finally {
       setLoading(false);
     }
-  }, [pasteText, applyNow]);
+  }, [pasteText, applyNow, updateResult]);
 
-  // 图片上传/拖拽适配 antd Upload
-  const customRequest: UploadProps['customRequest'] = async (options) => {
-    const f = options.file as UploadFile as unknown as File;
-    const ok = await runImageOcr(f);
-    options.onSuccess?.(ok ? { ok: true } : new Error('fail'));
+  const customRequest: UploadProps['customRequest'] = (options) => {
+    void (async () => {
+      const f = options.file as unknown as File;
+      const ok = await runImageOcr(f);
+      options.onSuccess?.(ok ? { ok: true } : new Error('fail'));
+    })();
   };
-  // 在 text tab 时让 TextArea 默认行为处理，避免重复插入
+
   const handlePaste = useCallback(
     async (e: React.ClipboardEvent) => {
       const items = e.clipboardData?.items;
       if (!items) return;
-      // 只处理图片粘贴
       for (let i = 0; i < items.length; i++) {
         const it = items[i];
         if (it.kind === 'file' && it.type.startsWith('image/')) {
@@ -197,7 +179,6 @@ export default function OcrRecognitionPanel({
           }
         }
       }
-      // 在 text tab 时让 TextArea 默认行为处理，不干预
       const text = e.clipboardData?.getData('text');
       if (text && tabKey !== 'text') {
         e.preventDefault();
@@ -222,18 +203,67 @@ export default function OcrRecognitionPanel({
     [runImageOcr],
   );
 
-  const merged = {
-    orderNumber: result?.orderNumber ?? currentValues?.orderNumber ?? '',
-    trackingNumber: result?.trackingNumber ?? currentValues?.trackingNumber ?? '',
-    expressCompany: result?.expressCompany ?? currentValues?.expressCompany ?? '',
-    sku: result?.sku ?? currentValues?.sku ?? '',
-    platform: result?.platform ?? currentValues?.platform ?? '',
+  const updateFieldValue = (ruleId: string, value: string) => {
+    if (!result) return;
+    const fields = (result.fields ?? []).map((field) =>
+      field.ruleId === ruleId ? { ...field, value } : field,
+    );
+    setResult({ ...result, fields });
   };
 
-  const trackingCandidates = result?.candidates?.trackingNumbers ?? [];
-  const orderCandidates = result?.candidates?.orderNumbers ?? [];
-  const skuCandidates = result?.candidates?.skuNumbers ?? [];
-  const platformCandidates = result?.candidates?.platforms ?? [];
+  const fullText = result?.text || (result?.rawText && result.rawText !== 'OCR_PENDING' ? result.rawText : '');
+  const allFields = result?.fields ?? [];
+  const matchedFields = allFields.filter((field) => Boolean(field.value) || (field.candidates?.length ?? 0) > 0);
+  const emptyFields = allFields.filter((field) => !field.value && !(field.candidates?.length ?? 0));
+  const patchForCount = result ? fieldValuePatch(result) : {};
+  const mappedCount = result
+    ? Object.entries(patchForCount).filter(([key, value]) => key !== 'rawText' && key !== 'customFields' && typeof value === 'string' && value).length +
+      Object.keys((patchForCount.customFields as Record<string, string> | undefined) ?? {}).length
+    : 0;
+
+  const renderField = (field: OcrExtractedField) => {
+    const sourceOptions = field.preset ? OCR_ENUM_OPTIONS[field.preset] ?? [] : [];
+    const displayValue =
+      (field.value && sourceOptions.find((option) => option.value === field.value)?.label) ||
+      field.value;
+    return (
+      <Col xs={24} md={12} key={field.ruleId}>
+        <div style={{ fontSize: 12, color: '#888', marginBottom: 4 }}>{field.name}</div>
+        <ServhubSelect
+          style={{ width: '100%' }}
+          value={field.value}
+          options={[
+            { value: '', label: field.value ? '不应用' : '未匹配' },
+            ...(sourceOptions.length > 0
+              ? [
+                  ...sourceOptions.map((option) => ({ value: option.value, label: option.label })),
+                  ...(field.value && !sourceOptions.some((option) => option.value === field.value)
+                    ? [{ value: field.value, label: displayValue }]
+                    : []),
+                ]
+              : field.value
+                ? [{ value: field.value, label: field.value }]
+                : []),
+          ]}
+          onChange={(value) => updateFieldValue(field.ruleId, String(value ?? ''))}
+        />
+        {(field.candidates?.length ?? 0) > 0 ? (
+          <div style={{ marginTop: 6 }}>
+            {field.candidates.map((candidate) => (
+              <Tag
+                key={candidate}
+                color="blue"
+                style={{ cursor: 'pointer' }}
+                onClick={() => updateFieldValue(field.ruleId, candidate)}
+              >
+                候选: {candidate}
+              </Tag>
+            ))}
+          </div>
+        ) : null}
+      </Col>
+    );
+  };
 
   return (
     <Card
@@ -241,7 +271,7 @@ export default function OcrRecognitionPanel({
       title={
         <Space>
           <ScanOutlined style={{ color: '#0085d0' }} />
-          <Text strong>快速识别 · 订单号/运单号/快递公司</Text>
+          <Text strong>OCR 文字识别 · 通用识别</Text>
         </Space>
       }
       extra={
@@ -260,7 +290,7 @@ export default function OcrRecognitionPanel({
             type={tabKey === 'text' ? 'primary' : 'default'}
             onClick={() => setTabKey('text')}
           >
-            文本提取
+            文本识别
           </Button>
         </Space>
       }
@@ -286,7 +316,7 @@ export default function OcrRecognitionPanel({
         >
           <Space direction="vertical" style={{ width: '100%' }}>
             {previewUrl ? (
-              <div style={{ marginTop: 4 }}>
+              <div style={{ marginTop: 4, maxHeight: 180, overflow: 'hidden' }}>
                 <img
                   src={previewUrl}
                   alt="preview"
@@ -301,16 +331,12 @@ export default function OcrRecognitionPanel({
             ) : null}
             <div>
               <CameraOutlined style={{ fontSize: 24, color: '#0085d0' }} />
-              <Paragraph
-                style={{ marginTop: 8, marginBottom: 4, color: '#555' }}
-              >
-                把包含<strong>快递面单</strong>或<strong>订单信息</strong>的截图
-                <Text mark style={{ margin: '0 4px' }}>Ctrl/⌘ + V</Text>
-                粘贴到这里，或拖拽图片到此区域
-              </Paragraph>
-              <Text type="secondary" style={{ fontSize: 12 }}>
-                图片仅在浏览器和服务器内存中处理，识别完成后不保存
-              </Text>
+              <div style={{ marginTop: 8, marginBottom: 4, color: '#555' }}>
+                <Space size={4}>
+                  <span>粘贴或拖拽图片，识别全文并提取字段</span>
+                  <HelpTip title="上传前会自动做灰度与对比度优化以提升识别率；图片仅在浏览器和服务器内存中处理，识别完成后不保存。" />
+                </Space>
+              </div>
             </div>
             <div>
               <Upload
@@ -323,11 +349,7 @@ export default function OcrRecognitionPanel({
                 customRequest={customRequest}
                 disabled={loading}
               >
-                <Button
-                  type="primary"
-                  icon={<CameraOutlined />}
-                  loading={loading}
-                >
+                <Button type="primary" icon={<CameraOutlined />} loading={loading}>
                   选择图片识别
                 </Button>
               </Upload>
@@ -337,13 +359,12 @@ export default function OcrRecognitionPanel({
       ) : (
         <Space direction="vertical" style={{ width: '100%' }}>
           <Paragraph style={{ marginBottom: 8, color: '#555' }}>
-            从聊天记录/客户系统中<Text mark>复制整段信息</Text>，粘贴到下方。
-            自动识别订单号、运单号、快递公司。
+            粘贴聊天记录、邮件、系统截图文字或任何需要识别的文本，系统返回全文并按规则提取字段。
           </Paragraph>
           <TextArea
             ref={pasteAreaRef}
             rows={6}
-            placeholder={'示例：\n客户：张三\n订单号：JD2025080123456789\n运单号：SF1234567890123\n快递公司：顺丰速运\n问题：少发了一件商品'}
+            placeholder={'示例：\n客户：张三\n手机号：13800138000\n邮箱：zhangsan@example.com\n合同编号：HT-2026-001\n金额：¥12,800.00\n截止日期：2026-12-31\n问题：……'}
             value={pasteText}
             onChange={(e) => setPasteText(e.target.value)}
           />
@@ -355,7 +376,7 @@ export default function OcrRecognitionPanel({
               loading={loading}
               disabled={!pasteText.trim()}
             >
-              立即提取
+              立即识别
             </Button>
           </div>
         </Space>
@@ -368,17 +389,8 @@ export default function OcrRecognitionPanel({
               type="warning"
               showIcon
               style={{ marginBottom: 12 }}
-              message="OCR识别失败，请尝试文本提取或检查网络连接"
-              description={
-                <span>
-                  请切换到<Text strong>「文本提取」</Text>
-                  标签粘贴文字来识别，或可在后端 .env 配置 OCR_PROVIDER=baidu 使用外部OCR。
-                  文件名中若包含单号，已尝试提取：
-                  {orderCandidates.length === 0 && trackingCandidates.length === 0
-                    ? '（未匹配到）'
-                    : ''}
-                </span>
-              }
+              message="OCR 未返回可用文字"
+              description="请重新上传更清晰的图片，或切换到「文本识别」直接粘贴文字；管理员可在「系统设置 → OCR 识别」调整识别规则。"
             />
           ) : null}
 
@@ -390,149 +402,87 @@ export default function OcrRecognitionPanel({
               message="识别结果需要人工确认"
               description={
                 <div>
-                  {(result.warnings?.length ? result.warnings : ['检测到易混淆字符或多个候选值']).map((warning) => (
+                  {(result.warnings?.length ? result.warnings : ['检测到多个候选值']).map((warning) => (
                     <div key={warning}>• {warning}</div>
                   ))}
-                  <div style={{ marginTop: 4 }}>系统未自动覆盖表单，请核对下方字段后点击“应用到映射字段”。</div>
                 </div>
               }
             />
           ) : null}
 
-          <Row gutter={[8, 8]} style={{ marginTop: 4 }}>
-            <Col xs={24} md={6}>
-              <div style={{ fontSize: 12, color: '#888', marginBottom: 4 }}>
-                订单号
-              </div>
-              <Input
-                value={merged.orderNumber}
-                onChange={(e) =>
-                  setResult({ ...result, orderNumber: e.target.value })
-                }
-                placeholder="未识别到"
-              />
-              {orderCandidates.length > 0 && (
-                <div style={{ marginTop: 6 }}>
-                  {orderCandidates.map((c) => (
-                    <Tag
-                      key={c}
-                      color="blue"
-                      style={{ cursor: 'pointer' }}
-                      onClick={() =>
-                        setResult({ ...result, orderNumber: c })
-                      }
-                    >
-                      候选: {c}
-                    </Tag>
-                  ))}
-                </div>
-              )}
-            </Col>
-            <Col xs={24} md={6}>
-              <div style={{ fontSize: 12, color: '#888', marginBottom: 4 }}>
-                运单号
-              </div>
-              <Input
-                value={merged.trackingNumber}
-                onChange={(e) =>
-                  setResult({ ...result, trackingNumber: e.target.value })
-                }
-                placeholder="未识别到"
-              />
-              {trackingCandidates.length > 0 && (
-                <div style={{ marginTop: 6 }}>
-                  {trackingCandidates.map((c) => (
-                    <Tag
-                      key={c}
-                      color="green"
-                      style={{ cursor: 'pointer' }}
-                      onClick={() =>
-                        setResult({ ...result, trackingNumber: c })
-                      }
-                    >
-                      候选: {c}
-                    </Tag>
-                  ))}
-                </div>
-              )}
-            </Col>
-            <Col xs={24} md={6}>
-              <div style={{ fontSize: 12, color: '#888', marginBottom: 4 }}>
-                快递公司
-              </div>
-              <ServhubSelect
-                value={merged.expressCompany || undefined}
-                onChange={(v) => setResult({ ...result, expressCompany: v })}
-                options={EXPRESS_OPTIONS}
-                placeholder="未识别到"
-                allowClear
-                style={{ width: '100%' }}
-              />
-            </Col>
-            <Col xs={24} md={6}>
-              <div style={{ fontSize: 12, color: '#888', marginBottom: 4 }}>
-                商品 SKU / 编号
-              </div>
-              <Input
-                value={merged.sku}
-                onChange={(e) =>
-                  setResult({ ...result, sku: e.target.value })
-                }
-                placeholder="未识别到"
-              />
-              {skuCandidates.length > 0 && (
-                <div style={{ marginTop: 6 }}>
-                  {skuCandidates.map((c) => (
-                    <Tag
-                      key={c}
-                      color="orange"
-                      style={{ cursor: 'pointer' }}
-                      onClick={() => setResult({ ...result, sku: c })}
-                    >
-                      候选: {c}
-                    </Tag>
-                  ))}
-                </div>
-              )}
-            </Col>
-          </Row>
-          <div style={{ marginTop: 8 }}>
-            <div style={{ fontSize: 12, color: '#888', marginBottom: 4 }}>
-              订单来源平台
-            </div>
-            <ServhubSelect
-              value={merged.platform || undefined}
-              onChange={(v) => setResult({ ...result, platform: v })}
-              options={PLATFORM_OPTIONS}
-              placeholder="未识别到"
-              allowClear
-              style={{ width: 260 }}
-            />
-            {platformCandidates.length > 0 && (
-              <div style={{ marginTop: 6 }}>
-                {platformCandidates.map((c) => (
-                  <Tag
-                    key={c}
-                    color="purple"
-                    style={{ cursor: 'pointer' }}
-                    onClick={() => setResult({ ...result, platform: c })}
-                  >
-                    候选: {PLATFORM_OPTIONS.find((o: { value: string; label: string }) => o.value === c)?.label || c}
-                  </Tag>
-                ))}
-              </div>
-            )}
-          </div>
+          {fullText ? (
+            <>
+              <Row justify="space-between" align="middle" style={{ marginBottom: 6 }}>
+                <Text strong>识别全文</Text>
+                <Button
+                  size="small"
+                  type="text"
+                  icon={<CopyOutlined />}
+                  onClick={async () => {
+                    try {
+                      await navigator.clipboard.writeText(fullText);
+                      message.success('已复制识别全文');
+                    } catch {
+                      message.warning('复制失败，请手动选择文本复制');
+                    }
+                  }}
+                >
+                  复制全文
+                </Button>
+              </Row>
+              <TextArea value={fullText} autoSize={{ minRows: 3, maxRows: 8 }} readOnly style={{ marginBottom: 12 }} />
+            </>
+          ) : null}
 
-          <div style={{ marginTop: 12, textAlign: 'right' }}>
-            <Button
-              type="primary"
-              icon={<ScanOutlined />}
-              onClick={() => applyNow(result, true)}
-            >
-              应用到映射字段
-            </Button>
-          </div>
+          {allFields.length > 0 ? (
+            <>
+              <Row justify="space-between" align="middle" style={{ marginBottom: 6 }}>
+                <Space size={4}>
+                  <Text strong>按规则识别字段</Text>
+                  <HelpTip title="规则可在「系统设置 → OCR 识别」中配置；只展示有命中结果的字段。" />
+                </Space>
+                {emptyFields.length > 0 ? (
+                  <Button type="link" size="small" onClick={() => setShowEmptyFields((v) => !v)}>
+                    {showEmptyFields ? `收起未匹配字段（${emptyFields.length}）` : `显示未匹配字段（${emptyFields.length}）`}
+                  </Button>
+                ) : null}
+              </Row>
+              {matchedFields.length > 0 ? (
+                <Row gutter={[8, 12]}>{matchedFields.map((field) => renderField(field))}</Row>
+              ) : (
+                <Space size={4}>
+                  <Text type="secondary">未匹配到预置字段，已保留识别全文</Text>
+                  <HelpTip title="可在「系统设置 → OCR 识别」中调整预置规则或添加自定义正则规则。" />
+                </Space>
+              )}
+              {showEmptyFields && emptyFields.length > 0 ? (
+                <div style={{ marginTop: 14, paddingTop: 12, borderTop: '1px dashed #e5e7eb' }}>
+                  <Text type="secondary" style={{ display: 'block', marginBottom: 8, fontSize: 12 }}>
+                    以下已启用规则未在本次内容中匹配到结果
+                  </Text>
+                  <Row gutter={[8, 12]}>{emptyFields.map((field) => renderField(field))}</Row>
+                </div>
+              ) : null}
+            </>
+          ) : fullText ? (
+            <Space size={4}>
+              <Text type="secondary">未启用字段提取规则，仅展示识别全文</Text>
+              <HelpTip title="可在「系统设置 → OCR 识别」中启用预置规则或添加自定义正则规则。" />
+            </Space>
+          ) : null}
+
+          {fullText ? (
+            <div style={{ marginTop: 12 }}>
+              <Button type="primary" onClick={() => applyNow(result, true)} disabled={mappedCount === 0}>
+                应用到表单字段
+              </Button>
+              {mappedCount === 0 ? (
+                <span style={{ marginLeft: 10, verticalAlign: 'middle' }}>
+                  <HelpTip title="没有可回填的字段，请先在「实体设计 → 工单 → OCR 识别字段映射」配置目标字段，或在 OCR 规则里填写回填字段名。" />
+                </span>
+              ) : null}
+            </div>
+          ) : null}
         </div>
       )}
     </Card>

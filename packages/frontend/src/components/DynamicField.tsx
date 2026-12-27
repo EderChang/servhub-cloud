@@ -60,7 +60,7 @@ export function DynamicField({
     : [];
   const allowedValueSet = new Set(filteredOptions.map((o) => o.value));
   // 用于 useEffect 依赖比较的稳定字符串
-  const allowedKey = [...allowedValueSet].sort().join(',');
+  const allowedKey = [...allowedValueSet].sort((a, b) => String(a).localeCompare(String(b))).join(',');
 
   // 字段不可见 (visibilityRule) 或选项被过滤 (optionFilterRule) 时，
   // 自动清理不在允许范围内的已选值，避免前后端校验不一致
@@ -316,7 +316,7 @@ export function DynamicField({
             }
           }}
           autoSize={{ minRows: 4, maxRows: 12 }}
-          style={{ fontFamily: 'monospace' }}
+          style={{ fontFamily: 'inherit' }}
         />
       );
     case 'formula':

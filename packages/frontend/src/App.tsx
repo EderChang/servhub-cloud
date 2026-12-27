@@ -5,6 +5,7 @@ import {
   Route,
   Routes,
   useParams,
+  useSearchParams,
 } from 'react-router-dom';
 import { ConfigProvider, Result, Spin } from 'antd';
 import zhCN from 'antd/locale/zh_CN';
@@ -41,14 +42,11 @@ const NotFound = lazy(() => import('./pages/NotFound'));
 const RecordList = lazy(() => import('./pages/records/RecordList'));
 const RecordDetail = lazy(() => import('./pages/records/RecordDetail'));
 const RecordEdit = lazy(() => import('./pages/records/RecordEdit'));
-const CommerceDashboard = lazy(() => import('./pages/bi/CommerceDashboard'));
-const SelfServiceAnalysis = lazy(() => import('./pages/bi/SelfServiceAnalysis'));
-const BiConfig = lazy(() => import('./pages/bi/BiConfig'));
-const CustomDashboard = lazy(() => import('./pages/bi/CustomDashboard'));
 const IframePage = lazy(() => import('./pages/iframe/IframePage'));
 const HrmsPrediction = lazy(() => import('./pages/hrms/HrmsPrediction'));
 const HrmsDataSources = lazy(() => import('./pages/hrms/HrmsDataSources'));
 const HrmsAuditLog = lazy(() => import('./pages/hrms/HrmsAuditLog'));
+const HrmsSelf = lazy(() => import('./pages/hrms/HrmsSelf'));
 const NotificationList = lazy(() => import('./pages/notifications/NotificationList'));
 const ApprovalCenter = lazy(() => import('./pages/approval/ApprovalCenter'));
 const KnowledgeBase = lazy(() => import('./pages/knowledge/KnowledgeBase'));
@@ -74,9 +72,40 @@ const TrainingSurveys = lazy(() => import('./pages/training/TrainingStudentExtra
 const CostComparison = lazy(() => import('./pages/cost-comparison/CostComparison'));
 const CostComparisonTrend = lazy(() => import('./pages/cost-comparison/CostComparisonTrend'));
 const AnalysisDashboard = lazy(() => import('./pages/analysis/AnalysisDashboard'));
-const CustomerOperationsManagement = lazy(() => import('./pages/customer-operations/CustomerOperationsManagement'));
+const ProjectWorkspacePanel = lazy(() => import('./pages/customer-operations/ProjectWorkspacePanel'));
+const ProjectsPanel = lazy(() => import('./pages/customer-operations/ProjectsPanel'));
+const QualityPanel = lazy(() => import('./pages/customer-operations/QualityPanel'));
+const PerformancePanel = lazy(() => import('./pages/customer-operations/PerformancePanel'));
+const RiskPanel = lazy(() => import('./pages/customer-operations/RiskPanel'));
 const Workbench = lazy(() => import('./pages/workbench/Workbench'));
 const AnnouncementManage = lazy(() => import('./pages/workbench/AnnouncementManage'));
+// BI 中心（DataEase 风格：数据源 → 数据集 → 图表 → 仪表板/大屏 → 分享）
+import './pages/bi-center/bi-center.css';
+const BiCenterWorkbench = lazy(() => import('./pages/bi-center/Workbench'));
+const BiCenterConnectors = lazy(() => import('./pages/bi-center/ConnectorList'));
+const BiCenterTables = lazy(() => import('./pages/bi-center/TableList'));
+const BiCenterTableDesigner = lazy(() => import('./pages/bi-center/TableDesigner'));
+const BiCenterCharts = lazy(() => import('./pages/bi-center/ChartList'));
+const BiCenterChartDesigner = lazy(() => import('./pages/bi-center/ChartDesigner'));
+const BiCenterBoards = lazy(() => import('./pages/bi-center/BoardList'));
+const BiCenterBoardDesigner = lazy(() => import('./pages/bi-center/BoardDesigner'));
+const BiCenterShares = lazy(() => import('./pages/bi-center/ShareList'));
+const BiCenterPublicShare = lazy(() => import('./pages/bi-center/PublicShare'));
+/** 旧运营管理单页地址 /operations/manage?page=xxx → 左侧二级菜单对应子页面 */
+function LegacyOperationsRedirect() {
+  const [search] = useSearchParams();
+  const page = search.get('page') || 'workspace';
+  const map: Record<string, string> = {
+    workspace: 'workspace',
+    overview: 'workspace',
+    quality: 'quality',
+    projects: 'projects',
+    performance: 'performance',
+    risk: 'risk',
+  };
+  return <Navigate to={`/operations/${map[page] || 'workspace'}`} replace />;
+}
+
 function ProtectedRoute({ children }: { children: React.ReactNode }) {
   const { isAuthenticated, loading } = useAuthStore();
   if (loading) {
@@ -191,11 +220,18 @@ function LicenseGate({ children }: { children: React.ReactNode }) {
       licenseApi.getStatus()
         .then((s) => {
           if (!active) return;
-          setIsLicensed(s.activated && s.status === 'active');
+          // 开源免费版（10 个有效账号以内）与商业授权均可进入系统；
+          // 仅授权配置被篡改锁定等需要维护介入的状态才跳转激活页。
+          const usable =
+            (s.activated && s.status === 'active')
+            || s.edition === 'free'
+            || s.status === 'free';
+          setIsLicensed(usable);
         })
         .catch(() => {
           if (!active) return;
-          setIsLicensed(false);
+          // 状态接口异常时按免费版放行，避免授权服务不可用导致整套系统无法登录
+          setIsLicensed(true);
         })
         .finally(() => {
           if (active) setLicenseChecked(true);
@@ -229,7 +265,7 @@ export default function App() {
   const init = useAuthStore((s) => s.init);
 
   useEffect(() => {
-    init();
+    void init();
   }, [init]);
 
   return (
@@ -244,6 +280,8 @@ export default function App() {
             <Route path="/activate" element={<Activation />} />
             <Route path="/login" element={<Login />} />
             <Route path="/employee" element={<Navigate to="/" replace />} />
+            {/* BI 中心公开分享页（免登录，只读展示看板发布快照） */}
+            <Route path="/bi-center/share/:token" element={<BiCenterPublicShare />} />
             <Route
               path="/"
               element={
@@ -313,23 +351,31 @@ export default function App() {
               <Route path="record/:entityName/new" element={<RequireRecordPermission action="create"><RecordEdit /></RequireRecordPermission>} />
               <Route path="record/:entityName/:id" element={<RequireRecordPermission action="read"><RecordDetail /></RequireRecordPermission>} />
               <Route path="record/:entityName/:id/edit" element={<RequireRecordPermission action="update"><RecordEdit /></RequireRecordPermission>} />
-              <Route path="bi/commerce" element={<RequirePermission entity="BiDashboard" action="read"><CommerceDashboard /></RequirePermission>} />
-              <Route path="bi/analysis" element={<RequirePermission entity="BiDashboard" action="read"><SelfServiceAnalysis /></RequirePermission>} />
-              <Route path="bi/operation" element={<RequirePermission entity="BiDashboard" action="read"><Navigate to="/bi/commerce?view=operation" replace /></RequirePermission>} />
-              <Route path="bi/service" element={<RequirePermission entity="BiDashboard" action="read"><Navigate to="/bi/commerce?view=service" replace /></RequirePermission>} />
-              <Route path="bi/custom/:dashboardType" element={<RequirePermission entity="BiDashboard" action="read"><CustomDashboard /></RequirePermission>} />
-              <Route path="bi/config" element={<RequirePermission entity="BiConfig" action="read"><BiConfig /></RequirePermission>} />
+              {/* 旧版 BI 中心已下线：历史书签 /bi/* 统一重定向到新版 BI 工作台 */}
+              <Route path="bi/*" element={<Navigate to="/bi-center" replace />} />
+              {/* BI 中心（DataEase 风格） */}
+              <Route path="bi-center" element={<RequirePermission entity="BiDashboard" action="read"><BiCenterWorkbench /></RequirePermission>} />
+              <Route path="bi-center/connectors" element={<RequirePermission entity="BiDashboard" action="read"><BiCenterConnectors /></RequirePermission>} />
+              <Route path="bi-center/tables" element={<RequirePermission entity="BiDashboard" action="read"><BiCenterTables /></RequirePermission>} />
+              <Route path="bi-center/tables/:id" element={<RequirePermission entity="BiDashboard" action="read"><BiCenterTableDesigner /></RequirePermission>} />
+              <Route path="bi-center/charts" element={<RequirePermission entity="BiDashboard" action="read"><BiCenterCharts /></RequirePermission>} />
+              <Route path="bi-center/charts/:id" element={<RequirePermission entity="BiDashboard" action="read"><BiCenterChartDesigner /></RequirePermission>} />
+              <Route path="bi-center/boards" element={<RequirePermission entity="BiDashboard" action="read"><BiCenterBoards /></RequirePermission>} />
+              <Route path="bi-center/boards/:id" element={<RequirePermission entity="BiDashboard" action="read"><BiCenterBoardDesigner /></RequirePermission>} />
+              <Route path="bi-center/shares" element={<RequirePermission entity="BiDashboard" action="read"><BiCenterShares /></RequirePermission>} />
               <Route path="hrms" element={<Navigate to="/hrms/manage/projects" replace />} />
               <Route path="hrms/manage/:section" element={<RequirePermission entity="HrmsManagement" action="read" minScope="team"><HrmsManagement /></RequirePermission>} />
+              <Route path="hrms/self" element={<HrmsSelf />} />
               <Route path="hrms/prediction" element={<RequirePermission entity="HrmsPrediction" action="read"><HrmsPrediction /></RequirePermission>} />
               <Route path="hrms/data-sources" element={<RequirePermission entity="HrmsDataSource" action="read"><HrmsDataSources /></RequirePermission>} />
               <Route path="hrms/audits" element={<RequirePermission entity="HrmsAudit" action="read"><HrmsAuditLog /></RequirePermission>} />
               <Route path="cost-comparison" element={<RequirePermission entity="CostComparison" action="read"><CostComparison /></RequirePermission>} />
               <Route path="cost-comparison/trend" element={<RequirePermission entity="CostComparison" action="read"><CostComparisonTrend /></RequirePermission>} />
               <Route path="analysis" element={<RequirePermission entity="Analysis" action="read"><AnalysisDashboard /></RequirePermission>} />
-              <Route path="operations" element={<Navigate to="/operations/manage" replace />} />
+              <Route path="operations" element={<Navigate to="/operations/workspace" replace />} />
+              {/* 运营管理（项目管理）左侧二级菜单：5 个独立子页面 */}
               <Route
-                path="operations/manage"
+                path="operations/workspace"
                 element={(
                   <RequireAnyPermission entities={[
                     'QualityInspection',
@@ -337,15 +383,29 @@ export default function App() {
                     'PerformanceSettlement',
                     'RiskControl',
                   ]}>
-                    <CustomerOperationsManagement />
+                    <ProjectWorkspacePanel />
                   </RequireAnyPermission>
                 )}
               />
-              <Route path="operations/overview" element={<Navigate to="/operations/manage" replace />} />
-              <Route path="operations/quality" element={<Navigate to="/operations/manage?page=quality" replace />} />
-              <Route path="operations/projects" element={<Navigate to="/operations/manage?page=projects" replace />} />
-              <Route path="operations/performance" element={<Navigate to="/operations/manage?page=performance" replace />} />
-              <Route path="operations/risk" element={<Navigate to="/operations/manage?page=risk" replace />} />
+              <Route
+                path="operations/projects"
+                element={<RequirePermission entity="ProjectContract" action="read"><ProjectsPanel /></RequirePermission>}
+              />
+              <Route
+                path="operations/quality"
+                element={<RequirePermission entity="QualityInspection" action="read"><QualityPanel /></RequirePermission>}
+              />
+              <Route
+                path="operations/performance"
+                element={<RequirePermission entity="PerformanceSettlement" action="read"><PerformancePanel /></RequirePermission>}
+              />
+              <Route
+                path="operations/risk"
+                element={<RequirePermission entity="RiskControl" action="read"><RiskPanel /></RequirePermission>}
+              />
+              {/* 兼容旧地址：/operations/manage?page=xxx 与旧页签入口统一跳到对应子页面 */}
+              <Route path="operations/manage" element={<LegacyOperationsRedirect />} />
+              <Route path="operations/overview" element={<Navigate to="/operations/workspace" replace />} />
               <Route path="iframe/:pageKey" element={<RequireIframePermission><IframePage /></RequireIframePermission>} />
             </Route>
             <Route path="*" element={<NotFound />} />

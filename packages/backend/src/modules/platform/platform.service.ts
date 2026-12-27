@@ -29,12 +29,6 @@ export interface RuntimeStatus {
   uptimeSeconds: number;
   version: string;
   tenants: { total: number; active: number };
-  seats: {
-    used: number;
-    limit: number;
-    /** 平台主租户（_default）的账号数：无订阅、不占租户席位 */
-    platformAccounts: number;
-  };
 }
 
 @Injectable()
@@ -52,7 +46,7 @@ export class PlatformService {
     return rows.map((row) => row.id);
   }
 
-  /** 平台主租户的有效账号数：没有订阅，也不计入任何租户席位 */
+  /** 平台主租户的有效账号数（统计口径，与授权席位校验无关） */
   private async platformAccountCount(): Promise<number> {
     return runAsPlatform(() =>
       this.prisma.user.count({
@@ -66,12 +60,8 @@ export class PlatformService {
   }
 
   /**
-   * 运行模式与平台资源概况。只读，两种模式下都可访问。
-   *
-   * 席位口径说明：分母是各真实租户订阅的 seatsLimit 之和，分子必须只统计
-   * 这些租户的有效账号。平台主租户 _default 不是 Tenant 表里的租户、没有
-   * 订阅，若把它的账号混进分子，会出现「平台 8 个账号 + 租户 1 个账号
-   * 对一个 10 席试用订阅」= 9/10 的虚高进度。
+   * 运行模式与平台基础信息。只读，两种模式下都可访问。
+   * 账号数量只受实例授权席位限制，平台页不展示任何租户级席位上限。
    */
   async runtime(): Promise<RuntimeStatus> {
     const mode = getDeployMode();
@@ -90,31 +80,9 @@ export class PlatformService {
       pendingMode = null;
     }
 
-    const [tenantTotal, tenantActive, tenantIds, platformAccounts] = await Promise.all([
+    const [tenantTotal, tenantActive] = await Promise.all([
       runAsPlatform(() => this.prisma.tenant.count()),
       runAsPlatform(() => this.prisma.tenant.count({ where: { status: 'active' } })),
-      this.listTenantIds(),
-      this.platformAccountCount(),
-    ]);
-
-    const [seatRows, subscriptionLimit] = await Promise.all([
-      runAsPlatform(() =>
-        this.prisma.user.groupBy({
-          by: ['tenantId'],
-          where: {
-            tenantId: { in: tenantIds },
-            deletedAt: null,
-            status: 'active',
-          },
-          _count: { _all: true },
-        }),
-      ),
-      runAsPlatform(() =>
-        this.prisma.tenantSubscription.aggregate({
-          where: { tenantId: { in: tenantIds } },
-          _sum: { seatsLimit: true },
-        }),
-      ),
     ]);
 
     return {
@@ -127,11 +95,6 @@ export class PlatformService {
       uptimeSeconds: Math.floor((Date.now() - this.startedAt) / 1000),
       version: process.env.APP_VERSION ?? '1.0.0',
       tenants: { total: tenantTotal, active: tenantActive },
-      seats: {
-        used: seatRows.reduce((sum, row) => sum + row._count._all, 0),
-        limit: subscriptionLimit._sum.seatsLimit ?? 0,
-        platformAccounts,
-      },
     };
   }
 
@@ -228,7 +191,7 @@ export class PlatformService {
     return { restarting: true, mode };
   }
 
-  /** 平台总览：租户、坐席、数据规模、即将到期。 */
+  /** 平台总览：租户、账号数量、数据规模、即将到期。 */
   async overview() {
     const tenantIds = await this.listTenantIds();
     const [tenants, seats, users, platformAccounts, seatsLimitRows] = await Promise.all([
@@ -261,11 +224,7 @@ export class PlatformService {
       runAsPlatform(() => this.prisma.biShop.count()),
     ]);
 
-    const tenantSeatsUsed = seats.reduce((sum, row) => sum + row._count._all, 0);
-    const seatsByTenant = new Map(
-      seats.map((row) => [row.tenantId as string, row._count._all]),
-    );
-    const subByTenant = new Map(seatsLimitRows.map((s) => [s.tenantId, s]));
+    const tenantActiveUsers = seats.reduce((sum, row) => sum + row._count._all, 0);
     const now = Date.now();
     const in30Days = now + 30 * 24 * 3600 * 1000;
 
@@ -291,20 +250,7 @@ export class PlatformService {
         suspended: tenants.filter((t) => t.status === 'suspended').length,
         archived: tenants.filter((t) => t.status === 'archived').length,
       },
-      seats: {
-        used: tenantSeatsUsed,
-        limit: seatsLimitRows.reduce((sum, s) => sum + s.seatsLimit, 0),
-        platformAccounts,
-        byTenant: tenants.map((t) => ({
-          tenantId: t.id,
-          code: t.code,
-          name: t.name,
-          used: seatsByTenant.get(t.id) ?? 0,
-          limit: subByTenant.get(t.id)?.seatsLimit ?? 0,
-          plan: subByTenant.get(t.id)?.plan ?? 'trial',
-        })),
-      },
-      users: { total: users, platform: platformAccounts, tenants: tenantSeatsUsed },
+      users: { total: users, platform: platformAccounts, tenants: tenantActiveUsers },
       data: { biRecords: recordCount, bizRecords: ticketCount, shops: shopCount },
       expiringSoon,
       recentTenants: tenants.slice(0, 5).map((t) => ({

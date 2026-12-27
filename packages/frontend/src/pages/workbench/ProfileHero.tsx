@@ -17,7 +17,7 @@ interface ProfileHeroProps {
 }
 
 /**
- * 顶部问候区：问候语 + 一行副标题（职位 / 工号 / 团队）。
+ * 顶部问候区：问候语 + 一行副标题（职位 / 团队），不展示工号。
  * 考勤数据统一由「考勤」卡片承载，这里不再重复。
  */
 export default function ProfileHero({
@@ -35,11 +35,9 @@ export default function ProfileHero({
   const sessionUserId = useAuthStore((state) => state.user?.id ?? null);
   const name = profile?.name || profile?.username || '同事';
   const positionName = profile?.positionName || hr?.employee?.positionName || '';
-  const employeeNo = profile?.employeeNo || hr?.employee?.employeeNo || '';
   const teams = profile?.teams ?? [];
   const metaParts = [
     positionName,
-    employeeNo ? `工号 ${employeeNo}` : '',
     teams.map((team) => team.name).join(' / '),
   ].filter(Boolean);
 

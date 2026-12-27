@@ -100,4 +100,11 @@ export class QueryDataDto {
   @IsOptional()
   @IsString()
   projectId?: string;
+
+  @ApiPropertyOptional({
+    description: '通用看板的主体维度字段名（任意数据列）；不传时沿用运营=店铺、成员=成员的内置口径',
+  })
+  @IsOptional()
+  @IsString()
+  dimensionField?: string;
 }

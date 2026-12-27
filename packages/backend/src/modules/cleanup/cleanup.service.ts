@@ -1,6 +1,9 @@
 import { Injectable, Logger } from '@nestjs/common';
+import { promises as fs } from 'fs';
+import * as path from 'path';
 import { PrismaService } from '../../prisma/prisma.service';
 import { SettingsService } from '../settings/settings.service';
+import { getCurrentStorageRoot } from '../../common/file-storage/storage-root';
 
 @Injectable()
 export class CleanupService {
@@ -57,6 +60,26 @@ export class CleanupService {
     return { archived: result.count };
   }
 
+  /** 删除附件对应的物理文件：越界路径跳过，文件不存在忽略 */
+  private async unlinkAttachmentFiles(rows: Array<{ path: string }>): Promise<void> {
+    const root = path.resolve(getCurrentStorageRoot());
+    await Promise.all(
+      rows.map(async (row) => {
+        try {
+          const absolute = path.resolve(root, row.path);
+          if (absolute !== root && !absolute.startsWith(`${root}${path.sep}`)) return;
+          await fs.unlink(absolute);
+        } catch (error) {
+          if ((error as NodeJS.ErrnoException).code !== 'ENOENT') {
+            this.logger.warn(
+              `清理附件文件失败: ${error instanceof Error ? error.message : error}`,
+            );
+          }
+        }
+      }),
+    );
+  }
+
   /** 清理超过3个月的图片附件 */
   async cleanOldImageAttachments(): Promise<{ deleted: number }> {
     const cutoff = new Date(Date.now() - 90 * 24 * 60 * 60 * 1000); // 3个月
@@ -65,13 +88,14 @@ export class CleanupService {
         createdAt: { lt: cutoff },
         mimeType: { startsWith: 'image/' },
       },
-      select: { id: true },
+      select: { id: true, path: true },
     });
     if (images.length === 0) return { deleted: 0 };
-    // 删除数据库记录（文件由存储层处理或残留）
     const result = await this.prisma.attachment.deleteMany({
       where: { id: { in: images.map((i) => i.id) } },
     });
+    // 同步清理物理文件，避免数据库记录删除后磁盘文件不断堆积
+    await this.unlinkAttachmentFiles(images);
     this.logger.log(`清理图片附件: 删除 ${result.count} 个（3个月前）`);
     return { deleted: result.count };
   }
@@ -102,7 +126,18 @@ export class CleanupService {
       where.mimeType = { startsWith: mimeTypeCondition[category] };
     }
     if (cutoff) where.createdAt = { lt: cutoff };
-    const result = await this.prisma.attachment.deleteMany({ where });
+    const rows = await this.prisma.attachment.findMany({
+      where,
+      select: { id: true, path: true },
+    });
+    if (rows.length === 0) {
+      this.logger.log(`按分类[${category}]清理附件: 删除 0 个`);
+      return { deleted: 0 };
+    }
+    const result = await this.prisma.attachment.deleteMany({
+      where: { id: { in: rows.map((row) => row.id) } },
+    });
+    await this.unlinkAttachmentFiles(rows);
     this.logger.log(`按分类[${category}]清理附件: 删除 ${result.count} 个`);
     return { deleted: result.count };
   }

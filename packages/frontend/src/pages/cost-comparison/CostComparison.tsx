@@ -48,7 +48,7 @@ import {
 } from '../../api';
 import { useAuthStore } from '../../stores/auth';
 import ServhubSelect from '../../components/ServhubSelect';
-import PageHeader from '../../components/ui/PageHeader';
+import HelpTip from '../../components/HelpTip';
 
 const { Title, Text, Paragraph } = Typography;
 
@@ -69,7 +69,7 @@ const PARAM_FIELDS: Array<{
   step?: number;
   precision?: number;
 }> = [
-  { key: 'headcount', label: '客服总人数', unit: '人', step: 1, precision: 0 },
+  { key: 'headcount', label: '人员总数', unit: '人', step: 1, precision: 0 },
   { key: 'monthlyPayDays', label: '月计薪天数', unit: '天', step: 0.25, precision: 2 },
   { key: 'dailyWorkHours', label: '日均工作时长', unit: '小时', step: 0.5, precision: 1 },
   { key: 'scheduleFactor', label: '排班系数', unit: '倍', step: 0.1, precision: 2 },
@@ -163,11 +163,11 @@ function createCostComparisonSnapshot(result: CostComparisonResult) {
     return `<div><span>${snapshotEscape(item.label)}</span><strong>${snapshotEscape(value)} ${snapshotEscape(item.unit)}</strong></div>`;
   }).join('');
   const mixed = result.mixedSummary;
-  const modeSummary = mixed ? `<section class="card mix"><h2>混合用工配比</h2><div class="mix-grid"><div><span>自营客服</span><strong>${mixed.selfOperatedHeadcount} 人 / ${(mixed.selfOperatedRate * 100).toFixed(1)}%</strong></div><div><span>外包客服</span><strong>${mixed.outsourcedHeadcount} 人 / ${(mixed.outsourcedRate * 100).toFixed(1)}%</strong></div><div><span>混合月总成本</span><strong>${snapshotMoney(mixed.combinedMonthlyTotal)}</strong></div><div><span>混合年总成本</span><strong>${snapshotMoney(mixed.combinedAnnualTotal)}</strong></div><div><span>混合人均月成本</span><strong>${snapshotMoney(mixed.blendedPerCapita)}</strong></div></div></section>` : '';
+  const modeSummary = mixed ? `<section class="card mix"><h2>混合用工配比</h2><div class="mix-grid"><div><span>自营人员</span><strong>${mixed.selfOperatedHeadcount} 人 / ${(mixed.selfOperatedRate * 100).toFixed(1)}%</strong></div><div><span>外包人员</span><strong>${mixed.outsourcedHeadcount} 人 / ${(mixed.outsourcedRate * 100).toFixed(1)}%</strong></div><div><span>混合月总成本</span><strong>${snapshotMoney(mixed.combinedMonthlyTotal)}</strong></div><div><span>混合年总成本</span><strong>${snapshotMoney(mixed.combinedAnnualTotal)}</strong></div><div><span>混合人均月成本</span><strong>${snapshotMoney(mixed.blendedPerCapita)}</strong></div></div></section>` : '';
   const analysis = mixed ? modeSummary : `<section class="card comparison"><h2 style="margin:0 0 14px;font-size:20px">成本对比分析</h2><table><thead><tr><th>对比项</th><th>自营</th><th>外包</th><th>差异额</th><th>差异率</th></tr></thead><tbody>${comparisonRows}</tbody></table></section>`;
   return `<!doctype html><html lang="zh-CN"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>成本测算中心快照</title><style>
     :root{font-family:"PingFang SC","Microsoft YaHei","微软雅黑","Noto Sans CJK SC","Source Han Sans SC",Arial,sans-serif;color:#1f2937;background:#f4f6f8}*{box-sizing:border-box}body{margin:0;background:#f4f6f8}.page{max-width:1440px;margin:0 auto;padding:32px}.header{display:flex;justify-content:space-between;align-items:flex-end;gap:24px;margin-bottom:24px}.header h1{margin:0;font-size:30px}.muted{color:#6b7280;font-size:13px}.card,.side-card{background:#fff;border:1px solid #e5e7eb;border-radius:12px;padding:20px;box-shadow:0 2px 8px rgba(15,23,42,.04)}.params{display:grid;grid-template-columns:repeat(auto-fit,minmax(160px,1fr));gap:12px;margin-bottom:20px}.params div,.mix-grid div{padding:12px 14px;background:#f8fafc;border-radius:8px}.params span,.params strong,.mix-grid span,.mix-grid strong{display:block}.params span,.mix-grid span{color:#6b7280;font-size:12px;margin-bottom:4px}.params strong,.mix-grid strong{font-size:18px}.grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:20px;margin-bottom:20px}.category{margin-top:16px}.category h3{font-size:15px;margin:0 0 8px;color:#374151}table{width:100%;border-collapse:collapse;font-size:13px}th,td{padding:9px 10px;border-bottom:1px solid #edf0f2;text-align:right}th:first-child,td:first-child{text-align:left}.side-card h2{margin:0;font-size:20px}.subtotal{font-weight:600;background:#f8fafc}.side-total{display:grid;grid-template-columns:repeat(8,1fr);gap:8px;margin-top:18px;padding-top:14px;border-top:1px solid #e5e7eb;align-items:center}.side-total span{font-size:12px;color:#6b7280}.side-total strong{font-size:17px}.comparison,.mix{margin-bottom:20px}.mix h2{margin:0 0 14px;font-size:20px}.mix-grid{display:grid;grid-template-columns:repeat(5,minmax(0,1fr));gap:12px}.conclusion{border-left:4px solid #0085d0;background:#eff6ff;padding:16px 18px;line-height:1.8}.footer{margin-top:24px;color:#9ca3af;font-size:12px;text-align:right}@media(max-width:900px){.page{padding:16px}.grid{grid-template-columns:1fr}.side-total{grid-template-columns:repeat(2,1fr)}.mix-grid{grid-template-columns:1fr 1fr}}
-  </style></head><body><main class="page"><header class="header"><div><h1>成本测算中心</h1><div class="muted">${mixed ? '混合用工配比测算快照' : '自营与外包客服全量方案对比快照'}</div></div><div class="muted">生成时间：${snapshotEscape(new Date(result.generatedAt).toLocaleString('zh-CN'))}</div></header><section class="card params"><h2 style="grid-column:1/-1;margin:0;font-size:18px">基础参数</h2>${params}</section><div class="grid">${renderSide('自营客服成本', result.selfOperated, result.params.selfOperatedHeadcount)}${renderSide('外包客服成本', result.outsourced, result.params.outsourcedHeadcount)}</div>${analysis}<section class="card"><h2 style="margin:0 0 14px;font-size:20px">自动结论</h2><div class="conclusion">${snapshotEscape(result.conclusion)}</div></section><div class="footer">ServHub 成本测算中心</div></main></body></html>`;
+  </style></head><body><main class="page"><header class="header"><div><h1>成本测算中心</h1><div class="muted">${mixed ? '混合用工配比测算快照' : '自营与外包人员全量方案对比快照'}</div></div><div class="muted">生成时间：${snapshotEscape(new Date(result.generatedAt).toLocaleString('zh-CN'))}</div></header><section class="card params"><h2 style="grid-column:1/-1;margin:0;font-size:18px">基础参数</h2>${params}</section><div class="grid">${renderSide('自营人员成本', result.selfOperated, result.params.selfOperatedHeadcount)}${renderSide('外包人员成本', result.outsourced, result.params.outsourcedHeadcount)}</div>${analysis}<section class="card"><h2 style="margin:0 0 14px;font-size:20px">自动结论</h2><div class="conclusion">${snapshotEscape(result.conclusion)}</div></section><div class="footer">ServHub 成本测算中心</div></main></body></html>`;
 }
 
 function CostDetailTable({
@@ -188,19 +188,19 @@ function CostDetailTable({
     {
       title: '类别',
       dataIndex: 'category',
-      width: 150,
+      width: 104,
       render: (value) => value ? <Text strong>{value}</Text> : null,
     },
     {
       title: '成本明细',
       dataIndex: 'label',
-      width: 150,
+      width: 128,
       render: (value, row) => row.subtotal ? <Text strong>{value}</Text> : value,
     },
     {
       title: '人均月成本（元）',
       dataIndex: 'value',
-      width: 180,
+      width: 150,
       render: (value, row) => row.subtotal || !row.field ? (
         <Text strong style={{ color: accent }}>{money(value)}</Text>
       ) : (
@@ -216,7 +216,7 @@ function CostDetailTable({
     {
       title: '团队月成本（元）',
       key: 'teamTotal',
-      width: 170,
+      width: 134,
       align: 'right',
       render: (_, row) => (
         <Text strong={row.subtotal}>{money(row.value * headcount)}</Text>
@@ -235,7 +235,7 @@ function CostDetailTable({
         pagination={false}
         columns={columns}
         dataSource={rows}
-        scroll={{ x: 650 }}
+        scroll={{ x: 500 }}
         rowClassName={(row) => row.subtotal ? 'cost-subtotal-row' : ''}
       />
     </Card>
@@ -277,7 +277,7 @@ export default function CostComparison() {
 
   useEffect(() => {
     let active = true;
-    costComparisonApi.getSettings()
+    void costComparisonApi.getSettings()
       .then(async (settings) => {
         if (!active) return;
         setCustomCategories(settings.customCategories ?? []);
@@ -522,21 +522,23 @@ export default function CostComparison() {
   return (
     <div style={{ padding: '4px 2px 24px' }}>
       <Space direction="vertical" size={16} style={{ width: '100%' }}>
-        <PageHeader
-          title="成本测算中心"
-          description="按统一口径比较自营与外包客服的人均、团队月度及年度成本，支持自定义成本类别和明细。"
-          hint="参数与成本明细修改后 300ms 自动重算；测算结果仅作决策参考。"
-          extra={
-            <Space wrap>
-              <Button icon={<HistoryOutlined />} onClick={openHistory}>历史记录</Button>
-              {canUpdate && <Button icon={<SettingOutlined />} onClick={openStructureEditor}>编辑成本结构</Button>}
-              <Button icon={<BarChartOutlined />} onClick={() => navigate('/cost-comparison/trend')}>月份对比</Button>
-            </Space>
-          }
-        />
+        <div style={{ display: 'flex', justifyContent: 'flex-end' }}>
+          <Space wrap>
+            <Button icon={<HistoryOutlined />} onClick={openHistory}>历史记录</Button>
+            {canUpdate && <Button icon={<SettingOutlined />} onClick={openStructureEditor}>编辑成本结构</Button>}
+            <Button icon={<BarChartOutlined />} onClick={() => navigate('/cost-comparison/trend')}>月份对比</Button>
+          </Space>
+        </div>
 
         <Form form={form} layout="vertical">
-          <Card title="基础参数" extra={<Text type="secondary">参数与成本明细修改后 300ms 自动重算</Text>}>
+          <Card
+            title={(
+              <Space size={4}>
+                基础参数
+                <HelpTip title="参数与成本明细修改后 300ms 自动重算。月计薪天数、日均工作时长、排班系数与流失率为记录性参数，用于人工核算时薪与补员参考；成本合计仍按「人均月成本 × 人数」计算。" />
+              </Space>
+            )}
+          >
             <Form.Item name="calculationMode" label="测算模式" style={{ marginBottom: 20 }}>
               <Segmented
                 block
@@ -555,14 +557,11 @@ export default function CostComparison() {
                 </Col>
               ))}
             </Row>
-            <Text type="secondary" style={{ display: 'block', marginTop: -2 }}>
-              提示：月计薪天数、日均工作时长、排班系数与流失率为记录性参数，用于人工核算时薪与补员参考；成本合计仍按「人均月成本 × 人数」计算。
-            </Text>
             {isMixed && (
-              <Card size="small" title="客服人数配比" style={{ marginTop: 4, background: 'var(--servhub-fill-info)' }}>
+              <Card size="small" title="人员配比" style={{ marginTop: 4, background: 'var(--servhub-fill-info)' }}>
                 <Row gutter={[20, 12]} align="middle">
                   <Col xs={24} md={5}>
-                    <Statistic title="自营客服" value={selfOperatedHeadcount} suffix={`/ ${headcount} 人`} valueStyle={{ color: '#0085d0' }} />
+                    <Statistic title="自营人员" value={selfOperatedHeadcount} suffix={`/ ${headcount} 人`} valueStyle={{ color: '#0085d0' }} />
                     <Text type="secondary">占比 {headcount ? ((selfOperatedHeadcount / headcount) * 100).toFixed(1) : '0.0'}%</Text>
                   </Col>
                   <Col xs={24} md={14}>
@@ -577,7 +576,7 @@ export default function CostComparison() {
                     </Form.Item>
                   </Col>
                   <Col xs={24} md={5}>
-                    <Statistic title="外包客服" value={outsourcedHeadcount} suffix={`/ ${headcount} 人`} valueStyle={{ color: '#1a9be4' }} />
+                    <Statistic title="外包人员" value={outsourcedHeadcount} suffix={`/ ${headcount} 人`} valueStyle={{ color: '#1a9be4' }} />
                     <Text type="secondary">占比 {headcount ? ((outsourcedHeadcount / headcount) * 100).toFixed(1) : '0.0'}%</Text>
                   </Col>
                 </Row>
@@ -587,10 +586,10 @@ export default function CostComparison() {
 
           <Row gutter={[16, 16]} style={{ marginTop: 16 }} align="stretch">
             <Col xs={24} xl={12}>
-              <CostDetailTable title={`自营客服成本（${selfOperatedHeadcount} 人）`} categories={result.selfOperated.categories} headcount={selfOperatedHeadcount} accent="#0085d0" onItemChange={updateCategoryItem} />
+              <CostDetailTable title={`自营人员成本（${selfOperatedHeadcount} 人）`} categories={result.selfOperated.categories} headcount={selfOperatedHeadcount} accent="#0085d0" onItemChange={updateCategoryItem} />
             </Col>
             <Col xs={24} xl={12}>
-              <CostDetailTable title={`外包客服成本（${outsourcedHeadcount} 人）`} categories={result.outsourced.categories} headcount={outsourcedHeadcount} accent="#1a9be4" onItemChange={updateCategoryItem} />
+              <CostDetailTable title={`外包人员成本（${outsourcedHeadcount} 人）`} categories={result.outsourced.categories} headcount={outsourcedHeadcount} accent="#1a9be4" onItemChange={updateCategoryItem} />
             </Col>
           </Row>
         </Form>
@@ -605,7 +604,7 @@ export default function CostComparison() {
             </Row>
             <Card title="混合用工测算汇总">
               <Descriptions bordered size="small" column={{ xs: 1, sm: 2, lg: 3 }}>
-                <Descriptions.Item label="客服总人数">{result.mixedSummary.totalHeadcount} 人</Descriptions.Item>
+                <Descriptions.Item label="人员总数">{result.mixedSummary.totalHeadcount} 人</Descriptions.Item>
                 <Descriptions.Item label="自营配比">{result.mixedSummary.selfOperatedHeadcount} 人 / {(result.mixedSummary.selfOperatedRate * 100).toFixed(1)}%</Descriptions.Item>
                 <Descriptions.Item label="外包配比">{result.mixedSummary.outsourcedHeadcount} 人 / {(result.mixedSummary.outsourcedRate * 100).toFixed(1)}%</Descriptions.Item>
                 <Descriptions.Item label="自营人均月成本">¥ {money(result.selfOperated.perCapita)}</Descriptions.Item>
@@ -652,7 +651,7 @@ export default function CostComparison() {
           <Form.Item name="periodMonth" label="归档月份" rules={[{ required: true, message: '请选择归档月份' }]}>
             <DatePicker picker="month" format="YYYY-MM" style={{ width: '100%' }} />
           </Form.Item>
-          <Form.Item name="label" label="测算名称"><Input maxLength={100} placeholder="例如：旺季客服成本方案" /></Form.Item>
+          <Form.Item name="label" label="测算名称"><Input maxLength={100} placeholder="例如：旺季人员成本方案" /></Form.Item>
           <Form.Item name="notes" label="备注"><Input.TextArea rows={3} maxLength={1000} showCount /></Form.Item>
         </Form>
       </Modal>
@@ -666,7 +665,7 @@ export default function CostComparison() {
           <Space direction="vertical" size={16} style={{ width: '100%' }}>
             <Descriptions bordered size="small" column={2}>
               <Descriptions.Item label="归档月份">{detailRun.periodMonth}</Descriptions.Item>
-              <Descriptions.Item label="客服人数">{detailRun.headcount} 人</Descriptions.Item>
+              <Descriptions.Item label="人员数量">{detailRun.headcount} 人</Descriptions.Item>
               <Descriptions.Item label="测算模式">{detailRun.paramsSnapshot?.calculationMode === 'mixed' ? '混合用工配比' : '全量方案对比'}</Descriptions.Item>
               {detailRun.result?.mixedSummary && <Descriptions.Item label="人员配比">自营 {detailRun.result.mixedSummary.selfOperatedHeadcount} 人 / 外包 {detailRun.result.mixedSummary.outsourcedHeadcount} 人</Descriptions.Item>}
               <Descriptions.Item label="自营人均">¥ {money(detailRun.selfPerCapita)}</Descriptions.Item>
@@ -681,7 +680,12 @@ export default function CostComparison() {
       </Modal>
 
       <Modal
-        title="编辑成本结构"
+        title={(
+          <Space size={4}>
+            编辑成本结构
+            <HelpTip title="类别和明细调整后会立即参与测算；点击“保存当前参数”后才会保存为默认结构。外包服务费明细会与顶部月人均外包服务费联动。" />
+          </Space>
+        )}
         width={960}
         open={structureOpen}
         onCancel={() => setStructureOpen(false)}
@@ -690,7 +694,6 @@ export default function CostComparison() {
         cancelText="取消"
       >
         <Space direction="vertical" size={12} style={{ width: '100%' }}>
-          <Alert type="info" showIcon message="类别和明细调整后会立即参与测算；点击“保存当前参数”后才会保存为默认结构。外包服务费明细会与顶部月人均外包服务费联动。" />
           {draftCategories.map((category) => (
             <Card
               key={category.key}
@@ -701,7 +704,7 @@ export default function CostComparison() {
                   <ServhubSelect
                     value={category.side}
                     onChange={(side) => patchDraftCategory(category.key, { side })}
-                    options={[{ value: 'self', label: '自营客服成本' }, { value: 'outsourced', label: '外包客服成本' }]}
+                    options={[{ value: 'self', label: '自营人员成本' }, { value: 'outsourced', label: '外包人员成本' }]}
                     style={{ width: 160 }}
                   />
                 </Space>

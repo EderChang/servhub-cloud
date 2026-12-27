@@ -6,6 +6,7 @@ import {
   Param,
   Patch,
   Post,
+  Put,
   Query,
   Res,
 } from '@nestjs/common';
@@ -18,71 +19,94 @@ import {
 import { RequirePermissions } from '../../common/decorators/permissions.decorator';
 import { CustomerOperationsService } from './customer-operations.service';
 import {
+  CreateAcceptanceDto,
+  CreateMilestoneDto,
   CreatePerformancePlanDto,
   CreatePerformanceRuleDto,
+  CreateProjectMemberDto,
   CreateQualityInspectionDto,
   CreateQualityTemplateDto,
   CreateRiskRuleDto,
   CreateServiceContractDto,
   CreateServiceProjectDto,
+  CreateTaskDto,
+  CreateTimesheetDto,
   GeneratePerformanceSettlementsDto,
   OperationsOverviewQueryDto,
   QualityAnalysisQueryDto,
   QualityExportQueryDto,
   QualityInspectionQueryDto,
+  UpdateAcceptanceDto,
+  UpdateMilestoneDto,
   UpdatePerformancePlanDto,
   UpdatePerformanceRuleDto,
   UpdatePerformanceSettlementDto,
+  UpdateProjectMemberDto,
   UpdateQualityInspectionDto,
   UpdateQualityTemplateDto,
   UpdateRiskEventDto,
   UpdateRiskRuleDto,
   UpdateServiceContractDto,
   UpdateServiceProjectDto,
+  UpdateTaskDto,
+  UpdateTimesheetDto,
+  WorkspaceQueryDto,
 } from './dto';
 
-@ApiTags('客服运营管理')
+const OPS_READ = [
+  { entity: 'QualityInspection', action: 'read' },
+  { entity: 'ProjectContract', action: 'read' },
+  { entity: 'PerformanceSettlement', action: 'read' },
+  { entity: 'RiskControl', action: 'read' },
+];
+const OPS_UPDATE = [
+  { entity: 'QualityInspection', action: 'update' },
+  { entity: 'ProjectContract', action: 'update' },
+  { entity: 'PerformanceSettlement', action: 'update' },
+  { entity: 'RiskControl', action: 'update' },
+];
+
+@ApiTags('项目运营管理')
 @Controller('customer-operations')
 export class CustomerOperationsController {
   constructor(private readonly service: CustomerOperationsService) {}
 
-  @Get('overview/shops')
-  @ApiOperation({ summary: '运营总览可选 BI 店铺' })
-  @RequirePermissions({ entity: 'CustomerOperationsDashboard', action: 'read' })
-  overviewShops() {
-    return this.service.listOverviewShops();
+  // ───────────────────────────────────────────────────────────
+  // 项目工作台 / 内嵌 BI 看板绑定
+  // ───────────────────────────────────────────────────────────
+  @Get('workspace/overview')
+  @ApiOperation({ summary: '项目工作台总览：项目/里程碑/任务/验收/工时/质检/风险指标 + 我的任务 + 近期里程碑' })
+  @RequirePermissions(...OPS_READ)
+  workspaceOverview(@Query() query: WorkspaceQueryDto, @CurrentUser() user: AuthenticatedUser) {
+    return this.service.getWorkspaceOverview(query, user);
   }
 
-  @Get('overview')
-  @ApiOperation({ summary: '客服运营总览：质检、响应、工单、满意度、风险、人力与工时' })
-  @RequirePermissions({ entity: 'CustomerOperationsDashboard', action: 'read' })
-  overview(@Query() query: OperationsOverviewQueryDto) {
-    return this.service.getOverview(query);
+  @Get('workspace/boards')
+  @ApiOperation({ summary: '读取各板块内嵌的新 BI 中心看板绑定' })
+  @RequirePermissions(...OPS_READ)
+  workspaceBoards() {
+    return this.service.getWorkspaceBoards();
   }
 
-  @Get('overview/mappings')
-  @ApiOperation({ summary: '获取店铺客服响应与满意度字段映射' })
-  @RequirePermissions({ entity: 'CustomerOperationsDashboard', action: 'read' })
-  overviewMappings(@Query('shopId') shopId: string) {
-    return this.service.getOverviewMetricMappings(shopId);
+  @Put('workspace/boards')
+  @ApiOperation({ summary: '保存板块内嵌的新 BI 中心看板绑定' })
+  @RequirePermissions(...OPS_UPDATE)
+  updateWorkspaceBoards(@Body() body: Record<string, unknown>) {
+    return this.service.updateWorkspaceBoards(body ?? {});
   }
 
-  @Patch('overview/mappings/:shopId')
-  @ApiOperation({ summary: '保存店铺客服响应与满意度字段映射' })
-  @RequirePermissions({ entity: 'CustomerOperationsDashboard', action: 'update' })
-  updateOverviewMappings(@Param('shopId') shopId: string, @Body() body: Record<string, unknown>) {
-    return this.service.updateOverviewMetricMappings(shopId, body);
-  }
-
+  // ───────────────────────────────────────────────────────────
+  // 质检考核
+  // ───────────────────────────────────────────────────────────
   @Get('quality/analysis')
-  @ApiOperation({ summary: '质检考核分析：趋势、客服排名、评分维度、环比' })
+  @ApiOperation({ summary: '质检考核分析：趋势、成员排名、评分维度、环比' })
   @RequirePermissions({ entity: 'QualityInspection', action: 'read' })
   qualityAnalysis(@Query() query: QualityAnalysisQueryDto) {
     return this.service.getQualityAnalysis(query);
   }
 
   @Get('quality/export')
-  @ApiOperation({ summary: '导出质检考核 Excel（明细/汇总/客服排名/维度分析）' })
+  @ApiOperation({ summary: '导出质检考核 Excel（明细/汇总/成员排名/维度分析）' })
   @RequirePermissions({ entity: 'QualityInspection', action: 'export' })
   async exportQualityInspections(@Query() query: QualityExportQueryDto, @Res() res: Response) {
     const result = await this.service.exportQualityInspections(query);
@@ -152,6 +176,9 @@ export class CustomerOperationsController {
     return this.service.deleteQualityInspection(id);
   }
 
+  // ───────────────────────────────────────────────────────────
+  // 项目台账 / 合同台账
+  // ───────────────────────────────────────────────────────────
   @Get('projects')
   @RequirePermissions({ entity: 'ProjectContract', action: 'read' })
   projects() {
@@ -167,6 +194,13 @@ export class CustomerOperationsController {
     return this.service.createProject(dto, user);
   }
 
+  @Get('projects/:id')
+  @ApiOperation({ summary: '项目详情：里程碑、任务、成员、工时、验收、质检与统计' })
+  @RequirePermissions({ entity: 'ProjectContract', action: 'read' })
+  projectDetail(@Param('id') id: string) {
+    return this.service.getProjectDetail(id);
+  }
+
   @Patch('projects/:id')
   @RequirePermissions({ entity: 'ProjectContract', action: 'update' })
   updateProject(@Param('id') id: string, @Body() dto: UpdateServiceProjectDto) {
@@ -179,6 +213,102 @@ export class CustomerOperationsController {
     return this.service.deleteProject(id);
   }
 
+  // 里程碑
+  @Post('projects/:projectId/milestones')
+  @RequirePermissions({ entity: 'ProjectContract', action: 'create' })
+  createMilestone(@Param('projectId') projectId: string, @Body() dto: CreateMilestoneDto) {
+    return this.service.createMilestone(projectId, dto);
+  }
+
+  @Patch('milestones/:id')
+  @RequirePermissions({ entity: 'ProjectContract', action: 'update' })
+  updateMilestone(@Param('id') id: string, @Body() dto: UpdateMilestoneDto) {
+    return this.service.updateMilestone(id, dto);
+  }
+
+  @Delete('milestones/:id')
+  @RequirePermissions({ entity: 'ProjectContract', action: 'delete' })
+  deleteMilestone(@Param('id') id: string) {
+    return this.service.deleteMilestone(id);
+  }
+
+  // 任务
+  @Post('projects/:projectId/tasks')
+  @RequirePermissions({ entity: 'ProjectContract', action: 'create' })
+  createTask(@Param('projectId') projectId: string, @Body() dto: CreateTaskDto) {
+    return this.service.createTask(projectId, dto);
+  }
+
+  @Patch('tasks/:id')
+  @RequirePermissions({ entity: 'ProjectContract', action: 'update' })
+  updateTask(@Param('id') id: string, @Body() dto: UpdateTaskDto) {
+    return this.service.updateTask(id, dto);
+  }
+
+  @Delete('tasks/:id')
+  @RequirePermissions({ entity: 'ProjectContract', action: 'delete' })
+  deleteTask(@Param('id') id: string) {
+    return this.service.deleteTask(id);
+  }
+
+  // 项目成员
+  @Post('projects/:projectId/members')
+  @RequirePermissions({ entity: 'ProjectContract', action: 'create' })
+  createMember(@Param('projectId') projectId: string, @Body() dto: CreateProjectMemberDto) {
+    return this.service.createProjectMember(projectId, dto);
+  }
+
+  @Patch('members/:id')
+  @RequirePermissions({ entity: 'ProjectContract', action: 'update' })
+  updateMember(@Param('id') id: string, @Body() dto: UpdateProjectMemberDto) {
+    return this.service.updateProjectMember(id, dto);
+  }
+
+  @Delete('members/:id')
+  @RequirePermissions({ entity: 'ProjectContract', action: 'delete' })
+  deleteMember(@Param('id') id: string) {
+    return this.service.deleteProjectMember(id);
+  }
+
+  // 工时
+  @Post('projects/:projectId/timesheets')
+  @RequirePermissions({ entity: 'ProjectContract', action: 'create' })
+  createTimesheet(@Param('projectId') projectId: string, @Body() dto: CreateTimesheetDto) {
+    return this.service.createTimesheet(projectId, dto);
+  }
+
+  @Patch('timesheets/:id')
+  @RequirePermissions({ entity: 'ProjectContract', action: 'update' })
+  updateTimesheet(@Param('id') id: string, @Body() dto: UpdateTimesheetDto) {
+    return this.service.updateTimesheet(id, dto);
+  }
+
+  @Delete('timesheets/:id')
+  @RequirePermissions({ entity: 'ProjectContract', action: 'delete' })
+  deleteTimesheet(@Param('id') id: string) {
+    return this.service.deleteTimesheet(id);
+  }
+
+  // 交付验收
+  @Post('projects/:projectId/acceptances')
+  @RequirePermissions({ entity: 'ProjectContract', action: 'create' })
+  createAcceptance(@Param('projectId') projectId: string, @Body() dto: CreateAcceptanceDto) {
+    return this.service.createAcceptance(projectId, dto);
+  }
+
+  @Patch('acceptances/:id')
+  @RequirePermissions({ entity: 'ProjectContract', action: 'update' })
+  updateAcceptance(@Param('id') id: string, @Body() dto: UpdateAcceptanceDto) {
+    return this.service.updateAcceptance(id, dto);
+  }
+
+  @Delete('acceptances/:id')
+  @RequirePermissions({ entity: 'ProjectContract', action: 'delete' })
+  deleteAcceptance(@Param('id') id: string) {
+    return this.service.deleteAcceptance(id);
+  }
+
+  // 合同
   @Get('contracts')
   @RequirePermissions({ entity: 'ProjectContract', action: 'read' })
   contracts() {
@@ -206,6 +336,9 @@ export class CustomerOperationsController {
     return this.service.deleteContract(id);
   }
 
+  // ───────────────────────────────────────────────────────────
+  // 绩效与结算
+  // ───────────────────────────────────────────────────────────
   @Get('performance/plans')
   @ApiOperation({ summary: '绩效方案列表（按团队配置金额与规则组）' })
   @RequirePermissions({ entity: 'PerformanceSettlement', action: 'read' })
@@ -282,6 +415,9 @@ export class CustomerOperationsController {
     return this.service.updateSettlement(id, dto);
   }
 
+  // ───────────────────────────────────────────────────────────
+  // 数据风控
+  // ───────────────────────────────────────────────────────────
   @Get('risk/rules')
   @RequirePermissions({ entity: 'RiskControl', action: 'read' })
   riskRules() {

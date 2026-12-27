@@ -11,7 +11,7 @@ export const BI_LAYOUT_ANCHOR_PREFIX = 'layout:';
 export const BI_DIMENSION_LABELS: Record<string, string> = {
   __bi_project: '项目',
   __bi_shop: '店铺',
-  __bi_agent: '客服',
+  __bi_agent: '成员',
   __bi_platform: '平台',
 };
 
@@ -48,6 +48,10 @@ export const AGENT_NAME_FIELD_KEYS = [
   '客服姓名',
   '客服名',
   '客服',
+  '成员名称',
+  '成员姓名',
+  '成员',
+  '项目成员',
   '接待客服',
   '接待人员',
   '服务人员',
@@ -66,6 +70,9 @@ export const AGENT_ID_FIELD_KEYS = [
   '客服ID',
   '客服id',
   '客服工号',
+  '成员工号',
+  '成员ID',
+  '成员编号',
   '工号',
   '客服编号',
   '坐席ID',
@@ -84,8 +91,8 @@ export type BiDimensionField = (typeof BI_DIMENSION_FIELDS)[number];
 
 export const BI_DIMENSION_FIELD_LABELS: Record<BiDimensionField, string> = {
   shopName: '店铺名称',
-  agentName: '客服名称',
-  agentId: '客服工号',
+  agentName: '成员名称',
+  agentId: '成员工号',
 };
 
 /** 项目维度的字段候选（表格里带项目列时按行归项目） */
@@ -116,7 +123,7 @@ export function isDimensionField(field: string): boolean {
   return field.startsWith('__bi_') || /(?:id|key|code|no|name)$/i.test(field)
     || /(?:^|_)(?:status|type|category|channel|platform|department|team|agent|shop|project)$/i.test(field)
     || /(?:Status|Type|Category|Channel|Platform|Department|Team|Agent|Shop|Project)$/.test(field)
-    || /(?:编号|工号|名称|姓名|客服|项目|店铺|渠道|状态|类型|分类|平台|部门|分组)$/.test(field);
+    || /(?:编号|工号|名称|姓名|客服|成员|项目|店铺|渠道|状态|类型|分类|平台|部门|分组)$/.test(field);
 }
 
 export function metricAggregation(field: string): 'sum' | 'avg' {
