@@ -2,6 +2,7 @@ import { useEffect, useRef } from 'react';
 import { message } from 'antd';
 import { useAuthStore } from '../stores/auth';
 import { request } from '../api/client';
+import { withBase } from '../utils/basePath';
 
 const ACTIVITY_EVENTS: Array<keyof WindowEventMap> = [
   'pointerdown',
@@ -48,7 +49,7 @@ export default function SessionSecurityGuard({ children }: { children: React.Rea
           : '登录令牌已到期，请重新登录';
       message.warning(text);
       await logout();
-      window.location.href = '/login';
+      window.location.href = withBase('/login');
     };
 
     const scheduleIdleLogout = () => {

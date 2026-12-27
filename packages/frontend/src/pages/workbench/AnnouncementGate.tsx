@@ -4,6 +4,7 @@ import { CheckOutlined, ExclamationCircleFilled } from '@ant-design/icons';
 import type { AnnouncementPendingItem } from '../../api';
 import { formatDateTime, relativeTime } from './format';
 import { LEVEL_META } from './AnnouncementPanel';
+import { prefixHtmlInternalUrls } from '../../utils/basePath';
 import './workbench.css';
 
 interface AnnouncementGateProps {
@@ -82,7 +83,7 @@ export default function AnnouncementGate({ items, onAck, onRefresh }: Announceme
       </div>
       <div
         className="wb-gate__body"
-        dangerouslySetInnerHTML={{ __html: current.content || '<p>（无正文，请查看通知中心）</p>' }}
+        dangerouslySetInnerHTML={{ __html: prefixHtmlInternalUrls(current.content || '<p>（无正文，请查看通知中心）</p>') }}
       />
     </Modal>
   );

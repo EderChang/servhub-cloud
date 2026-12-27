@@ -38,6 +38,7 @@ import {
   UnorderedListOutlined,
 } from '@ant-design/icons';
 import { knowledgeApi } from '../api';
+import { prefixHtmlInternalUrls, stripHtmlInternalBase, withBase } from '../utils/basePath';
 import './rich-text.css';
 
 /**
@@ -191,11 +192,11 @@ export default function RichTextEditor({
     if (!el) return;
     const next = value ?? '';
     if (next === lastEmitted.current) return;
-    if (next === el.innerHTML) {
+    if (next === stripHtmlInternalBase(el.innerHTML)) {
       lastEmitted.current = next;
       return;
     }
-    el.innerHTML = next;
+    el.innerHTML = prefixHtmlInternalUrls(next);
     lastEmitted.current = next;
     setCharCount(countChars(el.innerText ?? ''));
   }, [value]);
@@ -209,7 +210,7 @@ export default function RichTextEditor({
   const emit = useCallback(() => {
     const el = editorRef.current;
     if (!el || !onChange) return;
-    const html = el.innerHTML;
+    const html = stripHtmlInternalBase(el.innerHTML);
     lastEmitted.current = html;
     setCharCount(countChars(el.innerText ?? ''));
     onChange(html);
@@ -426,7 +427,9 @@ export default function RichTextEditor({
   const insertImage = useCallback(
     (src: string, alt = '') => {
       if (!src) return;
-      insertHtml(`<p><img src="${src.replace(/"/g, '&quot;')}" alt="${alt.replace(/"/g, '')}" /></p>`);
+      // 编辑区展示时补上子路径前缀；emit 时再还原为站内根相对地址入库
+      const displaySrc = withBase(src);
+      insertHtml(`<p><img src="${displaySrc.replace(/"/g, '&quot;')}" alt="${alt.replace(/"/g, '')}" /></p>`);
     },
     [insertHtml],
   );
@@ -487,7 +490,7 @@ export default function RichTextEditor({
         className={`kb-rich-text ${className ?? ''}`}
         style={{ minHeight }}
         dangerouslySetInnerHTML={{
-          __html: value || '<p style="color:var(--servhub-muted-foreground)">暂无内容</p>',
+          __html: prefixHtmlInternalUrls(value || '<p style="color:var(--servhub-muted-foreground)">暂无内容</p>'),
         }}
       />
     );

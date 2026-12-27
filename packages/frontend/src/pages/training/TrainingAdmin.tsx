@@ -97,6 +97,7 @@ import {
   useProjects,
 } from './TrainingAdminExtra';
 import type { TrainingProjectOption } from '../../api';
+import { withBase } from '../../utils/basePath';
 
 const STATUS_COLORS: Record<string, string> = {
   draft: 'orange',
@@ -616,7 +617,7 @@ function CourseTab() {
                     : undefined,
                 });
               }}
-              srcUrl={(id) => `/api/attachments/training-image/${id}`}
+              srcUrl={(id) => withBase(`/api/attachments/training-image/${id}`)}
             />
           </Form.Item>
           <Form.Item name="skills" label="技能标签（逗号分隔）">
@@ -699,7 +700,7 @@ function CourseTab() {
                 : null,
             })
           }
-          srcUrl={(id) => `/api/attachments/training-image/${id}`}
+          srcUrl={(id) => withBase(`/api/attachments/training-image/${id}`)}
         />
       </Modal>
 
@@ -1536,7 +1537,7 @@ function LessonDrawer({ course, onClose, onChanged }: { course: TrainingAdminCou
                       <>
                         <iframe
                           title={`课件预览 ${idx + 1}`}
-                          src={`/api/attachments/training-doc/${htmlDocId(html)}`}
+                          src={withBase(`/api/attachments/training-doc/${htmlDocId(html)}`)}
                           style={{
                             width: '100%',
                             height: 240,

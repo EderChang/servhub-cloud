@@ -6,6 +6,7 @@ import { licenseApi, type EmergencyLicenseChallenge, type LicenseStatus, setting
 import { DEFAULT_NAVIGATION_SETTINGS } from '../navigation/config';
 import BackgroundMedia from '../components/BackgroundMedia';
 import SupportContact from '../components/SupportContact';
+import { withBase } from '../utils/basePath';
 
 interface Branding {
   brandTitle: string;
@@ -48,7 +49,7 @@ export default function Activation() {
     document.title = '系统激活 - ' + (branding.browserTitle || DEFAULT_NAVIGATION_SETTINGS.browserTitle);
   }, [branding.browserTitle]);
 
-  const backgroundSource = branding.loginBackgroundUrl || '';
+  const backgroundSource = withBase(branding.loginBackgroundUrl || '');
 
   useEffect(() => {
     setBackgroundReady(!backgroundSource);

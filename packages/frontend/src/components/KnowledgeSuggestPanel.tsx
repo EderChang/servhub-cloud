@@ -10,6 +10,7 @@ import {
   SearchOutlined,
 } from '@ant-design/icons';
 import { knowledgeApi, type KnowledgeAskResult, type KnowledgeSuggestItem } from '../api';
+import { prefixHtmlInternalUrls } from '../utils/basePath';
 // 模型接入配置统一在「系统设置 → AI 设置」（Setting: training.llm），这里只做跳转
 
 const { Text } = Typography;
@@ -543,7 +544,7 @@ export default function KnowledgeSuggestPanel({
         <div
           className="kb-rich-text"
           style={{ maxHeight: '60vh', overflow: 'auto' }}
-          dangerouslySetInnerHTML={{ __html: preview?.content ?? '' }}
+          dangerouslySetInnerHTML={{ __html: prefixHtmlInternalUrls(preview?.content ?? '') }}
         />
       </Modal>
     </div>

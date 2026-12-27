@@ -12,11 +12,12 @@ import { LEVEL_NAMES } from './shared';
 import { CourseIcon } from './course-icons';
 import { COURSE_COVER_ASPECT } from './cover-crop';
 import CoverImage from './CoverImage';
+import { withBase } from '../../utils/basePath';
 
 /** 卡片背景图地址：附件 ID → 公开读取地址（按图片真实 MIME 输出） */
 export function coverUrl(attachmentId?: string | null): string | null {
   if (!attachmentId) return null;
-  return `/api/attachments/training-image/${attachmentId}`;
+  return withBase(`/api/attachments/training-image/${attachmentId}`);
 }
 
 export default function CourseList() {

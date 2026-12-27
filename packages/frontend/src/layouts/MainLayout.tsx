@@ -59,6 +59,7 @@ import { useAuthStore } from '../stores/auth';
 import { useEntityStore } from '../stores/entity';
 import { fullName, getAvatarColor } from '../utils';
 import { resolveAvatar } from '../utils/defaultAvatar';
+import { withBase } from '../utils/basePath';
 import {
   announcementsApi,
   settingsApi,
@@ -199,9 +200,11 @@ export default function MainLayout() {
     isNarrow ? 30 : 80,
   );
   // 页眉 Logo：dark 优先用深色版；未上传或加载失败时不渲染任何占位
-  const brandLogoUrl = mode === 'dark'
-    ? (navigationSettings.logoDarkUrl || navigationSettings.logoUrl)
-    : navigationSettings.logoUrl;
+  const brandLogoUrl = withBase(
+    mode === 'dark'
+      ? (navigationSettings.logoDarkUrl || navigationSettings.logoUrl)
+      : navigationSettings.logoUrl,
+  );
   const [logoLoadFailed, setLogoLoadFailed] = useState(false);
   useEffect(() => { setLogoLoadFailed(false); }, [brandLogoUrl]);
 
@@ -262,12 +265,12 @@ export default function MainLayout() {
       document.head.appendChild(link);
     }
     if (navigationSettings.faviconUrl) {
-      link.href = navigationSettings.faviconUrl;
+      link.href = withBase(navigationSettings.faviconUrl);
     } else if (navigationSettings.logoUrl) {
-      link.href = navigationSettings.logoUrl;
+      link.href = withBase(navigationSettings.logoUrl);
     } else {
       // 未上传自定义图标时保留站点默认图标，避免登录后标签页图标变空白
-      link.href = '/favicon.svg';
+      link.href = withBase('/favicon.svg');
     }
   }, [navigationSettings.browserTitle, navigationSettings.brandTitle, navigationSettings.faviconUrl, navigationSettings.logoUrl]);
 

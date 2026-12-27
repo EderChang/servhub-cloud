@@ -28,6 +28,7 @@ import { trainingApi, type TrainingOverview } from '../../api';
 import { LevelTag } from './shared';
 import { BANNER_ASPECT, type CoverCropParams } from './cover-crop';
 import CoverImage from './CoverImage';
+import { withBase } from '../../utils/basePath';
 
 export default function AcademyHome() {
   const navigate = useNavigate();
@@ -89,7 +90,7 @@ export default function AcademyHome() {
       >
         {banner.attachmentId && (
           <CoverImage
-            src={`/api/attachments/training-image/${banner.attachmentId}`}
+            src={withBase(`/api/attachments/training-image/${banner.attachmentId}`)}
             crop={banner.crop}
             aspectRatio={BANNER_ASPECT}
             style={{ zIndex: 0 }}

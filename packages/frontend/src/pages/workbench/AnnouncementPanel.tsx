@@ -5,6 +5,7 @@ import { useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { announcementsApi, type AnnouncementActiveItem } from '../../api';
 import { formatDateTime, relativeTime } from './format';
+import { prefixHtmlInternalUrls } from '../../utils/basePath';
 
 interface AnnouncementPanelProps {
   items: AnnouncementActiveItem[];
@@ -205,7 +206,7 @@ export default function AnnouncementPanel({
             <div style={{ fontSize: 12, color: 'var(--servhub-muted-foreground)', marginBottom: 14 }}>
               发布时间 {formatDateTime(detail.publishAt)}
             </div>
-            <div className="wb-ann__body" dangerouslySetInnerHTML={{ __html: detail.content }} />
+            <div className="wb-ann__body" dangerouslySetInnerHTML={{ __html: prefixHtmlInternalUrls(detail.content) }} />
           </>
         )}
       </Drawer>

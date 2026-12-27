@@ -9,6 +9,7 @@ import {
   LinkOutlined,
 } from '@ant-design/icons';
 import { viewportHeightCss } from '../utils';
+import { withBase } from '../utils/basePath';
 
 export type GuidePlacement = 'right' | 'left' | 'bottom' | 'top';
 
@@ -94,9 +95,10 @@ export default function GuideTourRunner({
   useEffect(() => {
     if (!step?.route) return;
     const target = step.route;
+    const targetPath = withBase(target);
     const current = window.location.pathname;
-    if (current === target || current.startsWith(`${target}/`)) return;
-    window.history.pushState({}, '', target);
+    if (current === targetPath || current.startsWith(`${targetPath}/`)) return;
+    window.history.pushState({}, '', targetPath);
     window.dispatchEvent(new PopStateEvent('popstate'));
   }, [step]);
 

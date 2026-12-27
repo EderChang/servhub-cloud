@@ -7,6 +7,7 @@ import axios, {
 } from 'axios';
 import { message } from 'antd';
 import qs from 'qs';
+import { withBase } from '../utils/basePath';
 
 // 后端响应格式 (来自 NestJS TransformInterceptor)
 // 实际数据在 data 字段内
@@ -167,7 +168,7 @@ client.interceptors.response.use(
           sessionExpiresAt?: string;
           sessionPolicy?: unknown;
         }>>(
-          '/api/auth/refresh',
+          withBase('/api/auth/refresh'),
           { refreshToken },
         );
         const data = res.data?.data;
@@ -192,7 +193,7 @@ client.interceptors.response.use(
         sessionStorage.removeItem('user');
         sessionStorage.removeItem('sessionPolicy');
         sessionStorage.removeItem('sessionExpiresAt');
-        if (window.location.pathname !== '/login') {
+        if (window.location.pathname !== withBase('/login')) {
           const code = e?.response?.data?.error?.code ?? e?.message;
           const logoutMessage = code === 'SESSION_REPLACED'
             ? '该账号已在其他设备登录，当前设备已下线'
@@ -202,7 +203,7 @@ client.interceptors.response.use(
                 ? '登录令牌已到期，请重新登录'
                 : '登录已过期，请重新登录';
           message.warning(logoutMessage);
-          window.location.href = '/login';
+          window.location.href = withBase('/login');
         }
         return Promise.reject(e);
       } finally {
@@ -226,13 +227,13 @@ client.interceptors.response.use(
     // 403 LICENSE_REQUIRED - 授权未激活或过期，跳转激活页
     if (status === 403) {
       const code = envelope?.error?.code ?? err.response?.data?.code;
-      if (code === 'LICENSE_REQUIRED' && !window.location.pathname.startsWith('/activate')) {
-        window.location.href = '/activate';
+      if (code === 'LICENSE_REQUIRED' && !window.location.pathname.startsWith(withBase('/activate'))) {
+        window.location.href = withBase('/activate');
         return Promise.reject(err);
       }
       // 等保二级：首次登录/口令过期需强制改密
-      if (code === 'PASSWORD_CHANGE_REQUIRED' && !window.location.pathname.startsWith('/profile')) {
-        window.location.href = '/profile?forceChange=1';
+      if (code === 'PASSWORD_CHANGE_REQUIRED' && !window.location.pathname.startsWith(withBase('/profile'))) {
+        window.location.href = withBase('/profile?forceChange=1');
         return Promise.reject(err);
       }
       // 403 权限不足：不弹 toast，由调用方自行处理（如 Promise.allSettled 捕获）

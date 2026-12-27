@@ -26,6 +26,7 @@ import TrainingVideoPlayer from './TrainingVideoPlayer';
 import { CourseIcon } from './course-icons';
 import '../../components/rich-text.css';
 import { viewportHeightCss } from '../../utils';
+import { prefixHtmlInternalUrls, withBase } from '../../utils/basePath';
 
 // 课时类型 → antd Icon（SVG）
 const KIND_ICON: Record<string, React.ReactNode> = {
@@ -480,7 +481,7 @@ export default function CourseDetail() {
                   <div
                     className="kb-rich-text"
                     style={{ lineHeight: 1.9, color: '#333', fontSize: 15 }}
-                    dangerouslySetInnerHTML={{ __html: active.content }}
+                    dangerouslySetInnerHTML={{ __html: prefixHtmlInternalUrls(active.content) }}
                   />
                 ) : (
                   <div style={{ lineHeight: 1.9, color: '#333', whiteSpace: 'pre-wrap' }}>
@@ -715,7 +716,7 @@ function SlidesViewer({ content, watermarkText }: { content: string; watermarkTe
           <iframe
             key={page.attachmentId}
             title={`HTML 课件 ${idx + 1}`}
-            src={`/api/attachments/training-doc/${page.attachmentId}`}
+            src={withBase(`/api/attachments/training-doc/${page.attachmentId}`)}
             allowFullScreen
             style={{ position: 'absolute', inset: 0, width: '100%', height: '100%', border: 0, display: 'block' }}
           />
@@ -753,7 +754,7 @@ function SlidesViewer({ content, watermarkText }: { content: string; watermarkTe
             className="rich-text-content"
             style={{ width: '100%' }}
             {...(/<\w+[^>]*>/.test(page.html)
-              ? { dangerouslySetInnerHTML: { __html: page.html } }
+              ? { dangerouslySetInnerHTML: { __html: prefixHtmlInternalUrls(page.html) } }
               : { children: page.html })}
           />
         </div>

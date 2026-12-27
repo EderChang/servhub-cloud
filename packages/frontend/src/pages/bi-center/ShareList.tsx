@@ -27,9 +27,10 @@ import { biCenterApi, errorText } from '../../api/biCenter';
 import type { BoardSummary, ShareItem } from './types';
 import { formatTime } from './format';
 import { EmptyHint } from './ui';
+import { withBase } from '../../utils/basePath';
 
 function shareUrl(token: string): string {
-  return `${window.location.origin}/bi-center/share/${token}`;
+  return `${window.location.origin}${withBase(`/bi-center/share/${token}`)}`;
 }
 
 async function copyText(text: string) {

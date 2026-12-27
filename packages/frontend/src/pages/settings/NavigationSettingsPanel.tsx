@@ -55,6 +55,7 @@ import {
 import GroupManagementPanel from './GroupManagementPanel';
 import ServhubSelect from '../../components/ServhubSelect';
 import HelpTip from '../../components/HelpTip';
+import { withBase } from '../../utils/basePath';
 
 const { Text, Title } = Typography;
 
@@ -667,7 +668,7 @@ export default function NavigationSettingsPanel() {
             type="text"
             icon={<ExportOutlined />}
             title="访问"
-            href={`/iframe/${item.key}`}
+            href={withBase(`/iframe/${item.key}`)}
             target="_blank"
           />
           <Button

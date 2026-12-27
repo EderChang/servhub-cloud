@@ -42,6 +42,7 @@ import {
 } from '../../api';
 import RichTextEditor from '../../components/RichTextEditor';
 import { formatDateTime } from '../../utils';
+import { prefixHtmlInternalUrls } from '../../utils/basePath';
 import { buildParentOptions, collectSelfAndDescendantIds, findNode, findPath, withHeadingIds } from './treeUtils';
 
 const { Text } = Typography;
@@ -642,7 +643,7 @@ export default function DocEditor({
           ) : content?.trim() ? (
             <div
               className="kb-rich-text kb-doc__readonly"
-              dangerouslySetInnerHTML={{ __html: rendered.html }}
+              dangerouslySetInnerHTML={{ __html: prefixHtmlInternalUrls(rendered.html) }}
               onDoubleClick={() => setEditMode(true)}
             />
           ) : (
@@ -743,7 +744,7 @@ export default function DocEditor({
                       borderTop: '1px dashed var(--servhub-border, #f0f0f0)',
                       paddingTop: 8,
                     }}
-                    dangerouslySetInnerHTML={{ __html: versionPreview.content }}
+                    dangerouslySetInnerHTML={{ __html: prefixHtmlInternalUrls(versionPreview.content) }}
                   />
                 )}
               </div>

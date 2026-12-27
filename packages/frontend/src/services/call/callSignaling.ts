@@ -5,6 +5,8 @@
  * 与后端 /ws/call 网关的帧格式一一对应，见 call.dto.ts。
  */
 
+import { withBase } from '../../utils/basePath';
+
 export type CallSignalType =
   | 'call:invite'
   | 'call:accept'
@@ -119,7 +121,7 @@ export class CallSignaling {
     }
     // ws/wss 自适应页面协议（HTTP 部署下也能用 ws，HTTPS 下自动 wss）
     const proto = window.location.protocol === 'https:' ? 'wss:' : 'ws:';
-    const url = `${proto}//${window.location.host}/ws/call?token=${encodeURIComponent(this.token)}`;
+    const url = `${proto}//${window.location.host}${withBase('/ws/call')}?token=${encodeURIComponent(this.token)}`;
     const ws = new WebSocket(url);
     this.ws = ws;
 

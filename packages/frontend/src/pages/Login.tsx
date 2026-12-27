@@ -12,6 +12,7 @@ import TwoFactorPanel from '../components/TwoFactorPanel';
 import StartupLoadingMask from '../components/StartupLoadingMask';
 import { useThemeStore } from '../stores/theme';
 import type { TwoFactorChallengePayload } from '../api';
+import { withBase } from '../utils/basePath';
 
 const { Title, Text, Paragraph } = Typography;
 const { useBreakpoint } = Grid;
@@ -53,7 +54,7 @@ export default function Login() {
             link.rel = 'icon';
             document.head.appendChild(link);
           }
-          link.href = value.faviconUrl || value.logoUrl || '';
+          link.href = withBase(value.faviconUrl || value.logoUrl || '');
         }
       })
       .catch(() => undefined)
@@ -62,7 +63,7 @@ export default function Login() {
 
   const subtitle = branding.loginSubtitle || '一站式项目管理与团队协作平台';
   const buttonText = branding.loginButtonText || '登录';
-  const backgroundSource = branding.loginBackgroundUrl || '';
+  const backgroundSource = withBase(branding.loginBackgroundUrl || '');
   const resourcesReady = documentReady && fontsReady && brandingReady && logoReady && backgroundReady;
   const pageReady = minimumDelayDone && (resourcesReady || fallbackDelayDone);
 
@@ -186,7 +187,7 @@ export default function Login() {
       >
         {branding.logoUrl ? (
           <img
-            src={branding.logoUrl}
+            src={withBase(branding.logoUrl)}
             alt={branding.brandTitle}
             onLoad={markLogoReady}
             onError={markLogoReady}

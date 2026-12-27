@@ -40,7 +40,8 @@ function serializeSubscription(subscription: PushSubscription) {
 }
 
 async function getRegistration() {
-  return navigator.serviceWorker.register('/servhub-sw.js', { scope: '/' });
+  const base = import.meta.env.BASE_URL || '/';
+  return navigator.serviceWorker.register(`${base}servhub-sw.js`, { scope: base });
 }
 
 export async function getBrowserPushState(): Promise<BrowserPushState> {
