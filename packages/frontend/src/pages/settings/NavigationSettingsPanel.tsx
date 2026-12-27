@@ -964,7 +964,7 @@ export default function NavigationSettingsPanel() {
               />
             </Col>
             <Col xs={24} md={8}>
-              <Text type="secondary">默认管理员提示</Text>
+              <Text type="secondary">登录页演示提示</Text>
               <div style={{ height: 32, display: 'flex', alignItems: 'center' }}>
                 <Switch
                   checked={config.loginShowDefaultHint ?? true}
@@ -976,8 +976,23 @@ export default function NavigationSettingsPanel() {
                   }
                 />
                 <Text type="secondary" style={{ marginLeft: 8, fontSize: 12 }}>
-                  {config.loginShowDefaultHint ?? true ? '显示默认账号提示' : '隐藏默认账号提示'}
+                  {config.loginShowDefaultHint ?? true ? '显示演示账号提示' : '隐藏演示账号提示'}
                 </Text>
+              </div>
+              <Input
+                value={config.loginDemoHint ?? ''}
+                maxLength={200}
+                style={{ marginTop: 8 }}
+                placeholder="例如：用户名：demo　密码：xxxx（留空则不显示）"
+                onChange={(event) =>
+                  setConfig((current) => ({
+                    ...current,
+                    loginDemoHint: event.target.value,
+                  }))
+                }
+              />
+              <div style={{ color: '#8c8c8c', fontSize: 12, marginTop: 4 }}>
+                显示在登录页表单上方的提示条，仅当前实例生效；留空则不展示。
               </div>
             </Col>
             <Col xs={24} md={12}>

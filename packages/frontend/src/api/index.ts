@@ -1112,6 +1112,8 @@ export interface NavigationSettings {
   loginSubtitle?: string;
   loginBackgroundUrl?: string;
   loginShowDefaultHint?: boolean;
+  /** 登录页演示账号提示文案（由部署方在后台配置，可留空不显示） */
+  loginDemoHint?: string;
   loginButtonText?: string;
   agreementVersion?: string;
   userAgreementContent?: string;
@@ -1227,6 +1229,7 @@ export const settingsApi = {
         | 'loginSubtitle'
         | 'loginBackgroundUrl'
         | 'loginShowDefaultHint'
+        | 'loginDemoHint'
         | 'loginButtonText'
         | 'agreementVersion'
         | 'userAgreementContent'

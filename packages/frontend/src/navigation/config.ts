@@ -81,6 +81,7 @@ export const DEFAULT_NAVIGATION_SETTINGS: NavigationSettings = {
   loginSubtitle: '一站式项目管理与团队协作平台',
   loginBackgroundUrl: '',
   loginShowDefaultHint: true,
+  loginDemoHint: '',
   loginButtonText: '登录',
   agreementVersion: '',
   userAgreementContent: '',
@@ -190,6 +191,7 @@ export function normalizeNavigationSettings(
       ? value.loginBackgroundUrl
       : '',
     loginShowDefaultHint: value?.loginShowDefaultHint ?? true,
+    loginDemoHint: typeof value?.loginDemoHint === 'string' ? value.loginDemoHint : '',
     loginButtonText: typeof value?.loginButtonText === 'string'
       ? value.loginButtonText
       : DEFAULT_NAVIGATION_SETTINGS.loginButtonText,

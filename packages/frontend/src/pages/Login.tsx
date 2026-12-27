@@ -331,6 +331,16 @@ export default function Login() {
           />
         )}
 
+        {branding.loginDemoHint?.trim() && branding.loginShowDefaultHint !== false && (
+          <Alert
+            type="info"
+            showIcon
+            message="演示账号"
+            description={<span style={{ whiteSpace: 'pre-wrap' }}>{branding.loginDemoHint}</span>}
+            style={{ marginBottom: 18 }}
+          />
+        )}
+
         <Form
           form={form}
           layout="vertical"

@@ -200,6 +200,11 @@ export class NavigationSettingsDto {
   @IsOptional()
   @IsString()
   @MaxLength(200)
+  loginDemoHint?: string;
+
+  @IsOptional()
+  @IsString()
+  @MaxLength(200)
   loginButtonText?: string;
 
   @IsOptional()
