@@ -19,6 +19,12 @@ interface AuthUser {
 const ENROLLMENT_FLOW_CODE = 'training_enrollment';
 const ENROLLMENT_FLOW_NAME = '课程报名审批';
 
+/** 安全解析 JSON 字符串数组：异常/历史数据不是数组时返回空数组，避免前端 map 渲染崩溃 */
+function parseStringArray(value: string | null | undefined): string[] {
+  const parsed = fromJsonString<unknown>(value, []);
+  return Array.isArray(parsed) ? parsed.filter((item): item is string => typeof item === 'string') : [];
+}
+
 @Injectable()
 export class TrainingService {
   private readonly logger = new Logger(TrainingService.name);
@@ -479,7 +485,7 @@ export class TrainingService {
         summary: c.summary,
         category: c.category,
         level: c.level,
-        skills: fromJsonString<string[]>(c.skills, []),
+        skills: parseStringArray(c.skills),
         icon: c.icon,
         color: c.color,
         coverAttachmentId: c.coverAttachmentId,
@@ -527,8 +533,8 @@ export class TrainingService {
       summary: course.summary,
       category: course.category,
       level: course.level,
-      skills: fromJsonString<string[]>(course.skills, []),
-      objectives: fromJsonString<string[]>(course.objectives, []),
+      skills: parseStringArray(course.skills),
+      objectives: parseStringArray(course.objectives),
       icon: course.icon,
       color: course.color,
       coverAttachmentId: course.coverAttachmentId,
@@ -637,7 +643,7 @@ export class TrainingService {
         select: { skills: true, lessons: { select: { id: true } } },
       });
       if (!course) throw new NotFoundException('课程不存在');
-      const skills = fromJsonString<string[]>(course.skills, []);
+      const skills = parseStringArray(course.skills);
       // 课程练习优先在「课程能力标签 + 通用题」里轮换，抽不到再退化为题目全集
       if (skills.length) {
         const rows = await this.pickRotationQuestions(
@@ -804,7 +810,7 @@ export class TrainingService {
         passScore: e.passScore,
         durationMin: e.durationMin,
         level: e.level,
-        questionCount: fromJsonString<string[]>(e.questionIds, []).length,
+        questionCount: parseStringArray(e.questionIds).length,
         attemptCount: mine.length,
         bestScore: mine.reduce((m, a) => Math.max(m, a.score), 0),
         passed: mine.some((a) => a.passed),
@@ -839,7 +845,7 @@ export class TrainingService {
       }
     }
 
-    const ids = fromJsonString<string[]>(exam.questionIds, []);
+    const ids = parseStringArray(exam.questionIds);
     let orderedIds = [...ids];
     // Fisher-Yates 打乱题目顺序
     const shuffleArr = <T>(arr: T[]): T[] => {
@@ -877,7 +883,7 @@ export class TrainingService {
       where: { id: examId, status: 'published', ...scope },
     });
     if (!exam) throw new NotFoundException('考试不存在');
-    const ids = fromJsonString<string[]>(exam.questionIds, []);
+    const ids = parseStringArray(exam.questionIds);
     const questions = await this.prisma.trainingQuestion.findMany({ where: { id: { in: ids } } });
     const qMap = new Map(questions.map((q) => [q.id, q]));
     const answerMap = new Map((body.answers ?? []).map((a) => [a.questionId, a.answer]));
@@ -938,7 +944,7 @@ export class TrainingService {
         customerName: s.customerName,
         customerRole: s.customerRole,
         customerMood: s.customerMood,
-        skillFocus: fromJsonString<string[]>(s.skillFocus, []),
+        skillFocus: parseStringArray(s.skillFocus),
         stageCount: fromJsonString<unknown[]>(s.stages, []).length,
         bestStars: best,
         attemptCount: mine.length,
@@ -963,7 +969,7 @@ export class TrainingService {
       intro: s.intro,
       difficulty: s.difficulty,
       customer: { name: s.customerName, role: s.customerRole, mood: s.customerMood },
-      skillFocus: fromJsonString<string[]>(s.skillFocus, []),
+      skillFocus: parseStringArray(s.skillFocus),
       stages: fromJsonString<Array<{
         name: string; goal: string; customer: string;
         options: Array<{ text: string; score: number; feedback: string }>;
@@ -1038,7 +1044,7 @@ export class TrainingService {
     // 能力雷达：按 attempt.skillTags 汇总各能力的答题正确率
     const skillStat = new Map<string, { correct: number; total: number }>();
     for (const attempt of attempts) {
-      const tags = fromJsonString<string[]>(attempt.skillTags, []);
+      const tags = parseStringArray(attempt.skillTags);
       for (const tag of tags) {
         const stat = skillStat.get(tag) ?? { correct: 0, total: 0 };
         stat.total += attempt.total;
@@ -1057,13 +1063,13 @@ export class TrainingService {
         ? {
             goal: pref.goal,
             level: pref.level,
-            weakSkills: fromJsonString<string[]>(pref.weakSkills, []),
+            weakSkills: parseStringArray(pref.weakSkills),
             weeklyHours: pref.weeklyHours,
           }
         : null,
       pathGoals: PATH_GOALS,
       courses,
-      recommended: this.recommendCourses(courses, pref?.level ?? '新手', fromJsonString<string[]>(pref?.weakSkills ?? '[]', [])),
+      recommended: this.recommendCourses(courses, pref?.level ?? '新手', parseStringArray(pref?.weakSkills ?? '[]')),
       history: [
         ...attempts.slice(0, 10).map((a) => ({
           kind: a.kind as string,
@@ -1190,7 +1196,7 @@ export class TrainingService {
       body: p.body,
       pinned: p.pinned,
       likeCount: p.likeCount,
-      liked: fromJsonString<string[]>(p.likedBy, []).includes(user.id),
+      liked: parseStringArray(p.likedBy).includes(user.id),
       commentCount: p.comments.length,
       createdAt: p.createdAt,
     }));
@@ -1210,7 +1216,7 @@ export class TrainingService {
       body: post.body,
       pinned: post.pinned,
       likeCount: post.likeCount,
-      liked: fromJsonString<string[]>(post.likedBy, []).includes(user.id),
+      liked: parseStringArray(post.likedBy).includes(user.id),
       createdAt: post.createdAt,
       comments: post.comments.map((c) => ({
         id: c.id,
@@ -1240,7 +1246,7 @@ export class TrainingService {
   async likePost(user: AuthUser, postId: string) {
     const post = await this.prisma.trainingPost.findUnique({ where: { id: postId } });
     if (!post) throw new NotFoundException('帖子不存在');
-    const liked = fromJsonString<string[]>(post.likedBy, []);
+    const liked = parseStringArray(post.likedBy);
     const has = liked.includes(user.id);
     const nextLiked = has ? liked.filter((id) => id !== user.id) : [...liked, user.id];
     const updated = await this.prisma.trainingPost.update({

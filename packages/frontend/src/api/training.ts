@@ -1,6 +1,11 @@
 // 培训学院 API（学习端全员可用，管理端需要 Training 实体权限）
 import { request } from './client';
 
+/** 兼容历史/异常数据：字符串数组字段不是数组时回退为空数组，避免页面 map 渲染崩溃 */
+function toSafeStringArray(value: unknown): string[] {
+  return Array.isArray(value) ? value.filter((item): item is string => typeof item === 'string') : [];
+}
+
 // ──────────────────── 类型 ────────────────────
 
 export interface XpLevelInfo {
@@ -794,8 +799,16 @@ export const trainingApi = {
   overview: () => request<TrainingOverview>({ method: 'GET', url: '/training/overview' }),
   leaderboard: () => request<TrainingLeaderboardItem[]>({ method: 'GET', url: '/training/leaderboard' }),
 
-  listCourses: () => request<TrainingCourseListItem[]>({ method: 'GET', url: '/training/courses' }),
-  courseDetail: (id: string) => request<TrainingCourseDetail>({ method: 'GET', url: `/training/courses/${id}` }),
+  listCourses: () =>
+    request<TrainingCourseListItem[]>({ method: 'GET', url: '/training/courses' }).then((list) =>
+      list.map((item) => ({ ...item, skills: toSafeStringArray(item.skills) })),
+    ),
+  courseDetail: (id: string) =>
+    request<TrainingCourseDetail>({ method: 'GET', url: `/training/courses/${id}` }).then((course) => ({
+      ...course,
+      skills: toSafeStringArray(course.skills),
+      objectives: toSafeStringArray(course.objectives),
+    })),
   /** 报名课程 */
   enrollCourse: (id: string, note?: string) =>
     request<{ status: string; message: string }>({

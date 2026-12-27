@@ -1,7 +1,7 @@
 {
   "v": 1,
   "alg": "sha256",
-  "generatedAt": "2026-12-27T11:32:12.744Z",
+  "generatedAt": "2026-12-27T13:13:13.310Z",
   "fileCount": 298,
   "files": {
     "config/license-config.json": "9b98484ae9f9c4d15748c5c2130e05d6f29d44f59d75f71494adbfeb71ce3880",
@@ -33,7 +33,7 @@
     "packages/backend/dist/common/tenant/tenant.middleware.js": "5c47715ae95eab04f6c165f6bc06dd014f80522795793609ddefb4731dac0a22",
     "packages/backend/dist/common/tenant/tenant.types.js": "8716f150a0fa98e0f5c2cd6d5c7cbe56f90ffdb03e47bbfd31d7798ba979df65",
     "packages/backend/dist/common/utils/excel.js": "a0e338fc110aa145c240fb7cb99878d174bb0c08b17a458da994a95c80bd0125",
-    "packages/backend/dist/common/utils/index.js": "e5b4a37e6b9a51272525fa3cf7e76e06f4b59cb384e642fab1dbc47c3aad9edf",
+    "packages/backend/dist/common/utils/index.js": "bbf11a66817fe6fef2c638f913af45bb24403173e8ac531dd1e86a0b0b8c9692",
     "packages/backend/dist/embed-proxy.main.js": "ea08472793f93153f510f78b8c585fe5092ad662c6495ec821d82bd300019061",
     "packages/backend/dist/main.js": "94ed3c10a67759ee081d03e9418f0b8a4c70e54157070dd4994c3adf825339e6",
     "packages/backend/dist/modules/activities/activities.controller.js": "1d408e480a34ad6f0288ec7eaba3d44a5c5e391a2d83acf50e3cb9234db34a88",
@@ -278,7 +278,7 @@
     "packages/backend/dist/modules/training/training-video.service.js": "72dd4b6351c822d8519a72d688d4acf61165a587eef17676082405ef12b4293e",
     "packages/backend/dist/modules/training/training.controller.js": "4981e4e8e5741e6927428b527bcddfe1e2c056bf38010b1ab26a73947abcdb7a",
     "packages/backend/dist/modules/training/training.module.js": "4eaf96960043811c38a6189cf68e7c77e9fa825da38d0b8231f8d693db6d12c6",
-    "packages/backend/dist/modules/training/training.service.js": "4cd673c3b5a68c3e9499ce9a579c2478f53846fc73025c44acfc692b197d02da",
+    "packages/backend/dist/modules/training/training.service.js": "8445c246a4a31439c655ea0c82f1a154a58096987008dcc5f2c204b9bb2371c9",
     "packages/backend/dist/modules/users/dto/create-user.dto.js": "7df6373c033ab0f27f9d0a171b242436f25e6ae354c0764f469292f6e2baf0f9",
     "packages/backend/dist/modules/users/dto/index.js": "dbcead7cfcedab207217bfd0636e60cef634cb51d459d1eae906f1a30e028723",
     "packages/backend/dist/modules/users/dto/update-user.dto.js": "c0a6974d798c1e0d98f4fd3ff2de5ff51fcef24d29cac4e3d2d55a54d436222c",
@@ -303,5 +303,5 @@
     "packages/shared/dist/schemas/index.js": "3b8611210225a6c5de1a39b6e743456fbd69ee2a232ec4900aa57220ac3b6b80",
     "packages/shared/dist/types/index.js": "00974c7a68b59fc9a9c4333ace543aa5ed870cf5d426e749fa24246c92d597f0"
   },
-  "signature": "YpSvy/W44kS9cdyUaGJ/oK+4UjdwawIlOkl+K9EIjj4erhrTxTPUSGV0dN/t0tE5BYuJQEPOBtZUWadNZAvHAw=="
+  "signature": "osG7wweg4qrOCYJE0YkCQuTSTRWewLgacdXhyqCBdVD7bkVi1y8RN8unOnSx/HMB1I5nR6SsXWmO/i9E6O8mCg=="
 }

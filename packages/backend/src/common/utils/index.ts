@@ -11,7 +11,20 @@ export function fromJsonString<T = unknown>(value: string | null | undefined, fa
     return fallback;
   }
   try {
-    return JSON.parse(value) as T;
+    const parsed = JSON.parse(value) as unknown;
+    // 历史/异常数据可能与期望类型不符（例如数组字段被存成字符串），类型不匹配时回退默认值，
+    // 避免下游直接调用 .map / 读取对象属性时渲染崩溃。
+    if (Array.isArray(fallback)) {
+      return (Array.isArray(parsed) ? parsed : fallback) as T;
+    }
+    if (fallback !== null && typeof fallback === 'object') {
+      const isPlainObject = parsed !== null && typeof parsed === 'object' && !Array.isArray(parsed);
+      return (isPlainObject ? parsed : fallback) as T;
+    }
+    if (typeof fallback === 'number' || typeof fallback === 'string' || typeof fallback === 'boolean') {
+      return (typeof parsed === typeof fallback ? parsed : fallback) as T;
+    }
+    return parsed as T;
   } catch {
     return fallback;
   }
