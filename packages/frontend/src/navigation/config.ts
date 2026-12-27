@@ -62,11 +62,11 @@ export const BUILT_IN_NAVIGATION_ITEMS: BuiltInNavigationItem[] = [
 export const DEFAULT_NAVIGATION_SETTINGS: NavigationSettings = {
   brandTitle: '客策 ServHub 项目管理平台',
   collapsedTitle: '客策 ServHub',
-  logoUrl: '',
+  logoUrl: '/brand/logo.png',
   logoDarkUrl: '',
   logoSize: 38,
   browserTitle: '客策 ServHub 项目管理平台',
-  faviconUrl: '',
+  faviconUrl: '/favicon.ico',
   announcements: [],
   sidebarWidth: 220,
   collapsedWidth: 80,
@@ -142,7 +142,9 @@ export function normalizeNavigationSettings(
     brandTitle: value?.brandTitle || DEFAULT_NAVIGATION_SETTINGS.brandTitle,
     collapsedTitle:
       value?.collapsedTitle || DEFAULT_NAVIGATION_SETTINGS.collapsedTitle,
-    logoUrl: typeof value?.logoUrl === 'string' ? value.logoUrl : '',
+    logoUrl: typeof value?.logoUrl === 'string' && value.logoUrl.trim()
+      ? value.logoUrl
+      : DEFAULT_NAVIGATION_SETTINGS.logoUrl,
     logoDarkUrl: typeof value?.logoDarkUrl === 'string' ? value.logoDarkUrl : '',
     logoSize:
       Number.isFinite(Number(value?.logoSize))
@@ -152,7 +154,9 @@ export function normalizeNavigationSettings(
       typeof value?.browserTitle === 'string' && value.browserTitle.trim()
         ? value.browserTitle.trim()
         : DEFAULT_NAVIGATION_SETTINGS.browserTitle,
-    faviconUrl: typeof value?.faviconUrl === 'string' ? value.faviconUrl : '',
+    faviconUrl: typeof value?.faviconUrl === 'string' && value.faviconUrl.trim()
+      ? value.faviconUrl
+      : DEFAULT_NAVIGATION_SETTINGS.faviconUrl,
     announcements: Array.isArray(value?.announcements)
       ? value.announcements
           .filter((item) => item && typeof item.text === 'string')

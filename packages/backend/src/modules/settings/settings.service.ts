@@ -136,6 +136,9 @@ const PRODUCT_BRAND_TITLE = '客策 ServHub 项目管理平台';
 const PRODUCT_COLLAPSED_TITLE = '客策 ServHub';
 const PRODUCT_LOGIN_SUBTITLE = '一站式项目管理与团队协作平台';
 const PRODUCT_COPYRIGHT = `© ${new Date().getFullYear()} 客策 ServHub. 保留所有权利。`;
+/** 默认品牌 Logo / Favicon（随前端静态资源发布，子路径部署由前端 BASE_URL 统一解析） */
+const DEFAULT_BRAND_LOGO_URL = '/brand/logo.png';
+const DEFAULT_BRAND_FAVICON_URL = '/favicon.ico';
 
 export const DEFAULT_SESSION_SECURITY_SETTINGS: SessionSecuritySettingsDto = {
   accessTokenMinutes: 15,
@@ -161,11 +164,11 @@ export const DEFAULT_TWO_FACTOR_POLICY: TwoFactorPolicyDto = {
 const DEFAULT_NAVIGATION_SETTINGS: NavigationSettingsDto = {
   brandTitle: PRODUCT_BRAND_TITLE,
   collapsedTitle: PRODUCT_COLLAPSED_TITLE,
-  logoUrl: '',
+  logoUrl: DEFAULT_BRAND_LOGO_URL,
   logoDarkUrl: '',
   logoSize: 38,
   browserTitle: PRODUCT_BRAND_TITLE,
-  faviconUrl: '',
+  faviconUrl: DEFAULT_BRAND_FAVICON_URL,
   announcements: [],
   sidebarWidth: 220,
   collapsedWidth: 80,
@@ -202,9 +205,9 @@ const OEM_BRANDING_DEFAULTS = {
   loginSubtitle: PRODUCT_LOGIN_SUBTITLE,
   loginButtonText: DEFAULT_NAVIGATION_SETTINGS.loginButtonText,
   copyright: PRODUCT_COPYRIGHT,
-  logoUrl: '',
+  logoUrl: DEFAULT_BRAND_LOGO_URL,
   logoDarkUrl: '',
-  faviconUrl: '',
+  faviconUrl: DEFAULT_BRAND_FAVICON_URL,
   loginBackgroundUrl: '',
   agreementVersion: '',
   userAgreementContent: '',
@@ -741,13 +744,13 @@ export class SettingsService {
       ...savedObject,
       brandTitle: normalizeBrandTitle(savedObject.brandTitle, PRODUCT_BRAND_TITLE),
       collapsedTitle: normalizeBrandTitle(savedObject.collapsedTitle, PRODUCT_COLLAPSED_TITLE),
-      logoUrl: typeof saved?.logoUrl === 'string' ? saved.logoUrl : '',
+      logoUrl: typeof saved?.logoUrl === 'string' && saved.logoUrl.trim() ? saved.logoUrl : DEFAULT_BRAND_LOGO_URL,
       logoDarkUrl: typeof saved?.logoDarkUrl === 'string' ? saved.logoDarkUrl : '',
       logoSize: Number.isFinite(Number(saved?.logoSize))
         ? Math.min(80, Math.max(20, Number(saved?.logoSize)))
         : DEFAULT_NAVIGATION_SETTINGS.logoSize,
       browserTitle: normalizeBrandTitle(savedObject.browserTitle, PRODUCT_BRAND_TITLE),
-      faviconUrl: typeof saved?.faviconUrl === 'string' ? saved.faviconUrl : '',
+      faviconUrl: typeof saved?.faviconUrl === 'string' && saved.faviconUrl.trim() ? saved.faviconUrl : DEFAULT_BRAND_FAVICON_URL,
       announcements: Array.isArray(saved?.announcements) ? saved.announcements : [],
       items: Array.isArray(saved?.items) ? saved.items : [],
       iframePages: Array.isArray(saved?.iframePages) ? saved.iframePages : [],
