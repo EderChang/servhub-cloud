@@ -192,10 +192,24 @@ export default function Login() {
             onLoad={markLogoReady}
             onError={markLogoReady}
             style={{
-              height: 64,
+              height: branding.logoUrl.trim() === '/brand/logo.png' ? 56 : 64,
               width: 'auto',
               marginBottom: 24,
-              filter: isClassic ? 'none' : 'drop-shadow(0 2px 8px rgba(0,0,0,0.15))',
+              // 默认图形标为蓝绿透明底，放在经典蓝品牌区上需要白色底托才能清晰显示
+              ...(branding.logoUrl.trim() === '/brand/logo.png'
+                ? {
+                    background: '#ffffff',
+                    padding: 12,
+                    borderRadius: 18,
+                    boxSizing: 'content-box' as const,
+                    boxShadow: '0 10px 30px rgba(0, 0, 0, 0.16)',
+                  }
+                : {}),
+              filter: branding.logoUrl.trim() === '/brand/logo.png'
+                ? 'none'
+                : isClassic
+                  ? 'none'
+                  : 'drop-shadow(0 2px 8px rgba(0,0,0,0.15))',
             }}
           />
         ) : null}
