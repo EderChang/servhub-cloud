@@ -362,6 +362,16 @@ export default function Settings() {
             children: <NavigationSettingsPanel />,
           },
           {
+            key: 'language',
+            label: (
+              <Space size={6}>
+                <GlobalOutlined />
+                {t('语言设置')}
+              </Space>
+            ),
+            children: <LanguageSettingsPanel />,
+          },
+          {
             key: 'ticket-reminders',
             label: (
               <Space size={6}>
@@ -480,16 +490,6 @@ export default function Settings() {
               </Space>
             ),
             children: <WatermarkSettingsPanel />,
-          },
-          {
-            key: 'language',
-            label: (
-              <Space size={6}>
-                <GlobalOutlined />
-                {t('语言设置')}
-              </Space>
-            ),
-            children: <LanguageSettingsPanel />,
           },
           {
             key: 'theme',
