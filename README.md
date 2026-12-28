@@ -16,6 +16,8 @@
 ![edition](https://img.shields.io/badge/Free%20Edition-10%20Users%20Forever-8FC31E?style=flat-square)
 ![stack](https://img.shields.io/badge/Stack-NestJS%20%C2%B7%20React%20%C2%B7%20PostgreSQL%20%C2%B7%20Docker-0085D0?style=flat-square)
 
+[简体中文](README.md) · [English](README.en.md)
+
 [在线演示](https://cdkf.work/servhub-cloud/) · [功能特性](#-功能矩阵) · [快速部署](#-快速开始) · [文档中心](#-文档) · [商业授权](#商业授权)
 
 </div>
@@ -205,7 +207,7 @@ EMBED_PROXY_SECRET=请替换为至少32位的高强度随机值
 ## 界面语言
 
 - **支持语言**：简体中文（`zh-CN`，默认）与 English（`en-US`）；语言词典与切换组件可继续扩展其他语言。
-- **安装时选择**：安装向导右上角提供语言选择器，安装过程中即时切换界面，并将所选语言写入 `.env.production` 的 `APP_LANGUAGE`。
+- **安装时选择**：安装向导右上角提供语言选择器，安装过程中即时切换界面，并将所选语言写入实例设置 `site.language`。
 - **日常切换**：
   - 右上角头像菜单 →「切换语言 / Language」：仅切换当前浏览器界面并记住偏好；
   - 「系统设置 → 语言设置」：所有账号可切换本机界面语言；具备 `Setting:update` 权限的管理员还可将当前语言**保存为系统默认语言**，立即对新访客及未单独设置语言的用户生效。
