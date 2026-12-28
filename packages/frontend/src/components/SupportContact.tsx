@@ -1,6 +1,7 @@
 import { GlobalOutlined, PhoneOutlined, WechatOutlined } from '@ant-design/icons';
 import type { CSSProperties } from 'react';
 import { SUPPORT_CONTACT } from '../constants/contact';
+import { useI18n } from '../i18n';
 
 interface SupportContactProps {
   compact?: boolean;
@@ -10,15 +11,16 @@ interface SupportContactProps {
 
 /** 授权与技术支持联系方式条：微信 / 电话 / 网站 */
 export default function SupportContact({ compact = false, style, className }: SupportContactProps) {
+  const { t } = useI18n();
   return (
     <div
       className={`support-contact${compact ? ' is-compact' : ''}${className ? ` ${className}` : ''}`}
       style={style}
     >
-      <span className="support-contact__title">授权与技术支持</span>
+      <span className="support-contact__title">{t('授权与技术支持')}</span>
       <span className="support-contact__item">
         <WechatOutlined />
-        <span>微信：{SUPPORT_CONTACT.wechat}</span>
+        <span>{t('微信：')}{SUPPORT_CONTACT.wechat}</span>
       </span>
       <span className="support-contact__item">
         <PhoneOutlined />

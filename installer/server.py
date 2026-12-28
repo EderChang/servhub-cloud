@@ -412,6 +412,25 @@ def wait_health(port, deadline_seconds=240):
     raise RuntimeError("服务启动超时（超过 4 分钟），请查看日志排查")
 
 
+def apply_language_setting(language):
+    """把安装时选择的界面语言写入实例设置（site.language），供前端默认语言读取。"""
+    value = "en-US" if language == "en-US" else "zh-CN"
+    script = (
+        "const {PrismaClient}=require('@prisma/client');"
+        "const p=new PrismaClient();"
+        "(async()=>{await p.setting.upsert({"
+        "where:{tenantId_key:{tenantId:'_default',key:'site.language'}},"
+        "create:{tenantId:'_default',key:'site.language',value:process.env.SERVHUB_DEFAULT_LANGUAGE,type:'string'},"
+        "update:{value:process.env.SERVHUB_DEFAULT_LANGUAGE,type:'string'}"
+        "});await p.$disconnect();})().catch(e=>{console.error(e);process.exit(1);});"
+    )
+    log(f"设置系统默认界面语言：{value}")
+    compose(
+        ["exec", "-T", "-e", f"SERVHUB_DEFAULT_LANGUAGE={value}", "backend", "node", "-e", script],
+        timeout=60,
+    )
+
+
 def activate_license(port, code):
     url = f"http://127.0.0.1:{port}/api/license/activate"
     payload = json.dumps({"code": code}).encode("utf-8")
@@ -493,6 +512,12 @@ def do_install(values):
 
         state["step"] = "等待就绪"
         wait_health(values["httpPort"])
+
+        state["step"] = "应用界面语言"
+        try:
+            apply_language_setting(values.get("language") or "zh-CN")
+        except Exception as error:  # noqa: BLE001
+            log(f"警告：界面语言设置写入失败（默认仍为简体中文）：{error}")
 
         state["step"] = "激活授权"
         activation = {}
@@ -644,6 +669,10 @@ class Handler(BaseHTTPRequestHandler):
                     return self._send(400, {"message": f"无法创建数据目录：{error}"})
             if not os.access(data_root, os.W_OK):
                 return self._send(400, {"message": f"数据目录不可写：{data_root}"})
+        language = str(payload.get("language") or "zh-CN").strip()
+        if language not in ("zh-CN", "en-US"):
+            return self._send(400, {"message": "语言设置不合法，仅支持 zh-CN / en-US"})
+        payload["language"] = language
         payload["adminUsername"] = admin_username
         payload["adminEmail"] = admin_email
         payload["publicUrl"] = public_url

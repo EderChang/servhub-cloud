@@ -88,6 +88,7 @@ const { Header, Sider, Content } = Layout;
 type MenuItem = Required<MenuProps>['items'][number];
 
 import { tenantKey } from '../utils/tenantStorage';
+import { LOCALE_OPTIONS, useI18n } from '../i18n';
 import { useTableColumnResize } from '../components/useTableColumnResize';
 
 // 导航缓存按租户隔离：不同租户的菜单/品牌不同，不能共用 localStorage 键
@@ -153,6 +154,7 @@ export default function MainLayout() {
   const [menuReady, setMenuReady] = useState(false);
   const location = useLocation();
   const navigate = useNavigate();
+  const { locale, setLocale, t } = useI18n();
 
   // 路由切换时滚动到顶部
   useEffect(() => {
@@ -407,7 +409,7 @@ export default function MainLayout() {
       navigationSettings.items.map((item) => [item.key, item]),
     );
     const setting = (key: string, label: string, order: number) => ({
-      label: overrides.get(key)?.label || label,
+      label: t(overrides.get(key)?.label || label),
       visible: overrides.get(key)?.visible ?? true,
       order: overrides.get(key)?.sortOrder ?? order,
     });
@@ -492,7 +494,7 @@ export default function MainLayout() {
     const operationsGroupOverride = overrides.get('group-operations');
     const legacyOperationsOverride = overrides.get('/operations/manage');
     const operationsGroupSetting = {
-      label: operationsGroupOverride?.label || legacyOperationsOverride?.label || '运营管理',
+      label: t(operationsGroupOverride?.label || legacyOperationsOverride?.label || '运营管理'),
       visible: operationsGroupOverride?.visible ?? legacyOperationsOverride?.visible ?? true,
       order: operationsGroupOverride?.sortOrder ?? legacyOperationsOverride?.sortOrder ?? 10,
     };
@@ -902,7 +904,7 @@ export default function MainLayout() {
         item: {
           key: groupSetting.key,
           icon: <AppstoreOutlined />,
-          label: groupSetting.label,
+          label: t(groupSetting.label),
           children,
         },
       });
@@ -915,6 +917,8 @@ export default function MainLayout() {
     hasPermission,
     navigationSettings,
     user,
+    locale,
+    t,
   ]);
 
   // 全局搜索的功能清单：直接复用上面按权限/导航设置过滤后的菜单
@@ -924,12 +928,26 @@ export default function MainLayout() {
   );
 
   // 用户下拉菜单
+  const handleLocaleChange = (next: string) => {
+    if (next === locale) return;
+    setLocale(next);
+  };
   const userMenuItems: MenuProps['items'] = [
     {
       key: 'profile',
       icon: <UserOutlined />,
-      label: '个人资料',
+      label: t('个人资料'),
       onClick: () => navigate('/profile'),
+    },
+    {
+      key: 'language',
+      icon: <GlobalOutlined />,
+      label: t('切换语言'),
+      children: LOCALE_OPTIONS.map((option) => ({
+        key: `language:${option.value}`,
+        label: option.value === 'zh-CN' ? '简体中文' : option.label,
+        onClick: () => handleLocaleChange(option.value),
+      })),
     },
     {
       type: 'divider',
@@ -937,7 +955,7 @@ export default function MainLayout() {
     {
       key: 'logout',
       icon: <LogoutOutlined />,
-      label: '退出登录',
+      label: t('退出登录'),
       onClick: async () => {
         await logout();
         navigate('/login');
@@ -997,7 +1015,7 @@ export default function MainLayout() {
         <div style={{ display: 'flex', alignItems: 'center', gap: 10, minWidth: 0 }}>
           <Button
             type="text"
-            aria-label={collapsed ? '展开导航菜单' : '收起导航菜单'}
+            aria-label={collapsed ? t('展开导航菜单') : t('收起导航菜单')}
             icon={collapsed ? <MenuUnfoldOutlined /> : <MenuFoldOutlined />}
             onClick={() => {
               collapsedTouched.current = true;
@@ -1009,7 +1027,7 @@ export default function MainLayout() {
             {brandLogoUrl && !logoLoadFailed && (
               <img
                 src={brandLogoUrl}
-                alt="系统 Logo"
+                alt={t('系统 Logo')}
                 onError={() => setLogoLoadFailed(true)}
                 style={{ height: logoSize, width: 'auto', maxWidth: logoSize * 3, objectFit: 'contain', flexShrink: 0 }}
               />
@@ -1036,30 +1054,30 @@ export default function MainLayout() {
           )}
         </div>
         <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'flex-end', gap: isNarrow ? 4 : 8 }}>
-            <Tooltip title="流程助手：卡住时看下一步该点哪儿">
+            <Tooltip title={t('流程助手：卡住时看下一步该点哪儿')}>
               <Button
                 type="text"
                 onClick={() => openGuideAssistant()}
-                aria-label="流程助手"
+                aria-label={t('流程助手')}
               >
-                {!isNarrow && '流程助手'}
+                {!isNarrow && t('流程助手')}
               </Button>
             </Tooltip>
             <GlobalSearch features={searchFeatures} compact={isNarrow} />
             <HeaderAttendance compact={isNarrow} />
-            <Tooltip title={mode === 'dark' ? '切换为亮色主题' : '切换为暗色主题'}>
+            <Tooltip title={mode === 'dark' ? t('切换为亮色主题') : t('切换为暗色主题')}>
               <Button
                 type="text"
                 icon={mode === 'dark' ? <SunOutlined /> : <MoonOutlined />}
-                aria-label="切换主题"
+                aria-label={t('切换主题')}
                 onClick={toggleTheme}
               />
             </Tooltip>
-            <Tooltip title="在线求助">
+            <Tooltip title={t('在线求助')}>
               <Button
                 type="text"
                 icon={<CustomerServiceOutlined />}
-                aria-label="在线求助"
+                aria-label={t('在线求助')}
                 onClick={() => setHelpOpen((v) => !v)}
               />
             </Tooltip>
@@ -1067,7 +1085,7 @@ export default function MainLayout() {
             <Dropdown menu={{ items: userMenuItems }} placement="bottomRight">
               <Button
                 type="text"
-                aria-label="用户菜单"
+                aria-label={t('用户菜单')}
                 style={{ display: 'flex', alignItems: 'center', gap: 8, height: 'auto', padding: '4px 6px', maxWidth: isNarrow ? 40 : 200 }}
               >
                 <Avatar
@@ -1091,7 +1109,7 @@ export default function MainLayout() {
                           borderRadius: 4,
                         }}
                       >
-                        管理员
+                        {t('管理员')}
                       </span>
                     )}
                   </span>
@@ -1189,7 +1207,7 @@ export default function MainLayout() {
               background: token.colorBgContainer,
             }}
           >
-            {navigationSettings.copyright || `© ${new Date().getFullYear()} ${navigationSettings.brandTitle || '客策 ServHub 项目管理平台'}. 保留所有权利。`}
+            {navigationSettings.copyright || `© ${new Date().getFullYear()} ${navigationSettings.brandTitle || '客策 ServHub 项目管理平台'}. ${t('保留所有权利。')}`}
           </footer>
         </Layout>
       </Layout>

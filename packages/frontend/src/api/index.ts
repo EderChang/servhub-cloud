@@ -1256,6 +1256,12 @@ export const settingsApi = {
       method: 'GET',
       url: '/settings/navigation/layout',
     }),
+  updateLanguage: (language: string) =>
+    request<{ key: string; value: string; type: string }>({
+      method: 'PUT',
+      url: '/settings/site.language',
+      data: { value: language, type: 'string' },
+    }),
   updateNavigation: (data: NavigationSettings, options?: UploadRequestOptions) =>
     request<NavigationSettings>({
       method: 'PUT',

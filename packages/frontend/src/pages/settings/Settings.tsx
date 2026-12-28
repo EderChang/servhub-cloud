@@ -39,9 +39,11 @@ import {
   RobotOutlined,
   ScanOutlined,
   EyeInvisibleOutlined,
+  GlobalOutlined,
 } from '@ant-design/icons';
 
 import { settingsApi } from '../../api';
+import { useI18n } from '../../i18n';
 import NavigationSettingsPanel from './NavigationSettingsPanel';
 import TicketReminderSettings from './TicketReminderSettings';
 import AttachmentSettingsPanel from './AttachmentSettingsPanel';
@@ -58,6 +60,7 @@ import AttendanceSettingsPanel from './AttendanceSettingsPanel';
 import AiSettingsPanel from './AiSettingsPanel';
 import OcrSettingsPanel from './OcrSettingsPanel';
 import WatermarkSettingsPanel from './WatermarkSettingsPanel';
+import LanguageSettingsPanel from './LanguageSettingsPanel';
 import HelpTip from '../../components/HelpTip';
 import './settings.css';
 
@@ -70,15 +73,17 @@ interface SettingItem {
 }
 
 const TYPE_OPTIONS = [
-  { value: 'string', label: '文字' },
-  { value: 'number', label: '数字' },
-  { value: 'boolean', label: '开关值' },
-  { value: 'json', label: '结构化数据' },
+  { value: 'string', sourceLabel: '文字' },
+  { value: 'number', sourceLabel: '数字' },
+  { value: 'boolean', sourceLabel: '开关值' },
+  { value: 'json', sourceLabel: '结构化数据' },
 ];
 
-const TYPE_LABELS: Record<string, string> = Object.fromEntries(
-  TYPE_OPTIONS.map((item) => [item.value, item.label]),
-);
+function buildTypeLabels(t: (text: string) => string): Record<string, string> {
+  return Object.fromEntries(
+    TYPE_OPTIONS.map((item) => [item.value, t(item.sourceLabel)]),
+  );
+}
 
 function formatValue(value: unknown, type: string): string {
   if (type === 'json' && value != null) return JSON.stringify(value, null, 2);
@@ -88,9 +93,12 @@ function formatValue(value: unknown, type: string): string {
 import SupportContact from '../../components/SupportContact';
 
 export default function Settings() {
+  const { t } = useI18n();
   // 支持 /settings?tab=ai 这类深链，其他页面（培训学院、知识库、BI 中心）的「AI 设置」入口统一跳到这里
   const [searchParams] = useSearchParams();
   const [activeTab, setActiveTab] = useState(searchParams.get('tab') || 'navigation');
+  const typeLabels = buildTypeLabels(t);
+  const typeOptions = TYPE_OPTIONS.map((item) => ({ value: item.value, label: t(item.sourceLabel) }));
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [settings, setSettings] = useState<SettingItem[]>([]);
@@ -128,7 +136,7 @@ export default function Settings() {
       );
     } catch (loadError) {
       const err = loadError as { message?: string };
-      setError(err.message ?? '加载设置失败');
+      setError(err.message ?? t('加载设置失败'));
     } finally {
       setLoading(false);
     }
@@ -143,11 +151,11 @@ export default function Settings() {
     setSavingKey(key);
     try {
       await settingsApi.set(key, values[key] ?? '', setting?.type);
-      message.success('设置已保存');
+      message.success(t('设置已保存'));
       await load();
     } catch (saveError) {
       const err = saveError as { message?: string };
-      message.error(err.message ?? '保存失败');
+      message.error(err.message ?? t('保存失败'));
     } finally {
       setSavingKey(null);
     }
@@ -157,11 +165,11 @@ export default function Settings() {
     setRemovingKey(key);
     try {
       await settingsApi.remove(key);
-      message.success('设置已删除');
+      message.success(t('设置已删除'));
       await load();
     } catch (deleteError) {
       const err = deleteError as { message?: string };
-      message.error(err.message ?? '删除失败');
+      message.error(err.message ?? t('删除失败'));
     } finally {
       setRemovingKey(null);
     }
@@ -182,13 +190,13 @@ export default function Settings() {
         formValue.value ?? '',
         formValue.type,
       );
-      message.success('高级参数已添加');
+      message.success(t('高级参数已添加'));
       setAddOpen(false);
       addForm.resetFields();
       await load();
     } catch (addError) {
       const err = addError as { message?: string };
-      message.error(err.message ?? '添加失败');
+      message.error(err.message ?? t('添加失败'));
     } finally {
       setAdding(false);
     }
@@ -208,13 +216,13 @@ export default function Settings() {
       >
         <div>
           <Title level={5} style={{ margin: 0, display: 'inline-flex', alignItems: 'center' }}>
-            高级参数
-            <HelpTip title="仅在明确知道参数用途时修改。以 public.、site. 或 app. 开头的参数可在用户登录前读取，用于系统名称、Logo 等基础展示，并不是另一套设置。" />
+            {t('高级参数')}
+            <HelpTip title={t('仅在明确知道参数用途时修改。以 public.、site. 或 app. 开头的参数可在用户登录前读取，用于系统名称、Logo 等基础展示，并不是另一套设置。')} />
           </Title>
         </div>
         <Space>
           <Button icon={<ReloadOutlined />} onClick={load} loading={loading}>
-            刷新
+            {t('刷新')}
           </Button>
           <Button
             type="primary"
@@ -224,7 +232,7 @@ export default function Settings() {
               setAddOpen(true);
             }}
           >
-            新增参数
+            {t('新增参数')}
           </Button>
         </Space>
       </div>
@@ -233,9 +241,9 @@ export default function Settings() {
         <Alert
           type="error"
           showIcon
-          message="高级参数加载失败"
+          message={t('高级参数加载失败')}
           description={error}
-          action={<Button size="small" onClick={load}>重试</Button>}
+          action={<Button size="small" onClick={load}>{t('重试')}</Button>}
         />
       ) : (
         <Spin spinning={loading}>
@@ -244,10 +252,10 @@ export default function Settings() {
             items={[
               {
                 key: 'parameters',
-                label: `其他系统参数 (${settings.length})`,
+                label: `${t('其他系统参数')} (${settings.length})`,
                 children: settings.length === 0 ? (
                   <Empty
-                    description="暂无其他系统参数"
+                    description={t('暂无其他系统参数')}
                     image={Empty.PRESENTED_IMAGE_SIMPLE}
                   />
                 ) : (
@@ -271,7 +279,7 @@ export default function Settings() {
                           <Text strong>{setting.key}</Text>
                           <div>
                             <Text type="secondary" style={{ fontSize: 12 }}>
-                              {TYPE_LABELS[setting.type] ?? setting.type}
+                              {typeLabels[setting.type] ?? setting.type}
                             </Text>
                           </div>
                         </div>
@@ -306,14 +314,14 @@ export default function Settings() {
                             loading={savingKey === setting.key}
                             onClick={() => handleSave(setting.key)}
                           >
-                            保存
+                            {t('保存')}
                           </Button>
                           <Popconfirm
-                            title="删除参数"
-                            description={`确定删除“${setting.key}”吗？`}
-                            okText="删除"
+                            title={t('删除参数')}
+                            description={t('确定删除“{key}”吗？', { key: setting.key })}
+                            okText={t('删除')}
                             okType="danger"
-                            cancelText="取消"
+                            cancelText={t('取消')}
                             onConfirm={() => handleDelete(setting.key)}
                             getPopupContainer={() => document.body}
                           >
@@ -321,7 +329,7 @@ export default function Settings() {
                               danger
                               icon={<DeleteOutlined />}
                               loading={removingKey === setting.key}
-                              aria-label={`删除${setting.key}`}
+                              aria-label={`${t('删除')}${setting.key}`}
                             />
                           </Popconfirm>
                         </Space>
@@ -348,7 +356,7 @@ export default function Settings() {
             label: (
               <Space size={6}>
                 <MenuOutlined />
-                导航与页面
+                {t('导航与页面')}
               </Space>
             ),
             children: <NavigationSettingsPanel />,
@@ -358,7 +366,7 @@ export default function Settings() {
             label: (
               <Space size={6}>
                 <BellOutlined />
-                工单提醒
+                {t('工单提醒')}
               </Space>
             ),
             children: <TicketReminderSettings />,
@@ -368,7 +376,7 @@ export default function Settings() {
             label: (
               <Space size={6}>
                 <SoundOutlined />
-                通知铃声
+                {t('通知铃声')}
               </Space>
             ),
             children: <NotificationSoundSettingsPanel />,
@@ -378,7 +386,7 @@ export default function Settings() {
             label: (
               <Space size={6}>
                 <FileProtectOutlined />
-                协议管理
+                {t('协议管理')}
               </Space>
             ),
             children: <LegalSettingsPanel />,
@@ -388,7 +396,7 @@ export default function Settings() {
             label: (
               <Space size={6}>
                 <MailOutlined />
-                邮件服务
+                {t('邮件服务')}
               </Space>
             ),
             children: <MailSettingsPanel />,
@@ -398,7 +406,7 @@ export default function Settings() {
             label: (
               <Space size={6}>
                 <RobotOutlined />
-                AI 设置
+                {t('AI 设置')}
               </Space>
             ),
             children: <AiSettingsPanel />,
@@ -408,7 +416,7 @@ export default function Settings() {
             label: (
               <Space size={6}>
                 <ScanOutlined />
-                OCR 识别
+                {t('OCR 识别')}
               </Space>
             ),
             children: <OcrSettingsPanel />,
@@ -418,7 +426,7 @@ export default function Settings() {
             label: (
               <Space size={6}>
                 <PaperClipOutlined />
-                附件设置
+                {t('附件设置')}
               </Space>
             ),
             children: <AttachmentSettingsPanel />,
@@ -428,7 +436,7 @@ export default function Settings() {
             label: (
               <Space size={6}>
                 <ClearOutlined />
-                数据清理
+                {t('数据清理')}
               </Space>
             ),
             children: <CleanupSettingsPanel />,
@@ -438,7 +446,7 @@ export default function Settings() {
             label: (
               <Space size={6}>
                 <ClockCircleOutlined />
-                考勤设置
+                {t('考勤设置')}
               </Space>
             ),
             children: <AttendanceSettingsPanel />,
@@ -448,7 +456,7 @@ export default function Settings() {
             label: (
               <Space size={6}>
                 <SafetyCertificateOutlined />
-                账号安全
+                {t('账号安全')}
               </Space>
             ),
             children: <SessionSecuritySettingsPanel />,
@@ -458,7 +466,7 @@ export default function Settings() {
             label: (
               <Space size={6}>
                 <SafetyOutlined />
-                两步验证
+                {t('两步验证')}
               </Space>
             ),
             children: <TwoFactorPolicyPanel />,
@@ -468,17 +476,27 @@ export default function Settings() {
             label: (
               <Space size={6}>
                 <EyeInvisibleOutlined />
-                页面水印
+                {t('页面水印')}
               </Space>
             ),
             children: <WatermarkSettingsPanel />,
+          },
+          {
+            key: 'language',
+            label: (
+              <Space size={6}>
+                <GlobalOutlined />
+                {t('语言设置')}
+              </Space>
+            ),
+            children: <LanguageSettingsPanel />,
           },
           {
             key: 'theme',
             label: (
               <Space size={6}>
                 <BgColorsOutlined />
-                主题外观
+                {t('主题外观')}
               </Space>
             ),
             children: <ThemeSettingsPanel />,
@@ -488,7 +506,7 @@ export default function Settings() {
             label: (
               <Space size={6}>
                 <CloudSyncOutlined />
-                授权管理
+                {t('授权管理')}
               </Space>
             ),
             children: <LicenseSettingsPanel />,
@@ -498,7 +516,7 @@ export default function Settings() {
             label: (
               <Space size={6}>
                 <FolderOpenOutlined />
-                存储设置
+                {t('存储设置')}
               </Space>
             ),
             children: <StorageSettingsPanel />,
@@ -508,7 +526,7 @@ export default function Settings() {
             label: (
               <Space size={6}>
                 <SettingOutlined />
-                高级参数
+                {t('高级参数')}
               </Space>
             ),
             children: advancedSettings,
@@ -519,29 +537,29 @@ export default function Settings() {
       <SupportContact style={{ marginTop: 16 }} />
 
       <Modal
-        title="新增高级参数"
+        title={t('新增高级参数')}
         open={addOpen}
         onCancel={() => setAddOpen(false)}
         onOk={handleAdd}
         confirmLoading={adding}
-        okText="添加"
-        cancelText="取消"
+        okText={t('添加')}
+        cancelText={t('取消')}
         destroyOnHidden
         forceRender
       >
         <Form form={addForm} layout="vertical" initialValues={{ type: 'string' }}>
           <Form.Item
             name="key"
-            label="参数名称"
-            rules={[{ required: true, message: '请输入参数名称' }]}
+            label={t('参数名称')}
+            rules={[{ required: true, message: t('请输入参数名称') }]}
           >
-            <Input placeholder="如 site.title" />
+            <Input placeholder={t('如 site.title')} />
           </Form.Item>
-          <Form.Item name="type" label="参数类型" rules={[{ required: true }]}>
-            <Select options={TYPE_OPTIONS} />
+          <Form.Item name="type" label={t('参数类型')} rules={[{ required: true }]}>
+            <Select options={typeOptions} />
           </Form.Item>
-          <Form.Item name="value" label="参数值">
-            <Input.TextArea rows={3} placeholder="输入参数值" />
+          <Form.Item name="value" label={t('参数值')}>
+            <Input.TextArea rows={3} placeholder={t('输入参数值')} />
           </Form.Item>
         </Form>
       </Modal>

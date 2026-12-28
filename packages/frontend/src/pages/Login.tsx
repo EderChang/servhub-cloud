@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { Navigate, useNavigate } from 'react-router-dom';
-import { Button, Checkbox, Form, Input, Typography, Alert, Grid, Tooltip } from 'antd';
-import { LockOutlined, UserOutlined } from '@ant-design/icons';
+import { Button, Checkbox, Dropdown, Form, Input, Typography, Alert, Grid, Tooltip } from 'antd';
+import { GlobalOutlined, LockOutlined, UserOutlined } from '@ant-design/icons';
 import { useAuthStore } from '../stores/auth';
 import { settingsApi } from '../api';
 import { DEFAULT_NAVIGATION_SETTINGS } from '../navigation/config';
@@ -13,11 +13,13 @@ import StartupLoadingMask from '../components/StartupLoadingMask';
 import { useThemeStore } from '../stores/theme';
 import type { TwoFactorChallengePayload } from '../api';
 import { withBase } from '../utils/basePath';
+import { LOCALE_OPTIONS, useI18n } from '../i18n';
 
 const { Title, Text, Paragraph } = Typography;
 const { useBreakpoint } = Grid;
 
 export default function Login() {
+  const { locale, setLocale, t } = useI18n();
   const navigate = useNavigate();
   const postLoginPath = () =>
     sessionStorage.getItem('passwordChangeRequired') === '1' ? '/profile?forceChange=1' : '/';
@@ -61,8 +63,8 @@ export default function Login() {
       .finally(() => setBrandingReady(true));
   }, []);
 
-  const subtitle = branding.loginSubtitle || '一站式项目管理与团队协作平台';
-  const buttonText = branding.loginButtonText || '登录';
+  const subtitle = branding.loginSubtitle || t('一站式项目管理与团队协作平台');
+  const buttonText = branding.loginButtonText && branding.loginButtonText !== '登录' ? branding.loginButtonText : t('登录');
   const backgroundSource = withBase(branding.loginBackgroundUrl || '');
   const resourcesReady = documentReady && fontsReady && brandingReady && logoReady && backgroundReady;
   const pageReady = minimumDelayDone && (resourcesReady || fallbackDelayDone);
@@ -265,11 +267,11 @@ export default function Login() {
     } catch (err: any) {
       const msg = err?.message || '';
       if (msg.includes('401') || msg.includes('status code 401') || msg.includes('用户名或密码错误')) {
-        setLoginError('用户名或密码错误');
+        setLoginError(t('用户名或密码错误'));
       } else if (msg.includes('登录失败次数过多')) {
-        setLoginError(msg);
+        setLoginError(msg.includes('登录失败次数过多') && locale === 'en-US' ? t('登录失败次数过多，请稍后再试') : msg);
       } else {
-        setLoginError(msg || '登录失败，请检查用户名和密码');
+        setLoginError(msg || t('登录失败，请检查用户名和密码'));
       }
     }
   };
@@ -318,10 +320,10 @@ export default function Login() {
         {!isMobile && (
           <div style={{ marginBottom: 28 }}>
             <Title level={4} style={{ marginBottom: 4 }}>
-              {twoFactor ? '安全验证' : '欢迎回来'}
+              {twoFactor ? t('安全验证') : t('欢迎回来')}
             </Title>
             <Text type="secondary">
-              {twoFactor ? '该账号已开启两步验证，请完成校验' : '请输入您的账号信息'}
+              {twoFactor ? t('该账号已开启两步验证，请完成校验') : t('请输入您的账号信息')}
             </Text>
           </div>
         )}
@@ -349,7 +351,7 @@ export default function Login() {
           <Alert
             type="info"
             showIcon
-            message="演示账号"
+            message={t('演示账号')}
             description={<span style={{ whiteSpace: 'pre-wrap' }}>{branding.loginDemoHint}</span>}
             style={{ marginBottom: 18 }}
           />
@@ -365,7 +367,7 @@ export default function Login() {
         >
           <Form.Item
             name="username"
-            rules={[{ required: true, message: '请输入用户名' }]}
+            rules={[{ required: true, message: t('请输入用户名') }]}
           >
             <Input
               name="servhub-login-username"
@@ -373,13 +375,13 @@ export default function Login() {
               data-lpignore="true"
               data-1p-ignore="true"
               prefix={<UserOutlined style={{ color: '#bfbfbf' }} />}
-              placeholder="用户名"
+              placeholder={t('用户名')}
             />
           </Form.Item>
 
           <Form.Item
             name="password"
-            rules={[{ required: true, message: '请输入密码' }]}
+            rules={[{ required: true, message: t('请输入密码') }]}
           >
             <Input.Password
               name="servhub-login-password"
@@ -387,7 +389,7 @@ export default function Login() {
               data-lpignore="true"
               data-1p-ignore="true"
               prefix={<LockOutlined style={{ color: '#bfbfbf' }} />}
-              placeholder="密码"
+              placeholder={t('密码')}
             />
           </Form.Item>
 
@@ -397,7 +399,7 @@ export default function Login() {
                 checked={agreed}
                 onChange={(e) => setAgreed(e.target.checked)}
               >
-                我已阅读并同意
+                {t('我已阅读并同意')}
                 <a
                   onClick={(e) => {
                     e.preventDefault();
@@ -406,7 +408,7 @@ export default function Login() {
                   }}
                   style={{ marginLeft: 4 }}
                 >
-                  《用户使用协议》《隐私政策》《版权声明》
+                  {t('《用户使用协议》《隐私政策》《版权声明》')}
                 </a>
               </Checkbox>
             </div>
@@ -428,7 +430,7 @@ export default function Login() {
                 onClick={(e) => { e.preventDefault(); setForgotOpen(true); }}
                 style={{ fontSize: 13 }}
               >
-                忘记密码？
+                {t('忘记密码？')}
               </a>
             </div>
           </Form.Item>
@@ -439,14 +441,31 @@ export default function Login() {
     </div>
   );
 
-  const defaultCopyright = `© ${new Date().getFullYear()} ${branding.brandTitle || 'ServHub'}. 保留所有权利。`;
+  const defaultCopyright = `© ${new Date().getFullYear()} ${branding.brandTitle || 'ServHub'}. ${t('保留所有权利。')}`;
   const copyrightText = branding.copyright || defaultCopyright;
 
   return (
     <>
+      <div style={{ position: 'fixed', top: 14, right: 16, zIndex: 40 }}>
+        <Dropdown
+          trigger={['click']}
+          menu={{
+            selectedKeys: [locale],
+            items: LOCALE_OPTIONS.map((option) => ({
+              key: option.value,
+              label: option.value === 'zh-CN' ? '简体中文' : option.label,
+              onClick: () => setLocale(option.value),
+            })),
+          }}
+        >
+          <Button size="small" icon={<GlobalOutlined />} aria-label={t('切换语言')} style={{ background: 'var(--servhub-surface, #fff)' }}>
+            {locale === 'en-US' ? 'English' : '简体中文'}
+          </Button>
+        </Dropdown>
+      </div>
       <StartupLoadingMask
         visible={!pageReady}
-        status={pageReady ? '' : '正在加载…'}
+        status={pageReady ? '' : t('正在加载…')}
         progress={loadingProgress}
       />
       <div

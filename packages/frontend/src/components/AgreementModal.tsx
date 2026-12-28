@@ -1,4 +1,5 @@
 import { Modal, Tabs, Button, Typography } from 'antd';
+import { useI18n } from '../i18n';
 
 const { Paragraph } = Typography;
 
@@ -246,14 +247,15 @@ export default function AgreementModal({
   privacyPolicyContent = DEFAULT_PRIVACY_POLICY_CONTENT,
   copyrightStatementContent = DEFAULT_COPYRIGHT_STATEMENT_CONTENT,
 }: AgreementModalProps) {
+  const { t } = useI18n();
   return (
     <Modal
       open={open}
       title={
         <div style={{ textAlign: 'center' }}>
-          <div style={{ fontSize: 16, fontWeight: 600 }}>法律条款与隐私政策</div>
+          <div style={{ fontSize: 16, fontWeight: 600 }}>{t('法律条款与隐私政策')}</div>
           <div style={{ fontSize: 12, color: '#999', marginTop: 4 }}>
-            可查看用户协议、隐私政策与版权声明
+            {t('可查看用户协议、隐私政策与版权声明')}
           </div>
         </div>
       }
@@ -261,8 +263,8 @@ export default function AgreementModal({
       width={800}
       footer={
         <div style={{ textAlign: 'center' }}>
-          <Button onClick={onClose} style={{ marginRight: 8 }}>关闭</Button>
-          <Button type="primary" onClick={onAgree}>同意并继续</Button>
+          <Button onClick={onClose} style={{ marginRight: 8 }}>{t('关闭')}</Button>
+          <Button type="primary" onClick={onAgree}>{t('同意并继续')}</Button>
         </div>
       }
     >
@@ -271,17 +273,17 @@ export default function AgreementModal({
         items={[
           {
             key: 'user',
-            label: '用户使用协议',
+            label: t('用户使用协议'),
             children: <AgreementContent content={userAgreementContent || DEFAULT_USER_AGREEMENT_CONTENT} version={version || DEFAULT_AGREEMENT_VERSION} />,
           },
           {
             key: 'privacy',
-            label: '隐私政策',
+            label: t('隐私政策'),
             children: <AgreementContent content={privacyPolicyContent || DEFAULT_PRIVACY_POLICY_CONTENT} version={version || DEFAULT_AGREEMENT_VERSION} />,
           },
           {
             key: 'copyright',
-            label: '版权声明',
+            label: t('版权声明'),
             children: <AgreementContent content={copyrightStatementContent || DEFAULT_COPYRIGHT_STATEMENT_CONTENT} version={version || DEFAULT_AGREEMENT_VERSION} />,
           },
         ]}

@@ -9,6 +9,7 @@ import {
   type SiderFontSize,
 } from '../../stores/theme';
 import { useAuthStore } from '../../stores/auth';
+import { useI18n } from '../../i18n';
 
 const { Title, Text } = Typography;
 
@@ -18,14 +19,15 @@ const SCHEME_OPTIONS: { value: ThemeScheme; label: string; swatch: string }[] = 
   { value: 'meta', label: 'Meta', swatch: '#0064e0' },
 ];
 
-const SIDER_FONT_SIZE_OPTIONS: { value: SiderFontSize; label: string }[] = [
-  { value: 12, label: '小' },
-  { value: 13, label: '标准' },
-  { value: 14, label: '大' },
-  { value: 15, label: '特大' },
+const SIDER_FONT_SIZE_OPTIONS: { value: SiderFontSize; sourceLabel: string }[] = [
+  { value: 12, sourceLabel: '小' },
+  { value: 13, sourceLabel: '标准' },
+  { value: 14, sourceLabel: '大' },
+  { value: 15, sourceLabel: '特大' },
 ];
 
 export default function ThemeSettingsPanel() {
+  const { t } = useI18n();
   const scheme = useThemeStore((state) => state.scheme);
   const setScheme = useThemeStore((state) => state.setScheme);
   const svgIconsEnabled = useThemeStore((state) => state.svgIconsEnabled);
@@ -63,7 +65,7 @@ export default function ThemeSettingsPanel() {
         setSvgIconsEnabled(serverIconsEnabled);
       })
       .catch(() => {
-        message.error('加载主题设置失败');
+        message.error(t('加载主题设置失败'));
       })
       .finally(() => {
         if (active) setLoading(false);
@@ -83,10 +85,10 @@ export default function ThemeSettingsPanel() {
       setSaved(current);
       setSvgIconsEnabled(iconsEnabled);
       setSavedIconsEnabled(iconsEnabled);
-      message.success('主题设置已保存，已对所有用户生效');
+      message.success(t('主题设置已保存，已对所有用户生效'));
     } catch (err) {
       const error = err as { message?: string };
-      message.error(error.message ?? '保存失败');
+      message.error(error.message ?? t('保存失败'));
     } finally {
       setSaving(false);
     }
@@ -95,7 +97,7 @@ export default function ThemeSettingsPanel() {
   return (
     <div>
       <div style={{ marginBottom: 16 }}>
-        <Title level={5} style={{ margin: 0 }}>外观设置</Title>
+        <Title level={5} style={{ margin: 0 }}>{t('外观设置')}</Title>
       </div>
 
       <Spin spinning={loading}>
@@ -136,7 +138,7 @@ export default function ThemeSettingsPanel() {
                         flex: '0 0 10px',
                       }}
                     />
-                    <Text strong>{option.label}</Text>
+                    <Text strong>{t(option.label)}</Text>
                   </div>
                 </Radio>
               ))}
@@ -156,10 +158,10 @@ export default function ThemeSettingsPanel() {
             }}
           >
             <div>
-              <Text strong>显示导航栏 SVG 图标</Text>
+              <Text strong>{t('显示导航栏 SVG 图标')}</Text>
               <br />
               <Text type="secondary" style={{ fontSize: 12 }}>
-                仅控制左侧导航菜单的图标；页面内其它 SVG 图标始终显示
+                {t('仅控制左侧导航菜单的图标；页面内其它 SVG 图标始终显示')}
               </Text>
             </div>
             <Switch
@@ -186,15 +188,15 @@ export default function ThemeSettingsPanel() {
             }}
           >
             <div>
-              <Text strong>侧栏字体大小</Text>
+              <Text strong>{t('侧栏字体大小')}</Text>
               <br />
               <Text type="secondary" style={{ fontSize: 12 }}>
-                仅调整左侧导航菜单的文字大小，不影响顶栏与内容区；改动即时生效并仅保存在本机
+                {t('仅调整左侧导航菜单的文字大小，不影响顶栏与内容区；改动即时生效并仅保存在本机')}
               </Text>
             </div>
             <Segmented
               value={siderFontSize}
-              options={SIDER_FONT_SIZE_OPTIONS}
+              options={SIDER_FONT_SIZE_OPTIONS.map((item) => ({ value: item.value, label: t(item.sourceLabel) }))}
               onChange={(value) => setSiderFontSize(value as SiderFontSize)}
             />
           </div>
@@ -210,10 +212,10 @@ export default function ThemeSettingsPanel() {
           >
             <Text type="secondary" style={{ fontSize: 12 }}>
               {!canUpdate
-                ? '当前账号没有修改主题的权限'
+                ? t('当前账号没有修改主题的权限')
                 : !hasChanges
-                  ? '当前设置已保存'
-                  : '已切换预览，保存后对所有用户生效'}
+                  ? t('当前设置已保存')
+                  : t('已切换预览，保存后对所有用户生效')}
             </Text>
             <Button
               type="primary"
@@ -222,7 +224,7 @@ export default function ThemeSettingsPanel() {
               disabled={!canUpdate || !hasChanges}
               onClick={handleSave}
             >
-              保存主题设置
+              {t('保存主题设置')}
             </Button>
           </div>
         </Card>

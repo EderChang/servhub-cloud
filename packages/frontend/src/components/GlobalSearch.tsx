@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { useI18n } from '../i18n';
 import { Button, Empty, Input, Modal, Spin, Tag, Tooltip, Typography } from 'antd';
 import type { InputRef } from 'antd';
 import { BookOutlined, EnterOutlined, SearchOutlined } from '@ant-design/icons';
@@ -141,6 +142,7 @@ interface GlobalSearchProps {
  * - 知识：调用 /knowledge 列表接口（标题+正文+分类+标签），回车进知识库并打开该篇
  */
 export default function GlobalSearch({ features, compact }: GlobalSearchProps) {
+  const { t } = useI18n();
   const navigate = useNavigate();
   const hasPermission = useAuthStore((state) => state.hasPermission);
   const hasRole = useAuthStore((state) => state.hasRole);
@@ -297,13 +299,13 @@ export default function GlobalSearch({ features, compact }: GlobalSearchProps) {
   return (
     <>
       {compact ? (
-        <Tooltip title="搜索全部功能与知识库（⌘K）">
-          <Button type="text" icon={<SearchOutlined />} aria-label="搜索" onClick={openSearch} />
+        <Tooltip title={t('搜索全部功能与知识库（⌘K）')}>
+          <Button type="text" icon={<SearchOutlined />} aria-label={t('搜索')} onClick={openSearch} />
         </Tooltip>
       ) : (
         <Button
           type="text"
-          aria-label="搜索全部功能与知识库"
+          aria-label={t('搜索全部功能与知识库')}
           onClick={openSearch}
           style={{
             display: 'flex',
@@ -314,7 +316,7 @@ export default function GlobalSearch({ features, compact }: GlobalSearchProps) {
           }}
         >
           <SearchOutlined />
-          <span style={{ fontSize: 13 }}>搜索</span>
+          <span style={{ fontSize: 13 }}>{t('搜索')}</span>
           <Tag
             bordered={false}
             style={{ marginInlineStart: 2, fontSize: 11, lineHeight: '16px', color: 'inherit' }}
@@ -345,7 +347,7 @@ export default function GlobalSearch({ features, compact }: GlobalSearchProps) {
               setActiveIndex(0);
             }}
             onKeyDown={handleKeyDown}
-            placeholder="搜索功能、页面与知识库文档…"
+            placeholder={t('搜索功能、页面与知识库文档…')}
             prefix={<SearchOutlined style={{ color: 'var(--servhub-muted-foreground)' }} />}
             suffix={
               <Tag bordered={false} style={{ fontSize: 11, color: 'var(--servhub-muted-foreground)' }}>
@@ -362,7 +364,7 @@ export default function GlobalSearch({ features, compact }: GlobalSearchProps) {
               image={Empty.PRESENTED_IMAGE_SIMPLE}
               description={
                 <span style={{ fontSize: 12 }}>
-                  {keyword.trim() ? '没有匹配的功能或知识' : '输入关键词，例如「考勤」「工资」「权限」「工单」'}
+                  {keyword.trim() ? t('没有匹配的功能或知识') : t('输入关键词，例如「考勤」「工资」「权限」「工单」')}
                 </span>
               }
               style={{ padding: '24px 0' }}
@@ -372,7 +374,7 @@ export default function GlobalSearch({ features, compact }: GlobalSearchProps) {
           {featureHits.length > 0 && (
             <>
               <div style={{ padding: '6px 12px', fontSize: 12, color: 'var(--servhub-muted-foreground)' }}>
-                功能
+                {t('功能')}
               </div>
               {featureHits.map((item, index) => (
                 <div
@@ -399,11 +401,11 @@ export default function GlobalSearch({ features, compact }: GlobalSearchProps) {
                   </span>
                   <div style={{ minWidth: 0, flex: 1 }}>
                     <div style={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
-                      {item.label}
+                      {t(item.label)}
                     </div>
                     {item.group && item.group !== item.label && (
                       <div style={{ fontSize: 12, color: 'var(--servhub-muted-foreground)' }}>
-                        {item.breadcrumb}
+                        {t(item.breadcrumb)}
                       </div>
                     )}
                   </div>
@@ -427,7 +429,7 @@ export default function GlobalSearch({ features, compact }: GlobalSearchProps) {
                   gap: 6,
                 }}
               >
-                <BookOutlined /> 知识库
+                <BookOutlined /> {t('知识库')}
                 {docLoading && <Spin size="small" />}
               </div>
               {docs.map((doc, offset) => {
@@ -466,7 +468,7 @@ export default function GlobalSearch({ features, compact }: GlobalSearchProps) {
                           whiteSpace: 'nowrap',
                         }}
                       >
-                        {doc.excerpt || '暂无摘要'}
+                        {doc.excerpt || t('暂无摘要')}
                       </div>
                     </div>
                     <span style={{ fontSize: 11, color: 'var(--servhub-muted-foreground)', flexShrink: 0 }}>
@@ -490,9 +492,9 @@ export default function GlobalSearch({ features, compact }: GlobalSearchProps) {
             color: 'var(--servhub-muted-foreground)',
           }}
         >
-          <span>↑↓ 选择</span>
-          <span>Enter 打开</span>
-          <span>Esc 关闭</span>
+          <span>↑↓ {t('选择')}</span>
+          <span>Enter {t('打开')}</span>
+          <span>Esc {t('关闭')}</span>
           {keyword.trim() && canReadKnowledge && (
             <Text
               style={{ marginLeft: 'auto', fontSize: 12, cursor: 'pointer', color: '#0085d0' }}
@@ -501,7 +503,7 @@ export default function GlobalSearch({ features, compact }: GlobalSearchProps) {
                 navigate('/knowledge');
               }}
             >
-              在知识库中查看
+              {t('在知识库中查看')}
             </Text>
           )}
         </div>

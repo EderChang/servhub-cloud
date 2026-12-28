@@ -9,6 +9,8 @@ import {
 } from 'react-router-dom';
 import { ConfigProvider, Result, Spin } from 'antd';
 import zhCN from 'antd/locale/zh_CN';
+import enUS from 'antd/locale/en_US';
+import { translate, useI18n } from './i18n';
 import { useAuthStore } from './stores/auth';
 import { licenseApi } from './api';
 import { iframePermissionKey } from './permissions/catalog';
@@ -111,7 +113,7 @@ function ProtectedRoute({ children }: { children: React.ReactNode }) {
   if (loading) {
     return (
       <div style={{ height: '100vh', display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
-        <Spin size="large" tip="加载中..."><span /></Spin>
+        <Spin size="large" tip={translate('加载中...')}><span /></Spin>
       </div>
     );
   }
@@ -138,8 +140,8 @@ function RequirePermission({
     return (
       <Result
         status="403"
-        title="无权访问"
-        subTitle="当前角色未获得此功能权限，请联系管理员在角色权限中授权。"
+        title={translate('无权访问')}
+        subTitle={translate('当前角色未获得此功能权限，请联系管理员在角色权限中授权。')}
       />
     );
   }
@@ -147,8 +149,8 @@ function RequirePermission({
     return (
       <Result
         status="403"
-        title="数据范围不足"
-        subTitle={`此功能需要将对应权限的数据范围设为「${minScope === 'all' ? '全部' : '团队'}」或更高。请管理员在「角色权限」编辑页中，为该权限项或角色默认数据范围调整范围后保存。`}
+        title={translate('数据范围不足')}
+        subTitle={translate('此功能需要将对应权限的数据范围设为「{scope}」或更高。请管理员在「角色权限」编辑页中，为该权限项或角色默认数据范围调整范围后保存。', { scope: minScope === 'all' ? translate('全部') : translate('团队') })}
       />
     );
   }
@@ -169,8 +171,8 @@ function RequireAnyPermission({
   return (
     <Result
       status="403"
-      title="无权访问"
-      subTitle="当前角色未获得此功能权限，请联系管理员在角色权限中授权。"
+      title={translate('无权访问')}
+      subTitle={translate('当前角色未获得此功能权限，请联系管理员在角色权限中授权。')}
     />
   );
 }
@@ -249,7 +251,7 @@ function LicenseGate({ children }: { children: React.ReactNode }) {
   if (!licenseChecked) {
     return (
       <div style={{ height: '100vh', display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
-        <Spin size="large" tip="检查系统授权..."><span /></Spin>
+        <Spin size="large" tip={translate('检查系统授权...')}><span /></Spin>
       </div>
     );
   }
@@ -262,6 +264,7 @@ function LicenseGate({ children }: { children: React.ReactNode }) {
 }
 
 export default function App() {
+  const { locale } = useI18n();
   const init = useAuthStore((s) => s.init);
 
   useEffect(() => {
@@ -270,7 +273,7 @@ export default function App() {
 
   return (
     <ConfigProvider
-      locale={zhCN}
+      locale={locale === 'en-US' ? enUS : zhCN}
       getPopupContainer={getServhubPopupContainer}
     >
       <ProjectProvider><BrowserRouter basename={import.meta.env.BASE_URL.replace(/\/$/, '') || undefined} future={{ v7_startTransition: true, v7_relativeSplatPath: true }}>

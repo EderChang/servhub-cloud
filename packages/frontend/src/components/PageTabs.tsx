@@ -13,6 +13,7 @@ export interface TabItem {
 
 const HOME_PATH = '/';
 import { tenantKey } from '../utils/tenantStorage';
+import { useI18n } from '../i18n';
 
 // 页签缓存按租户隔离
 const storageKey = () => tenantKey('servhub:page-tabs');
@@ -414,6 +415,7 @@ export function KeepAliveContent() {
 }
 
 export default function PageTabs() {
+  const { t } = useI18n();
   const location = useLocation();
   const navigate = useNavigate();
   const { token } = theme.useToken();
@@ -485,7 +487,7 @@ export default function PageTabs() {
           icon={<CloseCircleOutlined />}
           onClick={closeAllTabs}
         >
-          关闭所有标签页
+          {t('关闭所有标签页')}
         </Button>
       </>
     ),
@@ -496,7 +498,7 @@ export default function PageTabs() {
     (tab: TabItem) => (
       <div
         className="page-tab-label"
-        title={tab.closable ? '双击关闭' : undefined}
+        title={tab.closable ? t('双击关闭') : undefined}
         onDoubleClick={() => handleDoubleClick(tab.key, tab.closable)}
         style={{
           display: 'inline-flex',
@@ -506,8 +508,8 @@ export default function PageTabs() {
           userSelect: 'none',
         }}
       >
-        <span>{tab.label}</span>
-        <Tooltip title="刷新此页">
+        <span>{t(tab.label)}</span>
+        <Tooltip title={t('刷新此页')}>
           <ReloadOutlined
             className="page-tab-refresh"
             onClick={(e) => handleRefresh(tab.key, e)}
@@ -523,7 +525,7 @@ export default function PageTabs() {
         </Tooltip>
       </div>
     ),
-    [handleRefresh, handleDoubleClick, token.colorTextTertiary],
+    [handleRefresh, handleDoubleClick, token.colorTextTertiary, t],
   );
 
   return (
@@ -569,11 +571,11 @@ export default function PageTabs() {
 
       {/* 一键关闭所有标签页：常驻小按钮，比藏在「更多」下拉里好找 */}
       {tabs.some((tab) => tab.closable) && (
-        <Tooltip title="关闭所有标签页" placement="bottomRight">
+        <Tooltip title={t('关闭所有标签页')} placement="bottomRight">
           <Button
             type="text"
             size="small"
-            aria-label="关闭所有标签页"
+            aria-label={t('关闭所有标签页')}
             icon={<CloseCircleOutlined style={{ fontSize: 14 }} />}
             onClick={closeAllTabs}
             style={{

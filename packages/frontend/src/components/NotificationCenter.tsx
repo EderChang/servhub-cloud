@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
+import { useI18n } from '../i18n';
 import {
   Badge,
   Button,
@@ -39,6 +40,7 @@ import {
 const { Text } = Typography;
 
 export default function NotificationCenter() {
+  const { t } = useI18n();
   const [items, setItems] = useState<NotificationItem[]>([]);
   const [unread, setUnread] = useState(0);
   const [loaded, setLoaded] = useState(false);
@@ -158,7 +160,7 @@ export default function NotificationCenter() {
     (item: NotificationItem) => {
       const description = item.data?.description || item.message || '';
       const popupKey = `notification-popup-${item.id}`;
-      // duration = 0 表示不自动关闭，必须人工点「知道了 / 查看详情 / 关闭」。
+      // duration = 0 表示不自动关闭，必须人工点「{t('知道了')} / {t('查看详情')} / 关闭」。
       // 只有工单提醒允许在设置里改成浮动 N 秒（提醒量大时避免糊满屏）。
       const duration =
         item.type === 'ticket_reminder' && popupSettings.ticketReminderMode === 'timed'
@@ -171,7 +173,7 @@ export default function NotificationCenter() {
         icon: <BellOutlined style={{ color: token.colorPrimary }} />,
         message: (
           <span style={{ fontWeight: 600, color: token.colorText }}>
-            {item.title || '新通知'}
+            {item.title || t('新通知')}
           </span>
         ),
         description: (
@@ -201,7 +203,7 @@ export default function NotificationCenter() {
                   void acknowledge(item);
                 }}
               >
-                查看详情
+                {t('查看详情')}
               </Button>
               <Button
                 size="small"
@@ -212,7 +214,7 @@ export default function NotificationCenter() {
                   void acknowledge(item, false);
                 }}
               >
-                知道了
+                {t('知道了')}
               </Button>
             </div>
           </div>

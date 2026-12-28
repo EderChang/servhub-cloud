@@ -3,6 +3,8 @@ import React, { useEffect, useState } from 'react';
 import ReactDOM from 'react-dom/client';
 import { ConfigProvider, App as AntdApp, theme } from 'antd';
 import zhCN from 'antd/locale/zh_CN';
+import enUS from 'antd/locale/en_US';
+import { LocaleProvider, useI18n } from './i18n';
 import dayjs from 'dayjs';
 import customParseFormat from 'dayjs/plugin/customParseFormat';
 import 'dayjs/locale/zh-cn';
@@ -452,6 +454,8 @@ function getThemeTokens(scheme: ThemeScheme, mode: 'light' | 'dark') {
 
 // 全局 Ant Design 主题
 function Root() {
+  const { locale } = useI18n();
+  const antdLocale = locale === 'en-US' ? enUS : zhCN;
   const mode = useThemeStore((state) => state.mode);
   const scheme = useThemeStore((state) => state.scheme);
   const svgIconsEnabled = useThemeStore((state) => state.svgIconsEnabled);
@@ -496,7 +500,7 @@ function Root() {
   const themeToken = getThemeTokens(scheme, mode);
 
   return (
-    <ConfigProvider locale={zhCN} theme={themeToken}>
+    <ConfigProvider locale={antdLocale} theme={themeToken}>
       <AntdApp notification={{ placement: 'topRight', stack: { threshold: 4 } }}>
         <App />
       </AntdApp>
@@ -506,7 +510,9 @@ function Root() {
 
 ReactDOM.createRoot(document.getElementById('root')!).render(
   <React.StrictMode>
-    <Root />
+    <LocaleProvider>
+      <Root />
+    </LocaleProvider>
   </React.StrictMode>,
 );
 

@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useState } from 'react';
+import { useI18n } from '../i18n';
 import { Badge, Button, Dropdown, Tooltip, Typography, message, theme, type MenuProps } from 'antd';
 import {
   ClockCircleOutlined,
@@ -52,6 +53,7 @@ const statusOptions: Array<{ status: Exclude<HrmsAttendanceStatus, 'offline'>; l
 ];
 
 export default function HeaderAttendance({ compact = false }: { compact?: boolean }) {
+  const { t } = useI18n();
   const [current, setCurrent] = useState<HrmsAttendanceCurrent | null>(null);
   const [clock, setClock] = useState(() => dayjs());
   const [loading, setLoading] = useState(true);
@@ -100,7 +102,7 @@ export default function HeaderAttendance({ compact = false }: { compact?: boolea
     try {
       const next = wasOnline ? await hrmsApi.checkOut() : await hrmsApi.checkIn();
       setCurrent(next);
-      message.success(wasOnline ? '已签退，今日累计工时已更新' : '签到成功');
+      message.success(wasOnline ? t('已签退，今日累计工时已更新') : t('签到成功'));
       window.dispatchEvent(new CustomEvent('hrms-attendance-changed'));
     } finally {
       setActionLoading(false);
@@ -109,14 +111,14 @@ export default function HeaderAttendance({ compact = false }: { compact?: boolea
 
   const handleStatusChange = async (nextStatus: Exclude<HrmsAttendanceStatus, 'offline'>) => {
     if (!current?.session) {
-      message.warning('请先签到，再切换工作状态');
+      message.warning(t('请先签到，再切换工作状态'));
       return;
     }
     setActionLoading(true);
     try {
       await hrmsApi.updateAttendanceStatus(nextStatus);
       await load();
-      message.success(`状态已切换为${statusText[nextStatus]}`);
+      message.success(t('状态已切换为{status}', { status: t(statusText[nextStatus]) }));
       window.dispatchEvent(new CustomEvent('hrms-attendance-changed'));
     } finally {
       setActionLoading(false);
@@ -131,10 +133,10 @@ export default function HeaderAttendance({ compact = false }: { compact?: boolea
   const status = current?.status ?? 'offline';
   const tooltip = (
     <div>
-      <div>今日累计：{formatDuration(todaySeconds)}</div>
+      <div>{t('今日累计：')}{formatDuration(todaySeconds)}</div>
       {current?.nextSchedule && (
         <div>
-          今日班次：{current.nextSchedule.shiftTemplate?.name ?? '已排班'}{' '}
+          {t('今日班次：')}{current.nextSchedule.shiftTemplate?.name ?? t('已排班')}{' '}
           {dayjs(current.nextSchedule.startAt).format('HH:mm')}-
           {dayjs(current.nextSchedule.endAt).format('HH:mm')}
         </div>
@@ -145,7 +147,7 @@ export default function HeaderAttendance({ compact = false }: { compact?: boolea
   return (
     <Tooltip title={tooltip} placement="bottom">
       <div
-        aria-label="页眉考勤"
+        aria-label={t('页眉考勤')}
         style={{
           height: 34,
           display: 'flex',
@@ -174,15 +176,15 @@ export default function HeaderAttendance({ compact = false }: { compact?: boolea
               menu={{
                 items: statusOptions.map((item) => ({
                   key: item.status,
-                  label: item.label,
+                  label: t(item.label),
                   disabled: item.status === status,
                 })),
                 onClick: ({ key }) => void handleStatusChange(key as Exclude<HrmsAttendanceStatus, 'offline'>),
               } satisfies MenuProps}
             >
-              <Button type="text" size="small" style={{ padding: 0, height: 24 }} aria-label="切换考勤状态">
+              <Button type="text" size="small" style={{ padding: 0, height: 24 }} aria-label={t('切换考勤状态')}>
                 <Badge status={statusBadge[status]} />
-                <Text type="secondary" style={{ fontSize: 12 }}>{statusText[status]}</Text>
+                <Text type="secondary" style={{ fontSize: 12 }}>{t(statusText[status])}</Text>
                 {current?.session && <DownOutlined style={{ fontSize: 12, marginLeft: 3 }} />}
               </Button>
             </Dropdown>
@@ -204,10 +206,10 @@ export default function HeaderAttendance({ compact = false }: { compact?: boolea
           size="small"
           icon={current?.session ? <LogoutOutlined /> : compact ? <ClockCircleOutlined /> : <LoginOutlined />}
           loading={loading || actionLoading}
-          aria-label={current?.session ? '签退' : '签到'}
+          aria-label={current?.session ? t('签退') : t('签到')}
           onClick={() => void handleAction()}
         >
-          {compact ? null : current?.session ? '签退' : '签到'}
+          {compact ? null : current?.session ? t('签退') : t('签到')}
         </Button>
       </div>
     </Tooltip>

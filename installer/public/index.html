@@ -109,6 +109,10 @@
   .result-item .value { font-family: ui-monospace, monospace; word-break: break-all; }
   code { background: #f4f5f5; border: 1px solid var(--line); border-radius: 4px; padding: 1px 6px; font-size: 12px; }
   .foot { text-align: center; color: var(--muted); font-size: 12px; margin-top: 20px; }
+
+  .lang-switch { margin-left: auto; display: flex; align-items: center; gap: 8px; font-size: 13px; color: var(--muted); }
+  .lang-switch select { padding: 6px 10px; border: 1px solid var(--line); border-radius: 6px; background: #fff; font: inherit; color: var(--text); cursor: pointer; }
+  .lang-switch select:focus { outline: none; border-color: var(--brand); box-shadow: 0 0 0 3px rgba(0,133,208,.12); }
 </style>
 </head>
 <body>
@@ -118,6 +122,13 @@
     <div>
       <h1>客策 ServHub 安装向导</h1>
       <p>填写管理员信息即可完成部署（授权信息可选），全程无需输入命令</p>
+    </div>
+    <div class="lang-switch">
+      <label for="langSelect" data-i18n="语言">语言</label>
+      <select id="langSelect" onchange="setLang(this.value)" aria-label="Language">
+        <option value="zh-CN">简体中文</option>
+        <option value="en-US">English</option>
+      </select>
     </div>
   </header>
 
@@ -246,6 +257,198 @@ const TOKEN = new URLSearchParams(location.search).get('token') || '';
 let env = null;
 let diskChoice = null;
 let pollTimer = null;
+let currentStep = 1;
+let lastState = null;
+let lastResult = null;
+
+// ── 安装向导界面语言（独立于系统安装后的语言；安装时会写入 APP_LANGUAGE） ──
+const LANG_KEY = 'servhub.installer.lang';
+let LANG = (() => {
+  try {
+    const saved = localStorage.getItem(LANG_KEY);
+    if (saved === 'zh-CN' || saved === 'en-US') return saved;
+  } catch (e) { /* ignore */ }
+  return String(navigator.language || '').toLowerCase().startsWith('zh') ? 'zh-CN' : 'en-US';
+})();
+const I18N = {
+  '语言': 'Language',
+  '客策 ServHub 安装向导': 'ServHub Installation Wizard',
+  '填写管理员信息即可完成部署（授权信息可选），全程无需输入命令': 'Create the administrator account to complete deployment (license optional). No command line needed.',
+  '环境检查': 'Environment Check',
+  '授权信息': 'License',
+  '管理员': 'Administrator',
+  '数据位置': 'Data Location',
+  '安装': 'Install',
+  '确认服务器具备运行条件，全部通过后进入下一步': 'Verify the server meets the requirements, then continue.',
+  '正在检查…': 'Checking...',
+  '重新检查': 'Recheck',
+  '下一步': 'Next',
+  '授权信息（可选）': 'License (Optional)',
+  '开源版 10 个有效账号以内永久免费，可直接跳过本步；如需更多席位或 OEM 贴牌，请填写厂商提供的 Client Key 与授权码': 'The open-source edition is free forever for up to 10 active accounts, so you can skip this step. For more seats or OEM branding, enter the Client Key and activation code provided by the vendor.',
+  '开源免费版': 'Open-Source Free Edition',
+  '：不填以下两项也能完成安装。有效账号不超过 10 个永久免费，不支持 OEM 贴牌，用户协议/隐私政策/版权声明固定为系统默认，每个账号同时在线设备数固定为 1 台。商业授权按激活码席位上限放行并解锁 OEM 贴牌、协议文本自定义与同时在线设备数调整。': ': You can complete installation without filling in either field below. Up to 10 active accounts are free forever; OEM branding is not supported, legal texts are fixed to system defaults, and each account is limited to 1 online device at a time. A commercial license raises the seat limit and unlocks OEM branding, custom legal texts, and concurrent device settings.',
+  '填写授权码时必填；仅使用免费版可留空': 'Required when entering an activation code; leave blank for the free edition',
+  '授权客户端密钥，仅写入本机 .secrets 目录，不会展示在界面或日志中': 'Client key for licensing; stored only in the local .secrets directory and never shown in the UI or logs',
+  '授权码（激活码）': 'Activation Code',
+  '例如 SH-XXXX-XXXX-XXXX-XXXX；仅使用免费版可留空': 'e.g. SH-XXXX-XXXX-XXXX-XXXX; leave blank for the free edition',
+  '安装完成后会自动激活；留空则以开源免费版运行，之后可在「系统设置 → 授权管理」激活': 'Activated automatically after installation. If left blank, the system runs as the free edition and can be activated later under Settings → License.',
+  '上一步': 'Back',
+  '管理员与访问地址': 'Administrator & Access URL',
+  '安装时即创建管理员账户，请妥善保存；密码 8-128 位，需包含大小写字母、数字、特殊字符中的至少三类，不能包含账号名': 'The administrator account is created during installation; keep it safe. Password must be 8–128 characters with at least three of: uppercase, lowercase, digits, special characters, and must not contain the username.',
+  '管理员账号': 'Admin Username',
+  '管理员邮箱': 'Admin Email',
+  '管理员密码': 'Admin Password',
+  '8 位以上，含大小写/数字/符号三类': '8+ characters with upper/lowercase, digits and symbols (at least 3 types)',
+  '确认密码': 'Confirm Password',
+  '再输入一次': 'Enter again',
+  '访问地址': 'Access URL',
+  '带域名的填 https 地址；没有域名就用服务器 IP': 'Use an https URL if you have a domain; otherwise use the server IP',
+  '网站端口': 'Site Port',
+  '嵌入代理端口': 'Embed Proxy Port',
+  'iframe 嵌入第三方页面对应使用，一般不用改': 'Used for embedding third-party pages via iframe; usually leave unchanged',
+  '数据位置': 'Data Location',
+  '附件等文件保存在哪里。选独立磁盘可以避免占满系统盘': 'Where uploaded files and attachments are stored. Choose a separate disk to avoid filling the system disk.',
+  '数据目录': 'Data Directory',
+  '由上面的选择自动填入；清空则使用系统默认目录': 'Filled automatically from the selection above; clear it to use the system default.',
+  '开始安装': 'Start Installation',
+  '正在准备…': 'Preparing...',
+  '打开系统': 'Open System',
+  '安装完成后可关闭本向导页面，系统会继续运行 · 经典蓝绿默认主题 · 开源版 10 人以内永久免费': 'You can close this wizard after installation; the system keeps running · Classic Blue-Green default theme · Free forever for up to 10 users',
+  '未安装': 'Not installed',
+  '缺失': 'Missing',
+  '未安装请先执行安装脚本': 'Install Docker first',
+  '需要 v2': 'Requires v2',
+  '独立数据盘': 'Independent data disks',
+  '块可用': 'available',
+  '共 ': 'of ',
+  '仅系统盘': 'System disk only',
+  '没有也可安装，文件放系统盘': 'Optional; files can be stored on the system disk',
+  '网站端口 8090': 'Site port 8090',
+  '嵌入代理端口 8091': 'Embed proxy port 8091',
+  '可用': 'Available',
+  '被占用': 'In use',
+  '检测到本目录已有安装（存在 .env.production）。继续安装会覆盖配置，但不会删除数据库数据。': 'An existing installation was detected (.env.production). Continuing will overwrite configuration but keep database data.',
+  '我确认覆盖现有配置': 'I confirm overwriting the existing configuration',
+  '检查失败：': 'Check failed: ',
+  '数据盘': 'Data disk',
+  '推荐': 'Recommended',
+  '系统盘默认目录': 'System disk default directory',
+  '开箱即用；文件与系统同盘，容量有限': 'Ready to use; shares the system disk and has limited capacity',
+  '适合试用或没有独立数据盘的情况': 'Suitable for trials or when no separate data disk is available',
+  '填写 Client Key 后还需填写授权码；仅使用免费版请两项都留空': 'Please also enter the activation code after filling Client Key, or leave both blank for the free edition',
+  '激活商业授权需要同时填写 Client Key 与授权码': 'A commercial license requires both Client Key and activation code',
+  'Client Key 看起来不完整': 'The Client Key looks incomplete',
+  '管理员密码至少 8 位': 'Admin password must be at least 8 characters',
+  '管理员密码最多 128 位': 'Admin password must be at most 128 characters',
+  '密码不能包含空格等空白字符': 'Password cannot contain whitespace',
+  '密码过于简单，请更换更复杂的密码': 'Password is too simple; please choose a stronger one',
+  '密码需至少 8 位，且包含大写字母、小写字母、数字、特殊字符中的至少三类': 'Password must have 8+ characters and include at least three of: uppercase, lowercase, digits, special characters',
+  '密码不能包含用户名': 'Password cannot contain the username',
+  '密码不能包含邮箱账号名': 'Password cannot contain the email local part',
+  '密码不能包含连续 4 位及以上相同字符': 'Password cannot contain 4 or more repeated characters in a row',
+  '请填写管理员账号': 'Please enter an administrator username',
+  '请填写管理员邮箱': 'Please enter an administrator email',
+  '两次输入的密码不一致': 'Passwords do not match',
+  '请先勾选“确认覆盖现有配置”': 'Please check "I confirm overwriting the existing configuration" first',
+  '正在启动安装…': 'Starting installation...',
+  '安装未能启动': 'Installation could not start',
+  '安装中…': 'Installing...',
+  '安装失败，请查看下方日志': 'Installation failed. See the log below.',
+  '安装完成，系统已启动': 'Installation complete. The system is running.',
+  '未激活：': 'Not activated: ',
+  '已激活，授权席位 ': 'Activated, seats: ',
+  '，到期 ': ', expires: ',
+  '长期': 'Perpetual',
+  '检测到已有数据库：本次安装保留原数据库与管理员账号，下面的初始密码仅对全新数据库有效，请使用原有管理员账号登录。': 'Existing database detected: the database and admin account are preserved. The initial password below applies only to a new database; sign in with the existing admin account.',
+  '安装完成，请保存以下信息': 'Installation complete. Save the information below.',
+  '初始密码': 'Initial Password',
+  '授权状态': 'License Status',
+  '系统默认目录': 'System default directory',
+  '已激活': 'Activated',
+  '请求失败': 'Request failed',
+  '检测到已有数据库：本次安装不会重建管理员账号，请使用原有账号登录。如需新增管理员，可登录后在「用户管理」里创建。': 'Existing database detected: installation will not recreate the admin account. Sign in with the existing account; additional admins can be added under Users.',
+  // 服务端安装步骤名称
+  '准备开始': 'Preparing',
+  '写入授权凭据': 'Writing license credentials',
+  '生成配置': 'Generating configuration',
+  '准备数据目录': 'Preparing data directory',
+  '构建镜像': 'Building images',
+  '启动服务': 'Starting services',
+  '等待就绪': 'Waiting for readiness',
+  '激活授权': 'Activating license',
+  '完成': 'Done',
+};
+function t(text, vars) {
+  if (LANG !== 'en-US') return String(text == null ? '' : text);
+  let out = Object.prototype.hasOwnProperty.call(I18N, text) ? I18N[text] : text;
+  if (vars) {
+    Object.keys(vars).forEach((key) => { out = out.replace(new RegExp('\\{' + key + '\\}', 'g'), String(vars[key])); });
+  }
+  return out;
+}
+const origText = new WeakMap();
+const origAttrs = new WeakMap();
+function hasZh(text) { return /[\u4e00-\u9fff]/.test(text); }
+function translateStatic() {
+  const walker = document.createTreeWalker(document.body, NodeFilter.SHOW_TEXT, {
+    acceptNode(node) {
+      if (!node.nodeValue || !node.nodeValue.trim()) return NodeFilter.FILTER_REJECT;
+      if (node.parentElement && ['SCRIPT', 'STYLE'].includes(node.parentElement.tagName)) return NodeFilter.FILTER_REJECT;
+      return NodeFilter.FILTER_ACCEPT;
+    },
+  });
+  const nodes = [];
+  while (walker.nextNode()) nodes.push(walker.currentNode);
+  nodes.forEach((node) => {
+    const current = node.nodeValue || '';
+    const trimmed = current.trim();
+    if (!trimmed) return;
+    const leading = current.slice(0, current.indexOf(trimmed));
+    const trailing = current.slice(current.indexOf(trimmed) + trimmed.length);
+    if (LANG === 'en-US') {
+      const mapped = Object.prototype.hasOwnProperty.call(I18N, trimmed) ? I18N[trimmed] : null;
+      if (mapped != null) {
+        if (!origText.has(node)) origText.set(node, current);
+        node.nodeValue = leading + mapped + trailing;
+      }
+    } else if (origText.has(node)) {
+      node.nodeValue = origText.get(node);
+    }
+  });
+  document.querySelectorAll('input[placeholder], textarea[placeholder], [title], [aria-label]').forEach((el) => {
+    ['placeholder', 'title', 'aria-label'].forEach((attr) => {
+      if (!el.hasAttribute(attr)) return;
+      let store = origAttrs.get(el);
+      if (!store) { store = {}; origAttrs.set(el, store); }
+      const current = el.getAttribute(attr) || '';
+      if (store[attr] === undefined && !hasZh(current)) return;
+      if (store[attr] === undefined) store[attr] = current;
+      if (LANG === 'en-US') {
+        const mapped = Object.prototype.hasOwnProperty.call(I18N, current) ? I18N[current] : null;
+        el.setAttribute(attr, mapped != null ? mapped : store[attr]);
+      } else {
+        el.setAttribute(attr, store[attr]);
+      }
+    });
+  });
+}
+
+function applyLanguage(lang) {
+  LANG = lang === 'en-US' ? 'en-US' : 'zh-CN';
+  try { localStorage.setItem(LANG_KEY, LANG); } catch (e) { /* ignore */ }
+  document.documentElement.lang = LANG === 'en-US' ? 'en' : 'zh-CN';
+  const select = $('langSelect');
+  if (select) select.value = LANG;
+  translateStatic();
+  // 重新渲染动态区域，让带变量的文案按新语言生成
+  if (lastResult) renderDone(lastResult);
+  if (currentStep === 4 && env) renderDisks();
+  if (env && !$('p1').hidden) recheck();
+  if (lastState && lastState.status === 'running') {
+    $('progressText').textContent = t(lastState.step || '安装中…');
+  }
+}
+function setLang(lang) { applyLanguage(lang); }
 
 function $(id) { return document.getElementById(id); }
 function h(text) {
@@ -264,11 +467,11 @@ async function api(path, options) {
   const target = String(path).replace(/^\//, '');
   const res = await fetch(target, {
     method: options.method || 'GET',
-    headers: Object.assign({ 'Content-Type': 'application/json', 'X-Install-Token': TOKEN }, options.headers),
+    headers: Object.assign({ 'Content-Type': 'application/json', 'X-Install-Token': TOKEN, 'Accept-Language': LANG }, options.headers),
     body: options.body ? JSON.stringify(options.body) : undefined,
   });
   const data = await res.json().catch(() => ({}));
-  if (!res.ok) throw new Error(data.message || '请求失败');
+  if (!res.ok) throw new Error(data.message || t('请求失败'));
   return data;
 }
 
@@ -276,9 +479,10 @@ function go(step) {
   if (step === 3 && !validateAuth()) return;
   if (step === 3) {
     $('adminDbAlert').innerHTML = (env && env.hasDatabase)
-      ? '<div class="alert warn">检测到已有数据库：本次安装不会重建管理员账号，请使用原有账号登录。如需新增管理员，可登录后在「用户管理」里创建。</div>'
+      ? `<div class="alert warn">${h(t('检测到已有数据库：本次安装不会重建管理员账号，请使用原有账号登录。如需新增管理员，可登录后在「用户管理」里创建。'))}</div>`
       : '';
   }
+  currentStep = step;
   if (step === 4) { renderDisks(); }
   for (let i = 1; i <= 5; i++) $('p' + i).hidden = i !== step;
   document.querySelectorAll('.step-chip').forEach((chip) => {
@@ -287,6 +491,7 @@ function go(step) {
     chip.classList.toggle('done', n < step);
   });
   if (step === 4) fillDataRoot();
+  translateStatic();
 }
 
 function validateAuth() {
@@ -294,43 +499,43 @@ function validateAuth() {
   const code = $('licenseCode').value.trim();
   // 两项均可留空：不填即以开源免费版（10 个有效账号以内永久免费）安装
   if (!key && !code) return true;
-  if (!code) { alert('填写 Client Key 后还需填写授权码；仅使用免费版请两项都留空'); return false; }
-  if (!key) { alert('激活商业授权需要同时填写 Client Key 与授权码'); return false; }
-  if (key.length < 8) { alert('Client Key 看起来不完整'); return false; }
+  if (!code) { alert(t('填写 Client Key 后还需填写授权码；仅使用免费版请两项都留空')); return false; }
+  if (!key) { alert(t('激活商业授权需要同时填写 Client Key 与授权码')); return false; }
+  if (key.length < 8) { alert(t('Client Key 看起来不完整')); return false; }
   return true;
 }
 
 async function recheck() {
-  $('checkList').innerHTML = '<div class="check-item">正在检查…</div>';
+  $('checkList').innerHTML = `<div class="check-item">${h(t('正在检查…'))}</div>`;
   try {
     env = await api('/api/check');
     const items = [
-      { ok: env.docker, text: 'Docker', val: env.dockerVersion || '未安装', hint: '未安装请先执行安装脚本' },
-      { ok: Boolean(env.composeVersion), text: 'Docker Compose', val: env.composeVersion || '缺失', hint: '需要 v2' },
-      { ok: env.disks.length > 0, text: '独立数据盘', val: env.disks.length ? env.disks.length + ' 块可用' : '仅系统盘', hint: '没有也可安装，文件放系统盘' },
+      { ok: env.docker, text: 'Docker', val: env.dockerVersion || t('未安装'), hint: t('未安装请先执行安装脚本') },
+      { ok: Boolean(env.composeVersion), text: 'Docker Compose', val: env.composeVersion || t('缺失'), hint: t('需要 v2') },
+      { ok: env.disks.length > 0, text: t('独立数据盘'), val: env.disks.length ? `${env.disks.length} ${t('块可用')}` : t('仅系统盘'), hint: t('没有也可安装，文件放系统盘') },
     ];
     $('checkList').innerHTML = items.map((item) => `
-      <div class="check-item">
+      <div class="check-item" title="${h(item.hint)}">
         <span class="dot ${item.ok ? 'ok' : 'warn'}"></span>
         <span>${h(item.text)}</span>
         <span class="val">${h(item.val)}</span>
       </div>`).join('') + `
       <div class="check-item">
         <span class="dot ${env.portsFree['8090'] ? 'ok' : 'err'}"></span>
-        <span>网站端口 8090</span>
-        <span class="val">${env.portsFree['8090'] ? '可用' : '被占用'}</span>
+        <span>${h(t('网站端口 8090'))}</span>
+        <span class="val">${env.portsFree['8090'] ? h(t('可用')) : h(t('被占用'))}</span>
       </div>
       <div class="check-item">
         <span class="dot ${env.portsFree['8091'] ? 'ok' : 'err'}"></span>
-        <span>嵌入代理端口 8091</span>
-        <span class="val">${env.portsFree['8091'] ? '可用' : '被占用'}</span>
+        <span>${h(t('嵌入代理端口 8091'))}</span>
+        <span class="val">${env.portsFree['8091'] ? h(t('可用')) : h(t('被占用'))}</span>
       </div>`;
 
     $('installedAlert').innerHTML = env.installed
       ? `<div class="alert warn" style="margin-top:16px">
-           检测到本目录已有安装（存在 .env.production）。继续安装会覆盖配置，但不会删除数据库数据。
+           ${h(t('检测到本目录已有安装（存在 .env.production）。继续安装会覆盖配置，但不会删除数据库数据。'))}
            <label style="display:block;margin-top:8px">
-             <input type="checkbox" id="overwrite" /> 我确认覆盖现有配置
+             <input type="checkbox" id="overwrite" /> ${h(t('我确认覆盖现有配置'))}
            </label>
          </div>`
       : '';
@@ -338,8 +543,9 @@ async function recheck() {
     $('publicUrl').value = $('publicUrl').value || env.suggestedUrl;
     $('adminEmail').value = $('adminEmail').value || ('admin@' + (location.hostname || 'example.com'));
     $('next1').disabled = !(env.docker && env.composeVersion);
+    translateStatic();
   } catch (error) {
-    $('checkList').innerHTML = `<div class="alert err">检查失败：${h(error.message)}</div>`;
+    $('checkList').innerHTML = `<div class="alert err">${h(t('检查失败：'))}${h(error.message)}</div>`;
   }
 }
 
@@ -347,15 +553,15 @@ function renderDisks() {
   const disks = (env && env.disks) || [];
   const cards = disks.map((disk, index) => `
     <div class="disk ${diskChoice === disk.target ? 'selected' : ''}" data-target="${h(disk.target)}">
-      <div class="name">数据盘 ${h(disk.path)} ${index === 0 ? '<span class="tag rec">推荐</span>' : ''}</div>
-      <div class="meta">剩余 ${bytes(disk.free)} / 共 ${bytes(disk.total)}</div>
-      <div class="meta">文件将保存到 ${h(disk.target)}</div>
+      <div class="name">${h(t('数据盘'))} ${h(disk.path)} ${index === 0 ? `<span class="tag rec">${h(t('推荐'))}</span>` : ''}</div>
+      <div class="meta">${h(t('剩余 '))}${bytes(disk.free)} / ${h(t('共 '))}${bytes(disk.total)}</div>
+      <div class="meta">${h(t('文件将保存到 '))}${h(disk.target)}</div>
     </div>`).join('');
   const system = `
     <div class="disk ${diskChoice === '' ? 'selected' : ''}" data-target="">
-      <div class="name">系统盘默认目录</div>
-      <div class="meta">开箱即用；文件与系统同盘，容量有限</div>
-      <div class="meta">适合试用或没有独立数据盘的情况</div>
+      <div class="name">${h(t('系统盘默认目录'))}</div>
+      <div class="meta">${h(t('开箱即用；文件与系统同盘，容量有限'))}</div>
+      <div class="meta">${h(t('适合试用或没有独立数据盘的情况'))}</div>
     </div>`;
   $('diskGrid').innerHTML = cards + system;
   $('diskGrid').querySelectorAll('.disk').forEach((node) => {
@@ -363,6 +569,7 @@ function renderDisks() {
   });
   if (diskChoice === null) diskChoice = disks.length ? disks[0].target : '';
   fillDataRoot();
+  translateStatic();
 }
 
 function fillDataRoot() {
@@ -371,34 +578,35 @@ function fillDataRoot() {
 
 function validateAdminPassword(password, username, email) {
   const value = String(password || '');
-  if (value.length < 8) return '管理员密码至少 8 位';
-  if (value.length > 128) return '管理员密码最多 128 位';
-  if (/\s/.test(value)) return '密码不能包含空格等空白字符';
+  if (value.length < 8) return t('管理员密码至少 8 位');
+  if (value.length > 128) return t('管理员密码最多 128 位');
+  if (/\s/.test(value)) return t('密码不能包含空格等空白字符');
   const weak = ['12345678','123456789','1234567890','password','password1','password123','admin123','admin1234','admin@123','admin@1234','admin@123456','qwerty123','abc12345','88888888','11111111','a1234567','p@ssw0rd'];
-  if (weak.includes(value.toLowerCase())) return '密码过于简单，请更换更复杂的密码';
+  if (weak.includes(value.toLowerCase())) return t('密码过于简单，请更换更复杂的密码');
   const classes = [/[a-z]/.test(value), /[A-Z]/.test(value), /[0-9]/.test(value), /[^a-zA-Z0-9]/.test(value)].filter(Boolean).length;
-  if (classes < 3) return '密码需至少 8 位，且包含大写字母、小写字母、数字、特殊字符中的至少三类';
+  if (classes < 3) return t('密码需至少 8 位，且包含大写字母、小写字母、数字、特殊字符中的至少三类');
   const lowered = value.toLowerCase();
   const account = String(username || '').trim().toLowerCase();
-  if (account.length >= 3 && lowered.includes(account)) return '密码不能包含用户名';
+  if (account.length >= 3 && lowered.includes(account)) return t('密码不能包含用户名');
   const emailLocal = String(email || '').split('@')[0].trim().toLowerCase();
-  if (emailLocal.length >= 3 && lowered.includes(emailLocal)) return '密码不能包含邮箱账号名';
-  if (/(.)\1{3,}/.test(value)) return '密码不能包含连续 4 位及以上相同字符';
+  if (emailLocal.length >= 3 && lowered.includes(emailLocal)) return t('密码不能包含邮箱账号名');
+  if (/(.)\1{3,}/.test(value)) return t('密码不能包含连续 4 位及以上相同字符');
   return '';
 }
 
 async function startInstall() {
   const password = $('adminPassword').value;
-  if (!$('adminUsername').value.trim()) return alert('请填写管理员账号');
-  if (!$('adminEmail').value.trim()) return alert('请填写管理员邮箱');
+  if (!$('adminUsername').value.trim()) return alert(t('请填写管理员账号'));
+  if (!$('adminEmail').value.trim()) return alert(t('请填写管理员邮箱'));
   const pwdError = validateAdminPassword(password, $('adminUsername').value, $('adminEmail').value);
   if (pwdError) return alert(pwdError);
-  if (password !== $('adminPassword2').value) return alert('两次输入的密码不一致');
+  if (password !== $('adminPassword2').value) return alert(t('两次输入的密码不一致'));
 
   const overwrite = $('overwrite') ? $('overwrite').checked : false;
-  if (env && env.installed && !overwrite) return alert('请先勾选“确认覆盖现有配置”');
+  if (env && env.installed && !overwrite) return alert(t('请先勾选“确认覆盖现有配置”'));
 
   const payload = {
+    language: LANG,
     clientKey: $('clientKey').value.trim(),
     licenseCode: $('licenseCode').value.trim(),
     adminUsername: $('adminUsername').value.trim(),
@@ -413,12 +621,12 @@ async function startInstall() {
 
   go(5);
   $('logBox').textContent = '';
-  $('progressText').textContent = '正在启动安装…';
+  $('progressText').textContent = t('正在启动安装…');
   try {
     await api('/api/install', { method: 'POST', body: payload });
     poll();
   } catch (error) {
-    $('progressHead').innerHTML = '<span class="dot err"></span><span>安装未能启动</span>';
+    $('progressHead').innerHTML = `<span class="dot err"></span><span>${h(t('安装未能启动'))}</span>`;
     $('logBox').textContent = error.message;
     $('startBtn').disabled = false;
   }
@@ -427,10 +635,11 @@ async function startInstall() {
 function poll() {
   clearTimeout(pollTimer);
   api('/api/state').then((state) => {
+    lastState = state;
     $('logBox').textContent = (state.logs || []).join('\n');
     $('logBox').scrollTop = $('logBox').scrollHeight;
     if (state.status === 'running') {
-      $('progressText').textContent = state.step || '安装中…';
+      $('progressText').textContent = t(state.step || '安装中…');
       pollTimer = setTimeout(poll, 1500);
       return;
     }
@@ -439,7 +648,7 @@ function poll() {
       return;
     }
     if (state.status === 'failed') {
-      $('progressHead').innerHTML = '<span class="dot err"></span><span>安装失败，请查看下方日志</span>';
+      $('progressHead').innerHTML = `<span class="dot err"></span><span>${h(t('安装失败，请查看下方日志'))}</span>`;
       return;
     }
     pollTimer = setTimeout(poll, 1500);
@@ -447,29 +656,38 @@ function poll() {
 }
 
 function renderDone(result) {
-  $('progressHead').innerHTML = '<span class="dot ok"></span><span>安装完成，系统已启动</span>';
+  lastResult = result;
+  $('progressHead').innerHTML = `<span class="dot ok"></span><span>${h(t('安装完成，系统已启动'))}</span>`;
   const act = result.activation || {};
   const actText = act.error
-    ? `<span style="color:var(--warn)">未激活：${h(act.error)}</span>`
-    : `已激活，授权席位 ${h(act.seatsLimit ?? '—')}，到期 ${h(act.expiresAt || '长期')}`;
+    ? `<span style="color:var(--warn)">${h(t('未激活：'))}${h(act.error)}</span>`
+    : `${h(t('已激活，授权席位 '))}${h(act.seatsLimit ?? '—')}${h(t('，到期 '))}${h(act.expiresAt || t('长期'))}`;
   const dbWarn = result.existingDatabase
-    ? `<div class="alert warn" style="margin-top:12px">检测到已有数据库：本次安装保留原数据库与管理员账号，下面的初始密码仅对全新数据库有效，请使用原有管理员账号登录。</div>`
+    ? `<div class="alert warn" style="margin-top:12px">${h(t('检测到已有数据库：本次安装保留原数据库与管理员账号，下面的初始密码仅对全新数据库有效，请使用原有管理员账号登录。'))}</div>`
     : '';
   $('resultBox').innerHTML = `
-    <div class="alert ok" style="margin-top:16px">安装完成，请保存以下信息</div>
+    <div class="alert ok" style="margin-top:16px">${h(t('安装完成，请保存以下信息'))}</div>
     ${dbWarn}
     <div class="result-grid">
-      <div class="result-item"><span class="label">访问地址</span><span class="value"><a href="${h(result.url)}" target="_blank" rel="noopener">${h(result.url)}</a></span></div>
-      <div class="result-item"><span class="label">管理员</span><span class="value">${h(result.adminUsername)}</span></div>
-      <div class="result-item"><span class="label">初始密码</span><span class="value">${h(result.adminPassword)}</span></div>
-      <div class="result-item"><span class="label">数据目录</span><span class="value">${h(result.dataRoot || '系统默认目录')}</span></div>
-      <div class="result-item"><span class="label">授权状态</span><span class="value">${actText}</span></div>
+      <div class="result-item"><span class="label">${h(t('访问地址'))}</span><span class="value"><a href="${h(result.url)}" target="_blank" rel="noopener">${h(result.url)}</a></span></div>
+      <div class="result-item"><span class="label">${h(t('管理员'))}</span><span class="value">${h(result.adminUsername)}</span></div>
+      <div class="result-item"><span class="label">${h(t('初始密码'))}</span><span class="value">${h(result.adminPassword)}</span></div>
+      <div class="result-item"><span class="label">${h(t('数据目录'))}</span><span class="value">${h(result.dataRoot || t('系统默认目录'))}</span></div>
+      <div class="result-item"><span class="label">${h(t('授权状态'))}</span><span class="value">${actText}</span></div>
     </div>`;
   $('installActions').hidden = false;
   $('openSite').href = result.url;
   document.querySelectorAll('.step-chip').forEach((chip) => chip.classList.add('done'));
+  translateStatic();
 }
 
+// 初始化语言选择器与静态文案
+(function initLanguage() {
+  const select = $('langSelect');
+  if (select) select.value = LANG;
+  document.documentElement.lang = LANG === 'en-US' ? 'en' : 'zh-CN';
+  translateStatic();
+})();
 recheck();
 </script>
 </body>

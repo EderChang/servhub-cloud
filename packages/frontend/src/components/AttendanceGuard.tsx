@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
+import { useI18n } from '../i18n';
 import { Avatar, Button, Spin, Typography, message, theme } from 'antd';
 import { ClockCircleOutlined, LoginOutlined, UserOutlined } from '@ant-design/icons';
 import { useLocation } from 'react-router-dom';
@@ -30,6 +31,7 @@ function describeTarget(target: EventTarget | null) {
 }
 
 export default function AttendanceGuard() {
+  const { t } = useI18n();
   const location = useLocation();
   const { token } = theme.useToken();
   const user = useAuthStore((state) => state.user);
@@ -148,7 +150,7 @@ export default function AttendanceGuard() {
       setLoadError(false);
       lastActivitySentAt.current = Date.now();
       window.dispatchEvent(new CustomEvent('hrms-attendance-changed'));
-      message.success('签到成功，可以继续使用系统');
+      message.success(t('签到成功，可以继续使用系统'));
     } finally {
       setCheckingIn(false);
     }
@@ -161,21 +163,21 @@ export default function AttendanceGuard() {
   const isAutomaticCheckout =
     lastReason === 'inactivity_timeout' || lastReason === 'heartbeat_timeout';
   const title = loading
-    ? '正在验证签到状态'
+    ? t('正在验证签到状态')
     : loadError
-      ? '无法验证签到状态'
+      ? t('无法验证签到状态')
       : isAutomaticCheckout
-        ? '已自动签退'
+        ? t('已自动签退')
         : lastReason === 'manual'
-          ? '当前已签退'
-          : '请先签到';
+          ? t('当前已签退')
+          : t('请先签到');
   const description = loadError
-    ? '暂时无法连接考勤服务。请检查网络后重试，验证成功前系统将保持锁定。'
+    ? t('暂时无法连接考勤服务。请检查网络后重试，验证成功前系统将保持锁定。')
     : lastReason === 'inactivity_timeout'
-      ? `页面连续 ${current?.inactivityMinutes ?? 0} 分钟没有操作，系统已自动签退。`
+      ? t('页面连续 {minutes} 分钟没有操作，系统已自动签退。', { minutes: current?.inactivityMinutes ?? 0 })
       : lastReason === 'heartbeat_timeout'
-        ? '考勤心跳超时，系统已自动签退。'
-        : '当前账号尚未签到，签到后才可以继续使用系统功能。';
+        ? t('考勤心跳超时，系统已自动签退。')
+        : t('当前账号尚未签到，签到后才可以继续使用系统功能。');
 
   return (
     <div
@@ -218,7 +220,7 @@ export default function AttendanceGuard() {
             size={52}
             src={resolveAvatar(user) ?? undefined}
             icon={<UserOutlined />}
-            alt={user?.username ? `${user.username} 的头像` : '员工头像'}
+            alt={user?.username ? `${user.username} ${t('的头像')}` : t('员工头像')}
             style={{
               color: token.colorTextSecondary,
               background: token.colorFillSecondary,
@@ -248,7 +250,7 @@ export default function AttendanceGuard() {
           <span>{dayjs().format('YYYY-MM-DD HH:mm')}</span>
         </div>
         {loading ? (
-          <Spin tip="正在检查考勤状态..."><span /></Spin>
+          <Spin tip={t('正在检查考勤状态...')}><span /></Spin>
         ) : loadError ? (
           <Button
             type="primary"
@@ -259,7 +261,7 @@ export default function AttendanceGuard() {
               void loadStatus();
             }}
           >
-            重新验证
+            {t('重新验证')}
           </Button>
         ) : (
           <Button
@@ -270,7 +272,7 @@ export default function AttendanceGuard() {
             loading={checkingIn}
             onClick={() => void handleCheckIn()}
           >
-            {isAutomaticCheckout || lastReason === 'manual' ? '重新签入' : '签到进入系统'}
+            {isAutomaticCheckout || lastReason === 'manual' ? t('重新签入') : t('签到进入系统')}
           </Button>
         )}
       </div>

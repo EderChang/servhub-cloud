@@ -1,5 +1,6 @@
 import { Component, type ErrorInfo, type ReactNode } from 'react';
 import { Alert, Result, Button, Typography } from 'antd';
+import { translate } from '../i18n';
 
 const { Text, Paragraph } = Typography;
 
@@ -46,19 +47,19 @@ export default class ErrorBoundary extends Component<Props, State> {
 
   render() {
     if (this.state.hasError) {
-      const message = this.state.error?.message ?? '未知错误';
+      const message = this.state.error?.message ?? translate('未知错误');
       const hint = decodeReactError(message);
       return (
         <Result
           status="error"
-          title="页面渲染出错"
+          title={translate('页面渲染出错')}
           subTitle={message}
           extra={[
             <Button key="reload" type="primary" onClick={() => window.location.reload()}>
-              刷新页面
+              {translate('刷新页面')}
             </Button>,
             <Button key="reset" onClick={() => this.setState({ hasError: false, error: null })}>
-              重试
+              {translate('重试')}
             </Button>,
           ]}
         >
@@ -67,12 +68,12 @@ export default class ErrorBoundary extends Component<Props, State> {
               type="warning"
               showIcon
               style={{ textAlign: 'left', marginTop: 8 }}
-              message="可能的原因"
+              message={translate('可能的原因')}
               description={hint}
             />
           )}
           <Paragraph type="secondary" style={{ marginTop: 12, fontSize: 12, textAlign: 'left' }}>
-            请把上面的完整错误信息截图发给管理员/助手，可直接定位问题。
+            {translate('请把上面的完整错误信息截图发给管理员/助手，可直接定位问题。')}
           </Paragraph>
           <Text type="secondary" style={{ fontSize: 12 }}>
             {new Date().toLocaleString('zh-CN')}
