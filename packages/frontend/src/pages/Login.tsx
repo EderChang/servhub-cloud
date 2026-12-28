@@ -63,7 +63,7 @@ export default function Login() {
       .finally(() => setBrandingReady(true));
   }, []);
 
-  const subtitle = branding.loginSubtitle || t('一站式项目管理与团队协作平台');
+  const subtitle = branding.loginSubtitle ? t(branding.loginSubtitle) : t('一站式项目管理与团队协作平台');
   const buttonText = branding.loginButtonText && branding.loginButtonText !== '登录' ? branding.loginButtonText : t('登录');
   const backgroundSource = withBase(branding.loginBackgroundUrl || '');
   const resourcesReady = documentReady && fontsReady && brandingReady && logoReady && backgroundReady;
@@ -352,7 +352,13 @@ export default function Login() {
             type="info"
             showIcon
             message={t('演示账号')}
-            description={<span style={{ whiteSpace: 'pre-wrap' }}>{branding.loginDemoHint}</span>}
+            description={
+              <span style={{ whiteSpace: 'pre-wrap' }}>
+                {locale === 'en-US'
+                  ? branding.loginDemoHint.replace(/用户名：/g, 'Username: ').replace(/密码：/g, 'Password: ')
+                  : branding.loginDemoHint}
+              </span>
+            }
             style={{ marginBottom: 18 }}
           />
         )}
@@ -442,7 +448,7 @@ export default function Login() {
   );
 
   const defaultCopyright = `© ${new Date().getFullYear()} ${branding.brandTitle || 'ServHub'}. ${t('保留所有权利。')}`;
-  const copyrightText = branding.copyright || defaultCopyright;
+  const copyrightText = (branding.copyright || defaultCopyright).replace(/保留所有权利。/g, t('保留所有权利。'));
 
   return (
     <>

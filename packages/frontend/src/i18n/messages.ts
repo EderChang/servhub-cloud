@@ -133,7 +133,7 @@ const en: Record<string, string> = {
   '请输入密码': 'Please enter your password',
   '用户名或密码错误': 'Incorrect username or password',
   '登录失败，请检查用户名和密码': 'Sign-in failed. Please check your username and password.',
-  '我已阅读并同意': 'I have read and agree to',
+  '我已阅读并同意': 'I have read and agree to ',
   '《用户使用协议》《隐私政策》《版权声明》': 'User Agreement, Privacy Policy & Copyright Statement',
   '用户使用协议': 'User Agreement',
   '隐私政策': 'Privacy Policy',

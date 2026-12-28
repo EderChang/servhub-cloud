@@ -305,7 +305,7 @@ const I18N = {
   '带域名的填 https 地址；没有域名就用服务器 IP': 'Use an https URL if you have a domain; otherwise use the server IP',
   '网站端口': 'Site Port',
   '嵌入代理端口': 'Embed Proxy Port',
-  'iframe 嵌入第三方页面对应使用，一般不用改': 'Used for embedding third-party pages via iframe; usually leave unchanged',
+  'iframe 嵌入第三方页面时使用，一般不用改': 'Used for embedding third-party pages via iframe; usually leave unchanged',
   '数据位置': 'Data Location',
   '附件等文件保存在哪里。选独立磁盘可以避免占满系统盘': 'Where uploaded files and attachments are stored. Choose a separate disk to avoid filling the system disk.',
   '数据目录': 'Data Directory',
@@ -423,11 +423,12 @@ function translateStatic() {
       const current = el.getAttribute(attr) || '';
       if (store[attr] === undefined && !hasZh(current)) return;
       if (store[attr] === undefined) store[attr] = current;
+      const original = store[attr];
       if (LANG === 'en-US') {
-        const mapped = Object.prototype.hasOwnProperty.call(I18N, current) ? I18N[current] : null;
-        el.setAttribute(attr, mapped != null ? mapped : store[attr]);
+        const mapped = Object.prototype.hasOwnProperty.call(I18N, original) ? I18N[original] : null;
+        el.setAttribute(attr, mapped != null ? mapped : original);
       } else {
-        el.setAttribute(attr, store[attr]);
+        el.setAttribute(attr, original);
       }
     });
   });
