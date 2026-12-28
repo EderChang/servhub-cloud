@@ -94,10 +94,8 @@ function loadDictionary(): Promise<RuntimeDictionary> {
   return dictionaryPromise;
 }
 
-function lookupTranslation(raw: string): string | null {
+function lookupByText(norm: string): string | null {
   if (!dictionary) return null;
-  const norm = raw.replace(/\s+/g, ' ').trim();
-  if (!norm || !ZH_RE.test(norm)) return null;
   const exact = dictionary.exact[norm];
   if (exact) return exact;
   const candidates = [
@@ -112,6 +110,22 @@ function lookupTranslation(raw: string): string | null {
       out = out.replace(new RegExp(`\\{${i - 1}\\}`, 'g'), m[i].trim());
     }
     return out;
+  }
+  return null;
+}
+
+function lookupTranslation(raw: string): string | null {
+  if (!dictionary) return null;
+  const norm = raw.replace(/\s+/g, ' ').trim();
+  if (!norm || !ZH_RE.test(norm)) return null;
+  const direct = lookupByText(norm);
+  if (direct) return direct;
+  // Ant Design 会在两个汉字按钮文字之间自动插入空格（如「关 闭」），
+  // 去掉汉字之间的空格后再查一次词典。
+  if (/[\u4e00-\u9fff]\s+[\u4e00-\u9fff]/.test(norm)) {
+    const compact = norm.replace(/([\u4e00-\u9fff])\s+(?=[\u4e00-\u9fff])/g, '$1');
+    const mapped = lookupByText(compact);
+    if (mapped) return mapped;
   }
   return null;
 }
