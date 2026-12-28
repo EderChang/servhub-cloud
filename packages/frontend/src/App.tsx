@@ -11,6 +11,7 @@ import { ConfigProvider, Result, Spin } from 'antd';
 import zhCN from 'antd/locale/zh_CN';
 import enUS from 'antd/locale/en_US';
 import { translate, useI18n } from './i18n';
+import RuntimeTranslator from './i18n/RuntimeTranslator';
 import { useAuthStore } from './stores/auth';
 import { licenseApi } from './api';
 import { iframePermissionKey } from './permissions/catalog';
@@ -276,6 +277,7 @@ export default function App() {
       locale={locale === 'en-US' ? enUS : zhCN}
       getPopupContainer={getServhubPopupContainer}
     >
+      <RuntimeTranslator />
       <ProjectProvider><BrowserRouter basename={import.meta.env.BASE_URL.replace(/\/$/, '') || undefined} future={{ v7_startTransition: true, v7_relativeSplatPath: true }}>
         <ErrorBoundary>
         <Suspense fallback={<div style={{ textAlign: 'center', padding: '80px 0' }}><Spin size="large" /></div>}>
