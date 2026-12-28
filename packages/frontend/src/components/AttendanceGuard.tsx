@@ -39,18 +39,32 @@ export default function AttendanceGuard() {
   const [checkingIn, setCheckingIn] = useState(false);
   const lastActivitySentAt = useRef(0);
   const sending = useRef(false);
+  // 服务端已明确拒绝（改密/授权/权限等）时不要按“网络故障”锁屏，
+  // 否则改密弹窗会被考勤遮罩挡住，用户无法完成首次改密。
+  const [serverRejected, setServerRejected] = useState(false);
 
   const loadStatus = useCallback(async () => {
     if (!navigator.onLine) {
       setLoadError(true);
+      setServerRejected(false);
       setLoading(false);
       return;
     }
     try {
       setCurrent(await hrmsApi.getAttendanceCurrent());
       setLoadError(false);
-    } catch {
-      setLoadError(true);
+      setServerRejected(false);
+    } catch (error) {
+      // 只要拿到服务端响应（401/403/5xx 等），就不是网络不可达：
+      // 401 由全局拦截跳登录，403 由全局拦截跳到改密/激活页，此处不锁屏。
+      const status = (error as { response?: { status?: number } })?.response?.status;
+      if (typeof status === 'number') {
+        setServerRejected(true);
+        setLoadError(false);
+      } else {
+        setServerRejected(false);
+        setLoadError(true);
+      }
     } finally {
       setLoading(false);
     }
@@ -140,6 +154,7 @@ export default function AttendanceGuard() {
     }
   };
 
+  if (serverRejected) return null;
   if (current?.session) return null;
 
   const lastReason = current?.lastCheckoutReason;
