@@ -813,7 +813,7 @@ export default function DetailLayoutDesigner({
         }}
       >
         <Text type="secondary" style={{ fontSize: 12 }}>
-          画布为详情页实际排布效果：点击左侧字段添加，或拖拽字段到面板 / 单元格；点击画布元素后在右侧调整属性。
+          画布为{isDetailLayout ? '详情页' : '编辑页'}实际排布效果：点击左侧字段添加，或拖拽字段到面板 / 单元格；点击画布元素后在右侧调整属性。
         </Text>
         <Space size={8} wrap>
           <Text style={{ fontSize: 13 }}>右侧栏</Text>
@@ -1127,6 +1127,7 @@ export default function DetailLayoutDesigner({
                                   }}
                                 >
                                   <span
+                                    title={getSidebarFieldLabel(fieldName, fields)}
                                     style={{
                                       color: '#8c8c8c',
                                       width: 64,
@@ -1139,6 +1140,13 @@ export default function DetailLayoutDesigner({
                                     {getSidebarFieldLabel(fieldName, fields)}
                                   </span>
                                   <span
+                                    title={
+                                      fieldName === SIDEBAR_ACTIVITY_FIELD
+                                        ? '活动记录时间线（按记录动态自动生成）'
+                                        : isSidebarSystemField(fieldName)
+                                          ? '系统字段，展示记录的系统值'
+                                          : `实体字段 ${fieldName} 的字段值`
+                                    }
                                     style={{
                                       color:
                                         fieldName === SIDEBAR_ACTIVITY_FIELD ? '#8c8c8c' : '#333',
@@ -1148,7 +1156,7 @@ export default function DetailLayoutDesigner({
                                     }}
                                   >
                                     {fieldName === SIDEBAR_ACTIVITY_FIELD
-                                      ? '时间线（按记录动态自动生成）'
+                                      ? '活动时间线（自动生成）'
                                       : isSidebarSystemField(fieldName)
                                         ? '系统值'
                                         : `字段值（${fieldName}）`}

@@ -441,7 +441,7 @@ export default function TicketDetail() {
   
   // 侧边栏配置（分组可在实体管理 → 布局设计中编辑）
   const sidebarConfig = resolveSidebarConfig(detailLayout?.sidebar);
-  const showSidebar = sidebarConfig.enabled;
+  const showSidebar = sidebarConfig.enabled && sidebarConfig.groups.length > 0;
   const sidebarWidth = sidebarConfig.width;
   
   const systemFieldLabels = {

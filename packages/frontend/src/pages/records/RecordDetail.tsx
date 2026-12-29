@@ -274,7 +274,7 @@ export default function RecordDetail() {
   const detailLayout = getDefaultLayout(entity?.layouts, 'detail');
   const detailPanels = getLayoutPanels(detailLayout);
   const sidebarConfig = resolveSidebarConfig(detailLayout?.sidebar);
-  const showSidebar = sidebarConfig.enabled;
+  const showSidebar = sidebarConfig.enabled && sidebarConfig.groups.length > 0;
   const sidebarWidth = sidebarConfig.width;
   const systemFieldLabels = {
     name: '名称',

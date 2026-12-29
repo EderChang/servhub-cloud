@@ -1026,7 +1026,7 @@ const currentLayouts = useMemo(
 
     const panels = Array.isArray(layout.panels) ? layout.panels : [];
     const resolvedSidebar = resolveSidebarConfig(layout.sidebar);
-    const showSidebar = resolvedSidebar.enabled;
+    const showSidebar = resolvedSidebar.enabled && resolvedSidebar.groups.length > 0;
 
     const mainPreview = (
       <div style={{ display: 'flex', flexDirection: 'column', gap: 12 }}>
