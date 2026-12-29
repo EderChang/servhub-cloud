@@ -5,6 +5,7 @@ import { Checkbox,
   Input,
   InputNumber,
   Switch, } from 'antd';
+import { Link } from 'react-router-dom';
 import type { FieldDef } from '@shared/types';
 import dayjs from 'dayjs';
 import { useEffect, useMemo, useRef, type ClipboardEvent as ReactClipboardEvent } from 'react';
@@ -377,7 +378,18 @@ export function FieldValue({
     }
     case 'link': {
       const opt = linkOptions?.find((o) => o.value === value);
-      return <span>{opt?.label ?? String(value)}</span>;
+      const label = opt?.label ?? String(value);
+      const linkEntity = field.options?.linkEntity;
+      if (!linkEntity) return <span>{label}</span>;
+      // 关联字段直接做成可点击的超链接，点开就是被关联记录的详情
+      return (
+        <Link
+          to={`/record/${encodeURIComponent(linkEntity)}/${encodeURIComponent(String(value))}`}
+          style={{ color: '#0085d0' }}
+        >
+          {label}
+        </Link>
+      );
     }
     case 'currency': {
       const num = Number(value);

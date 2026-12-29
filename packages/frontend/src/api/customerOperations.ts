@@ -253,6 +253,7 @@ export interface WorkspaceOverview {
     id: string;
     projectId: string;
     projectName: string;
+    projectCode?: string;
     name: string;
     dueDate?: string | null;
     progress: number;

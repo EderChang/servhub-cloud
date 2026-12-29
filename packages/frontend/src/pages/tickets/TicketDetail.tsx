@@ -17,7 +17,6 @@ import { Alert,
   Space,
   Spin,
   Tag,
-  Timeline,
   Tooltip,
   message, } from 'antd';
 import {
@@ -45,12 +44,14 @@ import {
 import { useAuthStore } from '../../stores/auth';
 import { FieldValue } from '../../components/DynamicField';
 import AttachmentPanel, { AttachmentThumbnail } from '../../components/AttachmentPanel';
+import ActivityTimeline from '../../components/ActivityTimeline';
 import {
   getDefaultLayout,
   getLayoutPanels,
   LayoutDetailRenderer,
 } from '../../components/LayoutFormRenderer';
 import { isFieldVisible } from '../../utils/fieldVisibility';
+import { collectLinkIds, formatLinkValue, loadLinkOptions } from '../../utils/linkOptions';
 import { extractClipboardImageFiles } from '../../utils/clipboardFiles';
 import {
   TICKET_DETAIL_BLOCK_LABELS,
@@ -119,6 +120,9 @@ export default function TicketDetail() {
   const [reminding, setReminding] = useState(false);
   const [savingStatus, setSavingStatus] = useState(false);
   const [knowledgeOpen, setKnowledgeOpen] = useState(false);
+  const [linkOptionsByEntity, setLinkOptionsByEntity] = useState<
+    Record<string, Array<{ label: string; value: string }>>
+  >({});
   
   const load = useCallback(async () => {
     if (!id) return;
@@ -154,6 +158,20 @@ export default function TicketDetail() {
       setMaxDynamicImageSizeMb(config.maxSizeMb);
     });
   }, []);
+
+  // 关联字段只存目标记录 id，需要把 id 换成名称后再展示，否则详情里会显示成一串乱码 id
+  useEffect(() => {
+    const fields = entity?.fields ?? [];
+    if (fields.length === 0) return undefined;
+    let cancelled = false;
+    const extraIds = collectLinkIds(fields, ticket ? [{ data: readData(ticket) }] : []);
+    void loadLinkOptions(fields, extraIds).then((map) => {
+      if (!cancelled) setLinkOptionsByEntity(map);
+    });
+    return () => {
+      cancelled = true;
+    };
+  }, [entity, ticket]);
 
   const loadTeamMembers = (teamId?: string, sourceTeams = teams) => {
     const team = sourceTeams.find((item) => item.id === teamId);
@@ -224,6 +242,8 @@ export default function TicketDetail() {
     const data = readData(ticket);
     const allFields = entity?.fields ?? [];
     const fieldMap = new Map(allFields.map((f) => [f.name, f]));
+    // 关联字段库里只存目标记录 id，复制成文本前先把名称查出来，否则会复制出一串 cuid
+    const copyLinkMap = await loadLinkOptions(allFields, collectLinkIds(allFields, [ticket]));
 
     let text = '';
     if (copyTemplate?.enabled && copyTemplate.template) {
@@ -236,6 +256,7 @@ export default function TicketDetail() {
           const arr = Array.isArray(value) ? value : [value];
           return arr.map((v) => opts.find((o) => o.value === v)?.label ?? v).join(', ');
         }
+        if (field && field.type === 'link') return formatLinkValue(field, value, copyLinkMap);
         return String(value);
       });
     } else {
@@ -248,11 +269,15 @@ export default function TicketDetail() {
           if (!field) return null;
           const value = data[fieldName];
           if (value === null || value === undefined || value === '') return null;
+          // 空数组（如未选标签）不应输出一行只有字段名的空值
+          if (Array.isArray(value) && value.length === 0) return null;
           let displayValue = String(value);
           if (field.type === 'enum' || field.type === 'multiEnum') {
             const opts = field.options?.enumOptions ?? [];
             const arr = Array.isArray(value) ? value : [value];
             displayValue = arr.map((v) => opts.find((o) => o.value === v)?.label ?? v).join(', ');
+          } else if (field.type === 'link') {
+            displayValue = formatLinkValue(field, value, copyLinkMap);
           }
           return `${field.label}: ${displayValue}`;
         })
@@ -500,24 +525,9 @@ export default function TicketDetail() {
     ),
   };
 
-  const renderSidebarActivity = () =>
-    activities.length === 0 ? (
-      <Empty image={Empty.PRESENTED_IMAGE_SIMPLE} description="暂无活动" />
-    ) : (
-      <Timeline
-        items={activities.map((act) => ({
-          color: 'blue',
-          children: (
-            <div>
-              <div>{act.description}</div>
-              <div style={{ fontSize: 12, color: '#999' }}>
-                {fullName(act.user)} · {fromNow(act.createdAt)}
-              </div>
-            </div>
-          ),
-        }))}
-      />
-    );
+  const renderSidebarActivity = () => (
+    <ActivityTimeline activities={activities} entity={entity} emptyText="暂无活动" />
+  );
 
 
   const renderActivityFeed = () => (
@@ -735,6 +745,7 @@ export default function TicketDetail() {
               data={data}
               systemValues={systemValues}
               systemFieldLabels={systemFieldLabels}
+              linkOptionsByEntity={linkOptionsByEntity}
               mailContext={entity ? { entity, recordId: ticket.id, recordName: ticket.name, data } : undefined}
               renderCellValue={(cell) => {
                 if (cell.field === TICKET_DETAIL_BLOCKS.attachments) {
@@ -754,7 +765,16 @@ export default function TicketDetail() {
                 <Descriptions column={1} size="small">
                   {fields.map((field) => (
                     <Descriptions.Item key={field.id} label={field.label}>
-                      <FieldValue field={field} value={data[field.name]} mailContext={entity ? { entity, recordId: ticket.id, recordName: ticket.name, data } : undefined} />
+                      <FieldValue
+                        field={field}
+                        value={data[field.name]}
+                        linkOptions={
+                          field.options?.linkEntity
+                            ? linkOptionsByEntity[field.options.linkEntity]
+                            : undefined
+                        }
+                        mailContext={entity ? { entity, recordId: ticket.id, recordName: ticket.name, data } : undefined}
+                      />
                     </Descriptions.Item>
                   ))}
                 </Descriptions>

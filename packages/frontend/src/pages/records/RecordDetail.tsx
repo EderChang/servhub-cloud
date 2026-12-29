@@ -15,7 +15,6 @@ import { Avatar,
   Space,
   Spin,
   Tag,
-  Timeline,
   Tooltip,
   message, } from 'antd';
 import {
@@ -40,6 +39,7 @@ import {
 import { useAuthStore } from '../../stores/auth';
 import { FieldValue } from '../../components/DynamicField';
 import AttachmentPanel from '../../components/AttachmentPanel';
+import ActivityTimeline from '../../components/ActivityTimeline';
 import {
   getDefaultLayout,
   getLayoutPanels,
@@ -66,6 +66,27 @@ interface Assignee {
 
 function readData(record: DynamicRecord): Record<string, unknown> {
   return record.data ?? {};
+}
+
+/** 活动按天分组用的日期键（本地时区 YYYY-MM-DD） */
+function activityDayKey(value: string): string {
+  const date = new Date(value);
+  if (Number.isNaN(date.getTime())) return String(value).slice(0, 10);
+  return `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, '0')}-${String(
+    date.getDate(),
+  ).padStart(2, '0')}`;
+}
+
+/** 活动日期标题：今天 / 昨天 / 月日（跨年补年份） */
+function activityDayLabel(key: string): string {
+  const [year, month, day] = key.split('-');
+  const monthDay = `${Number(month)}月${Number(day)}日`;
+  const today = activityDayKey(new Date().toISOString());
+  if (key === today) return `今天 · ${monthDay}`;
+  const yesterdayDate = new Date();
+  yesterdayDate.setDate(yesterdayDate.getDate() - 1);
+  if (key === activityDayKey(yesterdayDate.toISOString())) return `昨天 · ${monthDay}`;
+  return Number(year) === new Date().getFullYear() ? monthDay : `${year}年${monthDay}`;
 }
 
 export default function RecordDetail() {
@@ -324,76 +345,10 @@ export default function RecordDetail() {
     ),
   };
 
-  const renderSidebarActivity = () =>
-    activities.length === 0 ? (
-      <Empty image={Empty.PRESENTED_IMAGE_SIMPLE} description="暂无活动" />
-    ) : (
-      <Timeline
-        items={activities.map((act) => {
-          const data = act.data as unknown as {
-            changes?: Record<string, { from: unknown; to: unknown }>;
-            batch?: boolean;
-          } | null;
-          const changes = data?.changes;
-          const fieldLabel = (name: string) =>
-            entity?.fields?.find((f) => f.name === name)?.label || name;
-          const renderValue = (fieldName: string, v: unknown) => {
-            if (v === null || v === undefined || v === '') return '-';
-            const f = entity?.fields?.find((x) => x.name === fieldName);
-            if ((f?.type === 'enum' || f?.type === 'multiEnum') && f.options?.enumOptions) {
-              const arr = Array.isArray(v) ? v : [v];
-              return arr
-                .map((x) => f.options!.enumOptions!.find((o) => o.value === x)?.label ?? x)
-                .join(', ');
-            }
-            if (f?.type === 'bool') return v ? '是' : '否';
-            return String(v);
-          };
-          return {
-            color: act.type === 'delete' ? 'red' : act.type === 'create' ? 'green' : 'blue',
-            children: (
-              <div>
-                <div>
-                  {act.description}
-                  {data?.batch ? (
-                    <Tag color="orange" style={{ marginLeft: 8 }}>
-                      批量操作
-                    </Tag>
-                  ) : null}
-                </div>
-                {changes && Object.keys(changes).length > 0 && (
-                  <div
-                    style={{
-                      marginTop: 6,
-                      fontSize: 13,
-                      background: 'var(--servhub-fill-soft)',
-                      padding: '8px 12px',
-                      borderRadius: 6,
-                    }}
-                  >
-                    {Object.entries(changes).map(([field, change]) => (
-                      <div key={field} style={{ lineHeight: '22px' }}>
-                        <strong>{fieldLabel(field)}：</strong>
-                        <span style={{ color: '#999', textDecoration: 'line-through' }}>
-                          {renderValue(field, change.from)}
-                        </span>
-                        {' → '}
-                        <span style={{ color: '#0085d0' }}>
-                          {renderValue(field, change.to)}
-                        </span>
-                      </div>
-                    ))}
-                  </div>
-                )}
-                <div style={{ fontSize: 12, color: '#999', marginTop: 4 }}>
-                  {fullName(act.user)} · {fromNow(act.createdAt)}
-                </div>
-              </div>
-            ),
-          };
-        })}
-      />
-    );
+  const renderSidebarActivity = () => (
+    <ActivityTimeline activities={activities} entity={entity} emptyText="暂无活动" />
+  );
+
 
   return (
     <div>

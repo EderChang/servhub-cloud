@@ -529,7 +529,8 @@ export default function RecordList() {
           ) : (
             <span>{value == null ? '-' : String(value)}</span>
           );
-          return column.isLink ? (
+          // 关联字段本身已是可点击链接（指向被关联记录），不能再套一层指向本记录的链接
+          return column.isLink && field?.type !== 'link' ? (
             <Link to={`/record/${entityName}/${record.id}`}>{content}</Link>
           ) : (
             content

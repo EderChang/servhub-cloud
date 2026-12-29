@@ -4,6 +4,7 @@ import type { AuthUser } from '@shared/types';
 import { request } from '../api/client';
 import type { SessionSecuritySettings, TwoFactorChallengePayload } from '../api';
 import { clearTenantScopedCaches, setCurrentTenantId } from '../utils/tenantStorage';
+import { adoptSessionFromPeers, broadcastLogout, broadcastSessionUpdate } from '../utils/tabSession';
 
 interface SessionPayload {
   accessToken: string;
@@ -38,6 +39,8 @@ function persistSession(
     loading: false,
     sessionPolicy: data.sessionPolicy,
   });
+  // 让同浏览器其他已打开的标签页复用这次登录，避免重复登录被当成新设备
+  broadcastSessionUpdate();
 }
 
 interface AuthState {
@@ -141,7 +144,12 @@ export const useAuthStore = create<AuthState>((set, get) => ({
   },
 
   init: async () => {
-    const token = sessionStorage.getItem('accessToken');
+    let token = sessionStorage.getItem('accessToken');
+    // 新标签页：先向同源的其他标签页借会话，借到就直接登录，不再走一次登录（否则会被当成新设备）
+    if (!token) {
+      const adopted = await adoptSessionFromPeers();
+      token = adopted ? sessionStorage.getItem('accessToken') : null;
+    }
     const userStr = sessionStorage.getItem('user');
     if (!token) {
       set({ loading: false, isAuthenticated: false, user: null, sessionPolicy: null });
@@ -265,6 +273,8 @@ export const useAuthStore = create<AuthState>((set, get) => ({
     sessionStorage.removeItem('sessionExpiresAt');
     sessionStorage.removeItem('tenantId');
     set({ user: null, isAuthenticated: false, sessionPolicy: null });
+    // 同一浏览器的其他标签页一起退出
+    broadcastLogout();
   },
 
   switchTenant: (tenantId: string) => {

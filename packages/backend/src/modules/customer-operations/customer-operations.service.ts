@@ -1783,6 +1783,7 @@ export class CustomerOperationsService implements OnModuleInit {
         id: item.id,
         projectId: item.projectId,
         projectName: projectNameMap.get(item.projectId)?.name || '',
+        projectCode: projectNameMap.get(item.projectId)?.code || '',
         name: item.name,
         dueDate: item.dueDate,
         progress: item.progress,

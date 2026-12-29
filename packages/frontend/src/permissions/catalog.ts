@@ -67,6 +67,7 @@ export const SYSTEM_PERMISSION_RESOURCES: PermissionResource[] = [
   { key: 'ApiUser', label: 'API 用户', group: '系统管理', description: '维护外部 API 账号及访问范围', actions: MANAGE },
   { key: 'Setting', label: '系统设置', group: '系统管理', description: '维护导航、附件、提醒和其他系统设置', actions: ['read', 'update'] },
   { key: 'Approval', label: '审批中心', group: '工作协作', description: '发起、查看和处理分级审批申请与流程', actions: ['create', 'read', 'update', 'delete'], usesDataScope: true },
+  { key: 'LiveChat', label: '在线接待', group: '工作协作', description: '查看客户咨询会话、接入接待与回复，维护快捷回复和咨询窗口设置', actions: ['create', 'read', 'update', 'delete'] },
   { key: 'KnowledgeBase', label: '知识库', group: '工作协作', description: '创建和维护知识库文档与文件夹结构', actions: ['create', 'read', 'update', 'delete'], usesDataScope: true },
   { key: 'Training', label: '培训学院管理', group: '工作协作', description: '管理培训课程、题库、试卷与学习者数据', actions: MANAGE },
   { key: 'GuideFlow', label: '流程编排', group: '工作协作', description: '配置并下发标准工作流程，查看执行情况', actions: MANAGE },

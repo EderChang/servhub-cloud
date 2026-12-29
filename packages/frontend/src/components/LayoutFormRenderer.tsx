@@ -205,6 +205,8 @@ interface LayoutDetailRendererProps {
   systemValues?: Record<string, unknown>;
   systemFieldLabels?: Record<string, string>;
   mailContext?: MailFieldContext;
+  /** 关联字段的可选项：值只存目标记录 id，渲染时需换成名称 */
+  linkOptionsByEntity?: Record<string, Array<{ label: string; value: string }>>;
   renderFieldValue?: (field: FieldDef, value: unknown) => ReactNode | undefined;
   renderCellValue?: (
     cell: LayoutCell,
@@ -220,6 +222,7 @@ export function LayoutDetailRenderer({
   systemValues = {},
   systemFieldLabels = {},
   mailContext,
+  linkOptionsByEntity,
   renderFieldValue,
   renderCellValue,
 }: LayoutDetailRendererProps) {
@@ -251,7 +254,14 @@ export function LayoutDetailRenderer({
           {customValue !== undefined
             ? customValue
             : field
-              ? <FieldValue field={field} value={value} mailContext={mailContext} />
+              ? <FieldValue
+                  field={field}
+                  value={value}
+                  linkOptions={
+                    field.options?.linkEntity ? linkOptionsByEntity?.[field.options.linkEntity] : undefined
+                  }
+                  mailContext={mailContext}
+                />
               : String(value ?? '-')}
         </div>
       </div>

@@ -26,6 +26,7 @@ import {
   type ListColumn,
 } from '../../api';
 import { FieldValue } from '../../components/DynamicField';
+import { collectLinkIds, formatLinkValue, loadLinkOptions } from '../../utils/linkOptions';
 import { useAuthStore } from '../../stores/auth';
 import {
   PRIORITY_COLORS,
@@ -130,6 +131,9 @@ export default function TicketList() {
   const [duplicatingId, setDuplicatingId] = useState<string | null>(null); // 保留用于可能的后续扩展
   const [editingStatusId, setEditingStatusId] = useState<string | null>(null);
   const [savingStatusId, setSavingStatusId] = useState<string | null>(null);
+  const [linkOptionsByEntity, setLinkOptionsByEntity] = useState<
+    Record<string, Array<{ label: string; value: string }>>
+  >({});
   const statusEditRef = useRef<HTMLDivElement | null>(null);
   const listRequestIdRef = useRef(0);
 
@@ -139,6 +143,20 @@ export default function TicketList() {
       .then(setEntity)
       .catch(() => setEntity(null));
   }, []);
+
+  // 关联字段只存 id，列表里要换成名称，否则客户等字段会直接显示一串 cuid
+  useEffect(() => {
+    const fields = entity?.fields ?? [];
+    if (fields.length === 0) return undefined;
+    let cancelled = false;
+    const extraIds = collectLinkIds(fields, items);
+    void loadLinkOptions(fields, extraIds).then((map) => {
+      if (!cancelled) setLinkOptionsByEntity(map);
+    });
+    return () => {
+      cancelled = true;
+    };
+  }, [entity, items]);
 
   const load = useCallback(async () => {
     const requestId = ++listRequestIdRef.current;
@@ -213,6 +231,8 @@ export default function TicketList() {
     const data = readData(record);
     const allFields = entity?.fields ?? [];
     const fieldMap = new Map(allFields.map((f) => [f.name, f]));
+    // 关联字段库里只存目标记录 id，复制成文本前先把名称查出来，否则会复制出一串 cuid
+    const copyLinkMap = await loadLinkOptions(allFields, collectLinkIds(allFields, [record]));
 
     let text = '';
     if (copyTemplate?.enabled && copyTemplate.template) {
@@ -226,6 +246,7 @@ export default function TicketList() {
           const arr = Array.isArray(value) ? value : [value];
           return arr.map((v) => opts.find((o) => o.value === v)?.label ?? v).join(', ');
         }
+        if (field && field.type === 'link') return formatLinkValue(field, value, copyLinkMap);
         return String(value);
       });
     } else {
@@ -239,11 +260,15 @@ export default function TicketList() {
           if (!field) return null;
           const value = data[fieldName];
           if (value === null || value === undefined || value === '') return null;
+          // 空数组（如未选标签）不应输出一行只有字段名的空值
+          if (Array.isArray(value) && value.length === 0) return null;
           let displayValue = String(value);
           if (field.type === 'enum' || field.type === 'multiEnum') {
             const opts = field.options?.enumOptions ?? [];
             const arr = Array.isArray(value) ? value : [value];
             displayValue = arr.map((v) => opts.find((o) => o.value === v)?.label ?? v).join(', ');
+          } else if (field.type === 'link') {
+            displayValue = formatLinkValue(field, value, copyLinkMap);
           }
           return `${field.label}: ${displayValue}`;
         })
@@ -475,12 +500,16 @@ export default function TicketList() {
             <FieldValue
               field={field}
               value={value}
+              linkOptions={
+                field.options?.linkEntity ? linkOptionsByEntity[field.options.linkEntity] : undefined
+              }
               mailContext={entity ? { entity, recordId: record.id, recordName: record.name, data: readData(record) } : undefined}
             />
           ) : (
             <span>{value == null ? '-' : String(value)}</span>
           );
-          return column.isLink ? (
+          // 关联字段自带链接（指向客户等被关联记录），不再套指向本工单的链接
+          return column.isLink && field?.type !== 'link' ? (
             <Link to={`/tickets/${record.id}`}>{content}</Link>
           ) : (
             content

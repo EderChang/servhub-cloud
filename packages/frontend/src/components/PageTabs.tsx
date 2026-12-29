@@ -97,6 +97,7 @@ export function normalizePath(pathname: string): string {
 export function pathToLabel(pathname: string): string {
   const segs = pathname.split('/').filter(Boolean);
   if (segs.length === 0) return '工作台';
+  if (segs[0] === 'livechat') return '在线接待';
   if (segs[0] === 'operations') {
     return OPERATIONS_LABELS[segs[1]] || '项目工作台';
   }

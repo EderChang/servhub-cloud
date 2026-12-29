@@ -41,6 +41,7 @@ import { PlatformModule } from './modules/platform/platform.module';
 import { StorageModule } from './modules/system/storage.module';
 import { TodoModule } from './modules/todos/todo.module';
 import { CallModule } from './modules/call/call.module';
+import { LivechatModule } from './modules/livechat/livechat.module';
 
 import { LicenseGuard } from './modules/license/license.guard';
 import { JwtAuthGuard } from './common/guards/jwt-auth.guard';
@@ -83,6 +84,7 @@ import { TenantMiddleware } from './common/tenant';
     StorageModule,
     TodoModule,
     CallModule,
+    LivechatModule,
     TicketsModule,
     SettingsModule,
     SeedsModule,

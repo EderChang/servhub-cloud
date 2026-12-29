@@ -55,6 +55,12 @@ import {
   FileProtectOutlined,
   SafetyCertificateOutlined,
   ProjectOutlined,
+  PushpinFilled,
+  PushpinOutlined,
+  ReloadOutlined,
+  ExportOutlined,
+  MinusOutlined,
+  CloseOutlined,
 } from '@ant-design/icons';
 import { useAuthStore } from '../stores/auth';
 import { useEntityStore } from '../stores/entity';
@@ -63,6 +69,7 @@ import { resolveAvatar } from '../utils/defaultAvatar';
 import { withBase } from '../utils/basePath';
 import {
   announcementsApi,
+  hrmsApi,
   settingsApi,
   type AnnouncementPendingItem,
   type IframePageSetting,
@@ -81,12 +88,16 @@ import { useThemeStore } from '../stores/theme';
 import HeaderAttendance from '../components/HeaderAttendance';
 import GlobalSearch, { flattenMenuFeatures } from '../components/GlobalSearch';
 import GuideLauncher, { openGuideAssistant } from '../components/GuideLauncher';
+import { livechatApi } from '../api/livechat';
 import AttendanceGuard from '../components/AttendanceGuard';
 import { iframePermissionKey } from '../permissions/catalog';
 
 const { Header, Sider, Content } = Layout;
 
 type MenuItem = Required<MenuProps>['items'][number];
+
+/** 在线接待固定窗口的三种形态 */
+type ConsoleMode = 'closed' | 'open' | 'ball';
 
 import { tenantKey } from '../utils/tenantStorage';
 import { LOCALE_OPTIONS, useI18n } from '../i18n';
@@ -166,6 +177,85 @@ export default function MainLayout() {
   const { mode, toggle: toggleTheme } = useThemeStore();
   const { token } = theme.useToken();
   const [helpOpen, setHelpOpen] = useState(false);
+  // 在线接待不再单独开关：登录且具备接待权限就自动在线，由后端 5 分钟活跃 TTL 兜底离线
+  const canServeLivechat = hasPermission('LiveChat', 'read');
+  const [onDuty, setOnDuty] = useState(false);
+  const consoleFrameRef = useRef<HTMLIFrameElement | null>(null);
+  useEffect(() => {
+    consoleFrameRef.current?.contentWindow?.postMessage(
+      { type: 'servhub:attendance-changed', onDuty },
+      '*',
+    );
+  }, [onDuty]);
+  useEffect(() => {
+    if (!isAuthenticated || !canServeLivechat) {
+      setOnDuty(false);
+      return undefined;
+    }
+    let cancelled = false;
+    const loadDuty = async () => {
+      try {
+        const current = await hrmsApi.getAttendanceCurrent();
+        if (cancelled) return;
+        setOnDuty(Boolean(current?.session) && current?.session?.status === 'online');
+      } catch {
+      }
+    };
+    void loadDuty();
+    const timer = window.setInterval(() => {
+      if (!document.hidden) void loadDuty();
+    }, 60_000);
+    const onAttendanceChanged = () => void loadDuty();
+    const onVisible = () => {
+      if (!document.hidden) void loadDuty();
+    };
+    window.addEventListener('hrms-attendance-changed', onAttendanceChanged);
+    document.addEventListener('visibilitychange', onVisible);
+    return () => {
+      cancelled = true;
+      window.clearInterval(timer);
+      window.removeEventListener('hrms-attendance-changed', onAttendanceChanged);
+      document.removeEventListener('visibilitychange', onVisible);
+    };
+  }, [isAuthenticated, canServeLivechat]);
+  useEffect(() => {
+    if (!isAuthenticated || !canServeLivechat) return undefined;
+    let stopped = false;
+    const beat = () => {
+      if (stopped || document.hidden) return;
+      void livechatApi.heartbeat({ online: onDuty }).catch(() => undefined);
+    };
+    beat();
+    const timer = window.setInterval(beat, 120_000);
+    const onVisible = () => {
+      if (!document.hidden) beat();
+    };
+    document.addEventListener('visibilitychange', onVisible);
+    return () => {
+      stopped = true;
+      window.clearInterval(timer);
+      document.removeEventListener('visibilitychange', onVisible);
+    };
+  }, [isAuthenticated, canServeLivechat, onDuty]);
+  // 在线接待固定窗口：closed = 关闭，open = 展开浮窗，ball = 最小化成悬浮球（右侧，避开右下角流程助手）
+  const [consoleMode, setConsoleMode] = useState<ConsoleMode>(() => {
+    try {
+      const saved = window.sessionStorage.getItem('servhub:livechat-console-mode');
+      return saved === 'open' || saved === 'ball' ? saved : 'closed';
+    } catch {
+      return 'closed';
+    }
+  });
+  const pinnedConsole = consoleMode !== 'closed';
+  const [pinnedConsoleKey, setPinnedConsoleKey] = useState(0);
+  const setConsoleModePersisted = useCallback((mode: ConsoleMode) => {
+    setConsoleMode(mode);
+    try {
+      window.sessionStorage.setItem('servhub:livechat-console-mode', mode);
+    } catch {
+      /* 隐私模式下写入失败不影响本次使用 */
+    }
+  }, []);
   const isAdmin = hasRole('admin');
   // 嵌入页（/iframe/*）使用更小的内容边距
   const isIframeRoute = location.pathname.startsWith('/iframe/');
@@ -367,7 +457,7 @@ export default function MainLayout() {
       out.push('group-hrms');
     }
     // 工作协作页面展开工作协作分组（流程中心、待办、审批、知识库、通知）
-    if (['guide', 'todos', 'approval', 'knowledge', 'announcements'].includes(segs[0])) {
+    if (['guide', 'todos', 'approval', 'livechat', 'knowledge', 'announcements'].includes(segs[0])) {
       out.push('group-collab');
     }
     // 效能分析页面展开效能分析分组
@@ -709,6 +799,7 @@ export default function MainLayout() {
       });
     }
     addCollabItem('/approval', '审批中心', 0, <AuditOutlined />, 'Approval');
+    // 在线接待：入口在页眉（流程助手左侧），不再占用侧边导航
     addCollabItem('/knowledge', '知识库', 10, <BookOutlined />, 'KnowledgeBase');
     addCollabItem('/announcements', '通知管理', 20, <BellOutlined />, 'Announcement');
         collabChildren.push(...iframeItems('collab'));
@@ -1056,6 +1147,34 @@ export default function MainLayout() {
           )}
         </div>
         <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'flex-end', gap: isNarrow ? 4 : 8 }}>
+            <Tooltip title={t('在线接待：客户咨询坐席工作台')}>
+              <Button
+                type="text"
+                icon={<CustomerServiceOutlined />}
+                onClick={() => {
+                  if (!location.pathname.startsWith('/livechat')) navigate('/livechat');
+                  setConsoleModePersisted('closed');
+                }}
+                aria-label={t('在线接待')}
+              >
+                {!isNarrow && t('在线接待')}
+              </Button>
+            </Tooltip>
+            <Tooltip
+              title={
+                pinnedConsole
+                  ? t('取消固定：关闭固定在屏幕上的接待台')
+                  : t('固定接待台：在其他页面也能继续接咨询')
+              }
+            >
+              <Button
+                type="text"
+                aria-label={t('固定接待台')}
+                aria-pressed={pinnedConsole}
+                icon={pinnedConsole ? <PushpinFilled style={{ color: token.colorPrimary }} /> : <PushpinOutlined />}
+                onClick={() => setConsoleModePersisted(pinnedConsole ? 'closed' : 'open')}
+              />
+            </Tooltip>
             <Tooltip title={t('流程助手：卡住时看下一步该点哪儿')}>
               <Button
                 type="text"
@@ -1213,6 +1332,130 @@ export default function MainLayout() {
           </footer>
         </Layout>
       </Layout>
+      {consoleMode === 'open' && (
+        <div
+          style={{
+            position: 'fixed',
+            right: isNarrow ? 8 : 16,
+            bottom: isNarrow ? 8 : 16,
+            width: isNarrow ? 'calc(100vw - 16px)' : 'min(980px, 90vw)',
+            height: isNarrow ? 'min(72vh, 620px)' : 'min(640px, 76vh)',
+            zIndex: 1200,
+            display: 'flex',
+            flexDirection: 'column',
+            overflow: 'hidden',
+            borderRadius: 10,
+            border: `1px solid ${token.colorBorder}`,
+            background: token.colorBgContainer,
+            boxShadow: '0 14px 44px rgba(15, 23, 42, 0.24)',
+          }}
+        >
+          <div
+            style={{
+              display: 'flex',
+              alignItems: 'center',
+              justifyContent: 'space-between',
+              gap: 8,
+              padding: '4px 8px 4px 12px',
+              borderBottom: `1px solid ${token.colorBorderSecondary}`,
+              background: token.colorFillAlter,
+            }}
+          >
+            <span style={{ display: 'flex', alignItems: 'center', gap: 6, fontSize: 13, fontWeight: 600 }}>
+              <CustomerServiceOutlined style={{ color: token.colorPrimary }} />
+              {t('在线接待（已固定）')}
+            </span>
+            <span style={{ display: 'flex', alignItems: 'center', gap: 2 }}>
+              <Tooltip title={t('最小化为悬浮球')}>
+                <Button
+                  type="text"
+                  size="small"
+                  icon={<MinusOutlined />}
+                  aria-label={t('最小化接待台')}
+                  onClick={() => setConsoleModePersisted('ball')}
+                />
+              </Tooltip>
+              <Tooltip title={t('刷新接待台')}>
+                <Button
+                  type="text"
+                  size="small"
+                  icon={<ReloadOutlined />}
+                  aria-label={t('刷新接待台')}
+                  onClick={() => setPinnedConsoleKey((prev) => prev + 1)}
+                />
+              </Tooltip>
+              <Tooltip title={t('在新标签页打开完整接待台')}>
+                <Button
+                  type="text"
+                  size="small"
+                  icon={<ExportOutlined />}
+                  aria-label={t('打开完整接待台')}
+                  onClick={() => {
+                    window.open(withBase('/livechat'), '_blank', 'noopener');
+                  }}
+                />
+              </Tooltip>
+              <Tooltip title={t('收起')}>
+                <Button
+                  type="text"
+                  size="small"
+                  icon={<CloseOutlined />}
+                  aria-label={t('收起接待台')}
+                  onClick={() => setConsoleModePersisted('closed')}
+                />
+              </Tooltip>
+            </span>
+          </div>
+          <iframe
+            key={pinnedConsoleKey}
+            ref={consoleFrameRef}
+            src={withBase('/livechat-embed')}
+            title={t('在线接待')}
+            style={{ flex: 1, width: '100%', border: 0, minHeight: 0 }}
+          />
+        </div>
+      )}
+      {consoleMode === 'ball' && (
+        <Tooltip title={t('展开在线接待（已最小化）')} placement="left">
+          <button
+            type="button"
+            aria-label={t('展开在线接待')}
+            onClick={() => setConsoleModePersisted('open')}
+            style={{
+              position: 'fixed',
+              right: isNarrow ? 74 : 88,
+              bottom: isNarrow
+                ? 'calc(16px + env(safe-area-inset-bottom, 0px))'
+                : 24,
+              zIndex: 1200,
+              width: 44,
+              height: 44,
+              display: 'flex',
+              alignItems: 'center',
+              justifyContent: 'center',
+              borderRadius: '50%',
+              border: `1px solid ${token.colorPrimaryBorder}`,
+              background: token.colorBgContainer,
+              color: token.colorPrimary,
+              boxShadow: '0 6px 18px rgba(15, 23, 42, 0.18)',
+              cursor: 'pointer',
+            }}
+          >
+            <CustomerServiceOutlined style={{ fontSize: 18 }} />
+            <span
+              style={{
+                position: 'absolute',
+                right: 6,
+                top: 6,
+                width: 8,
+                height: 8,
+                borderRadius: '50%',
+                background: token.colorSuccess,
+              }}
+            />
+          </button>
+        </Tooltip>
+      )}
       <OnlineHelp open={helpOpen} onToggle={() => setHelpOpen((v) => !v)} />
       <CallBar />
       <AttendanceGuard />

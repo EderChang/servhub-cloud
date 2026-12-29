@@ -22,6 +22,7 @@ export const BUILT_IN_NAVIGATION_ITEMS: BuiltInNavigationItem[] = [
   { key: '/entities', label: '实体管理', location: '实体', sortOrder: 0 },
   { key: 'group-collab', label: '工作协作', location: '一级导航', sortOrder: 150 },
   { key: '/todos', label: '待办任务', location: '工作协作', sortOrder: 5 },
+  { key: '/livechat', label: '在线接待', location: '工作协作', sortOrder: 15 },
   { key: 'group-training', label: '培训学院', location: '一级导航', sortOrder: 180 },
   { key: '/training', label: '学院首页', location: '培训学院', sortOrder: 0 },
   { key: '/training/courses', label: '课程学习', location: '培训学院', sortOrder: 10 },

@@ -99,6 +99,8 @@ model User {
   hrmsSchedules            HrmsSchedule[]
   hrmsEmployee             HrmsEmployee?
   hrmsOperationAudits      HrmsOperationAudit[]
+  // 在线咨询：该用户作为坐席接待的会话
+  chatSessions             ChatSession[]             @relation("ChatSessionAgent")
 
   @@index([status])
   @@index([tenantId])
@@ -2954,4 +2956,130 @@ model HrmsPayrollConfig {
   updatedAt            DateTime @updatedAt
 
   @@index([tenantId])
+}
+
+// ─────────────────────────────────────────────────────────────
+// 在线咨询（客户咨询窗口 ↔ 客服接待窗口）
+// 访客免登录接入：浏览器本地生成 visitorKey 作为身份，会话通过短期访客令牌访问；
+// 坐席在工作台「在线接待」中接单、回复、转接、结束与回访评价。
+// ─────────────────────────────────────────────────────────────
+model ChatVisitor {
+  id          String   @id @default(cuid())
+  tenantId    String? // 多租户归属；回填后收紧为必填
+  visitorKey  String // 浏览器本地生成的稳定访客标识
+  name        String?
+  phone       String?
+  email       String?
+  company     String?
+  formData    String   @default("{}") // JSON: 访客按窗口表单填写的自定义字段
+  sourceUrl   String? // 发起咨询所在页面
+  referrer    String?
+  ip          String?
+  userAgent   String?
+  firstSeenAt DateTime @default(now())
+  lastSeenAt  DateTime @default(now())
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+
+  sessions ChatSession[]
+
+  @@unique([tenantId, visitorKey])
+  @@index([tenantId, lastSeenAt])
+}
+
+model ChatSession {
+  id                 String      @id @default(cuid())
+  tenantId           String? // 多租户归属；回填后收紧为必填
+  visitorId          String
+  visitor            ChatVisitor @relation(fields: [visitorId], references: [id], onDelete: Cascade)
+  status             String      @default("waiting") // waiting | serving | closed
+  subject            String? // 访客选择的咨询主题
+  sourceUrl          String?
+  agentId            String?
+  agent              User?       @relation("ChatSessionAgent", fields: [agentId], references: [id], onDelete: SetNull)
+  queuedAt           DateTime    @default(now())
+  acceptedAt         DateTime?
+  firstResponseAt    DateTime? // 坐席首次回复时间（用于首响时长）
+  closedAt           DateTime?
+  closedByType       String? // agent | visitor | system
+  closedReason       String?
+  lastMessageAt      DateTime    @default(now())
+  lastMessagePreview String      @default("")
+  visitorUnread      Int         @default(0)
+  agentUnread        Int         @default(0)
+  rating             Int? // 1-5 星
+  ratingComment      String?
+  ratingTags         String      @default("[]") // JSON: 评价标签
+  summary            String? // 会话小结
+  tags               String      @default("[]") // JSON: 会话标签
+  customerId         String? // 关联客户实体（Customer）记录 id
+  ticketId           String? // 关联工单实体（Ticket）记录 id
+  ticketNumber       String? // 关联工单号，便于列表直接展示
+  transferCount      Int         @default(0)
+  createdAt          DateTime    @default(now())
+  updatedAt          DateTime    @updatedAt
+
+  messages ChatMessage[]
+
+  @@index([tenantId, status, lastMessageAt])
+  @@index([agentId, status])
+  @@index([visitorId])
+}
+
+model ChatMessage {
+  id          String      @id @default(cuid())
+  tenantId    String? // 多租户归属；回填后收紧为必填
+  sessionId   String
+  session     ChatSession @relation(fields: [sessionId], references: [id], onDelete: Cascade)
+  senderType  String // visitor | agent | system
+  senderId    String? // 坐席为 userId，访客为 visitorId，系统消息为空
+  senderName  String      @default("")
+  content     String
+  contentType String      @default("text") // text | image | file | system
+  fileId      String? // 图片/文件消息关联的 ChatFile
+  meta        String      @default("{}") // JSON: 扩展信息（文件名、大小等）
+  createdAt   DateTime    @default(now())
+
+  @@index([sessionId, createdAt])
+  @@index([tenantId, createdAt])
+}
+
+model ChatFile {
+  id        String   @id @default(cuid())
+  tenantId  String? // 多租户归属；回填后收紧为必填
+  name      String
+  mimeType  String
+  size      Int
+  path      String // 相对上传根目录的路径
+  createdAt DateTime @default(now())
+
+  @@index([tenantId])
+}
+
+model ChatQuickReply {
+  id        String   @id @default(cuid())
+  tenantId  String? // 多租户归属；回填后收紧为必填
+  category  String   @default("通用")
+  title     String
+  content   String
+  sortOrder Int      @default(0)
+  enabled   Boolean  @default(true)
+  useCount  Int      @default(0)
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  @@index([tenantId, sortOrder])
+}
+
+model ChatAgentPresence {
+  id           String   @id @default(cuid())
+  tenantId     String? // 多租户归属；回填后收紧为必填
+  userId       String
+  online       Boolean  @default(false)
+  maxSessions  Int      @default(5)
+  lastActiveAt DateTime @default(now())
+  updatedAt    DateTime @updatedAt
+
+  @@unique([tenantId, userId])
+  @@index([tenantId, online])
 }

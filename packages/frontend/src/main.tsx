@@ -9,6 +9,7 @@ import dayjs from 'dayjs';
 import customParseFormat from 'dayjs/plugin/customParseFormat';
 import 'dayjs/locale/zh-cn';
 import App from './App';
+import { installTabSessionSync } from './utils/tabSession';
 import './styles/design-tokens.css';
 import './index.css';
 import './styles/app-overrides.css';
@@ -521,6 +522,9 @@ function Root() {
   );
 }
 
+// 同浏览器多标签页共用一份登录会话（借用 + 令牌同步 + 一起退出）
+installTabSessionSync();
+
 ReactDOM.createRoot(document.getElementById('root')!).render(
   <React.StrictMode>
     <LocaleProvider>
@@ -530,11 +534,16 @@ ReactDOM.createRoot(document.getElementById('root')!).render(
 );
 
 // React 首帧绘制后再移除 HTML 内联启动遮罩
+// 若文档处于后台标签 / iframe 被判定不可见，rAF 会一直不触发，遮罩就会残留，
+// 所以再挂一个定时器兜底，保证嵌入页（如页眉固定的接待台浮窗）也能正常显示。
+function dismissBootSplash() {
+  const bootSplash = document.getElementById('app-boot-splash');
+  if (!bootSplash || bootSplash.classList.contains('is-handing-off')) return;
+  bootSplash.classList.add('is-handing-off');
+  window.setTimeout(() => bootSplash.remove(), 480);
+}
+
 window.requestAnimationFrame(() => {
-  window.requestAnimationFrame(() => {
-    const bootSplash = document.getElementById('app-boot-splash');
-    if (!bootSplash) return;
-    bootSplash.classList.add('is-handing-off');
-    window.setTimeout(() => bootSplash.remove(), 480);
-  });
+  window.requestAnimationFrame(dismissBootSplash);
 });
+window.setTimeout(dismissBootSplash, 1200);

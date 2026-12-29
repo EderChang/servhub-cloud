@@ -8,6 +8,7 @@ import axios, {
 import { message } from 'antd';
 import qs from 'qs';
 import { withBase } from '../utils/basePath';
+import { broadcastLogout, broadcastSessionUpdate, withRefreshLock } from '../utils/tabSession';
 
 // 后端响应格式 (来自 NestJS TransformInterceptor)
 // 实际数据在 data 字段内
@@ -147,8 +148,8 @@ client.interceptors.response.use(
       originalRequest._retry = true;
       isRefreshing = true;
       try {
-        const refreshToken = sessionStorage.getItem('refreshToken');
-        if (!refreshToken) throw new Error('No refresh token');
+        const refreshTokenAtStart = sessionStorage.getItem('refreshToken');
+        if (!refreshTokenAtStart) throw new Error('No refresh token');
 
         const cachedPolicy = sessionStorage.getItem('sessionPolicy');
         if (cachedPolicy) {
@@ -162,28 +163,41 @@ client.interceptors.response.use(
           }
         }
 
-        const res = await axios.post<ApiEnvelope<{
-          accessToken: string;
-          refreshToken: string;
-          sessionExpiresAt?: string;
-          sessionPolicy?: unknown;
-        }>>(
-          withBase('/api/auth/refresh'),
-          { refreshToken },
-        );
-        const data = res.data?.data;
-        if (!data?.accessToken) throw new Error('Refresh failed');
+        // 多标签页共用一份会话：同一时刻只允许一个标签页刷新，其余标签页复用新令牌，
+        // 否则刷新轮换（服务端会吊销同设备旧会话）会把兄弟标签页一起登出。
+        const doRefresh = async (): Promise<string> => {
+          const latestRefresh = sessionStorage.getItem('refreshToken');
+          if (latestRefresh && latestRefresh !== refreshTokenAtStart) {
+            const latestAccess = sessionStorage.getItem('accessToken');
+            if (latestAccess) return latestAccess;
+          }
+          const res = await axios.post<ApiEnvelope<{
+            accessToken: string;
+            refreshToken: string;
+            sessionExpiresAt?: string;
+            sessionPolicy?: unknown;
+          }>>(
+            withBase('/api/auth/refresh'),
+            { refreshToken: refreshTokenAtStart },
+          );
+          const data = res.data?.data;
+          if (!data?.accessToken) throw new Error('Refresh failed');
 
-        sessionStorage.setItem('accessToken', data.accessToken);
-        sessionStorage.setItem('refreshToken', data.refreshToken);
-        if (data.sessionExpiresAt) {
-          sessionStorage.setItem('sessionExpiresAt', data.sessionExpiresAt);
-        }
-        if (data.sessionPolicy) {
-          sessionStorage.setItem('sessionPolicy', JSON.stringify(data.sessionPolicy));
-        }
-        onTokenRefreshed(data.accessToken);
-        originalRequest.headers.set('Authorization', `Bearer ${data.accessToken}`);
+          sessionStorage.setItem('accessToken', data.accessToken);
+          sessionStorage.setItem('refreshToken', data.refreshToken);
+          if (data.sessionExpiresAt) {
+            sessionStorage.setItem('sessionExpiresAt', data.sessionExpiresAt);
+          }
+          if (data.sessionPolicy) {
+            sessionStorage.setItem('sessionPolicy', JSON.stringify(data.sessionPolicy));
+          }
+          broadcastSessionUpdate();
+          return data.accessToken;
+        };
+
+        const accessToken = await withRefreshLock(doRefresh);
+        onTokenRefreshed(accessToken);
+        originalRequest.headers.set('Authorization', `Bearer ${accessToken}`);
         return client(originalRequest);
       } catch (e: any) {
         onTokenRefreshed(null);
@@ -193,8 +207,13 @@ client.interceptors.response.use(
         sessionStorage.removeItem('user');
         sessionStorage.removeItem('sessionPolicy');
         sessionStorage.removeItem('sessionExpiresAt');
+        const code = e?.response?.data?.error?.code ?? e?.message;
+        // 会话已被服务端判定失效（被其他设备顶下线 / 过期 / 空闲超时）时，
+        // 同浏览器的其他标签页也一起退出，避免留下看似还能用的页面
+        if (typeof code === 'string' && (code.startsWith('SESSION_') || code === 'TOKEN_REFRESH_DISABLED')) {
+          broadcastLogout();
+        }
         if (window.location.pathname !== withBase('/login')) {
-          const code = e?.response?.data?.error?.code ?? e?.message;
           const logoutMessage = code === 'SESSION_REPLACED'
             ? '该账号已在其他设备登录，当前设备已下线'
             : code === 'SESSION_IDLE_TIMEOUT'

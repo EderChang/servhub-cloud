@@ -1,0 +1,168 @@
+/* 会话消息流（访客端 / 坐席端共用）
+ * 风格沿用 ServHub 设计令牌：白底、细描边、6px 圆角、无阴影。
+ */
+
+.lc-thread {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  padding: 16px 16px 8px;
+}
+
+.lc-thread-empty {
+  padding: 40px 16px;
+  text-align: center;
+  color: #8c939d;
+  font-size: 13px;
+}
+
+.lc-thread-day {
+  margin: 4px auto 6px;
+  width: fit-content;
+  padding: 1px 8px;
+  border-radius: 10px;
+  background: var(--servhub-fill, #f4f5f7);
+  color: #8c939d;
+  font-size: 11px;
+}
+
+.lc-msg {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+  max-width: 100%;
+}
+
+.lc-msg.is-mine {
+  flex-direction: row-reverse;
+}
+
+.lc-avatar {
+  flex: none;
+  width: 30px;
+  height: 30px;
+  border-radius: 50%;
+  background: #eef2f6;
+  color: #5f6a76;
+  font-size: 13px;
+  line-height: 30px;
+  text-align: center;
+  font-weight: 500;
+}
+
+.lc-avatar.is-agent {
+  background: #e8f1fe;
+  color: var(--servhub-primary, #1677ff);
+}
+
+.lc-msg-body {
+  min-width: 0;
+  max-width: min(78%, 560px);
+}
+
+.lc-msg-meta {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-bottom: 3px;
+  font-size: 11px;
+  color: #8c939d;
+}
+
+.lc-msg.is-mine .lc-msg-meta {
+  justify-content: flex-end;
+}
+
+.lc-msg-time {
+  color: #adb4bd;
+}
+
+.lc-bubble {
+  padding: 8px 12px;
+  border-radius: 6px;
+  background: #f4f5f7;
+  color: #1f2937;
+  font-size: 13.5px;
+  line-height: 1.6;
+  word-break: break-word;
+}
+
+.lc-msg.is-mine .lc-bubble {
+  background: var(--servhub-primary, #1677ff);
+  color: #fff;
+}
+
+.lc-bubble-text {
+  white-space: pre-wrap;
+}
+
+.lc-bubble-image {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.lc-bubble-image .ant-image-img {
+  border-radius: 4px;
+  display: block;
+}
+
+.lc-file-card {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  max-width: 100%;
+  padding: 6px 10px;
+  border-radius: 4px;
+  background: rgba(255, 255, 255, 0.85);
+  border: 1px solid var(--servhub-border, #e1e4e8);
+  color: #1f2937;
+  font-size: 12.5px;
+  text-decoration: none;
+}
+
+.lc-msg.is-mine .lc-file-card {
+  background: #fff;
+  border-color: transparent;
+}
+
+.lc-file-name {
+  max-width: 180px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.lc-file-size {
+  color: #8c939d;
+  font-size: 11px;
+}
+
+.lc-msg-system {
+  display: flex;
+  justify-content: center;
+  margin: 2px 0;
+}
+
+.lc-msg-system span {
+  max-width: 84%;
+  padding: 4px 10px;
+  border-radius: 10px;
+  background: var(--servhub-fill, #f4f5f7);
+  color: #6b7480;
+  font-size: 12px;
+  line-height: 1.5;
+  text-align: center;
+}
+
+.lc-name-avatar {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 28px;
+  height: 28px;
+  border-radius: 50%;
+  background: #eef2f6;
+  color: #5f6a76;
+  font-size: 12px;
+}

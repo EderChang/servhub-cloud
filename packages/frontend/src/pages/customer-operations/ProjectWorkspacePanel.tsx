@@ -3,13 +3,21 @@ import { Button, Card, Col, DatePicker, Empty, Progress, Row, Space, Spin, Tag, 
 import { ReloadOutlined, RightOutlined } from '@ant-design/icons';
 import dayjs from 'dayjs';
 import { useNavigate } from 'react-router-dom';
-import { customerOperationsApi, type WorkspaceOverview } from '../../api';
+import { customerOperationsApi, type MilestoneStatus, type WorkspaceOverview } from '../../api';
 import { useAuthStore } from '../../stores/auth';
 import BoardEmbed from './BoardEmbed';
 import ProjectDetailDrawer from './ProjectDetailDrawer';
 import OpsPageHeader from './OpsPageHeader';
 import { PROJECT_HEALTH_META, hoursText } from './constants';
 import './customer-operations.css';
+
+/** 里程碑状态标签：与「我的任务」的优先级标签保持同一套视觉（彩色小标签 + 右侧日期） */
+const MILESTONE_STATUS_META: Record<MilestoneStatus, { label: string; color: string }> = {
+  overdue: { label: '逾期', color: 'red' },
+  in_progress: { label: '进行中', color: 'blue' },
+  pending: { label: '未开始', color: 'default' },
+  completed: { label: '已完成', color: 'green' },
+};
 
 export default function ProjectWorkspacePanel() {
   const navigate = useNavigate();
@@ -203,6 +211,7 @@ export default function ProjectWorkspacePanel() {
 
           <Row gutter={[16, 16]} align="stretch" className="ops-workspace-main">
             <Col xs={24} xl={17}>
+              <div className="ops-main-stack">
               <Card
                 title="项目健康度"
                 size="small"
@@ -274,11 +283,49 @@ export default function ProjectWorkspacePanel() {
                   </div>
                 )}
               </Card>
+              <Card
+                className="ops-side-card ops-side-card--fill ops-side-card--milestones"
+                title={`近期里程碑（${overview.upcomingMilestones.length}）`}
+                size="small"
+                extra={<Typography.Text type="secondary">未完成 · 按截止日</Typography.Text>}
+              >
+                {overview.upcomingMilestones.length === 0 ? (
+                  <div className="ops-side-empty">暂无待交付里程碑</div>
+                ) : (
+                  <div className="ops-list ops-list--grid">
+                    {overview.upcomingMilestones.map((item) => {
+                      const statusMeta = MILESTONE_STATUS_META[item.status];
+                      return (
+                        <div
+                          key={item.id}
+                          className="ops-list-item ops-list-item--compact"
+                          style={{ cursor: canReadProjects ? 'pointer' : 'default' }}
+                          onClick={() => (canReadProjects ? openProject(item.projectId, 'milestones') : undefined)}
+                        >
+                          <div className="ops-list-main">
+                            <div className="ops-list-title" title={item.name}>{item.name}</div>
+                            <div className="ops-list-sub">
+                              {item.projectCode ? `${item.projectCode} · ${item.projectName}` : item.projectName}
+                            </div>
+                          </div>
+                          <div className="ops-list-side">
+                            <Tag style={{ marginInlineEnd: 0 }} color={statusMeta.color}>{statusMeta.label}</Tag>
+                            <span style={item.status === 'overdue' ? { color: 'var(--ops-danger)', fontWeight: 500 } : undefined}>
+                              {item.dueDate ? dayjs(item.dueDate).format('MM-DD') : '-'}
+                            </span>
+                          </div>
+                        </div>
+                      );
+                    })}
+                  </div>
+                )}
+              </Card>
+              </div>
             </Col>
             <Col xs={24} xl={7}>
               <div className="ops-side-stack">
                 <Card
-                  className="ops-side-card"
+                  className="ops-side-card ops-side-card--fill"
                   title={`我的任务（${overview.myTasks.length}）`}
                   size="small"
                   extra={
@@ -315,39 +362,6 @@ export default function ProjectWorkspacePanel() {
                                 {dayjs(task.dueDate).format('MM-DD')}
                               </span>
                             )}
-                          </div>
-                        </div>
-                      ))}
-                    </div>
-                  )}
-                </Card>
-                <Card
-                  className="ops-side-card ops-side-card--fill"
-                  title={`近期里程碑（${overview.upcomingMilestones.length}）`}
-                  size="small"
-                  extra={<Typography.Text type="secondary">未完成 · 按截止日</Typography.Text>}
-                >
-                  {overview.upcomingMilestones.length === 0 ? (
-                    <div className="ops-side-empty">暂无待交付里程碑</div>
-                  ) : (
-                    <div className="ops-list ops-list--scroll">
-                      {overview.upcomingMilestones.map((item) => (
-                        <div
-                          key={item.id}
-                          className="ops-list-item"
-                          style={{ cursor: canReadProjects ? 'pointer' : 'default' }}
-                          onClick={() => (canReadProjects ? openProject(item.projectId, 'milestones') : undefined)}
-                        >
-                          <div className="ops-list-main">
-                            <div className="ops-list-title" title={item.name}>{item.name}</div>
-                            <div className="ops-list-sub">{item.projectName}</div>
-                          </div>
-                          <div className="ops-list-side">
-                            <Progress percent={item.progress} size="small" strokeColor={item.status === 'overdue' ? 'var(--ops-danger)' : 'var(--ops-bar)'} style={{ width: 64, marginBottom: 0 }} showInfo={false} />
-                            <span style={item.status === 'overdue' ? { color: 'var(--ops-danger)', fontWeight: 500 } : undefined}>
-                              {item.status === 'overdue' ? '逾期 ' : ''}
-                              {item.dueDate ? dayjs(item.dueDate).format('MM-DD') : '-'}
-                            </span>
                           </div>
                         </div>
                       ))}

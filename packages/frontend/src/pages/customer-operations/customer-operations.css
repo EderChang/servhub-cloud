@@ -592,19 +592,28 @@ html[data-theme='dark'] .ops-vi {
 .ops-metric-strip__meta { font-size: 12px; color: var(--servhub-muted-foreground, #667085); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .ops-metric-strip__meta b { color: var(--servhub-foreground, #1f2937); }
 .ops-workspace-main { margin-bottom: 16px; }
-/* 左右两列拉伸到同一高度：右侧上方「我的任务」保持自然高度，下方「近期里程碑」撑满剩余空间，底部与左侧卡片对齐 */
+/* 两列各自堆叠卡片：卡片按内容取自然高度，不再撑高留出大片空白 */
 .ops-workspace-main > .ant-col {
   display: flex;
   flex-direction: column;
   min-width: 0;
+  min-height: 0;
+  overflow: hidden;
 }
 .ops-workspace-main > .ant-col > .ant-card,
+.ops-workspace-main > .ant-col > .ops-main-stack,
 .ops-workspace-main > .ant-col > .ops-side-stack {
   flex: 1 1 auto;
   width: 100%;
   min-width: 0;
 }
-.ops-side-stack { display: flex; flex-direction: column; gap: 16px; height: 100%; }
+/* 宽屏下两列锁定同一高度：数据再多也只在卡片内部滚动，不会把右侧顶出、也不会留出整块空白 */
+@media (min-width: 1200px) {
+  .ops-workspace-main { height: 560px; flex-wrap: nowrap; }
+}
+.ops-main-stack { display: flex; flex-direction: column; gap: 16px; height: 100%; min-height: 0; }
+.ops-main-stack > .ant-card:first-child { flex: 0 0 auto; }
+.ops-side-stack { display: flex; flex-direction: column; gap: 16px; height: 100%; min-height: 0; }
 .ops-side-card .ant-card-head { min-height: 40px; }
 .ops-side-card .ant-card-body { padding-top: 8px; padding-bottom: 8px; }
 .ops-side-card--fill { display: flex; flex-direction: column; flex: 1 1 auto; min-height: 0; }
@@ -619,7 +628,22 @@ html[data-theme='dark'] .ops-vi {
   max-height: none;
   min-height: 0;
 }
+.ops-side-card--fill .ops-list--grid {
+  flex: 1 1 auto;
+  min-height: 0;
+  overflow: auto;
+  align-content: start;
+  padding-right: 2px;
+  scrollbar-width: thin;
+}
 .ops-side-card--fill .ops-side-empty { flex: 1 1 auto; }
+/* 近期里程碑：宽栏内按可用宽度自动分列，行样式与「我的任务」一致（标题 + 项目 + 状态标签 + 日期） */
+.ops-list--grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(260px, 1fr));
+  column-gap: 24px;
+}
+.ops-list-item--compact { padding: 7px 2px; }
 .ops-side-empty {
   display: flex;
   align-items: center;

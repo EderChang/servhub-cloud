@@ -102,6 +102,10 @@ const QualityPanel = lazyWithRetry(() => import('./pages/customer-operations/Qua
 const PerformancePanel = lazyWithRetry(() => import('./pages/customer-operations/PerformancePanel'));
 const RiskPanel = lazyWithRetry(() => import('./pages/customer-operations/RiskPanel'));
 const Workbench = lazyWithRetry(() => import('./pages/workbench/Workbench'));
+// 在线咨询：客户咨询窗口（免登录）与客服接待窗口
+const ConsultWindow = lazyWithRetry(() => import('./pages/livechat/ConsultWindow'));
+const AgentConsole = lazyWithRetry(() => import('./pages/livechat/AgentConsole'));
+const ServiceReports = lazyWithRetry(() => import('./pages/livechat/ServiceReports'));
 const AnnouncementManage = lazyWithRetry(() => import('./pages/workbench/AnnouncementManage'));
 // BI 中心（DataEase 风格：数据源 → 数据集 → 图表 → 仪表板/大屏 → 分享）
 import './pages/bi-center/bi-center.css';
@@ -309,6 +313,21 @@ export default function App() {
             <Route path="/employee" element={<Navigate to="/" replace />} />
             {/* BI 中心公开分享页（免登录，只读展示看板发布快照） */}
             <Route path="/bi-center/share/:token" element={<BiCenterPublicShare />} />
+            {/* 客户咨询窗口：免登录，供官网 iframe / 独立页接入 */}
+            <Route path="/consult" element={<ConsultWindow />} />
+            {/* 在线接待「固定窗口」：页眉图钉弹窗只渲染接待台本身，不套主框架（避免整站再嵌一层） */}
+            <Route
+              path="/livechat-embed"
+              element={
+                <ProtectedRoute>
+                  <RequirePermission entity="LiveChat" action="read">
+                    <div className="lc-embed-shell">
+                      <AgentConsole />
+                    </div>
+                  </RequirePermission>
+                </ProtectedRoute>
+              }
+            />
             <Route
               path="/"
               element={
@@ -352,6 +371,8 @@ export default function App() {
               <Route path="announcements" element={<RequirePermission entity="Announcement" action="read"><AnnouncementManage /></RequirePermission>} />
               <Route path="approval" element={<RequirePermission entity="Approval" action="read"><ApprovalCenter /></RequirePermission>} />
               <Route path="todos" element={<TodoPage />} />
+              <Route path="livechat" element={<RequirePermission entity="LiveChat" action="read"><AgentConsole /></RequirePermission>} />
+              <Route path="livechat-reports" element={<RequirePermission entity="LiveChat" action="read"><ServiceReports /></RequirePermission>} />
               <Route path="knowledge" element={<RequirePermission entity="KnowledgeBase" action="read"><KnowledgeBase /></RequirePermission>} />
               <Route path="guide" element={<RequirePermission entity="GuideFlow" action="read"><GuideCenter /></RequirePermission>} />
               <Route path="guide/admin" element={<RequirePermission entity="GuideFlow" action="update"><GuideCenter /></RequirePermission>} />

@@ -683,7 +683,7 @@ async getRecordActivities(entityName: string, id: string, user: AuthenticatedUse
     const entityDef = await this.getEntityDef(entityName);
     await this.getRecordForUser(entityDef, id, user, 'read');
 
-    return this.prisma.activity.findMany({
+    const activities = await this.prisma.activity.findMany({
       where: {
         entityType: entityName,
         entityId: id,
@@ -696,6 +696,318 @@ async getRecordActivities(entityName: string, id: string, user: AuthenticatedUse
       orderBy: { createdAt: 'desc' },
       take: 100,
     });
+
+    // 客户 / 工单的活动记录额外串上关联方与在线咨询，看到的是完整往来而不是孤立字段变更
+    const entityKey = String(entityDef.name).toLowerCase();
+    if (entityKey === 'customer' || entityKey === 'ticket') {
+      const linked =
+        entityKey === 'customer'
+          ? await this.getCustomerLinkedActivities(id)
+          : await this.getTicketLinkedActivities(id);
+      if (linked.length > 0) {
+        return [...linked, ...activities]
+          .sort(
+            (a: any, b: any) =>
+              new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime(),
+          )
+          .slice(0, 100);
+      }
+    }
+    return activities;
+  }
+
+  /**
+   * 客户关联活动：工单（创建/状态/状态变更）与在线咨询（发起/接入/结束/评价）。
+   * 返回结构与 Activity 一致，直接并进活动时间线。
+   */
+  private async getCustomerLinkedActivities(customerId: string): Promise<any[]> {
+    const entries: any[] = [];
+    const labelOf = (
+      fields: any[],
+      fieldName: string,
+      value: unknown,
+    ): string => {
+      const field = fields.find((item: any) => item.name === fieldName);
+      const options = fromJsonString<{
+        enumOptions?: Array<{ value: string; label: string }>;
+      }>(field?.options ?? null, {});
+      const matched = options.enumOptions?.find(
+        (option) => option.value === String(value ?? ''),
+      );
+      return matched?.label ?? String(value ?? '');
+    };
+
+    const ticketEntity = await this.prisma.entityDef.findFirst({
+      where: { name: 'Ticket' },
+      include: { fields: true },
+    });
+    const tickets = ticketEntity
+      ? await this.prisma.record.findMany({
+          where: {
+            entityId: ticketEntity.id,
+            deletedAt: null,
+            data: { contains: `"customerId":"${customerId}"` },
+          },
+          orderBy: { createdAt: 'desc' },
+          take: 20,
+        })
+      : [];
+    const ticketFields: any[] = ticketEntity?.fields ?? [];
+    const ticketNumberMap = new Map<string, string>();
+    tickets.forEach((ticket: any) => {
+      const data = fromJsonString<Record<string, any>>(ticket.data, {});
+      const number = String(data.ticketNumber ?? '');
+      ticketNumberMap.set(ticket.id, number);
+      entries.push({
+        id: `customer-ticket-create-${ticket.id}`,
+        entityType: 'Customer',
+        entityId: customerId,
+        type: 'create',
+        description: `创建工单 ${number}「${ticket.name}」· 状态：${labelOf(ticketFields, 'status', data.status)}`,
+        data: null,
+        userId: null,
+        user: { username: '工单' },
+        createdAt: ticket.createdAt,
+      });
+    });
+    if (tickets.length > 0) {
+      const ticketLogs = await this.prisma.activity.findMany({
+        where: {
+          entityType: 'Ticket',
+          entityId: { in: tickets.map((ticket: any) => ticket.id) },
+          type: 'update',
+        },
+        orderBy: { createdAt: 'desc' },
+        take: 40,
+      });
+      ticketLogs.forEach((log: any) => {
+        const payload = fromJsonString<Record<string, any>>(log.data, {});
+        const change = payload?.changes?.status as
+          | { from?: unknown; to?: unknown }
+          | undefined;
+        if (!change) return;
+        entries.push({
+          id: `customer-ticket-status-${log.id}`,
+          entityType: 'Customer',
+          entityId: customerId,
+          type: 'update',
+          description: `工单 ${ticketNumberMap.get(log.entityId) ?? ''} 状态：${labelOf(
+            ticketFields,
+            'status',
+            change.from,
+          )} → ${labelOf(ticketFields, 'status', change.to)}`,
+          data: null,
+          userId: null,
+          user: { username: '工单' },
+          createdAt: log.createdAt,
+        });
+      });
+    }
+
+    const sessionWhere: any = tickets.length
+      ? {
+          OR: [
+            { customerId },
+            { ticketId: { in: tickets.map((ticket: any) => ticket.id) } },
+          ],
+        }
+      : { customerId };
+    const sessions = await this.prisma.chatSession.findMany({
+      where: sessionWhere,
+      orderBy: { queuedAt: 'desc' },
+      take: 20,
+      include: { agent: true },
+    });
+    entries.push(...this.sessionActivityEntries(sessions, 'Customer', customerId));
+    return entries;
+  }
+
+  /**
+   * 工单关联活动：与工单相关的在线咨询（发起/接入/结束/评价）+ 客户资料变更，
+   * 让工单的活动记录和客户视图一样能看到完整往来。
+   */
+  private async getTicketLinkedActivities(ticketId: string): Promise<any[]> {
+    const entries: any[] = [];
+    const ticket = await this.prisma.record.findUnique({ where: { id: ticketId } });
+    const ticketData = ticket
+      ? fromJsonString<Record<string, any>>(ticket.data, {})
+      : {};
+    const customerId = ticketData.customerId ? String(ticketData.customerId) : '';
+
+    const sessionWhere: any = customerId
+      ? { OR: [{ ticketId }, { customerId }] }
+      : { ticketId };
+    const sessions = await this.prisma.chatSession.findMany({
+      where: sessionWhere,
+      orderBy: { queuedAt: 'desc' },
+      take: 20,
+      include: { agent: true },
+    });
+    entries.push(...this.sessionActivityEntries(sessions, 'Ticket', ticketId));
+
+    if (customerId) {
+      const customerEntity = await this.prisma.entityDef.findFirst({
+        where: { name: 'Customer', tenantId: ticket?.tenantId ?? undefined },
+        include: { fields: true },
+      });
+      const customer = await this.prisma.record.findUnique({ where: { id: customerId } });
+      const customerName = customer?.name ?? '';
+      const customerLogs = await this.prisma.activity.findMany({
+        where: {
+          entityType: 'Customer',
+          entityId: customerId,
+          type: { in: ['create', 'update', 'delete'] },
+        },
+        orderBy: { createdAt: 'desc' },
+        take: 30,
+      });
+      entries.push({
+        id: `ticket-customer-ref-${customerId}`,
+        entityType: 'Ticket',
+        entityId: ticketId,
+        type: 'create',
+        description: `关联客户「${customerName}」`,
+        data: null,
+        userId: null,
+        user: { username: '客户' },
+        createdAt: customer?.createdAt ?? (ticket?.createdAt ?? new Date()),
+      });
+      customerLogs.forEach((log: any) => {
+        const payload = fromJsonString<Record<string, any>>(log.data, {});
+        const changes = payload?.changes as
+          | Record<string, { from?: unknown; to?: unknown }>
+          | undefined;
+        const diffText = changes
+          ? Object.entries(changes)
+              .map(
+                ([fieldName, change]) =>
+                  `${this.fieldLabelOf(customerEntity?.fields ?? [], fieldName)} ${
+                    this.fieldValueText(customerEntity?.fields ?? [], fieldName, change.from)
+                  } → ${this.fieldValueText(customerEntity?.fields ?? [], fieldName, change.to)}`,
+              )
+              .join('，')
+          : '';
+        const description =
+          log.type === 'create'
+            ? `客户资料：新建客户「${customerName}」`
+            : log.type === 'delete'
+              ? `客户资料：删除客户「${customerName}」`
+              : `客户资料更新${diffText ? `：${diffText}` : ''}`;
+        entries.push({
+          id: `ticket-customer-log-${log.id}`,
+          entityType: 'Ticket',
+          entityId: ticketId,
+          type: log.type === 'delete' ? 'delete' : 'update',
+          description,
+          data: null,
+          userId: null,
+          user: { username: '客户' },
+          createdAt: log.createdAt,
+        });
+      });
+    }
+    return entries;
+  }
+
+  /** 在线咨询事件（发起 / 接入 / 结束 / 评价）转成活动条目 */
+  private sessionActivityEntries(
+    sessions: any[],
+    entityType: string,
+    entityId: string,
+  ): any[] {
+    const entries: any[] = [];
+    const statusLabel = (status: string): string =>
+      status === 'waiting'
+        ? '排队中'
+        : status === 'serving'
+          ? '接待中'
+          : status === 'closed'
+            ? '已结束'
+            : status;
+    const closedByLabel = (value: string | null): string =>
+      value === 'visitor' ? '访客结束' : value === 'system' ? '系统结束' : '客服结束';
+    sessions.forEach((session: any) => {
+      const subject = session.subject ? `（${session.subject}）` : '';
+      const preview = session.lastMessagePreview
+        ? ` · 最新消息：${String(session.lastMessagePreview).slice(0, 40)}`
+        : '';
+      entries.push({
+        id: `${entityType}-chat-${session.id}`,
+        entityType,
+        entityId,
+        type: 'create',
+        description: `发起在线咨询${subject}${preview} · 当前：${statusLabel(session.status)}`,
+        data: null,
+        userId: null,
+        user: { username: '在线咨询' },
+        createdAt: session.queuedAt,
+      });
+      if (session.acceptedAt) {
+        const agentName = session.agent
+          ? [session.agent.lastName, session.agent.firstName].filter(Boolean).join('') ||
+            session.agent.username
+          : '';
+        entries.push({
+          id: `${entityType}-chat-accept-${session.id}`,
+          entityType,
+          entityId,
+          type: 'update',
+          description: `客服${agentName ? ` ${agentName} ` : ''}接入会话`,
+          data: null,
+          userId: null,
+          user: { username: '在线咨询' },
+          createdAt: session.acceptedAt,
+        });
+      }
+      if (session.closedAt) {
+        entries.push({
+          id: `${entityType}-chat-close-${session.id}`,
+          entityType,
+          entityId,
+          type: 'update',
+          description: `会话结束 · ${closedByLabel(session.closedByType)}`,
+          data: null,
+          userId: null,
+          user: { username: '在线咨询' },
+          createdAt: session.closedAt,
+        });
+      }
+      if (session.rating) {
+        entries.push({
+          id: `${entityType}-chat-rating-${session.id}`,
+          entityType,
+          entityId,
+          type: 'update',
+          description: `访客评价 ${session.rating} 星${
+            session.ratingComment ? `：${session.ratingComment}` : ''
+          }`,
+          data: null,
+          userId: null,
+          user: { username: '在线咨询' },
+          createdAt: session.closedAt ?? session.lastMessageAt,
+        });
+      }
+    });
+    return entries;
+  }
+
+  private fieldLabelOf(fields: any[], fieldName: string): string {
+    return fields.find((field: any) => field.name === fieldName)?.label ?? fieldName;
+  }
+
+  private fieldValueText(fields: any[], fieldName: string, value: unknown): string {
+    if (value === null || value === undefined || value === '') return '-';
+    const field = fields.find((item: any) => item.name === fieldName);
+    if (field?.type === 'enum' || field?.type === 'multiEnum') {
+      const options = fromJsonString<{
+        enumOptions?: Array<{ value: string; label: string }>;
+      }>(field.options ?? null, {});
+      const list = Array.isArray(value) ? value : [value];
+      return list
+        .map((item) => options.enumOptions?.find((o) => o.value === String(item))?.label ?? String(item))
+        .join(', ');
+    }
+    return String(value);
   }
 
   async getSyncedRecords(
