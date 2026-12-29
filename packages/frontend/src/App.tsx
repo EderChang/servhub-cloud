@@ -1,4 +1,4 @@
-import { Suspense, lazy, useEffect, useState } from 'react';
+import { Suspense, lazy, useEffect, useState, type ComponentType } from 'react';
 import {
   BrowserRouter,
   Navigate,
@@ -23,77 +23,99 @@ import SessionSecurityGuard from './components/SessionSecurityGuard';
 import ErrorBoundary from './components/ErrorBoundary';
 import { getServhubPopupContainer } from './utils/popupContainer';
 import { ProjectProvider } from './pages/hrms/ProjectContext';
-const HrmsManagement = lazy(() => import('./pages/hrms/HrmsManagement'));
-const TicketList = lazy(() => import('./pages/tickets/TicketList'));
-const TicketDetail = lazy(() => import('./pages/tickets/TicketDetail'));
-const TicketEdit = lazy(() => import('./pages/tickets/TicketEdit'));
-const EntityList = lazy(() => import('./pages/entities/EntityList'));
-const EntityBuilder = lazy(() => import('./pages/entities/EntityBuilder'));
-const WorkflowList = lazy(() => import('./pages/workflows/WorkflowList'));
-const WorkflowEdit = lazy(() => import('./pages/workflows/WorkflowEdit'));
-const UserList = lazy(() => import('./pages/users/UserList'));
-const UserEdit = lazy(() => import('./pages/users/UserEdit'));
-const RoleList = lazy(() => import('./pages/roles/RoleList'));
-const RoleEdit = lazy(() => import('./pages/roles/RoleEdit'));
-const TeamList = lazy(() => import('./pages/teams/TeamList'));
-const ApiUserList = lazy(() => import('./pages/api-users/ApiUserList'));
-const ApiUserEdit = lazy(() => import('./pages/api-users/ApiUserEdit'));
-const Settings = lazy(() => import('./pages/settings/Settings'));
-const TenantManagement = lazy(() => import('./pages/tenants/TenantManagement'));
-const Profile = lazy(() => import('./pages/Profile'));
-const NotFound = lazy(() => import('./pages/NotFound'));
-const RecordList = lazy(() => import('./pages/records/RecordList'));
-const RecordDetail = lazy(() => import('./pages/records/RecordDetail'));
-const RecordEdit = lazy(() => import('./pages/records/RecordEdit'));
-const IframePage = lazy(() => import('./pages/iframe/IframePage'));
-const HrmsPrediction = lazy(() => import('./pages/hrms/HrmsPrediction'));
-const HrmsDataSources = lazy(() => import('./pages/hrms/HrmsDataSources'));
-const HrmsAuditLog = lazy(() => import('./pages/hrms/HrmsAuditLog'));
-const HrmsSelf = lazy(() => import('./pages/hrms/HrmsSelf'));
-const NotificationList = lazy(() => import('./pages/notifications/NotificationList'));
-const ApprovalCenter = lazy(() => import('./pages/approval/ApprovalCenter'));
-const KnowledgeBase = lazy(() => import('./pages/knowledge/KnowledgeBase'));
-const GuideCenter = lazy(() => import('./pages/guide/GuideCenter'));
-const FlowDetail = lazy(() => import('./pages/guide/FlowDetail'));
-const GuideDesign = lazy(() => import('./pages/guide/GuideDesign'));
-const TrainingAcademyHome = lazy(() => import('./pages/training/AcademyHome'));
-const TrainingCourseList = lazy(() => import('./pages/training/CourseList'));
-const TrainingCourseDetail = lazy(() => import('./pages/training/CourseDetail'));
-const TrainingPractice = lazy(() => import('./pages/training/Practice'));
-const TrainingExamList = lazy(() => import('./pages/training/ExamList'));
-const TrainingExamTake = lazy(() => import('./pages/training/ExamTake'));
-const TrainingScenarioList = lazy(() => import('./pages/training/ScenarioList'));
-const TrainingScenarioPlay = lazy(() => import('./pages/training/ScenarioPlay'));
-const TrainingProgress = lazy(() => import('./pages/training/Progress'));
-const TrainingAchievements = lazy(() => import('./pages/training/Achievements'));
-const TrainingLeaderboard = lazy(() => import('./pages/training/Leaderboard'));
-const TrainingCommunity = lazy(() => import('./pages/training/Community'));
-const TrainingAdmin = lazy(() => import('./pages/training/TrainingAdmin'));
-const TrainingMyTasks = lazy(() => import('./pages/training/TrainingStudentExtra').then((m) => ({ default: m.MyTasksPage })));
-const TrainingMyCertificates = lazy(() => import('./pages/training/TrainingStudentExtra').then((m) => ({ default: m.MyCertificatesPage })));
-const TrainingSurveys = lazy(() => import('./pages/training/TrainingStudentExtra').then((m) => ({ default: m.SurveysPage })));
-const CostComparison = lazy(() => import('./pages/cost-comparison/CostComparison'));
-const CostComparisonTrend = lazy(() => import('./pages/cost-comparison/CostComparisonTrend'));
-const AnalysisDashboard = lazy(() => import('./pages/analysis/AnalysisDashboard'));
-const ProjectWorkspacePanel = lazy(() => import('./pages/customer-operations/ProjectWorkspacePanel'));
-const ProjectsPanel = lazy(() => import('./pages/customer-operations/ProjectsPanel'));
-const QualityPanel = lazy(() => import('./pages/customer-operations/QualityPanel'));
-const PerformancePanel = lazy(() => import('./pages/customer-operations/PerformancePanel'));
-const RiskPanel = lazy(() => import('./pages/customer-operations/RiskPanel'));
-const Workbench = lazy(() => import('./pages/workbench/Workbench'));
-const AnnouncementManage = lazy(() => import('./pages/workbench/AnnouncementManage'));
+
+/** 发版后旧页面引用的 chunk 可能已下线：懒加载失败时自动刷新一次获取最新入口，30 秒内不重复刷新 */
+const CHUNK_RELOAD_KEY = 'servhub.chunk.reloadAt';
+function lazyWithRetry<T extends ComponentType<any>>(factory: () => Promise<{ default: T }>) {
+  return lazy(async () => {
+    try {
+      return await factory();
+    } catch (error) {
+      const message = String((error as Error)?.message ?? error);
+      if (/Failed to fetch dynamically imported module|Importing a module script failed|error loading dynamically imported module|Loading chunk .* failed/i.test(message)) {
+        const last = Number(sessionStorage.getItem(CHUNK_RELOAD_KEY) || '0');
+        if (Date.now() - last > 30_000) {
+          sessionStorage.setItem(CHUNK_RELOAD_KEY, String(Date.now()));
+          window.location.reload();
+          return new Promise<{ default: T }>(() => {});
+        }
+      }
+      throw error;
+    }
+  });
+}
+const HrmsManagement = lazyWithRetry(() => import('./pages/hrms/HrmsManagement'));
+const TicketList = lazyWithRetry(() => import('./pages/tickets/TicketList'));
+const TicketDetail = lazyWithRetry(() => import('./pages/tickets/TicketDetail'));
+const TicketEdit = lazyWithRetry(() => import('./pages/tickets/TicketEdit'));
+const EntityList = lazyWithRetry(() => import('./pages/entities/EntityList'));
+const EntityBuilder = lazyWithRetry(() => import('./pages/entities/EntityBuilder'));
+const WorkflowList = lazyWithRetry(() => import('./pages/workflows/WorkflowList'));
+const WorkflowEdit = lazyWithRetry(() => import('./pages/workflows/WorkflowEdit'));
+const UserList = lazyWithRetry(() => import('./pages/users/UserList'));
+const UserEdit = lazyWithRetry(() => import('./pages/users/UserEdit'));
+const RoleList = lazyWithRetry(() => import('./pages/roles/RoleList'));
+const RoleEdit = lazyWithRetry(() => import('./pages/roles/RoleEdit'));
+const TeamList = lazyWithRetry(() => import('./pages/teams/TeamList'));
+const ApiUserList = lazyWithRetry(() => import('./pages/api-users/ApiUserList'));
+const ApiUserEdit = lazyWithRetry(() => import('./pages/api-users/ApiUserEdit'));
+const Settings = lazyWithRetry(() => import('./pages/settings/Settings'));
+const TenantManagement = lazyWithRetry(() => import('./pages/tenants/TenantManagement'));
+const Profile = lazyWithRetry(() => import('./pages/Profile'));
+const NotFound = lazyWithRetry(() => import('./pages/NotFound'));
+const RecordList = lazyWithRetry(() => import('./pages/records/RecordList'));
+const RecordDetail = lazyWithRetry(() => import('./pages/records/RecordDetail'));
+const RecordEdit = lazyWithRetry(() => import('./pages/records/RecordEdit'));
+const IframePage = lazyWithRetry(() => import('./pages/iframe/IframePage'));
+const HrmsPrediction = lazyWithRetry(() => import('./pages/hrms/HrmsPrediction'));
+const HrmsDataSources = lazyWithRetry(() => import('./pages/hrms/HrmsDataSources'));
+const HrmsAuditLog = lazyWithRetry(() => import('./pages/hrms/HrmsAuditLog'));
+const HrmsSelf = lazyWithRetry(() => import('./pages/hrms/HrmsSelf'));
+const NotificationList = lazyWithRetry(() => import('./pages/notifications/NotificationList'));
+const ApprovalCenter = lazyWithRetry(() => import('./pages/approval/ApprovalCenter'));
+const KnowledgeBase = lazyWithRetry(() => import('./pages/knowledge/KnowledgeBase'));
+const GuideCenter = lazyWithRetry(() => import('./pages/guide/GuideCenter'));
+const FlowDetail = lazyWithRetry(() => import('./pages/guide/FlowDetail'));
+const GuideDesign = lazyWithRetry(() => import('./pages/guide/GuideDesign'));
+const TrainingAcademyHome = lazyWithRetry(() => import('./pages/training/AcademyHome'));
+const TrainingCourseList = lazyWithRetry(() => import('./pages/training/CourseList'));
+const TrainingCourseDetail = lazyWithRetry(() => import('./pages/training/CourseDetail'));
+const TrainingPractice = lazyWithRetry(() => import('./pages/training/Practice'));
+const TrainingExamList = lazyWithRetry(() => import('./pages/training/ExamList'));
+const TrainingExamTake = lazyWithRetry(() => import('./pages/training/ExamTake'));
+const TrainingScenarioList = lazyWithRetry(() => import('./pages/training/ScenarioList'));
+const TrainingScenarioPlay = lazyWithRetry(() => import('./pages/training/ScenarioPlay'));
+const TrainingProgress = lazyWithRetry(() => import('./pages/training/Progress'));
+const TrainingAchievements = lazyWithRetry(() => import('./pages/training/Achievements'));
+const TrainingLeaderboard = lazyWithRetry(() => import('./pages/training/Leaderboard'));
+const TrainingCommunity = lazyWithRetry(() => import('./pages/training/Community'));
+const TrainingAdmin = lazyWithRetry(() => import('./pages/training/TrainingAdmin'));
+const TrainingMyTasks = lazyWithRetry(() => import('./pages/training/TrainingStudentExtra').then((m) => ({ default: m.MyTasksPage })));
+const TrainingMyCertificates = lazyWithRetry(() => import('./pages/training/TrainingStudentExtra').then((m) => ({ default: m.MyCertificatesPage })));
+const TrainingSurveys = lazyWithRetry(() => import('./pages/training/TrainingStudentExtra').then((m) => ({ default: m.SurveysPage })));
+const CostComparison = lazyWithRetry(() => import('./pages/cost-comparison/CostComparison'));
+const CostComparisonTrend = lazyWithRetry(() => import('./pages/cost-comparison/CostComparisonTrend'));
+const AnalysisDashboard = lazyWithRetry(() => import('./pages/analysis/AnalysisDashboard'));
+const ProjectWorkspacePanel = lazyWithRetry(() => import('./pages/customer-operations/ProjectWorkspacePanel'));
+const ProjectsPanel = lazyWithRetry(() => import('./pages/customer-operations/ProjectsPanel'));
+const QualityPanel = lazyWithRetry(() => import('./pages/customer-operations/QualityPanel'));
+const PerformancePanel = lazyWithRetry(() => import('./pages/customer-operations/PerformancePanel'));
+const RiskPanel = lazyWithRetry(() => import('./pages/customer-operations/RiskPanel'));
+const Workbench = lazyWithRetry(() => import('./pages/workbench/Workbench'));
+const AnnouncementManage = lazyWithRetry(() => import('./pages/workbench/AnnouncementManage'));
 // BI 中心（DataEase 风格：数据源 → 数据集 → 图表 → 仪表板/大屏 → 分享）
 import './pages/bi-center/bi-center.css';
-const BiCenterWorkbench = lazy(() => import('./pages/bi-center/Workbench'));
-const BiCenterConnectors = lazy(() => import('./pages/bi-center/ConnectorList'));
-const BiCenterTables = lazy(() => import('./pages/bi-center/TableList'));
-const BiCenterTableDesigner = lazy(() => import('./pages/bi-center/TableDesigner'));
-const BiCenterCharts = lazy(() => import('./pages/bi-center/ChartList'));
-const BiCenterChartDesigner = lazy(() => import('./pages/bi-center/ChartDesigner'));
-const BiCenterBoards = lazy(() => import('./pages/bi-center/BoardList'));
-const BiCenterBoardDesigner = lazy(() => import('./pages/bi-center/BoardDesigner'));
-const BiCenterShares = lazy(() => import('./pages/bi-center/ShareList'));
-const BiCenterPublicShare = lazy(() => import('./pages/bi-center/PublicShare'));
+const BiCenterWorkbench = lazyWithRetry(() => import('./pages/bi-center/Workbench'));
+const BiCenterConnectors = lazyWithRetry(() => import('./pages/bi-center/ConnectorList'));
+const BiCenterTables = lazyWithRetry(() => import('./pages/bi-center/TableList'));
+const BiCenterTableDesigner = lazyWithRetry(() => import('./pages/bi-center/TableDesigner'));
+const BiCenterCharts = lazyWithRetry(() => import('./pages/bi-center/ChartList'));
+const BiCenterChartDesigner = lazyWithRetry(() => import('./pages/bi-center/ChartDesigner'));
+const BiCenterBoards = lazyWithRetry(() => import('./pages/bi-center/BoardList'));
+const BiCenterBoardDesigner = lazyWithRetry(() => import('./pages/bi-center/BoardDesigner'));
+const BiCenterInsight = lazyWithRetry(() => import('./pages/bi-center/InsightWorkbench'));
+const BiCenterShares = lazyWithRetry(() => import('./pages/bi-center/ShareList'));
+const BiCenterPublicShare = lazyWithRetry(() => import('./pages/bi-center/PublicShare'));
 /** 旧运营管理单页地址 /operations/manage?page=xxx → 左侧二级菜单对应子页面 */
 function LegacyOperationsRedirect() {
   const [search] = useSearchParams();
@@ -367,6 +389,7 @@ export default function App() {
               <Route path="bi-center/charts/:id" element={<RequirePermission entity="BiDashboard" action="read"><BiCenterChartDesigner /></RequirePermission>} />
               <Route path="bi-center/boards" element={<RequirePermission entity="BiDashboard" action="read"><BiCenterBoards /></RequirePermission>} />
               <Route path="bi-center/boards/:id" element={<RequirePermission entity="BiDashboard" action="read"><BiCenterBoardDesigner /></RequirePermission>} />
+              <Route path="bi-center/insight" element={<RequirePermission entity="BiDashboard" action="read"><BiCenterInsight /></RequirePermission>} />
               <Route path="bi-center/shares" element={<RequirePermission entity="BiDashboard" action="read"><BiCenterShares /></RequirePermission>} />
               <Route path="hrms" element={<Navigate to="/hrms/manage/projects" replace />} />
               <Route path="hrms/manage/:section" element={<RequirePermission entity="HrmsManagement" action="read" minScope="team"><HrmsManagement /></RequirePermission>} />

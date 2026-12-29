@@ -39,6 +39,7 @@ export const BUILT_IN_NAVIGATION_ITEMS: BuiltInNavigationItem[] = [
   { key: '/bi-center/tables', label: '数据集', location: '数据看板', sortOrder: 30 },
   { key: '/bi-center/charts', label: '图表', location: '数据看板', sortOrder: 40 },
   { key: '/bi-center/boards', label: '仪表板', location: '数据看板', sortOrder: 50 },
+  { key: '/bi-center/insight', label: '数据洞察', location: '数据看板', sortOrder: 55 },
   { key: '/bi-center/shares', label: '分享管理', location: '数据看板', sortOrder: 60 },
   { key: 'group-analysis', label: '效能分析', location: '一级导航', sortOrder: 220 },
   { key: '/analysis', label: '项目效能看板', location: '效能分析', sortOrder: 0 },

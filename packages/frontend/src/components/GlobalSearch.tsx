@@ -66,6 +66,7 @@ const DEEP_FEATURE_SHORTCUTS: SearchFeature[] = [
   { key: '/bi-center/tables', label: '数据集（BI）', path: '/bi-center/tables', group: '数据看板', breadcrumb: '数据看板 / 数据集', keywords: ['数据表', '导入 Excel'], permission: { entity: 'BiDashboard', action: 'read' } },
   { key: '/bi-center/charts', label: '图表（BI）', path: '/bi-center/charts', group: '数据看板', breadcrumb: '数据看板 / 图表', keywords: ['可视化', '图表设计'], permission: { entity: 'BiDashboard', action: 'read' } },
   { key: '/bi-center/boards', label: '仪表板（BI）', path: '/bi-center/boards', group: '数据看板', breadcrumb: '数据看板 / 仪表板', keywords: ['看板', '大屏'], permission: { entity: 'BiDashboard', action: 'read' } },
+  { key: '/bi-center/insight', label: '数据洞察（BI）', path: '/bi-center/insight', group: '数据看板', breadcrumb: '数据看板 / 数据洞察', keywords: ['数据洞察', '取数', '即席分析', '自助取数', '数据查询'], permission: { entity: 'BiDashboard', action: 'read' } },
   { key: '/bi-center/shares', label: '分享管理（BI）', path: '/bi-center/shares', group: '数据看板', breadcrumb: '数据看板 / 分享管理', keywords: ['分享链接', '公开分享'], permission: { entity: 'BiDashboard', action: 'read' } },
   { key: '/analysis', label: '项目效能看板', path: '/analysis', group: '效能分析', breadcrumb: '效能分析 / 项目效能看板', keywords: ['效能', 'KPI', '分析'], permission: { entity: 'Analysis', action: 'read' } },
   { key: '/training', label: '培训学院首页', path: '/training', group: '培训学院', breadcrumb: '培训学院 / 学院首页', keywords: ['培训', '学习'] },

@@ -34,6 +34,7 @@ import {
   BarChartOutlined,
   CloudUploadOutlined,
   FundOutlined,
+  BulbOutlined,
   CustomerServiceOutlined,
   FileTextOutlined,
   GlobalOutlined,
@@ -309,7 +310,7 @@ export default function MainLayout() {
       return ['/bi-center'];
     }
     if (segs[0] === 'bi-center') {
-      if (segs[1] && ['connectors', 'tables', 'charts', 'boards', 'shares'].includes(segs[1])) {
+      if (segs[1] && ['connectors', 'tables', 'charts', 'boards', 'insight', 'shares'].includes(segs[1])) {
         return [`/bi-center/${segs[1]}`];
       }
       return ['/bi-center'];
@@ -593,6 +594,7 @@ export default function MainLayout() {
     addBiItem('/bi-center/tables', '数据集', 30, <TableOutlined />);
     addBiItem('/bi-center/charts', '图表', 40, <FundOutlined />);
     addBiItem('/bi-center/boards', '仪表板', 50, <AppstoreOutlined />);
+    addBiItem('/bi-center/insight', '数据洞察', 55, <BulbOutlined />);
     addBiItem('/bi-center/shares', '分享管理', 60, <ShareAltOutlined />);
     biChildren.push(...iframeItems('bi'));
 

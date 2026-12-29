@@ -29,6 +29,19 @@ import * as echarts from 'echarts';
 dayjs.extend(customParseFormat);
 dayjs.locale('zh-cn');
 
+// 发版后仍打开旧页面时，预加载新版本资源可能 404：自动刷新一次获取最新 index.html（30 秒内不循环）
+if (typeof window !== 'undefined') {
+  window.addEventListener('vite:preloadError', (event) => {
+    event.preventDefault();
+    const key = 'servhub.chunk.reloadAt';
+    const last = Number(sessionStorage.getItem(key) || '0');
+    if (Date.now() - last > 30_000) {
+      sessionStorage.setItem(key, String(Date.now()));
+      window.location.reload();
+    }
+  });
+}
+
 // 注册 ECharts 自定义主题
 if (typeof echarts?.registerTheme === 'function') {
   echarts.registerTheme('servhub-light', echartsLightTheme);

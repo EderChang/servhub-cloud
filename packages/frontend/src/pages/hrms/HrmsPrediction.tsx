@@ -3,12 +3,10 @@ import {
   Alert,
   Button,
   Card,
-  Col,
   Collapse,
   Empty,
   Form,
   InputNumber,
-  Row,
   Segmented,
   Slider,
   Space,
@@ -691,24 +689,22 @@ export default function HrmsPrediction() {
 
   return (
     <div className="hrms-page">
-      <div
-        className="hrms-source-summary"
-        style={{
-          display: 'flex',
-          justifyContent: 'flex-end',
-          alignItems: 'center',
-          gap: 8,
-          flexWrap: 'wrap',
-          marginBottom: 16,
-        }}
-      >
-        <Tag icon={<DatabaseOutlined />} color={history?.sourceCount ? 'blue' : 'default'}>
-          {history?.sourceCount ?? 0} 个有效来源
-        </Tag>
-        <Tag>{history?.dayCount ?? 0} 天历史数据</Tag>
-        <Button icon={<ReloadOutlined />} onClick={() => void loadHistory(dimension, industry)} loading={loading}>
-          刷新数据
-        </Button>
+      <div className="hrms-pred-header">
+        <div className="hrms-pred-title-wrap">
+          <Title level={4} style={{ margin: 0 }}>人力测算</Title>
+          <Text type="secondary">
+            按行业模型与历史业务量，测算基础人力、建议部署人数及 95% 置信区间
+          </Text>
+        </div>
+        <Space wrap size={8}>
+          <Tag icon={<DatabaseOutlined />} color={history?.sourceCount ? 'blue' : 'default'}>
+            {history?.sourceCount ?? 0} 个有效来源
+          </Tag>
+          <Tag>{history?.dayCount ?? 0} 天历史数据</Tag>
+          <Button icon={<ReloadOutlined />} onClick={() => void loadHistory(dimension, industry)} loading={loading}>
+            刷新数据
+          </Button>
+        </Space>
       </div>
 
       {!loading && history?.sourceCount === 0 && (
@@ -717,14 +713,21 @@ export default function HrmsPrediction() {
           showIcon
           message="尚未配置当前行业的数据接入"
           description={`请先前往「数据接入」，选择新版 BI 数据集并映射日期与${copy.workloadLabel}字段（适用场景选择「${copy.label}」）。`}
-          style={{ marginBottom: 16 }}
+          style={{ marginBottom: 12 }}
         />
       )}
 
-      <div className="hrms-toolbar">
+      <div className="hrms-toolbar hrms-pred-form">
+        <div className="hrms-pred-form-head">
+          <div className="hrms-pred-form-title">
+            <Text strong>测算条件</Text>
+            <Tag color="blue">{copy.label}</Tag>
+          </div>
+          <Text type="secondary" className="hrms-pred-form-tip">{copy.desc}</Text>
+        </div>
         <Form form={form} layout="vertical">
-          <Row gutter={[14, 12]} align="bottom">
-            <Col xs={24} md={8} xl={5}>
+          <div className="hrms-pred-grid">
+            <div className="hrms-pred-field">
               <Form.Item label="预测维度" style={{ marginBottom: 0 }}>
                 <Segmented
                   block
@@ -737,8 +740,8 @@ export default function HrmsPrediction() {
                   onChange={onDimensionChange}
                 />
               </Form.Item>
-            </Col>
-            <Col xs={24} md={8} xl={6}>
+            </div>
+            <div className="hrms-pred-field">
               <Form.Item
                 label={
                   <Space size={4}>
@@ -757,10 +760,10 @@ export default function HrmsPrediction() {
                   onChange={onIndustryChange}
                 />
               </Form.Item>
-            </Col>
+            </div>
             {industry === 'ecommerce' ? (
               <>
-                <Col xs={12} md={5} xl={4}>
+                <div className="hrms-pred-field">
                   <Form.Item
                     name="estimatedSales"
                     label="预估总销售额"
@@ -769,23 +772,23 @@ export default function HrmsPrediction() {
                   >
                     <InputNumber min={1} precision={0} prefix="¥" style={{ width: '100%' }} placeholder="请输入" />
                   </Form.Item>
-                </Col>
+                </div>
                 {dimension !== 'daily' && (
-                  <Col xs={12} md={4} xl={2}>
+                  <div className="hrms-pred-field">
                     <Form.Item name="periods" label="预测周期数" style={{ marginBottom: 0 }}>
                       <InputNumber min={1} max={24} style={{ width: '100%' }} />
                     </Form.Item>
-                  </Col>
+                  </div>
                 )}
-                <Col xs={12} md={5} xl={3}>
+                <div className="hrms-pred-field">
                   <Form.Item name="maxPerPerson" label="单人每日接待上限" style={{ marginBottom: 0 }}>
                     <InputNumber min={1} style={{ width: '100%' }} />
                   </Form.Item>
-                </Col>
+                </div>
               </>
             ) : (
               <>
-                <Col xs={12} md={5} xl={4}>
+                <div className="hrms-pred-field">
                   <Form.Item
                     name="estimatedVolume"
                     label={`${industryCopy[industry].volumeLabel}（${industryCopy[industry].unit}）`}
@@ -794,15 +797,15 @@ export default function HrmsPrediction() {
                   >
                     <InputNumber min={1} precision={0} style={{ width: '100%' }} placeholder="请输入" />
                   </Form.Item>
-                </Col>
+                </div>
                 {dimension !== 'daily' && (
-                  <Col xs={12} md={4} xl={2}>
+                  <div className="hrms-pred-field">
                     <Form.Item name="periods" label="预测周期数" style={{ marginBottom: 0 }}>
                       <InputNumber min={1} max={24} style={{ width: '100%' }} />
                     </Form.Item>
-                  </Col>
+                  </div>
                 )}
-                <Col xs={12} md={5} xl={3}>
+                <div className="hrms-pred-field">
                   <Form.Item
                     name="avgHandleTimeSeconds"
                     label="平均处理时长 AHT"
@@ -811,77 +814,138 @@ export default function HrmsPrediction() {
                   >
                     <InputNumber min={1} max={86400} suffix="秒" style={{ width: '100%' }} />
                   </Form.Item>
-                </Col>
+                </div>
+                <div className="hrms-pred-field">
+                  <Form.Item name="shiftEffectiveHours" label="班次有效工时" style={{ marginBottom: 0 }}>
+                    <InputNumber min={0.5} max={24} step={0.5} suffix="小时" style={{ width: '100%' }} />
+                  </Form.Item>
+                </div>
+                {industry === 'call_center' ? (
+                  <>
+                    <div className="hrms-pred-field">
+                      <Form.Item name="operatingHours" label="每日服务时长" style={{ marginBottom: 0 }}>
+                        <InputNumber min={0.5} max={24} step={0.5} suffix="小时" style={{ width: '100%' }} />
+                      </Form.Item>
+                    </div>
+                    <div className="hrms-pred-field">
+                      <Form.Item
+                        name="serviceLevelTarget"
+                        label={
+                          <Space size={4}>
+                            服务水平目标
+                            <HelpTip title="Erlang C 的目标接通率，例如 80% 的来电在 20 秒内接起；目标越高所需坐席越多。" />
+                          </Space>
+                        }
+                        rules={[{ required: true, message: '请输入服务水平目标' }]}
+                        style={{ marginBottom: 0 }}
+                      >
+                        <InputNumber min={5} max={100} suffix="%" style={{ width: '100%' }} />
+                      </Form.Item>
+                    </div>
+                    <div className="hrms-pred-field">
+                      <Form.Item name="serviceLevelSeconds" label="应答时限" style={{ marginBottom: 0 }}>
+                        <InputNumber min={1} max={600} suffix="秒" style={{ width: '100%' }} />
+                      </Form.Item>
+                    </div>
+                    <div className="hrms-pred-field">
+                      <Form.Item
+                        name="peakFactor"
+                        label={
+                          <Space size={4}>
+                            忙时系数
+                            <HelpTip title="忙时小时话务量 ÷ 日均小时话务量，用于把日均话务量折算为忙时峰值。" />
+                          </Space>
+                        }
+                        style={{ marginBottom: 0 }}
+                      >
+                        <InputNumber min={0.5} max={5} step={0.05} style={{ width: '100%' }} />
+                      </Form.Item>
+                    </div>
+                  </>
+                ) : (
+                  <div className="hrms-pred-field">
+                    <Form.Item
+                      name="concurrency"
+                      label={
+                        <Space size={4}>
+                          人均并发
+                          <HelpTip title="一名客服同时处理的会话数；工单类一般填 1，在线聊天可按实际填 2~5。" />
+                        </Space>
+                      }
+                      style={{ marginBottom: 0 }}
+                    >
+                      <InputNumber min={0.1} max={100} step={0.1} style={{ width: '100%' }} />
+                    </Form.Item>
+                  </div>
+                )}
               </>
             )}
-          </Row>
+          </div>
 
-          {industry !== 'ecommerce' && (
-            <Row gutter={[14, 12]} align="bottom" style={{ marginTop: 12 }}>
-              <Col xs={12} md={4} xl={3}>
-                <Form.Item name="shiftEffectiveHours" label="班次有效工时" style={{ marginBottom: 0 }}>
-                  <InputNumber min={0.5} max={24} step={0.5} suffix="小时" style={{ width: '100%' }} />
-                </Form.Item>
-              </Col>
-              {industry === 'call_center' ? (
-                <>
-                  <Col xs={12} md={4} xl={3}>
-                    <Form.Item name="operatingHours" label="每日服务时长" style={{ marginBottom: 0 }}>
-                      <InputNumber min={0.5} max={24} step={0.5} suffix="小时" style={{ width: '100%' }} />
-                    </Form.Item>
-                  </Col>
-                  <Col xs={12} md={5} xl={3}>
-                    <Form.Item
-                      name="serviceLevelTarget"
-                      label={
-                        <Space size={4}>
-                          服务水平目标
-                          <HelpTip title="Erlang C 的目标接通率，例如 80% 的来电在 20 秒内接起；目标越高所需坐席越多。" />
-                        </Space>
-                      }
-                      rules={[{ required: true, message: '请输入服务水平目标' }]}
-                      style={{ marginBottom: 0 }}
-                    >
-                      <InputNumber min={5} max={100} suffix="%" style={{ width: '100%' }} />
-                    </Form.Item>
-                  </Col>
-                  <Col xs={12} md={4} xl={3}>
-                    <Form.Item name="serviceLevelSeconds" label="应答时限" style={{ marginBottom: 0 }}>
-                      <InputNumber min={1} max={600} suffix="秒" style={{ width: '100%' }} />
-                    </Form.Item>
-                  </Col>
-                  <Col xs={12} md={4} xl={3}>
-                    <Form.Item
-                      name="peakFactor"
-                      label={
-                        <Space size={4}>
-                          忙时系数
-                          <HelpTip title="忙时小时话务量 ÷ 日均小时话务量，用于把日均话务量折算为忙时峰值。" />
-                        </Space>
-                      }
-                      style={{ marginBottom: 0 }}
-                    >
-                      <InputNumber min={0.5} max={5} step={0.05} style={{ width: '100%' }} />
-                    </Form.Item>
-                  </Col>
-                </>
-              ) : (
-                <Col xs={12} md={4} xl={3}>
+          <div className="hrms-pred-sliders">
+            {industry === 'ecommerce' ? (
+              <>
+                <div className="hrms-pred-field">
                   <Form.Item
-                    name="concurrency"
+                    className="hrms-slider-field"
+                    name="priceWeight"
                     label={
-                      <Space size={4}>
-                        人均并发
-                        <HelpTip title="一名客服同时处理的会话数；工单类一般填 1，在线聊天可按实际填 2~5。" />
-                      </Space>
+                      <div className="hrms-slider-label">
+                        <span>客单价法 / 接待比法 权重</span>
+                        <Form.Item noStyle shouldUpdate={(prev, cur) => prev.priceWeight !== cur.priceWeight}>
+                          {({ getFieldValue }) => {
+                            const w = getFieldValue('priceWeight');
+                            const other = 100 - Number(w ?? 0);
+                            return (
+                              <Tag color="blue">
+                                {w ?? 0}% / {other}%
+                              </Tag>
+                            );
+                          }}
+                        </Form.Item>
+                      </div>
                     }
                     style={{ marginBottom: 0 }}
                   >
-                    <InputNumber min={0.1} max={100} step={0.1} style={{ width: '100%' }} />
+                    <Slider
+                      min={0}
+                      max={100}
+                      step={5}
+                      marks={{ 0: '0%', 50: '50%', 100: '100%' }}
+                      tooltip={{
+                        formatter: (v) => `客单价法 ${v}% / 接待比法 ${100 - (v ?? 0)}%`,
+                      }}
+                    />
                   </Form.Item>
-                </Col>
-              )}
-              <Col xs={24} md={8} xl={8}>
+                </div>
+                <div className="hrms-pred-field">
+                  <Form.Item
+                    className="hrms-slider-field"
+                    name="bufferRate"
+                    label={
+                      <div className="hrms-slider-label">
+                        <span>弹性缓冲</span>
+                        <Form.Item noStyle shouldUpdate={(prev, cur) => prev.bufferRate !== cur.bufferRate}>
+                          {({ getFieldValue }) => (
+                            <Tag color="orange">{getFieldValue('bufferRate') ?? 0}%</Tag>
+                          )}
+                        </Form.Item>
+                      </div>
+                    }
+                    style={{ marginBottom: 0 }}
+                  >
+                    <Slider
+                      min={0}
+                      max={100}
+                      step={5}
+                      marks={{ 0: '0%', 50: '50%', 100: '100%' }}
+                      tooltip={{ formatter: (v) => `缓冲率 ${v}%` }}
+                    />
+                  </Form.Item>
+                </div>
+              </>
+            ) : (
+              <div className="hrms-pred-field">
                 <Form.Item
                   className="hrms-slider-field"
                   name="bufferRate"
@@ -905,74 +969,16 @@ export default function HrmsPrediction() {
                     tooltip={{ formatter: (v) => `缓冲率 ${v}%` }}
                   />
                 </Form.Item>
-              </Col>
-            </Row>
-          )}
+              </div>
+            )}
+          </div>
 
-          {industry === 'ecommerce' && (
-            <Row gutter={[14, 12]} align="bottom" style={{ marginTop: 12 }}>
-              <Col xs={24} md={8} xl={8}>
-                <Form.Item
-                  className="hrms-slider-field"
-                  name="priceWeight"
-                  label={
-                    <div className="hrms-slider-label">
-                      <span>客单价法 / 接待比法 权重</span>
-                      <Form.Item noStyle shouldUpdate={(prev, cur) => prev.priceWeight !== cur.priceWeight}>
-                        {({ getFieldValue }) => {
-                          const w = getFieldValue('priceWeight');
-                          const other = 100 - Number(w ?? 0);
-                          return (
-                            <Tag color="blue">
-                              {w ?? 0}% / {other}%
-                            </Tag>
-                          );
-                        }}
-                      </Form.Item>
-                    </div>
-                  }
-                  style={{ marginBottom: 0 }}
-                >
-                  <Slider
-                    min={0}
-                    max={100}
-                    step={5}
-                    marks={{ 0: '0%', 50: '50%', 100: '100%' }}
-                    tooltip={{
-                      formatter: (v) => `客单价法 ${v}% / 接待比法 ${100 - (v ?? 0)}%`,
-                    }}
-                  />
-                </Form.Item>
-              </Col>
-              <Col xs={24} md={8} xl={8}>
-                <Form.Item
-                  className="hrms-slider-field"
-                  name="bufferRate"
-                  label={
-                    <div className="hrms-slider-label">
-                      <span>弹性缓冲</span>
-                      <Form.Item noStyle shouldUpdate={(prev, cur) => prev.bufferRate !== cur.bufferRate}>
-                        {({ getFieldValue }) => (
-                          <Tag color="orange">{getFieldValue('bufferRate') ?? 0}%</Tag>
-                        )}
-                      </Form.Item>
-                    </div>
-                  }
-                  style={{ marginBottom: 0 }}
-                >
-                  <Slider
-                    min={0}
-                    max={100}
-                    step={5}
-                    marks={{ 0: '0%', 50: '50%', 100: '100%' }}
-                    tooltip={{ formatter: (v) => `缓冲率 ${v}%` }}
-                  />
-                </Form.Item>
-              </Col>
-            </Row>
-          )}
-
-          <Row justify="end" style={{ marginTop: 12 }}>
+          <div className="hrms-pred-actionbar">
+            <Text type="secondary" className="hrms-pred-action-tip">
+              {history?.sourceCount
+                ? `将基于 ${history.sourceCount} 个数据来源、${history.dayCount} 天历史数据测算`
+                : '尚未配置当前行业的数据接入，配置后即可开始测算'}
+            </Text>
             <Button
               type="primary"
               icon={<CalculatorOutlined />}
@@ -982,7 +988,7 @@ export default function HrmsPrediction() {
             >
               开始测算
             </Button>
-          </Row>
+          </div>
         </Form>
       </div>
 
@@ -1288,19 +1294,19 @@ export default function HrmsPrediction() {
           </div>
         </>
       ) : (
-        <div className="hrms-section">
+        <div className="hrms-pred-wait">
           {loading ? (
-            <div style={{ padding: 60, textAlign: 'center' }}>
+            <div style={{ padding: 36, textAlign: 'center' }}>
               <Spin />
             </div>
           ) : (
-            <Empty image={Empty.PRESENTED_IMAGE_SIMPLE} description="填写预测条件后开始测算" />
+            <Empty image={Empty.PRESENTED_IMAGE_SIMPLE} description="填写上方测算条件后点击「开始测算」，即可查看人力测算结果与计算过程" />
           )}
         </div>
       )}
 
-      <div className="hrms-section">
-        <div className="hrms-section-heading">
+      <div className="hrms-pred-history">
+        <div className="hrms-pred-history-head">
           <div>
             <Title level={5} style={{ margin: 0 }}>
               历史数据趋势
@@ -1323,7 +1329,9 @@ export default function HrmsPrediction() {
             <ReactECharts option={chartOption} style={{ height: '100%' }} />
           </div>
         ) : (
-          <Empty image={Empty.PRESENTED_IMAGE_SIMPLE} description="暂无趋势数据" />
+          <div className="hrms-pred-history-empty">
+            <Empty image={Empty.PRESENTED_IMAGE_SIMPLE} description="暂无趋势数据" />
+          </div>
         )}
       </div>
     </div>

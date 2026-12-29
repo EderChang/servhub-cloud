@@ -5,6 +5,7 @@ import {
   ApiOutlined,
   AppstoreOutlined,
   BarChartOutlined,
+  BulbOutlined,
   ClockCircleOutlined,
   DashboardOutlined,
   DatabaseOutlined,
@@ -134,6 +135,7 @@ export default function Workbench() {
       <div className="bic-toolbar">
         <div className="bic-toolbar-spacer" />
         <Button icon={<ReloadOutlined />} onClick={load} loading={loading}>刷新</Button>
+        <Button icon={<BulbOutlined />} onClick={() => navigate('/bi-center/insight')}>数据洞察</Button>
         <Button icon={<AppstoreOutlined />} onClick={() => navigate('/bi-center/boards?create=1')}>新建看板</Button>
         <Button icon={<PlusOutlined />} onClick={() => navigate('/bi-center/charts?create=1')}>新建图表</Button>
         <Button type="primary" icon={<DatabaseOutlined />} onClick={() => navigate('/bi-center/tables?upload=1')}>上传数据</Button>

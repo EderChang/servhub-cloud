@@ -153,6 +153,7 @@ export function pathToLabel(pathname: string): string {
     if (segs[1] === 'tables') return segs[2] ? '数据集设计器' : '数据集';
     if (segs[1] === 'charts') return segs[2] ? '图表设计器' : '图表';
     if (segs[1] === 'boards') return segs[2] ? '看板设计器' : '仪表板';
+    if (segs[1] === 'insight') return '数据洞察';
     if (segs[1] === 'shares') return '分享管理';
     return 'BI 工作台';
   }
