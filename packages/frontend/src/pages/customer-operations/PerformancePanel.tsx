@@ -31,6 +31,7 @@ import {
 } from '../../api';
 import { useAuthStore } from '../../stores/auth';
 import BoardEmbed from './BoardEmbed';
+import OpsPageHeader from './OpsPageHeader';
 import HrmsRulesCard from './HrmsRulesCard';
 
 const metricLabels: Record<PerformanceMetricKey, string> = {
@@ -217,15 +218,16 @@ export default function PerformancePanel() {
 
   return (
     <div className="ops-page ops-vi">
-      <Card size="small" className="ops-brandbar">
-        <div className="ops-toolbar">
-          <DatePicker picker="month" value={period} onChange={(value) => value && setPeriod(value)} allowClear={false} />
-          <Button icon={<ReloadOutlined />} loading={loading} onClick={() => void load()}>刷新</Button>
-          {canCreate && <Button type="primary" icon={<CalculatorOutlined />} onClick={openGenerate}>计算本月绩效</Button>}
-          {canCreate && <Button icon={<PlusOutlined />} onClick={() => openPlan()}>新增绩效方案</Button>}
-          {canCreate && <Button icon={<PlusOutlined />} onClick={() => openRule()}>新增扣分规则</Button>}
-        </div>
-      </Card>
+      <OpsPageHeader
+        title="绩效与结算"
+        description="配置绩效方案与扣分规则，汇总质检、任务、工时等指标并生成月度结算"
+      >
+        <DatePicker picker="month" value={period} onChange={(value) => value && setPeriod(value)} allowClear={false} />
+        <Button icon={<ReloadOutlined />} loading={loading} onClick={() => void load()}>刷新</Button>
+        {canCreate && <Button type="primary" icon={<CalculatorOutlined />} onClick={openGenerate}>计算本月绩效</Button>}
+        {canCreate && <Button icon={<PlusOutlined />} onClick={() => openPlan()}>新增绩效方案</Button>}
+        {canCreate && <Button icon={<PlusOutlined />} onClick={() => openRule()}>新增扣分规则</Button>}
+      </OpsPageHeader>
       <Space direction="vertical" size={16} style={{ width: '100%' }}>
 
       <HrmsRulesCard />

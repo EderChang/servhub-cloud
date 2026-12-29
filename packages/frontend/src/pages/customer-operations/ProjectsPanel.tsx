@@ -31,6 +31,7 @@ import {
 import { COVERAGE_MODE_OPTIONS, WEEKDAY_OPTIONS, coverageModeText } from '../../utils/coverage';
 import { useAuthStore } from '../../stores/auth';
 import BoardEmbed from './BoardEmbed';
+import OpsPageHeader from './OpsPageHeader';
 import ProjectDetailDrawer from './ProjectDetailDrawer';
 import { PROJECT_HEALTH_META, PROJECT_STAGE_META, PROJECT_STAGE_OPTIONS } from './constants';
 import HelpTip from '../../components/HelpTip';
@@ -210,13 +211,14 @@ export default function ProjectsPanel() {
 
   return (
     <div className="ops-page ops-vi">
-      <Card size="small" className="ops-brandbar">
-        <div className="ops-toolbar">
-          <Button icon={<ReloadOutlined />} loading={loading} onClick={() => void load()}>刷新</Button>
-          {canCreate && <Button type="primary" icon={<PlusOutlined />} onClick={() => openProject()}>新增项目</Button>}
-          {canCreate && <Button icon={<PlusOutlined />} onClick={() => openContract()}>新增合同</Button>}
-        </div>
-      </Card>
+      <OpsPageHeader
+        title="项目与合同"
+        description="管理服务项目台账、合同信息与项目健康状态"
+      >
+        <Button icon={<ReloadOutlined />} loading={loading} onClick={() => void load()}>刷新</Button>
+        {canCreate && <Button type="primary" icon={<PlusOutlined />} onClick={() => openProject()}>新增项目</Button>}
+        {canCreate && <Button icon={<PlusOutlined />} onClick={() => openContract()}>新增合同</Button>}
+      </OpsPageHeader>
 
       <Tabs
         items={[

@@ -29,6 +29,7 @@ import { biCenterApi } from '../../api/biCenter';
 import type { FieldMeta, TableSummary } from '../bi-center/types';
 import { useAuthStore } from '../../stores/auth';
 import BoardEmbed from './BoardEmbed';
+import OpsPageHeader from './OpsPageHeader';
 
 const sourceLabels: Record<RiskSourceType, string> = {
   ticket_sla: '工单 SLA',
@@ -282,13 +283,14 @@ export default function RiskPanel() {
 
   return (
     <div className="ops-page ops-vi">
-      <Card size="small" className="ops-brandbar">
-        <div className="ops-toolbar">
-          <Button icon={<ReloadOutlined />} loading={loading} onClick={() => void load()}>刷新</Button>
-          {canUpdate && <Button type="primary" icon={<SafetyCertificateOutlined />} loading={loading} onClick={() => void evaluate()}>立即执行风控检查</Button>}
-          {canCreate && <Button icon={<PlusOutlined />} onClick={() => void openRule()}>新增预警规则</Button>}
-        </div>
-      </Card>
+      <OpsPageHeader
+        title="数据风控"
+        description="配置风险预警规则，自动巡检项目、工单、质检与合同风险并跟进待办"
+      >
+        <Button icon={<ReloadOutlined />} loading={loading} onClick={() => void load()}>刷新</Button>
+        {canUpdate && <Button type="primary" icon={<SafetyCertificateOutlined />} loading={loading} onClick={() => void evaluate()}>立即执行风控检查</Button>}
+        {canCreate && <Button icon={<PlusOutlined />} onClick={() => void openRule()}>新增预警规则</Button>}
+      </OpsPageHeader>
       <Space direction="vertical" size={16} style={{ width: '100%' }}>
 
       <Tabs

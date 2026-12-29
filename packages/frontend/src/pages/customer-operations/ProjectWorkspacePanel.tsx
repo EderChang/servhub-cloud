@@ -7,6 +7,7 @@ import { customerOperationsApi, type WorkspaceOverview } from '../../api';
 import { useAuthStore } from '../../stores/auth';
 import BoardEmbed from './BoardEmbed';
 import ProjectDetailDrawer from './ProjectDetailDrawer';
+import OpsPageHeader from './OpsPageHeader';
 import { PROJECT_HEALTH_META, hoursText } from './constants';
 import './customer-operations.css';
 
@@ -148,30 +149,25 @@ export default function ProjectWorkspacePanel() {
 
   return (
     <div className="ops-page ops-vi">
-      <Card size="small" className="ops-brandbar">
-        <div className="ops-brandbar-row">
-          <div className="ops-brandbar-copy">
-            <div className="ops-brandbar-title">项目工作台</div>
-            <div className="ops-brandbar-desc">汇总项目健康度、里程碑、任务与本月工时</div>
-          </div>
-          <div className="ops-toolbar">
-            <DatePicker
-              picker="month"
-              value={period}
-              onChange={(value) => value && setPeriod(value)}
-              allowClear={false}
-            />
-            <Button icon={<ReloadOutlined />} loading={loading} onClick={() => void load()}>
-              刷新
-            </Button>
-            {canReadProjects && (
-              <Button type="link" style={{ paddingInline: 4 }} onClick={() => navigate('/operations/projects')}>
-                查看项目与合同 <RightOutlined />
-              </Button>
-            )}
-          </div>
-        </div>
-      </Card>
+      <OpsPageHeader
+        title="项目工作台"
+        description="汇总项目健康度、里程碑、任务与本月工时"
+      >
+        <DatePicker
+          picker="month"
+          value={period}
+          onChange={(value) => value && setPeriod(value)}
+          allowClear={false}
+        />
+        <Button icon={<ReloadOutlined />} loading={loading} onClick={() => void load()}>
+          刷新
+        </Button>
+        {canReadProjects && (
+          <Button type="link" style={{ paddingInline: 4 }} onClick={() => navigate('/operations/projects')}>
+            查看项目与合同 <RightOutlined />
+          </Button>
+        )}
+      </OpsPageHeader>
 
       {loading && !overview ? (
         <Card>
@@ -205,8 +201,8 @@ export default function ProjectWorkspacePanel() {
             ))}
           </div>
 
-          <Row gutter={[16, 16]} className="ops-workspace-main">
-            <Col xs={24} xl={16}>
+          <Row gutter={[16, 16]} align="top" className="ops-workspace-main">
+            <Col xs={24} xl={17}>
               <Card
                 title="项目健康度"
                 size="small"
@@ -279,20 +275,20 @@ export default function ProjectWorkspacePanel() {
                 )}
               </Card>
             </Col>
-            <Col xs={24} xl={8}>
-              <Space direction="vertical" size={16} style={{ width: '100%' }}>
+            <Col xs={24} xl={7}>
+              <div className="ops-side-stack">
                 <Card
                   className="ops-side-card"
                   title={`我的任务（${overview.myTasks.length}）`}
                   size="small"
                   extra={
                     <Typography.Text type="secondary">
-                      待办/进行中/评审中 · 按截止日优先
+                      待办/进行中/评审中 · 按截止日
                     </Typography.Text>
                   }
                 >
                   {overview.myTasks.length === 0 ? (
-                    <Empty image={Empty.PRESENTED_IMAGE_SIMPLE} description="暂无待处理任务" />
+                    <div className="ops-side-empty">暂无待处理任务</div>
                   ) : (
                     <div className="ops-list ops-list--scroll">
                       {overview.myTasks.map((task) => (
@@ -329,10 +325,10 @@ export default function ProjectWorkspacePanel() {
                   className="ops-side-card"
                   title={`近期里程碑（${overview.upcomingMilestones.length}）`}
                   size="small"
-                  extra={<Typography.Text type="secondary">未完成里程碑按截止日</Typography.Text>}
+                  extra={<Typography.Text type="secondary">未完成 · 按截止日</Typography.Text>}
                 >
                   {overview.upcomingMilestones.length === 0 ? (
-                    <Empty image={Empty.PRESENTED_IMAGE_SIMPLE} description="暂无待交付里程碑" />
+                    <div className="ops-side-empty">暂无待交付里程碑</div>
                   ) : (
                     <div className="ops-list ops-list--scroll">
                       {overview.upcomingMilestones.map((item) => (
@@ -358,7 +354,7 @@ export default function ProjectWorkspacePanel() {
                     </div>
                   )}
                 </Card>
-              </Space>
+              </div>
             </Col>
           </Row>
 
