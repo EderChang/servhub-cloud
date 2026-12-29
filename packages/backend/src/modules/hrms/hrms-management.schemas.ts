@@ -68,4 +68,4 @@ export const settingSchema = z.object({
   requireClockImage: z.boolean().default(true),
   insuranceRate: z.number().min(0).max(1), taxRate: z.number().min(0).max(1), taxAllowance: money,
 });
-export const filterSchema = z.object({ month: monthSchema.optional(), projectId: text.optional(), departmentId: text.optional(), search: z.string().max(150).optional(), status: z.string().max(30).optional() });
+export const filterSchema = z.object({ month: monthSchema.optional(), projectId: text.optional(), departmentId: text.optional(), search: z.string().max(150).optional(), status: z.string().max(30).optional(), section: z.string().max(30).optional() });

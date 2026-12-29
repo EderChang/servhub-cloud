@@ -322,6 +322,10 @@ export class HrmsManagementService {
     const month = filter.month ?? nowShanghai.slice(0, 7);
     const range = dates(month);
     const scope = { ...employeeWhere({ ...filter, status: undefined }), ...this.scopeEmployeeFilter(await this.resolveScope(user)) };
+    // 考勤管理分区只需要考勤日聚合与考勤申请/申诉：走精简快照，避免每次加载 2MB 的工资/绩效/排班等全量数据
+    if (filter.section === 'attendance') {
+      return this.attendanceSnapshot(filter, scope, month, nowShanghai);
+    }
     const [projects, departments, positions, employees, shifts, schedules, leaves, payrolls, performances, rules, settings, payrollTrend] = await Promise.all([
       this.prisma.hrmsProject.findMany({ orderBy: { name: 'asc' } }),
       this.prisma.hrmsDepartment.findMany({ orderBy: { sortOrder: 'asc' } }),
@@ -393,6 +397,148 @@ export class HrmsManagementService {
         scheduledHours: roundMoney(schedules.reduce((sum, item) => sum + item.expectedMinutes / 60, 0)),
         averageTenure: active.length ? roundMoney(active.reduce((sum, item) => sum + (item.hireDate ? Math.max(0, Date.now() - item.hireDate.getTime()) / 86400000 / 365 : 0), 0) / active.length) : 0,
         payrollTrend: payrollTrend.map(item => ({ month: item.month, total: item._sum.netSalary ?? 0 })) } };
+  }
+
+  /**
+   * 考勤管理精简快照：只查询考勤分区渲染所需的数据（考勤日聚合、申请、申诉、部门与项目筛选项），
+   * 其余字段返回空数组保持响应结构一致，显著减小响应体积与数据库查询量。
+   */
+  private async attendanceSnapshot(
+    filter: Filter,
+    scope: Prisma.HrmsEmployeeWhereInput,
+    month: string,
+    nowShanghai: string,
+  ) {
+    const range = dates(month);
+    const employeeRows = await this.prisma.hrmsEmployee.findMany({
+      where: scope,
+      select: {
+        id: true,
+        userId: true,
+        name: true,
+        employeeNo: true,
+        departmentId: true,
+        isActive: true,
+        projectId: true,
+      },
+    });
+    const employeeIds = employeeRows.map((item) => item.id);
+    const [projects, departments, schedules, leaves, attendanceRequests, attendanceAppeals, settings] = await Promise.all([
+      this.prisma.hrmsProject.findMany({ select: { id: true, name: true, color: true }, orderBy: { name: 'asc' } }),
+      this.prisma.hrmsDepartment.findMany({ orderBy: { sortOrder: 'asc' } }),
+      employeeIds.length
+        ? this.prisma.hrmsSchedule.findMany({
+            where: { employeeId: { in: employeeIds }, workDate: { gte: range.start, lt: range.end }, status: { not: 'cancelled' } },
+            select: { employeeId: true, workDate: true, expectedMinutes: true },
+          })
+        : Promise.resolve([]),
+      employeeIds.length
+        ? this.prisma.hrmsLeave.findMany({
+            where: { status: 'approved', employeeId: { in: employeeIds }, startDate: { lt: range.end }, endDate: { gte: range.start } },
+            select: { employeeId: true, startDate: true, endDate: true },
+          })
+        : Promise.resolve([]),
+      employeeIds.length
+        ? this.prisma.hrmsAttendanceRequest.findMany({
+            where: { employeeId: { in: employeeIds } },
+            orderBy: { createdAt: 'desc' },
+            take: 200,
+            include: { employee: { select: { id: true, name: true, employeeNo: true } } },
+          })
+        : Promise.resolve([]),
+      employeeIds.length
+        ? this.prisma.hrmsAttendanceAppeal.findMany({
+            where: { employeeId: { in: employeeIds } },
+            orderBy: { createdAt: 'desc' },
+            take: 200,
+            include: { employee: { select: { id: true, name: true, employeeNo: true } } },
+          })
+        : Promise.resolve([]),
+      this.settings(),
+    ]);
+    const attendanceDays = await this.monthAttendanceDays(employeeRows, month);
+    const employeeById = new Map(employeeRows.map((item) => [item.id, item]));
+    const attendance = attendanceDays.map(({ seconds, effectiveSeconds, ...day }) => {
+      const employee = employeeById.get(day.employeeId);
+      return {
+        ...day,
+        employee: {
+          name: employee?.name ?? '',
+          employeeNo: employee?.employeeNo ?? '',
+          departmentId: employee?.departmentId ?? null,
+        },
+      };
+    });
+    const scheduled = schedules.filter((item) => item.expectedMinutes > 0);
+    const attended = new Set(
+      attendanceDays
+        .filter((item) => item.seconds >= 1800)
+        .map((item) => `${item.employeeId}:${item.date}`),
+    );
+    const today = nowShanghai.slice(0, 10);
+    const absence = scheduled.filter(
+      (item) =>
+        item.workDate.toISOString().slice(0, 10) < today &&
+        !attended.has(`${item.employeeId}:${item.workDate.toISOString().slice(0, 10)}`) &&
+        !leaves.some(
+          (leave) =>
+            leave.employeeId === item.employeeId &&
+            leave.startDate <= item.workDate &&
+            leave.endDate >= item.workDate,
+        ),
+    );
+    const active = employeeRows.filter((item) => item.isActive);
+    const summary = {
+      activeEmployees: active.length,
+      pendingLeaves: 0,
+      pendingPayrolls: 0,
+      projectCount: filter.projectId ? projects.filter((item) => item.id === filter.projectId).length : projects.length,
+      departmentCount: new Set(active.map((item) => item.departmentId).filter(Boolean)).size,
+      male: 0,
+      female: 0,
+      averageScore: 0,
+      ratings: { A: 0, B: 0, C: 0, D: 0 },
+      normal: attendance.filter((item) => item.status === 'normal').length,
+      late: attendance.filter((item) => item.status === 'late').length,
+      absent: absence.length,
+      leaveDays: scheduled.filter((item) =>
+        leaves.some(
+          (leave) =>
+            leave.employeeId === item.employeeId &&
+            leave.startDate <= item.workDate &&
+            leave.endDate >= item.workDate,
+        ),
+      ).length,
+      scheduledHours: roundMoney(schedules.reduce((sum, item) => sum + item.expectedMinutes / 60, 0)),
+      averageTenure: 0,
+      payrollTrend: [],
+    };
+    return {
+      month,
+      projects,
+      departments,
+      positions: [],
+      employees: [],
+      shifts: [],
+      schedules: [],
+      leaves: [],
+      leaveTypes: [],
+      payrolls: [],
+      performances: [],
+      rules: [],
+      holidays: [],
+      monthLocks: [],
+      leaveBalances: [],
+      contracts: [],
+      employeeChanges: [],
+      attendanceRequests,
+      attendanceAppeals,
+      payrollConfig: null,
+      lockedMonths: [],
+      attendance,
+      settings,
+      summary,
+    };
   }
 
   private async assertMonthUnlocked(month: string, tx: Tx | PrismaService = this.prisma) {

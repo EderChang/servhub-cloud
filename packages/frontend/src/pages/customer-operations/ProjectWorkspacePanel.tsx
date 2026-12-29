@@ -201,7 +201,7 @@ export default function ProjectWorkspacePanel() {
             ))}
           </div>
 
-          <Row gutter={[16, 16]} align="top" className="ops-workspace-main">
+          <Row gutter={[16, 16]} align="stretch" className="ops-workspace-main">
             <Col xs={24} xl={17}>
               <Card
                 title="项目健康度"
@@ -322,7 +322,7 @@ export default function ProjectWorkspacePanel() {
                   )}
                 </Card>
                 <Card
-                  className="ops-side-card"
+                  className="ops-side-card ops-side-card--fill"
                   title={`近期里程碑（${overview.upcomingMilestones.length}）`}
                   size="small"
                   extra={<Typography.Text type="secondary">未完成 · 按截止日</Typography.Text>}

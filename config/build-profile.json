@@ -1,7 +1,7 @@
 {
   "v": 1,
   "alg": "sha256",
-  "generatedAt": "2026-12-27T13:13:13.310Z",
+  "generatedAt": "2026-12-29T04:07:08.718Z",
   "fileCount": 298,
   "files": {
     "config/license-config.json": "9b98484ae9f9c4d15748c5c2130e05d6f29d44f59d75f71494adbfeb71ce3880",
@@ -164,7 +164,7 @@
     "packages/backend/dist/modules/hrms/dto/hrms.dto.js": "644e4d93f7d0a7056994ee9dc1270ec33f05f0f429e7883af90dbfbc312d65ec",
     "packages/backend/dist/modules/hrms/dto/index.js": "df2b952997dfb78cc9f822dd74f2f9c647c4c51b4dc609f4ca837f96fb3d7095",
     "packages/backend/dist/modules/hrms/employee-profile.js": "e34c26349deafc9141fa519a8a9190b028761a99493055afd6b948377b672989",
-    "packages/backend/dist/modules/hrms/hrms-attendance.service.js": "e9038f1e4e75fe8280d1c5ae13e068e90517cbffe5c783c2ae4d93e8b3097488",
+    "packages/backend/dist/modules/hrms/hrms-attendance.service.js": "6137a039c8cc09e4386fc657d06f056c3e30c23f4685bb68aa0595c5cfb42da4",
     "packages/backend/dist/modules/hrms/hrms-extras.controller.js": "f654025482bbab95117e0d7f3fa8a28356a3d1c28637ad92f1bda05cdf6e9762",
     "packages/backend/dist/modules/hrms/hrms-extras.service.js": "58c69a28ab0dff3b4ec6e7df57672a48c4842838db349667cb10c0bddae41cb9",
     "packages/backend/dist/modules/hrms/hrms-forecast.js": "23523006e5651234f36eafa88ba2e565a35534d84bd018a0a259e832e728ccfa",
@@ -172,8 +172,8 @@
     "packages/backend/dist/modules/hrms/hrms-leave.service.js": "d63683d7cd4e1d91801ebe2932b10de65e5570029234f0acc00c5960c67f668e",
     "packages/backend/dist/modules/hrms/hrms-management.controller.js": "5784fb1148357378d4a2c79999d1b9bc3d6b16dec7fef4b88759f9ccd7de6236",
     "packages/backend/dist/modules/hrms/hrms-management.domain.js": "f705cf21380f823a276198457a6817c9ffdd830a472094e9c7560b8b2baebd80",
-    "packages/backend/dist/modules/hrms/hrms-management.schemas.js": "6e748ce0e35f6d9e8e359cc8c69519723112db96397f5c51ebb27303b9a83002",
-    "packages/backend/dist/modules/hrms/hrms-management.service.js": "1f12be9558ee9bad0501626d44fe6d34fb5eca72424fda4506950b26c4a6a76e",
+    "packages/backend/dist/modules/hrms/hrms-management.schemas.js": "84bde54a3a94b0d7f7c9a8730c44a7d7adde1fec381e3c642b8ef5c330076ec1",
+    "packages/backend/dist/modules/hrms/hrms-management.service.js": "7e910f282e762833d9e419de9d9d17b78f55591f9a8bb814febf3847beb44edd",
     "packages/backend/dist/modules/hrms/hrms-work-hours.js": "c25f21e60c889741db8ff2a1725c7604171c7e12ba70ec1614cfef44c08f76b8",
     "packages/backend/dist/modules/hrms/hrms.controller.js": "cceee461271530cc2859a597bd685a144e392327d15179ade840efb552bc98fa",
     "packages/backend/dist/modules/hrms/hrms.module.js": "dd331f49349808fb658ba946156492edaec83278a95372ebdfcbf3f45a0e1366",
@@ -303,5 +303,5 @@
     "packages/shared/dist/schemas/index.js": "3b8611210225a6c5de1a39b6e743456fbd69ee2a232ec4900aa57220ac3b6b80",
     "packages/shared/dist/types/index.js": "00974c7a68b59fc9a9c4333ace543aa5ed870cf5d426e749fa24246c92d597f0"
   },
-  "signature": "osG7wweg4qrOCYJE0YkCQuTSTRWewLgacdXhyqCBdVD7bkVi1y8RN8unOnSx/HMB1I5nR6SsXWmO/i9E6O8mCg=="
+  "signature": "/N8VlzMBuXUtsTaf0rMLxpzGDxCjXkIh1MWGeTxZSbQioSEJM9E/qnPjUjDLAInIjCjmCHMXSjrso15LYv6RAg=="
 }

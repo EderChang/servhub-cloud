@@ -592,9 +592,34 @@ html[data-theme='dark'] .ops-vi {
 .ops-metric-strip__meta { font-size: 12px; color: var(--servhub-muted-foreground, #667085); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .ops-metric-strip__meta b { color: var(--servhub-foreground, #1f2937); }
 .ops-workspace-main { margin-bottom: 16px; }
-.ops-side-stack { display: flex; flex-direction: column; gap: 16px; }
+/* 左右两列拉伸到同一高度：右侧上方「我的任务」保持自然高度，下方「近期里程碑」撑满剩余空间，底部与左侧卡片对齐 */
+.ops-workspace-main > .ant-col {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+}
+.ops-workspace-main > .ant-col > .ant-card,
+.ops-workspace-main > .ant-col > .ops-side-stack {
+  flex: 1 1 auto;
+  width: 100%;
+  min-width: 0;
+}
+.ops-side-stack { display: flex; flex-direction: column; gap: 16px; height: 100%; }
 .ops-side-card .ant-card-head { min-height: 40px; }
 .ops-side-card .ant-card-body { padding-top: 8px; padding-bottom: 8px; }
+.ops-side-card--fill { display: flex; flex-direction: column; flex: 1 1 auto; min-height: 0; }
+.ops-side-card--fill > .ant-card-body {
+  flex: 1 1 auto;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+}
+.ops-side-card--fill .ops-list--scroll {
+  flex: 1 1 auto;
+  max-height: none;
+  min-height: 0;
+}
+.ops-side-card--fill .ops-side-empty { flex: 1 1 auto; }
 .ops-side-empty {
   display: flex;
   align-items: center;

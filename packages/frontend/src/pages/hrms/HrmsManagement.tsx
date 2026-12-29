@@ -86,24 +86,36 @@ export default function HrmsManagement() {
   const inputRef = useRef<HTMLInputElement>(null);
   const excelInputRef = useRef<HTMLInputElement>(null);
   const sequence = useRef(0);
+  const logsCacheKey = useRef('');
+  const statsCacheKey = useRef('');
   const load = useCallback(async () => {
     const current = ++sequence.current;
     setLoading(true); setError('');
-    try { const data = await managementRequest<Snapshot>('snapshot', 'GET', undefined, { projectId, month }); if (current === sequence.current) { setSnapshot(data); settingsForm.setFieldsValue(data.settings); } }
+    try {
+      // 考勤分区只拉取考勤所需数据（精简快照），其余分区保持完整快照
+      const data = await managementRequest<Snapshot>('snapshot', 'GET', undefined, {
+        projectId,
+        month,
+        ...(section === 'attendance' ? { section } : {}),
+      });
+      if (current === sequence.current) { setSnapshot(data); settingsForm.setFieldsValue(data.settings); }
+    }
     catch (err) { if (current === sequence.current) setError((err as Error).message); }
     finally { if (current === sequence.current) setLoading(false); }
-  }, [projectId, month, settingsForm]);
+  }, [projectId, month, section, settingsForm]);
   useEffect(() => { void load(); }, [load]);
-  // 读取人员姓名填写方式（系统设置 → 考勤设置 → 人员姓名填写）
+  // 读取人员姓名填写方式（系统设置 → 考勤设置 → 人员姓名填写）：仅员工分区需要
   useEffect(() => {
+    if (section !== 'employees') return undefined;
     let cancelled = false;
     void settingsApi.getPersonnel()
       .then((result) => { if (!cancelled) setNameSplitEnabled(Boolean(result.nameSplitEnabled)); })
       .catch(() => { /* 无权限或接口失败时按默认合并姓名处理 */ });
     return () => { cancelled = true; };
-  }, []);
-  // 加载系统账号，供员工表单手动关联（留空时按工号自动开通）
+  }, [section]);
+  // 加载系统账号，供员工表单手动关联（留空时按工号自动开通）：仅员工分区需要
   useEffect(() => {
+    if (section !== 'employees') return undefined;
     let cancelled = false;
     void usersApi.listAll()
       .then(users => {
@@ -115,23 +127,50 @@ export default function HrmsManagement() {
       })
       .catch(() => { if (!cancelled) setAccountOptions([]); });
     return () => { cancelled = true; };
-  }, []);
+  }, [section]);
   useEffect(() => { setSearch(''); setStatus(undefined); setDate(undefined); setLeaveType(undefined); setAttendanceTab('daily'); }, [section]);
-  // 考勤分区的实时数据：在线看板按 15 秒刷新，明细与月度统计按月加载
+  // 考勤分区的实时数据：在线看板按 15 秒静默刷新（不闪 loading），明细与月度统计按月加载并缓存
   useEffect(() => {
-    if (section !== 'attendance') return;
+    if (section !== 'attendance') return undefined;
     if (attendanceTab === 'online') {
-      const fetchOnline = async () => { setOnlineLoading(true); try { setOnlineBoard(await hrmsApi.getOnlineBoard()); } catch { /* HTTP client displays errors. */ } finally { setOnlineLoading(false); } };
-      void fetchOnline();
-      const timer = window.setInterval(() => void fetchOnline(), 15000);
-      return () => window.clearInterval(timer);
+      let cancelled = false;
+      const fetchOnline = async (showLoading: boolean) => {
+        if (showLoading) setOnlineLoading(true);
+        try {
+          const board = await hrmsApi.getOnlineBoard();
+          if (!cancelled) setOnlineBoard(board);
+        } catch { /* HTTP client displays errors. */ } finally {
+          if (showLoading && !cancelled) setOnlineLoading(false);
+        }
+      };
+      void fetchOnline(true);
+      const timer = window.setInterval(() => void fetchOnline(false), 15000);
+      return () => { cancelled = true; window.clearInterval(timer); };
     }
     if (attendanceTab === 'logs') {
+      if (logsCacheKey.current === month) return undefined;
       const range = { start: dayjs(`${month}-01`).format('YYYY-MM-DD'), end: dayjs(`${month}-01`).endOf('month').format('YYYY-MM-DD') };
-      void (async () => { setLogsLoading(true); try { setLogs(await hrmsApi.getAttendanceLogs({ startDate: range.start, endDate: range.end })); } catch { /* HTTP client displays errors. */ } finally { setLogsLoading(false); } })();
+      void (async () => {
+        setLogsLoading(true);
+        try {
+          const result = await hrmsApi.getAttendanceLogs({ startDate: range.start, endDate: range.end });
+          setLogs(result);
+          logsCacheKey.current = month;
+        } catch { /* HTTP client displays errors. */ } finally { setLogsLoading(false); }
+      })();
+      return undefined;
     }
     if (attendanceTab === 'stats') {
-      void (async () => { setStatsLoading(true); try { setMonthlyStats(await hrmsApi.getMonthlyStats({ month })); } catch { /* HTTP client displays errors. */ } finally { setStatsLoading(false); } })();
+      if (statsCacheKey.current === month) return undefined;
+      void (async () => {
+        setStatsLoading(true);
+        try {
+          const result = await hrmsApi.getMonthlyStats({ month });
+          setMonthlyStats(result);
+          statsCacheKey.current = month;
+        } catch { /* HTTP client displays errors. */ } finally { setStatsLoading(false); }
+      })();
+      return undefined;
     }
     return undefined;
   }, [section, attendanceTab, month]);

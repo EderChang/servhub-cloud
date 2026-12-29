@@ -1,4 +1,4 @@
-import { tenantSingletonId } from '../../common/tenant';
+import { currentTenantId, tenantSingletonId } from '../../common/tenant';
 import { runAsPlatform, runForEachTenant } from '../../common/tenant';
 import {
   BadRequestException,
@@ -40,6 +40,22 @@ const SWEEP_INTERVAL_MS = Math.max(
 );
 const WORK_HOURS_MODE_SETTING_KEY = 'hrms.workHoursCalculationMode';
 const DEFAULT_WORK_HOURS_MODE: WorkHoursCalculationMode = 'session_based';
+const SETTING_CACHE_TTL_MS = 30_000;
+const SWEEP_MIN_INTERVAL_MS = 1_500;
+const WORK_SESSION_SELECT = {
+  checkInAt: true,
+  checkOutAt: true,
+  status: true,
+  statusStartedAt: true,
+  excludedSeconds: true,
+} as const;
+type WorkSessionRow = {
+  checkInAt: Date;
+  checkOutAt: Date | null;
+  status: string;
+  statusStartedAt: Date;
+  excludedSeconds: number;
+};
 
 /** 业务时区：打卡日期、考勤日、排班日期一律按上海时区自然日归属（无夏令时，偏移固定 +08:00） */
 const SHANGHAI_TZ = 'Asia/Shanghai';
@@ -64,6 +80,19 @@ export interface PortalClockInput {
 export class HrmsAttendanceService implements OnModuleInit, OnModuleDestroy {
   private sweepTimer?: NodeJS.Timeout;
   private readonly logger = new Logger(HrmsAttendanceService.name);
+  // 考勤设置 / 工时口径在多个高频接口（/me、心跳、在线看板、月度统计）里反复读取，
+  // 这些值很少变化：做 30 秒进程内缓存（按租户隔离，更新时立即失效），避免每次请求都查库。
+  private readonly attendanceSettingCache = new Map<
+    string,
+    { value: { id: string; inactivityMinutes: number; updatedAt: Date }; expiresAt: number }
+  >();
+  private readonly workHoursModeCache = new Map<
+    string,
+    { value: WorkHoursCalculationMode; expiresAt: number }
+  >();
+  // 超时扫描合并：同一时刻多个请求（心跳/轮询/看板）只允许一次扫描，短时间内的重复触发直接跳过
+  private sweepInFlight: Promise<void> | null = null;
+  private lastSweepAt = 0;
 
   constructor(
     private readonly prisma: PrismaService,
@@ -146,41 +175,66 @@ export class HrmsAttendanceService implements OnModuleInit, OnModuleDestroy {
   async getCurrent(userId: string) {
     await this.refreshTimedOutSessions();
     const now = new Date();
+    const dayStart = dayjs().startOf('day');
+    const dayEnd = dayStart.add(1, 'day');
     const employee = await this.prisma.hrmsEmployee.findUnique({
       where: { userId },
       select: { id: true },
     });
-    const [session, latestSession, setting] = await Promise.all([
-      this.prisma.hrmsAttendanceSession.findFirst({
-        where: { userId, checkOutAt: null },
-        orderBy: { checkInAt: 'desc' },
-        include: { schedule: { include: { shiftTemplate: true } } },
-      }),
-      this.prisma.hrmsAttendanceSession.findFirst({
-        where: { userId },
-        orderBy: { checkInAt: 'desc' },
-        select: { checkoutReason: true, checkOutAt: true },
-      }),
-      this.getAttendanceSetting(),
-    ]);
-    const todaySeconds = await this.calculateUserSeconds(
-      userId,
-      dayjs().startOf('day'),
-      dayjs().add(1, 'day').startOf('day'),
-      now,
-    );
-    const nextSchedule = await this.prisma.hrmsSchedule.findFirst({
-      where: {
-        OR: [
-          { userId },
-          ...(employee ? [{ employeeId: employee.id }] : []),
-        ],
-        status: 'scheduled',
-        endAt: { gte: dayjs().startOf('day').toDate() },
-      },
-      orderBy: { startAt: 'asc' },
-      include: { shiftTemplate: true },
-    });
+    const [session, latestSession, setting, todaySeconds, nextSchedule] =
+      await Promise.all([
+        this.prisma.hrmsAttendanceSession.findFirst({
+          where: { userId, checkOutAt: null },
+          orderBy: { checkInAt: 'desc' },
+          // 不返回 base64 打卡图片：/me 每 15 秒轮询一次，图片只通过图片接口按需读取
+          select: {
+            id: true,
+            userId: true,
+            employeeId: true,
+            source: true,
+            checkInAt: true,
+            lastHeartbeatAt: true,
+            lastActivityAt: true,
+            checkOutAt: true,
+            status: true,
+            statusStartedAt: true,
+            excludedSeconds: true,
+            durationSeconds: true,
+            autoCheckedOut: true,
+            checkoutReason: true,
+            attendanceStatus: true,
+            latitude: true,
+            longitude: true,
+            distance: true,
+            inRange: true,
+            schedule: { include: { shiftTemplate: true } },
+          },
+        }),
+        this.prisma.hrmsAttendanceSession.findFirst({
+          where: { userId },
+          orderBy: { checkInAt: 'desc' },
+          select: { checkoutReason: true, checkOutAt: true },
+        }),
+        this.getAttendanceSetting(),
+        this.calculateScopedSeconds(
+          this.sessionScopeWhere(userId, employee?.id ?? null),
+          dayStart,
+          dayEnd,
+          now,
+        ),
+        this.prisma.hrmsSchedule.findFirst({
+          where: {
+            OR: [
+              { userId },
+              ...(employee ? [{ employeeId: employee.id }] : []),
+            ],
+            status: 'scheduled',
+            endAt: { gte: dayStart.toDate() },
+          },
+          orderBy: { startAt: 'asc' },
+          include: { shiftTemplate: true },
+        }),
+      ]);
     return {
       status: session?.status ?? 'offline',
       session: session
@@ -567,33 +621,58 @@ export class HrmsAttendanceService implements OnModuleInit, OnModuleDestroy {
   }
 
   async getAttendanceSetting() {
-    return this.prisma.hrmsAttendanceSetting.upsert({
+    const cacheKey = currentTenantId();
+    const cached = this.attendanceSettingCache.get(cacheKey);
+    if (cached && cached.expiresAt > Date.now()) return cached.value;
+    let setting = await this.prisma.hrmsAttendanceSetting.findUnique({
       where: { id: tenantSingletonId() },
-      create: { id: tenantSingletonId(), inactivityMinutes: 15 },
-      update: {},
+      select: { id: true, inactivityMinutes: true, updatedAt: true },
     });
+    if (!setting) {
+      setting = await this.prisma.hrmsAttendanceSetting.upsert({
+        where: { id: tenantSingletonId() },
+        create: { id: tenantSingletonId(), inactivityMinutes: 15 },
+        update: {},
+        select: { id: true, inactivityMinutes: true, updatedAt: true },
+      });
+    }
+    this.attendanceSettingCache.set(cacheKey, {
+      value: setting,
+      expiresAt: Date.now() + SETTING_CACHE_TTL_MS,
+    });
+    return setting;
   }
 
   async updateAttendanceSetting(dto: UpdateAttendanceSettingDto) {
-    return this.prisma.hrmsAttendanceSetting.upsert({
+    const updated = await this.prisma.hrmsAttendanceSetting.upsert({
       where: { id: tenantSingletonId() },
       create: { id: tenantSingletonId(), inactivityMinutes: dto.inactivityMinutes },
       update: { inactivityMinutes: dto.inactivityMinutes },
     });
+    this.attendanceSettingCache.delete(currentTenantId());
+    return updated;
   }
 
   async getWorkHoursCalculationMode(): Promise<{ mode: WorkHoursCalculationMode }> {
+    const cacheKey = currentTenantId();
+    const cached = this.workHoursModeCache.get(cacheKey);
+    if (cached && cached.expiresAt > Date.now()) return { mode: cached.value };
     const mode = await this.settingsService.get<WorkHoursCalculationMode>(
       WORK_HOURS_MODE_SETTING_KEY,
       DEFAULT_WORK_HOURS_MODE,
     );
     const validModes: WorkHoursCalculationMode[] = ['session_based', 'first_last_check'];
     const validMode = validModes.includes(mode) ? mode : DEFAULT_WORK_HOURS_MODE;
+    this.workHoursModeCache.set(cacheKey, {
+      value: validMode,
+      expiresAt: Date.now() + SETTING_CACHE_TTL_MS,
+    });
     return { mode: validMode };
   }
 
   async updateWorkHoursCalculationMode(dto: UpdateWorkHoursCalculationModeDto): Promise<{ mode: WorkHoursCalculationMode }> {
     await this.settingsService.set(WORK_HOURS_MODE_SETTING_KEY, dto.mode, 'string');
+    this.workHoursModeCache.delete(currentTenantId());
     return { mode: dto.mode };
   }
 
@@ -773,34 +852,99 @@ export class HrmsAttendanceService implements OnModuleInit, OnModuleDestroy {
           where: { checkOutAt: null },
           orderBy: { checkInAt: 'desc' },
           take: 1,
+          select: {
+            id: true,
+            status: true,
+            checkInAt: true,
+            lastHeartbeatAt: true,
+            statusStartedAt: true,
+            excludedSeconds: true,
+          },
         },
       },
     });
     const dayStart = dayjs().startOf('day');
     const dayEnd = dayStart.add(1, 'day');
-    const employees = await Promise.all(
-      users.map(async (user) => {
-        const active = user.hrmsAttendanceSessions[0] ?? null;
-        return {
-          id: user.id,
-          username: user.username,
-          name: this.userName(user),
-          avatar: user.avatar,
-          teams: user.teams.map((item) => item.team),
-          status: active?.status ?? 'offline',
-          checkInAt: active?.checkInAt ?? null,
-          lastHeartbeatAt: active?.lastHeartbeatAt ?? null,
-          liveSeconds: active ? this.sessionSeconds(active, now) : 0,
-          todaySeconds: await this.calculateUserSeconds(
-            user.id,
-            dayStart,
-            dayEnd,
-            now,
-            workHoursMode,
-          ),
-        };
-      }),
+    const userIds = users.map((user) => user.id);
+    const userIdSet = new Set(userIds);
+    // 批量取今日所有考勤会话一次算完，避免原先按 120+ 用户逐个查询造成 N+1
+    const employeeRows = userIds.length
+      ? await this.prisma.hrmsEmployee.findMany({
+          where: { userId: { in: userIds } },
+          select: { id: true, userId: true },
+        })
+      : [];
+    const employeeToUser = new Map(
+      employeeRows
+        .filter((row): row is { id: string; userId: string } => Boolean(row.userId))
+        .map((row) => [row.id, row.userId]),
     );
+    const employeeIds = employeeRows.map((row) => row.id);
+    const sessions: Array<
+      WorkSessionRow & { userId: string | null; employeeId: string | null }
+    > = userIds.length
+      ? await this.prisma.hrmsAttendanceSession.findMany({
+          where: {
+            AND: [
+              {
+                OR: [
+                  { userId: { in: userIds } },
+                  ...(employeeIds.length
+                    ? [{ employeeId: { in: employeeIds } }]
+                    : []),
+                ],
+              },
+              {
+                checkInAt: { lt: dayEnd.toDate() },
+                OR: [
+                  { checkOutAt: null },
+                  { checkOutAt: { gt: dayStart.toDate() } },
+                ],
+              },
+            ],
+          },
+          select: {
+            ...WORK_SESSION_SELECT,
+            userId: true,
+            employeeId: true,
+          },
+          orderBy: { checkInAt: 'asc' },
+        })
+      : [];
+    const sessionsByUser = new Map<string, WorkSessionRow[]>();
+    for (const session of sessions) {
+      const ownerId =
+        session.userId && userIdSet.has(session.userId)
+          ? session.userId
+          : session.employeeId
+            ? employeeToUser.get(session.employeeId)
+            : undefined;
+      if (!ownerId) continue;
+      const list = sessionsByUser.get(ownerId);
+      if (list) list.push(session);
+      else sessionsByUser.set(ownerId, [session]);
+    }
+    const employees = users.map((user) => {
+      const active = user.hrmsAttendanceSessions[0] ?? null;
+      return {
+        id: user.id,
+        username: user.username,
+        name: this.userName(user),
+        avatar: user.avatar,
+        teams: user.teams.map((item) => item.team),
+        status: active?.status ?? 'offline',
+        checkInAt: active?.checkInAt ?? null,
+        lastHeartbeatAt: active?.lastHeartbeatAt ?? null,
+        liveSeconds: active ? this.sessionSeconds(active, now) : 0,
+        todaySeconds: this.sumSessionSeconds(
+          sessionsByUser.get(user.id) ?? [],
+          dayStart,
+          dayEnd,
+          now,
+          workHoursMode,
+        ),
+      };
+    });
     return {
       serverTime: now.toISOString(),
       summary: {
@@ -1344,67 +1488,106 @@ export class HrmsAttendanceService implements OnModuleInit, OnModuleDestroy {
         },
       },
     });
-    const approvedLeaves = await this.prisma.hrmsLeave.findMany({
-      where: {
-        status: 'approved',
-        employeeId: { in: employees.map((item) => item.id) },
-        startDate: { lt: end.toDate() },
-        endDate: { gte: start.toDate() },
-      },
-      select: { employeeId: true, startDate: true, endDate: true },
+    const employeeIds = employees.map((item) => item.id);
+    const userIds = employees
+      .map((item) => item.userId)
+      .filter((value): value is string => Boolean(value));
+    const [approvedLeaves, allSessions] = await Promise.all([
+      employeeIds.length
+        ? this.prisma.hrmsLeave.findMany({
+            where: {
+              status: 'approved',
+              employeeId: { in: employeeIds },
+              startDate: { lt: end.toDate() },
+              endDate: { gte: start.toDate() },
+            },
+            select: { employeeId: true, startDate: true, endDate: true },
+          })
+        : Promise.resolve([]),
+      employeeIds.length
+        ? this.prisma.hrmsAttendanceSession.findMany({
+            where: {
+              AND: [
+                {
+                  OR: [
+                    { employeeId: { in: employeeIds } },
+                    ...(userIds.length ? [{ userId: { in: userIds } }] : []),
+                  ],
+                },
+                {
+                  checkInAt: { lt: end.toDate() },
+                  OR: [
+                    { checkOutAt: null },
+                    { checkOutAt: { gt: start.toDate() } },
+                  ],
+                },
+              ],
+            },
+            select: {
+              ...WORK_SESSION_SELECT,
+              userId: true,
+              employeeId: true,
+            },
+            orderBy: { checkInAt: 'asc' },
+          })
+        : Promise.resolve([]),
+    ]);
+    const todayEnd = dayjs(now).endOf('day');
+    const rows = employees.map((employee) => {
+      // 员工维度统计：系统签到与门户打卡统一累加，外包员工（无系统账号）不再断链。
+      // 会话已在上面一次性批量取出，这里按员工归属在内存中过滤，避免逐员工查询。
+      const employeeSessions = allSessions.filter(
+        (session) =>
+          session.employeeId === employee.id ||
+          (employee.userId !== null && session.userId === employee.userId),
+      );
+      const actualSeconds = this.sumSessionSeconds(
+        employeeSessions,
+        start,
+        end,
+        now,
+        workHoursMode,
+      );
+      // 应出勤只统计「已到期」的排班：未来日期尚未发生，不应拉低当月达成率。
+      const dueSchedules = employee.schedules.filter(
+        (item) => !dayjs(item.workDate).isAfter(todayEnd),
+      );
+      const leaveSchedules = dueSchedules.filter((item) =>
+        approvedLeaves.some(
+          (leave) =>
+            leave.employeeId === employee.id &&
+            leave.startDate.getTime() <= item.workDate.getTime() &&
+            leave.endDate.getTime() >= item.workDate.getTime(),
+        ),
+      );
+      const scheduledMinutes = employee.schedules.reduce(
+        (sum, item) => sum + item.scheduledMinutes,
+        0,
+      );
+      // 已批准的请假不应算作应出勤，否则员工正常请假仍会被判定工时不足。
+      const leaveMinutes = leaveSchedules.reduce(
+        (sum, item) => sum + item.expectedMinutes,
+        0,
+      );
+      const expectedMinutes =
+        dueSchedules.reduce((sum, item) => sum + item.expectedMinutes, 0) -
+        leaveMinutes;
+      const actualMinutes = Math.round(actualSeconds / 60);
+      return {
+        ...this.formatEmployee(employee),
+        employeeId: employee.id,
+        actualMinutes,
+        scheduledMinutes,
+        expectedMinutes,
+        leaveMinutes,
+        scheduleDays: employee.schedules.length,
+        attendanceRate:
+          expectedMinutes > 0
+            ? this.round((actualMinutes / expectedMinutes) * 100)
+            : null,
+        varianceMinutes: actualMinutes - expectedMinutes,
+      };
     });
-    const rows = await Promise.all(
-      employees.map(async (employee) => {
-        // 员工维度统计：系统签到与门户打卡统一累加，外包员工（无系统账号）不再断链。
-        const actualSeconds = await this.calculateEmployeeSeconds(
-          employee,
-          start,
-          end,
-          now,
-          workHoursMode,
-        );
-        // 应出勤只统计「已到期」的排班：未来日期尚未发生，不应拉低当月达成率。
-        const todayEnd = dayjs(now).endOf('day');
-        const dueSchedules = employee.schedules.filter(
-          (item) => !dayjs(item.workDate).isAfter(todayEnd),
-        );
-        const leaveSchedules = dueSchedules.filter((item) =>
-          approvedLeaves.some(
-            (leave) =>
-              leave.employeeId === employee.id &&
-              leave.startDate.getTime() <= item.workDate.getTime() &&
-              leave.endDate.getTime() >= item.workDate.getTime(),
-          ),
-        );
-        const scheduledMinutes = employee.schedules.reduce(
-          (sum, item) => sum + item.scheduledMinutes,
-          0,
-        );
-        // 已批准的请假不应算作应出勤，否则员工正常请假仍会被判定工时不足。
-        const leaveMinutes = leaveSchedules.reduce(
-          (sum, item) => sum + item.expectedMinutes,
-          0,
-        );
-        const expectedMinutes =
-          dueSchedules.reduce((sum, item) => sum + item.expectedMinutes, 0) -
-          leaveMinutes;
-        const actualMinutes = Math.round(actualSeconds / 60);
-        return {
-          ...this.formatEmployee(employee),
-          employeeId: employee.id,
-          actualMinutes,
-          scheduledMinutes,
-          expectedMinutes,
-          leaveMinutes,
-          scheduleDays: employee.schedules.length,
-          attendanceRate:
-            expectedMinutes > 0
-              ? this.round((actualMinutes / expectedMinutes) * 100)
-              : null,
-          varianceMinutes: actualMinutes - expectedMinutes,
-        };
-      }),
-    );
     const totals = rows.reduce(
       (result, item) => ({
         actualMinutes: result.actualMinutes + item.actualMinutes,
@@ -1432,6 +1615,7 @@ export class HrmsAttendanceService implements OnModuleInit, OnModuleDestroy {
     await this.refreshTimedOutSessions();
     const { start, end } = this.resolveRange(query, 'week');
     const sessionScope = await this.resolveSessionScopeFilter(query.userId);
+    // 只读取列表需要的字段（不拉取 base64 打卡图片），图片是否存在的标记用一条轻量 SQL 查询获取
     const items = await this.prisma.hrmsAttendanceSession.findMany({
       where: {
         AND: [
@@ -1446,7 +1630,20 @@ export class HrmsAttendanceService implements OnModuleInit, OnModuleDestroy {
           : {}),
       },
       orderBy: { checkInAt: 'desc' },
-      include: {
+      select: {
+        id: true,
+        userId: true,
+        employeeId: true,
+        source: true,
+        checkInAt: true,
+        lastHeartbeatAt: true,
+        checkOutAt: true,
+        status: true,
+        statusStartedAt: true,
+        durationSeconds: true,
+        autoCheckedOut: true,
+        checkoutReason: true,
+        attendanceStatus: true,
         user: {
           select: {
             id: true,
@@ -1457,18 +1654,38 @@ export class HrmsAttendanceService implements OnModuleInit, OnModuleDestroy {
           },
         },
         employee: { select: { id: true, name: true, employeeNo: true } },
-        schedule: { include: { shiftTemplate: true } },
+        schedule: {
+          select: {
+            shiftTemplate: { select: { name: true, startTime: true, endTime: true } },
+          },
+        },
       },
     });
+    const imageMap = new Map<string, { hasIn: boolean; hasOut: boolean }>();
+    if (items.length) {
+      try {
+        const ids = items.map((item) => item.id);
+        const rows = await this.prisma.$queryRaw<
+          Array<{ id: string; hasIn: boolean; hasOut: boolean }>
+        >`SELECT id,
+            ("checkInImage" IS NOT NULL AND "checkInImage" <> '') AS "hasIn",
+            ("checkOutImage" IS NOT NULL AND "checkOutImage" <> '') AS "hasOut"
+          FROM "HrmsAttendanceSession"
+          WHERE id IN (${Prisma.join(ids)})`;
+        for (const row of rows) imageMap.set(row.id, row);
+      } catch {
+        // 图片标记失败时降级为无截图，不阻塞明细加载
+      }
+    }
     const now = new Date();
     return {
       range: { start: start.toISOString(), end: end.toISOString() },
       // 明细只标记是否上传过照片，图片本身按需通过 /attendance/:id/image/:action 单独取，
       // 否则一次返回几十张 base64 会把响应撑到几十 MB。
-      items: items.map(({ checkInImage, checkOutImage, ...item }) => ({
+      items: items.map((item) => ({
         ...item,
-        hasCheckInImage: Boolean(checkInImage),
-        hasCheckOutImage: Boolean(checkOutImage),
+        hasCheckInImage: Boolean(imageMap.get(item.id)?.hasIn),
+        hasCheckOutImage: Boolean(imageMap.get(item.id)?.hasOut),
         durationSeconds:
           item.checkOutAt === null ? this.sessionSeconds(item, now) : item.durationSeconds,
         user: item.user
@@ -1543,13 +1760,42 @@ export class HrmsAttendanceService implements OnModuleInit, OnModuleDestroy {
     };
   }
 
-  async refreshTimedOutSessions(reference = new Date()) {
+  async refreshTimedOutSessions(reference?: Date) {
+    // 显式传入时间的调用（历史上用于按指定时刻补算）直接执行，不做节流
+    if (reference) {
+      await this.refreshTimedOutSessionsNow(reference);
+      return;
+    }
+    if (this.sweepInFlight) return this.sweepInFlight;
+    const nowMs = Date.now();
+    if (nowMs - this.lastSweepAt < SWEEP_MIN_INTERVAL_MS) return;
+    this.sweepInFlight = this.refreshTimedOutSessionsNow(new Date())
+      .finally(() => {
+        this.lastSweepAt = Date.now();
+        this.sweepInFlight = null;
+      });
+    return this.sweepInFlight;
+  }
+
+  private async refreshTimedOutSessionsNow(reference: Date) {
     const setting = await this.getAttendanceSetting();
     // 所有未签退的会话都要参与超时判断：小休/饭点/会议/辅导/培训等状态同样可能在
     // 员工关闭页面或忘记恢复后长期挂起，只处理 online/away 会让这些会话永不计入签退。
+    // 只取超时判断需要的字段，避免把 base64 打卡图片等大字段一起读出来。
     const active = await this.prisma.hrmsAttendanceSession.findMany({
       where: { checkOutAt: null },
-      include: { schedule: { select: { endAt: true } } },
+      select: {
+        id: true,
+        userId: true,
+        source: true,
+        status: true,
+        checkInAt: true,
+        lastActivityAt: true,
+        lastHeartbeatAt: true,
+        statusStartedAt: true,
+        excludedSeconds: true,
+        schedule: { select: { endAt: true } },
+      },
     });
     for (const session of active) {
       // 门户打卡会话不参与心跳/无操作超时：员工打卡后可能直接关闭页面。
@@ -1701,24 +1947,46 @@ export class HrmsAttendanceService implements OnModuleInit, OnModuleDestroy {
     );
   }
 
-  private async calculateUserSeconds(
-    userId: string,
+  /**
+   * 内存汇总一组会话在时间区间内的有效工时（会话累计 / 首末次打卡两种口径）。
+   * 在线看板与月度工时统计把会话一次性批量取出后复用该函数，避免 N+1 查询。
+   */
+  private sumSessionSeconds(
+    sessions: WorkSessionRow[],
     start: Dayjs,
     end: Dayjs,
     reference: Date,
-    mode?: WorkHoursCalculationMode,
-  ) {
-    const employee = await this.prisma.hrmsEmployee.findUnique({
-      where: { userId },
-      select: { id: true },
-    });
-    return this.calculateScopedSeconds(
-      this.sessionScopeWhere(userId, employee?.id),
-      start,
-      end,
-      reference,
-      mode,
-    );
+    mode: WorkHoursCalculationMode,
+  ): number {
+    if (sessions.length === 0) return 0;
+    if (mode === 'first_last_check') {
+      return calculateFirstLastCheckSeconds(
+        sessions,
+        start.valueOf(),
+        end.valueOf(),
+        reference.getTime(),
+      );
+    }
+    const startMs = start.valueOf();
+    const endMs = end.valueOf();
+    const referenceMs = reference.getTime();
+    return sessions.reduce((sum, session) => {
+      const overlapStart = Math.max(session.checkInAt.getTime(), startMs);
+      const overlapEnd = Math.min(
+        (session.checkOutAt ?? reference).getTime(),
+        endMs,
+      );
+      let seconds = Math.max(0, Math.floor((overlapEnd - overlapStart) / 1000));
+      let excluded = session.excludedSeconds;
+      if (['break', 'lunch'].includes(session.status)) {
+        excluded += Math.max(
+          0,
+          Math.floor((referenceMs - session.statusStartedAt.getTime()) / 1000),
+        );
+      }
+      seconds -= Math.min(seconds, excluded);
+      return sum + Math.max(0, seconds);
+    }, 0);
   }
 
   private async calculateScopedSeconds(
@@ -1729,21 +1997,6 @@ export class HrmsAttendanceService implements OnModuleInit, OnModuleDestroy {
     mode?: WorkHoursCalculationMode,
   ) {
     const calculationMode = mode ?? (await this.getWorkHoursCalculationMode()).mode;
-    if (calculationMode === 'first_last_check') {
-      return this.calculateSecondsFirstLastCheck(scope, start, end, reference);
-    }
-    return this.calculateSecondsSessionBased(scope, start, end, reference);
-  }
-
-  /**
-   * 会话累计模式：累加每个签入会话的有效时长（扣除小休、饭点等排除时间）
-   */
-  private async calculateSecondsSessionBased(
-    scope: Prisma.HrmsAttendanceSessionWhereInput,
-    start: Dayjs,
-    end: Dayjs,
-    reference: Date,
-  ) {
     const sessions = await this.prisma.hrmsAttendanceSession.findMany({
       where: {
         AND: [
@@ -1754,55 +2007,15 @@ export class HrmsAttendanceService implements OnModuleInit, OnModuleDestroy {
           },
         ],
       },
-      select: { checkInAt: true, checkOutAt: true, status: true, statusStartedAt: true, excludedSeconds: true },
-    });
-    return sessions.reduce((sum, session) => {
-      const overlapStart = Math.max(
-        session.checkInAt.getTime(),
-        start.valueOf(),
-      );
-      const overlapEnd = Math.min(
-        (session.checkOutAt ?? reference).getTime(),
-        end.valueOf(),
-      );
-      let seconds = Math.max(0, Math.floor((overlapEnd - overlapStart) / 1000));
-      let excluded = session.excludedSeconds;
-      if (['break', 'lunch'].includes(session.status)) {
-        excluded += Math.max(0, Math.floor((reference.getTime() - session.statusStartedAt.getTime()) / 1000));
-      }
-      seconds -= Math.min(seconds, excluded);
-      return sum + Math.max(0, seconds);
-    }, 0);
-  }
-
-  /**
-   * 首末次签入签出模式：按天计算首次签入到最后一次签出的时长，扣除排除时间
-   */
-  private async calculateSecondsFirstLastCheck(
-    scope: Prisma.HrmsAttendanceSessionWhereInput,
-    start: Dayjs,
-    end: Dayjs,
-    reference: Date,
-  ) {
-    const sessions = await this.prisma.hrmsAttendanceSession.findMany({
-      where: {
-        AND: [
-          scope,
-          {
-            checkInAt: { lt: end.toDate() },
-            OR: [{ checkOutAt: null }, { checkOutAt: { gt: start.toDate() } }],
-          },
-        ],
-      },
-      select: { checkInAt: true, checkOutAt: true, status: true, statusStartedAt: true, excludedSeconds: true },
+      select: WORK_SESSION_SELECT,
       orderBy: { checkInAt: 'asc' },
     });
-
-    return calculateFirstLastCheckSeconds(
+    return this.sumSessionSeconds(
       sessions,
-      start.valueOf(),
-      end.valueOf(),
-      reference.getTime(),
+      start,
+      end,
+      reference,
+      calculationMode,
     );
   }
 
