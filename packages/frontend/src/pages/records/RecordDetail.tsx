@@ -54,6 +54,8 @@ import {
   getAvatarText,
 } from '../../utils';
 import ServhubSelect from '../../components/ServhubSelect';
+import DetailSidebar from '../../components/DetailSidebar';
+import { resolveSidebarConfig } from '../../utils/layoutSidebar';
 
 interface Assignee {
   id: string;
@@ -271,10 +273,9 @@ export default function RecordDetail() {
   const entityLabel = entity?.labelSingular || entity?.label || '记录';
   const detailLayout = getDefaultLayout(entity?.layouts, 'detail');
   const detailPanels = getLayoutPanels(detailLayout);
-  const sidebar = detailLayout?.sidebar;
-  const showSidebar = sidebar?.enabled ?? true;
-  const sidebarWidth = sidebar?.width ?? 8;
-  const showSystemFields = sidebar?.showSystemFields ?? true;
+  const sidebarConfig = resolveSidebarConfig(detailLayout?.sidebar);
+  const showSidebar = sidebarConfig.enabled;
+  const sidebarWidth = sidebarConfig.width;
   const systemFieldLabels = {
     name: '名称',
     assignedTeam: '负责团队',
@@ -291,6 +292,108 @@ export default function RecordDetail() {
     createdAt: formatDateTime(record.createdAt),
     updatedAt: formatDateTime(record.updatedAt),
   };
+
+  const sidebarSystemValues = {
+    assignedTeam: record.assignedTeam ? (
+      <Space size={6}>
+        <TeamOutlined style={{ color: '#0085d0' }} />
+        {record.assignedTeam.name}
+      </Space>
+    ) : (
+      <span style={{ color: '#999' }}>未分配</span>
+    ),
+    assignedTo: record.assignedTo ? (
+      <Space size={6}>
+        <Avatar
+          size="small"
+          style={{ backgroundColor: getAvatarColor(record.assignedTo.id) }}
+        >
+          {getAvatarText(fullName(record.assignedTo))}
+        </Avatar>
+        {fullName(record.assignedTo)}
+      </Space>
+    ) : (
+      <span style={{ color: '#999' }}>未分配</span>
+    ),
+    createdBy: record.createdBy ? fullName(record.createdBy) : '-',
+    createdAt: formatDateTime(record.createdAt),
+    updatedAt: (
+      <Tooltip title={formatDateTime(record.updatedAt)}>
+        {formatDateTime(record.updatedAt)} ({fromNow(record.updatedAt)})
+      </Tooltip>
+    ),
+  };
+
+  const renderSidebarActivity = () =>
+    activities.length === 0 ? (
+      <Empty image={Empty.PRESENTED_IMAGE_SIMPLE} description="暂无活动" />
+    ) : (
+      <Timeline
+        items={activities.map((act) => {
+          const data = act.data as unknown as {
+            changes?: Record<string, { from: unknown; to: unknown }>;
+            batch?: boolean;
+          } | null;
+          const changes = data?.changes;
+          const fieldLabel = (name: string) =>
+            entity?.fields?.find((f) => f.name === name)?.label || name;
+          const renderValue = (fieldName: string, v: unknown) => {
+            if (v === null || v === undefined || v === '') return '-';
+            const f = entity?.fields?.find((x) => x.name === fieldName);
+            if ((f?.type === 'enum' || f?.type === 'multiEnum') && f.options?.enumOptions) {
+              const arr = Array.isArray(v) ? v : [v];
+              return arr
+                .map((x) => f.options!.enumOptions!.find((o) => o.value === x)?.label ?? x)
+                .join(', ');
+            }
+            if (f?.type === 'bool') return v ? '是' : '否';
+            return String(v);
+          };
+          return {
+            color: act.type === 'delete' ? 'red' : act.type === 'create' ? 'green' : 'blue',
+            children: (
+              <div>
+                <div>
+                  {act.description}
+                  {data?.batch ? (
+                    <Tag color="orange" style={{ marginLeft: 8 }}>
+                      批量操作
+                    </Tag>
+                  ) : null}
+                </div>
+                {changes && Object.keys(changes).length > 0 && (
+                  <div
+                    style={{
+                      marginTop: 6,
+                      fontSize: 13,
+                      background: 'var(--servhub-fill-soft)',
+                      padding: '8px 12px',
+                      borderRadius: 6,
+                    }}
+                  >
+                    {Object.entries(changes).map(([field, change]) => (
+                      <div key={field} style={{ lineHeight: '22px' }}>
+                        <strong>{fieldLabel(field)}：</strong>
+                        <span style={{ color: '#999', textDecoration: 'line-through' }}>
+                          {renderValue(field, change.from)}
+                        </span>
+                        {' → '}
+                        <span style={{ color: '#0085d0' }}>
+                          {renderValue(field, change.to)}
+                        </span>
+                      </div>
+                    ))}
+                  </div>
+                )}
+                <div style={{ fontSize: 12, color: '#999', marginTop: 4 }}>
+                  {fullName(act.user)} · {fromNow(act.createdAt)}
+                </div>
+              </div>
+            ),
+          };
+        })}
+      />
+    );
 
   return (
     <div>
@@ -380,100 +483,18 @@ export default function RecordDetail() {
 
         {showSidebar && (
         <Col xs={24} md={sidebarWidth}>
-          {showSystemFields && (
-          <Card title="分配信息" size="small" style={{ marginBottom: 16 }}>
-            <Descriptions column={1} size="small">
-              <Descriptions.Item label="负责团队">
-                {record.assignedTeam ? (
-                  <Space size={6}>
-                    <TeamOutlined style={{ color: '#0085d0' }} />
-                    {record.assignedTeam.name}
-                  </Space>
-                ) : (
-                  <span style={{ color: '#999' }}>未分配</span>
-                )}
-              </Descriptions.Item>
-              <Descriptions.Item label="指派人员">
-                {record.assignedTo ? (
-                  <Space size={6}>
-                    <Avatar
-                      size="small"
-                      style={{
-                        backgroundColor: getAvatarColor(record.assignedTo.id),
-                      }}
-                    >
-                      {getAvatarText(fullName(record.assignedTo))}
-                    </Avatar>
-                    {fullName(record.assignedTo)}
-                  </Space>
-                ) : (
-                  <span style={{ color: '#999' }}>未分配</span>
-                )}
-              </Descriptions.Item>
-              <Descriptions.Item label="创建人">
-                {record.createdBy ? fullName(record.createdBy) : '-'}
-              </Descriptions.Item>
-              <Descriptions.Item label="创建时间">
-                {formatDateTime(record.createdAt)}
-              </Descriptions.Item>
-              <Descriptions.Item label="更新时间">
-                <Tooltip title={formatDateTime(record.updatedAt)}>
-                  {formatDateTime(record.updatedAt)} ({fromNow(record.updatedAt)})
-                </Tooltip>
-              </Descriptions.Item>
-            </Descriptions>
-          </Card>
-          )}
-
-          <Card title="活动记录" size="small" style={{ marginBottom: 16 }}>
-            {activities.length === 0 ? (
-              <Empty description="暂无活动" />
-            ) : (
-              <Timeline
-                items={activities.map((act) => {
-                  const data = act.data as unknown as { changes?: Record<string, { from: unknown; to: unknown }>; batch?: boolean } | null;
-                  const changes = data?.changes;
-                  const fieldLabel = (name: string) => entity?.fields?.find((f) => f.name === name)?.label || name;
-                  const renderValue = (fieldName: string, v: unknown) => {
-                    if (v === null || v === undefined || v === '') return '-';
-                    const f = entity?.fields?.find((x) => x.name === fieldName);
-                    if ((f?.type === 'enum' || f?.type === 'multiEnum') && f.options?.enumOptions) {
-                      const arr = Array.isArray(v) ? v : [v];
-                      return arr.map((x) => f.options!.enumOptions!.find((o) => o.value === x)?.label ?? x).join(', ');
-                    }
-                    if (f?.type === 'bool') return v ? '是' : '否';
-                    return String(v);
-                  };
-                  return {
-                    color: act.type === 'delete' ? 'red' : act.type === 'create' ? 'green' : 'blue',
-                    children: (
-                      <div>
-                        <div>
-                          {act.description}
-                          {data?.batch ? <Tag color="orange" style={{ marginLeft: 8 }}>批量操作</Tag> : null}
-                        </div>
-                        {changes && Object.keys(changes).length > 0 && (
-                          <div style={{ marginTop: 6, fontSize: 13, background: 'var(--servhub-fill-soft)', padding: '8px 12px', borderRadius: 6 }}>
-                            {Object.entries(changes).map(([field, change]) => (
-                              <div key={field} style={{ lineHeight: '22px' }}>
-                                <strong>{fieldLabel(field)}：</strong>
-                                <span style={{ color: '#999', textDecoration: 'line-through' }}>{renderValue(field, change.from)}</span>
-                                {' → '}
-                                <span style={{ color: '#0085d0' }}>{renderValue(field, change.to)}</span>
-                              </div>
-                            ))}
-                          </div>
-                        )}
-                        <div style={{ fontSize: 12, color: '#999', marginTop: 4 }}>
-                          {fullName(act.user)} · {fromNow(act.createdAt)}
-                        </div>
-                      </div>
-                    ),
-                  };
-                })}
-              />
-            )}
-          </Card>
+          <DetailSidebar
+            groups={sidebarConfig.groups}
+            fields={entity?.fields ?? []}
+            data={data}
+            systemValues={sidebarSystemValues}
+            mailContext={
+              entity
+                ? { entity, recordId: record.id, recordName: record.name, data }
+                : undefined
+            }
+            renderActivity={renderSidebarActivity}
+          />
 
           <Card title="评论" size="small">
             {comments.length === 0 ? (

@@ -51,10 +51,11 @@ import { pinyin } from 'pinyin-pro';
 import {
   isTicketDetailBlock,
   TICKET_DETAIL_BLOCK_LABELS,
-  TICKET_DETAIL_BLOCKS,
 } from '../../utils/ticketLayoutBlocks';
 import ServhubSelect from '../../components/ServhubSelect';
 import HelpTip from '../../components/HelpTip';
+import DetailLayoutDesigner from '../../components/DetailLayoutDesigner';
+import { resolveSidebarConfig, getSidebarFieldLabel, SIDEBAR_ACTIVITY_FIELD } from '../../utils/layoutSidebar';
 import {
   OCR_PRESET_KEYS,
   OCR_PRESET_META,
@@ -270,48 +271,10 @@ export default function EntityBuilder() {
     | string
     | undefined;
 
-  // 详情/编辑布局编辑器
+  // 详情/编辑布局设计器
   const [detailLayoutModalOpen, setDetailLayoutModalOpen] = useState(false);
   const [editingDetailLayout, setEditingDetailLayout] =
     useState<LayoutDef | null>(null);
-  const [detailPanels, setDetailPanels] = useState<
-    Array<{
-      label: string;
-      columns: number;
-      rows: Array<{
-        cells: Array<{
-          field: string;
-          labelOverride?: string;
-          colspan?: number;
-          isReadOnly?: boolean;
-          isHidden?: boolean;
-        }>;
-      }>;
-    }>
-  >([]);
-  const [detailFieldToAdd, setDetailFieldToAdd] = useState<string>();
-  const [draggedDetailField, setDraggedDetailField] = useState<{
-    panelIndex: number;
-    rowIndex: number;
-    cellIndex: number;
-  } | null>(null);
-  const [draggedPanelIndex, setDraggedPanelIndex] = useState<number | null>(null);
-  const [sidebarConfig, setSidebarConfig] = useState<{
-    enabled: boolean;
-    width: number;
-    panelLabels: string[];
-    showSystemFields: boolean;
-    systemFieldGroups: Array<{ label: string; fields: string[] }>;
-  }>({
-    enabled: false,
-    width: 8,
-    panelLabels: [],
-    showSystemFields: true,
-    systemFieldGroups: [
-      { label: '分配信息', fields: ['assignedTeam', 'assignedTo'] },
-      { label: '系统信息', fields: ['createdBy', 'createdAt', 'updatedAt'] },
-    ],
-  });
   const [batchPasteModalOpen, setBatchPasteModalOpen] = useState(false);
   const [batchPasteText, setBatchPasteText] = useState('');
 
@@ -1011,247 +974,22 @@ const currentLayouts = useMemo(
       setLayoutSaving(false);
     }
   };
-const getDetailPanels = (layout: LayoutDef) => {
-    const rawPanels = Array.isArray(layout.panels) ? layout.panels : [];
-    return rawPanels.map((panel: any) => ({
-      label: panel.label ?? '',
-      columns: panel.columns ?? 1,
-      rows: (panel.rows ?? []).map((row: any) => ({
-        cells: row.cells ?? [],
-      })),
-    })) as Array<{
-      label: string;
-      columns: number;
-      rows: Array<{
-        cells: Array<{
-          field: string;
-          labelOverride?: string;
-          colspan?: number;
-          isReadOnly?: boolean;
-          isHidden?: boolean;
-        }>;
-      }>;
-    }>;
-  };
-
   const openDetailLayoutEditor = (layout: LayoutDef) => {
     setEditingDetailLayout(layout);
-    const panels = getDetailPanels(layout);
-    setDetailPanels(
-      entity?.name === 'Ticket'
-        ? panels.map((panel) => ({
-            ...panel,
-            rows: panel.rows
-              .map((row) => ({
-                ...row,
-                cells: row.cells.filter((cell) => cell.field !== 'resolution'),
-              }))
-              .filter((row) => row.cells.length > 0),
-          }))
-        : panels,
-    );
-    setDetailFieldToAdd(undefined);
-    setDraggedDetailField(null);
-    setDraggedPanelIndex(null);
-    // 加载侧边栏配置
-    const sidebar = (layout as any).sidebar;
-    if (sidebar) {
-      setSidebarConfig({
-        enabled: sidebar.enabled ?? false,
-        width: sidebar.width ?? 8,
-        panelLabels: sidebar.panelLabels ?? [],
-        showSystemFields: sidebar.showSystemFields ?? true,
-        systemFieldGroups: sidebar.systemFieldGroups ?? [
-          { label: '分配信息', fields: ['assignedTeam', 'assignedTo'] },
-          { label: '系统信息', fields: ['createdBy', 'createdAt', 'updatedAt'] },
-        ],
-      });
-    } else {
-      setSidebarConfig({
-        enabled: false,
-        width: 8,
-        panelLabels: [],
-        showSystemFields: true,
-        systemFieldGroups: [
-          { label: '分配信息', fields: ['assignedTeam', 'assignedTo'] },
-          { label: '系统信息', fields: ['createdBy', 'createdAt', 'updatedAt'] },
-        ],
-      });
-    }
     setDetailLayoutModalOpen(true);
   };
 
-  const addDetailField = (fieldName: string, panelIndex: number) => {
-    setDetailPanels((current) =>
-      current.map((panel, pi) => {
-        if (pi !== panelIndex) return panel;
-        // 检查字段是否已在面板中
-        const exists = panel.rows.some((row) =>
-          row.cells.some((cell) => cell.field === fieldName),
-        );
-        if (exists) return panel;
-        return {
-          ...panel,
-          rows: [
-            ...panel.rows,
-            {
-              cells: [
-                {
-                  field: fieldName,
-                  labelOverride: '',
-                  colspan: 1,
-                  isReadOnly: false,
-                  isHidden: false,
-                },
-              ],
-            },
-          ],
-        };
-      }),
-    );
-    setDetailFieldToAdd(undefined);
-  };
-
-  const removeDetailField = (panelIndex: number, rowIndex: number, cellIndex = 0) => {
-    setDetailPanels((current) =>
-      current.map((panel, pi) => {
-        if (pi !== panelIndex) return panel;
-        const targetRow = panel.rows[rowIndex];
-        if (!targetRow) return panel;
-        if (targetRow.cells.length > 1) {
-          return {
-            ...panel,
-            rows: panel.rows.map((row, ri) =>
-              ri === rowIndex
-                ? { ...row, cells: row.cells.filter((_cell, ci) => ci !== cellIndex) }
-                : row,
-            ),
-          };
-        }
-        return {
-          ...panel,
-          rows: panel.rows.filter((_, ri) => ri !== rowIndex),
-        };
-      }),
-    );
-  };
-
-  const moveDetailField = (
-    panelIndex: number,
-    rowIndex: number,
-    direction: 'up' | 'down',
-  ) => {
-    setDetailPanels((current) =>
-      current.map((panel, pi) => {
-        if (pi !== panelIndex) return panel;
-        const nextIndex =
-          direction === 'up' ? rowIndex - 1 : rowIndex + 1;
-        if (nextIndex < 0 || nextIndex >= panel.rows.length) return panel;
-        const next = [...panel.rows];
-        [next[rowIndex], next[nextIndex]] = [next[nextIndex], next[rowIndex]];
-        return { ...panel, rows: next };
-      }),
-    );
-  };
-
-  const dropDetailField = (targetPanelIndex: number, targetRowIndex?: number) => {
-    if (!draggedDetailField) return;
-    const source = draggedDetailField;
-    setDetailPanels((current) => {
-      if (source.panelIndex < 0 || source.panelIndex >= current.length) return current;
-      const panels = current.map((panel) => ({ ...panel, rows: [...panel.rows] }));
-      const sourceRow = panels[source.panelIndex].rows[source.rowIndex];
-      const [moved] = sourceRow?.cells.splice(source.cellIndex, 1) ?? [];
-      if (!moved) return current;
-      if (sourceRow?.cells.length === 0) {
-        panels[source.panelIndex].rows.splice(source.rowIndex, 1);
-      }
-      const targetRows = panels[targetPanelIndex].rows;
-      let insertIndex = targetRowIndex == null ? targetRows.length : targetRowIndex;
-      if (source.panelIndex === targetPanelIndex && source.rowIndex < insertIndex) {
-        insertIndex -= 1;
-      }
-      targetRows.splice(Math.max(0, insertIndex), 0, { cells: [moved] });
-      return panels;
-    });
-    setDraggedDetailField(null);
-  };
-
-  const dropDetailPanel = (targetIndex: number) => {
-    if (draggedPanelIndex == null || draggedPanelIndex === targetIndex) return;
-    setDetailPanels((current) => {
-      const next = [...current];
-      const [moved] = next.splice(draggedPanelIndex, 1);
-      next.splice(draggedPanelIndex < targetIndex ? targetIndex - 1 : targetIndex, 0, moved);
-      return next;
-    });
-    setDraggedPanelIndex(null);
-  };
-
-  const updateDetailField = (
-    panelIndex: number,
-    rowIndex: number,
-    cellIndex = 0,
-    patch: Partial<{
-      labelOverride: string;
-      colspan: number;
-      isReadOnly: boolean;
-      isHidden: boolean;
-    }>,
-  ) => {
-    setDetailPanels((current) =>
-      current.map((panel, pi) => {
-        if (pi !== panelIndex) return panel;
-        return {
-          ...panel,
-          rows: panel.rows.map((row, ri) =>
-            ri === rowIndex
-              ? {
-                  ...row,
-                  cells: row.cells.map((cell, ci) =>
-                    ci === cellIndex ? { ...cell, ...patch } : cell,
-                  ),
-                }
-              : row,
-          ),
-        };
-      }),
-    );
-  };
-
-  const addDetailPanel = () => {
-    setDetailPanels((current) => [
-      ...current,
-      { label: `面板 ${current.length + 1}`, columns: 2, rows: [] },
-    ]);
-  };
-
-  const updateDetailPanel = (
-    panelIndex: number,
-    patch: Partial<{ label: string; columns: number }>,
-  ) => {
-    setDetailPanels((current) =>
-      current.map((panel, pi) =>
-        pi === panelIndex ? { ...panel, ...patch } : panel,
-      ),
-    );
-  };
-
-  const removeDetailPanel = (panelIndex: number) => {
-    setDetailPanels((current) => current.filter((_, pi) => pi !== panelIndex));
-  };
-
-  const handleSaveDetailLayout = async () => {
+  const handleSaveDetailLayout = async (payload: {
+    panels: LayoutDef['panels'];
+    sidebar: NonNullable<LayoutDef['sidebar']>;
+  }) => {
     if (!id || !editingDetailLayout) return;
     setLayoutSaving(true);
     try {
       const updated = await entitiesApi.updateLayout(
         id,
         editingDetailLayout.id,
-        {
-          panels: detailPanels,
-          sidebar: { ...sidebarConfig },
-        } as Partial<LayoutDef>,
+        payload as Partial<LayoutDef>,
       );
       setLayouts((current) =>
         current.map((layout) =>
@@ -1260,6 +998,7 @@ const getDetailPanels = (layout: LayoutDef) => {
       );
       message.success('布局配置已保存');
       setDetailLayoutModalOpen(false);
+      setEditingDetailLayout(null);
     } catch (e) {
       const err = e as { message?: string };
       message.error(err?.message ?? '保存布局配置失败');
@@ -1286,11 +1025,12 @@ const getDetailPanels = (layout: LayoutDef) => {
     }
 
     const panels = Array.isArray(layout.panels) ? layout.panels : [];
-    if (panels.length === 0) {
-      return <Empty description="暂无布局内容" />;
-    }
-    return (
-      <div style={{ display: 'flex', flexDirection: 'column', gap: 16 }}>
+    const resolvedSidebar = resolveSidebarConfig(layout.sidebar);
+    const showSidebar = resolvedSidebar.enabled;
+
+    const mainPreview = (
+      <div style={{ display: 'flex', flexDirection: 'column', gap: 12 }}>
+        {panels.length === 0 && <Empty description="暂无面板" image={Empty.PRESENTED_IMAGE_SIMPLE} />}
         {panels.map((panel, pi) => (
           <Card
             key={pi}
@@ -1299,53 +1039,52 @@ const getDetailPanels = (layout: LayoutDef) => {
             type="inner"
           >
             {panel.rows.length === 0 ? (
-              <Empty description="暂无字段" />
+              <Empty description="暂无字段" image={Empty.PRESENTED_IMAGE_SIMPLE} />
             ) : (
               <div
                 style={{
                   display: 'grid',
-                  gridTemplateColumns: `repeat(${panel.columns || 1}, 1fr)`,
+                  gridTemplateColumns: `repeat(${panel.columns || 1}, minmax(0, 1fr))`,
                   gap: 8,
                 }}
               >
                 {panel.rows.flatMap((row, ri) =>
                   row.cells.map((cell, ci) => {
                     const field = fields.find((f) => f.name === cell.field);
-                    const colspan = cell.colspan ?? 1;
+                    const colspan = Math.min(cell.colspan ?? 1, panel.columns || 1);
                     return (
                       <div
-                        key={`${ri}-${ci}`}
+                        key={`${ri}-${ci}-${cell.field}`}
                         style={{
                           gridColumn: `span ${colspan}`,
                           padding: '6px 10px',
                           background: 'var(--servhub-fill-soft)',
                           border: '1px solid #f0f0f0',
                           borderRadius: 4,
-                          opacity: cell.isHidden ? 0.4 : 1,
+                          opacity: cell.isHidden ? 0.45 : 1,
                         }}
                       >
-                        <Text type="secondary" style={{ fontSize: 12 }}>
-                          {cell.labelOverride || TICKET_DETAIL_BLOCK_LABELS[cell.field] || field?.label || cell.field}
-                          {cell.isReadOnly && (
-                            <Tag style={{ marginLeft: 4 }}>只读</Tag>
-                          )}
-                        </Text>
-                        <div style={{ marginTop: 4 }}>
-                          <Text strong>
-                            {isTicketDetailBlock(cell.field) ? (
-                              <Text type="secondary" style={{ fontSize: 12 }}>
-                                布局区块
-                              </Text>
-                            ) : field?.name ? (
-                              <Text code style={{ fontSize: 12 }}>
-                                {field.name}
-                              </Text>
-                            ) : (
-                              <Text type="secondary" style={{ fontSize: 12 }}>
-                                (字段未找到)
-                              </Text>
-                            )}
+                        <div style={{ display: 'flex', alignItems: 'center', gap: 4, flexWrap: 'wrap' }}>
+                          <Text type="secondary" style={{ fontSize: 12 }}>
+                            {cell.labelOverride || TICKET_DETAIL_BLOCK_LABELS[cell.field] || field?.label || cell.field}
                           </Text>
+                          {cell.isReadOnly && <Tag style={{ marginLeft: 0, marginInlineEnd: 0 }}>只读</Tag>}
+                          {cell.isHidden && <Tag style={{ marginLeft: 0, marginInlineEnd: 0 }}>已隐藏</Tag>}
+                        </div>
+                        <div style={{ marginTop: 4 }}>
+                          {isTicketDetailBlock(cell.field) ? (
+                            <Text type="secondary" style={{ fontSize: 12 }}>
+                              布局区块
+                            </Text>
+                          ) : field?.name ? (
+                            <Text code style={{ fontSize: 12 }}>
+                              {field.name}
+                            </Text>
+                          ) : (
+                            <Text type="secondary" style={{ fontSize: 12 }}>
+                              {cell.field}
+                            </Text>
+                          )}
                         </div>
                       </div>
                     );
@@ -1355,6 +1094,59 @@ const getDetailPanels = (layout: LayoutDef) => {
             )}
           </Card>
         ))}
+      </div>
+    );
+
+    if (!showSidebar) {
+      return mainPreview;
+    }
+
+    const sidebarPreview =
+      layout.type === 'detail' ? (
+        <div style={{ display: 'flex', flexDirection: 'column', gap: 12 }}>
+          {resolvedSidebar.groups.map((group, gi) => (
+            <Card
+              key={`${gi}-${group.label}`}
+              size="small"
+              type="inner"
+              title={group.label || `分组 ${gi + 1}`}
+            >
+              {group.fields.length === 0 ? (
+                <Text type="secondary" style={{ fontSize: 12 }}>
+                  暂无字段
+                </Text>
+              ) : (
+                <div style={{ display: 'flex', flexDirection: 'column', gap: 4 }}>
+                  {group.fields.map((fieldName) => (
+                    <Text key={fieldName} type="secondary" style={{ fontSize: 12 }}>
+                      {getSidebarFieldLabel(fieldName, fields)}
+                      {fieldName === SIDEBAR_ACTIVITY_FIELD ? '（时间线区块）' : ''}
+                    </Text>
+                  ))}
+                </div>
+              )}
+            </Card>
+          ))}
+        </div>
+      ) : (
+        <Card size="small" type="inner" title="分配与关联">
+          <Text type="secondary" style={{ fontSize: 12 }}>
+            编辑页右侧固定分配表单
+          </Text>
+        </Card>
+      );
+
+    return (
+      <div
+        style={{
+          display: 'grid',
+          gridTemplateColumns: `${24 - resolvedSidebar.width}fr ${resolvedSidebar.width}fr`,
+          gap: 12,
+          alignItems: 'start',
+        }}
+      >
+        <div style={{ minWidth: 0 }}>{mainPreview}</div>
+        <div style={{ minWidth: 0 }}>{sidebarPreview}</div>
       </div>
     );
   };
@@ -1775,28 +1567,28 @@ if (loading) {
                             extra={
                               <Space size={4}>
                                 {layout.type === 'list' && (
-                                  <Tooltip title="配置列表字段">
-                                    <Button
-                                      type="text"
-                                      size="small"
-                                      icon={<EditOutlined />}
-                                      onClick={() =>
-                                        openListLayoutEditor(layout)
-                                      }
-                                    />
-                                  </Tooltip>
+                                  <Button
+                                    size="small"
+                                    icon={<EditOutlined />}
+                                    onClick={() =>
+                                      openListLayoutEditor(layout)
+                                    }
+                                  >
+                                    配置列
+                                  </Button>
                                 )}
                                 {layout.type !== 'list' && (
-                                  <Tooltip title="配置布局字段">
-                                    <Button
-                                      type="text"
-                                      size="small"
-                                      icon={<EditOutlined />}
-                                      onClick={() =>
-                                        openDetailLayoutEditor(layout)
-                                      }
-                                    />
-                                  </Tooltip>
+                                  <Button
+                                    size="small"
+                                    type="primary"
+                                    ghost
+                                    icon={<EditOutlined />}
+                                    onClick={() =>
+                                      openDetailLayoutEditor(layout)
+                                    }
+                                  >
+                                    编辑布局
+                                  </Button>
                                 )}
                                 {!layout.isDefault && (
                                   <Tooltip title="设为默认">
@@ -2693,320 +2485,18 @@ if (loading) {
         </div>
       </Modal>
 
-      <Modal
-        title={`配置布局字段${
-          editingDetailLayout ? ` · ${editingDetailLayout.name}` : ''
-        }`}
-        width={860}
+      <DetailLayoutDesigner
         open={detailLayoutModalOpen}
-        onCancel={() => setDetailLayoutModalOpen(false)}
-        onOk={handleSaveDetailLayout}
-        confirmLoading={layoutSaving}
-        okText="保存配置"
-        cancelText="取消"
-      >
-        {detailPanels.length === 0 && (
-          <Empty description="暂无面板，请先添加面板" style={{ marginBottom: 16 }}>
-            <Button type="primary" icon={<PlusOutlined />} onClick={addDetailPanel}>
-              添加面板
-            </Button>
-          </Empty>
-        )}
-
-        {detailPanels.map((panel, panelIndex) => (
-          <div
-            key={panelIndex}
-            onDragOver={(event) => event.preventDefault()}
-            onDrop={(event) => {
-              if (draggedDetailField) {
-                event.stopPropagation();
-                dropDetailField(panelIndex);
-              } else {
-                dropDetailPanel(panelIndex);
-              }
-            }}
-            onDragEnd={() => setDraggedPanelIndex(null)}
-            style={{
-              marginBottom: 16,
-              borderRadius: 6,
-              outline: draggedPanelIndex === panelIndex ? '2px solid #91caff' : undefined,
-            }}
-          >
-          <Card
-            size="small"
-            title={
-              <Row gutter={8} align="middle" style={{ flexWrap: 'nowrap' }}>
-                <Col flex="none">
-                  <Tooltip title="拖动调整面板顺序">
-                    <span
-                      draggable
-                      onDragStart={(event) => {
-                        event.stopPropagation();
-                        setDraggedPanelIndex(panelIndex);
-                      }}
-                      onDragEnd={() => setDraggedPanelIndex(null)}
-                      style={{ cursor: 'grab', color: '#8c8c8c', display: 'inline-flex' }}
-                    >
-                      <DragOutlined />
-                    </span>
-                  </Tooltip>
-                </Col>
-                <Col flex="auto">
-                  <Input
-                    value={panel.label}
-                    placeholder={`面板 ${panelIndex + 1}`}
-                    onChange={(e) =>
-                      updateDetailPanel(panelIndex, { label: e.target.value })
-                    }
-                    style={{ width: 200 }}
-                  />
-                </Col>
-                <Col>
-                  <Text type="secondary" style={{ fontSize: 12 }}>列数:</Text>
-                  <ServhubSelect
-                    value={panel.columns}
-                    size="small"
-                    style={{ width: 70, marginLeft: 4 }}
-                    options={[
-                      { value: 1, label: '1列' },
-                      { value: 2, label: '2列' },
-                      { value: 3, label: '3列' },
-                    ]}
-                    onChange={(v) => updateDetailPanel(panelIndex, { columns: v })}
-                  />
-                </Col>
-              </Row>
-            }
-            extra={
-              <Popconfirm
-                title="删除面板"
-                description="确定要删除此面板吗？面板内的字段配置将丢失。"
-                onConfirm={() => removeDetailPanel(panelIndex)}
-                okText="删除"
-                okType="danger"
-                cancelText="取消"
-              >
-                <Button type="text" size="small" danger icon={<DeleteOutlined />} />
-              </Popconfirm>
-            }
-          >
-            <div style={{ marginBottom: 8 }}>
-              <ServhubSelect
-                value={detailFieldToAdd}
-                onChange={(fieldName) => {
-                  if (fieldName) addDetailField(fieldName, panelIndex);
-                }}
-                placeholder="选择字段添加到面板"
-                style={{ width: 240 }}
-                allowClear
-                options={[
-                  { value: 'name', label: '名称' },
-                  { value: 'assignedTeam', label: '负责团队' },
-                  { value: 'assignedTo', label: '指派人员' },
-                  { value: 'createdAt', label: '创建时间' },
-                  { value: 'updatedAt', label: '更新时间' },
-                  ...(entity?.name === 'Ticket' && editingDetailLayout?.type === 'detail'
-                    ? [
-                        {
-                          value: TICKET_DETAIL_BLOCKS.attachments,
-                          label: TICKET_DETAIL_BLOCK_LABELS[TICKET_DETAIL_BLOCKS.attachments],
-                        },
-                        {
-                          value: TICKET_DETAIL_BLOCKS.activityFeed,
-                          label: TICKET_DETAIL_BLOCK_LABELS[TICKET_DETAIL_BLOCKS.activityFeed],
-                        },
-                      ]
-                    : []),
-                  ...fields
-                    .filter((field) => entity?.name !== 'Ticket' || field.name !== 'resolution')
-                    .map((field) => ({
-                      value: field.name,
-                      label: field.label,
-                    })),
-                ].filter(
-                  (option) =>
-                    !panel.rows.some(
-                      (row) => row.cells.some((cell) => cell.field === option.value),
-                    ) &&
-                    (!isTicketDetailBlock(option.value) ||
-                      !detailPanels.some((detailPanel) =>
-                        detailPanel.rows.some((row) =>
-                          row.cells.some((cell) => cell.field === option.value),
-                        ),
-                      )),
-                )}
-              />
-            </div>
-            {panel.rows.length === 0 ? (
-              <Empty description="暂无字段，可从上方添加或从其他面板拖入" image={Empty.PRESENTED_IMAGE_SIMPLE} />
-            ) : (
-              <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
-                {panel.rows.flatMap((row, rowIndex) =>
-                  row.cells.map((cell, cellIndex) => {
-                    const fieldLabel =
-                      ({
-                        name: '名称',
-                        assignedTeam: '负责团队',
-                        assignedTo: '指派人员',
-                        createdAt: '创建时间',
-                        updatedAt: '更新时间',
-                        ...TICKET_DETAIL_BLOCK_LABELS,
-                      } as Record<string, string>)[cell.field] ||
-                      fields.find((f) => f.name === cell.field)?.label ||
-                      cell.field;
-                    return (
-                      <div
-                      key={`${panelIndex}-${rowIndex}-${cellIndex}-${cell.field}`}
-                      draggable
-                      onDragStart={(event) => {
-                        event.stopPropagation();
-                        setDraggedDetailField({ panelIndex, rowIndex, cellIndex });
-                      }}
-                      onDragOver={(event) => event.preventDefault()}
-                      onDrop={(event) => {
-                        event.stopPropagation();
-                        dropDetailField(panelIndex, rowIndex);
-                      }}
-                      onDragEnd={() => setDraggedDetailField(null)}
-                      style={{
-                        display: 'grid',
-                        gridTemplateColumns: '28px minmax(120px, 1fr) minmax(140px, 1.3fr) 70px 50px 50px 40px',
-                        gap: 8,
-                        alignItems: 'center',
-                        padding: '8px 10px',
-                        border: '1px solid #f0f0f0',
-                        borderRadius: 6,
-                        background:
-                          draggedDetailField?.panelIndex === panelIndex &&
-                          draggedDetailField.rowIndex === rowIndex &&
-                          draggedDetailField.cellIndex === cellIndex
-                            ? '#e6f4ff'
-                            : '#fff',
-                      }}
-                    >
-                      <Tooltip title="拖动调整顺序或移到其他面板">
-                        <DragOutlined style={{ color: '#8c8c8c', cursor: 'grab' }} />
-                      </Tooltip>
-                      <Text>{fieldLabel}</Text>
-                      <Input
-                        value={cell.labelOverride}
-                        placeholder={fieldLabel}
-                        onChange={(event) =>
-                          updateDetailField(panelIndex, rowIndex, cellIndex, {
-                            labelOverride: event.target.value,
-                          })
-                        }
-                      />
-                      <ServhubSelect
-                        value={cell.colspan ?? 1}
-                        size="small"
-                        options={[1, 2, 3].map((value) => ({ value, label: `${value}列` }))}
-                        onChange={(value) => updateDetailField(panelIndex, rowIndex, cellIndex, { colspan: value })}
-                      />
-                      <Checkbox
-                        checked={!!cell.isReadOnly}
-                        onChange={(event) =>
-                          updateDetailField(panelIndex, rowIndex, cellIndex, { isReadOnly: event.target.checked })
-                        }
-                      />
-                      <Checkbox
-                        checked={!!cell.isHidden}
-                        onChange={(event) =>
-                          updateDetailField(panelIndex, rowIndex, cellIndex, { isHidden: event.target.checked })
-                        }
-                      />
-                      <Button
-                        type="text"
-                        danger
-                        size="small"
-                        icon={<DeleteOutlined />}
-                        onClick={() => removeDetailField(panelIndex, rowIndex, cellIndex)}
-                      />
-                    </div>
-                    );
-                  }),
-                )}
-              </div>
-            )}
-          </Card>
-          </div>
-        ))}
-
-        {detailPanels.length > 0 && (
-          <Button
-            type="dashed"
-            block
-            icon={<PlusOutlined />}
-            onClick={addDetailPanel}
-          >
-            添加面板
-          </Button>
-        )}
-
-        <div style={{ marginTop: 24, paddingTop: 16, borderTop: '1px dashed #f0f0f0' }}>
-          <div style={{ marginBottom: 12 }}>
-            <Text strong style={{ fontSize: 14 }}>侧边栏设置</Text>
-            <Text type="secondary" style={{ marginLeft: 8 }}>配置编辑/详情页右侧侧边栏显示的内容</Text>
-          </div>
-          <Row gutter={[16, 12]}>
-            <Col span={8}>
-              <Form.Item label="启用侧边栏" style={{ marginBottom: 0 }}>
-                <Checkbox
-                  checked={sidebarConfig.enabled}
-                  onChange={(e) => setSidebarConfig((c) => ({ ...c, enabled: e.target.checked }))}
-                >
-                  显示侧边栏
-                </Checkbox>
-              </Form.Item>
-            </Col>
-            <Col span={8}>
-              <Form.Item label="侧边栏宽度" style={{ marginBottom: 0 }}>
-                <ServhubSelect
-                  value={sidebarConfig.width}
-                  size="small"
-                  disabled={!sidebarConfig.enabled}
-                  style={{ width: '100%' }}
-                  options={[
-                    { value: 6, label: '窄 (6/24)' },
-                    { value: 8, label: '标准 (8/24)' },
-                    { value: 10, label: '宽 (10/24)' },
-                  ]}
-                  onChange={(v) => setSidebarConfig((c) => ({ ...c, width: v }))}
-                />
-              </Form.Item>
-            </Col>
-            <Col span={8}>
-              <Form.Item label="显示系统字段" style={{ marginBottom: 0 }}>
-                <Checkbox
-                  checked={sidebarConfig.showSystemFields}
-                  disabled={!sidebarConfig.enabled}
-                  onChange={(e) => setSidebarConfig((c) => ({ ...c, showSystemFields: e.target.checked }))}
-                >
-                  分配/系统信息
-                </Checkbox>
-              </Form.Item>
-            </Col>
-          </Row>
-          {sidebarConfig.enabled && (
-            <div style={{ marginTop: 12 }}>
-              <Text type="secondary" style={{ fontSize: 12 }}>
-                选择要在侧边栏中显示的面板（可选）：
-              </Text>
-              <ServhubSelect
-                mode="multiple"
-                value={sidebarConfig.panelLabels}
-                onChange={(labels) => setSidebarConfig((c) => ({ ...c, panelLabels: labels }))}
-                placeholder="选择面板"
-                style={{ width: '100%', marginTop: 8 }}
-                options={detailPanels.map((p, i) => ({
-                  value: p.label || `面板 ${i + 1}`,
-                  label: p.label || `面板 ${i + 1}`,
-                }))}
-              />
-            </div>
-          )}
-        </div>
-      </Modal>
+        layout={editingDetailLayout}
+        entityName={entity?.name}
+        fields={fields}
+        saving={layoutSaving}
+        onCancel={() => {
+          setDetailLayoutModalOpen(false);
+          setEditingDetailLayout(null);
+        }}
+        onSave={handleSaveDetailLayout}
+      />
     </div>
   );
 }

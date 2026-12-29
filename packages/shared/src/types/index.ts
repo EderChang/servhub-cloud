@@ -256,6 +256,12 @@ export interface ListLayoutConfig {
 }
 
 // 侧边栏配置
+export interface SidebarGroupConfig {
+  label: string;
+  /** 字段名列表：系统字段、实体业务字段，或 __activity_log（活动记录区块） */
+  fields: string[];
+}
+
 export interface SidebarConfig {
   enabled: boolean;
   width?: number;
@@ -265,6 +271,8 @@ export interface SidebarConfig {
     label: string;
     fields: string[];
   }>;
+  /** 侧边栏分组配置（新）：每个分组渲染为一张卡片，可见即所得 */
+  groups?: SidebarGroupConfig[];
 }
 export interface DynamicRecord {
   id: string;

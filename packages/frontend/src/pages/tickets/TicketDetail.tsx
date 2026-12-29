@@ -69,6 +69,8 @@ import {
   getAvatarText,
 } from '../../utils';
 import ServhubSelect from '../../components/ServhubSelect';
+import DetailSidebar from '../../components/DetailSidebar';
+import { resolveSidebarConfig } from '../../utils/layoutSidebar';
 import KnowledgeSuggestPanel from '../../components/KnowledgeSuggestPanel';
 
 const STATUS_OPTIONS = Object.entries(STATUS_LABELS).map(([value, label]) => ({
@@ -437,11 +439,10 @@ export default function TicketDetail() {
     ),
   );
   
-  // 侧边栏配置
-  const sidebar = (detailLayout as any)?.sidebar;
-  const showSidebar = sidebar?.enabled ?? true;
-  const sidebarWidth = sidebar?.width ?? 8;
-  const showSystemFields = sidebar?.showSystemFields ?? true;
+  // 侧边栏配置（分组可在实体管理 → 布局设计中编辑）
+  const sidebarConfig = resolveSidebarConfig(detailLayout?.sidebar);
+  const showSidebar = sidebarConfig.enabled;
+  const sidebarWidth = sidebarConfig.width;
   
   const systemFieldLabels = {
     name: '工单标题',
@@ -468,6 +469,56 @@ export default function TicketDetail() {
   const renderAttachments = (showTitle = true) => (
     <AttachmentPanel entityType="Ticket" entityId={ticket.id} showTitle={showTitle} />
   );
+  const sidebarSystemValues = {
+    assignedTeam: ticket.assignedTeam ? (
+      <Space size={6}>
+        <TeamOutlined style={{ color: '#0085d0' }} />
+        {ticket.assignedTeam.name}
+      </Space>
+    ) : (
+      <span style={{ color: '#999' }}>未分配</span>
+    ),
+    assignedTo: ticket.assignedTo ? (
+      <Space size={6}>
+        <Avatar
+          size="small"
+          style={{ backgroundColor: getAvatarColor(ticket.assignedTo.id) }}
+        >
+          {getAvatarText(fullName(ticket.assignedTo))}
+        </Avatar>
+        {fullName(ticket.assignedTo)}
+      </Space>
+    ) : (
+      <span style={{ color: '#999' }}>未分配</span>
+    ),
+    createdBy: ticket.createdBy ? fullName(ticket.createdBy) : '-',
+    createdAt: formatDateTime(ticket.createdAt),
+    updatedAt: (
+      <Tooltip title={formatDateTime(ticket.updatedAt)}>
+        {formatDateTime(ticket.updatedAt)} ({fromNow(ticket.updatedAt)})
+      </Tooltip>
+    ),
+  };
+
+  const renderSidebarActivity = () =>
+    activities.length === 0 ? (
+      <Empty image={Empty.PRESENTED_IMAGE_SIMPLE} description="暂无活动" />
+    ) : (
+      <Timeline
+        items={activities.map((act) => ({
+          color: 'blue',
+          children: (
+            <div>
+              <div>{act.description}</div>
+              <div style={{ fontSize: 12, color: '#999' }}>
+                {fullName(act.user)} · {fromNow(act.createdAt)}
+              </div>
+            </div>
+          ),
+        }))}
+      />
+    );
+
 
   const renderActivityFeed = () => (
     <div>
@@ -724,70 +775,18 @@ export default function TicketDetail() {
 
         {showSidebar && (
         <Col xs={24} md={sidebarWidth}>
-          {showSystemFields && (
-          <Card title="分配信息" size="small" style={{ marginBottom: 16 }}>
-            <Descriptions column={1} size="small">
-              <Descriptions.Item label="负责团队">
-                {ticket.assignedTeam ? (
-                  <Space size={6}>
-                    <TeamOutlined style={{ color: '#0085d0' }} />
-                    {ticket.assignedTeam.name}
-                  </Space>
-                ) : (
-                  <span style={{ color: '#999' }}>未分配</span>
-                )}
-              </Descriptions.Item>
-              <Descriptions.Item label="指派人员">
-                {ticket.assignedTo ? (
-                  <Space size={6}>
-                    <Avatar
-                      size="small"
-                      style={{
-                        backgroundColor: getAvatarColor(ticket.assignedTo.id),
-                      }}
-                    >
-                      {getAvatarText(fullName(ticket.assignedTo))}
-                    </Avatar>
-                    {fullName(ticket.assignedTo)}
-                  </Space>
-                ) : (
-                  <span style={{ color: '#999' }}>未分配</span>
-                )}
-              </Descriptions.Item>
-              <Descriptions.Item label="创建人">
-                {ticket.createdBy ? fullName(ticket.createdBy) : '-'}
-              </Descriptions.Item>
-              <Descriptions.Item label="创建时间">
-                {formatDateTime(ticket.createdAt)}
-              </Descriptions.Item>
-              <Descriptions.Item label="更新时间">
-                <Tooltip title={formatDateTime(ticket.updatedAt)}>
-                  {formatDateTime(ticket.updatedAt)} ({fromNow(ticket.updatedAt)})
-                </Tooltip>
-              </Descriptions.Item>
-            </Descriptions>
-          </Card>
-          )}
-
-          <Card title="活动记录" size="small" style={{ marginBottom: 16 }}>
-            {activities.length === 0 ? (
-              <Empty description="暂无活动" />
-            ) : (
-              <Timeline
-                items={activities.map((act) => ({
-                  color: 'blue',
-                  children: (
-                    <div>
-                      <div>{act.description}</div>
-                      <div style={{ fontSize: 12, color: '#999' }}>
-                        {fullName(act.user)} · {fromNow(act.createdAt)}
-                      </div>
-                    </div>
-                  ),
-                }))}
-              />
-            )}
-          </Card>
+          <DetailSidebar
+            groups={sidebarConfig.groups}
+            fields={entity?.fields ?? []}
+            data={data}
+            systemValues={sidebarSystemValues}
+            mailContext={
+              entity
+                ? { entity, recordId: ticket.id, recordName: ticket.name, data }
+                : undefined
+            }
+            renderActivity={renderSidebarActivity}
+          />
         </Col>
         )}
       </Row>
