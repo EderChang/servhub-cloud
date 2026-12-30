@@ -6,6 +6,7 @@ import {
   UnauthorizedException,
 } from '@nestjs/common';
 import { JwtService } from '@nestjs/jwt';
+import { Prisma } from '@prisma/client';
 import { PrismaService } from '../../prisma/prisma.service';
 import { SettingsService } from '../settings/settings.service';
 import { AuthenticatedUser } from '../../common/decorators/current-user.decorator';
@@ -24,6 +25,8 @@ import {
   type ChatSettings,
 } from './livechat.settings';
 
+/** 首响达标线（秒）：报表口径为 1 分钟内首次回复 */
+const FIRST_RESPONSE_SLA_SEC = 60;
 /** 访客令牌类型，与登录令牌（type=user）区分，避免被业务接口误当登录态 */
 const VISITOR_TOKEN_TYPE = 'chat_visitor';
 /** 访客令牌有效期：浏览器记住 7 天，过期后自动开新会话 */
@@ -1183,7 +1186,7 @@ export class LivechatService {
     };
   }
 
-  /** 客服中心报表：按时间范围聚合会话量、服务水平与坐席绩效 */
+  /** 客服中心报表：会话量、服务水平、坐席绩效与各类分布 */
   async reports(
     user: AuthenticatedUser,
     query: { from?: string; to?: string; agentId?: string },
@@ -1192,12 +1195,7 @@ export class LivechatService {
     const fromRaw = query.from ? new Date(query.from) : new Date(startOfToday());
     const from = Number.isNaN(fromRaw.getTime()) ? new Date(startOfToday()) : fromRaw;
     const to = Number.isNaN(toRaw.getTime()) ? new Date() : toRaw;
-    const scopeAgentId =
-      query.agentId && query.agentId !== 'all' && query.agentId !== user.id && !this.canSeeAll(user)
-        ? user.id
-        : query.agentId && query.agentId !== 'all'
-          ? query.agentId
-          : undefined;
+    const scopeAgentId = this.resolveReportAgent(user, query.agentId);
 
     const [rows, waitingNow, servingNow, onlineAgents, presences] = await Promise.all([
       this.prisma.chatSession.findMany({
@@ -1209,13 +1207,20 @@ export class LivechatService {
           id: true,
           status: true,
           agentId: true,
+          queuedAt: true,
           acceptedAt: true,
           firstResponseAt: true,
           closedAt: true,
           rating: true,
           ticketNumber: true,
+          subject: true,
+          sourceUrl: true,
           createdAt: true,
+          closedByType: true,
+          closedReason: true,
+          visitor: { select: { name: true } },
           agent: { select: { id: true, username: true, firstName: true, lastName: true } },
+          _count: { select: { messages: true } },
         },
         orderBy: { createdAt: 'asc' },
         take: 20000,
@@ -1234,12 +1239,34 @@ export class LivechatService {
       `${date.getFullYear()}-${pad(date.getMonth() + 1)}-${pad(date.getDate())}`;
     const seconds = (end: Date | null, start: Date | null) =>
       end && start ? Math.max(0, Math.round((end.getTime() - start.getTime()) / 1000)) : null;
+    const hostOf = (value: string | null) => {
+      if (!value) return '未记录';
+      try {
+        return new URL(value).host || '未记录';
+      } catch {
+        return '未记录';
+      }
+    };
 
     const dailyMap = new Map<
       string,
-      { date: string; sessions: number; closed: number; responseSum: number; responseCount: number; ratingSum: number; ratingCount: number; tickets: number }
+      {
+        date: string;
+        sessions: number;
+        closed: number;
+        tickets: number;
+        responseSum: number;
+        responseCount: number;
+        waitSum: number;
+        waitCount: number;
+        ratingSum: number;
+        ratingCount: number;
+      }
     >();
     const hourly = Array.from({ length: 24 }, () => 0);
+    const ratingDist = [0, 0, 0, 0, 0];
+    const subjectMap = new Map<string, { name: string; sessions: number; closed: number }>();
+    const sourceMap = new Map<string, { name: string; sessions: number; closed: number }>();
     const agentMap = new Map<
       string,
       {
@@ -1250,42 +1277,76 @@ export class LivechatService {
         serving: number;
         responseSum: number;
         responseCount: number;
+        waitSum: number;
+        waitCount: number;
         durationSum: number;
         durationCount: number;
         ratingSum: number;
         ratingCount: number;
         tickets: number;
+        messages: number;
+        slaCount: number;
       }
     >();
 
     let closed = 0;
     let responseSum = 0;
     let responseCount = 0;
+    let waitSum = 0;
+    let waitCount = 0;
     let durationSum = 0;
     let durationCount = 0;
     let ratingSum = 0;
     let ratingCount = 0;
     let tickets = 0;
+    let messageTotal = 0;
+    let slaCount = 0;
+    let unanswered = 0;
+    let abandoned = 0;
 
     rows.forEach((row) => {
+      const waitSec = seconds(row.acceptedAt, row.queuedAt);
       const responseSec = seconds(row.firstResponseAt, row.acceptedAt);
       const durationSec = seconds(row.closedAt, row.acceptedAt);
+      const messageCount = row._count?.messages ?? 0;
+      messageTotal += messageCount;
+
       const date = dayKey(row.createdAt);
       const bucket =
         dailyMap.get(date) ??
-        { date, sessions: 0, closed: 0, responseSum: 0, responseCount: 0, ratingSum: 0, ratingCount: 0, tickets: 0 };
+        {
+          date,
+          sessions: 0,
+          closed: 0,
+          tickets: 0,
+          responseSum: 0,
+          responseCount: 0,
+          waitSum: 0,
+          waitCount: 0,
+          ratingSum: 0,
+          ratingCount: 0,
+        };
       bucket.sessions += 1;
       hourly[row.createdAt.getHours()] += 1;
 
       if (row.status === 'closed') {
         closed += 1;
         bucket.closed += 1;
+        if (!row.firstResponseAt) unanswered += 1;
+        if (!row.acceptedAt) abandoned += 1;
       }
       if (responseSec !== null) {
         responseSum += responseSec;
         responseCount += 1;
         bucket.responseSum += responseSec;
         bucket.responseCount += 1;
+        if (responseSec <= FIRST_RESPONSE_SLA_SEC) slaCount += 1;
+      }
+      if (waitSec !== null) {
+        waitSum += waitSec;
+        waitCount += 1;
+        bucket.waitSum += waitSec;
+        bucket.waitCount += 1;
       }
       if (durationSec !== null) {
         durationSum += durationSec;
@@ -1294,16 +1355,27 @@ export class LivechatService {
       if (row.rating) {
         ratingSum += row.rating;
         ratingCount += 1;
+        ratingDist[Math.min(5, Math.max(1, row.rating)) - 1] += 1;
         bucket.ratingSum += row.rating;
         bucket.ratingCount += 1;
       }
-      if (row.ticketNumber || row.ticketNumber === '') {
-        if (row.ticketNumber) {
-          tickets += 1;
-          bucket.tickets += 1;
-        }
+      if (row.ticketNumber) {
+        tickets += 1;
+        bucket.tickets += 1;
       }
       dailyMap.set(date, bucket);
+
+      const subjectName = row.subject?.trim() || '未选择';
+      const subjectBucket = subjectMap.get(subjectName) ?? { name: subjectName, sessions: 0, closed: 0 };
+      subjectBucket.sessions += 1;
+      if (row.status === 'closed') subjectBucket.closed += 1;
+      subjectMap.set(subjectName, subjectBucket);
+
+      const sourceName = hostOf(row.sourceUrl);
+      const sourceBucket = sourceMap.get(sourceName) ?? { name: sourceName, sessions: 0, closed: 0 };
+      sourceBucket.sessions += 1;
+      if (row.status === 'closed') sourceBucket.closed += 1;
+      sourceMap.set(sourceName, sourceBucket);
 
       if (!row.agentId) return;
       const displayName =
@@ -1320,18 +1392,28 @@ export class LivechatService {
           serving: 0,
           responseSum: 0,
           responseCount: 0,
+          waitSum: 0,
+          waitCount: 0,
           durationSum: 0,
           durationCount: 0,
           ratingSum: 0,
           ratingCount: 0,
           tickets: 0,
+          messages: 0,
+          slaCount: 0,
         };
       agentBucket.sessions += 1;
+      agentBucket.messages += messageCount;
       if (row.status === 'closed') agentBucket.closed += 1;
       if (row.status === 'serving') agentBucket.serving += 1;
       if (responseSec !== null) {
         agentBucket.responseSum += responseSec;
         agentBucket.responseCount += 1;
+        if (responseSec <= FIRST_RESPONSE_SLA_SEC) agentBucket.slaCount += 1;
+      }
+      if (waitSec !== null) {
+        agentBucket.waitSum += waitSec;
+        agentBucket.waitCount += 1;
       }
       if (durationSec !== null) {
         agentBucket.durationSum += durationSec;
@@ -1345,6 +1427,11 @@ export class LivechatService {
       agentMap.set(row.agentId, agentBucket);
     });
 
+    const peak = hourly.reduce(
+      (best, count, index) => (count > best.count ? { hour: index, count } : best),
+      { hour: -1, count: 0 },
+    );
+
     const daily = Array.from(dailyMap.values())
       .sort((a, b) => a.date.localeCompare(b.date))
       .map((item) => ({
@@ -1353,8 +1440,10 @@ export class LivechatService {
         closed: item.closed,
         tickets: item.tickets,
         avgResponseSec: item.responseCount ? Math.round(item.responseSum / item.responseCount) : 0,
+        avgWaitSec: item.waitCount ? Math.round(item.waitSum / item.waitCount) : 0,
         avgRating: item.ratingCount ? Number((item.ratingSum / item.ratingCount).toFixed(2)) : 0,
         ratingCount: item.ratingCount,
+        closeRate: item.sessions ? Number(((item.closed / item.sessions) * 100).toFixed(1)) : 0,
       }));
 
     const onlineIds = new Set(presences.map((item) => item.userId));
@@ -1367,11 +1456,15 @@ export class LivechatService {
         closed: item.closed,
         serving: item.serving,
         tickets: item.tickets,
+        messages: item.messages,
+        avgMessages: item.sessions ? Number((item.messages / item.sessions).toFixed(1)) : 0,
         avgResponseSec: item.responseCount ? Math.round(item.responseSum / item.responseCount) : 0,
+        avgWaitSec: item.waitCount ? Math.round(item.waitSum / item.waitCount) : 0,
         avgDurationSec: item.durationCount ? Math.round(item.durationSum / item.durationCount) : 0,
         avgRating: item.ratingCount ? Number((item.ratingSum / item.ratingCount).toFixed(2)) : 0,
         ratingCount: item.ratingCount,
         closeRate: item.sessions ? Number(((item.closed / item.sessions) * 100).toFixed(1)) : 0,
+        slaRate: item.responseCount ? Number(((item.slaCount / item.responseCount) * 100).toFixed(1)) : 0,
       }))
       .sort((a, b) => b.sessions - a.sessions);
 
@@ -1384,17 +1477,151 @@ export class LivechatService {
         servingNow,
         onlineAgents,
         tickets,
+        messages: messageTotal,
+        avgMessages: rows.length ? Number((messageTotal / rows.length).toFixed(1)) : 0,
         avgResponseSec: responseCount ? Math.round(responseSum / responseCount) : 0,
+        avgWaitSec: waitCount ? Math.round(waitSum / waitCount) : 0,
         avgDurationSec: durationCount ? Math.round(durationSum / durationCount) : 0,
         avgRating: ratingCount ? Number((ratingSum / ratingCount).toFixed(2)) : 0,
         ratingCount,
         closeRate: rows.length ? Number(((closed / rows.length) * 100).toFixed(1)) : 0,
         ticketRate: rows.length ? Number(((tickets / rows.length) * 100).toFixed(1)) : 0,
+        slaRate: responseCount ? Number(((slaCount / responseCount) * 100).toFixed(1)) : 0,
+        slaTargetSec: FIRST_RESPONSE_SLA_SEC,
+        unanswered,
+        abandoned,
+        peakHour: peak.count > 0 ? peak.hour : null,
+        peakHourCount: peak.count,
       },
       daily,
       hourly,
       agents,
+      ratingDist: ratingDist.map((count, index) => ({ star: index + 1, count })),
+      subjects: Array.from(subjectMap.values()).sort((a, b) => b.sessions - a.sessions).slice(0, 12),
+      sources: Array.from(sourceMap.values()).sort((a, b) => b.sessions - a.sessions).slice(0, 12),
     };
+  }
+
+  /** 报表数据明细：逐条会话记录，支持区间、坐席、状态、满意度与关键词筛选 */
+  async reportSessions(
+    user: AuthenticatedUser,
+    query: {
+      from?: string;
+      to?: string;
+      agentId?: string;
+      status?: string;
+      rating?: string;
+      keyword?: string;
+      page?: string;
+      pageSize?: string;
+    },
+  ) {
+    const toRaw = query.to ? new Date(query.to) : new Date();
+    const fromRaw = query.from ? new Date(query.from) : new Date(startOfToday());
+    const from = Number.isNaN(fromRaw.getTime()) ? new Date(startOfToday()) : fromRaw;
+    const to = Number.isNaN(toRaw.getTime()) ? new Date() : toRaw;
+    const scopeAgentId = this.resolveReportAgent(user, query.agentId);
+    const page = Math.max(1, Number(query.page ?? 1) || 1);
+    const pageSize = Math.min(200, Math.max(10, Number(query.pageSize ?? 20) || 20));
+    const status = ['waiting', 'serving', 'closed'].includes(String(query.status)) ? query.status : undefined;
+    const ratingValue = Number(query.rating);
+    const keyword = query.keyword?.trim();
+
+    const where: Prisma.ChatSessionWhereInput = {
+      createdAt: { gte: from, lte: to },
+      ...(scopeAgentId ? { agentId: scopeAgentId } : {}),
+      ...(status ? { status } : {}),
+      ...(Number.isFinite(ratingValue) && ratingValue >= 1 && ratingValue <= 5 ? { rating: ratingValue } : {}),
+      ...(keyword
+        ? {
+            OR: [
+              { subject: { contains: keyword } },
+              { ticketNumber: { contains: keyword } },
+              { visitor: { is: { name: { contains: keyword } } } },
+              { visitor: { is: { phone: { contains: keyword } } } },
+              { visitor: { is: { company: { contains: keyword } } } },
+            ],
+          }
+        : {}),
+    };
+
+    const [total, rows] = await Promise.all([
+      this.prisma.chatSession.count({ where }),
+      this.prisma.chatSession.findMany({
+        where,
+        select: {
+          id: true,
+          status: true,
+          subject: true,
+          sourceUrl: true,
+          queuedAt: true,
+          acceptedAt: true,
+          firstResponseAt: true,
+          closedAt: true,
+          closedByType: true,
+          closedReason: true,
+          rating: true,
+          ratingComment: true,
+          ticketNumber: true,
+          agentId: true,
+          visitor: { select: { name: true, phone: true, company: true } },
+          agent: { select: { id: true, username: true, firstName: true, lastName: true } },
+          _count: { select: { messages: true } },
+        },
+        orderBy: { createdAt: 'desc' },
+        skip: (page - 1) * pageSize,
+        take: pageSize,
+      }),
+    ]);
+
+    const seconds = (end: Date | null, start: Date | null) =>
+      end && start ? Math.max(0, Math.round((end.getTime() - start.getTime()) / 1000)) : null;
+
+    return {
+      total,
+      page,
+      pageSize,
+      items: rows.map((row) => ({
+        id: row.id,
+        status: row.status,
+        subject: row.subject ?? '',
+        sourceHost: (() => {
+          if (!row.sourceUrl) return '';
+          try {
+            return new URL(row.sourceUrl).host;
+          } catch {
+            return '';
+          }
+        })(),
+        customerName: row.visitor?.name ?? '',
+        customerPhone: row.visitor?.phone ?? '',
+        customerCompany: row.visitor?.company ?? '',
+        agentName:
+          [row.agent?.firstName, row.agent?.lastName].filter(Boolean).join('') ||
+          row.agent?.username ||
+          '未分配',
+        queuedAt: row.queuedAt.toISOString(),
+        acceptedAt: row.acceptedAt?.toISOString() ?? null,
+        firstResponseAt: row.firstResponseAt?.toISOString() ?? null,
+        closedAt: row.closedAt?.toISOString() ?? null,
+        waitSec: seconds(row.acceptedAt, row.queuedAt) ?? 0,
+        responseSec: seconds(row.firstResponseAt, row.acceptedAt) ?? 0,
+        durationSec: seconds(row.closedAt, row.acceptedAt) ?? 0,
+        messageCount: row._count?.messages ?? 0,
+        rating: row.rating ?? null,
+        ratingComment: row.ratingComment ?? '',
+        ticketNumber: row.ticketNumber ?? '',
+        closedByType: row.closedByType ?? '',
+        closedReason: row.closedReason ?? '',
+      })),
+    };
+  }
+
+  /** 报表可见范围：无全量权限时只能看自己 */
+  private resolveReportAgent(user: AuthenticatedUser, agentId?: string): string | undefined {
+    if (!agentId || agentId === 'all') return undefined;
+    if (agentId === user.id) return user.id;
+    return this.canSeeAll(user) ? agentId : user.id;
   }
 
   /** 在线坐席及其负载（转接选择、接待台展示） */

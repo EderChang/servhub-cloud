@@ -167,6 +167,32 @@ export class LivechatController {
     return this.livechatService.reports(user, { from, to, agentId });
   }
 
+  @Get('reports/sessions')
+  @ApiOperation({ summary: '客服报表数据明细：逐条会话记录' })
+  @RequirePermissions({ entity: 'LiveChat', action: 'read' })
+  reportSessions(
+    @CurrentUser() user: AuthenticatedUser,
+    @Query('from') from?: string,
+    @Query('to') to?: string,
+    @Query('agentId') agentId?: string,
+    @Query('status') status?: string,
+    @Query('rating') rating?: string,
+    @Query('keyword') keyword?: string,
+    @Query('page') page?: string,
+    @Query('pageSize') pageSize?: string,
+  ) {
+    return this.livechatService.reportSessions(user, {
+      from,
+      to,
+      agentId,
+      status,
+      rating,
+      keyword,
+      page,
+      pageSize,
+    });
+  }
+
   @Get('agents')
   @ApiOperation({ summary: '在线客服与负载（用于转接选择）' })
   @RequirePermissions({ entity: 'LiveChat', action: 'read' })
