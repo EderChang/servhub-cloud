@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import ChatAlertWatcher from '../pages/livechat/ChatAlertWatcher';
 import WatermarkOverlay from '../components/WatermarkOverlay';
 import { Link, useLocation, useNavigate } from 'react-router-dom';
 import {
@@ -461,7 +462,7 @@ export default function MainLayout() {
       out.push('group-collab');
     }
     // 效能分析页面展开效能分析分组
-    if (segs[0] === 'analysis') {
+    if (segs[0] === 'analysis' || segs[0] === 'livechat-reports') {
       out.push('group-analysis');
     }
     // 运营管理页面展开运营管理分组（项目工作台 / 项目与合同 / 项目质检考核 / 绩效与结算 / 数据风控）
@@ -877,6 +878,18 @@ export default function MainLayout() {
         },
       });
     }
+    const serviceReportSetting = setting('/livechat-reports', '在线客服看板', 1);
+    if (serviceReportSetting.visible && hasPermission('LiveChat', 'read')) {
+      analysisChildren.push({
+        key: '/livechat-reports',
+        order: serviceReportSetting.order,
+        item: {
+          key: '/livechat-reports',
+          icon: <CustomerServiceOutlined />,
+          label: <Link to="/livechat-reports">{serviceReportSetting.label}</Link>,
+        },
+      });
+    }
     analysisChildren.push(...iframeItems('analysis'));
     const analysisGroupSetting = setting('group-analysis', '效能分析', 220);
     if (analysisGroupSetting.visible && analysisChildren.length > 0) {
@@ -1079,6 +1092,7 @@ export default function MainLayout() {
         background: token.colorBgLayout,
       }}
     >
+      <ChatAlertWatcher />
       <style>{`
         .page-tab-label:hover .page-tab-refresh {
           opacity: 1 !important;

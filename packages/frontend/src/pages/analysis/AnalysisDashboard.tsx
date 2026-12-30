@@ -27,7 +27,6 @@ import SlicePanel from './components/SlicePanel';
 import FlowPanel from './components/FlowPanel';
 import TimeSeriesPanel from './components/TimeSeriesPanel';
 import EmployeePanel from './components/EmployeePanel';
-import ServiceReports from '../livechat/ServiceReports';
 import WorkHoursSettingsModal from './components/WorkHoursSettingsModal';
 import KpiSettingsModal from './components/KpiSettingsModal';
 import SlaPolicySettingsModal from './components/SlaPolicySettingsModal';
@@ -48,7 +47,6 @@ const TAB_LABELS: Record<string, string> = {
   flow: '流转效率',
   timeseries: '时序负载',
   employee: '员工能效',
-  service: '在线客服',
 };
 
 function snapshotEscape(value: unknown): string {
@@ -251,17 +249,6 @@ body{padding:16px;font-family:"PingFang SC","Microsoft YaHei","微软雅黑","No
     { key: 'flow', label: TAB_LABELS.flow, children: <FlowPanel queryParams={queryParams} refreshKey={refreshKey} /> },
     { key: 'timeseries', label: TAB_LABELS.timeseries, children: <TimeSeriesPanel queryParams={queryParams} refreshKey={refreshKey} /> },
     { key: 'employee', label: TAB_LABELS.employee, children: <EmployeePanel queryParams={queryParams} refreshKey={refreshKey} /> },
-    {
-      key: 'service',
-      label: TAB_LABELS.service,
-      children: (
-        <ServiceReports
-          from={dateRange[0].startOf('day').toISOString()}
-          to={dateRange[1].endOf('day').toISOString()}
-          embedded
-        />
-      ),
-    },
   ];
 
   return (
@@ -319,7 +306,7 @@ body{padding:16px;font-family:"PingFang SC","Microsoft YaHei","微软雅黑","No
       />
       <KpiSettingsModal
         open={kpiSettingsOpen}
-        viewKey={(activeTab === 'service' ? 'overview' : activeTab) as ViewKey}
+        viewKey={activeTab as ViewKey}
         onClose={closeKpiSettings}
         onSaved={() => {
           closeKpiSettings();

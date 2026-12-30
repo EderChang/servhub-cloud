@@ -39,8 +39,8 @@ import {
 import dayjs from 'dayjs';
 import { withBase } from '../../utils/basePath';
 import ChatThread from './ChatThread';
+import { SELF_ACCEPT_EVENT, readAlertSound, writeAlertSound } from './ChatAlertWatcher';
 import {
-  alertNewIncoming,
   installAlertAudioPrimer,
   notifyPermissionState,
   primeAlertAudio,
@@ -173,7 +173,7 @@ export default function AgentConsole() {
   const [accepting, setAccepting] = useState(false);
   const [maxSessions, setMaxSessions] = useState(5);
   const [onDuty, setOnDuty] = useState(false);
-  const [soundOn, setSoundOn] = useState(true);
+  const [soundOn, setSoundOn] = useState(() => readAlertSound());
   const [notifyPermission, setNotifyPermission] = useState<AlertPermission>('default');
   const [notifyHintClosed, setNotifyHintClosed] = useState(() => {
     try {
@@ -211,9 +211,6 @@ export default function AgentConsole() {
   } | null>(null);
 
   const fileRef = useRef<HTMLInputElement | null>(null);
-  const knownWaitingRef = useRef<Set<string>>(new Set());
-  const selfAcceptedRef = useRef<Set<string>>(new Set());
-  const alertsReadyRef = useRef(false);
   const sendingRef = useRef(false);
   const activeIdRef = useRef<string | null>(null);
 
@@ -391,33 +388,6 @@ export default function AgentConsole() {
     };
   }, [loadDetail, loadOverview, loadList, loadAgents]);
 
-  // 新咨询提醒：待接入队列或直接分配给我的会话出现新 id 时响铃并弹系统通知
-  useEffect(() => {
-    if (!overview) return;
-    const known = knownWaitingRef.current;
-    const queueIds = overview.queueIds ?? [];
-    const mineIds = overview.myServingIds ?? [];
-    const freshQueue = queueIds.filter((id) => !known.has(id));
-    const freshMine = mineIds.filter((id) => !known.has(id) && !selfAcceptedRef.current.has(id));
-    queueIds.forEach((id) => known.add(id));
-    mineIds.forEach((id) => known.add(id));
-
-    if (!alertsReadyRef.current) {
-      alertsReadyRef.current = true;
-      selfAcceptedRef.current.clear();
-      return;
-    }
-    if (!soundOn) return;
-
-    if (freshQueue.length > 0) {
-      alertNewIncoming({ sessionId: freshQueue[0] });
-      return;
-    }
-    if (freshMine.length > 0) {
-      alertNewIncoming({ sessionId: freshMine[0], assigned: true });
-    }
-  }, [overview, soundOn]);
-
   // 切换会话时初始化小结草稿；列表为空时自动选中第一条
   useEffect(() => {
     if (!activeId && sessions.length > 0) {
@@ -455,7 +425,7 @@ export default function AgentConsole() {
     if (!activeId) return;
     setAccepting(true);
     try {
-      selfAcceptedRef.current.add(activeId);
+      window.dispatchEvent(new CustomEvent(SELF_ACCEPT_EVENT, { detail: { id: activeId } }));
       const data = await livechatApi.accept(activeId);
       setDetail(data);
       setTab('serving');
@@ -758,7 +728,13 @@ export default function AgentConsole() {
                 type="text"
                 size="small"
                 icon={<SoundOutlined style={{ color: soundOn ? '#1677ff' : '#b6bdc6' }} />}
-                onClick={() => setSoundOn((prev) => !prev)}
+                onClick={() =>
+                  setSoundOn((prev) => {
+                    const next = !prev;
+                    writeAlertSound(next);
+                    return next;
+                  })
+                }
               />
             </Tooltip>
             <Tooltip

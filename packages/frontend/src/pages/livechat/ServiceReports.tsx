@@ -829,11 +829,12 @@ export default function ServiceReports({ from, to, agentId, embedded }: ServiceR
               <Input.Search
                 size="small"
                 allowClear
-                style={{ width: 200 }}
+                style={{ width: 190 }}
                 placeholder="客户 / 手机 / 主题 / 工单号"
                 defaultValue={dmKeyword}
                 onSearch={(value) => setDmKeyword(value)}
               />
+              <Button size="small" icon={<DownloadOutlined />} onClick={() => void exportDetails()} />
             </Space>
           }
         >

@@ -69,6 +69,7 @@ const DEEP_FEATURE_SHORTCUTS: SearchFeature[] = [
   { key: '/bi-center/insight', label: '数据洞察（BI）', path: '/bi-center/insight', group: '数据看板', breadcrumb: '数据看板 / 数据洞察', keywords: ['数据洞察', '取数', '即席分析', '自助取数', '数据查询'], permission: { entity: 'BiDashboard', action: 'read' } },
   { key: '/bi-center/shares', label: '分享管理（BI）', path: '/bi-center/shares', group: '数据看板', breadcrumb: '数据看板 / 分享管理', keywords: ['分享链接', '公开分享'], permission: { entity: 'BiDashboard', action: 'read' } },
   { key: '/analysis', label: '项目效能看板', path: '/analysis', group: '效能分析', breadcrumb: '效能分析 / 项目效能看板', keywords: ['效能', 'KPI', '分析'], permission: { entity: 'Analysis', action: 'read' } },
+  { key: '/livechat-reports', label: '在线客服看板', path: '/livechat-reports', group: '效能分析', breadcrumb: '效能分析 / 在线客服看板', keywords: ['客服', '报表', '会话', '满意度', '首响'], permission: { entity: 'LiveChat', action: 'read' } },
   { key: '/training', label: '培训学院首页', path: '/training', group: '培训学院', breadcrumb: '培训学院 / 学院首页', keywords: ['培训', '学习'] },
   { key: '/training/courses', label: '课程学习', path: '/training/courses', group: '培训学院', breadcrumb: '培训学院 / 课程学习', keywords: ['课程', '学习'] },
   { key: '/training/practice', label: '刷题练习', path: '/training/practice', group: '培训学院', breadcrumb: '培训学院 / 刷题练习', keywords: ['题库', '练习'] },
