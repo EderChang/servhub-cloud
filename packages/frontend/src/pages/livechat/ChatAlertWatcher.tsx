@@ -1,34 +1,19 @@
-import { useCallback, useEffect, useRef, useState } from 'react';
-import { BellOutlined, CloseOutlined, MessageOutlined } from '@ant-design/icons';
+import { useEffect, useRef } from 'react';
 import { hrmsApi } from '../../api';
 import { livechatApi } from '../../api/livechat';
 import { useAuthStore } from '../../stores/auth';
 import { withBase } from '../../utils/basePath';
-import {
-  alertNewIncoming,
-  clearDocumentTitleFlag,
-  flagDocumentTitle,
-  installAlertAudioPrimer,
-  notifyPermissionState,
-  primeAlertAudio,
-  requestNotifyPermission,
-  testAlert,
-  type AlertPermission,
-} from './alertNotifier';
-import './chat-alert-hint.css';
-import './chat-alert-toast.css';
+import { clearDocumentTitleFlag, flagDocumentTitle } from './alertNotifier';
+import { NOTIFICATIONS_REFRESH_EVENT } from '../../utils/livechatEvents';
 
 const SOUND_KEY = 'servhub.chat.sound';
-const HINT_KEY = 'servhub.chat.alert-hint';
 const HIDDEN_POLL_MS = 12_000;
 const VISIBLE_POLL_MS = 7_000;
 const DUTY_MS = 25_000;
 const RECONNECT_STEPS_MS = [1_000, 2_000, 5_000, 10_000, 30_000];
 
-/** 坐席自己主动接入会话时派发，避免全局提醒把自己的动作当成新咨询 */
+/** 坐席自己主动接入会话时派发，避免把自己的动作当成新咨询 */
 export const SELF_ACCEPT_EVENT = 'servhub:livechat:self-accepted';
-/** 提醒点击后请求主框架展开固定的接待浮窗 */
-export const OPEN_CONSOLE_EVENT = 'servhub:livechat:open-console';
 
 export function readAlertSound(): boolean {
   try {
@@ -46,14 +31,10 @@ export function writeAlertSound(on: boolean): void {
   }
 }
 
-interface AlertToast {
-  sessionId: string;
-  name: string;
-  subject: string;
-  assigned: boolean;
-  at: number;
-}
-
+/**
+ * 在线咨询全局提醒：只负责「新咨询到达」这个信号，
+ * 提示走系统通知中心（铃铛未读 + 站内弹窗 + 浏览器推送），这里不再单独弹窗或响铃。
+ */
 export default function ChatAlertWatcher() {
   const hasRole = useAuthStore((state) => state.hasRole);
   const hasPermission = useAuthStore((state) => state.hasPermission);
@@ -62,50 +43,26 @@ export default function ChatAlertWatcher() {
 
   const knownIdsRef = useRef<Set<string>>(new Set());
   const readyRef = useRef(false);
-  const [permission, setPermission] = useState<AlertPermission>(() => notifyPermissionState());
-  const [toast, setToast] = useState<AlertToast | null>(null);
-  const [hintMuted, setHintMuted] = useState(() => {
-    try {
-      return window.localStorage.getItem(HINT_KEY) === 'off';
-    } catch {
-      return false;
-    }
-  });
 
-  const showToast = useCallback((input: AlertToast) => {
-    setToast(input);
+  const raiseRefresh = () => {
     flagDocumentTitle();
-    window.setTimeout(() => {
-      setToast((current) => (current && current.at === input.at ? null : current));
-    }, 8000);
-  }, []);
-
-  const openConsole = useCallback(() => {
-    clearDocumentTitleFlag();
-    setToast(null);
-    window.dispatchEvent(new CustomEvent(OPEN_CONSOLE_EVENT));
-  }, []);
+    window.dispatchEvent(new CustomEvent(NOTIFICATIONS_REFRESH_EVENT));
+  };
 
   useEffect(() => {
     if (!enabled) return undefined;
-    return installAlertAudioPrimer();
-  }, [enabled]);
-
-  useEffect(() => {
-    if (!enabled) return undefined;
-    const refresh = () => {
-      setPermission(notifyPermissionState());
+    const onVisible = () => {
       if (!document.hidden) clearDocumentTitleFlag();
     };
-    document.addEventListener('visibilitychange', refresh);
-    window.addEventListener('focus', refresh);
+    document.addEventListener('visibilitychange', onVisible);
+    window.addEventListener('focus', onVisible);
     return () => {
-      document.removeEventListener('visibilitychange', refresh);
-      window.removeEventListener('focus', refresh);
+      document.removeEventListener('visibilitychange', onVisible);
+      window.removeEventListener('focus', onVisible);
     };
   }, [enabled]);
 
-  /** 服务端推送通道：后台标签页也能秒级收到新咨询，不依赖轮询定时器 */
+  /** 服务端推送通道：后台标签页也能秒级拿到新咨询信号 */
   useEffect(() => {
     if (!enabled) return undefined;
     let cancelled = false;
@@ -114,13 +71,7 @@ export default function ChatAlertWatcher() {
     let attempt = 0;
 
     const handleNotice = (notice: { type?: string; payload?: Record<string, unknown> }) => {
-      const payload = (notice.payload ?? {}) as {
-        sessionId?: string;
-        status?: string;
-        agentId?: string | null;
-        subject?: string | null;
-        visitorName?: string;
-      };
+      const payload = (notice.payload ?? {}) as { sessionId?: string; status?: string; agentId?: string | null };
       const sessionId = String(payload.sessionId ?? '');
       if (!sessionId) return;
       const assignedToMe = Boolean(payload.agentId) && payload.agentId === myUserId;
@@ -128,20 +79,7 @@ export default function ChatAlertWatcher() {
       if (!waiting && !assignedToMe) return;
       if (knownIdsRef.current.has(sessionId)) return;
       knownIdsRef.current.add(sessionId);
-      if (!readAlertSound()) return;
-      alertNewIncoming({
-        sessionId,
-        customerName: payload.visitorName || undefined,
-        subject: payload.subject ?? undefined,
-        assigned: assignedToMe && !waiting,
-      });
-      showToast({
-        sessionId,
-        name: payload.visitorName || '新访客',
-        subject: payload.subject || '',
-        assigned: assignedToMe && !waiting,
-        at: Date.now(),
-      });
+      raiseRefresh();
     };
 
     const connect = () => {
@@ -189,8 +127,9 @@ export default function ChatAlertWatcher() {
         /* 忽略 */
       }
     };
-  }, [enabled, myUserId, showToast]);
+  }, [enabled, myUserId]);
 
+  /** 兜底：推送断线时仍用轮询发现新会话，并刷新通知中心 */
   useEffect(() => {
     if (!enabled) return undefined;
     let cancelled = false;
@@ -225,20 +164,13 @@ export default function ChatAlertWatcher() {
         const known = knownIdsRef.current;
         const queueIds: string[] = data.queueIds ?? [];
         const mineIds: string[] = data.myServingIds ?? [];
-        const freshQueue = queueIds.filter((id: string) => !known.has(id));
-        const freshMine = mineIds.filter((id: string) => !known.has(id));
+        const fresh = [...queueIds, ...mineIds].filter((id: string) => !known.has(id));
         queueIds.forEach((id: string) => known.add(id));
         mineIds.forEach((id: string) => known.add(id));
         if (!readyRef.current) {
           readyRef.current = true;
-        } else if (readAlertSound()) {
-          if (freshQueue.length > 0) {
-            alertNewIncoming({ sessionId: freshQueue[0] });
-            showToast({ sessionId: freshQueue[0], name: '新访客', subject: '', assigned: false, at: Date.now() });
-          } else if (freshMine.length > 0) {
-            alertNewIncoming({ sessionId: freshMine[0], assigned: true });
-            showToast({ sessionId: freshMine[0], name: '新访客', subject: '', assigned: true, at: Date.now() });
-          }
+        } else if (fresh.length > 0) {
+          raiseRefresh();
         }
       } catch {
         /* 忽略 */
@@ -269,57 +201,7 @@ export default function ChatAlertWatcher() {
       window.removeEventListener(SELF_ACCEPT_EVENT, onSelfAccepted);
       document.removeEventListener('visibilitychange', onVisibility);
     };
-  }, [enabled, showToast]);
+  }, [enabled]);
 
-  const enableAlerts = async () => {
-    const result = await requestNotifyPermission();
-    setPermission(result);
-    primeAlertAudio();
-    testAlert();
-  };
-
-  const dismissHint = () => {
-    setHintMuted(true);
-    try {
-      window.localStorage.setItem(HINT_KEY, 'off');
-    } catch {
-      /* 忽略 */
-    }
-  };
-
-  const showHint =
-    enabled && !hintMuted && permission !== 'granted' && permission !== 'unsupported';
-
-  return (
-    <>
-      {showHint && (
-        <div className="chat-alert-hint">
-          <BellOutlined className="chat-alert-hint-icon" />
-          <div className="chat-alert-hint-text">
-            <strong>开启新咨询提醒</strong>
-            <span>切到其他页面或标签页也能收到提醒</span>
-          </div>
-          <button type="button" className="chat-alert-hint-action" onClick={() => void enableAlerts()}>
-            开启
-          </button>
-          <button type="button" className="chat-alert-hint-close" onClick={dismissHint} aria-label="不再提示">
-            <CloseOutlined />
-          </button>
-        </div>
-      )}
-      {toast && (
-        <button type="button" className="chat-alert-toast" onClick={openConsole}>
-          <MessageOutlined className="chat-alert-toast-icon" />
-          <span className="chat-alert-toast-text">
-            <strong>{toast.assigned ? '新咨询已分配给你' : '有新的客户咨询待接入'}</strong>
-            <span>
-              {toast.name}
-              {toast.subject ? `（${toast.subject}）` : ''}
-            </span>
-          </span>
-          <span className="chat-alert-toast-action">去接待</span>
-        </button>
-      )}
-    </>
-  );
+  return null;
 }

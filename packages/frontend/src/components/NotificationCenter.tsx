@@ -36,6 +36,7 @@ import {
   getBrowserPushState,
   type BrowserPushState,
 } from '../utils/browserPush';
+import { NOTIFICATIONS_REFRESH_EVENT } from '../utils/livechatEvents';
 
 const { Text } = Typography;
 
@@ -409,6 +410,14 @@ export default function NotificationCenter() {
   }, []);
 
   useEffect(() => {
+    const onRefresh = () => {
+      void refresh();
+    };
+    window.addEventListener(NOTIFICATIONS_REFRESH_EVENT, onRefresh);
+    return () => window.removeEventListener(NOTIFICATIONS_REFRESH_EVENT, onRefresh);
+  }, [refresh]);
+
+  useEffect(() => {
     if (!loaded) return;
     const fresh = items.filter((item) => !seen.current.has(item.id));
     fresh.forEach((item) => seen.current.add(item.id));
@@ -423,9 +432,20 @@ export default function NotificationCenter() {
       .filter((item) => !item.isRead)
       .reverse()
       .forEach((item) => {
-        // 所有站内信统一使用「通知公告铃声」（未配置时回落到内置提示音）
-        const configured = soundConfig.announcementNotificationSoundAttachmentId;
-        void playSound(typeof configured === 'string' ? configured : '');
+        // 所有站内信统一使用「通知公告铃声」（未配置时回落到内置提示音）；
+        // 在线咨询可在接待台单独关掉铃声，其余类型不受影响
+        let muted = false;
+        if (item.type === 'livechat') {
+          try {
+            muted = window.localStorage.getItem('servhub.chat.sound') === 'off';
+          } catch {
+            muted = false;
+          }
+        }
+        if (!muted) {
+          const configured = soundConfig.announcementNotificationSoundAttachmentId;
+          void playSound(typeof configured === 'string' ? configured : '');
+        }
         showNotificationPopup(item);
       });
   }, [items, loaded, playSound, showNotificationPopup, soundConfig]);

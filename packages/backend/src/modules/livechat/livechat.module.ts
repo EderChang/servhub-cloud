@@ -4,6 +4,7 @@ import { JwtModule } from '@nestjs/jwt';
 
 import { PrismaModule } from '../../prisma/prisma.module';
 import { SettingsModule } from '../settings/settings.module';
+import { NotificationsModule } from '../notifications/notifications.module';
 import { LivechatService } from './livechat.service';
 import { LivechatController } from './livechat.controller';
 import { LivechatNotifyGateway } from './livechat-notify.gateway';
@@ -21,6 +22,7 @@ import {
     ConfigModule,
     PrismaModule,
     SettingsModule,
+    NotificationsModule,
     JwtModule.registerAsync({
       imports: [ConfigModule],
       inject: [ConfigService],

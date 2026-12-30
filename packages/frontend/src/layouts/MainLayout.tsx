@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import ChatAlertWatcher, { OPEN_CONSOLE_EVENT } from '../pages/livechat/ChatAlertWatcher';
+import ChatAlertWatcher from '../pages/livechat/ChatAlertWatcher';
 import WatermarkOverlay from '../components/WatermarkOverlay';
 import { Link, useLocation, useNavigate } from 'react-router-dom';
 import {
@@ -257,12 +257,6 @@ export default function MainLayout() {
       /* 隐私模式下写入失败不影响本次使用 */
     }
   }, []);
-  // 新咨询提醒被点击时展开固定接待窗口
-  useEffect(() => {
-    const open = () => setConsoleModePersisted('open');
-    window.addEventListener(OPEN_CONSOLE_EVENT, open);
-    return () => window.removeEventListener(OPEN_CONSOLE_EVENT, open);
-  }, [setConsoleModePersisted]);
   const isAdmin = hasRole('admin');
   // 嵌入页（/iframe/*）使用更小的内容边距
   const isIframeRoute = location.pathname.startsWith('/iframe/');

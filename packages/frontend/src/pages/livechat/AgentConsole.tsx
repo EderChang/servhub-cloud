@@ -17,7 +17,6 @@ import {
 } from 'antd';
 import {
   BarChartOutlined,
-  BellOutlined,
   CheckOutlined,
   CloseOutlined,
   CommentOutlined,
@@ -40,14 +39,6 @@ import dayjs from 'dayjs';
 import { withBase } from '../../utils/basePath';
 import ChatThread from './ChatThread';
 import { SELF_ACCEPT_EVENT, readAlertSound, writeAlertSound } from './ChatAlertWatcher';
-import {
-  installAlertAudioPrimer,
-  notifyPermissionState,
-  primeAlertAudio,
-  requestNotifyPermission,
-  testAlert,
-  type AlertPermission,
-} from './alertNotifier';
 import { HistoryChatDrawer, TicketPeekDrawer } from './ConsolePeekDrawers';
 import {
   CloseSessionDialog,
@@ -174,14 +165,6 @@ export default function AgentConsole() {
   const [maxSessions, setMaxSessions] = useState(5);
   const [onDuty, setOnDuty] = useState(false);
   const [soundOn, setSoundOn] = useState(() => readAlertSound());
-  const [notifyPermission, setNotifyPermission] = useState<AlertPermission>('default');
-  const [notifyHintClosed, setNotifyHintClosed] = useState(() => {
-    try {
-      return window.localStorage.getItem('servhub:livechat:notify-hint-closed') === '1';
-    } catch {
-      return false;
-    }
-  });
 
   const [settingsOpen, setSettingsOpen] = useState(false);
   const [quickOpen, setQuickOpen] = useState(false);
@@ -217,11 +200,6 @@ export default function AgentConsole() {
   useEffect(() => {
     activeIdRef.current = activeId;
   }, [activeId]);
-
-  useEffect(() => {
-    setNotifyPermission(notifyPermissionState());
-    return installAlertAudioPrimer();
-  }, []);
 
   useEffect(() => {
     let cancelled = false;
@@ -670,48 +648,6 @@ export default function AgentConsole() {
 
   return (
     <div className="lc-console">
-      {notifyPermission !== 'granted' && notifyPermission !== 'unsupported' && !notifyHintClosed ? (
-        <div className="lc-notify-banner">
-          <BellOutlined />
-          <span>
-            {notifyPermission === 'denied'
-              ? '浏览器已阻止本页通知，请在地址栏站点设置中允许'
-              : '新咨询提醒还没开启'}
-          </span>
-          {notifyPermission === 'default' ? (
-            <Button
-              size="small"
-              type="link"
-              onClick={async () => {
-                primeAlertAudio();
-                const result = await requestNotifyPermission();
-                setNotifyPermission(result);
-                if (result === 'granted') {
-                  testAlert();
-                } else if (result === 'denied') {
-                  antdMessage.warning('浏览器拒绝了通知权限，请在地址栏站点设置里允许通知');
-                }
-              }}
-            >
-              开启通知
-            </Button>
-          ) : null}
-          <Button
-            size="small"
-            type="text"
-            icon={<CloseOutlined />}
-            aria-label="不再提示"
-            onClick={() => {
-              setNotifyHintClosed(true);
-              try {
-                window.localStorage.setItem('servhub:livechat:notify-hint-closed', '1');
-              } catch {
-                /* 忽略 */
-              }
-            }}
-          />
-        </div>
-      ) : null}
       <div className="lc-kpis">
         {kpiCards.map((card) => (
           <div key={card.key} className={`lc-kpi${card.key === 'waiting' && Number(card.value) > 0 ? ' is-warn' : ''}`}>
@@ -735,44 +671,6 @@ export default function AgentConsole() {
                     return next;
                   })
                 }
-              />
-            </Tooltip>
-            <Tooltip
-              title={
-                notifyPermission === 'granted'
-                  ? '桌面通知已开启：新咨询会弹出系统通知'
-                  : notifyPermission === 'unsupported'
-                    ? '当前浏览器不支持桌面通知（需 https 或 localhost）'
-                    : '开启桌面通知：新咨询会弹出系统通知（macOS / Windows 均支持）'
-              }
-            >
-              <Button
-                type="text"
-                size="small"
-                icon={
-                  <BellOutlined
-                    style={{
-                      color:
-                        notifyPermission === 'granted'
-                          ? '#1677ff'
-                          : notifyPermission === 'denied'
-                            ? '#d4380d'
-                            : '#b6bdc6',
-                    }}
-                  />
-                }
-                onClick={async () => {
-                  primeAlertAudio();
-                  const result = await requestNotifyPermission();
-                  setNotifyPermission(result);
-                  if (result === 'granted') {
-                    testAlert();
-                  } else if (result === 'denied') {
-                    antdMessage.warning('浏览器拒绝了通知权限，请在地址栏站点设置里允许通知');
-                  } else if (result === 'unsupported') {
-                    antdMessage.warning('当前浏览器不支持桌面通知');
-                  }
-                }}
               />
             </Tooltip>
             <Tooltip title="快捷回复管理">

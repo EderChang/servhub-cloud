@@ -9,6 +9,7 @@ import { JwtService } from '@nestjs/jwt';
 import { Prisma } from '@prisma/client';
 import { PrismaService } from '../../prisma/prisma.service';
 import { SettingsService } from '../settings/settings.service';
+import { NotificationsService } from '../notifications/notifications.service';
 import { LivechatNotifyGateway } from './livechat-notify.gateway';
 import { AuthenticatedUser } from '../../common/decorators/current-user.decorator';
 import { formatPersonName, fromJsonString, toJsonString } from '../../common/utils';
@@ -202,6 +203,7 @@ export class LivechatService {
     private readonly jwtService: JwtService,
     private readonly settingsService: SettingsService,
     private readonly notifyGateway: LivechatNotifyGateway,
+    private readonly notifications: NotificationsService,
   ) {}
 
   // ─────────────────────────── 配置 ───────────────────────────
@@ -254,6 +256,61 @@ export class LivechatService {
       waitingCount,
       serverTime: new Date().toISOString(),
     };
+  }
+
+  /** 新咨询写入通知中心（铃铛未读 + 通知列表 + 浏览器推送），点击直达接待台 */
+  private async notifyIncoming(
+    session: { id: string; agentId?: string | null; subject?: string | null },
+    visitor: { name?: string | null; phone?: string | null },
+  ): Promise<void> {
+    try {
+      const assignedTo = session.agentId ?? null;
+      const userIds = await this.incomingRecipients(assignedTo);
+      if (!userIds.length) return;
+      const who = visitor.name || visitor.phone || '新访客';
+      const topic = session.subject ? `（${session.subject}）` : '';
+      await this.notifications.createMany({
+        userIds,
+        type: 'livechat',
+        title: assignedTo ? '有新咨询已分配给你' : '有新的客户咨询待接入',
+        message: `${who} 发起了在线咨询${topic}`,
+        data: {
+          route: '/livechat',
+          sessionId: session.id,
+          status: assignedTo ? 'serving' : 'waiting',
+          description: `${who} 发起了在线咨询${topic}，请及时接待`,
+        },
+      });
+    } catch {
+      // 通知失败不影响接待主流程
+    }
+  }
+
+  /** 接收人：已分配只发目标坐席；未分配则发所有具备接待权限的活跃用户 */
+  private async incomingRecipients(assignedTo: string | null): Promise<string[]> {
+    if (assignedTo) {
+      const target = await this.prisma.user.findFirst({
+        where: { id: assignedTo, status: 'active', deletedAt: null },
+        select: { id: true },
+      });
+      return target ? [target.id] : [];
+    }
+    const users = await this.prisma.user.findMany({
+      where: {
+        status: 'active',
+        deletedAt: null,
+        OR: [
+          { roles: { some: { role: { name: 'admin' } } } },
+          {
+            roles: {
+              some: { role: { permissions: { some: { entity: 'LiveChat', action: 'read' } } } },
+            },
+          },
+        ],
+      },
+      select: { id: true },
+    });
+    return users.map((user) => user.id);
   }
 
   /** 访客发起咨询：复用 12 小时内的进行中会话，否则新建排队会话 */
@@ -400,6 +457,7 @@ export class LivechatService {
         queuedAt: session.queuedAt.toISOString(),
       },
     });
+    await this.notifyIncoming(session, visitor);
 
     return this.publicSnapshot(session.id);
   }
@@ -1060,6 +1118,10 @@ export class LivechatService {
         queuedAt: session.queuedAt.toISOString(),
       },
     });
+    await this.notifyIncoming(
+      { id: sessionId, agentId: targetId, subject: session.subject },
+      { name: null, phone: null },
+    );
     void session;
     return { ok: true };
   }
