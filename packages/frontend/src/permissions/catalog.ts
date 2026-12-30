@@ -19,6 +19,10 @@ export interface PermissionResource {
   description: string;
   actions: PermissionAction[];
   usesDataScope?: boolean;
+  /** 动作的业务化名称，缺省用 ACTION_LABELS 的通用名称 */
+  actionLabels?: Partial<Record<PermissionAction, string>>;
+  /** 动作的具体能力说明，在权限矩阵中悬停展示 */
+  actionHints?: Partial<Record<PermissionAction, string>>;
 }
 
 const READ: PermissionAction[] = ['read'];
@@ -67,7 +71,26 @@ export const SYSTEM_PERMISSION_RESOURCES: PermissionResource[] = [
   { key: 'ApiUser', label: 'API 用户', group: '系统管理', description: '维护外部 API 账号及访问范围', actions: MANAGE },
   { key: 'Setting', label: '系统设置', group: '系统管理', description: '维护导航、附件、提醒和其他系统设置', actions: ['read', 'update'] },
   { key: 'Approval', label: '审批中心', group: '工作协作', description: '发起、查看和处理分级审批申请与流程', actions: ['create', 'read', 'update', 'delete'], usesDataScope: true },
-  { key: 'LiveChat', label: '在线接待', group: '工作协作', description: '查看客户咨询会话、接入接待与回复，维护快捷回复和咨询窗口设置', actions: ['create', 'read', 'update', 'delete'] },
+  {
+    key: 'LiveChat',
+    label: '在线接待',
+    group: '工作协作',
+    description:
+      '查看咨询会话与接待报表、接入接待并回复、发起工单、维护快捷回复和咨询窗口配置；是否在线接单由签到状态决定',
+    actions: ['create', 'read', 'update', 'delete'],
+    actionLabels: {
+      create: '新建快捷回复',
+      read: '会话与报表',
+      update: '接待与回复',
+      delete: '删除快捷回复',
+    },
+    actionHints: {
+      create: '新建快捷回复话术',
+      read: '查看咨询会话列表与聊天记录、接待 KPI、客服报表与数据明细、客户字段配置、接待设置',
+      update: '接入会话、发送回复、转接与结束会话、发起工单并关联工单、修改咨询窗口字段与接待设置',
+      delete: '删除已有快捷回复',
+    },
+  },
   { key: 'KnowledgeBase', label: '知识库', group: '工作协作', description: '创建和维护知识库文档与文件夹结构', actions: ['create', 'read', 'update', 'delete'], usesDataScope: true },
   { key: 'Training', label: '培训学院管理', group: '工作协作', description: '管理培训课程、题库、试卷与学习者数据', actions: MANAGE },
   { key: 'GuideFlow', label: '流程编排', group: '工作协作', description: '配置并下发标准工作流程，查看执行情况', actions: MANAGE },

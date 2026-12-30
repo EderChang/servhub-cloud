@@ -172,6 +172,23 @@ def has_database_volume():
     return any("servhub" in line and "db_data" in line for line in output.splitlines())
 
 
+def inspect_build_profile():
+    """发布包必须带签名的构建产物档案，缺失或未签名会在生产环境触发配置锁"""
+    path = ROOT / "config" / "build-profile.json"
+    if not path.exists():
+        return {"present": False, "signed": False, "fileCount": 0, "generatedAt": ""}
+    try:
+        document = json.loads(path.read_text(encoding="utf-8"))
+    except Exception:  # noqa: BLE001
+        return {"present": False, "signed": False, "fileCount": 0, "generatedAt": ""}
+    return {
+        "present": True,
+        "signed": bool(document.get("signature")),
+        "fileCount": int(document.get("fileCount") or 0),
+        "generatedAt": str(document.get("generatedAt") or ""),
+    }
+
+
 def check_environment():
     docker_ok = shutil.which("docker") is not None
     code, docker_version = run(["docker", "--version"]) if docker_ok else (1, "未安装")
@@ -190,6 +207,7 @@ def check_environment():
         "root": str(ROOT),
         "lanIp": lan_ip,
         "disks": detect_disks(),
+        "buildProfile": inspect_build_profile(),
         "defaultPorts": {"http": 8090, "embed": 8091},
         "portsFree": {"8090": port_free(8090), "8091": port_free(8091)},
         "suggestedUrl": f"http://{lan_ip}:8090",
@@ -463,6 +481,23 @@ def activate_license(port, code):
     return {"seatsLimit": seats, "expiresAt": expires, "codeType": data.get("codeType")}
 
 
+def verify_build_profile(port):
+    """核对镜像内构建产物与签名档案是否一致：不一致时生产环境会进入配置锁"""
+    url = f"http://127.0.0.1:{port}/api/license/status"
+    try:
+        with urllib.request.urlopen(url, timeout=10) as response:
+            body = json.loads(response.read().decode("utf-8") or "{}")
+    except Exception as error:  # noqa: BLE001
+        return {"status": "unknown", "message": str(error)}
+    data = body.get("data", body)
+    status = str(data.get("status") or "")
+    if status == "config_locked":
+        log("警告：服务已进入授权配置锁，构建产物与 config/build-profile.json 档案不一致")
+        log("请重新执行 npm run build 后用 scripts/sync-build-profile.cjs 重签档案再安装")
+        return {"status": "config_locked"}
+    return {"status": status or "ok"}
+
+
 def do_install(values):
     try:
         state["status"] = "running"
@@ -485,6 +520,9 @@ def do_install(values):
         values["licenseCode"] = license_code
 
         state["step"] = "生成配置"
+        profile = inspect_build_profile()
+        if not profile.get("present") or not profile.get("signed"):
+            log("警告：缺少已签名的 config/build-profile.json，生产环境会触发授权配置锁")
         log(
             "② 生成 .env.production（数据库密码、JWT、2FA 与凭据加密密钥自动随机生成；覆盖已有安装时保留原密钥）"
             if had_env_file
@@ -513,6 +551,10 @@ def do_install(values):
         state["step"] = "等待就绪"
         wait_health(values["httpPort"])
 
+        state["step"] = "核对构建产物档案"
+        profile_status = verify_build_profile(values["httpPort"])
+        log(f"构建产物档案核对：{profile_status.get('status')}")
+
         state["step"] = "应用界面语言"
         try:
             apply_language_setting(values.get("language") or "zh-CN")
@@ -540,6 +582,7 @@ def do_install(values):
             "dataRoot": values.get("dataRoot") or "",
             "existingDatabase": existing_database,
             "activation": activation,
+            "buildProfile": profile_status,
         }
         state["step"] = "完成"
         state["status"] = "done"

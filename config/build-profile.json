@@ -1,11 +1,11 @@
 {
   "v": 1,
   "alg": "sha256",
-  "generatedAt": "2026-12-29T04:07:08.718Z",
-  "fileCount": 298,
+  "generatedAt": "2026-12-30T03:02:00.143Z",
+  "fileCount": 303,
   "files": {
     "config/license-config.json": "9b98484ae9f9c4d15748c5c2130e05d6f29d44f59d75f71494adbfeb71ce3880",
-    "packages/backend/dist/app.module.js": "d4a3dca8b8e1d8224b11fce3651c22d38cd0cc5544f21769938255a30e12e870",
+    "packages/backend/dist/app.module.js": "3d9b36ac9ae994f7250e77aa675bcd28b22a4d175a30fa0a85b5d27077d2931c",
     "packages/backend/dist/common/audit/audit-change-context.js": "5c76c00ae539d2d4acd478efe42459e84383c5e948c0eb6c5636198112073911",
     "packages/backend/dist/common/decorators/current-user.decorator.js": "f2d688920eb3854465f71b20485ac897127bbf683452851c80218989236f1134",
     "packages/backend/dist/common/decorators/permissions.decorator.js": "7145baa94be454a91f66b0d7fce475009b365de7aff34acbc53e885237103052",
@@ -135,7 +135,7 @@
     "packages/backend/dist/modules/cost-comparison/dto/index.js": "ae2a2a8d5006aece9849bd72046acfa8d9685ecf058d03e81de8d55b6cd9ca3e",
     "packages/backend/dist/modules/customer-operations/customer-operations.controller.js": "5fc2707f065d342de4cd3374eedb25e907005c561d9b133cbc3746b4cc5fc14c",
     "packages/backend/dist/modules/customer-operations/customer-operations.module.js": "ec60e41eeb744345e4273154a16b58bae8f47201708b539242a2bf5f625e7ab7",
-    "packages/backend/dist/modules/customer-operations/customer-operations.service.js": "110ef7530390bb1aaa29b729d144c9084fddbfc73207dd1510217f1c067ece1c",
+    "packages/backend/dist/modules/customer-operations/customer-operations.service.js": "5f745d6508decaec47978d3c8459995e00d3adf53843287ade78970e0fb740eb",
     "packages/backend/dist/modules/customer-operations/dto/customer-operations.dto.js": "3945a8476d156fe70ec4ae24201d22efb8930e12d22bd68596ed11d17b0856b7",
     "packages/backend/dist/modules/customer-operations/dto/index.js": "7ff5ef7dc6ecb3b48f71277211e4e5a8843fa0979a7b37ffa19c45d86711e496",
     "packages/backend/dist/modules/dashboard/dashboard.controller.js": "d10fcfbbde21eaeaee87cd7127e0bc28f7f7ceaa05f5f6772bdf1f95c0dcc479",
@@ -202,6 +202,11 @@
     "packages/backend/dist/modules/license/license.service.js": "570a58880968388494cb2e1800bc184e818fa1f74a8d6e31e1b717d08e075c37",
     "packages/backend/dist/modules/license/trusted-emergency-license-keys.js": "ae58d962f579d9de9a5c263926cd5c8a1cc5134a19f1ee549661955f156f8e3b",
     "packages/backend/dist/modules/license/trusted-license-config-keys.js": "fcb57ab1ec70835f193901a9140a7f258977bc77c794de3dedf738353d75e762",
+    "packages/backend/dist/modules/livechat/livechat-public.controller.js": "884d6fa70091a5ee8d0508052c54cbc4ac85e34b27a136087a8e7a051eb6814f",
+    "packages/backend/dist/modules/livechat/livechat.controller.js": "e896767cd85046d51973ff8ca28875fe60678f8fb888b274d280f8c2e7575668",
+    "packages/backend/dist/modules/livechat/livechat.module.js": "1f5a38373a71415a10b086e9fe4d4eb28a0955b95b2dba215f9f3c67056af4ac",
+    "packages/backend/dist/modules/livechat/livechat.service.js": "26291056cae78d0fa7ceebd427b8aa97488770f71ff168f65c2b290ef20c85c2",
+    "packages/backend/dist/modules/livechat/livechat.settings.js": "8492f892cb4aa285fb684b0e9ffd87916f517856d42f96f846ef678cd11f61f4",
     "packages/backend/dist/modules/mail/dto/mail.dto.js": "74766afc11558359735f41e019aaa75df82d05e8f225ca96054f51c977c62ea2",
     "packages/backend/dist/modules/mail/mail.controller.js": "b14d3d3c53e7bf379034f61dcdf614429df0c54b18232d46777b0d7203ba649a",
     "packages/backend/dist/modules/mail/mail.module.js": "902b5293271eac3b760dce12bc348a7a537d266a24e7c911e8dbcef1e927bd6e",
@@ -222,7 +227,7 @@
     "packages/backend/dist/modules/records/dto/update-record.dto.js": "b97b652fa43f6032e238394d2cbf728ee50aa134b048cacc0579e5b8ac72c09b",
     "packages/backend/dist/modules/records/records.controller.js": "e0440bbe0fc10eff730bd3b3d71d6a71380b27f8cf667ece571e69e266dc4b69",
     "packages/backend/dist/modules/records/records.module.js": "fb653a4712f87f27c070756c0ccbfe10d811423d1a267aa22ae54e5a27261bd7",
-    "packages/backend/dist/modules/records/records.service.js": "56ab6ee505c23f3482114204249021013b837e08c9d3d62ce3bbb25cff5014c7",
+    "packages/backend/dist/modules/records/records.service.js": "acd3e91df9d85c967900c70d9eb962f3847197b0430f42af5e710fc358b52d63",
     "packages/backend/dist/modules/roles/dto/create-role.dto.js": "76c5b28e396994013657f8fb2af75f1006ab75861b78e7a798f9ebcfd9d23a43",
     "packages/backend/dist/modules/roles/dto/index.js": "e9446aae2f088f17ac90c1ac4196069085c10c55cc3e3819001e1093d6293549",
     "packages/backend/dist/modules/roles/dto/permission.dto.js": "26a5f020059a651ec447113c1397f6bac2bb995b17fc2d47979980dedd18f66e",
@@ -303,5 +308,5 @@
     "packages/shared/dist/schemas/index.js": "3b8611210225a6c5de1a39b6e743456fbd69ee2a232ec4900aa57220ac3b6b80",
     "packages/shared/dist/types/index.js": "00974c7a68b59fc9a9c4333ace543aa5ed870cf5d426e749fa24246c92d597f0"
   },
-  "signature": "/N8VlzMBuXUtsTaf0rMLxpzGDxCjXkIh1MWGeTxZSbQioSEJM9E/qnPjUjDLAInIjCjmCHMXSjrso15LYv6RAg=="
+  "signature": "Rw6N6E5o5k0ZkWJzATi0tdcZ/cnz5JlBCZldy0oGjS/MwSiJ61R463fAHuZCWkcm0Cj6268FHyK72XIR87K+Dg=="
 }

@@ -319,6 +319,10 @@ const I18N = {
   '未安装请先执行安装脚本': 'Install Docker first',
   '需要 v2': 'Requires v2',
   '独立数据盘': 'Independent data disks',
+  '构建产物档案': 'Build artifact profile',
+  '个文件': 'files',
+  '档案与本次构建不一致时，安装后系统会进入授权配置锁': 'If the profile does not match this build, the installed system enters the license configuration lock',
+  '构建产物与签名档案不一致，服务已进入授权配置锁。请重新构建并在项目根目录执行 node scripts/sync-build-profile.cjs 重签档案后，删除数据目录下的 license-security-lock.json 并重启服务。': 'The build artifacts do not match the signed profile, so the service entered the license configuration lock. Rebuild, run node scripts/sync-build-profile.cjs to re-sign the profile, delete license-security-lock.json in the data directory, and restart the service.',
   '块可用': 'available',
   '共 ': 'of ',
   '仅系统盘': 'System disk only',
@@ -514,6 +518,7 @@ async function recheck() {
       { ok: env.docker, text: 'Docker', val: env.dockerVersion || t('未安装'), hint: t('未安装请先执行安装脚本') },
       { ok: Boolean(env.composeVersion), text: 'Docker Compose', val: env.composeVersion || t('缺失'), hint: t('需要 v2') },
       { ok: env.disks.length > 0, text: t('独立数据盘'), val: env.disks.length ? `${env.disks.length} ${t('块可用')}` : t('仅系统盘'), hint: t('没有也可安装，文件放系统盘') },
+      { ok: Boolean(env.buildProfile && env.buildProfile.present && env.buildProfile.signed), text: t('构建产物档案'), val: env.buildProfile && env.buildProfile.present ? `${env.buildProfile.fileCount} ${t('个文件')}` : t('缺失'), hint: t('档案与本次构建不一致时，安装后系统会进入授权配置锁') },
     ];
     $('checkList').innerHTML = items.map((item) => `
       <div class="check-item" title="${h(item.hint)}">
@@ -666,9 +671,13 @@ function renderDone(result) {
   const dbWarn = result.existingDatabase
     ? `<div class="alert warn" style="margin-top:12px">${h(t('检测到已有数据库：本次安装保留原数据库与管理员账号，下面的初始密码仅对全新数据库有效，请使用原有管理员账号登录。'))}</div>`
     : '';
+  const profileWarn = result.buildProfile && result.buildProfile.status === 'config_locked'
+    ? `<div class="alert err" style="margin-top:12px">${h(t('构建产物与签名档案不一致，服务已进入授权配置锁。请重新构建并在项目根目录执行 node scripts/sync-build-profile.cjs 重签档案后，删除数据目录下的 license-security-lock.json 并重启服务。'))}</div>`
+    : '';
   $('resultBox').innerHTML = `
     <div class="alert ok" style="margin-top:16px">${h(t('安装完成，请保存以下信息'))}</div>
     ${dbWarn}
+    ${profileWarn}
     <div class="result-grid">
       <div class="result-item"><span class="label">${h(t('访问地址'))}</span><span class="value"><a href="${h(result.url)}" target="_blank" rel="noopener">${h(result.url)}</a></span></div>
       <div class="result-item"><span class="label">${h(t('管理员'))}</span><span class="value">${h(result.adminUsername)}</span></div>

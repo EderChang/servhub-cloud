@@ -14,6 +14,7 @@ import {
   Space,
   Spin,
   Tag,
+  Tooltip,
   Typography,
   message,
 } from 'antd';
@@ -185,13 +186,20 @@ export default function RoleEdit() {
   }, [load]);
 
   const toggleAction = (entity: string, action: string, checked: boolean) => {
-    setMatrix((prev) => ({
-      ...prev,
-      [entity]: {
-        ...prev[entity],
-        actions: { ...prev[entity].actions, [action]: checked },
-      },
-    }));
+    setMatrix((prev) => {
+      const current = { ...prev[entity].actions, [action]: checked };
+      // 在线接待的接待、快捷回复都建立在其会话接口之上，没有查看权限时员工侧会全部 403。
+      // 勾选任一业务动作时自动补上查看；取消查看时同步清掉其余动作，避免「勾了但不生效」。
+      if (entity === 'LiveChat') {
+        if (checked && action !== 'read') current.read = true;
+        if (!checked && action === 'read') {
+          ['create', 'update', 'delete'].forEach((a) => {
+            current[a] = false;
+          });
+        }
+      }
+      return { ...prev, [entity]: { ...prev[entity], actions: current } };
+    });
   };
 
   const setPermissionScope = (
@@ -332,7 +340,7 @@ export default function RoleEdit() {
         if (badActions.length > 0) {
           insufficient.push(
             `${resource.label}（${badActions
-              .map((a) => ACTION_LABELS[a] ?? a)
+              .map((a) => resource.actionLabels?.[a] ?? ACTION_LABELS[a] ?? a)
               .join('/')}）`,
           );
         }
@@ -462,10 +470,12 @@ export default function RoleEdit() {
         <div>
           <Text strong>{resource.label}</Text>
         </div>
-        <Text type="secondary" style={{ fontSize: 12 }}>
-          {resource.description}
-        </Text>
-        <Space size={0} style={{ marginTop: 4 }}>
+        <div style={{ marginTop: 2 }}>
+          <Text type="secondary" style={{ fontSize: 12 }}>
+            {resource.description}
+          </Text>
+        </div>
+        <Space size={0} style={{ marginTop: 4, display: 'flex' }}>
           <Button size="small" type="link" style={{ padding: '0 6px', fontSize: 12 }} onClick={() => applyRowPreset(resource, 'read')}>
             只读
           </Button>
@@ -483,15 +493,26 @@ export default function RoleEdit() {
 
       {/* 动作勾选 */}
       <div style={{ display: 'flex', gap: 14, flexWrap: 'wrap', flex: 1, paddingTop: 2 }}>
-        {resource.actions.map((a) => (
-          <Checkbox
-            key={a}
-            checked={matrix[resource.key]?.actions[a] ?? false}
-            onChange={(e) => toggleAction(resource.key, a, e.target.checked)}
-          >
-            <span style={{ fontSize: 13 }}>{ACTION_LABELS[a]}</span>
-          </Checkbox>
-        ))}
+        {resource.actions.map((a) => {
+          const label = resource.actionLabels?.[a] ?? ACTION_LABELS[a];
+          const hint = resource.actionHints?.[a];
+          const box = (
+            <Checkbox
+              key={a}
+              checked={matrix[resource.key]?.actions[a] ?? false}
+              onChange={(e) => toggleAction(resource.key, a, e.target.checked)}
+            >
+              <span style={{ fontSize: 13 }}>{label}</span>
+            </Checkbox>
+          );
+          return hint ? (
+            <Tooltip key={a} title={hint} placement="top">
+              {box}
+            </Tooltip>
+          ) : (
+            box
+          );
+        })}
       </div>
 
       {/* 数据范围 */}
