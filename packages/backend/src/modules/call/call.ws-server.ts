@@ -41,17 +41,34 @@ export interface AttachOptions {
   onConnection(ws: CallWebSocket, req: IncomingMessage): void;
 }
 
+type UpgradeHandler = (ws: CallWebSocket, req: IncomingMessage) => void;
+
+/** 每个 HTTP server 一份路径表，保证只挂一个 upgrade 监听器 */
+const routeTables = new WeakMap<Server, Map<string, UpgradeHandler>>();
+const attachedServers = new WeakSet<Server>();
+
 /**
- * 把 WS 升级处理挂到 NestJS 底层 HTTP server 上。
- * 返回 detach 函数（进程退出前无需清理，简单起见不实现）。
+ * 注册一个 WS 路径。同一 server 上的多个网关共用一个 upgrade 监听器，
+ * 按路径分发；未注册的路径直接拒绝升级。
  */
-export function attachCallWebSocketServer(options: AttachOptions): void {
-  const { server, path, onConnection } = options;
+export function registerWebSocketRoute(server: Server, path: string, onConnection: UpgradeHandler): void {
+  let routes = routeTables.get(server);
+  if (!routes) {
+    routes = new Map<string, UpgradeHandler>();
+    routeTables.set(server, routes);
+  }
+  routes.set(path, onConnection);
+  if (attachedServers.has(server)) {
+    return;
+  }
+  attachedServers.add(server);
+  const table = routes;
 
   server.on('upgrade', (req: IncomingMessage, socket: Duplex, head: Buffer) => {
     const url = (req.url ?? '').split('?')[0];
-    if (url !== path) {
-      // 不是本网关的路径：拒绝升级，避免吞掉其他模块未来的 WS
+    const onConnection = table.get(url);
+    if (!onConnection) {
+      // 不是任何已注册网关的路径：拒绝升级
       socket.destroy();
       return;
     }
@@ -80,6 +97,11 @@ export function attachCallWebSocketServer(options: AttachOptions): void {
 
     onConnection(createCallWebSocket(socket), req);
   });
+}
+
+/** 兼容入口：挂载 /ws/call 信令网关 */
+export function attachCallWebSocketServer(options: AttachOptions): void {
+  registerWebSocketRoute(options.server, options.path, options.onConnection);
 }
 
 interface FrameParserState {

@@ -9,6 +9,7 @@ import { JwtService } from '@nestjs/jwt';
 import { Prisma } from '@prisma/client';
 import { PrismaService } from '../../prisma/prisma.service';
 import { SettingsService } from '../settings/settings.service';
+import { LivechatNotifyGateway } from './livechat-notify.gateway';
 import { AuthenticatedUser } from '../../common/decorators/current-user.decorator';
 import { formatPersonName, fromJsonString, toJsonString } from '../../common/utils';
 import { getUploadDir, resolveAbsolutePath } from '../attachments/attachments.service';
@@ -200,6 +201,7 @@ export class LivechatService {
     private readonly prisma: PrismaService,
     private readonly jwtService: JwtService,
     private readonly settingsService: SettingsService,
+    private readonly notifyGateway: LivechatNotifyGateway,
   ) {}
 
   // ─────────────────────────── 配置 ───────────────────────────
@@ -326,6 +328,16 @@ export class LivechatService {
       const firstMessage = normalizeText(input.firstMessage);
       if (firstMessage) {
         await this.appendVisitorMessage(openSession.id, firstMessage, 'text', null, visitor.id);
+        this.notifyGateway.notify(openSession.tenantId, {
+          type: 'livechat:message',
+          payload: {
+            sessionId: openSession.id,
+            status: openSession.status,
+            agentId: openSession.agentId,
+            visitorName: visitor.name ?? '',
+            visitorPhone: visitor.phone ?? '',
+          },
+        });
       }
       return this.publicSnapshot(openSession.id);
     }
@@ -374,6 +386,20 @@ export class LivechatService {
     if (firstMessage) {
       await this.appendVisitorMessage(session.id, firstMessage, 'text', null, visitor.id);
     }
+
+    // 服务端实时推送：坐席无论停在哪一页、哪一标签页都能秒级收到提醒
+    this.notifyGateway.notify(session.tenantId, {
+      type: 'livechat:incoming',
+      payload: {
+        sessionId: session.id,
+        status: session.status,
+        agentId: autoAgent,
+        subject: session.subject,
+        visitorName: visitor.name ?? '',
+        visitorPhone: visitor.phone ?? '',
+        queuedAt: session.queuedAt.toISOString(),
+      },
+    });
 
     return this.publicSnapshot(session.id);
   }
@@ -1022,6 +1048,18 @@ export class LivechatService {
       sessionId,
       `会话由 ${fromName} 转接给 ${targetName}${note ? `：${note}` : ''}`,
     );
+    this.notifyGateway.notify(session.tenantId, {
+      type: 'livechat:incoming',
+      payload: {
+        sessionId,
+        status: 'serving',
+        agentId: targetId,
+        subject: session.subject,
+        visitorName: '',
+        visitorPhone: '',
+        queuedAt: session.queuedAt.toISOString(),
+      },
+    });
     void session;
     return { ok: true };
   }

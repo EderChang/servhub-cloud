@@ -6,6 +6,7 @@ import { PrismaModule } from '../../prisma/prisma.module';
 import { SettingsModule } from '../settings/settings.module';
 import { LivechatService } from './livechat.service';
 import { LivechatController } from './livechat.controller';
+import { LivechatNotifyGateway } from './livechat-notify.gateway';
 import {
   LivechatFileController,
   LivechatPublicController,
@@ -29,7 +30,7 @@ import {
     }),
   ],
   controllers: [LivechatController, LivechatPublicController, LivechatFileController],
-  providers: [LivechatService],
+  providers: [LivechatService, LivechatNotifyGateway],
   exports: [LivechatService],
 })
 export class LivechatModule {}

@@ -32,8 +32,9 @@ export function primeAlertAudio(): void {
 }
 
 export function installAlertAudioPrimer(): () => void {
+  // 不 once：用户每次交互都尝试 resume，避免首次交互后刷新页面又回到未解锁状态
   const handler = () => primeAlertAudio();
-  const options: AddEventListenerOptions = { once: true, capture: true };
+  const options: AddEventListenerOptions = { capture: true, passive: true };
   document.addEventListener('pointerdown', handler, options);
   document.addEventListener('keydown', handler, options);
   document.addEventListener('touchstart', handler, options);
@@ -218,4 +219,17 @@ export function testAlert(): void {
     title: '提醒测试',
     body: '看到这条通知、听到提示音，说明新咨询提醒已生效。',
   });
+}
+
+const TITLE_FLAG = '【新咨询】';
+
+/** 标签标题打标：不依赖通知权限，切到其他标签页也能在标签栏看到 */
+export function flagDocumentTitle(): void {
+  if (document.title.startsWith(TITLE_FLAG)) return;
+  document.title = `${TITLE_FLAG}${document.title}`;
+}
+
+export function clearDocumentTitleFlag(): void {
+  if (!document.title.startsWith(TITLE_FLAG)) return;
+  document.title = document.title.slice(TITLE_FLAG.length);
 }
