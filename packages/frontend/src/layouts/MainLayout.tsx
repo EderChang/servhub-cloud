@@ -289,13 +289,17 @@ export default function MainLayout() {
       window.removeEventListener('focus', onFocus);
     };
   }, [loadPendingAnnouncements]);
-  const logoSize = Math.min(
-    navigationSettings.logoSize || 38,
-    isNarrow ? 30 : 80,
-  );
   // 默认字标（仅字母部分）本身即品牌标识：页眉不再重复显示旁边的品牌标题文字；
   // 深色模式与登录页默认使用品牌包反白版（白字 + 黄色连接桥）。
   const usingDefaultLogo = (navigationSettings.logoUrl ?? '').trim() === '/brand/logo.png';
+  const configuredLogoSize = Math.min(
+    navigationSettings.logoSize || 38,
+    isNarrow ? 30 : 80,
+  );
+  // 横向字标视觉面积远大于原来的方形图标，页眉内默认限制在 28px 高（窄屏 24px），自定义 Logo 仍按配置尺寸
+  const logoSize = usingDefaultLogo
+    ? Math.min(configuredLogoSize, isNarrow ? 24 : 28)
+    : configuredLogoSize;
   const defaultDarkLogo = usingDefaultLogo ? '/brand/logo-reverse.png' : navigationSettings.logoUrl;
   // 页眉 Logo：dark 优先用深色版；未上传或加载失败时不渲染任何占位
   const brandLogoUrl = withBase(

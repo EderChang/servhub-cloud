@@ -197,10 +197,11 @@ export default function Login() {
             onLoad={markLogoReady}
             onError={markLogoReady}
             style={{
-              height: 64,
+              // 横向字标按高度缩放：44px 高时宽约 176px，视觉比例更协调
+              height: isMobile ? 38 : 44,
               width: 'auto',
               maxWidth: '100%',
-              marginBottom: 24,
+              marginBottom: 20,
               // 默认字标在深色/蓝色背景上使用反白版（白字+黄桥）；自定义 Logo 保持原样并加轻微阴影
               filter: usingDefaultLogo
                 ? 'none'
@@ -298,7 +299,7 @@ export default function Login() {
                 alt={branding.brandTitle}
                 onLoad={markLogoReady}
                 onError={markLogoReady}
-                style={{ height: 44, width: 'auto', maxWidth: '100%', marginBottom: 12 }}
+                style={{ height: 36, width: 'auto', maxWidth: '100%', marginBottom: 12 }}
               />
             )}
             <Title level={3} style={{ marginBottom: 4 }}>
