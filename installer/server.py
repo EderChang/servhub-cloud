@@ -273,6 +273,91 @@ ENV_PLACEHOLDERS = {
 }
 
 
+# ── 域登录（AD / LDAP）：安装向导可选配置，写入 .env.production 的同名 DOMAIN_* 变量 ──
+DOMAIN_ENV_KEYS = (
+    "DOMAIN_LOGIN_ENABLED",
+    "DOMAIN_LDAP_HOST",
+    "DOMAIN_LDAP_PORT",
+    "DOMAIN_LDAP_SECURITY",
+    "DOMAIN_LDAP_BASE_DN",
+    "DOMAIN_LDAP_BIND_DN",
+    "DOMAIN_LDAP_BIND_PASSWORD",
+    "DOMAIN_LDAP_USER_FILTER",
+    "DOMAIN_LDAP_ATTR_USERNAME",
+    "DOMAIN_LDAP_ATTR_DISPLAY_NAME",
+    "DOMAIN_LDAP_ATTR_EMAIL",
+    "DOMAIN_LOGIN_DOMAIN",
+    "DOMAIN_LOGIN_AUTO_PROVISION",
+    "DOMAIN_LOGIN_ALLOW_LOCAL",
+    "DOMAIN_LDAP_TLS_INSECURE",
+    "DOMAIN_LDAP_TIMEOUT_MS",
+)
+DOMAIN_ENV_DEFAULTS = {
+    "DOMAIN_LDAP_SECURITY": "none",
+    "DOMAIN_LDAP_USER_FILTER": "(sAMAccountName={{username}})",
+    "DOMAIN_LDAP_ATTR_USERNAME": "sAMAccountName",
+    "DOMAIN_LDAP_ATTR_DISPLAY_NAME": "displayName",
+    "DOMAIN_LDAP_ATTR_EMAIL": "mail",
+    "DOMAIN_LOGIN_AUTO_PROVISION": "false",
+    "DOMAIN_LOGIN_ALLOW_LOCAL": "true",
+    "DOMAIN_LDAP_TLS_INSECURE": "false",
+    "DOMAIN_LDAP_TIMEOUT_MS": "8000",
+}
+
+
+def truthy(value):
+    if isinstance(value, bool):
+        return value
+    return str(value or "").strip().lower() in ("1", "true", "yes", "on")
+
+
+def domain_env_overrides(values, existing=None):
+    """把安装向导里的域登录选项转成 .env.production 的 DOMAIN_* 键值。
+
+    关闭域登录时保留已有域控参数（只把开关写为 false），避免覆盖安装后丢失配置。
+    绑定密码留空时沿用已有值；不会写入日志或结果。
+    """
+    existing = existing or {}
+    if not truthy(values.get("domainEnabled")):
+        out = {"DOMAIN_LOGIN_ENABLED": "false"}
+        for key in DOMAIN_ENV_KEYS[1:]:
+            previous = str(existing.get(key) or "").strip()
+            if previous:
+                out[key] = previous
+        return out
+    security = str(values.get("domainSecurity") or "none").strip().lower()
+    if security not in ("none", "starttls", "ldaps"):
+        security = "none"
+    bind_password = str(values.get("domainBindPassword") or "")
+    if not bind_password.strip():
+        bind_password = str(existing.get("DOMAIN_LDAP_BIND_PASSWORD") or "")
+    timeout_raw = str(values.get("domainTimeoutMs") or "").strip()
+    if not timeout_raw.isdigit():
+        timeout_raw = "8000"
+    user_filter = str(values.get("domainUserFilter") or "").strip() or DOMAIN_ENV_DEFAULTS["DOMAIN_LDAP_USER_FILTER"]
+    return {
+        "DOMAIN_LOGIN_ENABLED": "true",
+        "DOMAIN_LDAP_HOST": str(values.get("domainHost") or "").strip(),
+        "DOMAIN_LDAP_PORT": str(values.get("domainPort") or "").strip(),
+        "DOMAIN_LDAP_SECURITY": security,
+        "DOMAIN_LDAP_BASE_DN": str(values.get("domainBaseDn") or "").strip(),
+        "DOMAIN_LDAP_BIND_DN": str(values.get("domainBindDn") or "").strip(),
+        "DOMAIN_LDAP_BIND_PASSWORD": bind_password,
+        "DOMAIN_LDAP_USER_FILTER": user_filter,
+        "DOMAIN_LDAP_ATTR_USERNAME": str(existing.get("DOMAIN_LDAP_ATTR_USERNAME") or "").strip()
+        or DOMAIN_ENV_DEFAULTS["DOMAIN_LDAP_ATTR_USERNAME"],
+        "DOMAIN_LDAP_ATTR_DISPLAY_NAME": str(existing.get("DOMAIN_LDAP_ATTR_DISPLAY_NAME") or "").strip()
+        or DOMAIN_ENV_DEFAULTS["DOMAIN_LDAP_ATTR_DISPLAY_NAME"],
+        "DOMAIN_LDAP_ATTR_EMAIL": str(existing.get("DOMAIN_LDAP_ATTR_EMAIL") or "").strip()
+        or DOMAIN_ENV_DEFAULTS["DOMAIN_LDAP_ATTR_EMAIL"],
+        "DOMAIN_LOGIN_DOMAIN": str(values.get("domainDefaultDomain") or "").strip(),
+        "DOMAIN_LOGIN_AUTO_PROVISION": "true" if truthy(values.get("domainAutoProvision")) else "false",
+        "DOMAIN_LOGIN_ALLOW_LOCAL": "true" if truthy(values.get("domainAllowLocal", True)) else "false",
+        "DOMAIN_LDAP_TLS_INSECURE": "true" if truthy(values.get("domainTlsInsecure")) else "false",
+        "DOMAIN_LDAP_TIMEOUT_MS": timeout_raw,
+    }
+
+
 def read_env_file(path=None):
     """读取已有 .env.production 键值（忽略注释与空行）"""
     target = path or ENV_FILE
@@ -342,6 +427,9 @@ def write_env(values, existing=None):
         previous = str(existing.get(key) or "").strip()
         if previous and previous not in ENV_PLACEHOLDERS and len(previous) >= 16:
             overrides[key] = previous
+
+    # 域登录（AD / LDAP）配置：未启用时也会写回已有值，防止覆盖安装丢失域控参数
+    overrides.update(domain_env_overrides(values, existing))
 
     output = []
     applied = set()
@@ -481,6 +569,19 @@ def activate_license(port, code):
     return {"seatsLimit": seats, "expiresAt": expires, "codeType": data.get("codeType")}
 
 
+def write_release_marker():
+    """在 data 卷写入权利人发布标记：后端启动校验产物时若发现档案不一致，凭此标记放行一次。
+    标记内容为写入时间戳（毫秒），后端校验时要求不超过 10 分钟，过期或不存在则按篡改锁定。"""
+    script = (
+        "const fs=require('fs');"
+        "const dir='/app/data';"
+        "fs.mkdirSync(dir,{recursive:true});"
+        "fs.writeFileSync(dir+'/license-release-marker',String(Date.now()),{mode:0o600});"
+    )
+    compose(["run", "--rm", "--no-deps", "-e", "PRISMA_SCHEMA_SYNC=off", "backend", "node", "-e", script], timeout=120)
+    log("已写入权利人发布标记，本次启动产物变化不触发配置锁")
+
+
 def verify_build_profile(port):
     """核对镜像内构建产物与签名档案是否一致：不一致时生产环境会进入配置锁"""
     url = f"http://127.0.0.1:{port}/api/license/status"
@@ -529,6 +630,15 @@ def do_install(values):
             else "② 生成 .env.production（数据库密码、JWT、2FA 与凭据加密密钥自动随机生成）"
         )
         write_env(values, existing_env if had_env_file else None)
+        if truthy(values.get("domainEnabled")):
+            log(
+                "   域登录已启用：域控制器 %s（%s），默认登录域 %s；检索账号密码已写入配置，不在此显示"
+                % (
+                    str(values.get("domainHost") or "").strip(),
+                    str(values.get("domainSecurity") or "none").strip(),
+                    str(values.get("domainDefaultDomain") or "").strip() or "未设置",
+                )
+            )
 
         if values.get("dataRoot"):
             state["step"] = "准备数据目录"
@@ -543,6 +653,9 @@ def do_install(values):
         state["step"] = "构建镜像"
         log("④ 构建镜像（首次约 3-8 分钟）")
         compose(["build"], timeout=3600)
+
+        state["step"] = "写入发布标记"
+        write_release_marker()
 
         state["step"] = "启动服务"
         log("⑤ 启动容器")
@@ -716,6 +829,37 @@ class Handler(BaseHTTPRequestHandler):
         if language not in ("zh-CN", "en-US"):
             return self._send(400, {"message": "语言设置不合法，仅支持 zh-CN / en-US"})
         payload["language"] = language
+        if truthy(payload.get("domainEnabled")):
+            domain_host = str(payload.get("domainHost") or "").strip()
+            domain_base_dn = str(payload.get("domainBaseDn") or "").strip()
+            domain_security = str(payload.get("domainSecurity") or "none").strip().lower()
+            if not domain_host:
+                return self._send(400, {"message": "启用域登录时必须填写域控制器地址"})
+            if not domain_base_dn:
+                return self._send(400, {"message": "启用域登录时必须填写 Base DN（如 dc=corp,dc=example,dc=com）"})
+            if domain_security not in ("none", "starttls", "ldaps"):
+                return self._send(400, {"message": "域登录连接方式仅支持 none / starttls / ldaps"})
+            domain_port_raw = str(payload.get("domainPort") or "").strip()
+            if domain_port_raw and (not domain_port_raw.isdigit() or not (1 <= int(domain_port_raw) <= 65535)):
+                return self._send(400, {"message": "域控制器端口应为 1-65535 的数字"})
+            domain_timeout_raw = str(payload.get("domainTimeoutMs") or "").strip()
+            if domain_timeout_raw and (not domain_timeout_raw.isdigit() or not (1000 <= int(domain_timeout_raw) <= 60000)):
+                return self._send(400, {"message": "域控超时时间应为 1000-60000 毫秒"})
+            domain_bind_dn = str(payload.get("domainBindDn") or "").strip()
+            domain_bind_password = str(payload.get("domainBindPassword") or "")
+            existing_bind_password = str(read_env_file().get("DOMAIN_LDAP_BIND_PASSWORD") or "")
+            if domain_bind_dn and not domain_bind_password.strip() and not existing_bind_password:
+                return self._send(400, {"message": "填写了域检索账号时需同时填写检索密码"})
+            payload["domainEnabled"] = True
+            payload["domainHost"] = domain_host
+            payload["domainBaseDn"] = domain_base_dn
+            payload["domainSecurity"] = domain_security
+            payload["domainPort"] = domain_port_raw
+            payload["domainBindDn"] = domain_bind_dn
+            payload["domainBindPassword"] = domain_bind_password if domain_bind_password.strip() else existing_bind_password
+            payload["domainTimeoutMs"] = domain_timeout_raw or "8000"
+        else:
+            payload["domainEnabled"] = False
         payload["adminUsername"] = admin_username
         payload["adminEmail"] = admin_email
         payload["publicUrl"] = public_url

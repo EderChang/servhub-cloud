@@ -10,3 +10,4 @@ export {
 } from './navigation-settings.dto';
 export { ThemeSettingsDto, ThemeScheme, THEME_SCHEME_VALUES } from './theme-settings.dto';
 export { PersonnelSettingsDto } from './personnel-settings.dto';
+export { DomainLoginSettingsDto, DOMAIN_LDAP_SECURITY_VALUES } from './domain-login-settings.dto';

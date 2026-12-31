@@ -49,7 +49,7 @@
   .field { margin-bottom: 16px; }
   .field label { display: block; font-size: 13px; margin-bottom: 6px; color: #3b3532; }
   .field .extra { color: var(--muted); font-size: 12px; margin-top: 4px; }
-  input[type=text], input[type=password], input[type=email], input[type=number] {
+  input[type=text], input[type=password], input[type=email], input[type=number], select {
     width: 100%; padding: 10px 12px; border: 1px solid var(--line); border-radius: 8px;
     font: inherit; outline: none; background: #fff;
   }
@@ -215,6 +215,84 @@
         <div class="extra">iframe 嵌入第三方页面时使用，一般不用改</div>
       </div>
     </div>
+    <div class="field" style="margin-top:22px;padding-top:18px;border-top:1px solid var(--line)">
+      <label style="display:flex;align-items:center;gap:8px;cursor:pointer;font-weight:600">
+        <input type="checkbox" id="domainEnabled" onchange="toggleDomain()" style="width:16px;height:16px;margin:0" />
+        <span>启用域登录（AD / LDAP，可选）</span>
+      </label>
+      <div class="extra">开启后，手机 App 可使用企业域账号登录（由本服务器连接域控制器校验账号密码）；不开启则仅使用本地账号。</div>
+    </div>
+    <div id="domainBox" hidden>
+      <div class="row2">
+        <div class="field">
+          <label>域控制器地址</label>
+          <input type="text" id="domainHost" placeholder="如 dc01.corp.example.com" autocomplete="off" />
+        </div>
+        <div class="field">
+          <label>连接方式</label>
+          <select id="domainSecurity">
+            <option value="none">none（明文，默认 389）</option>
+            <option value="starttls">starttls（389 升级 TLS）</option>
+            <option value="ldaps">ldaps（636 直接 TLS）</option>
+          </select>
+        </div>
+      </div>
+      <div class="row2">
+        <div class="field">
+          <label>域控制器端口（可选）</label>
+          <input type="number" id="domainPort" placeholder="留空按连接方式自动使用 389 / 636" />
+        </div>
+        <div class="field">
+          <label>默认登录域（可选）</label>
+          <input type="text" id="domainDefaultDomain" placeholder="如 CORP；App 端可不填域名" />
+        </div>
+      </div>
+      <div class="field">
+        <label>Base DN</label>
+        <input type="text" id="domainBaseDn" placeholder="如 dc=corp,dc=example,dc=com" autocomplete="off" />
+        <div class="extra">域目录的根节点；AD 通常为 dc=公司,dc=域名 形式</div>
+      </div>
+      <div class="row2">
+        <div class="field">
+          <label>检索账号 DN（可选）</label>
+          <input type="text" id="domainBindDn" placeholder="如 cn=svc_servhub,ou=Services,dc=corp,dc=example,dc=com" autocomplete="off" />
+          <div class="extra">只读权限即可；留空则匿名检索</div>
+        </div>
+        <div class="field">
+          <label>检索密码</label>
+          <input type="password" id="domainBindPassword" placeholder="检索账号的密码" autocomplete="new-password" />
+        </div>
+      </div>
+      <div class="row2">
+        <div class="field">
+          <label>用户过滤器（可选）</label>
+          <input type="text" id="domainUserFilter" placeholder="默认 (sAMAccountName={{username}})" autocomplete="off" />
+          <div class="extra">支持 {{username}} 与 {{domain}} 占位符</div>
+        </div>
+        <div class="field">
+          <label>连接超时（毫秒，可选）</label>
+          <input type="number" id="domainTimeoutMs" placeholder="默认 8000" />
+        </div>
+      </div>
+      <div class="field">
+        <label style="display:flex;align-items:center;gap:8px;cursor:pointer">
+          <input type="checkbox" id="domainAutoProvision" style="width:16px;height:16px;margin:0" />
+          <span>域账号首次登录时自动创建本地账号（默认「成员」角色）</span>
+        </label>
+      </div>
+      <div class="field">
+        <label style="display:flex;align-items:center;gap:8px;cursor:pointer">
+          <input type="checkbox" id="domainAllowLocal" checked style="width:16px;height:16px;margin:0" />
+          <span>保留本地账号密码登录（关闭后仅允许域登录）</span>
+        </label>
+      </div>
+      <div class="field">
+        <label style="display:flex;align-items:center;gap:8px;cursor:pointer">
+          <input type="checkbox" id="domainTlsInsecure" style="width:16px;height:16px;margin:0" />
+          <span>信任域控制器自签 / 过期证书（仅内网使用，存在中间人风险）</span>
+        </label>
+      </div>
+    </div>
     <div class="actions">
       <button class="btn" onclick="go(2)">上一步</button>
       <button class="btn primary" onclick="go(4)">下一步</button>
@@ -371,6 +449,37 @@ const I18N = {
   '已激活': 'Activated',
   '请求失败': 'Request failed',
   '检测到已有数据库：本次安装不会重建管理员账号，请使用原有账号登录。如需新增管理员，可登录后在「用户管理」里创建。': 'Existing database detected: installation will not recreate the admin account. Sign in with the existing account; additional admins can be added under Users.',
+  // 域登录（AD / LDAP）
+  '启用域登录（AD / LDAP，可选）': 'Enable Domain Login (AD / LDAP, optional)',
+  '开启后，手机 App 可使用企业域账号登录（由本服务器连接域控制器校验账号密码）；不开启则仅使用本地账号。': 'When enabled, the mobile app can sign in with corporate domain accounts (this server verifies credentials against the domain controller). Otherwise local accounts only.',
+  '域控制器地址': 'Domain Controller Host',
+  '如 dc01.corp.example.com': 'e.g. dc01.corp.example.com',
+  '连接方式': 'Connection Security',
+  'none（明文，默认 389）': 'none (plain, default 389)',
+  'starttls（389 升级 TLS）': 'starttls (upgrade on 389)',
+  'ldaps（636 直接 TLS）': 'ldaps (TLS on 636)',
+  '域控制器端口（可选）': 'Domain Controller Port (optional)',
+  '留空按连接方式自动使用 389 / 636': 'Leave blank to use 389 / 636 by connection security',
+  '默认登录域（可选）': 'Default Login Domain (optional)',
+  '如 CORP；App 端可不填域名': 'e.g. CORP; users can leave the domain blank in the app',
+  '如 dc=corp,dc=example,dc=com': 'e.g. dc=corp,dc=example,dc=com',
+  '域目录的根节点；AD 通常为 dc=公司,dc=域名 形式': 'Root of the directory tree; for AD usually dc=company,dc=domain',
+  '检索账号 DN（可选）': 'Search Account DN (optional)',
+  '如 cn=svc_servhub,ou=Services,dc=corp,dc=example,dc=com': 'e.g. cn=svc_servhub,ou=Services,dc=corp,dc=example,dc=com',
+  '只读权限即可；留空则匿名检索': 'Read-only permission is enough; leave blank for anonymous search',
+  '检索密码': 'Search Password',
+  '检索账号的密码': 'Password of the search account',
+  '用户过滤器（可选）': 'User Filter (optional)',
+  '默认 (sAMAccountName={{username}})': 'Default (sAMAccountName={{username}})',
+  '支持 {{username}} 与 {{domain}} 占位符': 'Supports {{username}} and {{domain}} placeholders',
+  '连接超时（毫秒，可选）': 'Connection Timeout (ms, optional)',
+  '默认 8000': 'Default 8000',
+  '域账号首次登录时自动创建本地账号（默认「成员」角色）': 'Auto-create a local account on first domain login (default role: Member)',
+  '保留本地账号密码登录（关闭后仅允许域登录）': 'Keep local password login (disable to allow domain login only)',
+  '信任域控制器自签 / 过期证书（仅内网使用，存在中间人风险）': 'Trust self-signed / expired domain controller certificates (intranet only; MITM risk)',
+  '启用域登录时必须填写域控制器地址': 'Domain controller host is required when domain login is enabled',
+  '启用域登录时必须填写 Base DN（如 dc=corp,dc=example,dc=com）': 'Base DN is required when domain login is enabled (e.g. dc=corp,dc=example,dc=com)',
+  '填写了域检索账号时需同时填写检索密码': 'Search password is required when a search account DN is provided',
   // 服务端安装步骤名称
   '准备开始': 'Preparing',
   '写入授权凭据': 'Writing license credentials',
@@ -582,6 +691,10 @@ function fillDataRoot() {
   $('dataRoot').value = diskChoice || '';
 }
 
+function toggleDomain() {
+  $('domainBox').hidden = !$('domainEnabled').checked;
+}
+
 function validateAdminPassword(password, username, email) {
   const value = String(password || '');
   if (value.length < 8) return t('管理员密码至少 8 位');
@@ -607,6 +720,14 @@ async function startInstall() {
   const pwdError = validateAdminPassword(password, $('adminUsername').value, $('adminEmail').value);
   if (pwdError) return alert(pwdError);
   if (password !== $('adminPassword2').value) return alert(t('两次输入的密码不一致'));
+  if ($('domainEnabled').checked) {
+    if (!$('domainHost').value.trim()) return alert(t('启用域登录时必须填写域控制器地址'));
+    if (!$('domainBaseDn').value.trim()) return alert(t('启用域登录时必须填写 Base DN（如 dc=corp,dc=example,dc=com）'));
+    // 覆盖已有安装时，检索密码留空表示沿用 .env.production 中已保存的密码
+    if ($('domainBindDn').value.trim() && !$('domainBindPassword').value.trim() && !(env && env.installed)) {
+      return alert(t('填写了域检索账号时需同时填写检索密码'));
+    }
+  }
 
   const overwrite = $('overwrite') ? $('overwrite').checked : false;
   if (env && env.installed && !overwrite) return alert(t('请先勾选“确认覆盖现有配置”'));
@@ -622,6 +743,19 @@ async function startInstall() {
     httpPort: Number($('httpPort').value),
     embedPort: Number($('embedPort').value),
     dataRoot: $('dataRoot').value.trim(),
+    domainEnabled: $('domainEnabled').checked,
+    domainHost: $('domainHost').value.trim(),
+    domainSecurity: $('domainSecurity').value,
+    domainPort: $('domainPort').value.trim(),
+    domainBaseDn: $('domainBaseDn').value.trim(),
+    domainBindDn: $('domainBindDn').value.trim(),
+    domainBindPassword: $('domainBindPassword').value,
+    domainUserFilter: $('domainUserFilter').value.trim(),
+    domainDefaultDomain: $('domainDefaultDomain').value.trim(),
+    domainTimeoutMs: $('domainTimeoutMs').value.trim(),
+    domainAutoProvision: $('domainAutoProvision').checked,
+    domainAllowLocal: $('domainAllowLocal').checked,
+    domainTlsInsecure: $('domainTlsInsecure').checked,
     overwrite,
   };
 

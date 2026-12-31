@@ -4,6 +4,7 @@ import {
   Get,
   Put,
   Delete,
+  HttpCode,
   Param,
   Body,
   Post,
@@ -16,6 +17,7 @@ import type { Response } from 'express';
 import { ApiTags, ApiBearerAuth, ApiOperation } from '@nestjs/swagger';
 import { SettingsService } from './settings.service';
 import {
+  DomainLoginSettingsDto,
   NavigationSettingsDto,
   SessionSecuritySettingsDto,
   TwoFactorPolicyDto,
@@ -156,6 +158,37 @@ export class SettingsController {
   @RequirePermissions({ entity: 'Setting', action: 'update' })
   updatePersonnelSettings(@Body() dto: PersonnelSettingsDto) {
     return this.settingsService.updatePersonnelSettings(dto);
+  }
+
+  // ─────────────── 域登录（AD / LDAP）：安装后也可在系统设置中可视化开启与修改 ───────────────
+
+  @Get('security/domain-login')
+  @ApiOperation({ summary: '获取域登录设置（密码不回显，仅返回是否已保存）' })
+  @RequirePermissions({ entity: 'Setting', action: 'read' })
+  getDomainLoginSettings() {
+    return this.settingsService.getDomainLoginSettings();
+  }
+
+  @Put('security/domain-login')
+  @ApiOperation({ summary: '保存域登录设置（立即生效，优先于环境变量配置）' })
+  @RequirePermissions({ entity: 'Setting', action: 'update' })
+  updateDomainLoginSettings(@Body() dto: DomainLoginSettingsDto) {
+    return this.settingsService.updateDomainLoginSettings(dto);
+  }
+
+  @Post('security/domain-login/test')
+  @HttpCode(200)
+  @ApiOperation({ summary: '测试域控制器连接（按表单内容，密码留空沿用已保存密码）' })
+  @RequirePermissions({ entity: 'Setting', action: 'update' })
+  testDomainLoginSettings(@Body() dto: DomainLoginSettingsDto) {
+    return this.settingsService.testDomainLoginSettings(dto);
+  }
+
+  @Delete('security/domain-login')
+  @ApiOperation({ summary: '清除系统设置中的域登录配置，恢复为环境变量配置' })
+  @RequirePermissions({ entity: 'Setting', action: 'update' })
+  resetDomainLoginSettings() {
+    return this.settingsService.resetDomainLoginSettings();
   }
 
   @Get(':key')

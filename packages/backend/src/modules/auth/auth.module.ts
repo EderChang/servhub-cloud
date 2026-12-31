@@ -4,6 +4,7 @@ import { ConfigModule, ConfigService } from '@nestjs/config';
 import { AuthController } from './auth.controller';
 import { AuthService } from './auth.service';
 import { TwoFactorService } from './two-factor.service';
+import { DomainLdapService } from './domain-ldap.service';
 import { PrismaModule } from '../../prisma/prisma.module';
 import { SettingsModule } from '../settings/settings.module';
 import { MailModule } from '../mail/mail.module';
@@ -35,7 +36,7 @@ import { MailModule } from '../mail/mail.module';
     }),
   ],
   controllers: [AuthController],
-  providers: [AuthService, TwoFactorService],
+  providers: [AuthService, TwoFactorService, DomainLdapService],
   exports: [AuthService, TwoFactorService, JwtModule],
 })
 export class AuthModule {}

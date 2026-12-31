@@ -40,6 +40,7 @@ import {
   ScanOutlined,
   EyeInvisibleOutlined,
   GlobalOutlined,
+  ApartmentOutlined,
 } from '@ant-design/icons';
 
 import { settingsApi } from '../../api';
@@ -55,6 +56,7 @@ import NotificationSoundSettingsPanel from './NotificationSoundSettingsPanel';
 import MailSettingsPanel from './MailSettingsPanel';
 import SessionSecuritySettingsPanel from './SessionSecuritySettingsPanel';
 import TwoFactorPolicyPanel from './TwoFactorPolicyPanel';
+import DomainLoginSettingsPanel from './DomainLoginSettingsPanel';
 import ThemeSettingsPanel from './ThemeSettingsPanel';
 import AttendanceSettingsPanel from './AttendanceSettingsPanel';
 import AiSettingsPanel from './AiSettingsPanel';
@@ -360,6 +362,16 @@ export default function Settings() {
               </Space>
             ),
             children: <NavigationSettingsPanel />,
+          },
+          {
+            key: 'domain-login',
+            label: (
+              <Space size={6}>
+                <ApartmentOutlined />
+                {t('域登录')}
+              </Space>
+            ),
+            children: <DomainLoginSettingsPanel />,
           },
           {
             key: 'language',

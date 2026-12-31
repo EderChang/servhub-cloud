@@ -1,5 +1,6 @@
 import {
   BadRequestException,
+  ConflictException,
   ForbiddenException,
   HttpException,
   HttpStatus,
@@ -7,12 +8,20 @@ import {
   Logger,
   NotFoundException,
   OnModuleInit,
+  Optional,
   UnauthorizedException,
 } from '@nestjs/common';
 import type { Request } from 'express';
 import { JwtService } from '@nestjs/jwt';
 import { PrismaService } from '../../prisma/prisma.service';
-import { LoginDto, ChangePasswordDto } from './dto';
+import { LoginDto, ChangePasswordDto, DomainLoginDto } from './dto';
+import { DomainLdapService } from './domain-ldap.service';
+import {
+  normalizeDomainLogin,
+  readDomainLdapConfig,
+  type DomainIdentity,
+  type DomainLdapConfig,
+} from './domain-login.config';
 import * as argon2 from 'argon2';
 import { createHash, randomBytes } from 'crypto';
 import { SettingsService } from '../settings/settings.service';
@@ -82,6 +91,7 @@ export class AuthService implements OnModuleInit {
     private readonly jwtService: JwtService,
     private readonly settingsService: SettingsService,
     private readonly twoFactor: TwoFactorService,
+    @Optional() private readonly domainLdap?: DomainLdapService,
   ) {}
 
   async onModuleInit(): Promise<void> {
@@ -104,6 +114,13 @@ export class AuthService implements OnModuleInit {
   }
 
   async login(dto: LoginDto, request?: Request) {
+    const domainCfg = await this.resolveDomainConfig();
+    if (domainCfg.enabled && !domainCfg.allowLocal) {
+      throw new ForbiddenException({
+        code: 'LOCAL_LOGIN_DISABLED',
+        message: '当前服务器已关闭本地账号登录，请使用域账号登录',
+      });
+    }
     const policy = await this.settingsService.getSessionSecuritySettings();
     this.assertPasswordLoginRequest(request, policy.allowExternalPasswordLogin === true);
 
@@ -156,6 +173,206 @@ export class AuthService implements OnModuleInit {
       ip: loginIp,
       userAgent: this.readUserAgent(request),
     });
+  }
+
+  /**
+   * 域登录（AD/LDAP）：服务端按 DOMAIN_* 配置向域控制器校验账号密码，
+   * 通过后按本地账号策略（两步验证 / 会话策略）签发与本地登录一致的令牌。
+   * 契约见 docs/domain-login-api.md。
+   */
+  async domainLogin(dto: DomainLoginDto, request?: Request) {
+    const ldap = this.domainLdap;
+    const cfg = await this.resolveDomainConfig();
+    if (!cfg.enabled || !ldap) {
+      throw new ForbiddenException({
+        code: 'DOMAIN_LOGIN_DISABLED',
+        message: '当前服务器未启用域登录，请联系管理员在服务端开启域认证配置',
+      });
+    }
+    const rawUsername = String(dto.username ?? '').trim();
+    const password = String(dto.password ?? '');
+    if (!rawUsername || !password) {
+      throw new BadRequestException({ code: 'INVALID_PARAMS', message: '请输入域账号和密码' });
+    }
+    const loginIp = this.getLoginClientIp(request);
+    const normalized = normalizeDomainLogin(rawUsername, dto.domain, cfg.defaultDomain);
+    const throttleAccount = normalized.username || rawUsername;
+    await this.assertLoginRateLimit(throttleAccount, loginIp);
+
+    let identity: DomainIdentity;
+    try {
+      identity = await ldap.verify(rawUsername, password, dto.domain, cfg);
+    } catch (err) {
+      // 凭据错误才计入失败次数，域控不可用等基础设施错误不锁定用户
+      if (err instanceof HttpException && err.getStatus() === 401) {
+        await this.recordLoginFailure(throttleAccount, loginIp);
+      }
+      throw err;
+    }
+    await this.clearLoginFailure(throttleAccount);
+
+    let user = await this.findDomainUser(identity);
+    if (!user) {
+      if (!cfg.autoProvision) {
+        throw new ForbiddenException({
+          code: 'ACCOUNT_NOT_PROVISIONED',
+          message: '该域账号尚未开通 ServHub 访问权限，请联系管理员',
+        });
+      }
+      user = await this.provisionDomainUser(identity);
+    }
+    if (user.status !== 'active') {
+      throw new ForbiddenException({ code: 'ACCOUNT_DISABLED', message: '账号已被禁用，请联系管理员' });
+    }
+
+    // 与本地登录共用两步验证策略
+    const policy = await this.settingsService.getSessionSecuritySettings();
+    const requirement = await this.twoFactor.requirementFor({
+      id: user.id,
+      twoFactorEnabled: user.twoFactorEnabled,
+      twoFactorConfirmedAt: user.twoFactorConfirmedAt,
+      twoFactorSecret: user.twoFactorSecret,
+      twoFactorMethod: user.twoFactorMethod,
+      roles: user.roles.map((item) => item.role.name),
+    });
+    if (requirement) {
+      const challenge = await this.twoFactor.createChallenge({
+        userId: user.id,
+        purpose: requirement.stage === 'bind' ? 'bind' : 'login',
+        method: 'totp',
+        clientIp: loginIp,
+      });
+      return {
+        twoFactorRequired: true as const,
+        stage: requirement.stage,
+        challengeId: challenge.id,
+        expiresAt: challenge.expiresAt.toISOString(),
+        methods: requirement.methods,
+        account: user.username,
+        emailHint: this.maskEmail(user.email),
+      };
+    }
+
+    return this.issueSession(user, dto, policy, {
+      ip: loginIp,
+      userAgent: this.readUserAgent(request),
+    });
+  }
+
+  /** 域登录配置探测：只返回是否启用与默认登录域，不暴露任何敏感配置 */
+  async domainConfig(): Promise<{ enabled: boolean; loginDomain: string }> {
+    const cfg = await this.resolveDomainConfig();
+    return { enabled: cfg.enabled, loginDomain: cfg.defaultDomain };
+  }
+
+  /**
+   * 当前生效的域登录配置：优先取系统设置中保存的配置（后台可视化修改后立即生效），
+   * 未保存过则使用环境变量 DOMAIN_*。兼容只提供同步 getConfig 的测试桩。
+   */
+  private async resolveDomainConfig(): Promise<DomainLdapConfig> {
+    const ldap = this.domainLdap;
+    if (!ldap) return readDomainLdapConfig(process.env);
+    const resolver = (ldap as unknown as { resolveConfig?: () => Promise<DomainLdapConfig> }).resolveConfig;
+    if (typeof resolver === 'function') return resolver.call(ldap);
+    return ldap.getConfig();
+  }
+
+  /** 域账号对应的本地账号：按用户名（原样 / 小写）或目录邮箱定位 */
+  private async findDomainUser(identity: DomainIdentity): Promise<LoginCandidate | null> {
+    const include = {
+      roles: { include: { role: { include: { permissions: true } } } },
+    } as const;
+    const usernames = Array.from(
+      new Set([identity.username, identity.username.toLowerCase()].filter(Boolean)),
+    );
+    const orWhere: Array<Record<string, unknown>> = [{ username: { in: usernames } }];
+    if (identity.email) orWhere.push({ email: identity.email });
+    const user = await runAsPlatform(() =>
+      this.prisma.user.findFirst({
+        where: { deletedAt: null, OR: orWhere },
+        include,
+      }),
+    );
+    if (!user) return null;
+    if (isMultiTenant() && user.tenantId) setCurrentTenantId(user.tenantId, 'token');
+    return user;
+  }
+
+  /** 自动开通域账号的本地用户：随机不可用口令（禁止本地密码登录）、默认「成员」角色 */
+  private async provisionDomainUser(identity: DomainIdentity): Promise<LoginCandidate> {
+    const username = identity.username.trim();
+    if (!username) {
+      throw new ForbiddenException({
+        code: 'ACCOUNT_NOT_PROVISIONED',
+        message: '域账号无效，无法自动开通账号，请联系管理员',
+      });
+    }
+    const fallbackDomain =
+      (identity.domain || 'ldap').toLowerCase().replace(/[^a-z0-9.-]/g, '') || 'ldap';
+    const fallbackLocal = username.toLowerCase().replace(/[^a-z0-9._-]/g, '') || 'domain-user';
+    const emailTaken = async (candidate: string): Promise<boolean> =>
+      Boolean(
+        await runAsPlatform(() =>
+          this.prisma.user.findFirst({ where: { email: candidate }, select: { id: true } }),
+        ),
+      );
+    let email = (identity.email || '').trim();
+    if (!email || (await emailTaken(email))) {
+      email = `${fallbackLocal}@${fallbackDomain}.local`;
+      let n = 1;
+      while (await emailTaken(email)) {
+        email = `${fallbackLocal}${n}@${fallbackDomain}.local`;
+        n += 1;
+      }
+    }
+    const displayName = (identity.displayName || username).trim();
+    // 域账号不保存用户密码：写入随机长串哈希，确保本地口令登录对该账号不可用
+    const passwordHash = await argon2.hash(randomBytes(32).toString('hex'));
+    let created: { id: string };
+    try {
+      created = await this.prisma.user.create({
+        data: {
+          username,
+          email,
+          passwordHash,
+          passwordChangedAt: new Date(),
+          mustChangePassword: false,
+          firstName: displayName,
+          lastName: '',
+          status: 'active',
+        },
+        select: { id: true },
+      });
+    } catch {
+      throw new ConflictException({
+        code: 'ACCOUNT_AMBIGUOUS',
+        message: '域账号自动开通失败：用户名或邮箱已被占用，请联系管理员',
+      });
+    }
+    // 系统预置的成员角色（seed 角色 name=agent，label=成员）
+    try {
+      const defaultRole = await this.prisma.role.findFirst({
+        where: { name: 'agent' },
+        select: { id: true },
+      });
+      if (defaultRole) {
+        await this.prisma.userRole.create({
+          data: { userId: created.id, roleId: defaultRole.id },
+        });
+      }
+    } catch (err) {
+      this.logger.warn(
+        `域账号 ${username} 自动开通后分配默认角色失败：${err instanceof Error ? err.message : String(err)}`,
+      );
+    }
+    const loaded = await this.findDomainUser(identity);
+    if (!loaded) {
+      throw new ForbiddenException({
+        code: 'ACCOUNT_NOT_PROVISIONED',
+        message: '账号开通后未能读取，请联系管理员',
+      });
+    }
+    return loaded;
   }
 
   /** 完成第二步验证后签发正式令牌 */

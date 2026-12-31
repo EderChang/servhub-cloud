@@ -1178,6 +1178,46 @@ export interface TwoFactorPolicy {
   emailEnabled?: boolean;
 }
 
+/** 域登录（AD / LDAP）设置：后台系统设置保存，优先于环境变量配置 */
+export interface DomainLoginSettings {
+  enabled: boolean;
+  host: string;
+  port: number;
+  security: 'none' | 'starttls' | 'ldaps';
+  baseDn: string;
+  bindDn: string;
+  bindPasswordConfigured: boolean;
+  userFilter: string;
+  defaultDomain: string;
+  autoProvision: boolean;
+  allowLocal: boolean;
+  tlsInsecure: boolean;
+  timeoutMs: number;
+  source: 'database' | 'environment';
+}
+
+export interface DomainLoginSettingsPayload {
+  enabled: boolean;
+  host: string;
+  security: 'none' | 'starttls' | 'ldaps';
+  port?: number;
+  baseDn: string;
+  bindDn: string;
+  bindPassword?: string;
+  userFilter: string;
+  domain: string;
+  autoProvision: boolean;
+  allowLocal: boolean;
+  tlsInsecure: boolean;
+  timeoutMs?: number;
+}
+
+export interface DomainLoginTestResult {
+  ok: boolean;
+  code?: string;
+  message: string;
+}
+
 export interface ThemeSettings {
   scheme: ThemeScheme;
   /** 是否显示左侧导航栏的 SVG 图标；管理员设置，全员生效。旧数据缺字段时前端按 true 处理 */
@@ -1301,6 +1341,28 @@ export const settingsApi = {
       method: 'PUT',
       url: '/settings/security/two-factor',
       data,
+    }),
+  getDomainLogin: () =>
+    request<DomainLoginSettings>({
+      method: 'GET',
+      url: '/settings/security/domain-login',
+    }),
+  updateDomainLogin: (data: DomainLoginSettingsPayload) =>
+    request<DomainLoginSettings>({
+      method: 'PUT',
+      url: '/settings/security/domain-login',
+      data,
+    }),
+  testDomainLogin: (data: DomainLoginSettingsPayload) =>
+    request<DomainLoginTestResult>({
+      method: 'POST',
+      url: '/settings/security/domain-login/test',
+      data,
+    }),
+  resetDomainLogin: () =>
+    request<DomainLoginSettings>({
+      method: 'DELETE',
+      url: '/settings/security/domain-login',
     }),
   getTheme: () =>
     request<ThemeSettings>({

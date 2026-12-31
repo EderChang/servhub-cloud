@@ -208,6 +208,7 @@ const en: Record<string, string> = {
   '考勤设置': 'Attendance',
   '账号安全': 'Account Security',
   '两步验证': 'Two-Step Verification',
+  '域登录': 'Domain Login',
   '页面水印': 'Page Watermark',
   '主题外观': 'Theme & Appearance',
   '授权管理': 'License',

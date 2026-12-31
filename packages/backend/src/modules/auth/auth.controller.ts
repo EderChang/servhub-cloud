@@ -3,6 +3,7 @@ import { ApiTags, ApiOperation, ApiBearerAuth } from '@nestjs/swagger';
 import type { Request } from 'express';
 import { AuthService } from './auth.service';
 import {
+  DomainLoginDto,
   LoginDto,
   ChangePasswordDto,
   RefreshTokenDto,
@@ -48,6 +49,21 @@ export class AuthController {
   @ApiOperation({ summary: '刷新令牌' })
   async refresh(@Body() dto: RefreshTokenDto) {
     return this.authService.refresh(dto.refreshToken);
+  }
+
+  @Public()
+  @Post('domain-login')
+  @HttpCode(200)
+  @ApiOperation({ summary: '域登录（AD/LDAP）：由服务端向域控制器校验账号密码并签发会话' })
+  async domainLogin(@Req() request: Request, @Body() dto: DomainLoginDto) {
+    return this.authService.domainLogin(dto, request);
+  }
+
+  @Public()
+  @Get('domain-config')
+  @ApiOperation({ summary: '域登录配置探测：是否启用域登录与默认登录域' })
+  async domainConfig() {
+    return this.authService.domainConfig();
   }
 
   // ─────────────── 两步验证（登录第二步） ───────────────

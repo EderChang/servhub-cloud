@@ -20,13 +20,25 @@ import {
   IFRAME_PAGE_KEY_PATTERN,
   IFRAME_PAGE_GROUP_PATTERN,
   PersonnelSettingsDto,
+  DomainLoginSettingsDto,
   type ThemeScheme,
   type TwoFactorMode,
 } from './dto';
+import {
+  DOMAIN_LOGIN_SETTING_KEY,
+  deserializeDomainLoginConfig,
+  normalizeDomainLdapConfig,
+  readDomainLdapConfig,
+  serializeDomainLoginConfig,
+  type DomainLdapConfig,
+  type DomainLoginConfigSource,
+  type DomainLoginSettingsView,
+} from '../auth/domain-login.config';
+import { probeDomainLdap } from '../auth/domain-ldap.service';
 
 // 公开设置 key 前缀 (无需认证即可访问)
 const PUBLIC_PREFIXES = ['public.', 'site.', 'app.'];
-const PROTECTED_PREFIXES = ['webPush.vapid.'];
+const PROTECTED_PREFIXES = ['webPush.vapid.', 'domain.login.'];
 const NAVIGATION_SETTING_KEY = 'navigation.layout';
 
 // ── iframe 页面 Excel 批量导入 ──
@@ -1026,6 +1038,109 @@ export class SettingsService {
     };
     await this.set(PERSONNEL_SETTING_KEY, normalized, 'json');
     return normalized;
+  }
+
+  /* ────────────────────────── 域登录（AD / LDAP）系统设置 ────────────────────────── */
+
+  /** 当前生效配置：系统设置里保存过则用数据库配置，否则回退到环境变量（安装向导 / .env.production） */
+  private async domainLoginEffectiveConfig(): Promise<{
+    cfg: DomainLdapConfig;
+    source: DomainLoginConfigSource;
+  }> {
+    const envCfg = readDomainLdapConfig(process.env);
+    const row = await this.prisma.setting.findFirst({ where: { key: DOMAIN_LOGIN_SETTING_KEY } });
+    if (row?.value) {
+      const stored = deserializeDomainLoginConfig(row.value, envCfg);
+      if (stored) return { cfg: stored, source: 'database' };
+    }
+    return { cfg: envCfg, source: 'environment' };
+  }
+
+  private toDomainLoginView(
+    cfg: DomainLdapConfig,
+    source: DomainLoginConfigSource,
+  ): DomainLoginSettingsView {
+    const { bindPassword, ...rest } = cfg;
+    return { ...rest, bindPasswordConfigured: Boolean(bindPassword), source };
+  }
+
+  private buildDomainLoginCandidate(
+    dto: DomainLoginSettingsDto,
+    base: DomainLdapConfig,
+  ): DomainLdapConfig {
+    // 检索密码留空表示沿用已保存的密码（数据库或环境变量里的均可）
+    const password =
+      typeof dto.bindPassword === 'string' && dto.bindPassword.length > 0
+        ? dto.bindPassword
+        : base.bindPassword;
+    return normalizeDomainLdapConfig(
+      {
+        enabled: dto.enabled === true,
+        host: dto.host,
+        security: dto.security,
+        port: dto.port,
+        baseDn: dto.baseDn,
+        bindDn: dto.bindDn,
+        bindPassword: password,
+        userFilter: dto.userFilter,
+        defaultDomain: dto.domain,
+        autoProvision: dto.autoProvision === true,
+        allowLocal: dto.allowLocal !== false,
+        tlsInsecure: dto.tlsInsecure === true,
+        timeoutMs: dto.timeoutMs,
+      },
+      base,
+    );
+  }
+
+  private assertDomainLoginValid(cfg: DomainLdapConfig): void {
+    if (!cfg.enabled) return;
+    if (!cfg.host) throw new BadRequestException('启用域登录时必须填写域控制器地址');
+    if (!cfg.baseDn) {
+      throw new BadRequestException('启用域登录时必须填写 Base DN（如 dc=corp,dc=example,dc=com）');
+    }
+    if (cfg.bindDn && !cfg.bindPassword) {
+      throw new BadRequestException('填写了检索账号 DN 时必须填写检索密码；匿名检索请清空检索账号 DN');
+    }
+  }
+
+  async getDomainLoginSettings(): Promise<DomainLoginSettingsView> {
+    const { cfg, source } = await this.domainLoginEffectiveConfig();
+    return this.toDomainLoginView(cfg, source);
+  }
+
+  async updateDomainLoginSettings(dto: DomainLoginSettingsDto): Promise<DomainLoginSettingsView> {
+    const { cfg: base } = await this.domainLoginEffectiveConfig();
+    const candidate = this.buildDomainLoginCandidate(dto, base);
+    this.assertDomainLoginValid(candidate);
+    // 检索密码经 AES-256-GCM 加密后落库，Setting 表与接口响应都不出现明文
+    const serialized = JSON.stringify(serializeDomainLoginConfig(candidate));
+    const tenantId = currentTenantId();
+    await this.prisma.setting.upsert({
+      where: { tenantId_key: { tenantId, key: DOMAIN_LOGIN_SETTING_KEY } },
+      create: { key: DOMAIN_LOGIN_SETTING_KEY, value: serialized, type: 'json' },
+      update: { value: serialized, type: 'json' },
+    });
+    return this.toDomainLoginView(candidate, 'database');
+  }
+
+  /** 清除系统设置中保存的配置，恢复为环境变量（安装向导 / .env.production）中的配置 */
+  async resetDomainLoginSettings(): Promise<DomainLoginSettingsView> {
+    await this.prisma.setting.deleteMany({ where: { key: DOMAIN_LOGIN_SETTING_KEY } });
+    return this.getDomainLoginSettings();
+  }
+
+  /** 测试连接：按当前表单内容（密码留空沿用已保存密码）连接域控制器并做基础检索 */
+  async testDomainLoginSettings(
+    dto: DomainLoginSettingsDto,
+  ): Promise<{ ok: boolean; code?: string; message: string }> {
+    const { cfg: base } = await this.domainLoginEffectiveConfig();
+    const candidate = this.buildDomainLoginCandidate(dto, base);
+    if (!candidate.host) throw new BadRequestException('请先填写域控制器地址');
+    if (!candidate.baseDn) {
+      throw new BadRequestException('请先填写 Base DN（如 dc=corp,dc=example,dc=com）');
+    }
+    return probeDomainLdap(candidate);
   }
 
   private clampInteger(
