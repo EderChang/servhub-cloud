@@ -224,7 +224,7 @@ export async function createBuiltinDirectoryUser(input: {
   if (!UID_PATTERN.test(uid)) {
     throw new BadRequestException('账号需为 2-64 位字母开头，可包含字母、数字、点、下划线、短横线');
   }
-  const mobile = assertMobile(input.mobile);
+  const mobile = assertMobile(input.mobile ?? '');
   const password = String(input.password ?? '');
   if (password.length < 8) throw new BadRequestException('密码至少 8 位');
   if (password.length > 128) throw new BadRequestException('密码过长');

@@ -1266,7 +1266,7 @@ export class SettingsService {
       uid: dto.uid,
       displayName: dto.displayName,
       email: dto.email,
-      mobile: dto.mobile,
+      mobile: dto.mobile ?? '',
       enabled: dto.enabled !== false,
       password: dto.password,
     });

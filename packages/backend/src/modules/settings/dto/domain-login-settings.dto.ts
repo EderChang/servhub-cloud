@@ -123,10 +123,11 @@ export class BuiltinDirectoryUserDto {
   @MaxLength(128)
   email?: string;
 
-  @ApiProperty({ description: '手机号码（必填，11 位）', example: '13800138000' })
+  @ApiProperty({ description: '手机号码（必填，11 位；缺失或格式错误由服务层返回中文提示）', example: '13800138000' })
+  @IsOptional()
   @IsString()
   @MaxLength(32)
-  mobile!: string;
+  mobile?: string;
 
   @ApiPropertyOptional({ description: '是否开启账号；false 时创建后无法登录，可稍后在列表开启', default: true })
   @IsOptional()
