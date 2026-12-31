@@ -2,7 +2,6 @@
 import { useEffect, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { Button, Card, Col, Empty, Row, Select, Skeleton, Tag } from 'antd';
-import { ThunderboltOutlined } from '@ant-design/icons';
 import { trainingApi, type TrainingScenarioListItem } from '../../api';
 import { Stars } from './shared';
 import { ProjectTag, useTrainingProjects } from './project-scope';

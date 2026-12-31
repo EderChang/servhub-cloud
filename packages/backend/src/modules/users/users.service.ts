@@ -20,7 +20,7 @@ import {
 } from './dto';
 import type { PaginationDto } from '../../common/dto/pagination.dto';
 import { ensureEmployeeProfile } from '../hrms/employee-profile';
-import { runAsPlatform, tenantUserScope } from '../../common/tenant';
+import { runAsPlatform } from '../../common/tenant';
 import { buildUsernameSuggestions } from '../../common/security/username';
 import { LicenseService } from '../license/license.service';
 import { SeatPolicyService } from '../seats/seat-policy.service';

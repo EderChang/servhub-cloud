@@ -1,7 +1,6 @@
 import { BadRequestException, ConflictException, HttpException, NotFoundException } from '@nestjs/common';
-import { Client } from 'ldapts';
+import { Client, Change, Attribute } from 'ldapts';
 import { createHash, randomBytes } from 'crypto';
-import { Change, Attribute } from 'ldapts';
 import {
   classifyLdapError,
   escapeLdapFilterValue,

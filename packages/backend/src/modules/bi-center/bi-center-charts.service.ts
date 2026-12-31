@@ -3,7 +3,6 @@ import {
   Injectable,
   NotFoundException,
 } from '@nestjs/common';
-import { Prisma } from '@prisma/client';
 import { Workbook } from 'exceljs';
 import dayjs from 'dayjs';
 import { PrismaService } from '../../prisma/prisma.service';

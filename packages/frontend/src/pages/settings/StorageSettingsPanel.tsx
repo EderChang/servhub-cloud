@@ -10,7 +10,6 @@ import {
   Progress,
   Row,
   Col,
-  Select,
   Space,
   Spin,
   Switch,

@@ -20,11 +20,9 @@ import {
   Typography,
   message,
 } from 'antd';
-import { PlusOutlined, ReloadOutlined, SaveOutlined } from '@ant-design/icons';
-import dayjs, { Dayjs } from 'dayjs';
+import { PlusOutlined, ReloadOutlined } from '@ant-design/icons';
+import dayjs from 'dayjs';
 import { selfRequest } from './management-api';
-import './management.css';
-
 const REQUEST_TYPE_OPTIONS = [
   { value: 'overtime', label: '加班' },
   { value: 'makeup', label: '补卡' },

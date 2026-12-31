@@ -2,7 +2,6 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { Alert, Button, Empty, Input, Modal, Space, Spin, Tag, Tooltip, Typography, message } from 'antd';
 import {
-  BookOutlined,
   CopyOutlined,
   ImportOutlined,
   PlusOutlined,

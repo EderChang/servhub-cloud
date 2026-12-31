@@ -2,7 +2,6 @@ import { useEffect, useMemo, useState } from 'react';
 import { Alert, Card, Col, Empty, Row, Spin, Table } from 'antd';
 import ReactECharts from 'echarts-for-react';
 import { analysisApi, type AnalysisQueryParams, type DurationAnalysisResult } from '../../../api/analysis';
-import { useThemeStore } from '../../../stores/theme';
 import { useChartTheme } from '../../../utils/chartTheme';
 import { formatMinutes, priorityLabel, safeText } from '../utils';
 import {

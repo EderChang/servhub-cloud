@@ -18,7 +18,6 @@ import {
   TwoFactorPolicyDto,
   TWO_FACTOR_MODES,
   IFRAME_PAGE_KEY_PATTERN,
-  IFRAME_PAGE_GROUP_PATTERN,
   PersonnelSettingsDto,
   DomainLoginSettingsDto,
   BuiltinDirectoryUserDto,

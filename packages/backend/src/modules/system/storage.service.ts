@@ -10,7 +10,6 @@ import * as path from 'node:path';
 import { PrismaService } from '../../prisma/prisma.service';
 import { runAsPlatform } from '../../common/tenant/tenant-context';
 import {
-  getCurrentStorageRoot,
   setCurrentStorageRoot,
 } from '../../common/file-storage/storage-root';
 import {

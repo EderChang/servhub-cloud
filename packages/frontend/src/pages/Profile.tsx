@@ -1,15 +1,14 @@
 import { useState } from 'react';
 import { useNavigate, useSearchParams } from 'react-router-dom';
-import { Alert, Card, Form, Input, Button, Avatar, message, Descriptions, Modal } from 'antd';
-import { LockOutlined, UserOutlined, MailOutlined } from '@ant-design/icons';
+import { Alert, Card, Form, Input, Button, message, Descriptions, Modal } from 'antd';
+import { LockOutlined } from '@ant-design/icons';
 import { useAuthStore } from '../stores/auth';
 import { authApi } from '../api';
-import { fullName, getAvatarColor, getAvatarText } from '../utils';
+import { fullName } from '../utils';
 import TwoFactorAccountCard from '../components/TwoFactorAccountCard';
 import LoginDevicesCard from '../components/LoginDevicesCard';
 import AvatarUploader from './workbench/AvatarUploader';
 // 头像样式定义在工作台样式表内；个人资料页可能作为首个路由直达，需自行引入
-import './workbench/workbench.css';
 
 function validateNewPassword(_: unknown, value: string) {
   if (!value) return Promise.resolve();

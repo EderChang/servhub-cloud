@@ -2,7 +2,6 @@ import { useCallback, useEffect, useMemo, useState } from 'react';
 import {
   App,
   Button,
-  Card,
   Col,
   DatePicker,
   Descriptions,
@@ -21,7 +20,6 @@ import {
   Table,
   Tabs,
   Tag,
-  Tooltip,
   Typography,
 } from 'antd';
 import {

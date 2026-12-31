@@ -19,7 +19,6 @@ import {
 import {
   CheckCircleFilled,
   CloseCircleFilled,
-  EditOutlined,
   RedoOutlined,
 } from '@ant-design/icons';
 import {

@@ -1,9 +1,7 @@
 import { BadRequestException, Injectable, Logger, OnModuleDestroy } from '@nestjs/common';
 import { ExtractTextDto } from './dto';
-import { NotFoundException } from '@nestjs/common';
 import { PrismaService } from '../../prisma/prisma.service';
-import { AuthenticatedUser } from '../../common/decorators/current-user.decorator';
-import { calculatePagination, fromJsonString, toJsonString } from '../../common/utils';
+import { fromJsonString, toJsonString } from '../../common/utils';
 import { currentTenantId } from '../../common/tenant';
 import { existsSync } from 'fs';
 import { resolve } from 'path';
@@ -18,7 +16,6 @@ import {
   normalizeOcrConfig,
   upgradeOcrConfig,
   type OcrPresetKey,
-  type OcrRule,
   type OcrRulesConfig,
 } from './ocr-rules';
 import { GENERIC_PRESET_KEYS, extractGenericPresets, repairCodeOcr } from './ocr-presets';

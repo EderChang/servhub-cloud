@@ -34,12 +34,10 @@ import {
 } from '../../common/security/password-policy';
 import {
   currentTenantId,
-  currentTenantStore,
   DEFAULT_TENANT_ID,
   isMultiTenant,
   isPlatformTenantRef,
   runAsPlatform,
-  tenantUserScope,
   setCurrentTenantId,
 } from '../../common/tenant';
 import { getClientIp } from '../../common/security/client-ip';

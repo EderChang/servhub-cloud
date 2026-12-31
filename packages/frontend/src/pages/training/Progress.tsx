@@ -1,7 +1,7 @@
 // 我的成长：能力雷达 + 学习偏好 + 推荐课程 + 历史记录
 import { useEffect, useMemo, useState } from 'react';
 import { useNavigate, useSearchParams } from 'react-router-dom';
-import { CheckOutlined } from '@ant-design/icons';
+import { CheckOutlined, AimOutlined, ClockCircleOutlined } from '@ant-design/icons';
 import ReactECharts from 'echarts-for-react';
 import {
   Button,
@@ -18,7 +18,6 @@ import {
   Typography,
   message,
 } from 'antd';
-import { AimOutlined, ClockCircleOutlined, RiseOutlined } from '@ant-design/icons';
 import { trainingApi, type TrainingProgress } from '../../api';
 import { KIND_LABELS, LevelTag, Stars, formatDateTime } from './shared';
 

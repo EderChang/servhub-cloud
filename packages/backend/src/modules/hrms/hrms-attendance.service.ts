@@ -1,5 +1,4 @@
-import { currentTenantId, tenantSingletonId } from '../../common/tenant';
-import { runAsPlatform, runForEachTenant } from '../../common/tenant';
+import { currentTenantId, tenantSingletonId, runAsPlatform, runForEachTenant } from '../../common/tenant';
 import {
   BadRequestException,
   ConflictException,

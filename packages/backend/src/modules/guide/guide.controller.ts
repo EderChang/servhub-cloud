@@ -9,12 +9,10 @@ import {
   Query,
   Res,
   UploadedFile,
-  UseInterceptors,
-} from '@nestjs/common';
+  UseInterceptors, BadRequestException } from '@nestjs/common';
 import { FileInterceptor } from '@nestjs/platform-express';
 import type { Response } from 'express';
 import { ApiOperation, ApiQuery, ApiTags } from '@nestjs/swagger';
-import { BadRequestException } from '@nestjs/common';
 import { GuideService, type GuideFlowInput } from './guide.service';
 import { CurrentUser, type AuthenticatedUser } from '../../common/decorators/current-user.decorator';
 import { RequirePermissions } from '../../common/decorators/permissions.decorator';

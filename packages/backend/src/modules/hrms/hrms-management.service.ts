@@ -4,7 +4,7 @@ import { Prisma, HrmsEmployee, HrmsPosition, HrmsProject, HrmsShiftTemplate } fr
 import { z } from 'zod';
 import * as argon2 from 'argon2';
 import { generateCompliantPassword, nextPasswordHistory, validatePasswordPolicy } from '../../common/security/password-policy';
-import { randomInt, randomUUID } from 'crypto';
+import { randomInt } from 'crypto';
 import * as XLSX from 'xlsx';
 import { Workbook } from 'exceljs';
 import { PrismaService } from '../../prisma/prisma.service';
@@ -16,7 +16,7 @@ import { HrmsAttendanceService, shanghaiDay } from './hrms-attendance.service';
 import { HrmsLeaveService } from './hrms-leave.service';
 import { progressiveTax } from './hrms-extras.service';
 import * as schemas from './hrms-management.schemas';
-import { ALL_WEEK_DAYS, allocateMonth, coverageWorkDays, dayCoverageSatisfied, netSalary, parseCoverageDays, resolveCoverageDays, ratingFor, roundMoney } from './hrms-management.domain';
+import { ALL_WEEK_DAYS, allocateMonth, coverageWorkDays, dayCoverageSatisfied, netSalary, resolveCoverageDays, ratingFor, roundMoney } from './hrms-management.domain';
 
 const employeeInclude = {
   project: true,

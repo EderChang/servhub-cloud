@@ -14,8 +14,7 @@ import { biTodayEnd, biTodayStart } from './bi-time';
 import { ALL_BI_SHOPS, UNASSIGNED_BI_PROJECT, BI_DIMENSION_LABELS, SHOP_FIELD_KEYS, PROJECT_FIELD_KEYS, AGENT_NAME_FIELD_KEYS, AGENT_ID_FIELD_KEYS, isDimensionField, isFreeTextField, isDateValue, matchesBiFilter, metricAggregation, metricWeight, normalizeFieldType, pickFieldValue } from './bi-semantics';
 import type {
   AnalyzeBiDataDto,
-  BiAnalysisAggregation,
-  FieldFilter,
+  BiAnalysisAggregation
 } from './dto';
 
 dayjs.extend(isBetween);

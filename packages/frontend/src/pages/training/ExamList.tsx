@@ -6,8 +6,7 @@ import {
   CheckCircleOutlined,
   ClockCircleOutlined,
   FileTextOutlined,
-  HistoryOutlined,
-  SafetyCertificateOutlined,
+  HistoryOutlined
 } from '@ant-design/icons';
 import { trainingApi, type TrainingExamListItem } from '../../api';
 import { formatDateTime } from './shared';

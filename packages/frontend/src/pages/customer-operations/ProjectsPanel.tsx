@@ -28,15 +28,13 @@ import {
   type ServiceProject,
   type UserWithRelations,
 } from '../../api';
-import { COVERAGE_MODE_OPTIONS, WEEKDAY_OPTIONS, coverageModeText } from '../../utils/coverage';
+import { COVERAGE_MODE_OPTIONS, coverageModeText } from '../../utils/coverage';
 import { useAuthStore } from '../../stores/auth';
 import BoardEmbed from './BoardEmbed';
 import OpsPageHeader from './OpsPageHeader';
 import ProjectDetailDrawer from './ProjectDetailDrawer';
 import { PROJECT_HEALTH_META, PROJECT_STAGE_META, PROJECT_STAGE_OPTIONS } from './constants';
 import HelpTip from '../../components/HelpTip';
-import './customer-operations.css';
-
 const projectStatus = {
   planning: { label: '规划中', color: 'default' },
   active: { label: '进行中', color: 'processing' },

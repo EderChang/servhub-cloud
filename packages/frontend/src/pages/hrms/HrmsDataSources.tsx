@@ -30,13 +30,11 @@ import {
   type HrmsDataBinding,
   type HrmsIndustry,
   type HrmsMetricRole,
-  type HrmsPredictionSettings,
   type HrmsSourceField,
   type HrmsSuggestedMapping,
 } from '../../api';
 import { biCenterApi } from '../../api/biCenter';
 import type { TableSummary } from '../bi-center/types';
-import './hrms.css';
 import ServhubSelect from '../../components/ServhubSelect';
 import HelpTip from '../../components/HelpTip';
 

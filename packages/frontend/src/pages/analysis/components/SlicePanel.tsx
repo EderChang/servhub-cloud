@@ -23,7 +23,6 @@ import {
   type CustomField,
   type SliceAnalysisResult,
 } from '../../../api/analysis';
-import { useThemeStore } from '../../../stores/theme';
 import { useChartTheme } from '../../../utils/chartTheme';
 import ErrorBoundary from '../../../components/ErrorBoundary';
 

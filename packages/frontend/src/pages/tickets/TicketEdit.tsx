@@ -40,7 +40,6 @@ import {
   attachmentsApi,
   entitiesApi,
   recordsApi,
-  ticketsApi,
   type DynamicRecord,
   type EntityDef,
   type FieldDef,

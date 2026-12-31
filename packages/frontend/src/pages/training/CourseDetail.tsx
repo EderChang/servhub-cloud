@@ -15,8 +15,6 @@ import {
   FileTextOutlined,
   FormOutlined,
   MessageOutlined,
-  PlayCircleOutlined,
-  QuestionCircleOutlined,
   VideoCameraOutlined,
 } from '@ant-design/icons';
 import { trainingApi, type TrainingCourseCommentItem, type TrainingCourseDetail, type TrainingLessonItem } from '../../api';
@@ -24,7 +22,6 @@ import { useAuthStore } from '../../stores/auth';
 import { BADGE_NAME_MAP, KIND_LABELS, LEVEL_NAMES, celebrateBadges } from './shared';
 import TrainingVideoPlayer from './TrainingVideoPlayer';
 import { CourseIcon } from './course-icons';
-import '../../components/rich-text.css';
 import { viewportHeightCss } from '../../utils';
 import { prefixHtmlInternalUrls, withBase } from '../../utils/basePath';
 

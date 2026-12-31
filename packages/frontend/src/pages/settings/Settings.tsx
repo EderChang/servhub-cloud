@@ -3,7 +3,6 @@ import { useSearchParams } from 'react-router-dom';
 import {
   Alert,
   Button,
-  Card,
   Collapse,
   Empty,
   Form,
@@ -64,8 +63,6 @@ import OcrSettingsPanel from './OcrSettingsPanel';
 import WatermarkSettingsPanel from './WatermarkSettingsPanel';
 import LanguageSettingsPanel from './LanguageSettingsPanel';
 import HelpTip from '../../components/HelpTip';
-import './settings.css';
-
 const { Title, Text } = Typography;
 
 interface SettingItem {

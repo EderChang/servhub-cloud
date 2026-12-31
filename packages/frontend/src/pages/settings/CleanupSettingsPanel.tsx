@@ -1,7 +1,7 @@
 import { useState } from 'react';
-import { Button, Card, Col, Divider, InputNumber, Row, Space, Typography, message, Popconfirm } from 'antd';
-import { DeleteOutlined, ExclamationCircleOutlined, ThunderboltOutlined } from '@ant-design/icons';
-import { cleanupApi, settingsApi } from '../../api';
+import { Button, Card, Col, InputNumber, Row, Space, Typography, message, Popconfirm } from 'antd';
+import { DeleteOutlined, ThunderboltOutlined } from '@ant-design/icons';
+import { cleanupApi } from '../../api';
 import HelpTip from '../../components/HelpTip';
 
 const { Text, Title } = Typography;

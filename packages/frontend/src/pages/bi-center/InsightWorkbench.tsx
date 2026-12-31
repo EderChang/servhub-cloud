@@ -11,7 +11,6 @@ import {
   Spin,
   Table,
   Tag,
-  Tooltip,
   Typography,
   message,
 } from 'antd';

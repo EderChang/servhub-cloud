@@ -7,7 +7,7 @@ import {
   ScanOutlined,
   SearchOutlined,
 } from '@ant-design/icons';
-import type { UploadFile, UploadProps } from 'antd';
+import type { UploadProps } from 'antd';
 import { ticketsApi, type OcrExtractedField, type TicketsExtractResult } from '../api';
 import { preprocessImageForOcr } from '../utils/ocrImage';
 import ServhubSelect from './ServhubSelect';

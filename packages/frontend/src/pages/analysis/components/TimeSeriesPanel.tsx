@@ -2,7 +2,6 @@ import { useEffect, useMemo, useState } from 'react';
 import { Alert, Card, Col, Empty, Row, Segmented, Spin } from 'antd';
 import ReactECharts from 'echarts-for-react';
 import { analysisApi, type AnalysisQueryParams, type TimeSeriesResult } from '../../../api/analysis';
-import { useThemeStore } from '../../../stores/theme';
 import { useChartTheme } from '../../../utils/chartTheme';
 import ErrorBoundary from '../../../components/ErrorBoundary';
 

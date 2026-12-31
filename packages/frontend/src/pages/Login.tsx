@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { Navigate, useNavigate } from 'react-router-dom';
-import { Button, Checkbox, Dropdown, Form, Input, Typography, Alert, Grid, Tooltip } from 'antd';
+import { Button, Checkbox, Dropdown, Form, Input, Typography, Alert, Grid } from 'antd';
 import { GlobalOutlined, LockOutlined, UserOutlined } from '@ant-design/icons';
 import { useAuthStore } from '../stores/auth';
 import { settingsApi } from '../api';

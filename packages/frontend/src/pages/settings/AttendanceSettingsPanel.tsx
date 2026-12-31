@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useState } from 'react';
-import { Alert, Button, Card, Form, Radio, Space, Switch, Typography, message } from 'antd';
+import { Button, Card, Form, Radio, Space, Switch, Typography, message } from 'antd';
 import { ReloadOutlined, SaveOutlined, ClockCircleOutlined, CheckCircleOutlined, IdcardOutlined } from '@ant-design/icons';
 import { hrmsApi, settingsApi } from '../../api';
 import HelpTip from '../../components/HelpTip';

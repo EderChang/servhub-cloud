@@ -5,7 +5,6 @@ import { settingsApi, type ThemeScheme } from '../../api';
 import {
   useThemeStore,
   normalizeScheme,
-  SIDER_FONT_SIZES,
   type SiderFontSize,
 } from '../../stores/theme';
 import { useAuthStore } from '../../stores/auth';

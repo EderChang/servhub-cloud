@@ -4,7 +4,6 @@ import WatermarkOverlay from '../components/WatermarkOverlay';
 import { Link, useLocation, useNavigate } from 'react-router-dom';
 import {
   Avatar,
-  Badge,
   Button,
   Drawer,
   Dropdown,
@@ -28,9 +27,7 @@ import {
   ToolOutlined,
   UserOutlined,
   ApiOutlined,
-  ProfileOutlined,
   PartitionOutlined,
-  BellFilled,
   UnorderedListOutlined,
   BarChartOutlined,
   CloudUploadOutlined,
@@ -45,7 +42,6 @@ import {
   AuditOutlined,
   BookOutlined,
   LineChartOutlined,
-  ClockCircleOutlined,
   ReadOutlined,
   EditOutlined,
   RiseOutlined,

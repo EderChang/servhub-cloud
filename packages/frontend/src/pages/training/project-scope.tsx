@@ -1,7 +1,7 @@
 // 培训项目标签与项目筛选：学员端按项目区分内容，管理端按项目筛选
 import { useEffect, useState } from 'react';
 import { Select, Tag } from 'antd';
-import { trainingApi, type TrainingProjectOption } from '../../api';
+import { type TrainingProjectOption } from '../../api';
 
 /** 读取项目列表（管理端接口，学员端也可读——用于显示归属名称） */
 export function useTrainingProjects(): TrainingProjectOption[] {

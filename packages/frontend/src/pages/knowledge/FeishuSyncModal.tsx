@@ -12,7 +12,6 @@ import {
   Space,
   Spin,
   Steps,
-  Switch,
   Tag,
   Tree,
   TreeSelect,

@@ -9,7 +9,6 @@ import {
   type SlaAnalysisResult,
   type TimeSeriesResult,
 } from '../../../api/analysis';
-import { useThemeStore } from '../../../stores/theme';
 import { useChartTheme } from '../../../utils/chartTheme';
 import {
   formatMinutes,

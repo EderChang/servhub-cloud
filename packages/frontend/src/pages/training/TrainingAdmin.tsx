@@ -8,7 +8,6 @@ import {
   Button,
   Card,
   Col,
-  ColorPicker,
   Drawer,
   Dropdown,
   Empty,
@@ -78,8 +77,7 @@ import {
   type AiScenarioPreview,
   type TrainingLessonPlayInfo,
   type TrainingVideoConfig,
-  type TrainingVideoSource,
-} from '../../api';
+  type TrainingVideoSource } from '../../api';
 import { KIND_LABELS, LEVEL_NAMES, QUESTION_TYPE_LABELS, Stars, formatDateTime } from './shared';
 import CoverUploader from './CoverUploader';
 import { BANNER_ASPECT, COURSE_COVER_ASPECT, type CoverCropParams } from './cover-crop';
@@ -96,7 +94,6 @@ import {
   TaskTab,
   useProjects,
 } from './TrainingAdminExtra';
-import type { TrainingProjectOption } from '../../api';
 import { withBase } from '../../utils/basePath';
 
 const STATUS_COLORS: Record<string, string> = {

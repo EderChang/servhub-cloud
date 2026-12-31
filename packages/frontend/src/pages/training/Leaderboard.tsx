@@ -1,7 +1,7 @@
 // 经验排行榜
 import { useEffect, useState } from 'react';
 import { Avatar, Card, Empty, Skeleton, Table, Tag } from 'antd';
-import { CrownFilled, FireOutlined } from '@ant-design/icons';
+import { CrownFilled } from '@ant-design/icons';
 import { trainingApi, type TrainingLeaderboardItem } from '../../api';
 import { LevelTag } from './shared';
 

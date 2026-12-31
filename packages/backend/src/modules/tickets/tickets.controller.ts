@@ -3,7 +3,6 @@ import {
   Controller,
   Get,
   Post,
-  Query,
   Put,
   Delete,
   UploadedFile,
@@ -16,8 +15,7 @@ import {
   ApiOperation,
   ApiConsumes,
   ApiBody,
-  ApiProduces,
-  ApiQuery,
+  ApiProduces
 } from '@nestjs/swagger';
 import { FileInterceptor } from '@nestjs/platform-express';
 import { memoryStorage } from 'multer';

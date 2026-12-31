@@ -1,4 +1,4 @@
-import { Transform } from 'class-transformer';
+import { Transform, Type } from 'class-transformer';
 import {
   ArrayMaxSize,
   ArrayNotEmpty,
@@ -14,8 +14,6 @@ import {
   Min,
   ValidateNested,
 } from 'class-validator';
-import { Type } from 'class-transformer';
-
 const MONTH_PATTERN = /^\d{4}-(0[1-9]|1[0-2])$/;
 
 export class CostComparisonCustomItemDto {

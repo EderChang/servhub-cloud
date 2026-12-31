@@ -16,7 +16,7 @@ import {
   EditOutlined,
   PlusOutlined,
 } from '@ant-design/icons';
-import type { NavigationItemSetting, NavigationSettings } from '../../api';
+import type { NavigationSettings } from '../../api';
 
 const { Text } = Typography;
 

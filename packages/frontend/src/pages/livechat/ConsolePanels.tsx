@@ -21,8 +21,7 @@ import {
   CopyOutlined,
   DeleteOutlined,
   EditOutlined,
-  PlusOutlined,
-  ReloadOutlined,
+  PlusOutlined
 } from '@ant-design/icons';
 import {
   livechatApi,

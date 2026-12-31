@@ -18,7 +18,6 @@ import {
 import {
   BarChartOutlined,
   CheckOutlined,
-  CloseOutlined,
   CommentOutlined,
   CustomerServiceOutlined,
   ExportOutlined,
@@ -61,8 +60,6 @@ import {
 } from '../../api/livechat';
 import { hrmsApi } from '../../api';
 import { useNavigate } from 'react-router-dom';
-import './agent-console.css';
-
 type TabKey = 'waiting' | 'serving' | 'closed';
 
 /** 会话列表分页大小：滚到底部自动加载下一页 */

@@ -22,7 +22,7 @@ import {
   message,
 } from 'antd';
 import { DeleteOutlined, PlusOutlined, SaveOutlined } from '@ant-design/icons';
-import dayjs, { Dayjs } from 'dayjs';
+import dayjs from 'dayjs';
 import { extrasRequest } from './management-api';
 
 const dateText = (value?: string | null) => (value ? dayjs(value).format('YYYY-MM-DD') : '—');

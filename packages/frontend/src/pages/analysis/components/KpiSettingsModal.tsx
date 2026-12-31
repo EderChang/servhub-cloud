@@ -19,7 +19,6 @@ import {
 import type { Color } from 'antd/es/color-picker';
 import {
   analysisApi,
-  type KpiSettingsResult,
   type KpiThreshold,
 } from '../../../api/analysis';
 import {

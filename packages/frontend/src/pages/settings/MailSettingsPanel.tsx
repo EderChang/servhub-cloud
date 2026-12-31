@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useState } from 'react';
 import { Button, Card, Col, Form, Input, InputNumber, Row, Space, Spin, Switch, Tabs, Typography, message } from 'antd';
 import { CheckCircleOutlined, SaveOutlined } from '@ant-design/icons';
-import { mailApi, type MailServerSettings, type SharedMailSettings } from '../../api';
+import { mailApi, type SharedMailSettings } from '../../api';
 import HelpTip from '../../components/HelpTip';
 
 const { Text, Title } = Typography;

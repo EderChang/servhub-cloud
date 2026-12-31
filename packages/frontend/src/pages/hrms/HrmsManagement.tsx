@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { Alert, Button, Card, Checkbox, Col, DatePicker, Dropdown, Empty, Form, Image, Input, InputNumber, message, Modal, Popconfirm, Progress, Row, Select, Space, Spin, Statistic, Switch, Table, Tabs, Tag, Tooltip, Typography, type TableColumnsType, type TableProps } from 'antd';
+import { Alert, Button, Card, Checkbox, Col, DatePicker, Dropdown, Empty, Form, Input, InputNumber, message, Modal, Popconfirm, Progress, Row, Select, Space, Spin, Statistic, Switch, Table, Tabs, Tag, Tooltip, Typography, type TableColumnsType, type TableProps } from 'antd';
 import { DeleteOutlined, DownloadOutlined, EditOutlined, LockOutlined, PlusOutlined, ReloadOutlined, SaveOutlined, UploadOutlined } from '@ant-design/icons';
 import { useNavigate, useParams } from 'react-router-dom';
 import dayjs from 'dayjs';
@@ -7,14 +7,12 @@ import ReactECharts from 'echarts-for-react';
 import { COVERAGE_MODE_OPTIONS, WEEKDAY_OPTIONS, coverageModeText } from '../../utils/coverage';
 import { hrmsApi, settingsApi, teamsApi, usersApi, type HrmsAttendanceLog, type HrmsMonthlyStats, type HrmsOnlineBoard } from '../../api';
 import { joinFullName, splitFullName } from '../../utils';
-import { extrasRequest, managementRequest, type Snapshot, type Employee, type Payroll, type Attendance, type Project, type Shift } from './management-api';
+import { extrasRequest, managementRequest, type Snapshot, type Employee, type Payroll, type Project, type Shift } from './management-api';
 import { EmployeeProfileDrawer, HolidayAndLockPanel, LeaveBalancePanel, PayrollConfigButton, PerformanceReviewButton } from './HrmsExtrasPanels';
 import { useProject } from './ProjectContext';
 import AttendanceScreenshot from '../../components/AttendanceScreenshot';
 import HelpTip from '../../components/HelpTip';
 import HrmsRulesCard from '../customer-operations/HrmsRulesCard';
-import './management.css';
-
 const titles: Record<string, string> = { overview: '人事总览', projects: '项目管理', employees: '员工管理', departments: '部门管理', positions: '岗位管理', schedules: '排班管理', attendance: '考勤管理', leaves: '请假管理', payrolls: '工资管理', performance: '绩效管理', reports: '报表中心', settings: '人事设置' };
 const workspaceGroups: Array<{ key: string; label: string; sections: string[] }> = [
   { key: 'overview', label: '人事总览', sections: ['overview'] },
