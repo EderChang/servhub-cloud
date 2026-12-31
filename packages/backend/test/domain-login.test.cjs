@@ -644,3 +644,15 @@ test('已有用户导入内置目录：候选标注（已导入 / 已停用 / �
   assert.equal(byName['张三'].importable, false);
   assert.match(byName['张三'].reason, /账号名/);
 });
+
+test('内置目录：手机号必填校验与开启状态读取', () => {
+  const { isValidMobile } = require('../dist/modules/auth/domain-builtin.directory');
+  assert.equal(isValidMobile('13800138000'), true);
+  assert.equal(isValidMobile('19912345678'), true);
+  assert.equal(isValidMobile(' 13800138000 '), true);
+  assert.equal(isValidMobile(''), false);
+  assert.equal(isValidMobile('12800138000'), false);
+  assert.equal(isValidMobile('1380013800'), false);
+  assert.equal(isValidMobile('138001380000'), false);
+  assert.equal(isValidMobile('abc'), false);
+});

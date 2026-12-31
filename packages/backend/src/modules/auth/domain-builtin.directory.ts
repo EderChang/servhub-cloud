@@ -15,6 +15,9 @@ export interface BuiltinDirectoryUser {
   uid: string;
   displayName: string;
   email: string;
+  mobile: string;
+  /** 是否开启（目录中 servhubEnabled=false 表示已停用，无法通过域登录） */
+  enabled: boolean;
 }
 
 /** 从系统已有用户导入内置目录时的候选条目（附带是否可导入及原因） */
@@ -38,6 +41,25 @@ export interface BuiltinImportResultItem {
 
 const UID_PATTERN = /^[A-Za-z][A-Za-z0-9._-]{1,63}$/;
 const EMAIL_PATTERN = /^[^@\s]+@[^@\s]+\.[^@\s]+$/;
+/** 中国大陆 11 位手机号 */
+const MOBILE_PATTERN = /^1[3-9]\d{9}$/;
+
+/** 手机号格式校验（新建目录用户的必填字段） */
+export function isValidMobile(mobile: string): boolean {
+  return MOBILE_PATTERN.test(String(mobile ?? '').trim());
+}
+
+function assertMobile(mobile: string): string {
+  const value = String(mobile ?? '').trim();
+  if (!value) throw new BadRequestException('请输入手机号码');
+  if (!MOBILE_PATTERN.test(value)) throw new BadRequestException('请输入正确的 11 位手机号码');
+  return value;
+}
+
+/** 读取目录条目的开启状态（缺省视为开启，兼容未写入 servhubEnabled 的历史条目） */
+function readEnabled(value: unknown): boolean {
+  return readText(value).toUpperCase() !== 'FALSE';
+}
 
 /** 账号名是否可作为内置目录的 uid（与新建目录用户同一规则） */
 export function isValidBuiltinUid(uid: string): boolean {
@@ -170,7 +192,7 @@ export async function listBuiltinDirectoryUsers(keyword?: string): Promise<Built
     const result = await client.search(`${cfg.usersOu},${cfg.baseDn}`, {
       scope: 'sub',
       filter,
-      attributes: ['uid', 'cn', 'displayName', 'mail'],
+      attributes: ['uid', 'cn', 'displayName', 'mail', 'mobile', 'servhubEnabled'],
       sizeLimit: 500,
     });
     return (result.searchEntries ?? [])
@@ -180,6 +202,8 @@ export async function listBuiltinDirectoryUsers(keyword?: string): Promise<Built
           uid,
           displayName: readText(entry.displayName) || readText(entry.cn) || uid,
           email: readText(entry.mail),
+          mobile: readText(entry.mobile),
+          enabled: readEnabled(entry.servhubEnabled),
         };
       })
       .filter((item) => Boolean(item.uid))
@@ -192,32 +216,79 @@ export async function createBuiltinDirectoryUser(input: {
   uid: string;
   displayName?: string;
   email?: string;
+  mobile: string;
+  enabled?: boolean;
   password: string;
 }): Promise<BuiltinDirectoryUser> {
   const uid = String(input.uid ?? '').trim();
   if (!UID_PATTERN.test(uid)) {
     throw new BadRequestException('账号需为 2-64 位字母开头，可包含字母、数字、点、下划线、短横线');
   }
+  const mobile = assertMobile(input.mobile);
   const password = String(input.password ?? '');
   if (password.length < 8) throw new BadRequestException('密码至少 8 位');
   if (password.length > 128) throw new BadRequestException('密码过长');
+  const enabled = input.enabled !== false;
   const displayName = String(input.displayName ?? '').trim() || uid;
   const email = String(input.email ?? '').trim();
-  if (email && !/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(email)) {
+  if (email && !EMAIL_PATTERN.test(email)) {
     throw new BadRequestException('邮箱格式不正确');
   }
   return withAdminClient(async (client, cfg) => {
     const entry: Record<string, string | string[]> = {
-      objectClass: ['top', 'person', 'organizationalPerson', 'inetOrgPerson'],
+      objectClass: ['top', 'person', 'organizationalPerson', 'inetOrgPerson', 'servhubAccount'],
       uid,
       cn: displayName,
       sn: displayName,
       displayName,
+      mobile,
+      servhubEnabled: enabled ? 'TRUE' : 'FALSE',
       userPassword: sshaHash(password),
     };
     if (email) entry.mail = email;
     await client.add(userDn(cfg, uid), entry);
-    return { uid, displayName, email };
+    return { uid, displayName, email, mobile, enabled };
+  });
+}
+
+/** 开启 / 停用内置目录用户（写入 servhubEnabled，停用后无法通过域登录） */
+export async function setBuiltinDirectoryUserEnabled(uid: string, enabled: boolean): Promise<void> {
+  const target = String(uid ?? '').trim();
+  if (!target) throw new BadRequestException('缺少账号');
+  await withAdminClient(async (client, cfg) => {
+    const dn = userDn(cfg, target);
+    const result = await client.search(dn, {
+      scope: 'base',
+      filter: '(objectClass=*)',
+      attributes: ['objectClass', 'servhubEnabled'],
+      sizeLimit: 1,
+    });
+    const entry = (result.searchEntries ?? [])[0] as unknown as Record<string, unknown> | undefined;
+    if (!entry) throw new NotFoundException('账号不存在');
+    const classes = (Array.isArray(entry.objectClass) ? entry.objectClass : [entry.objectClass])
+      .map((item) => String(item ?? '').toLowerCase())
+      .filter(Boolean);
+    const hasClass = classes.includes('servhubaccount');
+    const hasAttr = Object.keys(entry).some((key) => key.toLowerCase() === 'servhubenabled');
+    const changes: Change[] = [];
+    if (!hasClass) {
+      changes.push(
+        new Change({
+          operation: 'add',
+          modification: new Attribute({ type: 'objectClass', values: ['servhubAccount'] }),
+        }),
+      );
+    }
+    changes.push(
+      new Change({
+        operation: hasAttr ? 'replace' : 'add',
+        modification: new Attribute({
+          type: 'servhubEnabled',
+          values: [enabled ? 'TRUE' : 'FALSE'],
+        }),
+      }),
+    );
+    await client.modify(dn, changes);
   });
 }
 
@@ -280,11 +351,12 @@ export async function importBuiltinDirectoryUsers(
       const displayName = String(item.displayName ?? '').trim() || uid;
       const email = String(item.email ?? '').trim();
       const entry: Record<string, string | string[]> = {
-        objectClass: ['top', 'person', 'organizationalPerson', 'inetOrgPerson'],
+        objectClass: ['top', 'person', 'organizationalPerson', 'inetOrgPerson', 'servhubAccount'],
         uid,
         cn: displayName,
         sn: displayName,
         displayName,
+        servhubEnabled: 'TRUE',
         userPassword: hashed,
       };
       const mail = email && EMAIL_PATTERN.test(email) ? email : '';

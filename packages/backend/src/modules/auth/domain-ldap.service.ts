@@ -93,7 +93,9 @@ export class DomainLdapService {
         scope: 'sub',
         filter,
         attributes: Array.from(
-          new Set([cfg.attrUsername, cfg.attrDisplayName, cfg.attrEmail].filter(Boolean)),
+          new Set(
+            [cfg.attrUsername, cfg.attrDisplayName, cfg.attrEmail, 'servhubEnabled'].filter(Boolean),
+          ),
         ),
         sizeLimit: 3,
       });
@@ -133,6 +135,14 @@ export class DomainLdapService {
       throw this.toHttpException(err);
     } finally {
       await userClient.unbind().catch(() => undefined);
+    }
+
+    // 内置目录账号可在后台「停用」（servhubEnabled=FALSE）；外部 AD 无此属性，视为开启
+    if (this.readAttr(entry, 'servhubEnabled').toUpperCase() === 'FALSE') {
+      throw new HttpException(
+        { code: 'ACCOUNT_DISABLED', message: '账号已停用，请联系管理员开启后再登录' },
+        403,
+      );
     }
 
     const username = this.readAttr(entry, cfg.attrUsername) || normalized.username;

@@ -16,5 +16,6 @@ export {
   DOMAIN_LOGIN_PROVIDER_VALUES,
   BuiltinDirectoryUserDto,
   BuiltinDirectoryPasswordDto,
+  BuiltinDirectoryEnabledDto,
   BuiltinImportUsersDto,
 } from './domain-login-settings.dto';

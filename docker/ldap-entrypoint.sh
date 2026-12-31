@@ -25,6 +25,7 @@ cat > "$CONF" <<EOF
 include /etc/openldap/schema/core.schema
 include /etc/openldap/schema/cosine.schema
 include /etc/openldap/schema/inetorgperson.schema
+include /etc/openldap/schema/servhub.schema
 pidfile $RUN_DIR/slapd.pid
 argsfile $RUN_DIR/slapd.args
 modulepath /usr/lib/openldap

@@ -7,6 +7,7 @@ RUN sed -i 's/dl-cdn.alpinelinux.org/mirrors.aliyun.com/g' /etc/apk/repositories
     && mkdir -p /var/lib/openldap/openldap-data /var/run/openldap \
     && chown -R ldap:ldap /var/lib/openldap /var/run/openldap
 
+COPY docker/servhub.schema /etc/openldap/schema/servhub.schema
 COPY docker/ldap-entrypoint.sh /usr/local/bin/ldap-entrypoint.sh
 RUN chmod +x /usr/local/bin/ldap-entrypoint.sh
 

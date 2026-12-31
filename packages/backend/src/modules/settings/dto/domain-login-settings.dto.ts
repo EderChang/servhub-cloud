@@ -123,10 +123,27 @@ export class BuiltinDirectoryUserDto {
   @MaxLength(128)
   email?: string;
 
+  @ApiProperty({ description: '手机号码（必填，11 位）', example: '13800138000' })
+  @IsString()
+  @MaxLength(32)
+  mobile!: string;
+
+  @ApiPropertyOptional({ description: '是否开启账号；false 时创建后无法登录，可稍后在列表开启', default: true })
+  @IsOptional()
+  @IsBoolean()
+  enabled?: boolean;
+
   @ApiProperty({ description: '初始密码（至少 8 位）' })
   @IsString()
   @MaxLength(128)
   password!: string;
+}
+
+/** 内置目录：开启 / 停用用户 */
+export class BuiltinDirectoryEnabledDto {
+  @ApiProperty({ description: '是否开启（false=停用，停用后无法通过域登录）' })
+  @IsBoolean()
+  enabled!: boolean;
 }
 
 /** 内置目录：重置密码 */

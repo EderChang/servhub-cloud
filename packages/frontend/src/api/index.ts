@@ -1240,6 +1240,8 @@ export interface BuiltinDirectoryUser {
   uid: string;
   displayName: string;
   email: string;
+  mobile: string;
+  enabled: boolean;
 }
 
 /** 系统已有用户 → 内置目录导入候选 */
@@ -1420,11 +1422,24 @@ export const settingsApi = {
       url: '/settings/security/domain-login/builtin-users',
       params: keyword ? { keyword } : undefined,
     }),
-  createDomainBuiltinUser: (data: { uid: string; displayName?: string; email?: string; password: string }) =>
+  createDomainBuiltinUser: (data: {
+    uid: string;
+    displayName?: string;
+    email?: string;
+    mobile: string;
+    enabled: boolean;
+    password: string;
+  }) =>
     request<BuiltinDirectoryUser>({
       method: 'POST',
       url: '/settings/security/domain-login/builtin-users',
       data,
+    }),
+  setDomainBuiltinUserEnabled: (uid: string, enabled: boolean) =>
+    request<{ success: boolean; enabled: boolean }>({
+      method: 'PUT',
+      url: `/settings/security/domain-login/builtin-users/${encodeURIComponent(uid)}/enabled`,
+      data: { enabled },
     }),
   listDomainBuiltinImportCandidates: (keyword?: string) =>
     request<BuiltinImportCandidate[]>({

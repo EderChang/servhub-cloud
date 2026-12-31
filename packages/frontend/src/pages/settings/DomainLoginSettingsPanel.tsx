@@ -134,7 +134,15 @@ function BuiltinDirectoryUsersCard() {
   const [creating, setCreating] = useState(false);
   const [resetTarget, setResetTarget] = useState<BuiltinDirectoryUser | null>(null);
   const [resetting, setResetting] = useState(false);
-  const [createForm] = Form.useForm<{ uid: string; displayName?: string; email?: string; password: string }>();
+  const [togglingUid, setTogglingUid] = useState<string | null>(null);
+  const [createForm] = Form.useForm<{
+    uid: string;
+    displayName?: string;
+    email?: string;
+    mobile: string;
+    enabled: boolean;
+    password: string;
+  }>();
   const [resetForm] = Form.useForm<{ password: string }>();
   const [importOpen, setImportOpen] = useState(false);
   const [importCandidates, setImportCandidates] = useState<BuiltinImportCandidate[]>([]);
@@ -220,6 +228,8 @@ function BuiltinDirectoryUsersCard() {
         uid: values.uid.trim(),
         displayName: values.displayName?.trim() || undefined,
         email: values.email?.trim() || undefined,
+        mobile: values.mobile.trim(),
+        enabled: values.enabled !== false,
         password: values.password,
       });
       message.success(`已在内部目录中创建用户 ${values.uid.trim()}`);
@@ -230,6 +240,19 @@ function BuiltinDirectoryUsersCard() {
       message.error(error instanceof Error ? error.message : '创建用户失败');
     } finally {
       setCreating(false);
+    }
+  };
+
+  const handleToggleEnabled = async (record: BuiltinDirectoryUser, enabled: boolean) => {
+    setTogglingUid(record.uid);
+    try {
+      await settingsApi.setDomainBuiltinUserEnabled(record.uid, enabled);
+      message.success(enabled ? `已开启账号 ${record.uid}` : `已停用账号 ${record.uid}，该账号将无法通过域登录`);
+      await load(keyword);
+    } catch (error) {
+      message.error(error instanceof Error ? error.message : '更新账号状态失败');
+    } finally {
+      setTogglingUid(null);
     }
   };
 
@@ -297,9 +320,27 @@ function BuiltinDirectoryUsersCard() {
         pagination={{ pageSize: 8, hideOnSinglePage: true }}
         locale={{ emptyText: '暂无目录用户，点击右上角「从系统用户导入」或「新建用户」添加' }}
         columns={[
-          { title: '账号', dataIndex: 'uid', width: 140 },
-          { title: '姓名', dataIndex: 'displayName', width: 140, render: (v) => v || '—' },
-          { title: '邮箱', dataIndex: 'email', render: (v) => v || '—' },
+          { title: '账号', dataIndex: 'uid', width: 120 },
+          { title: '姓名', dataIndex: 'displayName', width: 110, render: (v) => v || '—' },
+          { title: '手机号码', dataIndex: 'mobile', width: 130, render: (v) => v || '—' },
+          { title: '邮箱', dataIndex: 'email', ellipsis: true, render: (v) => v || '—' },
+          {
+            title: '状态',
+            width: 130,
+            render: (_, record) => (
+              <Space size={6}>
+                <Switch
+                  size="small"
+                  checked={record.enabled !== false}
+                  loading={togglingUid === record.uid}
+                  onChange={(checked) => void handleToggleEnabled(record, checked)}
+                />
+                <Tag color={record.enabled !== false ? 'green' : 'default'}>
+                  {record.enabled !== false ? '已开启' : '已停用'}
+                </Tag>
+              </Space>
+            ),
+          },
           {
             title: '操作',
             width: 180,
@@ -436,7 +477,7 @@ function BuiltinDirectoryUsersCard() {
         cancelText="取消"
         destroyOnClose
       >
-        <Form form={createForm} layout="vertical" preserve={false}>
+        <Form form={createForm} layout="vertical" preserve={false} initialValues={{ enabled: true }}>
           <Form.Item
             name="uid"
             label="登录账号"
@@ -453,8 +494,26 @@ function BuiltinDirectoryUsersCard() {
           <Form.Item name="displayName" label="姓名">
             <Input placeholder="如 张三" autoComplete="off" />
           </Form.Item>
+          <Form.Item
+            name="mobile"
+            label="手机号码"
+            rules={[
+              { required: true, message: '请输入手机号码' },
+              { pattern: /^1[3-9]\d{9}$/, message: '请输入正确的 11 位手机号码' },
+            ]}
+          >
+            <Input placeholder="如 13800138000" maxLength={11} autoComplete="off" />
+          </Form.Item>
           <Form.Item name="email" label="邮箱" rules={[{ type: 'email', message: '邮箱格式不正确' }]}>
             <Input placeholder="如 zhangsan@example.com" autoComplete="off" />
+          </Form.Item>
+          <Form.Item
+            name="enabled"
+            label="是否开启"
+            valuePropName="checked"
+            extra="关闭后该账号仍会创建，但无法在 App 登录，可稍后在列表中随时开启"
+          >
+            <Switch checkedChildren="开启" unCheckedChildren="停用" />
           </Form.Item>
           <Form.Item
             name="password"

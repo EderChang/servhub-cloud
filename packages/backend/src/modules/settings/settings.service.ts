@@ -23,6 +23,7 @@ import {
   DomainLoginSettingsDto,
   BuiltinDirectoryUserDto,
   BuiltinDirectoryPasswordDto,
+  BuiltinDirectoryEnabledDto,
   BuiltinImportUsersDto,
   type ThemeScheme,
   type TwoFactorMode,
@@ -49,6 +50,7 @@ import {
   isValidBuiltinUid,
   listBuiltinDirectoryUsers,
   resetBuiltinDirectoryPassword,
+  setBuiltinDirectoryUserEnabled,
   type BuiltinDirectoryUser,
   type BuiltinImportCandidate,
   type BuiltinImportResultItem,
@@ -1264,8 +1266,19 @@ export class SettingsService {
       uid: dto.uid,
       displayName: dto.displayName,
       email: dto.email,
+      mobile: dto.mobile,
+      enabled: dto.enabled !== false,
       password: dto.password,
     });
+  }
+
+  async setDomainBuiltinUserEnabled(
+    uid: string,
+    dto: BuiltinDirectoryEnabledDto,
+  ): Promise<{ success: boolean; enabled: boolean }> {
+    const enabled = dto.enabled !== false;
+    await setBuiltinDirectoryUserEnabled(uid, enabled);
+    return { success: true, enabled };
   }
 
   async resetDomainBuiltinUserPassword(

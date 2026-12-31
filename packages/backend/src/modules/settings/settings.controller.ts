@@ -21,6 +21,7 @@ import {
   DomainLoginSettingsDto,
   BuiltinDirectoryUserDto,
   BuiltinDirectoryPasswordDto,
+  BuiltinDirectoryEnabledDto,
   BuiltinImportUsersDto,
   NavigationSettingsDto,
   SessionSecuritySettingsDto,
@@ -221,6 +222,13 @@ export class SettingsController {
   @RequirePermissions({ entity: 'Setting', action: 'update' })
   importDomainBuiltinUsers(@Body() dto: BuiltinImportUsersDto) {
     return this.settingsService.importDomainBuiltinUsers(dto);
+  }
+
+  @Put('security/domain-login/builtin-users/:uid/enabled')
+  @ApiOperation({ summary: '开启 / 停用内置目录用户（停用后无法通过域登录）' })
+  @RequirePermissions({ entity: 'Setting', action: 'update' })
+  setDomainBuiltinUserEnabled(@Param('uid') uid: string, @Body() dto: BuiltinDirectoryEnabledDto) {
+    return this.settingsService.setDomainBuiltinUserEnabled(uid, dto);
   }
 
   @Put('security/domain-login/builtin-users/:uid/password')

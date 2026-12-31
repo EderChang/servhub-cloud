@@ -1,0 +1,16 @@
+# ServHub 内置目录扩展 Schema
+# 用于记录 ServHub 管理的账号状态（是否开启），避免依赖额外 overlay。
+# 由 docker/ldap-entrypoint.sh 在生成的 slapd.conf 中 include。
+attributetype ( 1.3.6.1.4.1.52500.1.1
+    NAME 'servhubEnabled'
+    DESC 'ServHub account enabled flag (TRUE / FALSE)'
+    EQUALITY booleanMatch
+    SYNTAX 1.3.6.1.4.1.1466.115.121.1.7
+    SINGLE-VALUE )
+
+objectclass ( 1.3.6.1.4.1.52500.2.1
+    NAME 'servhubAccount'
+    DESC 'ServHub managed account auxiliary object class'
+    SUP top
+    AUXILIARY
+    MAY ( servhubEnabled ) )
