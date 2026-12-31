@@ -276,6 +276,11 @@ ENV_PLACEHOLDERS = {
 # ── 域登录（AD / LDAP）：安装向导可选配置，写入 .env.production 的同名 DOMAIN_* 变量 ──
 DOMAIN_ENV_KEYS = (
     "DOMAIN_LOGIN_ENABLED",
+    "DOMAIN_LOGIN_PROVIDER",
+    "DOMAIN_BUILTIN_BASE_DN",
+    "DOMAIN_BUILTIN_BIND_DN",
+    "DOMAIN_BUILTIN_BIND_PASSWORD",
+    "DOMAIN_BUILTIN_USERS_OU",
     "DOMAIN_LDAP_HOST",
     "DOMAIN_LDAP_PORT",
     "DOMAIN_LDAP_SECURITY",
@@ -314,48 +319,115 @@ def truthy(value):
 def domain_env_overrides(values, existing=None):
     """把安装向导里的域登录选项转成 .env.production 的 DOMAIN_* 键值。
 
-    关闭域登录时保留已有域控参数（只把开关写为 false），避免覆盖安装后丢失配置。
+    目录来源（domainProvider）：
+      - external：客户自有 AD/LDAP 域控制器，使用 DOMAIN_LDAP_* 参数；
+      - builtin ：随安装包内置的 OpenLDAP 目录服务（写入随机绑定密码并开启 builtin-ldap compose profile）。
+    关闭域登录时保留已有参数（只把开关写为 false），避免覆盖安装后丢失配置。
     绑定密码留空时沿用已有值；不会写入日志或结果。
     """
     existing = existing or {}
+    provider = "builtin" if str(values.get("domainProvider") or "").strip().lower() == "builtin" else "external"
     if not truthy(values.get("domainEnabled")):
         out = {"DOMAIN_LOGIN_ENABLED": "false"}
         for key in DOMAIN_ENV_KEYS[1:]:
             previous = str(existing.get(key) or "").strip()
             if previous:
                 out[key] = previous
+        previous_profiles = str(existing.get("COMPOSE_PROFILES") or "").strip()
+        if previous_profiles:
+            out["COMPOSE_PROFILES"] = previous_profiles
         return out
+
+    timeout_raw = str(values.get("domainTimeoutMs") or "").strip()
+    if not timeout_raw.isdigit():
+        timeout_raw = "8000"
+    common = {
+        "DOMAIN_LOGIN_ENABLED": "true",
+        "DOMAIN_LOGIN_PROVIDER": provider,
+        "DOMAIN_LDAP_USER_FILTER": DOMAIN_ENV_DEFAULTS["DOMAIN_LDAP_USER_FILTER"],
+        "DOMAIN_LDAP_ATTR_USERNAME": DOMAIN_ENV_DEFAULTS["DOMAIN_LDAP_ATTR_USERNAME"],
+        "DOMAIN_LDAP_ATTR_DISPLAY_NAME": DOMAIN_ENV_DEFAULTS["DOMAIN_LDAP_ATTR_DISPLAY_NAME"],
+        "DOMAIN_LDAP_ATTR_EMAIL": DOMAIN_ENV_DEFAULTS["DOMAIN_LDAP_ATTR_EMAIL"],
+        "DOMAIN_LOGIN_DOMAIN": str(values.get("domainDefaultDomain") or "").strip(),
+        "DOMAIN_LOGIN_AUTO_PROVISION": "true" if truthy(values.get("domainAutoProvision")) else "false",
+        "DOMAIN_LOGIN_ALLOW_LOCAL": "true" if truthy(values.get("domainAllowLocal", True)) else "false",
+        "DOMAIN_LDAP_TIMEOUT_MS": timeout_raw,
+    }
+
+    if provider == "builtin":
+        base_dn = str(existing.get("DOMAIN_BUILTIN_BASE_DN") or "").strip() or "dc=servhub,dc=local"
+        bind_dn = str(existing.get("DOMAIN_BUILTIN_BIND_DN") or "").strip() or ("cn=servhub," + base_dn)
+        bind_password = str(existing.get("DOMAIN_BUILTIN_BIND_PASSWORD") or "").strip() or secrets.token_hex(24)
+        out = dict(common)
+        out.update(
+            {
+                "DOMAIN_LDAP_USER_FILTER": "(uid={{username}})",
+                "DOMAIN_LDAP_ATTR_USERNAME": "uid",
+                "DOMAIN_LDAP_ATTR_DISPLAY_NAME": "cn",
+                "DOMAIN_LDAP_ATTR_EMAIL": "mail",
+                "DOMAIN_BUILTIN_BASE_DN": base_dn,
+                "DOMAIN_BUILTIN_BIND_DN": bind_dn,
+                "DOMAIN_BUILTIN_BIND_PASSWORD": bind_password,
+                "DOMAIN_BUILTIN_USERS_OU": str(existing.get("DOMAIN_BUILTIN_USERS_OU") or "").strip() or "ou=users",
+                "COMPOSE_PROFILES": "builtin-ldap",
+            }
+        )
+        # 保留已有外部域控配置，便于安装后在后台切回外部 AD/LDAP
+        for key in (
+            "DOMAIN_LDAP_HOST",
+            "DOMAIN_LDAP_PORT",
+            "DOMAIN_LDAP_SECURITY",
+            "DOMAIN_LDAP_BASE_DN",
+            "DOMAIN_LDAP_BIND_DN",
+            "DOMAIN_LDAP_BIND_PASSWORD",
+            "DOMAIN_LDAP_TLS_INSECURE",
+        ):
+            previous = str(existing.get(key) or "").strip()
+            if previous:
+                out[key] = previous
+        return out
+
+    # external：客户自有 AD/LDAP
     security = str(values.get("domainSecurity") or "none").strip().lower()
     if security not in ("none", "starttls", "ldaps"):
         security = "none"
     bind_password = str(values.get("domainBindPassword") or "")
     if not bind_password.strip():
         bind_password = str(existing.get("DOMAIN_LDAP_BIND_PASSWORD") or "")
-    timeout_raw = str(values.get("domainTimeoutMs") or "").strip()
-    if not timeout_raw.isdigit():
-        timeout_raw = "8000"
-    user_filter = str(values.get("domainUserFilter") or "").strip() or DOMAIN_ENV_DEFAULTS["DOMAIN_LDAP_USER_FILTER"]
-    return {
-        "DOMAIN_LOGIN_ENABLED": "true",
-        "DOMAIN_LDAP_HOST": str(values.get("domainHost") or "").strip(),
-        "DOMAIN_LDAP_PORT": str(values.get("domainPort") or "").strip(),
-        "DOMAIN_LDAP_SECURITY": security,
-        "DOMAIN_LDAP_BASE_DN": str(values.get("domainBaseDn") or "").strip(),
-        "DOMAIN_LDAP_BIND_DN": str(values.get("domainBindDn") or "").strip(),
-        "DOMAIN_LDAP_BIND_PASSWORD": bind_password,
-        "DOMAIN_LDAP_USER_FILTER": user_filter,
-        "DOMAIN_LDAP_ATTR_USERNAME": str(existing.get("DOMAIN_LDAP_ATTR_USERNAME") or "").strip()
-        or DOMAIN_ENV_DEFAULTS["DOMAIN_LDAP_ATTR_USERNAME"],
-        "DOMAIN_LDAP_ATTR_DISPLAY_NAME": str(existing.get("DOMAIN_LDAP_ATTR_DISPLAY_NAME") or "").strip()
-        or DOMAIN_ENV_DEFAULTS["DOMAIN_LDAP_ATTR_DISPLAY_NAME"],
-        "DOMAIN_LDAP_ATTR_EMAIL": str(existing.get("DOMAIN_LDAP_ATTR_EMAIL") or "").strip()
-        or DOMAIN_ENV_DEFAULTS["DOMAIN_LDAP_ATTR_EMAIL"],
-        "DOMAIN_LOGIN_DOMAIN": str(values.get("domainDefaultDomain") or "").strip(),
-        "DOMAIN_LOGIN_AUTO_PROVISION": "true" if truthy(values.get("domainAutoProvision")) else "false",
-        "DOMAIN_LOGIN_ALLOW_LOCAL": "true" if truthy(values.get("domainAllowLocal", True)) else "false",
-        "DOMAIN_LDAP_TLS_INSECURE": "true" if truthy(values.get("domainTlsInsecure")) else "false",
-        "DOMAIN_LDAP_TIMEOUT_MS": timeout_raw,
-    }
+    out = dict(common)
+    out.update(
+        {
+            "DOMAIN_LOGIN_PROVIDER": "external",
+            "DOMAIN_LDAP_HOST": str(values.get("domainHost") or "").strip(),
+            "DOMAIN_LDAP_PORT": str(values.get("domainPort") or "").strip(),
+            "DOMAIN_LDAP_SECURITY": security,
+            "DOMAIN_LDAP_BASE_DN": str(values.get("domainBaseDn") or "").strip(),
+            "DOMAIN_LDAP_BIND_DN": str(values.get("domainBindDn") or "").strip(),
+            "DOMAIN_LDAP_BIND_PASSWORD": bind_password,
+            "DOMAIN_LDAP_USER_FILTER": str(values.get("domainUserFilter") or "").strip()
+            or DOMAIN_ENV_DEFAULTS["DOMAIN_LDAP_USER_FILTER"],
+            "DOMAIN_LDAP_ATTR_USERNAME": str(existing.get("DOMAIN_LDAP_ATTR_USERNAME") or "").strip()
+            or DOMAIN_ENV_DEFAULTS["DOMAIN_LDAP_ATTR_USERNAME"],
+            "DOMAIN_LDAP_ATTR_DISPLAY_NAME": str(existing.get("DOMAIN_LDAP_ATTR_DISPLAY_NAME") or "").strip()
+            or DOMAIN_ENV_DEFAULTS["DOMAIN_LDAP_ATTR_DISPLAY_NAME"],
+            "DOMAIN_LDAP_ATTR_EMAIL": str(existing.get("DOMAIN_LDAP_ATTR_EMAIL") or "").strip()
+            or DOMAIN_ENV_DEFAULTS["DOMAIN_LDAP_ATTR_EMAIL"],
+            "DOMAIN_LDAP_TLS_INSECURE": "true" if truthy(values.get("domainTlsInsecure")) else "false",
+        }
+    )
+    previous_profiles = str(existing.get("COMPOSE_PROFILES") or "").strip()
+    out["COMPOSE_PROFILES"] = "" if previous_profiles == "builtin-ldap" else previous_profiles
+    # 保留已有内置目录参数，后续切到内置目录无需重新生成
+    for key in (
+        "DOMAIN_BUILTIN_BASE_DN",
+        "DOMAIN_BUILTIN_BIND_DN",
+        "DOMAIN_BUILTIN_BIND_PASSWORD",
+        "DOMAIN_BUILTIN_USERS_OU",
+    ):
+        previous = str(existing.get(key) or "").strip()
+        if previous:
+            out[key] = previous
+    return out
 
 
 def read_env_file(path=None):
@@ -631,14 +703,21 @@ def do_install(values):
         )
         write_env(values, existing_env if had_env_file else None)
         if truthy(values.get("domainEnabled")):
-            log(
-                "   域登录已启用：域控制器 %s（%s），默认登录域 %s；检索账号密码已写入配置，不在此显示"
-                % (
-                    str(values.get("domainHost") or "").strip(),
-                    str(values.get("domainSecurity") or "none").strip(),
-                    str(values.get("domainDefaultDomain") or "").strip() or "未设置",
+            if str(values.get("domainProvider") or "external") == "builtin":
+                log(
+                    "   域登录已启用：内置 OpenLDAP 目录服务（容器内网 ldap:389），默认登录域 %s；"
+                    "可在系统设置 → 域登录中添加目录用户或切换为外部 AD/LDAP"
+                    % (str(values.get("domainDefaultDomain") or "").strip() or "未设置")
                 )
-            )
+            else:
+                log(
+                    "   域登录已启用：域控制器 %s（%s），默认登录域 %s；检索账号密码已写入配置，不在此显示"
+                    % (
+                        str(values.get("domainHost") or "").strip(),
+                        str(values.get("domainSecurity") or "none").strip(),
+                        str(values.get("domainDefaultDomain") or "").strip() or "未设置",
+                    )
+                )
 
         if values.get("dataRoot"):
             state["step"] = "准备数据目录"
@@ -830,34 +909,43 @@ class Handler(BaseHTTPRequestHandler):
             return self._send(400, {"message": "语言设置不合法，仅支持 zh-CN / en-US"})
         payload["language"] = language
         if truthy(payload.get("domainEnabled")):
-            domain_host = str(payload.get("domainHost") or "").strip()
-            domain_base_dn = str(payload.get("domainBaseDn") or "").strip()
-            domain_security = str(payload.get("domainSecurity") or "none").strip().lower()
-            if not domain_host:
-                return self._send(400, {"message": "启用域登录时必须填写域控制器地址"})
-            if not domain_base_dn:
-                return self._send(400, {"message": "启用域登录时必须填写 Base DN（如 dc=corp,dc=example,dc=com）"})
-            if domain_security not in ("none", "starttls", "ldaps"):
-                return self._send(400, {"message": "域登录连接方式仅支持 none / starttls / ldaps"})
-            domain_port_raw = str(payload.get("domainPort") or "").strip()
-            if domain_port_raw and (not domain_port_raw.isdigit() or not (1 <= int(domain_port_raw) <= 65535)):
-                return self._send(400, {"message": "域控制器端口应为 1-65535 的数字"})
+            domain_provider = str(payload.get("domainProvider") or "external").strip().lower()
+            if domain_provider not in ("external", "builtin"):
+                domain_provider = "external"
+            payload["domainProvider"] = domain_provider
             domain_timeout_raw = str(payload.get("domainTimeoutMs") or "").strip()
             if domain_timeout_raw and (not domain_timeout_raw.isdigit() or not (1000 <= int(domain_timeout_raw) <= 60000)):
                 return self._send(400, {"message": "域控超时时间应为 1000-60000 毫秒"})
-            domain_bind_dn = str(payload.get("domainBindDn") or "").strip()
-            domain_bind_password = str(payload.get("domainBindPassword") or "")
-            existing_bind_password = str(read_env_file().get("DOMAIN_LDAP_BIND_PASSWORD") or "")
-            if domain_bind_dn and not domain_bind_password.strip() and not existing_bind_password:
-                return self._send(400, {"message": "填写了域检索账号时需同时填写检索密码"})
-            payload["domainEnabled"] = True
-            payload["domainHost"] = domain_host
-            payload["domainBaseDn"] = domain_base_dn
-            payload["domainSecurity"] = domain_security
-            payload["domainPort"] = domain_port_raw
-            payload["domainBindDn"] = domain_bind_dn
-            payload["domainBindPassword"] = domain_bind_password if domain_bind_password.strip() else existing_bind_password
             payload["domainTimeoutMs"] = domain_timeout_raw or "8000"
+            payload["domainDefaultDomain"] = str(payload.get("domainDefaultDomain") or "").strip()
+            if domain_provider == "builtin":
+                # 内置 OpenLDAP：连接参数由安装器自动生成，无需填写外部域控字段
+                payload["domainEnabled"] = True
+            else:
+                domain_host = str(payload.get("domainHost") or "").strip()
+                domain_base_dn = str(payload.get("domainBaseDn") or "").strip()
+                domain_security = str(payload.get("domainSecurity") or "none").strip().lower()
+                if not domain_host:
+                    return self._send(400, {"message": "启用域登录时必须填写域控制器地址"})
+                if not domain_base_dn:
+                    return self._send(400, {"message": "启用域登录时必须填写 Base DN（如 dc=corp,dc=example,dc=com）"})
+                if domain_security not in ("none", "starttls", "ldaps"):
+                    return self._send(400, {"message": "域登录连接方式仅支持 none / starttls / ldaps"})
+                domain_port_raw = str(payload.get("domainPort") or "").strip()
+                if domain_port_raw and (not domain_port_raw.isdigit() or not (1 <= int(domain_port_raw) <= 65535)):
+                    return self._send(400, {"message": "域控制器端口应为 1-65535 的数字"})
+                domain_bind_dn = str(payload.get("domainBindDn") or "").strip()
+                domain_bind_password = str(payload.get("domainBindPassword") or "")
+                existing_bind_password = str(read_env_file().get("DOMAIN_LDAP_BIND_PASSWORD") or "")
+                if domain_bind_dn and not domain_bind_password.strip() and not existing_bind_password:
+                    return self._send(400, {"message": "填写了域检索账号时需同时填写检索密码"})
+                payload["domainEnabled"] = True
+                payload["domainHost"] = domain_host
+                payload["domainBaseDn"] = domain_base_dn
+                payload["domainSecurity"] = domain_security
+                payload["domainPort"] = domain_port_raw
+                payload["domainBindDn"] = domain_bind_dn
+                payload["domainBindPassword"] = domain_bind_password if domain_bind_password.strip() else existing_bind_password
         else:
             payload["domainEnabled"] = False
         payload["adminUsername"] = admin_username

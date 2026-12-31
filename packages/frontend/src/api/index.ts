@@ -1178,8 +1178,11 @@ export interface TwoFactorPolicy {
   emailEnabled?: boolean;
 }
 
+export type DomainLoginProvider = 'builtin' | 'external';
+
 /** 域登录（AD / LDAP）设置：后台系统设置保存，优先于环境变量配置 */
 export interface DomainLoginSettings {
+  provider: DomainLoginProvider;
   enabled: boolean;
   host: string;
   port: number;
@@ -1194,22 +1197,49 @@ export interface DomainLoginSettings {
   tlsInsecure: boolean;
   timeoutMs: number;
   source: 'database' | 'environment';
+  /** 内置 OpenLDAP 目录服务信息（来自安装时 DOMAIN_BUILTIN_*，密码不回显） */
+  builtin: {
+    configured: boolean;
+    host: string;
+    port: number;
+    baseDn: string;
+    bindDn: string;
+    usersOu: string;
+  };
+  /** 外部 AD/LDAP 域控制器配置快照（切到内置目录时也返回，便于切回时回填） */
+  external: {
+    host: string;
+    port: number;
+    security: 'none' | 'starttls' | 'ldaps';
+    baseDn: string;
+    bindDn: string;
+    bindPasswordConfigured: boolean;
+    tlsInsecure: boolean;
+  };
 }
 
 export interface DomainLoginSettingsPayload {
+  provider: DomainLoginProvider;
   enabled: boolean;
-  host: string;
-  security: 'none' | 'starttls' | 'ldaps';
+  host?: string;
+  security?: 'none' | 'starttls' | 'ldaps';
   port?: number;
-  baseDn: string;
-  bindDn: string;
+  baseDn?: string;
+  bindDn?: string;
   bindPassword?: string;
-  userFilter: string;
-  domain: string;
-  autoProvision: boolean;
-  allowLocal: boolean;
-  tlsInsecure: boolean;
+  userFilter?: string;
+  domain?: string;
+  autoProvision?: boolean;
+  allowLocal?: boolean;
+  tlsInsecure?: boolean;
   timeoutMs?: number;
+}
+
+/** 内置 OpenLDAP 目录用户 */
+export interface BuiltinDirectoryUser {
+  uid: string;
+  displayName: string;
+  email: string;
 }
 
 export interface DomainLoginTestResult {
@@ -1363,6 +1393,29 @@ export const settingsApi = {
     request<DomainLoginSettings>({
       method: 'DELETE',
       url: '/settings/security/domain-login',
+    }),
+  listDomainBuiltinUsers: (keyword?: string) =>
+    request<BuiltinDirectoryUser[]>({
+      method: 'GET',
+      url: '/settings/security/domain-login/builtin-users',
+      params: keyword ? { keyword } : undefined,
+    }),
+  createDomainBuiltinUser: (data: { uid: string; displayName?: string; email?: string; password: string }) =>
+    request<BuiltinDirectoryUser>({
+      method: 'POST',
+      url: '/settings/security/domain-login/builtin-users',
+      data,
+    }),
+  resetDomainBuiltinUserPassword: (uid: string, password: string) =>
+    request<{ success: boolean }>({
+      method: 'PUT',
+      url: `/settings/security/domain-login/builtin-users/${encodeURIComponent(uid)}/password`,
+      data: { password },
+    }),
+  deleteDomainBuiltinUser: (uid: string) =>
+    request<{ success: boolean }>({
+      method: 'DELETE',
+      url: `/settings/security/domain-login/builtin-users/${encodeURIComponent(uid)}`,
     }),
   getTheme: () =>
     request<ThemeSettings>({

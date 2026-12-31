@@ -21,6 +21,8 @@ set -Eeuo pipefail
 ROOT="$(CDPATH= cd -- "$(dirname -- "${BASH_SOURCE[0]}")/.." && pwd)"
 ENV_FILE="$ROOT/.env.production"
 
+PROVIDER=""
+BUILTIN_MODE=0
 HOST=""
 PORT=""
 SECURITY=""
@@ -47,7 +49,9 @@ usage() {
 用法：./scripts/configure-domain-login.sh [选项]
 
   --env-file FILE          环境文件（Docker 部署默认 .env.production；本地部署传 .env）
-  --host HOST              域控制器地址（必填，如 dc01.corp.example.com）
+  --provider MODE          目录来源：external（默认，客户自有 AD/LDAP 域控制器）| builtin（随包内置 OpenLDAP）
+                           使用 builtin 时无需 --host/--bind-password，自动生成随机绑定密码并写入 builtin-ldap profile
+  --host HOST              域控制器地址（external 必填，如 dc01.corp.example.com）
   --port PORT              端口；留空由后端按连接方式取 389 / 636
   --security MODE          none（默认）| starttls | ldaps
   --base-dn DN             目录根（必填，如 dc=corp,dc=example,dc=com）
@@ -88,6 +92,7 @@ warn() { echo "[ServHub][警告] $*" >&2; }
 while [[ $# -gt 0 ]]; do
   case "$1" in
     --env-file) ENV_FILE="${2:-}"; shift 2 ;;
+    --provider) PROVIDER="${2:-}"; shift 2 ;;
     --host) HOST="${2:-}"; shift 2 ;;
     --port) PORT="${2:-}"; shift 2 ;;
     --security) SECURITY="${2:-}"; shift 2 ;;
@@ -180,8 +185,70 @@ if [[ "$DISABLE" -eq 1 ]]; then
     exit 0
   fi
   set_env DOMAIN_LOGIN_ENABLED false
+elif [[ "${PROVIDER:-external}" == "builtin" ]]; then
+  BUILTIN_MODE=1
+  BASE_DN="${BASE_DN:-$(get_env DOMAIN_BUILTIN_BASE_DN)}"
+  BASE_DN="${BASE_DN:-dc=servhub,dc=local}"
+  if [[ -z "$BIND_DN" ]]; then BIND_DN="$(get_env DOMAIN_BUILTIN_BIND_DN)"; fi
+  if [[ -z "$BIND_DN" ]]; then BIND_DN="cn=servhub,${BASE_DN}"; fi
+  EXISTING_BUILTIN_PW="$(get_env DOMAIN_BUILTIN_BIND_PASSWORD)"
+  BUILTIN_PW="${EXISTING_BUILTIN_PW:-$(openssl rand -hex 24)}"
+  USERS_OU="$(get_env DOMAIN_BUILTIN_USERS_OU)"; USERS_OU="${USERS_OU:-ou=users}"
+  if [[ -z "$DOMAIN" ]]; then DOMAIN="$(get_env DOMAIN_LOGIN_DOMAIN)"; fi
+  if [[ -z "$AUTO_PROVISION" ]]; then AUTO_PROVISION="$(get_env DOMAIN_LOGIN_AUTO_PROVISION)"; fi
+  AUTO_PROVISION="${AUTO_PROVISION:-false}"
+  if [[ -z "$ALLOW_LOCAL" ]]; then ALLOW_LOCAL="$(get_env DOMAIN_LOGIN_ALLOW_LOCAL)"; fi
+  ALLOW_LOCAL="${ALLOW_LOCAL:-true}"
+  TIMEOUT="${TIMEOUT:-$(get_env DOMAIN_LDAP_TIMEOUT_MS)}"; TIMEOUT="${TIMEOUT:-8000}"
+  if [[ -n "$TIMEOUT" ]]; then
+    [[ "$TIMEOUT" =~ ^[0-9]+$ ]] && (( TIMEOUT >= 1000 && TIMEOUT <= 60000 )) || die "--timeout 应为 1000-60000 的毫秒数"
+  fi
+  no_newline "Base DN" "$BASE_DN"
+  no_newline "绑定账号 DN" "$BIND_DN"
+  no_newline "默认登录域" "$DOMAIN"
+  if [[ "$DRY_RUN" -eq 1 ]]; then
+    cat <<EOF
+将写入 ${ENV_FILE}（内置 OpenLDAP 目录服务）：
+DOMAIN_LOGIN_ENABLED=true
+DOMAIN_LOGIN_PROVIDER=builtin
+DOMAIN_LDAP_USER_FILTER=(uid={{username}})
+DOMAIN_LDAP_ATTR_USERNAME=uid
+DOMAIN_LDAP_ATTR_DISPLAY_NAME=cn
+DOMAIN_LDAP_ATTR_EMAIL=mail
+DOMAIN_LOGIN_DOMAIN=$DOMAIN
+DOMAIN_LOGIN_AUTO_PROVISION=$AUTO_PROVISION
+DOMAIN_LOGIN_ALLOW_LOCAL=$ALLOW_LOCAL
+DOMAIN_LDAP_TIMEOUT_MS=$TIMEOUT
+DOMAIN_BUILTIN_BASE_DN=$BASE_DN
+DOMAIN_BUILTIN_BIND_DN=$BIND_DN
+DOMAIN_BUILTIN_BIND_PASSWORD=$([ -n "$EXISTING_BUILTIN_PW" ] && echo '（沿用已有密码）' || echo '（将生成随机密码）')
+DOMAIN_BUILTIN_USERS_OU=$USERS_OU
+COMPOSE_PROFILES=builtin-ldap
+EOF
+    exit 0
+  fi
+  set_env DOMAIN_LOGIN_ENABLED true
+  set_env DOMAIN_LOGIN_PROVIDER builtin
+  set_env DOMAIN_LDAP_USER_FILTER "(uid={{username}})"
+  set_env DOMAIN_LDAP_ATTR_USERNAME uid
+  set_env DOMAIN_LDAP_ATTR_DISPLAY_NAME cn
+  set_env DOMAIN_LDAP_ATTR_EMAIL mail
+  set_env DOMAIN_LOGIN_DOMAIN "$DOMAIN"
+  set_env DOMAIN_LOGIN_AUTO_PROVISION "$AUTO_PROVISION"
+  set_env DOMAIN_LOGIN_ALLOW_LOCAL "$ALLOW_LOCAL"
+  set_env DOMAIN_LDAP_TIMEOUT_MS "$TIMEOUT"
+  set_env DOMAIN_BUILTIN_BASE_DN "$BASE_DN"
+  set_env DOMAIN_BUILTIN_BIND_DN "$BIND_DN"
+  set_env DOMAIN_BUILTIN_BIND_PASSWORD "$(quote_secret "$BUILTIN_PW")"
+  set_env DOMAIN_BUILTIN_USERS_OU "$USERS_OU"
+  set_env COMPOSE_PROFILES builtin-ldap
 else
-  [[ -n "$HOST" ]] || die "缺少 --host（域控制器地址）；仅关闭域登录请用 --disable"
+  case "${PROVIDER:-external}" in
+    external|"") ;;
+    *) die "--provider 仅支持 external / builtin" ;;
+  esac
+  [[ -n "$HOST" ]] || die "缺少 --host（域控制器地址）；仅关闭域登录请用 --disable；内置目录请用 --provider builtin"
+  [[ -n "$BASE_DN" ]] || die "缺少 --base-dn（如 dc=corp,dc=example,dc=com）"
   [[ -n "$BASE_DN" ]] || die "缺少 --base-dn（如 dc=corp,dc=example,dc=com）"
   SECURITY="${SECURITY:-none}"
   case "$SECURITY" in none|starttls|ldaps) ;; *) die "--security 仅支持 none / starttls / ldaps" ;; esac
@@ -245,6 +312,8 @@ EOF
   fi
 
   set_env DOMAIN_LOGIN_ENABLED true
+  set_env DOMAIN_LOGIN_PROVIDER external
+  if [[ "$(get_env COMPOSE_PROFILES)" == "builtin-ldap" ]]; then set_env COMPOSE_PROFILES ""; fi
   set_env DOMAIN_LDAP_HOST "$HOST"
   set_env DOMAIN_LDAP_PORT "$PORT"
   set_env DOMAIN_LDAP_SECURITY "$SECURITY"
@@ -263,7 +332,14 @@ EOF
 fi
 
 info "已写入域登录配置：$ENV_FILE"
-if [[ "$DISABLE" -eq 0 ]]; then
+if [[ "$BUILTIN_MODE" -eq 1 ]]; then
+  info "目录来源：内置 OpenLDAP（容器内网 ldap:389）  Base DN：$BASE_DN  默认域：${DOMAIN:-未设置}  自动建号：$AUTO_PROVISION  本地登录：$ALLOW_LOCAL"
+  if [[ -n "$EXISTING_BUILTIN_PW" ]]; then
+    info "绑定账号：${BIND_DN}；绑定密码：沿用已有密码（不显示）"
+  else
+    info "绑定账号：${BIND_DN}；绑定密码：已生成随机密码并写入配置（不显示）"
+  fi
+elif [[ "$DISABLE" -eq 0 ]]; then
   info "域控制器：$HOST:$([ -n "$PORT" ] && echo "$PORT" || ([ "$SECURITY" = "ldaps" ] && echo 636 || echo 389))（${SECURITY}）  默认域：${DOMAIN:-未设置}  自动建号：$AUTO_PROVISION  本地登录：$ALLOW_LOCAL"
   [[ -n "$PASSWORD_FOR_SUMMARY" ]] && info "检索账号：${BIND_DN:-匿名}；检索密码：已保存（不显示）" || info "检索账号：匿名检索"
 fi
@@ -274,8 +350,13 @@ if [[ "$RESTART" -eq 1 ]]; then
     bash "$ROOT/local-deploy/stop.sh" >/dev/null 2>&1 || true
     bash "$ROOT/local-deploy/start.sh"
   elif command -v docker >/dev/null 2>&1; then
-    info "重启后端容器（docker compose up -d backend）…"
-    ( cd "$ROOT" && docker compose --env-file "$ENV_FILE" up -d backend )
+    if [[ "$BUILTIN_MODE" -eq 1 ]]; then
+      info "构建并重启内置目录与后端容器（docker compose up -d --build ldap backend）…"
+      ( cd "$ROOT" && docker compose --env-file "$ENV_FILE" up -d --build ldap backend )
+    else
+      info "重启后端容器（docker compose up -d backend）…"
+      ( cd "$ROOT" && docker compose --env-file "$ENV_FILE" up -d backend )
+    fi
   else
     warn "未找到 docker，未能自动重启；请手动重启后端使配置生效"
   fi

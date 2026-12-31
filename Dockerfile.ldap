@@ -1,0 +1,23 @@
+# 内置 OpenLDAP 目录服务（可选组件，compose profile: builtin-ldap）
+# 仅用于 ServHub 内部目录校验：不对外映射端口，只走 servhub_network 内部网络。
+FROM node:20-alpine
+
+RUN sed -i 's/dl-cdn.alpinelinux.org/mirrors.aliyun.com/g' /etc/apk/repositories \
+    && apk add --no-cache openldap openldap-back-mdb openldap-overlay-memberof ca-certificates tzdata \
+    && mkdir -p /var/lib/openldap/openldap-data /var/run/openldap \
+    && chown -R ldap:ldap /var/lib/openldap /var/run/openldap
+
+COPY docker/ldap-entrypoint.sh /usr/local/bin/ldap-entrypoint.sh
+RUN chmod +x /usr/local/bin/ldap-entrypoint.sh
+
+ENV LDAP_BASE_DN=dc=servhub,dc=local \
+    LDAP_BIND_DN=cn=servhub,dc=servhub,dc=local \
+    LDAP_USERS_OU=ou=users
+
+EXPOSE 389
+VOLUME ["/var/lib/openldap/openldap-data"]
+
+HEALTHCHECK --interval=15s --timeout=4s --start-period=10s --retries=5 \
+    CMD nc -z 127.0.0.1 389 || exit 1
+
+ENTRYPOINT ["/usr/local/bin/ldap-entrypoint.sh"]

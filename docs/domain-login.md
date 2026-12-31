@@ -149,7 +149,7 @@ App 端会提示「当前服务器未启用域登录，请联系管理员在服�
 - `domain-ldap.service.ts`：用 `ldapts` 连接域控制器（服务账号检索 → 用户 DN 二次 Bind），支持 `none` / `starttls` / `ldaps`
 - `auth.service.ts` / `auth.controller.ts`：`POST /api/auth/domain-login`、`GET /api/auth/domain-config`，以及 `DOMAIN_LOGIN_ALLOW_LOCAL=false` 时拒绝 `/api/auth/login`
 
-每台服务器部署时配置自己的 `DOMAIN_*` 即可，不需要改代码。四种配置入口任选其一（安装后也可随时在管理后台「系统设置 → 域登录」里可视化修改，优先级最高）：
+每台服务器部署时配置自己的 `DOMAIN_*` 即可，不需要改代码。目录来源支持两种：**内置 OpenLDAP 目录服务**（随安装包一起部署，开箱即用）或**外部 AD/LDAP 域控制器**（客户自有域控），可在安装向导选择，也可安装后在管理后台「系统设置 → 域登录」随时切换。配置入口任选其一：
 
 ### 4.1 安装向导（新服务器首次部署）
 
@@ -210,7 +210,30 @@ DOMAIN_LDAP_BIND_PASSWORD='***' ./scripts/configure-domain-login.sh --env-file .
 - `--security ldaps` 且不传 `--port` 时后端按 636 连接；`none` / `starttls` 按 389。
 - `--restart` 对 Docker 实例执行 `docker compose --env-file <env> up -d backend`；对 `--env-file .env` 执行 `local-deploy/stop.sh` + `start.sh`。
 
-### 4.4 多台服务器部署注意事项
+### 4.4 内置 OpenLDAP 目录服务（可选，随安装包部署）
+
+没有现成 AD/LDAP 的客户或演示环境，可直接使用随安装包内置的 OpenLDAP（不需要额外服务器）：
+
+- **安装向导**：第 3 步勾选「启用域登录」→「目录来源」选择「内置 OpenLDAP 目录服务」。安装器会自动生成随机绑定密码、写入 `DOMAIN_BUILTIN_*` 并把 `COMPOSE_PROFILES=builtin-ldap` 写入 `.env.production`，compose 会额外构建并启动一个轻量 `ldap` 容器（`servhub-ldap:local`）：
+  - 只接入内部 `servhub_network`（`ldap:389`），**不向宿主机/公网映射端口**；
+  - 数据落盘在 Docker 卷 `ldap_data`（目录数据需纳入备份）；
+  - 默认 Base DN `dc=servhub,dc=local`，绑定账号 `cn=servhub,dc=servhub,dc=local`（随机密码），用户 OU `ou=users`。
+- **系统设置 → 域登录**：目录来源切到「内置 OpenLDAP 目录服务」即可查看内置目录信息、测试连接；页面下方出现「内置目录用户（OpenLDAP）」管理卡片，可**新建用户 / 重置密码 / 删除用户**（账号规则 2-64 位字母开头；密码至少 8 位；LDAP 中以 SSHA 哈希存储）。
+- **切换外部 AD/LDAP**：同一页面把目录来源切回「外部 AD / LDAP 域控制器」，填写客户域控信息保存即可；此前填过的外部域控参数（含检索密码密文）会作为快照保留，再切回内置目录时仍可用。
+- **App 端**：与外部 AD 完全一致，域账号登录走 `/api/auth/domain-login`，无需区分目录来源。
+- **手工配置已有 Docker 部署**（不想重装时）：在 `.env.production` 中设置
+  ```ini
+  DOMAIN_LOGIN_PROVIDER=builtin
+  DOMAIN_BUILTIN_BASE_DN=dc=servhub,dc=local
+  DOMAIN_BUILTIN_BIND_DN=cn=servhub,dc=servhub,dc=local
+  DOMAIN_BUILTIN_BIND_PASSWORD=<至少 24 位随机串>
+  DOMAIN_BUILTIN_USERS_OU=ou=users
+  COMPOSE_PROFILES=builtin-ldap
+  ```
+  然后 `docker compose --project-name servhub --env-file .env.production -f docker-compose.yml up -d --build`，再到「系统设置 → 域登录」选择内置目录并保存启用；也可直接用下方 `scripts/configure-domain-login.sh --provider builtin`。
+- 说明：内置 OpenLDAP 提供 LDAP 简单绑定认证（域登录需要的全部能力），不包含 Windows AD 的组策略、Kerberos 单点登录等；如果客户要求这些能力，请使用外部 AD 域控制器（`provider=external`）。
+
+### 4.5 多台服务器部署注意事项
 
 - **每台服务器各自配置 `DOMAIN_*`**：域控制器地址、Base DN、检索账号可能因客户网络而异；App 不写死域配置，全部由服务器决定。
 - **批量部署示例**（每台机器执行同一脚本，参数来自各自的配置文件）：
@@ -229,12 +252,12 @@ DOMAIN_LDAP_BIND_PASSWORD='***' ./scripts/configure-domain-login.sh --env-file .
 - **App 端**：登录页「服务器 → 修改」填当前服务器地址即可切换不同部署；App 只调用当前服务器地址下的 `/api/auth/domain-login`。
 - **网络**：服务器需能访问域控制器的 389 / 636 端口；容器部署时确认容器网络到域控路由可达。
 
-### 4.5 安装后在后台「系统设置 → 域登录」可视化修改（优先级最高）
+### 4.6 安装后在后台「系统设置 → 域登录」可视化修改（优先级最高）
 
 安装时没开启域登录也没关系：管理员登录管理后台，进入「系统设置 → 域登录」页签即可可视化开启或修改，**保存后立即生效，无需改 `.env.production`、无需重启后端**。
 
 - 配置优先级：**系统设置里保存的配置（Setting 表 `domain.login.config`） > 安装向导 / 环境变量 `DOMAIN_*`**。未在后台保存过时，页面会回显当前环境变量配置，并提示「当前生效的是安装向导 / .env.production 中的环境变量配置」。
-- 页面字段与安装向导一致：启用开关、域控制器地址、连接方式、端口、默认登录域、连接超时、Base DN、检索账号 DN / 检索密码、用户过滤器、自动创建本地账号、保留本地账号密码登录、信任自签 / 过期证书。
+- 页面首项「目录来源」可在**内置 OpenLDAP 目录服务**与**外部 AD / LDAP 域控制器**之间切换；其余字段与安装向导一致：启用开关、域控制器地址、连接方式、端口、默认登录域、连接超时、Base DN、检索账号 DN / 检索密码、用户过滤器、自动创建本地账号、保留本地账号密码登录、信任自签 / 过期证书。内置目录模式下还提供目录用户管理（新建 / 重置密码 / 删除）。
 - 「测试连接」：只校验域控制器连通性与检索账号 Bind + Base DN 基础检索，不需要也不会校验普通用户密码。
 - 检索密码：AES-256-GCM 加密后落库，接口与页面只返回「是否已保存」；留空表示沿用已保存的密码。
 - 「恢复环境变量配置」：清除后台保存的配置，回退到安装向导 / `DOMAIN_*`。
@@ -246,7 +269,7 @@ DOMAIN_LDAP_BIND_PASSWORD='***' ./scripts/configure-domain-login.sh --env-file .
 - App 端 `/api/auth/domain-login` 与 `/api/auth/domain-config` 都读取同一份生效配置；保存/关闭后 App 无需重启即可按新状态登录（`domain-config` 的 `enabled` 随之变化）。
 - 对应文件：后端 `settings/domain-login-settings.dto.ts`、`settings.service.ts`（`getDomainLoginSettings` 等方法）、`auth/domain-ldap.service.ts`（`resolveConfig`、`probeDomainLdap`）；前端 `pages/settings/DomainLoginSettingsPanel.tsx`、「系统设置」页签「域登录」。
 
-### 4.6 验证
+### 4.7 验证
 
 ```bash
 # 1) 配置探测：enabled=true 表示配置已生效

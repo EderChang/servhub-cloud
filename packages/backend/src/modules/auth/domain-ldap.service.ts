@@ -8,6 +8,7 @@ import {
   deserializeDomainLoginConfig,
   normalizeDomainLogin,
   readDomainLdapConfig,
+  resolveEffectiveConfig,
   type DomainIdentity,
   type DomainLdapConfig,
 } from './domain-login.config';
@@ -33,19 +34,20 @@ export class DomainLdapService {
    */
   async resolveConfig(): Promise<DomainLdapConfig> {
     const envCfg = this.getConfig();
-    if (!this.prisma) return envCfg;
+    if (!this.prisma) return resolveEffectiveConfig(envCfg);
     try {
       const row = await this.prisma.setting.findFirst({
         where: { key: DOMAIN_LOGIN_SETTING_KEY },
         select: { value: true },
       });
-      if (!row?.value) return envCfg;
-      return deserializeDomainLoginConfig(row.value, envCfg) ?? envCfg;
+      if (!row?.value) return resolveEffectiveConfig(envCfg);
+      const stored = deserializeDomainLoginConfig(row.value, envCfg) ?? envCfg;
+      return resolveEffectiveConfig(stored);
     } catch (err) {
       this.logger.warn(
         `读取系统设置中的域登录配置失败，回退到环境变量配置：${err instanceof Error ? err.message : String(err)}`,
       );
-      return envCfg;
+      return resolveEffectiveConfig(envCfg);
     }
   }
 
@@ -137,7 +139,7 @@ export class DomainLdapService {
     return {
       username,
       domain: normalized.domain,
-      displayName: this.readAttr(entry, cfg.attrDisplayName) || username,
+      displayName: this.readAttr(entry, cfg.attrDisplayName) || this.readAttr(entry, 'cn') || username,
       email: this.readAttr(entry, cfg.attrEmail),
     };
   }

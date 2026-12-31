@@ -14,7 +14,11 @@ import { decryptSecret, encryptSecret } from '../../common/security/secret-crypt
 
 export type DomainLdapSecurity = 'none' | 'starttls' | 'ldaps';
 
+/** 目录来源：external = 客户自有 AD/LDAP 域控制器；builtin = 随安装包内置的 OpenLDAP 目录服务 */
+export type DomainLoginProvider = 'builtin' | 'external';
+
 export interface DomainLdapConfig {
+  provider: DomainLoginProvider;
   enabled: boolean;
   host: string;
   port: number;
@@ -51,13 +55,17 @@ function envBool(value: string | undefined, fallback: boolean): boolean {
 }
 
 export function readDomainLdapConfig(env: NodeJS.ProcessEnv = process.env): DomainLdapConfig {
+  const provider: DomainLoginProvider =
+    (env.DOMAIN_LOGIN_PROVIDER ?? '').trim().toLowerCase() === 'builtin' ? 'builtin' : 'external';
   const securityRaw = (env.DOMAIN_LDAP_SECURITY ?? '').trim().toLowerCase();
   const security: DomainLdapSecurity =
     securityRaw === 'starttls' || securityRaw === 'ldaps' ? securityRaw : 'none';
   const portRaw = Number.parseInt(env.DOMAIN_LDAP_PORT ?? '', 10);
   const port = Number.isFinite(portRaw) && portRaw > 0 ? portRaw : security === 'ldaps' ? 636 : 389;
   const timeoutRaw = Number.parseInt(env.DOMAIN_LDAP_TIMEOUT_MS ?? '', 10);
+  const builtin = provider === 'builtin';
   return {
+    provider,
     enabled: envBool(env.DOMAIN_LOGIN_ENABLED, false),
     host: (env.DOMAIN_LDAP_HOST ?? '').trim(),
     port,
@@ -65,9 +73,11 @@ export function readDomainLdapConfig(env: NodeJS.ProcessEnv = process.env): Doma
     baseDn: (env.DOMAIN_LDAP_BASE_DN ?? '').trim(),
     bindDn: (env.DOMAIN_LDAP_BIND_DN ?? '').trim(),
     bindPassword: env.DOMAIN_LDAP_BIND_PASSWORD ?? '',
-    userFilter: (env.DOMAIN_LDAP_USER_FILTER ?? '').trim() || '(sAMAccountName={{username}})',
-    attrUsername: (env.DOMAIN_LDAP_ATTR_USERNAME ?? '').trim() || 'sAMAccountName',
-    attrDisplayName: (env.DOMAIN_LDAP_ATTR_DISPLAY_NAME ?? '').trim() || 'displayName',
+    userFilter:
+      (env.DOMAIN_LDAP_USER_FILTER ?? '').trim() ||
+      (builtin ? '(uid={{username}})' : '(sAMAccountName={{username}})'),
+    attrUsername: (env.DOMAIN_LDAP_ATTR_USERNAME ?? '').trim() || (builtin ? 'uid' : 'sAMAccountName'),
+    attrDisplayName: (env.DOMAIN_LDAP_ATTR_DISPLAY_NAME ?? '').trim() || (builtin ? 'cn' : 'displayName'),
     attrEmail: (env.DOMAIN_LDAP_ATTR_EMAIL ?? '').trim() || 'mail',
     defaultDomain: (env.DOMAIN_LOGIN_DOMAIN ?? '').trim(),
     autoProvision: envBool(env.DOMAIN_LOGIN_AUTO_PROVISION, false),
@@ -190,10 +200,90 @@ export const DOMAIN_LOGIN_SETTING_KEY = 'domain.login.config';
 
 export type DomainLoginConfigSource = 'database' | 'environment';
 
+/** 内置 OpenLDAP 目录服务的运行时信息（来自安装/部署时的 DOMAIN_BUILTIN_*，不含密码） */
+export interface DomainBuiltinConfig {
+  host: string;
+  port: number;
+  baseDn: string;
+  bindDn: string;
+  bindPassword: string;
+  usersOu: string;
+}
+
 /** 管理界面读取的视图：不返回密码明文，只告知是否已保存 */
 export interface DomainLoginSettingsView extends Omit<DomainLdapConfig, 'bindPassword'> {
   bindPasswordConfigured: boolean;
   source: DomainLoginConfigSource;
+  /** 内置目录服务是否可用与连接信息（密码不回显） */
+  builtin: {
+    configured: boolean;
+    host: string;
+    port: number;
+    baseDn: string;
+    bindDn: string;
+    usersOu: string;
+  };
+  /** 客户自有 AD/LDAP 的外部配置快照（切到内置目录时也返回，便于界面切回时回填） */
+  external: {
+    host: string;
+    port: number;
+    security: DomainLdapSecurity;
+    baseDn: string;
+    bindDn: string;
+    bindPasswordConfigured: boolean;
+    tlsInsecure: boolean;
+  };
+}
+
+export function readDomainBuiltinConfig(env: NodeJS.ProcessEnv = process.env): DomainBuiltinConfig {
+  const baseDn = (env.DOMAIN_BUILTIN_BASE_DN ?? '').trim() || 'dc=servhub,dc=local';
+  const portRaw = Number.parseInt(env.DOMAIN_BUILTIN_PORT ?? '', 10);
+  return {
+    host: (env.DOMAIN_BUILTIN_HOST ?? '').trim() || 'ldap',
+    port: Number.isFinite(portRaw) && portRaw > 0 ? portRaw : 389,
+    baseDn,
+    bindDn: (env.DOMAIN_BUILTIN_BIND_DN ?? '').trim() || `cn=servhub,${baseDn}`,
+    bindPassword: env.DOMAIN_BUILTIN_BIND_PASSWORD ?? '',
+    usersOu: (env.DOMAIN_BUILTIN_USERS_OU ?? '').trim() || 'ou=users',
+  };
+}
+
+export function isBuiltinDirConfigured(env: NodeJS.ProcessEnv = process.env): boolean {
+  const cfg = readDomainBuiltinConfig(env);
+  return Boolean(cfg.bindPassword && cfg.baseDn);
+}
+
+/**
+ * 内置目录生效配置：连接信息强制取 DOMAIN_BUILTIN_*（随安装包初始化的目录服务），
+ * 其余登录策略（启用开关、自动建号、保留本地登录、默认域、超时、自定义过滤器）沿用保存值。
+ */
+export function applyBuiltinOverlay(cfg: DomainLdapConfig, env: NodeJS.ProcessEnv = process.env): DomainLdapConfig {
+  const builtin = readDomainBuiltinConfig(env);
+  const savedFilter = String(cfg.userFilter ?? '').trim();
+  const userFilter =
+    !savedFilter || savedFilter === '(sAMAccountName={{username}})' || savedFilter === '(uid={{username}})'
+      ? '(uid={{username}})'
+      : savedFilter;
+  return {
+    ...cfg,
+    provider: 'builtin',
+    host: builtin.host,
+    port: builtin.port,
+    security: 'none',
+    baseDn: builtin.baseDn,
+    bindDn: builtin.bindDn,
+    bindPassword: builtin.bindPassword,
+    tlsInsecure: false,
+    userFilter,
+    attrUsername: 'uid',
+    attrDisplayName: 'cn',
+    attrEmail: 'mail',
+  };
+}
+
+/** 根据 provider 解析最终生效配置（内置目录时覆盖为内置连接信息） */
+export function resolveEffectiveConfig(cfg: DomainLdapConfig, env: NodeJS.ProcessEnv = process.env): DomainLdapConfig {
+  return cfg.provider === 'builtin' ? applyBuiltinOverlay(cfg, env) : cfg;
 }
 
 /**
@@ -222,7 +312,10 @@ export function normalizeDomainLdapConfig(
       : base.timeoutMs > 0
         ? base.timeoutMs
         : 8000;
+  const provider: DomainLoginProvider = input.provider === 'builtin' ? 'builtin' : 'external';
+  const builtin = provider === 'builtin';
   return {
+    provider,
     enabled: input.enabled === true,
     host: String(input.host ?? '').trim(),
     port,
@@ -230,9 +323,11 @@ export function normalizeDomainLdapConfig(
     baseDn: String(input.baseDn ?? '').trim(),
     bindDn: String(input.bindDn ?? '').trim(),
     bindPassword: String(input.bindPassword ?? ''),
-    userFilter: String(input.userFilter ?? '').trim() || '(sAMAccountName={{username}})',
-    attrUsername: String(input.attrUsername ?? '').trim() || 'sAMAccountName',
-    attrDisplayName: String(input.attrDisplayName ?? '').trim() || 'displayName',
+    userFilter:
+      String(input.userFilter ?? '').trim() ||
+      (builtin ? '(uid={{username}})' : '(sAMAccountName={{username}})'),
+    attrUsername: String(input.attrUsername ?? '').trim() || (builtin ? 'uid' : 'sAMAccountName'),
+    attrDisplayName: String(input.attrDisplayName ?? '').trim() || (builtin ? 'cn' : 'displayName'),
     attrEmail: String(input.attrEmail ?? '').trim() || 'mail',
     defaultDomain: String(input.defaultDomain ?? '').trim(),
     autoProvision: input.autoProvision === true,

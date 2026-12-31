@@ -8,6 +8,7 @@ import {
   Param,
   Body,
   Post,
+  Query,
   Res,
   UploadedFile,
   UseInterceptors,
@@ -18,6 +19,8 @@ import { ApiTags, ApiBearerAuth, ApiOperation } from '@nestjs/swagger';
 import { SettingsService } from './settings.service';
 import {
   DomainLoginSettingsDto,
+  BuiltinDirectoryUserDto,
+  BuiltinDirectoryPasswordDto,
   NavigationSettingsDto,
   SessionSecuritySettingsDto,
   TwoFactorPolicyDto,
@@ -189,6 +192,34 @@ export class SettingsController {
   @RequirePermissions({ entity: 'Setting', action: 'update' })
   resetDomainLoginSettings() {
     return this.settingsService.resetDomainLoginSettings();
+  }
+
+  @Get('security/domain-login/builtin-users')
+  @ApiOperation({ summary: '列出内置目录（OpenLDAP）用户' })
+  @RequirePermissions({ entity: 'Setting', action: 'read' })
+  listDomainBuiltinUsers(@Query('keyword') keyword?: string) {
+    return this.settingsService.listDomainBuiltinUsers(keyword);
+  }
+
+  @Post('security/domain-login/builtin-users')
+  @ApiOperation({ summary: '在内置目录（OpenLDAP）中新建用户' })
+  @RequirePermissions({ entity: 'Setting', action: 'update' })
+  createDomainBuiltinUser(@Body() dto: BuiltinDirectoryUserDto) {
+    return this.settingsService.createDomainBuiltinUser(dto);
+  }
+
+  @Put('security/domain-login/builtin-users/:uid/password')
+  @ApiOperation({ summary: '重置内置目录用户密码' })
+  @RequirePermissions({ entity: 'Setting', action: 'update' })
+  resetDomainBuiltinUserPassword(@Param('uid') uid: string, @Body() dto: BuiltinDirectoryPasswordDto) {
+    return this.settingsService.resetDomainBuiltinUserPassword(uid, dto);
+  }
+
+  @Delete('security/domain-login/builtin-users/:uid')
+  @ApiOperation({ summary: '删除内置目录用户' })
+  @RequirePermissions({ entity: 'Setting', action: 'update' })
+  deleteDomainBuiltinUser(@Param('uid') uid: string) {
+    return this.settingsService.deleteDomainBuiltinUser(uid);
   }
 
   @Get(':key')

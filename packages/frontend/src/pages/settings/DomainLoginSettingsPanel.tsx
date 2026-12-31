@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useCallback, useEffect, useState } from 'react';
 import {
   Alert,
   Button,
@@ -6,17 +6,28 @@ import {
   Form,
   Input,
   InputNumber,
+  Modal,
   Popconfirm,
   Select,
   Space,
   Spin,
   Switch,
+  Table,
   Typography,
   message,
 } from 'antd';
-import { ApiOutlined, ReloadOutlined, SaveOutlined } from '@ant-design/icons';
+import {
+  ApiOutlined,
+  DeleteOutlined,
+  KeyOutlined,
+  ReloadOutlined,
+  SaveOutlined,
+  UserAddOutlined,
+} from '@ant-design/icons';
 import {
   settingsApi,
+  type BuiltinDirectoryUser,
+  type DomainLoginProvider,
   type DomainLoginSettings,
   type DomainLoginSettingsPayload,
   type DomainLoginTestResult,
@@ -25,7 +36,11 @@ import HelpTip from '../../components/HelpTip';
 
 const { Text, Title } = Typography;
 
+const DEFAULT_FILTER_AD = '(sAMAccountName={{username}})';
+const DEFAULT_FILTER_BUILTIN = '(uid={{username}})';
+
 interface FormValues {
+  provider: DomainLoginProvider;
   enabled: boolean;
   host: string;
   security: 'none' | 'starttls' | 'ldaps';
@@ -33,17 +48,16 @@ interface FormValues {
   baseDn: string;
   bindDn: string;
   bindPassword?: string;
-  userFilter: string;
+  tlsInsecure: boolean;
   defaultDomain: string;
+  userFilter: string;
   autoProvision: boolean;
   allowLocal: boolean;
-  tlsInsecure: boolean;
   timeoutMs?: number | null;
 }
 
-const DEFAULT_FILTER = '(sAMAccountName={{username}})';
-
 const DEFAULTS: FormValues = {
+  provider: 'external',
   enabled: false,
   host: '',
   security: 'none',
@@ -51,50 +65,281 @@ const DEFAULTS: FormValues = {
   baseDn: '',
   bindDn: '',
   bindPassword: '',
-  userFilter: '',
+  tlsInsecure: false,
   defaultDomain: '',
+  userFilter: '',
   autoProvision: false,
   allowLocal: true,
-  tlsInsecure: false,
   timeoutMs: 8000,
 };
 
+function isDefaultFilter(value?: string): boolean {
+  const f = String(value ?? '').trim();
+  return !f || f === DEFAULT_FILTER_AD || f === DEFAULT_FILTER_BUILTIN;
+}
+
 function toFormValues(s: DomainLoginSettings): FormValues {
+  const external = s.external;
   return {
+    provider: s.provider || 'external',
     enabled: !!s.enabled,
-    host: s.host || '',
-    security: s.security || 'none',
-    port: s.port || undefined,
-    baseDn: s.baseDn || '',
-    bindDn: s.bindDn || '',
+    host: external?.host || '',
+    security: external?.security || 'none',
+    port: external?.port || undefined,
+    baseDn: external?.baseDn || '',
+    bindDn: external?.bindDn || '',
     bindPassword: '',
-    // 默认过滤器留空，由输入框 placeholder 提示；自定义过滤器才回填
-    userFilter: !s.userFilter || s.userFilter === DEFAULT_FILTER ? '' : s.userFilter,
+    tlsInsecure: !!external?.tlsInsecure,
     defaultDomain: s.defaultDomain || '',
+    userFilter: isDefaultFilter(s.userFilter) ? '' : s.userFilter,
     autoProvision: !!s.autoProvision,
     allowLocal: s.allowLocal !== false,
-    tlsInsecure: !!s.tlsInsecure,
     timeoutMs: s.timeoutMs || 8000,
   };
 }
 
 function toPayload(v: FormValues): DomainLoginSettingsPayload {
-  return {
+  const common: DomainLoginSettingsPayload = {
+    provider: v.provider,
     enabled: !!v.enabled,
+    userFilter: (v.userFilter || '').trim(),
+    domain: (v.defaultDomain || '').trim(),
+    autoProvision: !!v.autoProvision,
+    allowLocal: v.allowLocal !== false,
+    timeoutMs: v.timeoutMs || undefined,
+  };
+  if (v.provider === 'builtin') return common;
+  return {
+    ...common,
     host: (v.host || '').trim(),
     security: v.security || 'none',
     port: v.port || undefined,
     baseDn: (v.baseDn || '').trim(),
     bindDn: (v.bindDn || '').trim(),
     bindPassword: v.bindPassword || undefined,
-    userFilter: (v.userFilter || '').trim(),
-    domain: (v.defaultDomain || '').trim(),
-    autoProvision: !!v.autoProvision,
-    allowLocal: v.allowLocal !== false,
     tlsInsecure: !!v.tlsInsecure,
-    timeoutMs: v.timeoutMs || undefined,
   };
 }
+
+/* ────────────────────────── 内置目录用户管理 ────────────────────────── */
+
+function BuiltinDirectoryUsersCard() {
+  const [users, setUsers] = useState<BuiltinDirectoryUser[]>([]);
+  const [loading, setLoading] = useState(false);
+  const [keyword, setKeyword] = useState('');
+  const [createOpen, setCreateOpen] = useState(false);
+  const [creating, setCreating] = useState(false);
+  const [resetTarget, setResetTarget] = useState<BuiltinDirectoryUser | null>(null);
+  const [resetting, setResetting] = useState(false);
+  const [createForm] = Form.useForm<{ uid: string; displayName?: string; email?: string; password: string }>();
+  const [resetForm] = Form.useForm<{ password: string }>();
+
+  const load = useCallback(async (kw?: string) => {
+    setLoading(true);
+    try {
+      const list = await settingsApi.listDomainBuiltinUsers(kw);
+      setUsers(Array.isArray(list) ? list : []);
+    } catch (error) {
+      message.error(error instanceof Error ? error.message : '内置目录用户加载失败');
+    } finally {
+      setLoading(false);
+    }
+  }, []);
+
+  useEffect(() => {
+    void load('');
+  }, [load]);
+
+  const handleCreate = async () => {
+    const values = await createForm.validateFields();
+    setCreating(true);
+    try {
+      await settingsApi.createDomainBuiltinUser({
+        uid: values.uid.trim(),
+        displayName: values.displayName?.trim() || undefined,
+        email: values.email?.trim() || undefined,
+        password: values.password,
+      });
+      message.success(`已在内部目录中创建用户 ${values.uid.trim()}`);
+      setCreateOpen(false);
+      createForm.resetFields();
+      await load(keyword);
+    } catch (error) {
+      message.error(error instanceof Error ? error.message : '创建用户失败');
+    } finally {
+      setCreating(false);
+    }
+  };
+
+  const handleReset = async () => {
+    if (!resetTarget) return;
+    const values = await resetForm.validateFields();
+    setResetting(true);
+    try {
+      await settingsApi.resetDomainBuiltinUserPassword(resetTarget.uid, values.password);
+      message.success(`已重置 ${resetTarget.uid} 的密码`);
+      setResetTarget(null);
+      resetForm.resetFields();
+    } catch (error) {
+      message.error(error instanceof Error ? error.message : '重置密码失败');
+    } finally {
+      setResetting(false);
+    }
+  };
+
+  const handleDelete = async (uid: string) => {
+    try {
+      await settingsApi.deleteDomainBuiltinUser(uid);
+      message.success(`已删除用户 ${uid}`);
+      await load(keyword);
+    } catch (error) {
+      message.error(error instanceof Error ? error.message : '删除用户失败');
+    }
+  };
+
+  return (
+    <Card
+      size="small"
+      title="内置目录用户（OpenLDAP）"
+      style={{ marginBottom: 16 }}
+      extra={
+        <Button type="primary" size="small" icon={<UserAddOutlined />} onClick={() => setCreateOpen(true)}>
+          新建用户
+        </Button>
+      }
+    >
+      <Space style={{ marginBottom: 12 }} wrap>
+        <Input.Search
+          placeholder="按账号 / 姓名 / 邮箱搜索"
+          allowClear
+          style={{ width: 280 }}
+          onSearch={(value) => {
+            setKeyword(value);
+            void load(value);
+          }}
+        />
+        <Button icon={<ReloadOutlined />} onClick={() => void load(keyword)} loading={loading}>
+          刷新
+        </Button>
+      </Space>
+      <Table<BuiltinDirectoryUser>
+        size="small"
+        rowKey="uid"
+        loading={loading}
+        dataSource={users}
+        pagination={{ pageSize: 8, hideOnSinglePage: true }}
+        locale={{ emptyText: '暂无目录用户，点击右上角「新建用户」添加' }}
+        columns={[
+          { title: '账号', dataIndex: 'uid', width: 140 },
+          { title: '姓名', dataIndex: 'displayName', width: 140, render: (v) => v || '—' },
+          { title: '邮箱', dataIndex: 'email', render: (v) => v || '—' },
+          {
+            title: '操作',
+            width: 180,
+            render: (_, record) => (
+              <Space size={4}>
+                <Button
+                  type="link"
+                  size="small"
+                  icon={<KeyOutlined />}
+                  onClick={() => {
+                    resetForm.resetFields();
+                    setResetTarget(record);
+                  }}
+                >
+                  重置密码
+                </Button>
+                <Popconfirm
+                  title={`删除目录用户 ${record.uid}？`}
+                  description="删除后该账号将无法再用域登录方式登录 App；ServHub 中对应的账号不会被自动删除。"
+                  okText="删除"
+                  cancelText="取消"
+                  onConfirm={() => handleDelete(record.uid)}
+                >
+                  <Button type="link" size="small" danger icon={<DeleteOutlined />}>
+                    删除
+                  </Button>
+                </Popconfirm>
+              </Space>
+            ),
+          },
+        ]}
+      />
+      <Text type="secondary">
+        这里维护的是内置 OpenLDAP 目录里的账号，用户用这些账号在 App 登录页（服务器地址指向本服务器）登录；首次登录时若开启「自动创建本地账号」会自动开通 ServHub 账号。
+      </Text>
+
+      <Modal
+        title="新建目录用户"
+        open={createOpen}
+        onCancel={() => setCreateOpen(false)}
+        onOk={() => void handleCreate()}
+        confirmLoading={creating}
+        okText="创建"
+        cancelText="取消"
+        destroyOnClose
+      >
+        <Form form={createForm} layout="vertical" preserve={false}>
+          <Form.Item
+            name="uid"
+            label="登录账号"
+            rules={[
+              { required: true, message: '请输入登录账号' },
+              {
+                pattern: /^[A-Za-z][A-Za-z0-9._-]{1,63}$/,
+                message: '2-64 位，字母开头，可含字母、数字、点、下划线、短横线',
+              },
+            ]}
+          >
+            <Input placeholder="如 zhangsan" autoComplete="off" />
+          </Form.Item>
+          <Form.Item name="displayName" label="姓名">
+            <Input placeholder="如 张三" autoComplete="off" />
+          </Form.Item>
+          <Form.Item name="email" label="邮箱" rules={[{ type: 'email', message: '邮箱格式不正确' }]}>
+            <Input placeholder="如 zhangsan@example.com" autoComplete="off" />
+          </Form.Item>
+          <Form.Item
+            name="password"
+            label="初始密码"
+            rules={[
+              { required: true, message: '请输入初始密码' },
+              { min: 8, message: '密码至少 8 位' },
+            ]}
+          >
+            <Input.Password placeholder="至少 8 位" autoComplete="new-password" />
+          </Form.Item>
+        </Form>
+      </Modal>
+
+      <Modal
+        title={resetTarget ? `重置 ${resetTarget.uid} 的密码` : '重置密码'}
+        open={!!resetTarget}
+        onCancel={() => setResetTarget(null)}
+        onOk={() => void handleReset()}
+        confirmLoading={resetting}
+        okText="重置"
+        cancelText="取消"
+        destroyOnClose
+      >
+        <Form form={resetForm} layout="vertical" preserve={false}>
+          <Form.Item
+            name="password"
+            label="新密码"
+            rules={[
+              { required: true, message: '请输入新密码' },
+              { min: 8, message: '密码至少 8 位' },
+            ]}
+          >
+            <Input.Password placeholder="至少 8 位" autoComplete="new-password" />
+          </Form.Item>
+        </Form>
+      </Modal>
+    </Card>
+  );
+}
+
+/* ────────────────────────── 域登录设置主面板 ────────────────────────── */
 
 export default function DomainLoginSettingsPanel() {
   const [form] = Form.useForm<FormValues>();
@@ -103,14 +348,21 @@ export default function DomainLoginSettingsPanel() {
   const [testing, setTesting] = useState(false);
   const [resetting, setResetting] = useState(false);
   const [source, setSource] = useState<'database' | 'environment'>('environment');
-  const [passwordConfigured, setPasswordConfigured] = useState(false);
+  const [builtinConfigured, setBuiltinConfigured] = useState(false);
+  const [builtinInfo, setBuiltinInfo] = useState<DomainLoginSettings['builtin'] | null>(null);
+  const [externalPasswordConfigured, setExternalPasswordConfigured] = useState(false);
+  const [activePasswordConfigured, setActivePasswordConfigured] = useState(false);
   const [testResult, setTestResult] = useState<DomainLoginTestResult | null>(null);
+  const provider = Form.useWatch('provider', form) || 'external';
   const enabled = Form.useWatch('enabled', form);
 
   const applySettings = (s: DomainLoginSettings) => {
     form.setFieldsValue(toFormValues(s));
     setSource(s.source);
-    setPasswordConfigured(!!s.bindPasswordConfigured);
+    setBuiltinConfigured(!!s.builtin?.configured);
+    setBuiltinInfo(s.builtin || null);
+    setExternalPasswordConfigured(!!s.external?.bindPasswordConfigured);
+    setActivePasswordConfigured(!!s.bindPasswordConfigured);
   };
 
   useEffect(() => {
@@ -128,17 +380,24 @@ export default function DomainLoginSettingsPanel() {
     const values = await form.validateFields();
     const payload = toPayload(values);
     if (payload.enabled) {
-      if (!payload.host) {
-        message.error('启用域登录时必须填写域控制器地址');
-        return null;
-      }
-      if (!payload.baseDn) {
-        message.error('启用域登录时必须填写 Base DN（如 dc=corp,dc=example,dc=com）');
-        return null;
-      }
-      if (payload.bindDn && !payload.bindPassword && !passwordConfigured) {
-        message.error('填写了检索账号 DN 时必须填写检索密码；匿名检索请清空检索账号 DN');
-        return null;
+      if (payload.provider === 'builtin') {
+        if (!builtinConfigured) {
+          message.error('当前服务器未安装内置 OpenLDAP 目录服务（安装时未选择内置目录），请改用外部 AD/LDAP 域控制器');
+          return null;
+        }
+      } else {
+        if (!payload.host) {
+          message.error('启用域登录时必须填写域控制器地址');
+          return null;
+        }
+        if (!payload.baseDn) {
+          message.error('启用域登录时必须填写 Base DN（如 dc=corp,dc=example,dc=com）');
+          return null;
+        }
+        if (payload.bindDn && !payload.bindPassword && !externalPasswordConfigured) {
+          message.error('填写了检索账号 DN 时必须填写检索密码；匿名检索请清空检索账号 DN');
+          return null;
+        }
       }
     }
     return payload;
@@ -192,12 +451,15 @@ export default function DomainLoginSettingsPanel() {
     }
   };
 
+  const isBuiltin = provider === 'builtin';
+  const passwordConfigured = isBuiltin ? activePasswordConfigured : externalPasswordConfigured;
+
   return (
-    <div style={{ maxWidth: 760 }}>
+    <div style={{ maxWidth: 820 }}>
       <div style={{ marginBottom: 16 }}>
         <Title level={5} style={{ margin: 0, display: 'inline-flex', alignItems: 'center' }}>
           域登录（AD / LDAP）
-          <HelpTip title="安装时未开启域登录也可以在这里开启。保存后立即生效，并优先于安装向导 / .env.production 中的 DOMAIN_* 配置；App 登录页使用域账号登录时由本服务器校验。" />
+          <HelpTip title="可选「内置 OpenLDAP 目录服务」（随服务器安装，开箱即用）或「外部 AD/LDAP 域控制器」（客户自有域控）。保存后立即生效，并优先于安装向导 / .env.production 中的 DOMAIN_* 配置。" />
         </Title>
       </div>
 
@@ -234,106 +496,160 @@ export default function DomainLoginSettingsPanel() {
         />
 
         <Form form={form} layout="vertical" initialValues={DEFAULTS}>
-          <Card size="small" title="启用状态" style={{ marginBottom: 16 }}>
+          <Card size="small" title="目录来源与启用状态" style={{ marginBottom: 16 }}>
+            <Form.Item
+              name="provider"
+              label="目录来源"
+              extra="内置 OpenLDAP 由安装包随服务器一起部署（仅内部容器网络 389）；客户已有 AD/LDAP 域控制器时选择外部域控制器。保存后立即生效，可随时切换。"
+            >
+              <Select
+                options={[
+                  { value: 'external', label: '外部 AD / LDAP 域控制器（客户自有域控）' },
+                  {
+                    value: 'builtin',
+                    label: builtinConfigured
+                      ? '内置 OpenLDAP 目录服务（随服务器安装，推荐）'
+                      : '内置 OpenLDAP 目录服务（当前服务器未安装，安装时需选择内置目录）',
+                    disabled: !builtinConfigured,
+                  },
+                ]}
+              />
+            </Form.Item>
             <Form.Item
               name="enabled"
               label="启用域登录"
               valuePropName="checked"
-              extra="关闭时 App 只能使用本地账号登录（若服务器保留了本地登录）；启用后 App 可用企业域账号登录。"
+              extra="关闭时 App 只能使用本地账号登录（若服务器保留了本地登录）；启用后 App 可用目录账号登录。"
               style={{ marginBottom: 0 }}
             >
               <Switch checkedChildren="启用" unCheckedChildren="关闭" />
             </Form.Item>
           </Card>
 
-          <Card size="small" title="域控制器连接" style={{ marginBottom: 16 }}>
-            <Form.Item
-              name="host"
-              label="域控制器地址"
-              rules={enabled ? [{ required: true, message: '启用域登录时必须填写域控制器地址' }] : undefined}
-            >
-              <Input placeholder="如 dc01.corp.example.com" autoComplete="off" />
-            </Form.Item>
-            <Space size={16} wrap style={{ display: 'flex' }}>
-              <Form.Item name="security" label="连接方式" style={{ minWidth: 240 }}>
-                <Select
-                  options={[
-                    { value: 'none', label: 'none（明文，默认 389）' },
-                    { value: 'starttls', label: 'starttls（389 升级 TLS）' },
-                    { value: 'ldaps', label: 'ldaps（636 直接 TLS）' },
-                  ]}
-                  onChange={(value: 'none' | 'starttls' | 'ldaps') => {
-                    // 切换连接方式时，如果端口还是默认值（389/636）则自动跟着切换；自定义端口保持不动
-                    const port = form.getFieldValue('port');
-                    if (value === 'ldaps' && (port === 389 || port === undefined || port === null)) {
-                      form.setFieldValue('port', 636);
-                    } else if (value !== 'ldaps' && port === 636) {
-                      form.setFieldValue('port', 389);
-                    }
-                  }}
+          {isBuiltin && builtinInfo && (
+            <Card size="small" title="内置 OpenLDAP 目录服务" style={{ marginBottom: 16 }}>
+              <Alert
+                type="success"
+                showIcon
+                style={{ marginBottom: 12 }}
+                message="内置目录已就绪"
+                description={`容器内网地址 ${builtinInfo.host}:${builtinInfo.port}，Base DN：${builtinInfo.baseDn}，绑定账号：${builtinInfo.bindDn}，用户 OU：${builtinInfo.usersOu}。连接参数由部署配置提供，无需手工填写。`}
+              />
+              <Form.Item
+                name="userFilter"
+                label="用户过滤器"
+                extra="内置目录默认 (uid={{username}})；留空使用默认值，一般无需修改"
+                style={{ marginBottom: 0 }}
+              >
+                <Input placeholder={`默认 ${DEFAULT_FILTER_BUILTIN}`} autoComplete="off" />
+              </Form.Item>
+            </Card>
+          )}
+
+          {isBuiltin && builtinConfigured && <BuiltinDirectoryUsersCard />}
+
+          {!isBuiltin && (
+            <Card size="small" title="外部域控制器连接" style={{ marginBottom: 16 }}>
+              <Form.Item
+                name="host"
+                label="域控制器地址"
+                rules={enabled && !isBuiltin ? [{ required: true, message: '启用域登录时必须填写域控制器地址' }] : undefined}
+              >
+                <Input placeholder="如 dc01.corp.example.com" autoComplete="off" />
+              </Form.Item>
+              <Space size={16} wrap style={{ display: 'flex' }}>
+                <Form.Item name="security" label="连接方式" style={{ minWidth: 240 }}>
+                  <Select
+                    options={[
+                      { value: 'none', label: 'none（明文，默认 389）' },
+                      { value: 'starttls', label: 'starttls（389 升级 TLS）' },
+                      { value: 'ldaps', label: 'ldaps（636 直接 TLS）' },
+                    ]}
+                    onChange={(value: 'none' | 'starttls' | 'ldaps') => {
+                      // 切换连接方式时，如果端口还是默认值（389/636）则自动跟着切换；自定义端口保持不动
+                      const port = form.getFieldValue('port');
+                      if (value === 'ldaps' && (port === 389 || port === undefined || port === null)) {
+                        form.setFieldValue('port', 636);
+                      } else if (value !== 'ldaps' && port === 636) {
+                        form.setFieldValue('port', 389);
+                      }
+                    }}
+                  />
+                </Form.Item>
+                <Form.Item name="port" label="域控制器端口" extra="留空按连接方式自动取 389 / 636">
+                  <InputNumber min={1} max={65535} placeholder="自动" style={{ width: 180 }} />
+                </Form.Item>
+                <Form.Item name="timeoutMs" label="连接超时" extra="默认 8000 毫秒">
+                  <InputNumber min={1000} max={60000} step={500} addonAfter="毫秒" style={{ width: 200 }} />
+                </Form.Item>
+              </Space>
+              <Form.Item
+                name="baseDn"
+                label="Base DN"
+                extra="域目录的根节点；AD 通常为 dc=公司,dc=域名 形式"
+                rules={enabled && !isBuiltin ? [{ required: true, message: '启用域登录时必须填写 Base DN' }] : undefined}
+              >
+                <Input placeholder="如 dc=corp,dc=example,dc=com" autoComplete="off" />
+              </Form.Item>
+              <Form.Item
+                name="bindDn"
+                label="检索账号 DN"
+                extra="只读权限即可；留空则匿名检索（部分域控不允许匿名检索，需填写服务账号）"
+              >
+                <Input
+                  placeholder="如 cn=svc_servhub,ou=Services,dc=corp,dc=example,dc=com"
+                  autoComplete="off"
                 />
               </Form.Item>
-              <Form.Item name="port" label="域控制器端口" extra="留空按连接方式自动取 389 / 636">
-                <InputNumber min={1} max={65535} placeholder="自动" style={{ width: 180 }} />
+              <Form.Item
+                name="bindPassword"
+                label="检索密码"
+                extra={
+                  passwordConfigured
+                    ? '已保存检索密码；留空表示不修改。填写新值将覆盖原密码。'
+                    : '尚未保存检索密码；填写检索账号 DN 时需同时填写密码。'
+                }
+              >
+                <Input.Password
+                  placeholder={passwordConfigured ? '已保存，留空不修改' : '检索账号的密码'}
+                  autoComplete="new-password"
+                />
               </Form.Item>
-              <Form.Item name="defaultDomain" label="默认登录域" extra="App 端可不填域名">
-                <Input placeholder="如 CORP" autoComplete="off" style={{ width: 200 }} />
+              <Form.Item
+                name="userFilter"
+                label="用户过滤器"
+                extra="支持 {{username}} 与 {{domain}} 占位符；留空使用外部目录默认值 (sAMAccountName={{username}})，OpenLDAP 可改为 (uid={{username}})"
+              >
+                <Input placeholder={`默认 ${DEFAULT_FILTER_AD}`} autoComplete="off" />
               </Form.Item>
-            </Space>
-            <Form.Item name="timeoutMs" label="连接超时" extra="连接域控制器的超时时间，默认 8000 毫秒" style={{ marginBottom: 0 }}>
-              <InputNumber min={1000} max={60000} step={500} addonAfter="毫秒" style={{ width: 200 }} />
-            </Form.Item>
-          </Card>
-
-          <Card size="small" title="目录检索" style={{ marginBottom: 16 }}>
-            <Form.Item
-              name="baseDn"
-              label="Base DN"
-              extra="域目录的根节点；AD 通常为 dc=公司,dc=域名 形式"
-              rules={enabled ? [{ required: true, message: '启用域登录时必须填写 Base DN' }] : undefined}
-            >
-              <Input placeholder="如 dc=corp,dc=example,dc=com" autoComplete="off" />
-            </Form.Item>
-            <Form.Item
-              name="bindDn"
-              label="检索账号 DN"
-              extra="只读权限即可；留空则匿名检索（部分域控不允许匿名检索，需填写服务账号）"
-            >
-              <Input
-                placeholder="如 cn=svc_servhub,ou=Services,dc=corp,dc=example,dc=com"
-                autoComplete="off"
-              />
-            </Form.Item>
-            <Form.Item
-              name="bindPassword"
-              label="检索密码"
-              extra={
-                passwordConfigured
-                  ? '已保存检索密码；留空表示不修改。填写新值将覆盖原密码。'
-                  : '尚未保存检索密码；填写检索账号 DN 时需同时填写密码。'
-              }
-            >
-              <Input.Password
-                placeholder={passwordConfigured ? '已保存，留空不修改' : '检索账号的密码'}
-                autoComplete="new-password"
-              />
-            </Form.Item>
-            <Form.Item
-              name="userFilter"
-              label="用户过滤器"
-              extra="支持 {{username}} 与 {{domain}} 占位符；留空使用默认值"
-              style={{ marginBottom: 0 }}
-            >
-              <Input placeholder={`默认 ${DEFAULT_FILTER}`} autoComplete="off" />
-            </Form.Item>
-          </Card>
+              <Form.Item
+                name="tlsInsecure"
+                label="信任自签 / 过期证书"
+                valuePropName="checked"
+                extra="域控制器使用自签或过期证书时开启；存在中间人风险，仅建议内网使用。"
+                style={{ marginBottom: 0 }}
+              >
+                <Switch checkedChildren="信任" unCheckedChildren="校验" />
+              </Form.Item>
+            </Card>
+          )}
 
           <Card size="small" title="登录行为" style={{ marginBottom: 16 }}>
+            <Space size={16} wrap style={{ display: 'flex' }}>
+              <Form.Item name="defaultDomain" label="默认登录域" extra="App 端可不填域名；内置目录可留空" style={{ minWidth: 220 }}>
+                <Input placeholder="如 CORP" autoComplete="off" />
+              </Form.Item>
+              {isBuiltin && (
+                <Form.Item name="timeoutMs" label="连接超时" extra="默认 8000 毫秒">
+                  <InputNumber min={1000} max={60000} step={500} addonAfter="毫秒" style={{ width: 200 }} />
+                </Form.Item>
+              )}
+            </Space>
             <Form.Item
               name="autoProvision"
               label="自动创建本地账号"
               valuePropName="checked"
-              extra="域账号首次登录时自动创建本地账号（默认「成员」角色）；关闭时需管理员预先开通账号。"
+              extra="目录账号首次登录时自动创建 ServHub 本地账号（默认「成员」角色）；关闭时需管理员预先开通账号。"
             >
               <Switch checkedChildren="自动创建" unCheckedChildren="关闭" />
             </Form.Item>
@@ -342,17 +658,9 @@ export default function DomainLoginSettingsPanel() {
               label="保留本地账号密码登录"
               valuePropName="checked"
               extra="关闭后 /api/auth/login 将拒绝本地账号密码登录，只允许域登录（管理员后台登录也会受影响，请先确认域账号权限）。"
-            >
-              <Switch checkedChildren="保留" unCheckedChildren="仅域登录" />
-            </Form.Item>
-            <Form.Item
-              name="tlsInsecure"
-              label="信任自签 / 过期证书"
-              valuePropName="checked"
-              extra="域控制器使用自签或过期证书时开启；存在中间人风险，仅建议内网使用。"
               style={{ marginBottom: 0 }}
             >
-              <Switch checkedChildren="信任" unCheckedChildren="校验" />
+              <Switch checkedChildren="保留" unCheckedChildren="仅域登录" />
             </Form.Item>
           </Card>
 
@@ -376,7 +684,9 @@ export default function DomainLoginSettingsPanel() {
           </Space>
           <div style={{ marginTop: 10 }}>
             <Text type="secondary">
-              测试连接只校验域控制器连通性与检索账号，不会校验普通用户密码；保存后可在 App 登录页用域账号登录验证。
+              {isBuiltin
+                ? '测试连接只校验内置 OpenLDAP 是否可达；保存并启用后，可在 App 登录页用「内置目录用户」中维护的账号登录验证。'
+                : '测试连接只校验域控制器连通性与检索账号，不会校验普通用户密码；保存后可在 App 登录页用域账号登录验证。'}
             </Text>
           </div>
         </Form>

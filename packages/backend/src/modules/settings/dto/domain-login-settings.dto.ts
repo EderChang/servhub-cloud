@@ -13,11 +13,19 @@ import {
 export const DOMAIN_LDAP_SECURITY_VALUES = ['none', 'starttls', 'ldaps'] as const;
 export type DomainLdapSecurityValue = (typeof DOMAIN_LDAP_SECURITY_VALUES)[number];
 
+export const DOMAIN_LOGIN_PROVIDER_VALUES = ['builtin', 'external'] as const;
+export type DomainLoginProviderValue = (typeof DOMAIN_LOGIN_PROVIDER_VALUES)[number];
+
 /**
  * 后台「系统设置 → 域登录」保存的配置。
  * bindPassword 留空表示沿用已保存的检索密码；其余字段覆盖数据库中的域登录配置。
  */
 export class DomainLoginSettingsDto {
+  @ApiPropertyOptional({ description: '目录来源：builtin=内置 OpenLDAP；external=客户自有 AD/LDAP 域控制器' })
+  @IsOptional()
+  @IsIn(DOMAIN_LOGIN_PROVIDER_VALUES as unknown as string[])
+  provider?: DomainLoginProviderValue;
+
   @ApiProperty({ description: '是否启用域登录' })
   @IsBoolean()
   enabled!: boolean;
@@ -91,4 +99,37 @@ export class DomainLoginSettingsDto {
   @Min(1000)
   @Max(60000)
   timeoutMs?: number;
+}
+
+/** 内置目录：新建用户 */
+export class BuiltinDirectoryUserDto {
+  @ApiProperty({ description: '登录账号（2-64 位，字母开头，可含字母数字 . _ -）', example: 'zhangsan' })
+  @IsString()
+  @MaxLength(64)
+  uid!: string;
+
+  @ApiPropertyOptional({ description: '显示姓名' })
+  @IsOptional()
+  @IsString()
+  @MaxLength(128)
+  displayName?: string;
+
+  @ApiPropertyOptional({ description: '邮箱' })
+  @IsOptional()
+  @IsString()
+  @MaxLength(128)
+  email?: string;
+
+  @ApiProperty({ description: '初始密码（至少 8 位）' })
+  @IsString()
+  @MaxLength(128)
+  password!: string;
+}
+
+/** 内置目录：重置密码 */
+export class BuiltinDirectoryPasswordDto {
+  @ApiProperty({ description: '新密码（至少 8 位）' })
+  @IsString()
+  @MaxLength(128)
+  password!: string;
 }

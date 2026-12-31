@@ -21,20 +21,32 @@ import {
   IFRAME_PAGE_GROUP_PATTERN,
   PersonnelSettingsDto,
   DomainLoginSettingsDto,
+  BuiltinDirectoryUserDto,
+  BuiltinDirectoryPasswordDto,
   type ThemeScheme,
   type TwoFactorMode,
 } from './dto';
 import {
   DOMAIN_LOGIN_SETTING_KEY,
   deserializeDomainLoginConfig,
+  isBuiltinDirConfigured,
   normalizeDomainLdapConfig,
+  readDomainBuiltinConfig,
   readDomainLdapConfig,
+  resolveEffectiveConfig,
   serializeDomainLoginConfig,
   type DomainLdapConfig,
   type DomainLoginConfigSource,
   type DomainLoginSettingsView,
 } from '../auth/domain-login.config';
 import { probeDomainLdap } from '../auth/domain-ldap.service';
+import {
+  createBuiltinDirectoryUser,
+  deleteBuiltinDirectoryUser,
+  listBuiltinDirectoryUsers,
+  resetBuiltinDirectoryPassword,
+  type BuiltinDirectoryUser,
+} from '../auth/domain-builtin.directory';
 
 // 公开设置 key 前缀 (无需认证即可访问)
 const PUBLIC_PREFIXES = ['public.', 'site.', 'app.'];
@@ -1042,29 +1054,69 @@ export class SettingsService {
 
   /* ────────────────────────── 域登录（AD / LDAP）系统设置 ────────────────────────── */
 
-  /** 当前生效配置：系统设置里保存过则用数据库配置，否则回退到环境变量（安装向导 / .env.production） */
-  private async domainLoginEffectiveConfig(): Promise<{
-    cfg: DomainLdapConfig;
+  /** 数据库里保存的原始配置（未应用内置目录覆盖；保留外部域控快照） */
+  private async domainLoginStoredConfig(): Promise<{
+    stored: DomainLdapConfig | null;
     source: DomainLoginConfigSource;
   }> {
     const envCfg = readDomainLdapConfig(process.env);
     const row = await this.prisma.setting.findFirst({ where: { key: DOMAIN_LOGIN_SETTING_KEY } });
     if (row?.value) {
       const stored = deserializeDomainLoginConfig(row.value, envCfg);
-      if (stored) return { cfg: stored, source: 'database' };
+      if (stored) return { stored, source: 'database' };
     }
-    return { cfg: envCfg, source: 'environment' };
+    return { stored: null, source: 'environment' };
+  }
+
+  /** 当前生效配置：数据库优先；provider=builtin 时连接信息覆盖为内置 OpenLDAP */
+  private async domainLoginEffectiveConfig(): Promise<{
+    cfg: DomainLdapConfig;
+    source: DomainLoginConfigSource;
+    external: DomainLdapConfig;
+  }> {
+    const envCfg = readDomainLdapConfig(process.env);
+    const { stored, source } = await this.domainLoginStoredConfig();
+    const base = stored ?? envCfg;
+    return { cfg: resolveEffectiveConfig(base), source, external: base };
+  }
+
+  private builtinView(): DomainLoginSettingsView['builtin'] {
+    const b = readDomainBuiltinConfig(process.env);
+    return {
+      configured: isBuiltinDirConfigured(),
+      host: b.host,
+      port: b.port,
+      baseDn: b.baseDn,
+      bindDn: b.bindDn,
+      usersOu: b.usersOu,
+    };
   }
 
   private toDomainLoginView(
     cfg: DomainLdapConfig,
     source: DomainLoginConfigSource,
+    external: DomainLdapConfig,
   ): DomainLoginSettingsView {
     const { bindPassword, ...rest } = cfg;
-    return { ...rest, bindPasswordConfigured: Boolean(bindPassword), source };
+    return {
+      ...rest,
+      bindPasswordConfigured: Boolean(bindPassword),
+      source,
+      builtin: this.builtinView(),
+      external: {
+        host: external.host,
+        port: external.port,
+        security: external.security,
+        baseDn: external.baseDn,
+        bindDn: external.bindDn,
+        bindPasswordConfigured: Boolean(external.bindPassword),
+        tlsInsecure: external.tlsInsecure,
+      },
+    };
   }
 
-  private buildDomainLoginCandidate(
+  /** 外部 AD/LDAP 域控制器候选配置 */
+  private buildExternalCandidate(
     dto: DomainLoginSettingsDto,
     base: DomainLdapConfig,
   ): DomainLdapConfig {
@@ -1075,6 +1127,7 @@ export class SettingsService {
         : base.bindPassword;
     return normalizeDomainLdapConfig(
       {
+        provider: 'external',
         enabled: dto.enabled === true,
         host: dto.host,
         security: dto.security,
@@ -1093,7 +1146,33 @@ export class SettingsService {
     );
   }
 
-  private assertDomainLoginValid(cfg: DomainLdapConfig): void {
+  /** 内置 OpenLDAP 候选配置：外部域控快照保持不变，只更新目录来源与公共登录策略 */
+  private buildBuiltinCandidate(
+    dto: DomainLoginSettingsDto,
+    base: DomainLdapConfig,
+  ): DomainLdapConfig {
+    return normalizeDomainLdapConfig(
+      {
+        provider: 'builtin',
+        enabled: dto.enabled === true,
+        host: base.host,
+        security: base.security,
+        port: base.port,
+        baseDn: base.baseDn,
+        bindDn: base.bindDn,
+        bindPassword: base.bindPassword,
+        userFilter: dto.userFilter,
+        defaultDomain: dto.domain ?? base.defaultDomain,
+        autoProvision: dto.autoProvision === true,
+        allowLocal: dto.allowLocal !== false,
+        tlsInsecure: false,
+        timeoutMs: dto.timeoutMs,
+      },
+      base,
+    );
+  }
+
+  private assertExternalDomainLoginValid(cfg: DomainLdapConfig): void {
     if (!cfg.enabled) return;
     if (!cfg.host) throw new BadRequestException('启用域登录时必须填写域控制器地址');
     if (!cfg.baseDn) {
@@ -1104,24 +1183,42 @@ export class SettingsService {
     }
   }
 
+  private resolveProvider(dto: DomainLoginSettingsDto, base: DomainLdapConfig): 'builtin' | 'external' {
+    return dto.provider === 'builtin' || dto.provider === 'external' ? dto.provider : base.provider;
+  }
+
   async getDomainLoginSettings(): Promise<DomainLoginSettingsView> {
-    const { cfg, source } = await this.domainLoginEffectiveConfig();
-    return this.toDomainLoginView(cfg, source);
+    const { cfg, source, external } = await this.domainLoginEffectiveConfig();
+    return this.toDomainLoginView(cfg, source, external);
   }
 
   async updateDomainLoginSettings(dto: DomainLoginSettingsDto): Promise<DomainLoginSettingsView> {
-    const { cfg: base } = await this.domainLoginEffectiveConfig();
-    const candidate = this.buildDomainLoginCandidate(dto, base);
-    this.assertDomainLoginValid(candidate);
+    const { cfg: effectiveBase, external: base } = await this.domainLoginEffectiveConfig();
+    const provider = this.resolveProvider(dto, effectiveBase);
+    let stored: DomainLdapConfig;
+    if (provider === 'builtin') {
+      stored = this.buildBuiltinCandidate(dto, base);
+      if (stored.enabled && !isBuiltinDirConfigured()) {
+        throw new BadRequestException(
+          '当前服务器未启用内置目录服务（安装时未选择内置 OpenLDAP，或缺少 DOMAIN_BUILTIN_* 配置），请改用外部 AD/LDAP 域控制器',
+        );
+      }
+    } else {
+      stored = this.buildExternalCandidate(dto, base);
+      this.assertExternalDomainLoginValid(stored);
+    }
     // 检索密码经 AES-256-GCM 加密后落库，Setting 表与接口响应都不出现明文
-    const serialized = JSON.stringify(serializeDomainLoginConfig(candidate));
+    const serialized = JSON.stringify(serializeDomainLoginConfig(stored));
     const tenantId = currentTenantId();
     await this.prisma.setting.upsert({
       where: { tenantId_key: { tenantId, key: DOMAIN_LOGIN_SETTING_KEY } },
       create: { key: DOMAIN_LOGIN_SETTING_KEY, value: serialized, type: 'json' },
       update: { value: serialized, type: 'json' },
     });
-    return this.toDomainLoginView(candidate, 'database');
+    const effective = resolveEffectiveConfig(stored);
+    // 内置模式下前端仍需拿到外部域控快照，便于切回外部 AD/LDAP
+    const externalSnapshot = provider === 'builtin' ? base : stored;
+    return this.toDomainLoginView(effective, 'database', externalSnapshot);
   }
 
   /** 清除系统设置中保存的配置，恢复为环境变量（安装向导 / .env.production）中的配置 */
@@ -1130,17 +1227,52 @@ export class SettingsService {
     return this.getDomainLoginSettings();
   }
 
-  /** 测试连接：按当前表单内容（密码留空沿用已保存密码）连接域控制器并做基础检索 */
+  /** 测试连接：按当前表单内容（密码留空沿用已保存密码）连接目录服务并做基础检索 */
   async testDomainLoginSettings(
     dto: DomainLoginSettingsDto,
   ): Promise<{ ok: boolean; code?: string; message: string }> {
-    const { cfg: base } = await this.domainLoginEffectiveConfig();
-    const candidate = this.buildDomainLoginCandidate(dto, base);
+    const { cfg: effectiveBase, external: base } = await this.domainLoginEffectiveConfig();
+    const provider = this.resolveProvider(dto, effectiveBase);
+    if (provider === 'builtin') {
+      if (!isBuiltinDirConfigured()) {
+        throw new BadRequestException('当前服务器未启用内置目录服务（缺少 DOMAIN_BUILTIN_* 配置）');
+      }
+      return probeDomainLdap(resolveEffectiveConfig(this.buildBuiltinCandidate(dto, base)));
+    }
+    const candidate = this.buildExternalCandidate(dto, base);
     if (!candidate.host) throw new BadRequestException('请先填写域控制器地址');
     if (!candidate.baseDn) {
       throw new BadRequestException('请先填写 Base DN（如 dc=corp,dc=example,dc=com）');
     }
     return probeDomainLdap(candidate);
+  }
+
+  /* ────────────────────────── 内置 OpenLDAP 目录用户管理 ────────────────────────── */
+
+  async listDomainBuiltinUsers(keyword?: string): Promise<BuiltinDirectoryUser[]> {
+    return listBuiltinDirectoryUsers(keyword);
+  }
+
+  async createDomainBuiltinUser(dto: BuiltinDirectoryUserDto): Promise<BuiltinDirectoryUser> {
+    return createBuiltinDirectoryUser({
+      uid: dto.uid,
+      displayName: dto.displayName,
+      email: dto.email,
+      password: dto.password,
+    });
+  }
+
+  async resetDomainBuiltinUserPassword(
+    uid: string,
+    dto: BuiltinDirectoryPasswordDto,
+  ): Promise<{ success: boolean }> {
+    await resetBuiltinDirectoryPassword(uid, dto.password);
+    return { success: true };
+  }
+
+  async deleteDomainBuiltinUser(uid: string): Promise<{ success: boolean }> {
+    await deleteBuiltinDirectoryUser(uid);
+    return { success: true };
   }
 
   private clampInteger(

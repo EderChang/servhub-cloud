@@ -223,56 +223,75 @@
       <div class="extra">开启后，手机 App 可使用企业域账号登录（由本服务器连接域控制器校验账号密码）；不开启则仅使用本地账号。</div>
     </div>
     <div id="domainBox" hidden>
-      <div class="row2">
-        <div class="field">
-          <label>域控制器地址</label>
-          <input type="text" id="domainHost" placeholder="如 dc01.corp.example.com" autocomplete="off" />
-        </div>
-        <div class="field">
-          <label>连接方式</label>
-          <select id="domainSecurity">
-            <option value="none">none（明文，默认 389）</option>
-            <option value="starttls">starttls（389 升级 TLS）</option>
-            <option value="ldaps">ldaps（636 直接 TLS）</option>
-          </select>
-        </div>
-      </div>
-      <div class="row2">
-        <div class="field">
-          <label>域控制器端口（可选）</label>
-          <input type="number" id="domainPort" placeholder="留空按连接方式自动使用 389 / 636" />
-        </div>
-        <div class="field">
-          <label>默认登录域（可选）</label>
-          <input type="text" id="domainDefaultDomain" placeholder="如 CORP；App 端可不填域名" />
-        </div>
-      </div>
       <div class="field">
-        <label>Base DN</label>
-        <input type="text" id="domainBaseDn" placeholder="如 dc=corp,dc=example,dc=com" autocomplete="off" />
-        <div class="extra">域目录的根节点；AD 通常为 dc=公司,dc=域名 形式</div>
+        <label>目录来源</label>
+        <select id="domainProvider" onchange="toggleDomainProvider()">
+          <option value="external">外部 AD / LDAP 域控制器（客户自有域控）</option>
+          <option value="builtin">内置 OpenLDAP 目录服务（随服务器安装，开箱即用）</option>
+        </select>
+        <div class="extra" id="domainProviderHint">填写客户现有 AD/LDAP 域控制器的连接信息，需要本服务器能访问该域控。</div>
       </div>
-      <div class="row2">
-        <div class="field">
-          <label>检索账号 DN（可选）</label>
-          <input type="text" id="domainBindDn" placeholder="如 cn=svc_servhub,ou=Services,dc=corp,dc=example,dc=com" autocomplete="off" />
-          <div class="extra">只读权限即可；留空则匿名检索</div>
-        </div>
-        <div class="field">
-          <label>检索密码</label>
-          <input type="password" id="domainBindPassword" placeholder="检索账号的密码" autocomplete="new-password" />
+      <div id="domainBuiltinNote" hidden>
+        <div class="alert ok" style="margin-bottom:16px">
+          <strong>内置 OpenLDAP 目录服务</strong>：安装时自动创建内部目录容器（仅 Docker 内部网络 389，不对外暴露端口），自动生成随机检索密码并完成域登录配置。安装完成后可在「系统设置 → 域登录」里添加 / 重置目录用户，也可随时切换为客户自有的 AD/LDAP 域控制器。
         </div>
       </div>
-      <div class="row2">
+      <div id="domainExternalBox">
+        <div class="row2">
+          <div class="field">
+            <label>域控制器地址</label>
+            <input type="text" id="domainHost" placeholder="如 dc01.corp.example.com" autocomplete="off" />
+          </div>
+          <div class="field">
+            <label>连接方式</label>
+            <select id="domainSecurity">
+              <option value="none">none（明文，默认 389）</option>
+              <option value="starttls">starttls（389 升级 TLS）</option>
+              <option value="ldaps">ldaps（636 直接 TLS）</option>
+            </select>
+          </div>
+        </div>
+        <div class="row2">
+          <div class="field">
+            <label>域控制器端口（可选）</label>
+            <input type="number" id="domainPort" placeholder="留空按连接方式自动使用 389 / 636" />
+          </div>
+          <div class="field">
+            <label>连接超时（毫秒，可选）</label>
+            <input type="number" id="domainTimeoutMs" placeholder="默认 8000" />
+          </div>
+        </div>
+        <div class="field">
+          <label>Base DN</label>
+          <input type="text" id="domainBaseDn" placeholder="如 dc=corp,dc=example,dc=com" autocomplete="off" />
+          <div class="extra">域目录的根节点；AD 通常为 dc=公司,dc=域名 形式</div>
+        </div>
+        <div class="row2">
+          <div class="field">
+            <label>检索账号 DN（可选）</label>
+            <input type="text" id="domainBindDn" placeholder="如 cn=svc_servhub,ou=Services,dc=corp,dc=example,dc=com" autocomplete="off" />
+            <div class="extra">只读权限即可；留空则匿名检索</div>
+          </div>
+          <div class="field">
+            <label>检索密码</label>
+            <input type="password" id="domainBindPassword" placeholder="检索账号的密码" autocomplete="new-password" />
+          </div>
+        </div>
         <div class="field">
           <label>用户过滤器（可选）</label>
           <input type="text" id="domainUserFilter" placeholder="默认 (sAMAccountName={{username}})" autocomplete="off" />
           <div class="extra">支持 {{username}} 与 {{domain}} 占位符</div>
         </div>
         <div class="field">
-          <label>连接超时（毫秒，可选）</label>
-          <input type="number" id="domainTimeoutMs" placeholder="默认 8000" />
+          <label style="display:flex;align-items:center;gap:8px;cursor:pointer">
+            <input type="checkbox" id="domainTlsInsecure" style="width:16px;height:16px;margin:0" />
+            <span>信任域控制器自签 / 过期证书（仅内网使用，存在中间人风险）</span>
+          </label>
         </div>
+      </div>
+      <div class="field">
+        <label>默认登录域（可选）</label>
+        <input type="text" id="domainDefaultDomain" placeholder="如 CORP；App 端可不填域名" />
       </div>
       <div class="field">
         <label style="display:flex;align-items:center;gap:8px;cursor:pointer">
@@ -284,12 +303,6 @@
         <label style="display:flex;align-items:center;gap:8px;cursor:pointer">
           <input type="checkbox" id="domainAllowLocal" checked style="width:16px;height:16px;margin:0" />
           <span>保留本地账号密码登录（关闭后仅允许域登录）</span>
-        </label>
-      </div>
-      <div class="field">
-        <label style="display:flex;align-items:center;gap:8px;cursor:pointer">
-          <input type="checkbox" id="domainTlsInsecure" style="width:16px;height:16px;margin:0" />
-          <span>信任域控制器自签 / 过期证书（仅内网使用，存在中间人风险）</span>
         </label>
       </div>
     </div>
@@ -480,6 +493,14 @@ const I18N = {
   '启用域登录时必须填写域控制器地址': 'Domain controller host is required when domain login is enabled',
   '启用域登录时必须填写 Base DN（如 dc=corp,dc=example,dc=com）': 'Base DN is required when domain login is enabled (e.g. dc=corp,dc=example,dc=com)',
   '填写了域检索账号时需同时填写检索密码': 'Search password is required when a search account DN is provided',
+  '目录来源': 'Directory Source',
+  '外部 AD / LDAP 域控制器（客户自有域控）': 'External AD / LDAP domain controller (customer-provided)',
+  '内置 OpenLDAP 目录服务（随服务器安装，开箱即用）': 'Built-in OpenLDAP directory service (bundled, ready to use)',
+  '填写客户现有 AD/LDAP 域控制器的连接信息，需要本服务器能访问该域控。': 'Enter the connection details of the customer\'s existing AD/LDAP domain controller. This server must be able to reach it.',
+  '填写客户现有 AD/LDAP 域控制器的连接信息，需要本服务器能访问该域控': 'Enter the connection details of the customer\'s existing AD/LDAP domain controller. This server must be able to reach it.',
+  '内置 OpenLDAP 目录服务': 'Built-in OpenLDAP Directory Service',
+  '：安装时自动创建内部目录容器（仅 Docker 内部网络 389，不对外暴露端口），自动生成随机检索密码并完成域登录配置。安装完成后可在「系统设置 → 域登录」里添加 / 重置目录用户，也可随时切换为客户自有的 AD/LDAP 域控制器。': ': During installation an internal directory container is created (Docker internal network port 389 only, not exposed publicly), a random bind password is generated, and domain login is configured automatically. After installation, add or reset directory users under Settings → Domain Login, or switch to the customer\'s own AD/LDAP domain controller at any time.',
+  '内置 OpenLDAP 随服务器安装，无需填写域控制器地址；安装后可在系统设置中管理目录用户': 'The built-in OpenLDAP directory is installed with the server; no domain controller host is required. Manage directory users in Settings after installation.',
   // 服务端安装步骤名称
   '准备开始': 'Preparing',
   '写入授权凭据': 'Writing license credentials',
@@ -693,6 +714,16 @@ function fillDataRoot() {
 
 function toggleDomain() {
   $('domainBox').hidden = !$('domainEnabled').checked;
+  if (!$('domainBox').hidden) toggleDomainProvider();
+}
+
+function toggleDomainProvider() {
+  const builtin = $('domainProvider').value === 'builtin';
+  $('domainExternalBox').hidden = builtin;
+  $('domainBuiltinNote').hidden = !builtin;
+  $('domainProviderHint').textContent = builtin
+    ? t('内置 OpenLDAP 随服务器安装，无需填写域控制器地址；安装后可在系统设置中管理目录用户')
+    : t('填写客户现有 AD/LDAP 域控制器的连接信息，需要本服务器能访问该域控。');
 }
 
 function validateAdminPassword(password, username, email) {
@@ -720,7 +751,7 @@ async function startInstall() {
   const pwdError = validateAdminPassword(password, $('adminUsername').value, $('adminEmail').value);
   if (pwdError) return alert(pwdError);
   if (password !== $('adminPassword2').value) return alert(t('两次输入的密码不一致'));
-  if ($('domainEnabled').checked) {
+  if ($('domainEnabled').checked && $('domainProvider').value !== 'builtin') {
     if (!$('domainHost').value.trim()) return alert(t('启用域登录时必须填写域控制器地址'));
     if (!$('domainBaseDn').value.trim()) return alert(t('启用域登录时必须填写 Base DN（如 dc=corp,dc=example,dc=com）'));
     // 覆盖已有安装时，检索密码留空表示沿用 .env.production 中已保存的密码
@@ -744,6 +775,7 @@ async function startInstall() {
     embedPort: Number($('embedPort').value),
     dataRoot: $('dataRoot').value.trim(),
     domainEnabled: $('domainEnabled').checked,
+    domainProvider: $('domainProvider').value,
     domainHost: $('domainHost').value.trim(),
     domainSecurity: $('domainSecurity').value,
     domainPort: $('domainPort').value.trim(),

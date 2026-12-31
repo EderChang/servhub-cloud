@@ -39,6 +39,41 @@ services:
     networks:
       - servhub_network
 
+  # ============ 内置 OpenLDAP 目录服务（可选）============
+  # 默认不启动；安装向导选择「内置 OpenLDAP 目录服务」时会在 .env.production 写入
+  # COMPOSE_PROFILES=builtin-ldap，使本服务随 compose 一起构建启动。
+  # 只接入内部 servhub_network，不向宿主机/公网映射端口。
+  ldap:
+    build:
+      context: .
+      dockerfile: Dockerfile.ldap
+    image: servhub-ldap:local
+    container_name: ${SERVHUB_CONTAINER_PREFIX:-servhub}_ldap
+    restart: unless-stopped
+    profiles: ["builtin-ldap"]
+    environment:
+      LDAP_BASE_DN: ${DOMAIN_BUILTIN_BASE_DN:-dc=servhub,dc=local}
+      LDAP_BIND_DN: ${DOMAIN_BUILTIN_BIND_DN:-cn=servhub,dc=servhub,dc=local}
+      LDAP_BIND_PASSWORD: ${DOMAIN_BUILTIN_BIND_PASSWORD:-}
+      LDAP_USERS_OU: ${DOMAIN_BUILTIN_USERS_OU:-ou=users}
+      TZ: ${TZ:-CST-8}
+    volumes:
+      - ldap_data:/var/lib/openldap/openldap-data
+    networks:
+      - servhub_network
+    logging: *servhub-logging
+    healthcheck:
+      test: ["CMD-SHELL", "nc -z 127.0.0.1 389"]
+      interval: 15s
+      timeout: 4s
+      start_period: 10s
+      retries: 5
+    deploy:
+      resources:
+        limits:
+          memory: 128M
+          pids: 50
+
   # ============ 后端 (NestJS) ============
   backend:
     build:
@@ -75,6 +110,14 @@ services:
       DOMAIN_LOGIN_ALLOW_LOCAL: ${DOMAIN_LOGIN_ALLOW_LOCAL:-true}
       DOMAIN_LDAP_TLS_INSECURE: ${DOMAIN_LDAP_TLS_INSECURE:-false}
       DOMAIN_LDAP_TIMEOUT_MS: ${DOMAIN_LDAP_TIMEOUT_MS:-8000}
+      # 目录来源：external=客户自有 AD/LDAP；builtin=随包内置的 OpenLDAP（仅内部网络）
+      DOMAIN_LOGIN_PROVIDER: ${DOMAIN_LOGIN_PROVIDER:-external}
+      DOMAIN_BUILTIN_HOST: ${DOMAIN_BUILTIN_HOST:-ldap}
+      DOMAIN_BUILTIN_PORT: ${DOMAIN_BUILTIN_PORT:-389}
+      DOMAIN_BUILTIN_BASE_DN: ${DOMAIN_BUILTIN_BASE_DN:-dc=servhub,dc=local}
+      DOMAIN_BUILTIN_BIND_DN: ${DOMAIN_BUILTIN_BIND_DN:-cn=servhub,dc=servhub,dc=local}
+      DOMAIN_BUILTIN_BIND_PASSWORD: ${DOMAIN_BUILTIN_BIND_PASSWORD:-}
+      DOMAIN_BUILTIN_USERS_OU: ${DOMAIN_BUILTIN_USERS_OU:-ou=users}
       DATABASE_URL: postgresql://${POSTGRES_USER:-servhub}:${POSTGRES_PASSWORD:?POSTGRES_PASSWORD is required}@db:5432/${POSTGRES_DB:-servhub_system}?schema=public&connection_limit=${DATABASE_CONNECTION_LIMIT:-3}&pool_timeout=10
       PRISMA_SCHEMA_SYNC: ${PRISMA_SCHEMA_SYNC:-always}
       JWT_ACCESS_SECRET: ${JWT_ACCESS_SECRET:?JWT_ACCESS_SECRET is required}
@@ -227,6 +270,7 @@ volumes:
   db_data:
   uploads:
   license_data:
+  ldap_data:
 
 secrets:
   servhub_license_client_key:

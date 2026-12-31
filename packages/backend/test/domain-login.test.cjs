@@ -434,3 +434,182 @@ test('域控制器连接探测：未配置时给出明确提示', async () => {
   assert.equal(res.ok, false);
   assert.equal(res.code, 'LDAP_NOT_CONFIGURED');
 });
+
+/* ─────────────── 内置 OpenLDAP 目录服务（provider=builtin） ─────────────── */
+
+const { resolveEffectiveConfig, isBuiltinDirConfigured, readDomainBuiltinConfig } = require('../dist/modules/auth/domain-login.config');
+const { sshaHash, escapeDnValue } = require('../dist/modules/auth/domain-builtin.directory');
+
+test('内置目录环境配置：读取 DOMAIN_BUILTIN_* 与默认值', () => {
+  assert.equal(isBuiltinDirConfigured({}), false);
+  assert.deepEqual(
+    { host: readDomainBuiltinConfig({}).host, port: readDomainBuiltinConfig({}).port, baseDn: readDomainBuiltinConfig({}).baseDn, bindDn: readDomainBuiltinConfig({}).bindDn, usersOu: readDomainBuiltinConfig({}).usersOu },
+    { host: 'ldap', port: 389, baseDn: 'dc=servhub,dc=local', bindDn: 'cn=servhub,dc=servhub,dc=local', usersOu: 'ou=users' },
+  );
+  const env = {
+    DOMAIN_BUILTIN_HOST: 'ldap',
+    DOMAIN_BUILTIN_PORT: '1389',
+    DOMAIN_BUILTIN_BASE_DN: 'dc=acme,dc=local',
+    DOMAIN_BUILTIN_BIND_DN: 'cn=svc,dc=acme,dc=local',
+    DOMAIN_BUILTIN_BIND_PASSWORD: 'secret',
+    DOMAIN_BUILTIN_USERS_OU: 'ou=people',
+  };
+  assert.equal(isBuiltinDirConfigured(env), true);
+  const c = readDomainBuiltinConfig(env);
+  assert.equal(c.port, 1389);
+  assert.equal(c.baseDn, 'dc=acme,dc=local');
+  assert.equal(c.usersOu, 'ou=people');
+});
+
+test('内置目录生效配置：覆盖连接信息，保留登录策略', () => {
+  process.env.DOMAIN_BUILTIN_BASE_DN = 'dc=servhub,dc=local';
+  process.env.DOMAIN_BUILTIN_BIND_DN = 'cn=servhub,dc=servhub,dc=local';
+  process.env.DOMAIN_BUILTIN_BIND_PASSWORD = 'BuiltinPass#1';
+  process.env.DOMAIN_BUILTIN_HOST = 'ldap';
+  process.env.DOMAIN_BUILTIN_PORT = '389';
+  try {
+    const stored = normalizeDomainLdapConfig(
+      {
+        provider: 'builtin',
+        enabled: true,
+        host: 'dc01.corp.example.com',
+        port: 636,
+        security: 'ldaps',
+        baseDn: 'dc=corp,dc=example,dc=com',
+        bindDn: 'cn=svc,dc=corp,dc=example,dc=com',
+        bindPassword: 'ExternalPass#1',
+        defaultDomain: 'CORP',
+        autoProvision: true,
+        allowLocal: false,
+        timeoutMs: 5000,
+      },
+      enabledCfg(),
+    );
+    assert.equal(stored.provider, 'builtin');
+    assert.equal(stored.userFilter, '(uid={{username}})');
+    assert.equal(stored.attrUsername, 'uid');
+    const effective = resolveEffectiveConfig(stored);
+    assert.equal(effective.enabled, true);
+    assert.equal(effective.host, 'ldap');
+    assert.equal(effective.port, 389);
+    assert.equal(effective.security, 'none');
+    assert.equal(effective.baseDn, 'dc=servhub,dc=local');
+    assert.equal(effective.bindDn, 'cn=servhub,dc=servhub,dc=local');
+    assert.equal(effective.bindPassword, 'BuiltinPass#1');
+    assert.equal(effective.defaultDomain, 'CORP');
+    assert.equal(effective.allowLocal, false);
+    assert.equal(effective.autoProvision, true);
+    assert.equal(effective.timeoutMs, 5000);
+    // 外部快照字段仍保留在存储配置里，切回外部 AD/LDAP 可恢复
+    assert.equal(stored.host, 'dc01.corp.example.com');
+    assert.equal(stored.bindPassword, 'ExternalPass#1');
+
+    // 外部配置不受内置 overlay 影响
+    const ext = { ...normalizeDomainLdapConfig({ provider: 'external', enabled: true, host: 'dc01.corp', baseDn: 'dc=corp', bindDn: 'cn=svc,dc=corp', bindPassword: 'x' }, enabledCfg()) };
+    assert.equal(resolveEffectiveConfig(ext).host, 'dc01.corp');
+  } finally {
+    delete process.env.DOMAIN_BUILTIN_BASE_DN;
+    delete process.env.DOMAIN_BUILTIN_BIND_DN;
+    delete process.env.DOMAIN_BUILTIN_BIND_PASSWORD;
+    delete process.env.DOMAIN_BUILTIN_HOST;
+    delete process.env.DOMAIN_BUILTIN_PORT;
+  }
+});
+
+test('内置目录后台设置：列出 / 保存 / 切回外部保留快照 / 未安装时拒绝', async () => {
+  process.env.CONFIG_ENCRYPTION_SECRET = 'test-secret-for-domain-login-0123456789';
+  const prisma = makeSettingPrisma();
+  const svc = new SettingsService(prisma, {});
+
+  // 未配置内置目录时：视图 builtin.configured=false；启用并选择 builtin 被拒绝
+  const view0 = await svc.getDomainLoginSettings();
+  assert.equal(view0.builtin.configured, false);
+  await assert.rejects(
+    () => svc.updateDomainLoginSettings({ provider: 'builtin', enabled: true }),
+    (e) => e.getStatus() === 400 && /内置目录服务/.test(e.message),
+  );
+
+  // 配置内置目录环境后：保存外部域控 → 再切到内置 → 外部快照仍保留
+  process.env.DOMAIN_BUILTIN_BIND_PASSWORD = 'BuiltinPass#1';
+  process.env.DOMAIN_BUILTIN_BASE_DN = 'dc=servhub,dc=local';
+  process.env.DOMAIN_BUILTIN_BIND_DN = 'cn=servhub,dc=servhub,dc=local';
+  try {
+    const ext = await svc.updateDomainLoginSettings({
+      provider: 'external',
+      enabled: false,
+      host: 'dc01.corp.example.com',
+      security: 'ldaps',
+      port: 636,
+      baseDn: 'dc=corp,dc=example,dc=com',
+      bindDn: 'cn=svc,dc=corp,dc=example,dc=com',
+      bindPassword: 'ExtPass#1',
+      domain: 'CORP',
+      allowLocal: true,
+    });
+    assert.equal(ext.provider, 'external');
+
+    const builtin = await svc.updateDomainLoginSettings({
+      provider: 'builtin',
+      enabled: true,
+      domain: 'CORP',
+      autoProvision: true,
+      allowLocal: false,
+    });
+    assert.equal(builtin.provider, 'builtin');
+    assert.equal(builtin.enabled, true);
+    assert.equal(builtin.host, 'ldap');
+    assert.equal(builtin.baseDn, 'dc=servhub,dc=local');
+    assert.equal(builtin.bindPasswordConfigured, true);
+    assert.equal(builtin.builtin.configured, true);
+    // 外部快照保留
+    assert.equal(builtin.external.host, 'dc01.corp.example.com');
+    assert.equal(builtin.external.baseDn, 'dc=corp,dc=example,dc=com');
+    assert.equal(builtin.external.bindPasswordConfigured, true);
+    // 生效配置由域控服务解析为内置目录
+    const ldap = new DomainLdapService(prisma);
+    const effective = await ldap.resolveConfig();
+    assert.equal(effective.provider, 'builtin');
+    assert.equal(effective.host, 'ldap');
+    assert.equal(effective.bindPassword, 'BuiltinPass#1');
+    assert.equal(effective.allowLocal, false);
+    assert.equal(effective.autoProvision, true);
+    assert.equal(effective.userFilter, '(uid={{username}})');
+
+    // 切回外部：字段与已存密码恢复
+    const back = await svc.updateDomainLoginSettings({
+      provider: 'external',
+      enabled: true,
+      host: 'dc01.corp.example.com',
+      security: 'ldaps',
+      port: 636,
+      baseDn: 'dc=corp,dc=example,dc=com',
+      bindDn: 'cn=svc,dc=corp,dc=example,dc=com',
+      bindPassword: '',
+      domain: 'CORP',
+      allowLocal: true,
+    });
+    assert.equal(back.provider, 'external');
+    assert.equal(back.host, 'dc01.corp.example.com');
+    assert.equal(back.bindPasswordConfigured, true);
+    const effBack = await ldap.resolveConfig();
+    assert.equal(effBack.provider, 'external');
+    assert.equal(effBack.bindPassword, 'ExtPass#1');
+  } finally {
+    delete process.env.DOMAIN_BUILTIN_BIND_PASSWORD;
+    delete process.env.DOMAIN_BUILTIN_BASE_DN;
+    delete process.env.DOMAIN_BUILTIN_BIND_DN;
+  }
+});
+
+test('内置目录工具：SSHA 口令哈希与 DN 转义', () => {
+  process.env.CONFIG_ENCRYPTION_SECRET = 'test-secret-for-domain-login-0123456789';
+  const hash = sshaHash('Test@12345');
+  assert.ok(hash.startsWith('{SSHA}'));
+  const raw = Buffer.from(hash.slice(6), 'base64');
+  const digest = raw.subarray(0, 20);
+  const salt = raw.subarray(20);
+  const expect = require('crypto').createHash('sha1').update('Test@12345').update(salt).digest();
+  assert.ok(digest.equals(expect));
+  assert.equal(escapeDnValue('a,b+c=d'), 'a\\,b\\+c\\=d');
+  assert.equal(escapeDnValue(' zhangsan '), '\\ zhangsan\\ ');
+});
