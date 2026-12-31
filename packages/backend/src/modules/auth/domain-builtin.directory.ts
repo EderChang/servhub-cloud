@@ -17,7 +17,81 @@ export interface BuiltinDirectoryUser {
   email: string;
 }
 
+/** 从系统已有用户导入内置目录时的候选条目（附带是否可导入及原因） */
+export interface BuiltinImportCandidate {
+  username: string;
+  displayName: string;
+  email: string;
+  status: string;
+  roles: string[];
+  inDirectory: boolean;
+  importable: boolean;
+  reason?: string;
+}
+
+/** 导入结果：created=新写入目录，exists=目录中已存在跳过，failed=未导入（附原因） */
+export interface BuiltinImportResultItem {
+  username: string;
+  status: 'created' | 'exists' | 'failed';
+  reason?: string;
+}
+
 const UID_PATTERN = /^[A-Za-z][A-Za-z0-9._-]{1,63}$/;
+const EMAIL_PATTERN = /^[^@\s]+@[^@\s]+\.[^@\s]+$/;
+
+/** 账号名是否可作为内置目录的 uid（与新建目录用户同一规则） */
+export function isValidBuiltinUid(uid: string): boolean {
+  return UID_PATTERN.test(String(uid ?? '').trim());
+}
+
+export interface BuiltinImportCandidateInput {
+  username: string;
+  firstName?: string | null;
+  lastName?: string | null;
+  email?: string | null;
+  status?: string | null;
+  roles?: Array<{ role?: { name?: string; label?: string } | null }>;
+}
+
+/**
+ * 把系统已有用户映射成「导入内置目录」候选列表：
+ * - 已在目录中（按 uid 匹配）→ 不可导入，原因「已在目录中」；
+ * - 系统账号非 active → 不可导入，原因「账号已停用」；
+ * - 账号名不符合目录 uid 规则 → 不可导入，说明规则；
+ * 其余标记为可导入。
+ */
+export function buildBuiltinImportCandidates(
+  users: BuiltinImportCandidateInput[],
+  directoryUids: Iterable<string>,
+): BuiltinImportCandidate[] {
+  const existing = new Set(Array.from(directoryUids, (uid) => String(uid ?? '').trim().toLowerCase()));
+  return users.map((user) => {
+    const username = String(user.username ?? '').trim();
+    const displayName =
+      [String(user.firstName ?? '').trim(), String(user.lastName ?? '').trim()].filter(Boolean).join(' ') ||
+      username;
+    const roles = (user.roles ?? [])
+      .map((item) => String(item?.role?.label || item?.role?.name || '').trim())
+      .filter(Boolean);
+    const inDirectory = existing.has(username.toLowerCase());
+    let reason: string | undefined;
+    if (inDirectory) reason = '已在目录中';
+    else if (String(user.status ?? 'active') !== 'active') reason = '账号已停用';
+    else if (!isValidBuiltinUid(username)) {
+      reason = '账号名需为 2-64 位、字母开头，仅含字母数字 . _ -';
+    }
+    return {
+      username,
+      displayName,
+      email: String(user.email ?? '').trim(),
+      status: String(user.status ?? 'active'),
+      roles,
+      inDirectory,
+      importable: !reason,
+      ...(reason ? { reason } : {}),
+    };
+  });
+}
 
 /** RFC 4514 DN 值转义（逗号、加号、引号、反斜杠、尖括号、分号、等号等） */
 export function escapeDnValue(value: string): string {
@@ -169,5 +243,69 @@ export async function deleteBuiltinDirectoryUser(uid: string): Promise<void> {
   if (!target) throw new BadRequestException('缺少账号');
   await withAdminClient(async (client, cfg) => {
     await client.del(userDn(cfg, target));
+  });
+}
+
+/**
+ * 批量把系统已有用户导入内置目录：共用一次管理员连接逐条写入，
+ * 已存在的条目（LDAP 结果码 68）记为 exists 跳过，其余错误只影响该条。
+ * 密码统一使用传入的初始密码（系统原密码为不可逆哈希，无法还原）。
+ */
+export async function importBuiltinDirectoryUsers(
+  items: Array<{ uid: string; displayName?: string; email?: string }>,
+  password: string,
+): Promise<BuiltinImportResultItem[]> {
+  const pwd = String(password ?? '');
+  if (pwd.length < 8) throw new BadRequestException('初始密码至少 8 位');
+  if (pwd.length > 128) throw new BadRequestException('初始密码过长');
+  // 同批次 userName 去重，避免重复写入
+  const seen = new Set<string>();
+  const unique = items.filter((item) => {
+    const key = String(item.uid ?? '').trim().toLowerCase();
+    if (!key || seen.has(key)) return false;
+    seen.add(key);
+    return true;
+  });
+  if (unique.length === 0) return [];
+  const hashed = sshaHash(pwd);
+  return withAdminClient(async (client, cfg) => {
+    const results: BuiltinImportResultItem[] = [];
+    for (const item of unique) {
+      const uid = String(item.uid ?? '').trim();
+      const username = uid;
+      if (!UID_PATTERN.test(uid)) {
+        results.push({ username, status: 'failed', reason: '账号名不符合目录账号规则' });
+        continue;
+      }
+      const displayName = String(item.displayName ?? '').trim() || uid;
+      const email = String(item.email ?? '').trim();
+      const entry: Record<string, string | string[]> = {
+        objectClass: ['top', 'person', 'organizationalPerson', 'inetOrgPerson'],
+        uid,
+        cn: displayName,
+        sn: displayName,
+        displayName,
+        userPassword: hashed,
+      };
+      const mail = email && EMAIL_PATTERN.test(email) ? email : '';
+      if (mail) entry.mail = mail;
+      try {
+        await client.add(userDn(cfg, uid), entry);
+        results.push({ username, status: 'created' });
+      } catch (err) {
+        const numericCode =
+          err && typeof err === 'object' && typeof (err as { code?: unknown }).code === 'number'
+            ? (err as { code: number }).code
+            : null;
+        if (numericCode === 68) {
+          results.push({ username, status: 'exists', reason: '目录中已存在' });
+        } else {
+          const mapped = classifyLdapError(err);
+          const detail = mapped?.message || (err instanceof Error ? err.message : String(err));
+          results.push({ username, status: 'failed', reason: detail });
+        }
+      }
+    }
+    return results;
   });
 }

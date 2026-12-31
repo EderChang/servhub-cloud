@@ -7,7 +7,7 @@ import {
 } from '@nestjs/common';
 import { LicenseService } from '../license/license.service';
 import { PrismaService } from '../../prisma/prisma.service';
-import { currentTenantId } from '../../common/tenant';
+import { currentTenantId, runAsPlatform } from '../../common/tenant';
 import * as XLSX from 'xlsx';
 import {
   NavigationSettingsDto,
@@ -23,6 +23,7 @@ import {
   DomainLoginSettingsDto,
   BuiltinDirectoryUserDto,
   BuiltinDirectoryPasswordDto,
+  BuiltinImportUsersDto,
   type ThemeScheme,
   type TwoFactorMode,
 } from './dto';
@@ -41,11 +42,16 @@ import {
 } from '../auth/domain-login.config';
 import { probeDomainLdap } from '../auth/domain-ldap.service';
 import {
+  buildBuiltinImportCandidates,
   createBuiltinDirectoryUser,
   deleteBuiltinDirectoryUser,
+  importBuiltinDirectoryUsers,
+  isValidBuiltinUid,
   listBuiltinDirectoryUsers,
   resetBuiltinDirectoryPassword,
   type BuiltinDirectoryUser,
+  type BuiltinImportCandidate,
+  type BuiltinImportResultItem,
 } from '../auth/domain-builtin.directory';
 
 // 公开设置 key 前缀 (无需认证即可访问)
@@ -1273,6 +1279,109 @@ export class SettingsService {
   async deleteDomainBuiltinUser(uid: string): Promise<{ success: boolean }> {
     await deleteBuiltinDirectoryUser(uid);
     return { success: true };
+  }
+
+  /**
+   * 可导入内置目录的系统已有用户：返回系统账号（未删除）及导入状态。
+   * 已导入（按 uid 匹配）、已停用、账号名不符合目录规则的会标注不可导入原因。
+   */
+  async listDomainBuiltinImportCandidates(keyword?: string): Promise<BuiltinImportCandidate[]> {
+    const kw = String(keyword ?? '').trim();
+    const where: Record<string, unknown> = { deletedAt: null };
+    if (kw) {
+      where.OR = [
+        { username: { contains: kw, mode: 'insensitive' } },
+        { firstName: { contains: kw, mode: 'insensitive' } },
+        { lastName: { contains: kw, mode: 'insensitive' } },
+        { email: { contains: kw, mode: 'insensitive' } },
+      ];
+    }
+    const [users, directoryUsers] = await Promise.all([
+      runAsPlatform(() =>
+        this.prisma.user.findMany({
+          where: where as never,
+          select: {
+            username: true,
+            firstName: true,
+            lastName: true,
+            email: true,
+            status: true,
+            roles: { select: { role: { select: { name: true, label: true } } } },
+          },
+          orderBy: { username: 'asc' },
+          take: 500,
+        }),
+      ),
+      listBuiltinDirectoryUsers(),
+    ]);
+    return buildBuiltinImportCandidates(users, directoryUsers.map((item) => item.uid));
+  }
+
+  /**
+   * 把系统已有用户批量导入内置目录：沿用原账号名 / 姓名 / 邮箱（登录后仍命中原 ServHub 账号与角色），
+   * 统一设置初始密码。返回逐条结果与统计。
+   */
+  async importDomainBuiltinUsers(dto: BuiltinImportUsersDto): Promise<{
+    results: BuiltinImportResultItem[];
+    created: number;
+    exists: number;
+    failed: number;
+  }> {
+    const usernames = Array.from(
+      new Set((Array.isArray(dto.usernames) ? dto.usernames : []).map((v) => String(v ?? '').trim()).filter(Boolean)),
+    );
+    if (usernames.length === 0) throw new BadRequestException('请选择要导入的系统用户');
+    const password = String(dto.password ?? '');
+    if (password.length < 8) throw new BadRequestException('初始密码至少 8 位');
+    if (password.length > 128) throw new BadRequestException('初始密码过长');
+
+    const users = await runAsPlatform(() =>
+      this.prisma.user.findMany({
+        where: { deletedAt: null, username: { in: usernames } } as never,
+        select: { username: true, firstName: true, lastName: true, email: true, status: true },
+        take: 500,
+      }),
+    );
+    const userMap = new Map(users.map((user) => [user.username.toLowerCase(), user]));
+
+    // 本地即可判定的失败项，与需要写入目录的条目分开处理
+    const localFailure = new Map<string, string>();
+    const pending: Array<{ uid: string; displayName: string; email: string }> = [];
+    for (const username of usernames) {
+      const user = userMap.get(username.toLowerCase());
+      if (!user) {
+        localFailure.set(username, '系统用户不存在');
+      } else if (String(user.status ?? 'active') !== 'active') {
+        localFailure.set(username, '账号已停用');
+      } else if (!isValidBuiltinUid(username)) {
+        localFailure.set(username, '账号名不符合目录账号规则（需字母开头，2-64 位字母数字 . _ -）');
+      } else {
+        const displayName =
+          [String(user.firstName ?? '').trim(), String(user.lastName ?? '').trim()].filter(Boolean).join(' ') ||
+          username;
+        pending.push({ uid: username, displayName, email: String(user.email ?? '').trim() });
+      }
+    }
+
+    const imported = pending.length > 0 ? await importBuiltinDirectoryUsers(pending, password) : [];
+    const importedMap = new Map(imported.map((item) => [item.username.toLowerCase(), item]));
+    const results: BuiltinImportResultItem[] = usernames.map((username) => {
+      const failure = localFailure.get(username);
+      if (failure) return { username, status: 'failed', reason: failure };
+      return (
+        importedMap.get(username.toLowerCase()) ?? {
+          username,
+          status: 'failed',
+          reason: '未返回导入结果',
+        }
+      );
+    });
+    return {
+      results,
+      created: results.filter((item) => item.status === 'created').length,
+      exists: results.filter((item) => item.status === 'exists').length,
+      failed: results.filter((item) => item.status === 'failed').length,
+    };
   }
 
   private clampInteger(

@@ -21,6 +21,7 @@ import {
   DomainLoginSettingsDto,
   BuiltinDirectoryUserDto,
   BuiltinDirectoryPasswordDto,
+  BuiltinImportUsersDto,
   NavigationSettingsDto,
   SessionSecuritySettingsDto,
   TwoFactorPolicyDto,
@@ -206,6 +207,20 @@ export class SettingsController {
   @RequirePermissions({ entity: 'Setting', action: 'update' })
   createDomainBuiltinUser(@Body() dto: BuiltinDirectoryUserDto) {
     return this.settingsService.createDomainBuiltinUser(dto);
+  }
+
+  @Get('security/domain-login/builtin-users/import-candidates')
+  @ApiOperation({ summary: '列出可导入内置目录的系统已有用户（标注已导入 / 不可导入原因）' })
+  @RequirePermissions({ entity: 'Setting', action: 'read' })
+  listDomainBuiltinImportCandidates(@Query('keyword') keyword?: string) {
+    return this.settingsService.listDomainBuiltinImportCandidates(keyword);
+  }
+
+  @Post('security/domain-login/builtin-users/import')
+  @ApiOperation({ summary: '把系统已有用户批量导入内置目录（统一初始密码，沿用原账号与角色）' })
+  @RequirePermissions({ entity: 'Setting', action: 'update' })
+  importDomainBuiltinUsers(@Body() dto: BuiltinImportUsersDto) {
+    return this.settingsService.importDomainBuiltinUsers(dto);
   }
 
   @Put('security/domain-login/builtin-users/:uid/password')

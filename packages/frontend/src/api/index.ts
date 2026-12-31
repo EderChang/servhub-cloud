@@ -1242,6 +1242,26 @@ export interface BuiltinDirectoryUser {
   email: string;
 }
 
+/** 系统已有用户 → 内置目录导入候选 */
+export interface BuiltinImportCandidate {
+  username: string;
+  displayName: string;
+  email: string;
+  status: string;
+  roles: string[];
+  inDirectory: boolean;
+  importable: boolean;
+  reason?: string;
+}
+
+/** 批量导入内置目录结果 */
+export interface BuiltinImportResult {
+  results: Array<{ username: string; status: 'created' | 'exists' | 'failed'; reason?: string }>;
+  created: number;
+  exists: number;
+  failed: number;
+}
+
 export interface DomainLoginTestResult {
   ok: boolean;
   code?: string;
@@ -1404,6 +1424,18 @@ export const settingsApi = {
     request<BuiltinDirectoryUser>({
       method: 'POST',
       url: '/settings/security/domain-login/builtin-users',
+      data,
+    }),
+  listDomainBuiltinImportCandidates: (keyword?: string) =>
+    request<BuiltinImportCandidate[]>({
+      method: 'GET',
+      url: '/settings/security/domain-login/builtin-users/import-candidates',
+      params: keyword ? { keyword } : undefined,
+    }),
+  importDomainBuiltinUsers: (data: { usernames: string[]; password: string }) =>
+    request<BuiltinImportResult>({
+      method: 'POST',
+      url: '/settings/security/domain-login/builtin-users/import',
       data,
     }),
   resetDomainBuiltinUserPassword: (uid: string, password: string) =>

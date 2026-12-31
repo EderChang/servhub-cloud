@@ -613,3 +613,34 @@ test('内置目录工具：SSHA 口令哈希与 DN 转义', () => {
   assert.equal(escapeDnValue('a,b+c=d'), 'a\\,b\\+c\\=d');
   assert.equal(escapeDnValue(' zhangsan '), '\\ zhangsan\\ ');
 });
+
+test('已有用户导入内置目录：候选标注（已导入 / 已停用 / 账号名规则）', () => {
+  const { buildBuiltinImportCandidates, isValidBuiltinUid } = require('../dist/modules/auth/domain-builtin.directory');
+  assert.equal(isValidBuiltinUid('zhangsan'), true);
+  assert.equal(isValidBuiltinUid('li.si-01'), true);
+  assert.equal(isValidBuiltinUid('1abc'), false);
+  assert.equal(isValidBuiltinUid('张三'), false);
+  assert.equal(isValidBuiltinUid('a'), false);
+
+  const list = buildBuiltinImportCandidates(
+    [
+      { username: 'zhangsan', firstName: '三', lastName: '张', email: 'zs@corp.com', status: 'active', roles: [{ role: { name: 'agent', label: '坐席' } }] },
+      { username: 'lisi', firstName: '四', lastName: '李', email: 'ls@corp.com', status: 'active', roles: [] },
+      { username: 'wangwu', firstName: '五', lastName: '王', email: 'ww@corp.com', status: 'inactive', roles: [] },
+      { username: '张三', firstName: '', lastName: '', email: 'zhang@corp.com', status: 'active', roles: [] },
+    ],
+    ['LiSi'],
+  );
+  const byName = Object.fromEntries(list.map((item) => [item.username, item]));
+  assert.equal(byName.zhangsan.importable, true);
+  assert.equal(byName.zhangsan.displayName, '三 张');
+  assert.deepEqual(byName.zhangsan.roles, ['坐席']);
+  assert.equal(byName.zhangsan.inDirectory, false);
+  assert.equal(byName.lisi.importable, false);
+  assert.equal(byName.lisi.inDirectory, true);
+  assert.equal(byName.lisi.reason, '已在目录中');
+  assert.equal(byName.wangwu.importable, false);
+  assert.equal(byName.wangwu.reason, '账号已停用');
+  assert.equal(byName['张三'].importable, false);
+  assert.match(byName['张三'].reason, /账号名/);
+});

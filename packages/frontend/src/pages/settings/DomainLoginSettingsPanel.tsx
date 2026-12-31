@@ -13,12 +13,14 @@ import {
   Spin,
   Switch,
   Table,
+  Tag,
   Typography,
   message,
 } from 'antd';
 import {
   ApiOutlined,
   DeleteOutlined,
+  ImportOutlined,
   KeyOutlined,
   ReloadOutlined,
   SaveOutlined,
@@ -27,6 +29,7 @@ import {
 import {
   settingsApi,
   type BuiltinDirectoryUser,
+  type BuiltinImportCandidate,
   type DomainLoginProvider,
   type DomainLoginSettings,
   type DomainLoginSettingsPayload,
@@ -133,6 +136,14 @@ function BuiltinDirectoryUsersCard() {
   const [resetting, setResetting] = useState(false);
   const [createForm] = Form.useForm<{ uid: string; displayName?: string; email?: string; password: string }>();
   const [resetForm] = Form.useForm<{ password: string }>();
+  const [importOpen, setImportOpen] = useState(false);
+  const [importCandidates, setImportCandidates] = useState<BuiltinImportCandidate[]>([]);
+  const [importLoading, setImportLoading] = useState(false);
+  const [importKeyword, setImportKeyword] = useState('');
+  const [importOnlyImportable, setImportOnlyImportable] = useState(true);
+  const [selectedUsernames, setSelectedUsernames] = useState<string[]>([]);
+  const [importing, setImporting] = useState(false);
+  const [importForm] = Form.useForm<{ password: string }>();
 
   const load = useCallback(async (kw?: string) => {
     setLoading(true);
@@ -149,6 +160,57 @@ function BuiltinDirectoryUsersCard() {
   useEffect(() => {
     void load('');
   }, [load]);
+
+  const loadImportCandidates = useCallback(async (kw?: string) => {
+    setImportLoading(true);
+    try {
+      const list = await settingsApi.listDomainBuiltinImportCandidates(kw);
+      const rows = Array.isArray(list) ? list : [];
+      setImportCandidates(rows);
+      setSelectedUsernames((prev) =>
+        prev.filter((name) => rows.some((row) => row.username === name && row.importable)),
+      );
+    } catch (error) {
+      message.error(error instanceof Error ? error.message : '系统用户加载失败');
+    } finally {
+      setImportLoading(false);
+    }
+  }, []);
+
+  const openImport = () => {
+    setImportKeyword('');
+    setSelectedUsernames([]);
+    importForm.resetFields();
+    setImportOpen(true);
+    void loadImportCandidates('');
+  };
+
+  const handleImport = async () => {
+    if (selectedUsernames.length === 0) {
+      message.warning('请先勾选要导入的系统用户');
+      return;
+    }
+    const values = await importForm.validateFields();
+    setImporting(true);
+    try {
+      const res = await settingsApi.importDomainBuiltinUsers({
+        usernames: selectedUsernames,
+        password: values.password,
+      });
+      const summary = [`成功导入 ${res.created} 个`];
+      if (res.exists) summary.push(`已在目录中跳过 ${res.exists} 个`);
+      if (res.failed) summary.push(`失败 ${res.failed} 个`);
+      message.success(`导入完成：${summary.join('，')}`);
+      setImportOpen(false);
+      setSelectedUsernames([]);
+      importForm.resetFields();
+      await Promise.all([load(keyword), loadImportCandidates(importKeyword)]);
+    } catch (error) {
+      message.error(error instanceof Error ? error.message : '导入失败');
+    } finally {
+      setImporting(false);
+    }
+  };
 
   const handleCreate = async () => {
     const values = await createForm.validateFields();
@@ -203,9 +265,14 @@ function BuiltinDirectoryUsersCard() {
       title="内置目录用户（OpenLDAP）"
       style={{ marginBottom: 16 }}
       extra={
-        <Button type="primary" size="small" icon={<UserAddOutlined />} onClick={() => setCreateOpen(true)}>
-          新建用户
-        </Button>
+        <Space size={8}>
+          <Button size="small" icon={<ImportOutlined />} onClick={openImport}>
+            从系统用户导入
+          </Button>
+          <Button type="primary" size="small" icon={<UserAddOutlined />} onClick={() => setCreateOpen(true)}>
+            新建用户
+          </Button>
+        </Space>
       }
     >
       <Space style={{ marginBottom: 12 }} wrap>
@@ -228,7 +295,7 @@ function BuiltinDirectoryUsersCard() {
         loading={loading}
         dataSource={users}
         pagination={{ pageSize: 8, hideOnSinglePage: true }}
-        locale={{ emptyText: '暂无目录用户，点击右上角「新建用户」添加' }}
+        locale={{ emptyText: '暂无目录用户，点击右上角「从系统用户导入」或「新建用户」添加' }}
         columns={[
           { title: '账号', dataIndex: 'uid', width: 140 },
           { title: '姓名', dataIndex: 'displayName', width: 140, render: (v) => v || '—' },
@@ -266,8 +333,98 @@ function BuiltinDirectoryUsersCard() {
         ]}
       />
       <Text type="secondary">
-        这里维护的是内置 OpenLDAP 目录里的账号，用户用这些账号在 App 登录页（服务器地址指向本服务器）登录；首次登录时若开启「自动创建本地账号」会自动开通 ServHub 账号。
+        这里维护的是内置 OpenLDAP 目录里的账号，用户用这些账号在 App 登录页（服务器地址指向本服务器）登录。已有 ServHub 账号可直接点「从系统用户导入」写入目录，导入后沿用原账号和角色、无需另建；首次登录时若开启「自动创建本地账号」会自动开通 ServHub 账号。
       </Text>
+
+      <Modal
+        title="从系统用户导入到内置目录"
+        open={importOpen}
+        width={820}
+        onCancel={() => setImportOpen(false)}
+        onOk={() => void handleImport()}
+        confirmLoading={importing}
+        okText={selectedUsernames.length ? `导入所选（${selectedUsernames.length}）` : '导入所选'}
+        cancelText="取消"
+        destroyOnClose
+      >
+        <Alert
+          type="info"
+          showIcon
+          style={{ marginBottom: 12 }}
+          message="已有用户可直接导入，无需另建账号"
+          description="导入会沿用系统已有账号的账号名、姓名、邮箱，登录后仍对应原来的 ServHub 账号与角色权限。系统原密码为加密存储无法还原，导入后统一使用下方设置的初始密码登录 App（至少 8 位）；已在目录中的账号会自动跳过，已停用或账号名不符合目录规则的不可导入。"
+        />
+        <Space style={{ marginBottom: 12 }} wrap>
+          <Input.Search
+            placeholder="按账号 / 姓名 / 邮箱搜索系统用户"
+            allowClear
+            style={{ width: 260 }}
+            onSearch={(value) => {
+              setImportKeyword(value);
+              void loadImportCandidates(value);
+            }}
+          />
+          <Space size={6}>
+            <Switch size="small" checked={importOnlyImportable} onChange={setImportOnlyImportable} />
+            <Text>只看可导入</Text>
+          </Space>
+          <Button
+            icon={<ReloadOutlined />}
+            size="small"
+            onClick={() => void loadImportCandidates(importKeyword)}
+            loading={importLoading}
+          >
+            刷新
+          </Button>
+        </Space>
+        <Table<BuiltinImportCandidate>
+          size="small"
+          rowKey="username"
+          loading={importLoading}
+          dataSource={importCandidates.filter((item) => !importOnlyImportable || item.importable)}
+          pagination={{ pageSize: 6, hideOnSinglePage: true }}
+          locale={{ emptyText: '没有符合条件的系统用户' }}
+          rowSelection={{
+            selectedRowKeys: selectedUsernames,
+            onChange: (keys) => setSelectedUsernames(keys.map(String)),
+            getCheckboxProps: (record) => ({ disabled: !record.importable }),
+          }}
+          columns={[
+            { title: '账号', dataIndex: 'username', width: 130 },
+            { title: '姓名', dataIndex: 'displayName', width: 110, render: (v) => v || '—' },
+            { title: '邮箱', dataIndex: 'email', ellipsis: true, render: (v) => v || '—' },
+            {
+              title: '角色',
+              dataIndex: 'roles',
+              width: 150,
+              ellipsis: true,
+              render: (roles: string[]) => (roles?.length ? roles.join('、') : '—'),
+            },
+            {
+              title: '导入状态',
+              width: 190,
+              render: (_, record) =>
+                record.importable ? (
+                  <Tag color="green">可导入</Tag>
+                ) : (
+                  <Tag color={record.inDirectory ? 'blue' : 'default'}>{record.reason || '不可导入'}</Tag>
+                ),
+            },
+          ]}
+        />
+        <Form form={importForm} layout="vertical" preserve={false} style={{ marginTop: 12 }}>
+          <Form.Item
+            name="password"
+            label="统一初始密码"
+            rules={[
+              { required: true, message: '请输入初始密码' },
+              { min: 8, message: '密码至少 8 位' },
+            ]}
+          >
+            <Input.Password placeholder="至少 8 位，导入后用户用「账号 + 该密码」登录 App" autoComplete="new-password" />
+          </Form.Item>
+        </Form>
+      </Modal>
 
       <Modal
         title="新建目录用户"

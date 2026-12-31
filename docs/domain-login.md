@@ -218,7 +218,8 @@ DOMAIN_LDAP_BIND_PASSWORD='***' ./scripts/configure-domain-login.sh --env-file .
   - 只接入内部 `servhub_network`（`ldap:389`），**不向宿主机/公网映射端口**；
   - 数据落盘在 Docker 卷 `ldap_data`（目录数据需纳入备份）；
   - 默认 Base DN `dc=servhub,dc=local`，绑定账号 `cn=servhub,dc=servhub,dc=local`（随机密码），用户 OU `ou=users`。
-- **系统设置 → 域登录**：目录来源切到「内置 OpenLDAP 目录服务」即可查看内置目录信息、测试连接；页面下方出现「内置目录用户（OpenLDAP）」管理卡片，可**新建用户 / 重置密码 / 删除用户**（账号规则 2-64 位字母开头；密码至少 8 位；LDAP 中以 SSHA 哈希存储）。
+- **系统设置 → 域登录**：目录来源切到「内置 OpenLDAP 目录服务」即可查看内置目录信息、测试连接；页面下方出现「内置目录用户（OpenLDAP）」管理卡片，可**新建用户 / 从系统用户导入 / 重置密码 / 删除用户**（账号规则 2-64 位字母开头；密码至少 8 位；LDAP 中以 SSHA 哈希存储）。
+- **沿用系统已有用户**：不必为老用户重新建号。点「从系统用户导入」勾选已有账号（可搜索、只看可导入）并设置统一初始密码，系统会按原账号名/姓名/邮箱写入内置目录；域登录验证通过后按账号名（或邮箱）命中原 ServHub 账号，**角色、权限与历史数据保持不变**。已在目录中的账号自动跳过，已停用或账号名不符合目录规则（数字/中文开头等）的不可导入并显示原因。由于系统原密码是 argon2 不可逆哈希，无法还原到目录，导入后用户使用该初始密码登录，可随时在卡片中重置；接口为 `GET /api/settings/security/domain-login/builtin-users/import-candidates` 与 `POST /api/settings/security/domain-login/builtin-users/import`。
 - **切换外部 AD/LDAP**：同一页面把目录来源切回「外部 AD / LDAP 域控制器」，填写客户域控信息保存即可；此前填过的外部域控参数（含检索密码密文）会作为快照保留，再切回内置目录时仍可用。
 - **App 端**：与外部 AD 完全一致，域账号登录走 `/api/auth/domain-login`，无需区分目录来源。
 - **手工配置已有 Docker 部署**（不想重装时）：在 `.env.production` 中设置

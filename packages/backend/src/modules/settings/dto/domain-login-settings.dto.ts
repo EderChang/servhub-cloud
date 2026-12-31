@@ -1,5 +1,8 @@
 import { ApiProperty, ApiPropertyOptional } from '@nestjs/swagger';
 import {
+  ArrayMaxSize,
+  ArrayNotEmpty,
+  IsArray,
   IsBoolean,
   IsIn,
   IsInt,
@@ -129,6 +132,25 @@ export class BuiltinDirectoryUserDto {
 /** 内置目录：重置密码 */
 export class BuiltinDirectoryPasswordDto {
   @ApiProperty({ description: '新密码（至少 8 位）' })
+  @IsString()
+  @MaxLength(128)
+  password!: string;
+}
+
+/** 内置目录：从系统已有用户批量导入 */
+export class BuiltinImportUsersDto {
+  @ApiProperty({
+    description: '要导入的系统用户名列表（沿用原账号名、姓名、邮箱；已在目录中的会自动跳过）',
+    type: [String],
+  })
+  @IsArray()
+  @ArrayNotEmpty()
+  @ArrayMaxSize(500)
+  @IsString({ each: true })
+  @MaxLength(64, { each: true })
+  usernames!: string[];
+
+  @ApiProperty({ description: '统一初始密码（至少 8 位；原系统密码为不可逆哈希，无法还原）' })
   @IsString()
   @MaxLength(128)
   password!: string;
