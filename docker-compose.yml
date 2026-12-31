@@ -68,10 +68,15 @@ services:
       timeout: 4s
       start_period: 10s
       retries: 5
+    # Docker 默认 nofile 上限高达 1M，slapd 会按描述符上限预分配表项导致常驻内存
+    # 飙到 600MB+（128M 限额下直接被 OOM）。限制到 4096 后常驻仅约 5MB。
+    ulimits:
+      nofile:
+        soft: 4096
+        hard: 4096
     deploy:
       resources:
         limits:
-          # slapd 首次初始化 mdb 时内存峰值会略超 128M（实测会被 OOM 杀掉），给足 256M
           memory: 256M
           pids: 128
 
