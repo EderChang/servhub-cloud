@@ -103,6 +103,7 @@ export function pathToLabel(pathname: string): string {
     return OPERATIONS_LABELS[segs[1]] || '项目工作台';
   }
   if (segs[0] === 'tickets') {
+    if (segs[1] === 'routing') return '工单路由';
     if (segs[1] === 'new') return '新建工单';
     if (segs[2] === 'edit') return '编辑工单';
     if (segs[1]) return '工单详情';

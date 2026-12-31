@@ -82,7 +82,7 @@ ServHub is a **production-ready project delivery management platform**, not just
 | Area | Capabilities |
 |---|---|
 | **Project Operations** | Project Workspace, Projects & Contracts (lifecycle / milestones / tasks / members / timesheets / acceptance), quality inspections, performance plans & settlement, risk control (rules & events) |
-| **Delivery & Tickets** | Multi-status tickets, custom fields and layouts, generic OCR (full-text recognition, 16 preset fields, custom regex and backfill mapping, Chinese model, screenshot preprocessing, typo dictionary) |
+| **Delivery & Tickets** | Multi-status tickets, custom fields and layouts, **ticket routing** (condition rules for auto-dispatch, round-robin / least-load assignment, fallback rules, manual reroute, routing logs), generic OCR (full-text recognition, 16 preset fields, custom regex and backfill mapping, Chinese model, screenshot preprocessing, typo dictionary) |
 | **Business Object Engine** | Custom entities and fields, conditional filters, layout editor, workflows and action extensions |
 | **OA & Collaboration** | Approval flows and custom forms (15 field types), multi-level approvals (up to 10 levels), any/ all sign, transfer / add sign / return / withdraw / urge / cc, recurring to-dos, announcements and notification center |
 | **Knowledge Base** | FAQ and best practices, version rollback, recycle bin, tag search, Feishu sync, AI Q&A and suggested replies |

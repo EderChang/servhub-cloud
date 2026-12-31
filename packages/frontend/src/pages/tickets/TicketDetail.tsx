@@ -20,6 +20,7 @@ import { Alert,
   Tooltip,
   message, } from 'antd';
 import {
+  ApartmentOutlined,
   BellOutlined,
   BookOutlined,
   CopyOutlined,
@@ -73,6 +74,7 @@ import ServhubSelect from '../../components/ServhubSelect';
 import DetailSidebar from '../../components/DetailSidebar';
 import { resolveSidebarConfig } from '../../utils/layoutSidebar';
 import KnowledgeSuggestPanel from '../../components/KnowledgeSuggestPanel';
+import { ticketRoutingApi } from '../../api/ticketRouting';
 
 const STATUS_OPTIONS = Object.entries(STATUS_LABELS).map(([value, label]) => ({
   value,
@@ -114,6 +116,7 @@ export default function TicketDetail() {
   const [teams, setTeams] = useState<Team[]>([]);
   const [teamMembers, setTeamMembers] = useState<Assignee[]>([]);
   const [assigning, setAssigning] = useState(false);
+  const [rerouting, setRerouting] = useState(false);
   const [editingStatus, setEditingStatus] = useState(false);
   const [remindModalOpen, setRemindModalOpen] = useState(false);
   const [remindReason, setRemindReason] = useState('');
@@ -221,6 +224,22 @@ export default function TicketDetail() {
       message.error(err?.message ?? '分配失败');
     } finally {
       setAssigning(false);
+    }
+  };
+
+  const handleReroute = async () => {
+    if (!id) return;
+    setRerouting(true);
+    try {
+      const result = await ticketRoutingApi.rerouteTicket(id);
+      if (result.matched) message.success(result.message || '路由完成');
+      else message.info(result.message || '未命中任何路由规则');
+      await load();
+    } catch (e) {
+      const err = e as { message?: string };
+      message.error(err?.message ?? '重新路由失败');
+    } finally {
+      setRerouting(false);
     }
   };
 
@@ -693,6 +712,13 @@ export default function TicketDetail() {
             </Button>}
             {canAssign && <Button icon={<UserOutlined />} onClick={openAssignModal}>
               分配
+            </Button>}
+            {canAssign && <Button
+              icon={<ApartmentOutlined />}
+              loading={rerouting}
+              onClick={() => void handleReroute()}
+            >
+              重新路由
             </Button>}
             <Button
               data-tour="ticket-knowledge"

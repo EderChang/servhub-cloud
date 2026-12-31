@@ -1,5 +1,6 @@
 import {
   Injectable,
+  Logger,
   NotFoundException,
   BadRequestException,
   ForbiddenException,
@@ -27,6 +28,7 @@ import {
   SyncRecordTargetDto,
 } from './dto';
 import { NotificationsService } from '../notifications/notifications.service';
+import { TicketRoutingService, displayUser } from '../tickets/ticket-routing.service';
 import { Workbook } from 'exceljs';
 
 // FieldDef 本地类型 (Prisma 客户端为环境问题生成的 stub, 暂用本地接口)
@@ -114,9 +116,12 @@ const SYSTEM_FIELDS = new Set([
 
 @Injectable()
 export class RecordsService {
+  private readonly logger = new Logger(RecordsService.name);
+
   constructor(
     private readonly prisma: PrismaService,
     private readonly notificationsService: NotificationsService,
+    private readonly ticketRoutingService: TicketRoutingService,
   ) {}
 async findRecords(entityName: string, query: QueryRecordsDto, user: AuthenticatedUser) {
     const entityDef = await this.getEntityDef(entityName);
@@ -369,6 +374,38 @@ async createRecord(entityName: string, dto: CreateRecordDto, user: Authenticated
     });
 
     if (entityDef.name === 'Ticket') {
+      const operator = {
+        id: this.getActorUserId(user),
+        name: displayUser(user) || user.username || null,
+      };
+      // 新建工单自动路由（仅在未手工指定负责团队/人员时执行）
+      for (let index = 0; index < created.length; index += 1) {
+        const item = created[index] as Record<string, unknown>;
+        try {
+          const routing = await this.ticketRoutingService.routeTicket({
+            ticketId: String(item.id),
+            triggerType: 'batch_create',
+            skipIfAssigned: true,
+            operator,
+          });
+          if (routing.matched) {
+            const refreshed = await this.prisma.record.findUnique({
+              where: { id: String(item.id) },
+              include: {
+                assignedTeam: { select: { id: true, name: true, description: true } },
+                assignedTo: { select: { id: true, username: true, firstName: true, lastName: true, avatar: true } },
+                createdBy: { select: { id: true, username: true, firstName: true, lastName: true, avatar: true } },
+                updatedBy: { select: { id: true, username: true, firstName: true, lastName: true, avatar: true } },
+              },
+            });
+            if (refreshed) created[index] = this.transformRecord(refreshed) as unknown as Record<string, unknown>;
+          }
+        } catch (error) {
+          this.logger.warn(
+            `批量创建工单 ${String(item.id)} 自动路由失败: ${error instanceof Error ? error.message : String(error)}`,
+          );
+        }
+      }
       for (const record of created) {
         await this.notificationsService.notifyTicketCreated({
           id: String(record.id),
@@ -678,6 +715,39 @@ async assignRecord(
     });
 
     return this.transformRecord(updated);
+  }
+async rerouteRecord(
+    entityName: string,
+    id: string,
+    user: AuthenticatedUser,
+  ) {
+    if (entityName !== 'Ticket') {
+      throw new BadRequestException('仅工单支持路由重算');
+    }
+    const entityDef = await this.getEntityDef(entityName);
+    await this.getRecordForUser(entityDef, id, user, 'assign');
+    const result = await this.ticketRoutingService.routeTicket({
+      ticketId: id,
+      triggerType: 'manual',
+      skipIfAssigned: false,
+      operator: {
+        id: this.getActorUserId(user),
+        name: displayUser(user) || user.username || null,
+      },
+    });
+    const refreshed = await this.prisma.record.findUnique({
+      where: { id },
+      include: {
+        assignedTeam: { select: { id: true, name: true, description: true } },
+        assignedTo: { select: { id: true, username: true, firstName: true, lastName: true, avatar: true } },
+        createdBy: { select: { id: true, username: true, firstName: true, lastName: true, avatar: true } },
+        updatedBy: { select: { id: true, username: true, firstName: true, lastName: true, avatar: true } },
+      },
+    });
+    return {
+      ...result,
+      record: refreshed ? this.transformRecord(refreshed) : null,
+    };
   }
 async getRecordActivities(entityName: string, id: string, user: AuthenticatedUser) {
     const entityDef = await this.getEntityDef(entityName);
@@ -1801,13 +1871,46 @@ private async prepareCreateData(
     );
 
     if (entityDef.name === 'Ticket') {
+      let finalRecord: typeof record = record;
+      try {
+        const routing = await this.ticketRoutingService.routeTicket({
+          ticketId: record.id,
+          triggerType: 'create',
+          skipIfAssigned: true,
+          operator: {
+            id: this.getActorUserId(user),
+            name: displayUser(user) || user.username || null,
+          },
+        });
+        if (routing.matched) {
+          const refreshed = await this.prisma.record.findUnique({
+            where: { id: record.id },
+            include: {
+              assignedTeam: { select: { id: true, name: true, description: true } },
+              assignedTo: { select: { id: true, username: true, firstName: true, lastName: true, avatar: true } },
+              createdBy: { select: { id: true, username: true, firstName: true, lastName: true, avatar: true } },
+              updatedBy: { select: { id: true, username: true, firstName: true, lastName: true, avatar: true } },
+            },
+          });
+          if (refreshed) finalRecord = refreshed;
+        }
+      } catch (error) {
+        // 路由失败不能影响工单创建与后续通知
+        this.logger.warn(
+          `工单 ${record.id} 自动路由失败: ${error instanceof Error ? error.message : String(error)}`,
+        );
+      }
       await this.notificationsService.notifyTicketCreated({
-        id: record.id,
-        name: record.name,
+        id: finalRecord.id,
+        name: finalRecord.name,
         data: prepared.data,
-        assignedTeamId: dto.assignedTeamId ?? null,
-        assignedToId: dto.assignedToId ?? null,
+        assignedTeamId: finalRecord.assignedTeamId ?? null,
+        assignedToId: finalRecord.assignedToId ?? null,
       });
+      return {
+        ...this.transformRecord(finalRecord),
+        syncedRecords,
+      };
     }
 
     return {

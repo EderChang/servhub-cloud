@@ -16,7 +16,7 @@ import { Alert,
   Typography,
   message, } from 'antd';
 import type { TableColumnsType, TableProps } from 'antd';
-import { CopyOutlined, DeleteOutlined, EditOutlined, ReloadOutlined, TeamOutlined } from '@ant-design/icons';
+import { ApartmentOutlined, CopyOutlined, DeleteOutlined, EditOutlined, ReloadOutlined, TeamOutlined, ThunderboltOutlined } from '@ant-design/icons';
 import {
   entitiesApi,
   recordsApi,
@@ -42,6 +42,7 @@ import {
   viTagColor,
 } from '../../utils';
 import ServhubSelect from '../../components/ServhubSelect';
+import { ticketRoutingApi } from '../../api/ticketRouting';
 
 const STATUS_OPTIONS = Object.entries(STATUS_LABELS).map(([value, label]) => ({
   value,
@@ -111,6 +112,7 @@ export default function TicketList() {
   const canUpdate = hasPermission('Ticket', 'update');
   const canDelete = hasPermission('Ticket', 'delete');
   const canExport = hasPermission('Ticket', 'export');
+  const canAssign = hasPermission('Ticket', 'assign');
   const [entity, setEntity] = useState<EntityDef | null>(null);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -131,6 +133,7 @@ export default function TicketList() {
   const [duplicatingId, setDuplicatingId] = useState<string | null>(null); // 保留用于可能的后续扩展
   const [editingStatusId, setEditingStatusId] = useState<string | null>(null);
   const [savingStatusId, setSavingStatusId] = useState<string | null>(null);
+  const [routingId, setRoutingId] = useState<string | null>(null);
   const [linkOptionsByEntity, setLinkOptionsByEntity] = useState<
     Record<string, Array<{ label: string; value: string }>>
   >({});
@@ -551,16 +554,40 @@ export default function TicketList() {
     return () => document.removeEventListener('mousedown', handleClickOutside);
   }, [editingStatusId]);
 
+  const handleReroute = async (record: DynamicRecord) => {
+    setRoutingId(record.id);
+    try {
+      const result = await ticketRoutingApi.rerouteTicket(record.id);
+      if (result.matched) message.success(result.message || '路由完成');
+      else message.info(result.message || '未命中任何路由规则');
+      await load();
+    } catch {
+      // HTTP 客户端已展示错误
+    } finally {
+      setRoutingId(null);
+    }
+  };
+
   const columns: TableColumnsType<DynamicRecord> = [
     ...dataColumns,
     {
       title: '操作',
       key: 'actions',
-      width: 128,
+      width: 160,
       fixed: 'right',
       responsive: ['sm'],
       render: (_, record) => (
         <Space size={2}>
+          {canAssign && <Tooltip title="重新路由">
+            <Button
+              type="text"
+              size="small"
+              icon={<ThunderboltOutlined />}
+              loading={routingId === record.id}
+              disabled={routingId !== null && routingId !== record.id}
+              onClick={() => void handleReroute(record)}
+            />
+          </Tooltip>}
           {canUpdate && <Tooltip title="编辑">
             <Button
               type="text"
@@ -607,6 +634,12 @@ export default function TicketList() {
     <div className="ticket-page">
       <div style={{ display: 'flex', justifyContent: 'flex-end', marginBottom: 16 }}>
         <Space>
+          <Button
+            icon={<ApartmentOutlined />}
+            onClick={() => navigate('/tickets/routing')}
+          >
+            路由规则
+          </Button>
           {canCreate && <Button
             type="primary"
             onClick={() => navigate('/tickets/new')}

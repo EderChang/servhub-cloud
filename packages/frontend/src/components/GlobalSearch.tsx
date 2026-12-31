@@ -55,6 +55,7 @@ const DEEP_FEATURE_SHORTCUTS: SearchFeature[] = [
   { key: '/approval', label: '审批中心', path: '/approval', group: '工作协作', breadcrumb: '工作协作 / 审批中心', keywords: ['审批', '待我审批', '我发起的'], permission: { entity: 'Approval', action: 'read' } },
   { key: '/knowledge', label: '知识库', path: '/knowledge', group: '工作协作', breadcrumb: '工作协作 / 知识库', keywords: ['文档', '知识', '搜索文档'], permission: { entity: 'KnowledgeBase', action: 'read' } },
   { key: '/tickets/new', label: '新建工单', path: '/tickets/new', group: '实体与工单', breadcrumb: '实体与工单 / 工单 / 新建工单', keywords: ['工单', 'OCR 识别', '新建'], permission: { entity: 'Ticket', action: 'create' } },
+  { key: '/tickets/routing', label: '工单路由', path: '/tickets/routing', group: '实体与工单', breadcrumb: '实体与工单 / 工单 / 工单路由', keywords: ['工单路由', '自动派单', '路由规则', '自动分配'], permission: { entity: 'Ticket', action: 'read' } },
   { key: '/tickets', label: '工单列表', path: '/tickets', group: '实体与工单', breadcrumb: '实体与工单 / 工单', keywords: ['工单中心', '工单处理'], permission: { entity: 'Ticket', action: 'read' } },
   { key: '/operations/workspace', label: '项目工作台', path: '/operations/workspace', group: '运营管理', breadcrumb: '运营管理 / 项目工作台', keywords: ['项目看板', '健康度', '里程碑', '项目任务'], permission: { entity: 'ProjectContract', action: 'read' } },
   { key: '/operations/projects', label: '项目与合同', path: '/operations/projects', group: '运营管理', breadcrumb: '运营管理 / 项目与合同', keywords: ['项目', '合同', '里程碑', '任务', '项目成员', '工时登记'], permission: { entity: 'ProjectContract', action: 'read' } },

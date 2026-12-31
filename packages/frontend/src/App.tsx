@@ -48,6 +48,7 @@ const HrmsManagement = lazyWithRetry(() => import('./pages/hrms/HrmsManagement')
 const TicketList = lazyWithRetry(() => import('./pages/tickets/TicketList'));
 const TicketDetail = lazyWithRetry(() => import('./pages/tickets/TicketDetail'));
 const TicketEdit = lazyWithRetry(() => import('./pages/tickets/TicketEdit'));
+const TicketRouting = lazyWithRetry(() => import('./pages/tickets/TicketRouting'));
 const EntityList = lazyWithRetry(() => import('./pages/entities/EntityList'));
 const EntityBuilder = lazyWithRetry(() => import('./pages/entities/EntityBuilder'));
 const WorkflowList = lazyWithRetry(() => import('./pages/workflows/WorkflowList'));
@@ -344,6 +345,7 @@ export default function App() {
               <Route path="dashboard" element={<Navigate to="/" replace />} />
               <Route path="tickets" element={<RequirePermission entity="Ticket" action="read"><TicketList /></RequirePermission>} />
               <Route path="tickets/new" element={<RequirePermission entity="Ticket" action="create"><TicketEdit /></RequirePermission>} />
+              <Route path="tickets/routing" element={<RequirePermission entity="Ticket" action="read"><TicketRouting /></RequirePermission>} />
               <Route path="tickets/:id" element={<RequirePermission entity="Ticket" action="read"><TicketDetail /></RequirePermission>} />
               <Route path="tickets/:id/edit" element={<RequirePermission entity="Ticket" action="update"><TicketEdit /></RequirePermission>} />
               <Route path="entities" element={<RequirePermission entity="Entity" action="read"><EntityList /></RequirePermission>} />

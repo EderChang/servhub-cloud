@@ -567,6 +567,55 @@ model TicketReminderRule {
   @@index([tenantId])
 }
 
+/// 工单路由规则：按条件自动分配工单到团队/成员（轮询或当前待办最少）
+model TicketRoutingRule {
+  id                 String    @id @default(cuid())
+  tenantId           String?
+  name               String
+  description        String?
+  sortOrder          Int       @default(100)
+  isActive           Boolean   @default(true)
+  isFallback         Boolean   @default(false)
+  logic              String    @default("and") // and | or
+  conditions         String    @default("[]") // JSON: [{ field, operator, value }]
+  assignmentMode     String    @default("team_only") // fixed_user | team_only | round_robin | least_load
+  teamId             String?
+  userId             String?
+  lastAssignedUserId String?
+  matchCount         Int       @default(0)
+  lastMatchedAt      DateTime?
+  createdAt          DateTime  @default(now())
+  updatedAt          DateTime  @updatedAt
+
+  @@index([tenantId, isActive, sortOrder])
+  @@index([tenantId])
+}
+
+/// 工单路由日志：记录每次自动/手动路由的命中规则与分配结果
+model TicketRoutingLog {
+  id               String   @id @default(cuid())
+  tenantId         String?
+  ticketId         String
+  ticketName       String?
+  ticketNumber     String?
+  ruleId           String?
+  ruleName         String?
+  triggerType      String   @default("create") // create | batch_create | manual
+  matched          Boolean  @default(false)
+  assignedTeamId   String?
+  assignedTeamName String?
+  assignedToId     String?
+  assignedToName   String?
+  message          String?
+  operatorId       String?
+  operatorName     String?
+  createdAt        DateTime @default(now())
+
+  @@index([tenantId, createdAt])
+  @@index([ticketId])
+  @@index([ruleId])
+}
+
 model UserPresence {
   userId      String   @id
   tenantId    String? // 多租户归属；回填后收紧为必填

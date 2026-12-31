@@ -192,6 +192,17 @@ export class RecordsController {
     return this.recordsService.assignRecord(entityName, id, dto, user);
   }
 
+  @Post(':entityName/:id/route')
+  @ApiOperation({ summary: '手动重新执行工单路由' })
+  @DynamicEntityPermission('assign')
+  rerouteRecord(
+    @Param('entityName') entityName: string,
+    @Param('id') id: string,
+    @CurrentUser() user: AuthenticatedUser,
+  ) {
+    return this.recordsService.rerouteRecord(entityName, id, user);
+  }
+
   @Get(':entityName/:id/activities')
   @ApiOperation({ summary: '获取记录活动历史' })
   @DynamicEntityPermission('read')
