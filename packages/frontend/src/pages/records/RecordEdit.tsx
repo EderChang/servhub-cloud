@@ -63,7 +63,7 @@ export default function RecordEdit() {
   const [initialValues, setInitialValues] = useState<Record<string, unknown> | null>(null);
   const attachmentPanelRef = useRef<AttachmentPanelHandle>(null);
   const handlePastedFiles = useCallback((files: File[]) => {
-    void attachmentPanelRef.current?.addFiles(files);
+    attachmentPanelRef.current?.addFiles(files).catch(() => undefined);
   }, []);
 
   const load = useCallback(async () => {

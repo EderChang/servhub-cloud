@@ -1122,7 +1122,6 @@ export class LivechatService {
       { id: sessionId, agentId: targetId, subject: session.subject },
       { name: null, phone: null },
     );
-    void session;
     return { ok: true };
   }
 
@@ -1801,12 +1800,11 @@ export class LivechatService {
 
   // ─────────────────────────── 快捷回复 ───────────────────────────
 
-  async quickReplies(user: AuthenticatedUser) {
+  async quickReplies(_user: AuthenticatedUser) {
     await this.ensureDefaultQuickReplies();
     const rows = await this.prisma.chatQuickReply.findMany({
       orderBy: [{ sortOrder: 'asc' }, { createdAt: 'asc' }],
     });
-    void user;
     return {
       items: rows.map((row) => ({
         id: row.id,
@@ -1820,7 +1818,7 @@ export class LivechatService {
     };
   }
 
-  async saveQuickReply(user: AuthenticatedUser, input: QuickReplyInput, id?: string) {
+  async saveQuickReply(_user: AuthenticatedUser, input: QuickReplyInput, id?: string) {
     const title = normalizeText(input.title, 40);
     const content = normalizeText(input.content, MAX_MESSAGE_LENGTH);
     if (!title) throw new BadRequestException('请填写快捷回复名称');
@@ -1828,7 +1826,6 @@ export class LivechatService {
     const category = normalizeText(input.category, 20) || '通用';
     const sortOrder = Number(input.sortOrder) || 0;
     const enabled = input.enabled === undefined ? true : Boolean(input.enabled);
-    void user;
 
     if (id) {
       const existing = await this.prisma.chatQuickReply.findUnique({ where: { id } });
@@ -1843,8 +1840,7 @@ export class LivechatService {
     });
   }
 
-  async deleteQuickReply(user: AuthenticatedUser, id: string) {
-    void user;
+  async deleteQuickReply(_user: AuthenticatedUser, id: string) {
     const existing = await this.prisma.chatQuickReply.findUnique({ where: { id } });
     if (!existing) throw new NotFoundException('快捷回复不存在');
     await this.prisma.chatQuickReply.delete({ where: { id } });
@@ -1982,7 +1978,7 @@ export class LivechatService {
     contentType: string,
     fileId: string | null | undefined,
     visitorId: string,
-    ip?: string,
+    _ip?: string,
   ) {
     if (contentType === 'text') {
       const content = normalizeText(rawContent);
@@ -1998,7 +1994,6 @@ export class LivechatService {
     if (!fileId) throw new BadRequestException('缺少附件标识');
     const file = await this.prisma.chatFile.findUnique({ where: { id: fileId } });
     if (!file) throw new BadRequestException('附件不存在或已过期');
-    void ip;
     return this.createMessage(sessionId, {
       senderType: 'visitor',
       senderId: visitorId,

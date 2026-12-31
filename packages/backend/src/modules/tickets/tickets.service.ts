@@ -392,7 +392,7 @@ function scheduleTesseractRelease(logger: Logger) {
     tesseractLoadingPromise = null;
     tesseractIdleTimer = null;
     if (worker) {
-      void worker.terminate()
+      worker.terminate().catch(() => undefined)
         .then(() => logger.log('Tesseract OCR 空闲 worker 已释放'))
         .catch(() => undefined);
     }

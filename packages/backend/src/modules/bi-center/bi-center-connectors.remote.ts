@@ -274,10 +274,6 @@ function assertWecomOk(data: any, label: string) {
   }
 }
 
-async function kdocsTokenFromFile(base: string, fileToken: string, accessToken: string): Promise<void> {
-  // kdocs 不需要换取 token，仅做参数占位；实际鉴权通过 access_token 查询参数传递
-  void base; void fileToken; void accessToken;
-}
 
 async function wpsAccessToken(_base: string, accessToken: string): Promise<string> {
   return accessToken;
@@ -1132,5 +1128,3 @@ async function fetchRemoteRowsByRef(ctx: RemoteContext, ref: RemoteTableRef, lim
   return { ...ref, rows };
 }
 
-// 供外部在需要时保留未使用的工具引用
-void kdocsTokenFromFile;

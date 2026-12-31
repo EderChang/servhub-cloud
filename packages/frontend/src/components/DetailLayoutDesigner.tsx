@@ -548,7 +548,8 @@ export default function DetailLayoutDesigner({
           width: sidebarWidth,
           showSystemFields,
         };
-    void onSave({ panels: payloadPanels, sidebar: sidebarPayload });
+    // onSave 允许返回 Promise，调用方负责提示；此处仅兜底拒绝，避免未处理 rejection
+    Promise.resolve(onSave({ panels: payloadPanels, sidebar: sidebarPayload })).catch(() => undefined);
   };
 
   // 取得当前选中对象（校验索引，避免删除后面板数量变化导致越界）

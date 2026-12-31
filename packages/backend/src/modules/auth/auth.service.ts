@@ -744,7 +744,7 @@ export class AuthService implements OnModuleInit {
     const now = Date.now();
     this.loginAttemptChecks += 1;
     if (this.loginAttemptChecks % 100 === 0) {
-      void this.prisma.loginThrottle
+      this.prisma.loginThrottle
         .deleteMany({ where: { resetAt: { lt: new Date(now) } } })
         .catch(() => undefined);
     }

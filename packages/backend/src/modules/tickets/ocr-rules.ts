@@ -311,8 +311,8 @@ export function normalizeOcrConfig(raw: unknown): OcrRulesConfig {
       rules.push({ ...base, preset: preset as OcrPresetKey });
     } else {
       const flags = sanitizeFlags(r.flags);
-      const compiled = compileRulePattern({ pattern: r.pattern as string, flags });
-      void compiled;
+      // 校验正则合法性：非法模式在此抛错，直接丢弃编译结果
+      compileRulePattern({ pattern: r.pattern as string, flags });
       rules.push({
         ...base,
         mode: 'regex',

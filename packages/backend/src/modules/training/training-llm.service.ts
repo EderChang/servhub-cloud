@@ -267,9 +267,10 @@ export function shuffleArray<T>(items: T[]): T[] {
  * 单选题答案位置均衡：打乱干扰项，并把正确项依次放到随机起点后的 A/B/C/D 位置。
  * 模型很容易把所有题的正确答案都写在 A，这里做一层确定性兜底，保证各位置分布均衡。
  */
-export function balanceChoiceQuestions(questions: AiGeneratedQuestion[]): AiGeneratedQuestion[] {
+/** 原地均衡单选题答案位置：直接修改传入数组，不返回引用 */
+export function balanceChoiceQuestionsInPlace(questions: AiGeneratedQuestion[]): void {
   const singles = questions.filter((q) => q.type === 'single' && q.options.length >= 2);
-  if (singles.length === 0) return questions;
+  if (singles.length === 0) return;
   const slots = ['A', 'B', 'C', 'D'];
   let cursor = Math.floor(Math.random() * singles.length);
   for (const q of singles) {
@@ -291,7 +292,6 @@ export function balanceChoiceQuestions(questions: AiGeneratedQuestion[]): AiGene
     q.options = rebuilt;
     q.answer = slots[answerIndex];
   }
-  return questions;
 }
 
 function normalizeStages(raw: unknown, limit: number): AiScenarioStage[] {
@@ -870,11 +870,12 @@ export class TrainingLlmService {
       { role: 'system', content: systemPrompt },
       { role: 'user', content: userPrompt },
     ], 8000);
-    const items = balanceChoiceQuestions(normalizeQuestions(extractJsonArray(content), {
+    const items = normalizeQuestions(extractJsonArray(content), {
       difficulty,
       skillTag,
       docTitle: docTitles.join(' / ') || undefined,
-    }));
+    });
+    balanceChoiceQuestionsInPlace(items);
     if (items.length === 0) {
       throw new BadRequestException('模型生成的题目都不合规，请调整资料或换一个模型重试');
     }

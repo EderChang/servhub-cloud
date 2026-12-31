@@ -961,7 +961,6 @@ export class TrainingService {
       },
     });
     if (!s) throw new NotFoundException('场景不存在');
-    void user;
     return {
       id: s.id,
       slug: s.slug,

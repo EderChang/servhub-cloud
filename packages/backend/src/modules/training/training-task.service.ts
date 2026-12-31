@@ -297,7 +297,8 @@ export class TrainingTaskService {
     // 补齐所有进行中任务对自己的记录
     const tasks = await this.prisma.trainingTask.findMany({ where: { status: 'published' } });
     await Promise.all(tasks.map((t) => this.ensureItems(t)));
-    const [items, employees] = await Promise.all([
+    // employees 仅用于并行加载，这里不需要解构其结果
+    const [items] = await Promise.all([
       this.prisma.trainingTaskItem.findMany({
         where: { userId: user.id },
         orderBy: { createdAt: 'desc' },
@@ -353,7 +354,6 @@ export class TrainingTaskService {
       const bd = b.dueDate?.getTime() ?? Infinity;
       return ad - bd;
     });
-    void employees;
     return result;
   }
 

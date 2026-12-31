@@ -132,7 +132,7 @@ export default function MyFlows({ embedded = false }: { embedded?: boolean } = {
                           size="small"
                           type="primary"
                           icon={<PlayCircleOutlined />}
-                          onClick={() => void startFlow(flow)}
+                          onClick={() => { Promise.resolve(startFlow(flow)).catch(() => undefined); }}
                         >
                           {done ? '再走一遍' : running ? '继续' : '开始'}
                         </Button>

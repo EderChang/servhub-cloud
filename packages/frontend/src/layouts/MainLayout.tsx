@@ -183,9 +183,10 @@ export default function MainLayout() {
   const [onDuty, setOnDuty] = useState(false);
   const consoleFrameRef = useRef<HTMLIFrameElement | null>(null);
   useEffect(() => {
+    // iframe 与主应用同源（withBase('/livechat-embed')），限定目标 origin
     consoleFrameRef.current?.contentWindow?.postMessage(
       { type: 'servhub:attendance-changed', onDuty },
-      '*',
+      window.location.origin,
     );
   }, [onDuty]);
   useEffect(() => {
@@ -1070,9 +1071,10 @@ export default function MainLayout() {
       key: 'logout',
       icon: <LogoutOutlined />,
       label: t('退出登录'),
-      onClick: async () => {
-        await logout();
-        navigate('/login');
+      onClick: () => {
+        logout()
+          .then(() => navigate('/login'))
+          .catch(() => undefined);
       },
     },
   ];

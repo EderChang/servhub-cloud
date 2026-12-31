@@ -203,7 +203,7 @@ export class TrainingSeedService implements OnModuleInit {
       const authorName = [adminUser?.lastName, adminUser?.firstName]
         .filter(Boolean)
         .join('') || '管理员';
-      for (const [pi, p] of SEED_POSTS.entries()) {
+      for (const p of SEED_POSTS) {
         const post = await this.prisma.trainingPost.create({
           data: {
             userId: adminId,
@@ -216,7 +216,7 @@ export class TrainingSeedService implements OnModuleInit {
             likedBy: p.pinned ? toJsonString(adminId ? [adminId] : []) : '[]',
           },
         });
-        for (const [ci, body] of p.comments.entries()) {
+        for (const body of p.comments) {
           await this.prisma.trainingComment.create({
             data: {
               postId: post.id,
@@ -225,8 +225,6 @@ export class TrainingSeedService implements OnModuleInit {
               body,
             },
           });
-          void ci;
-          void pi;
         }
       }
     }

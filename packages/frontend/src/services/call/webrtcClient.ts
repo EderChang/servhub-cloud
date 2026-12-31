@@ -102,10 +102,9 @@ export function createPeer(params: {
   peer.on('close', () => handlers.onClose?.());
   peer.on('error', (err) => handlers.onError?.(err));
   peer.on('iceStateChange', (state) => handlers.onIceStateChange?.(state));
-  peer.on('track', (track, remote) => {
+  peer.on('track', (track, _remote) => {
     // 对端音频到达：组装成可播放的 MediaStream
     handlers.onRemoteStream?.(new MediaStream([track]));
-    void remote;
   });
 
   return {

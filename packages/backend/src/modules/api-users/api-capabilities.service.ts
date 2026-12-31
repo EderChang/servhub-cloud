@@ -101,7 +101,7 @@ export class ApiCapabilitiesService {
   private static joinPath(...parts: Array<string | number | undefined | null>): string {
     const segments = parts
       .filter((part) => part !== undefined && part !== null && String(part) !== '')
-      .map((part) => String(part).replace(/^\/+|\/+$/g, ''))
+      .map((part) => String(part).replace(/(^\/+)|(\+$)/g, ''))
       .filter(Boolean);
     return `/${segments.join('/')}`;
   }

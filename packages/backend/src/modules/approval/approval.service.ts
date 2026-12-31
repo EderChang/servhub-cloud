@@ -506,8 +506,9 @@ export class ApprovalService {
     return { id: row.id, ...data, createdAt: row.createdAt, updatedAt: row.updatedAt };
   }
 
-  private async hydrateFlowNames(instances: ApprovalInstance[]): Promise<ApprovalInstance[]> {
-    if (!instances.length) return instances;
+  /** 原地补齐审批流名称（复用传入数组，避免无意义的引用返回） */
+  private async hydrateFlowNamesInPlace(instances: ApprovalInstance[]): Promise<void> {
+    if (!instances.length) return;
     const codes = Array.from(new Set(instances.map((item) => item.flowId).filter(Boolean)));
     const flows = await this.prisma.approvalFlow.findMany({
       where: { code: { in: codes } },
@@ -517,7 +518,6 @@ export class ApprovalService {
     for (const inst of instances) {
       inst.flowName = map.get(inst.flowId) || inst.flowName || '';
     }
-    return instances;
   }
 
   private async getInstanceRow(id: string) {
@@ -923,7 +923,9 @@ export class ApprovalService {
 
   async getInstance(id: string, user: AuthenticatedUser): Promise<ApprovalInstance> {
     const row = await this.getInstanceRow(id);
-    const [inst] = await this.hydrateFlowNames([this.instanceTransform(row)]);
+    const hydrated = [this.instanceTransform(row)];
+    await this.hydrateFlowNamesInPlace(hydrated);
+    const [inst] = hydrated;
     const participant =
       row.applicantId === user.id ||
       isTruthyRoleAdmin(user) ||
@@ -951,7 +953,8 @@ export class ApprovalService {
       if (!currentLevel) continue;
       if (await this.isApprover(user, currentLevel)) result.push(this.instanceTransform(row));
     }
-    return this.hydrateFlowNames(result);
+    await this.hydrateFlowNamesInPlace(result);
+    return result;
   }
 
   async getMySubmitted(user: AuthenticatedUser): Promise<ApprovalInstance[]> {
@@ -960,7 +963,9 @@ export class ApprovalService {
       where: { deletedAt: null, applicantId: user.id },
       orderBy: { createdAt: 'desc' },
     });
-    return this.hydrateFlowNames(rows.map((r) => this.instanceTransform(r)));
+    const list = rows.map((r) => this.instanceTransform(r));
+    await this.hydrateFlowNamesInPlace(list);
+    return list;
   }
 
   async getCcToMe(user: AuthenticatedUser): Promise<ApprovalInstance[]> {
@@ -969,7 +974,9 @@ export class ApprovalService {
       where: { deletedAt: null, ccUserIds: { contains: `"${user.id}"` } },
       orderBy: { createdAt: 'desc' },
     });
-    return this.hydrateFlowNames(rows.filter((r) => fromJsonString<string[]>(r.ccUserIds || '[]', []).includes(user.id)).map((r) => this.instanceTransform(r)));
+    const mine = rows.filter((r) => fromJsonString<string[]>(r.ccUserIds || '[]', []).includes(user.id)).map((r) => this.instanceTransform(r));
+    await this.hydrateFlowNamesInPlace(mine);
+    return mine;
   }
 
   async listInstances(query: { status?: string; keyword?: string }): Promise<ApprovalInstance[]> {
@@ -989,7 +996,9 @@ export class ApprovalService {
       orderBy: { createdAt: 'desc' },
       take: 300,
     });
-    return this.hydrateFlowNames(rows.map((r) => this.instanceTransform(r)));
+    const list = rows.map((r) => this.instanceTransform(r));
+    await this.hydrateFlowNamesInPlace(list);
+    return list;
   }
 }
 

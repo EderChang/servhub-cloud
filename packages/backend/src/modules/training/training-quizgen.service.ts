@@ -144,7 +144,7 @@ export class TrainingQuizgenService {
 
   /** 从单个知识文档生成题目（不入库） */
   generateFromDoc(
-    docTitle: string,
+    _docTitle: string,
     html: string,
     opts: { perFill?: number; perJudge?: number; perSingle?: number; skillTag?: string } = {},
   ): GeneratedQuestion[] {
@@ -178,7 +178,6 @@ export class TrainingQuizgenService {
         questions.push(q);
       }
     }
-    void docTitle;
     return questions;
   }
 

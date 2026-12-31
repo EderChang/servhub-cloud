@@ -548,7 +548,7 @@ export class TenantsService {
    * 自动把所有新建行打上该租户标记。
    */
   private async provisionTenant(
-    tenantId: string,
+    _tenantId: string,
     input: { name: string; adminUsername: string; adminPassword: string; adminEmail: string },
   ): Promise<void> {
     const roleDefs = [
@@ -618,6 +618,5 @@ export class TenantsService {
       data: { key: 'seed.completed', value: '1', type: 'string' },
     });
 
-    void tenantId;
   }
 }

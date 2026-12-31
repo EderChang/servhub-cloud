@@ -95,11 +95,13 @@ function splitTableRow(line) {
   const cells = [];
   let cur = '';
   let inCode = false;
+  let skipNext = false;
   for (let i = 0; i < s.length; i += 1) {
+    if (skipNext) { skipNext = false; continue; }
     const ch = s[i];
     if (ch === '\\' && s[i + 1] === '|') {
       cur += '|';
-      i += 1;
+      skipNext = true;
       continue;
     }
     if (ch === '`') {

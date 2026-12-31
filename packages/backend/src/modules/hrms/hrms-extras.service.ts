@@ -351,8 +351,8 @@ export class HrmsExtrasService {
     const input = this.parse(requestSchema, body ?? {});
     const endDate = input.endDate || input.startDate;
     if (endDate < input.startDate) throw new BadRequestException('结束日期不得早于开始日期');
-    const startTime = input.startTime || (input.type === 'makeup' ? '09:00' : '09:00');
-    const endTime = input.endTime || (input.type === 'makeup' ? '18:00' : '18:00');
+    const startTime = input.startTime || '09:00';
+    const endTime = input.endTime || '18:00';
     const startAt = new Date(`${input.startDate}T${startTime}:00+08:00`);
     const endAt = new Date(`${endDate}T${endTime}:00+08:00`);
     if (endAt <= startAt) {

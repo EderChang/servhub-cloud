@@ -217,7 +217,7 @@ export class HrmsManagementService {
    * 加班费=加班分钟/60 × 底薪/应出勤/8 × 1.5；社保=底薪×费率；个税=max(0, 应发-社保-起征点)×税率；
    * 扣款在重新核算时保留现有草稿值（人工调整不被覆盖）。
    */
-  private async computePayrollValues(employee: HrmsEmployee & { position: HrmsPosition | null }, month: string, tx: Tx, settings: typeof defaultSettings, existingDeduction = 0) {
+  private async computePayrollValues(employee: HrmsEmployee & { position: HrmsPosition | null }, month: string, tx: Tx, _settings: typeof defaultSettings, existingDeduction = 0) {
     if (!employee.position) throw new BadRequestException('未配置岗位底薪');
     const [rule, performance, facts, configRow] = await Promise.all([
       employee.projectId ? tx.hrmsPerformanceRule.findUnique({ where: { projectId_month: { projectId: employee.projectId, month } } }) : Promise.resolve(null),
@@ -279,7 +279,6 @@ export class HrmsManagementService {
     const cumulativeTax = active && taxableSalary > 0 ? progressiveTax(cumulativeTaxable) : 0;
     const tax = active && taxableSalary > 0 ? roundMoney(Math.max(0, cumulativeTax - priorTax)) : 0;
     const insurance = personalInsurance;
-    void settings;
     return {
       baseSalary,
       overtime,

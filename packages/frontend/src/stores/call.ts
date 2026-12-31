@@ -157,7 +157,7 @@ export const useCallStore = create<CallState>((set, get) => {
 
   /** 双方取到本地媒体后建立 Peer */
   const buildPeer = async (initiator: boolean, iceServers: IceServerConfig[]): Promise<void> => {
-    const { callId, role, remote } = get();
+    const { callId, remote } = get();
     if (!callId || !remote) return;
     let result;
     try {
@@ -220,7 +220,6 @@ export const useCallStore = create<CallState>((set, get) => {
         onRemoteStream: (stream) => set({ remoteStream: stream }),
       },
     });
-    void role;
   };
 
   const handleFrame = (frame: SignalFrame): void => {

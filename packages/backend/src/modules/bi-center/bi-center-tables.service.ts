@@ -69,9 +69,8 @@ export class BiCenterTablesService implements OnModuleInit, OnModuleDestroy {
         if (now - last < interval * 60 * 1000) continue;
         try {
           await this.refresh(item.id, { scheduled: true });
-        } catch (error) {
+        } catch {
           // 单个数据集失败不影响其他数据集的调度
-          void error;
         }
       }
     } catch {

@@ -14,12 +14,14 @@ function parseCsv(text: string): string[][] {
   let row: string[] = [];
   let field = '';
   let quoted = false;
+  let skipNext = false;
   const src = text.replace(/^\uFEFF/, '');
   for (let i = 0; i < src.length; i += 1) {
+    if (skipNext) { skipNext = false; continue; }
     const ch = src[i];
     if (quoted) {
       if (ch === '"') {
-        if (src[i + 1] === '"') { field += '"'; i += 1; }
+        if (src[i + 1] === '"') { field += '"'; skipNext = true; }
         else quoted = false;
       } else {
         field += ch;
@@ -29,7 +31,7 @@ function parseCsv(text: string): string[][] {
     if (ch === '"') { quoted = true; continue; }
     if (ch === ',') { row.push(field); field = ''; continue; }
     if (ch === '\n' || ch === '\r') {
-      if (ch === '\r' && src[i + 1] === '\n') i += 1;
+      if (ch === '\r' && src[i + 1] === '\n') skipNext = true;
       row.push(field);
       if (row.some((c) => c.trim() !== '')) rows.push(row);
       row = [];

@@ -1920,7 +1920,9 @@ function QuestionTab() {
               { key: 'json', label: '导出 JSON（可再导入）' },
               { key: 'csv', label: '导出 CSV（Excel 可编辑）' },
             ],
-            onClick: ({ key }) => doExport(key as 'json' | 'csv'),
+            onClick: ({ key }) => {
+              doExport(key as 'json' | 'csv').catch(() => undefined);
+            },
           }}
         >
           <Button icon={<DownloadOutlined />} loading={exporting}>导出</Button>

@@ -1,4 +1,3 @@
-import { createServer, IncomingMessage, ServerResponse } from 'http';
 import { resolve } from 'path';
 import { config as loadDotEnv } from 'dotenv';
 import { runStandaloneServer } from './modules/embed/embed-proxy.runtime';
@@ -7,7 +6,5 @@ import { runStandaloneServer } from './modules/embed/embed-proxy.runtime';
 loadDotEnv({ path: resolve(process.cwd(), '.env'), override: false });
 loadDotEnv({ path: resolve(process.cwd(), '../../.env'), override: false });
 
-void runStandaloneServer();
+Promise.resolve(runStandaloneServer()).catch(() => undefined);
 
-// 显式引用 createServer / IncomingMessage / ServerResponse 避免未使用 import 告警
-void createServer; void IncomingMessage; void ServerResponse;

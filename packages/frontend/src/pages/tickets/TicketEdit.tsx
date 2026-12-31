@@ -90,7 +90,7 @@ export default function TicketEdit() {
   const [pendingFiles, setPendingFiles] = useState<File[]>([]);
   const attachmentPanelRef = useRef<AttachmentPanelHandle>(null);
   const handlePastedFiles = useCallback((files: File[]) => {
-    void attachmentPanelRef.current?.addFiles(files);
+    attachmentPanelRef.current?.addFiles(files).catch(() => undefined);
   }, []);
   const [syncEnabled, setSyncEnabled] = useState(false);
   const [syncEntityNames, setSyncEntityNames] = useState<string[]>([]);

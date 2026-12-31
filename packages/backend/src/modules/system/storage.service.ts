@@ -395,7 +395,7 @@ async function listWritableMounts(): Promise<StorageInfo['mounts']> {
     const raw = await fsp.readFile('/proc/mounts', 'utf8');
     const seen = new Set<string>();
     for (const line of raw.split('\n')) {
-      const [device, mountPoint, fsType] = line.split(' ');
+      const [_device, mountPoint, fsType] = line.split(' ');
       if (!mountPoint || seen.has(mountPoint)) continue;
       if (!mountPoint.startsWith('/')) continue;
       if (['proc', 'sysfs', 'devpts', 'tmpfs', 'cgroup', 'cgroup2', 'mqueue', 'overlay'].includes(fsType)) continue;
@@ -414,7 +414,6 @@ async function listWritableMounts(): Promise<StorageInfo['mounts']> {
         totalBytes: disk?.totalBytes ?? null,
         freeBytes: disk?.freeBytes ?? null,
       });
-      void device;
     }
   } catch {
     // 非 Linux 或权限不足：返回空列表即可

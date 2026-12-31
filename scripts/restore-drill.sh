@@ -15,7 +15,7 @@ if [ "${BACKUP_FILE%.gpg}" != "$BACKUP_FILE" ]; then
 fi
 
 PROJECT_NAME="${PROJECT_NAME:-servhub-drill-$(date +%s)}"
-PG_PASSWORD="drill_$(date +%s)"
+DRILL_PG_PASS="drill_$(date +%s)"
 CONTAINER="${PROJECT_NAME}_db"
 
 cleanup() {
@@ -25,7 +25,7 @@ trap cleanup EXIT
 
 echo "[1/4] 启动临时 PostgreSQL 容器 $CONTAINER ..."
 docker run -d --name "$CONTAINER" \
-  -e POSTGRES_PASSWORD="$PG_PASSWORD" \
+  -e POSTGRES_PASSWORD="$DRILL_PG_PASS" \
   -e POSTGRES_USER=servhub \
   -e POSTGRES_DB=servhub_system \
   postgres:16-alpine >/dev/null

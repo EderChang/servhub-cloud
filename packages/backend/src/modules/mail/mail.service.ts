@@ -296,7 +296,8 @@ export class MailService {
     const lines: string[] = [];
     const waiters: Array<{ predicate: (line: string) => boolean; resolve: (line: string) => void; reject: (error: Error) => void; timer: NodeJS.Timeout }> = [];
     const flush = () => {
-      for (let index = 0; index < waiters.length; index += 1) {
+      let index = 0;
+      while (index < waiters.length) {
         const waiter = waiters[index];
         const lineIndex = lines.findIndex(waiter.predicate);
         if (lineIndex >= 0) {
@@ -304,7 +305,8 @@ export class MailService {
           waiters.splice(index, 1);
           clearTimeout(waiter.timer);
           waiter.resolve(line);
-          index -= 1;
+        } else {
+          index += 1;
         }
       }
     };

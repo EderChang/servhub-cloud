@@ -331,10 +331,7 @@ export default function TicketReminderSettings() {
                 checkedChildren="启用"
                 unCheckedChildren="停用"
                 onChange={async (checked) => {
-                  const { id, eventType, createdAt, updatedAt, ...data } = rule;
-                  void eventType;
-                  void createdAt;
-                  void updatedAt;
+                  const { id, eventType: _eventType, createdAt: _createdAt, updatedAt: _updatedAt, ...data } = rule;
                   await notificationsApi.updateReminderRule(id, { ...data, isEnabled: checked });
                   await loadRules();
                 }}

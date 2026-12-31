@@ -31,8 +31,7 @@ export class ApiUsersService {
 
   // 去除敏感字段 tokenHash, 并反序列化 scopes.actions (从 JSON 字符串解析为数组)
   private sanitize(apiUser: ApiUserWithScopes): SanitizedApiUser {
-    const { tokenHash, scopes, ...rest } = apiUser;
-    void tokenHash;
+    const { tokenHash: _tokenHash, scopes, ...rest } = apiUser;
     return {
       ...rest,
       scopes: scopes.map((s) => ({

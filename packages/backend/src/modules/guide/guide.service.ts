@@ -494,8 +494,7 @@ export class GuideService {
 
     const created: Array<{ id: string; name: string; steps: number }> = [];
     for (const group of groups.values()) {
-      const { rows, ...input } = group;
-      void rows;
+      const { rows: _rows, ...input } = group;
       const teamIds = (input.targetTeams ?? [])
         .map((name) => teamByName.get(name))
         .filter((id): id is string => Boolean(id));

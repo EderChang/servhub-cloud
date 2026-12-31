@@ -641,7 +641,7 @@ export class SettingsService {
         .toLowerCase()
         .replace(/[^a-z0-9_-]+/g, '-')
         .replace(/-{2,}/g, '-')
-        .replace(/^-+|-+$/g, '');
+        .replace(/(^-+)|(-+$)/g, '');
       if (!key) {
         fail('页面标识为必填项：小写字母开头，可用数字、下划线、短横线，例如 ops-board');
         return;
