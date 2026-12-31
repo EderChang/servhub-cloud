@@ -1,6 +1,6 @@
 <div align="center">
 
-<img src="docs/assets/brand/logo.png" width="96" height="96" alt="ServHub Logo" />
+<img src="docs/assets/brand/logo.png" width="220" alt="ServHub Logo" />
 
 # Kece ServHub Project Management Platform
 

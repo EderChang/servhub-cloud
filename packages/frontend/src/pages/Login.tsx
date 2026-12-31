@@ -66,6 +66,9 @@ export default function Login() {
   const subtitle = branding.loginSubtitle ? t(branding.loginSubtitle) : t('一站式项目管理与团队协作平台');
   const buttonText = branding.loginButtonText && branding.loginButtonText !== '登录' ? branding.loginButtonText : t('登录');
   const backgroundSource = withBase(branding.loginBackgroundUrl || '');
+  // 默认字标在深色/蓝色登录背景上使用品牌包的反白版（白色字母 + 黄色连接桥），不再用滤镜整体漂白
+  const usingDefaultLogo = (branding.logoUrl ?? '').trim() === '/brand/logo.png';
+  const visualLogoUrl = usingDefaultLogo ? '/brand/logo-reverse.png' : branding.logoUrl;
   const resourcesReady = documentReady && fontsReady && brandingReady && logoReady && backgroundReady;
   const pageReady = minimumDelayDone && (resourcesReady || fallbackDelayDone);
 
@@ -187,19 +190,20 @@ export default function Login() {
           color: '#fff',
         }}
       >
-        {branding.logoUrl ? (
+        {visualLogoUrl ? (
           <img
-            src={withBase(branding.logoUrl)}
+            src={withBase(visualLogoUrl)}
             alt={branding.brandTitle}
             onLoad={markLogoReady}
             onError={markLogoReady}
             style={{
               height: 64,
               width: 'auto',
+              maxWidth: '100%',
               marginBottom: 24,
-              // 登录页品牌区为深色/蓝色背景：默认 Logo 直接渲染为纯白透明图形，不加白色底板
-              filter: branding.logoUrl.trim() === '/brand/logo.png'
-                ? 'brightness(0) invert(1)'
+              // 默认字标在深色/蓝色背景上使用反白版（白字+黄桥）；自定义 Logo 保持原样并加轻微阴影
+              filter: usingDefaultLogo
+                ? 'none'
                 : isClassic
                   ? 'none'
                   : 'drop-shadow(0 2px 8px rgba(0,0,0,0.15))',
@@ -235,7 +239,7 @@ export default function Login() {
         )}
       </div>
     </div>
-  ), [isMobile, defaultBgGradient, backgroundSource, branding.logoUrl, branding.brandTitle, subtitle, markLogoReady, isClassic]);
+  ), [isMobile, defaultBgGradient, backgroundSource, visualLogoUrl, usingDefaultLogo, branding.brandTitle, subtitle, markLogoReady, isClassic]);
 
   if (isAuthenticated) {
     return <Navigate to="/" replace />;
@@ -294,7 +298,7 @@ export default function Login() {
                 alt={branding.brandTitle}
                 onLoad={markLogoReady}
                 onError={markLogoReady}
-                style={{ height: 48, marginBottom: 12 }}
+                style={{ height: 44, width: 'auto', maxWidth: '100%', marginBottom: 12 }}
               />
             )}
             <Title level={3} style={{ marginBottom: 4 }}>

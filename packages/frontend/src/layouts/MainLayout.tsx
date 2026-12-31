@@ -293,10 +293,14 @@ export default function MainLayout() {
     navigationSettings.logoSize || 38,
     isNarrow ? 30 : 80,
   );
+  // 默认字标（仅字母部分）本身即品牌标识：页眉不再重复显示旁边的品牌标题文字；
+  // 深色模式与登录页默认使用品牌包反白版（白字 + 黄色连接桥）。
+  const usingDefaultLogo = (navigationSettings.logoUrl ?? '').trim() === '/brand/logo.png';
+  const defaultDarkLogo = usingDefaultLogo ? '/brand/logo-reverse.png' : navigationSettings.logoUrl;
   // 页眉 Logo：dark 优先用深色版；未上传或加载失败时不渲染任何占位
   const brandLogoUrl = withBase(
     mode === 'dark'
-      ? (navigationSettings.logoDarkUrl || navigationSettings.logoUrl)
+      ? (navigationSettings.logoDarkUrl || defaultDarkLogo)
       : navigationSettings.logoUrl,
   );
   const [logoLoadFailed, setLogoLoadFailed] = useState(false);
@@ -1136,10 +1140,17 @@ export default function MainLayout() {
                 src={brandLogoUrl}
                 alt={t('系统 Logo')}
                 onError={() => setLogoLoadFailed(true)}
-                style={{ height: logoSize, width: 'auto', maxWidth: logoSize * 3, objectFit: 'contain', flexShrink: 0 }}
+                style={{
+                  height: logoSize,
+                  width: 'auto',
+                  // 字标为横向比例，默认字标放宽宽度上限避免被压小；自定义 Logo 仍按 3 倍高度约束
+                  maxWidth: logoSize * (usingDefaultLogo ? 4.8 : 3),
+                  objectFit: 'contain',
+                  flexShrink: 0,
+                }}
               />
             )}
-            {!isNarrow && (
+            {!isNarrow && !usingDefaultLogo && (
               <strong style={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
                 {navigationSettings.brandTitle}
               </strong>

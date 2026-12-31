@@ -64,8 +64,10 @@
 }
 
 .cw-logo {
-  width: 32px;
-  height: 32px;
+  /* 默认品牌字标为横向字母标识：按高度自适应宽度；上传自定义方形图标时也保持比例 */
+  height: 22px;
+  width: auto;
+  max-width: 112px;
   object-fit: contain;
   border-radius: 4px;
 }
