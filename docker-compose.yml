@@ -71,8 +71,9 @@ services:
     deploy:
       resources:
         limits:
-          memory: 128M
-          pids: 50
+          # slapd 首次初始化 mdb 时内存峰值会略超 128M（实测会被 OOM 杀掉），给足 256M
+          memory: 256M
+          pids: 128
 
   # ============ 后端 (NestJS) ============
   backend:
