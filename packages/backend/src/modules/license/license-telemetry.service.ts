@@ -134,7 +134,7 @@ export class LicenseTelemetryService implements OnModuleInit, OnModuleDestroy {
       if (macs.length) {
         macDigest = crypto
           .createHash('sha256')
-          .update(macs.sort().join('|'))
+          .update(macs.sort((a, b) => (a < b ? -1 : a > b ? 1 : 0)).join('|'))
           .digest('hex');
       }
     } catch {

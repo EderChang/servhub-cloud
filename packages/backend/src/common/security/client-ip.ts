@@ -5,7 +5,7 @@ const MAX_IP_LENGTH = 100;
 function normalizeIp(raw: unknown): string {
   let value = String(raw ?? '').trim();
   if (!value) return '';
-  value = value.replace(/^for=/i, '').replace(/^"|"$/g, '').trim();
+  value = value.replace(/^for=/i, '').replace(/^"/, '').replace(/"$/, '').trim();
   if (value.startsWith('[')) {
     const end = value.indexOf(']');
     if (end > 0) value = value.slice(1, end);

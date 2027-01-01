@@ -119,7 +119,7 @@ function collectDiskSnapshot(baseDir: string): { snapshot: string; entries: Map<
   } catch {
     // 未放置许可证配置时忽略
   }
-  const keys = Array.from(entries.keys()).sort();
+  const keys = Array.from(entries.keys()).sort((a, b) => (a < b ? -1 : a > b ? 1 : 0));
   return {
     snapshot: keys.map((key) => `${key}@${entries.get(key)}`).join('|'),
     entries,
