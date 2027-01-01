@@ -294,7 +294,7 @@ export default function GuideLauncher() {
       >
         <div
           onClick={() => setExpanded(isExpanded ? null : flow.id)}
-          style={{ padding: '11px 13px', cursor: 'pointer' }}
+          style={{ padding: '11px 13px', cursor: 'pointer' }} role="button" tabIndex={0} onKeyDown={(e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); e.currentTarget.click(); } }}
         >
           <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
             <span style={{ fontWeight: 600, flex: 1, minWidth: 0, fontSize: 15 }}>{flow.name}</span>

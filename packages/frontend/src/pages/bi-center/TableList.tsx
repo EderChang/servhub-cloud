@@ -226,7 +226,7 @@ export default function TableList() {
               </div>
               <div className="bic-entity-foot">
                 <span className="bic-inline-note">更新于 {formatTime(item.updatedAt)}</span>
-                <div className="bic-entity-actions" onClick={(e) => e.stopPropagation()}>
+                <div className="bic-entity-actions" onClick={(e) => e.stopPropagation()} role="button" tabIndex={0} onKeyDown={(e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); e.currentTarget.click(); } }}>
                   {item.connectorId && (
                     <Tooltip title="从数据源刷新数据">
                       <Button
@@ -234,7 +234,7 @@ export default function TableList() {
                         size="small"
                         icon={<SyncOutlined />}
                         loading={refreshingId === item.id}
-                        onClick={() => refreshTable(item)}
+                        onClick={() => refreshTable(item)} role="button" tabIndex={0} onKeyDown={(e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); e.currentTarget.click(); } }}
                       />
                     </Tooltip>
                   )}

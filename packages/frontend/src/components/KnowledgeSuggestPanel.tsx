@@ -450,7 +450,7 @@ export default function KnowledgeSuggestPanel({
                       whiteSpace: 'nowrap',
                       fontWeight: 500,
                     }}
-                    title={item.title}
+                    title={item.title} role="button" tabIndex={0} onKeyDown={(e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); e.currentTarget.click(); } }}
                   >
                     
                     {item.title}

@@ -238,7 +238,7 @@ export default function ProjectWorkspacePanel() {
                         <div
                           key={project.id}
                           className={`ops-health-card is-${project.health}`}
-                          onClick={() => (canReadProjects ? openProject(project.id) : undefined)}
+                          onClick={() => (canReadProjects ? openProject(project.id) : undefined)} role="button" tabIndex={0} onKeyDown={(e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); e.currentTarget.click(); } }}
                         >
                           <div className="ops-health-head">
                             <div style={{ minWidth: 0 }}>
@@ -300,7 +300,7 @@ export default function ProjectWorkspacePanel() {
                           key={item.id}
                           className="ops-list-item ops-list-item--compact"
                           style={{ cursor: canReadProjects ? 'pointer' : 'default' }}
-                          onClick={() => (canReadProjects ? openProject(item.projectId, 'milestones') : undefined)}
+                          onClick={() => (canReadProjects ? openProject(item.projectId, 'milestones') : undefined)} role="button" tabIndex={0} onKeyDown={(e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); e.currentTarget.click(); } }}
                         >
                           <div className="ops-list-main">
                             <div className="ops-list-title" title={item.name}>{item.name}</div>
@@ -343,7 +343,7 @@ export default function ProjectWorkspacePanel() {
                           key={task.id}
                           className="ops-list-item"
                           style={{ cursor: canReadProjects ? 'pointer' : 'default' }}
-                          onClick={() => (canReadProjects ? openProject(task.projectId, 'tasks') : undefined)}
+                          onClick={() => (canReadProjects ? openProject(task.projectId, 'tasks') : undefined)} role="button" tabIndex={0} onKeyDown={(e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); e.currentTarget.click(); } }}
                         >
                           <div className="ops-list-main">
                             <div className="ops-list-title" title={task.title}>{task.title}</div>

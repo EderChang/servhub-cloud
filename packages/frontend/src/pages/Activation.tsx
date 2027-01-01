@@ -378,7 +378,7 @@ export default function Activation() {
           <div style={{ textAlign: 'center' }}>
             <Typography.Text type="secondary" style={{ fontSize: 12, lineHeight: 1.6 }}>
               <span style={{ whiteSpace: 'nowrap' }}>{t('已在管理后台激活？')}</span>{' '}
-              <a onClick={checkStatus} style={{ cursor: 'pointer', whiteSpace: 'nowrap' }}>
+              <a onClick={checkStatus} style={{ cursor: 'pointer', whiteSpace: 'nowrap' }} role="button" tabIndex={0} onKeyDown={(e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); e.currentTarget.click(); } }}>
                 {t('刷新状态')}
               </a>
             </Typography.Text>

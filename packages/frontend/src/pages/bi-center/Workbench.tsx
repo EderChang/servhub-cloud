@@ -368,7 +368,7 @@ export default function Workbench() {
       <div className="bic-inline-note">
         提示：分享链接仅展示看板“已发布”的快照版本，修改草稿不会影响已分享的页面；需要更新时请重新发布。
         <LinkOutlined style={{ marginLeft: 6 }} />
-        <a onClick={() => navigate('/bi-center/shares')} style={{ marginLeft: 4 }}>前往分享管理</a>
+        <a onClick={() => navigate('/bi-center/shares')} style={{ marginLeft: 4 }} role="button" tabIndex={0} onKeyDown={(e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); e.currentTarget.click(); } }}>前往分享管理</a>
       </div>
     </div>
   );

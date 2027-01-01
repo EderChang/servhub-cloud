@@ -175,7 +175,7 @@ export default function Community() {
                     <span><Avatar size={18} style={{ background: '#0085d0', fontSize: 11 }}>{p.authorName?.charAt(0)}</Avatar> {p.authorName}</span>
                     <span
                       onClick={(e) => { e.stopPropagation(); void handleLike(p); }}
-                      style={{ cursor: 'pointer', color: p.liked ? '#ff4d4f' : undefined }}
+                      style={{ cursor: 'pointer', color: p.liked ? '#ff4d4f' : undefined }} role="button" tabIndex={0} onKeyDown={(e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); e.currentTarget.click(); } }}
                     >
                       {p.liked ? <LikeFilled /> : <LikeOutlined />} {p.likeCount}
                     </span>

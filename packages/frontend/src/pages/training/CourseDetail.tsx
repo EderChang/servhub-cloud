@@ -361,7 +361,7 @@ export default function CourseDetail() {
                 cursor: 'pointer',
                 background: l.id === active?.id ? '#e6f4ff' : 'transparent',
                 borderLeft: `3px solid ${l.id === active?.id ? '#0085d0' : 'transparent'}`,
-              }}
+              }} role="button" tabIndex={0} onKeyDown={(e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); e.currentTarget.click(); } }}
             >
               {l.done
                 ? <CheckCircleOutlined style={{ color: '#5e9a22', fontSize: 16 }} />
@@ -782,7 +782,7 @@ function SlidesViewer({ content, watermarkText }: { content: string; watermarkTe
                 borderRadius: 4,
                 cursor: 'pointer',
                 background: i === idx ? 'var(--servhub-primary, #0085d0)' : 'var(--servhub-divider, #e0e0e0)',
-              }}
+              }} role="button" tabIndex={0} onKeyDown={(e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); e.currentTarget.click(); } }}
             />
           ))}
           <Typography.Text type="secondary" style={{ fontSize: 13, marginInlineStart: 8 }}>

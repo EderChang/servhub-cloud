@@ -130,18 +130,17 @@ export default function CoverUploader({
   const handlePick = (f: File) => {
     if (!f.type.startsWith('image/')) {
       message.error('请选择图片文件');
-      return false;
+    } else {
+      if (previewUrl?.startsWith('blob:')) URL.revokeObjectURL(previewUrl);
+      setFile(f);
+      setPreviewUrl(URL.createObjectURL(f));
+      setScale(100);
+      setOffset({ x: 0, y: 0 });
+      setFit('cover');
+      setNaturalRatio(null);
+      autoFitRef.current = true;
+      setOpen(true);
     }
-    if (previewUrl?.startsWith('blob:')) URL.revokeObjectURL(previewUrl);
-    setFile(f);
-    setPreviewUrl(URL.createObjectURL(f));
-    setScale(100);
-    setOffset({ x: 0, y: 0 });
-    setFit('cover');
-    setNaturalRatio(null);
-    autoFitRef.current = true;
-    setOpen(true);
-    return false;
   };
 
   const handleUpload = async () => {
@@ -224,7 +223,14 @@ export default function CoverUploader({
         </div>
         <div style={{ flex: 1 }}>
           <Space direction="vertical" size={6} style={{ width: '100%' }}>
-            <Upload accept="image/*" showUploadList={false} beforeUpload={handlePick} maxCount={1}>
+            <Upload
+            accept="image/*"
+            showUploadList={false}
+            beforeUpload={(f) => {
+              handlePick(f);
+              return false;
+            }}
+            maxCount={1}>
               <Button icon={<InboxOutlined />}>上传{label}</Button>
             </Upload>
             {currentSrc && (

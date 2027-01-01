@@ -197,7 +197,7 @@ export default function FlowDetail() {
                   borderRadius: 10,
                   padding: '10px 14px',
                   cursor: 'pointer',
-                }}
+                }} role="button" tabIndex={0} onKeyDown={(e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); e.currentTarget.click(); } }}
               >
                 <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
                   <span style={{ fontWeight: 500, flex: 1 }}>{step.title}</span>

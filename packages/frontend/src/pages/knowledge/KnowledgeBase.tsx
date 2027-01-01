@@ -251,7 +251,7 @@ export default function KnowledgeBase() {
             </Tooltip>
             {node.source === 'feishu' && <span className="kb-tree-node__badge">飞书</span>}
             {node.isPinned && <StarFilled style={{ color: '#ffd000', fontSize: 11, flex: 'none' }} />}
-            <span className="kb-tree-node__actions" onClick={(e) => e.stopPropagation()}>
+            <span className="kb-tree-node__actions" onClick={(e) => e.stopPropagation()} role="button" tabIndex={0} onKeyDown={(e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); e.currentTarget.click(); } }}>
               {isFolder && (
                 <Tooltip title="新建子文档">
                   <Button
@@ -260,7 +260,7 @@ export default function KnowledgeBase() {
                     icon={<PlusOutlined />}
                     onClick={() =>
                       openNewNode('document', node.id, node.projectId ?? null)
-                    }
+                    } role="button" tabIndex={0} onKeyDown={(e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); e.currentTarget.click(); } }}
                   />
                 </Tooltip>
               )}
@@ -823,7 +823,7 @@ function FolderView({
           ) : (
             <div className="kb-folder__grid">
               {children.map((child) => (
-                <div key={child.id} className="kb-folder__item" onClick={() => onOpenDoc(child.id)}>
+                <div key={child.id} className="kb-folder__item" onClick={() => onOpenDoc(child.id)} role="button" tabIndex={0} onKeyDown={(e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); e.currentTarget.click(); } }}>
                   <div className="kb-folder__item-title">
                     {safeDocIcon(child.icon) ? (
                       <span>{safeDocIcon(child.icon)}</span>

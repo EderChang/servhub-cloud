@@ -308,12 +308,12 @@ export default function BoardList() {
                       <span className="bic-tag">已发布 v{board.version}</span>
                     )}
                   </div>
-                  <div className="bic-entity-actions" onClick={(e) => e.stopPropagation()}>
+                  <div className="bic-entity-actions" onClick={(e) => e.stopPropagation()} role="button" tabIndex={0} onKeyDown={(e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); e.currentTarget.click(); } }}>
                     <Tooltip title="编辑画布">
-                      <Button type="text" size="small" icon={<EditOutlined />} onClick={() => navigate(`/bi-center/boards/${board.id}`)} />
+                      <Button type="text" size="small" icon={<EditOutlined />} onClick={() => navigate(`/bi-center/boards/${board.id}`)} role="button" tabIndex={0} onKeyDown={(e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); e.currentTarget.click(); } }} />
                     </Tooltip>
                     <Tooltip title="预览">
-                      <Button type="text" size="small" icon={<EyeOutlined />} onClick={() => openPreview(board)} />
+                      <Button type="text" size="small" icon={<EyeOutlined />} onClick={() => openPreview(board)} role="button" tabIndex={0} onKeyDown={(e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); e.currentTarget.click(); } }} />
                     </Tooltip>
                     <Tooltip title="发布当前草稿为分享快照">
                       <Button

@@ -117,7 +117,7 @@ export function normalizeDomainLogin(
 
 /** RFC 4515 过滤器值转义，防止用户名注入 LDAP 过滤器语法 */
 export function escapeLdapFilterValue(value: string): string {
-  return String(value ?? '').replace(/[\\*()\u0000]/g, (ch) => {
+  return String(value ?? '').replace(/[\\*()\u0000]/g, (ch) => { // NOSONAR NUL 属 RFC 4515 需转义的字符，有意匹配
     switch (ch) {
       case '\\':
         return '\\5c';

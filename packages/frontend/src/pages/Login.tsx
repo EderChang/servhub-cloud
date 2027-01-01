@@ -408,7 +408,7 @@ export default function Login() {
                     e.stopPropagation();
                     setAgreementOpen(true);
                   }}
-                  style={{ marginLeft: 4 }}
+                  style={{ marginLeft: 4 }} role="button" tabIndex={0} onKeyDown={(e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); e.currentTarget.click(); } }}
                 >
                   {t('《用户使用协议》《隐私政策》《版权声明》')}
                 </a>
@@ -430,7 +430,7 @@ export default function Login() {
             <div style={{ marginTop: 12, textAlign: 'right' }}>
               <a
                 onClick={(e) => { e.preventDefault(); setForgotOpen(true); }}
-                style={{ fontSize: 13 }}
+                style={{ fontSize: 13 }} role="button" tabIndex={0} onKeyDown={(e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); e.currentTarget.click(); } }}
               >
                 {t('忘记密码？')}
               </a>

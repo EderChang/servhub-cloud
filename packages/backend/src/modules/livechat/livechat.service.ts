@@ -184,7 +184,7 @@ function startOfToday(): Date {
 function normalizeText(value: unknown, maxLength = MAX_MESSAGE_LENGTH): string {
   const text = String(value ?? '')
     // 去掉控制字符，保留换行
-    .replace(/[\u0000-\u0008\u000B\u000C\u000E-\u001F]/g, '')
+    .replace(/[\u0000-\u0008\u000B\u000C\u000E-\u001F]/g, '') // NOSONAR 有意剔除控制字符（保留 \t\n\r）
     .trim();
   if (text.length <= maxLength) return text;
   return text.slice(0, maxLength);

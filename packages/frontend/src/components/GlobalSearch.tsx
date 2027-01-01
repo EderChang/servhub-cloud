@@ -384,7 +384,7 @@ export default function GlobalSearch({ features, compact }: GlobalSearchProps) {
                   key={item.key}
                   style={itemStyle(activeIndex === index)}
                   onMouseEnter={() => setActiveIndex(index)}
-                  onClick={() => go(index)}
+                  onClick={() => go(index)} role="button" tabIndex={0} onKeyDown={(e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); e.currentTarget.click(); } }}
                 >
                   <span
                     style={{
@@ -442,7 +442,7 @@ export default function GlobalSearch({ features, compact }: GlobalSearchProps) {
                     key={doc.id}
                     style={itemStyle(activeIndex === index)}
                     onMouseEnter={() => setActiveIndex(index)}
-                    onClick={() => go(index)}
+                    onClick={() => go(index)} role="button" tabIndex={0} onKeyDown={(e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); e.currentTarget.click(); } }}
                   >
                     <div style={{ minWidth: 0, flex: 1 }}>
                       <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>

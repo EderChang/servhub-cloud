@@ -462,11 +462,11 @@ export default function DocEditor({
     <div className="kb-doc">
       <div className="kb-doc__head">
         <div className="kb-doc__crumb">
-          <a onClick={() => onOpenDoc('__library__')}>全部文档</a>
+          <a onClick={() => onOpenDoc('__library__')} role="button" tabIndex={0} onKeyDown={(e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); e.currentTarget.click(); } }}>全部文档</a>
           {path.slice(0, -1).map((item) => (
             <span key={item.id} style={{ display: 'inline-flex', alignItems: 'center', gap: 4 }}>
               <span>/</span>
-              <a onClick={() => onOpenDoc(item.id)}>{item.title}</a>
+              <a onClick={() => onOpenDoc(item.id)} role="button" tabIndex={0} onKeyDown={(e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); e.currentTarget.click(); } }}>{item.title}</a>
             </span>
           ))}
         </div>
@@ -669,7 +669,7 @@ export default function DocEditor({
                 className={`level-${heading.level}`}
                 onClick={() => {
                   document.getElementById(heading.id)?.scrollIntoView({ behavior: 'smooth', block: 'start' });
-                }}
+                }} role="button" tabIndex={0} onKeyDown={(e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); e.currentTarget.click(); } }}
               >
                 {heading.text}
               </a>

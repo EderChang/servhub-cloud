@@ -300,7 +300,7 @@ const openAddMember = async (teamId: string) => {
       dataIndex: 'name',
       key: 'name',
       render: (val: string, record) => (
-        <a onClick={() => toggleExpand(record.id)}>{val || '-'}</a>
+        <a onClick={() => toggleExpand(record.id)} role="button" tabIndex={0} onKeyDown={(e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); e.currentTarget.click(); } }}>{val || '-'}</a>
       ),
     },
     {

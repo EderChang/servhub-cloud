@@ -121,7 +121,7 @@ export default function AnnouncementPanel({
             const level = LEVEL_META[item.level] ?? LEVEL_META.normal;
             const needAck = item.requireAck && !item.acknowledgedAt;
             return (
-              <div key={item.id} className="wb-ann__item" onClick={() => void openDetail(item.id)}>
+              <div key={item.id} className="wb-ann__item" onClick={() => void openDetail(item.id)} role="button" tabIndex={0} onKeyDown={(e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); e.currentTarget.click(); } }}>
                 <span
                   className={`wb-ann__dot ${!item.isRead ? 'wb-ann__dot--unread' : ''} ${
                     item.level === 'urgent' ? 'wb-ann__dot--urgent' : ''

@@ -657,7 +657,7 @@ export default function ProjectDetailDrawer({ open, projectId, onClose, initialT
                                     key={task.id}
                                     className={`ops-task-card${task.overdue ? ' is-overdue' : ''}`}
                                     onClick={() => (canUpdate ? openTask(task) : undefined)}
-                                    title={task.title}
+                                    title={task.title} role="button" tabIndex={0} onKeyDown={(e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); e.currentTarget.click(); } }}
                                   >
                                     <div className="ops-task-title">{task.title}</div>
                                     <div className="ops-task-meta">
@@ -673,15 +673,15 @@ export default function ProjectDetailDrawer({ open, projectId, onClose, initialT
                                       )}
                                     </div>
                                     {canUpdate && (
-                                      <div style={{ marginTop: 6, display: 'flex', gap: 4, flexWrap: 'wrap' }} onClick={(event) => event.stopPropagation()}>
+                                      <div style={{ marginTop: 6, display: 'flex', gap: 4, flexWrap: 'wrap' }} onClick={(event) => event.stopPropagation()} role="button" tabIndex={0} onKeyDown={(e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); e.currentTarget.click(); } }}>
                                         {status !== 'in_progress' && status !== 'done' && (
-                                          <Button size="small" style={{ paddingInline: 6, fontSize: 12 }} onClick={() => void quickMoveTask(task, 'in_progress')}>开始</Button>
+                                          <Button size="small" style={{ paddingInline: 6, fontSize: 12 }} onClick={() => void quickMoveTask(task, 'in_progress')} role="button" tabIndex={0} onKeyDown={(e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); e.currentTarget.click(); } }}>开始</Button>
                                         )}
                                         {status === 'in_progress' && (
-                                          <Button size="small" style={{ paddingInline: 6, fontSize: 12 }} onClick={() => void quickMoveTask(task, 'review')}>提交评审</Button>
+                                          <Button size="small" style={{ paddingInline: 6, fontSize: 12 }} onClick={() => void quickMoveTask(task, 'review')} role="button" tabIndex={0} onKeyDown={(e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); e.currentTarget.click(); } }}>提交评审</Button>
                                         )}
                                         {status !== 'done' && (
-                                          <Button size="small" type="primary" style={{ paddingInline: 6, fontSize: 12 }} onClick={() => void quickMoveTask(task, 'done')}>完成</Button>
+                                          <Button size="small" type="primary" style={{ paddingInline: 6, fontSize: 12 }} onClick={() => void quickMoveTask(task, 'done')} role="button" tabIndex={0} onKeyDown={(e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); e.currentTarget.click(); } }}>完成</Button>
                                         )}
                                         {status === 'done' && (
                                           <Button size="small" style={{ paddingInline: 6, fontSize: 12 }} onClick={() => void quickMoveTask(task, 'in_progress')}>重新打开</Button>

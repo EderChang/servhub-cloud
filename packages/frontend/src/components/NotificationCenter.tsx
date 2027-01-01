@@ -641,7 +641,9 @@ export default function NotificationCenter() {
                   cursor: 'pointer',
                   pointerEvents: 'auto',
                 }}
-                onClick={() => void acknowledge(item)}
+                tabIndex={0}
+                onKeyDown={(e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); e.currentTarget.click(); } }}
+                onClick={() => acknowledge(item)}
               >
                 <div
                   style={{

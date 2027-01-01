@@ -259,7 +259,7 @@ export default function ScenarioPlay() {
                         onMouseLeave={(e) => {
                           e.currentTarget.style.borderColor = '#d9d9d9';
                           e.currentTarget.style.background = 'transparent';
-                        }}
+                        }} role="button" tabIndex={0} onKeyDown={(e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); e.currentTarget.click(); } }}
                       >
                         <b style={{ color: '#0085d0', marginRight: 8 }}>{String.fromCharCode(65 + i)}</b>
                         {o.text}

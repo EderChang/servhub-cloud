@@ -250,6 +250,9 @@ export default function GuideDesign() {
                     setDragging(null);
                     setOverIndex(null);
                   }}
+                  role="button"
+                  tabIndex={0}
+                  onKeyDown={(e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); e.currentTarget.click(); } }}
                   onClick={() => setSelected(index)}
                   style={{
                     display: 'flex',

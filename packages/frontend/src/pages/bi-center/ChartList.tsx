@@ -203,12 +203,12 @@ export default function ChartList() {
               </div>
               <div className="bic-entity-foot">
                 <span className="bic-inline-note">点击卡片进入图表设计器</span>
-                <div className="bic-entity-actions" onClick={(e) => e.stopPropagation()}>
+                <div className="bic-entity-actions" onClick={(e) => e.stopPropagation()} role="button" tabIndex={0} onKeyDown={(e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); e.currentTarget.click(); } }}>
                   <Tooltip title="编辑图表">
-                    <Button type="text" size="small" icon={<EditOutlined />} onClick={() => navigate(`/bi-center/charts/${item.id}`)} />
+                    <Button type="text" size="small" icon={<EditOutlined />} onClick={() => navigate(`/bi-center/charts/${item.id}`)} role="button" tabIndex={0} onKeyDown={(e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); e.currentTarget.click(); } }} />
                   </Tooltip>
                   <Tooltip title="复制图表">
-                    <Button type="text" size="small" icon={<CopyOutlined />} onClick={() => duplicate(item)} />
+                    <Button type="text" size="small" icon={<CopyOutlined />} onClick={() => duplicate(item)} role="button" tabIndex={0} onKeyDown={(e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); e.currentTarget.click(); } }} />
                   </Tooltip>
                   <Tooltip title="导出数据">
                     <Button

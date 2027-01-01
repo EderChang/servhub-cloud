@@ -587,6 +587,9 @@ export default function DetailLayoutDesigner({
           event.dataTransfer.setData('text/plain', item.key);
         }}
         onDragEnd={() => setDragPaletteKey(null)}
+        role="button"
+        tabIndex={0}
+        onKeyDown={(e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); e.currentTarget.click(); } }}
         onClick={() => {
           if (used) {
             message.info('该字段已在布局中，请直接在画布中调整');
@@ -680,6 +683,9 @@ export default function DetailLayoutDesigner({
           event.stopPropagation();
           handleDropOnCell(panelIndex, cellIndex);
         }}
+        role="button"
+        tabIndex={0}
+        onKeyDown={(e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); e.currentTarget.click(); } }}
         onClick={(event) => {
           event.stopPropagation();
           setActivePanelIndex(panelIndex);
@@ -887,7 +893,7 @@ export default function DetailLayoutDesigner({
                       marginBottom: 16,
                       background: '#fff',
                       boxShadow: panelSelected ? '0 0 0 2px rgba(22, 119, 255, 0.06)' : undefined,
-                    }}
+                    }} role="button" tabIndex={0} onKeyDown={(e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); e.currentTarget.click(); } }}
                   >
                     <div
                       style={{
@@ -931,7 +937,7 @@ export default function DetailLayoutDesigner({
                           alignItems: 'center',
                           gap: 2,
                         }}
-                        onClick={(event) => event.stopPropagation()}
+                        onClick={(event) => event.stopPropagation()} role="button" tabIndex={0} onKeyDown={(e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); e.currentTarget.click(); } }}
                       >
                         <Tooltip title="面板上移">
                           <Button
@@ -1092,7 +1098,7 @@ export default function DetailLayoutDesigner({
                               ? '0 0 0 2px rgba(22, 119, 255, 0.12)'
                               : undefined,
                             cursor: 'pointer',
-                          }}
+                          }} role="button" tabIndex={0} onKeyDown={(e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); e.currentTarget.click(); } }}
                         >
                           <div
                             style={{
@@ -1198,7 +1204,7 @@ export default function DetailLayoutDesigner({
                         selection?.kind === 'sidebar'
                           ? '0 0 0 2px rgba(22, 119, 255, 0.12)'
                           : undefined,
-                    }}
+                    }} role="button" tabIndex={0} onKeyDown={(e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); e.currentTarget.click(); } }}
                   >
                     <div
                       style={{

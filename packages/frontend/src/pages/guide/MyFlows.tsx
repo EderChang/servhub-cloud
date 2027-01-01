@@ -95,7 +95,7 @@ export default function MyFlows({ embedded = false }: { embedded?: boolean } = {
                       <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
                         <span
                           style={{ fontWeight: 500, flex: 1, cursor: 'pointer' }}
-                          onClick={() => navigate(`/guide/flow/${flow.id}`)}
+                          onClick={() => navigate(`/guide/flow/${flow.id}`)} role="button" tabIndex={0} onKeyDown={(e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); e.currentTarget.click(); } }}
                         >
                           {flow.name}
                         </span>
@@ -132,7 +132,7 @@ export default function MyFlows({ embedded = false }: { embedded?: boolean } = {
                           size="small"
                           type="primary"
                           icon={<PlayCircleOutlined />}
-                          onClick={() => { Promise.resolve(startFlow(flow)).catch(() => undefined); }}
+                          onClick={() => { startFlow(flow); }}
                         >
                           {done ? '再走一遍' : running ? '继续' : '开始'}
                         </Button>

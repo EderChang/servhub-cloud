@@ -3843,7 +3843,7 @@ export default function TrainingAdmin() {
                     fontWeight: active ? 600 : 400,
                     color: active ? 'var(--servhub-primary, #0085d0)' : 'inherit',
                     background: active ? 'var(--servhub-primary-light, rgba(22, 119, 255,0.08))' : 'transparent',
-                  }}
+                  }} role="button" tabIndex={0} onKeyDown={(e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); e.currentTarget.click(); } }}
                 >
                   {item.icon}
                   {item.label}

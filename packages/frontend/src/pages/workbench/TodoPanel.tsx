@@ -112,7 +112,7 @@ export default function TodoPanel({ todos, loading }: TodoPanelProps) {
           onChange={() => void toggleTask(item)}
           style={{ marginInlineEnd: 2 }}
         />
-        <div className="wb-list__main" onClick={() => navigate('/todos')}>
+        <div className="wb-list__main" onClick={() => navigate('/todos')} role="button" tabIndex={0} onKeyDown={(e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); e.currentTarget.click(); } }}>
           <div
             className="wb-list__title"
             title={item.title}
@@ -241,7 +241,7 @@ export default function TodoPanel({ todos, loading }: TodoPanelProps) {
                 <div
                   key={item.id}
                   className="wb-list__item"
-                  onClick={() => navigate('/operations/workspace')}
+                  onClick={() => navigate('/operations/workspace')} role="button" tabIndex={0} onKeyDown={(e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); e.currentTarget.click(); } }}
                 >
                   <div className="wb-list__main">
                     <div className="wb-list__title" title={item.title}>{item.title}</div>
@@ -273,7 +273,7 @@ export default function TodoPanel({ todos, loading }: TodoPanelProps) {
                 <div
                   key={item.id}
                   className="wb-list__item"
-                  onClick={() => navigate(`/tickets/${item.id}`)}
+                  onClick={() => navigate(`/tickets/${item.id}`)} role="button" tabIndex={0} onKeyDown={(e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); e.currentTarget.click(); } }}
                 >
                   <div className="wb-list__main">
                     <div className="wb-list__title" title={item.name}>{item.name}</div>
@@ -317,7 +317,7 @@ export default function TodoPanel({ todos, loading }: TodoPanelProps) {
               <div
                 key={item.id}
                 className="wb-list__item"
-                onClick={() => navigate('/approval')}
+                onClick={() => navigate('/approval')} role="button" tabIndex={0} onKeyDown={(e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); e.currentTarget.click(); } }}
               >
                 <div className="wb-list__main">
                   <div className="wb-list__title" title={item.title}>{item.title}</div>

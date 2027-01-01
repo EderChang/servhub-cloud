@@ -153,7 +153,7 @@ export function MyCertificatesPage() {
                   cursor: 'pointer',
                   border: '2px solid #d4af37',
                   background: 'linear-gradient(160deg, #fffdf5 0%, #fffbe8 100%)',
-                }}
+                }} role="button" tabIndex={0} onKeyDown={(e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); e.currentTarget.click(); } }}
               >
                 <TrophyOutlined style={{ fontSize: 36, color: '#d4af37' }} />
                 <div style={{ fontSize: 13, color: '#8c6b1f', letterSpacing: 4, marginTop: 8 }}>TRAINING CERTIFICATE</div>

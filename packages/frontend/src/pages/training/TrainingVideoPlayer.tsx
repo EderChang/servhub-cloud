@@ -513,7 +513,7 @@ export default function TrainingVideoPlayer({ lessonId, info: preset, onEnded, h
           style={{
             position: 'absolute', inset: 0, display: 'grid', placeItems: 'center',
             background: 'rgba(0,0,0,0.28)', cursor: 'pointer',
-          }}
+          }} role="button" tabIndex={0} onKeyDown={(e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); e.currentTarget.click(); } }}
         >
           {waiting
             ? <Spin />

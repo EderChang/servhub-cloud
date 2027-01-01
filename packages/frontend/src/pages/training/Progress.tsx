@@ -172,7 +172,7 @@ export default function Progress() {
                   display: 'flex', justifyContent: 'space-between', alignItems: 'center',
                   padding: '10px 12px', borderRadius: 8, cursor: 'pointer',
                   borderBottom: '1px solid #f5f5f5',
-                }}
+                }} role="button" tabIndex={0} onKeyDown={(e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); e.currentTarget.click(); } }}
               >
                 <span>
                   <Tag color="blue">{c.level === 1 ? 'L1' : c.level === 2 ? 'L2' : c.level === 3 ? 'L3' : 'L4'}</Tag>
@@ -201,7 +201,7 @@ export default function Progress() {
                   dataIndex: 'title',
                   render: (v: string, r) =>
                     r.scenarioId ? (
-                      <a onClick={() => navigate(`/training/scenarios/${r.scenarioId}`)}>{v}</a>
+                      <a onClick={() => navigate(`/training/scenarios/${r.scenarioId}`)} role="button" tabIndex={0} onKeyDown={(e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); e.currentTarget.click(); } }}>{v}</a>
                     ) : (
                       v
                     ),

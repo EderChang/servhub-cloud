@@ -201,7 +201,7 @@ export default function DocLibrary({
             {items.map((item) => {
               const project = item.projectId ? projectMap.get(item.projectId) : undefined;
               return (
-                <div key={item.id} className="kb-card" onClick={() => onOpenDoc(item.id)}>
+                <div key={item.id} className="kb-card" onClick={() => onOpenDoc(item.id)} role="button" tabIndex={0} onKeyDown={(e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); e.currentTarget.click(); } }}>
                   <div className="kb-card__title">
                     <span style={{ width: 18, textAlign: 'center' }}>
                       {safeDocIcon(item.icon) || <FileTextOutlined style={{ color: 'var(--servhub-muted-foreground)' }} />}

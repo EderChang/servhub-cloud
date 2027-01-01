@@ -83,7 +83,7 @@ function renderInline(raw, opts = {}) {
   text = text.replace(/\*\*([^*]+)\*\*/g, '<strong>$1</strong>');
   text = text.replace(/(^|[^*])\*([^*\n]+)\*(?!\*)/g, '$1<em>$2</em>');
   // 5) 还原行内代码
-  text = text.replace(/\u0000C(\d+)\u0000/g, (_, idx) => codes[Number(idx)] || '');
+  text = text.replace(/\u0000C(\d+)\u0000/g, (_, idx) => codes[Number(idx)] || ''); // NOSONAR \u0000 作占位符分隔符，有意使用
   return text;
 }
 

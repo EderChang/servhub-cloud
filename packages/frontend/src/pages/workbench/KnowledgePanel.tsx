@@ -57,7 +57,7 @@ export default function KnowledgePanel({ items, loading }: KnowledgePanelProps) 
           />
         ) : (
           items.slice(0, 6).map((item) => (
-            <div key={item.id} className="wb-kb__item" onClick={() => open(item)}>
+            <div key={item.id} className="wb-kb__item" onClick={() => open(item)} role="button" tabIndex={0} onKeyDown={(e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); e.currentTarget.click(); } }}>
               <span className="wb-kb__icon"><FileTextOutlined /></span>
               <div style={{ flex: 1, minWidth: 0 }}>
                 <div className="wb-kb__title">

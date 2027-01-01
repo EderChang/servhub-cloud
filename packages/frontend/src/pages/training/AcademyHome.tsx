@@ -194,7 +194,7 @@ export default function AcademyHome() {
                 onClick={() => navigate(`/training/progress?goal=${g.id}`)}
                 style={{ display: 'flex', gap: 12, padding: '10px 12px', borderRadius: 8, cursor: 'pointer', transition: 'background .2s' }}
                 onMouseEnter={(e) => { e.currentTarget.style.background = '#f0f5ff'; }}
-                onMouseLeave={(e) => { e.currentTarget.style.background = 'transparent'; }}
+                onMouseLeave={(e) => { e.currentTarget.style.background = 'transparent'; }} role="button" tabIndex={0} onKeyDown={(e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); e.currentTarget.click(); } }}
               >
                 <span style={{ fontSize: 22, color: '#0085d0' }}>{g.name?.charAt(0) ?? '·'}</span>
                 <div>

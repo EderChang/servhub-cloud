@@ -177,7 +177,7 @@ export default function NotesPanel({
                           display: 'inline-block',
                           border: newColor === color.key ? '2px solid var(--servhub-primary)' : '1px solid rgba(0,0,0,0.12)',
                           background: COLOR_HEX[color.key],
-                        }}
+                        }} role="button" tabIndex={0} onKeyDown={(e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); e.currentTarget.click(); } }}
                       />
                     </Tooltip>
                   ))}
@@ -228,7 +228,7 @@ export default function NotesPanel({
                   </>
                 ) : (
                   <>
-                    <div className="wb-note__content" onClick={() => startEdit(note)}>
+                    <div className="wb-note__content" onClick={() => startEdit(note)} role="button" tabIndex={0} onKeyDown={(e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); e.currentTarget.click(); } }}>
                       {note.content}
                     </div>
                     <div className="wb-note__meta">
@@ -271,7 +271,7 @@ export default function NotesPanel({
 
             {!adding && items.length > 0 && items.length < MAX_NOTES && (
               <div className="wb-note wb-note__add">
-                <div className="wb-note__add-trigger" onClick={() => setAdding(true)}>
+                <div className="wb-note__add-trigger" onClick={() => setAdding(true)} role="button" tabIndex={0} onKeyDown={(e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); e.currentTarget.click(); } }}>
                   <PlusOutlined /> 新建便签
                 </div>
               </div>
