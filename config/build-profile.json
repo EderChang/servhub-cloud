@@ -1,7 +1,7 @@
 {
   "v": 1,
   "alg": "sha256",
-  "generatedAt": "2027-01-01T05:14:06.127Z",
+  "generatedAt": "2027-01-01T05:44:35.207Z",
   "fileCount": 311,
   "files": {
     "config/license-config.json": "9b98484ae9f9c4d15748c5c2130e05d6f29d44f59d75f71494adbfeb71ce3880",
@@ -196,7 +196,7 @@
     "packages/backend/dist/modules/license/dto/index.js": "643062904eeeaa8c7fbacc345cf847ff4779468a157efba0eb4dde11babd5693",
     "packages/backend/dist/modules/license/dto/save-client-key.dto.js": "e61522413f1ad4bd86236c8c0221d4f1bc4a4a3eb72005dd2773bc6465c92b05",
     "packages/backend/dist/modules/license/dto/unlock-license-config.dto.js": "2d516265f3a8557a3d1195a9b82f52e56fadae4ba412095095a678130e15f806",
-    "packages/backend/dist/modules/license/license-config-lock.service.js": "569f1dc3dd118bc90607dcf52b0ea84721ae0402d5994e340c9641272298c8eb",
+    "packages/backend/dist/modules/license/license-config-lock.service.js": "7bff2d88a8a16dc5dbc95d993daf165ecfea98f9e38330abb34f3684cb59cf88",
     "packages/backend/dist/modules/license/license-report-queue.js": "7fd1b8769acf79121784a0ef1cc9cb1b75130ff368546f65694faf9fa2dfe254",
     "packages/backend/dist/modules/license/license-sdk.service.js": "5e64b45f84df0528fda9243cf2fa57d0dffac69562983310f310fced2f3d30da",
     "packages/backend/dist/modules/license/license-telemetry.service.js": "99cf64b79ff661495f55e97668ea8a6b561742b7561c95045e9abde18a4af6e0",
@@ -221,7 +221,7 @@
     "packages/backend/dist/modules/notifications/dto/index.js": "ace8db1ebe9eef382a79e8e4e4a40bb754fb1876b5a8dc762ed544ec9b74872d",
     "packages/backend/dist/modules/notifications/notifications.controller.js": "67a58e234eb33cd650e35b16c2db1eea85b63d2bd123270c28b78320880d5405",
     "packages/backend/dist/modules/notifications/notifications.module.js": "62c389c9d97842c75241bd73ca8496f0827ff4948c9beebd5dedc08addf3c62c",
-    "packages/backend/dist/modules/notifications/notifications.service.js": "49033779b435d1c4af66a7e58d2db0ee55656387f52eeea46f164673a5d2785d",
+    "packages/backend/dist/modules/notifications/notifications.service.js": "a7c1673f56926463a6c0d72d5ce1e321cca95bd3bf78d28995dada0c0ff58c89",
     "packages/backend/dist/modules/notifications/web-push.service.js": "82d076db2b555389c327892f943108ca17d03d0210e0ee51f69d97ec165b719e",
     "packages/backend/dist/modules/platform/platform.controller.js": "9cb598964c2bb9848c119f38058cafed32c48e55f2d2366276c1672c3b534588",
     "packages/backend/dist/modules/platform/platform.module.js": "bda471d8a611056f43b541f39f2281f3cfb42aa14a05e5d054c3fc0e579b336d",
@@ -316,5 +316,5 @@
     "packages/shared/dist/schemas/index.js": "3b8611210225a6c5de1a39b6e743456fbd69ee2a232ec4900aa57220ac3b6b80",
     "packages/shared/dist/types/index.js": "00974c7a68b59fc9a9c4333ace543aa5ed870cf5d426e749fa24246c92d597f0"
   },
-  "signature": "u/THOiRDbxc8pzryUE514Ithk6jkH2yixBvhKi5JTuIZP7jqq9Fys+nWHOZP4bUX755Aa1LPbcu053mIINiHAg=="
+  "signature": "bpyDSDZKSO+i7c9ORC3tLJNX6qHw6kNVgf8zdD1faue2Yol+a8hWYARzVnteZy+/6HREriTl+vctv912PcL4Cw=="
 }

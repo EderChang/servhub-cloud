@@ -326,8 +326,9 @@ export class NotificationsService {
 
   async reminderHistory(user: AuthenticatedUser, page = 1, pageSize = 20) {
     this.assertPermission(user, 'Setting', 'read');
-    const safePage = Math.max(1, page);
-    const safePageSize = Math.min(100, Math.max(1, pageSize));
+    // 全局 ValidationPipe 隐式转换会把缺失的查询参数变成 NaN，显式归一避免 NaN 进入 Prisma
+    const safePage = Math.max(1, Math.trunc(Number(page)) || 1);
+    const safePageSize = Math.min(100, Math.max(1, Math.trunc(Number(pageSize)) || 20));
     const where = { type: 'ticket_reminder' };
     const [items, total] = await Promise.all([
       this.prisma.notification.findMany({
