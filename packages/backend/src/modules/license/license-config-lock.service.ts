@@ -31,11 +31,12 @@ const UNLOCK_COOLDOWN_MS = 5 * 60 * 1000;
 
 // 维护口令只保存 scrypt 盐与派生结果，源码、镜像和文档均不保存口令明文。
 const MAINTENANCE_VERIFIER_SALT_HEX =
-  '05f0d684b1290737d8c1295dbb45cd155eae24f12f1cfea80ba3728914a0cdd8';
+  'f6476c1ee9bba83b7fd59246fe6030086dd06e650de277039ec29499236e8db2';
 const MAINTENANCE_VERIFIER_HASH_HEX =
-  '68da0aa3a054b0ea7ae72b98736557968a3702649257a978319cecc626053a25f270bf7621d2c6c84ac188a9f4a4b47e55a13a952d994d6234330a4a3237d49d';
+  '940cf69e32fcfc0ac3114c81de36911e377ee9279dcf51d4d5a3b9b9fc4ed2f628f57aa7e8ac08b8f3ee12d19fc48dcb645b791dc35f4112bf395f09ec9fd1d3';
 const LOCK_RECORD_HMAC_KEY_HEX =
   '233d92ef59b373008a261013f595923a0b9be98cf503172b924534390e72b5f9';
+const RELEASE_MARKER_TTL_MS = 10 * 60 * 1000;
 
 export interface RuntimeLicenseConfig {
   baseUrl: string;
@@ -202,6 +203,41 @@ export class LicenseConfigLockService {
     return this.resolveCurrentConfig();
   }
 
+  /**
+   * 读取并清除权利人发布标记。标记由安装器/升级脚本在部署开始时写入 data 目录，
+   * 表示"本次产物变化是权利人的正常发布"，用于避免新功能构建后被配置锁误判为篡改。
+   * 标记有效期 10 分钟，防止旧标记在未来的真实篡改中生效。
+   */
+  private consumeReleaseMarker(): boolean {
+    const markerPath = this.getReleaseMarkerPath();
+    try {
+      const raw = fs.readFileSync(markerPath, 'utf8').trim();
+      const issuedAt = Number(raw);
+      if (!Number.isFinite(issuedAt) || issuedAt <= 0) throw new Error('invalid release marker');
+      const age = Date.now() - issuedAt;
+      if (age < 0 || age > RELEASE_MARKER_TTL_MS) throw new Error('expired release marker');
+      fs.unlinkSync(markerPath);
+      this.logger.log('已接受权利人发布标记，本次构建产物变化不计入配置锁');
+      return true;
+    } catch (error) {
+      try {
+        if (fs.existsSync(markerPath)) fs.unlinkSync(markerPath);
+      } catch {
+        // 标记无法清除时忽略，等待下一次校验
+      }
+      const message = error instanceof Error ? error.message : String(error);
+      if (message !== 'ENOENT') this.logger.warn(`发布标记不可用: ${message}`);
+      return false;
+    }
+  }
+
+  private getReleaseMarkerPath(): string {
+    if (this.config.get<string>('NODE_ENV') === 'production') {
+      return '/app/data/license-release-marker';
+    }
+    return path.resolve(process.cwd(), '.local', 'license-release-marker');
+  }
+
   getSecurityStatus(): LicenseConfigSecurityStatus {
     const lockPath = this.getTamperLockPath();
     if (!fs.existsSync(lockPath)) return { locked: false, unlockRequired: false };
@@ -350,7 +386,14 @@ export class LicenseConfigLockService {
     // 配置锁第二道：构建产物档案（后端 dist JS、共享包、发布配置）与签名档案不一致即锁定
     const profile = inspectArtifactProfile();
     if (!profile.ok) {
-      lockAndThrow(`构建产物档案校验失败: ${profile.reason ?? 'unknown'}`);
+      const reason = `构建产物档案校验失败: ${profile.reason ?? 'unknown'}`;
+      if (this.consumeReleaseMarker()) {
+        this.appendAudit('release_marker_accepted', { filePath, reason });
+      } else {
+        lockAndThrow(reason);
+      }
+    } else {
+      this.consumeReleaseMarker();
     }
 
     // 以下属于激活凭据缺失/不匹配，交由激活流程处理，不触发配置锁
