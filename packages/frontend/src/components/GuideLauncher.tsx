@@ -346,10 +346,13 @@ export default function GuideLauncher() {
                         }
                       : undefined
                   }
+                  role="button"
+                  tabIndex={0}
+                  onKeyDown={(e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); e.currentTarget.click(); } }}
                   onClick={() => {
                     // 从窗里点步骤 → 回到「打光 + 窗内说明」模式
                     setTourMode('spotlight');
-                    void enterStep(flow, i);
+                    enterStep(flow, i);
                   }}
                   style={{
                     display: 'flex',
