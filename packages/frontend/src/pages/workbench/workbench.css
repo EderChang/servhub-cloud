@@ -101,7 +101,13 @@
   display: flex;
   flex-direction: column;
 }
-.wb-card__body--flush { padding: 4px 10px 10px; }
+.wb-card__body--flush {
+  padding: 4px 10px 10px;
+  /* 主页组件内滚动：列表超出面板高度时在组件内部滚动，不撑长整页 */
+  max-height: 380px;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+}
 .wb-card__foot {
   padding: 8px 18px 14px;
   display: flex;
