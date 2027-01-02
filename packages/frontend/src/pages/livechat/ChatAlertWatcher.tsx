@@ -71,9 +71,20 @@ export default function ChatAlertWatcher() {
     let attempt = 0;
 
     const handleNotice = (notice: { type?: string; payload?: Record<string, unknown> }) => {
-      const payload = (notice.payload ?? {}) as { sessionId?: string; status?: string; agentId?: string | null };
+      const payload = (notice.payload ?? {}) as {
+        sessionId?: string;
+        status?: string;
+        agentId?: string | null;
+        kind?: string;
+      };
       const sessionId = String(payload.sessionId ?? '');
       if (!sessionId) return;
+      // 接入后访客追发消息：后端已写入通知中心，这里只负责即时刷新信号（铃铛/标题/响铃），
+      // 不做会话级去重 —— 同一会话的每条新消息提醒都要送达
+      if (payload.kind === 'message') {
+        raiseRefresh();
+        return;
+      }
       const assignedToMe = Boolean(payload.agentId) && payload.agentId === myUserId;
       const waiting = payload.status === 'waiting';
       if (!waiting && !assignedToMe) return;

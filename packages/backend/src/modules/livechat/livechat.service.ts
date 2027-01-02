@@ -198,6 +198,9 @@ function previewOf(contentType: string, content: string): string {
 
 @Injectable()
 export class LivechatService {
+  /** 访客追发消息提醒的会话级节流：sessionId → 最近一次提醒时间戳 */
+  private readonly messageNotifyAt = new Map<string, number>();
+
   constructor(
     private readonly prisma: PrismaService,
     private readonly jwtService: JwtService,
@@ -279,6 +282,70 @@ export class LivechatService {
           sessionId: session.id,
           status: assignedTo ? 'serving' : 'waiting',
           description: `${who} 发起了在线咨询${topic}，请及时接待`,
+        },
+      });
+    } catch {
+      // 通知失败不影响接待主流程
+    }
+  }
+
+  /**
+   * 接入后（及排队中）访客追发消息提醒：通知中心（铃铛未读 + 站内弹窗 + 浏览器推送）
+   * + WebSocket 即时刷新信号。同一会话 20 秒内只提醒一次，防止连发消息刷屏。
+   */
+  private async notifyVisitorMessage(
+    session: {
+      id: string;
+      tenantId?: string | null;
+      status: string;
+      agentId?: string | null;
+      subject?: string | null;
+      visitorId?: string | null;
+    },
+    message: { content: string; contentType: string },
+  ): Promise<void> {
+    try {
+      const now = Date.now();
+      const last = this.messageNotifyAt.get(session.id) ?? 0;
+      if (now - last < 20_000) return;
+      this.messageNotifyAt.set(session.id, now);
+      if (this.messageNotifyAt.size > 500) {
+        for (const [key, ts] of this.messageNotifyAt) {
+          if (now - ts > 10 * 60_000) this.messageNotifyAt.delete(key);
+        }
+      }
+      const assignedTo = session.agentId ?? null;
+      const userIds = await this.incomingRecipients(assignedTo);
+      if (!userIds.length) return;
+      const visitor = session.visitorId
+        ? await this.prisma.chatVisitor.findUnique({
+            where: { id: session.visitorId },
+            select: { name: true, phone: true },
+          })
+        : null;
+      const who = visitor?.name || visitor?.phone || '访客';
+      const topic = session.subject ? `（${session.subject}）` : '';
+      const preview = previewOf(message.contentType, message.content);
+      await this.notifications.createMany({
+        userIds,
+        type: 'livechat',
+        title: assignedTo ? '访客发来新消息' : '咨询内有新留言',
+        message: `${who}${topic}：${preview}`,
+        data: {
+          route: '/livechat',
+          sessionId: session.id,
+          status: session.status,
+          kind: 'message',
+          description: `${who}${topic} 追加了新消息：${preview}`,
+        },
+      });
+      this.notifyGateway.notify(session.tenantId, {
+        type: 'livechat:incoming',
+        payload: {
+          sessionId: session.id,
+          status: session.status,
+          agentId: assignedTo,
+          kind: 'message',
         },
       });
     } catch {
@@ -589,6 +656,8 @@ export class LivechatService {
       session.visitorId,
       ip,
     );
+    // 接入后访客追发消息同样要有提醒，不能只在会话建立时通知一次
+    await this.notifyVisitorMessage(session, message);
     return { message: this.toMessageView(message) };
   }
 
