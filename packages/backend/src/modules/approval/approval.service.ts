@@ -116,6 +116,9 @@ export interface ApprovalInstanceData {
   formData?: Record<string, unknown>;
   ccUserIds?: string[];
   steps: ApprovalStep[];
+  /** 待审实例：当前环节的 实际处理人 名单与环节名（供列表/详情直接展示） */
+  currentLevelName?: string;
+  currentHandlers?: Array<{ userId: string; userName: string }>;
   submittedById: string;
   submittedByName: string;
   submittedAt: string;
@@ -925,6 +928,7 @@ export class ApprovalService {
     const row = await this.getInstanceRow(id);
     const hydrated = [this.instanceTransform(row)];
     await this.hydrateFlowNamesInPlace(hydrated);
+    await this.attachCurrentHandlers(hydrated);
     const [inst] = hydrated;
     const participant =
       row.applicantId === user.id ||
@@ -942,19 +946,41 @@ export class ApprovalService {
       orderBy: { createdAt: 'desc' },
     });
     const result: ApprovalInstance[] = [];
-    const isAdmin = isTruthyRoleAdmin(user);
     for (const row of rows) {
-      if (isAdmin) {
-        result.push(this.instanceTransform(row));
-        continue;
-      }
       const levels = fromJsonString<ApprovalLevel[]>(row.levels, []);
       const currentLevel = levels.find((l) => l.level === row.currentLevel);
       if (!currentLevel) continue;
+      // 「待我审批」语义 = 我必须是当前环节的实际处理人；管理员视角的全量列表请走 listInstances
       if (await this.isApprover(user, currentLevel)) result.push(this.instanceTransform(row));
     }
     await this.hydrateFlowNamesInPlace(result);
+    await this.attachCurrentHandlers(result);
     return result;
+  }
+
+  /**
+   * 为待审实例补充当前环节的 实际处理人 名单（解析 user/team/role 三种配置），
+   * 供前端直接展示「当前环节处理人」，避免出现「列表里有、点进去说不是审批人」的错位。
+   */
+  private async attachCurrentHandlers(list: ApprovalInstance[]): Promise<void> {
+    for (const inst of list) {
+      inst.currentHandlers = [];
+      inst.currentLevelName = '';
+      if (inst.status !== 'pending') continue;
+      const cur = (inst.levels ?? []).find((l) => l.level === inst.currentLevel);
+      if (!cur) continue;
+      inst.currentLevelName = cur.name ?? '';
+      const ids = await this.resolveApproverUserIds(cur);
+      if (!ids.length) continue;
+      const users = await this.prisma.user.findMany({
+        where: { id: { in: ids } },
+        select: { id: true, lastName: true, firstName: true, username: true },
+      });
+      inst.currentHandlers = users.map((u) => ({
+        userId: u.id,
+        userName: `${u.lastName ?? ''}${u.firstName ?? ''}`.trim() || u.username,
+      }));
+    }
   }
 
   async getMySubmitted(user: AuthenticatedUser): Promise<ApprovalInstance[]> {
@@ -998,6 +1024,7 @@ export class ApprovalService {
     });
     const list = rows.map((r) => this.instanceTransform(r));
     await this.hydrateFlowNamesInPlace(list);
+    await this.attachCurrentHandlers(list);
     return list;
   }
 }
