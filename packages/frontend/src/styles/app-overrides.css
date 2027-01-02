@@ -651,6 +651,14 @@ html[data-svg-icons='off'] .servhub-sider :is(.ant-menu-item-icon, .anticon) {
 html[data-svg-icons='off'] .ant-menu-submenu-popup :is(.ant-menu-item-icon, .anticon) {
   display: none !important;
 }
+/* 折叠态例外：窄栏放不下文字，只靠图标识别菜单；开关关闭时若连图标也隐藏，
+ * 折叠后的侧栏就是一片空白。因此折叠态始终显示图标 —— 特异性高于上面的隐藏规则，
+ * 窄屏抽屉形态没有折叠态、不受影响。 */
+html[data-svg-icons='off']
+  .servhub-sider.ant-layout-sider-collapsed
+  :is(.ant-menu-item-icon, .anticon) {
+  display: inline-flex !important;
+}
 
 /* ================================================================
  * 液态玻璃拟态 Liquid Glass —— 单层
