@@ -12,6 +12,7 @@ import { ApiBearerAuth, ApiOperation, ApiTags } from '@nestjs/swagger';
 
 import { PaginationDto } from '../../common/dto/pagination.dto';
 import { RequirePermissions } from '../../common/decorators/permissions.decorator';
+import { CurrentUser, AuthenticatedUser } from '../../common/decorators/current-user.decorator';
 import {
   AddMemberDto,
   CreateTeamDto,
@@ -25,6 +26,12 @@ import { TeamsService } from './teams.service';
 @Controller('teams')
 export class TeamsController {
   constructor(private readonly teamsService: TeamsService) {}
+
+  @Get('mine')
+  @ApiOperation({ summary: '我所在的团队（按成员关系过滤，用于工单处理台等场景）' })
+  findMine(@CurrentUser() user: AuthenticatedUser) {
+    return this.teamsService.findTeamsOfUser(user.id);
+  }
 
   @Get()
   @ApiOperation({ summary: '团队列表' })

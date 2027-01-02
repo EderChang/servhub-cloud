@@ -812,16 +812,20 @@ async assignRecord(
           updatedBy: { select: { id: true, username: true, firstName: true, lastName: true, avatar: true } },
         },
       });
+      let transferTarget: string;
+      if (dto.assignedTeamId) {
+        transferTarget = `转派${entityDef.labelSingular}到团队`;
+      } else if (dto.assignedToId) {
+        transferTarget = `转派${entityDef.labelSingular}给成员`;
+      } else {
+        transferTarget = `转派${entityDef.labelSingular}回认领池`;
+      }
       await tx.activity.create({
         data: {
           entityType: entityName,
           entityId: id,
           type: 'transfer',
-          description: dto.assignedTeamId
-            ? `转派${entityDef.labelSingular}到团队`
-            : dto.assignedToId
-              ? `转派${entityDef.labelSingular}给成员`
-              : `转派${entityDef.labelSingular}回认领池`,
+          description: transferTarget,
           data: toJsonString({ user: { from: record.assignedToId, to: nextUserId }, team: { from: record.assignedTeamId, to: nextTeamId } }),
           userId: this.getActorUserId(user),
         },

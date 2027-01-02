@@ -28,6 +28,29 @@ const SEARCH_FIELDS = ['name', 'description'];
 @Injectable()
 export class TeamsService {
   constructor(private readonly prisma: PrismaService) {}
+
+  /** 当前用户所在的团队（按 TeamMember 成员关系过滤），供工单处理台等按部门取数场景使用 */
+  async findTeamsOfUser(userId: string) {
+    const memberships = await this.prisma.teamMember.findMany({
+      where: { userId },
+      select: {
+        role: true,
+        team: {
+          select: {
+            id: true,
+            name: true,
+            description: true,
+          },
+        },
+      },
+      orderBy: { team: { name: 'asc' } },
+    });
+    return memberships.map((membership) => ({
+      ...membership.team,
+      memberRole: membership.role,
+    }));
+  }
+
 async findAll(query: PaginationDto) {
     const page = query.page ?? 1;
     const pageSize = query.pageSize ?? 20;

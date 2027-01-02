@@ -27,6 +27,7 @@ import {
 } from '../../api/reports';
 import { useThemeStore } from '../../stores/theme';
 import { useChartTheme } from '../../utils/chartTheme';
+import { livechatApi, type ChatOverview } from '../../api/livechat';
 
 const { RangePicker } = DatePicker;
 
@@ -111,6 +112,7 @@ export default function ServiceReports({ from, to, agentId, embedded }: ServiceR
   const [dmPageSize, setDmPageSize] = useState(20);
   const [dmData, setDmData] = useState<ChatReportSessionResult | null>(null);
   const [dmLoading, setDmLoading] = useState(false);
+  const [overview, setOverview] = useState<ChatOverview | null>(null);
 
   useEffect(() => {
     if (from && dayjs(from).isValid() && to && dayjs(to).isValid()) {
@@ -185,6 +187,22 @@ export default function ServiceReports({ from, to, agentId, embedded }: ServiceR
   useEffect(() => {
     setDmPage(1);
   }, [dmStatus, dmRating, dmKeyword, range, scope]);
+
+  // 实时概览（原接待台顶部统计条迁移至此）：登录坐席打开看板即可掌握当前排队与在线情况
+  useEffect(() => {
+    let active = true;
+    livechatApi
+      .overview()
+      .then((res) => {
+        if (active) setOverview(res);
+      })
+      .catch(() => {
+        if (active) setOverview(null);
+      });
+    return () => {
+      active = false;
+    };
+  }, [refreshKey]);
 
   const summary = data?.summary;
   const daily = data?.daily ?? [];
@@ -680,8 +698,34 @@ export default function ServiceReports({ from, to, agentId, embedded }: ServiceR
     }
   };
 
+  const realtimeKpis = overview
+    ? [
+        { label: '待接入', value: String(overview.waiting), hint: '公共排队池' },
+        { label: '我的接待', value: String(overview.servingMine), hint: `上限 ${overview.myMaxSessions} 个` },
+        { label: '今日已结束', value: String(overview.closedToday), hint: `今日新进 ${overview.newToday}` },
+        { label: '平均首响', value: overview.avgResponseSec ? fmtDuration(overview.avgResponseSec) : '—', hint: '近 7 天' },
+        { label: '满意度', value: overview.satisfaction ? `${overview.satisfaction} ★` : '暂无', hint: overview.ratingCount ? `${overview.ratingCount} 条评价` : '还没有评价' },
+        { label: '在线客服', value: String(overview.onlineAgents), hint: '5 分钟内活跃' },
+      ]
+    : [];
+
   return (
     <div style={{ display: 'flex', flexDirection: 'column', gap: 12 }}>
+      {!embedded && overview ? (
+        <Card size="small" title="实时概览">
+          <Row gutter={[12, 12]}>
+            {realtimeKpis.map((kpi) => (
+              <Col key={kpi.label} xs={12} md={4}>
+                <div style={{ border: '1px solid var(--servhub-border, #e5e7eb)', borderRadius: 8, padding: '8px 12px' }}>
+                  <div style={{ fontSize: 12, color: 'var(--servhub-text-secondary, #8a94a3)' }}>{kpi.label}</div>
+                  <div style={{ fontSize: 22, fontWeight: 600, lineHeight: '30px' }}>{kpi.value}</div>
+                  <div style={{ fontSize: 11, color: 'var(--servhub-text-secondary, #8a94a3)' }}>{kpi.hint}</div>
+                </div>
+              </Col>
+            ))}
+          </Row>
+        </Card>
+      ) : null}
       {!embedded ? (
         <Space wrap>
           <RangePicker

@@ -313,6 +313,8 @@ export const rolesApi = {
   remove: (id: string) => request({ method: 'DELETE', url: `/roles/${id}` }),
 };
 export const teamsApi = {
+  /** 我所在的团队（按成员关系过滤；工单处理台等按部门取数用） */
+  getMine: () => request<Array<Team & { memberRole?: string }>>({ method: 'GET', url: '/teams/mine' }),
   list: (params: QueryParams) =>
     request<ServerListResponse<Team & { memberCount?: number }>>({
       method: 'GET',

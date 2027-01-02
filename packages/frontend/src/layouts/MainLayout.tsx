@@ -1174,34 +1174,47 @@ export default function MainLayout() {
           )}
         </div>
         <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'flex-end', gap: isNarrow ? 4 : 8 }}>
-            <Tooltip title={t('在线接待：客户咨询坐席工作台')}>
-              <Button
-                type="text"
-                icon={<CustomerServiceOutlined />}
-                onClick={() => {
-                  if (!location.pathname.startsWith('/livechat')) navigate('/livechat');
-                  setConsoleModePersisted('closed');
-                }}
-                aria-label={t('在线接待')}
-              >
-                {!isNarrow && t('在线接待')}
-              </Button>
-            </Tooltip>
-            <Tooltip
-              title={
-                pinnedConsole
-                  ? t('取消固定：关闭固定在屏幕上的接待台')
-                  : t('固定接待台：在其他页面也能继续接咨询')
-              }
+            <div
+              style={{
+                display: 'inline-flex',
+                alignItems: 'center',
+                borderRadius: 999,
+                border: `1px solid ${pinnedConsole ? token.colorPrimaryBorder : token.colorBorderSecondary}`,
+                background: pinnedConsole ? token.colorPrimaryBg : 'transparent',
+                padding: '0 2px',
+              }}
             >
-              <Button
-                type="text"
-                aria-label={t('固定接待台')}
-                aria-pressed={pinnedConsole}
-                icon={pinnedConsole ? <PushpinFilled style={{ color: token.colorPrimary }} /> : <PushpinOutlined />}
-                onClick={() => setConsoleModePersisted(pinnedConsole ? 'closed' : 'open')}
-              />
-            </Tooltip>
+              <Tooltip title={t('在线接待：客户咨询坐席工作台')}>
+                <Button
+                  type="text"
+                  icon={<CustomerServiceOutlined />}
+                  onClick={() => {
+                    if (!location.pathname.startsWith('/livechat')) navigate('/livechat');
+                    setConsoleModePersisted('closed');
+                  }}
+                  aria-label={t('在线接待')}
+                  style={{ height: 30, paddingInline: isNarrow ? 6 : 10 }}
+                >
+                  {!isNarrow && t('在线接待')}
+                </Button>
+              </Tooltip>
+              <Tooltip
+                title={
+                  pinnedConsole
+                    ? t('取消固定：关闭固定在屏幕上的接待台')
+                    : t('固定接待台：在其他页面也能继续接咨询')
+                }
+              >
+                <Button
+                  type="text"
+                  aria-label={t('固定接待台')}
+                  aria-pressed={pinnedConsole}
+                  icon={pinnedConsole ? <PushpinFilled style={{ color: token.colorPrimary }} /> : <PushpinOutlined />}
+                  onClick={() => setConsoleModePersisted(pinnedConsole ? 'closed' : 'open')}
+                  style={{ height: 30, width: 28, minWidth: 28 }}
+                />
+              </Tooltip>
+            </div>
             <Tooltip title={t('流程助手：卡住时看下一步该点哪儿')}>
               <Button
                 type="text"

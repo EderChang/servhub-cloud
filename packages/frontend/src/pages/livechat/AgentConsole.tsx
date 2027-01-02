@@ -16,7 +16,6 @@ import {
   message as antdMessage,
 } from 'antd';
 import {
-  BarChartOutlined,
   CheckOutlined,
   CommentOutlined,
   CustomerServiceOutlined,
@@ -35,7 +34,6 @@ import {
   UserOutlined,
 } from '@ant-design/icons';
 import dayjs from 'dayjs';
-import { withBase } from '../../utils/basePath';
 import ChatThread from './ChatThread';
 import { SELF_ACCEPT_EVENT, readAlertSound, writeAlertSound } from './ChatAlertWatcher';
 import { HistoryChatDrawer, TicketPeekDrawer } from './ConsolePeekDrawers';
@@ -620,122 +618,74 @@ export default function AgentConsole() {
   const canReply = Boolean(detail && detail.status === 'serving');
   const visitor = detail?.visitor;
 
-  const kpiCards = [
-    { key: 'waiting', label: '待接入', value: overview?.waiting ?? 0, hint: '公共排队池' },
-    {
-      key: 'serving',
-      label: '我的接待',
-      value: overview?.servingMine ?? 0,
-      hint: `上限 ${maxSessions} 个`,
-    },
-    { key: 'today', label: '今日已结束', value: overview?.closedToday ?? 0, hint: '含访客主动结束' },
-    {
-      key: 'response',
-      label: '平均首响',
-      value: overview ? formatDuration(overview.avgResponseSec) : '—',
-      hint: '近 7 天',
-    },
-    {
-      key: 'rating',
-      label: '满意度',
-      value: overview?.satisfaction ? `${overview.satisfaction} ★` : '暂无',
-      hint: overview?.ratingCount ? `${overview.ratingCount} 条评价` : '还没有评价',
-    },
-    { key: 'agents', label: '在线客服', value: overview?.onlineAgents ?? 0, hint: '5 分钟内活跃' },
-  ];
-
   return (
     <div className="lc-console">
-      <div className="lc-kpis">
-        {kpiCards.map((card) => (
-          <div key={card.key} className={`lc-kpi${card.key === 'waiting' && Number(card.value) > 0 ? ' is-warn' : ''}`}>
-            <div className="lc-kpi-label">{card.label}</div>
-            <div className="lc-kpi-value">{card.value}</div>
-            <div className="lc-kpi-hint">{card.hint}</div>
-          </div>
-        ))}
-        <div className="lc-kpi is-actions">
-          <div className="lc-kpi-label">接待设置</div>
-          <div className="lc-kpi-actions">
-            <Tooltip title="新咨询提示音">
-              <Button
-                type="text"
-                size="small"
-                icon={<SoundOutlined style={{ color: soundOn ? '#1677ff' : '#b6bdc6' }} />}
-                onClick={() =>
-                  setSoundOn((prev) => {
-                    const next = !prev;
-                    writeAlertSound(next);
-                    return next;
-                  })
-                }
-              />
-            </Tooltip>
-            <Tooltip title="快捷回复管理">
-              <Button
-                type="text"
-                size="small"
-                icon={<ThunderboltOutlined />}
-                onClick={() => {
-                  void loadQuickReplies();
-                  setQuickOpen(true);
-                }}
-              />
-            </Tooltip>
-            <Tooltip title="客服报表">
-              <Button
-                type="text"
-                size="small"
-                icon={<BarChartOutlined />}
-                onClick={() => window.open(withBase('/livechat-reports'), '_blank', 'noopener')}
-              />
-            </Tooltip>
-            <Tooltip title="客户窗口设置">
-              <Button
-                type="text"
-                size="small"
-                icon={<SettingOutlined />}
-                onClick={() => setSettingsOpen(true)}
-              />
-            </Tooltip>
-            <Tooltip title="嵌入到官网">
-              <Button
-                type="text"
-                size="small"
-                icon={<LinkOutlined />}
-                onClick={() => setEmbedOpen(true)}
-              />
-            </Tooltip>
-            <Tooltip title="预览客户咨询窗口">
-              <Button
-                type="text"
-                size="small"
-                icon={<ExportOutlined />}
-                onClick={() => window.open(`${import.meta.env.BASE_URL}consult?embed=1`, '_blank', 'noopener')}
-              />
-            </Tooltip>
-            <Tooltip title="刷新">
-              <Button
-                type="text"
-                size="small"
-                icon={<ReloadOutlined />}
-                onClick={() => {
-                  void loadOverview();
-                  void loadList({ silent: true });
-                  if (activeId) void loadDetail(activeId);
-                }}
-              />
-            </Tooltip>
-          </div>
-          <div className="lc-kpi-hint">随签到状态自动上线</div>
+      <div className="lc-toolbar">
+        <div className="lc-kpi-actions">
+          <Tooltip title="新咨询提示音">
+            <Button
+              type="text"
+              size="small"
+              icon={<SoundOutlined style={{ color: soundOn ? '#1677ff' : '#b6bdc6' }} />}
+              onClick={() =>
+                setSoundOn((prev) => {
+                  const next = !prev;
+                  writeAlertSound(next);
+                  return next;
+                })
+              }
+            />
+          </Tooltip>
+          <Tooltip title="快捷回复管理">
+            <Button
+              type="text"
+              size="small"
+              icon={<ThunderboltOutlined />}
+              onClick={() => {
+                void loadQuickReplies();
+                setQuickOpen(true);
+              }}
+            />
+          </Tooltip>
+          <Tooltip title="客户窗口设置">
+            <Button
+              type="text"
+              size="small"
+              icon={<SettingOutlined />}
+              onClick={() => setSettingsOpen(true)}
+            />
+          </Tooltip>
+          <Tooltip title="嵌入到官网">
+            <Button
+              type="text"
+              size="small"
+              icon={<LinkOutlined />}
+              onClick={() => setEmbedOpen(true)}
+            />
+          </Tooltip>
+          <Tooltip title="预览客户咨询窗口">
+            <Button
+              type="text"
+              size="small"
+              icon={<ExportOutlined />}
+              onClick={() => window.open(`${import.meta.env.BASE_URL}consult?embed=1`, '_blank', 'noopener')}
+            />
+          </Tooltip>
+          <Tooltip title="刷新">
+            <Button
+              type="text"
+              size="small"
+              icon={<ReloadOutlined />}
+              onClick={() => {
+                void loadOverview();
+                void loadList({ silent: true });
+                if (activeId) void loadDetail(activeId);
+              }}
+            />
+          </Tooltip>
         </div>
+        <div className="lc-toolbar-hint">随签到状态自动上线</div>
       </div>
-
-      {overview && !overview.inWorkingHours ? (
-        <div className="lc-banner">
-          当前不在人工服务时段：访客发起的咨询会进入排队，建议保持在线并在下个服务时段第一时间跟进。
-        </div>
-      ) : null}
 
       <div className="lc-main">
         <section className="lc-list">

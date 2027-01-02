@@ -15,6 +15,8 @@ export const BUILT_IN_NAVIGATION_ITEMS: BuiltInNavigationItem[] = [
   { key: 'group-operations', label: '运营管理', location: '一级导航', sortOrder: 10 },
   { key: '/operations/workspace', label: '项目工作台', location: '运营管理', sortOrder: 0 },
   { key: '/operations/projects', label: '项目与合同', location: '运营管理', sortOrder: 10 },
+  { key: '/tickets/console', label: '工单处理台', location: '运营管理', sortOrder: 15 },
+  { key: '/livechat-reports', label: '在线客服看板', location: '运营管理', sortOrder: 18 },
   { key: '/operations/quality', label: '项目质检考核', location: '运营管理', sortOrder: 20 },
   { key: '/operations/performance', label: '绩效与结算', location: '运营管理', sortOrder: 30 },
   { key: '/operations/risk', label: '数据风控', location: '运营管理', sortOrder: 40 },
