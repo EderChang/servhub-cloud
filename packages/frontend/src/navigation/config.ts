@@ -66,6 +66,7 @@ export const DEFAULT_NAVIGATION_SETTINGS: NavigationSettings = {
   collapsedTitle: '客策 ServHub',
   logoUrl: '/brand/logo.png',
   logoDarkUrl: '',
+  loginLogoUrl: '',
   logoSize: 38,
   browserTitle: '客策 ServHub 项目管理平台',
   faviconUrl: '/favicon.ico',
@@ -149,6 +150,7 @@ export function normalizeNavigationSettings(
       ? value.logoUrl
       : DEFAULT_NAVIGATION_SETTINGS.logoUrl,
     logoDarkUrl: typeof value?.logoDarkUrl === 'string' ? value.logoDarkUrl : '',
+    loginLogoUrl: typeof value?.loginLogoUrl === 'string' ? value.loginLogoUrl : '',
     logoSize:
       Number.isFinite(Number(value?.logoSize))
         ? Math.min(80, Math.max(20, Number(value?.logoSize)))

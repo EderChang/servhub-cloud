@@ -66,9 +66,11 @@ export default function Login() {
   const subtitle = branding.loginSubtitle ? t(branding.loginSubtitle) : t('一站式项目管理与团队协作平台');
   const buttonText = branding.loginButtonText && branding.loginButtonText !== '登录' ? branding.loginButtonText : t('登录');
   const backgroundSource = withBase(branding.loginBackgroundUrl || '');
-  // 默认字标在深色/蓝色登录背景上使用品牌包的反白版（白色字母 + 黄色连接桥），不再用滤镜整体漂白
-  const usingDefaultLogo = (branding.logoUrl ?? '').trim() === '/brand/logo.png';
-  const visualLogoUrl = usingDefaultLogo ? '/brand/logo-reverse.png' : branding.logoUrl;
+  // 登录页 Logo 独立于页眉 Logo：未单独配置时一律使用品牌包白色反白版（白字+绿桥），
+  // 避免页眉上传彩色 Logo 后登录页深色背景上观感发暗。
+  const customLoginLogo = (branding.loginLogoUrl ?? '').trim();
+  const usingDefaultLogo = !customLoginLogo;
+  const visualLogoUrl = customLoginLogo || '/brand/logo-reverse.png';
   const resourcesReady = documentReady && fontsReady && brandingReady && logoReady && backgroundReady;
   const pageReady = minimumDelayDone && (resourcesReady || fallbackDelayDone);
 
@@ -105,8 +107,10 @@ export default function Login() {
 
   useEffect(() => {
     if (!brandingReady) return;
-    setLogoReady(!branding.logoUrl);
-  }, [branding.logoUrl, brandingReady]);
+    // 登录页始终渲染一个 Logo 图（默认反白版或自定义登录 Logo），
+    // 就绪标记交给 img 的 onLoad/onError，这里无需提前置 true。
+    setLogoReady(!visualLogoUrl);
+  }, [visualLogoUrl, brandingReady]);
 
   useEffect(() => {
     const timer = window.setTimeout(() => setMinimumDelayDone(true), 900);
@@ -202,7 +206,7 @@ export default function Login() {
               width: 'auto',
               maxWidth: '100%',
               marginBottom: 20,
-              // 默认字标在深色/蓝色背景上使用反白版（白字+黄桥）；自定义 Logo 保持原样并加轻微阴影
+              // 默认字标即白色反白版无需处理；自定义登录 Logo 加轻微阴影保证可读性
               filter: usingDefaultLogo
                 ? 'none'
                 : isClassic
@@ -293,9 +297,10 @@ export default function Login() {
       <div className="servhub-glass-panel servhub-login-card" style={{ width: '100%', maxWidth: 400 }}>
         {isMobile && (
           <div style={{ textAlign: 'center', marginBottom: 28 }}>
-            {branding.logoUrl && (
+            {/* 白色卡片上用彩色 Logo：优先独立登录 Logo，未配置则跟随页眉 Logo */}
+            {(customLoginLogo || branding.logoUrl) && (
               <img
-                src={withBase(branding.logoUrl)}
+                src={withBase(customLoginLogo || branding.logoUrl)}
                 alt={branding.brandTitle}
                 onLoad={markLogoReady}
                 onError={markLogoReady}

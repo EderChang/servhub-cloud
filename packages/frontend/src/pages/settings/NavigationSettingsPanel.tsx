@@ -239,7 +239,7 @@ export default function NavigationSettingsPanel() {
 
   /** 品牌图（Logo / 深色 Logo / 标签页图标）以 base64 存入导航配置 */
   const uploadBrandingImage = async (
-    field: 'logoUrl' | 'logoDarkUrl' | 'faviconUrl',
+    field: 'logoUrl' | 'logoDarkUrl' | 'loginLogoUrl' | 'faviconUrl',
     label: string,
     file: File,
     maxBytes = 2 * 1024 * 1024,
@@ -867,6 +867,29 @@ export default function NavigationSettingsPanel() {
               </div>
               <div style={{ color: '#8c8c8c', fontSize: 12, marginTop: 4 }}>
                 深色模式下显示的 Logo，留空则使用上方默认 Logo。
+              </div>
+              <Text type="secondary" style={{ display: 'block', marginTop: 12 }}>登录页 Logo</Text>
+              <div style={{ display: 'flex', alignItems: 'center', gap: 8, minHeight: 32 }}>
+                <Upload
+                  accept="image/png,image/jpeg,image/webp,image/svg+xml"
+                  maxCount={1}
+                  showUploadList={false}
+                  disabled={oemLocked}
+                  beforeUpload={(file) => {
+                    void uploadBrandingImage('loginLogoUrl', '登录页 Logo', file);
+                    return Upload.LIST_IGNORE;
+                  }}
+                >
+                  <Button icon={<UploadOutlined />}>上传登录页 Logo</Button>
+                </Upload>
+                {config.loginLogoUrl && (
+                  <Button type="link" danger onClick={() => void save({ ...config, loginLogoUrl: '' })}>
+                    移除
+                  </Button>
+                )}
+              </div>
+              <div style={{ color: '#8c8c8c', fontSize: 12, marginTop: 4 }}>
+                登录页品牌区（深色背景）展示的 Logo，留空默认使用系统白色反白版，与页眉 Logo 互不影响。
               </div>
             </Col>
             <Col xs={12} md={4}>

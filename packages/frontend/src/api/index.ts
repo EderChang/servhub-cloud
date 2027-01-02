@@ -1108,6 +1108,8 @@ export interface NavigationSettings {
   collapsedTitle: string;
   logoUrl?: string;
   logoDarkUrl?: string;
+  /** 登录页品牌区独立 Logo；留空使用品牌包白色反白版 */
+  loginLogoUrl?: string;
   logoSize?: number;
   browserTitle?: string;
   faviconUrl?: string;
@@ -1325,6 +1327,7 @@ export const settingsApi = {
         | 'browserTitle'
         | 'logoUrl'
         | 'logoDarkUrl'
+        | 'loginLogoUrl'
         | 'faviconUrl'
         | 'loginSubtitle'
         | 'loginBackgroundUrl'
