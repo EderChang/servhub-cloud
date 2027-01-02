@@ -1,7 +1,7 @@
 {
   "v": 1,
   "alg": "sha256",
-  "generatedAt": "2027-01-02T15:11:22.154Z",
+  "generatedAt": "2027-01-02T15:23:03.148Z",
   "fileCount": 311,
   "files": {
     "config/license-config.json": "9b98484ae9f9c4d15748c5c2130e05d6f29d44f59d75f71494adbfeb71ce3880",
@@ -232,7 +232,7 @@
     "packages/backend/dist/modules/records/dto/update-record.dto.js": "b97b652fa43f6032e238394d2cbf728ee50aa134b048cacc0579e5b8ac72c09b",
     "packages/backend/dist/modules/records/records.controller.js": "cd0e6f58b8ff45d3f57edb222207952c4bbdb7cf4bde0f24d58ac4ee145729b1",
     "packages/backend/dist/modules/records/records.module.js": "84111d1266ca45c41432d8cda54da5dabc03c2499530fae575075ca1f4fd2621",
-    "packages/backend/dist/modules/records/records.service.js": "1ed708ac219c86753c9d9ce5ca21d85731de241e664ed7f20ab6f99d614d5cef",
+    "packages/backend/dist/modules/records/records.service.js": "f4219e24aec034e9fe33eb8bd87defd804d17fc3bcc584036b2f68339fc2871d",
     "packages/backend/dist/modules/roles/dto/create-role.dto.js": "76c5b28e396994013657f8fb2af75f1006ab75861b78e7a798f9ebcfd9d23a43",
     "packages/backend/dist/modules/roles/dto/index.js": "e9446aae2f088f17ac90c1ac4196069085c10c55cc3e3819001e1093d6293549",
     "packages/backend/dist/modules/roles/dto/permission.dto.js": "26a5f020059a651ec447113c1397f6bac2bb995b17fc2d47979980dedd18f66e",
@@ -316,5 +316,5 @@
     "packages/shared/dist/schemas/index.js": "3b8611210225a6c5de1a39b6e743456fbd69ee2a232ec4900aa57220ac3b6b80",
     "packages/shared/dist/types/index.js": "00974c7a68b59fc9a9c4333ace543aa5ed870cf5d426e749fa24246c92d597f0"
   },
-  "signature": "KWn4m/t6632siOJMaJix/Ol+3MET9jFBpeo14BmrQINQOxaqimYkG89OZ5H/kdkzbL4DwJzeYiccZG8TzAYwAQ=="
+  "signature": "yNgrK4paEj5IjG2Ov0rMw7ERns1iRO6svt6OemzlrL3CRwXEK3COZWkZ2Ik6cFRi3a79/qIhnrgmNV0nbhjlCg=="
 }
