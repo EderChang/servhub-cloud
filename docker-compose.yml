@@ -260,6 +260,8 @@ services:
       - "127.0.0.1:${SERVHUB_HTTP_PORT:-8090}:80"
     volumes:
       - ./nginx-videos:/usr/share/nginx/html/videos:ro
+      # 移动端在线升级（APK / app-version.json）：宿主机目录挂载，大文件不进镜像与仓库
+      - ./data/downloads:/usr/share/nginx/html/downloads:ro
     logging: *servhub-logging
     deploy:
       resources:
