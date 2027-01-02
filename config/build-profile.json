@@ -1,7 +1,7 @@
 {
   "v": 1,
   "alg": "sha256",
-  "generatedAt": "2027-01-02T10:07:26.770Z",
+  "generatedAt": "2027-01-02T15:11:22.154Z",
   "fileCount": 311,
   "files": {
     "config/license-config.json": "9b98484ae9f9c4d15748c5c2130e05d6f29d44f59d75f71494adbfeb71ce3880",
@@ -262,9 +262,9 @@
     "packages/backend/dist/modules/teams/dto/create-team.dto.js": "249dd9d63f3f3300292849758f8431256b50a7968093e9731b3c0dbff9960e4c",
     "packages/backend/dist/modules/teams/dto/index.js": "2904f876e102ad0202002057139e6e97c384b27d30a884da0b269603b735fe0d",
     "packages/backend/dist/modules/teams/dto/update-team.dto.js": "a811cef94480a0f8598ccfae7d9e212399fde66457840866e6763319ec38d257",
-    "packages/backend/dist/modules/teams/teams.controller.js": "77d792e1283ab77271191b21e99f7804bf78ebd80d0c36f3db02bd8a15e8433d",
+    "packages/backend/dist/modules/teams/teams.controller.js": "482a83f1927621c2b14a8808d39e804d332fd27ade012309e61babfa5ce1a235",
     "packages/backend/dist/modules/teams/teams.module.js": "7f338fbd9fe6b4c708ec8d10b2e89ffe7fd4e81a1f51eac87934bb5d1159b708",
-    "packages/backend/dist/modules/teams/teams.service.js": "9acb5ce758f58f8f2a77e15e08c28130efef00958ec3155f785fdf842296ff60",
+    "packages/backend/dist/modules/teams/teams.service.js": "0652054be7b8e583700f03b14840c5a97b6ba31f8c472ba46af867049d2fa7ca",
     "packages/backend/dist/modules/tenants/dto/tenants.dto.js": "bf02f966301224ae0ef7bbdbd4b5fa73f213c4804c52a1bc96cbcda8d83fed66",
     "packages/backend/dist/modules/tenants/platform-admin.guard.js": "3bf0a5af09bb18846f01cbf2b73795b5002533fc348b008aef8b463d164c6dc7",
     "packages/backend/dist/modules/tenants/tenants.controller.js": "3db7196925f504c51b2ce2737ca5cdd614984251be5b7237bfc6631914170b73",
@@ -316,5 +316,5 @@
     "packages/shared/dist/schemas/index.js": "3b8611210225a6c5de1a39b6e743456fbd69ee2a232ec4900aa57220ac3b6b80",
     "packages/shared/dist/types/index.js": "00974c7a68b59fc9a9c4333ace543aa5ed870cf5d426e749fa24246c92d597f0"
   },
-  "signature": "/PBKr18PdCx3K7xRYV1z7oi2rGamUKid5rSvyaDBLdFXxhbCWlv3PUOyuQWXS9ss/S802KQNPQqE/bjutNiPAA=="
+  "signature": "KWn4m/t6632siOJMaJix/Ol+3MET9jFBpeo14BmrQINQOxaqimYkG89OZ5H/kdkzbL4DwJzeYiccZG8TzAYwAQ=="
 }
