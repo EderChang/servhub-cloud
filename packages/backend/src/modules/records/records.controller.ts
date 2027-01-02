@@ -192,6 +192,29 @@ export class RecordsController {
     return this.recordsService.assignRecord(entityName, id, dto, user);
   }
 
+  @Post(':entityName/:id/claim')
+  @ApiOperation({ summary: '认领池内记录（指派团队后的成员自行认领）' })
+  @DynamicEntityPermission('update')
+  claimRecord(
+    @Param('entityName') entityName: string,
+    @Param('id') id: string,
+    @CurrentUser() user: AuthenticatedUser,
+  ) {
+    return this.recordsService.claimRecord(entityName, id, user);
+  }
+
+  @Post(':entityName/:id/transfer')
+  @ApiOperation({ summary: '转派记录（当前处理人或具备分配权限的用户）' })
+  @DynamicEntityPermission('update')
+  transferRecord(
+    @Param('entityName') entityName: string,
+    @Param('id') id: string,
+    @Body() dto: AssignRecordDto,
+    @CurrentUser() user: AuthenticatedUser,
+  ) {
+    return this.recordsService.transferRecord(entityName, id, dto, user);
+  }
+
   @Post(':entityName/:id/route')
   @ApiOperation({ summary: '手动重新执行工单路由' })
   @DynamicEntityPermission('assign')

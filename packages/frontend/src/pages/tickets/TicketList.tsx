@@ -20,6 +20,7 @@ import { ApartmentOutlined, CopyOutlined, DeleteOutlined, EditOutlined, ReloadOu
 import {
   entitiesApi,
   recordsApi,
+  teamsApi,
   type DynamicRecord,
   type EntityDef,
   type FieldDef,
@@ -113,6 +114,70 @@ export default function TicketList() {
   const canDelete = hasPermission('Ticket', 'delete');
   const canExport = hasPermission('Ticket', 'export');
   const canAssign = hasPermission('Ticket', 'assign');
+  const me = useAuthStore((state) => state.user);
+  const [poolFilter, setPoolFilter] = useState<'' | 'unclaimed' | 'claimed'>('');
+  const [claimingId, setClaimingId] = useState<string | null>(null);
+  const [transferTarget, setTransferTarget] = useState<DynamicRecord | null>(null);
+  const [transferMembers, setTransferMembers] = useState<Array<{ id: string; name: string }>>([]);
+  const [transferUserId, setTransferUserId] = useState<string | null>(null);
+  const [backToPool, setBackToPool] = useState(false);
+  const [transferring, setTransferring] = useState(false);
+
+  const handleClaim = async (record: DynamicRecord) => {
+    setClaimingId(record.id);
+    try {
+      await recordsApi.claim('Ticket', record.id);
+      message.success('认领成功，该工单已指派给你');
+      void load();
+    } catch (e) {
+      message.error((e as { message?: string })?.message ?? '认领失败');
+    } finally {
+      setClaimingId(null);
+    }
+  };
+
+  const openTransfer = async (record: DynamicRecord) => {
+    setTransferTarget(record);
+    setTransferUserId(null);
+    setBackToPool(false);
+    setTransferMembers([]);
+    const teamId = record.assignedTeamId;
+    if (teamId) {
+      try {
+        const team = (await teamsApi.get(teamId)) as unknown as {
+          members?: Array<{ userId: string; user?: { id: string; username: string; firstName?: string; lastName?: string } }>;
+        };
+        const list = (team.members ?? [])
+          .map((m) => {
+            const u = m.user;
+            const name = u ? `${u.lastName ?? ''}${u.firstName ?? ''}`.trim() || u.username : m.userId;
+            return { id: u?.id ?? m.userId, name };
+          });
+        setTransferMembers(list);
+      } catch {
+        // 成员加载失败时仍可退回认领池
+      }
+    }
+  };
+
+  const doTransfer = async () => {
+    if (!transferTarget || transferring) return;
+    if (!backToPool && !transferUserId) {
+      message.warning('请选择转派对象');
+      return;
+    }
+    setTransferring(true);
+    try {
+      await recordsApi.transfer('Ticket', transferTarget.id, { assignedToId: backToPool ? null : transferUserId });
+      message.success(backToPool ? '已退回认领池' : '转派成功');
+      setTransferTarget(null);
+      void load();
+    } catch (e) {
+      message.error((e as { message?: string })?.message ?? '转派失败');
+    } finally {
+      setTransferring(false);
+    }
+  };
   const [entity, setEntity] = useState<EntityDef | null>(null);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -180,6 +245,7 @@ export default function TicketList() {
         filters: filters.length > 0 ? filters : undefined,
         orderBy,
         orderDir,
+        poolState: poolFilter || undefined,
       });
       if (requestId !== listRequestIdRef.current) return;
       setItems(res.items);
@@ -191,7 +257,7 @@ export default function TicketList() {
     } finally {
       if (requestId === listRequestIdRef.current) setLoading(false);
     }
-  }, [page, pageSize, search, statusFilter, priorityFilter, orderBy, orderDir]);
+  }, [page, pageSize, search, statusFilter, priorityFilter, poolFilter, orderBy, orderDir]);
 
   useEffect(() => {
     void load();
@@ -573,11 +639,23 @@ export default function TicketList() {
     {
       title: '操作',
       key: 'actions',
-      width: 160,
+      width: 210,
       fixed: 'right',
       responsive: ['sm'],
       render: (_, record) => (
         <Space size={2}>
+          {record.assignedTeamId && !record.assignedToId && (
+            <Popconfirm title="认领该工单到自己名下？" onConfirm={() => void handleClaim(record)}>
+              <Button type="link" size="small" style={{ padding: 0 }} loading={claimingId === record.id}>
+                认领
+              </Button>
+            </Popconfirm>
+          )}
+          {record.assignedToId && (canAssign || record.assignedTo?.id === me?.id) && (
+            <Button type="link" size="small" style={{ padding: 0 }} onClick={() => void openTransfer(record)}>
+              转派
+            </Button>
+          )}
           {canAssign && <Tooltip title="重新路由">
             <Button
               type="text"
@@ -707,6 +785,18 @@ export default function TicketList() {
             style={{ width: 170, maxWidth: '100%' }}
             maxTagCount="responsive"
           />
+          <ServhubSelect
+            value={poolFilter}
+            onChange={(v) => { setPoolFilter((v ?? '') as '' | 'unclaimed' | 'claimed'); setPage(1); }}
+            options={[
+              { value: '', label: '全部认领状态' },
+              { value: 'unclaimed', label: '池内待认领' },
+              { value: 'claimed', label: '已认领' },
+            ]}
+            placeholder="认领状态"
+            allowClear
+            style={{ width: 150, maxWidth: '100%' }}
+          />
           <Tooltip title="刷新">
             <Button
               aria-label="刷新工单"
@@ -797,6 +887,33 @@ export default function TicketList() {
               取消全选
             </Button>
           </div>
+          {transferTarget ? (
+            <Modal
+              title={`转派工单：${transferTarget.name || transferTarget.data?.subject || ''}`}
+              open
+              onCancel={() => setTransferTarget(null)}
+              footer={null}
+              width={420}
+            >
+              <Space direction="vertical" style={{ width: '100%' }} size={12}>
+                <ServhubSelect
+                  style={{ width: '100%' }}
+                  placeholder={transferMembers.length ? '选择团队成员' : '该团队暂无其他成员'}
+                  value={transferUserId ?? undefined}
+                  onChange={(v) => { setTransferUserId((v as string) ?? null); setBackToPool(false); }}
+                  options={transferMembers.filter((m) => m.id !== me?.id).map((m) => ({ value: m.id, label: m.name }))}
+                  disabled={backToPool || transferMembers.length === 0}
+                  allowClear
+                />
+                <Checkbox checked={backToPool} onChange={(e) => { setBackToPool(e.target.checked); if (e.target.checked) setTransferUserId(null); }}>
+                  退回认领池（清空处理人）
+                </Checkbox>
+                <Button type="primary" block loading={transferring} disabled={!backToPool && !transferUserId} onClick={() => void doTransfer()}>
+                  确认转派
+                </Button>
+              </Space>
+            </Modal>
+          ) : null}
           <Checkbox.Group
             value={exportFields}
             onChange={(vals) => setExportFields(vals as string[])}

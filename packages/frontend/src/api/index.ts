@@ -61,6 +61,8 @@ export interface QueryParams {
   orderBy?: string;
   orderDir?: 'asc' | 'desc';
   filters?: Array<{ field: string; operator: string; value?: unknown }>;
+  /** 认领池过滤：unclaimed=池内待认领（已指派团队、未认领）；claimed=已认领 */
+  poolState?: 'unclaimed' | 'claimed';
 }
 
 // 后端分页结构 (来自 calculatePagination)
@@ -403,6 +405,12 @@ export const entitiesApi = {
     request({ method: 'DELETE', url: `/entities/${id}/layouts/${layoutId}` }),
 };
 export const recordsApi = {
+  /** 认领池内记录（团队成员） */
+  claim: (entityName: string, id: string) =>
+    request<DynamicRecord>({ method: 'POST', url: `/records/${entityName}/${id}/claim` }),
+  /** 转派记录（当前处理人或分配权限用户）；assignedToId 传 null 表示退回认领池 */
+  transfer: (entityName: string, id: string, data: { assignedToId?: string | null; assignedTeamId?: string | null }) =>
+    request<DynamicRecord>({ method: 'POST', url: `/records/${entityName}/${id}/transfer`, data }),
   list: (entityName: string, params: QueryParams) => {
     const { filters, ...rest } = params;
     return request<ServerListResponse<DynamicRecord>>({

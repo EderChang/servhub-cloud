@@ -135,6 +135,13 @@ async findRecords(entityName: string, query: QueryRecordsDto, user: Authenticate
     // 数据范围
     await this.applyDataScope(conditions, user, entityName, 'export', query.scope);
 
+    // 认领池过滤：池内（有团队、未认领）与已认领
+    if (query.poolState === 'unclaimed') {
+      conditions.push({ assignedTeamId: { not: null }, assignedToId: null });
+    } else if (query.poolState === 'claimed') {
+      conditions.push({ assignedToId: { not: null } });
+    }
+
     // 系统字段过滤器 + 数据字段过滤器
     const systemFilters: FilterRuleDto[] = [];
     const dataFilters: FilterRuleDto[] = [];
@@ -715,6 +722,123 @@ async assignRecord(
     });
 
     return this.transformRecord(updated);
+  }
+
+  /**
+   * 认领池内工单：指派团队（assignedTeamId 非空）且未认领（assignedToId 为空）时，
+   * 该团队成员可自行认领，认领后 assignedToId = 认领人。
+   * 权限：实体 update + 必须是指派团队的成员。
+   */
+  async claimRecord(entityName: string, id: string, user: AuthenticatedUser) {
+    const entityDef = await this.getEntityDef(entityName);
+    const record = await this.getRecordForUser(entityDef, id, user, 'update');
+    if (!record.assignedTeamId) {
+      throw new BadRequestException(`${entityDef.labelSingular}未指派团队，不在认领池内`);
+    }
+    if (record.assignedToId) {
+      throw new BadRequestException(`${entityDef.labelSingular}已被认领`);
+    }
+    const membership = await this.prisma.teamMember.findFirst({
+      where: { teamId: record.assignedTeamId, userId: user.id },
+      select: { userId: true },
+    });
+    if (!membership) throw new ForbiddenException('只有该团队的成员才能认领');
+
+    const updated = await this.prisma.$transaction(async (tx: any) => {
+      const result = await tx.record.update({
+        where: { id },
+        data: { assignedToId: user.id, updatedById: this.getActorUserId(user) },
+        include: {
+          assignedTeam: { select: { id: true, name: true, description: true } },
+          assignedTo: { select: { id: true, username: true, firstName: true, lastName: true, avatar: true } },
+          createdBy: { select: { id: true, username: true, firstName: true, lastName: true, avatar: true } },
+          updatedBy: { select: { id: true, username: true, firstName: true, lastName: true, avatar: true } },
+        },
+      });
+      await tx.activity.create({
+        data: {
+          entityType: entityName,
+          entityId: id,
+          type: 'claim',
+          description: `认领了${entityDef.labelSingular}`,
+          data: toJsonString({ claimedBy: user.id }),
+          userId: this.getActorUserId(user),
+        },
+      });
+      return result;
+    });
+    return this.transformRecord(updated);
+  }
+
+  /**
+   * 转派：认领人或具备 assign 权限的用户，把工单转派给同团队其他成员（或改派团队回池）。
+   */
+  async transferRecord(
+    entityName: string,
+    id: string,
+    dto: AssignRecordDto,
+    user: AuthenticatedUser,
+  ) {
+    const entityDef = await this.getEntityDef(entityName);
+    const record = await this.getRecordForUser(entityDef, id, user, 'update');
+    const canAssignDirect = this.hasEntityActionPermission(user, entityName, 'assign');
+    const isCurrentAssignee = !!record.assignedToId && record.assignedToId === this.getActorUserId(user);
+    if (!canAssignDirect && !isCurrentAssignee) {
+      throw new ForbiddenException('只有当前处理人或具备分配权限的用户才能转派');
+    }
+    if (record.assignedTeamId && dto.assignedToId) {
+      const membership = await this.prisma.teamMember.findFirst({
+        where: { teamId: record.assignedTeamId, userId: dto.assignedToId },
+        select: { userId: true },
+      });
+      if (!membership) throw new ForbiddenException('转派目标必须是指派团队的成员');
+    }
+    const nextTeamId = dto.assignedTeamId === undefined ? record.assignedTeamId : dto.assignedTeamId ?? null;
+    const nextUserId = dto.assignedToId === undefined ? record.assignedToId : dto.assignedToId ?? null;
+    await this.validateAssignment(nextTeamId, nextUserId);
+
+    const updated = await this.prisma.$transaction(async (tx: any) => {
+      const result = await tx.record.update({
+        where: { id },
+        data: {
+          ...(dto.assignedTeamId !== undefined ? { assignedTeamId: dto.assignedTeamId ?? null } : {}),
+          ...(dto.assignedToId !== undefined ? { assignedToId: dto.assignedToId ?? null } : {}),
+          updatedById: this.getActorUserId(user),
+        },
+        include: {
+          assignedTeam: { select: { id: true, name: true, description: true } },
+          assignedTo: { select: { id: true, username: true, firstName: true, lastName: true, avatar: true } },
+          createdBy: { select: { id: true, username: true, firstName: true, lastName: true, avatar: true } },
+          updatedBy: { select: { id: true, username: true, firstName: true, lastName: true, avatar: true } },
+        },
+      });
+      await tx.activity.create({
+        data: {
+          entityType: entityName,
+          entityId: id,
+          type: 'transfer',
+          description: dto.assignedTeamId
+            ? `转派${entityDef.labelSingular}到团队`
+            : dto.assignedToId
+              ? `转派${entityDef.labelSingular}给成员`
+              : `转派${entityDef.labelSingular}回认领池`,
+          data: toJsonString({ user: { from: record.assignedToId, to: nextUserId }, team: { from: record.assignedTeamId, to: nextTeamId } }),
+          userId: this.getActorUserId(user),
+        },
+      });
+      return result;
+    });
+    return this.transformRecord(updated);
+  }
+
+  /** 是否具备实体动作权限（不抛错版本） */
+  private hasEntityActionPermission(user: AuthenticatedUser, entityName: string, action: string): boolean {
+    try {
+      this.assertEntityActionPermission(user, entityName, action);
+      return true;
+    } catch {
+      return false;
+    }
   }
 async rerouteRecord(
     entityName: string,
