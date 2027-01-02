@@ -1,7 +1,7 @@
 {
   "v": 1,
   "alg": "sha256",
-  "generatedAt": "2027-01-01T06:32:16.078Z",
+  "generatedAt": "2027-01-02T03:42:45.084Z",
   "fileCount": 311,
   "files": {
     "config/license-config.json": "9b98484ae9f9c4d15748c5c2130e05d6f29d44f59d75f71494adbfeb71ce3880",
@@ -59,7 +59,7 @@
     "packages/backend/dist/modules/approval/approval-effects.service.js": "66febf831a4d347adfb31d3a40d2831882a0d09a17f9964e930816efac99705d",
     "packages/backend/dist/modules/approval/approval.controller.js": "76bd44a42888d2e19392de805950ebb3ab58454addd700bca9b666557366dd71",
     "packages/backend/dist/modules/approval/approval.module.js": "310b8f899cf9f67e064d0a3eab376d7e1c956075399f6369d89e340d14f7598a",
-    "packages/backend/dist/modules/approval/approval.service.js": "1e1af7cb876ce4eb5cfddeab917d5392faecdab5cc860a2aefbc79129f65c442",
+    "packages/backend/dist/modules/approval/approval.service.js": "c5d1feba5c582c749ba3167bfd5e196893edab1cec805366d8370af00d2e98d4",
     "packages/backend/dist/modules/attachments/attachments.controller.js": "68d0553b4a5471971d9dd1d6ca8f02ff5d579ce079a47607e51c1949bdd5b2a9",
     "packages/backend/dist/modules/attachments/attachments.module.js": "cae59259a7c9a8c84b30c532315f2da80bcebfe3371b0841c6f11ca772a997aa",
     "packages/backend/dist/modules/attachments/attachments.service.js": "ba4c59ee3ea0980cf9a2a0442fab2d4be6329152e0fa80c692f73a7aa3d510c4",
@@ -316,5 +316,5 @@
     "packages/shared/dist/schemas/index.js": "3b8611210225a6c5de1a39b6e743456fbd69ee2a232ec4900aa57220ac3b6b80",
     "packages/shared/dist/types/index.js": "00974c7a68b59fc9a9c4333ace543aa5ed870cf5d426e749fa24246c92d597f0"
   },
-  "signature": "bpyDSDZKSO+i7c9ORC3tLJNX6qHw6kNVgf8zdD1faue2Yol+a8hWYARzVnteZy+/6HREriTl+vctv912PcL4Cw=="
+  "signature": "rdQuczgZ6swvorxw1mI7Jiqn/1it8VQqmV8UhW9essqgu+Axan09lSHHuRhgxP5w37x0WxwM98AiVDwhl653DA=="
 }
