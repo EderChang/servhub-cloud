@@ -179,7 +179,7 @@ export class NavigationSettingsDto {
 
   @IsOptional()
   @IsArray()
-  @ArrayMaxSize(50)
+  @ArrayMaxSize(200)
   @ValidateNested({ each: true })
   @Type(() => NavigationItemSettingDto)
   items?: NavigationItemSettingDto[];
