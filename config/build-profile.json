@@ -1,7 +1,7 @@
 {
   "v": 1,
   "alg": "sha256",
-  "generatedAt": "2027-01-02T04:49:05.420Z",
+  "generatedAt": "2027-01-02T09:52:08.029Z",
   "fileCount": 311,
   "files": {
     "config/license-config.json": "9b98484ae9f9c4d15748c5c2130e05d6f29d44f59d75f71494adbfeb71ce3880",
@@ -246,7 +246,7 @@
     "packages/backend/dist/modules/seeds/seeds.service.js": "92c3943f118685d0ffc8db74711de124f1e57dcfe35db6fe479e1e3d53a95f04",
     "packages/backend/dist/modules/settings/dto/domain-login-settings.dto.js": "757e449a4ff33ac28886f486fe26ac21f3e546dbfaffc814632ed904954c813b",
     "packages/backend/dist/modules/settings/dto/index.js": "7d1dffb263684f9e00941ebe4070af4c57ff7d3e309da07c66f5ecb0f1710d96",
-    "packages/backend/dist/modules/settings/dto/navigation-settings.dto.js": "df1bf947e143e179fc51b9282ee7d45489034073beabe4369060e4380fadcbba",
+    "packages/backend/dist/modules/settings/dto/navigation-settings.dto.js": "b1d039f5d6195fc443f77d75c86d81e20506d36c0e1e2ba6f106d014f1777699",
     "packages/backend/dist/modules/settings/dto/personnel-settings.dto.js": "822f1775c5f216727ef9f15789fe4efc971219c842e30173d0437ba0016fda73",
     "packages/backend/dist/modules/settings/dto/session-security-settings.dto.js": "8d7192dc39e60be7272221bfc85c06a02041a38ab4f546aa38f5cf26f2653e3c",
     "packages/backend/dist/modules/settings/dto/theme-settings.dto.js": "e5a606d448013f4142d3e2c543d2335e58c9461ede35c91666c01ae11a5295f1",
@@ -254,7 +254,7 @@
     "packages/backend/dist/modules/settings/dto/update-setting.dto.js": "489b3662c14c66128b81b831aa073669094eceab6257cc27fbfca2037b19d5d3",
     "packages/backend/dist/modules/settings/settings.controller.js": "b92b56ade565c1e5099ab1f21ab829f9cce867f2c4a484b93d7f05b39b89b551",
     "packages/backend/dist/modules/settings/settings.module.js": "8888d2bc5b58caf9982f55595278a690c478dd3e0fa479e9ed5b10528552cb47",
-    "packages/backend/dist/modules/settings/settings.service.js": "0be0d6f02e509169466d710efeb829bad06a34ebcc096c390ce58faf3cef0967",
+    "packages/backend/dist/modules/settings/settings.service.js": "8188e859943148e9e9fe3b73bdbd3da6c1d0f1083978b995eb8d4dab277068d5",
     "packages/backend/dist/modules/system/storage.controller.js": "5e9dcdb63d792265b46be74e7c5f16752c42062b629362ec46037a2f99b2b690",
     "packages/backend/dist/modules/system/storage.module.js": "4b6c7deadaa0bfe80085df941a8741ec1c2238ac610547f69c5d9b46a9deec85",
     "packages/backend/dist/modules/system/storage.service.js": "8730b6e57eb98d938a556e2a47d5d1338dbea860d3e274642a5a6bd30cd54a5e",
@@ -316,5 +316,5 @@
     "packages/shared/dist/schemas/index.js": "3b8611210225a6c5de1a39b6e743456fbd69ee2a232ec4900aa57220ac3b6b80",
     "packages/shared/dist/types/index.js": "00974c7a68b59fc9a9c4333ace543aa5ed870cf5d426e749fa24246c92d597f0"
   },
-  "signature": "/jqKayQcf0Bt3pbOZ3VVw2XdkonaFMEW9nfKPcifxKp6hezeS0FZ0SCvPfnm76Lyzb+7T/g5GgxMRnlw7mTqCw=="
+  "signature": "emUv/Bh1c7Z4EdC3teLwkGHl7Lc0MGHdQhrEmAhH2gNPFukg3zVoMrLI/Z42B59vggFlU1iXUeEjp+97M/7UAw=="
 }
